@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"amplop/internal/identity/session"
 	"amplop/internal/infra/postgres/postgrestest"
 )
 
@@ -31,6 +32,36 @@ func TestSessionCleanups(t *testing.T) {
 			names:  "SELECT client_prefix FROM sign_in_attempts",
 			delete: func(ctx context.Context, db *DB, cutoff time.Time, limit int) (int, error) {
 				return db.DeleteOldSignInAttempts(ctx, cutoff, limit)
+			},
+		},
+		{
+			name: "sessions past their expiry",
+			insert: `INSERT INTO sessions (token_hash, user_id, created_at, last_used_at, expires_at)
+				SELECT $1::text::bytea, id, $2, $2, $2 FROM users WHERE role = 'member'`,
+			hold:  "SELECT 1 FROM sessions WHERE token_hash = $1::text::bytea FOR UPDATE",
+			names: "SELECT convert_from(token_hash, 'UTF8') FROM sessions",
+			delete: func(ctx context.Context, db *DB, cutoff time.Time, limit int) (int, error) {
+				return db.DeleteExpiredSessions(ctx, session.Expiry{ExpiresBy: cutoff, LastUsedBy: cutoff.AddDate(-1, 0, 0)}, limit)
+			},
+		},
+		{
+			name: "sessions nobody uses",
+			insert: `INSERT INTO sessions (token_hash, user_id, created_at, last_used_at, expires_at)
+				SELECT $1::text::bytea, id, $2, $2, $2::timestamptz + interval '1 year' FROM users WHERE role = 'member'`,
+			hold:  "SELECT 1 FROM sessions WHERE token_hash = $1::text::bytea FOR UPDATE",
+			names: "SELECT convert_from(token_hash, 'UTF8') FROM sessions",
+			delete: func(ctx context.Context, db *DB, cutoff time.Time, limit int) (int, error) {
+				return db.DeleteExpiredSessions(ctx, session.Expiry{ExpiresBy: cutoff, LastUsedBy: cutoff}, limit)
+			},
+		},
+		{
+			name: "sign-in challenges",
+			insert: `INSERT INTO sign_in_challenges (token_hash, user_id, expires_at)
+				SELECT $1::text::bytea, id, $2 FROM users WHERE role = 'member'`,
+			hold:  "SELECT 1 FROM sign_in_challenges WHERE token_hash = $1::text::bytea FOR UPDATE",
+			names: "SELECT convert_from(token_hash, 'UTF8') FROM sign_in_challenges",
+			delete: func(ctx context.Context, db *DB, cutoff time.Time, limit int) (int, error) {
+				return db.DeleteExpiredChallenges(ctx, cutoff, limit)
 			},
 		},
 	} {

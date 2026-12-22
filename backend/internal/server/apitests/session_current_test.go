@@ -70,7 +70,8 @@ func TestSessionCurrent(t *testing.T) {
 
 // A session ends at its expiry, however recently it was used, and once
 // nobody has used it for too long: the browser is told to sign in again
-// and drops the cookie, and the session is deleted.
+// and drops the cookie. The check writes nothing: the member's next sign-in
+// or the cleanup deletes the session.
 func TestSessionCurrentExpired(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
@@ -100,13 +101,14 @@ func TestSessionCurrentExpired(t *testing.T) {
 			api := deployment.StartCopy(t, servertest.CopyOptions{})
 			member := memberID(t, deployment, servertest.MemberEmail)
 			c.end(t, deployment, member)
+			before := newestSession(t, deployment, member)
 
 			// When its browser asks who is signed in.
 			got := answerOf(t, deployment.Member(t), currentRequest(t, api, http.MethodGet))
 
-			// Then no one is, and the session is gone.
+			// Then no one is, and the session's row stays as it was.
 			assertSessionRefused(t, got)
-			assert.Zero(t, rowsOf(t, deployment, "sessions", member))
+			assert.Equal(t, before, newestSession(t, deployment, member))
 		})
 	}
 }

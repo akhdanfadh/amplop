@@ -11,7 +11,8 @@
 // place counts, one conversation, the labels, and the found messages) run
 // at REPEATABLE READ, so a page's reads share one snapshot. Locks are taken
 // in the order below, so that no two transactions each wait for a lock the
-// other holds. A transaction may skip ranks and never goes back up:
+// other holds, but for one pair, named after the list. A transaction may
+// skip ranks and never goes back up:
 //
 //  1. An advisory lock, for a count over rows that may not exist yet: a
 //     client's sign-in attempts, a client's password-reset requests, a
@@ -44,7 +45,15 @@
 //
 // DESIGN: A cleanup's batch over amplop's own tables stands outside this
 // order: it takes rows of ranks 5 and 8 with no earlier lock and skips the
-// ones another transaction holds, so it waits for none of them.
+// ones another transaction holds, so it waits for none of them. Deleting a
+// session takes its connect states with it, rank 8, and waits for those.
+//
+// DESIGN: One pair can still deadlock: a statement that deletes several
+// sessions, and a disconnect. Each takes connect states with it, in an
+// order of its own, so when two of the sessions hold a state for the
+// account, each can wait for the other's. PostgreSQL then ends one of the
+// two, which saves nothing: a request answers 500, and a cleanup deletes
+// the rows at its next run (#178 tracks closing it).
 //
 // DESIGN: Mail's colour lock is an advisory lock of rank 1, so connecting
 // an account takes it before the member's row, which the account's

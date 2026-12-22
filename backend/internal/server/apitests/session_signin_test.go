@@ -324,6 +324,9 @@ func TestSessionSignInWithCodeRefused(t *testing.T) {
 		// challenge returns the challenge cookie's value to send, empty for
 		// none.
 		challenge func(t *testing.T, deployment *servertest.Deployment, api *servertest.Copy) string
+		// left is how many challenges are saved afterwards: an expired one
+		// stays for the member's next password step or the cleanup.
+		left int
 	}{
 		{"used", func(t *testing.T, deployment *servertest.Deployment, api *servertest.Copy) string {
 			client := servertest.NewClient(t)
@@ -333,20 +336,20 @@ func TestSessionSignInWithCodeRefused(t *testing.T) {
 			// The authenticator's next code, so only the challenge is wrong.
 			deployment.Clock.Advance(time.Minute)
 			return challenge
-		}},
+		}, 0},
 		// 32 bytes, as a real one is.
 		{"unknown", func(*testing.T, *servertest.Deployment, *servertest.Copy) string {
 			return base64.RawURLEncoding.EncodeToString(make([]byte, 32))
-		}},
-		{"malformed", func(*testing.T, *servertest.Deployment, *servertest.Copy) string { return "malformed" }},
-		{"missing", func(*testing.T, *servertest.Deployment, *servertest.Copy) string { return "" }},
+		}, 0},
+		{"malformed", func(*testing.T, *servertest.Deployment, *servertest.Copy) string { return "malformed" }, 0},
+		{"missing", func(*testing.T, *servertest.Deployment, *servertest.Copy) string { return "" }, 0},
 		{"expired", func(t *testing.T, deployment *servertest.Deployment, api *servertest.Copy) string {
 			challenge := startCodeSignIn(t, api, servertest.NewClient(t), servertest.AdminEmail)
 			var expiresAt time.Time
 			require.NoError(t, deployment.DB.QueryRow(t.Context(), "SELECT expires_at FROM sign_in_challenges").Scan(&expiresAt))
 			deployment.Clock.Advance(expiresAt.Sub(deployment.Clock.Now()))
 			return challenge
-		}},
+		}, 1},
 	} {
 		t.Run("a challenge that is "+c.name+" is cleared", func(t *testing.T) {
 			t.Parallel()
@@ -365,7 +368,7 @@ func TestSessionSignInWithCodeRefused(t *testing.T) {
 
 			// Then the sign-in starts again, and no code was checked.
 			assertChallengeRefused(t, got, http.StatusUnauthorized, challengeInvalidType)
-			assert.Zero(t, countRows(t, deployment, "sign_in_challenges"))
+			assert.Equal(t, c.left, countRows(t, deployment, "sign_in_challenges"))
 			assert.Zero(t, countRows(t, deployment, "totp_attempts"))
 			assert.Equal(t, sessions, countRows(t, deployment, "sessions"))
 		})
@@ -840,28 +843,48 @@ func TestSessionSignInWaitsForMember(t *testing.T) {
 }
 
 // A challenge outlives a deactivation only when that was written straight
-// to the database. Its password was proved, so the code step may say that
-// the account is deactivated; the challenge can never complete and goes.
+// to the database. While it is in time its password step still counts, so
+// the code step may say that the account is deactivated; the challenge can
+// never complete and goes. Once it has expired, nothing is told.
 func TestSessionSignInWithCodeDeactivated(t *testing.T) {
 	t.Parallel()
-	// Given an administrator who proved the password and was then
-	// deactivated in the database.
-	deployment := servertest.NewDeployment(t, servertest.Options{})
-	api := deployment.StartCopy(t, servertest.CopyOptions{})
-	client := servertest.NewClient(t)
-	startCodeSignIn(t, api, client, servertest.AdminEmail)
-	_, err := deployment.DB.Exec(t.Context(), "UPDATE users SET deactivated_at = $1 WHERE id = $2", deployment.Clock.Now(), adminID(t, deployment))
-	require.NoError(t, err)
-	sessions := countRows(t, deployment, "sessions")
+	for _, c := range []struct {
+		name    string
+		expired bool
+		status  int
+		problem string
+		left    int
+	}{
+		{"a challenge in time", false, http.StatusForbidden, accountDeactivatedType, 0},
+		{"an expired challenge", true, http.StatusUnauthorized, challengeInvalidType, 1},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			// Given an administrator who proved the password and was then
+			// deactivated in the database.
+			deployment := servertest.NewDeployment(t, servertest.Options{})
+			api := deployment.StartCopy(t, servertest.CopyOptions{})
+			challenge := startCodeSignIn(t, api, servertest.NewClient(t), servertest.AdminEmail)
+			_, err := deployment.DB.Exec(t.Context(), "UPDATE users SET deactivated_at = $1 WHERE id = $2", deployment.Clock.Now(), adminID(t, deployment))
+			require.NoError(t, err)
+			if c.expired {
+				// Longer than session's challengeLifetime.
+				deployment.Clock.Advance(time.Hour)
+			}
+			sessions := countRows(t, deployment, "sessions")
+			request := codeRequest(t, api, deployment.AdminCode(t))
+			request.AddCookie(&http.Cookie{Name: challengeCookieName, Value: challenge})
 
-	// When they send the code.
-	got := answerOf(t, client, codeRequest(t, api, deployment.AdminCode(t)))
+			// When they send the code.
+			got := answerOf(t, servertest.NewClient(t), request)
 
-	// Then it says so, and no code was checked.
-	assertChallengeRefused(t, got, http.StatusForbidden, accountDeactivatedType)
-	assert.Zero(t, countRows(t, deployment, "sign_in_challenges"))
-	assert.Zero(t, countRows(t, deployment, "totp_attempts"))
-	assert.Equal(t, sessions, countRows(t, deployment, "sessions"))
+			// Then the answer is c's, and no code was checked.
+			assertChallengeRefused(t, got, c.status, c.problem)
+			assert.Equal(t, c.left, countRows(t, deployment, "sign_in_challenges"))
+			assert.Zero(t, countRows(t, deployment, "totp_attempts"))
+			assert.Equal(t, sessions, countRows(t, deployment, "sessions"))
+		})
+	}
 }
 
 // The rules for a new password do not apply to a sign-in: any text up to

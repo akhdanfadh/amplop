@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"math"
 	"time"
 	"uuid"
 
@@ -129,9 +130,34 @@ func (db *DB) DeleteUserOtherSessions(ctx context.Context, userID memberid.ID, k
 	return deleted, nil
 }
 
-// deleteUserExpiredSessions runs in a sign-in transaction that holds the user's lock.
-// Its error fails the sign-in: after a failed statement PostgreSQL aborts the
-// transaction, so the session insert could not succeed anyway.
+// DeleteExpiredSessions implements [session.Storage.DeleteExpiredSessions].
+func (db *DB) DeleteExpiredSessions(ctx context.Context, expiry session.Expiry, limit int) (int, error) {
+	deleted, err := sqlc.New(db.pool).DeleteExpiredSessionBatch(ctx, sqlc.DeleteExpiredSessionBatchParams{
+		ExpiresBy: expiry.ExpiresBy, LastUsedBy: expiry.LastUsedBy, BatchSize: int32(min(limit, math.MaxInt32)),
+	})
+	if err != nil {
+		return 0, fmt.Errorf("delete expired sessions: %w", err)
+	}
+	return int(deleted), nil
+}
+
+// DeleteExpiredChallenges implements [session.Storage.DeleteExpiredChallenges].
+func (db *DB) DeleteExpiredChallenges(ctx context.Context, expiredBy time.Time, limit int) (int, error) {
+	deleted, err := sqlc.New(db.pool).DeleteExpiredSignInChallengeBatch(ctx, sqlc.DeleteExpiredSignInChallengeBatchParams{
+		ExpiredBy: expiredBy, BatchSize: int32(min(limit, math.MaxInt32)),
+	})
+	if err != nil {
+		return 0, fmt.Errorf("delete expired sign-in challenges: %w", err)
+	}
+	return int(deleted), nil
+}
+
+// deleteUserExpiredSessions runs in a sign-in transaction that holds the
+// user's lock. No limit counts a sign-in with the right password, so this
+// delete is what bounds the table: no expired session outlives its
+// member's next sign-in (#24 tracks a limit). Its error fails the sign-in:
+// after a failed statement PostgreSQL aborts the transaction, so the
+// session insert could not succeed anyway.
 func deleteUserExpiredSessions(ctx context.Context, queries *sqlc.Queries, userID memberid.ID, expiry session.Expiry) error {
 	err := queries.DeleteUserExpiredSessions(ctx, sqlc.DeleteUserExpiredSessionsParams{
 		UserID: userID.Int64(), ExpiresBy: expiry.ExpiresBy, LastUsedBy: expiry.LastUsedBy,

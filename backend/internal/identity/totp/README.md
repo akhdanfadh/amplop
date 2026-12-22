@@ -305,8 +305,9 @@ The owner lookup does not authorize a request. Code verification locks the
 user first, then reads the owned challenge. Counter changes and challenge
 deletion belong in that transaction. Deletion uses `RETURNING`, so
 concurrent consumers can succeed only once; rollback keeps the challenge
-usable. The expiry cleanup query uses `expires_at <= cutoff`
-and never removes another user's challenges.
+usable. The password step's prune uses `expires_at <= cutoff` and never
+removes another user's challenges; the daily cleanup deletes every member's
+expired ones.
 
 `session.Service.StartSignIn` calls `StartSignIn`, whose transaction locks the
 owner and reads the current factor before choosing a session or challenge.
@@ -323,8 +324,10 @@ First-admin setup signs its new administrator in the same way
 shared code attempt, and calls its storage method of the same name. Its
 locked callback checks expiry and the current confirmed factor. Six ASCII
 digits select TOTP; other inputs try the remaining salted backup hashes. A
-wrong code commits its counter before returning an error. The fifth wrong code or an
-expired challenge commits deletion before asking for password sign-in again.
+wrong code commits its counter before returning an error. The fifth wrong
+code commits deletion before asking for password sign-in again. An expired
+challenge is refused with nothing written: the member's next password step
+or the daily cleanup deletes it.
 
 Success saves the new session while consuming the challenge and the matched
 TOTP step or backup row. It removes the successful attempt in that same

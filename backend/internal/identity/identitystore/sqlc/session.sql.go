@@ -13,19 +13,54 @@ import (
 	"uuid"
 )
 
-const deleteExpiredSignInChallenges = `-- name: DeleteExpiredSignInChallenges :exec
-DELETE FROM sign_in_challenges
-WHERE user_id = $1 AND expires_at <= $2
+const deleteExpiredSessionBatch = `-- name: DeleteExpiredSessionBatch :execrows
+DELETE FROM sessions WHERE token_hash IN (
+    SELECT expired.token_hash FROM sessions expired
+    WHERE expired.expires_at <= $1 OR expired.last_used_at <= $2
+    LIMIT $3
+    FOR UPDATE SKIP LOCKED)
 `
 
-type DeleteExpiredSignInChallengesParams struct {
-	UserID int64
-	Cutoff time.Time
+type DeleteExpiredSessionBatchParams struct {
+	ExpiresBy  time.Time
+	LastUsedBy time.Time
+	BatchSize  int32
 }
 
-func (q *Queries) DeleteExpiredSignInChallenges(ctx context.Context, arg DeleteExpiredSignInChallengesParams) error {
-	_, err := q.db.Exec(ctx, deleteExpiredSignInChallenges, arg.UserID, arg.Cutoff)
-	return err
+// The cleanup job deletes every member's expired sessions, a batch at a
+// time. Go supplies both limits, so the expiry rule stays in one place.
+// Sessions a request holds are left for a later batch instead of waited
+// for; a deleted session's connect states go with it and are waited for.
+func (q *Queries) DeleteExpiredSessionBatch(ctx context.Context, arg DeleteExpiredSessionBatchParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteExpiredSessionBatch, arg.ExpiresBy, arg.LastUsedBy, arg.BatchSize)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const deleteExpiredSignInChallengeBatch = `-- name: DeleteExpiredSignInChallengeBatch :execrows
+DELETE FROM sign_in_challenges WHERE token_hash IN (
+    SELECT expired.token_hash FROM sign_in_challenges expired
+    WHERE expired.expires_at <= $1
+    LIMIT $2
+    FOR UPDATE SKIP LOCKED)
+`
+
+type DeleteExpiredSignInChallengeBatchParams struct {
+	ExpiredBy time.Time
+	BatchSize int32
+}
+
+// The cleanup job deletes every member's expired challenges, a batch at a
+// time. Rows a sign-in holds are left for a later batch instead of waited
+// for.
+func (q *Queries) DeleteExpiredSignInChallengeBatch(ctx context.Context, arg DeleteExpiredSignInChallengeBatchParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteExpiredSignInChallengeBatch, arg.ExpiredBy, arg.BatchSize)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const deleteOldSignInAttemptBatch = `-- name: DeleteOldSignInAttemptBatch :execrows
@@ -112,6 +147,23 @@ type DeleteUserExpiredSessionsParams struct {
 // Go supplies both limits, so the expiry rule stays in one place.
 func (q *Queries) DeleteUserExpiredSessions(ctx context.Context, arg DeleteUserExpiredSessionsParams) error {
 	_, err := q.db.Exec(ctx, deleteUserExpiredSessions, arg.UserID, arg.ExpiresBy, arg.LastUsedBy)
+	return err
+}
+
+const deleteUserExpiredSignInChallenges = `-- name: DeleteUserExpiredSignInChallenges :exec
+DELETE FROM sign_in_challenges
+WHERE user_id = $1 AND expires_at <= $2
+`
+
+type DeleteUserExpiredSignInChallengesParams struct {
+	UserID int64
+	Cutoff time.Time
+}
+
+// The password step prunes its own member's expired challenges, so the
+// table stays small however often someone signs in.
+func (q *Queries) DeleteUserExpiredSignInChallenges(ctx context.Context, arg DeleteUserExpiredSignInChallengesParams) error {
+	_, err := q.db.Exec(ctx, deleteUserExpiredSignInChallenges, arg.UserID, arg.Cutoff)
 	return err
 }
 
@@ -464,8 +516,9 @@ type ReadUserSignInChallengeRow struct {
 	Failures  int32
 }
 
-// Read under the member's lock, which every write to a challenge takes
-// first.
+// Read under the member's lock, which every request that writes a
+// challenge takes first. The cleanup takes none, and deletes only ones
+// that no request uses any more.
 func (q *Queries) ReadUserSignInChallenge(ctx context.Context, arg ReadUserSignInChallengeParams) (ReadUserSignInChallengeRow, error) {
 	row := q.db.QueryRow(ctx, readUserSignInChallenge, arg.UserID, arg.TokenHash)
 	var i ReadUserSignInChallengeRow

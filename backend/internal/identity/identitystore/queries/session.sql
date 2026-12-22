@@ -37,6 +37,17 @@ DELETE FROM sessions WHERE user_id = @user_id;
 DELETE FROM sessions
 WHERE user_id = @user_id AND (expires_at <= @expires_by OR last_used_at <= @last_used_by);
 
+-- name: DeleteExpiredSessionBatch :execrows
+-- The cleanup job deletes every member's expired sessions, a batch at a
+-- time. Go supplies both limits, so the expiry rule stays in one place.
+-- Sessions a request holds are left for a later batch instead of waited
+-- for; a deleted session's connect states go with it and are waited for.
+DELETE FROM sessions WHERE token_hash IN (
+    SELECT expired.token_hash FROM sessions expired
+    WHERE expired.expires_at <= @expires_by OR expired.last_used_at <= @last_used_by
+    LIMIT @batch_size
+    FOR UPDATE SKIP LOCKED);
+
 -- name: DeleteUserOtherSessions :many
 -- Returns the deleted rows so Go can count the ones that were still live.
 DELETE FROM sessions WHERE user_id = @user_id AND token_hash <> @keep
@@ -97,8 +108,9 @@ VALUES (@token_hash, @user_id, @expires_at);
 SELECT user_id FROM sign_in_challenges WHERE token_hash = @token_hash;
 
 -- name: ReadUserSignInChallenge :one
--- Read under the member's lock, which every write to a challenge takes
--- first.
+-- Read under the member's lock, which every request that writes a
+-- challenge takes first. The cleanup takes none, and deletes only ones
+-- that no request uses any more.
 SELECT expires_at, failures FROM sign_in_challenges
 WHERE user_id = @user_id AND token_hash = @token_hash;
 
@@ -112,9 +124,21 @@ DELETE FROM sign_in_challenges
 WHERE user_id = @user_id AND token_hash = @token_hash
 RETURNING token_hash;
 
--- name: DeleteExpiredSignInChallenges :exec
+-- name: DeleteUserExpiredSignInChallenges :exec
+-- The password step prunes its own member's expired challenges, so the
+-- table stays small however often someone signs in.
 DELETE FROM sign_in_challenges
 WHERE user_id = @user_id AND expires_at <= @cutoff;
+
+-- name: DeleteExpiredSignInChallengeBatch :execrows
+-- The cleanup job deletes every member's expired challenges, a batch at a
+-- time. Rows a sign-in holds are left for a later batch instead of waited
+-- for.
+DELETE FROM sign_in_challenges WHERE token_hash IN (
+    SELECT expired.token_hash FROM sign_in_challenges expired
+    WHERE expired.expires_at <= @expired_by
+    LIMIT @batch_size
+    FOR UPDATE SKIP LOCKED);
 
 -- name: DeleteUserSignInChallenges :execrows
 DELETE FROM sign_in_challenges WHERE user_id = @user_id;

@@ -38,8 +38,8 @@ type Authenticated struct {
 }
 
 // Current returns a checked session reference and current account identity.
-// It deletes expired sessions, and writes the last use only when the saved
-// one is at least [TouchInterval] old.
+// It writes the last use only when the saved one is at least [TouchInterval]
+// old.
 func (s *Service) Current(ctx context.Context, secret sensitive.Text) (Authenticated, error) {
 	// 1. Refuse a malformed secret before any storage.
 	hash, err := randomsecret.Hash(secret)
@@ -48,8 +48,8 @@ func (s *Service) Current(ctx context.Context, secret sensitive.Text) (Authentic
 	}
 
 	// 2. Read the session with its account, in one statement, and check it.
-	// Nothing is locked: a check beside this one may also write the last use
-	// or delete the expired row, and either order ends in a valid state.
+	// Nothing is locked: a check beside this one may also write the last use,
+	// and either order ends in a valid state.
 	state, err := s.storage.ReadSessionIdentity(ctx, hash)
 	if errors.Is(err, ErrNotFound) {
 		return Authenticated{}, ErrUnauthenticated
@@ -58,16 +58,10 @@ func (s *Service) Current(ctx context.Context, secret sensitive.Text) (Authentic
 		return Authenticated{}, err
 	}
 	checked, err := checkSession(state.Session, s.now)
-	if errors.Is(err, errExpired) {
-		// Delete the row before reporting it, so an expired session is gone
-		// once its owner was told.
-		if err := s.storage.DeleteSession(ctx, hash); err != nil {
-			return Authenticated{}, err
-		}
-		return Authenticated{}, ErrUnauthenticated
-	}
+	// An expired session's row stays: its member's next sign-in or the
+	// cleanup deletes it.
 	if err != nil {
-		return Authenticated{}, err
+		return Authenticated{}, ErrUnauthenticated
 	}
 	if !checked.LastUsedAt.Equal(state.Session.LastUsedAt) {
 		if err := s.storage.TouchSession(ctx, hash, checked.LastUsedAt); err != nil {

@@ -51,8 +51,8 @@ type CodeSignInChange struct {
 
 // CompleteSignIn returns a session secret only after consuming both proofs commits.
 // The new session keeps the device details of this code request.
-// It deletes a deactivated account's challenge and returns
-// [account.ErrDeactivated].
+// It deletes a deactivated account's challenge that is still in time and
+// returns [account.ErrDeactivated].
 func (s *Service) CompleteSignIn(ctx context.Context, challenge, code sensitive.Text, device Device) (SignedIn, error) {
 	// 1. Refuse a malformed secret before any storage.
 	hash, err := randomsecret.Hash(challenge)
@@ -81,13 +81,22 @@ func (s *Service) CompleteSignIn(ctx context.Context, challenge, code sensitive.
 	verified := false
 	err = s.storage.CompleteSignIn(ctx, userID, hash, func(state CodeSignInState) (CodeSignInChange, error) {
 		// 4. Under the member's lock, refuse a challenge that cannot complete
-		// before verifying anything. The password step already proved the
-		// password, so a deactivated account's status may be told.
+		// before verifying anything. An expired one is refused before anything
+		// else is told, and its row stays: its member's next password step or
+		// the cleanup deletes it.
+		if err := checkChallenge(state.Challenge, s.now); err != nil {
+			return CodeSignInChange{}, err
+		}
+		// The challenge is in time, so the password step's proof still stands
+		// and the account's status may be told; the challenge can never
+		// complete, so it goes.
 		if state.Deactivated {
 			outcome = account.ErrDeactivated
 			return CodeSignInChange{Action: CodeActionDelete}, nil
 		}
-		if checkChallenge(state.Challenge, s.now) != nil || state.Factor == nil || state.Factor.ConfirmedAt == nil {
+		// The factor was turned off since the password step: this challenge can
+		// never complete, so it goes.
+		if !factorConfirmed(state.Factor) {
 			return CodeSignInChange{Action: CodeActionDelete}, nil
 		}
 

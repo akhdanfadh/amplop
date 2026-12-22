@@ -40,7 +40,8 @@ type Storage interface {
 	DeleteSession(ctx context.Context, hash [sha256.Size]byte) error
 
 	// ReadUserSessions returns every session row the user owns, newest
-	// sign-in first, including expired rows the Go rules have not deleted yet.
+	// sign-in first, including expired rows that neither a sign-in nor the
+	// cleanup has deleted yet.
 	ReadUserSessions(ctx context.Context, userID memberid.ID) ([]State, error)
 
 	// DeleteUserSession deletes the user's session with this public ID and
@@ -53,6 +54,16 @@ type Storage interface {
 	// them, expired ones included. A missing keep returns [ErrNotFound] and
 	// deletes nothing; a missing user returns [account.ErrUserNotFound].
 	DeleteUserOtherSessions(ctx context.Context, userID memberid.ID, keep [sha256.Size]byte) ([]State, error)
+
+	// DeleteExpiredSessions deletes up to limit sessions that expiry counts as
+	// expired, skipping sessions another transaction holds, and returns how
+	// many it deleted.
+	DeleteExpiredSessions(ctx context.Context, expiry Expiry, limit int) (int, error)
+
+	// DeleteExpiredChallenges deletes up to limit sign-in challenges that
+	// expired at or before expiredBy, skipping challenges another transaction
+	// holds, and returns how many it deleted.
+	DeleteExpiredChallenges(ctx context.Context, expiredBy time.Time, limit int) (int, error)
 
 	// ReserveAttempt saves an attempt and returns its ID if check accepts the
 	// client's attempts created after since. A check error saves nothing.

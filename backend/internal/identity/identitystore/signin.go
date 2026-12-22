@@ -43,8 +43,10 @@ func (db *DB) StartSignIn(ctx context.Context, userID memberid.ID, update func(s
 			return err
 		}
 
-		// 3. Delete the user's expired challenges.
-		if err := queries.DeleteExpiredSignInChallenges(ctx, sqlc.DeleteExpiredSignInChallengesParams{UserID: userID.Int64(), Cutoff: next.Cutoff}); err != nil {
+		// 3. Delete the member's expired challenges. No limit counts a sign-in
+		// with the right password, so this delete is what keeps the table small
+		// however often someone signs in (#24 tracks a limit).
+		if err := queries.DeleteUserExpiredSignInChallenges(ctx, sqlc.DeleteUserExpiredSignInChallengesParams{UserID: userID.Int64(), Cutoff: next.Cutoff}); err != nil {
 			return fmt.Errorf("prune sign-in challenges: %w", err)
 		}
 

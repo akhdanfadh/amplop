@@ -210,6 +210,8 @@ workflow `amplop.cleanup` with the cleanup's name. Times are UTC:
 | `amplop.cleanup.failed-workflow-runs` | runs that failed, likewise | every hour on the hour |
 | `amplop.cleanup.email-verification-links` | email verification links that expired at least an hour ago | every day at 02:00 |
 | `amplop.cleanup.password-reset-links` | password reset links that expired at least an hour ago | every day at 02:00 |
+| `amplop.cleanup.sessions` | sessions that expired, by either limit, at least an hour ago | every day at 02:00 |
+| `amplop.cleanup.sign-in-challenges` | sign-in challenges that expired at least an hour ago | every day at 02:00 |
 | `amplop.cleanup.connect-states` | [Gmail connect states](#connecting) that expired at least an hour ago | every day at 02:00 |
 | `amplop.cleanup.unused-message-content` | blobs of the [message content store](#message-content-store) that no message part names and were written over a day ago | every day at 02:00 |
 
@@ -219,15 +221,18 @@ address, or the address prefix of whoever asked. Runs go hourly for
 their number. The other rows hold no one else's data and wait up to a
 day. The hour of grace covers a worker clock running ahead of the API's,
 which checks expiry and limits with its own clock. No request deletes
-one of these rows for being old. A cleanup deletes up to 1,000 rows per
-step until a step finds fewer, and stops after 100 steps; anything left
-waits for its next run. Rows a request is using are skipped, not waited
-for. A cleanup that fails logs `cleanup failed` and ends its own run in
-error; the others are not affected, and its next run tries again. No
-cleanup makes up for runs missed while the worker was down. Deleting is
-tidying, not protection: redeeming refuses an expired link whether or
-not its row is still there. While the worker is down, expired rows
-simply stay longer.
+one of these rows for being old, except a sign-in: it deletes its own
+member's expired sessions and sign-in challenges, which bounds those two
+tables however often someone signs in. A cleanup deletes up to 1,000
+rows per step until a step finds fewer, and stops after 100 steps;
+anything left waits for its next run. Rows of its own table that a
+request is using are skipped, not waited for; a deleted session's
+connect states go with it and are waited for. A cleanup that fails logs
+`cleanup failed` and ends its own run in error; the others are not
+affected, and its next run tries again. No cleanup makes up for runs
+missed while the worker was down. Deleting is tidying, not protection:
+redeeming refuses an expired link whether or not its row is still there.
+While the worker is down, expired rows simply stay longer.
 
 The content sweep deletes up to 1,000 blobs a step: what a save that
 failed between storing content and saving its rows left behind, and what
@@ -734,7 +739,7 @@ code.
 ## API contract
 
 GET, HEAD, and OPTIONS must not perform user actions, such as changing mail.
-Session checks may refresh activity timestamps or delete expired session rows.
+Session checks may refresh activity timestamps.
 Cross-site protection always allows these methods; use write methods for actions.
 
 Access checks run as Huma group middleware, which runs on every operation
@@ -1352,8 +1357,7 @@ guesses count.
 
 Expired challenges are pruned for that user during a successful password
 sign-in. Saving a new session, after a password or a code, also deletes that
-user's expired sessions in the same transaction. There is no scheduled
-cleanup; idle users' expired rows remain unusable until removed. Both cookies
+user's expired sessions in the same transaction. Both cookies
 use Secure, HttpOnly, SameSite=Lax, and Path=/, without Domain.
 
 `GET /api/v0/sessions/current` returns the current email, role,
@@ -1384,9 +1388,7 @@ Each new session saves the request's `User-Agent`, cut to 512 bytes, and the
 client address resolved as in [Reverse proxies](#reverse-proxies). They help
 the owner recognize a session. No access decision uses them, because the
 client chooses its `User-Agent`. Sessions created before these columns
-existed have neither. Both are personal data: an expired row keeps them until
-its user signs in again, with no time limit for users who never return.
-Operators with a retention duty must delete expired rows themselves.
+existed have neither.
 
 `GET /api/v0/sessions` lists the account's live sessions, newest sign-in
 first, in `data.sessions`. Each has an `id`, `browser` and `os` names read
@@ -1432,9 +1434,7 @@ Session rules are constants, not environment settings:
 - Each authenticated request loads the session and current user from
   PostgreSQL. It updates last-use time only when at least an hour has passed
   since the stored value. This reduces writes, not reads.
-- Expiry is checked before that update. An expired row is deleted when used
-  or when its user signs in again; there is no cleanup job. Sign-out deletes
-  the current row.
+- Expiry is checked before that update. Sign-out deletes the current row.
 - Every sign-in creates a new 32-byte random secret. PostgreSQL stores only
   its SHA-256 hash. Cookie secrets, passwords, and hashes must not be logged.
 
