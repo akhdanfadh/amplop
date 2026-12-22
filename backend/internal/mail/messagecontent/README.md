@@ -24,7 +24,7 @@ sequenceDiagram
     S->>O: Get each body
     alt a row or a blob is missing
         Note over S: refused here when Gmail is not configured
-        S->>P: Message, and PartContent for each text sent apart, within providerbudget
+        S->>P: Message, and PartContent for each text sent apart, within the provider budget
         S->>O: Put each text
         S->>D: SaveMessageParts, the rows and the search job
         S->>D: MessageParts
@@ -86,7 +86,7 @@ An HTML file a message carries never goes this way: `Body` serves only a body th
 
 A large attachment's first download has to arrive from Gmail within the request's own time, and each try starts again from the first byte.
 On a slow line it can answer 503 every time.
-It takes no `providerbudget`, which would only shorten that time.
+It takes no provider budget (`provider.WithBudget`), which would only shorten that time.
 
 Blobs a failed save left stay until the sweep finds them.
 Until then nothing names them, and no member can open them.

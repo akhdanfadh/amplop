@@ -11,7 +11,6 @@ import (
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/mailsync"
 	"amplop/internal/mail/provider"
-	"amplop/internal/mail/util/providerbudget"
 	"amplop/internal/util/memberid"
 )
 
@@ -106,14 +105,14 @@ func (s *Service) run(ctx context.Context, userID memberid.ID, ids []uuid.UUID, 
 	// a change that is still to be written. The action then fails once
 	// every account has ended. For the same reason a client that leaves
 	// from here on stops nothing.
-	ctx, stop := providerbudget.Detached(ctx)
+	ctx, stop := provider.Detached(ctx)
 	defer stop()
 	outcomes := make([]accountOutcome, 0, len(byAccount))
 	for accountID, accountThreads := range byAccount {
 		outcomes = append(outcomes, accountOutcome{accountID: accountID, threads: accountThreads})
 	}
 	group := errgroup.Group{}
-	budget, cancel := providerbudget.Within(ctx)
+	budget, cancel := provider.WithBudget(ctx)
 	defer cancel()
 	for i := range outcomes {
 		group.Go(func() error {

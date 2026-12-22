@@ -6,7 +6,6 @@ import (
 
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/provider"
-	"amplop/internal/mail/util/providerbudget"
 )
 
 // fetchMessage fetches message's content from its provider and saves it,
@@ -28,27 +27,18 @@ func (s *Service) fetchMessage(ctx context.Context, message Message) error {
 }
 
 // receiveWithin returns what [Service.receive] does, taking the access
-// token and calling the provider within [providerbudget.Budget].
+// token and calling the provider within the provider budget
+// ([provider.WithBudget]).
 func (s *Service) receiveWithin(ctx context.Context, message Message) (Part, []Text, error) {
-	budget, cancel := providerbudget.Within(ctx)
+	budget, cancel := provider.WithBudget(ctx)
 	defer cancel()
 
 	token, err := s.accounts.Token(budget, message.AccountID)
 	if err != nil {
-		return Part{}, nil, busy(budget, err)
+		return Part{}, nil, provider.BusyIfSpent(budget, err)
 	}
 	root, texts, err := s.receive(budget, token, message)
-	return root, texts, busy(budget, s.accounts.AfterRefusal(budget, message.AccountID, err))
-}
-
-// busy returns err, from a call made within budget, as wrapping
-// [provider.ErrBusy] when the budget running out caused it: the provider
-// took too long.
-func busy(budget context.Context, err error) error {
-	if providerbudget.Exceeded(budget, err) {
-		return fmt.Errorf("%w: %w", provider.ErrBusy, err)
-	}
-	return err
+	return root, texts, provider.BusyIfSpent(budget, s.accounts.AfterRefusal(budget, message.AccountID, err))
 }
 
 // fetch fetches message from its provider with token and saves its parts

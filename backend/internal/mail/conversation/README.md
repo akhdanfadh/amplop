@@ -74,7 +74,7 @@ The provider has the change, and the next poll that runs brings it.
 
 ## Accepted gaps
 
-A slow provider and a label amplop has not listed yet can push the list past the reserve, the request's last seconds that the budget leaves for the writes and the answer (`providerbudget.Reserve`).
+A slow provider and a label amplop has not listed yet can push the list past the reserve, the request's last seconds that the budget leaves for the writes and the answer (`budgetReserve` in `provider`).
 The account's changed conversations are then refused as `failed` and the answer has no `places`, or, when another account's conversations changed in the same request, it answers 503 `service-busy`.
 Nothing wrong is saved either way: the change is at the provider, and the next poll that runs brings it.
 

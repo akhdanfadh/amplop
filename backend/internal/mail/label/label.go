@@ -5,7 +5,6 @@ package label
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log/slog"
 	"slices"
 	"strings"
@@ -15,7 +14,6 @@ import (
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/mailsync"
 	"amplop/internal/mail/provider"
-	"amplop/internal/mail/util/providerbudget"
 	"amplop/internal/util/memberid"
 )
 
@@ -255,11 +253,11 @@ func (s *Service) readLabel(ctx context.Context, userID memberid.ID, id uuid.UUI
 	return Label{}, nil, ErrNotFound
 }
 
-// write takes a token for accountID and calls change with it within
-// [providerbudget.Budget], then lists the account's mailboxes at the
-// provider and saves them, whether or not change succeeded. It returns
-// userID's labels of the account after, and change's error when it
-// failed, else the error of listing or saving, either as
+// write takes a token for accountID and calls change with it within the
+// provider budget ([provider.WithBudget]), then lists the account's
+// mailboxes at the provider and saves them, whether or not change
+// succeeded. It returns userID's labels of the account after, and change's
+// error when it failed, else the error of listing or saving, either as
 // [connectedaccount.Service.AfterRefusal] returns it.
 //
 // DESIGN: the list after is saved even after a failure, so amplop shows
@@ -271,20 +269,20 @@ func (s *Service) readLabel(ctx context.Context, userID memberid.ID, id uuid.UUI
 func (s *Service) write(ctx context.Context, userID memberid.ID, accountID int64, change func(context.Context, connectedaccount.AccessToken) error) ([]Label, error) {
 	// A client that leaves from here on stops nothing: what the provider
 	// changed is still to be listed and saved.
-	ctx, stop := providerbudget.Detached(ctx)
+	ctx, stop := provider.Detached(ctx)
 	defer stop()
-	budget, cancel := providerbudget.Within(ctx)
+	budget, cancel := provider.WithBudget(ctx)
 	defer cancel()
 
 	// 1. Take a token; an account its provider can't be reached for stops
 	// here, changing nothing.
 	token, err := s.accounts.Token(budget, accountID)
 	if err != nil {
-		return nil, busy(budget, err)
+		return nil, provider.BusyIfSpent(budget, err)
 	}
 
 	// 2. Change the mailboxes at the provider.
-	changeErr := busy(budget, s.accounts.AfterRefusal(budget, accountID, change(budget, token)))
+	changeErr := provider.BusyIfSpent(budget, s.accounts.AfterRefusal(budget, accountID, change(budget, token)))
 
 	// 3. List the mailboxes after and save them, with ctx: the change is
 	// at the provider now, whether or not the budget has run out.
@@ -303,16 +301,6 @@ func (s *Service) write(ctx context.Context, userID memberid.ID, accountID int64
 		return nil, s.accounts.AfterRefusal(ctx, accountID, saveErr)
 	}
 	return s.storage.ListLabels(ctx, userID, accountID)
-}
-
-// busy returns err, from a call made within budget, as wrapping
-// [provider.ErrBusy] when the budget running out caused it: the provider
-// took too long.
-func busy(budget context.Context, err error) error {
-	if providerbudget.Exceeded(budget, err) {
-		return fmt.Errorf("%w: %w", provider.ErrBusy, err)
-	}
-	return err
 }
 
 // parentProviderID returns the provider ID of parent among labels, or ""

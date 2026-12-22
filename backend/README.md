@@ -845,8 +845,8 @@ logs "client closed request" at info level, and the request's line shows
 status 499, as a client leaving is no failure of amplop's; any other error
 while the client leaves stays an unexpected 500. Once a conversation action
 or change, or a label change, turns to the provider, it goes on to its end
-even if its client leaves, within the request's deadline, with `Detached`
-([providerbudget](internal/mail/util/providerbudget/providerbudget.go)).
+even if its client leaves, within the request's deadline, with
+`provider.Detached` ([detached.go](internal/mail/provider/detached.go)).
 
 Stop a copy with Ctrl+C or SIGTERM. It stops accepting connections,
 closes those that have not sent a request, e.g. a browser's preconnect,
