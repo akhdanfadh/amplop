@@ -88,11 +88,20 @@ func (x *Indexer) Index(ctx context.Context, owner int64, ids []uuid.UUID) error
 	documents := make([]Document, 0, len(sources))
 	found := make(map[uuid.UUID]bool, len(sources))
 	for _, source := range sources {
-		document, err := x.document(ctx, owner, source)
-		if err != nil {
-			return err
+		// Without stored parts there is no text to read. Asking only for
+		// the others saves a read of each message in a first sync, which
+		// indexes them all, by their headers, before any body is stored.
+		var texts messagecontent.MessageTexts
+		if source.HasParts {
+			// No more than BodyText reads of one field, shared by both, so
+			// the store sends nothing it drops and a sender's message costs
+			// no more.
+			texts, err = x.texts.Texts(ctx, source.AccountID, source.ID, messagecontent.TextLimits{Parts: maxParts, Bytes: maxInput})
+			if err != nil {
+				return fmt.Errorf("read body text: %w", err)
+			}
 		}
-		documents = append(documents, document)
+		documents = append(documents, documentOf(owner, source, texts))
 		found[source.ID] = true
 	}
 	var gone []uuid.UUID
@@ -114,10 +123,10 @@ func (x *Indexer) RemoveAccount(ctx context.Context, owner, accountID int64) err
 	return x.index.DeleteAccount(ctx, owner, accountID)
 }
 
-// document returns owner's message source as the index holds it, with
-// the text of its stored text parts.
-func (x *Indexer) document(ctx context.Context, owner int64, source Source) (Document, error) {
-	document := Document{
+// documentOf returns owner's message source as the index holds it, with
+// texts, the text of its stored text parts, empty until its body is stored.
+func documentOf(owner int64, source Source, texts messagecontent.MessageTexts) Document {
+	return Document{
 		ID:                 source.ID,
 		OwnerUserID:        owner,
 		ConnectedAccountID: source.AccountID,
@@ -129,26 +138,15 @@ func (x *Indexer) document(ctx context.Context, owner int64, source Source) (Doc
 		CC:                 names(source.CC),
 		MailboxIDs:         source.MailboxIDs,
 		FromAddresses:      addresses(source.From),
+		BodyText:           BodyText(textParts(texts.Shown)),
+		AltText:            BodyText(textParts(texts.Hidden)),
+		HasAttachment:      texts.HasAttachment,
 		// A message's document holds its conversation's places, which
 		// storage derives again with every write to the thread and so
 		// queues every message of the thread to index.
 		ConversationMailboxIDs: source.ConversationMailboxIDs,
 		ConversationFlagged:    source.ConversationFlagged,
 	}
-	if !source.HasParts {
-		// Found by its headers until its body is stored.
-		return document, nil
-	}
-	// No more than BodyText reads of one field, shared by both, so the
-	// store sends nothing it drops and a sender's message costs no more.
-	texts, err := x.texts.Texts(ctx, source.AccountID, source.ID, messagecontent.TextLimits{Parts: maxParts, Bytes: maxInput})
-	if err != nil {
-		return Document{}, fmt.Errorf("read body text: %w", err)
-	}
-	document.BodyText = BodyText(textParts(texts.Shown))
-	document.AltText = BodyText(textParts(texts.Hidden))
-	document.HasAttachment = texts.HasAttachment
-	return document, nil
 }
 
 // textParts returns stored texts as [BodyText] reads them.

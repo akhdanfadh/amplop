@@ -195,6 +195,13 @@ func (s *Searcher) Search(ctx context.Context, owner int64, request Request) (Pa
 	if err != nil {
 		return Page{}, fmt.Errorf("read found messages: %w", err)
 	}
+	return pageOf(result, stored, places), nil
+}
+
+// pageOf returns result's page as storage holds it: each hit's conversation
+// from stored, in the index's order, without those storage no longer has or
+// places no longer show. The total stays the index's.
+func pageOf(result Result, stored []Stored, places []conversation.Place) Page {
 	byID := make(map[uuid.UUID]Stored, len(stored))
 	for _, m := range stored {
 		byID[m.Message.ID] = m
@@ -206,7 +213,7 @@ func (s *Searcher) Search(ctx context.Context, owner int64, request Request) (Pa
 			page.Found = append(page.Found, found(m, hit))
 		}
 	}
-	return page, nil
+	return page
 }
 
 // checkLabels returns [conversation.ErrLabelNotFound] when a place among

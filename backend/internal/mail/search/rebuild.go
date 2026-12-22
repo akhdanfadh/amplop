@@ -67,9 +67,15 @@ func (r *Rebuild) Owners(ctx context.Context) ([]int64, error) {
 	if err != nil {
 		return nil, err
 	}
+	return ownersOf(members, indexed), nil
+}
+
+// ownersOf returns whom a rebuild covers, sorted and each once: the members
+// and the owners the index keeps documents for.
+func ownersOf(members, indexed []int64) []int64 {
 	owners := slices.Concat(members, indexed)
 	slices.Sort(owners)
-	return slices.Compact(owners), nil
+	return slices.Compact(owners)
 }
 
 // Owner makes owner's index what storage holds now, in place: it writes
@@ -117,15 +123,27 @@ func (r *Rebuild) Owner(ctx context.Context, owner int64) (Rebuilt, error) {
 	// 4. Write the documents step 3 did not reach. Indexing reads storage
 	// again rather than deleting them blindly, so a message that came back
 	// since is written, and every other one deleted.
-	written := make(map[uuid.UUID]bool, len(ids))
-	for _, id := range ids {
-		written[id] = true
-	}
-	leftovers := slices.DeleteFunc(indexed, func(id uuid.UUID) bool { return written[id] })
-	if err := r.write(ctx, owner, leftovers); err != nil {
+	left := leftovers(indexed, ids)
+	if err := r.write(ctx, owner, left); err != nil {
 		return Rebuilt{}, err
 	}
-	return Rebuilt{Messages: len(ids), Leftovers: len(leftovers)}, nil
+	return Rebuilt{Messages: len(ids), Leftovers: len(left)}, nil
+}
+
+// leftovers returns those of indexed, a member's documents, that a rebuild
+// did not write with written, the member's messages, in indexed's order.
+func leftovers(indexed, written []uuid.UUID) []uuid.UUID {
+	seen := make(map[uuid.UUID]bool, len(written))
+	for _, id := range written {
+		seen[id] = true
+	}
+	var left []uuid.UUID
+	for _, id := range indexed {
+		if !seen[id] {
+			left = append(left, id)
+		}
+	}
+	return left
 }
 
 // write indexes owner's messages with ids, [BatchSize] at a time.
