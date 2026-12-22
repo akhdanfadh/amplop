@@ -30,8 +30,17 @@ func SessionSecret(ctx huma.Context) string {
 	return cookie.Value
 }
 
-// SessionCookie builds a host-only cookie for issuing or clearing a session.
+// SessionCookie builds the host-only cookie that gives a browser the
+// session with secret for maxAge seconds.
 func SessionCookie(secret string, maxAge int) http.Cookie {
 	return http.Cookie{Name: sessionCookieName, Value: secret, Path: "/", Secure: true,
 		HttpOnly: true, SameSite: http.SameSiteLaxMode, MaxAge: maxAge}
+}
+
+// ClearedSessionCookie builds the cookie that makes a browser drop its
+// session cookie. A browser holds it to the __Host- prefix too, so without
+// the attributes the prefix asks for (see [SessionCookie]) the session's
+// cookie would stay.
+func ClearedSessionCookie() http.Cookie {
+	return SessionCookie("", -1)
 }

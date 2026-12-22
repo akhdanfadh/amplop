@@ -73,7 +73,7 @@ func withAccess(api huma.API, checker Checker, level access.Level) func(huma.Con
 // unauthenticated one also clears the session cookie.
 func refuse(ctx huma.Context, refusal *Problem) {
 	if refusal.Type == unauthenticatedType {
-		cleared := SessionCookie("", -1)
+		cleared := ClearedSessionCookie()
 		ctx.AppendHeader("Set-Cookie", cleared.String())
 	}
 	writeProblem(humagin.Unwrap(ctx), refusal)

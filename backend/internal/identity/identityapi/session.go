@@ -66,8 +66,18 @@ func accountDeactivatedProblem() *httpapi.Problem {
 	return httpapi.NewProblem(http.StatusForbidden, accountDeactivatedType, "Account deactivated", "This account is deactivated. Ask your administrator.")
 }
 
+// challengeCookie builds the cookie that gives a browser the challenge with
+// secret for maxAge seconds. It has the session cookie's attributes.
 func challengeCookie(secret string, maxAge int) http.Cookie {
 	cookie := httpapi.SessionCookie(secret, maxAge)
+	cookie.Name = challengeCookieName
+	return cookie
+}
+
+// clearedChallengeCookie builds the cookie that makes a browser drop its
+// challenge.
+func clearedChallengeCookie() http.Cookie {
+	cookie := httpapi.ClearedSessionCookie()
 	cookie.Name = challengeCookieName
 	return cookie
 }

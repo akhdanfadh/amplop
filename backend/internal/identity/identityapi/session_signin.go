@@ -75,9 +75,9 @@ func (h sessionHandler) handleCreateSession(ctx context.Context, in *sessionInpu
 
 	switch issued.Step {
 	case session.SignInStepComplete:
-		cookies = []http.Cookie{httpapi.SessionCookie(issued.Secret, maxAge), challengeCookie("", -1)}
+		cookies = []http.Cookie{httpapi.SessionCookie(issued.Secret, maxAge), clearedChallengeCookie()}
 	case session.SignInStepTOTP:
-		cookies = []http.Cookie{challengeCookie(issued.Secret, maxAge), httpapi.SessionCookie("", -1)}
+		cookies = []http.Cookie{challengeCookie(issued.Secret, maxAge), httpapi.ClearedSessionCookie()}
 	default:
 		return nil, errors.New("invalid sign-in result step")
 	}
@@ -169,7 +169,7 @@ func (h sessionHandler) handleCreateSessionWithCode(ctx context.Context, in *cod
 		if errors.Is(err, session.ErrInvalidChallenge) || errors.Is(err, account.ErrDeactivated) {
 			// Discard proof that can't complete, so the browser starts again
 			// with a password.
-			cleared := challengeCookie("", -1)
+			cleared := clearedChallengeCookie()
 			return nil, huma.ErrorWithHeaders(problem, http.Header{"Set-Cookie": {cleared.String()}})
 		}
 		return nil, problem
@@ -179,7 +179,7 @@ func (h sessionHandler) handleCreateSessionWithCode(ctx context.Context, in *cod
 	return &sessionOutput{
 		SetCookie: []http.Cookie{
 			httpapi.SessionCookie(issued.Secret, int(issued.State.ExpiresAt.Sub(h.now())/time.Second)),
-			challengeCookie("", -1),
+			clearedChallengeCookie(),
 		},
 		Body: httpapi.Data(signInResult{Step: session.SignInStepComplete}).Body,
 	}, nil

@@ -138,7 +138,7 @@ func normalizeError(logger *slog.Logger, api huma.API, ctx huma.Context, value a
 	// browser, is cleared like one it refused. Huma sends the headers after
 	// this hook runs.
 	if p.Type == unauthenticatedType {
-		cleared := SessionCookie("", -1)
+		cleared := ClearedSessionCookie()
 		ctx.AppendHeader("Set-Cookie", cleared.String())
 	}
 	if p.timedOut {

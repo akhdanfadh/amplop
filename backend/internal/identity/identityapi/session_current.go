@@ -64,5 +64,5 @@ func (h sessionHandler) handleDeleteCurrentSession(ctx context.Context, _ *struc
 	if err := h.service.SignOut(ctx, current.Session); err != nil {
 		return nil, err
 	}
-	return &signOutOutput{SetCookie: httpapi.SessionCookie("", -1)}, nil
+	return &signOutOutput{SetCookie: httpapi.ClearedSessionCookie()}, nil
 }

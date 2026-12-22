@@ -120,7 +120,7 @@ func (h setupHandler) handleCreateFirstAdmin(ctx context.Context, in *setupInput
 	}
 	maxAge := int(signedIn.ExpiresAt.Sub(h.now()) / time.Second)
 	return &firstAdminOutput{
-		SetCookie: []http.Cookie{httpapi.SessionCookie(signedIn.Secret, maxAge), challengeCookie("", -1)},
+		SetCookie: []http.Cookie{httpapi.SessionCookie(signedIn.Secret, maxAge), clearedChallengeCookie()},
 		Body:      httpapi.Data(firstAdmin{ID: user.ID.Int64(), Email: user.Email}).Body,
 	}, nil
 }

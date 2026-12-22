@@ -21,7 +21,7 @@ import (
 var discard = slog.New(slog.DiscardHandler)
 
 // sessionCookieName is the kit's session cookie's name.
-var sessionCookieName = httpapi.SessionCookie("", 0).Name
+var sessionCookieName = httpapi.ClearedSessionCookie().Name
 
 // newAPI returns the kit with identity's operations, which ask services.
 func newAPI(logger *slog.Logger, services Services) *httpapi.API {
