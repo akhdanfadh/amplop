@@ -25,10 +25,12 @@ var (
 // Provider fetches a message's content from its provider, with an access
 // token for the account. Each method only reads, so a retried call
 // changes nothing. Each returns [ErrGone] when the provider no longer has
-// the message, [ErrTooLarge] when its answer passes amplop's cap, and
+// the message, [ErrTooLarge] when its answer passes amplop's cap,
 // [ErrUnreadable] when it refuses the request for this message or its
-// answer cannot be read. Any other error, e.g. the provider's rate limits
-// or a network failure, may pass by itself.
+// answer cannot be read, and an error wrapping
+// [provider.ErrAccessTokenRefused] when it refuses the token. Any other
+// error, e.g. the provider's rate limits or a network failure, may pass
+// by itself.
 type Provider interface {
 	// Message returns account accountID's message providerID whole, as
 	// [Parse] reads it, keeping the account's fetches, across calls, to

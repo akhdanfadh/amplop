@@ -36,6 +36,7 @@ func TestMessageContentProblem(t *testing.T) {
 		"unreadable":           {messagecontent.ErrUnreadable, http.StatusBadGateway, messageUnreadableType, ""},
 		"too many parts":       {messagecontent.ErrTooManyParts, http.StatusBadGateway, messageUnreadableType, ""},
 		"provider busy":        {provider.ErrBusy, http.StatusServiceUnavailable, mailProviderBusyType, "30"},
+		"access token refused": {provider.ErrAccessTokenRefused, http.StatusServiceUnavailable, mailProviderBusyType, "30"},
 		"token refresh failed": {connectedaccount.ErrRefreshFailed, http.StatusServiceUnavailable, mailProviderBusyType, "30"},
 		"credential changed":   {connectedaccount.ErrCredentialChanged, http.StatusServiceUnavailable, mailProviderBusyType, "30"},
 	} {

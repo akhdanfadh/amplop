@@ -10,7 +10,8 @@ import (
 // returns [ErrNameTaken], [ErrNameReserved], [ErrNameTooLong],
 // [*SeparatorError], or [ErrInvalidParent] for a change the provider
 // refuses, an error wrapping [provider.ErrBusy] when the provider keeps
-// refusing for its limits, and any other error as a failure.
+// refusing for its limits, one wrapping [provider.ErrAccessTokenRefused]
+// when it refuses the token, and any other error as a failure.
 //
 // DESIGN: a provider whose messages sit in one folder each, e.g. IMAP, must
 // refuse deleting a folder that holds mail, so a delete never deletes a

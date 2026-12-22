@@ -67,8 +67,9 @@ func messageContentProblem(err error) error {
 		return httpapi.NewProblem(http.StatusBadGateway, messageUnreadableType, "Message can't be shown", "This message can't be read from its mail provider.")
 	case errors.Is(err, connectedaccount.ErrNeedsReconnect), errors.Is(err, connectedaccount.ErrTokenUnreadable):
 		return httpapi.NewProblem(http.StatusConflict, accountNeedsReconnectType, "Account needs reconnecting", "The message's account no longer opens. Reconnect it to load the message.")
-	case errors.Is(err, provider.ErrBusy), errors.Is(err, connectedaccount.ErrRefreshFailed),
-		errors.Is(err, connectedaccount.ErrCredentialChanged):
+	// The token was refused; the next request takes a new one.
+	case errors.Is(err, provider.ErrBusy), errors.Is(err, provider.ErrAccessTokenRefused),
+		errors.Is(err, connectedaccount.ErrRefreshFailed), errors.Is(err, connectedaccount.ErrCredentialChanged):
 		return huma.ErrorWithHeaders(mailProviderBusyProblem(), http.Header{httpapi.RetryAfterHeader: {httpapi.RetryAfterSeconds(providerBusyRetry)}})
 	default:
 		return err

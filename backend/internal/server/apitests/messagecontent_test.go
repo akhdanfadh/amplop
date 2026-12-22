@@ -574,6 +574,7 @@ func TestMessageContentRefused(t *testing.T) {
 	}{
 		{"gone at Gmail", http.StatusNotFound, http.StatusNotFound, "message-not-found"},
 		{"refused by Gmail", http.StatusBadRequest, http.StatusBadGateway, "message-unreadable"},
+		{"access token refused once", http.StatusUnauthorized, http.StatusServiceUnavailable, "mail-provider-busy"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			held := deployment.Gmail.Hold(t, http.MethodGet, messagesPath+"/m1")

@@ -22,4 +22,9 @@ var (
 	// error at once (README.md, "What holds for every connector"). Trying
 	// later may succeed.
 	ErrBusy = errors.New("provider is rate limiting or unavailable")
+	// ErrAccessTokenRefused means the provider refused the access token a
+	// call carried, e.g. Gmail's 401 once the member removed amplop's
+	// access at Google. What the connector and the caller then do is in
+	// README.md, "What holds for every connector".
+	ErrAccessTokenRefused = errors.New("provider refused the access token")
 )

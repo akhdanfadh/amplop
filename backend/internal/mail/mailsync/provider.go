@@ -9,8 +9,9 @@ import (
 // Provider reads an account's mail at its provider, with an access token
 // for the account. Every method only reads, so a retried call changes
 // nothing. Each returns [provider.ErrBusy] when the provider kept refusing
-// for its rate limits, and an error naming only the provider's status for
-// any other refusal.
+// for its rate limits, [provider.ErrAccessTokenRefused] when it refused
+// the token, and an error naming only the provider's status for any other
+// refusal.
 //
 // DESIGN: A position is the provider's own text, which only its
 // implementation reads, e.g. Gmail's history ID. Synchronization only

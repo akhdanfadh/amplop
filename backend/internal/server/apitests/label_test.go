@@ -222,6 +222,24 @@ func TestLabels(t *testing.T) {
 		labelPlace(t, api, member, "Slow")
 	})
 
+	// An access token Gmail refuses once, with the account as it was, is
+	// answered as a provider that is busy.
+	t.Run("access token refused once", func(t *testing.T) {
+		// The provider lists the labels before it creates one.
+		held := deployment.Gmail.Hold(t, http.MethodGet, labelsPath)
+		request := jsonRequest(t, http.MethodPost, api.URL.JoinPath(labelsAPIPath).String(),
+			`{"accountId":`+strconv.FormatInt(alexAccount, 10)+`,"name":"Refused","parent":null}`)
+
+		answered := sendAway(member, request)
+		held.Answer(t, http.StatusUnauthorized)
+		got := <-answered
+
+		require.NoError(t, got.err)
+		require.Equal(t, http.StatusServiceUnavailable, got.status, string(got.body))
+		problem, _ := problemOf(t, got.body)
+		assert.Equal(t, "/api/v0/problems/mail-provider-busy", problem)
+	})
+
 	// A label made whose list after fails is no label amplop saved, so the
 	// failure is answered; when the change failed too, its refusal is.
 	t.Run("list after fails", func(t *testing.T) {
