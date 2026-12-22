@@ -41,9 +41,9 @@ func TestSharedProblems(t *testing.T) {
 	}
 
 	// The member on a deployment of the case's own, on a copy whose
-	// requests get 50ms, while the test holds every session's row, which
-	// the session check locks: the request's query waits for it until its
-	// time runs out.
+	// requests get 50ms, while the test holds the sessions table, which the
+	// session check reads: the request's query waits for it until its time
+	// runs out.
 	memberWhileSessionsHeld := func(t *testing.T) (*servertest.Deployment, *servertest.Copy, *http.Client) {
 		own := servertest.NewDeployment(t, servertest.Options{})
 		ownAPI := own.StartCopy(t, servertest.CopyOptions{RequestTimeout: 50 * time.Millisecond})
@@ -52,7 +52,7 @@ func TestSharedProblems(t *testing.T) {
 		require.NoError(t, err)
 		// The test's context has ended by the time cleanups run.
 		t.Cleanup(func() { assert.NoError(t, tx.Rollback(context.Background())) })
-		_, err = tx.Exec(t.Context(), "SELECT 1 FROM sessions FOR UPDATE")
+		_, err = tx.Exec(t.Context(), "LOCK TABLE sessions IN ACCESS EXCLUSIVE MODE")
 		require.NoError(t, err)
 		return own, ownAPI, client
 	}
