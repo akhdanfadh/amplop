@@ -16,7 +16,9 @@ import (
 // [ErrMessageNotFound], an access error from
 // [connectedaccount.Service.Token], a [Connector]'s errors,
 // [provider.ErrBusy] when the provider took too long,
-// [ErrTooManyParts], or a store's or storage's error.
+// [provider.ErrOwnStepOutOfTime] when the provider budget ran out in a
+// step of amplop's own, [ErrTooManyParts], or a store's or storage's
+// error.
 func (s *Service) fetchMessage(ctx context.Context, message Message) error {
 	root, texts, err := s.receiveWithin(ctx, message)
 	if err != nil {
@@ -35,7 +37,7 @@ func (s *Service) receiveWithin(ctx context.Context, message Message) (Part, []T
 
 	token, err := s.accounts.Token(budget, message.AccountID)
 	if err != nil {
-		return Part{}, nil, provider.BusyIfSpent(budget, err)
+		return Part{}, nil, err
 	}
 	root, texts, err := s.receive(budget, token, message)
 	return root, texts, provider.BusyIfSpent(budget, s.accounts.AfterRefusal(budget, message.AccountID, err))

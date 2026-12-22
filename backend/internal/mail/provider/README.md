@@ -38,6 +38,11 @@ An error from a connector carries the provider's status or error code, never a t
 
 The provider's own IDs are words the features share: the message and thread IDs that `mailsync` saves are what `conversation`, `label`, `messagecontent` and `outgoingmessage` give back to the provider.
 
+A label change, opening a message and a conversation action or change give the way to the provider's answer a limited time, the provider budget (`WithBudget` in [`budget.go`](budget.go)); fetching one part of a message, e.g. an attachment, takes none ([Accepted gaps](../messagecontent/README.md#accepted-gaps)).
+When it runs out, the step that was running says whose it was.
+`label` and `messagecontent` report a connector's call as [`provider.ErrBusy`](provider.go) (`BusyIfSpent`), and `conversation` takes its connector's error as it is; `connectedaccount.Service.Token` reports its trade at the provider as `connectedaccount.ErrRefreshFailed` and every other step of its own as `provider.ErrOwnStepOutOfTime` (`OwnStepOutOfTimeIfSpent`).
+`mailapi` answers the provider's two as 503 `mail-provider-busy` and amplop's own as 503 `service-busy`; a conversation action or change has one reason for both sides, `failed`.
+
 ## One interface for everything, rejected
 
 One interface in this folder that every feature takes would list in one place what a connector must do.

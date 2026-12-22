@@ -884,16 +884,17 @@ deadline error from a handler, wrapped or not, after the deadline produces a
 the cause as a warning, "request timed out". The request's own log line is a
 warning too, as for every 503; other 5xx lines are errors. A deadline error
 from inside a call while the request still has time stays an unexpected 500. A
-handler that knows such an error as amplop's own time running out answers the
-same 503 with `httpapi.ServiceBusy`, logged the same way. A write may have
-committed before the deadline, so the 503 does not say it was not. A client
-that leaves cancels its request's context; a copy's stop never does, as it
-waits for requests instead. Returning that cancellation logs "client closed
-request" at info level, and the request's line shows status 499, as a client
-leaving is no failure of amplop's; any other error while the client leaves
-stays an unexpected 500. Once a conversation action or change, or a label
-change, turns to the provider, it goes on to its end even if its client leaves,
-within the request's deadline, with `provider.Detached`
+handler that knows such an error as amplop's own time running out, e.g. mail's
+`provider.ErrOwnStepOutOfTime`, answers the same 503 with
+`httpapi.ServiceBusy`, logged the same way. A write may have committed before
+the deadline, so the 503 does not say it was not. A client that leaves cancels
+its request's context; a copy's stop never does, as it waits for requests
+instead. Returning that cancellation logs "client closed request" at info
+level, and the request's line shows status 499, as a client leaving is no
+failure of amplop's; any other error while the client leaves stays an
+unexpected 500. Once a conversation action or change, or a label change, turns
+to the provider, it goes on to its end even if its client leaves, within the
+request's deadline, with `provider.Detached`
 ([detached.go](internal/mail/provider/detached.go)).
 
 Stop a copy with Ctrl+C or SIGTERM. It stops accepting connections,
@@ -2566,7 +2567,7 @@ A token lasts as long as Google's `expires_in` said, usually an hour.
   `ErrDeactivated` for a deactivated member's.
 - When Google's token endpoint fails instead, e.g. in an outage, its
   error wraps `connectedaccount.ErrRefreshFailed`, so a job can tell
-  Google's failure from its own storage's, which `Token` returns as is.
+  Google's failure from its own storage's.
 - It writes only against the token it read, so a reconnect or another
   job's replacement in between wins; it then reads again once, and
   returns `ErrCredentialChanged` if the token changed again. Saving a

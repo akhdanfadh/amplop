@@ -53,7 +53,8 @@ func TestWithBudget(t *testing.T) {
 
 // Only a call the budget itself ended is reported as [ErrBusy], with the
 // call's error kept: one whose caller left, whose caller's time ran out
-// before the call, or that failed by itself comes back as it was.
+// before the call, that failed by itself, or that a step of amplop's own
+// has already named ([ErrOwnStepOutOfTime]) comes back as it was.
 func TestBusyIfSpent(t *testing.T) {
 	// late wraps the error of a call that waits until budget ends.
 	late := func(budget context.Context) error {
@@ -91,6 +92,9 @@ func TestBusyIfSpent(t *testing.T) {
 			return errors.New("refused")
 		}, false},
 		"no failure": {(*testing.T).Context, func(context.Context) error { return nil }, false},
+		"a step of amplop's own": {(*testing.T).Context, func(budget context.Context) error {
+			return fmt.Errorf("%w: %w", ErrOwnStepOutOfTime, late(budget))
+		}, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
@@ -105,6 +109,61 @@ func TestBusyIfSpent(t *testing.T) {
 					return
 				}
 				require.ErrorIs(t, got, ErrBusy)
+				assert.ErrorIs(t, got, err)
+			})
+		})
+	}
+}
+
+// A step the budget itself ended is named [ErrOwnStepOutOfTime], with the
+// step's error kept, and one whose context has no budget, as a job's,
+// comes back as it was. [TestBusyIfSpent] holds what else is not the
+// budget's doing.
+func TestOwnStepOutOfTimeIfSpent(t *testing.T) {
+	// late wraps the error of a step that waits until ctx ends.
+	late := func(ctx context.Context) error {
+		<-ctx.Done()
+		return fmt.Errorf("mark account: %w", ctx.Err())
+	}
+	// budgeted returns caller's context under a budget.
+	budgeted := func(caller func(t *testing.T) context.Context) func(t *testing.T) context.Context {
+		return func(t *testing.T) context.Context {
+			budget, cancel := WithBudget(caller(t))
+			t.Cleanup(cancel)
+			return budget
+		}
+	}
+	for name, c := range map[string]struct {
+		ctx   func(t *testing.T) context.Context
+		named bool
+	}{
+		"too slow, no deadline": {budgeted((*testing.T).Context), true},
+		"too slow, the reserve kept": {budgeted(func(t *testing.T) context.Context {
+			ctx, cancel := context.WithTimeout(t.Context(), budgetReserve+time.Second)
+			t.Cleanup(cancel)
+			return ctx
+		}), true},
+		"no budget on the context": {func(t *testing.T) context.Context {
+			ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+			t.Cleanup(cancel)
+			return ctx
+		}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				// Given a step that waited until its context ended.
+				ctx := c.ctx(t)
+				err := late(ctx)
+
+				// When its error is asked about.
+				got := OwnStepOutOfTimeIfSpent(ctx, err)
+
+				// Then it is named if a budget ended the wait.
+				if !c.named {
+					assert.Equal(t, err, got)
+					return
+				}
+				require.ErrorIs(t, got, ErrOwnStepOutOfTime)
 				assert.ErrorIs(t, got, err)
 			})
 		})

@@ -158,8 +158,7 @@ func TestLabels(t *testing.T) {
 		assert.Equal(t, before, syncReports(t, api, member))
 	})
 
-	// A refusal names its field or what is not found, and changes nothing;
-	// an account that needs reconnecting is refused last.
+	// A refusal names its field or what is not found, and changes nothing.
 	t.Run("refused", func(t *testing.T) {
 		long := uuid.MustParse(labelPlace(t, api, member, strings.Repeat("L", 200)))
 		home := labelPlace(t, api, member, "Home")
@@ -203,8 +202,8 @@ func TestLabels(t *testing.T) {
 		inBlair := `{"accountId":` + strconv.FormatInt(blairAccount, 10) + `,"name":"New","parent":null}`
 
 		// When recording that Google refused the account outlasts the budget,
-		// the wait was amplop's own, and a member is still told the provider
-		// is busy (#40 tracks naming who was slow).
+		// the wait was amplop's own: the member is told that the server is
+		// busy, not the provider, and the log names the step.
 		t.Run("access removal not recorded in time", func(t *testing.T) {
 			// Given blair's access removed at Google, a copy with the times
 			// of "busy", which has kept no access token, and blair's account
@@ -220,11 +219,12 @@ func TestLabels(t *testing.T) {
 			got := <-answered
 			releaseGivenUp(t, deployment, holder)
 
-			// Then the provider is busy.
+			// Then the server is busy, and the log says in which step.
 			require.NoError(t, got.err)
 			require.Equal(t, http.StatusServiceUnavailable, got.status, string(got.body))
 			problem, _ := problemOf(t, got.body)
-			assert.Equal(t, "/api/v0/problems/mail-provider-busy", problem)
+			assert.Equal(t, "/api/v0/problems/service-busy", problem)
+			assert.Contains(t, short.Logs(), `msg="request timed out" err="provider budget ran out in a step of amplop's own: mark connected account needs reconnect: `)
 		})
 
 		// Access the member removed at Google shows as Gmail refusing the
@@ -253,6 +253,45 @@ func TestLabels(t *testing.T) {
 			problem, _ := problemOf(t, raw)
 			assert.Equal(t, "/api/v0/problems/account-needs-reconnect", problem)
 			assert.Equal(t, asked, deployment.Gmail.Requests(http.MethodGet, labelsPath))
+		})
+
+		// The same slow record, met only after a reconnect changed the
+		// credential the request had read: the wait is amplop's own there
+		// too. The test leaves blair's access removed at Google.
+		t.Run("access removal after a reconnect not recorded in time", func(t *testing.T) {
+			// Given a label asked of a copy with the times of "busy", which
+			// has kept no access token, with Google's answer to its refresh
+			// held. While it is held, the member reconnects the account, so
+			// the request finds its credential changed and tries the new
+			// one, and removes amplop's access, so Google refuses that one.
+			// Done before, the request would meet both at its first try.
+			// The account is locked, so amplop can't record the refusal.
+			short := deployment.StartCopy(t, servertest.CopyOptions{RequestTimeout: 4 * time.Second})
+			require.Equal(t, "connected", connectAs(t, deployment, api, member, reconnectPath(blairAccount), "blair@example.com"))
+			deployment.WaitForJobs(t)
+			held := deployment.Gmail.Hold(t, http.MethodPost, tokenPath)
+			answered := sendAway(member, jsonRequest(t, http.MethodPost, short.URL.JoinPath(labelsAPIPath).String(), inBlair))
+			held.Accepted(t)
+			require.Equal(t, "connected", connectAs(t, deployment, api, member, reconnectPath(blairAccount), "blair@example.com"))
+			// The reconnect's own sync would otherwise meet the refusal
+			// first.
+			deployment.WaitForJobs(t)
+			deployment.Gmail.Revoke(t, storedRefreshToken(t, deployment, api, blairAccount))
+			holder := takeLocks(t, deployment, "SELECT 1 FROM connected_accounts WHERE id = $1 FOR UPDATE", blairAccount)
+
+			// When Google answers the first refresh, and the record waits
+			// past the budget.
+			held.Release(t)
+			postgrestest.WaitForLockBy(t, deployment.DB, "amplop api", "the refusal did not wait for the account")
+			got := <-answered
+			releaseGivenUp(t, deployment, holder)
+
+			// Then the server is busy, and the log says in which step.
+			require.NoError(t, got.err)
+			require.Equal(t, http.StatusServiceUnavailable, got.status, string(got.body))
+			problem, _ := problemOf(t, got.body)
+			assert.Equal(t, "/api/v0/problems/service-busy", problem)
+			assert.Contains(t, short.Logs(), `msg="request timed out" err="provider budget ran out in a step of amplop's own: mark connected account needs reconnect: `)
 		})
 	})
 

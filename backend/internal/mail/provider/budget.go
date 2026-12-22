@@ -47,14 +47,39 @@ func WithBudget(ctx context.Context) (context.Context, context.CancelFunc) {
 // BusyIfSpent returns err, from a call made with budget, a context
 // [WithBudget] returned, as wrapping [ErrBusy] when the budget running
 // out caused it. It returns err as it is otherwise, e.g. when the
-// caller's own context ended first.
-//
-// It does not ask which step was running: a step of amplop's own made
-// with budget, e.g. the write that records a refused refresh token, is
-// reported as the provider's too (#40 tracks naming who was slow).
+// caller's own context ended first, or when err wraps
+// [ErrOwnStepOutOfTime]: a step of amplop's own was running then, and has
+// said so. A step of amplop's own that [OwnStepOutOfTimeIfSpent] did not
+// name first is reported as the provider's.
 func BusyIfSpent(budget context.Context, err error) error {
-	if errors.Is(err, context.DeadlineExceeded) && context.Cause(budget) == errBudgetSpent {
+	if spent(budget, err) && !errors.Is(err, ErrOwnStepOutOfTime) {
 		return fmt.Errorf("%w: %w", ErrBusy, err)
 	}
 	return err
+}
+
+// ErrOwnStepOutOfTime means a provider budget ran out while a step of
+// amplop's own was running, e.g. a write that waits for a lock. Trying
+// later may succeed.
+var ErrOwnStepOutOfTime = errors.New("provider budget ran out in a step of amplop's own")
+
+// OwnStepOutOfTimeIfSpent returns err, from a step of amplop's own made
+// with ctx, as wrapping [ErrOwnStepOutOfTime] when a budget [WithBudget]
+// set on ctx ran out and caused it. It returns err as it is otherwise,
+// e.g. with a job's context, which has no budget.
+//
+// DESIGN: it names the step that was running, or that could not start,
+// when the budget ran out, not the one that used most of it: a step of
+// amplop's own cut off right after a provider call that answered just in
+// time is named. Only the step knows whose it is, and no clock is read.
+func OwnStepOutOfTimeIfSpent(ctx context.Context, err error) error {
+	if spent(ctx, err) {
+		return fmt.Errorf("%w: %w", ErrOwnStepOutOfTime, err)
+	}
+	return err
+}
+
+// spent reports whether the budget of ctx running out caused err.
+func spent(ctx context.Context, err error) bool {
+	return errors.Is(err, context.DeadlineExceeded) && context.Cause(ctx) == errBudgetSpent
 }
