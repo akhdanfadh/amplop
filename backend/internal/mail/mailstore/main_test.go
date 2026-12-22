@@ -9,10 +9,13 @@ import (
 	"github.com/jackc/pgerrcode"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"amplop/internal/infra/dbosutil"
 	"amplop/internal/infra/postgres"
 	"amplop/internal/infra/postgres/postgrestest"
+	"amplop/internal/mail/mailjobs"
 	"amplop/internal/util/sensitive"
 )
 
@@ -72,15 +75,28 @@ func migratedConn(t *testing.T) *pgx.Conn {
 	return conn
 }
 
-// setupStorage returns a [DB] on a new migrated database, with no job
-// client, and a connection to the same database for checks. Both close
-// when the test ends.
+// setupStorage returns a [DB] on a new migrated database that saves jobs
+// through the real job client, as the program does, and a connection to
+// the same database for checks. Both close when the test ends.
 func setupStorage(t *testing.T) (*DB, *pgx.Conn) {
 	t.Helper()
 
 	conn := migratedConn(t)
-	pool, err := postgres.Open(t.Context(), databaseSettings(conn.Config().ConnString()), "amplop test")
+	settings := databaseSettings(conn.Config().ConnString())
+	pool, err := postgres.Open(t.Context(), settings, "amplop test")
 	require.NoError(t, err)
 	t.Cleanup(pool.Close)
-	return New(pool, nil), conn
+	kit, err := dbosutil.NewClient(t.Context(), settings, "amplop test", slog.New(slog.DiscardHandler))
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, kit.Close()) })
+	return New(pool, mailjobs.NewClient(kit)), conn
+}
+
+// savedJobs returns how many runs of workflow DBOS holds. DBOS keeps one
+// row per run in this table.
+func savedJobs(t *testing.T, conn *pgx.Conn, workflow string) int {
+	t.Helper()
+	var count int
+	require.NoError(t, conn.QueryRow(t.Context(), "SELECT count(*) FROM dbos.workflow_status WHERE name = $1", workflow).Scan(&count))
+	return count
 }

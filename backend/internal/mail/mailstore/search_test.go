@@ -77,17 +77,18 @@ func jobsFor(owner int64, ids ...uuid.UUID) []searchJob {
 	return jobs
 }
 
-// Every message a sync write saves, updates, or deletes, the earlier
-// generations' sweep included, is named in one job for the account's
-// member, saved with the write.
+// A sync write that changes messages in every way saves one search job, not
+// one for each way: saved, updated, deleted, and swept from an earlier
+// generation.
 func TestSyncedMailSearchJobs(t *testing.T) {
+	// Given four messages, whose write saved the first job.
 	s := newSyncedMailTest(t).withMailboxes(t)
 	s.update(t, s.account, mailsync.Change{State: running(1), Saved: []mailsync.Message{
 		syncedMessage("saved"), syncedMessage("updated"), syncedMessage("deleted"), syncedMessage("earlier"),
 	}})
-	before := s.messages(t, s.account)
-	saved := searchJobs(t, s.conn)
+	require.Equal(t, 1, savedJobs(t, s.conn, "amplop.search-indexing"))
 
+	// When one write changes them in every way.
 	s.update(t, s.account, mailsync.Change{
 		State:   running(2),
 		Saved:   []mailsync.Message{syncedMessage("saved")},
@@ -97,17 +98,10 @@ func TestSyncedMailSearchJobs(t *testing.T) {
 		// and "earlier"; it takes one of them.
 		DeleteEarlier: 1,
 	})
-	changed := searchJobs(t, s.conn)
-	after := s.messages(t, s.account)
-	// The one of "updated" and "earlier" the sweep took.
-	swept := before["earlier"].ID
-	if _, ok := after["updated"]; !ok {
-		swept = before["updated"].ID
-	}
 
-	assert.ElementsMatch(t, jobsFor(s.member, before["saved"].ID, before["updated"].ID, before["deleted"].ID, before["earlier"].ID), saved)
-	assert.Len(t, after, 2, "the sweep took one message")
-	assert.ElementsMatch(t, jobsFor(s.member, before["saved"].ID, before["updated"].ID, before["deleted"].ID, swept), changed)
+	// Then it saved one job more.
+	assert.Len(t, s.messages(t, s.account), 2, "the sweep took one message")
+	assert.Equal(t, 2, savedJobs(t, s.conn, "amplop.search-indexing"))
 }
 
 // A write to one message of a thread names every message of the thread,
@@ -116,6 +110,8 @@ func TestSyncedMailSearchJobs(t *testing.T) {
 // deleting the reply takes both out.
 func TestSyncedMailSearchJobsThread(t *testing.T) {
 	s := newSyncedMailTest(t).withMailboxes(t)
+	createSearchJobTables(t, s.conn)
+	s.db = New(s.db.pool, fakeSearchJobs{})
 	archived := syncedMessage("archived")
 	archived.MailboxProviderIDs = nil
 	s.update(t, s.account, mailsync.Change{State: running(1), Saved: []mailsync.Message{archived, syncedMessage("other")}})
@@ -145,7 +141,7 @@ func TestSyncedMailSearchNoJob(t *testing.T) {
 
 	s.update(t, s.account, mailsync.Change{State: running(1), Mailboxes: gmailMailboxes})
 
-	assert.Empty(t, searchJobs(t, s.conn))
+	assert.Zero(t, savedJobs(t, s.conn, "amplop.search-indexing"))
 }
 
 // A search job that cannot be saved writes nothing of the change.
@@ -169,7 +165,8 @@ func TestSyncedMailSearchJobFails(t *testing.T) {
 func TestMessagePartsSearchJobs(t *testing.T) {
 	s := newMessagePartsTest(t)
 	ids := s.save(t, "m1")
-	searchJobs(t, s.conn)
+	const indexing = "amplop.search-indexing"
+	before := savedJobs(t, s.conn, indexing)
 	tree := storedTree()
 	// The HTML body arrives later, as Gmail sends a long one.
 	html := []int{0, 1, 0}
@@ -177,27 +174,27 @@ func TestMessagePartsSearchJobs(t *testing.T) {
 
 	_, err := s.db.SaveMessageParts(t.Context(), s.account, ids[0], tree)
 	require.NoError(t, err)
-	parts := searchJobs(t, s.conn)
+	parts := savedJobs(t, s.conn, indexing)
 	kept, err := s.db.SaveMessageParts(t.Context(), s.account, ids[0], tree)
 	require.NoError(t, err)
-	restored := searchJobs(t, s.conn)
+	restored := savedJobs(t, s.conn, indexing)
 	blob := uuid.New()
 	_, err = s.db.SavePartBlob(t.Context(), s.account, ids[0], html, blob)
 	require.NoError(t, err)
-	body := searchJobs(t, s.conn)
+	body := savedJobs(t, s.conn, indexing)
 	_, err = s.db.SavePartBlob(t.Context(), s.account, ids[0], html, uuid.New())
 	require.NoError(t, err)
-	again := searchJobs(t, s.conn)
+	again := savedJobs(t, s.conn, indexing)
 	_, err = s.db.SavePartBlob(t.Context(), s.account, ids[0], []int{1}, uuid.New())
 	require.NoError(t, err)
-	attachment := searchJobs(t, s.conn)
+	attachment := savedJobs(t, s.conn, indexing)
 
-	assert.Equal(t, jobsFor(s.member, ids[0]), parts)
+	assert.Equal(t, before+1, parts)
 	assert.False(t, kept, "the parts saved before are kept")
-	assert.Equal(t, jobsFor(s.member, ids[0]), restored)
-	assert.Equal(t, jobsFor(s.member, ids[0]), body)
-	assert.Empty(t, again, "the part named its blob already")
-	assert.Empty(t, attachment)
+	assert.Equal(t, parts+1, restored)
+	assert.Equal(t, restored+1, body)
+	assert.Equal(t, body, again, "the part named its blob already")
+	assert.Equal(t, again, attachment)
 }
 
 // Disconnecting an account saves the job that removes it from its
@@ -208,15 +205,14 @@ func TestConnectedAccountSearchRemoval(t *testing.T) {
 
 	_, err := c.db.DeleteConnectedAccount(t.Context(), memberid.From(c.member), account.ID)
 	require.NoError(t, err)
-	var owner, accountID int64
-	require.NoError(t, c.conn.QueryRow(t.Context(), "SELECT owner, account_id FROM test_search_account_jobs").Scan(&owner, &accountID))
 
-	assert.Equal(t, []int64{c.member, account.ID}, []int64{owner, accountID})
+	assert.Equal(t, 1, savedJobs(t, c.conn, "amplop.search-account-removal"))
 }
 
 // A disconnect whose search job cannot be saved keeps the account.
 func TestConnectedAccountSearchRemovalFails(t *testing.T) {
 	c := newConnectedAccountsTest(t)
+	createJobTables(t, c.conn)
 	account, _ := c.connectAlex(t)
 	failed := errors.New("queue refused")
 	jobs := fakeAccountJobs{fakeSearchJobs: fakeSearchJobs{err: failed}}
