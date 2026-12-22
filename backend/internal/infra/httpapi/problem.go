@@ -34,7 +34,8 @@ type Problem struct {
 	// raw retains private diagnostics for sanitizing and logging, never JSON.
 	raw *huma.ErrorModel
 	// timedOut marks a service-busy problem built from a request that timed
-	// out, whose cause is logged and whose retry is announced.
+	// out, or by [ServiceBusy], whose cause is logged and whose retry is
+	// announced.
 	timedOut bool
 	// clientGone marks a problem built from a request whose client left,
 	// which a client rarely receives and which is logged as no failure of

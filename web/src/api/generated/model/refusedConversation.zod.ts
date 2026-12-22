@@ -8,7 +8,7 @@ import * as zod from 'zod';
 
 export const RefusedConversation = zod.object({
   "id": zod.uuid(),
-  "reason": zod.enum(['not-found', 'needs-reconnect', 'failed']).describe('not-found: the signed-in account has no such conversation, or the provider no longer has it. needs-reconnect: its connected account must be reconnected first. failed: the provider failed, refused, or took too long; trying again may work.')
+  "reason": zod.enum(['not-found', 'needs-reconnect', 'failed']).describe('not-found: the signed-in account has no such conversation, or the provider no longer has it. needs-reconnect: its connected account must be reconnected first. failed: the provider failed, refused, or took too long, or amplop ran out of time in a step of its own; trying again may work.')
 })
 
 export type RefusedConversation = zod.input<typeof RefusedConversation>;

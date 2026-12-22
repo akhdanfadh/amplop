@@ -120,8 +120,9 @@ func errorDetails(errs []error) []*huma.ErrorDetail {
 // normalizeError applies our safety policy before Huma serializes a response.
 // It keeps mapped problems, sanitizes others, and passes success bodies through.
 // An unauthenticated problem also clears the session cookie, a request
-// that timed out answers [serviceBusyProblem] with Retry-After, and one
-// whose client left is logged as such, not as an unexpected error.
+// that timed out, or one [ServiceBusy] answers, gets its cause logged and
+// Retry-After set, and one whose client left is logged as such, not as an
+// unexpected error.
 func normalizeError(logger *slog.Logger, api huma.API, ctx huma.Context, value any, timeout time.Duration) any {
 	p, ok := value.(*Problem)
 	if !ok {

@@ -29,7 +29,7 @@ A job takes a new token when it next runs the step, or in its next run.
 A member's request has no next try, so `messagecontent`, `label` and `conversation` ask [`connectedaccount.Service.AfterRefusal`](../connectedaccount/access.go) once.
 They answer with the account's state, or, when the provider handed out another token, that trying again may work.
 A refusal that is not the answer is not asked about: the list of labels after a change that already failed, and the rest of a conversation change the provider made in part.
-Nor is the list of mailboxes a conversation action may need for its write ([An action's path](../conversation/README.md#an-actions-path)).
+Nor is the list of mailboxes a conversation action may need for its write, nor a thread's refusal once that action's budget is over ([An action's path](../conversation/README.md#an-actions-path)).
 
 A call that goes through `google`'s `retry`, i.e. the sync and content calls, a label's edit and delete, and a conversation's change, waits and tries again when Gmail rate-limits it, and ends in [`provider.ErrBusy`](provider.go) when the tries run out.
 These return the provider's error at once: the call that creates a label (Gmail may have made it before failing; the label list read before it is retried), the send's calls (the send, the sending mailbox's address, and the check after an unanswered send), the connect flow's profile read, and the OAuth calls (the code exchange, a refresh, a revoke).
@@ -37,6 +37,11 @@ These return the provider's error at once: the call that creates a label (Gmail 
 An error from a connector carries the provider's status or error code, never a token or the body of the provider's answer, since errors are logged.
 
 The provider's own IDs are words the features share: the message and thread IDs that `mailsync` saves are what `conversation`, `label`, `messagecontent` and `outgoingmessage` give back to the provider.
+
+A label change, opening a message and a conversation action or change give the way to the provider's answer a limited time, the provider budget (`WithBudget` in [`budget.go`](budget.go)); fetching one part of a message, e.g. an attachment, takes none ([Accepted gaps](../messagecontent/README.md#accepted-gaps)).
+When it runs out, the step that was running says whose it was.
+`label` and `messagecontent` report a connector's call as [`provider.ErrBusy`](provider.go) (`BusyIfSpent`), and `conversation` takes its connector's error as it is; `connectedaccount.Service.Token` reports its trade at the provider as `connectedaccount.ErrRefreshFailed` and every other step of its own as `provider.ErrOwnStepOutOfTime` (`OwnStepOutOfTimeIfSpent`).
+`mailapi` answers the provider's two as 503 `mail-provider-busy` and amplop's own as 503 `service-busy`; a conversation action or change has one reason for both sides, `failed`.
 
 ## One interface for everything, rejected
 

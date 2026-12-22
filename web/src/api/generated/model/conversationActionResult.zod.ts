@@ -52,7 +52,7 @@ export const ConversationActionResult = zod.object({
 })).optional().describe('Every place with its unread count after it, as List Places answers; left out when counting failed.'),
   "refused": zod.array(zod.object({
   "id": zod.uuid(),
-  "reason": zod.enum(['not-found', 'needs-reconnect', 'failed']).describe('not-found: the signed-in account has no such conversation, or the provider no longer has it. needs-reconnect: its connected account must be reconnected first. failed: the provider failed, refused, or took too long; trying again may work.')
+  "reason": zod.enum(['not-found', 'needs-reconnect', 'failed']).describe('not-found: the signed-in account has no such conversation, or the provider no longer has it. needs-reconnect: its connected account must be reconnected first. failed: the provider failed, refused, or took too long, or amplop ran out of time in a step of its own; trying again may work.')
 })).describe('The conversations it left as they were, in the order of ids.'),
   "undo": zod.array(zod.object({
   "add": zod.array(zod.union([zod.enum(['inbox', 'spam', 'trash']),zod.uuid()]).describe('A place a change can add a conversation to or take it out of: a view, inbox, spam, or trash, or the id of one of the member\'s labels from List Places. The other views follow: Sent from what a conversation\'s account sent, All mail from Spam and Trash, Starred from the star.')).max(conversationActionResultUndoItemAddMax).optional().describe('The places to add each conversation\'s messages to: inbox, spam, trash, or one of the member\'s labels in its account, by id.'),

@@ -75,6 +75,10 @@ func labelProblem(err error) error {
 		return httpapi.NewProblem(http.StatusConflict, gmailNotConfiguredType, "Gmail not configured", "Labels can't be changed until an administrator sets up a Google client.")
 	case errors.Is(err, connectedaccount.ErrNeedsReconnect), errors.Is(err, connectedaccount.ErrTokenUnreadable):
 		return httpapi.NewProblem(http.StatusConflict, accountNeedsReconnectType, "Account needs reconnecting", "The label's account no longer opens. Reconnect it to change its labels.")
+	// The provider budget ran out in a step of amplop's own, not in a call to
+	// the provider.
+	case errors.Is(err, provider.ErrOwnStepOutOfTime):
+		return httpapi.ServiceBusy(err)
 	// [provider.ErrAccessTokenRefused] means that a new token was handed
 	// out since ([connectedaccount.Service.AfterRefusal]).
 	case errors.Is(err, provider.ErrBusy), errors.Is(err, provider.ErrAccessTokenRefused),

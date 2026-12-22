@@ -39,6 +39,8 @@ func TestMessageContentProblem(t *testing.T) {
 		"access token refused": {provider.ErrAccessTokenRefused, http.StatusServiceUnavailable, mailProviderBusyType, "30"},
 		"token refresh failed": {connectedaccount.ErrRefreshFailed, http.StatusServiceUnavailable, mailProviderBusyType, "30"},
 		"credential changed":   {connectedaccount.ErrCredentialChanged, http.StatusServiceUnavailable, mailProviderBusyType, "30"},
+		// The kit, not the mapping, sets this one's Retry-After.
+		"amplop out of time": {provider.ErrOwnStepOutOfTime, http.StatusServiceUnavailable, problemType(t, httpapi.ServiceBusy(nil)), ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			got := messageContentProblem(c.err)

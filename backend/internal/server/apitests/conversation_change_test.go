@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -15,6 +16,7 @@ import (
 	"google.golang.org/api/gmail/v1"
 
 	"amplop/internal/infra/postgres/postgrestest"
+	"amplop/internal/mail/provider"
 	"amplop/internal/mail/provider/google/googleemulator"
 	"amplop/internal/server/servertest"
 	"amplop/internal/util/microtime"
@@ -428,7 +430,8 @@ func TestConversationChange(t *testing.T) {
 
 	// An action's first calls stay within the budget too: one that does not
 	// answer refuses the conversation as failed, with time left to answer
-	// the places, which an action out of time leaves out.
+	// the places, which an action out of time leaves out. The log blames no
+	// step of amplop's own for the provider's wait.
 	t.Run("first calls slow", func(t *testing.T) {
 		short := deployment.StartCopy(t, servertest.CopyOptions{RequestTimeout: 4 * time.Second})
 		for _, c := range []struct{ name, method, path string }{
@@ -447,6 +450,40 @@ func TestConversationChange(t *testing.T) {
 				assert.NotNil(t, applied.Places)
 			})
 		}
+		assert.NotContains(t, short.Logs(), provider.ErrOwnStepOutOfTime.Error(), "the log blames amplop for the provider's wait")
+	})
+
+	// A thread whose access token Gmail refuses is not asked about once
+	// another thread of its account has used the budget up: both are
+	// refused as failed, and the log says that the account's state was not
+	// asked, blaming no step of amplop's own.
+	t.Run("refused token while another thread is slow", func(t *testing.T) {
+		// Given an action on two conversations of one account, each one's
+		// call held at Gmail.
+		short := deployment.StartCopy(t, servertest.CopyOptions{RequestTimeout: 4 * time.Second})
+		quick, slow := inbox["Quick"].ID, inbox["Slow"].ID
+		heldSlow := deployment.Gmail.Hold(t, http.MethodPost, "/gmail/v1/users/me/threads/t5/modify")
+		heldQuick := deployment.Gmail.Hold(t, http.MethodPost, "/gmail/v1/users/me/threads/t6/modify")
+		answered := appliedAway(t, short, member, "read", quick, slow)
+
+		// When Gmail refuses the access token of one, and does not answer
+		// the other within the budget.
+		heldQuick.Answer(t, http.StatusUnauthorized)
+		got := <-answered
+		heldSlow.Release(t)
+
+		// Then both are refused as failed, and the log says that the state
+		// was not asked, which it does only after a refusal that came
+		// within the budget, and names no step of amplop's own.
+		applied := appliedOf(t, got)
+		assert.Empty(t, applied.Conversations)
+		require.Len(t, applied.Refused, 2)
+		assert.Equal(t, "failed", applied.Refused[0].Reason)
+		assert.Equal(t, "failed", applied.Refused[1].Reason)
+		assert.Contains(t, short.Logs(),
+			`msg="conversation account state not asked" account_id=`+strconv.FormatInt(accounts[0].ID, 10)+` err="provider budget spent: `,
+			"the skip was not logged, or Gmail's refusal came after the budget: the log then has no \"provider refused the access token\"")
+		assert.NotContains(t, short.Logs(), provider.ErrOwnStepOutOfTime.Error(), "the log blames amplop for Gmail's wait")
 	})
 
 	// Asking for the account's state after a refused access token stays
@@ -611,6 +648,40 @@ func TestConversationChange(t *testing.T) {
 				assert.Equal(t, c.plansUnread, conversationsIn(t, api, member, "inbox")["Plans"].Unread)
 			})
 		}
+	})
+
+	// When recording that Google refused an account outlasts the budget, the
+	// wait was amplop's own: that account's conversation is refused as
+	// failed, the other account's change is kept, and the log names the
+	// step. The test leaves blair's access removed at Google, as "access
+	// removed" below does first.
+	t.Run("access removal not recorded in time", func(t *testing.T) {
+		// Given blair's access removed at Google, a copy with the times of
+		// "budget", which has kept no access token, and blair's account
+		// locked, so amplop can't record the refusal.
+		short := deployment.StartCopy(t, servertest.CopyOptions{RequestTimeout: 4 * time.Second})
+		deployment.Gmail.Revoke(t, storedRefreshToken(t, deployment, api, blairAccount))
+		holder := takeLocks(t, deployment, "SELECT 1 FROM connected_accounts WHERE id = $1 FOR UPDATE", blairAccount)
+		other, blairs := inbox["Other"].ID, inbox["Blair's"].ID
+
+		// When the member marks a conversation of each account as read, and
+		// the record waits past the budget.
+		answered := appliedAway(t, short, member, "read", other, blairs)
+		postgrestest.WaitForLockBy(t, deployment.DB, "amplop api", "the refusal did not wait for the account")
+		got := <-answered
+		releaseGivenUp(t, deployment, holder)
+
+		// Then blair's is refused as failed, the other is changed, and the
+		// log says in which step.
+		applied := appliedOf(t, got)
+		undo(t, api, member, applied)
+		assert.Equal(t, []uuid.UUID{other}, idsOf(applied.Conversations))
+		require.Len(t, applied.Refused, 1)
+		assert.Equal(t, blairs, applied.Refused[0].ID)
+		assert.Equal(t, "failed", applied.Refused[0].Reason)
+		assert.NotNil(t, applied.Places)
+		assert.Contains(t, short.Logs(), `msg="conversation action stopped"`)
+		assert.Contains(t, short.Logs(), "provider budget ran out in a step of amplop's own: mark connected account needs reconnect: ")
 	})
 
 	// Access the member removed at Google shows as Gmail refusing the access

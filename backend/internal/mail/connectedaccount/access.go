@@ -152,9 +152,10 @@ type keptToken struct {
 // when the account is gone, [ErrDeactivated], [ErrNeedsReconnect] when
 // Google refuses the refresh token, now or before, [ErrTokenUnreadable],
 // [ErrCredentialChanged] when the credential changed twice while this call
-// held it, an error wrapping [ErrRefreshFailed] when Google's token
-// endpoint failed, and any other error, e.g. storage's, as a failure that
-// may pass.
+// held it, an error wrapping [provider.ErrOwnStepOutOfTime] when a provider
+// budget on ctx ran out in a step of its own, an error wrapping
+// [ErrRefreshFailed] when Google's token endpoint failed, and any other
+// error, e.g. storage's, as a failure that may pass.
 //
 // DESIGN: a refresh token Google replaces is left alone at Google, not revoked:
 // revoking it would end the grant the replacement belongs to.
@@ -168,7 +169,13 @@ func (s *Service) Token(ctx context.Context, accountID int64) (AccessToken, erro
 	// another job's replacement, is read again once: the new one may work
 	// where the old did not.
 	if errors.Is(err, ErrCredentialChanged) {
-		return s.token(ctx, connector, accountID)
+		token, err = s.token(ctx, connector, accountID)
+	}
+	// Every step but the trade at Google is amplop's own, and a trade that
+	// failed has its name, so here the steps a spent provider budget ended
+	// are told apart.
+	if !errors.Is(err, ErrRefreshFailed) {
+		err = provider.OwnStepOutOfTimeIfSpent(ctx, err)
 	}
 	return token, err
 }

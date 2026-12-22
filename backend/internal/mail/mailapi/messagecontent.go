@@ -67,6 +67,10 @@ func messageContentProblem(err error) error {
 		return httpapi.NewProblem(http.StatusBadGateway, messageUnreadableType, "Message can't be shown", "This message can't be read from its mail provider.")
 	case errors.Is(err, connectedaccount.ErrNeedsReconnect), errors.Is(err, connectedaccount.ErrTokenUnreadable):
 		return httpapi.NewProblem(http.StatusConflict, accountNeedsReconnectType, "Account needs reconnecting", "The message's account no longer opens. Reconnect it to load the message.")
+	// The provider budget ran out in a step of amplop's own, not in a call to
+	// the provider.
+	case errors.Is(err, provider.ErrOwnStepOutOfTime):
+		return httpapi.ServiceBusy(err)
 	// [provider.ErrAccessTokenRefused] means that a new token was handed
 	// out since ([connectedaccount.Service.AfterRefusal]).
 	case errors.Is(err, provider.ErrBusy), errors.Is(err, provider.ErrAccessTokenRefused),

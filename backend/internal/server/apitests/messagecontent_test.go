@@ -711,8 +711,8 @@ func TestMessageContentRefused(t *testing.T) {
 	})
 
 	// When recording that Google refused the account outlasts the budget,
-	// the wait was amplop's own, and a member is still told the provider
-	// is busy (#40 tracks naming who was slow).
+	// the wait was amplop's own: the member is told that the server is
+	// busy, not the provider, and the log names the step.
 	t.Run("access removal not recorded in time", func(t *testing.T) {
 		// Given the access removed at Google, a copy with the times of
 		// "busy", which has kept no access token, and the account locked,
@@ -728,11 +728,12 @@ func TestMessageContentRefused(t *testing.T) {
 		got := <-answered
 		releaseGivenUp(t, deployment, holder)
 
-		// Then the provider is busy.
+		// Then the server is busy, and the log says in which step.
 		require.NoError(t, got.err)
 		require.Equal(t, http.StatusServiceUnavailable, got.status, string(got.body))
 		problem, _ := problemOf(t, got.body)
-		assert.Equal(t, "/api/v0/problems/mail-provider-busy", problem)
+		assert.Equal(t, "/api/v0/problems/service-busy", problem)
+		assert.Contains(t, short.Logs(), `msg="request timed out" err="provider budget ran out in a step of amplop's own: mark connected account needs reconnect: `)
 		assert.Zero(t, partRows(t, deployment, id))
 	})
 

@@ -14,7 +14,8 @@ import (
 
 // sharedProblem is a problem an operation answers from outside its own
 // handler: a middleware's refusal, Huma's while it reads the request, or
-// the one [configureErrors] makes of a handler's unexpected error.
+// the one [configureErrors] makes of a handler's unexpected error. A
+// handler may return one too, e.g. [Unauthenticated] or [ServiceBusy].
 type sharedProblem struct {
 	problem *Problem
 	// listed reports whether a request to op can be answered with the

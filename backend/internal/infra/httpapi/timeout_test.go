@@ -149,6 +149,59 @@ func TestTimeoutServiceBusy(t *testing.T) {
 	assert.True(t, requested, "no request line logged")
 }
 
+// A handler that gives up with [ServiceBusy] while the request still has
+// time answers as a request that timed out does: 503 with a Retry-After of
+// the request's time, and the cause logged as a warning, not as an
+// unexpected error.
+func TestServiceBusy(t *testing.T) {
+	// Given an operation whose own step ran out of time at once. The
+	// request's time is over a second, so the header shows it, not the
+	// 1-second minimum.
+	a, out := timeoutAPI(t, 1100*time.Millisecond, func(context.Context) error {
+		return ServiceBusy(fmt.Errorf("mark account: %w", context.DeadlineExceeded))
+	})
+
+	// When a client requests it.
+	response := getWait(t.Context(), a)
+
+	// Then it is told that the service is busy, and the cause is only in
+	// the log.
+	require.Equal(t, http.StatusServiceUnavailable, response.Code)
+	body := decodeJSON(t, response.Body.Bytes())
+	assert.Equal(t, serviceBusyType, body["type"])
+	assert.Equal(t, "2", response.Header().Get(RetryAfterHeader))
+	assert.NotContains(t, response.Body.String(), "mark account", "body leaks the cause")
+
+	var warned bool
+	for _, line := range logLines(t, out) {
+		assert.NotEqual(t, "unexpected error", line["msg"])
+		if line["msg"] == "request timed out" {
+			warned = true
+			assert.Equal(t, "WARN", line["level"])
+			assert.Contains(t, line["err"], "mark account")
+			assert.Equal(t, response.Header().Get(requestIDHeader), line["request_id"])
+		}
+	}
+	assert.True(t, warned, "no warning logged")
+}
+
+// A [ServiceBusy] given no cause logs the problem's own sentence, rather
+// than an empty cause.
+func TestServiceBusyNoCause(t *testing.T) {
+	// Given an operation that gives up without saying why.
+	a, out := timeoutAPI(t, time.Minute, func(context.Context) error { return ServiceBusy(nil) })
+
+	// When a client requests it.
+	response := getWait(t.Context(), a)
+
+	// Then the warning says what the client was told.
+	require.Equal(t, http.StatusServiceUnavailable, response.Code)
+	lines := logLines(t, out)
+	require.NotEmpty(t, lines)
+	assert.Equal(t, "request timed out", lines[0]["msg"])
+	assert.Equal(t, decodeJSON(t, response.Body.Bytes())["detail"], lines[0]["err"])
+}
+
 // A deadline error from inside a call, while the request still has time,
 // stays an unexpected 500.
 func TestTimeoutOtherDeadline(t *testing.T) {

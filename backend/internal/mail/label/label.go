@@ -108,9 +108,10 @@ func ValidateName(name string) error {
 // it as the provider lists it after, e.g. with its name's white space
 // collapsed. It returns [provider.ErrNotConfigured] when Gmail is
 // not offered, the errors of [ValidateName] and [Connector],
-// [connectedaccount.ErrNotFound] when userID has no account accountID, and
+// [connectedaccount.ErrNotFound] when userID has no account accountID,
 // those of [connectedaccount.Service.Token] for an account the provider
-// can't be reached for.
+// can't be reached for, and [provider.ErrOwnStepOutOfTime] when the
+// provider budget ran out in a step of amplop's own.
 func (s *Service) Create(ctx context.Context, userID memberid.ID, accountID int64, name string, parent uuid.UUID) (Label, error) {
 	// Asked first, so without a Google client every request is refused
 	// alike, whatever it names.
@@ -278,7 +279,7 @@ func (s *Service) write(ctx context.Context, userID memberid.ID, accountID int64
 	// here, changing nothing.
 	token, err := s.accounts.Token(budget, accountID)
 	if err != nil {
-		return nil, provider.BusyIfSpent(budget, err)
+		return nil, err
 	}
 
 	// 2. Change the mailboxes at the provider.
