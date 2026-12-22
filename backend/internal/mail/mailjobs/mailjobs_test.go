@@ -95,10 +95,10 @@ func TestSavedShapes(t *testing.T) {
 	assert.Equal(t, "amplop.outgoing-message/bfd62c98-8013-4f82-b058-bb9a15f96d6d", outgoingMessageWorkflowID(id))
 	assert.JSONEq(t, `{"MessageID":"bfd62c98-8013-4f82-b058-bb9a15f96d6d"}`, encoded(OutgoingMessageInput{MessageID: id}))
 
-	// The account removal. A resumed run reads the outcome back to pick its
-	// log level, by this one value. Its input holds an ID and nothing else:
-	// no token, no address.
-	assert.Equal(t, "amplop.account-removal", accountRemovalWorkflow)
+	// The account removal, but for its workflow's name, which
+	// TestAccountRemovalOlderBuild reads back. A resumed run reads the
+	// outcome back to pick its log level, by this one value. The input holds
+	// an ID and nothing else: no token, no address.
 	assert.Equal(t, []string{"revoke token", "discard token"}, []string{revokeTokenStep, discardTokenStep})
 	assert.JSONEq(t, `{"RemovalID":5}`, encoded(AccountRemovalInput{RemovalID: 5}))
 	assert.JSONEq(t, `"unreadable"`, encoded(connectedaccount.RevokeUnreadable))

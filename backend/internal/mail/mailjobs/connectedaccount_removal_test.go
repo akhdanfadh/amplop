@@ -2,6 +2,7 @@ package mailjobs
 
 import (
 	"encoding/base64"
+	"slices"
 	"testing"
 	"time"
 
@@ -92,4 +93,36 @@ func TestClientRemovalRollback(t *testing.T) {
 	assert.Equal(t, account, listed[0].Account)
 	assert.Empty(t, accountRemovalWorkflows(t, conn))
 	assert.Zero(t, runs(t, conn, searchAccountRemovalWorkflow))
+}
+
+// A removal an older build queued runs on this one, which reads back its
+// input: it revokes the token and keeps nothing of it
+// (https://docs.dbos.dev/golang/tutorials/upgrading-workflows). A removal
+// that is not run leaves the sealed token for good, since no schedule
+// starts another.
+func TestAccountRemovalOlderBuild(t *testing.T) {
+	// Given a disconnected account whose removal an older build queued.
+	s := newSendStack(t)
+	_, err := s.services.Accounts.Disconnect(t.Context(), memberid.From(s.member), s.account)
+	require.NoError(t, err)
+	var removal int64
+	require.NoError(t, s.conn.QueryRow(t.Context(), "SELECT id FROM account_removals").Scan(&removal))
+	deleteOwnRun(t, databaseSettings(s.url), accountRemovalWorkflow)
+	leaveOlderRun(t, databaseSettings(s.url), olderRun{
+		Queue: "amplop.google", Workflow: "amplop.account-removal",
+		Input: map[string]any{"RemovalID": removal},
+	})
+
+	// When this build's worker runs it.
+	s.worker(t, DefaultWaits())
+	require.Eventually(t, func() bool {
+		return slices.Equal(accountRemovalWorkflows(t, s.conn), []string{"SUCCESS"})
+	}, wait, 20*time.Millisecond, "the removal did not end")
+
+	// Then Google was asked to revoke the token once, and the removal is
+	// gone.
+	assert.Equal(t, 1, s.gmail.called("revoke"))
+	var left int
+	require.NoError(t, s.conn.QueryRow(t.Context(), "SELECT count(*) FROM account_removals").Scan(&left))
+	assert.Zero(t, left)
 }

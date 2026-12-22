@@ -40,10 +40,11 @@ func TestSendRetryPolicy(t *testing.T) {
 	assert.Equal(t, 15*time.Minute, DefaultWaits().GiveUpDelay)
 }
 
-// scriptedGoogle stands in for Google, at the edge outgoing messages reach
-// it by: its token endpoint, which hands out one access token, and Gmail's
-// mailbox read, send, and check, which answer as the test sets. It counts
-// each Gmail call.
+// scriptedGoogle stands in for Google, at the edge outgoing messages and
+// account removals reach it by: its token endpoint, which hands out one
+// access token, its revocation, which succeeds, and Gmail's mailbox read,
+// send, and check, which answer as the test sets. It counts each revocation
+// and each Gmail call.
 type scriptedGoogle struct {
 	// mailboxErr, sendErr, and findErr, when set, are what every
 	// Mailbox, Send, or FindSent call returns.
@@ -102,7 +103,10 @@ func (*scriptedGoogle) Refresh(context.Context, sensitive.Text) (connectedaccoun
 	return connectedaccount.Renewal{AccessToken: connectedaccount.NewAccessToken("access-1"), Expiry: microtime.Now().Add(time.Hour)}, nil
 }
 
-func (*scriptedGoogle) Revoke(context.Context, sensitive.Text) error { return nil }
+func (g *scriptedGoogle) Revoke(context.Context, sensitive.Text) error {
+	g.count("revoke")
+	return nil
+}
 
 func (g *scriptedGoogle) Mailbox(context.Context, connectedaccount.AccessToken) (outgoingmessage.Mailbox, error) {
 	g.count("mailbox")
