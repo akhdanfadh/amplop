@@ -912,16 +912,18 @@ the two, not both. It then closes its DBOS client and its pool, and last
 lets go of its [name's lock](#which-worker-resumes-what), within
 `releaseTimeout` (`internal/infra/postgres/heldlocks.go`). A request
 still running after the drain keeps the pool open until its deadline
-(`requestTimeout`, `internal/infra/httpapi/timeout.go`), and two kinds of
-work keep their connection past it: a search, which runs up to
+(`requestTimeout`, `internal/infra/httpapi/timeout.go`), and some work
+keeps its connection past it: a search, which runs up to
 `searchRunMargin` (`internal/mail/mailapi/search.go`) past its request,
-and the release of a TOTP attempt, which outlives a cancelled request
-for up to its own `releaseTimeout` (`internal/identity/totp/throttle.go`).
-So a stop can take as long as the deadline, plus the longer of those two
-overruns, plus the lock's release; Air and Compose wait for that before
-they kill (`kill_delay` in `backend/.air.toml`, `stop_grace_period` in
-`deploy/compose.yaml`). When DBOS's shutdown leaves work running, the
-copy keeps the client, the pool, and the lock until the process exits.
+and the removal of a TOTP or a sign-in attempt, which outlives a cancelled
+request for up to its own `releaseTimeout`
+(`internal/identity/totp/throttle.go`,
+`internal/identity/session/throttle.go`). So a stop can take as long as
+the deadline, plus the longest of these overruns, plus the lock's release;
+Air and Compose wait for that before they kill (`kill_delay` in
+`backend/.air.toml`, `stop_grace_period` in `deploy/compose.yaml`). When
+DBOS's shutdown leaves work running, the copy keeps the client, the pool,
+and the lock until the process exits.
 The password
 reset link and the password changed notice are [background
 jobs](#background-work) saved with their request, so stopping loses
@@ -1439,8 +1441,7 @@ Throttling uses PostgreSQL across API instances. Within 15 minutes, at most
 5 failed sign-ins are allowed for one normalized email and client, and 50
 failures for one client across all emails. A client is an IPv4 address or
 an IPv6 /64 (`clientprefix`), as in every limit. Setup attempts share the
-client limit. A pending attempt counts until a successful verification
-removes it, so parallel password checks cannot bypass the limits. A blocked
+client limit. A blocked
 attempt returns HTTP 429 with `Retry-After`: the seconds until one more
 attempt fits, rounded up. These limits are constants too.
 

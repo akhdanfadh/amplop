@@ -10,7 +10,12 @@ import (
 	"amplop/internal/util/clientprefix"
 )
 
-const attemptWindow = 15 * time.Minute
+const (
+	attemptWindow = 15 * time.Minute
+
+	// releaseTimeout bounds removing an attempt that is no failure.
+	releaseTimeout = 5 * time.Second
+)
 
 var (
 	// pairLimit counts one email from one client.
@@ -85,4 +90,28 @@ func (s *Service) reserveAttempt(ctx context.Context, email *string, addr netip.
 		}
 		return nil
 	})
+}
+
+// releaseAttempt removes the attempt with id when its request ended before
+// any password was checked, so only guesses count. It logs a failure
+// instead of returning it.
+//
+// DESIGN: the request already failed with its own error, which is the one
+// to report. An attempt that cannot be removed counts until it leaves the
+// window, as a wrong password would.
+func (s *Service) releaseAttempt(ctx context.Context, id int64) {
+	ctx, cancel := releaseContext(ctx)
+	defer cancel()
+	if err := s.storage.DeleteAttempt(ctx, id); err != nil {
+		s.logger.WarnContext(ctx, "sign-in attempt not released", "attempt_id", id, "error", err)
+	}
+}
+
+// releaseContext returns a context to remove an attempt with. It keeps
+// the values of ctx, a request's, but not its end, so it is open even when
+// the client has gone. It ends [releaseTimeout] from now, so a stuck
+// database does not hold the request open, or when the function returned
+// with it is called.
+func releaseContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(ctx), releaseTimeout)
 }

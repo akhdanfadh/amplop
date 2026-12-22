@@ -190,7 +190,7 @@ func (s scriptedSessions) DeleteSession(context.Context, [sha256.Size]byte) erro
 // signedInAs returns a session service with one live session of the
 // account state names.
 func signedInAs(state session.IdentityState) *session.Service {
-	return session.New(scriptedSessions{state: state}, nil, nil, nil, nil, microtime.Now)
+	return session.New(scriptedSessions{state: state}, nil, nil, nil, nil, microtime.Now, discard)
 }
 
 // memberState is the account [memberSessions] signs in.

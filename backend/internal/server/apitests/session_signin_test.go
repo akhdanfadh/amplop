@@ -2,6 +2,7 @@ package apitests
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"net/http"
@@ -1037,23 +1038,143 @@ func TestSessionSignInInvalidEmail(t *testing.T) {
 	assert.Zero(t, countRows(t, deployment, "sign_in_attempts"), "a refused email reserves no attempt")
 }
 
-// A stored password hash that cannot be read fails the sign-in as a server
-// error, not as a wrong password.
-func TestSessionSignInDamagedHash(t *testing.T) {
+// Hashes of [servertest.MemberPassword] and [servertest.AdminPassword] at
+// costs passwordhash accepts and amplop never saves: ten passes over 64
+// MiB, about seventeen times its own work and half of what all hashes at
+// once may hold, and the least Argon2 allows.
+const (
+	slowMemberHash = "$argon2id$v=19$m=65536,t=10,p=1$YSBzbG93IGhhc2ggc2FsdA$0cuelaz+O9m85w3rNnkc7U0tm09zGHiwPTqwrAhTji8"
+	fastAdminHash  = "$argon2id$v=19$m=8,t=1,p=1$YSBmYXN0IGhhc2ggc2FsdA$2Odl/tDpA4nJOxRfDFFqLSeP2MhTs8APFlX7XkIfUkc"
+)
+
+// Waits for a sign-in whose client left, which only the log shows the end
+// of; the bound only decides how long a failing test takes to say so.
+const (
+	signInWait = time.Minute
+	signInPoll = 5 * time.Millisecond
+)
+
+// Only a wrong password counts as a failed sign-in. One that amplop could
+// not check, or whose password was right, gives its attempt back however
+// the request ended, so a fault on amplop's side locks no one out.
+func TestSessionSignInUnchecked(t *testing.T) {
 	t.Parallel()
-	deployment := servertest.NewDeployment(t, servertest.Options{})
-	api := deployment.StartCopy(t, servertest.CopyOptions{})
-	_, err := deployment.DB.Exec(t.Context(), "UPDATE users SET password_hash = 'damaged' WHERE email = $1", servertest.MemberEmail)
-	require.NoError(t, err)
+	const damageHash = "UPDATE users SET password_hash = 'damaged' WHERE email = $1"
 
-	request := servertest.ExpectStatus(signInRequest(t, api, servertest.MemberEmail, servertest.MemberPassword), http.StatusInternalServerError)
+	t.Run("a saved password that cannot be read", func(t *testing.T) {
+		t.Parallel()
+		// Given a member whose damaged hash failed more sign-ins than one
+		// email may fail from one client, and was then repaired.
+		deployment := servertest.NewDeployment(t, servertest.Options{})
+		api := deployment.StartCopy(t, servertest.CopyOptions{})
+		client := servertest.NewClient(t)
+		var hash string
+		require.NoError(t, deployment.DB.QueryRow(t.Context(), "SELECT password_hash FROM users WHERE email = $1", servertest.MemberEmail).Scan(&hash))
+		_, err := deployment.DB.Exec(t.Context(), damageHash, servertest.MemberEmail)
+		require.NoError(t, err)
+		for range pairFailures + 1 {
+			request := servertest.ExpectStatus(signInRequest(t, api, servertest.MemberEmail, servertest.MemberPassword), http.StatusInternalServerError)
+			status, body := sendRequest(t, client, request)
+			require.Equal(t, http.StatusInternalServerError, status, "a server error, not a wrong password; body: %s", body)
+			typ, _ := problemOf(t, body)
+			require.Equal(t, "/api/v0/problems/internal-error", typ)
+		}
+		_, err = deployment.DB.Exec(t.Context(), "UPDATE users SET password_hash = $1 WHERE email = $2", hash, servertest.MemberEmail)
+		require.NoError(t, err)
 
-	status, body := sendRequest(t, deployment.Client, request)
+		// When they sign in.
+		status, body := postSignIn(t, api, client, servertest.MemberEmail, servertest.MemberPassword)
 
-	require.Equal(t, http.StatusInternalServerError, status, "body: %s", body)
-	var problem struct{ Type string }
-	require.NoError(t, json.Unmarshal(body, &problem))
-	assert.Equal(t, "/api/v0/problems/internal-error", problem.Type)
+		// Then nothing counted against them.
+		assert.Equal(t, http.StatusCreated, status, "body: %s", body)
+		assert.Zero(t, countRows(t, deployment, "sign_in_attempts"))
+	})
+
+	t.Run("a request that ended before the check", func(t *testing.T) {
+		t.Parallel()
+		// Given a sign-in that waits to read the accounts, which it does once
+		// its attempt is reserved.
+		deployment := servertest.NewDeployment(t, servertest.Options{})
+		api := deployment.StartCopy(t, servertest.CopyOptions{})
+		takeLocks(t, deployment, "LOCK TABLE users IN ACCESS EXCLUSIVE MODE")
+		request, leave := context.WithCancel(t.Context())
+		defer leave()
+		var got awayAnswer
+		sent := postgrestest.Blocked(t, deployment.DB,
+			sendInto(&got, servertest.NewClient(t), signInRequest(t, api, servertest.MemberEmail, servertest.MemberPassword).WithContext(request)),
+			"the sign-in did not wait for the accounts")
+		require.Equal(t, 1, countRows(t, deployment, "sign_in_attempts"))
+
+		// When its client leaves.
+		leave()
+		require.ErrorIs(t, postgrestest.Receive(t, sent, "the client did not leave"), context.Canceled)
+
+		// Then the attempt is given back though the request has ended.
+		waitForSignIns(t, api, 1)
+		assert.Zero(t, countRows(t, deployment, "sign_in_attempts"))
+	})
+
+	t.Run("a right password whose client left meanwhile", func(t *testing.T) {
+		t.Parallel()
+		// Given a member whose saved hash takes long to check, a sign-in that
+		// waits to read it, and an administrator whose hash takes no time.
+		deployment := servertest.NewDeployment(t, servertest.Options{})
+		api := deployment.StartCopy(t, servertest.CopyOptions{})
+		_, err := deployment.DB.Exec(t.Context(), "UPDATE users SET password_hash = CASE role WHEN 'admin' THEN $1 ELSE $2 END", fastAdminHash, slowMemberHash)
+		require.NoError(t, err)
+		holder := takeLocks(t, deployment, "LOCK TABLE users IN ACCESS EXCLUSIVE MODE")
+		request, leave := context.WithCancel(t.Context())
+		defer leave()
+		var got awayAnswer
+		sent := postgrestest.Blocked(t, deployment.DB,
+			sendInto(&got, servertest.NewClient(t), signInRequest(t, api, servertest.MemberEmail, servertest.MemberPassword).WithContext(request)),
+			"the sign-in did not wait for the accounts")
+
+		// When it reads the hash, and the client leaves during the check.
+		// Checks take their memory in the order they ask for it, so once the
+		// administrator's sign-in, sent later, has ended, this one's check has
+		// begun.
+		require.NoError(t, holder.Rollback(t.Context()))
+		status, body := postSignIn(t, api, servertest.NewClient(t), servertest.AdminEmail, servertest.AdminPassword)
+		require.Equal(t, http.StatusCreated, status, "body: %s", body)
+		leave()
+		// Its answer is lost, unless the check ended first. That happens on a
+		// single processor, which the check keeps busy, and shows nothing.
+		if err := postgrestest.Receive(t, sent, "the client did not leave"); err != nil {
+			require.ErrorIs(t, err, context.Canceled)
+		}
+
+		// Then the attempt is gone once the server is done with both
+		// sign-ins: the password was right.
+		waitForSignIns(t, api, 2)
+		assert.Zero(t, countRows(t, deployment, "sign_in_attempts"))
+	})
+
+	t.Run("an attempt that cannot be given back", func(t *testing.T) {
+		t.Parallel()
+		// Given a member whose hash is damaged, and a database that deletes
+		// no attempt.
+		deployment := servertest.NewDeployment(t, servertest.Options{})
+		api := deployment.StartCopy(t, servertest.CopyOptions{})
+		_, err := deployment.DB.Exec(t.Context(), damageHash, servertest.MemberEmail)
+		require.NoError(t, err)
+		_, err = deployment.DB.Exec(t.Context(), `
+			CREATE FUNCTION refuse_write() RETURNS trigger LANGUAGE plpgsql AS
+			$$ BEGIN RAISE EXCEPTION 'write refused'; END $$;
+			CREATE TRIGGER refuse_write BEFORE DELETE ON sign_in_attempts FOR EACH ROW EXECUTE FUNCTION refuse_write();`)
+		require.NoError(t, err)
+
+		// When they sign in.
+		request := servertest.ExpectStatus(signInRequest(t, api, servertest.MemberEmail, servertest.MemberPassword), http.StatusInternalServerError)
+		status, body := sendRequest(t, servertest.NewClient(t), request)
+
+		// Then the first fault is the one reported, the other is a warning,
+		// and the attempt counts until it leaves the window.
+		require.Equal(t, http.StatusInternalServerError, status, "body: %s", body)
+		assert.Contains(t, deployment.Logs(), `level=WARN msg="sign-in attempt not released"`)
+		assert.Contains(t, deployment.Logs(), `err="invalid password hash"`)
+		assert.Equal(t, 1, countRows(t, deployment, "sign_in_attempts"))
+	})
 }
 
 // A database that fails the account's read fails the sign-in as a server
@@ -1070,6 +1191,15 @@ func TestSessionSignInDatabaseError(t *testing.T) {
 	status, body := sendRequest(t, deployment.Client, request)
 
 	require.Equal(t, http.StatusInternalServerError, status, "body: %s", body)
+}
+
+// waitForSignIns waits until api is done with n sign-ins, each of which
+// logs its request once it has ended.
+func waitForSignIns(t *testing.T, api *servertest.Copy, n int) {
+	t.Helper()
+	require.Eventually(t, func() bool {
+		return strings.Count(api.Logs(), "msg=request method=POST path=/api/v0/sessions ") == n
+	}, signInWait, signInPoll, "the sign-in did not end")
 }
 
 // postSignIn sends email and password to api's sign-in with client, as the

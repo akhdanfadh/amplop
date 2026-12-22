@@ -4,6 +4,7 @@ package session
 import (
 	"crypto/sha256"
 	"errors"
+	"log/slog"
 	"time"
 	"uuid"
 
@@ -41,15 +42,17 @@ type Service struct {
 	codeThrottle *totp.Throttle
 	keys         *encryption.Keyring
 	now          func() time.Time
+	logger       *slog.Logger
 }
 
 // New returns a [Service] that keeps sessions, sign-in challenges and
 // sign-in attempts in storage, checks passwords with accounts and sign-in
 // codes with verifier, counts code attempts with codeThrottle, opens a
-// factor's secret with keys, and dates what it saves by now.
+// factor's secret with keys, dates what it saves by now, and logs to
+// logger an attempt it could not give back.
 func New(storage Storage, accounts *account.Service, verifier *totp.Verifier, codeThrottle *totp.Throttle,
-	keys *encryption.Keyring, now func() time.Time) *Service {
-	return &Service{storage: storage, accounts: accounts, verifier: verifier, codeThrottle: codeThrottle, keys: keys, now: now}
+	keys *encryption.Keyring, now func() time.Time, logger *slog.Logger) *Service {
+	return &Service{storage: storage, accounts: accounts, verifier: verifier, codeThrottle: codeThrottle, keys: keys, now: now, logger: logger}
 }
 
 // State is the session data saved by storage, without the cookie secret.

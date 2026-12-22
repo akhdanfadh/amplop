@@ -75,7 +75,7 @@ func newConfirmation(t *testing.T) *confirmationFixture {
 	insertSession(t, db.pool, user.ID, state)
 	insertSession(t, db.pool, user.ID, other)
 	insertSession(t, db.pool, memberid.From(otherUser), foreign)
-	sessions := session.New(db, account.New(db), nil, nil, nil, clock)
+	sessions := session.New(db, account.New(db), nil, nil, nil, clock, discard)
 	current, err := sessions.Current(t.Context(), sensitive.NewText(cookie))
 	require.NoError(t, err)
 	throttle := totp.NewThrottle(db, clock, slog.New(slog.DiscardHandler))

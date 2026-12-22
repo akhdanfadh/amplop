@@ -68,7 +68,7 @@ func New(pool *pgxpool.Pool, client *dbosutil.Client, keys *encryption.Keyring, 
 
 	// One limit on codes, whichever feature checks one.
 	codeThrottle := totp.NewThrottle(db, now, logger)
-	sessions := session.New(db, account.New(db), totp.NewVerifier(now), codeThrottle, keys, now)
+	sessions := session.New(db, account.New(db), totp.NewVerifier(now), codeThrottle, keys, now, logger)
 	systemMail := systememail.New(db, keys, sender, now, logger)
 	jobSystemMail := systememail.New(db, keys, sender.WithTimeout(backgroundSendTimeout), now, logger)
 	setups := setup.New(db, sessions, setupToken, now)
