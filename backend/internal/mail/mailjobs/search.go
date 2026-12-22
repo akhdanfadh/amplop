@@ -237,7 +237,9 @@ func runSearchRebuild(ctx dbos.Context, rebuild searchRebuild, retries dbosutil.
 	for n, handle := range handles {
 		rebuilt, err := handle.GetResult()
 		if ctx.Err() != nil {
-			// Stopping: the run stays pending and resumes its wait.
+			// Stopping: DBOS keeps the run pending whatever it returns, and it
+			// resumes its wait later. Going on would log the members it still
+			// waits for as failed.
 			return SearchRebuildOutput{}, ctx.Err()
 		}
 		if err != nil {

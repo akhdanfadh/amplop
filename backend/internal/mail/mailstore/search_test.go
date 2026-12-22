@@ -400,3 +400,50 @@ func TestSearchReads(t *testing.T) {
 	assert.False(t, spamFound.Conversation.InInbox)
 	assert.False(t, spamFound.Conversation.InAllMail)
 }
+
+// A stored address list that is none fails the read, rather than give a
+// message without its senders or recipients.
+func TestSearchReadsBadAddresses(t *testing.T) {
+	for _, column := range []string{"from_addresses", "to_addresses", "cc_addresses"} {
+		t.Run(column, func(t *testing.T) {
+			// Given a message whose list holds a number.
+			s := newMessagePartsTest(t)
+			ids := s.save(t, "m1")
+			_, err := s.conn.Exec(t.Context(), "UPDATE messages SET "+column+" = '[1]' WHERE id = $1", ids[0])
+			require.NoError(t, err)
+
+			// When it is read to index, and as a search's result, which shows
+			// its senders.
+			_, sourceErr := s.db.IndexSources(t.Context(), s.member, ids)
+			_, foundErr := s.db.FoundMessages(t.Context(), s.member, ids)
+
+			// Then each read that needs the list fails.
+			require.ErrorContains(t, sourceErr, "decode addresses")
+			if column == "from_addresses" {
+				require.ErrorContains(t, foundErr, "decode addresses")
+				return
+			}
+			require.NoError(t, foundErr)
+		})
+	}
+}
+
+// A sync write whose search job cannot name the account's member saves
+// nothing.
+func TestSyncedMailSearchNoOwner(t *testing.T) {
+	// Given storage that cannot read whose account it is.
+	s := newMessagePartsTest(t)
+	_, err := s.conn.Exec(t.Context(), "ALTER TABLE connected_accounts RENAME COLUMN user_id TO gone")
+	require.NoError(t, err)
+
+	// When a sync saves a message.
+	_, err = s.db.UpdateSyncedMail(t.Context(), s.account, func(mailsync.SyncState) (mailsync.Change, error) {
+		return mailsync.Change{State: running(1), Mailboxes: gmailMailboxes, Saved: []mailsync.Message{syncedMessage("m1")}}, nil
+	})
+
+	// Then the write fails there, and the message is not saved.
+	require.ErrorContains(t, err, "read account owner")
+	var saved int
+	require.NoError(t, s.conn.QueryRow(t.Context(), "SELECT count(*) FROM messages WHERE provider_message_id = 'm1'").Scan(&saved))
+	assert.Zero(t, saved)
+}
