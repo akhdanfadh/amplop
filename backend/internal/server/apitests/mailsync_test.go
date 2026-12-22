@@ -315,7 +315,9 @@ func TestSyncFull(t *testing.T) {
 
 // A full sync of a copy holding mail older than the window reaches back to
 // it, so a message Gmail still has stays and comes back as Gmail holds it
-// now, and one Gmail deleted meanwhile goes.
+// now, and one Gmail deleted meanwhile goes, from the search index too. The
+// list a search returns comes from storage, so the total alone shows what
+// the index holds.
 func TestSyncFullReachesBack(t *testing.T) {
 	t.Parallel()
 
@@ -338,6 +340,7 @@ func TestSyncFullReachesBack(t *testing.T) {
 	deployment.WaitForJobs(t)
 	require.ElementsMatch(t, []string{"Old", "Deleted"}, conversationSubjects(t, api, member, "inbox"))
 	deployment.Clock.Advance(2 * 24 * time.Hour)
+	require.Equal(t, 1, searchFor(t, api, member, "q=deleted").Total)
 
 	// When the member stars one and deletes the other for good in their
 	// own mail app, and a full sync runs again, as after Gmail lost the
@@ -357,6 +360,7 @@ func TestSyncFullReachesBack(t *testing.T) {
 	assert.Equal(t, []string{"Old"}, conversationSubjects(t, api, member, "inbox"))
 	assert.Equal(t, []string{"Old"}, conversationSubjects(t, api, member, "starred"))
 	assert.Equal(t, 1, messageCount(t, deployment, account))
+	assert.Zero(t, searchFor(t, api, member, "q=deleted").Total)
 }
 
 // A full sync copies every page of the window's listing, and leaves out a
