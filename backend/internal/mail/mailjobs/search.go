@@ -182,13 +182,23 @@ func registerSearch(w *dbosutil.Worker, searches *search.Service, retries dbosut
 // runSearchRebuild rebuilds every member's index: it lists the owners a
 // rebuild covers, retrying as retries says, enqueues each one's rebuild in their
 // partition of [searchQueue], and waits for all of them. It returns what they
-// did, and an error naming the members whose rebuild failed, once every one
-// ended.
+// did. When it cannot list the owners or enqueue a member's rebuild, it
+// returns that error at once; when members' rebuilds failed, it returns an
+// error naming them, once every one ended. It logs either to logger, unless
+// the worker is stopping.
 //
 // DESIGN: It runs outside every member's partition, so it can wait for
 // the members' runs, which wait their turn behind the members' live
 // indexing.
 func runSearchRebuild(ctx dbos.Context, searches *search.Service, retries dbosutil.Retries, logger *slog.Logger) (SearchRebuildOutput, error) {
+	// giveUp logs err, unless the worker is stopping and the run resumes later.
+	giveUp := func(err error) (SearchRebuildOutput, error) {
+		if ctx.Err() == nil {
+			logger.WarnContext(ctx, "search rebuild failed", "err", err)
+		}
+		return SearchRebuildOutput{}, err
+	}
+
 	// 1. List the owners once: a resumed run keeps what it listed.
 	owners, err := dbos.RunAsStep(ctx, func(stepCtx context.Context) ([]int64, error) {
 		ids, err := searches.OwnersToRebuild(stepCtx)
@@ -203,7 +213,7 @@ func runSearchRebuild(ctx dbos.Context, searches *search.Service, retries dbosut
 		return saved, nil
 	}, append(retries.Options(), dbos.WithStepName(listOwnersStep))...)
 	if err != nil {
-		return SearchRebuildOutput{}, err
+		return giveUp(err)
 	}
 
 	// 2. Enqueue each, which DBOS records as a step of this run, so a
@@ -214,7 +224,7 @@ func runSearchRebuild(ctx dbos.Context, searches *search.Service, retries dbosut
 			dbos.WithEnqueueQueuePartitionKey(searchPartition(memberid.From(owner))),
 		)
 		if err != nil {
-			return SearchRebuildOutput{}, err
+			return giveUp(err)
 		}
 	}
 

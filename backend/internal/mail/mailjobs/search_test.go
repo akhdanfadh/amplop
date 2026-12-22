@@ -46,6 +46,7 @@ type scriptedIndex struct {
 	documents map[int64][]uuid.UUID // each owner's documents
 	refuse    map[int64]bool
 	hold      map[int64]chan struct{}
+	listHold  chan struct{} // if set, the listing of its owners waits until it closes
 
 	mu     sync.Mutex
 	fails  string // the method that fails for every owner, e.g. Owners
@@ -160,10 +161,17 @@ func (x *scriptedIndex) Search(context.Context, memberid.ID, search.Query) (sear
 	return search.Result{}, errors.New("scripted index: a job searched")
 }
 
-func (x *scriptedIndex) Owners(context.Context) ([]memberid.ID, error) {
+func (x *scriptedIndex) Owners(ctx context.Context) ([]memberid.ID, error) {
 	x.mu.Lock()
 	x.listed++
 	x.mu.Unlock()
+	if x.listHold != nil {
+		select {
+		case <-x.listHold:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
 	return memberIDs(x.owners), x.answer("Owners")
 }
 
@@ -488,9 +496,7 @@ func TestSearchRebuildIndexFails(t *testing.T) {
 	db, conn, url := clientStack(t)
 	member := saveMessages(t, db, conn, 1)
 	index := &scriptedIndex{owners: []int64{member}, documents: map[int64][]uuid.UUID{member: newIDs(1)}}
-	waits := DefaultWaits()
-	waits.SearchRetries = quick(waits.SearchRetries)
-	launchSearch(t, url, index, waits)
+	worker, logs := loggedWorker(t, url, index)
 	client := newRebuildClient(t, url)
 
 	for _, c := range []struct{ method, want string }{
@@ -512,6 +518,12 @@ func TestSearchRebuildIndexFails(t *testing.T) {
 			}
 		})
 	}
+
+	// And the log says why the one that listed no owners gave up; the others
+	// name the member instead.
+	require.NoError(t, worker.Shutdown())
+	assert.Equal(t, 1, strings.Count(logs.String(), `msg="search rebuild failed" err=`))
+	assert.Equal(t, 3, strings.Count(logs.String(), `msg="search rebuild failed" user_ids=`))
 }
 
 // A run whose read of the database fails fails, and writes nothing to the
@@ -598,11 +610,14 @@ func TestSearchIndexingWithoutParts(t *testing.T) {
 }
 
 // A rebuild whose runs cannot be saved fails, whether the client cannot save
-// the rebuild or the rebuild cannot save a member's run.
+// the rebuild or the rebuild cannot save a member's run, which it logs.
 func TestSearchRebuildNotSaved(t *testing.T) {
-	for _, c := range []struct{ name, workflow, want string }{
-		{"the rebuild", searchRebuildWorkflow, "queue the search rebuild"},
-		{"a member's run", searchMemberRebuildWorkflow, "insert rejected"},
+	for _, c := range []struct {
+		name, workflow, want string
+		logged               bool
+	}{
+		{"the rebuild", searchRebuildWorkflow, "queue the search rebuild", false},
+		{"a member's run", searchMemberRebuildWorkflow, "insert rejected", true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			// Given a database that refuses the run.
@@ -612,10 +627,11 @@ func TestSearchRebuildNotSaved(t *testing.T) {
 			t.Cleanup(func() { assert.NoError(t, conn.Close(context.Background())) })
 			refuseInsert(t, conn, "dbos.workflow_status", "name", c.workflow)
 			index := &scriptedIndex{owners: []int64{7}}
-			launchSearch(t, url, index, DefaultWaits())
+			worker, logs := loggedWorker(t, url, index)
 
 			// When a rebuild is asked for.
 			_, err = newRebuildClient(t, url).RebuildSearch(t.Context(), wait)
+			require.NoError(t, worker.Shutdown())
 
 			// Then it fails with the database's error, not as one still going on.
 			require.ErrorContains(t, err, c.want)
@@ -623,6 +639,7 @@ func TestSearchRebuildNotSaved(t *testing.T) {
 			assert.NotContains(t, err.Error(), "stopped")
 			assert.Zero(t, runs(t, conn, c.workflow))
 			assert.Zero(t, index.written())
+			assert.Equal(t, c.logged, strings.Contains(logs.String(), `msg="search rebuild failed" err=`), logs.String())
 		})
 	}
 }
@@ -752,23 +769,27 @@ func TestClientRebuildCancelled(t *testing.T) {
 	assert.Zero(t, runs(t, conn, searchRebuildWorkflow), "nothing was saved")
 }
 
-// A worker that stops while an indexing run and an account's removal write
-// logs neither as failed: both are saved, and resume on its next start.
+// A worker that stops while an indexing run and an account's removal write,
+// and while a rebuild lists its owners, logs none as failed: all are saved,
+// and resume on its next start.
 func TestSearchStopped(t *testing.T) {
 	// Given a run of each, held by the index.
 	gate := make(chan struct{})
-	index := &scriptedIndex{hold: map[int64]chan struct{}{7: gate, 8: gate}}
+	index := &scriptedIndex{hold: map[int64]chan struct{}{7: gate, 8: gate}, listHold: gate}
 	worker, logs := loggedWorker(t, postgrestest.Migrated(t), index)
 	enqueueIndexing(t, worker, 7, newIDs(1))
 	enqueueRemoval(t, worker, 8, 21)
-	require.Eventually(t, func() bool { return index.written() == 2 }, wait, 20*time.Millisecond)
+	_, err := dbos.Enqueue[SearchRebuildOutput](worker.Context(), searchRebuildQueue, searchRebuildWorkflow, struct{}{})
+	require.NoError(t, err)
+	require.Eventually(t, func() bool { return index.written() == 2 && index.ownersListed() == 1 }, wait, 20*time.Millisecond)
 
 	// When the worker stops.
 	require.NoError(t, worker.Shutdown())
 
-	// Then the log says neither failed.
+	// Then the log says none failed.
 	assert.NotContains(t, logs.String(), "search indexing failed")
 	assert.NotContains(t, logs.String(), "search account removal failed")
+	assert.NotContains(t, logs.String(), "search rebuild failed")
 }
 
 // A worker that stops during a member's rebuild repeats that member whole
