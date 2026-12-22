@@ -13,9 +13,11 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"amplop/internal/identity/identitystore/sqlc"
 	"amplop/internal/identity/session"
 	"amplop/internal/identity/setup"
 	"amplop/internal/identity/util/passwordhash"
@@ -36,6 +38,19 @@ func sessionStorage(t *testing.T) (*DB, session.State) {
 		TokenHash: sha256.Sum256([]byte("test-only-session-secret")), UserID: user.ID.Int64(),
 		CreatedAt: created, LastUsedAt: created, ExpiresAt: created.Add(30 * 24 * time.Hour),
 	}
+}
+
+// sessionOf returns a live session of member, just signed in to at
+// [fixtureTime], whose cookie holds secret.
+func sessionOf(member int64, secret string) session.State {
+	return session.State{TokenHash: sha256.Sum256([]byte(secret)), UserID: member, CreatedAt: fixtureTime, LastUsedAt: fixtureTime, ExpiresAt: fixtureTime.Add(time.Hour)}
+}
+
+// insertSession saves state as a sign-in would, for a test that needs a
+// session row without signing in.
+func insertSession(t *testing.T, pool *pgxpool.Pool, state session.State) {
+	t.Helper()
+	require.NoError(t, sqlc.New(pool).InsertSession(t.Context(), insertSessionParams(state)))
 }
 
 // readSession omits the storage-assigned ID, so a read row equals the
