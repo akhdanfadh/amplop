@@ -54,6 +54,16 @@ The rejected choices:
 - A new link for each try: one request in a mail server's outage used up the account's links for the hour, and a send that had arrived unconfirmed was followed by a second working link.
 - The secret as a saved step result, so that DBOS could retry the send alone: DBOS's tables would hold a live link.
 
+The two jobs do not retry the same failures.
+Both stop when retrying cannot help, e.g. at a recipient the mail server refuses for good.
+The link job also stops at a refused sign-in and at any other refusal for good ([`link.go`](link.go)): any visitor's request for a known email starts one, so its retries would repeat a refused sign-in as often as people ask, and the member can ask again.
+The notice job retries those ([`outcome.go`](outcome.go)): no one can ask for a lost notice again, its retries leave an administrator time to fix the settings, and only a completed reset starts one.
+The rejected choices:
+
+- One rule for both jobs: either a notice is lost at its first refusal, or the link job repeats refused sign-ins.
+- The link job stopping only at a permanent refusal: a mail provider that throttles sign-ins answers with a temporary one.
+- No retries in the link job: a restart of the mail server would lose the link, and the member is never told that a send failed.
+
 An email without an account is neither kept nor logged: the attempt's row holds the client, and the account once it got a link, and the job's input and log lines hold IDs.
 A saved link's row holds its account's own address, until the link is deleted.
 

@@ -103,10 +103,12 @@ func (s *Service) saveLink(ctx context.Context, attemptID int64, userID memberid
 }
 
 // mailLink mails link, which saveLink returned, and returns
-// [OutcomeSent]. A send that retrying cannot fix returns its outcome, e.g.
-// [OutcomeNotConfigured]. It returns an error wrapping errLinkNotSent for a
-// send worth retrying, such as an unconfirmed one. Calling it again mails
-// the same link and counts nothing.
+// [OutcomeSent]. A refused sign-in, any other refusal for good, and a send
+// that retrying cannot fix return their outcome, e.g.
+// [OutcomeNotConfigured]; a sign-in that cannot be made ends the same way.
+// It returns an error wrapping errLinkNotSent for a send worth retrying,
+// such as an unconfirmed one. Calling it again mails the same link and
+// counts nothing.
 func (s *Service) mailLink(ctx context.Context, link savedLink) (Outcome, error) {
 	// A failure retrying cannot fix becomes an outcome. A failed send keeps
 	// its link: a timed-out message may still arrive, and no one else holds
@@ -114,6 +116,22 @@ func (s *Service) mailLink(ctx context.Context, link savedLink) (Outcome, error)
 	_, err := s.mail.Send(ctx, systememail.Outgoing{
 		Purpose: linkPurpose, To: link.email, Subject: linkSubject, Body: s.linkBody(link.secret), Private: true,
 	})
+	if failed, ok := errors.AsType[*systememail.SendError](err); ok {
+		switch {
+		// A refused sign-in ends the job: providers lock an account after
+		// repeated ones, and answer a throttled sign-in with a 4xx, so the
+		// reply's code does not decide here. A server that refuses with a 4xx
+		// and then goes silent reads as a timeout, which is still retried
+		// (https://github.com/akhdanfadh/amplop/issues/182).
+		case failed.Reason == systememail.ReasonAuth:
+			return OutcomeSignInFailed, nil
+		// A refusal for good gets the same answer again (RFC 5321, section
+		// 4.2.1), and the member can ask again. The recipient's is
+		// sendOutcome's.
+		case failed.Permanent && failed.Reason != systememail.ReasonRecipient:
+			return OutcomeSendRefused, nil
+		}
+	}
 	return sendOutcome(err, errLinkNotSent)
 }
 

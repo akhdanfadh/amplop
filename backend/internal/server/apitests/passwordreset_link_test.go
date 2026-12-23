@@ -211,9 +211,10 @@ func TestPasswordResetLinkRetried(t *testing.T) {
 	deployment.WaitForJobs(t)
 }
 
-// A link that retrying cannot send ends its job after one try, with a
-// warning that names the request, the member and the reason. One with no
-// account to send to is no problem, so its line is no warning.
+// A link that retrying cannot send, or whose sign-in the mail server
+// refuses, ends its job after one try, with a warning that names the
+// request, the member and the reason. One with no account to send to is no
+// problem, so its line is no warning.
 func TestPasswordResetLinkOutcomes(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
@@ -256,6 +257,27 @@ func TestPasswordResetLinkOutcomes(t *testing.T) {
 			level: "WARN", outcome: "failed: the mail server refused the address for good",
 		},
 		{
+			name: "sign-in refused for good", prepare: refuseSignIn("535 5.7.8 Authentication credentials invalid"),
+			sends: 1,
+			level: "WARN", outcome: "failed: could not sign in to the mail server",
+		},
+		{
+			name: "sign-in refused for now", prepare: refuseSignIn("454 4.7.0 Temporary authentication failure"),
+			sends: 1,
+			level: "WARN", outcome: "failed: could not sign in to the mail server",
+		},
+		{
+			name: "From address refused for good",
+			prepare: func(t *testing.T, deployment *servertest.Deployment, api *servertest.Copy) {
+				t.Helper()
+				mailServer := &smtptest.Server{Security: systememail.SecurityNone, RejectMail: true}
+				status, body := saveSystemEmail(t, api, deployment.Admin(t), plainSettings(mailServer.Start(t)))
+				require.Equal(t, http.StatusOK, status, "body: %s", body)
+			},
+			sends: 1,
+			level: "WARN", outcome: "failed: the mail server refused the send for good",
+		},
+		{
 			name: "account deactivated",
 			prepare: func(t *testing.T, deployment *servertest.Deployment, _ *servertest.Copy) {
 				t.Helper()
@@ -268,7 +290,7 @@ func TestPasswordResetLinkOutcomes(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 
-			// Given system email or an account that no retry can send to.
+			// Given what the row's name says of system email or the account.
 			deployment := servertest.NewDeployment(t, servertest.Options{})
 			api := deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.All})
 			c.prepare(t, deployment, api)
@@ -284,6 +306,22 @@ func TestPasswordResetLinkOutcomes(t *testing.T) {
 			assert.Contains(t, lines[0], fmt.Sprintf(`level=%s msg="password reset link" %s outcome="%s"`, c.level, requestIDs(t, deployment), c.outcome))
 			assert.Len(t, logLines(deployment.Logs(), `msg="system email send failed"`), c.sends)
 		})
+	}
+}
+
+// refuseSignIn returns a function that saves, as system email, a mail server
+// that answers every sign-in with reply.
+func refuseSignIn(reply string) func(*testing.T, *servertest.Deployment, *servertest.Copy) {
+	return func(t *testing.T, deployment *servertest.Deployment, api *servertest.Copy) {
+		t.Helper()
+		status, body := saveSystemEmail(t, api, deployment.Admin(t), signInSettings(smtptest.ScriptedTLS(t, func(conn *textproto.Conn) {
+			smtptest.Reply(conn, "220 localhost")
+			smtptest.Expect(conn, "EHLO")
+			smtptest.Reply(conn, "250-localhost", "250 AUTH PLAIN")
+			smtptest.Expect(conn, "AUTH")
+			smtptest.Reply(conn, reply)
+		})))
+		require.Equal(t, http.StatusOK, status, "body: %s", body)
 	}
 }
 

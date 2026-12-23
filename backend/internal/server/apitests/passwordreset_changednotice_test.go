@@ -155,6 +155,30 @@ func TestPasswordChangedNoticeGivesUp(t *testing.T) {
 	assertOwnProblemLines(t, logs, "system email send failed", "password changed notice not sent; trying again later", "password changed notice failed")
 }
 
+// A notice whose sign-in the mail server refuses for good is tried as often
+// as the job's retries say, and its job then ends in error: an
+// administrator may fix the settings meanwhile.
+func TestPasswordChangedNoticeSignInRefused(t *testing.T) {
+	t.Parallel()
+
+	// Given a member's reset link, and a mail server that has refused every
+	// sign-in for good since.
+	deployment := servertest.NewDeployment(t, servertest.Options{})
+	api := deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.All})
+	secret := sendResetLink(t, deployment, api, useMailServer(t, api, deployment.Admin(t)))
+	refuseSignIn("535 5.7.8 Authentication credentials invalid")(t, deployment, api)
+
+	// When the member completes a reset.
+	status, body := sendRequest(t, deployment.Client, resetCompletion(t, api, secret, servertest.MemberEmail, chosenPassword))
+	require.Equal(t, http.StatusOK, status, "body: %s", body)
+	deployment.WaitForJobs(t, changedNoticeWorkflow)
+
+	// Then the run ended in error at the sign-in, after every try.
+	require.ErrorContains(t, failedRun(t, deployment, changedNoticeWorkflow).Error, "password changed notice not sent: failed at auth")
+	assert.Len(t, logLines(deployment.Logs(), `msg="system email send failed" purpose="password changed notice"`),
+		identityjobs.DefaultWaits().NoticeRetries.Attempts+1)
+}
+
 // A try that cannot read the account or the email settings is a failed one,
 // so a notice whose every try fails so ends its job in error, not in an
 // outcome.
