@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"amplop/internal/util/encryption"
 	"amplop/internal/util/microtime"
 	"amplop/internal/util/sensitive"
 )
@@ -42,7 +43,7 @@ func TestAccessTokenHidden(t *testing.T) {
 func TestAccessTokenRefusedOlder(t *testing.T) {
 	now := microtime.Now().UTC()
 	service := New(nil, nil, nil, func() time.Time { return now })
-	credential := []byte("sealed")
+	credential := encryption.SealedFrom("1", []byte("sealed"))
 	older, newer := NewAccessToken("access-1"), NewAccessToken("access-2")
 	service.keep(1, Renewal{AccessToken: newer, Expiry: now.Add(time.Hour)}, credential)
 

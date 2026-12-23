@@ -1,93 +1,65 @@
-// Package totp owns authenticator enrollment data and time-based code rules.
+// Package totp enrolls authenticators, checks their codes and the backup codes
+// under one limit, and turns two-factor authentication off.
 package totp
 
 import (
+	"context"
 	"encoding/base32"
-	"errors"
+	"net/netip"
 	"time"
 
 	"github.com/pquerna/otp"
-	"github.com/pquerna/otp/hotp"
 	otptotp "github.com/pquerna/otp/totp"
+
+	"amplop/internal/identity/account"
+	"amplop/internal/util/encryption"
+	"amplop/internal/util/sensitive"
 )
+
+// CodeDigits is how many digits an authenticator code has: RFC 4226
+// section 4's minimum, and what authenticator apps default to.
+const CodeDigits = 6
 
 const (
-	issuer            = "amplop"          // Identifies our service in the authenticator.
-	period            = 30                // RFC 6238 section 5.2: balance security and time to enter a code.
-	secretSize        = 20                // RFC 4226 section 4 recommends a 160-bit secret.
-	encodedSecretSize = 32                // Base32 represents 160 bits as 32 characters of 5 bits each.
-	codeDigits        = otp.DigitsSix     // RFC 4226 section 4 minimum; matches authenticator defaults.
-	algorithm         = otp.AlgorithmSHA1 // HMAC-SHA1 matches the default authenticator URI format.
+	issuer            = "amplop"               // Identifies our service in the authenticator.
+	period            = 30                     // RFC 6238 section 5.2: balance security and time to enter a code.
+	secretSize        = 20                     // RFC 4226 section 4 recommends a 160-bit secret.
+	encodedSecretSize = 32                     // Base32 represents 160 bits as 32 characters of 5 bits each.
+	codeDigits        = otp.Digits(CodeDigits) // CodeDigits as the library takes it.
+	algorithm         = otp.AlgorithmSHA1      // HMAC-SHA1 matches the default authenticator URI format.
 )
 
-// ErrInvalidCode covers wrong, malformed, expired, and already accepted codes.
-var ErrInvalidCode = errors.New("invalid TOTP code")
-
-var (
-	errSecret = errors.New("invalid stored TOTP secret")
-	errClock  = errors.New("TOTP clock is before the Unix epoch")
-)
-
-// Verifier verifies codes using a supplied clock, without retaining user state.
-type Verifier struct {
-	now func() time.Time
+// Service manages a member's authenticator: enrollment, status, backup-code
+// replacement and turning it off.
+type Service struct {
+	storage   Storage
+	passwords passwordVerifier
+	verifier  *Verifier
+	keys      *encryption.Keyring
+	now       func() time.Time
 }
 
-// NewVerifier uses now for the code window. Production supplies amplop's
-// clock, microtime.Now.
-func NewVerifier(now func() time.Time) *Verifier {
-	return &Verifier{now: now}
+// passwordVerifier checks an account's password. It is session's service,
+// which imports this package.
+type passwordVerifier interface {
+	VerifyPassword(ctx context.Context, user account.User, password sensitive.Text, addr netip.Addr) error
 }
 
-// Verify returns the matched 30-second step, accepting one step of clock skew.
-// Pass -1 when no code has been accepted. [Storage] must lock the factor,
-// pass its last accepted step, and save the returned step in the same
-// transaction.
-func (v *Verifier) Verify(secret, code string, lastStep int64) (int64, error) {
-	if len(code) != codeDigits.Length() {
-		return 0, ErrInvalidCode
-	}
-	for _, digit := range []byte(code) {
-		if digit < '0' || digit > '9' {
-			return 0, ErrInvalidCode
-		}
-	}
-	if len(secret) != encodedSecretSize {
-		return 0, errSecret
-	}
-	seconds := v.now().Unix()
-	if seconds < 0 {
-		return 0, errClock
-	}
-	current := seconds / period
-
-	// Check newest first so a rare code collision consumes the newest match.
-	for step := current + 1; step >= current-1 && step >= 0; step-- {
-		matched, err := hotp.ValidateCustom(code, uint64(step), secret, hotp.ValidateOpts{
-			Digits:    codeDigits,
-			Algorithm: algorithm,
-		})
-		if err != nil {
-			return 0, errSecret
-		}
-		if !matched {
-			continue
-		}
-		if step <= lastStep {
-			return 0, ErrInvalidCode
-		}
-		return step, nil
-	}
-	return 0, ErrInvalidCode
+// New returns a Service that saves through storage, checks an account's
+// password with passwords before it shows a secret, checks codes with
+// verifier, seals and opens saved secrets with keys, and counts
+// lifetimes by now.
+func New(storage Storage, passwords passwordVerifier, verifier *Verifier, keys *encryption.Keyring, now func() time.Time) *Service {
+	return &Service{storage: storage, passwords: passwords, verifier: verifier, keys: keys, now: now}
 }
 
 type enrollment struct {
-	secret string
-	uri    string
+	secret sensitive.Text
+	uri    sensitive.Text
 }
 
 // newEnrollment fixes authenticator settings and generates a fresh random secret.
-// Only the enrollment operations may reveal the secret and URI to the user.
+// Only the enrollment operations may reveal the secret and URI to the member.
 func newEnrollment(email string) (enrollment, error) {
 	return generate(email, nil)
 }
@@ -95,8 +67,8 @@ func newEnrollment(email string) (enrollment, error) {
 // existingEnrollment rebuilds the URI for secret, a base32 secret that
 // [newEnrollment] made, so continuing an enrollment shows the same authenticator
 // entry.
-func existingEnrollment(email, secret string) (enrollment, error) {
-	raw, err := base32.StdEncoding.WithPadding(base32.NoPadding).DecodeString(secret)
+func existingEnrollment(email string, secret sensitive.Text) (enrollment, error) {
+	raw, err := base32.StdEncoding.WithPadding(base32.NoPadding).DecodeString(secret.Reveal())
 	if err != nil || len(raw) != secretSize {
 		return enrollment{}, errSecret
 	}
@@ -118,5 +90,5 @@ func generate(email string, raw []byte) (enrollment, error) {
 	if err != nil {
 		return enrollment{}, err
 	}
-	return enrollment{secret: key.Secret(), uri: key.URL()}, nil
+	return enrollment{secret: sensitive.NewText(key.Secret()), uri: sensitive.NewText(key.URL())}, nil
 }

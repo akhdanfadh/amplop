@@ -39,7 +39,7 @@ func TestCompleteSignInWaitsForMember(t *testing.T) {
 				sql  string
 				args []any
 			}{
-				{"INSERT INTO user_totp (user_id, key_id, secret_ciphertext, confirmed_at, started_at) VALUES ($1, '1', 'ciphertext', $2, $2)", []any{f.member, fixtureTime}},
+				{"INSERT INTO user_totp (user_id, key_id, secret_ciphertext, confirmed_at, started_at, session_id) VALUES ($1, '1', 'ciphertext', $2, $2, gen_random_uuid())", []any{f.member, fixtureTime}},
 				{"INSERT INTO totp_backup_codes (user_id, code_hash) VALUES ($1, $2), ($1, $3)", []any{f.member, usedCode, unusedCode}},
 				{"INSERT INTO sign_in_challenges (token_hash, user_id, expires_at) VALUES ($1, $2, $3)", []any{challenge[:], f.member, fixtureTime}},
 			} {
@@ -57,7 +57,7 @@ func TestCompleteSignInWaitsForMember(t *testing.T) {
 			completed := postgrestest.Blocked(t, f.db.pool, func() error {
 				return f.db.CompleteSignIn(t.Context(), memberid.From(f.member), challenge, func(state session.CodeSignInState) (session.CodeSignInChange, error) {
 					for _, code := range state.BackupCodes {
-						codes = append(codes, code.Hash)
+						codes = append(codes, code.Hash.Reveal())
 					}
 					return session.CodeSignInChange{}, stopped
 				})

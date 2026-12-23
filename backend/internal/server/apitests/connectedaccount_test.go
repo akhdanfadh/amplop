@@ -15,6 +15,7 @@ import (
 
 	"amplop/internal/mail/provider/google/googleemulator"
 	"amplop/internal/server/servertest"
+	"amplop/internal/util/encryption"
 	"amplop/internal/util/microtime"
 )
 
@@ -163,7 +164,7 @@ func storedRefreshToken(t testing.TB, deployment *servertest.Deployment, api *se
 	require.NoError(t, deployment.DB.QueryRow(t.Context(),
 		"SELECT user_id, refresh_token_key_id, refresh_token_ciphertext FROM connected_accounts WHERE id = $1", account).Scan(&userID, &keyID, &ciphertext))
 	owner := "connected-account:" + strconv.FormatInt(userID, 10) + ":" + strconv.FormatInt(account, 10) + ":google-refresh-token"
-	token, err := api.Config.Encryption.Open(keyID, ciphertext, owner)
+	token, err := api.Config.Encryption.Open(encryption.SealedFrom(keyID, ciphertext), owner)
 	require.NoError(t, err)
 	return token.Reveal()
 }

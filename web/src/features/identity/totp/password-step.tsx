@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactElement } from "react";
+import { useEffect, useId, useRef, type ReactElement } from "react";
 import { revalidateLogic } from "@tanstack/react-form";
 import type { PasswordProof } from "@/api/generated/model";
 import { userMessage } from "@/api/problem";
@@ -26,14 +26,16 @@ type PasswordMutation<TData> = {
  * PasswordStep asks for the account's password before something secret
  * shows, e.g. the setup's QR code: a session cookie alone must not reveal
  * it. lead says why, as the field's description, so a screen reader reads
- * it with the field that takes focus. mutation sends the password; onDone
- * receives its answer, and onRefused a failure, after a wrong password
- * shows on the field. email fills a hidden username, so a password manager
- * offers the password saved for this account.
+ * it with the field that takes focus. notice, where given, is what happened
+ * before, shown above the field and read before lead. mutation sends the
+ * password; onDone receives its answer, and onRefused a failure, after a
+ * wrong password shows on the field. email fills a hidden username, so a
+ * password manager offers the password saved for this account.
  */
 export function PasswordStep<TData>({
   email,
   label,
+  notice,
   lead,
   mutation,
   onDone,
@@ -41,12 +43,14 @@ export function PasswordStep<TData>({
 }: {
   email: string;
   label: string;
+  notice?: string | undefined;
   lead: string;
   mutation: PasswordMutation<TData>;
   onDone: (data: TData) => void;
   onRefused?: (err: ApiError) => void;
 }): ReactElement {
   const fieldsRef = useRef<HTMLDivElement>(null);
+  const noticeId = useId();
   const request = useFormRequest(mutation, passwordFields);
   const form = useAppForm({
     defaultValues: { password: "" },
@@ -75,12 +79,20 @@ export function PasswordStep<TData>({
             a username field in the same form (Chrome, "Create amazing
             password forms"). */}
         <input type="email" name="username" autoComplete="username" value={email} readOnly hidden />
+        {notice && (
+          <p id={noticeId} className="text-sm">
+            {notice}
+          </p>
+        )}
         <FieldGroup ref={fieldsRef}>
           <form.AppField name="password">
             {(field) => (
               <field.PasswordField
                 label={passwordLabel}
                 description={lead}
+                // The notice comes with the step, and a live region reads
+                // only what changes after it is there.
+                describedBy={notice && noticeId}
                 autoComplete="current-password"
               />
             )}

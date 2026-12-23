@@ -212,6 +212,7 @@ workflow `amplop.cleanup` with the cleanup's name. Times are UTC:
 | `amplop.cleanup.password-reset-links` | password reset links that expired at least an hour ago | every day at 02:00 |
 | `amplop.cleanup.sessions` | sessions that expired, by either limit, at least an hour ago | every day at 02:00 |
 | `amplop.cleanup.sign-in-challenges` | sign-in challenges that expired at least an hour ago | every day at 02:00 |
+| `amplop.cleanup.waiting-backup-codes` | backup codes that stopped waiting to be saved at least an hour ago | every day at 02:00 |
 | `amplop.cleanup.connect-states` | [Gmail connect states](#connecting) that expired at least an hour ago | every day at 02:00 |
 | `amplop.cleanup.unused-message-content` | blobs of the [message content store](#message-content-store) that no message part names and were written over a day ago | every day at 02:00 |
 
@@ -223,16 +224,19 @@ day. The hour of grace covers a worker clock running ahead of the API's,
 which checks expiry and limits with its own clock. No request deletes
 one of these rows for being old, except a sign-in: it deletes its own
 member's expired sessions and sign-in challenges, which bounds those two
-tables however often someone signs in. A cleanup deletes up to 1,000
-rows per step until a step finds fewer, and stops after 100 steps;
-anything left waits for its next run. Rows of its own table that a
-request is using are skipped, not waited for; a deleted session's
-connect states go with it and are waited for. A cleanup that fails logs
-`cleanup failed` and ends its own run in error; the others are not
-affected, and its next run tries again. No cleanup makes up for runs
-missed while the worker was down. Deleting is tidying, not protection:
-redeeming refuses an expired link whether or not its row is still there.
-While the worker is down, expired rows simply stay longer.
+tables however often someone signs in. Backup codes that stopped waiting
+also go when their member's two-factor setup or codes change. Their
+cleanup leaves the enrollment they belonged to, so its member can be
+told that it expired. A cleanup deletes up to 1,000 rows per step until
+a step finds fewer, and stops after 100 steps; anything left waits for
+its next run. Rows of its own table that a request is using are skipped,
+not waited for; a deleted session's connect states go with it and are
+waited for. A cleanup that fails logs `cleanup failed` and ends its own
+run in error; the others are not affected, and its next run tries again.
+No cleanup makes up for runs missed while the worker was down. Deleting
+is tidying, not protection: redeeming refuses an expired link whether or
+not its row is still there. While the worker is down, expired rows
+simply stay longer.
 
 The content sweep deletes up to 1,000 blobs a step: what a save that
 failed between storing content and saving its rows left behind, and what
@@ -878,7 +882,7 @@ keeps its connection past it: a search, which runs up to
 `searchRunMargin` (`internal/mail/mailapi/search.go`) past its request,
 and the removal of a TOTP or a sign-in attempt, which outlives a cancelled
 request for up to its own `releaseTimeout`
-(`internal/identity/totp/throttle.go`,
+(`internal/identity/totp/verifier.go`,
 `internal/identity/session/throttle.go`). So a stop can take as long as
 the deadline, plus the longest of these overruns, plus the lock's release;
 Air and Compose wait for that before they kill (`kill_delay` in
@@ -904,7 +908,7 @@ neither; other email is sent inside its request.
 | `AMPLOP_PUBLIC_URL` | none, required | The address users open amplop at, e.g. `https://mail.example.com`; see Public URL below. Invalid values stop startup. |
 | `AMPLOP_TRUSTED_PROXIES` | empty, trust none | Comma-separated proxy network ranges in CIDR notation. Invalid entries stop startup. |
 | `AMPLOP_SETUP_TOKEN` | empty, setup unavailable | Operator-generated first-admin setup token. If nonempty, at least 32 Unicode code points. |
-| `AMPLOP_ENCRYPTION_KEYS` | none, required | Keys that encrypt stored TOTP secrets, the system email password, and connected Gmail accounts' refresh tokens; see Encryption keys below. Invalid entries stop startup. |
+| `AMPLOP_ENCRYPTION_KEYS` | none, required | Keys that encrypt stored TOTP secrets, the backup codes shown during a two-factor enrollment, the system email password, and connected Gmail accounts' refresh tokens; see Encryption keys below. Invalid entries stop startup. |
 | `AMPLOP_GOOGLE_CLIENT_ID` | empty, Gmail not offered | The Google OAuth client members connect Gmail accounts with, and the worker's [account removal](#account-removal), [send](#sending-a-message), and [sync](#synchronization) jobs use; without it the worker runs none of them and leaves them queued. Set it and the secret together, or neither. |
 | `AMPLOP_GOOGLE_CLIENT_SECRET` | empty, Gmail not offered | That client's secret. Surrounding spaces are removed from both. |
 | `AMPLOP_GOOGLE_BASE_URL` | empty, Google itself | For development and tests only: one server on this machine that answers for Google, e.g. `http://127.0.0.1:4000`; see [Google emulator](#google-emulator). Any other host, or no client, stops startup. |
@@ -1031,11 +1035,11 @@ without leading zeros; each key is 32 random bytes in standard base64, from
 the list is empty or an entry is malformed or repeated.
 
 The first entry encrypts new TOTP secrets, the copy of a two-factor
-enrollment's backup codes kept until the member saves them, a newly
-entered system email password, and the refresh token of a newly connected
-or reconnected Gmail account with AES-256-GCM. Every entry can decrypt.
-Each stored secret records its key ID and is bound to what it belongs to:
-a TOTP secret and a backup-code copy to their user; the system email
+enrollment's backup codes that wait to be saved, a newly entered system
+email password, and the refresh token of a newly connected or
+reconnected Gmail account with AES-256-GCM. Every entry can decrypt.
+Each stored secret records its key ID and is bound to what it belongs
+to: a TOTP secret and a backup-code copy to their user; the system email
 password to its mail server host, port, and username; a refresh token to
 its member and connected account. A ciphertext copied elsewhere does not
 decrypt. Backup codes and account passwords use Argon2id hashes and do
@@ -1894,10 +1898,7 @@ every feature of the area, for `server` to mount.
   declares, so its tests need neither.
 - `identityapi` and `mailapi` register their area's operations, each on
   the group of its access level, e.g. `api.Member()`. Handlers hold a
-  feature as its `*Service`, e.g. `systememail` or `conversation`, unless
-  their own tests answer with fixed results instead of running the
-  feature's rules; for those they declare an interface for what its
-  operations call, e.g. `identityapi`'s `totpService`.
+  feature as its `*Service`, e.g. `systememail` or `conversation`.
 - `httpapi`, the HTTP kit, knows no feature. Identity's session check
   reaches it as a value of the kit's `Checker` interface.
 - `identitystore` implements each identity feature's `Storage` on its
@@ -2076,13 +2077,13 @@ own file when it stands alone and is worth testing on its own, such as
 ### HTTP feature files
 
 A feature's handlers sit in `<feature>.go`, which holds what its
-operations share, e.g. shared paths, service interfaces, handler
-dependencies, and the `register<Feature>` entry point. When one file
-needs headings to be found in, each part of the feature, a few related
-operations, gets a file of its own, `<feature>_<part>.go`. The entry
-point calls a `register<Operation>` function for each operation, which
-registers it on the group of its access level, e.g. `api.Member()`; the
-group gives it its access check and, beyond `Public()`, its `Security`.
+operations share, e.g. shared paths, handler dependencies, and the
+`register<Feature>` entry point. When one file needs headings to be found
+in, each part of the feature, a few related operations, gets a file of its
+own, `<feature>_<part>.go`. The entry point calls a `register<Operation>`
+function for each operation, which registers it on the group of its access
+level, e.g. `api.Member()`; the group gives it its access check and,
+beyond `Public()`, its `Security`.
 
 Inside a file, each operation's declarations stand together, in the
 order the operations are registered: its types, `register<Operation>`,

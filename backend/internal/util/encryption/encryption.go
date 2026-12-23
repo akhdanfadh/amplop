@@ -61,22 +61,22 @@ func New(value string) (*Keyring, error) {
 	return ring, nil
 }
 
-// Seal encrypts secret and returns a key ID and ciphertext containing its
-// random nonce and tag. Store both together. Owner binds the value to its
-// purpose and user, e.g. totp:42.
-// Rotate keys before encrypting 2^32 values under any one key.
-func (r *Keyring) Seal(secret sensitive.Text, owner string) (string, []byte, error) {
-	return r.current, r.keys[r.current].Seal(nil, nil, []byte(secret.Reveal()), []byte(owner)), nil
+// Seal encrypts secret under the first key and returns it sealed. Owner
+// binds the value to its purpose and owner, e.g. totp:42: [Keyring.Open]
+// refuses it under any other. Rotate keys before encrypting 2^32 values
+// under any one key.
+func (r *Keyring) Seal(secret sensitive.Text, owner string) Sealed {
+	return SealedFrom(r.current, r.keys[r.current].Seal(nil, nil, []byte(secret.Reveal()), []byte(owner)))
 }
 
-// Open authenticates the owner and ciphertext before returning the secret
-// [Keyring.Seal] encrypted.
-func (r *Keyring) Open(id string, ciphertext []byte, owner string) (sensitive.Text, error) {
-	aead, ok := r.keys[id]
+// Open authenticates owner and the ciphertext before returning the secret
+// [Keyring.Seal] encrypted. It returns an error for the zero [Sealed].
+func (r *Keyring) Open(sealed Sealed, owner string) (sensitive.Text, error) {
+	aead, ok := r.keys[sealed.KeyID()]
 	if !ok {
 		return sensitive.Text{}, errOpen
 	}
-	plaintext, err := aead.Open(nil, nil, ciphertext, []byte(owner))
+	plaintext, err := aead.Open(nil, nil, sealed.Reveal(), []byte(owner))
 	if err != nil {
 		return sensitive.Text{}, errOpen
 	}

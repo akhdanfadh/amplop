@@ -408,11 +408,11 @@ mkdir -p ~/amplop-backups
 ```
 
 The encryption keys: `AMPLOP_ENCRYPTION_KEYS` from `.env`. They decrypt
-the TOTP secrets, the system email password, and connected Gmail
-accounts' refresh tokens stored in the database, so a stolen dump alone
-reveals none of them, and a restore needs every key its rows use. Store
-them elsewhere, e.g. in a password manager, and update that copy when you
-rotate keys.
+the TOTP secrets, the backup codes shown during a two-factor enrollment,
+the system email password, and connected Gmail accounts' refresh tokens
+stored in the database, so a stolen dump alone reveals none of them, and a
+restore needs every key its rows use. Store them elsewhere, e.g. in a
+password manager, and update that copy when you rotate keys.
 
 To restore, stop amplop and Caddy, load the dump, start amplop without
 Caddy, [rebuild the search index](#the-search-index) from the restored

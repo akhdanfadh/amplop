@@ -69,7 +69,7 @@ func (db *DB) CompletePasswordReset(ctx context.Context, hash [sha256.Size]byte,
 		if err := endSignIns(ctx, queries, user.ID, user.Email); err != nil {
 			return err
 		}
-		if err := endUnfinishedTOTP(ctx, queries, userID, change.ChangedAt); err != nil {
+		if err := endUnfinishedTOTP(ctx, queries, user.ID, change.ChangedAt); err != nil {
 			return err
 		}
 		if _, err := queries.DeleteUserPasswordResetLinks(ctx, userID); err != nil {

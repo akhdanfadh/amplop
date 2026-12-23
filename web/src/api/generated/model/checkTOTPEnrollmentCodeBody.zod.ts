@@ -10,7 +10,7 @@ export const checkTOTPEnrollmentCodeBodyCodeMax = 6;
 
 
 export const CheckTOTPEnrollmentCodeBody = zod.object({
-  "code": zod.string().max(checkTOTPEnrollmentCodeBodyCodeMax).describe('Six-digit code from the authenticator being set up.')
+  "code": zod.string().max(checkTOTPEnrollmentCodeBodyCodeMax).describe('Code from the authenticator being set up.')
 })
 
 export type CheckTOTPEnrollmentCodeBody = zod.input<typeof CheckTOTPEnrollmentCodeBody>;

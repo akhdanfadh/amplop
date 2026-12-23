@@ -8,6 +8,8 @@ package sqlc
 import (
 	"context"
 	"time"
+
+	"uuid"
 )
 
 const consumeTOTPBackupCode = `-- name: ConsumeTOTPBackupCode :one
@@ -21,12 +23,38 @@ type ConsumeTOTPBackupCodeParams struct {
 	ID     int64
 }
 
-// Consume only the matched owner's row, in the protected action's transaction.
+// Consume only the matched member's row, in the protected action's transaction.
 func (q *Queries) ConsumeTOTPBackupCode(ctx context.Context, arg ConsumeTOTPBackupCodeParams) (int64, error) {
 	row := q.db.QueryRow(ctx, consumeTOTPBackupCode, arg.UserID, arg.ID)
 	var id int64
 	err := row.Scan(&id)
 	return id, err
+}
+
+const deleteExpiredTOTPWaitingBackupCodeBatch = `-- name: DeleteExpiredTOTPWaitingBackupCodeBatch :execrows
+DELETE FROM totp_waiting_backup_codes WHERE user_id IN (
+    SELECT expired.user_id FROM totp_waiting_backup_codes expired
+    WHERE expired.expires_at <= $1
+    LIMIT $2
+    FOR UPDATE SKIP LOCKED)
+`
+
+type DeleteExpiredTOTPWaitingBackupCodeBatchParams struct {
+	ExpiredBy time.Time
+	BatchSize int32
+}
+
+// The cleanup job deletes every member's backup codes that stopped
+// waiting, a batch at a time: an unfinished enrollment's set and an
+// unfinished replacement's. Go supplies the cutoff, so the expiry rule
+// stays in one place. Rows a request holds are left for a later batch
+// instead of waited for.
+func (q *Queries) DeleteExpiredTOTPWaitingBackupCodeBatch(ctx context.Context, arg DeleteExpiredTOTPWaitingBackupCodeBatchParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteExpiredTOTPWaitingBackupCodeBatch, arg.ExpiredBy, arg.BatchSize)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const deleteOldTOTPAttempts = `-- name: DeleteOldTOTPAttempts :exec
@@ -38,7 +66,7 @@ type DeleteOldTOTPAttemptsParams struct {
 	Cutoff time.Time
 }
 
-// Cleanup stays under the same user's lock as reservation and counting.
+// Cleanup stays under the same member's lock as reservation and counting.
 func (q *Queries) DeleteOldTOTPAttempts(ctx context.Context, arg DeleteOldTOTPAttemptsParams) error {
 	_, err := q.db.Exec(ctx, deleteOldTOTPAttempts, arg.UserID, arg.Cutoff)
 	return err
@@ -89,7 +117,8 @@ type DeleteUserTOTPAttemptParams struct {
 	ID     int64
 }
 
-// Confirmation removes only its owner's successful reservation.
+// The write that accepts a code removes that code's reservation, and only its
+// member's.
 func (q *Queries) DeleteUserTOTPAttempt(ctx context.Context, arg DeleteUserTOTPAttemptParams) error {
 	_, err := q.db.Exec(ctx, deleteUserTOTPAttempt, arg.UserID, arg.ID)
 	return err
@@ -138,65 +167,27 @@ func (q *Queries) InsertTOTPBackupCode(ctx context.Context, arg InsertTOTPBackup
 }
 
 const listTOTPAttempts = `-- name: ListTOTPAttempts :many
-SELECT user_id, created_at FROM totp_attempts WHERE user_id = $1
+SELECT created_at FROM totp_attempts WHERE user_id = $1
 `
 
-type ListTOTPAttemptsRow struct {
-	UserID    int64
-	CreatedAt time.Time
-}
-
-func (q *Queries) ListTOTPAttempts(ctx context.Context, userID int64) ([]ListTOTPAttemptsRow, error) {
+func (q *Queries) ListTOTPAttempts(ctx context.Context, userID int64) ([]time.Time, error) {
 	rows, err := q.db.Query(ctx, listTOTPAttempts, userID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []ListTOTPAttemptsRow
+	var items []time.Time
 	for rows.Next() {
-		var i ListTOTPAttemptsRow
-		if err := rows.Scan(&i.UserID, &i.CreatedAt); err != nil {
+		var created_at time.Time
+		if err := rows.Scan(&created_at); err != nil {
 			return nil, err
 		}
-		items = append(items, i)
+		items = append(items, created_at)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
 	return items, nil
-}
-
-const lockTOTPUser = `-- name: LockTOTPUser :one
-SELECT (deactivated_at IS NOT NULL)::boolean AS deactivated
-FROM users WHERE id = $1 FOR UPDATE
-`
-
-// Lock the existing owner even before their first factor row exists, and
-// read whether a deactivation committed first.
-func (q *Queries) LockTOTPUser(ctx context.Context, userID int64) (bool, error) {
-	row := q.db.QueryRow(ctx, lockTOTPUser, userID)
-	var deactivated bool
-	err := row.Scan(&deactivated)
-	return deactivated, err
-}
-
-const lockTOTPUserRole = `-- name: LockTOTPUserRole :one
-SELECT role, (deactivated_at IS NOT NULL)::boolean AS deactivated
-FROM users WHERE id = $1 FOR UPDATE
-`
-
-type LockTOTPUserRoleRow struct {
-	Role        string
-	Deactivated bool
-}
-
-// Role checks must share the owner lock with factor deletion and promotion;
-// also reads whether a deactivation committed first.
-func (q *Queries) LockTOTPUserRole(ctx context.Context, userID int64) (LockTOTPUserRoleRow, error) {
-	row := q.db.QueryRow(ctx, lockTOTPUserRole, userID)
-	var i LockTOTPUserRoleRow
-	err := row.Scan(&i.Role, &i.Deactivated)
-	return i, err
 }
 
 const readTOTPBackupCodes = `-- name: ReadTOTPBackupCodes :many
@@ -256,7 +247,7 @@ func (q *Queries) ReadTOTPWaitingBackupCodes(ctx context.Context, userID int64) 
 }
 
 const readUserTOTP = `-- name: ReadUserTOTP :one
-SELECT key_id, secret_ciphertext, confirmed_at, last_step, started_at
+SELECT key_id, secret_ciphertext, confirmed_at, last_step, started_at, session_id
 FROM user_totp WHERE user_id = $1
 `
 
@@ -266,6 +257,7 @@ type ReadUserTOTPRow struct {
 	ConfirmedAt      *time.Time
 	LastStep         int64
 	StartedAt        time.Time
+	SessionID        uuid.UUID
 }
 
 func (q *Queries) ReadUserTOTP(ctx context.Context, userID int64) (ReadUserTOTPRow, error) {
@@ -277,12 +269,13 @@ func (q *Queries) ReadUserTOTP(ctx context.Context, userID int64) (ReadUserTOTPR
 		&i.ConfirmedAt,
 		&i.LastStep,
 		&i.StartedAt,
+		&i.SessionID,
 	)
 	return i, err
 }
 
 const readUserTOTPStatus = `-- name: ReadUserTOTPStatus :one
-SELECT factor.confirmed_at, factor.started_at,
+SELECT factor.confirmed_at, factor.started_at, factor.session_id,
     (SELECT count(*) FROM totp_backup_codes AS codes WHERE codes.user_id = $1) AS backup_codes_left,
     waiting.expires_at AS waiting_expires_at
 FROM user_totp AS factor
@@ -293,6 +286,7 @@ WHERE factor.user_id = $1
 type ReadUserTOTPStatusRow struct {
 	ConfirmedAt      *time.Time
 	StartedAt        time.Time
+	SessionID        uuid.UUID
 	BackupCodesLeft  int64
 	WaitingExpiresAt *time.Time
 }
@@ -304,6 +298,7 @@ func (q *Queries) ReadUserTOTPStatus(ctx context.Context, userID int64) (ReadUse
 	err := row.Scan(
 		&i.ConfirmedAt,
 		&i.StartedAt,
+		&i.SessionID,
 		&i.BackupCodesLeft,
 		&i.WaitingExpiresAt,
 	)
@@ -343,14 +338,15 @@ func (q *Queries) UpsertTOTPWaitingBackupCodes(ctx context.Context, arg UpsertTO
 }
 
 const upsertUserTOTP = `-- name: UpsertUserTOTP :exec
-INSERT INTO user_totp (user_id, key_id, secret_ciphertext, confirmed_at, last_step, started_at)
-VALUES ($1, $2, $3, $4, $5, $6)
+INSERT INTO user_totp (user_id, key_id, secret_ciphertext, confirmed_at, last_step, started_at, session_id)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
 ON CONFLICT (user_id) DO UPDATE SET
     key_id = EXCLUDED.key_id,
     secret_ciphertext = EXCLUDED.secret_ciphertext,
     confirmed_at = EXCLUDED.confirmed_at,
     last_step = EXCLUDED.last_step,
-    started_at = EXCLUDED.started_at
+    started_at = EXCLUDED.started_at,
+    session_id = EXCLUDED.session_id
 `
 
 type UpsertUserTOTPParams struct {
@@ -360,6 +356,7 @@ type UpsertUserTOTPParams struct {
 	ConfirmedAt      *time.Time
 	LastStep         int64
 	StartedAt        time.Time
+	SessionID        uuid.UUID
 }
 
 func (q *Queries) UpsertUserTOTP(ctx context.Context, arg UpsertUserTOTPParams) error {
@@ -370,6 +367,7 @@ func (q *Queries) UpsertUserTOTP(ctx context.Context, arg UpsertUserTOTPParams) 
 		arg.ConfirmedAt,
 		arg.LastStep,
 		arg.StartedAt,
+		arg.SessionID,
 	)
 	return err
 }

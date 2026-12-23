@@ -4,11 +4,14 @@ import { afterEach, describe, expect, it, onTestFinished } from "vite-plus/test"
 import { page, userEvent } from "vite-plus/test/browser/context";
 import { render } from "vitest-browser-react";
 import { appRouter } from "@/test/app-router";
-import { held, lose, problem } from "@/test/server";
+import { pressInDialog } from "@/test/dialog";
+import type { TotpStatus } from "@/api/generated/model";
+import { data, held, lose, problem } from "@/test/server";
 import {
   codeField,
   codes,
   off,
+  offStatus,
   onNotice,
   password,
   passwordField,
@@ -24,7 +27,16 @@ import { waitFor } from "@/test/wait";
 // Security, through the app's own routes.
 
 const conflict = 409;
+const tooManyRequests = 429;
 const notWaitingType = "/api/v0/problems/backup-codes-not-waiting";
+const notPendingType = "/api/v0/problems/totp-not-pending";
+
+/**
+ * What the page says above the password field when its setup is gone.
+ */
+const endedText =
+  "Two-factor setup was started or canceled in another browser or tab, so this one ended. If that wasn't you, sign out and reset your password.";
+const endedNotice = () => page.getByText(endedText, { exact: true });
 
 const backLink = () => page.getByRole("link", { name: "Back to Security" });
 
@@ -47,6 +59,75 @@ async function open(api: TotpApi, start = "/settings/security/two-factor") {
   const router = await appRouter(start, api.server);
   await render(<RouterProvider router={router} />);
   return router;
+}
+
+/**
+ * statusReads returns how many reads of the status api's server got.
+ */
+function statusReads(api: TotpApi): number {
+  return sent(api).filter((request) => request === "GET /api/v0/totp").length;
+}
+
+/**
+ * statusRead waits until api's server got more status reads than before,
+ * and router's page has the answer of each it still waits for. Nothing on
+ * the page says that a read changed nothing.
+ */
+async function statusRead(
+  api: TotpApi,
+  router: Awaited<ReturnType<typeof open>>,
+  before: number,
+): Promise<void> {
+  await expect.poll(() => statusReads(api)).toBeGreaterThan(before);
+  await expect.poll(() => router.options.context.queryClient.isFetching()).toBe(0);
+}
+
+/**
+ * comeBack shows router's page again, as a member returning to its tab
+ * does, until it has read the status afresh: a read still under way is not
+ * sent a second time.
+ */
+async function comeBack(api: TotpApi, router: Awaited<ReturnType<typeof open>>): Promise<void> {
+  const before = statusReads(api);
+  await expect
+    .poll(() => {
+      window.dispatchEvent(new Event("visibilitychange"));
+      return statusReads(api);
+    })
+    .toBeGreaterThan(before);
+  await statusRead(api, router, before);
+}
+
+/**
+ * holdStatusRead has the page send a status read whose answer, read, stays
+ * on its way until the returned function is called.
+ */
+async function holdStatusRead(api: TotpApi, read: TotpStatus): Promise<() => void> {
+  const answer = held();
+  release = answer.resolve;
+  api.server.once("GET", "/api/v0/totp", async () => {
+    await answer.promise;
+    return data(read);
+  });
+  const before = statusReads(api);
+  window.dispatchEvent(new Event("visibilitychange"));
+  await expect.poll(() => statusReads(api)).toBeGreaterThan(before);
+  return answer.resolve;
+}
+
+/**
+ * endElsewhere ends api's setup as another browser would, and has the page
+ * learn it from a refused code.
+ */
+async function endElsewhere(api: TotpApi): Promise<void> {
+  api.server.once("POST", "/api/v0/totp/enrollment/code", () => {
+    api.totp = offStatus;
+    return problem(conflict, notPendingType);
+  });
+  await userEvent.click(codeField());
+  await userEvent.keyboard("123456");
+  await userEvent.click(page.getByRole("button", { name: "Continue" }));
+  await expect.element(passwordField()).toHaveFocus();
 }
 
 describe("two-factor setup", () => {
@@ -168,6 +249,217 @@ describe("two-factor setup", () => {
     await expect
       .element(page.getByRole("list", { name: "Backup codes" }))
       .toHaveTextContent(codes.join(""));
+  });
+
+  it("says the setup ended when the code is refused after a start in another browser", async () => {
+    const server = off();
+    await open(server);
+    await expect.element(passwordField()).toHaveFocus();
+    expect(endedNotice().query()).toBeNull();
+    await toQr();
+    server.server.once("POST", "/api/v0/totp/enrollment/code", () => {
+      server.totp = offStatus;
+      return problem(conflict, notPendingType);
+    });
+
+    await userEvent.click(codeField());
+    await userEvent.keyboard("123456");
+    await userEvent.click(page.getByRole("button", { name: "Continue" }));
+
+    await expect.element(endedNotice()).toBeVisible();
+    await expect.element(passwordField()).toHaveFocus();
+    // A screen reader reads it with the field, before what to do.
+    await expect
+      .element(passwordField())
+      .toHaveAccessibleDescription(`${endedText} Enter your password to start again here.`);
+  });
+
+  it("drops the notice once a new setup starts here", async () => {
+    const server = off();
+    await open(server);
+    await toQr();
+    server.totp = offStatus;
+    window.dispatchEvent(new Event("visibilitychange"));
+    await expect.element(endedNotice()).toBeVisible();
+
+    await toQr();
+
+    await expect.element(endedNotice()).not.toBeInTheDocument();
+  });
+
+  it("keeps the notice with the password field when the password is refused", async () => {
+    const server = off();
+    await open(server);
+    await toQr();
+    server.totp = offStatus;
+    window.dispatchEvent(new Event("visibilitychange"));
+    await expect.element(endedNotice()).toBeVisible();
+
+    await userEvent.fill(passwordField(), "wrong password");
+    await userEvent.click(page.getByRole("button", { name: "Continue" }));
+
+    await expect
+      .element(passwordField())
+      .toHaveAccessibleDescription(
+        `${endedText} Enter your password to start again here. Enter your current password.`,
+      );
+  });
+
+  it("says the setup ended when I've saved is refused after a start in another browser", async () => {
+    const server = off();
+    await open(server);
+    await toQr();
+    await toCodes();
+    server.server.once("POST", "/api/v0/totp/enrollment/finish", () => {
+      server.totp = offStatus;
+      return problem(conflict, notWaitingType);
+    });
+
+    await userEvent.click(page.getByRole("button", { name: "I've saved these codes" }));
+
+    await expect.element(endedNotice()).toBeVisible();
+    await expect.element(passwordField()).toHaveFocus();
+  });
+
+  it("says the setup ended when the member comes back to it after canceling it in another tab", async () => {
+    const server = off();
+    await open(server);
+    await toQr();
+    server.totp = offStatus;
+
+    window.dispatchEvent(new Event("visibilitychange"));
+
+    await expect.element(endedNotice()).toBeVisible();
+    await expect.element(passwordField()).toHaveFocus();
+  });
+
+  it("says a setup that ran out of time while open expired, not that it ended elsewhere", async () => {
+    const server = off();
+    await open(server);
+    await toQr();
+    server.server.once("POST", "/api/v0/totp/enrollment/code", () => {
+      server.totp = { ...offStatus, status: "expired" };
+      return problem(conflict, "/api/v0/problems/totp-enrollment-expired");
+    });
+
+    await userEvent.click(codeField());
+    await userEvent.keyboard("123456");
+    await userEvent.click(page.getByRole("button", { name: "Continue" }));
+
+    await expect.element(page.getByText(/This setup expired after 15 minutes\./)).toBeVisible();
+    expect(endedNotice().query()).toBeNull();
+  });
+
+  it("does not say the setup ended elsewhere when the answer to Cancel setup is lost", async () => {
+    const server = off();
+    await open(server);
+    await toQr();
+    // The server cancels; its answer never arrives.
+    server.server.once("DELETE", "/api/v0/totp/enrollment", async (_, earlier) => {
+      await earlier();
+      return lose();
+    });
+
+    await userEvent.click(page.getByRole("button", { name: "Cancel setup" }));
+    await pressInDialog("Cancel setup");
+
+    await expect.element(passwordField()).toHaveFocus();
+    expect(endedNotice().query()).toBeNull();
+  });
+
+  it("says the setup ended elsewhere after a Cancel that never reached the server", async () => {
+    const server = off();
+    const router = await open(server);
+    await toQr();
+    server.server.once("DELETE", "/api/v0/totp/enrollment", () => lose());
+    const reads = statusReads(server);
+    await userEvent.click(page.getByRole("button", { name: "Cancel setup" }));
+    await pressInDialog("Cancel setup");
+    await statusRead(server, router, reads);
+
+    await endElsewhere(server);
+
+    await expect.element(endedNotice()).toBeVisible();
+  });
+
+  it("says the setup ended elsewhere after a Cancel that was refused", async () => {
+    const server = off();
+    await open(server);
+    await toQr();
+    server.server.once("DELETE", "/api/v0/totp/enrollment", () => problem(tooManyRequests));
+    await userEvent.click(page.getByRole("button", { name: "Cancel setup" }));
+    await pressInDialog("Cancel setup");
+    await expect.element(page.getByText("It failed. Try again later.")).toBeVisible();
+    await expect.element(page.getByRole("alertdialog")).not.toBeInTheDocument();
+
+    await endElsewhere(server);
+
+    await expect.element(endedNotice()).toBeVisible();
+  });
+
+  it("says a setup started after a lost Cancel ended elsewhere", async () => {
+    const server = off();
+    await open(server);
+    await toQr();
+    server.server.once("DELETE", "/api/v0/totp/enrollment", async (_, earlier) => {
+      await earlier();
+      return lose();
+    });
+    await userEvent.click(page.getByRole("button", { name: "Cancel setup" }));
+    await pressInDialog("Cancel setup");
+    await toQr();
+
+    await endElsewhere(server);
+
+    await expect.element(endedNotice()).toBeVisible();
+  });
+
+  it("says the setup ended elsewhere after a Cancel offline, once the page is back online", async () => {
+    const server = off();
+    const router = await open(server);
+    await toQr();
+    let online = false;
+    server.server.once("DELETE", "/api/v0/totp/enrollment", () => lose());
+    server.server.on("GET", "/api/v0/totp", (_, earlier) => (online ? earlier() : lose()));
+    let reads = statusReads(server);
+    await userEvent.click(page.getByRole("button", { name: "Cancel setup" }));
+    await pressInDialog("Cancel setup");
+    await statusRead(server, router, reads);
+    online = true;
+    reads = statusReads(server);
+    window.dispatchEvent(new Event("visibilitychange"));
+    await statusRead(server, router, reads);
+
+    await endElsewhere(server);
+
+    await expect.element(endedNotice()).toBeVisible();
+  });
+
+  it("keeps the QR code when a status read sent before the start answers after it", async () => {
+    const server = off();
+    const router = await open(server);
+    await expect.element(passwordField()).toHaveFocus();
+    const late = await holdStatusRead(server, offStatus);
+    await toQr();
+
+    late();
+    await comeBack(server, router);
+
+    await expect.element(page.getByRole("heading", { name: /Scan this QR code/ })).toBeVisible();
+    expect(endedNotice().query()).toBeNull();
+  });
+
+  it("keeps the backup codes when a status read sent before the code check answers after it", async () => {
+    const server = off();
+    const router = await open(server);
+    await toQr();
+    const late = await holdStatusRead(server, { ...offStatus, status: "pending" });
+    await toCodes();
+
+    late();
+    await comeBack(server, router);
+
+    await expect.element(page.getByRole("list", { name: "Backup codes" })).toBeVisible();
   });
 
   it("asks before canceling the setup, and Cancel setup returns to Security", async () => {

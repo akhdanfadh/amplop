@@ -66,9 +66,11 @@ type Area struct {
 func New(pool *pgxpool.Pool, client *dbosutil.Client, keys *encryption.Keyring, publicURL *url.URL, setupToken sensitive.Text, sender *smtp.Sender, now func() time.Time, logger *slog.Logger) *Area {
 	db := newStore(pool, client)
 
-	// One limit on codes, whichever feature checks one.
-	codeThrottle := totp.NewThrottle(db, now, logger)
-	sessions := session.New(db, account.New(db), totp.NewVerifier(now), codeThrottle, keys, now, logger)
+	// These three are built in the one order they allow: totp/README.md says
+	// why.
+	verifier := totp.NewVerifier(db, keys, now, logger)
+	sessions := session.New(db, account.New(db), verifier, now, logger)
+	twoFactor := totp.New(db, sessions, verifier, keys, now)
 	systemMail := systememail.New(db, keys, sender, now, logger)
 	jobSystemMail := systememail.New(db, keys, sender.WithTimeout(backgroundSendTimeout), now, logger)
 	setups := setup.New(db, sessions, setupToken, now)
@@ -87,10 +89,7 @@ func New(pool *pgxpool.Pool, client *dbosutil.Client, keys *encryption.Keyring, 
 			SystemEmail:       systemMail,
 			Registration:      registrations,
 			PasswordReset:     passwordResets,
-			Disabler:          totp.NewDisabler(db, keys, totp.NewVerifier(now), codeThrottle),
-			Backups:           totp.NewBackups(db, keys, totp.NewVerifier(now), codeThrottle, now),
-			Enrollment:        sessions,
-			TOTP:              totp.NewService(db, keys, sessions, totp.NewVerifier(now), codeThrottle, now),
+			TOTP:              twoFactor,
 			Setup:             setups,
 			Session:           sessions,
 			Now:               now,
@@ -99,6 +98,7 @@ func New(pool *pgxpool.Pool, client *dbosutil.Client, keys *encryption.Keyring, 
 			EmailVerification: verification,
 			Registration:      registrations,
 			Session:           sessions,
+			TOTP:              twoFactor,
 			PasswordReset:     passwordResets,
 			RecoveryNotices:   recovery.New(db, jobSystemMail, publicURL),
 		},

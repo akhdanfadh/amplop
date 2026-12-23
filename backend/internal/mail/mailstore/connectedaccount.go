@@ -14,6 +14,7 @@ import (
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/mailstore/sqlc"
 	"amplop/internal/mail/provider"
+	"amplop/internal/util/encryption"
 	"amplop/internal/util/memberid"
 	"amplop/internal/util/sensitive"
 )
@@ -23,7 +24,7 @@ import (
 // in one transaction, and returns the saved account. It returns
 // [connectedaccount.ErrAlreadyConnected] when account.UserID already has
 // account.Subject from account.Provider; the ID taken is then never used.
-func (db *DB) InsertConnectedAccount(ctx context.Context, account connectedaccount.NewAccount, seal func(int64) (connectedaccount.Credential, error)) (connectedaccount.Account, error) {
+func (db *DB) InsertConnectedAccount(ctx context.Context, account connectedaccount.NewAccount, seal func(int64) encryption.Sealed) (connectedaccount.Account, error) {
 	var saved connectedaccount.Account
 	err := pgx.BeginTxFunc(ctx, db.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
 		queries := sqlc.New(tx)
@@ -35,10 +36,7 @@ func (db *DB) InsertConnectedAccount(ctx context.Context, account connectedaccou
 		}
 
 		// 2. Seal the token for that ID.
-		credential, err := seal(id)
-		if err != nil {
-			return err
-		}
+		credential := seal(id)
 
 		// 3. Wait for another connect of the user to end. The insert's
 		// colour then counts that connect's account, which a statement
@@ -54,8 +52,8 @@ func (db *DB) InsertConnectedAccount(ctx context.Context, account connectedaccou
 			Provider:               string(account.Provider),
 			Email:                  account.Email,
 			OauthSubject:           account.Subject,
-			RefreshTokenKeyID:      credential.KeyID,
-			RefreshTokenCiphertext: credential.Ciphertext,
+			RefreshTokenKeyID:      credential.KeyID(),
+			RefreshTokenCiphertext: credential.Reveal(),
 			CreatedAt:              account.CreatedAt,
 		})
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -112,8 +110,8 @@ func (db *DB) UpdateConnectedAccount(ctx context.Context, userID memberid.ID, ac
 			ID:                     accountID,
 			UserID:                 userID.Int64(),
 			Email:                  next.Email,
-			RefreshTokenKeyID:      next.Credential.KeyID,
-			RefreshTokenCiphertext: next.Credential.Ciphertext,
+			RefreshTokenKeyID:      next.Credential.KeyID(),
+			RefreshTokenCiphertext: next.Credential.Reveal(),
 		})
 		if err != nil {
 			return fmt.Errorf("update connected account: %w", err)
@@ -225,7 +223,7 @@ func (db *DB) ReadAccountRemoval(ctx context.Context, removalID int64) (connecte
 	return connectedaccount.Removal{
 		UserID:     memberid.From(row.UserID),
 		AccountID:  row.AccountID,
-		Credential: connectedaccount.Credential{KeyID: row.RefreshTokenKeyID, Ciphertext: row.RefreshTokenCiphertext},
+		Credential: encryption.SealedFrom(row.RefreshTokenKeyID, row.RefreshTokenCiphertext),
 		Shared:     row.Shared,
 	}, nil
 }
@@ -252,21 +250,21 @@ func (db *DB) ReadConnectedAccountAccess(ctx context.Context, accountID int64) (
 	}
 	return connectedaccount.AccessState{
 		UserID:         memberid.From(row.UserID),
-		Credential:     connectedaccount.Credential{KeyID: row.RefreshTokenKeyID, Ciphertext: row.RefreshTokenCiphertext},
+		Credential:     encryption.SealedFrom(row.RefreshTokenKeyID, row.RefreshTokenCiphertext),
 		NeedsReconnect: row.NeedsReconnect,
 		Deactivated:    row.Deactivated,
 	}, nil
 }
 
-// ReplaceConnectedAccountToken saves next as account accountID's credential if its
-// ciphertext is still current, and returns
+// ReplaceConnectedAccountToken saves next as account accountID's credential if
+// current's ciphertext is still the one saved, and returns
 // [connectedaccount.ErrCredentialChanged] otherwise.
-func (db *DB) ReplaceConnectedAccountToken(ctx context.Context, accountID int64, current []byte, next connectedaccount.Credential) error {
+func (db *DB) ReplaceConnectedAccountToken(ctx context.Context, accountID int64, current, next encryption.Sealed) error {
 	replaced, err := sqlc.New(db.pool).ReplaceConnectedAccountToken(ctx, sqlc.ReplaceConnectedAccountTokenParams{
 		ID:                     accountID,
-		CurrentCiphertext:      current,
-		RefreshTokenKeyID:      next.KeyID,
-		RefreshTokenCiphertext: next.Ciphertext,
+		CurrentCiphertext:      current.Reveal(),
+		RefreshTokenKeyID:      next.KeyID(),
+		RefreshTokenCiphertext: next.Reveal(),
 	})
 	if err != nil {
 		return fmt.Errorf("replace refresh token: %w", err)
@@ -278,12 +276,12 @@ func (db *DB) ReplaceConnectedAccountToken(ctx context.Context, accountID int64,
 }
 
 // MarkConnectedAccountReconnect records at as when account accountID started needing a
-// reconnect, keeping an earlier time, if its ciphertext is still current,
-// and returns [connectedaccount.ErrCredentialChanged] otherwise.
-func (db *DB) MarkConnectedAccountReconnect(ctx context.Context, accountID int64, current []byte, at time.Time) error {
+// reconnect, keeping an earlier time, if current's ciphertext is still the
+// one saved, and returns [connectedaccount.ErrCredentialChanged] otherwise.
+func (db *DB) MarkConnectedAccountReconnect(ctx context.Context, accountID int64, current encryption.Sealed, at time.Time) error {
 	marked, err := sqlc.New(db.pool).MarkConnectedAccountReconnect(ctx, sqlc.MarkConnectedAccountReconnectParams{
 		ID:                accountID,
-		CurrentCiphertext: current,
+		CurrentCiphertext: current.Reveal(),
 		At:                at,
 	})
 	if err != nil {
@@ -305,7 +303,7 @@ func storedAccountFromRow(row sqlc.ListConnectedAccountsRow) connectedaccount.St
 			OauthSubject: row.OauthSubject, NeedsReconnectSince: row.NeedsReconnectSince, CreatedAt: row.CreatedAt,
 			Name: row.Name, Color: row.Color,
 		}),
-		Credential: connectedaccount.Credential{KeyID: row.RefreshTokenKeyID, Ciphertext: row.RefreshTokenCiphertext},
+		Credential: encryption.SealedFrom(row.RefreshTokenKeyID, row.RefreshTokenCiphertext),
 	}
 }
 

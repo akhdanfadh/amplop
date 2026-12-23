@@ -42,11 +42,11 @@ func (db *DB) FinishTOTP(ctx context.Context, userID memberid.ID, hash [sha256.S
 		if err != nil {
 			return fmt.Errorf("lock finishing session: %w", err)
 		}
-		factor, err := readTOTP(ctx, queries, userID.Int64())
+		factor, err := readTOTP(ctx, queries, userID)
 		if err != nil {
 			return err
 		}
-		waiting, err := readWaiting(ctx, queries, userID.Int64())
+		waiting, err := readWaiting(ctx, queries, userID)
 		if err != nil {
 			return err
 		}
@@ -59,10 +59,10 @@ func (db *DB) FinishTOTP(ctx context.Context, userID memberid.ID, hash [sha256.S
 
 		// 4. Activate the factor, make the waiting codes active, and delete
 		// the waiting set with its display copy.
-		if err := saveTOTP(ctx, queries, userID.Int64(), next.Factor); err != nil {
+		if err := saveTOTP(ctx, queries, userID, next.Factor); err != nil {
 			return fmt.Errorf("activate TOTP factor: %w", err)
 		}
-		if err := replaceBackupCodes(ctx, queries, userID.Int64(), next.BackupHashes); err != nil {
+		if err := replaceBackupCodes(ctx, queries, userID, next.BackupHashes); err != nil {
 			return err
 		}
 		if err := queries.DeleteTOTPWaitingBackupCodes(ctx, userID.Int64()); err != nil {

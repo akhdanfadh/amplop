@@ -3,7 +3,6 @@ package identitystore
 import (
 	"context"
 	"log/slog"
-	"sync"
 	"testing"
 	"time"
 
@@ -40,19 +39,6 @@ func hashPassword(t *testing.T, password string) string {
 	hash, err := passwordhash.New(t.Context(), sensitive.NewText(password))
 	require.NoError(t, err)
 	return hash.Reveal()
-}
-
-// waitFor waits for group, failing the test as a hang, saying msgAndArgs,
-// as [postgrestest.Receive] does.
-func waitFor(t *testing.T, group *sync.WaitGroup, msgAndArgs ...any) {
-	t.Helper()
-
-	waited := make(chan struct{})
-	go func() {
-		group.Wait()
-		close(waited)
-	}()
-	postgrestest.Receive(t, waited, msgAndArgs...)
 }
 
 // checkViolation is PostgreSQL's error code for a failed CHECK.

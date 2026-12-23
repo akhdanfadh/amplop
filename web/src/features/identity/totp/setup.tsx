@@ -43,6 +43,8 @@ import {
   checkingLabel,
   checkingStatus,
   continueLabel,
+  endedLead,
+  endedNotice,
   expiredNotice,
   qrText,
   showCodesForm,
@@ -68,11 +70,13 @@ export type SetupStage = "loading" | "error" | "password" | "qr" | "codes" | "do
 
 /**
  * What this page holds that the server shows only after the password: the
- * setup's secret, or the codes waiting with their one-time token.
+ * setup's secret, or the codes waiting with their one-time token. "ended"
+ * means it held one that no longer finishes a setup.
  */
 type Shown =
   | { kind: "secret"; enrollment: TotpEnrollment }
   | { kind: "codes"; codes: WaitingBackupCodes }
+  | { kind: "ended" }
   | undefined;
 
 /**
@@ -101,6 +105,9 @@ export function useSetupFlow({
 }): { stage: SetupStage; content: ReactNode } {
   const client = useQueryClient();
   const [shown, setShown] = useState<Shown>();
+  // While the answer to a cancel here stays lost, when the status then held
+  // was written: that cancel may be what ends the setup.
+  const [lostCancel, setLostCancel] = useState<number>();
   // Options on the hooks, not on mutate(): TanStack Query runs mutate()'s
   // callbacks only while this page is mounted, and a member may leave
   // while a request runs.
@@ -132,19 +139,31 @@ export function useSetupFlow({
     if (status.error) onError(status.error);
   }, [status.error, onError]);
   // A status that changes to one asking for the password, e.g. the setup
-  // expired, makes what this page holds stale: drop it. Only a change counts:
+  // expired, makes what this page holds stale: drop it. One that reads off
+  // means the setup is gone, which the password step then says, unless a
+  // cancel here may be what ended it. Only a change counts:
   // a step's own answer reaches this page a render before the status it
   // writes. Set while rendering, as React's "Adjusting some state when a
   // prop changes" does, so no render shows it.
+  const canceling = cancel.isPending || lostCancel !== undefined;
   const [seen, setSeen] = useState(status.data);
   if (status.data !== seen) {
     setSeen(status.data);
-    if (shown && setupStage(status.data?.data, null, shown) === "password") setShown(undefined);
+    if (shown && setupStage(status.data?.data, null, shown) === "password")
+      setShown(status.data?.data.status === "off" && !canceling ? { kind: "ended" } : undefined);
   }
+  // The first status written since a cancel was lost settles what it did.
+  // This render has just read that status above, still with the doubt; one
+  // that ends the setup later has another cause.
+  if (lostCancel !== undefined && status.dataUpdatedAt > lostCancel) setLostCancel(undefined);
 
   // showStatus puts a write's known result in the cache, so the step moves
-  // on at once instead of after a read.
-  function showStatus(next: TotpStatus): void {
+  // on at once instead of after a read. A read sent before the write may
+  // still be on its way with the status from before it, so it is canceled
+  // first. That puts back what the cache held before the read, and is done
+  // once the promise resolves (TanStack Query, cancelQueries).
+  async function showStatus(next: TotpStatus): Promise<void> {
+    await client.cancelQueries({ queryKey: getGetTOTPStatusQueryKey() });
     client.setQueryData<ResponseTotpStatus>(getGetTOTPStatusQueryKey(), { data: next });
   }
 
@@ -160,10 +179,14 @@ export function useSetupFlow({
     cancel.mutate(undefined, {
       onSuccess: (result) => {
         setShown(undefined);
-        showStatus(result.data);
+        void showStatus(result.data);
         onCanceled();
       },
-      onError: recheck,
+      onError: (err) => {
+        if (uncertainOutcome(err))
+          setLostCancel(client.getQueryState(getGetTOTPStatusQueryKey())?.dataUpdatedAt ?? 0);
+        recheck(err);
+      },
     });
   }
 
@@ -204,6 +227,15 @@ export function useSetupFlow({
 
   let content: ReactNode = null;
   const current = status.data?.data;
+  // The password step's words, with what became of an earlier setup if this
+  // page can tell.
+  let notice: string | undefined;
+  let lead = startLead;
+  if (current?.status === "expired") lead = `${expiredNotice} ${startLead}`;
+  else if (shown?.kind === "ended") {
+    notice = endedNotice;
+    lead = endedLead;
+  }
   if (stage === "loading") content = <output>{checkingStatus}</output>;
   if (stage === "error" && status.error)
     content = (
@@ -228,17 +260,19 @@ export function useSetupFlow({
   else if (stage === "password")
     content = (
       <PasswordStep
-        // A new form after an expired setup: nothing typed carries over.
+        // A new form after a setup that is gone: nothing typed carries over.
         key={current?.status}
         email={email}
         label={startForm}
         // The field takes focus, so what happened goes where a screen
-        // reader reads it with the field.
-        lead={current?.status === "expired" ? `${expiredNotice} ${startLead}` : startLead}
+        // reader reads it with the field: in its description, or in the
+        // notice above it, which PasswordStep ties to it.
+        notice={notice}
+        lead={lead}
         mutation={start}
         onDone={(result) => {
           setShown({ kind: "secret", enrollment: result.data });
-          showStatus({ status: "pending", backupCodesLeft: 0, backupCodesWaiting: false });
+          void showStatus({ status: "pending", backupCodesLeft: 0, backupCodesWaiting: false });
         }}
         onRefused={recheck}
       />
@@ -254,7 +288,7 @@ export function useSetupFlow({
           mutation={check}
           onDone={(result) => {
             setShown({ kind: "codes", codes: result.data });
-            showStatus({ status: "pending", backupCodesLeft: 0, backupCodesWaiting: true });
+            void showStatus({ status: "pending", backupCodesLeft: 0, backupCodesWaiting: true });
           }}
           onRefused={recheck}
         />
@@ -282,9 +316,10 @@ export function useSetupFlow({
               onSuccess: onFinished,
               onError: (err) => {
                 // Another tab showed the codes again, which replaced this
-                // token: show them again here too, after the password.
+                // token: show them again here too, after the password. Or the
+                // setup is gone, which the status read next tells.
                 if (err.status === conflict && err.problem?.type === notWaitingType)
-                  setShown(undefined);
+                  setShown({ kind: "ended" });
                 recheck(err);
               },
             },

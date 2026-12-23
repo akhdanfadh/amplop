@@ -268,7 +268,7 @@ func TestSessionSignInWithCode(t *testing.T) {
 // A code step that is refused signs no one in. A wrong code can be tried
 // again on the same challenge, up to a limit; a challenge that can never
 // complete is cleared from the browser, which starts again with the
-// password. Only a code that was checked counts as a guess.
+// password. Only a wrong code counts as a guess.
 func TestSessionSignInWithCodeRefused(t *testing.T) {
 	t.Parallel()
 
@@ -540,7 +540,7 @@ func TestSessionSignInWithCodeWaitsForMember(t *testing.T) {
 
 // A code step that fails at its last write, or only at its commit, uses
 // nothing up: the same code on the same challenge then signs in. The code
-// was checked, so it counts as a guess.
+// was right, so it counts as no guess.
 func TestSessionSignInWithCodeRollsBack(t *testing.T) {
 	t.Parallel()
 	const refuse = `CREATE FUNCTION refuse_write() RETURNS trigger LANGUAGE plpgsql AS
@@ -581,7 +581,7 @@ func TestSessionSignInWithCodeRollsBack(t *testing.T) {
 				// When they send the right code.
 				got := answerOf(t, client, servertest.ExpectStatus(codeRequest(t, api, right), http.StatusInternalServerError))
 
-				// Then no one is signed in, and the guess counts.
+				// Then no one is signed in, and no guess counts.
 				require.Equal(t, http.StatusInternalServerError, got.status, "body: %s", got.body)
 				assert.NotContains(t, string(got.body), "write refused")
 				assert.Empty(t, got.header.Values("Set-Cookie"))
@@ -589,7 +589,7 @@ func TestSessionSignInWithCodeRollsBack(t *testing.T) {
 				// The other trigger refuses to give the attempt back at all, so
 				// there the count shows nothing.
 				if trigger.table == "sessions" {
-					assert.Equal(t, 1, countRows(t, deployment, "totp_attempts"))
+					assert.Zero(t, countRows(t, deployment, "totp_attempts"))
 				}
 				assert.Equal(t, len(backupCodes), rowsOf(t, deployment, "totp_backup_codes", member))
 
@@ -1302,7 +1302,7 @@ func assertChallengeRefused(t *testing.T, got awayAnswer, status int, problem st
 func saveFactor(t *testing.T, deployment *servertest.Deployment, user int64, at time.Time) {
 	t.Helper()
 	_, err := deployment.DB.Exec(t.Context(),
-		"INSERT INTO user_totp (user_id, key_id, secret_ciphertext, confirmed_at, started_at) VALUES ($1, '1', 'ciphertext', $2, $2)", user, at)
+		"INSERT INTO user_totp (user_id, key_id, secret_ciphertext, confirmed_at, started_at, session_id) VALUES ($1, '1', 'ciphertext', $2, $2, gen_random_uuid())", user, at)
 	require.NoError(t, err)
 }
 

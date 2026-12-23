@@ -75,18 +75,13 @@ type Settings struct {
 	TestedAt    *time.Time // nil: the current settings have not passed a test
 }
 
-// Password is an encrypted password and the ID of the key that sealed it.
-type Password struct {
-	KeyID      string
-	Ciphertext []byte
-}
-
-// Record is the saved configuration. Username is empty, and Password nil,
-// when the server needs no sign-in. [Storage] sets TestedAt and Revision: a
-// save clears TestedAt and adds one to Revision, ignoring the Record's values.
+// Record is the saved configuration. Username is empty, and Password the
+// zero value, when the server needs no sign-in. [Storage] sets TestedAt and
+// Revision: a save clears TestedAt and adds one to Revision, ignoring the
+// Record's values.
 type Record struct {
 	Server
-	Password    *Password
+	Password    encryption.Sealed
 	FromAddress string
 	FromName    string
 	TestedAt    *time.Time
@@ -143,13 +138,9 @@ func (s *Service) Save(ctx context.Context, actorID memberid.ID, input Input) (S
 	}
 
 	// 2. Encrypt the password before the write lock is taken.
-	var sealed *Password
+	var sealed encryption.Sealed
 	if !input.Password.IsZero() {
-		keyID, ciphertext, err := s.keys.Seal(input.Password, passwordOwner(input.Server))
-		if err != nil {
-			return Settings{}, err
-		}
-		sealed = &Password{KeyID: keyID, Ciphertext: ciphertext}
+		sealed = s.keys.Seal(input.Password, passwordOwner(input.Server))
 	}
 
 	// 3. Under the lock, decide which password to keep, and save.
@@ -158,11 +149,11 @@ func (s *Service) Save(ctx context.Context, actorID memberid.ID, input Input) (S
 		// Keeping the password for another server would let an administrator
 		// send it there and read it, so a moved account needs it again.
 		password := sealed
-		if password == nil && input.Username != "" && current != nil &&
+		if password.IsZero() && input.Username != "" && current != nil &&
 			current.Host == input.Host && current.Port == input.Port && current.Username == input.Username {
 			password = current.Password
 		}
-		if input.Username != "" && password == nil {
+		if input.Username != "" && password.IsZero() {
 			return Change{}, ErrPasswordRequired
 		}
 		saved = Record{
@@ -237,7 +228,7 @@ func validateInput(input Input) error {
 func settingsOf(record Record) Settings {
 	return Settings{
 		Server:      record.Server,
-		HasPassword: record.Password != nil,
+		HasPassword: !record.Password.IsZero(),
 		FromAddress: record.FromAddress,
 		FromName:    record.FromName,
 		TestedAt:    record.TestedAt,

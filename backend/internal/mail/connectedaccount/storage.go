@@ -6,6 +6,7 @@ import (
 	"time"
 	"uuid"
 
+	"amplop/internal/util/encryption"
 	"amplop/internal/util/memberid"
 )
 
@@ -16,9 +17,9 @@ type Storage interface {
 	// saves account with the credential seal returns, its sync state,
 	// waiting, and the job of its first full sync, in one transaction. It
 	// returns the saved account, or [ErrAlreadyConnected] when
-	// account.UserID already has account.Subject from account.Provider. An
-	// error from seal is returned unchanged; any error saves nothing.
-	InsertConnectedAccount(ctx context.Context, account NewAccount, seal func(accountID int64) (Credential, error)) (Account, error)
+	// account.UserID already has account.Subject from account.Provider. Any
+	// error saves nothing.
+	InsertConnectedAccount(ctx context.Context, account NewAccount, seal func(accountID int64) encryption.Sealed) (Account, error)
 
 	// UpdateConnectedAccount locks userID's account accountID, calls update
 	// with it, saves the email and credential update returns, clears
@@ -66,15 +67,15 @@ type Storage interface {
 	ReadConnectedAccountAccess(ctx context.Context, accountID int64) (AccessState, error)
 
 	// ReplaceConnectedAccountToken saves next as account accountID's
-	// credential if its ciphertext is still current. It returns
+	// credential if current's ciphertext is still the one saved. It returns
 	// [ErrCredentialChanged] otherwise, including when the account went.
-	ReplaceConnectedAccountToken(ctx context.Context, accountID int64, current []byte, next Credential) error
+	ReplaceConnectedAccountToken(ctx context.Context, accountID int64, current, next encryption.Sealed) error
 
 	// MarkConnectedAccountReconnect records at as when account accountID
-	// started needing a reconnect, keeping an earlier time, if its
-	// ciphertext is still current. It returns [ErrCredentialChanged]
-	// otherwise, including when the account went.
-	MarkConnectedAccountReconnect(ctx context.Context, accountID int64, current []byte, at time.Time) error
+	// started needing a reconnect, keeping an earlier time, if
+	// current's ciphertext is still the one saved. It returns
+	// [ErrCredentialChanged] otherwise, including when the account went.
+	MarkConnectedAccountReconnect(ctx context.Context, accountID int64, current encryption.Sealed, at time.Time) error
 
 	// ReadAccountRemoval returns removal removalID, or [ErrNotFound]
 	// when there is none.

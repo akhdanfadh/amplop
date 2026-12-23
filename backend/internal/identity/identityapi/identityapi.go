@@ -15,6 +15,7 @@ import (
 	"amplop/internal/identity/session"
 	"amplop/internal/identity/setup"
 	"amplop/internal/identity/systememail"
+	"amplop/internal/identity/totp"
 	"amplop/internal/infra/httpapi"
 	"amplop/internal/util/duration"
 	"amplop/internal/util/microtime"
@@ -42,10 +43,7 @@ type Services struct {
 	SystemEmail       *systememail.Service
 	Registration      *registration.Service
 	PasswordReset     *passwordreset.Service
-	Disabler          disableService
-	Backups           backupService
-	Enrollment        enrollmentService
-	TOTP              totpService
+	TOTP              *totp.Service
 	Setup             *setup.Service
 	Session           *session.Service
 	// Now is the clock identity counts cookie lifetimes by; pass the one
@@ -74,7 +72,7 @@ func Register(api *httpapi.API, services Services) {
 
 	registerSetup(api, services.Setup, now)
 	registerSession(api, services.Session, now)
-	registerTOTP(api, services.TOTP, services.Enrollment, services.Backups, services.Disabler, now)
+	registerTOTP(api, services.TOTP, services.Session, now)
 	registerSystemEmail(api, services.SystemEmail)
 	registerEmailVerification(api, services.EmailVerification)
 	registerMembers(api, services.Members)

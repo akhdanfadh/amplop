@@ -4753,7 +4753,7 @@ export const getStartTOTPEnrollmentUrl = () => {
 }
 
 /**
- * Checks the password, then starts an enrollment, or returns the same secret for one started in the last 15 minutes. An older unfinished enrollment is replaced. Both answer 201. Wrong passwords count toward the sign-in limits.
+ * Checks the password, then starts an enrollment, or returns the same secret for one this session started in the last 15 minutes. An older unfinished enrollment, or another session's, is replaced. Both answer 201. Wrong passwords count toward the sign-in limits.
  * @summary Start Two-Factor Enrollment
  */
 export const startTOTPEnrollment = async (passwordProof: PasswordProof, options?: Parameters<typeof transport>[1]): Promise<ResponseTotpEnrollment> => {
@@ -4807,7 +4807,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type StartTOTPEnrollmentMutationVariables = {data: PasswordProof}
 
     /**
- * Checks the password, then starts an enrollment, or returns the same secret for one started in the last 15 minutes. An older unfinished enrollment is replaced. Both answer 201. Wrong passwords count toward the sign-in limits.
+ * Checks the password, then starts an enrollment, or returns the same secret for one this session started in the last 15 minutes. An older unfinished enrollment, or another session's, is replaced. Both answer 201. Wrong passwords count toward the sign-in limits.
  * @summary Start Two-Factor Enrollment
  */
 export const useStartTOTPEnrollment = <TError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | InternalErrorResponse | ServiceBusyResponse>,
@@ -4830,7 +4830,7 @@ export const getReplaceTOTPBackupCodesUrl = () => {
 }
 
 /**
- * Requires a fresh authenticator code. Returns ten new backup codes and a one-time token, in this answer only: nothing shows them again. The old codes keep working until Finish Backup Code Replacement, within 15 minutes. Existing sessions stay signed in.
+ * Requires a fresh 6-digit authenticator code. Returns 10 new backup codes and a one-time token, in this answer only: nothing shows them again. The old codes keep working until Finish Backup Code Replacement, within 15 minutes. Existing sessions stay signed in.
  * @summary Replace Backup Codes
  */
 export const replaceTOTPBackupCodes = async (totpReplacementCode: TotpReplacementCode, options?: Parameters<typeof transport>[1]): Promise<ResponseWaitingBackupCodes> => {
@@ -4884,7 +4884,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type ReplaceTOTPBackupCodesMutationVariables = {data: TotpReplacementCode}
 
     /**
- * Requires a fresh authenticator code. Returns ten new backup codes and a one-time token, in this answer only: nothing shows them again. The old codes keep working until Finish Backup Code Replacement, within 15 minutes. Existing sessions stay signed in.
+ * Requires a fresh 6-digit authenticator code. Returns 10 new backup codes and a one-time token, in this answer only: nothing shows them again. The old codes keep working until Finish Backup Code Replacement, within 15 minutes. Existing sessions stay signed in.
  * @summary Replace Backup Codes
  */
 export const useReplaceTOTPBackupCodes = <TError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | InternalErrorResponse | ServiceBusyResponse>,
@@ -4984,7 +4984,7 @@ export const getShowWaitingTOTPBackupCodesUrl = () => {
 }
 
 /**
- * Checks the password, then returns an unfinished enrollment's backup codes, waiting to be saved, with a new one-time token that replaces the earlier one. Codes made by Replace Backup Codes are never shown again: once two-factor authentication is on, only a fresh authenticator code makes new ones. Wrong passwords count toward the sign-in limits.
+ * Checks the password, then returns the backup codes of the unfinished enrollment this session started, waiting to be saved, with a new one-time token that replaces the earlier one. Codes made by Replace Backup Codes are never shown again: once two-factor authentication is on, only a fresh authenticator code makes new ones. Wrong passwords count toward the sign-in limits.
  * @summary Show Waiting Backup Codes
  */
 export const showWaitingTOTPBackupCodes = async (passwordProof: PasswordProof, options?: Parameters<typeof transport>[1]): Promise<ResponseWaitingBackupCodes> => {
@@ -5038,7 +5038,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type ShowWaitingTOTPBackupCodesMutationVariables = {data: PasswordProof}
 
     /**
- * Checks the password, then returns an unfinished enrollment's backup codes, waiting to be saved, with a new one-time token that replaces the earlier one. Codes made by Replace Backup Codes are never shown again: once two-factor authentication is on, only a fresh authenticator code makes new ones. Wrong passwords count toward the sign-in limits.
+ * Checks the password, then returns the backup codes of the unfinished enrollment this session started, waiting to be saved, with a new one-time token that replaces the earlier one. Codes made by Replace Backup Codes are never shown again: once two-factor authentication is on, only a fresh authenticator code makes new ones. Wrong passwords count toward the sign-in limits.
  * @summary Show Waiting Backup Codes
  */
 export const useShowWaitingTOTPBackupCodes = <TError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | InternalErrorResponse | ServiceBusyResponse>,
@@ -5138,7 +5138,7 @@ export const getCancelTOTPEnrollmentUrl = () => {
 }
 
 /**
- * Removes an unfinished enrollment and any backup codes waiting. Repeating cancellation succeeds if no factor remains. Confirmed authenticators cannot be canceled; existing sessions stay signed in.
+ * Removes an unfinished enrollment, whichever session started it, and any backup codes waiting. Repeating cancellation succeeds if no factor remains. Confirmed authenticators cannot be canceled; existing sessions stay signed in.
  * @summary Cancel Two-Factor Enrollment
  */
 export const cancelTOTPEnrollment = async ( options?: Parameters<typeof transport>[1]): Promise<ResponseTotpStatus> => {
@@ -5192,7 +5192,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
     /**
- * Removes an unfinished enrollment and any backup codes waiting. Repeating cancellation succeeds if no factor remains. Confirmed authenticators cannot be canceled; existing sessions stay signed in.
+ * Removes an unfinished enrollment, whichever session started it, and any backup codes waiting. Repeating cancellation succeeds if no factor remains. Confirmed authenticators cannot be canceled; existing sessions stay signed in.
  * @summary Cancel Two-Factor Enrollment
  */
 export const useCancelTOTPEnrollment = <TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse | ServiceBusyResponse>,
@@ -5215,7 +5215,7 @@ export const getCheckTOTPEnrollmentCodeUrl = () => {
 }
 
 /**
- * Checks a code from the authenticator being set up, then returns ten backup codes and a one-time token. Two-factor authentication stays off until Finish Two-Factor Enrollment.
+ * Checks a 6-digit code from the authenticator being set up, then returns 10 backup codes and a one-time token. Two-factor authentication stays off until Finish Two-Factor Enrollment.
  * @summary Check Two-Factor Enrollment Code
  */
 export const checkTOTPEnrollmentCode = async (totpEnrollmentCode: TotpEnrollmentCode, options?: Parameters<typeof transport>[1]): Promise<ResponseWaitingBackupCodes> => {
@@ -5269,7 +5269,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type CheckTOTPEnrollmentCodeMutationVariables = {data: TotpEnrollmentCode}
 
     /**
- * Checks a code from the authenticator being set up, then returns ten backup codes and a one-time token. Two-factor authentication stays off until Finish Two-Factor Enrollment.
+ * Checks a 6-digit code from the authenticator being set up, then returns 10 backup codes and a one-time token. Two-factor authentication stays off until Finish Two-Factor Enrollment.
  * @summary Check Two-Factor Enrollment Code
  */
 export const useCheckTOTPEnrollmentCode = <TError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | InternalErrorResponse | ServiceBusyResponse>,
@@ -5292,7 +5292,7 @@ export const getFinishTOTPEnrollmentUrl = () => {
 }
 
 /**
- * Call once the person has saved the backup codes. Turns two-factor authentication on, makes the codes active, ends all existing sessions, and issues a replacement session cookie. An administrator's 15-minute enrollment session becomes a full one.
+ * Call once the person has saved the backup codes. Turns two-factor authentication on, makes the codes active, ends all existing sessions, and issues a replacement session cookie. An administrator's enrollment session, which lasts 15 minutes, becomes a full one.
  * @summary Finish Two-Factor Enrollment
  */
 export const finishTOTPEnrollment = async (backupCodesToken: BackupCodesToken, options?: Parameters<typeof transport>[1]): Promise<ResponseTotpStatus> => {
@@ -5346,7 +5346,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type FinishTOTPEnrollmentMutationVariables = {data: BackupCodesToken}
 
     /**
- * Call once the person has saved the backup codes. Turns two-factor authentication on, makes the codes active, ends all existing sessions, and issues a replacement session cookie. An administrator's 15-minute enrollment session becomes a full one.
+ * Call once the person has saved the backup codes. Turns two-factor authentication on, makes the codes active, ends all existing sessions, and issues a replacement session cookie. An administrator's enrollment session, which lasts 15 minutes, becomes a full one.
  * @summary Finish Two-Factor Enrollment
  */
 export const useFinishTOTPEnrollment = <TError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | ValidationErrorResponse | InternalErrorResponse | ServiceBusyResponse>,

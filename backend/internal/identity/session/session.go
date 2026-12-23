@@ -10,7 +10,6 @@ import (
 
 	"amplop/internal/identity/account"
 	"amplop/internal/identity/totp"
-	"amplop/internal/util/encryption"
 	"amplop/internal/util/randomsecret"
 	"amplop/internal/util/sensitive"
 )
@@ -36,23 +35,19 @@ var errExpired = errors.New("session is expired")
 
 // Service holds the rules of signing in and of browser sessions.
 type Service struct {
-	storage      Storage
-	accounts     *account.Service
-	verifier     *totp.Verifier
-	codeThrottle *totp.Throttle
-	keys         *encryption.Keyring
-	now          func() time.Time
-	logger       *slog.Logger
+	storage  Storage
+	accounts *account.Service
+	verifier *totp.Verifier
+	now      func() time.Time
+	logger   *slog.Logger
 }
 
 // New returns a [Service] that keeps sessions, sign-in challenges and
 // sign-in attempts in storage, checks passwords with accounts and sign-in
-// codes with verifier, counts code attempts with codeThrottle, opens a
-// factor's secret with keys, dates what it saves by now, and logs to
-// logger an attempt it could not give back.
-func New(storage Storage, accounts *account.Service, verifier *totp.Verifier, codeThrottle *totp.Throttle,
-	keys *encryption.Keyring, now func() time.Time, logger *slog.Logger) *Service {
-	return &Service{storage: storage, accounts: accounts, verifier: verifier, codeThrottle: codeThrottle, keys: keys, now: now, logger: logger}
+// codes with verifier, dates what it saves by now, and logs to logger an
+// attempt it could not give back.
+func New(storage Storage, accounts *account.Service, verifier *totp.Verifier, now func() time.Time, logger *slog.Logger) *Service {
+	return &Service{storage: storage, accounts: accounts, verifier: verifier, now: now, logger: logger}
 }
 
 // State is the session data saved by storage, without the cookie secret.

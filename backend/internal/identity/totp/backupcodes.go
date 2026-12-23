@@ -13,47 +13,55 @@ import (
 	"amplop/internal/util/sensitive"
 )
 
+// BackupSetSize is how many single-use codes a backup-code set has. Product
+// policy.
+const BackupSetSize = 10
+
 const (
-	backupSetSize    = 10 // Product policy: ten single-use codes per set.
 	backupCodeLength = 10
 	backupGroupSize  = 5                                 // Display as xxxxx-xxxxx for manual entry.
 	backupAlphabet   = "23456789ABCDEFGHJKMNPQRSTUVWXYZ" // Omit 0/O and 1/I/L.
 )
 
-// BackupCodes separates display-only plaintext from the hashes sent to storage.
-// Return Codes to the user only after the operation saving Hashes commits.
-type BackupCodes struct {
-	Codes  []string
-	Hashes []string
+// backupCodes separates display-only plaintext from the hashes sent to storage.
+// Return Codes to the member only after the operation saving Hashes commits.
+type backupCodes struct {
+	Codes  []sensitive.Text
+	Hashes []passwordhash.Hash
 }
 
 var errBackupHash = errors.New("invalid stored backup-code hash")
 
-// ErrNotVerified means verifying a backup code ended before it compared the
-// code with any stored hash, so it made no guess. It comes with the context's
-// error.
-var ErrNotVerified = errors.New("backup code not verified")
+// errNotCompared means verifying a backup code ended before it compared the
+// code with any stored hash, so it made no guess. It comes with the error
+// that ended it.
+var errNotCompared = errors.New("backup code not verified")
 
-// NewBackupCodes creates distinct codes with an independently salted hash
+// newBackupCodes creates distinct codes with an independently salted hash
 // each. It returns the context's error if ctx ends while waiting to hash.
-func NewBackupCodes(ctx context.Context) (BackupCodes, error) {
-	var set BackupCodes
-	seen := make(map[string]struct{}, backupSetSize)
-	for len(set.Codes) < backupSetSize {
+func newBackupCodes(ctx context.Context) (backupCodes, error) {
+	var set backupCodes
+	seen := make(map[string]struct{}, BackupSetSize)
+	for len(set.Codes) < BackupSetSize {
 		code, err := newBackupCode()
 		if err != nil {
-			return BackupCodes{}, err
+			return backupCodes{}, err
 		}
 		if _, exists := seen[code]; exists {
 			continue
 		}
 		seen[code] = struct{}{}
+		// A code holds about 50 random bits, below the 112 NIST asks of a
+		// secret stored under a fast hash, so each is hashed like a
+		// password, slowly and with its own salt: a digest to look codes up
+		// by would make guessing cheap.
+		// https://pages.nist.gov/800-63-4/sp800-63b.html#look-up-secret-verifiers
 		hash, err := passwordhash.New(ctx, sensitive.NewText(code))
 		if err != nil {
-			return BackupCodes{}, err
+			return backupCodes{}, err
 		}
-		set.Hashes = append(set.Hashes, hash.Reveal())
-		set.Codes = append(set.Codes, code[:backupGroupSize]+"-"+code[backupGroupSize:])
+		set.Hashes = append(set.Hashes, hash)
+		set.Codes = append(set.Codes, sensitive.NewText(code[:backupGroupSize]+"-"+code[backupGroupSize:]))
 	}
 	return set, nil
 }
@@ -92,15 +100,16 @@ func parseBackupCode(input string) (string, error) {
 	return string(code), nil
 }
 
-// VerifyBackupCode returns nil when input matches the hash stored, ignoring
-// case, whitespace, and dashes, and [ErrInvalidCode] otherwise. A match does not consume the code; storage must delete its row atomically.
-// It returns the context's error if ctx ends while waiting to verify.
-func VerifyBackupCode(ctx context.Context, input, stored string) error {
+// verifyBackupCode returns nil when input matches the hash stored, ignoring
+// case, whitespace, and dashes, and [ErrInvalidCode] otherwise. A match does
+// not consume the code; storage must delete its row atomically. It returns
+// the context's error if ctx ends while waiting to verify.
+func verifyBackupCode(ctx context.Context, input string, stored passwordhash.Hash) error {
 	code, err := parseBackupCode(input)
 	if err != nil {
 		return err
 	}
-	match, err := passwordhash.From(stored).Verify(ctx, sensitive.NewText(code))
+	match, err := stored.Verify(ctx, sensitive.NewText(code))
 	if errors.Is(err, passwordhash.ErrInvalidHash) {
 		return errBackupHash
 	}
@@ -113,27 +122,25 @@ func VerifyBackupCode(ctx context.Context, input, stored string) error {
 	return nil
 }
 
-// MatchBackupCode returns the index in stored of the hash input matches,
-// normalizing input as [VerifyBackupCode] does. It returns [ErrInvalidCode]
+// matchBackupCode returns the index in stored of the hash input matches,
+// normalizing input as [verifyBackupCode] does. It returns [ErrInvalidCode]
 // when input is malformed or matches none, and the error of
-// [VerifyBackupCode] for a damaged hash or a context that ends while waiting
-// to verify. A context that ends before the first comparison also matches
-// [ErrNotVerified].
-func MatchBackupCode(ctx context.Context, input string, stored []string) (int, error) {
+// [verifyBackupCode] for a damaged hash or a context that ends while waiting
+// to verify. An error before the first comparison also matches
+// [errNotCompared].
+func matchBackupCode(ctx context.Context, input string, stored []passwordhash.Hash) (int, error) {
 	// Independently salted hashes require verifying each remaining code.
 	for i, hash := range stored {
-		err := VerifyBackupCode(ctx, input, hash)
+		err := verifyBackupCode(ctx, input, hash)
 		if err == nil {
 			return i, nil
 		}
 		if errors.Is(err, ErrInvalidCode) {
 			continue
 		}
-		// Only the first wait ends with nothing compared. After a
-		// comparison the attempt counts, or a client that leaves while
-		// verifying would get free guesses.
-		if i == 0 && (errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)) {
-			return 0, fmt.Errorf("%w: %w", ErrNotVerified, err)
+		// Only an error at the first hash ends with nothing compared.
+		if i == 0 {
+			return 0, fmt.Errorf("%w: %w", errNotCompared, err)
 		}
 		return 0, err
 	}

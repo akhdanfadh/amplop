@@ -35,8 +35,9 @@ export function TwoFactorBadge(): ReactElement {
 /**
  * TwoFactorSection is Security's two-factor row: on, with the backup codes
  * left and a way to manage it, or off, with a way to set it up. An
- * unfinished setup counts as off: setting up continues it. The setup and
- * the changes happen on the two-factor page.
+ * unfinished setup counts as off: setting up continues it in the browser
+ * that started it, and starts a new one in any other. The setup and the
+ * changes happen on the two-factor page.
  */
 export function TwoFactorSection(): ReactElement {
   const status = useGetTOTPStatus({ query: { networkMode: "always" } });

@@ -44,10 +44,11 @@ const (
 	signInAttemptCleanup  = "amplop.cleanup.sign-in-attempts"
 	sessionCleanup        = "amplop.cleanup.sessions"
 	challengeCleanup      = "amplop.cleanup.sign-in-challenges"
+	waitingCodesCleanup   = "amplop.cleanup.waiting-backup-codes"
 )
 
 // workerSchedules are the crons of every schedule a worker with Gmail
-// saves, by name: six cleanups hourly, the other six daily at 02:00.
+// saves, by name: six cleanups hourly, the other seven daily at 02:00.
 var workerSchedules = map[string]string{
 	"amplop.cleanup.registration-links":       "0 0 * * * *",
 	"amplop.cleanup.registration-attempts":    "0 0 * * * *",
@@ -59,6 +60,7 @@ var workerSchedules = map[string]string{
 	"amplop.cleanup.password-reset-links":     "0 0 2 * * *",
 	sessionCleanup:                            "0 0 2 * * *",
 	challengeCleanup:                          "0 0 2 * * *",
+	waitingCodesCleanup:                       "0 0 2 * * *",
 	"amplop.cleanup.connect-states":           "0 0 2 * * *",
 	"amplop.cleanup.unused-message-content":   "0 0 2 * * *",
 	syncSchedule:                              "0 * * * * *",
@@ -701,7 +703,7 @@ func saveExpiredSessions(t testing.TB, deployment *servertest.Deployment, user i
 // secret.
 func startEnrollment(t testing.TB, api *servertest.Copy, client *http.Client, password string) string {
 	t.Helper()
-	status, body := sendJSON(t, client, http.MethodPost, api.URL.JoinPath("/api/v0/totp").String(), `{"password":"`+password+`"}`)
+	status, body := sendJSON(t, client, http.MethodPost, api.URL.JoinPath(totpPath).String(), `{"password":"`+password+`"}`)
 	require.Equal(t, http.StatusCreated, status, "body: %s", body)
 	var started struct{ Data struct{ Secret string } }
 	require.NoError(t, json.Unmarshal(body, &started))
@@ -722,7 +724,7 @@ const enrollmentTime = 25 * time.Second
 // that finishes the enrollment.
 func checkEnrollmentCode(t testing.TB, deployment *servertest.Deployment, api *servertest.Copy, client *http.Client, secret string) (backupCodes []string, token string) {
 	t.Helper()
-	status, body := sendJSON(t, client, http.MethodPost, api.URL.JoinPath("/api/v0/totp/enrollment/code").String(),
+	status, body := sendJSON(t, client, http.MethodPost, api.URL.JoinPath(enrollmentCodePath).String(),
 		`{"code":"`+deployment.AuthenticatorCode(t, secret)+`"}`)
 	require.Equal(t, http.StatusOK, status, "body: %s", body)
 	var checked struct {
@@ -745,7 +747,7 @@ func enrollTOTP(t testing.TB, deployment *servertest.Deployment, api *servertest
 	t.Helper()
 	secret = startEnrollment(t, api, client, password)
 	backupCodes, token := checkEnrollmentCode(t, deployment, api, client, secret)
-	status, body := sendJSON(t, client, http.MethodPost, api.URL.JoinPath("/api/v0/totp/enrollment/finish").String(), `{"token":"`+token+`"}`)
+	status, body := sendJSON(t, client, http.MethodPost, api.URL.JoinPath(enrollmentFinishPath).String(), `{"token":"`+token+`"}`)
 	require.Equal(t, http.StatusOK, status, "body: %s", body)
 	return secret, backupCodes
 }

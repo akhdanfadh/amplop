@@ -14,6 +14,7 @@ import (
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/mailstore/sqlc"
 	"amplop/internal/mail/outgoingmessage"
+	"amplop/internal/util/encryption"
 	"amplop/internal/util/memberid"
 )
 
@@ -562,6 +563,6 @@ func senderFromRow(row sqlc.LockOutgoingMessageSenderRow) outgoingmessage.Sender
 		ConnectedAccountID: row.ID,
 		Email:              row.Email,
 		NeedsReconnect:     row.NeedsReconnect,
-		Credential:         connectedaccount.Credential{KeyID: row.RefreshTokenKeyID, Ciphertext: row.RefreshTokenCiphertext},
+		Credential:         encryption.SealedFrom(row.RefreshTokenKeyID, row.RefreshTokenCiphertext),
 	}
 }

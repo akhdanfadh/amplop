@@ -3380,7 +3380,7 @@
         "additionalProperties": false,
         "properties": {
           "code": {
-            "description": "Six-digit code from the authenticator being set up.",
+            "description": "Code from the authenticator being set up.",
             "maxLength": 6,
             "type": "string",
             "writeOnly": true
@@ -3395,7 +3395,7 @@
         "additionalProperties": false,
         "properties": {
           "code": {
-            "description": "Fresh six-digit code from the confirmed authenticator.",
+            "description": "Fresh code from the confirmed authenticator.",
             "maxLength": 6,
             "type": "string",
             "writeOnly": true
@@ -3420,7 +3420,7 @@
             "type": "boolean"
           },
           "status": {
-            "description": "pending: enrollment started; expired: an unfinished enrollment ran out of time.",
+            "description": "off: also while another session's enrollment is unfinished; pending: this session started an enrollment; expired: an unfinished enrollment, of any session, ran out of time.",
             "enum": [
               "off",
               "pending",
@@ -10554,7 +10554,7 @@
         ]
       },
       "post": {
-        "description": "Checks the password, then starts an enrollment, or returns the same secret for one started in the last 15 minutes. An older unfinished enrollment is replaced. Both answer 201. Wrong passwords count toward the sign-in limits.",
+        "description": "Checks the password, then starts an enrollment, or returns the same secret for one this session started in the last 15 minutes. An older unfinished enrollment, or another session's, is replaced. Both answer 201. Wrong passwords count toward the sign-in limits.",
         "operationId": "startTOTPEnrollment",
         "requestBody": {
           "content": {
@@ -10736,7 +10736,7 @@
     },
     "/totp/backup-codes": {
       "post": {
-        "description": "Requires a fresh authenticator code. Returns ten new backup codes and a one-time token, in this answer only: nothing shows them again. The old codes keep working until Finish Backup Code Replacement, within 15 minutes. Existing sessions stay signed in.",
+        "description": "Requires a fresh 6-digit authenticator code. Returns 10 new backup codes and a one-time token, in this answer only: nothing shows them again. The old codes keep working until Finish Backup Code Replacement, within 15 minutes. Existing sessions stay signed in.",
         "operationId": "replaceTOTPBackupCodes",
         "requestBody": {
           "content": {
@@ -11034,7 +11034,7 @@
     },
     "/totp/backup-codes/waiting": {
       "post": {
-        "description": "Checks the password, then returns an unfinished enrollment's backup codes, waiting to be saved, with a new one-time token that replaces the earlier one. Codes made by Replace Backup Codes are never shown again: once two-factor authentication is on, only a fresh authenticator code makes new ones. Wrong passwords count toward the sign-in limits.",
+        "description": "Checks the password, then returns the backup codes of the unfinished enrollment this session started, waiting to be saved, with a new one-time token that replaces the earlier one. Codes made by Replace Backup Codes are never shown again: once two-factor authentication is on, only a fresh authenticator code makes new ones. Wrong passwords count toward the sign-in limits.",
         "operationId": "showWaitingTOTPBackupCodes",
         "requestBody": {
           "content": {
@@ -11128,7 +11128,7 @@
                 }
               }
             },
-            "description": "No backup codes are waiting, the enrollment they belong to expired, or two-factor authentication is on.",
+            "description": "No backup codes are waiting for this session, the enrollment they belong to expired, or two-factor authentication is on.",
             "headers": {
               "Cache-Control": {
                 "$ref": "#/components/headers/NoStore"
@@ -11405,7 +11405,7 @@
     },
     "/totp/enrollment": {
       "delete": {
-        "description": "Removes an unfinished enrollment and any backup codes waiting. Repeating cancellation succeeds if no factor remains. Confirmed authenticators cannot be canceled; existing sessions stay signed in.",
+        "description": "Removes an unfinished enrollment, whichever session started it, and any backup codes waiting. Repeating cancellation succeeds if no factor remains. Confirmed authenticators cannot be canceled; existing sessions stay signed in.",
         "operationId": "cancelTOTPEnrollment",
         "responses": {
           "200": {
@@ -11490,7 +11490,7 @@
     },
     "/totp/enrollment/code": {
       "post": {
-        "description": "Checks a code from the authenticator being set up, then returns ten backup codes and a one-time token. Two-factor authentication stays off until Finish Two-Factor Enrollment.",
+        "description": "Checks a 6-digit code from the authenticator being set up, then returns 10 backup codes and a one-time token. Two-factor authentication stays off until Finish Two-Factor Enrollment.",
         "operationId": "checkTOTPEnrollmentCode",
         "requestBody": {
           "content": {
@@ -11592,7 +11592,7 @@
                 }
               }
             },
-            "description": "No live enrollment awaits a code: none started, it expired, its code was already checked, or two-factor authentication is on.",
+            "description": "No live enrollment awaits a code: this session started none or another replaced it, it expired, its code was already checked, or two-factor authentication is on.",
             "headers": {
               "Cache-Control": {
                 "$ref": "#/components/headers/NoStore"
@@ -11688,7 +11688,7 @@
     },
     "/totp/enrollment/finish": {
       "post": {
-        "description": "Call once the person has saved the backup codes. Turns two-factor authentication on, makes the codes active, ends all existing sessions, and issues a replacement session cookie. An administrator's 15-minute enrollment session becomes a full one.",
+        "description": "Call once the person has saved the backup codes. Turns two-factor authentication on, makes the codes active, ends all existing sessions, and issues a replacement session cookie. An administrator's enrollment session, which lasts 15 minutes, becomes a full one.",
         "operationId": "finishTOTPEnrollment",
         "requestBody": {
           "content": {

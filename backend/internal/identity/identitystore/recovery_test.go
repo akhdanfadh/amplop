@@ -4,14 +4,18 @@ import (
 	"crypto/sha256"
 	"errors"
 	"testing"
+	"time"
 
 	"amplop/internal/identity/account"
 	"amplop/internal/identity/identityjobs"
 	"amplop/internal/identity/recovery"
 	"amplop/internal/identity/session"
+	"amplop/internal/identity/totp"
 	"amplop/internal/identity/util/passwordhash"
 	"amplop/internal/infra/dbosutil"
 	"amplop/internal/infra/postgres/postgrestest"
+	"amplop/internal/util/encryption"
+	"amplop/internal/util/memberid"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/assert"
@@ -21,16 +25,27 @@ import (
 // recoveredHash is the password hash the recoveries of these tests save.
 const recoveredHash = setupTestHash
 
+// recoveryAccounts are an administrator who is recovered, with the session
+// they use, and another member, whose rows must stay.
+type recoveryAccounts struct {
+	db        *DB
+	conn      *pgx.Conn
+	user      memberid.ID // the administrator
+	otherUser memberid.ID
+	state     session.State
+	now       time.Time
+}
+
 // recoveryChange accepts any account and returns the recovery that saves
 // [recoveredHash] at the fixture's time.
-func (f *confirmationFixture) recoveryChange(account.User) (recovery.Change, error) {
+func (f *recoveryAccounts) recoveryChange(account.User) (recovery.Change, error) {
 	return recovery.Change{PasswordHash: passwordhash.From(recoveredHash), At: f.now}, nil
 }
 
 // recoveryStorage returns storage on f's database that saves recovery
 // notices through the real job client, as the program does. The client
 // closes when the test ends.
-func recoveryStorage(t *testing.T, f *confirmationFixture) *DB {
+func recoveryStorage(t *testing.T, f *recoveryAccounts) *DB {
 	t.Helper()
 	kit, err := dbosutil.NewClient(t.Context(), databaseSettings(f.conn.Config().ConnString()), "amplop test", discard)
 	require.NoError(t, err)
@@ -52,9 +67,31 @@ func rowCount(t *testing.T, conn *pgx.Conn, query string, args ...any) int {
 	return count
 }
 
-func newRecovery(t *testing.T) *confirmationFixture {
+// newRecovery saves an administrator to recover and a bystander, each with
+// a confirmed factor, two backup codes, sessions, and a row of every other
+// kind a recovery deletes.
+func newRecovery(t *testing.T) *recoveryAccounts {
 	t.Helper()
-	f, _ := newReplacement(t)
+	db, conn := setupStorage(t)
+	f := &recoveryAccounts{db: db, conn: conn, state: sessionOf("current"), now: fixtureTime}
+	insert := func(email, role string) memberid.ID {
+		var id int64
+		require.NoError(t, conn.QueryRow(t.Context(),
+			"INSERT INTO users (email, password_hash, role, created_at) VALUES ($1, 'old hash', $2, $3) RETURNING id", email, role, fixtureTime).Scan(&id))
+		return memberid.From(id)
+	}
+	f.user, f.otherUser = insert("admin@example.com", "admin"), insert("other@example.com", "member")
+	insertSession(t, db.pool, f.user, f.state)
+	insertSession(t, db.pool, f.user, sessionOf("another"))
+	insertSession(t, db.pool, f.otherUser, sessionOf("another user's"))
+	for _, id := range []memberid.ID{f.user, f.otherUser} {
+		require.NoError(t, db.UpdateTOTP(t.Context(), id, func(totp.Record) (totp.Change, error) {
+			return totp.Change{
+				Factor:       &totp.Factor{Secret: encryption.SealedFrom("1", []byte("ciphertext")), ConfirmedAt: &fixtureTime, StartedAt: fixtureTime},
+				BackupHashes: []passwordhash.Hash{passwordhash.From("first backup code"), passwordhash.From("second backup code")},
+			}, nil
+		}))
+	}
 	_, err := f.conn.Exec(t.Context(), `
  INSERT INTO sign_in_challenges (user_id, token_hash, expires_at)
  SELECT id, decode(md5(email), 'hex'), now() + interval '5 minutes' FROM users;

@@ -2,32 +2,29 @@ package identitystore
 
 import (
 	"context"
-	"errors"
 	"fmt"
 
 	"github.com/jackc/pgx/v5"
 
-	"amplop/internal/identity/account"
 	"amplop/internal/identity/identitystore/sqlc"
 	"amplop/internal/identity/totp"
+	"amplop/internal/identity/util/passwordhash"
+	"amplop/internal/util/memberid"
 )
 
 // DisableTOTP removes userID's factor and backup codes and clears the attempt
-// with attemptID, in one transaction, if check accepts the owner's role,
+// with attemptID, in one transaction, if check accepts the member's role,
 // factor, and backup codes. It returns [account.ErrUserNotFound] when the
-// user is missing or deactivated.
-func (db *DB) DisableTOTP(ctx context.Context, userID, attemptID int64, check func(totp.DisableState) error) error {
+// member is missing or deactivated.
+func (db *DB) DisableTOTP(ctx context.Context, userID memberid.ID, attemptID int64, check func(totp.DisableState) error) error {
 	return pgx.BeginTxFunc(ctx, db.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
 		queries := sqlc.New(tx)
 
-		// 1. Lock the owner and read their current role under the lock.
-		owner, err := queries.LockTOTPUserRole(ctx, userID)
-		// A deactivation ended the session this request was checked with.
-		if errors.Is(err, pgx.ErrNoRows) || owner.Deactivated {
-			return account.ErrUserNotFound
-		}
+		// 1. Lock the member and read their role under the lock. A
+		// deactivation ended the session this request was checked with.
+		owner, err := lockActiveUser(ctx, queries, userID)
 		if err != nil {
-			return fmt.Errorf("lock TOTP turn-off owner: %w", err)
+			return err
 		}
 
 		// 2. Read the factor and the backup codes.
@@ -35,28 +32,28 @@ func (db *DB) DisableTOTP(ctx context.Context, userID, attemptID int64, check fu
 		if err != nil {
 			return err
 		}
-		rows, err := queries.ReadTOTPBackupCodes(ctx, userID)
+		rows, err := queries.ReadTOTPBackupCodes(ctx, userID.Int64())
 		if err != nil {
 			return fmt.Errorf("read turn-off backup codes: %w", err)
 		}
-		hashes := make([]string, 0, len(rows))
+		hashes := make([]passwordhash.Hash, 0, len(rows))
 		for _, row := range rows {
-			hashes = append(hashes, row.CodeHash)
+			hashes = append(hashes, passwordhash.From(row.CodeHash))
 		}
 
 		// 3. Let check accept or refuse.
-		if err := check(totp.DisableState{Role: account.Role(owner.Role), Factor: factor, BackupHashes: hashes}); err != nil {
+		if err := check(totp.DisableState{Role: owner.Role, Factor: factor, BackupHashes: hashes}); err != nil {
 			return err
 		}
 
 		// 4. Remove the factor. Cascading deletion removes every backup code
 		// with it.
-		if err := queries.DeleteUserTOTP(ctx, userID); err != nil {
+		if err := queries.DeleteUserTOTP(ctx, userID.Int64()); err != nil {
 			return fmt.Errorf("remove TOTP factor: %w", err)
 		}
 
 		// 5. Clear the attempt, which rolls back with the removal.
-		if err := queries.DeleteUserTOTPAttempt(ctx, sqlc.DeleteUserTOTPAttemptParams{UserID: userID, ID: attemptID}); err != nil {
+		if err := queries.DeleteUserTOTPAttempt(ctx, sqlc.DeleteUserTOTPAttemptParams{UserID: userID.Int64(), ID: attemptID}); err != nil {
 			return fmt.Errorf("clear TOTP turn-off attempt: %w", err)
 		}
 		return nil
