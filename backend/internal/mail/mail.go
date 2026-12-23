@@ -1,13 +1,5 @@
 // Package mail builds the mail area: connected mailboxes and what is in
-// them. [New] builds every feature once; a role then mounts what it runs,
-// the HTTP operations with [Area.MountAPI] or the background jobs with
-// [Area.MountJobs].
-//
-// DESIGN: [New] does no I/O: it opens no connection and no file, and asks
-// nothing of the database, Gmail, the content store or the search index.
-// So amplop export-openapi builds the area with no database behind it, to
-// describe the operations, and a role that mounts one half builds the
-// other at no cost.
+// them.
 package mail
 
 import (
@@ -42,10 +34,14 @@ type Area struct {
 }
 
 // New builds the mail area on the database behind pool, saving its jobs
-// through client. keys seals and opens stored tokens, content holds
-// message content, and index is the search index. gmail is the Google
-// client, built with or without credentials: without them Gmail is not
-// offered. Its services count expiries by now and log to logger.
+// through client. It builds every feature once and does no I/O: it opens
+// no connection and no file, and asks nothing of the database, Gmail, the
+// content store or the search index.
+//
+// keys seals and opens stored tokens, content holds message content, and
+// index is the search index. gmail is the Google client, built with or
+// without credentials: without them Gmail is not offered. Its services
+// count expiries by now and log to logger.
 func New(pool *pgxpool.Pool, client *dbosutil.Client, keys *encryption.Keyring, gmail *google.Client, content *s3.Store, index *meilisearch.Index, now func() time.Time, logger *slog.Logger) *Area {
 	jobClient := mailjobs.NewClient(client)
 	db := mailstore.New(pool, jobClient)

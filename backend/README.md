@@ -1872,7 +1872,8 @@ One test sits outside them: `TestNewBuildsEveryFeature` in
 `internal/identity` checks that `identity.New` sets every service, since
 a field missing from a struct literal compiles and `identityjobs` reads a
 nil service as a job to leave out. Mail has none: its `Register`s take
-each service they use as an argument.
+each service they use as an argument
+([`mail`'s README](internal/mail/README.md)).
 
 In the Go tests, a stand-in plays only what is outside the build under
 test, e.g. Gmail (the [Google emulator](#google-emulator)), a mail server
@@ -2201,6 +2202,8 @@ every feature of the area, for `server` to mount.
   It takes the database pool, the job client, the connectors and the few
   settings the area reads, and does no I/O, so `amplop export-openapi`
   builds the area with no database behind it.
+  [`mail`'s README](internal/mail/README.md) says how the mail area is
+  built and why.
   `identity.New` builds a second system email service for jobs, whose
   email gets a longer timeout than a request's.
   `MountAPI` mounts the area's operations on the API, through the
