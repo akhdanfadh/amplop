@@ -548,9 +548,7 @@ describe("Sidebar", () => {
               <SidebarMenuButton href="#studio">
                 <InboxIcon aria-hidden="true" />
                 <span>studio.team.accounts@amplop-example.org</span>
-                <SidebarMenuBadge>
-                  1,204<span className="sr-only"> unread</span>
-                </SidebarMenuBadge>
+                <SidebarMenuBadge>1,204</SidebarMenuBadge>
               </SidebarMenuButton>
             </SidebarMenuItem>
           </SidebarMenu>
@@ -567,12 +565,6 @@ describe("Sidebar", () => {
       );
       expect(name.scrollWidth).toBeGreaterThan(name.clientWidth);
     });
-    // A screen reader hears the count with the name.
-    await expect
-      .element(
-        page.getByRole("link", { name: "studio.team.accounts@amplop-example.org 1,204 unread" }),
-      )
-      .toBeInTheDocument();
   });
 
   it("names each icon in a tooltip on the rail", async () => {

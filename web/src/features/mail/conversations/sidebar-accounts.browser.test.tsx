@@ -6,6 +6,7 @@ import { clearAccountData } from "@/api/account-data";
 import type { ListedAccount, PlaceCount } from "@/api/generated/model";
 import { appRouter } from "@/test/app-router";
 import { conversation, listedAccount, mailApi, type MailApi } from "@/test/mail-api";
+import { focusBack } from "@/test/wait";
 
 const work = "11111111-1111-4111-8111-111111111111";
 const projects = "22222222-2222-4222-8222-222222222222";
@@ -86,20 +87,22 @@ describe("the sidebar's accounts", () => {
     await open("/mail/inbox");
 
     await expect.element(nav().getByRole("link", { name: "All accounts" })).toBeVisible();
-    await expect.element(nav().getByRole("link", { name: "Personal 3 unread" })).toBeVisible();
     await expect
-      .element(nav().getByRole("link", { name: "ana@work.example Syncing 2 unread" }))
+      .element(nav().getByRole("link", { name: "Personal 3", exact: true }))
+      .toBeVisible();
+    await expect
+      .element(nav().getByRole("link", { name: "ana@work.example Syncing 2", exact: true }))
       .toBeVisible();
     await expect
       .element(nav().getByRole("link", { name: "ana@old.example Reconnect" }))
       .toBeVisible();
     // Every account's Inbox counts.
-    await expect.element(nav().getByRole("link", { name: "Inbox 5 unread" })).toBeVisible();
+    await expect.element(nav().getByRole("link", { name: "Inbox 5", exact: true })).toBeVisible();
     // Projects nests under Work, by its own name, both folded at first.
-    expect(nav().getByRole("link", { name: "Projects 4 unread" }).elements()).toHaveLength(0);
+    expect(nav().getByRole("link", { name: "Projects 4", exact: true }).elements()).toHaveLength(0);
     await userEvent.click(labelsOf("Personal"));
     await userEvent.click(labelsUnder("Work"));
-    const projectsLink = nav().getByRole("link", { name: "Projects 4 unread" });
+    const projectsLink = nav().getByRole("link", { name: "Projects 4", exact: true });
     // A label opens in its account.
     await expect.element(projectsLink).toHaveAttribute("href", `/mail/${projects}?account=1`);
   });
@@ -108,17 +111,19 @@ describe("the sidebar's accounts", () => {
     await open("/mail/inbox?account=1");
 
     await expect
-      .element(nav().getByRole("link", { name: "Personal 3 unread" }))
+      .element(nav().getByRole("link", { name: "Personal 3", exact: true }))
       .toHaveAttribute("aria-current", "true");
     await expect
-      .element(nav().getByRole("link", { name: "Inbox 3 unread" }))
+      .element(nav().getByRole("link", { name: "Inbox 3", exact: true }))
       .toHaveAttribute("aria-current", "page");
   });
 
   it("reads the places once for a label's page and its sidebar", async () => {
     await open(`/mail/${projects}`);
 
-    await expect.element(nav().getByRole("link", { name: "Projects 4 unread" })).toBeVisible();
+    await expect
+      .element(nav().getByRole("link", { name: "Projects 4", exact: true }))
+      .toBeVisible();
     expect(reads("/api/v0/places")).toBe(1);
   });
 
@@ -133,7 +138,9 @@ describe("the sidebar's accounts", () => {
     api.failAccounts = undefined;
     await userEvent.click(nav().getByRole("button", { name: "Try again" }));
 
-    await expect.element(nav().getByRole("link", { name: "Personal 3 unread" })).toBeVisible();
+    await expect
+      .element(nav().getByRole("link", { name: "Personal 3", exact: true }))
+      .toBeVisible();
   });
 
   it("says so on the rail too, with one icon that reads them again", async () => {
@@ -141,12 +148,16 @@ describe("the sidebar's accounts", () => {
       fake.failAccounts = 500;
     });
 
-    await expect
-      .element(nav().getByRole("alert"))
-      .toHaveTextContent("Couldn't load your accounts.");
-    // The rail's one icon, not the open sidebar's button.
+    // The rail has no room for the words, so its one icon's tooltip says
+    // them.
     const retry = nav().getByRole("button", { name: "Try again" });
-    await expect.element(retry).toHaveAttribute("data-slot", "sidebar-menu-button");
+    await expect.element(retry).toBeVisible();
+    // Back from the page's heading, which has focus.
+    await focusBack(retry);
+    await expect
+      .element(page.getByRole("tooltip"))
+      .toHaveTextContent("Couldn't load your accounts. Try again.");
+    expect(nav().getByRole("alert").elements()).toHaveLength(0);
     api.failAccounts = undefined;
     await userEvent.click(retry);
 
@@ -158,7 +169,7 @@ describe("the sidebar's accounts", () => {
 
     await userEvent.click(nav().getByRole("link", { name: /^Personal/ }));
     await expect.poll(() => router.state.location.search).toEqual({ account: 1 });
-    await expect.element(nav().getByRole("link", { name: "Inbox 3 unread" })).toBeVisible();
+    await expect.element(nav().getByRole("link", { name: "Inbox 3", exact: true })).toBeVisible();
 
     await userEvent.click(nav().getByRole("link", { name: "Starred" }));
     await expect.poll(() => router.state.location.pathname).toBe("/mail/starred");
@@ -246,7 +257,7 @@ describe("folding labels", () => {
     await open(`/mail/${projects}`);
 
     await expect
-      .element(nav().getByRole("link", { name: "Projects 4 unread" }))
+      .element(nav().getByRole("link", { name: "Projects 4", exact: true }))
       .toHaveAttribute("aria-current", "page");
     await expect.element(labelsUnder("Work")).toHaveAttribute("aria-expanded", "true");
     await cleanup();
@@ -270,7 +281,11 @@ describe("folding labels", () => {
       fake.places[0] = { ...fake.places[0], unread: 12847 };
     });
 
-    await expect.element(nav().getByRole("link", { name: "Personal 12,847 unread" })).toBeVisible();
-    await expect.element(nav().getByRole("link", { name: "Inbox 12,849 unread" })).toBeVisible();
+    await expect
+      .element(nav().getByRole("link", { name: "Personal 12,847", exact: true }))
+      .toBeVisible();
+    await expect
+      .element(nav().getByRole("link", { name: "Inbox 12,849", exact: true }))
+      .toBeVisible();
   });
 });

@@ -104,7 +104,9 @@ test("the first administrator sets up the app and two-factor, every page that ne
   // compose with an account need a connected Gmail account, which the
   // check has none of.
   await open(page, "/settings/members", "Members");
-  await expect(page.getByRole("rowheader", { name: email })).toBeVisible();
+  // By its text: the row header's name is read from the address's two parts,
+  // with a space between them (Address).
+  await expect(page.getByRole("rowheader").filter({ hasText: email })).toBeVisible();
   await open(page, "/settings/registration", "Registration");
   await open(page, "/settings/system-email", "System email");
   await open(page, "/settings/connected-accounts", "Connected accounts");

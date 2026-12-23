@@ -7,7 +7,7 @@ import { SidebarMenuBadge, SidebarMenuButton, SidebarMenuItem } from "@/componen
 
 /**
  * A count beside an item's name: value; label, which says what it counts,
- * e.g. "not sent", and is read after it; and unread, whether it counts
+ * e.g. "not sent", in the rail's tooltip; and unread, whether it counts
  * unread mail, which sets the name in 600 weight.
  */
 type NavCount = { value: number; label: string; unread?: boolean };
@@ -49,12 +49,7 @@ export function NavItem({
       >
         <Icon aria-hidden="true" />
         <span>{name}</span>
-        {counted && (
-          <SidebarMenuBadge>
-            {formatCount(count.value)}
-            <span className="sr-only"> {count.label}</span>
-          </SidebarMenuBadge>
-        )}
+        {counted && <SidebarMenuBadge>{formatCount(count.value)}</SidebarMenuBadge>}
       </SidebarMenuButton>
     </SidebarMenuItem>
   );

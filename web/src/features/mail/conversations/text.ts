@@ -36,7 +36,7 @@ export const composeName = "Compose";
 export const outboxName = "Outbox";
 
 /**
- * What the Outbox's count counts, read after it.
+ * What the Outbox's count counts, in the rail's tooltip.
  */
 export const notSentLabel = "not sent";
 
@@ -259,7 +259,6 @@ export const unpickAll = "Unpick all";
 
 export const moreName = "More actions";
 export const openInGmail = "Open in Gmail";
-export const opensInNewTab = "(opens in a new tab)";
 
 /**
  * Who a row names when its newest messages carry no sender at all.
@@ -429,7 +428,7 @@ export const allAccountsName = "All accounts";
  */
 export const accountsUnreadable = "Couldn't load your accounts.";
 /**
- * What a place's or an account's count counts, read after it.
+ * What a place's or an account's count counts, in the rail's tooltip.
  */
 export const unreadLabel = "unread";
 

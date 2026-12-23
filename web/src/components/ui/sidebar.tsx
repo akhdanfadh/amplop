@@ -658,8 +658,7 @@ function SidebarMenuAction({
  * SidebarMenuButton, e.g. its unread count, in the weight that means
  * unread. It takes the width it needs and the name gives way, so nothing
  * overlaps; status words, e.g. "Sync failed", follow the name the same
- * way. It is part of the item's name for a screen reader, so a bare count
- * needs words beside it, e.g. a sr-only "unread".
+ * way.
  */
 function SidebarMenuBadge({ className, ...props }: React.ComponentProps<"span">) {
   return (

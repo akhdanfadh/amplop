@@ -12,7 +12,7 @@ import type { Performed } from "./perform";
 import type { Place } from "./places";
 import { actionsFor, changeable, type Action, type Changers } from "./rules";
 import { laidOut } from "./slots";
-import { moreName, openInGmail, opensInNewTab } from "./text";
+import { moreName, openInGmail } from "./text";
 import { actionWords } from "./words";
 
 /**
@@ -88,11 +88,10 @@ export function ConversationToolbar({
                 href={gmail}
                 target="_blank"
                 rel="noopener noreferrer"
-                textValue={`${openInGmail} ${opensInNewTab}`}
+                textValue={openInGmail}
               >
                 <ExternalLinkIcon aria-hidden="true" />
                 {openInGmail}
-                <span className="sr-only">{opensInNewTab}</span>
               </DropdownMenuItem>
             )}
           </DropdownMenu>

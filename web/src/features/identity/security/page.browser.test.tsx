@@ -117,7 +117,12 @@ describe("Security", () => {
     await userEvent.click(failure.getByRole("button", { name: "Try again" }));
 
     await expect
-      .element(page.getByRole("button", { name: "Sign out Chrome on macOS" }))
+      .element(
+        page
+          .getByRole("listitem")
+          .filter({ hasText: "Chrome on macOS" })
+          .getByRole("button", { name: "Sign out", exact: true }),
+      )
       .toBeVisible();
     await expect.element(page.getByText(/Firefox on Linux/)).toBeVisible();
     await expect.element(failure).not.toBeInTheDocument();

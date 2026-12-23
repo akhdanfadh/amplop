@@ -181,7 +181,7 @@ describe("Attachments", () => {
     const v11 = page.getByRole("link", { name: /final-v11\.pdf/ });
     const v12 = page.getByRole("link", { name: /final-v12\.pdf/ });
 
-    // Screen readers hear each name whole.
+    // Each link's name is whole.
     await expect
       .element(v11)
       .toHaveAccessibleName("Q3-report-northwind-industries-holdings-final-v11.pdf 51 KB");

@@ -255,4 +255,7 @@ A limit of one feature is in that feature's README.
   Reopened by a member on a touch screen who can't tell what a button does.
 - A screen reader hears no confirmation after some actions, e.g. a member deactivated, a registration setting saved or Check now finished, and not that new mail arrived or that a list is loading.
   WCAG 4.1.3 (Status Messages) is not met for them.
+  Nobody checks the app with a screen reader.
   Reopened by a member who uses a screen reader, or by a public claim of WCAG support.
+- Buttons repeated per row, e.g. "Disconnect", share one name for a screen reader, and an address is read in parts, e.g. "ana @example.com".
+  Reopened by a member who uses a screen reader.

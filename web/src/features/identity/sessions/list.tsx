@@ -238,7 +238,6 @@ function SessionRow({
           onPress={onEnd}
         >
           {ending ? "Signing out..." : "Sign out"}
-          <span className="sr-only"> {name}</span>
         </Button>
       )}
     </li>

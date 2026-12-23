@@ -200,7 +200,10 @@ export function UndoBar({
           what changes inside a live region, and many say nothing for one
           added with its text already in it. Polite and atomic stated, as
           not every browser makes an output live by itself; each message
-          its own node, so the same words twice are said twice. */}
+          its own node, so the same words twice are said twice. It is
+          the one hidden announcement left (web/AGENTS.md, "Components and
+          styling"); https://github.com/akhdanfadh/amplop/issues/51 reworks
+          the bar. */}
       <output aria-live="polite" aria-atomic="true" className="sr-only">
         {message && <span key={message.key}>{message.text}</span>}
       </output>

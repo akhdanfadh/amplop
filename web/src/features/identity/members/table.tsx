@@ -200,11 +200,7 @@ export function MemberTable({
         title={
           asked && (
             <>
-              {/* Heard as one sentence; the address is split only for the eye. */}
-              <span className="sr-only">{`${words.action} ${asked.member.email}?`}</span>
-              <span aria-hidden="true">
-                {words.action} <Address email={asked.member.email} />?
-              </span>
+              {words.action} <Address email={asked.member.email} after="?" />
             </>
           )
         }

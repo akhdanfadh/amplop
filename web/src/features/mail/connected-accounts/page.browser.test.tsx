@@ -154,19 +154,24 @@ const refused: ListedAccount = {
   allowedActions: ["reconnect", "rename", "disconnect"],
 };
 
+/**
+ * inRow returns the button named exactly name in the row that shows text,
+ * e.g. an account's address.
+ */
+function inRow(text: string, name: string) {
+  return page
+    .getByRole("listitem")
+    .filter({ hasText: text })
+    .getByRole("button", { name, exact: true });
+}
+
 describe("Connected accounts", () => {
   it("offers each account the actions the server allows it", async () => {
     await open(api([work, refused]).server);
 
-    await expect
-      .element(page.getByRole("button", { name: "Check now ana@work.example" }))
-      .toBeVisible();
-    await expect
-      .element(page.getByRole("button", { name: "Reconnect ana@old.example" }))
-      .toBeVisible();
-    expect(page.getByRole("button", { name: "Check now ana@old.example" }).elements()).toHaveLength(
-      0,
-    );
+    await expect.element(inRow("ana@work.example", "Check now")).toBeVisible();
+    await expect.element(inRow("ana@old.example", "Reconnect")).toBeVisible();
+    expect(inRow("ana@old.example", "Check now").elements()).toHaveLength(0);
     await expect.element(page.getByText("Needs reconnecting")).toBeVisible();
     await expect.element(page.getByRole("button", { name: "Connect Gmail" })).toBeVisible();
   });
@@ -208,15 +213,11 @@ describe("Connected accounts", () => {
     await open(state.server);
     const release = holdReads(state.server);
 
-    await userEvent.click(page.getByRole("button", { name: "Check now ana@home.example" }));
+    await userEvent.click(inRow("ana@home.example", "Check now"));
 
-    await expect
-      .element(page.getByRole("button", { name: "Checking... ana@home.example" }))
-      .toBeVisible();
+    await expect.element(inRow("ana@home.example", "Checking...")).toBeVisible();
     release();
-    await expect
-      .element(page.getByRole("button", { name: "Check now ana@home.example" }))
-      .toBeVisible();
+    await expect.element(inRow("ana@home.example", "Check now")).toBeVisible();
     expect(sent(state.server.requests)).toContain("POST /api/v0/connected-accounts/2/sync");
   });
 
@@ -230,7 +231,7 @@ describe("Connected accounts", () => {
     );
     await open(server);
 
-    await userEvent.click(page.getByRole("button", { name: "Check now ana@home.example" }));
+    await userEvent.click(inRow("ana@home.example", "Check now"));
 
     await expect
       .element(page.getByRole("status").filter({ hasText: "checked moments ago" }))
@@ -261,7 +262,7 @@ describe("Connected accounts", () => {
     const state = api([work, home]);
     await open(state.server);
 
-    await userEvent.click(page.getByRole("button", { name: "Disconnect ana@work.example" }));
+    await userEvent.click(inRow("ana@work.example", "Disconnect"));
     const dialog = page.getByRole("alertdialog");
     await expect.element(dialog).toHaveAccessibleName("Disconnect Work?");
     await expect.element(dialog.getByRole("button", { name: "Cancel" })).toHaveFocus();
@@ -282,7 +283,7 @@ describe("Connected accounts", () => {
     const unoffered: ListedAccount = { ...work, allowedActions: ["rename", "disconnect"] };
     await open(api([unoffered], { offered: false }).server);
 
-    await userEvent.click(page.getByRole("button", { name: "Disconnect ana@work.example" }));
+    await userEvent.click(inRow("ana@work.example", "Disconnect"));
     await pressInDialog("Disconnect Work");
 
     await expect.element(page.getByText("Work is disconnected.")).toBeVisible();
@@ -299,7 +300,7 @@ describe("Connected accounts", () => {
     });
     await open(state.server);
 
-    await userEvent.click(page.getByRole("button", { name: "Disconnect ana@work.example" }));
+    await userEvent.click(inRow("ana@work.example", "Disconnect"));
     await pressInDialog("Disconnect Work");
 
     await expect.element(page.getByText("Work was already disconnected.")).toBeVisible();
@@ -329,9 +330,7 @@ describe("Connected accounts", () => {
     await expect
       .element(page.getByRole("alert").getByText(/^Couldn't refresh this page/))
       .toBeVisible();
-    await expect
-      .element(page.getByRole("button", { name: "Check now ana@home.example" }))
-      .toBeVisible();
+    await expect.element(inRow("ana@home.example", "Check now")).toBeVisible();
   });
 
   it.each([
@@ -384,7 +383,7 @@ describe("Connected accounts", () => {
     const { client } = await open(server);
     await expect.element(page.getByText(/13 Nov 2026/)).toBeVisible();
 
-    await userEvent.click(page.getByRole("button", { name: "Check now ana@home.example" }));
+    await userEvent.click(inRow("ana@home.example", "Check now"));
     await expect.poll(() => sent(server.requests)).toContain(`POST ${listPath}/2/sync`);
     // A read after the check lands first; later reads fail, so nothing
     // would put the newer time back.
@@ -393,9 +392,7 @@ describe("Connected accounts", () => {
     server.on("GET", "/api/v0/connected-accounts", serverFault);
     answered.resolve();
 
-    await expect
-      .element(page.getByRole("button", { name: "Check now ana@home.example" }))
-      .toBeVisible();
+    await expect.element(inRow("ana@home.example", "Check now")).toBeVisible();
     expect(page.getByText(/13 Nov 2026/).elements()).toHaveLength(0);
   });
 
@@ -406,15 +403,11 @@ describe("Connected accounts", () => {
     // The list never shows the check.
     const release = holdReads(server);
 
-    await userEvent.click(page.getByRole("button", { name: "Check now ana@home.example" }));
-    await expect
-      .element(page.getByRole("button", { name: "Checking... ana@home.example" }))
-      .toBeVisible();
+    await userEvent.click(inRow("ana@home.example", "Check now"));
+    await expect.element(inRow("ana@home.example", "Checking...")).toBeVisible();
     await clock.advance(syncNowRefresh);
 
-    await expect
-      .element(page.getByRole("button", { name: "Check now ana@home.example" }))
-      .toBeVisible();
+    await expect.element(inRow("ana@home.example", "Check now")).toBeVisible();
     release();
   });
 
@@ -433,7 +426,7 @@ describe("Connected accounts", () => {
     const clock = fakeClock();
     const { server } = api([home]);
     await open(server);
-    const check = page.getByRole("button", { name: "Check now ana@home.example" });
+    const check = inRow("ana@home.example", "Check now");
     await userEvent.click(check);
     await expect.element(page.getByText(/13 Nov 2026/)).not.toBeInTheDocument();
     await expect.element(check).toBeVisible();
@@ -442,7 +435,7 @@ describe("Connected accounts", () => {
     // The list never shows the second check.
     const release = holdReads(server);
     await userEvent.click(check);
-    const checking = page.getByRole("button", { name: "Checking... ana@home.example" });
+    const checking = inRow("ana@home.example", "Checking...");
     await expect.element(checking).toBeVisible();
 
     // Past the first check's 30 seconds.
@@ -476,7 +469,7 @@ describe("Connected accounts", () => {
     server.once("DELETE", "/api/v0/connected-accounts/{id}", serverFault);
     await open(server);
 
-    await userEvent.click(page.getByRole("button", { name: "Disconnect ana@work.example" }));
+    await userEvent.click(inRow("ana@work.example", "Disconnect"));
     const dialog = page.getByRole("alertdialog");
     await pressInDialog("Disconnect Work");
     await expect.element(dialog.getByRole("alert")).toHaveTextContent(
@@ -499,7 +492,7 @@ describe("Connected accounts", () => {
     await page.viewport(1024, 768);
     await open(api([long]).server);
 
-    await userEvent.click(page.getByRole("button", { name: /^Disconnect bartholomew/ }));
+    await userEvent.click(inRow(long.email, "Disconnect"));
     const dialog = page.getByRole("alertdialog");
     await expect.element(dialog).toBeVisible();
 
@@ -513,8 +506,9 @@ describe("Connected accounts", () => {
         expect(edge.right).toBeLessThanOrEqual(box.right);
       }
     });
-    // Heard whole, the question mark included.
-    await expect.element(dialog).toHaveAccessibleName(`Disconnect ${long.email}?`);
+    await expect
+      .element(dialog.getByRole("heading"))
+      .toHaveTextContent(`Disconnect ${long.email}?`);
   });
 
   it("holds the dialog while a disconnect is under way", async () => {
@@ -528,7 +522,7 @@ describe("Connected accounts", () => {
     });
     await open(server);
 
-    await userEvent.click(page.getByRole("button", { name: "Disconnect ana@work.example" }));
+    await userEvent.click(inRow("ana@work.example", "Disconnect"));
     const dialog = page.getByRole("alertdialog");
     await pressInDialog("Disconnect Work");
 
@@ -547,7 +541,7 @@ describe("Connected accounts", () => {
     // other account.
     const release = holdReads(state.server);
 
-    await userEvent.click(page.getByRole("button", { name: "Disconnect ana@work.example" }));
+    await userEvent.click(inRow("ana@work.example", "Disconnect"));
     await pressInDialog("Disconnect Work");
     await expect.element(page.getByText("Work is disconnected.")).toBeVisible();
     state.accounts = [{ ...home, name: "Home" }];

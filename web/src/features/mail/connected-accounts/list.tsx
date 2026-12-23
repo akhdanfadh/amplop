@@ -488,7 +488,6 @@ function AccountRow({
                 {checkingText}
               </span>
             </span>
-            <span className="sr-only"> {account.email}</span>
           </Button>
         )}
         {showReconnect && (
@@ -507,7 +506,6 @@ function AccountRow({
             ) : (
               reconnectText
             )}
-            <span className="sr-only"> {account.email}</span>
           </Button>
         )}
         {allowed.includes("disconnect") && (
@@ -519,7 +517,6 @@ function AccountRow({
             onPress={onDisconnect}
           >
             {disconnectText}
-            <span className="sr-only"> {account.email}</span>
           </Button>
         )}
       </div>

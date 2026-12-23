@@ -329,8 +329,8 @@ function AccountsGroup({
       <SidebarGroup>
         <SidebarGroupLabel>{accountsName}</SidebarGroupLabel>
         <div className="flex flex-col items-start gap-2 px-2 text-sm group-data-[collapsible=icon]:px-0">
-          {/* Heard on the rail too, where the icon below shows instead. */}
-          <p role="alert" className="group-data-[collapsible=icon]:sr-only">
+          {/* The rail shows the icon below instead. */}
+          <p role="alert" className="group-data-[collapsible=icon]:hidden">
             {accountsUnreadable}
           </p>
           <Button
@@ -508,10 +508,7 @@ function AccountItem({
         </span>
       )}
       {unread > 0 && (
-        <SidebarMenuBadge className={cn(status && "ml-0")}>
-          {formatCount(unread)}
-          <span className="sr-only"> {unreadLabel}</span>
-        </SidebarMenuBadge>
+        <SidebarMenuBadge className={cn(status && "ml-0")}>{formatCount(unread)}</SidebarMenuBadge>
       )}
     </SidebarMenuButton>
   );
@@ -667,7 +664,6 @@ function LabelItem({
           )}
         >
           {formatCount(label.unread)}
-          <span className="sr-only"> {unreadLabel}</span>
         </SidebarMenuBadge>
       )}
     </SidebarMenuSubButton>
