@@ -51,7 +51,6 @@ func (db *DB) CompletePasswordReset(ctx context.Context, hash [sha256.Size]byte,
 			return err
 		}
 
-		// 4. Let complete accept or refuse.
 		change, err := complete(state)
 		if err != nil {
 			return err
@@ -59,10 +58,10 @@ func (db *DB) CompletePasswordReset(ctx context.Context, hash [sha256.Size]byte,
 		user = state.User
 		userID := user.ID.Int64()
 
-		// 5. Replace the password, and delete the sessions, the unfinished
-		// sign-ins, a two-factor setup still in progress, and backup codes that
-		// wait to be saved. A confirmed factor stays: a reset must not get
-		// around it (OWASP ASVS 5.0, 6.4.3).
+		// Replace the password, and delete the sessions, the unfinished sign-ins, a
+		// two-factor setup still in progress, and backup codes that wait to be
+		// saved. A confirmed factor stays: a reset must not get around it (OWASP
+		// ASVS 5.0, 6.4.3).
 		if err := queries.UpdateUserPassword(ctx, sqlc.UpdateUserPasswordParams{UserID: userID, PasswordHash: change.PasswordHash.Reveal()}); err != nil {
 			return fmt.Errorf("replace reset password: %w", err)
 		}
@@ -76,14 +75,14 @@ func (db *DB) CompletePasswordReset(ctx context.Context, hash [sha256.Size]byte,
 			return fmt.Errorf("delete password reset links: %w", err)
 		}
 
-		// 6. Record the event. No session is needed to complete: whoever
-		// holds the link acts, so the event names no actor.
+		// No session is needed to complete: whoever holds the link acts, so the
+		// event names no actor.
 		if err := postgres.InsertAuditEvent(ctx, tx, change.ChangedAt, passwordResetAction, nil, &userID); err != nil {
 			return fmt.Errorf("record password reset: %w", err)
 		}
 
-		// 7. Save the notice to the owner in this transaction, so it commits
-		// or rolls back with the reset.
+		// Save the notice to the owner in this transaction, so it commits or rolls
+		// back with the reset.
 		if err := db.jobs.EnqueuePasswordChangedNotice(ctx, tx, user.ID, change.ChangedAt); err != nil {
 			return fmt.Errorf("save password changed notice: %w", err)
 		}
@@ -144,21 +143,19 @@ func (db *DB) RecordPasswordResetRequest(ctx context.Context, client, email stri
 			times[i] = times[i].UTC()
 		}
 
-		// 3. Let check accept or refuse.
 		createdAt, err := check(times)
 		if err != nil {
 			return err
 		}
 
-		// 4. Record the attempt.
 		attemptID, err := queries.InsertPasswordResetAttempt(ctx, sqlc.InsertPasswordResetAttemptParams{ClientPrefix: &client, CreatedAt: createdAt})
 		if err != nil {
 			return fmt.Errorf("insert password reset attempt: %w", err)
 		}
 
-		// 5. Find the account's ID, 0 for none, and save the job in this
-		// transaction, so it commits or rolls back with the attempt. Every
-		// request does both, so the answer takes the same work either way.
+		// Find the account's ID, 0 for none, and save the job in this transaction,
+		// so it commits or rolls back with the attempt. Every request does both, so
+		// the answer takes the same work either way.
 		userID, err := queries.ReadPasswordResetUserID(ctx, email)
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return fmt.Errorf("read password reset account: %w", err)
@@ -197,8 +194,6 @@ func (db *DB) CreatePasswordResetLink(ctx context.Context, attemptID int64, user
 			linksSent[i] = linksSent[i].UTC()
 		}
 
-		// 3. Let create accept or refuse, and save its link for the locked
-		// account.
 		link, err := create(passwordreset.LinkState{Email: user.Email, Verified: verified, LinksSent: linksSent})
 		if err != nil {
 			return err
@@ -210,11 +205,11 @@ func (db *DB) CreatePasswordResetLink(ctx context.Context, attemptID int64, user
 			return fmt.Errorf("insert password reset link: %w", err)
 		}
 
-		// 4. Count the link for the account: mark the request's attempt with
-		// the account and the link's time, or, for a later link for it or an
-		// attempt the cleanup deleted, save a row of its own, so every link
-		// counts. The account limits count that time, which can be well
-		// after the request's when this waited for the lock.
+		// Count the link for the account: mark the request's attempt with the
+		// account and the link's time, or, for a later link for it or an attempt
+		// the cleanup deleted, save a row of its own, so every link counts. The
+		// account limits count that time, which can be well after the request's
+		// when this waited for the lock.
 		marked, err := queries.MarkPasswordResetAttemptLink(ctx, sqlc.MarkPasswordResetAttemptLinkParams{
 			ID: attemptID, UserID: &id, LinkedAt: &link.CreatedAt,
 		})

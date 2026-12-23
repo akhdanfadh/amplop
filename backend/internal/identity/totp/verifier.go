@@ -67,7 +67,8 @@ func NewVerifier(storage Storage, keys *encryption.Keyring, now func() time.Time
 // ([Attempt.MatchBackupCode]). One whose code was accepted is deleted by the
 // storage transaction that accepts it ([Attempt.ID]), so the delete rolls
 // back with it. Any other attempt whose request failed is given back here,
-// so only guesses count, but for the one step 1 names.
+// so only guesses count, but for one whose request ended while the
+// reservation was committing.
 func (v *Verifier) Reserve(ctx context.Context, userID memberid.ID, verify func(*Attempt) error) error {
 	// 1. Reserve the attempt, if the member's earlier ones leave room,
 	// before any code is compared: a reserved attempt counts until it is

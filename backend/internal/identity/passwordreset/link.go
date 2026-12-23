@@ -95,14 +95,13 @@ func (s *Service) LinkTry(attemptID int64, userID memberid.ID) func(context.Cont
 // [account.ErrUserNotFound] for no active account, and errNotEligible for one
 // that may not get a link now.
 func (s *Service) saveLink(ctx context.Context, attemptID int64, userID memberid.ID) (savedLink, error) {
-	// 1. Make the secret before storage takes the account's lock.
 	secret, hash := randomsecret.New()
 
 	var email string
 	since := s.now().UTC().Add(-attemptRetention)
 	err := s.storage.CreatePasswordResetLink(ctx, attemptID, userID, since, func(state LinkState) (Link, error) {
-		// 2. Under the account's lock, refuse unless the account may reset
-		// and is under its limits.
+		// Under the account's lock, refuse unless the account may reset and is
+		// under its limits.
 		now := s.now().UTC()
 		if !state.Verified || attemptlimit.Wait(state.LinksSent, now, linkBurstLimit, linkDailyLimit) > 0 {
 			return Link{}, errNotEligible

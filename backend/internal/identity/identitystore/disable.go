@@ -41,18 +41,16 @@ func (db *DB) DisableTOTP(ctx context.Context, userID memberid.ID, attemptID int
 			hashes = append(hashes, passwordhash.From(row.CodeHash))
 		}
 
-		// 3. Let check accept or refuse.
 		if err := check(totp.DisableState{Role: owner.Role, Factor: factor, BackupHashes: hashes}); err != nil {
 			return err
 		}
 
-		// 4. Remove the factor. Cascading deletion removes every backup code
-		// with it.
+		// Cascading deletion removes every backup code with the factor.
 		if err := queries.DeleteUserTOTP(ctx, userID.Int64()); err != nil {
 			return fmt.Errorf("remove TOTP factor: %w", err)
 		}
 
-		// 5. Clear the attempt, which rolls back with the removal.
+		// Clear the attempt, which rolls back with the removal.
 		if err := queries.DeleteUserTOTPAttempt(ctx, sqlc.DeleteUserTOTPAttemptParams{UserID: userID.Int64(), ID: attemptID}); err != nil {
 			return fmt.Errorf("clear TOTP turn-off attempt: %w", err)
 		}

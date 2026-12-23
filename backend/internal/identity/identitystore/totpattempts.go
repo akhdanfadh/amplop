@@ -38,12 +38,10 @@ func (db *DB) ReserveTOTPAttempt(ctx context.Context, userID memberid.ID, at, cu
 			return fmt.Errorf("read TOTP attempts: %w", err)
 		}
 
-		// 3. Let check accept or refuse.
 		if err := check(earlier); err != nil {
 			return err
 		}
 
-		// 4. Save the attempt.
 		id, err = queries.InsertTOTPAttempt(ctx, sqlc.InsertTOTPAttemptParams{UserID: userID.Int64(), CreatedAt: at})
 		if err != nil {
 			return fmt.Errorf("reserve TOTP attempt: %w", err)

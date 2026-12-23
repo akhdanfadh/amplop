@@ -24,23 +24,22 @@ func (db *DB) UpdateRecovery(ctx context.Context, userID memberid.ID, update fun
 	return pgx.BeginTxFunc(ctx, db.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
 		queries := sqlc.New(tx)
 
-		// 1. Lock the user, as a sign-in and every two-factor write do. A sign-in
-		// saves its session under this lock too, so one that verified the
-		// old password either ends before this recovery, which deletes its
-		// session, or waits and reads the new hash, which a new salt makes
-		// differ even when the password is the same.
+		// Lock the user, as a sign-in and every two-factor write do. A sign-in
+		// saves its session under this lock too, so one that verified the old
+		// password either ends before this recovery, which deletes its session, or
+		// waits and reads the new hash, which a new salt makes differ even when the
+		// password is the same.
 		user, err := lockUser(ctx, queries, userID)
 		if err != nil {
 			return err
 		}
 
-		// 2. Let update check the account and return the new hash.
 		change, err := update(user.User)
 		if err != nil {
 			return err
 		}
 
-		// 3. Replace the password and clear every other way in.
+		// Replace the password and clear every other way in.
 		if err := queries.UpdateUserPassword(ctx, sqlc.UpdateUserPasswordParams{UserID: userID.Int64(), PasswordHash: change.PasswordHash.Reveal()}); err != nil {
 			return fmt.Errorf("replace recovery password: %w", err)
 		}
@@ -60,14 +59,14 @@ func (db *DB) UpdateRecovery(ctx context.Context, userID memberid.ID, update fun
 			return fmt.Errorf("delete recovery reset links: %w", err)
 		}
 
-		// 4. Record the event; the notice reports its time.
+		// The notice reports the event's time.
 		id := userID.Int64()
 		if err := postgres.InsertAuditEvent(ctx, tx, change.At, adminRecoveredAction, nil, &id); err != nil {
 			return fmt.Errorf("record administrator recovery: %w", err)
 		}
 
-		// 5. Save the notice in this transaction, so it commits or rolls back with
-		// the recovery.
+		// Save the notice in this transaction, so it commits or rolls back with the
+		// recovery.
 		if err := db.jobs.EnqueueRecoveryNotice(ctx, tx, userID, change.At); err != nil {
 			return fmt.Errorf("save recovery notice: %w", err)
 		}

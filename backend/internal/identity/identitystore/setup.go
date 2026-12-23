@@ -46,13 +46,11 @@ func (db *DB) UpdateSetup(ctx context.Context, update func(setup.State) (setup.A
 			return err
 		}
 
-		// 3. Let update accept or refuse.
 		admin, err := update(state)
 		if err != nil {
 			return err
 		}
 
-		// 4. Insert the administrator.
 		row, err := queries.InsertAdminUser(ctx, sqlc.InsertAdminUserParams{
 			Email: admin.Email, PasswordHash: admin.PasswordHash.Reveal(), CreatedAt: admin.CreatedAt,
 		})

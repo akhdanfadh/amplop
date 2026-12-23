@@ -195,8 +195,8 @@ func (db *DB) UpdateTOTP(ctx context.Context, userID memberid.ID, update func(to
 			}
 		}
 
-		// 4. Clear the attempts here, so they roll back with the change and
-		// nothing fails after codes are revealed.
+		// Clear the attempts here, so they roll back with the change and nothing
+		// fails after codes are revealed.
 		if next.ClearAttempts {
 			if err := queries.DeleteUserTOTPAttempts(ctx, userID.Int64()); err != nil {
 				return fmt.Errorf("clear TOTP attempts: %w", err)
@@ -235,7 +235,7 @@ func (db *DB) CancelTOTP(ctx context.Context, userID memberid.ID, check func(*to
 			return err
 		}
 
-		// 3. Delete the factor. Cascading deletion removes its waiting set.
+		// Cascading deletion removes the waiting set with the factor.
 		if err := queries.DeleteUserTOTP(ctx, userID.Int64()); err != nil {
 			return fmt.Errorf("cancel TOTP enrollment: %w", err)
 		}

@@ -76,15 +76,12 @@ func (s *Service) ClearAttempt(ctx context.Context, attempt ReservedAttempt) err
 // [*attemptlimit.Error] wrapping [ErrThrottled]. A pending attempt counts
 // as a failure until it is removed.
 func (s *Service) reserveAttempt(ctx context.Context, email *string, addr netip.Addr) (int64, error) {
-	// 1. Refuse an invalid address before storage.
 	now := s.now().UTC()
 	attempt, err := attemptFor(email, addr, now)
 	if err != nil {
 		return 0, err
 	}
 
-	// 2. Reserve the attempt if the earlier ones from the client, and for
-	// the email, leave room.
 	return s.storage.ReserveAttempt(ctx, attempt, now.Add(-attemptWindow), func(rows []Attempt) error {
 		var client, pair []time.Time
 		for _, row := range rows {

@@ -84,15 +84,14 @@ func (s *Service) Administrators(ctx context.Context) ([]memberid.ID, error) {
 // [ErrNoticeNotSent] for a failed send, an unconfirmed one included, or
 // ctx's error.
 func (s *Service) Send(ctx context.Context, recoveredID memberid.ID, recoveredAt time.Time, recipientID memberid.ID) (NoticeOutcome, error) {
-	// 1. Read the recipient now, not when the list was made: a retry or a
-	// resumed run can come long after, and workers check that an account
-	// is active before acting for it.
+	// Read the recipient now, not when the list was made: a retry or a resumed
+	// run can come long after, and workers check that an account is active
+	// before acting for it.
 	state, err := s.storage.ReadRecoveryNotice(ctx, recoveredID, recipientID)
 	if outcome, err := checkRecipient(state, err); outcome != "" || err != nil {
 		return outcome, err
 	}
 
-	// 2. Write the recovered administrator's notice, or another's alert.
 	outgoing := systememail.Outgoing{To: state.RecipientEmail, RequireTested: noticeRequiresTested}
 	if recoveredID == recipientID {
 		outgoing.Purpose = "recovery notice"
@@ -104,7 +103,6 @@ func (s *Service) Send(ctx context.Context, recoveredID memberid.ID, recoveredAt
 		outgoing.Body = sensitive.NewText(s.alertBody(state.RecoveredEmail, recoveredAt))
 	}
 
-	// 3. Send it, and turn a failure retrying cannot fix into an outcome.
 	_, err = s.mailer.Send(ctx, outgoing)
 	return sendOutcome(err)
 }

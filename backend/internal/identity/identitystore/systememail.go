@@ -76,7 +76,6 @@ func (db *DB) UpdateSystemEmail(ctx context.Context, actorID memberid.ID, update
 		}
 		next := change.Record
 
-		// 3. Save the settings.
 		params := sqlc.UpsertSystemEmailParams{
 			Host:        next.Host,
 			Port:        int32(next.Port), // systememail limits ports to 1 to 65535.
@@ -95,8 +94,8 @@ func (db *DB) UpdateSystemEmail(ctx context.Context, actorID memberid.ID, update
 			return fmt.Errorf("save system email: %w", err)
 		}
 
-		// 4. Record the event. It names only the actor: no account is
-		// affected, and setting values are not recorded.
+		// The event names only the actor: no account is affected, and setting
+		// values are not recorded.
 		actor := actorID.Int64()
 		if err := postgres.InsertAuditEvent(ctx, tx, change.At, systemEmailSavedAction, &actor, nil); err != nil {
 			return fmt.Errorf("record system email save: %w", err)

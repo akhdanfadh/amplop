@@ -69,8 +69,8 @@ func (s *Service) StartSignIn(ctx context.Context, email string, password sensit
 		return SignedIn{}, err
 	}
 
-	// 3. Under the user's lock, check the proof again and issue a session
-	// or a code challenge.
+	// Under the user's lock, check the proof again and issue a session or a code
+	// challenge.
 	var result SignedIn
 	err = s.storage.StartSignIn(ctx, credentials.User.ID, func(state SignInState) (SignInChange, error) {
 		// A recovery invalidates password proof even when the plaintext is unchanged.

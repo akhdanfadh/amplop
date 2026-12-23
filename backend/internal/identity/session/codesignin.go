@@ -52,14 +52,13 @@ type CodeSignInChange struct {
 // It deletes a deactivated account's challenge that is still in time and
 // returns [account.ErrDeactivated].
 func (s *Service) CompleteSignIn(ctx context.Context, challenge, code sensitive.Text, device Device) (SignedIn, error) {
-	// 1. Refuse a malformed secret before any storage.
 	hash, err := randomsecret.Hash(challenge)
 	if err != nil {
 		return SignedIn{}, ErrInvalidChallenge
 	}
 
-	// 2. Find the challenge's user. This lookup only locates the limiter's
-	// owner; storage reads the challenge again under the owner's lock.
+	// This lookup only locates the limiter's owner; storage reads the challenge
+	// again under the owner's lock.
 	userID, err := s.storage.ChallengeUser(ctx, hash)
 	if errors.Is(err, ErrNotFound) {
 		return SignedIn{}, ErrInvalidChallenge
@@ -68,14 +67,14 @@ func (s *Service) CompleteSignIn(ctx context.Context, challenge, code sensitive.
 		return SignedIn{}, err
 	}
 
-	// 3. Reserve a code attempt before any code is verified. The verifier
+	// 1. Reserve a code attempt before any code is verified. The verifier
 	// gives it back unless a code was found wrong, e.g. with an expired
 	// challenge or a save that failed: it made no guess.
 	var fresh issued
 	err = s.verifier.Reserve(ctx, userID, func(attempt *totp.Attempt) error {
 		outcome := ErrInvalidChallenge
 		err := s.storage.CompleteSignIn(ctx, userID, hash, func(state CodeSignInState) (CodeSignInChange, error) {
-			// 4. Under the member's lock, refuse a challenge that cannot complete
+			// 2. Under the member's lock, refuse a challenge that cannot complete
 			// before verifying anything. An expired one is refused before anything
 			// else is told, and its row stays: its member's next password step or
 			// the cleanup deletes it.
@@ -95,7 +94,7 @@ func (s *Service) CompleteSignIn(ctx context.Context, challenge, code sensitive.
 				return CodeSignInChange{Action: CodeActionDelete}, nil
 			}
 
-			// 5. Verify the code. A wrong code counts against the challenge, and
+			// 3. Verify the code. A wrong code counts against the challenge, and
 			// the last allowed failure deletes it.
 			factor, backupID, err := verifyCode(ctx, attempt, state, code)
 			if errors.Is(err, totp.ErrInvalidCode) {
@@ -111,7 +110,6 @@ func (s *Service) CompleteSignIn(ctx context.Context, challenge, code sensitive.
 				return CodeSignInChange{}, err
 			}
 
-			// 6. Issue the session.
 			fresh = newSession(device, maxLifetime, s.now)
 			outcome = nil
 			return CodeSignInChange{

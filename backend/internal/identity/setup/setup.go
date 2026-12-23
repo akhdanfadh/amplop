@@ -123,8 +123,7 @@ func (s *Service) Setup(ctx context.Context, input Input) (account.User, session
 		return account.User{}, session.SignedIn{}, err
 	}
 
-	// 4. Sign the administrator in, only once they exist. If this fails,
-	// they stay saved and sign in as usual.
+	// If this fails, the administrator stays saved and signs in as usual.
 	signedIn, err := s.sessions.SignInFirstAdmin(ctx, user.ID, input.Device)
 	if err != nil {
 		return account.User{}, session.SignedIn{}, err

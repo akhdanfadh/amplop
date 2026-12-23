@@ -90,7 +90,7 @@ func (r redaction) redact(err error) error {
 // matches overlap or touch is replaced once, by [credentials] when a
 // sign-in line is in it and by [recipient] otherwise.
 func (r redaction) text(s string) string {
-	// 1. Find every match in the original text. Replacing one string at a time
+	// Find every match in the original text. Replacing one string at a time
 	// would let an earlier replacement break a later match, e.g. LOGIN's
 	// username line inside its password line, and leave part of it.
 	type match struct {
@@ -121,7 +121,7 @@ func (r redaction) text(s string) string {
 	}
 	slices.SortFunc(matches, func(a, b match) int { return cmp.Compare(a.start, b.start) })
 
-	// 2. Merge the ranges, then replace each merged range.
+	// Merge the ranges, then replace each merged range.
 	var out strings.Builder
 	done := 0
 	for i := 0; i < len(matches); {

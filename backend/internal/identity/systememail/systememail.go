@@ -127,7 +127,6 @@ func (s *Service) Settings(ctx context.Context) (*Settings, error) {
 // audited, even one that changes nothing. It returns
 // [emailaddress.ErrInvalid] for an invalid From address.
 func (s *Service) Save(ctx context.Context, actorID memberid.ID, input Input) (Settings, error) {
-	// 1. Refuse invalid input before any work.
 	from, err := emailaddress.Parse(input.FromAddress)
 	if err != nil {
 		return Settings{}, err
@@ -137,13 +136,13 @@ func (s *Service) Save(ctx context.Context, actorID memberid.ID, input Input) (S
 		return Settings{}, err
 	}
 
-	// 2. Encrypt the password before the write lock is taken.
+	// 1. Encrypt the password before the write lock is taken.
 	var sealed encryption.Sealed
 	if !input.Password.IsZero() {
 		sealed = s.keys.Seal(input.Password, passwordOwner(input.Server))
 	}
 
-	// 3. Under the lock, decide which password to keep, and save.
+	// 2. Under the lock, decide which password to keep, and save.
 	var saved Record
 	err = s.storage.UpdateSystemEmail(ctx, actorID, func(current *Record) (Change, error) {
 		// Keeping the password for another server would let an administrator

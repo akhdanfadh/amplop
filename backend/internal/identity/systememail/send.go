@@ -96,7 +96,6 @@ func (s *Service) Send(ctx context.Context, outgoing Outgoing) (int64, error) {
 		password = plaintext
 	}
 
-	// 4. Send, and log a failure.
 	message := Message{
 		FromAddress: saved.FromAddress,
 		FromName:    saved.FromName,

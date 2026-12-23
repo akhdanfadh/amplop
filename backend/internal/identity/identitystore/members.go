@@ -47,7 +47,6 @@ func (db *DB) UpdateMember(ctx context.Context, actorID, memberID memberid.ID, u
 			return err
 		}
 
-		// 2. Let update decide, and save its change.
 		change, err := update(members.State(locked))
 		if err != nil {
 			return err
@@ -56,7 +55,7 @@ func (db *DB) UpdateMember(ctx context.Context, actorID, memberID memberid.ID, u
 			return err
 		}
 
-		// 3. Read the member last, so the answer shows what was saved.
+		// 2. Read the member last, so the answer shows what was saved.
 		row, err := queries.ReadMemberUser(ctx, memberID.Int64())
 		if err != nil {
 			return fmt.Errorf("read member: %w", err)

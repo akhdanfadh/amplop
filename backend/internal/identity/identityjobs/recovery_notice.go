@@ -62,8 +62,8 @@ func registerRecoveryNotice(w *dbosutil.Worker, notices *recovery.Service, waits
 // retries does not stop the others; it returns their errors joined, or the
 // list's error.
 func runRecoveryNotice(ctx dbos.Context, notices *recovery.Service, input RecoveryNoticeInput, waits Waits, logger *slog.Logger) ([]recipientOutcome, error) {
-	// 1. List the administrators. DBOS records the list, so a resumed run
-	// gets this one back instead of listing again.
+	// DBOS records the list, so a resumed run gets this one back instead of
+	// listing again.
 	admins, err := dbos.RunAsStep(ctx, func(stepCtx context.Context) ([]int64, error) {
 		return listAdministrators(stepCtx, notices)
 	}, append(waits.ListRetries.Options(), dbos.WithStepName("list administrators"))...)
@@ -76,14 +76,14 @@ func runRecoveryNotice(ctx dbos.Context, notices *recovery.Service, input Recove
 		return nil, err
 	}
 
-	// 2. Put the recovered administrator first: their notice says what to
+	// 1. Put the recovered administrator first: their notice says what to
 	// do, so it should not wait behind the others' retries. The list is
 	// recorded, so this order is the same on every resume.
 	if i := slices.Index(admins, input.UserID); i > 0 {
 		admins = slices.Insert(slices.Delete(admins, i, i+1), 0, input.UserID)
 	}
 
-	// 3. Send to each in turn. A resumed run gets the finished sends' outcomes
+	// 2. Send to each in turn. A resumed run gets the finished sends' outcomes
 	// back from DBOS and runs only the rest.
 	var outcomes []recipientOutcome
 	var failures []error
@@ -109,7 +109,7 @@ func runRecoveryNotice(ctx dbos.Context, notices *recovery.Service, input Recove
 		outcomes = append(outcomes, recipientOutcome{UserID: admin, Outcome: outcome})
 	}
 
-	// 4. Fail the run if any send gave up, after every other was tried.
+	// 3. Fail the run if any send gave up, after every other was tried.
 	return outcomes, errors.Join(failures...)
 }
 
