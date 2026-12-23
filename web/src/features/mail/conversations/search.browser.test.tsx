@@ -7,6 +7,7 @@ import { searchAfterMs } from "@/features/mail/conversations/search-box";
 import { appRouter } from "@/test/app-router";
 import { fakeClock, type Clock } from "@/test/clock";
 import { conversation, listedAccount, mailApi, type MailApi } from "@/test/mail-api";
+import { doubleTextSize } from "@/test/text-size";
 
 const label = "11111111-1111-4111-8111-111111111111";
 /**
@@ -270,6 +271,16 @@ describe("search", () => {
     await clock.advance(searchAfterMs);
     await expect.element(results().getByRole("row", { name: /Your invoice/ })).toBeVisible();
     expect(results().element()).toBe(grid);
+  });
+
+  it("grows its results with a text size changed while they are open", async () => {
+    await open("/mail/search?q=invoice");
+    const row = results().getByRole("row", { name: /Invoice from Shop/ });
+    await expect.element(row).toBeVisible();
+    const usual = row.element().getBoundingClientRect().height;
+
+    doubleTextSize();
+    await expect.poll(() => row.element().getBoundingClientRect().height).toBeGreaterThan(usual);
   });
 
   it("shows a conversation once when a later page repeats it", async () => {

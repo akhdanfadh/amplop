@@ -11,6 +11,7 @@ import { fakeClock, type Clock } from "@/test/clock";
 import { conversation, listedAccount, mailApi, type MailApi } from "@/test/mail-api";
 import { pointTo } from "@/test/pointer";
 import { held } from "@/test/server";
+import { doubleTextSize } from "@/test/text-size";
 import { checkingEveryMs, currentMail, refreshNewest } from "./mail-data";
 import { repeatUntil, waitFor } from "@/test/wait";
 
@@ -349,6 +350,20 @@ describe("the list's rows", () => {
       await waitFor(() => expect(row.element().getBoundingClientRect().height).toBe(2 * usual));
     } finally {
       document.documentElement.style.fontSize = "";
+    }
+  });
+
+  it("fit their text at a larger text size, set before the list opens", async () => {
+    doubleTextSize();
+    await open(mailApi([conversation(1)], one));
+    const row = page.getByRole("row", { name: /Subject 1,/ });
+    await expect.element(row).toBeVisible();
+
+    const box = row.element().getBoundingClientRect();
+    for (const text of ["Bo Tan", "Subject 1", "Preview 1"]) {
+      const shown = row.getByText(text, { exact: true }).element().getBoundingClientRect();
+      expect(shown.top).toBeGreaterThanOrEqual(box.top);
+      expect(shown.bottom).toBeLessThanOrEqual(box.bottom);
     }
   });
 });

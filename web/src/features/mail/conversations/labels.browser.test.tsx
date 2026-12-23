@@ -5,6 +5,7 @@ import { render } from "vitest-browser-react";
 import type { ConversationRow, PlaceCount } from "@/api/generated/model";
 import { appRouter } from "@/test/app-router";
 import { conversation, listedAccount, mailApi, type MailApi } from "@/test/mail-api";
+import { doubleTextSize } from "@/test/text-size";
 
 // Labels' ids, as List Places gives them.
 
@@ -251,6 +252,31 @@ describe("Labels at the contract's limit", () => {
     // here, and more than the default 15 s on a slower machine or under
     // coverage.
   }, 60_000);
+});
+
+describe("a long label picker", () => {
+  // WCAG 1.4.4, "Resize Text": the cap on its height grows with the text.
+  it("grows with the text size", async () => {
+    await page.viewport(1024, 900);
+    const row = conversation(1, { accountId: 1 });
+    const many = Array.from({ length: 40 }, (_, n) => {
+      const digits = String(n).padStart(2, "0");
+      return label(1, `00000000-0000-4000-8000-0000000001${digits}`, `Label ${digits}`);
+    });
+    await open([row], `/mail/inbox/${row.id}`, many);
+    const picker = page.getByRole("dialog", { name: "Labels" });
+
+    await more("Labels");
+    await expect.element(picker).toBeVisible();
+    const usual = picker.element().getBoundingClientRect().height;
+    await userEvent.keyboard("{Escape}");
+    await expect.element(picker).not.toBeInTheDocument();
+    doubleTextSize();
+    await more("Labels");
+    await expect.element(picker).toBeVisible();
+
+    expect(picker.element().getBoundingClientRect().height).toBeGreaterThan(usual);
+  });
 });
 
 describe("Labels from the keyboard", () => {

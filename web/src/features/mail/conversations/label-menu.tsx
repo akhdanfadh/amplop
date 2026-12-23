@@ -163,12 +163,6 @@ export function LabelPicker({
   // its form keeps its values as it fades.
   const [making, setMaking] = useState<Making | null>(null);
   const [makingOpen, setMakingOpen] = useState(false);
-  // 28rem, in pixels as React Aria takes it, read as it opens, so the
-  // cap grows with the text size (WCAG 1.4.4) as the list's rows do.
-  const maxHeight =
-    picker === null
-      ? undefined
-      : 28 * Number.parseFloat(getComputedStyle(document.documentElement).fontSize);
   // close closes the picker, focus back on More's button or left where
   // what the member chose puts it, e.g. a moved row's list.
   const close = (focus: FocusAfter) => {
@@ -194,12 +188,15 @@ export function LabelPicker({
         }}
         placement="bottom end"
         offset={4}
-        maxHeight={maxHeight}
         // No entrance: it opens in More's place as More closes, and two
         // surfaces fading at one spot read as one muddy one.
         className="z-50 flex w-60 max-w-[calc(100vw-2rem)] origin-(--trigger-anchor-point) flex-col overflow-hidden rounded-xl bg-popover text-popover-foreground shadow-popover ring-1 ring-border duration-200 ease-standard outline-none data-exiting:animate-out data-exiting:fade-out-0 data-exiting:zoom-out-95 **:data-[slot$=-item]:data-focused:bg-foreground/10 dark:ring-foreground/20 forced-colors:outline-1 forced-colors:outline-solid"
       >
-        <Dialog className="flex min-h-0 flex-col outline-hidden">
+        {/* 28 rem, so the cap grows with the text size (WCAG 1.4.4), as
+            the list's rows do; a longer list scrolls inside. On the dialog,
+            as React Aria writes the popover's own cap, the room the window
+            leaves, in its style. */}
+        <Dialog className="flex max-h-112 min-h-0 flex-col outline-hidden">
           {/* Its title names it, so Move to, which acts on a press, and
             Labels, which waits for Apply, read apart once More closes. */}
           {picker && (
