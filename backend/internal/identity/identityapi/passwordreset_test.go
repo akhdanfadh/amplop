@@ -252,6 +252,14 @@ func TestRedeemPasswordResetLinkPasswordRule(t *testing.T) {
 	assert.Equal(t, strconv.Itoa(account.PasswordMaxLength), field.Tag.Get("maxLength"))
 }
 
+// A password the service refuses is the same field error as the contract's
+// own refusal. The contract's limits equal the rule
+// ([TestRedeemPasswordResetLinkPasswordRule]), so no request reaches this;
+// the service checks again for any other caller.
+func TestPasswordResetCompletePasswordProblem(t *testing.T) {
+	assert.Equal(t, invalidPasswordProblem("body.password"), passwordResetCompleteProblem(account.ErrPasswordInvalid))
+}
+
 func TestPasswordResetOpenAPI(t *testing.T) {
 	doc := document(t, newAPI(discard, Services{}))
 

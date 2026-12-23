@@ -32,6 +32,9 @@ import (
 // resetLinkWorkflow names the job a password reset request saves.
 const resetLinkWorkflow = "amplop.password-reset-link"
 
+// changedNoticeWorkflow names the job a completed password reset saves.
+const changedNoticeWorkflow = "amplop.password-changed-notice"
+
 // Schedules a test fires or leaves out, by the names an operator sees,
 // which stay once released.
 const (
@@ -155,7 +158,7 @@ func linkSecret(t *testing.T, message smtptest.Message, path string) string {
 // app does, which saves a job for a worker.
 func askResetLink(t testing.TB, deployment *servertest.Deployment, api *servertest.Copy, email string) {
 	t.Helper()
-	resp := post(t, deployment.Client, api.URL.JoinPath("/api/v0/password-reset/links").String(), `{"email":"`+email+`"}`)
+	resp := post(t, deployment.Client, api.URL.JoinPath(passwordResetLinksPath).String(), `{"email":"`+email+`"}`)
 	require.Equal(t, http.StatusAccepted, resp.StatusCode)
 }
 
