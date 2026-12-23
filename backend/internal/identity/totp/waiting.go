@@ -19,7 +19,7 @@ var errDisplayCodes = errors.New("invalid stored backup-code display copy")
 // waitingSet is a new backup-code set ready to wait: the codes to show, their
 // hashes, a one-time token with its hash, and, once sealed, a display copy.
 type waitingSet struct {
-	set        BackupCodes
+	set        backupCodes
 	sealedCopy encryption.Sealed
 	token      sensitive.Text
 	tokenHash  [sha256.Size]byte
@@ -28,7 +28,7 @@ type waitingSet struct {
 // newWaitingSet makes ten backup codes and the token that activates them. It
 // returns the context's error if ctx ends while waiting to hash.
 func newWaitingSet(ctx context.Context) (waitingSet, error) {
-	set, err := NewBackupCodes(ctx)
+	set, err := newBackupCodes(ctx)
 	if err != nil {
 		return waitingSet{}, err
 	}
@@ -37,14 +37,14 @@ func newWaitingSet(ctx context.Context) (waitingSet, error) {
 }
 
 // sealCopy seals a display copy of the codes, bound to userID, so an
-// enrollment's codes can be shown again until the person says they saved
+// enrollment's codes can be shown again until the member says they saved
 // them.
 //
 // DESIGN: the copy is encrypted like the authenticator secret and deleted
 // when the set becomes active, so active codes are only ever stored hashed
 // (NIST SP 800-63B, look-up secrets). A replacement set keeps no copy:
-// [Service.ShowWaiting] says why.
-func (w *waitingSet) sealCopy(keys sealer, userID memberid.ID) {
+// [Service.ShowWaitingCodes] says why.
+func (w *waitingSet) sealCopy(keys *encryption.Keyring, userID memberid.ID) {
 	codes := make([]string, len(w.set.Codes))
 	for i, code := range w.set.Codes {
 		codes[i] = code.Reveal()
@@ -62,7 +62,7 @@ func (w waitingSet) waiting(expiresAt time.Time) *Waiting {
 	}
 }
 
-// codes returns what the person sees: the codes and the token.
+// codes returns what the member sees: the codes and the token.
 func (w waitingSet) codes() Codes {
 	return Codes{Codes: w.set.Codes, Token: w.token}
 }
@@ -80,7 +80,7 @@ func parseDisplayCodes(plaintext sensitive.Text) ([]sensitive.Text, error) {
 	return codes, nil
 }
 
-// codesOwner binds a sealed display copy to its user, apart from the
+// codesOwner binds a sealed display copy to its member, apart from the
 // authenticator secret, so neither ciphertext opens as the other.
 func codesOwner(userID memberid.ID) string {
 	return "totp-backup-codes:" + strconv.FormatInt(userID.Int64(), 10)

@@ -21,7 +21,7 @@ type ConsumeTOTPBackupCodeParams struct {
 	ID     int64
 }
 
-// Consume only the matched owner's row, in the protected action's transaction.
+// Consume only the matched member's row, in the protected action's transaction.
 func (q *Queries) ConsumeTOTPBackupCode(ctx context.Context, arg ConsumeTOTPBackupCodeParams) (int64, error) {
 	row := q.db.QueryRow(ctx, consumeTOTPBackupCode, arg.UserID, arg.ID)
 	var id int64
@@ -38,7 +38,7 @@ type DeleteOldTOTPAttemptsParams struct {
 	Cutoff time.Time
 }
 
-// Cleanup stays under the same user's lock as reservation and counting.
+// Cleanup stays under the same member's lock as reservation and counting.
 func (q *Queries) DeleteOldTOTPAttempts(ctx context.Context, arg DeleteOldTOTPAttemptsParams) error {
 	_, err := q.db.Exec(ctx, deleteOldTOTPAttempts, arg.UserID, arg.Cutoff)
 	return err
@@ -89,7 +89,8 @@ type DeleteUserTOTPAttemptParams struct {
 	ID     int64
 }
 
-// Confirmation removes only its owner's successful reservation.
+// The write that accepts a code removes that code's reservation, and only its
+// member's.
 func (q *Queries) DeleteUserTOTPAttempt(ctx context.Context, arg DeleteUserTOTPAttemptParams) error {
 	_, err := q.db.Exec(ctx, deleteUserTOTPAttempt, arg.UserID, arg.ID)
 	return err

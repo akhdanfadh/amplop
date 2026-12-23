@@ -2,15 +2,12 @@ package totp
 
 import (
 	"context"
-	"crypto/sha256"
 	"errors"
 	"net/netip"
 	"strconv"
 	"time"
 
 	"amplop/internal/identity/account"
-	"amplop/internal/identity/util/passwordhash"
-	"amplop/internal/util/encryption"
 	"amplop/internal/util/memberid"
 	"amplop/internal/util/randomsecret"
 	"amplop/internal/util/sensitive"
@@ -53,15 +50,6 @@ var (
 	ErrNotWaiting = errors.New("no backup codes waiting")
 )
 
-// Factor is the encrypted factor, the last accepted step, and when its enrollment
-// started, saved by storage.
-type Factor struct {
-	Secret      encryption.Sealed // the authenticator's secret
-	ConfirmedAt *time.Time
-	LastStep    int64
-	StartedAt   time.Time
-}
-
 // CheckEnrollment returns [ErrEnrollmentExpired] for an unconfirmed factor whose enrollment
 // started [enrollmentLifetime] or more before now, and nil otherwise.
 func CheckEnrollment(factor Factor, now time.Time) error {
@@ -69,18 +57,6 @@ func CheckEnrollment(factor Factor, now time.Time) error {
 		return ErrEnrollmentExpired
 	}
 	return nil
-}
-
-// Waiting is a backup-code set that waits for the person to say they saved
-// it: the hashes that become active, the hash of the one-time token that
-// activates it, and a display copy.
-type Waiting struct {
-	Hashes []passwordhash.Hash
-	// Copy is the codes sealed for display, for an enrollment's set only;
-	// a replacement set's is the zero value.
-	Copy      encryption.Sealed
-	TokenHash [sha256.Size]byte
-	ExpiresAt time.Time
 }
 
 // checkWaiting returns [ErrNotWaiting] unless waiting is present and not
@@ -105,85 +81,7 @@ func VerifyWaiting(waiting *Waiting, token sensitive.Text, now time.Time) error 
 	return nil
 }
 
-// Record is a user's factor and waiting set, loaded with the owner locked.
-// Either can be nil.
-type Record struct {
-	Factor  *Factor
-	Waiting *Waiting
-}
-
-// WaitingWrite is what a [Change] does to the waiting backup-code set.
-type WaitingWrite int
-
-const (
-	// KeepWaiting leaves the waiting set as it is.
-	KeepWaiting WaitingWrite = iota
-	// DeleteWaiting deletes the waiting set.
-	DeleteWaiting
-	// SaveWaiting saves [Change.Waiting], replacing any waiting set.
-	SaveWaiting
-)
-
-// Change is one write to a user's factor. Storage applies, in this order,
-// each field that is set, all in one transaction.
-type Change struct {
-	// Factor, when set, saves the factor.
-	Factor *Factor
-	// WaitingWrite keeps, deletes, or saves the waiting set; Waiting is the
-	// set [SaveWaiting] saves and is nil otherwise.
-	WaitingWrite WaitingWrite
-	Waiting      *Waiting
-	// BackupHashes, when not nil, replaces every active backup code.
-	BackupHashes []passwordhash.Hash
-	// AttemptID, when not zero, removes the owner's successful attempt.
-	AttemptID int64
-}
-
-// Storage serializes factor changes, including when a user has no factor yet.
-type Storage interface {
-	// ReadTOTPStatus returns metadata and count from one snapshot, nil if absent.
-	ReadTOTPStatus(ctx context.Context, userID memberid.ID) (*StatusRecord, error)
-
-	// UpdateTOTP locks the user, loads the factor and waiting set, calls
-	// update, and saves its [Change] in one transaction. An error rolls back
-	// every write. A missing or deactivated user returns
-	// [account.ErrUserNotFound].
-	UpdateTOTP(ctx context.Context, userID memberid.ID, update func(Record) (Change, error)) error
-
-	// CancelTOTP locks the owner, checks the current factor, and deletes it,
-	// with its waiting set, in one transaction. A missing factor is passed to
-	// check as nil. A missing or deactivated user returns
-	// [account.ErrUserNotFound].
-	CancelTOTP(ctx context.Context, userID memberid.ID, check func(*Factor) error) error
-}
-
-type sealer interface {
-	Seal(secret sensitive.Text, owner string) encryption.Sealed
-	Open(sealed encryption.Sealed, owner string) (sensitive.Text, error)
-}
-
-type passwordVerifier interface {
-	VerifyPassword(ctx context.Context, user account.User, password sensitive.Text, addr netip.Addr) error
-}
-
-// Service manages authenticator enrollment and status.
-type Service struct {
-	storage    Storage
-	encryption sealer
-	passwords  passwordVerifier
-	verifier   *Verifier
-	throttle   codeAttempts
-	now        func() time.Time
-}
-
-// NewService supplies storage, owner-bound encryption for saved secrets, the
-// password check that guards showing them, the code verifier and attempt
-// limit, and a clock.
-func NewService(storage Storage, keys sealer, passwords passwordVerifier, verifier *Verifier, throttle codeAttempts, now func() time.Time) *Service {
-	return &Service{storage: storage, encryption: keys, passwords: passwords, verifier: verifier, throttle: throttle, now: now}
-}
-
-// Started is the enrollment data shown to the user after storage commits.
+// Started is the enrollment data shown to the member after storage commits.
 type Started struct {
 	Secret sensitive.Text
 	URI    sensitive.Text
@@ -196,20 +94,12 @@ type Status struct {
 	BackupCodesWaiting bool
 }
 
-// StatusRecord contains stored display metadata, without secrets or hashes.
-// WaitingExpiresAt is nil when no set waits.
-type StatusRecord struct {
-	ConfirmedAt      *time.Time
-	StartedAt        time.Time
-	BackupCodesLeft  int
-	WaitingExpiresAt *time.Time
-}
-
-// Start checks user's password, then starts an enrollment, or continues an
-// unfinished one by returning its secret again. An expired enrollment is
-// replaced. It returns [ErrCodeChecked] once the enrollment's code was checked,
-// [ErrAlreadyOn] for a confirmed factor, and the password check's errors.
-func (s *Service) Start(ctx context.Context, user account.User, password sensitive.Text, addr netip.Addr) (Started, error) {
+// StartEnrollment checks user's password, then starts an enrollment, or
+// continues an unfinished one by returning its secret again. An expired
+// enrollment is replaced. It returns [ErrCodeChecked] once the enrollment's
+// code was checked, [ErrAlreadyOn] for a confirmed factor, and the password
+// check's errors.
+func (s *Service) StartEnrollment(ctx context.Context, user account.User, password sensitive.Text, addr netip.Addr) (Started, error) {
 	// 1. Check the password before any secret is made or shown: a session
 	// cookie alone must not reveal or add an authenticator.
 	if err := s.passwords.VerifyPassword(ctx, user, password, addr); err != nil {
@@ -223,9 +113,9 @@ func (s *Service) Start(ctx context.Context, user account.User, password sensiti
 		return Started{}, err
 	}
 	owner := secretOwner(user.ID)
-	sealed := s.encryption.Seal(fresh.secret, owner)
+	sealed := s.keys.Seal(fresh.secret, owner)
 
-	// 3. Under the owner's lock, continue a live enrollment or save the new one.
+	// 3. Under the member's lock, continue a live enrollment or save the new one.
 	var started Started
 	err = s.storage.UpdateTOTP(ctx, user.ID, func(current Record) (Change, error) {
 		now := s.now().UTC()
@@ -237,7 +127,7 @@ func (s *Service) Start(ctx context.Context, user account.User, password sensiti
 				if current.Waiting != nil {
 					return Change{}, ErrCodeChecked
 				}
-				secret, err := s.encryption.Open(factor.Secret, owner)
+				secret, err := s.keys.Open(factor.Secret, owner)
 				if err != nil {
 					return Change{}, err
 				}
@@ -267,81 +157,61 @@ type Codes struct {
 	Token sensitive.Text
 }
 
-// VerifyCode verifies a code from the unfinished enrollment's authenticator, then
-// makes the backup codes that wait for the person to save them. Two-factor
-// stays off. It returns [ErrNotPending], [ErrAlreadyOn], [ErrEnrollmentExpired],
-// [ErrCodeChecked], [ErrInvalidCode], or the attempt limit's error.
-func (s *Service) VerifyCode(ctx context.Context, userID memberid.ID, code sensitive.Text) (Codes, error) {
+// VerifyEnrollmentCode verifies a code from the unfinished enrollment's
+// authenticator, then makes the backup codes that wait for the member to
+// save them. Two-factor stays off. It returns [ErrNotPending],
+// [ErrAlreadyOn], [ErrEnrollmentExpired], [ErrCodeChecked],
+// [ErrInvalidCode], or the attempt limit's error.
+func (s *Service) VerifyEnrollmentCode(ctx context.Context, userID memberid.ID, code sensitive.Text) (Codes, error) {
+	var set waitingSet
 	// 1. Reserve an attempt before any code is verified.
-	attemptID, err := s.throttle.Begin(ctx, userID)
-	if err != nil {
-		return Codes{}, err
-	}
+	err := s.verifier.Reserve(ctx, userID, func(attempt *Attempt) error {
+		// 2. Make the codes and seal their display copy before taking the
+		// member's write lock: salted hashes are slow.
+		var err error
+		if set, err = newWaitingSet(ctx); err != nil {
+			return err
+		}
+		set.sealCopy(s.keys, userID)
+		return s.storage.UpdateTOTP(ctx, userID, func(current Record) (Change, error) {
+			// 3. Under the member's lock, refuse anything but a live
+			// enrollment whose code is unchecked.
+			factor := current.Factor
+			if factor == nil {
+				return Change{}, ErrNotPending
+			}
+			if factor.ConfirmedAt != nil {
+				return Change{}, ErrAlreadyOn
+			}
+			if err := CheckEnrollment(*factor, s.now()); err != nil {
+				return Change{}, err
+			}
+			if current.Waiting != nil {
+				return Change{}, ErrCodeChecked
+			}
 
-	// 2. Make the codes and seal their display copy before taking the
-	// owner's write lock: salted hashes are slow.
-	set, err := newWaitingSet(ctx)
-	if err != nil {
-		// No code was verified.
-		s.throttle.Release(ctx, attemptID)
-		return Codes{}, err
-	}
-	set.sealCopy(s.encryption, userID)
-
-	verified := false
-	err = s.storage.UpdateTOTP(ctx, userID, func(current Record) (Change, error) {
-		// 3. Under the owner's lock, refuse anything but a live enrollment whose
-		// code is unchecked.
-		factor := current.Factor
-		if factor == nil {
-			return Change{}, ErrNotPending
-		}
-		if factor.ConfirmedAt != nil {
-			return Change{}, ErrAlreadyOn
-		}
-		if err := CheckEnrollment(*factor, s.now()); err != nil {
-			return Change{}, err
-		}
-		if current.Waiting != nil {
-			return Change{}, ErrCodeChecked
-		}
-
-		// 4. Decrypt the secret, bound to this owner, and verify the code.
-		secret, err := s.encryption.Open(factor.Secret, secretOwner(userID))
-		if err != nil {
-			return Change{}, err
-		}
-		verified = true
-		step, err := s.verifier.Verify(secret.Reveal(), code.Reveal(), factor.LastStep)
-		if err != nil {
-			return Change{}, err
-		}
-
-		// Describe the write without mutating the loaded factor before
-		// commit. The codes wait only as long as the enrollment lives.
-		next := *factor
-		next.LastStep = step
-		return Change{
-			Factor: &next, WaitingWrite: SaveWaiting, Waiting: set.waiting(factor.StartedAt.Add(enrollmentLifetime)),
-			AttemptID: attemptID,
-		}, nil
+			// 4. Verify the code, and save its step with the waiting set.
+			// The codes wait only as long as the enrollment lives.
+			next, err := attempt.Verify(*factor, code)
+			if err != nil {
+				return Change{}, err
+			}
+			return Change{
+				Factor: &next, WaitingWrite: SaveWaiting, Waiting: set.waiting(factor.StartedAt.Add(enrollmentLifetime)),
+				AttemptID: attempt.ID(),
+			}, nil
+		})
 	})
-
-	// 5. Release the attempt when no code was verified. A request refused
-	// before that, e.g. with nothing pending, made no guess.
 	if err != nil {
-		if !verified {
-			s.throttle.Release(ctx, attemptID)
-		}
 		return Codes{}, err
 	}
 
-	// 6. Return the codes and token only after they are saved, so a lost
+	// 5. Return the codes and token only after they are saved, so a lost
 	// response can be shown again.
 	return set.codes(), nil
 }
 
-// ShowWaiting checks user's password, then returns an unfinished
+// ShowWaitingCodes checks user's password, then returns an unfinished
 // enrollment's waiting backup codes again with a fresh one-time token, which
 // replaces the earlier one. It returns [ErrAlreadyOn] once two-factor is on,
 // [ErrEnrollmentExpired] for an expired enrollment, [ErrNotWaiting] when no
@@ -350,10 +220,10 @@ func (s *Service) VerifyCode(ctx context.Context, userID memberid.ID, code sensi
 // DESIGN: only an enrollment's codes are shown again. While two-factor is
 // off the password is the account's only proof, so showing them behind it
 // gives no one more than the password already does. Once it is on, new codes
-// appear only in the answer to [Backups.Replace], which proved the
+// appear only in the answer to [Service.ReplaceBackupCodes], which proved the
 // authenticator: showing them behind the password alone would let someone
 // with a stolen session cookie and password take over the backup codes.
-func (s *Service) ShowWaiting(ctx context.Context, user account.User, password sensitive.Text, addr netip.Addr) (Codes, error) {
+func (s *Service) ShowWaitingCodes(ctx context.Context, user account.User, password sensitive.Text, addr netip.Addr) (Codes, error) {
 	// 1. Check the password before showing codes, as for the enrollment secret.
 	if err := s.passwords.VerifyPassword(ctx, user, password, addr); err != nil {
 		return Codes{}, err
@@ -362,7 +232,7 @@ func (s *Service) ShowWaiting(ctx context.Context, user account.User, password s
 	token, tokenHash := randomsecret.New()
 	var codes []sensitive.Text
 	err := s.storage.UpdateTOTP(ctx, user.ID, func(current Record) (Change, error) {
-		// 2. Under the owner's lock, refuse a confirmed factor, an expired
+		// 2. Under the member's lock, refuse a confirmed factor, an expired
 		// enrollment, or a set that ended or has no copy to show.
 		now := s.now()
 		if current.Factor == nil {
@@ -383,7 +253,7 @@ func (s *Service) ShowWaiting(ctx context.Context, user account.User, password s
 		}
 
 		// 3. Decrypt the display copy and replace the token.
-		plaintext, err := s.encryption.Open(waiting.Copy, codesOwner(user.ID))
+		plaintext, err := s.keys.Open(waiting.Copy, codesOwner(user.ID))
 		if err != nil {
 			return Change{}, err
 		}
@@ -401,9 +271,9 @@ func (s *Service) ShowWaiting(ctx context.Context, user account.User, password s
 	return Codes{Codes: codes, Token: token}, nil
 }
 
-// Cancel discards an unfinished enrollment, with any codes waiting. Repeating a
-// completed cancellation is safe.
-func (s *Service) Cancel(ctx context.Context, userID memberid.ID) error {
+// CancelEnrollment discards an unfinished enrollment, with any codes
+// waiting. Repeating a completed cancellation is safe.
+func (s *Service) CancelEnrollment(ctx context.Context, userID memberid.ID) error {
 	// 1. Refuse an invalid user ID before storage.
 	if userID.Int64() <= 0 {
 		return account.ErrUserNotFound
@@ -442,7 +312,7 @@ func (s *Service) Status(ctx context.Context, userID memberid.ID) (Status, error
 	return Status{State: StateOn, BackupCodesLeft: record.BackupCodesLeft, BackupCodesWaiting: waiting}, nil
 }
 
-// secretOwner binds an encrypted authenticator secret to its user.
+// secretOwner binds an encrypted authenticator secret to its member.
 func secretOwner(userID memberid.ID) string {
 	return "totp:" + strconv.FormatInt(userID.Int64(), 10)
 }

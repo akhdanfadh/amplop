@@ -38,7 +38,7 @@ func registerTOTPDisable(api *httpapi.API, handler totpHandler) {
 
 func (h totpHandler) handleDisableTOTP(ctx context.Context, in *struct{ Body totpDisableCode }) (*httpapi.Output[totpStatus], error) {
 	user := currentFrom(ctx).Identity.User
-	if err := h.disabler.Disable(ctx, user.ID, in.Body.Code.Text); err != nil {
+	if err := h.service.Disable(ctx, user.ID, in.Body.Code.Text); err != nil {
 		return nil, totpDisableProblem(err)
 	}
 

@@ -33,7 +33,7 @@ func TestCancelEnrollmentStorage(t *testing.T) {
 	// Repeating cancellation is harmless, including for an admin awaiting
 	// setup, and removes the waiting codes.
 	for range 2 {
-		require.NoError(t, service.Cancel(t.Context(), f.user))
+		require.NoError(t, service.CancelEnrollment(t.Context(), f.user))
 		status, err := service.Status(t.Context(), f.user)
 		require.NoError(t, err)
 		assert.Equal(t, totp.Status{State: totp.StateOff}, status)
@@ -65,7 +65,7 @@ func TestCancelConfirmedEnrollment(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, codes, 10)
 
-	err = newTOTPService(t, f.db, microtime.Now).Cancel(t.Context(), f.user)
+	err = newTOTPService(t, f.db, microtime.Now).CancelEnrollment(t.Context(), f.user)
 
 	require.ErrorIs(t, err, totp.ErrAlreadyOn)
 	after, err := f.db.ReadTOTP(t.Context(), f.user)
@@ -95,7 +95,7 @@ func TestCancelEnrollmentRollback(t *testing.T) {
  DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION reject_cancel();`)
 		require.NoError(t, err)
 
-		err = newTOTPService(t, f.db, microtime.Now).Cancel(t.Context(), f.user)
+		err = newTOTPService(t, f.db, microtime.Now).CancelEnrollment(t.Context(), f.user)
 
 		require.ErrorContains(t, err, "forced cancellation failure")
 		assertPendingConfirmation(t, f)
@@ -123,7 +123,7 @@ func TestCancelSeesConfirmation(t *testing.T) {
 
 	service := newTOTPService(t, f.db, microtime.Now)
 	// Cancellation must wait for confirmation's owner lock, then read its commit.
-	results := postgrestest.Blocked(t, f.db.pool, func() error { return service.Cancel(t.Context(), f.user) })
+	results := postgrestest.Blocked(t, f.db.pool, func() error { return service.CancelEnrollment(t.Context(), f.user) })
 	require.NoError(t, tx.Commit(t.Context()))
 	require.ErrorIs(t, <-results, totp.ErrAlreadyOn)
 	factor, err := f.db.ReadTOTP(t.Context(), f.user)

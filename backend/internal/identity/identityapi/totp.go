@@ -1,17 +1,12 @@
 package identityapi
 
 import (
-	"context"
 	"net/http"
-	"net/netip"
 	"time"
 
-	"amplop/internal/identity/account"
 	"amplop/internal/identity/session"
 	"amplop/internal/identity/totp"
 	"amplop/internal/infra/httpapi"
-	"amplop/internal/util/memberid"
-	"amplop/internal/util/sensitive"
 )
 
 const (
@@ -27,43 +22,14 @@ const (
 	confirmedTOTPCodeMessage = "Enter a current code from your authenticator app."
 )
 
-type totpService interface {
-	Status(ctx context.Context, userID memberid.ID) (totp.Status, error)
-	Start(ctx context.Context, user account.User, password sensitive.Text, addr netip.Addr) (totp.Started, error)
-	VerifyCode(ctx context.Context, userID memberid.ID, code sensitive.Text) (totp.Codes, error)
-	ShowWaiting(ctx context.Context, user account.User, password sensitive.Text, addr netip.Addr) (totp.Codes, error)
-	Cancel(ctx context.Context, userID memberid.ID) error
-}
-
-type enrollmentService interface {
-	FinishEnrollment(ctx context.Context, current session.Authenticated, token sensitive.Text, device session.Device) (session.Finished, error)
-}
-
-type backupService interface {
-	Replace(ctx context.Context, userID memberid.ID, code sensitive.Text) (totp.Codes, error)
-	Finish(ctx context.Context, userID memberid.ID, token sensitive.Text) (int, error)
-}
-
-type disableService interface {
-	Disable(ctx context.Context, userID memberid.ID, code sensitive.Text) error
-}
-
 type totpHandler struct {
-	service    totpService
-	enrollment enrollmentService
-	backups    backupService
-	disabler   disableService
-	now        func() time.Time // counts the session cookie's lifetime
+	service  *totp.Service
+	sessions *session.Service // finishes an enrollment, which replaces the session
+	now      func() time.Time // counts the session cookie's lifetime
 }
 
-func registerTOTP(api *httpapi.API, service totpService, enrollment enrollmentService, backups backupService, disabler disableService, now func() time.Time) {
-	handler := totpHandler{
-		service:    service,
-		enrollment: enrollment,
-		backups:    backups,
-		disabler:   disabler,
-		now:        now,
-	}
+func registerTOTP(api *httpapi.API, service *totp.Service, sessions *session.Service, now func() time.Time) {
+	handler := totpHandler{service: service, sessions: sessions, now: now}
 
 	registerTOTPStatus(api, handler)
 	registerTOTPEnrollment(api, handler)

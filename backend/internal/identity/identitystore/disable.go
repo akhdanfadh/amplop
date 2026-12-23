@@ -15,9 +15,9 @@ import (
 )
 
 // DisableTOTP removes userID's factor and backup codes and clears the attempt
-// with attemptID, in one transaction, if check accepts the owner's role,
+// with attemptID, in one transaction, if check accepts the member's role,
 // factor, and backup codes. It returns [account.ErrUserNotFound] when the
-// user is missing or deactivated.
+// member is missing or deactivated.
 func (db *DB) DisableTOTP(ctx context.Context, userID memberid.ID, attemptID int64, check func(totp.DisableState) error) error {
 	return pgx.BeginTxFunc(ctx, db.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
 		queries := sqlc.New(tx)

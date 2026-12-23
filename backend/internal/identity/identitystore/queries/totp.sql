@@ -62,7 +62,7 @@ SELECT id, code_hash FROM totp_backup_codes
 WHERE user_id = @user_id ORDER BY id;
 
 -- name: ConsumeTOTPBackupCode :one
--- Consume only the matched owner's row, in the protected action's transaction.
+-- Consume only the matched member's row, in the protected action's transaction.
 DELETE FROM totp_backup_codes
 WHERE user_id = @user_id AND id = @id
 RETURNING id;
@@ -71,7 +71,7 @@ RETURNING id;
 DELETE FROM totp_backup_codes WHERE user_id = @user_id;
 
 -- name: DeleteOldTOTPAttempts :exec
--- Cleanup stays under the same user's lock as reservation and counting.
+-- Cleanup stays under the same member's lock as reservation and counting.
 DELETE FROM totp_attempts WHERE user_id = @user_id AND created_at <= @cutoff;
 
 -- name: InsertTOTPAttempt :one
@@ -86,7 +86,8 @@ SELECT created_at FROM totp_attempts WHERE user_id = @user_id;
 DELETE FROM totp_attempts WHERE id = @id;
 
 -- name: DeleteUserTOTPAttempt :exec
--- Confirmation removes only its owner's successful reservation.
+-- The write that accepts a code removes that code's reservation, and only its
+-- member's.
 DELETE FROM totp_attempts WHERE user_id = @user_id AND id = @id;
 
 -- name: DeleteUserTOTPAttempts :exec

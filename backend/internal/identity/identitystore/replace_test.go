@@ -23,7 +23,7 @@ import (
 
 // newReplacement turns the fixture's factor on, with two active backup
 // codes and no codes waiting.
-func newReplacement(t *testing.T) (*confirmationFixture, *totp.Backups) {
+func newReplacement(t *testing.T) (*confirmationFixture, *totp.Service) {
 	t.Helper()
 	f := newConfirmation(t)
 	_, err := f.conn.Exec(t.Context(), "UPDATE user_totp SET confirmed_at=$1, last_step=-1 WHERE user_id=$2", f.now, f.user.Int64())
@@ -35,9 +35,7 @@ func newReplacement(t *testing.T) (*confirmationFixture, *totp.Backups) {
 	for _, code := range []string{"ABCDEFGHJK", "MNPQRSTUVW"} {
 		require.NoError(t, sqlc.New(f.conn).InsertTOTPBackupCode(t.Context(), sqlc.InsertTOTPBackupCodeParams{UserID: f.user.Int64(), CodeHash: hashPassword(t, code)}))
 	}
-	clock := func() time.Time { return f.now }
-	service := totp.NewBackups(f.db, testKeyring(t), totp.NewVerifier(clock), totp.NewThrottle(f.db, clock, slog.New(slog.DiscardHandler)), clock)
-	return f, service
+	return f, newTOTPService(t, f.db, func() time.Time { return f.now })
 }
 
 // TestReplacePersistence follows backup-code replacement through storage.
@@ -52,14 +50,14 @@ func TestReplacePersistence(t *testing.T) {
 	foreign, err := queries.ReadTOTPBackupCodes(t.Context(), f.otherUser.Int64())
 	require.NoError(t, err)
 
-	codes, err := service.Replace(t.Context(), f.user, sensitive.NewText("287082"))
+	codes, err := service.ReplaceBackupCodes(t.Context(), f.user, sensitive.NewText("287082"))
 
 	require.NoError(t, err)
 	require.Len(t, codes.Codes, 10)
 	waiting := readWaitingCodes(t, f.conn, f.user.Int64())
 	require.NotNil(t, waiting)
 	for i, hash := range waiting.Hashes {
-		require.NoError(t, totp.VerifyBackupCode(t.Context(), codes.Codes[i].Reveal(), hash))
+		require.True(t, matchesCode(t, codes.Codes[i], hash))
 	}
 	// The codes appear only in Replace's answer: no copy is stored.
 	var copies int
@@ -81,11 +79,11 @@ func TestReplacePersistence(t *testing.T) {
 	assert.Len(t, attempts, len(f.attemptIDs), "success preserves earlier failures")
 
 	// The accepted step cannot make a second set.
-	result, err := service.Replace(t.Context(), f.user, sensitive.NewText("287082"))
+	result, err := service.ReplaceBackupCodes(t.Context(), f.user, sensitive.NewText("287082"))
 	require.ErrorIs(t, err, totp.ErrInvalidCode)
 	assert.Empty(t, result)
 
-	active, err := service.Finish(t.Context(), f.user, codes.Token)
+	active, err := service.FinishReplacement(t.Context(), f.user, codes.Token)
 
 	require.NoError(t, err)
 	assert.Equal(t, 10, active)
@@ -93,7 +91,7 @@ func TestReplacePersistence(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, rows, 10)
 	for i, row := range rows {
-		require.NoError(t, totp.VerifyBackupCode(t.Context(), codes.Codes[i].Reveal(), passwordhash.From(row.CodeHash)))
+		require.True(t, matchesCode(t, codes.Codes[i], passwordhash.From(row.CodeHash)))
 		for _, previous := range old {
 			assert.NotEqual(t, previous.ID, row.ID)
 		}
@@ -106,7 +104,7 @@ func TestReplacePersistence(t *testing.T) {
 	assert.Equal(t, f.other, readSession(t, f.db, f.other.TokenHash))
 	assert.Equal(t, f.foreign, readSession(t, f.db, f.foreign.TokenHash))
 
-	_, err = service.Finish(t.Context(), f.user, codes.Token)
+	_, err = service.FinishReplacement(t.Context(), f.user, codes.Token)
 	require.ErrorIs(t, err, totp.ErrNotWaiting, "a token works once")
 }
 
@@ -127,7 +125,7 @@ func TestReplaceRollback(t *testing.T) {
 			_, err = f.conn.Exec(t.Context(), c.trigger)
 			require.NoError(t, err)
 
-			codes, err := service.Replace(t.Context(), f.user, sensitive.NewText("287082"))
+			codes, err := service.ReplaceBackupCodes(t.Context(), f.user, sensitive.NewText("287082"))
 
 			require.ErrorContains(t, err, "forced replacement failure")
 			assert.Empty(t, codes, "new plaintext must not escape an unsuccessful commit")
@@ -150,7 +148,7 @@ func TestReplaceFinishRollback(t *testing.T) {
 	queries := sqlc.New(f.conn)
 	old, err := queries.ReadTOTPBackupCodes(t.Context(), f.user.Int64())
 	require.NoError(t, err)
-	codes, err := service.Replace(t.Context(), f.user, sensitive.NewText("287082"))
+	codes, err := service.ReplaceBackupCodes(t.Context(), f.user, sensitive.NewText("287082"))
 	require.NoError(t, err)
 	waiting := readWaitingCodes(t, f.conn, f.user.Int64())
 	_, err = f.conn.Exec(t.Context(), `CREATE FUNCTION reject_finish() RETURNS trigger LANGUAGE plpgsql AS
@@ -159,7 +157,7 @@ func TestReplaceFinishRollback(t *testing.T) {
 	DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION reject_finish();`)
 	require.NoError(t, err)
 
-	_, err = service.Finish(t.Context(), f.user, codes.Token)
+	_, err = service.FinishReplacement(t.Context(), f.user, codes.Token)
 
 	require.ErrorContains(t, err, "forced finish failure")
 	rows, err := queries.ReadTOTPBackupCodes(t.Context(), f.user.Int64())
@@ -178,7 +176,7 @@ func TestReplaceParallel(t *testing.T) {
 	for range 2 {
 		go func() {
 			<-start
-			codes, err := service.Replace(t.Context(), f.user, sensitive.NewText("287082"))
+			codes, err := service.ReplaceBackupCodes(t.Context(), f.user, sensitive.NewText("287082"))
 			results <- result{codes, err}
 		}()
 	}
@@ -206,7 +204,7 @@ func TestReplaceParallel(t *testing.T) {
 
 func TestReplaceHTTP(t *testing.T) {
 	f, backups := newReplacement(t)
-	api := newIdentityAPI(slog.New(slog.DiscardHandler), identityapi.Services{Session: f.sessions, Backups: backups})
+	api := newIdentityAPI(slog.New(slog.DiscardHandler), identityapi.Services{Session: f.sessions, TOTP: backups})
 	send := func(path, body string) *httptest.ResponseRecorder {
 		request := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
 		request.Header.Set("Content-Type", "application/json")
@@ -238,5 +236,5 @@ func TestReplaceHTTP(t *testing.T) {
 	rows, err := sqlc.New(f.conn).ReadTOTPBackupCodes(t.Context(), f.user.Int64())
 	require.NoError(t, err)
 	require.Len(t, rows, 10)
-	require.NoError(t, totp.VerifyBackupCode(t.Context(), body.Data.BackupCodes[0], passwordhash.From(rows[0].CodeHash)))
+	require.True(t, matchesCode(t, sensitive.NewText(body.Data.BackupCodes[0]), passwordhash.From(rows[0].CodeHash)))
 }

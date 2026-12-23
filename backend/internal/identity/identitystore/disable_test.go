@@ -17,22 +17,16 @@ import (
 	"amplop/internal/identity/identitystore/sqlc"
 	"amplop/internal/identity/totp"
 	"amplop/internal/infra/postgres/postgrestest"
-	"amplop/internal/util/encryption"
 	"amplop/internal/util/memberid"
-	"amplop/internal/util/microtime"
 	"amplop/internal/util/sensitive"
 )
 
-func newTurnOff(t *testing.T) (*confirmationFixture, *totp.Disabler) {
+func newTurnOff(t *testing.T) (*confirmationFixture, *totp.Service) {
 	t.Helper()
 	f, _ := newReplacement(t)
 	_, err := f.conn.Exec(t.Context(), "UPDATE users SET role='member' WHERE id=$1", f.user.Int64())
 	require.NoError(t, err)
-	ring, err := encryption.New("1:AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=")
-	require.NoError(t, err)
-	clock := func() time.Time { return f.now }
-	service := totp.NewDisabler(f.db, ring, totp.NewVerifier(clock), totp.NewThrottle(f.db, clock, slog.New(slog.DiscardHandler)))
-	return f, service
+	return f, newTOTPService(t, f.db, func() time.Time { return f.now })
 }
 
 func TestDisablePersistence(t *testing.T) {
@@ -175,7 +169,7 @@ func TestDisableHTTP(t *testing.T) {
 		t.Run(code, func(t *testing.T) {
 			f, disabler := newTurnOff(t)
 			api := newIdentityAPI(slog.New(slog.DiscardHandler), identityapi.Services{
-				Session: f.sessions, Disabler: disabler, TOTP: newTOTPService(t, f.db, microtime.Now),
+				Session: f.sessions, TOTP: disabler,
 			})
 			request := httptest.NewRequest(http.MethodPost, "/api/v0/totp/disable", strings.NewReader(`{"code":"`+code+`"}`))
 			request.Header.Set("Content-Type", "application/json")
@@ -207,7 +201,7 @@ func TestDisableHTTPAdmin(t *testing.T) {
 	f, disabler := newTurnOff(t)
 	_, err := f.conn.Exec(t.Context(), "UPDATE users SET role='admin' WHERE id=$1", f.user.Int64())
 	require.NoError(t, err)
-	api := newIdentityAPI(slog.New(slog.DiscardHandler), identityapi.Services{Session: f.sessions, Disabler: disabler})
+	api := newIdentityAPI(slog.New(slog.DiscardHandler), identityapi.Services{Session: f.sessions, TOTP: disabler})
 	request := httptest.NewRequest(http.MethodPost, "/api/v0/totp/disable", strings.NewReader(`{"code":"287082"}`))
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("Origin", "http://example.com")

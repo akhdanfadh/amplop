@@ -27,7 +27,7 @@ sequenceDiagram
     opt the account has two-factor authentication
         Browser->>API: a code, with the challenge cookie
         API->>Session: CompleteSignIn
-        Session->>TOTP: Begin reserves a code attempt
+        Session->>TOTP: Reserve a code attempt
         Session->>Store: CompleteSignIn
         Note over Store: under the member's lock: read the challenge and the factor
         Session->>TOTP: verify the code

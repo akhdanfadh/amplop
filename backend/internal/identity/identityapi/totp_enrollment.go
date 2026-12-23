@@ -42,7 +42,7 @@ func registerTOTPEnrollment(api *httpapi.API, handler totpHandler) {
 
 func (h totpHandler) handleStartTOTPEnrollment(ctx context.Context, in *passwordProofInput) (*httpapi.Output[totpEnrollment], error) {
 	user := currentFrom(ctx).Identity.User
-	started, err := h.service.Start(ctx, user, in.Body.Password.Text, in.addr)
+	started, err := h.service.StartEnrollment(ctx, user, in.Body.Password.Text, in.addr)
 	if err != nil {
 		return nil, totpEnrollmentProblem(err)
 	}
@@ -97,7 +97,7 @@ func registerTOTPCancellation(api *httpapi.API, handler totpHandler) {
 
 func (h totpHandler) handleCancelTOTPEnrollment(ctx context.Context, _ *struct{}) (*httpapi.Output[totpStatus], error) {
 	user := currentFrom(ctx).Identity.User
-	if err := h.service.Cancel(ctx, user.ID); err != nil {
+	if err := h.service.CancelEnrollment(ctx, user.ID); err != nil {
 		return nil, totpEnrollmentProblem(err)
 	}
 
@@ -132,7 +132,7 @@ func registerTOTPCodeCheck(api *httpapi.API, handler totpHandler) {
 
 func (h totpHandler) handleCheckTOTPEnrollmentCode(ctx context.Context, in *struct{ Body totpEnrollmentCode }) (*httpapi.Output[waitingBackupCodes], error) {
 	user := currentFrom(ctx).Identity.User
-	codes, err := h.service.VerifyCode(ctx, user.ID, in.Body.Code.Text)
+	codes, err := h.service.VerifyEnrollmentCode(ctx, user.ID, in.Body.Code.Text)
 	if err != nil {
 		return nil, totpCodeCheckProblem(err)
 	}
@@ -204,7 +204,7 @@ func registerTOTPFinish(api *httpapi.API, handler totpHandler) {
 
 func (h totpHandler) handleFinishTOTPEnrollment(ctx context.Context, in *totpFinishInput) (*totpFinishOutput, error) {
 	current := currentFrom(ctx)
-	finished, err := h.enrollment.FinishEnrollment(ctx, current, in.Body.Token.Text, in.device)
+	finished, err := h.sessions.FinishEnrollment(ctx, current, in.Body.Token.Text, in.device)
 	if err != nil {
 		return nil, totpEnrollmentProblem(err)
 	}
@@ -244,7 +244,7 @@ func registerWaitingBackupCodes(api *httpapi.API, handler totpHandler) {
 
 func (h totpHandler) handleShowWaitingTOTPBackupCodes(ctx context.Context, in *passwordProofInput) (*httpapi.Output[waitingBackupCodes], error) {
 	user := currentFrom(ctx).Identity.User
-	codes, err := h.service.ShowWaiting(ctx, user, in.Body.Password.Text, in.addr)
+	codes, err := h.service.ShowWaitingCodes(ctx, user, in.Body.Password.Text, in.addr)
 	if err != nil {
 		return nil, totpEnrollmentProblem(err)
 	}

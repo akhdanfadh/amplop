@@ -66,12 +66,20 @@ func readWaitingCodes(t *testing.T, conn *pgx.Conn, userID int64) *totp.Waiting 
 	return waiting
 }
 
-// newTOTPService is the enrollment service on db at clock, accepting every
+// matchesCode reports whether code, as the member sees it, matches hash.
+func matchesCode(t *testing.T, code sensitive.Text, hash passwordhash.Hash) bool {
+	t.Helper()
+	match, err := hash.Verify(t.Context(), sensitive.NewText(strings.ReplaceAll(code.Reveal(), "-", "")))
+	require.NoError(t, err)
+	return match
+}
+
+// newTOTPService is two-factor's service on db at clock, accepting every
 // password.
 func newTOTPService(t *testing.T, db *DB, clock func() time.Time) *totp.Service {
 	t.Helper()
-	throttle := totp.NewThrottle(db, clock, slog.New(slog.DiscardHandler))
-	return totp.NewService(db, testKeyring(t), acceptPasswords{}, totp.NewVerifier(clock), throttle, clock)
+	ring := testKeyring(t)
+	return totp.New(db, acceptPasswords{}, totp.NewVerifier(db, ring, clock, discard), ring, clock)
 }
 
 func TestTOTPEnrollmentStorage(t *testing.T) {
@@ -89,7 +97,7 @@ func TestTOTPEnrollmentStorage(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, totp.StateOff, status.State)
 
-	first, err := service.Start(t.Context(), alice, sensitive.NewText("password"), addr)
+	first, err := service.StartEnrollment(t.Context(), alice, sensitive.NewText("password"), addr)
 	require.NoError(t, err)
 	factor, err := db.ReadTOTP(t.Context(), memberid.From(id))
 	require.NoError(t, err)
@@ -106,7 +114,7 @@ func TestTOTPEnrollmentStorage(t *testing.T) {
 	assert.Equal(t, totp.Status{State: totp.StatePending}, status)
 
 	// Continuing returns the saved secret and changes nothing.
-	second, err := service.Start(t.Context(), alice, sensitive.NewText("password"), addr)
+	second, err := service.StartEnrollment(t.Context(), alice, sensitive.NewText("password"), addr)
 	require.NoError(t, err)
 	assert.Equal(t, first, second)
 	unchanged, err := db.ReadTOTP(t.Context(), memberid.From(id))
@@ -118,7 +126,7 @@ func TestTOTPEnrollmentStorage(t *testing.T) {
 	status, err = service.Status(t.Context(), memberid.From(id))
 	require.NoError(t, err)
 	assert.Equal(t, totp.StateExpired, status.State)
-	third, err := service.Start(t.Context(), alice, sensitive.NewText("password"), addr)
+	third, err := service.StartEnrollment(t.Context(), alice, sensitive.NewText("password"), addr)
 	require.NoError(t, err)
 	assert.NotEqual(t, first.Secret, third.Secret)
 	factor, err = db.ReadTOTP(t.Context(), memberid.From(id))
@@ -137,7 +145,7 @@ func TestTOTPEnrollmentStorage(t *testing.T) {
 
 	_, err = conn.Exec(t.Context(), "UPDATE user_totp SET confirmed_at = now(), last_step = 12 WHERE user_id = $1", id)
 	require.NoError(t, err)
-	result, err := service.Start(t.Context(), alice, sensitive.NewText("password"), addr)
+	result, err := service.StartEnrollment(t.Context(), alice, sensitive.NewText("password"), addr)
 	require.ErrorIs(t, err, totp.ErrAlreadyOn)
 	assert.Empty(t, result)
 	factor, err = db.ReadTOTP(t.Context(), memberid.From(id))
@@ -160,14 +168,14 @@ func TestTOTPWaitingCodesStorage(t *testing.T) {
 	sealed := ring.Seal(sensitive.NewText(confirmationSecret), "totp:"+fmt.Sprint(alice.ID))
 	require.NoError(t, saveFactor(t.Context(), db, alice.ID.Int64(), totp.Factor{Secret: sealed, LastStep: -1, StartedAt: now}))
 
-	codes, err := service.VerifyCode(t.Context(), alice.ID, sensitive.NewText("287082"))
+	codes, err := service.VerifyEnrollmentCode(t.Context(), alice.ID, sensitive.NewText("287082"))
 	require.NoError(t, err)
 
 	waiting := readWaitingCodes(t, conn, alice.ID.Int64())
 	require.NotNil(t, waiting)
 	require.Len(t, waiting.Hashes, 10)
 	for i, code := range codes.Codes {
-		require.NoError(t, totp.VerifyBackupCode(t.Context(), code.Reveal(), waiting.Hashes[i]))
+		require.True(t, matchesCode(t, code, waiting.Hashes[i]))
 	}
 	copied, err := ring.Open(waiting.Copy, "totp-backup-codes:"+fmt.Sprint(alice.ID))
 	require.NoError(t, err)
@@ -183,7 +191,7 @@ func TestTOTPWaitingCodesStorage(t *testing.T) {
 	assert.Equal(t, totp.Status{State: totp.StatePending, BackupCodesWaiting: true}, status)
 
 	// Showing the codes again keeps them and replaces the token.
-	again, err := service.ShowWaiting(t.Context(), alice, sensitive.NewText("password"), netip.MustParseAddr("192.0.2.1"))
+	again, err := service.ShowWaitingCodes(t.Context(), alice, sensitive.NewText("password"), netip.MustParseAddr("192.0.2.1"))
 	require.NoError(t, err)
 	assert.Equal(t, codes.Codes, again.Codes)
 	shown := readWaitingCodes(t, conn, alice.ID.Int64())
@@ -192,7 +200,7 @@ func TestTOTPWaitingCodesStorage(t *testing.T) {
 	assert.Equal(t, waiting.Hashes, shown.Hashes)
 
 	// Cancelling removes the waiting codes with the enrollment.
-	require.NoError(t, service.Cancel(t.Context(), alice.ID))
+	require.NoError(t, service.CancelEnrollment(t.Context(), alice.ID))
 	assert.Nil(t, readWaitingCodes(t, conn, alice.ID.Int64()))
 }
 
@@ -342,7 +350,7 @@ func TestTOTPCommitFailure(t *testing.T) {
   DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION reject_totp();`)
 	require.NoError(t, err)
 	service := newTOTPService(t, db, microtime.Now)
-	result, err := service.Start(t.Context(), account.User{ID: memberid.From(id), Email: "alice@example.com"}, sensitive.NewText("password"), netip.MustParseAddr("192.0.2.1"))
+	result, err := service.StartEnrollment(t.Context(), account.User{ID: memberid.From(id), Email: "alice@example.com"}, sensitive.NewText("password"), netip.MustParseAddr("192.0.2.1"))
 	require.ErrorContains(t, err, "forced TOTP failure")
 	assert.Empty(t, result)
 	factor, err := db.ReadTOTP(t.Context(), memberid.From(id))

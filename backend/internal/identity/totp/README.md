@@ -24,9 +24,8 @@ step atomically with its action.
 ## Service ownership
 
 - `totp` owns factor state, code rules, backup-code rules, enrollment start
-  and status, the code check, backup-code replacement, and member turn-off. Its service
-  declares the small encryption interface it consumes. It may import
-  `account` for user and role types; it never imports `session`.
+  and status, the code check, backup-code replacement, and member turn-off.
+  It may import `account` for user and role types; it never imports `session`.
 - `session` already imports `account` and may import `totp`. It owns
   password sign-in, sign-in challenges, the code sign-in step, the password
   check `totp` asks for, and finishing enrollment.
@@ -69,19 +68,19 @@ has no defects.
 
 ## Code-attempt limits
 
-`Throttle` defines the per-user limits. PostgreSQL locks the user while it
+`Verifier` holds the per-user limits. PostgreSQL locks the user while it
 cleans that user's expired attempts, counts the rest with `attemptlimit.Wait`,
 and saves a reservation only if one more fits, in one transaction. The enrollment
 code check, code sign-in, backup-code replacement, and turn-off use this
 limiter. The password asked before a secret shows counts against sign-in's
 limits instead (`session.Service.VerifyPassword`).
 
-Reserve an attempt with `Begin` before checking a code. Pending checks count
+`Verifier.Reserve` saves an attempt before a code is checked. Pending checks count
 against both limits, so parallel requests cannot all pass an earlier count.
-Leave the attempt saved when a code fails. Success removes its own attempt,
+The attempt stays saved when a code fails. Success removes its own attempt,
 preserving earlier failures. A request that fails before checking any code,
-e.g. turn-off with TOTP off, releases its attempt with `Release`, because it
-made no guess. A rejected reservation saves nothing and must not trigger code
+e.g. turn-off with TOTP off, gets its attempt back, because it made no
+guess. A rejected reservation saves nothing and must not trigger code
 verification.
 
 The policy allows 5 failed or pending attempts per 15 minutes and 20 per 24
@@ -121,9 +120,9 @@ so generation defaults can change without breaking existing hashes. Store
 one PHC string per code; no separate profile ID is needed. Account passwords
 preserve their bytes; backup codes are normalized by `totp` before hashing.
 
-`NewBackupCodes` keeps display codes separate from storage hashes. Generate
+`newBackupCodes` keeps display codes separate from storage hashes. Generate
 these hashes before taking a database write lock. Return display codes only
-after the operation saving their hashes commits. `VerifyBackupCode` performs
+after the operation saving their hashes commits. `verifyBackupCode` performs
 comparison only. The enrollment code check and replacement store the hashes as a
 waiting set; finishing makes them active; code sign-in consumes matched rows
 atomically.
@@ -154,7 +153,7 @@ their update-function storage methods; handlers never call SQL queries.
 
 ## Enrollment cancellation
 
-`Service.Cancel` discards an unfinished enrollment, with any codes waiting. An absent factor is
+`Service.CancelEnrollment` discards an unfinished enrollment, with any codes waiting. An absent factor is
 already canceled, so repeating the request succeeds. A confirmed factor
 returns `ErrAlreadyOn`; turning off an active authenticator requires the
 separate proof-checked operation.
@@ -179,7 +178,7 @@ replace the session cookie.
 
 ### Start or continue
 
-`Service.Start` first checks the account's password through
+`Service.StartEnrollment` first checks the account's password through
 `session.Service.VerifyPassword`, which reserves a sign-in attempt for the
 account's email and the client's address. A wrong password keeps
 the attempt, so a stolen session cookie cannot guess it freely. Then, under
@@ -191,7 +190,7 @@ the owner's lock:
 - an unfinished enrollment younger than that, with no waiting codes: return its
   secret and URI again and write nothing, so the clock does not restart;
 - an unfinished enrollment whose code was checked: `ErrCodeChecked`, because its
-  codes wait to be shown (`ShowWaiting`);
+  codes wait to be shown (`ShowWaitingCodes`);
 - a confirmed factor: `ErrAlreadyOn`.
 
 The 15 minutes are product policy (`enrollmentLifetime`): long enough to scan a
@@ -207,7 +206,7 @@ a schedule.
 
 ### Code check
 
-`Service.VerifyCode` reserves a code attempt and makes ten backup codes, a
+`Service.VerifyEnrollmentCode` reserves a code attempt and makes ten backup codes, a
 sealed display copy, and a one-time token before taking the owner's lock.
 Under it, a live enrollment whose code is unchecked accepts a code from its
 secret. The change saves the accepted step and the waiting set in
@@ -232,7 +231,7 @@ checked one, and a confirmed factor are distinct HTTP 409 problems
 
 ### Showing waiting codes again
 
-`Service.ShowWaiting` checks the password as `Start` does, then decrypts an
+`Service.ShowWaitingCodes` checks the password as `StartEnrollment` does, then decrypts an
 unfinished enrollment's display copy and replaces the token with a fresh
 one. Only the newest token finishes, so a second tab that shows the codes
 takes over. `POST /api/v0/totp/backup-codes/waiting` serves enrollment only:
@@ -243,7 +242,7 @@ enrollment HTTP 409 (`totp-enrollment-expired`), and two-factor on HTTP 409
 Only an enrollment's codes are shown again. While two-factor is off, the
 password is the account's only proof, so showing them behind it gives no one
 more than the password already does. Once it is on, new codes appear only
-in the answer to `Backups.Replace`, which proved the authenticator; showing
+in the answer to `Service.ReplaceBackupCodes`, which proved the authenticator; showing
 them behind the password alone would let someone with a stolen session
 cookie and password take over the backup codes, and with them sign-in.
 
@@ -344,14 +343,14 @@ errors preserve the challenge. Neither endpoint logs codes or cookie secrets.
 
 ## Backup-code replacement
 
-Replacement has the same two steps as an enrollment's codes. `Backups.Replace`
-takes a checked user's ID and a fresh authenticator code; a backup code
+Replacement has the same two steps as an enrollment's codes.
+`Service.ReplaceBackupCodes` takes a checked user's ID and a fresh authenticator code; a backup code
 cannot replace the backup codes. It reserves a code attempt and makes the new
 set before the owner's lock, then saves the accepted step and the set as
 waiting, for 15 minutes, replacing any earlier waiting set. The old codes
 keep working. The set keeps no display copy: the codes appear only in
-`Replace`'s answer, so a reload or a lost answer needs a fresh code and a new
-set (see "Showing waiting codes again" for why). `Backups.Finish` takes the
+that answer, so a reload or a lost answer needs a fresh code and a new
+set (see "Showing waiting codes again" for why). `Service.FinishReplacement` takes the
 set's token and swaps the waiting hashes in for the active ones. Missing or
 pending factors return `ErrNotOn`; a wrong, expired, or replaced token
 `ErrNotWaiting`.
@@ -364,7 +363,7 @@ next one; turning two-factor off deletes it with the factor.
 
 ## Turning TOTP off
 
-`Disabler.Disable` takes a checked user's ID and either a fresh authenticator
+`Service.Disable` takes a checked user's ID and either a fresh authenticator
 code or an unused backup code. The database package locks the user and loads
 the current role with the factor and remaining backup hashes. Only the member
 role is allowed; administrators and unknown roles return `ErrDisableForbidden`.

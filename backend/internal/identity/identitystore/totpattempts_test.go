@@ -2,7 +2,6 @@ package identitystore
 
 import (
 	"errors"
-	"log/slog"
 	"testing"
 	"time"
 
@@ -11,7 +10,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/identity/account"
-	"amplop/internal/identity/totp"
 	"amplop/internal/infra/postgres"
 	"amplop/internal/infra/postgres/postgrestest"
 	"amplop/internal/util/memberid"
@@ -61,37 +59,6 @@ func TestReserveTOTPAttemptParallel(t *testing.T) {
 	assert.Equal(t, 1, saved)
 }
 
-func TestTOTPAttemptsSuccessExpiry(t *testing.T) {
-	db, conn := setupStorage(t)
-	alice := totpAttemptUser(t, conn, "alice@example.com")
-	bob := totpAttemptUser(t, conn, "bob@example.com")
-	now := time.Date(2026, time.October, 29, 12, 0, 0, 0, time.UTC)
-	limiter := totp.NewThrottle(db, func() time.Time { return now }, slog.New(slog.DiscardHandler))
-	aliceID, err := limiter.Begin(t.Context(), memberid.From(alice))
-	require.NoError(t, err)
-	require.Positive(t, aliceID)
-	bobID, err := limiter.Begin(t.Context(), memberid.From(bob))
-	require.NoError(t, err)
-	require.Positive(t, bobID)
-	require.NoError(t, limiter.Succeed(t.Context(), aliceID))
-	require.NoError(t, limiter.Succeed(t.Context(), aliceID))
-	var present bool
-	require.NoError(t, conn.QueryRow(t.Context(), "SELECT EXISTS (SELECT 1 FROM totp_attempts WHERE id = $1 AND user_id = $2)", bobID, bob).Scan(&present))
-	assert.True(t, present, "success must not remove another user's attempt")
-	aliceID, err = limiter.Begin(t.Context(), memberid.From(alice))
-	require.NoError(t, err)
-	require.Positive(t, aliceID)
-	now = now.Add(24 * time.Hour)
-	_, err = limiter.Begin(t.Context(), memberid.From(alice))
-	require.NoError(t, err)
-	var count int
-	require.NoError(t, conn.QueryRow(t.Context(), "SELECT count(*) FROM totp_attempts WHERE user_id = $1", alice).Scan(&count))
-	assert.Equal(t, 1, count, "the new reservation replaces expired rows at the exact cutoff")
-	require.NoError(t, conn.QueryRow(t.Context(), "SELECT count(*) FROM totp_attempts WHERE user_id = $1", bob).Scan(&count))
-	assert.Equal(t, 1, count, "cleanup is scoped to the user whose reservation is locked")
-	require.NoError(t, limiter.Succeed(t.Context(), aliceID), "cleanup may have already removed a successful attempt")
-}
-
 func TestTOTPAttemptsRollback(t *testing.T) {
 	db, conn := setupStorage(t)
 	userID := totpAttemptUser(t, conn, "alice@example.com")
@@ -120,24 +87,6 @@ func TestTOTPAttemptsUnknownUser(t *testing.T) {
 	})
 	require.ErrorIs(t, err, account.ErrUserNotFound)
 	assert.Zero(t, id)
-}
-
-func TestTOTPAttemptsCommitFailure(t *testing.T) {
-	db, conn := setupStorage(t)
-	userID := totpAttemptUser(t, conn, "alice@example.com")
-	_, err := conn.Exec(t.Context(), `
-  CREATE FUNCTION reject_totp_attempt() RETURNS trigger LANGUAGE plpgsql AS
-  $$ BEGIN RAISE EXCEPTION 'forced attempt failure'; END $$;
-  CREATE CONSTRAINT TRIGGER reject_totp_attempt AFTER INSERT ON totp_attempts
-  DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION reject_totp_attempt();`)
-	require.NoError(t, err)
-	limiter := totp.NewThrottle(db, microtime.Now, slog.New(slog.DiscardHandler))
-	id, err := limiter.Begin(t.Context(), memberid.From(userID))
-	require.ErrorContains(t, err, "forced attempt failure")
-	assert.Zero(t, id)
-	var count int
-	require.NoError(t, conn.QueryRow(t.Context(), "SELECT count(*) FROM totp_attempts").Scan(&count))
-	assert.Zero(t, count)
 }
 
 func TestTOTPAttemptsMigrationDown(t *testing.T) {

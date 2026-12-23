@@ -2,7 +2,6 @@ package identitystore
 
 import (
 	"crypto/sha256"
-	"log/slog"
 	"strconv"
 	"testing"
 	"time"
@@ -75,11 +74,10 @@ func newConfirmation(t *testing.T) *confirmationFixture {
 	insertSession(t, db.pool, user.ID, state)
 	insertSession(t, db.pool, user.ID, other)
 	insertSession(t, db.pool, memberid.From(otherUser), foreign)
-	sessions := session.New(db, account.New(db), nil, nil, nil, clock, discard)
+	sessions := session.New(db, account.New(db), nil, clock, discard)
 	current, err := sessions.Current(t.Context(), sensitive.NewText(cookie))
 	require.NoError(t, err)
-	throttle := totp.NewThrottle(db, clock, slog.New(slog.DiscardHandler))
-	codes, err := totp.NewService(db, ring, acceptPasswords{}, totp.NewVerifier(clock), throttle, clock).VerifyCode(t.Context(), user.ID, sensitive.NewText("287082"))
+	codes, err := newTOTPService(t, db, clock).VerifyEnrollmentCode(t.Context(), user.ID, sensitive.NewText("287082"))
 	require.NoError(t, err)
 	factor, err := db.ReadTOTP(t.Context(), user.ID)
 	require.NoError(t, err)
@@ -91,8 +89,8 @@ func newConfirmation(t *testing.T) *confirmationFixture {
 	}
 	require.NotNil(t, f.waiting)
 	for range 2 {
-		id, err := throttle.Begin(t.Context(), user.ID)
-		require.NoError(t, err)
+		var id int64
+		require.NoError(t, conn.QueryRow(t.Context(), "INSERT INTO totp_attempts (user_id, created_at) VALUES ($1, $2) RETURNING id", user.ID.Int64(), now).Scan(&id))
 		f.attemptIDs = append(f.attemptIDs, id)
 	}
 	return f

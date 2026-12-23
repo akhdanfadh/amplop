@@ -13,7 +13,7 @@ import (
 )
 
 func TestNewBackupCodes(t *testing.T) {
-	set, err := NewBackupCodes(t.Context())
+	set, err := newBackupCodes(t.Context())
 	require.NoError(t, err)
 	require.Len(t, set.Codes, 10)
 	require.Len(t, set.Hashes, 10)
@@ -24,7 +24,7 @@ func TestNewBackupCodes(t *testing.T) {
 		_, duplicate := seen[code]
 		assert.False(t, duplicate)
 		seen[code] = struct{}{}
-		require.NoError(t, VerifyBackupCode(t.Context(), code, set.Hashes[i]))
+		require.NoError(t, verifyBackupCode(t.Context(), code, set.Hashes[i]))
 		assert.Regexp(t, `^\$argon2id\$v=19\$m=19456,t=2,p=1\$[A-Za-z0-9+/]{22}\$[A-Za-z0-9+/]{43}$`, hash)
 		assert.NotContains(t, hash, strings.ReplaceAll(code, "-", ""))
 	}
@@ -59,9 +59,9 @@ func TestVerifyBackupCode(t *testing.T) {
 	require.Len(t, secondParts, 6)
 	assert.NotEqual(t, firstParts[4], secondParts[4])
 	assert.NotEqual(t, firstParts[5], secondParts[5])
-	require.NoError(t, VerifyBackupCode(t.Context(), " abcde - fghjk ", first))
-	require.ErrorIs(t, VerifyBackupCode(t.Context(), "ABCDE-FGHJM", first), ErrInvalidCode)
-	require.ErrorIs(t, VerifyBackupCode(t.Context(), "invalid-code", first), ErrInvalidCode)
+	require.NoError(t, verifyBackupCode(t.Context(), " abcde - fghjk ", first))
+	require.ErrorIs(t, verifyBackupCode(t.Context(), "ABCDE-FGHJM", first), ErrInvalidCode)
+	require.ErrorIs(t, verifyBackupCode(t.Context(), "invalid-code", first), ErrInvalidCode)
 }
 
 func TestVerifyBackupHashInvalid(t *testing.T) {
@@ -74,7 +74,7 @@ func TestVerifyBackupHashInvalid(t *testing.T) {
 		valid + "\n",
 	} {
 		t.Run(encoded, func(t *testing.T) {
-			err := VerifyBackupCode(t.Context(), "ABCDE-FGHJK", passwordhash.From(encoded))
+			err := verifyBackupCode(t.Context(), "ABCDE-FGHJK", passwordhash.From(encoded))
 			require.ErrorIs(t, err, errBackupHash)
 			assert.NotContains(t, err.Error(), "ABCDEFGHJK")
 			assert.NotContains(t, err.Error(), "private-hash")
@@ -98,7 +98,7 @@ func TestVerifyBackupCodeContext(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
-	err := VerifyBackupCode(ctx, "ABCDE-FGHJK", passwordhash.From(stored.Reveal()))
+	err := verifyBackupCode(ctx, "ABCDE-FGHJK", passwordhash.From(stored.Reveal()))
 
 	require.ErrorIs(t, err, context.Canceled)
 	assert.NotErrorIs(t, err, errBackupHash)
@@ -107,27 +107,31 @@ func TestVerifyBackupCodeContext(t *testing.T) {
 func TestMatchBackupCode(t *testing.T) {
 	stored := []passwordhash.Hash{hashPassword(t, "ZZZZZZZZZZ"), hashPassword(t, "ABCDEFGHJK")}
 
-	matched, matchErr := MatchBackupCode(t.Context(), "abcde-fghjk", stored)
-	_, wrongErr := MatchBackupCode(t.Context(), "ABCDE-FGHJM", stored)
-	_, noneErr := MatchBackupCode(t.Context(), "ABCDE-FGHJK", nil)
-	_, damagedErr := MatchBackupCode(t.Context(), "ABCDE-FGHJK", []passwordhash.Hash{passwordhash.From("damaged")})
+	matched, matchErr := matchBackupCode(t.Context(), "abcde-fghjk", stored)
+	_, wrongErr := matchBackupCode(t.Context(), "ABCDE-FGHJM", stored)
+	_, noneErr := matchBackupCode(t.Context(), "ABCDE-FGHJK", nil)
+	_, damagedErr := matchBackupCode(t.Context(), "ABCDE-FGHJK", []passwordhash.Hash{passwordhash.From("damaged")})
 
 	require.NoError(t, matchErr)
 	assert.Equal(t, 1, matched)
 	require.ErrorIs(t, wrongErr, ErrInvalidCode)
 	require.ErrorIs(t, noneErr, ErrInvalidCode)
 	require.ErrorIs(t, damagedErr, errBackupHash)
-	assert.NotErrorIs(t, damagedErr, ErrNotVerified)
+	assert.NotErrorIs(t, damagedErr, errNotCompared)
 }
 
-// A context that ends before the first comparison checked nothing.
+// A context that ends before the first comparison checked nothing, so the
+// attempt made no guess.
 func TestMatchBackupCodeEnded(t *testing.T) {
 	stored := []passwordhash.Hash{hashPassword(t, "ABCDEFGHJK")}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
-	_, err := MatchBackupCode(ctx, "ABCDE-FGHJK", stored)
+	attempt := &Attempt{}
 
-	require.ErrorIs(t, err, ErrNotVerified)
+	_, err := attempt.MatchBackupCode(ctx, sensitive.NewText("ABCDE-FGHJK"), stored)
+
+	require.ErrorIs(t, err, errNotCompared)
 	require.ErrorIs(t, err, context.Canceled)
+	assert.False(t, attempt.compared)
 }

@@ -878,7 +878,7 @@ keeps its connection past it: a search, which runs up to
 `searchRunMargin` (`internal/mail/mailapi/search.go`) past its request,
 and the removal of a TOTP or a sign-in attempt, which outlives a cancelled
 request for up to its own `releaseTimeout`
-(`internal/identity/totp/throttle.go`,
+(`internal/identity/totp/verifier.go`,
 `internal/identity/session/throttle.go`). So a stop can take as long as
 the deadline, plus the longest of these overruns, plus the lock's release;
 Air and Compose wait for that before they kill (`kill_delay` in
@@ -1894,10 +1894,7 @@ every feature of the area, for `server` to mount.
   declares, so its tests need neither.
 - `identityapi` and `mailapi` register their area's operations, each on
   the group of its access level, e.g. `api.Member()`. Handlers hold a
-  feature as its `*Service`, e.g. `systememail` or `conversation`, unless
-  their own tests answer with fixed results instead of running the
-  feature's rules; for those they declare an interface for what its
-  operations call, e.g. `identityapi`'s `totpService`.
+  feature as its `*Service`, e.g. `systememail` or `conversation`.
 - `httpapi`, the HTTP kit, knows no feature. Identity's session check
   reaches it as a value of the kit's `Checker` interface.
 - `identitystore` implements each identity feature's `Storage` on its
@@ -2076,13 +2073,13 @@ own file when it stands alone and is worth testing on its own, such as
 ### HTTP feature files
 
 A feature's handlers sit in `<feature>.go`, which holds what its
-operations share, e.g. shared paths, service interfaces, handler
-dependencies, and the `register<Feature>` entry point. When one file
-needs headings to be found in, each part of the feature, a few related
-operations, gets a file of its own, `<feature>_<part>.go`. The entry
-point calls a `register<Operation>` function for each operation, which
-registers it on the group of its access level, e.g. `api.Member()`; the
-group gives it its access check and, beyond `Public()`, its `Security`.
+operations share, e.g. shared paths, handler dependencies, and the
+`register<Feature>` entry point. When one file needs headings to be found
+in, each part of the feature, a few related operations, gets a file of its
+own, `<feature>_<part>.go`. The entry point calls a `register<Operation>`
+function for each operation, which registers it on the group of its access
+level, e.g. `api.Member()`; the group gives it its access check and,
+beyond `Public()`, its `Security`.
 
 Inside a file, each operation's declarations stand together, in the
 order the operations are registered: its types, `register<Operation>`,

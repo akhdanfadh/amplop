@@ -10,8 +10,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/identity/identitystore/sqlc"
-	"amplop/internal/identity/totp"
-	"amplop/internal/identity/util/passwordhash"
 	"amplop/internal/infra/postgres"
 	"amplop/internal/infra/postgres/postgrestest"
 )
@@ -24,49 +22,6 @@ func backupCodeUser(t *testing.T, conn *pgx.Conn, email string) int64 {
 	_, err = conn.Exec(t.Context(), "INSERT INTO user_totp (user_id, key_id, secret_ciphertext, confirmed_at, started_at) VALUES ($1, '1', 'ciphertext', now(), now())", id)
 	require.NoError(t, err)
 	return id
-}
-
-func TestBackupCodeStorage(t *testing.T) {
-	_, conn := setupStorage(t)
-	alice := backupCodeUser(t, conn, "alice@example.com")
-	bob := backupCodeUser(t, conn, "bob@example.com")
-	queries := sqlc.New(conn)
-	set, err := totp.NewBackupCodes(t.Context())
-	require.NoError(t, err)
-	for _, hash := range set.Hashes {
-		require.NoError(t, queries.InsertTOTPBackupCode(t.Context(), sqlc.InsertTOTPBackupCodeParams{UserID: alice, CodeHash: hash.Reveal()}))
-	}
-	rows, err := queries.ReadTOTPBackupCodes(t.Context(), alice)
-	require.NoError(t, err)
-	require.Len(t, rows, len(set.Hashes))
-	for i, row := range rows {
-		require.Positive(t, row.ID)
-		assert.Equal(t, set.Hashes[i].Reveal(), row.CodeHash)
-		require.NoError(t, totp.VerifyBackupCode(t.Context(), set.Codes[i].Reveal(), passwordhash.From(row.CodeHash)))
-	}
-	other, err := queries.ReadTOTPBackupCodes(t.Context(), bob)
-	require.NoError(t, err)
-	assert.Empty(t, other)
-
-	// A row ID alone cannot consume another user's code.
-	id, err := queries.ConsumeTOTPBackupCode(t.Context(), sqlc.ConsumeTOTPBackupCodeParams{UserID: bob, ID: rows[0].ID})
-	require.ErrorIs(t, err, pgx.ErrNoRows)
-	assert.Zero(t, id)
-	id, err = queries.ConsumeTOTPBackupCode(t.Context(), sqlc.ConsumeTOTPBackupCodeParams{UserID: alice, ID: rows[0].ID})
-	require.NoError(t, err)
-	assert.Equal(t, rows[0].ID, id)
-	_, err = queries.ConsumeTOTPBackupCode(t.Context(), sqlc.ConsumeTOTPBackupCodeParams{UserID: alice, ID: rows[0].ID})
-	require.ErrorIs(t, err, pgx.ErrNoRows)
-	remaining, err := queries.ReadTOTPBackupCodes(t.Context(), alice)
-	require.NoError(t, err)
-	assert.Len(t, remaining, len(rows)-1)
-
-	// Removing the factor also removes its backup codes.
-	_, err = conn.Exec(t.Context(), "DELETE FROM user_totp WHERE user_id = $1", alice)
-	require.NoError(t, err)
-	remaining, err = queries.ReadTOTPBackupCodes(t.Context(), alice)
-	require.NoError(t, err)
-	assert.Empty(t, remaining)
 }
 
 func TestBackupCodeTransaction(t *testing.T) {

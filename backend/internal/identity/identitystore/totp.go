@@ -165,7 +165,7 @@ func writeWaiting(ctx context.Context, queries *sqlc.Queries, userID memberid.ID
 
 // UpdateTOTP saves the [totp.Change] update returns for userID's factor and
 // waiting set, each nil when absent, in one transaction. It returns
-// [account.ErrUserNotFound] when the user is missing or deactivated.
+// [account.ErrUserNotFound] when the member is missing or deactivated.
 func (db *DB) UpdateTOTP(ctx context.Context, userID memberid.ID, update func(totp.Record) (totp.Change, error)) error {
 	return pgx.BeginTxFunc(ctx, db.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
 		queries := sqlc.New(tx)
@@ -223,8 +223,8 @@ func (db *DB) UpdateTOTP(ctx context.Context, userID memberid.ID, update func(to
 }
 
 // CancelTOTP deletes userID's factor, in one transaction, if check accepts it,
-// nil when none. It returns [account.ErrUserNotFound] when the user is
-// missing or deactivated.
+// nil when none. It returns [account.ErrUserNotFound] when the member
+// is missing or deactivated.
 func (db *DB) CancelTOTP(ctx context.Context, userID memberid.ID, check func(*totp.Factor) error) error {
 	return pgx.BeginTxFunc(ctx, db.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
 		queries := sqlc.New(tx)

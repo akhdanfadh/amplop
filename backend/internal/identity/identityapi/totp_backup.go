@@ -31,7 +31,7 @@ func registerBackupReplacement(api *httpapi.API, handler totpHandler) {
 
 func (h totpHandler) handleReplaceTOTPBackupCodes(ctx context.Context, in *struct{ Body totpReplacementCode }) (*httpapi.Output[waitingBackupCodes], error) {
 	user := currentFrom(ctx).Identity.User
-	codes, err := h.backups.Replace(ctx, user.ID, in.Body.Code.Text)
+	codes, err := h.service.ReplaceBackupCodes(ctx, user.ID, in.Body.Code.Text)
 	if err != nil {
 		return nil, backupReplacementProblem(err)
 	}
@@ -98,7 +98,7 @@ func registerBackupReplacementFinish(api *httpapi.API, handler totpHandler) {
 
 func (h totpHandler) handleFinishTOTPBackupCodeReplacement(ctx context.Context, in *struct{ Body backupCodesToken }) (*httpapi.Output[totpStatus], error) {
 	user := currentFrom(ctx).Identity.User
-	active, err := h.backups.Finish(ctx, user.ID, in.Body.Token.Text)
+	active, err := h.service.FinishReplacement(ctx, user.ID, in.Body.Token.Text)
 	if err != nil {
 		return nil, backupReplacementProblem(err)
 	}

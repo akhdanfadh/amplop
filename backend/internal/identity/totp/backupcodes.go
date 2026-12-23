@@ -20,29 +20,29 @@ const (
 	backupAlphabet   = "23456789ABCDEFGHJKMNPQRSTUVWXYZ" // Omit 0/O and 1/I/L.
 )
 
-// BackupCodes separates display-only plaintext from the hashes sent to storage.
-// Return Codes to the user only after the operation saving Hashes commits.
-type BackupCodes struct {
+// backupCodes separates display-only plaintext from the hashes sent to storage.
+// Return Codes to the member only after the operation saving Hashes commits.
+type backupCodes struct {
 	Codes  []sensitive.Text
 	Hashes []passwordhash.Hash
 }
 
 var errBackupHash = errors.New("invalid stored backup-code hash")
 
-// ErrNotVerified means verifying a backup code ended before it compared the
+// errNotCompared means verifying a backup code ended before it compared the
 // code with any stored hash, so it made no guess. It comes with the context's
 // error.
-var ErrNotVerified = errors.New("backup code not verified")
+var errNotCompared = errors.New("backup code not verified")
 
-// NewBackupCodes creates distinct codes with an independently salted hash
+// newBackupCodes creates distinct codes with an independently salted hash
 // each. It returns the context's error if ctx ends while waiting to hash.
-func NewBackupCodes(ctx context.Context) (BackupCodes, error) {
-	var set BackupCodes
+func newBackupCodes(ctx context.Context) (backupCodes, error) {
+	var set backupCodes
 	seen := make(map[string]struct{}, backupSetSize)
 	for len(set.Codes) < backupSetSize {
 		code, err := newBackupCode()
 		if err != nil {
-			return BackupCodes{}, err
+			return backupCodes{}, err
 		}
 		if _, exists := seen[code]; exists {
 			continue
@@ -50,7 +50,7 @@ func NewBackupCodes(ctx context.Context) (BackupCodes, error) {
 		seen[code] = struct{}{}
 		hash, err := passwordhash.New(ctx, sensitive.NewText(code))
 		if err != nil {
-			return BackupCodes{}, err
+			return backupCodes{}, err
 		}
 		set.Hashes = append(set.Hashes, hash)
 		set.Codes = append(set.Codes, sensitive.NewText(code[:backupGroupSize]+"-"+code[backupGroupSize:]))
@@ -92,10 +92,11 @@ func parseBackupCode(input string) (string, error) {
 	return string(code), nil
 }
 
-// VerifyBackupCode returns nil when input matches the hash stored, ignoring
-// case, whitespace, and dashes, and [ErrInvalidCode] otherwise. A match does not consume the code; storage must delete its row atomically.
-// It returns the context's error if ctx ends while waiting to verify.
-func VerifyBackupCode(ctx context.Context, input string, stored passwordhash.Hash) error {
+// verifyBackupCode returns nil when input matches the hash stored, ignoring
+// case, whitespace, and dashes, and [ErrInvalidCode] otherwise. A match does
+// not consume the code; storage must delete its row atomically. It returns
+// the context's error if ctx ends while waiting to verify.
+func verifyBackupCode(ctx context.Context, input string, stored passwordhash.Hash) error {
 	code, err := parseBackupCode(input)
 	if err != nil {
 		return err
@@ -113,16 +114,16 @@ func VerifyBackupCode(ctx context.Context, input string, stored passwordhash.Has
 	return nil
 }
 
-// MatchBackupCode returns the index in stored of the hash input matches,
-// normalizing input as [VerifyBackupCode] does. It returns [ErrInvalidCode]
+// matchBackupCode returns the index in stored of the hash input matches,
+// normalizing input as [verifyBackupCode] does. It returns [ErrInvalidCode]
 // when input is malformed or matches none, and the error of
-// [VerifyBackupCode] for a damaged hash or a context that ends while waiting
+// [verifyBackupCode] for a damaged hash or a context that ends while waiting
 // to verify. A context that ends before the first comparison also matches
-// [ErrNotVerified].
-func MatchBackupCode(ctx context.Context, input string, stored []passwordhash.Hash) (int, error) {
+// [errNotCompared].
+func matchBackupCode(ctx context.Context, input string, stored []passwordhash.Hash) (int, error) {
 	// Independently salted hashes require verifying each remaining code.
 	for i, hash := range stored {
-		err := VerifyBackupCode(ctx, input, hash)
+		err := verifyBackupCode(ctx, input, hash)
 		if err == nil {
 			return i, nil
 		}
@@ -133,7 +134,7 @@ func MatchBackupCode(ctx context.Context, input string, stored []passwordhash.Ha
 		// comparison the attempt counts, or a client that leaves while
 		// verifying would get free guesses.
 		if i == 0 && (errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)) {
-			return 0, fmt.Errorf("%w: %w", ErrNotVerified, err)
+			return 0, fmt.Errorf("%w: %w", errNotCompared, err)
 		}
 		return 0, err
 	}

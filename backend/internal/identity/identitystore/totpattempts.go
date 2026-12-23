@@ -16,7 +16,7 @@ import (
 // ReserveTOTPAttempt saves a code attempt userID makes at the time at, in one
 // transaction, if check accepts the times of their attempts made after
 // cutoff, and returns its ID. It returns [account.ErrUserNotFound] when the
-// user does not exist. An error from check is returned unchanged and saves
+// member does not exist. An error from check is returned unchanged and saves
 // nothing. Code verification happens after this transaction ends.
 func (db *DB) ReserveTOTPAttempt(ctx context.Context, userID memberid.ID, at, cutoff time.Time, check func(earlier []time.Time) error) (int64, error) {
 	var id int64
@@ -61,8 +61,8 @@ func (db *DB) ReserveTOTPAttempt(ctx context.Context, userID memberid.ID, at, cu
 	return id, nil
 }
 
-// DeleteTOTPAttempt removes one reservation by ID, after success or on
-// release; absence is harmless.
+// DeleteTOTPAttempt removes one reservation by ID, to give it back; absence is
+// harmless.
 func (db *DB) DeleteTOTPAttempt(ctx context.Context, id int64) error {
 	if err := sqlc.New(db.pool).DeleteTOTPAttempt(ctx, id); err != nil {
 		return fmt.Errorf("delete TOTP attempt: %w", err)
