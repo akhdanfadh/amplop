@@ -10,7 +10,7 @@ export const totpReplacementCodeCodeMax = 6;
 
 
 export const TotpReplacementCode = zod.object({
-  "code": zod.string().max(totpReplacementCodeCodeMax).describe('Fresh six-digit code from the confirmed authenticator.')
+  "code": zod.string().max(totpReplacementCodeCodeMax).describe('Fresh code from the confirmed authenticator.')
 })
 
 export type TotpReplacementCode = zod.input<typeof TotpReplacementCode>;

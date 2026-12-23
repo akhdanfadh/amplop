@@ -13,8 +13,11 @@ import (
 	"amplop/internal/util/sensitive"
 )
 
+// BackupSetSize is how many single-use codes a backup-code set has. Product
+// policy.
+const BackupSetSize = 10
+
 const (
-	backupSetSize    = 10 // Product policy: ten single-use codes per set.
 	backupCodeLength = 10
 	backupGroupSize  = 5                                 // Display as xxxxx-xxxxx for manual entry.
 	backupAlphabet   = "23456789ABCDEFGHJKMNPQRSTUVWXYZ" // Omit 0/O and 1/I/L.
@@ -38,8 +41,8 @@ var errNotCompared = errors.New("backup code not verified")
 // each. It returns the context's error if ctx ends while waiting to hash.
 func newBackupCodes(ctx context.Context) (backupCodes, error) {
 	var set backupCodes
-	seen := make(map[string]struct{}, backupSetSize)
-	for len(set.Codes) < backupSetSize {
+	seen := make(map[string]struct{}, BackupSetSize)
+	for len(set.Codes) < BackupSetSize {
 		code, err := newBackupCode()
 		if err != nil {
 			return backupCodes{}, err

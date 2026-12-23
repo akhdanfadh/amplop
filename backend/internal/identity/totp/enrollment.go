@@ -26,11 +26,11 @@ const (
 	StateOn      State = "on"
 )
 
-// enrollmentLifetime bounds an unfinished enrollment from its start, and a waiting
+// EnrollmentLifetime bounds an unfinished enrollment from its start, and a waiting
 // replacement set from the code check that made it. Product policy: long
 // enough to scan a code and save the backup codes, short enough that a
 // forgotten enrollment does not stay open.
-const enrollmentLifetime = 15 * time.Minute
+const EnrollmentLifetime = 15 * time.Minute
 
 var (
 	// ErrAlreadyOn prevents replacing a confirmed authenticator through enrollment.
@@ -39,7 +39,7 @@ var (
 	// ErrNotPending means no unfinished enrollment exists.
 	ErrNotPending = errors.New("TOTP enrollment is not pending")
 
-	// ErrEnrollmentExpired means the unfinished enrollment started [enrollmentLifetime] or
+	// ErrEnrollmentExpired means the unfinished enrollment started [EnrollmentLifetime] or
 	// more ago and can no longer be finished.
 	ErrEnrollmentExpired = errors.New("TOTP enrollment expired")
 
@@ -52,9 +52,9 @@ var (
 )
 
 // CheckEnrollment returns [ErrEnrollmentExpired] for an unconfirmed factor whose enrollment
-// started [enrollmentLifetime] or more before now, and nil otherwise.
+// started [EnrollmentLifetime] or more before now, and nil otherwise.
 func CheckEnrollment(factor Factor, now time.Time) error {
-	if factor.ConfirmedAt == nil && !now.Before(factor.StartedAt.Add(enrollmentLifetime)) {
+	if factor.ConfirmedAt == nil && !now.Before(factor.StartedAt.Add(EnrollmentLifetime)) {
 		return ErrEnrollmentExpired
 	}
 	return nil
@@ -198,7 +198,7 @@ func (s *Service) VerifyEnrollmentCode(ctx context.Context, userID memberid.ID, 
 				return Change{}, err
 			}
 			return Change{
-				Factor: &next, Waiting: set.waiting(factor.StartedAt.Add(enrollmentLifetime)),
+				Factor: &next, Waiting: set.waiting(factor.StartedAt.Add(EnrollmentLifetime)),
 				AttemptID: attempt.ID(),
 			}, nil
 		})

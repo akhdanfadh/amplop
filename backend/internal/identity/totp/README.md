@@ -193,7 +193,7 @@ the owner's lock:
   codes wait to be shown (`ShowWaitingCodes`);
 - a confirmed factor: `ErrAlreadyOn`.
 
-The 15 minutes are product policy (`enrollmentLifetime`): long enough to scan a
+The 15 minutes are product policy (`EnrollmentLifetime`): long enough to scan a
 code and save the codes, short enough that a forgotten enrollment cannot be
 finished later. One clock runs from the start; continuing or checking the
 code does not reset it. An expired enrollment stays stored until the next

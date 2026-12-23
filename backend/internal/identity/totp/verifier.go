@@ -159,7 +159,7 @@ func (a *Attempt) MatchBackupCode(ctx context.Context, code sensitive.Text, stor
 }
 
 // IsAuthenticatorCode reports whether code has the form of an
-// authenticator's code, six ASCII digits. Text of any other form is taken
+// authenticator's code, [CodeDigits] ASCII digits. Any other text is taken
 // as a backup code where both are accepted.
 func IsAuthenticatorCode(code sensitive.Text) bool {
 	return hasCodeForm(code.Reveal())
@@ -168,7 +168,7 @@ func IsAuthenticatorCode(code sensitive.Text) bool {
 // hasCodeForm reports whether code is as many ASCII digits as an
 // authenticator's code has.
 func hasCodeForm(code string) bool {
-	if len(code) != codeDigits.Length() {
+	if len(code) != CodeDigits {
 		return false
 	}
 	for _, digit := range []byte(code) {

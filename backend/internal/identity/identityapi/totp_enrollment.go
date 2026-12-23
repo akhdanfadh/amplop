@@ -3,6 +3,7 @@ package identityapi
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 	"time"
@@ -13,6 +14,7 @@ import (
 	"amplop/internal/identity/session"
 	"amplop/internal/identity/totp"
 	"amplop/internal/infra/httpapi"
+	"amplop/internal/util/duration"
 )
 
 const (
@@ -34,7 +36,7 @@ func registerTOTPEnrollment(api *httpapi.API, handler totpHandler) {
 		Path:          totpPath,
 		Summary:       "Start Two-Factor Enrollment",
 		Tags:          []string{tagTwoFactor},
-		Description:   "Checks the password, then starts an enrollment, or returns the same secret for one started in the last 15 minutes. An older unfinished enrollment is replaced. Both answer 201. Wrong passwords count toward the sign-in limits.",
+		Description:   "Checks the password, then starts an enrollment, or returns the same secret for one started in the last " + duration.Words(totp.EnrollmentLifetime) + ". An older unfinished enrollment is replaced. Both answer 201. Wrong passwords count toward the sign-in limits.",
 		DefaultStatus: http.StatusCreated,
 		Responses:     totpEnrollmentResponses(api),
 	}, handler.handleStartTOTPEnrollment)
@@ -73,7 +75,7 @@ func totpEnrollmentProblem(err error) error {
 	case errors.Is(err, totp.ErrNotPending):
 		return httpapi.NewProblem(http.StatusConflict, totpNotPendingType, "Enrollment not started", "Start two-factor setup first.")
 	case errors.Is(err, totp.ErrEnrollmentExpired):
-		return httpapi.NewProblem(http.StatusConflict, totpEnrollmentExpiredType, "Enrollment expired", "This setup expired after 15 minutes. Start again.")
+		return httpapi.NewProblem(http.StatusConflict, totpEnrollmentExpiredType, "Enrollment expired", "This setup expired after "+duration.Words(totp.EnrollmentLifetime)+". Start again.")
 	case errors.Is(err, totp.ErrCodeChecked):
 		return httpapi.NewProblem(http.StatusConflict, totpCodeCheckedType, "Code already checked", "Your backup codes are waiting. Show them again to finish setup.")
 	case errors.Is(err, totp.ErrNotWaiting):
@@ -115,7 +117,7 @@ func totpCancellationResponses(api *httpapi.API) map[string]*huma.Response {
 
 type totpEnrollmentCode struct {
 	// Keep leading zeros; malformed codes within this bound count as attempts.
-	Code httpapi.SecretText `json:"code" writeOnly:"true" maxLength:"6" doc:"Six-digit code from the authenticator being set up."`
+	Code httpapi.SecretText `json:"code" writeOnly:"true" maxLength:"6" doc:"Code from the authenticator being set up."`
 }
 
 func registerTOTPCodeCheck(api *httpapi.API, handler totpHandler) {
@@ -125,7 +127,7 @@ func registerTOTPCodeCheck(api *httpapi.API, handler totpHandler) {
 		Path:        totpPath + "/enrollment/code",
 		Summary:     "Check Two-Factor Enrollment Code",
 		Tags:        []string{tagTwoFactor},
-		Description: "Checks a code from the authenticator being set up, then returns ten backup codes and a one-time token. Two-factor authentication stays off until Finish Two-Factor Enrollment.",
+		Description: fmt.Sprintf("Checks a %d-digit code from the authenticator being set up, then returns %d backup codes and a one-time token. Two-factor authentication stays off until Finish Two-Factor Enrollment.", totp.CodeDigits, totp.BackupSetSize),
 		Responses:   totpCodeCheckResponses(api),
 	}, handler.handleCheckTOTPEnrollmentCode)
 }
@@ -197,7 +199,7 @@ func registerTOTPFinish(api *httpapi.API, handler totpHandler) {
 		Path:        totpPath + "/enrollment/finish",
 		Summary:     "Finish Two-Factor Enrollment",
 		Tags:        []string{tagTwoFactor},
-		Description: "Call once the person has saved the backup codes. Turns two-factor authentication on, makes the codes active, ends all existing sessions, and issues a replacement session cookie. An administrator's 15-minute enrollment session becomes a full one.",
+		Description: "Call once the person has saved the backup codes. Turns two-factor authentication on, makes the codes active, ends all existing sessions, and issues a replacement session cookie. An administrator's enrollment session, which lasts " + duration.Words(session.EnrollmentSessionLifetime) + ", becomes a full one.",
 		Responses:   totpFinishResponses(api),
 	}, handler.handleFinishTOTPEnrollment)
 }

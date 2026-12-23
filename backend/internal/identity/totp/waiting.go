@@ -26,8 +26,8 @@ type waitingSet struct {
 	tokenHash  [sha256.Size]byte
 }
 
-// newWaitingSet makes ten backup codes and the token that activates them. It
-// returns the context's error if ctx ends while waiting to hash.
+// newWaitingSet makes a set of backup codes and the token that activates them.
+// It returns the context's error if ctx ends while waiting to hash.
 func newWaitingSet(ctx context.Context) (waitingSet, error) {
 	set, err := newBackupCodes(ctx)
 	if err != nil {

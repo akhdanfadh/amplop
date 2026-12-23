@@ -3,6 +3,7 @@ package identityapi
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 
@@ -11,10 +12,11 @@ import (
 	"amplop/internal/identity/account"
 	"amplop/internal/identity/totp"
 	"amplop/internal/infra/httpapi"
+	"amplop/internal/util/duration"
 )
 
 type totpReplacementCode struct {
-	Code httpapi.SecretText `json:"code" writeOnly:"true" maxLength:"6" doc:"Fresh six-digit code from the confirmed authenticator."`
+	Code httpapi.SecretText `json:"code" writeOnly:"true" maxLength:"6" doc:"Fresh code from the confirmed authenticator."`
 }
 
 func registerBackupReplacement(api *httpapi.API, handler totpHandler) {
@@ -24,7 +26,7 @@ func registerBackupReplacement(api *httpapi.API, handler totpHandler) {
 		Path:        totpPath + "/backup-codes",
 		Summary:     "Replace Backup Codes",
 		Tags:        []string{tagTwoFactor},
-		Description: "Requires a fresh authenticator code. Returns ten new backup codes and a one-time token, in this answer only: nothing shows them again. The old codes keep working until Finish Backup Code Replacement, within 15 minutes. Existing sessions stay signed in.",
+		Description: fmt.Sprintf("Requires a fresh %d-digit authenticator code. Returns %d new backup codes and a one-time token, in this answer only: nothing shows them again. The old codes keep working until Finish Backup Code Replacement, within %s. Existing sessions stay signed in.", totp.CodeDigits, totp.BackupSetSize, duration.Words(totp.EnrollmentLifetime)),
 		Responses:   backupReplacementResponses(api),
 	}, handler.handleReplaceTOTPBackupCodes)
 }

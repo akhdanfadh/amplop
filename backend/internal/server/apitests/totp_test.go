@@ -45,7 +45,7 @@ const (
 )
 
 // enrollmentLifetime is how long an unfinished enrollment lasts from its
-// start, and replaced backup codes wait: totp's enrollmentLifetime, which
+// start, and replaced backup codes wait: totp's EnrollmentLifetime, which
 // startTOTPEnrollment's description states.
 const enrollmentLifetime = 15 * time.Minute
 

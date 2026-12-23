@@ -16,13 +16,17 @@ import (
 	"amplop/internal/util/sensitive"
 )
 
+// CodeDigits is how many digits an authenticator code has: RFC 4226
+// section 4's minimum, and what authenticator apps default to.
+const CodeDigits = 6
+
 const (
-	issuer            = "amplop"          // Identifies our service in the authenticator.
-	period            = 30                // RFC 6238 section 5.2: balance security and time to enter a code.
-	secretSize        = 20                // RFC 4226 section 4 recommends a 160-bit secret.
-	encodedSecretSize = 32                // Base32 represents 160 bits as 32 characters of 5 bits each.
-	codeDigits        = otp.DigitsSix     // RFC 4226 section 4 minimum; matches authenticator defaults.
-	algorithm         = otp.AlgorithmSHA1 // HMAC-SHA1 matches the default authenticator URI format.
+	issuer            = "amplop"               // Identifies our service in the authenticator.
+	period            = 30                     // RFC 6238 section 5.2: balance security and time to enter a code.
+	secretSize        = 20                     // RFC 4226 section 4 recommends a 160-bit secret.
+	encodedSecretSize = 32                     // Base32 represents 160 bits as 32 characters of 5 bits each.
+	codeDigits        = otp.Digits(CodeDigits) // CodeDigits as the library takes it.
+	algorithm         = otp.AlgorithmSHA1      // HMAC-SHA1 matches the default authenticator URI format.
 )
 
 // Service manages a member's authenticator: enrollment, status, backup-code

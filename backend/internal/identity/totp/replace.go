@@ -43,7 +43,7 @@ func (s *Service) ReplaceBackupCodes(ctx context.Context, userID memberid.ID, co
 				return Change{}, err
 			}
 			return Change{
-				Factor: &next, Waiting: set.waiting(s.now().Add(enrollmentLifetime)),
+				Factor: &next, Waiting: set.waiting(s.now().Add(EnrollmentLifetime)),
 				AttemptID: attempt.ID(),
 			}, nil
 		})
