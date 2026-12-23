@@ -26,7 +26,8 @@ type Words = {
    */
   working: string;
   /**
-   * The past tense, for its result.
+   * Its past participle, for a failure: "whether jo@example.com was
+   * deactivated".
    */
   done: string;
   /**
@@ -90,13 +91,6 @@ export function actionWords(action: MemberAction): Words {
 export function offeredAction(member: Member): MemberAction | undefined {
   const next: MemberAction = member.deactivatedAt === null ? "deactivate" : "reactivate";
   return member.allowedActions.includes(next) ? next : undefined;
-}
-
-/**
- * changedMessage reports a change the server confirmed for email.
- */
-export function changedMessage(action: MemberAction, email: string): string {
-  return `${email} is ${words[action].done}.`;
 }
 
 /**

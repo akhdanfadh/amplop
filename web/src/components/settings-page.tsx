@@ -1,13 +1,4 @@
-import {
-  useEffect,
-  useId,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type ReactElement,
-  type ReactNode,
-  type Ref,
-} from "react";
+import { useId, useLayoutEffect, useRef, type ReactElement, type ReactNode, type Ref } from "react";
 import { CircleAlertIcon, CircleCheckIcon, InfoIcon } from "lucide-react";
 import { cn } from "@/lib/cn";
 
@@ -61,22 +52,12 @@ export function SettingsPage({
   children: ReactNode;
 }): ReactElement {
   const titleRef = useRef<HTMLHeadingElement>(null);
-  // Whether the notice region exists yet. A screen reader announces a live
-  // region's change, not what it already holds when it appears (MDN, "ARIA
-  // live regions"), so a notice that comes with the page fills it a frame
-  // after the region is drawn.
-  const [listening, setListening] = useState(false);
 
   // A screen reader starts from the title. A layout effect runs before the
   // content's own effects, so content may move focus on afterwards, e.g. to
   // the field of a step shown with the page.
   useLayoutEffect(() => {
     titleRef.current?.focus();
-  }, []);
-
-  useEffect(() => {
-    const frame = requestAnimationFrame(() => setListening(true));
-    return () => cancelAnimationFrame(frame);
   }, []);
 
   return (
@@ -101,13 +82,11 @@ export function SettingsPage({
       {/* Always present, so a screen reader announces the notice that fills
           it; empty, it takes no space. */}
       <output className="block">
-        {listening && notice && noticeTone !== "problem" && (
-          <NoticeBox tone={noticeTone}>{notice}</NoticeBox>
-        )}
+        {notice && noticeTone !== "problem" && <NoticeBox tone={noticeTone}>{notice}</NoticeBox>}
       </output>
       {/* A problem interrupts: a screen reader reads an alert as it
           appears, not only when the member is idle. */}
-      {listening && notice && noticeTone === "problem" && (
+      {notice && noticeTone === "problem" && (
         <div role="alert">
           <NoticeBox tone="problem">{notice}</NoticeBox>
         </div>

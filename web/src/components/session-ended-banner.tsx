@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactElement, type ReactNode } from "react";
+import type { ReactElement, ReactNode } from "react";
 import { Link, useLocation } from "@tanstack/react-router";
 import { LogOutIcon } from "lucide-react";
 import { Banner } from "./banner";
@@ -54,19 +54,10 @@ export function SessionEndedBanner({
 }): ReactElement {
   const ended = useKeptSignedOut();
   const shown = ended && covering === (place === "window");
-  // Whether the live region exists yet: a screen reader announces a live
-  // region's change, not what it already holds when it appears (MDN, "ARIA
-  // live regions"), and the window may mount already signed out.
-  const [listening, setListening] = useState(false);
-
-  useEffect(() => {
-    const frame = requestAnimationFrame(() => setListening(true));
-    return () => cancelAnimationFrame(frame);
-  }, []);
 
   return (
     <output className="contents">
-      {listening && shown && (
+      {shown && (
         // A landmark while it shows, so a screen reader that missed the
         // announcement finds it again (WAI-ARIA APG, "Landmark Regions").
         <section aria-label={signedOutLabel} className="shrink-0">

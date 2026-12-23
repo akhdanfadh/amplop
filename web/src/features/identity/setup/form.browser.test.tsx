@@ -1,12 +1,17 @@
 import { RouterProvider } from "@tanstack/react-router";
 import { expect, it } from "vite-plus/test";
-import { page } from "vite-plus/test/browser/context";
+import { page, userEvent } from "vite-plus/test/browser/context";
 import { render } from "vitest-browser-react";
+import type { TotpStatus } from "@/api/generated/model";
 import { appRouter } from "@/test/app-router";
-import { data, fakeServer } from "@/test/server";
+import { adminSession, data, fakeServer, type Server } from "@/test/server";
+
+const created = 201;
+const twoFactorOff: TotpStatus = { status: "off", backupCodesLeft: 0, backupCodesWaiting: false };
 
 // The tests of the setup form, which the app shows until the first
-// administrator exists.
+// administrator exists, and of the notice on the page after it
+// (SetupDoneNotice).
 
 // A browser's own password manager pairs the new-password fields it finds,
 // so only the administrator's password and its confirmation are those.
@@ -20,4 +25,56 @@ it("asks for the setup token as a code, apart from the new password", async () =
   await expect
     .element(page.getByLabelText("Password", { exact: true }))
     .toHaveAttribute("autocomplete", "new-password");
+});
+
+/**
+ * setUp opens the setup form on server and creates the administrator with
+ * it, as an operator does.
+ */
+async function setUp(server: Server): Promise<void> {
+  server.on("GET", "/api/v0/setup", () => data({ status: "open" }));
+  await render(<RouterProvider router={await appRouter("/setup", server)} />);
+  const password = "correct horse battery staple";
+  await userEvent.fill(page.getByLabelText("Setup token", { exact: true }), "a".repeat(32));
+  await userEvent.fill(page.getByLabelText("Email address"), "ana@example.com");
+  await userEvent.fill(page.getByLabelText("Password", { exact: true }), password);
+  await userEvent.fill(page.getByLabelText("Confirm password", { exact: true }), password);
+  await userEvent.click(page.getByRole("button", { name: "Create administrator" }));
+}
+
+// features/identity/README.md, "The first administrator": setup signs them
+// in, and the first page is their two-factor setup.
+it("asks to remove the setup token on the page after setup", async () => {
+  const server = fakeServer();
+  server.on("GET", "/api/v0/totp", () => data(twoFactorOff));
+  server.on("POST", "/api/v0/setup", () => {
+    server.session = { ...adminSession, totpRequired: true };
+    server.on("GET", "/api/v0/setup", () => data({ status: "done" }));
+    return data({ id: 1, email: "ana@example.com" }, created);
+  });
+
+  await setUp(server);
+
+  await expect.element(page.getByRole("heading", { name: /^Set up two/ })).toBeVisible();
+  await expect.element(page.getByText(/Remove AMPLOP_SETUP_TOKEN/)).toBeVisible();
+});
+
+it("asks to remove the setup token on sign-in when setup didn't sign them in", async () => {
+  const server = fakeServer();
+  server.on("POST", "/api/v0/setup", () => {
+    server.on("GET", "/api/v0/setup", () => data({ status: "done" }));
+    return data({ id: 1, email: "ana@example.com" }, created);
+  });
+
+  await setUp(server);
+
+  await expect.element(page.getByRole("button", { name: "Sign in" })).toBeVisible();
+  await expect.element(page.getByText(/Remove AMPLOP_SETUP_TOKEN/)).toBeVisible();
+});
+
+it("says nothing of setup on sign-in when setup was done before", async () => {
+  await render(<RouterProvider router={await appRouter("/sign-in", fakeServer())} />);
+
+  await expect.element(page.getByRole("button", { name: "Sign in" })).toBeVisible();
+  expect(page.getByText("amplop is set up.").elements()).toHaveLength(0);
 });

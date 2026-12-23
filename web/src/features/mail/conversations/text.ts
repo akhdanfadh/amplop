@@ -271,9 +271,9 @@ export const unknownSender = "Unknown sender";
  */
 export const listEnd = "That's everything amplop has copied. Older mail stays in Gmail.";
 
-// Read while a list's first page loads, and while it loads older ones.
-
-export const listLoading = "Loading conversations...";
+/**
+ * What a list says while it loads older conversations.
+ */
 export const listLoadingMore = "Loading older conversations...";
 
 /**

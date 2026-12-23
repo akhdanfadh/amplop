@@ -19,13 +19,7 @@ import {
 } from "@/components/ui/table";
 import { Address } from "@/components/address";
 import { columns, features } from "./columns";
-import {
-  actionWords,
-  listTitle,
-  changedMessage,
-  changeErrorMessage,
-  type MemberAction,
-} from "./text";
+import { actionWords, listTitle, changeErrorMessage, type MemberAction } from "./text";
 
 const unauthorized = 401;
 /**
@@ -60,8 +54,6 @@ export function MemberTable({
   // The change the dialog asks about, kept while it closes so its words stay.
   const [asked, setAsked] = useState<{ action: MemberAction; member: Member }>();
   const [open, setOpen] = useState(false);
-  // Read by screen readers once a change is saved; the row shows it to sight.
-  const [announcement, setAnnouncement] = useState("");
   const boxRef = useRef<HTMLDivElement>(null);
   const { scrollable, moreRight, moreBelow } = useScrollBox(boxRef);
   const writeOptions = {
@@ -104,16 +96,7 @@ export function MemberTable({
   // confirm sends the change the dialog asks about.
   function confirm(): void {
     if (!asked || write.isPending) return;
-    setAnnouncement("");
-    write.mutate(
-      { id: asked.member.id },
-      {
-        onSuccess: () => {
-          setOpen(false);
-          setAnnouncement(changedMessage(asked.action, asked.member.email));
-        },
-      },
-    );
+    write.mutate({ id: asked.member.id }, { onSuccess: () => setOpen(false) });
   }
 
   // showChanged puts the member from result into the cached list, so its
@@ -135,9 +118,6 @@ export function MemberTable({
 
   return (
     <>
-      <output aria-atomic="true" className="sr-only">
-        {announcement}
-      </output>
       {/* One scroll box both ways, so the header and the first column stick
           to it, not to a box around it (MDN, position: sticky). The frame
           around it holds the fade, which stays put while the box scrolls. */}

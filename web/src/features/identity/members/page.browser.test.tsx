@@ -122,7 +122,6 @@ async function reread(): Promise<void> {
 
 const button = (name: string) => page.getByRole("button", { name, exact: true });
 const dialog = () => page.getByRole("alertdialog");
-const announcement = () => page.getByRole("status").last();
 
 /**
  * fade returns the member list's fade on side, "right" or "below", if shown.
@@ -195,7 +194,6 @@ describe("Members", () => {
     await expect.element(dialog()).not.toBeInTheDocument();
     await expect.element(button("Reactivate jo@example.com")).toHaveFocus();
     await expect.element(page.getByText("Deactivated", { exact: true })).toBeVisible();
-    await expect.element(announcement()).toHaveTextContent("jo@example.com is deactivated.");
   });
 
   it("shows a failure in the dialog, where pressing again retries", async () => {

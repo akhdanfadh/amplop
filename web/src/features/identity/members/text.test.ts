@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import type { Member } from "@/api/generated/model";
 import { ApiError } from "@/api/transport";
-import { changedMessage, changeErrorMessage, formatDate, offeredAction } from "./text";
+import { changeErrorMessage, formatDate, offeredAction } from "./text";
 
 const httpStatus = { ok: 200, notFound: 404, conflict: 409, internalServerError: 500 };
 const email = "member@example.com";
@@ -42,11 +42,6 @@ describe("member rows", () => {
 });
 
 describe("member change messages", () => {
-  it("reports a confirmed change by the member's address", () => {
-    expect(changedMessage("deactivate", email)).toBe("member@example.com is deactivated.");
-    expect(changedMessage("reactivate", email)).toBe("member@example.com is reactivated.");
-  });
-
   it("keeps a received rejection's explanation and names the member", () => {
     const missing = new ApiError("http", {
       status: httpStatus.notFound,

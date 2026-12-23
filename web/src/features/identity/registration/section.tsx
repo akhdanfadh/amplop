@@ -45,8 +45,6 @@ export function RegistrationSection({
   // The change the dialog asks about, kept while it closes so its words stay.
   const [asked, setAsked] = useState<RegistrationAction>("open");
   const [open, setOpen] = useState(false);
-  // Read by screen readers once a change is saved; the status shows it.
-  const [announcement, setAnnouncement] = useState("");
   const save = useSaveRegistrationSettings({
     mutation: {
       // A read that started before the save could land after it and show the
@@ -80,16 +78,7 @@ export function RegistrationSection({
   // confirm saves the change the dialog asks about.
   function confirm(): void {
     if (save.isPending) return;
-    setAnnouncement("");
-    save.mutate(
-      { data: { open: asked === "open" } },
-      {
-        onSuccess: () => {
-          setOpen(false);
-          setAnnouncement(actionWords(asked).saved);
-        },
-      },
-    );
+    save.mutate({ data: { open: asked === "open" } }, { onSuccess: () => setOpen(false) });
   }
 
   return (
@@ -122,9 +111,6 @@ export function RegistrationSection({
           )}
         </div>
       )}
-      <output aria-atomic="true" className="sr-only">
-        {announcement}
-      </output>
       <ConfirmDialog
         isOpen={open}
         onOpenChange={setOpen}

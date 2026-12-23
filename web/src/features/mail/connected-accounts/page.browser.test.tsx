@@ -205,7 +205,7 @@ describe("Connected accounts", () => {
 
   it("keeps Check now turning until the list shows the check", async () => {
     const state = api([home]);
-    const { client } = await open(state.server);
+    await open(state.server);
     const release = holdReads(state.server);
 
     await userEvent.click(page.getByRole("button", { name: "Check now ana@home.example" }));
@@ -217,34 +217,7 @@ describe("Connected accounts", () => {
     await expect
       .element(page.getByRole("button", { name: "Check now ana@home.example" }))
       .toBeVisible();
-    // A screen reader hears the outcome, not only the button's name.
-    const said = page.getByRole("status").filter({ hasText: "ana@home.example: Up to date" });
-    await expect.element(said).toBeInTheDocument();
-    // Once: a full sync starting after it, whose count moves with every
-    // read, isn't said again.
-    state.accounts = state.accounts.map((a) => ({
-      ...a,
-      sync: { ...a.sync, status: "running" as const, messagesSoFar: 120 },
-    }));
-    await client.refetchQueries();
-    await expect.element(page.getByText(/120 messages so far/)).toBeInTheDocument();
-    await expect.element(said).toBeInTheDocument();
-    expect(said.element().textContent).not.toMatch(/Copying/);
     expect(sent(state.server.requests)).toContain("POST /api/v0/connected-accounts/2/sync");
-  });
-
-  it("says each check's own outcome when two follow each other", async () => {
-    await open(api([home]).server);
-    const said = page.getByRole("status").filter({ hasText: "ana@home.example:" });
-    const check = page.getByRole("button", { name: "Check now ana@home.example" });
-
-    await userEvent.click(check);
-    await expect.element(said).toBeInTheDocument();
-    const first = said.element().textContent;
-    // Within the first check's 30 s.
-    await userEvent.click(check);
-
-    await expect.poll(() => said.element().textContent).not.toBe(first);
   });
 
   it("says a check started moments ago in words when it is refused for that", async () => {
@@ -442,10 +415,42 @@ describe("Connected accounts", () => {
     await expect
       .element(page.getByRole("button", { name: "Check now ana@home.example" }))
       .toBeVisible();
-    // Nothing landed, so nothing is said.
-    expect(
-      page.getByRole("status").filter({ hasText: "ana@home.example:" }).elements(),
-    ).toHaveLength(0);
+    release();
+  });
+
+  it("says how much mail a first sync has copied so far", async () => {
+    const copying: ListedAccount = {
+      ...home,
+      sync: { ...home.sync, status: "running", lastSyncedAt: null, messagesSoFar: 120 },
+    };
+
+    await open(api([copying]).server);
+
+    await expect.element(page.getByText(/120 messages so far/)).toBeVisible();
+  });
+
+  it("waits the whole 30 seconds for a check that soon follows another", async () => {
+    const clock = fakeClock();
+    const { server } = api([home]);
+    await open(server);
+    const check = page.getByRole("button", { name: "Check now ana@home.example" });
+    await userEvent.click(check);
+    await expect.element(page.getByText(/13 Nov 2026/)).not.toBeInTheDocument();
+    await expect.element(check).toBeVisible();
+    const leftOfFirst = 10_000;
+    await clock.advance(syncNowRefresh - leftOfFirst);
+    // The list never shows the second check.
+    const release = holdReads(server);
+    await userEvent.click(check);
+    const checking = page.getByRole("button", { name: "Checking... ana@home.example" });
+    await expect.element(checking).toBeVisible();
+
+    // Past the first check's 30 seconds.
+    await clock.advance(leftOfFirst);
+
+    expect(checking.elements()).toHaveLength(1);
+    await clock.advance(syncNowRefresh - leftOfFirst);
+    await expect.element(check).toBeVisible();
     release();
   });
 
@@ -582,7 +587,9 @@ describe("the sync banner", () => {
     await expect.element(page.getByRole("heading", { level: 1, name: "Security" })).toBeVisible();
     const banner = page.getByText(/stopped getting new mail/);
 
-    const landmark = page.getByRole("region", { name: "Mail sync stopped" });
+    // In a live region, so a screen reader announces it (DESIGN.md
+    // "Banners").
+    const landmark = page.getByRole("status").getByRole("region", { name: "Mail sync stopped" });
     await expect.element(landmark).not.toBeInTheDocument();
 
     state.syncStopped = true;

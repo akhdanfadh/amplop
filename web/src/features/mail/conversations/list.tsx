@@ -49,7 +49,6 @@ import {
   emptyTitle,
   listEnd,
   listFailed,
-  listLoading,
   listLoadingMore,
   listName,
   newConversations,
@@ -359,7 +358,6 @@ export function ConversationList({
       >
         {refreshing ? refreshFailed(clock(conversations.utils.dataUpdatedAt)) : ""}
       </output>
-      <output className="sr-only">{waiting > 0 ? newConversations(waiting) : ""}</output>
       <div className="relative flex min-h-0 flex-1 flex-col">
         {waiting > 0 && (
           <div className="pointer-events-none absolute inset-x-0 top-2 z-10 flex justify-center">
@@ -444,12 +442,11 @@ export function ConversationList({
 /**
  * Placeholder stands for a list whose first page is loading: rows shaped
  * like real ones, shown only after 300 ms so a quick load shows nothing
- * (pending-delay); loading is what a screen reader hears meanwhile.
+ * (pending-delay).
  */
-export function Placeholder({ loading = listLoading }: { loading?: string }): ReactElement {
+export function Placeholder(): ReactElement {
   return (
     <div className="flex min-h-0 flex-1 pending-delay flex-col overflow-hidden">
-      <output className="sr-only">{loading}</output>
       {Array.from({ length: placeholderRows }, (_, index) => (
         <div key={index} aria-hidden="true" className="flex h-19 shrink-0 gap-3 border-b px-4 py-2">
           <Skeleton className="size-9 rounded-full" />

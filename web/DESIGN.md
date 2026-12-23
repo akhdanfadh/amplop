@@ -186,7 +186,7 @@ When a signed-out page's form gives way to a result, e.g. "Check your email", "T
   Each banner follows one fact from the server and none waits for another: what a step can't do yet, e.g. a verification link while nothing is saved, the server refuses and says why.
   A banner stays on every page until its step is done; on the page where it is done it keeps its sentence and drops its link, which would lead to itself.
   The setup banners sit in a "Setup reminders" landmark: they come before the heading a page focuses, so a screen reader finds them there.
-  For the same reason signed out, offline, and syncing stopped are each a landmark of their own ("Signed out", "Offline", "Mail sync stopped") while they show, as well as announced as they appear.
+  For the same reason signed out, offline, and syncing stopped are each a landmark of their own ("Signed out", "Offline", "Mail sync stopped") while they show, and announced when they appear on an open page.
   The system email step reflects the last test, not whether mail sent since arrives: the server records only tests.
   Ends when the server records failed sends and the step follows them.
   Signed-out pages show only offline.
@@ -253,3 +253,6 @@ A limit of one feature is in that feature's README.
   Reopened by a contrast or missing-name problem that reaches a member, or by a public claim of WCAG support.
 - Icon buttons are named only by their tooltips, which a touch screen never shows, as in Gmail's app, e.g. the reading pane's toolbar, Check for new mail, the theme choice, the picking bar, and the compose window's buttons.
   Reopened by a member on a touch screen who can't tell what a button does.
+- A screen reader hears no confirmation after some actions, e.g. a member deactivated, a registration setting saved or Check now finished, and not that new mail arrived or that a list is loading.
+  WCAG 4.1.3 (Status Messages) is not met for them.
+  Reopened by a member who uses a screen reader, or by a public claim of WCAG support.
