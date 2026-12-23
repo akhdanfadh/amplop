@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"amplop/internal/identity/identityjobs"
 	"amplop/internal/identity/systememail"
 	"amplop/internal/identity/systememail/smtp/smtptest"
 	"amplop/internal/infra/dbosutil/dbosutiltest"
@@ -121,10 +122,11 @@ func requireMemberID(t *testing.T, deployment *servertest.Deployment, want int64
 	require.Equal(t, want, memberID(t, deployment, servertest.MemberEmail), "the literal input names the member")
 }
 
-// A link the mail server refuses for now is sent again, and the one that
-// arrives works. The request still counts once for its client, and the log
-// holds neither the server's reply, which can quote the message, nor the
-// link.
+// A link the mail server refuses for now is sent again until it is taken,
+// the same link each time, so the request counts once for the account and
+// once for its client. Each refused try is logged with the request and the
+// member, and the log holds neither the server's reply, which can quote the
+// message, nor the link.
 func TestPasswordResetLinkRetried(t *testing.T) {
 	t.Parallel()
 
@@ -144,11 +146,20 @@ func TestPasswordResetLinkRetried(t *testing.T) {
 	askResetLink(t, deployment, api, servertest.MemberEmail)
 	deployment.WaitForJobs(t)
 
-	// Then the third try sends it, and it completes a reset.
+	// Then the third try sends the one link, each refused try has its line,
+	// and the link completes a reset.
 	secrets := mailServer.secrets(t)
 	require.Len(t, secrets, 3)
-	assert.Equal(t, dbos.WorkflowStatusSuccess, runStatus(t, deployment, resetLinkWorkflow).Status)
+	assert.Equal(t, []string{secrets[0], secrets[0], secrets[0]}, secrets, "a retry mailed another link")
+	assert.Len(t, resetLinkRows(t, deployment), 1)
+	assert.Equal(t, 1, accountLinkCount(t, deployment))
 	assert.Equal(t, 1, clientRequestCount(t, deployment))
+	assert.Equal(t, dbos.WorkflowStatusSuccess, runStatus(t, deployment, resetLinkWorkflow).Status)
+	refused := logLines(deployment.Logs(), `msg="password reset link not sent; trying again later"`)
+	require.Len(t, refused, 2)
+	for _, line := range refused {
+		assert.Contains(t, line, requestIDs(t, deployment))
+	}
 	assert.Contains(t, deployment.Logs(), `level=INFO msg="password reset link" `+requestIDs(t, deployment)+` outcome=sent`)
 	assert.NotContains(t, deployment.Logs(), "try again later")
 	for _, secret := range secrets {
@@ -235,33 +246,44 @@ func TestPasswordResetLinkOutcomes(t *testing.T) {
 	}
 }
 
-// A link job whose every try fails ends in error, and the log names the
-// request and the member.
+// A link whose every send goes unanswered is tried as often as the job's
+// retries say, each time with the one link, which counts once. The job then
+// ends in error, and the log names the request, the member and where the
+// send failed.
 func TestPasswordResetLinkGivesUp(t *testing.T) {
 	t.Parallel()
 
-	// Given a database that refuses every reset link.
+	// Given a mail server that reads each message to its end and hangs up
+	// without an answer.
 	deployment := servertest.NewDeployment(t, servertest.Options{})
 	api := deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.All})
-	_, err := deployment.DB.Exec(t.Context(), `CREATE FUNCTION refuse_write() RETURNS trigger LANGUAGE plpgsql AS
-		$$ BEGIN RAISE EXCEPTION 'write refused'; END $$;
-		CREATE TRIGGER refuse_write BEFORE INSERT ON password_reset_links FOR EACH ROW EXECUTE FUNCTION refuse_write()`)
-	require.NoError(t, err)
+	mailServer := &linkServer{reply: func(int) string { return "" }}
+	useLinkServer(t, deployment, api, mailServer)
 
 	// When the member asks for a link.
 	askResetLink(t, deployment, api, servertest.MemberEmail)
 	deployment.WaitForJobs(t, resetLinkWorkflow)
 
-	// Then the run ended in error once its retries ran out.
+	// Then every try mailed the one link, and the run ended in error, its
+	// send unconfirmed, since the message may still arrive.
+	secrets := mailServer.secrets(t)
+	require.NotEmpty(t, secrets)
+	assert.Len(t, secrets, identityjobs.DefaultWaits().LinkRetries.Attempts+1)
+	for _, secret := range secrets[1:] {
+		assert.Equal(t, secrets[0], secret, "a retry mailed another link")
+	}
+	assert.Len(t, resetLinkRows(t, deployment), 1)
+	assert.Equal(t, 1, accountLinkCount(t, deployment))
 	run := runStatus(t, deployment, resetLinkWorkflow)
 	require.Equal(t, dbos.WorkflowStatusError, run.Status)
 	steps, err := dbos.GetWorkflowSteps(deployment.Jobs(t), run.ID)
 	require.NoError(t, err)
 	require.Len(t, steps, 1)
-	require.ErrorIs(t, steps[0].Error, dbos.ErrMaxStepRetriesExceeded)
+	require.EqualError(t, steps[0].Error, "password reset link not sent: failed at connect, unconfirmed")
 	failures := logLines(deployment.Logs(), `level=WARN msg="password reset link failed"`)
 	require.Len(t, failures, 1)
 	assert.Contains(t, failures[0], requestIDs(t, deployment))
+	assert.Contains(t, failures[0], "failed at connect, unconfirmed")
 }
 
 // A worker stopped during a send leaves the job to the next worker, which

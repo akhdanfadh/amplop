@@ -21,10 +21,12 @@ sequenceDiagram
     Service->>Store: RecordPasswordResetRequest
     Note over Store: one transaction: the client's limit, the attempt and the saved link job
     API-->>Visitor: requested, the same for every email
-    Worker->>Service: SendLink
+    Worker->>Service: LinkTry
     Service->>Store: CreatePasswordResetLink
     Note over Store: one transaction: the account's lock and limits, the link and its count
-    Service->>Mail: Send the link
+    loop each try, the same link
+        Service->>Mail: Send the link
+    end
     Visitor->>API: the link's secret, the email and a new password
     API->>Service: Complete
     Service->>Store: ReadPasswordReset
@@ -44,9 +46,13 @@ sequenceDiagram
 
 ## Decisions
 
-Each try of the link job saves a link of its own, and each counts toward the account's limits.
-A retry cannot mail the earlier try's link: its secret would have to be a saved step result, and DBOS's tables would then hold a live link.
-The rejected choice was to leave a retry's link out of the count: a send that was not confirmed may still have arrived, so the inbox could get more links than the limits allow.
+One request saves one link and counts once toward the account's limits, however many tries its send takes.
+Two cases save and count a second one: a worker that stops before the job has recorded its send, and a save that committed while its answer was lost.
+A send that was not confirmed may still have arrived, so a failed one keeps its link and its count.
+The rejected choices:
+
+- A new link for each try: one request in a mail server's outage used up the account's links for the hour, and a send that had arrived unconfirmed was followed by a second working link.
+- The secret as a saved step result, so that DBOS could retry the send alone: DBOS's tables would hold a live link.
 
 An email without an account is neither kept nor logged: the attempt's row holds the client, and the account once it got a link, and the job's input and log lines hold IDs.
 A saved link's row holds its account's own address, until the link is deleted.

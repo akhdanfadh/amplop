@@ -2130,6 +2130,18 @@ resumes at the first step without one. The rules every job follows:
   a row it already added. Where it cannot be, e.g. an email, decide
   whether a repeat is acceptable, as the recovery notice accepts a second
   copy, and record why in a comment on the step.
+- A step that makes its own tries calls `dbosutil.Retry` inside one step
+  and sets no retries of DBOS's: the loop waits as the job's `Retries`
+  says and logs each failed try in the job's own words with the IDs its
+  logger carries, where DBOS's own retry line names no request. A new
+  job's retried step does so, also one that sorts its own errors, as the
+  reset link job's does: `Retry`'s doc comment says how a try ends the
+  tries. The reset link job calls `Retry`; the sync's steps that
+  `syncStep` runs still have a loop of their own, and every other retried
+  step still sets DBOS's retries with `Retries.Options`
+  ([#175](https://github.com/akhdanfadh/amplop/issues/175) for mail's,
+  [#39](https://github.com/akhdanfadh/amplop/issues/39) for the two
+  notices').
 - Steps call plain feature methods. The area's jobs package is handed the
   feature's `*Service`, or a small interface it declares for what it
   calls, by the area's own package: `mailjobs.Register` as an argument,
@@ -2153,7 +2165,12 @@ resumes at the first step without one. The rules every job follows:
   will not change, e.g. when the recovery happened; let its steps read
   the rest. A step's output holds what later steps need to resume, e.g.
   the recovery notice's list of administrator IDs, and never a secret or
-  personal data a later step can read itself.
+  personal data a later step can read itself. A step that must keep
+  between its tries something that may not be saved, e.g. a link's
+  secret, runs those tries around a function a feature method returns, as
+  `runPasswordResetLink` does with `passwordreset.Service.LinkTry`. What
+  the function keeps lives only in the worker's memory, so its first call
+  must be able to start over after a worker stops.
 
 To add work to the [scheduled cleanup](#scheduled-cleanup), e.g. expired
 rows of a new table, as password reset's links and attempts were added:
@@ -2193,8 +2210,6 @@ For a job that runs once per request, follow the recovery notice
    the IDs a later step works through. The jobs package turns what a
    step returns into a value DBOS can save as JSON, e.g. member IDs into
    plain numbers.
-   Return an error only for a failure worth retrying; end the job with an
-   outcome value for one that is not.
 2. The area's jobs package: an input struct holding IDs and no personal
    data, the workflow registered under a fixed name with each step's
    retry policy, then `Worker.Listen` with the queue its runs use, and a

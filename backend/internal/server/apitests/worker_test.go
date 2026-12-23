@@ -2,7 +2,6 @@ package apitests
 
 import (
 	"bytes"
-	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -15,7 +14,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"amplop/internal/identity/identityjobs"
 	"amplop/internal/infra/dbosutil"
 	"amplop/internal/infra/postgres/postgrestest"
 	"amplop/internal/server"
@@ -315,24 +313,6 @@ func attempts(t *testing.T, deployment *servertest.Deployment) int64 {
 	var n int64
 	require.NoError(t, deployment.DB.QueryRow(t.Context(), "SELECT count(*) FROM password_reset_attempts").Scan(&n))
 	return n
-}
-
-// A copy's jobs wait and retry as the kit's jobs say, in milliseconds: a
-// reset link whose mail server does not answer, as the template's does
-// not, is retried until the account's link limit stops it, within the
-// wait for jobs.
-func TestWorkerJobs(t *testing.T) {
-	t.Parallel()
-	deployment := servertest.NewDeployment(t, servertest.Options{})
-	api := deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.All})
-	askResetLink(t, deployment, api, servertest.MemberEmail)
-
-	deployment.WaitForJobs(t)
-
-	assert.Equal(t, dbos.WorkflowStatusSuccess, runStatus(t, deployment, resetLinkWorkflow).Status)
-	// The kit keeps amplop's number of attempts; DBOS logs each retry.
-	last := identityjobs.DefaultWaits().LinkRetries.Attempts
-	assert.Contains(t, deployment.Logs(), fmt.Sprintf(`step_name="send link" retry=%d`, last))
 }
 
 // A worker saves each schedule, by its name and cron, read in UTC, and

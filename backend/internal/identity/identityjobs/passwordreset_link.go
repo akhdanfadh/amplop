@@ -42,30 +42,33 @@ func registerPasswordResetLink(w *dbosutil.Worker, service *passwordreset.Servic
 }
 
 // runPasswordResetLink sends the link input's request asked for, if its
-// account may reset, retrying as retries says, logs the outcome to logger by
-// attempt and user ID, adding no address itself, and returns it, or the
-// send's error once its retries run out.
+// account may reset, retrying as retries says, and logs to logger, by attempt
+// and user ID and adding no address itself, each failed try that another
+// follows and the outcome. It returns the outcome, or the last try's error
+// once the tries are used up.
 func runPasswordResetLink(ctx dbos.Context, service *passwordreset.Service, input PasswordResetLinkInput, retries dbosutil.Retries, logger *slog.Logger) (passwordreset.Outcome, error) {
-	// One step saves the link and sends it: the secret it makes may not be
-	// recorded for a later step. It is not repeat-safe: one that succeeded
-	// just before a crash runs again, as does an unconfirmed one, which is
-	// retried on purpose; a second working link costs less than none.
+	logger = logger.With("attempt_id", input.AttemptID, "user_id", input.UserID)
+	// One step makes every try, and DBOS retries nothing:
+	// [passwordreset.Service.LinkTry] keeps the link from one try to the
+	// next. The step is not repeat-safe across a worker stop: the next worker
+	// saves and mails a new link; a second working link costs less than none.
 	outcome, err := dbos.RunAsStep(ctx, func(stepCtx context.Context) (passwordreset.Outcome, error) {
-		return service.SendLink(stepCtx, input.AttemptID, memberid.From(input.UserID))
-	}, append(retries.Options(), dbos.WithStepName(sendResetLinkStep))...)
+		try := service.LinkTry(input.AttemptID, memberid.From(input.UserID))
+		return dbosutil.Retry(stepCtx, retries, logger, "password reset link not sent; trying again later", try)
+	}, dbos.WithStepName(sendResetLinkStep))
 	if ctx.Err() != nil {
 		// The worker is stopping; the next one resumes at this step.
 		return "", ctx.Err()
 	}
 	if err != nil {
-		logger.WarnContext(ctx, "password reset link failed", "attempt_id", input.AttemptID, "user_id", input.UserID, "err", err)
+		logger.WarnContext(ctx, "password reset link failed", "err", err)
 		return "", err
 	}
 	level := slog.LevelInfo
 	if outcome.Failed() {
 		level = slog.LevelWarn
 	}
-	logger.Log(ctx, level, "password reset link", "attempt_id", input.AttemptID, "user_id", input.UserID, "outcome", outcome)
+	logger.Log(ctx, level, "password reset link", "outcome", outcome)
 	return outcome, nil
 }
 
