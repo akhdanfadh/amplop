@@ -117,7 +117,8 @@ func TestPasswordChangedNoticeRetried(t *testing.T) {
 }
 
 // A notice whose every send fails ends its job in error once its retries
-// run out, and the log names the member and where the send failed. The mail
+// run out, readable in DBOS's tables, and the log names the member and where
+// the send failed, with no line of a library's beside amplop's own. The mail
 // server's reply, which can quote the message, is in system email's own
 // line, and in neither the job's line nor its saved error.
 func TestPasswordChangedNoticeGivesUp(t *testing.T) {
@@ -130,26 +131,64 @@ func TestPasswordChangedNoticeGivesUp(t *testing.T) {
 	refusing := &noticeServer{refuse: func(string, int) bool { return true }}
 
 	// When the member completes a reset.
-	resetBeforeNotice(t, deployment, api, refusing)
+	before := resetBeforeNotice(t, deployment, api, refusing)
 	deployment.WaitForJobs(t, changedNoticeWorkflow)
+	logs := deployment.Logs()[before:]
 
 	// Then the run ended in error after its retries, saying where the send
 	// failed.
 	assert.Len(t, refusing.events(), identityjobs.DefaultWaits().NoticeRetries.Attempts+1)
-	run := runStatus(t, deployment, changedNoticeWorkflow)
-	require.Equal(t, dbos.WorkflowStatusError, run.Status)
+	run := failedRun(t, deployment, changedNoticeWorkflow)
 	steps, err := dbos.GetWorkflowSteps(deployment.Jobs(t), run.ID)
 	require.NoError(t, err)
 	require.Len(t, steps, 1)
 	require.EqualError(t, steps[0].Error, "password changed notice not sent: failed at recipient")
-	failures := logLines(deployment.Logs(), `level=WARN msg="password changed notice failed"`)
+	assertPortableErrors(t, steps[0].Error, run.Error)
+	failures := logLines(logs, `level=WARN msg="password changed notice failed"`)
 	require.Len(t, failures, 1)
 	assert.Contains(t, failures[0], fmt.Sprintf("user_id=%d", memberID(t, deployment, servertest.MemberEmail)))
 	assert.Contains(t, failures[0], "failed at recipient")
 	assert.NotContains(t, failures[0], "try again later")
-	sends := logLines(deployment.Logs(), `msg="system email send failed" purpose="password changed notice"`)
+	sends := logLines(logs, `msg="system email send failed" purpose="password changed notice"`)
 	require.NotEmpty(t, sends)
 	assert.Contains(t, sends[0], "try again later")
+	assertOwnProblemLines(t, logs, "system email send failed", "password changed notice not sent; trying again later", "password changed notice failed")
+}
+
+// A try that cannot read the account or the email settings is a failed one,
+// so a notice whose every try fails so ends its job in error, not in an
+// outcome.
+func TestPasswordChangedNoticeUnreadable(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct{ name, table, err string }{
+		{"account", "users", "read password changed notice"},
+		{"email settings", "system_email", "read system email"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+
+			// Given a completed reset whose notice no worker has taken, and a
+			// table the notice reads gone since.
+			deployment := servertest.NewDeployment(t, servertest.Options{})
+			api := deployment.StartCopy(t, servertest.CopyOptions{})
+			worker := deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.Worker})
+			secret := sendResetLink(t, deployment, api, useMailServer(t, api, deployment.Admin(t)))
+			worker.Stop(t)
+			status, body := sendRequest(t, deployment.Client, resetCompletion(t, api, secret, servertest.MemberEmail, chosenPassword))
+			require.Equal(t, http.StatusOK, status, "body: %s", body)
+			_, err := deployment.DB.Exec(t.Context(), "ALTER TABLE "+c.table+" RENAME TO gone")
+			require.NoError(t, err)
+
+			// When a worker runs the job.
+			deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.Worker})
+			deployment.WaitForJobs(t, changedNoticeWorkflow)
+
+			// Then the run ended in storage's error, after every try.
+			require.ErrorContains(t, failedRun(t, deployment, changedNoticeWorkflow).Error, c.err)
+			assert.Len(t, logLines(deployment.Logs(), `msg="password changed notice not sent; trying again later"`),
+				identityjobs.DefaultWaits().NoticeRetries.Attempts)
+		})
+	}
 }
 
 // A worker stopped during a send leaves the notice to the next worker,
@@ -217,6 +256,7 @@ func TestPasswordChangedNoticeOlderBuild(t *testing.T) {
 			Queue:    "amplop.email",
 			Workflow: "amplop.password-changed-notice",
 			Input:    map[string]any{"UserID": 2, "ChangedAt": "2026-01-02T15:04:05.123456Z"},
+			Portable: true,
 		})
 
 		// When this build's worker starts.
@@ -256,6 +296,7 @@ func TestPasswordChangedNoticeOlderBuild(t *testing.T) {
 				Input:    map[string]any{"UserID": 2, "ChangedAt": "2026-01-02T15:04:05.123456Z"},
 				Worker:   "worker",
 				Steps:    []dbosutiltest.OlderStep{{Name: "send notice", Result: c.result}},
+				Portable: true,
 			})
 
 			// When this build's worker starts.

@@ -77,12 +77,12 @@ func runPasswordChangedNotice(ctx dbos.Context, service *passwordreset.Service, 
 
 // EnqueuePasswordChangedNotice saves, in tx, the password changed notice
 // workflow for the user with userID and the change at changedAt on the
-// email queue, so it commits or rolls back with tx. Cancelling ctx stops
-// its statements. It returns DBOS's error, after which tx is aborted and
-// must roll back.
+// email queue, saved as portable JSON, so it commits or rolls back with tx.
+// Cancelling ctx stops its statements. It returns DBOS's error, after which
+// tx is aborted and must roll back.
 func (c *Client) EnqueuePasswordChangedNotice(ctx context.Context, tx pgx.Tx, userID memberid.ID, changedAt time.Time) error {
 	input := PasswordChangedNoticeInput{UserID: userID.Int64(), ChangedAt: changedAt}
 	_, err := dbos.Enqueue[passwordreset.Outcome](c.client.DBOS(), emailQueue, passwordChangedNoticeWorkflow, input,
-		dbosutil.InTx(ctx, tx)...)
+		portableInTx(ctx, tx)...)
 	return err
 }

@@ -7,10 +7,12 @@
 package identityjobs
 
 import (
+	"context"
 	"fmt"
 	"log/slog"
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
+	"github.com/jackc/pgx/v5"
 
 	"amplop/internal/identity/emailverification"
 	"amplop/internal/identity/passwordreset"
@@ -68,4 +70,18 @@ func Register(w *dbosutil.Worker, services Services, waits Waits, logger *slog.L
 		return err
 	}
 	return registerPasswordChangedNotice(w, services.PasswordReset, waits.NoticeRetries, logger)
+}
+
+// portableInTx returns the options of an enqueue in tx whose run DBOS saves
+// as portable JSON: a failed run's error is then readable in DBOS's tables,
+// and DBOS logs no warning about the error's type.
+//
+// NOTE: DBOS's texts disagree on whether a step's row takes the format too:
+// the doc comment of [dbos.WithPortableWorkflow] says it does, and
+// https://docs.dbos.dev/explanations/portable-workflows says it does not.
+// DBOS v1.10.0 saves it so. If a later DBOS follows that page, a failed
+// step logs DBOS's warning again, and TestPasswordResetLinkGivesUp and
+// TestPasswordChangedNoticeGivesUp fail.
+func portableInTx(ctx context.Context, tx pgx.Tx) []dbos.EnqueueOption {
+	return append(dbosutil.InTx(ctx, tx), dbos.WithEnqueuePortableWorkflow())
 }

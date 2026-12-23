@@ -581,14 +581,18 @@ steps:
 
 ```sql
 SELECT function_id, function_name,
-       convert_from(decode(output, 'base64'), 'UTF8') AS output, error
+       CASE WHEN serialization = 'portable_json' THEN output
+            ELSE convert_from(decode(output, 'base64'), 'UTF8') END AS output, error
 FROM dbos.operation_outputs
 WHERE workflow_uuid = '<workflow_uuid>'
 ORDER BY function_id;
 ```
 
-DBOS stores outputs as base64 of their JSON, hence the decode, e.g.
-`{"Deleted":1000,"More":true}` for a cleanup step.
+DBOS stores an output as base64 of its JSON, hence the decode, e.g.
+`{"Deleted":1000,"More":true}` for a cleanup step. Password reset's two
+jobs are saved as plain JSON (`serialization` is `portable_json`), so a
+failed step's `error` reads as JSON with the reason in `message`; another
+job's `error` is its text, or base64 when the error is DBOS's own.
 
 ## Container image
 
@@ -2232,10 +2236,11 @@ For a job that runs once per request, follow the recovery notice
    package's `Jobs` interface with the transaction, which the jobs
    package's `Client` implements with `dbos.Enqueue` and the options
    `dbosutil.InTx` returns, as `UpdateRecovery` and
-   `EnqueueRecoveryNotice` do. `InTx` makes cancelling the caller stop
-   the enqueue; DBOS alone would not. The feature never sees the
-   transaction or DBOS. A test makes the change fail at commit and checks
-   that no workflow was saved.
+   `EnqueueRecoveryNotice` do. Password reset's jobs enqueue with
+   `portableInTx`, whose comment says what it adds and why. `InTx` makes
+   cancelling the caller stop the enqueue; DBOS alone would not. The
+   feature never sees the transaction or DBOS. A test makes the change
+   fail at commit and checks that no workflow was saved.
 
    A feature's job adds its method to the area's `Jobs`, as
    `EnqueueRecoveryNotice` is in `identitystore.Jobs`. Its store tests

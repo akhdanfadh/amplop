@@ -113,21 +113,28 @@ func resetEvents(t *testing.T, deployment *servertest.Deployment) []resetEvent {
 	return events
 }
 
-// savedInputs returns the saved input of each run of workflow, as JSON with
-// its fields in alphabetical order, as [jsonText] writes a map.
+// savedInputs returns the saved input of each run of workflow, as DBOS's
+// listing returns it, written as JSON.
 func savedInputs(t *testing.T, deployment *servertest.Deployment, workflow string) []string {
 	t.Helper()
 	runs, err := dbos.ListWorkflows(deployment.Jobs(t), dbos.WithFilterName(workflow), dbos.WithFilterLoadInput(true))
 	require.NoError(t, err)
 	inputs := make([]string, len(runs))
 	for i, run := range runs {
-		text, ok := run.Input.(string)
-		require.True(t, ok, "the input is a %T", run.Input)
-		var input map[string]any
-		require.NoError(t, json.Unmarshal([]byte(text), &input))
-		inputs[i] = jsonText(t, input)
+		inputs[i] = jsonText(t, run.Input)
 	}
 	return inputs
+}
+
+// portableInput returns what [savedInputs] returns for a run saved as
+// portable JSON whose one argument has fields.
+func portableInput(t *testing.T, fields map[string]any) string {
+	t.Helper()
+	// The listing decodes the envelope into a map, whose keys jsonText sorts.
+	var envelope map[string]any
+	args := dbos.PortableWorkflowArgs{PositionalArgs: []any{fields}, NamedArgs: map[string]any{}}
+	require.NoError(t, json.Unmarshal([]byte(jsonText(t, args)), &envelope))
+	return jsonText(t, envelope)
 }
 
 // jsonText returns value as JSON.
@@ -250,7 +257,7 @@ func TestPasswordResetRequest(t *testing.T) {
 		require.Len(t, ids, 4)
 		var want []string
 		for i, user := range []int64{member, 0, admin, deactivated} {
-			want = append(want, jsonText(t, map[string]int64{"AttemptID": ids[i], "UserID": user}))
+			want = append(want, portableInput(t, map[string]any{"AttemptID": ids[i], "UserID": user}))
 		}
 		assert.ElementsMatch(t, want, savedInputs(t, deployment, resetLinkWorkflow))
 	})
@@ -459,7 +466,7 @@ func TestPasswordResetCompletion(t *testing.T) {
 		require.Len(t, messages, 3)
 		assert.Equal(t, servertest.MemberEmail, messages[2].To)
 		assert.Equal(t, "Your amplop password was changed", messageSubject(t, messages[2]))
-		assert.Equal(t, []string{jsonText(t, map[string]any{"UserID": member, "ChangedAt": at})}, savedInputs(t, deployment, changedNoticeWorkflow))
+		assert.Equal(t, []string{portableInput(t, map[string]any{"UserID": member, "ChangedAt": at})}, savedInputs(t, deployment, changedNoticeWorkflow))
 	})
 
 	t.Run("email in another spelling", func(t *testing.T) {

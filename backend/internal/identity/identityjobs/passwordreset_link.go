@@ -74,12 +74,12 @@ func runPasswordResetLink(ctx dbos.Context, service *passwordreset.Service, inpu
 
 // EnqueuePasswordResetLink saves, in tx, the reset link workflow for the
 // request with attemptID and the account with userID, the zero ID for none,
-// on the email queue, so it commits or rolls back with tx. Cancelling ctx
-// stops its statements. It returns DBOS's error, after which tx is aborted
-// and must roll back.
+// on the email queue, saved as portable JSON, so it commits or rolls back
+// with tx. Cancelling ctx stops its statements. It returns DBOS's error,
+// after which tx is aborted and must roll back.
 func (c *Client) EnqueuePasswordResetLink(ctx context.Context, tx pgx.Tx, attemptID int64, userID memberid.ID) error {
 	input := PasswordResetLinkInput{AttemptID: attemptID, UserID: userID.Int64()}
 	_, err := dbos.Enqueue[passwordreset.Outcome](c.client.DBOS(), emailQueue, passwordResetLinkWorkflow, input,
-		dbosutil.InTx(ctx, tx)...)
+		portableInTx(ctx, tx)...)
 	return err
 }

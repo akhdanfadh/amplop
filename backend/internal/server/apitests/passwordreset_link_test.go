@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/textproto"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -113,6 +114,46 @@ func logLines(logs, substr string) []string {
 		}
 	}
 	return lines
+}
+
+// failedRun returns the only run of workflow, which must have ended in
+// error, with its error.
+func failedRun(t *testing.T, deployment *servertest.Deployment, workflow string) dbos.WorkflowStatus {
+	t.Helper()
+	runs, err := dbos.ListWorkflows(deployment.Jobs(t), dbos.WithFilterName(workflow), dbos.WithFilterLoadOutput(true))
+	require.NoError(t, err)
+	require.Len(t, runs, 1)
+	require.Equal(t, dbos.WorkflowStatusError, runs[0].Status)
+	return runs[0]
+}
+
+// assertOwnProblemLines asserts that every line of logs at warning or error
+// has one of msgs, which are amplop's own, so a line a library adds beside
+// them, e.g. DBOS's warning about an error's type, fails the test.
+func assertOwnProblemLines(t *testing.T, logs string, msgs ...string) {
+	t.Helper()
+	var others []string
+	for line := range strings.Lines(logs) {
+		if !strings.Contains(line, "level=WARN") && !strings.Contains(line, "level=ERROR") {
+			continue
+		}
+		if !slices.ContainsFunc(msgs, func(msg string) bool { return strings.Contains(line, `msg="`+msg+`"`) }) {
+			others = append(others, strings.TrimSuffix(line, "\n"))
+		}
+	}
+	assert.Empty(t, others, "a warning or error that is not amplop's own")
+}
+
+// assertPortableErrors asserts that each of errs, read from a run saved as
+// portable JSON, is DBOS's error type for one, which DBOS's docs promise
+// (https://docs.dbos.dev/explanations/portable-workflows, "Reading Portable
+// Errors").
+func assertPortableErrors(t *testing.T, errs ...error) {
+	t.Helper()
+	for _, err := range errs {
+		var portable *dbos.PortableWorkflowError
+		assert.ErrorAs(t, err, &portable)
+	}
 }
 
 // requireMemberID requires that the member's ID is want, which a test's
@@ -248,8 +289,9 @@ func TestPasswordResetLinkOutcomes(t *testing.T) {
 
 // A link whose every send goes unanswered is tried as often as the job's
 // retries say, each time with the one link, which counts once. The job then
-// ends in error, and the log names the request, the member and where the
-// send failed.
+// ends in error, readable in DBOS's tables, and the log names the request,
+// the member and where the send failed, with no line of a library's beside
+// amplop's own.
 func TestPasswordResetLinkGivesUp(t *testing.T) {
 	t.Parallel()
 
@@ -259,10 +301,12 @@ func TestPasswordResetLinkGivesUp(t *testing.T) {
 	api := deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.All})
 	mailServer := &linkServer{reply: func(int) string { return "" }}
 	useLinkServer(t, deployment, api, mailServer)
+	before := len(deployment.Logs())
 
 	// When the member asks for a link.
 	askResetLink(t, deployment, api, servertest.MemberEmail)
 	deployment.WaitForJobs(t, resetLinkWorkflow)
+	logs := deployment.Logs()[before:]
 
 	// Then every try mailed the one link, and the run ended in error, its
 	// send unconfirmed, since the message may still arrive.
@@ -274,16 +318,17 @@ func TestPasswordResetLinkGivesUp(t *testing.T) {
 	}
 	assert.Len(t, resetLinkRows(t, deployment), 1)
 	assert.Equal(t, 1, accountLinkCount(t, deployment))
-	run := runStatus(t, deployment, resetLinkWorkflow)
-	require.Equal(t, dbos.WorkflowStatusError, run.Status)
+	run := failedRun(t, deployment, resetLinkWorkflow)
 	steps, err := dbos.GetWorkflowSteps(deployment.Jobs(t), run.ID)
 	require.NoError(t, err)
 	require.Len(t, steps, 1)
 	require.EqualError(t, steps[0].Error, "password reset link not sent: failed at connect, unconfirmed")
-	failures := logLines(deployment.Logs(), `level=WARN msg="password reset link failed"`)
+	assertPortableErrors(t, steps[0].Error, run.Error)
+	failures := logLines(logs, `level=WARN msg="password reset link failed"`)
 	require.Len(t, failures, 1)
 	assert.Contains(t, failures[0], requestIDs(t, deployment))
 	assert.Contains(t, failures[0], "failed at connect, unconfirmed")
+	assertOwnProblemLines(t, logs, "system email send failed", "password reset link not sent; trying again later", "password reset link failed")
 }
 
 // A worker stopped during a send leaves the job to the next worker, which
@@ -363,6 +408,7 @@ func TestPasswordResetLinkOlderBuild(t *testing.T) {
 			Queue:    "amplop.email",
 			Workflow: "amplop.password-reset-link",
 			Input:    map[string]any{"AttemptID": attempt, "UserID": 2},
+			Portable: true,
 		})
 
 		// When this build's worker starts.
@@ -414,6 +460,7 @@ func TestPasswordResetLinkOlderBuild(t *testing.T) {
 				Input:    map[string]any{"AttemptID": 41, "UserID": 2},
 				Worker:   "worker",
 				Steps:    []dbosutiltest.OlderStep{{Name: "send link", Result: c.result}},
+				Portable: true,
 			})
 
 			// When this build's worker starts.
