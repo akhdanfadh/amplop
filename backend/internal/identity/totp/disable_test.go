@@ -10,7 +10,10 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/identity/account"
+	"amplop/internal/identity/util/passwordhash"
 	"amplop/internal/util/encryption"
+	"amplop/internal/util/memberid"
+	"amplop/internal/util/sensitive"
 )
 
 type disableStorage struct {
@@ -21,9 +24,9 @@ type disableStorage struct {
 	userID, attemptID int64
 }
 
-func (f *disableStorage) DisableTOTP(_ context.Context, userID, attemptID int64, check func(DisableState) error) error {
+func (f *disableStorage) DisableTOTP(_ context.Context, userID memberid.ID, attemptID int64, check func(DisableState) error) error {
 	f.calls++
-	f.userID, f.attemptID = userID, attemptID
+	f.userID, f.attemptID = userID.Int64(), attemptID
 	if err := check(f.state); err != nil {
 		return err
 	}
@@ -51,11 +54,11 @@ func TestDisableProof(t *testing.T) {
 			code := "287082"
 			if kind == "backup" {
 				code = "abcde-fghjk"
-				store.state.BackupHashes = []string{hashPassword(t, "ZZZZZZZZZZ"), hashPassword(t, "ABCDEFGHJK")}
+				store.state.BackupHashes = []passwordhash.Hash{hashPassword(t, "ZZZZZZZZZZ"), hashPassword(t, "ABCDEFGHJK")}
 				opener.err = errors.New("old encryption key unavailable")
 			}
 
-			err := service.Disable(t.Context(), 42, code)
+			err := service.Disable(t.Context(), memberid.From(42), sensitive.NewText(code))
 
 			require.NoError(t, err)
 			assert.True(t, store.disabled)
@@ -93,7 +96,7 @@ func TestDisableRejected(t *testing.T) {
 			service, store, _, attempts := disableFixture()
 			c.edit(store)
 
-			err := service.Disable(t.Context(), 42, c.code)
+			err := service.Disable(t.Context(), memberid.From(42), sensitive.NewText(c.code))
 
 			require.ErrorIs(t, err, c.want)
 			assert.False(t, store.disabled)
@@ -123,12 +126,12 @@ func TestDisableErrors(t *testing.T) {
 			case "commit":
 				store.commitErr = lost
 			case "stored backup":
-				store.state.BackupHashes = []string{"malformed PHC hash"}
+				store.state.BackupHashes = []passwordhash.Hash{passwordhash.From("malformed PHC hash")}
 				code = "ABCDE-FGHJK"
 				want = errBackupHash
 			}
 
-			err := service.Disable(t.Context(), 42, code)
+			err := service.Disable(t.Context(), memberid.From(42), sensitive.NewText(code))
 
 			require.ErrorIs(t, err, want)
 			assert.False(t, store.disabled)
@@ -150,11 +153,11 @@ func TestDisableErrors(t *testing.T) {
 // guess, so it releases its attempt.
 func TestDisableBackupEnded(t *testing.T) {
 	service, store, _, attempts := disableFixture()
-	store.state.BackupHashes = []string{hashPassword(t, "ZZZZZZZZZZ")}
+	store.state.BackupHashes = []passwordhash.Hash{hashPassword(t, "ZZZZZZZZZZ")}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
-	err := service.Disable(ctx, 42, "abcde-fghjk")
+	err := service.Disable(ctx, memberid.From(42), sensitive.NewText("abcde-fghjk"))
 
 	require.ErrorIs(t, err, context.Canceled)
 	assert.False(t, store.disabled)

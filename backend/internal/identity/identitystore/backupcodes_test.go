@@ -11,6 +11,7 @@ import (
 
 	"amplop/internal/identity/identitystore/sqlc"
 	"amplop/internal/identity/totp"
+	"amplop/internal/identity/util/passwordhash"
 	"amplop/internal/infra/postgres"
 	"amplop/internal/infra/postgres/postgrestest"
 )
@@ -33,15 +34,15 @@ func TestBackupCodeStorage(t *testing.T) {
 	set, err := totp.NewBackupCodes(t.Context())
 	require.NoError(t, err)
 	for _, hash := range set.Hashes {
-		require.NoError(t, queries.InsertTOTPBackupCode(t.Context(), sqlc.InsertTOTPBackupCodeParams{UserID: alice, CodeHash: hash}))
+		require.NoError(t, queries.InsertTOTPBackupCode(t.Context(), sqlc.InsertTOTPBackupCodeParams{UserID: alice, CodeHash: hash.Reveal()}))
 	}
 	rows, err := queries.ReadTOTPBackupCodes(t.Context(), alice)
 	require.NoError(t, err)
 	require.Len(t, rows, len(set.Hashes))
 	for i, row := range rows {
 		require.Positive(t, row.ID)
-		assert.Equal(t, set.Hashes[i], row.CodeHash)
-		require.NoError(t, totp.VerifyBackupCode(t.Context(), set.Codes[i], row.CodeHash))
+		assert.Equal(t, set.Hashes[i].Reveal(), row.CodeHash)
+		require.NoError(t, totp.VerifyBackupCode(t.Context(), set.Codes[i].Reveal(), passwordhash.From(row.CodeHash)))
 	}
 	other, err := queries.ReadTOTPBackupCodes(t.Context(), bob)
 	require.NoError(t, err)

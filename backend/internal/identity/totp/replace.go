@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"amplop/internal/util/encryption"
+	"amplop/internal/util/memberid"
 	"amplop/internal/util/sensitive"
 )
 
@@ -17,7 +18,7 @@ type opener interface {
 }
 
 type codeAttempts interface {
-	Begin(ctx context.Context, userID int64) (int64, error)
+	Begin(ctx context.Context, userID memberid.ID) (int64, error)
 	Release(ctx context.Context, id int64)
 }
 
@@ -42,7 +43,7 @@ func NewBackups(storage Storage, keys opener, verifier *Verifier, throttle codeA
 // code. It makes a new set that waits, replacing any earlier waiting set;
 // the active codes keep working until [Backups.Finish]. It returns
 // [ErrNotOn], [ErrInvalidCode], or the attempt limit's error.
-func (s *Backups) Replace(ctx context.Context, userID int64, code string) (Codes, error) {
+func (s *Backups) Replace(ctx context.Context, userID memberid.ID, code sensitive.Text) (Codes, error) {
 	// 1. Reserve an attempt before any code is verified.
 	attemptID, err := s.throttle.Begin(ctx, userID)
 	if err != nil {
@@ -72,7 +73,7 @@ func (s *Backups) Replace(ctx context.Context, userID int64, code string) (Codes
 			return Change{}, err
 		}
 		verified = true
-		step, err := s.verifier.Verify(secret.Reveal(), code, factor.LastStep)
+		step, err := s.verifier.Verify(secret.Reveal(), code.Reveal(), factor.LastStep)
 		if err != nil {
 			return Change{}, err
 		}
@@ -103,7 +104,7 @@ func (s *Backups) Replace(ctx context.Context, userID int64, code string) (Codes
 // Finish activates the waiting set token belongs to, replacing every active
 // code, and returns how many codes are now active. It returns [ErrNotOn]
 // when TOTP is off, and [ErrNotWaiting] when no live set waits for token.
-func (s *Backups) Finish(ctx context.Context, userID int64, token string) (int, error) {
+func (s *Backups) Finish(ctx context.Context, userID memberid.ID, token sensitive.Text) (int, error) {
 	var active int
 	err := s.storage.UpdateTOTP(ctx, userID, func(current Record) (Change, error) {
 		if current.Factor == nil || current.Factor.ConfirmedAt == nil {

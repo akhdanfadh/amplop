@@ -7,6 +7,7 @@ import (
 
 	"amplop/internal/identity/account"
 	"amplop/internal/identity/totp"
+	"amplop/internal/identity/util/passwordhash"
 	"amplop/internal/util/randomsecret"
 	"amplop/internal/util/sensitive"
 )
@@ -16,7 +17,7 @@ const signInCodeDigits = 6 // RFC 4226 minimum; matches the authenticator settin
 // BackupCode is an owned row that must be consumed with session creation.
 type BackupCode struct {
 	ID   int64
-	Hash string
+	Hash passwordhash.Hash
 }
 
 // CodeSignInState is what the code step reads while the member is locked.
@@ -71,7 +72,7 @@ func (s *Service) CompleteSignIn(ctx context.Context, challenge, code sensitive.
 	}
 
 	// 3. Reserve an attempt before any code is verified.
-	attemptID, err := s.codeThrottle.Begin(ctx, userID.Int64())
+	attemptID, err := s.codeThrottle.Begin(ctx, userID)
 	if err != nil {
 		return SignedIn{}, err
 	}
@@ -176,7 +177,7 @@ func (s *Service) verifyCode(ctx context.Context, state CodeSignInState, secret,
 		return &factor, 0, nil
 	}
 
-	hashes := make([]string, len(state.BackupCodes))
+	hashes := make([]passwordhash.Hash, len(state.BackupCodes))
 	for i, backup := range state.BackupCodes {
 		hashes[i] = backup.Hash
 	}

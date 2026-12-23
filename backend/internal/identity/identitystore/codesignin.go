@@ -10,6 +10,7 @@ import (
 
 	"amplop/internal/identity/identitystore/sqlc"
 	"amplop/internal/identity/session"
+	"amplop/internal/identity/util/passwordhash"
 	"amplop/internal/util/memberid"
 )
 
@@ -52,7 +53,7 @@ func (db *DB) CompleteSignIn(ctx context.Context, userID memberid.ID, hash [sha2
 		}
 
 		// 3. Read the factor and the backup codes.
-		factor, err := readTOTP(ctx, queries, userID.Int64())
+		factor, err := readTOTP(ctx, queries, userID)
 		if err != nil {
 			return err
 		}
@@ -62,7 +63,7 @@ func (db *DB) CompleteSignIn(ctx context.Context, userID memberid.ID, hash [sha2
 		}
 		codes := make([]session.BackupCode, 0, len(rows))
 		for _, row := range rows {
-			codes = append(codes, session.BackupCode{ID: row.ID, Hash: row.CodeHash})
+			codes = append(codes, session.BackupCode{ID: row.ID, Hash: passwordhash.From(row.CodeHash)})
 		}
 
 		// 4. Let update decide.
@@ -94,7 +95,7 @@ func (db *DB) CompleteSignIn(ctx context.Context, userID memberid.ID, hash [sha2
 
 		// 7. Consume the TOTP step or the backup code used.
 		if next.Factor != nil {
-			if err := saveTOTP(ctx, queries, userID.Int64(), *next.Factor); err != nil {
+			if err := saveTOTP(ctx, queries, userID, *next.Factor); err != nil {
 				return fmt.Errorf("consume sign-in TOTP step: %w", err)
 			}
 		}

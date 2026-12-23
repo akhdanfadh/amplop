@@ -85,19 +85,19 @@ func TestDeactivatedWrites(t *testing.T) {
 		write func(t *testing.T) error
 	}{
 		{"start enrollment", func(t *testing.T) error {
-			return f.db.UpdateTOTP(t.Context(), f.member, func(totp.Record) (totp.Change, error) {
+			return f.db.UpdateTOTP(t.Context(), memberid.From(f.member), func(totp.Record) (totp.Change, error) {
 				called(t)
 				return totp.Change{}, nil
 			})
 		}},
 		{"cancel enrollment", func(t *testing.T) error {
-			return f.db.CancelTOTP(t.Context(), f.member, func(*totp.Factor) error {
+			return f.db.CancelTOTP(t.Context(), memberid.From(f.member), func(*totp.Factor) error {
 				called(t)
 				return nil
 			})
 		}},
 		{"turn off", func(t *testing.T) error {
-			return f.db.DisableTOTP(t.Context(), f.member, 0, func(totp.DisableState) error {
+			return f.db.DisableTOTP(t.Context(), memberid.From(f.member), 0, func(totp.DisableState) error {
 				called(t)
 				return nil
 			})

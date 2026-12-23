@@ -7,7 +7,9 @@ import (
 	"net/netip"
 
 	"amplop/internal/identity/account"
+	"amplop/internal/identity/util/passwordhash"
 	"amplop/internal/util/encryption"
+	"amplop/internal/util/memberid"
 	"amplop/internal/util/sensitive"
 )
 
@@ -15,14 +17,14 @@ import (
 // PostgreSQL does, and records what it was asked to do.
 type memoryTOTP struct {
 	record             Record
-	backupHashes       []string
+	backupHashes       []passwordhash.Hash
 	clearedAttempts    []int64
 	readErr, commitErr error
 	calls              int
 	userID             int64
 }
 
-func (m *memoryTOTP) ReadTOTPStatus(context.Context, int64) (*StatusRecord, error) {
+func (m *memoryTOTP) ReadTOTPStatus(context.Context, memberid.ID) (*StatusRecord, error) {
 	if m.readErr != nil || m.record.Factor == nil {
 		return nil, m.readErr
 	}
@@ -37,9 +39,9 @@ func (m *memoryTOTP) ReadTOTPStatus(context.Context, int64) (*StatusRecord, erro
 	return status, nil
 }
 
-func (m *memoryTOTP) UpdateTOTP(_ context.Context, userID int64, update func(Record) (Change, error)) error {
+func (m *memoryTOTP) UpdateTOTP(_ context.Context, userID memberid.ID, update func(Record) (Change, error)) error {
 	m.calls++
-	m.userID = userID
+	m.userID = userID.Int64()
 	if m.readErr != nil {
 		return m.readErr
 	}
@@ -68,7 +70,7 @@ func (m *memoryTOTP) UpdateTOTP(_ context.Context, userID int64, update func(Rec
 	return nil
 }
 
-func (m *memoryTOTP) CancelTOTP(_ context.Context, _ int64, check func(*Factor) error) error {
+func (m *memoryTOTP) CancelTOTP(_ context.Context, _ memberid.ID, check func(*Factor) error) error {
 	if m.readErr != nil {
 		return m.readErr
 	}
@@ -124,6 +126,15 @@ func (f *fakePasswords) VerifyPassword(_ context.Context, _ account.User, passwo
 	return nil
 }
 
+// revealCodes returns the texts of codes.
+func revealCodes(codes []sensitive.Text) []string {
+	texts := make([]string, len(codes))
+	for i, code := range codes {
+		texts[i] = code.Reveal()
+	}
+	return texts
+}
+
 type backupOpener struct {
 	err   error
 	owner string
@@ -142,7 +153,7 @@ type backupAttempts struct {
 	released []int64
 }
 
-func (f *backupAttempts) Begin(context.Context, int64) (int64, error) {
+func (f *backupAttempts) Begin(context.Context, memberid.ID) (int64, error) {
 	f.calls++
 	return 7, f.err
 }

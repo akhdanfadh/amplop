@@ -23,8 +23,8 @@ const (
 // BackupCodes separates display-only plaintext from the hashes sent to storage.
 // Return Codes to the user only after the operation saving Hashes commits.
 type BackupCodes struct {
-	Codes  []string
-	Hashes []string
+	Codes  []sensitive.Text
+	Hashes []passwordhash.Hash
 }
 
 var errBackupHash = errors.New("invalid stored backup-code hash")
@@ -52,8 +52,8 @@ func NewBackupCodes(ctx context.Context) (BackupCodes, error) {
 		if err != nil {
 			return BackupCodes{}, err
 		}
-		set.Hashes = append(set.Hashes, hash.Reveal())
-		set.Codes = append(set.Codes, code[:backupGroupSize]+"-"+code[backupGroupSize:])
+		set.Hashes = append(set.Hashes, hash)
+		set.Codes = append(set.Codes, sensitive.NewText(code[:backupGroupSize]+"-"+code[backupGroupSize:]))
 	}
 	return set, nil
 }
@@ -95,12 +95,12 @@ func parseBackupCode(input string) (string, error) {
 // VerifyBackupCode returns nil when input matches the hash stored, ignoring
 // case, whitespace, and dashes, and [ErrInvalidCode] otherwise. A match does not consume the code; storage must delete its row atomically.
 // It returns the context's error if ctx ends while waiting to verify.
-func VerifyBackupCode(ctx context.Context, input, stored string) error {
+func VerifyBackupCode(ctx context.Context, input string, stored passwordhash.Hash) error {
 	code, err := parseBackupCode(input)
 	if err != nil {
 		return err
 	}
-	match, err := passwordhash.From(stored).Verify(ctx, sensitive.NewText(code))
+	match, err := stored.Verify(ctx, sensitive.NewText(code))
 	if errors.Is(err, passwordhash.ErrInvalidHash) {
 		return errBackupHash
 	}
@@ -119,7 +119,7 @@ func VerifyBackupCode(ctx context.Context, input, stored string) error {
 // [VerifyBackupCode] for a damaged hash or a context that ends while waiting
 // to verify. A context that ends before the first comparison also matches
 // [ErrNotVerified].
-func MatchBackupCode(ctx context.Context, input string, stored []string) (int, error) {
+func MatchBackupCode(ctx context.Context, input string, stored []passwordhash.Hash) (int, error) {
 	// Independently salted hashes require verifying each remaining code.
 	for i, hash := range stored {
 		err := VerifyBackupCode(ctx, input, hash)

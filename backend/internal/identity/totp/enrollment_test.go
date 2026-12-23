@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/identity/account"
+	"amplop/internal/identity/util/passwordhash"
 	"amplop/internal/util/encryption"
 	"amplop/internal/util/memberid"
 	"amplop/internal/util/microtime"
@@ -39,15 +40,15 @@ func pendingFactor(at time.Time) *Factor {
 func TestStartEnrollment(t *testing.T) {
 	service, store, cipher, passwords, _, clock := enrollmentFixture()
 
-	first, err := service.Start(t.Context(), alice, "right", aliceAddr)
+	first, err := service.Start(t.Context(), alice, sensitive.NewText("right"), aliceAddr)
 
 	require.NoError(t, err)
 	require.NotNil(t, store.record.Factor)
-	assert.Len(t, first.Secret, encodedSecretSize)
-	assert.Contains(t, first.URI, "otpauth://totp/")
-	assert.Contains(t, first.URI, "secret="+first.Secret)
+	assert.Len(t, first.Secret.Reveal(), encodedSecretSize)
+	assert.Contains(t, first.URI.Reveal(), "otpauth://totp/")
+	assert.Contains(t, first.URI.Reveal(), "secret="+first.Secret.Reveal())
 	assert.Equal(t, []string{"totp:42"}, cipher.sealed)
-	assert.Equal(t, "totp:42|"+first.Secret, string(store.record.Factor.Secret.Reveal()))
+	assert.Equal(t, "totp:42|"+first.Secret.Reveal(), string(store.record.Factor.Secret.Reveal()))
 	assert.Nil(t, store.record.Factor.ConfirmedAt)
 	assert.Equal(t, int64(-1), store.record.Factor.LastStep)
 	assert.Equal(t, clock.now, store.record.Factor.StartedAt)
@@ -57,14 +58,14 @@ func TestStartEnrollment(t *testing.T) {
 	// nothing, so the clock does not restart.
 	saved := store.record.Factor
 	clock.Advance(enrollmentLifetime - time.Second)
-	second, err := service.Start(t.Context(), alice, "right", aliceAddr)
+	second, err := service.Start(t.Context(), alice, sensitive.NewText("right"), aliceAddr)
 	require.NoError(t, err)
 	assert.Equal(t, first, second)
 	assert.Same(t, saved, store.record.Factor)
 
 	// An expired enrollment is replaced, with a new clock.
 	clock.Advance(time.Second)
-	third, err := service.Start(t.Context(), alice, "right", aliceAddr)
+	third, err := service.Start(t.Context(), alice, sensitive.NewText("right"), aliceAddr)
 	require.NoError(t, err)
 	assert.NotEqual(t, first.Secret, third.Secret)
 	assert.Equal(t, clock.now, store.record.Factor.StartedAt)
@@ -74,10 +75,10 @@ func TestStartEnrollmentReplacesExpiredWaitingCodes(t *testing.T) {
 	service, store, _, _, _, clock := enrollmentFixture()
 	store.record = Record{
 		Factor:  pendingFactor(clock.now.Add(-enrollmentLifetime)),
-		Waiting: &Waiting{Hashes: []string{"old"}, ExpiresAt: clock.now},
+		Waiting: &Waiting{Hashes: []passwordhash.Hash{passwordhash.From("old")}, ExpiresAt: clock.now},
 	}
 
-	_, err := service.Start(t.Context(), alice, "right", aliceAddr)
+	_, err := service.Start(t.Context(), alice, sensitive.NewText("right"), aliceAddr)
 
 	require.NoError(t, err)
 	assert.Nil(t, store.record.Waiting, "codes for the old secret go with it")
@@ -99,7 +100,7 @@ func TestStartEnrollmentRefused(t *testing.T) {
 			service, store, cipher, _, _, _ := enrollmentFixture()
 			store.record = c.record
 
-			started, err := service.Start(t.Context(), alice, c.password, aliceAddr)
+			started, err := service.Start(t.Context(), alice, sensitive.NewText(c.password), aliceAddr)
 
 			require.ErrorIs(t, err, c.want)
 			assert.Empty(t, started)
@@ -124,7 +125,7 @@ func TestStartEnrollmentFailure(t *testing.T) {
 				store.readErr = failure
 			}
 
-			started, err := service.Start(t.Context(), alice, "right", aliceAddr)
+			started, err := service.Start(t.Context(), alice, sensitive.NewText("right"), aliceAddr)
 
 			require.ErrorIs(t, err, failure)
 			assert.Empty(t, started, "failed enrollment must not return a secret")
@@ -138,7 +139,7 @@ func TestVerifyCode(t *testing.T) {
 	started := clock.now.Add(-time.Minute)
 	store.record.Factor = pendingFactor(started)
 
-	codes, err := service.VerifyCode(t.Context(), 42, "287082")
+	codes, err := service.VerifyCode(t.Context(), memberid.From(42), sensitive.NewText("287082"))
 
 	require.NoError(t, err)
 	require.Len(t, codes.Codes, backupSetSize)
@@ -146,15 +147,15 @@ func TestVerifyCode(t *testing.T) {
 	require.NotNil(t, waiting)
 	require.Len(t, waiting.Hashes, backupSetSize)
 	for i, code := range codes.Codes {
-		require.NoError(t, VerifyBackupCode(t.Context(), code, waiting.Hashes[i]))
+		require.NoError(t, VerifyBackupCode(t.Context(), code.Reveal(), waiting.Hashes[i]))
 	}
 	assert.Empty(t, store.backupHashes, "the codes wait; none is active yet")
 	assert.Nil(t, store.record.Factor.ConfirmedAt, "two-factor stays off")
 	assert.Equal(t, int64(1), store.record.Factor.LastStep, "the code is used up")
 	assert.Equal(t, started.Add(enrollmentLifetime), waiting.ExpiresAt, "the codes wait as long as the enrollment")
 	assert.Equal(t, []string{"totp-backup-codes:42"}, cipher.sealed)
-	assert.Equal(t, "totp-backup-codes:42|"+strings.Join(codes.Codes, "\n"), string(waiting.Copy.Reveal()))
-	tokenHash, err := randomsecret.Hash(sensitive.NewText(codes.Token))
+	assert.Equal(t, "totp-backup-codes:42|"+strings.Join(revealCodes(codes.Codes), "\n"), string(waiting.Copy.Reveal()))
+	tokenHash, err := randomsecret.Hash(sensitive.NewText(codes.Token.Reveal()))
 	require.NoError(t, err)
 	assert.Equal(t, tokenHash, waiting.TokenHash)
 	assert.Equal(t, []int64{7}, store.clearedAttempts)
@@ -182,7 +183,7 @@ func TestVerifyCodeRefused(t *testing.T) {
 			service, store, _, _, attempts, _ := enrollmentFixture()
 			store.record = c.record
 
-			codes, err := service.VerifyCode(t.Context(), 42, c.code)
+			codes, err := service.VerifyCode(t.Context(), memberid.From(42), sensitive.NewText(c.code))
 
 			require.ErrorIs(t, err, c.want)
 			assert.Empty(t, codes)
@@ -201,7 +202,7 @@ func TestVerifyCodeThrottled(t *testing.T) {
 	store.record.Factor = pendingFactor(clock.now)
 	attempts.err = ErrThrottled
 
-	_, err := service.VerifyCode(t.Context(), 42, "287082")
+	_, err := service.VerifyCode(t.Context(), memberid.From(42), sensitive.NewText("287082"))
 
 	require.ErrorIs(t, err, ErrThrottled)
 	assert.Zero(t, store.calls)
@@ -210,10 +211,10 @@ func TestVerifyCodeThrottled(t *testing.T) {
 func TestShowWaitingCodes(t *testing.T) {
 	service, store, _, passwords, _, clock := enrollmentFixture()
 	store.record.Factor = pendingFactor(clock.now)
-	first, err := service.VerifyCode(t.Context(), 42, "287082")
+	first, err := service.VerifyCode(t.Context(), memberid.From(42), sensitive.NewText("287082"))
 	require.NoError(t, err)
 
-	again, err := service.ShowWaiting(t.Context(), alice, "right", aliceAddr)
+	again, err := service.ShowWaiting(t.Context(), alice, sensitive.NewText("right"), aliceAddr)
 
 	require.NoError(t, err)
 	assert.Equal(t, first.Codes, again.Codes, "a reload shows the same codes")
@@ -244,7 +245,7 @@ func TestShowWaitingCodesRefused(t *testing.T) {
 			service, store, _, _, _, _ := enrollmentFixture()
 			store.record = c.record
 
-			codes, err := service.ShowWaiting(t.Context(), alice, c.password, aliceAddr)
+			codes, err := service.ShowWaiting(t.Context(), alice, sensitive.NewText(c.password), aliceAddr)
 
 			require.ErrorIs(t, err, c.want)
 			assert.Empty(t, codes)
@@ -276,9 +277,9 @@ func TestEnrollmentStatus(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			service, store, _, _, _, _ := enrollmentFixture()
-			store.record, store.backupHashes = c.record, make([]string, c.codes)
+			store.record, store.backupHashes = c.record, make([]passwordhash.Hash, c.codes)
 
-			status, err := service.Status(t.Context(), 42)
+			status, err := service.Status(t.Context(), memberid.From(42))
 
 			require.NoError(t, err)
 			assert.Equal(t, Status{State: c.want, BackupCodesLeft: c.wantCount, BackupCodesWaiting: c.wantWaiting}, status)
@@ -291,7 +292,7 @@ func TestEnrollmentStatusFailure(t *testing.T) {
 	failure := errors.New("storage unavailable")
 	store.readErr = failure
 
-	status, err := service.Status(t.Context(), 42)
+	status, err := service.Status(t.Context(), memberid.From(42))
 
 	require.ErrorIs(t, err, failure)
 	assert.Empty(t, status)
@@ -303,11 +304,11 @@ func TestVerifyWaiting(t *testing.T) {
 	other, _ := randomsecret.New()
 	waiting := &Waiting{TokenHash: hash, ExpiresAt: now.Add(time.Second)}
 
-	require.NoError(t, VerifyWaiting(waiting, token.Reveal(), now))
-	require.ErrorIs(t, VerifyWaiting(waiting, other.Reveal(), now), ErrNotWaiting)
-	require.ErrorIs(t, VerifyWaiting(waiting, "malformed", now), ErrNotWaiting)
-	require.ErrorIs(t, VerifyWaiting(waiting, token.Reveal(), now.Add(time.Second)), ErrNotWaiting, "expiry is exclusive")
-	require.ErrorIs(t, VerifyWaiting(nil, token.Reveal(), now), ErrNotWaiting)
+	require.NoError(t, VerifyWaiting(waiting, token, now))
+	require.ErrorIs(t, VerifyWaiting(waiting, other, now), ErrNotWaiting)
+	require.ErrorIs(t, VerifyWaiting(waiting, sensitive.NewText("malformed"), now), ErrNotWaiting)
+	require.ErrorIs(t, VerifyWaiting(waiting, token, now.Add(time.Second)), ErrNotWaiting, "expiry is exclusive")
+	require.ErrorIs(t, VerifyWaiting(nil, token, now), ErrNotWaiting)
 }
 
 func TestCancelEnrollment(t *testing.T) {
@@ -326,7 +327,7 @@ func TestCancelEnrollment(t *testing.T) {
 			service, store, _, _, _, _ := enrollmentFixture()
 			store.record = c.record
 
-			err := service.Cancel(t.Context(), 42)
+			err := service.Cancel(t.Context(), memberid.From(42))
 
 			require.ErrorIs(t, err, c.wantErr)
 			if c.wantErr != nil {
@@ -344,7 +345,7 @@ func TestCancelEnrollmentFailure(t *testing.T) {
 	original := Record{Factor: &Factor{Secret: encryption.SealedFrom("1", []byte("pending"))}}
 	store.record, store.readErr = original, failure
 
-	err := service.Cancel(t.Context(), 42)
+	err := service.Cancel(t.Context(), memberid.From(42))
 
 	require.ErrorIs(t, err, failure)
 	assert.Equal(t, original, store.record)
@@ -352,13 +353,13 @@ func TestCancelEnrollmentFailure(t *testing.T) {
 
 func TestCancelEnrollmentInvalidUser(t *testing.T) {
 	service, _, _, _, _, _ := enrollmentFixture()
-	for _, userID := range []int64{0, -1} {
-		require.ErrorIs(t, service.Cancel(t.Context(), userID), account.ErrUserNotFound)
+	for _, userID := range []memberid.ID{{}, memberid.From(-1)} {
+		require.ErrorIs(t, service.Cancel(t.Context(), memberid.From(userID.Int64())), account.ErrUserNotFound)
 	}
 }
 
 // The label is part of every saved secret's encryption: a changed one
 // opens no secret saved before it.
 func TestSecretOwner(t *testing.T) {
-	assert.Equal(t, "totp:42", secretOwner(42))
+	assert.Equal(t, "totp:42", secretOwner(memberid.From(42)))
 }

@@ -18,14 +18,15 @@ func TestNewBackupCodes(t *testing.T) {
 	require.Len(t, set.Codes, 10)
 	require.Len(t, set.Hashes, 10)
 	seen := make(map[string]struct{})
-	for i, code := range set.Codes {
+	for i := range set.Codes {
+		code, hash := set.Codes[i].Reveal(), set.Hashes[i].Reveal()
 		require.Regexp(t, `^[2-9A-HJKMNP-Z]{5}-[2-9A-HJKMNP-Z]{5}$`, code)
 		_, duplicate := seen[code]
 		assert.False(t, duplicate)
 		seen[code] = struct{}{}
 		require.NoError(t, VerifyBackupCode(t.Context(), code, set.Hashes[i]))
-		assert.Regexp(t, `^\$argon2id\$v=19\$m=19456,t=2,p=1\$[A-Za-z0-9+/]{22}\$[A-Za-z0-9+/]{43}$`, set.Hashes[i])
-		assert.NotContains(t, set.Hashes[i], strings.ReplaceAll(code, "-", ""))
+		assert.Regexp(t, `^\$argon2id\$v=19\$m=19456,t=2,p=1\$[A-Za-z0-9+/]{22}\$[A-Za-z0-9+/]{43}$`, hash)
+		assert.NotContains(t, hash, strings.ReplaceAll(code, "-", ""))
 	}
 }
 
@@ -52,8 +53,8 @@ func TestParseBackupInvalid(t *testing.T) {
 func TestVerifyBackupCode(t *testing.T) {
 	first := hashPassword(t, "ABCDEFGHJK")
 	second := hashPassword(t, "ABCDEFGHJK")
-	firstParts := strings.Split(first, "$")
-	secondParts := strings.Split(second, "$")
+	firstParts := strings.Split(first.Reveal(), "$")
+	secondParts := strings.Split(second.Reveal(), "$")
 	require.Len(t, firstParts, 6)
 	require.Len(t, secondParts, 6)
 	assert.NotEqual(t, firstParts[4], secondParts[4])
@@ -64,7 +65,7 @@ func TestVerifyBackupCode(t *testing.T) {
 }
 
 func TestVerifyBackupHashInvalid(t *testing.T) {
-	valid := hashPassword(t, "ABCDEFGHJK")
+	valid := hashPassword(t, "ABCDEFGHJK").Reveal()
 	for _, encoded := range []string{
 		"",
 		"private-hash",
@@ -73,7 +74,7 @@ func TestVerifyBackupHashInvalid(t *testing.T) {
 		valid + "\n",
 	} {
 		t.Run(encoded, func(t *testing.T) {
-			err := VerifyBackupCode(t.Context(), "ABCDE-FGHJK", encoded)
+			err := VerifyBackupCode(t.Context(), "ABCDE-FGHJK", passwordhash.From(encoded))
 			require.ErrorIs(t, err, errBackupHash)
 			assert.NotContains(t, err.Error(), "ABCDEFGHJK")
 			assert.NotContains(t, err.Error(), "private-hash")
@@ -83,11 +84,11 @@ func TestVerifyBackupHashInvalid(t *testing.T) {
 
 // hashPassword returns password's Argon2id hash, failing the test on an
 // error.
-func hashPassword(t *testing.T, password string) string {
+func hashPassword(t *testing.T, password string) passwordhash.Hash {
 	t.Helper()
 	hash, err := passwordhash.New(t.Context(), sensitive.NewText(password))
 	require.NoError(t, err)
-	return hash.Reveal()
+	return hash
 }
 
 // A context that ends before the hash reaches the caller as itself, not as a
@@ -97,19 +98,19 @@ func TestVerifyBackupCodeContext(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
-	err := VerifyBackupCode(ctx, "ABCDE-FGHJK", stored)
+	err := VerifyBackupCode(ctx, "ABCDE-FGHJK", passwordhash.From(stored.Reveal()))
 
 	require.ErrorIs(t, err, context.Canceled)
 	assert.NotErrorIs(t, err, errBackupHash)
 }
 
 func TestMatchBackupCode(t *testing.T) {
-	stored := []string{hashPassword(t, "ZZZZZZZZZZ"), hashPassword(t, "ABCDEFGHJK")}
+	stored := []passwordhash.Hash{hashPassword(t, "ZZZZZZZZZZ"), hashPassword(t, "ABCDEFGHJK")}
 
 	matched, matchErr := MatchBackupCode(t.Context(), "abcde-fghjk", stored)
 	_, wrongErr := MatchBackupCode(t.Context(), "ABCDE-FGHJM", stored)
 	_, noneErr := MatchBackupCode(t.Context(), "ABCDE-FGHJK", nil)
-	_, damagedErr := MatchBackupCode(t.Context(), "ABCDE-FGHJK", []string{"damaged"})
+	_, damagedErr := MatchBackupCode(t.Context(), "ABCDE-FGHJK", []passwordhash.Hash{passwordhash.From("damaged")})
 
 	require.NoError(t, matchErr)
 	assert.Equal(t, 1, matched)
@@ -121,7 +122,7 @@ func TestMatchBackupCode(t *testing.T) {
 
 // A context that ends before the first comparison checked nothing.
 func TestMatchBackupCodeEnded(t *testing.T) {
-	stored := []string{hashPassword(t, "ABCDEFGHJK")}
+	stored := []passwordhash.Hash{hashPassword(t, "ABCDEFGHJK")}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 

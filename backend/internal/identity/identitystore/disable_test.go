@@ -18,7 +18,9 @@ import (
 	"amplop/internal/identity/totp"
 	"amplop/internal/infra/postgres/postgrestest"
 	"amplop/internal/util/encryption"
+	"amplop/internal/util/memberid"
 	"amplop/internal/util/microtime"
+	"amplop/internal/util/sensitive"
 )
 
 func newTurnOff(t *testing.T) (*confirmationFixture, *totp.Disabler) {
@@ -41,10 +43,10 @@ func TestDisablePersistence(t *testing.T) {
 			foreign, err := queries.ReadTOTPBackupCodes(t.Context(), f.otherUser.Int64())
 			require.NoError(t, err)
 
-			err = service.Disable(t.Context(), f.user.Int64(), code)
+			err = service.Disable(t.Context(), f.user, sensitive.NewText(code))
 
 			require.NoError(t, err)
-			factor, err := f.db.ReadTOTP(t.Context(), f.user.Int64())
+			factor, err := f.db.ReadTOTP(t.Context(), f.user)
 			require.NoError(t, err)
 			assert.Nil(t, factor)
 			rows, err := queries.ReadTOTPBackupCodes(t.Context(), f.user.Int64())
@@ -68,10 +70,10 @@ func TestDisableAdmin(t *testing.T) {
 	_, err := f.conn.Exec(t.Context(), "UPDATE users SET role='admin' WHERE id=$1", f.user.Int64())
 	require.NoError(t, err)
 
-	err = service.Disable(t.Context(), f.user.Int64(), "287082")
+	err = service.Disable(t.Context(), f.user, sensitive.NewText("287082"))
 
 	require.ErrorIs(t, err, totp.ErrDisableForbidden)
-	factor, err := f.db.ReadTOTP(t.Context(), f.user.Int64())
+	factor, err := f.db.ReadTOTP(t.Context(), f.user)
 	require.NoError(t, err)
 	assert.Equal(t, f.factor, factor)
 }
@@ -93,10 +95,10 @@ func TestDisableRollback(t *testing.T) {
 			_, err = f.conn.Exec(t.Context(), c.trigger)
 			require.NoError(t, err)
 
-			err = service.Disable(t.Context(), f.user.Int64(), "abcde-fghjk")
+			err = service.Disable(t.Context(), f.user, sensitive.NewText("abcde-fghjk"))
 
 			require.ErrorContains(t, err, "forced turn-off failure")
-			factor, err := f.db.ReadTOTP(t.Context(), f.user.Int64())
+			factor, err := f.db.ReadTOTP(t.Context(), f.user)
 			require.NoError(t, err)
 			assert.Equal(t, f.factor, factor)
 			rows, err := queries.ReadTOTPBackupCodes(t.Context(), f.user.Int64())
@@ -115,7 +117,7 @@ func TestDisableParallel(t *testing.T) {
 			f, service := newTurnOff(t)
 			start, results := make(chan struct{}), make(chan error, 2)
 			for range 2 {
-				go func() { <-start; results <- service.Disable(t.Context(), f.user.Int64(), code) }()
+				go func() { <-start; results <- service.Disable(t.Context(), f.user, sensitive.NewText(code)) }()
 			}
 			close(start)
 
@@ -152,7 +154,7 @@ func TestDisableTOTPPromotion(t *testing.T) {
 	// When they turn it off, and the promotion commits.
 	var role account.Role
 	disabled := postgrestest.Blocked(t, f.db.pool, func() error {
-		return f.db.DisableTOTP(t.Context(), f.member, 0, func(state totp.DisableState) error {
+		return f.db.DisableTOTP(t.Context(), memberid.From(f.member), 0, func(state totp.DisableState) error {
 			role = state.Role
 			return totp.ErrDisableForbidden
 		})
@@ -217,7 +219,7 @@ func TestDisableHTTPAdmin(t *testing.T) {
 	require.Equal(t, http.StatusForbidden, response.Code, response.Body.String())
 	assert.Contains(t, response.Body.String(), `"type":"/api/v0/problems/totp-disable-forbidden"`)
 	assert.Empty(t, response.Result().Cookies())
-	factor, err := f.db.ReadTOTP(t.Context(), f.user.Int64())
+	factor, err := f.db.ReadTOTP(t.Context(), f.user)
 	require.NoError(t, err)
 	assert.Equal(t, f.factor, factor)
 }

@@ -79,9 +79,9 @@ func newConfirmation(t *testing.T) *confirmationFixture {
 	current, err := sessions.Current(t.Context(), sensitive.NewText(cookie))
 	require.NoError(t, err)
 	throttle := totp.NewThrottle(db, clock, slog.New(slog.DiscardHandler))
-	codes, err := totp.NewService(db, ring, acceptPasswords{}, totp.NewVerifier(clock), throttle, clock).VerifyCode(t.Context(), user.ID.Int64(), "287082")
+	codes, err := totp.NewService(db, ring, acceptPasswords{}, totp.NewVerifier(clock), throttle, clock).VerifyCode(t.Context(), user.ID, sensitive.NewText("287082"))
 	require.NoError(t, err)
-	factor, err := db.ReadTOTP(t.Context(), user.ID.Int64())
+	factor, err := db.ReadTOTP(t.Context(), user.ID)
 	require.NoError(t, err)
 	require.NotNil(t, factor)
 	f := &confirmationFixture{
@@ -91,7 +91,7 @@ func newConfirmation(t *testing.T) *confirmationFixture {
 	}
 	require.NotNil(t, f.waiting)
 	for range 2 {
-		id, err := throttle.Begin(t.Context(), user.ID.Int64())
+		id, err := throttle.Begin(t.Context(), user.ID)
 		require.NoError(t, err)
 		f.attemptIDs = append(f.attemptIDs, id)
 	}
@@ -101,7 +101,7 @@ func newConfirmation(t *testing.T) *confirmationFixture {
 // assertPendingConfirmation checks that nothing changed since the fixture.
 func assertPendingConfirmation(t *testing.T, f *confirmationFixture) {
 	t.Helper()
-	factor, err := f.db.ReadTOTP(t.Context(), f.user.Int64())
+	factor, err := f.db.ReadTOTP(t.Context(), f.user)
 	require.NoError(t, err)
 	assert.Equal(t, f.factor, factor)
 	assert.Equal(t, f.waiting, readWaitingCodes(t, f.conn, f.user.Int64()))

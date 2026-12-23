@@ -10,18 +10,20 @@ import (
 	"amplop/internal/identity/account"
 	"amplop/internal/identity/identitystore/sqlc"
 	"amplop/internal/identity/totp"
+	"amplop/internal/identity/util/passwordhash"
+	"amplop/internal/util/memberid"
 )
 
 // DisableTOTP removes userID's factor and backup codes and clears the attempt
 // with attemptID, in one transaction, if check accepts the owner's role,
 // factor, and backup codes. It returns [account.ErrUserNotFound] when the
 // user is missing or deactivated.
-func (db *DB) DisableTOTP(ctx context.Context, userID, attemptID int64, check func(totp.DisableState) error) error {
+func (db *DB) DisableTOTP(ctx context.Context, userID memberid.ID, attemptID int64, check func(totp.DisableState) error) error {
 	return pgx.BeginTxFunc(ctx, db.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
 		queries := sqlc.New(tx)
 
 		// 1. Lock the owner and read their current role under the lock.
-		owner, err := queries.LockTOTPUserRole(ctx, userID)
+		owner, err := queries.LockTOTPUserRole(ctx, userID.Int64())
 		// A deactivation ended the session this request was checked with.
 		if errors.Is(err, pgx.ErrNoRows) || owner.Deactivated {
 			return account.ErrUserNotFound
@@ -35,13 +37,13 @@ func (db *DB) DisableTOTP(ctx context.Context, userID, attemptID int64, check fu
 		if err != nil {
 			return err
 		}
-		rows, err := queries.ReadTOTPBackupCodes(ctx, userID)
+		rows, err := queries.ReadTOTPBackupCodes(ctx, userID.Int64())
 		if err != nil {
 			return fmt.Errorf("read turn-off backup codes: %w", err)
 		}
-		hashes := make([]string, 0, len(rows))
+		hashes := make([]passwordhash.Hash, 0, len(rows))
 		for _, row := range rows {
-			hashes = append(hashes, row.CodeHash)
+			hashes = append(hashes, passwordhash.From(row.CodeHash))
 		}
 
 		// 3. Let check accept or refuse.
@@ -51,12 +53,12 @@ func (db *DB) DisableTOTP(ctx context.Context, userID, attemptID int64, check fu
 
 		// 4. Remove the factor. Cascading deletion removes every backup code
 		// with it.
-		if err := queries.DeleteUserTOTP(ctx, userID); err != nil {
+		if err := queries.DeleteUserTOTP(ctx, userID.Int64()); err != nil {
 			return fmt.Errorf("remove TOTP factor: %w", err)
 		}
 
 		// 5. Clear the attempt, which rolls back with the removal.
-		if err := queries.DeleteUserTOTPAttempt(ctx, sqlc.DeleteUserTOTPAttemptParams{UserID: userID, ID: attemptID}); err != nil {
+		if err := queries.DeleteUserTOTPAttempt(ctx, sqlc.DeleteUserTOTPAttemptParams{UserID: userID.Int64(), ID: attemptID}); err != nil {
 			return fmt.Errorf("clear TOTP turn-off attempt: %w", err)
 		}
 		return nil

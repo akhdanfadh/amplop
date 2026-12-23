@@ -20,7 +20,7 @@ const (
 )
 
 type totpDisableCode struct {
-	Code string `json:"code" writeOnly:"true" maxLength:"128" doc:"Fresh authenticator code or unused backup code."`
+	Code httpapi.SecretText `json:"code" writeOnly:"true" maxLength:"128" doc:"Fresh authenticator code or unused backup code."`
 }
 
 func registerTOTPDisable(api *httpapi.API, handler totpHandler) {
@@ -38,7 +38,7 @@ func registerTOTPDisable(api *httpapi.API, handler totpHandler) {
 
 func (h totpHandler) handleDisableTOTP(ctx context.Context, in *struct{ Body totpDisableCode }) (*httpapi.Output[totpStatus], error) {
 	user := currentFrom(ctx).Identity.User
-	if err := h.disabler.Disable(ctx, user.ID.Int64(), in.Body.Code); err != nil {
+	if err := h.disabler.Disable(ctx, user.ID, in.Body.Code.Text); err != nil {
 		return nil, totpDisableProblem(err)
 	}
 

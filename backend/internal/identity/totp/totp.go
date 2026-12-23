@@ -9,6 +9,8 @@ import (
 	"github.com/pquerna/otp"
 	"github.com/pquerna/otp/hotp"
 	otptotp "github.com/pquerna/otp/totp"
+
+	"amplop/internal/util/sensitive"
 )
 
 const (
@@ -82,8 +84,8 @@ func (v *Verifier) Verify(secret, code string, lastStep int64) (int64, error) {
 }
 
 type enrollment struct {
-	secret string
-	uri    string
+	secret sensitive.Text
+	uri    sensitive.Text
 }
 
 // newEnrollment fixes authenticator settings and generates a fresh random secret.
@@ -95,8 +97,8 @@ func newEnrollment(email string) (enrollment, error) {
 // existingEnrollment rebuilds the URI for secret, a base32 secret that
 // [newEnrollment] made, so continuing an enrollment shows the same authenticator
 // entry.
-func existingEnrollment(email, secret string) (enrollment, error) {
-	raw, err := base32.StdEncoding.WithPadding(base32.NoPadding).DecodeString(secret)
+func existingEnrollment(email string, secret sensitive.Text) (enrollment, error) {
+	raw, err := base32.StdEncoding.WithPadding(base32.NoPadding).DecodeString(secret.Reveal())
 	if err != nil || len(raw) != secretSize {
 		return enrollment{}, errSecret
 	}
@@ -118,5 +120,5 @@ func generate(email string, raw []byte) (enrollment, error) {
 	if err != nil {
 		return enrollment{}, err
 	}
-	return enrollment{secret: key.Secret(), uri: key.URL()}, nil
+	return enrollment{secret: sensitive.NewText(key.Secret()), uri: sensitive.NewText(key.URL())}, nil
 }

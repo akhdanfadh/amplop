@@ -16,6 +16,7 @@ import (
 	"amplop/internal/identity/session"
 	"amplop/internal/identity/totp"
 	"amplop/internal/infra/postgres/postgrestest"
+	"amplop/internal/util/memberid"
 	"amplop/internal/util/microtime"
 	"amplop/internal/util/randomsecret"
 )
@@ -24,7 +25,7 @@ func TestCancelEnrollmentStorage(t *testing.T) {
 	f := newConfirmation(t)
 	service := newTOTPService(t, f.db, microtime.Now)
 	queries := sqlc.New(f.conn)
-	foreign, err := f.db.ReadTOTP(t.Context(), f.otherUser.Int64())
+	foreign, err := f.db.ReadTOTP(t.Context(), f.otherUser)
 	require.NoError(t, err)
 	foreignCodes, err := queries.ReadTOTPBackupCodes(t.Context(), f.otherUser.Int64())
 	require.NoError(t, err)
@@ -32,14 +33,14 @@ func TestCancelEnrollmentStorage(t *testing.T) {
 	// Repeating cancellation is harmless, including for an admin awaiting
 	// setup, and removes the waiting codes.
 	for range 2 {
-		require.NoError(t, service.Cancel(t.Context(), f.user.Int64()))
-		status, err := service.Status(t.Context(), f.user.Int64())
+		require.NoError(t, service.Cancel(t.Context(), f.user))
+		status, err := service.Status(t.Context(), f.user)
 		require.NoError(t, err)
 		assert.Equal(t, totp.Status{State: totp.StateOff}, status)
 		assert.Nil(t, readWaitingCodes(t, f.conn, f.user.Int64()))
 	}
 
-	other, err := f.db.ReadTOTP(t.Context(), f.otherUser.Int64())
+	other, err := f.db.ReadTOTP(t.Context(), f.otherUser)
 	require.NoError(t, err)
 	assert.Equal(t, foreign, other)
 	otherCodes, err := queries.ReadTOTPBackupCodes(t.Context(), f.otherUser.Int64())
@@ -57,17 +58,17 @@ func TestCancelConfirmedEnrollment(t *testing.T) {
 	f := newConfirmation(t)
 	_, err := f.sessions.FinishEnrollment(t.Context(), f.current, f.codes.Token, session.Device{})
 	require.NoError(t, err)
-	before, err := f.db.ReadTOTP(t.Context(), f.user.Int64())
+	before, err := f.db.ReadTOTP(t.Context(), f.user)
 	require.NoError(t, err)
 	queries := sqlc.New(f.conn)
 	codes, err := queries.ReadTOTPBackupCodes(t.Context(), f.user.Int64())
 	require.NoError(t, err)
 	require.Len(t, codes, 10)
 
-	err = newTOTPService(t, f.db, microtime.Now).Cancel(t.Context(), f.user.Int64())
+	err = newTOTPService(t, f.db, microtime.Now).Cancel(t.Context(), f.user)
 
 	require.ErrorIs(t, err, totp.ErrAlreadyOn)
-	after, err := f.db.ReadTOTP(t.Context(), f.user.Int64())
+	after, err := f.db.ReadTOTP(t.Context(), f.user)
 	require.NoError(t, err)
 	assert.Equal(t, before, after)
 	afterCodes, err := queries.ReadTOTPBackupCodes(t.Context(), f.user.Int64())
@@ -80,7 +81,7 @@ func TestCancelEnrollmentRollback(t *testing.T) {
 		f := newConfirmation(t)
 		rejected := errors.New("cancel rejected")
 
-		err := f.db.CancelTOTP(t.Context(), f.user.Int64(), func(*totp.Factor) error { return rejected })
+		err := f.db.CancelTOTP(t.Context(), f.user, func(*totp.Factor) error { return rejected })
 
 		require.ErrorIs(t, err, rejected)
 		assertPendingConfirmation(t, f)
@@ -94,7 +95,7 @@ func TestCancelEnrollmentRollback(t *testing.T) {
  DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION reject_cancel();`)
 		require.NoError(t, err)
 
-		err = newTOTPService(t, f.db, microtime.Now).Cancel(t.Context(), f.user.Int64())
+		err = newTOTPService(t, f.db, microtime.Now).Cancel(t.Context(), f.user)
 
 		require.ErrorContains(t, err, "forced cancellation failure")
 		assertPendingConfirmation(t, f)
@@ -103,7 +104,7 @@ func TestCancelEnrollmentRollback(t *testing.T) {
 
 func TestCancelUnknownUser(t *testing.T) {
 	db, _ := setupStorage(t)
-	err := db.CancelTOTP(t.Context(), 123, func(*totp.Factor) error {
+	err := db.CancelTOTP(t.Context(), memberid.From(123), func(*totp.Factor) error {
 		t.Fatal("unknown owner must not reach the check")
 		return nil
 	})
@@ -122,10 +123,10 @@ func TestCancelSeesConfirmation(t *testing.T) {
 
 	service := newTOTPService(t, f.db, microtime.Now)
 	// Cancellation must wait for confirmation's owner lock, then read its commit.
-	results := postgrestest.Blocked(t, f.db.pool, func() error { return service.Cancel(t.Context(), f.user.Int64()) })
+	results := postgrestest.Blocked(t, f.db.pool, func() error { return service.Cancel(t.Context(), f.user) })
 	require.NoError(t, tx.Commit(t.Context()))
 	require.ErrorIs(t, <-results, totp.ErrAlreadyOn)
-	factor, err := f.db.ReadTOTP(t.Context(), f.user.Int64())
+	factor, err := f.db.ReadTOTP(t.Context(), f.user)
 	require.NoError(t, err)
 	require.NotNil(t, factor)
 	assert.NotNil(t, factor.ConfirmedAt)
@@ -134,7 +135,7 @@ func TestCancelSeesConfirmation(t *testing.T) {
 func TestCancelBeforeConfirmation(t *testing.T) {
 	f := newConfirmation(t)
 	finish := postgrestest.HoldInCallback(t, f.db.pool, func(pause func() error) error {
-		return f.db.CancelTOTP(t.Context(), f.user.Int64(), func(current *totp.Factor) error {
+		return f.db.CancelTOTP(t.Context(), f.user, func(current *totp.Factor) error {
 			if current == nil || current.ConfirmedAt != nil {
 				return errors.New("expected pending enrollment")
 			}
@@ -148,7 +149,7 @@ func TestCancelBeforeConfirmation(t *testing.T) {
 
 	require.NoError(t, finish())
 	require.ErrorIs(t, <-confirmed, totp.ErrNotPending)
-	factor, err := f.db.ReadTOTP(t.Context(), f.user.Int64())
+	factor, err := f.db.ReadTOTP(t.Context(), f.user)
 	require.NoError(t, err)
 	assert.Nil(t, factor)
 	assert.Equal(t, f.state, readSession(t, f.db, f.state.TokenHash))
@@ -196,7 +197,7 @@ func TestCancelConfirmedHTTP(t *testing.T) {
 	confirmed, err := f.sessions.FinishEnrollment(t.Context(), f.current, f.codes.Token, session.Device{})
 	require.NoError(t, err)
 	queries := sqlc.New(f.conn)
-	before, err := f.db.ReadTOTP(t.Context(), f.user.Int64())
+	before, err := f.db.ReadTOTP(t.Context(), f.user)
 	require.NoError(t, err)
 	codes, err := queries.ReadTOTPBackupCodes(t.Context(), f.user.Int64())
 	require.NoError(t, err)
@@ -218,7 +219,7 @@ func TestCancelConfirmedHTTP(t *testing.T) {
 	assert.Contains(t, response.Body.String(), `"type":"/api/v0/problems/totp-already-on"`)
 	assert.Equal(t, "no-store", response.Header().Get("Cache-Control"))
 	assert.Empty(t, response.Result().Cookies())
-	after, err := f.db.ReadTOTP(t.Context(), f.user.Int64())
+	after, err := f.db.ReadTOTP(t.Context(), f.user)
 	require.NoError(t, err)
 	assert.Equal(t, before, after)
 	afterCodes, err := queries.ReadTOTPBackupCodes(t.Context(), f.user.Int64())

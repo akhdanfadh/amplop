@@ -10,6 +10,8 @@ import (
 	"amplop/internal/identity/session"
 	"amplop/internal/identity/totp"
 	"amplop/internal/infra/httpapi"
+	"amplop/internal/util/memberid"
+	"amplop/internal/util/sensitive"
 )
 
 const (
@@ -26,24 +28,24 @@ const (
 )
 
 type totpService interface {
-	Status(ctx context.Context, userID int64) (totp.Status, error)
-	Start(ctx context.Context, user account.User, password string, addr netip.Addr) (totp.Started, error)
-	VerifyCode(ctx context.Context, userID int64, code string) (totp.Codes, error)
-	ShowWaiting(ctx context.Context, user account.User, password string, addr netip.Addr) (totp.Codes, error)
-	Cancel(ctx context.Context, userID int64) error
+	Status(ctx context.Context, userID memberid.ID) (totp.Status, error)
+	Start(ctx context.Context, user account.User, password sensitive.Text, addr netip.Addr) (totp.Started, error)
+	VerifyCode(ctx context.Context, userID memberid.ID, code sensitive.Text) (totp.Codes, error)
+	ShowWaiting(ctx context.Context, user account.User, password sensitive.Text, addr netip.Addr) (totp.Codes, error)
+	Cancel(ctx context.Context, userID memberid.ID) error
 }
 
 type enrollmentService interface {
-	FinishEnrollment(ctx context.Context, current session.Authenticated, token string, device session.Device) (session.Finished, error)
+	FinishEnrollment(ctx context.Context, current session.Authenticated, token sensitive.Text, device session.Device) (session.Finished, error)
 }
 
 type backupService interface {
-	Replace(ctx context.Context, userID int64, code string) (totp.Codes, error)
-	Finish(ctx context.Context, userID int64, token string) (int, error)
+	Replace(ctx context.Context, userID memberid.ID, code sensitive.Text) (totp.Codes, error)
+	Finish(ctx context.Context, userID memberid.ID, token sensitive.Text) (int, error)
 }
 
 type disableService interface {
-	Disable(ctx context.Context, userID int64, code string) error
+	Disable(ctx context.Context, userID memberid.ID, code sensitive.Text) error
 }
 
 type totpHandler struct {
@@ -79,9 +81,18 @@ type waitingBackupCodes struct {
 	Token       string   `json:"token" doc:"One-time token that activates these codes. Keep private; showing the codes again replaces it."`
 }
 
+// shownCodes returns the answer that shows codes.
+func shownCodes(codes totp.Codes) waitingBackupCodes {
+	shown := make([]string, len(codes.Codes))
+	for i, code := range codes.Codes {
+		shown[i] = code.Reveal()
+	}
+	return waitingBackupCodes{BackupCodes: shown, Token: codes.Token.Reveal()}
+}
+
 type backupCodesToken struct {
 	// randomsecret tokens are 43 characters; 64 bounds the body (amplop's choice).
-	Token string `json:"token" writeOnly:"true" maxLength:"64" doc:"The one-time token that came with the waiting backup codes."`
+	Token httpapi.SecretText `json:"token" writeOnly:"true" maxLength:"64" doc:"The one-time token that came with the waiting backup codes."`
 }
 
 // notWaitingProblem is the answer when no backup codes wait for a token.

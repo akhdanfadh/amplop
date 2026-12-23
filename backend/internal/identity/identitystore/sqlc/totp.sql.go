@@ -138,27 +138,22 @@ func (q *Queries) InsertTOTPBackupCode(ctx context.Context, arg InsertTOTPBackup
 }
 
 const listTOTPAttempts = `-- name: ListTOTPAttempts :many
-SELECT user_id, created_at FROM totp_attempts WHERE user_id = $1
+SELECT created_at FROM totp_attempts WHERE user_id = $1
 `
 
-type ListTOTPAttemptsRow struct {
-	UserID    int64
-	CreatedAt time.Time
-}
-
-func (q *Queries) ListTOTPAttempts(ctx context.Context, userID int64) ([]ListTOTPAttemptsRow, error) {
+func (q *Queries) ListTOTPAttempts(ctx context.Context, userID int64) ([]time.Time, error) {
 	rows, err := q.db.Query(ctx, listTOTPAttempts, userID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []ListTOTPAttemptsRow
+	var items []time.Time
 	for rows.Next() {
-		var i ListTOTPAttemptsRow
-		if err := rows.Scan(&i.UserID, &i.CreatedAt); err != nil {
+		var created_at time.Time
+		if err := rows.Scan(&created_at); err != nil {
 			return nil, err
 		}
-		items = append(items, i)
+		items = append(items, created_at)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

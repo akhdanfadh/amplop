@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"amplop/internal/util/attemptlimit"
+	"amplop/internal/util/memberid"
 )
 
 // Product policy: OWASP recommends strict limits without prescribing these values.
@@ -23,18 +24,12 @@ var errAttemptUserID = errors.New("invalid TOTP attempt user ID")
 // releaseTimeout bounds [Throttle.Release], which outlives a cancelled request.
 const releaseTimeout = 5 * time.Second
 
-// Attempt is reserved before checking a code. It contains no code or secret.
-type Attempt struct {
-	UserID    int64
-	CreatedAt time.Time
-}
-
 // AttemptStorage stores code attempts and serializes reservations per user.
 type AttemptStorage interface {
-	// ReserveTOTPAttempt removes this user's rows created at or before cutoff,
-	// calls check with the remaining ones, then saves the attempt and returns
-	// its ID. A check error rolls back writes and saves nothing.
-	ReserveTOTPAttempt(ctx context.Context, attempt Attempt, cutoff time.Time, check func([]Attempt) error) (int64, error)
+	// ReserveTOTPAttempt removes the member's attempts made at or before
+	// cutoff, calls check with the times of the rest, then saves one made at
+	// and returns its ID. A check error rolls back writes and saves nothing.
+	ReserveTOTPAttempt(ctx context.Context, userID memberid.ID, at, cutoff time.Time, check func(earlier []time.Time) error) (int64, error)
 
 	// DeleteTOTPAttempt removes an attempt by ID, after success or on release.
 	// Missing rows are harmless.
@@ -60,23 +55,17 @@ func NewThrottle(storage AttemptStorage, now func() time.Time, logger *slog.Logg
 // reservation, in the operation's storage transaction or with
 // [Throttle.Succeed]; a request that fails before checking a code removes it
 // with [Throttle.Release].
-func (t *Throttle) Begin(ctx context.Context, userID int64) (int64, error) {
+func (t *Throttle) Begin(ctx context.Context, userID memberid.ID) (int64, error) {
 	// 1. Refuse an invalid user ID before storage.
-	if userID <= 0 {
+	if userID.Int64() <= 0 {
 		return 0, errAttemptUserID
 	}
 
 	// 2. Reserve the attempt if the user's earlier ones leave room.
 	now := t.now().UTC()
 	cutoff := now.Add(-longLimit.Window)
-	id, err := t.storage.ReserveTOTPAttempt(ctx, Attempt{UserID: userID, CreatedAt: now}, cutoff, func(rows []Attempt) error {
-		var times []time.Time
-		for _, row := range rows {
-			if row.UserID == userID {
-				times = append(times, row.CreatedAt)
-			}
-		}
-		if wait := attemptlimit.Wait(times, now, shortLimit, longLimit); wait > 0 {
+	id, err := t.storage.ReserveTOTPAttempt(ctx, userID, now, cutoff, func(earlier []time.Time) error {
+		if wait := attemptlimit.Wait(earlier, now, shortLimit, longLimit); wait > 0 {
 			return &attemptlimit.Error{Err: ErrThrottled, Wait: wait}
 		}
 		return nil

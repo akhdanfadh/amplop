@@ -32,7 +32,7 @@ func (db *DB) StartSignIn(ctx context.Context, userID memberid.ID, update func(s
 		if err != nil {
 			return fmt.Errorf("read password hash: %w", err)
 		}
-		factor, err := readTOTP(ctx, queries, userID.Int64())
+		factor, err := readTOTP(ctx, queries, userID)
 		if err != nil {
 			return err
 		}

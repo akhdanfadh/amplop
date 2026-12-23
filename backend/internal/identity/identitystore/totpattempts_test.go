@@ -14,6 +14,7 @@ import (
 	"amplop/internal/identity/totp"
 	"amplop/internal/infra/postgres"
 	"amplop/internal/infra/postgres/postgrestest"
+	"amplop/internal/util/memberid"
 	"amplop/internal/util/microtime"
 )
 
@@ -33,19 +34,18 @@ func TestReserveTOTPAttemptParallel(t *testing.T) {
 	// none.
 	f := newMemberAccounts(t)
 	full := errors.New("limit reached")
-	reserve := func(check func(earlier []totp.Attempt) error) error {
-		attempt := totp.Attempt{UserID: f.member, CreatedAt: fixtureTime}
-		_, err := f.db.ReserveTOTPAttempt(t.Context(), attempt, fixtureTime.Add(-time.Hour), check)
+	reserve := func(check func(earlier []time.Time) error) error {
+		_, err := f.db.ReserveTOTPAttempt(t.Context(), memberid.From(f.member), fixtureTime, fixtureTime.Add(-time.Hour), check)
 		return err
 	}
 	finish := postgrestest.HoldInCallback(t, f.conn, func(pause func() error) error {
-		return reserve(func([]totp.Attempt) error { return pause() })
+		return reserve(func([]time.Time) error { return pause() })
 	})
 
 	// When a second runs beside it, under a limit of one, and the first
 	// commits.
 	second := postgrestest.Blocked(t, f.db.pool, func() error {
-		return reserve(func(earlier []totp.Attempt) error {
+		return reserve(func(earlier []time.Time) error {
 			if len(earlier) >= 1 {
 				return full
 			}
@@ -67,10 +67,10 @@ func TestTOTPAttemptsSuccessExpiry(t *testing.T) {
 	bob := totpAttemptUser(t, conn, "bob@example.com")
 	now := time.Date(2026, time.October, 29, 12, 0, 0, 0, time.UTC)
 	limiter := totp.NewThrottle(db, func() time.Time { return now }, slog.New(slog.DiscardHandler))
-	aliceID, err := limiter.Begin(t.Context(), alice)
+	aliceID, err := limiter.Begin(t.Context(), memberid.From(alice))
 	require.NoError(t, err)
 	require.Positive(t, aliceID)
-	bobID, err := limiter.Begin(t.Context(), bob)
+	bobID, err := limiter.Begin(t.Context(), memberid.From(bob))
 	require.NoError(t, err)
 	require.Positive(t, bobID)
 	require.NoError(t, limiter.Succeed(t.Context(), aliceID))
@@ -78,11 +78,11 @@ func TestTOTPAttemptsSuccessExpiry(t *testing.T) {
 	var present bool
 	require.NoError(t, conn.QueryRow(t.Context(), "SELECT EXISTS (SELECT 1 FROM totp_attempts WHERE id = $1 AND user_id = $2)", bobID, bob).Scan(&present))
 	assert.True(t, present, "success must not remove another user's attempt")
-	aliceID, err = limiter.Begin(t.Context(), alice)
+	aliceID, err = limiter.Begin(t.Context(), memberid.From(alice))
 	require.NoError(t, err)
 	require.Positive(t, aliceID)
 	now = now.Add(24 * time.Hour)
-	_, err = limiter.Begin(t.Context(), alice)
+	_, err = limiter.Begin(t.Context(), memberid.From(alice))
 	require.NoError(t, err)
 	var count int
 	require.NoError(t, conn.QueryRow(t.Context(), "SELECT count(*) FROM totp_attempts WHERE user_id = $1", alice).Scan(&count))
@@ -99,7 +99,7 @@ func TestTOTPAttemptsRollback(t *testing.T) {
 	_, err := conn.Exec(t.Context(), "INSERT INTO totp_attempts (user_id, created_at) VALUES ($1, $2)", userID, now.Add(-48*time.Hour))
 	require.NoError(t, err)
 	rejected := errors.New("reservation rejected")
-	id, err := db.ReserveTOTPAttempt(t.Context(), totp.Attempt{UserID: userID, CreatedAt: now}, now.Add(-24*time.Hour), func(rows []totp.Attempt) error {
+	id, err := db.ReserveTOTPAttempt(t.Context(), memberid.From(userID), now, now.Add(-24*time.Hour), func(rows []time.Time) error {
 		assert.Empty(t, rows, "cleanup precedes the check, which sees only earlier attempts")
 		return rejected
 	})
@@ -114,7 +114,7 @@ func TestTOTPAttemptsRollback(t *testing.T) {
 
 func TestTOTPAttemptsUnknownUser(t *testing.T) {
 	db, _ := setupStorage(t)
-	id, err := db.ReserveTOTPAttempt(t.Context(), totp.Attempt{UserID: 123, CreatedAt: microtime.Now()}, microtime.Now().Add(-24*time.Hour), func([]totp.Attempt) error {
+	id, err := db.ReserveTOTPAttempt(t.Context(), memberid.From(123), microtime.Now(), microtime.Now().Add(-24*time.Hour), func([]time.Time) error {
 		t.Fatal("missing users must not reach the check")
 		return nil
 	})
@@ -132,7 +132,7 @@ func TestTOTPAttemptsCommitFailure(t *testing.T) {
   DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION reject_totp_attempt();`)
 	require.NoError(t, err)
 	limiter := totp.NewThrottle(db, microtime.Now, slog.New(slog.DiscardHandler))
-	id, err := limiter.Begin(t.Context(), userID)
+	id, err := limiter.Begin(t.Context(), memberid.From(userID))
 	require.ErrorContains(t, err, "forced attempt failure")
 	assert.Zero(t, id)
 	var count int

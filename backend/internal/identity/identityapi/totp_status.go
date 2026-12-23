@@ -28,7 +28,7 @@ func registerTOTPStatus(api *httpapi.API, handler totpHandler) {
 
 func (h totpHandler) handleGetTOTPStatus(ctx context.Context, _ *struct{}) (*httpapi.Output[totpStatus], error) {
 	user := currentFrom(ctx).Identity.User
-	status, err := h.service.Status(ctx, user.ID.Int64())
+	status, err := h.service.Status(ctx, user.ID)
 	if err != nil {
 		return nil, err
 	}

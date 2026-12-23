@@ -7,7 +7,14 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"amplop/internal/identity/util/passwordhash"
+	"amplop/internal/util/memberid"
+	"amplop/internal/util/sensitive"
 )
+
+// oldHashes are the active backup codes [backupFixture] starts with.
+var oldHashes = []passwordhash.Hash{passwordhash.From("old-1"), passwordhash.From("old-2")}
 
 // backupFixture is a confirmed factor for user 42 with two active codes, at
 // Unix 59, when "287082" is the vector secret's code.
@@ -16,7 +23,7 @@ func backupFixture() (*Backups, *memoryTOTP, *fakeCipher, *backupAttempts, *fake
 	confirmed := clock.now.Add(-time.Hour)
 	store := &memoryTOTP{
 		record:       Record{Factor: &Factor{Secret: sealedSecret, ConfirmedAt: &confirmed, LastStep: -1}},
-		backupHashes: []string{"old-1", "old-2"},
+		backupHashes: oldHashes,
 	}
 	cipher, attempts := &fakeCipher{}, &backupAttempts{}
 	return NewBackups(store, cipher, NewVerifier(clock.Now), attempts, clock.Now), store, cipher, attempts, clock
@@ -26,16 +33,16 @@ func TestReplaceBackupCodes(t *testing.T) {
 	service, store, cipher, attempts, clock := backupFixture()
 	loaded := store.record.Factor
 
-	codes, err := service.Replace(t.Context(), 42, "287082")
+	codes, err := service.Replace(t.Context(), memberid.From(42), sensitive.NewText("287082"))
 
 	require.NoError(t, err)
 	require.Len(t, codes.Codes, backupSetSize)
 	waiting := store.record.Waiting
 	require.NotNil(t, waiting)
 	for i, code := range codes.Codes {
-		require.NoError(t, VerifyBackupCode(t.Context(), code, waiting.Hashes[i]))
+		require.NoError(t, VerifyBackupCode(t.Context(), code.Reveal(), waiting.Hashes[i]))
 	}
-	assert.Equal(t, []string{"old-1", "old-2"}, store.backupHashes, "the old codes work until finish")
+	assert.Equal(t, oldHashes, store.backupHashes, "the old codes work until finish")
 	assert.Equal(t, clock.now.Add(enrollmentLifetime), waiting.ExpiresAt)
 	assert.Empty(t, cipher.sealed, "a replacement keeps no display copy")
 	assert.True(t, waiting.Copy.IsZero())
@@ -50,11 +57,11 @@ func TestReplaceBackupCodes(t *testing.T) {
 
 func TestReplaceBackupCodesTwice(t *testing.T) {
 	service, store, _, _, clock := backupFixture()
-	first, err := service.Replace(t.Context(), 42, "287082")
+	first, err := service.Replace(t.Context(), memberid.From(42), sensitive.NewText("287082"))
 	require.NoError(t, err)
 
 	clock.Advance(30 * time.Second)
-	second, err := service.Replace(t.Context(), 42, "359152")
+	second, err := service.Replace(t.Context(), memberid.From(42), sensitive.NewText("359152"))
 
 	require.NoError(t, err)
 	assert.NotEqual(t, first.Codes, second.Codes)
@@ -80,7 +87,7 @@ func TestReplaceBackupCodesRejected(t *testing.T) {
 			service, store, _, attempts, _ := backupFixture()
 			c.edit(store)
 
-			codes, err := service.Replace(t.Context(), 42, c.code)
+			codes, err := service.Replace(t.Context(), memberid.From(42), sensitive.NewText(c.code))
 
 			require.ErrorIs(t, err, c.want)
 			assert.Empty(t, codes)
@@ -111,7 +118,7 @@ func TestReplaceBackupCodesErrors(t *testing.T) {
 				store.commitErr = lost
 			}
 
-			codes, err := service.Replace(t.Context(), 42, "287082")
+			codes, err := service.Replace(t.Context(), memberid.From(42), sensitive.NewText("287082"))
 
 			if stage == "throttle" {
 				require.ErrorIs(t, err, ErrThrottled)
@@ -134,11 +141,11 @@ func TestReplaceBackupCodesErrors(t *testing.T) {
 
 func TestFinishBackupReplacement(t *testing.T) {
 	service, store, _, _, _ := backupFixture()
-	codes, err := service.Replace(t.Context(), 42, "287082")
+	codes, err := service.Replace(t.Context(), memberid.From(42), sensitive.NewText("287082"))
 	require.NoError(t, err)
 	hashes := store.record.Waiting.Hashes
 
-	active, err := service.Finish(t.Context(), 42, codes.Token)
+	active, err := service.Finish(t.Context(), memberid.From(42), codes.Token)
 
 	require.NoError(t, err)
 	assert.Equal(t, backupSetSize, active)
@@ -159,15 +166,15 @@ func TestFinishBackupReplacementRefused(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			service, store, _, _, clock := backupFixture()
-			codes, err := service.Replace(t.Context(), 42, "287082")
+			codes, err := service.Replace(t.Context(), memberid.From(42), sensitive.NewText("287082"))
 			require.NoError(t, err)
 			c.edit(store, clock)
 
-			active, err := service.Finish(t.Context(), 42, codes.Token)
+			active, err := service.Finish(t.Context(), memberid.From(42), codes.Token)
 
 			require.ErrorIs(t, err, c.want)
 			assert.Zero(t, active)
-			assert.Equal(t, []string{"old-1", "old-2"}, store.backupHashes)
+			assert.Equal(t, oldHashes, store.backupHashes)
 		})
 	}
 }

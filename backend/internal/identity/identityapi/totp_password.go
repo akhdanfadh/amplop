@@ -21,7 +21,7 @@ const invalidPasswordMessage = "Enter your current password."
 
 // passwordProof is a body carrying the account's current password.
 type passwordProof struct {
-	Password string `json:"password" writeOnly:"true" maxLength:"128" doc:"The account's current password."`
+	Password httpapi.SecretText `json:"password" writeOnly:"true" maxLength:"128" doc:"The account's current password."`
 }
 
 // passwordProofInput adds the client address the password check counts

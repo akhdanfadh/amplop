@@ -14,7 +14,7 @@ import (
 )
 
 type totpReplacementCode struct {
-	Code string `json:"code" writeOnly:"true" maxLength:"6" doc:"Fresh six-digit code from the confirmed authenticator."`
+	Code httpapi.SecretText `json:"code" writeOnly:"true" maxLength:"6" doc:"Fresh six-digit code from the confirmed authenticator."`
 }
 
 func registerBackupReplacement(api *httpapi.API, handler totpHandler) {
@@ -31,11 +31,11 @@ func registerBackupReplacement(api *httpapi.API, handler totpHandler) {
 
 func (h totpHandler) handleReplaceTOTPBackupCodes(ctx context.Context, in *struct{ Body totpReplacementCode }) (*httpapi.Output[waitingBackupCodes], error) {
 	user := currentFrom(ctx).Identity.User
-	codes, err := h.backups.Replace(ctx, user.ID.Int64(), in.Body.Code)
+	codes, err := h.backups.Replace(ctx, user.ID, in.Body.Code.Text)
 	if err != nil {
 		return nil, backupReplacementProblem(err)
 	}
-	return httpapi.Data(waitingBackupCodes{BackupCodes: codes.Codes, Token: codes.Token}), nil
+	return httpapi.Data(shownCodes(codes)), nil
 }
 
 func backupReplacementResponses(api *httpapi.API) map[string]*huma.Response {
@@ -98,7 +98,7 @@ func registerBackupReplacementFinish(api *httpapi.API, handler totpHandler) {
 
 func (h totpHandler) handleFinishTOTPBackupCodeReplacement(ctx context.Context, in *struct{ Body backupCodesToken }) (*httpapi.Output[totpStatus], error) {
 	user := currentFrom(ctx).Identity.User
-	active, err := h.backups.Finish(ctx, user.ID.Int64(), in.Body.Token)
+	active, err := h.backups.Finish(ctx, user.ID, in.Body.Token.Text)
 	if err != nil {
 		return nil, backupReplacementProblem(err)
 	}

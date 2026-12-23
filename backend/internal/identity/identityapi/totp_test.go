@@ -25,6 +25,7 @@ import (
 	"amplop/internal/infra/httpapi"
 	"amplop/internal/util/access"
 	"amplop/internal/util/attemptlimit"
+	"amplop/internal/util/memberid"
 	"amplop/internal/util/sensitive"
 )
 
@@ -32,6 +33,15 @@ import (
 var tenCodes = []string{
 	"ABCDE-FGHJK", "MNPQR-STUVW", "XYZ23-45678", "9ABCD-EFGHJ", "KMNPQ-RSTUV",
 	"WXYZ2-34567", "89ABC-DEFGH", "JKMNP-QRSTU", "VWXYZ-23456", "789AB-CDEFG",
+}
+
+// secretCodes returns codes as a service returns them.
+func secretCodes(codes ...string) []sensitive.Text {
+	secrets := make([]sensitive.Text, len(codes))
+	for i, code := range codes {
+		secrets[i] = sensitive.NewText(code)
+	}
+	return secrets
 }
 
 type fakeTOTP struct {
@@ -47,33 +57,33 @@ type fakeTOTP struct {
 	addr     netip.Addr
 }
 
-func (f *fakeTOTP) Status(_ context.Context, userID int64) (totp.Status, error) {
+func (f *fakeTOTP) Status(_ context.Context, userID memberid.ID) (totp.Status, error) {
 	f.calls++
-	f.userID = userID
+	f.userID = userID.Int64()
 	return f.status, f.err
 }
 
-func (f *fakeTOTP) Start(_ context.Context, user account.User, password string, addr netip.Addr) (totp.Started, error) {
+func (f *fakeTOTP) Start(_ context.Context, user account.User, password sensitive.Text, addr netip.Addr) (totp.Started, error) {
 	f.calls++
-	f.user, f.password, f.addr = user, password, addr
+	f.user, f.password, f.addr = user, password.Reveal(), addr
 	return f.started, f.err
 }
 
-func (f *fakeTOTP) VerifyCode(_ context.Context, userID int64, code string) (totp.Codes, error) {
+func (f *fakeTOTP) VerifyCode(_ context.Context, userID memberid.ID, code sensitive.Text) (totp.Codes, error) {
 	f.calls++
-	f.userID, f.code = userID, code
+	f.userID, f.code = userID.Int64(), code.Reveal()
 	return f.codes, f.err
 }
 
-func (f *fakeTOTP) ShowWaiting(_ context.Context, user account.User, password string, addr netip.Addr) (totp.Codes, error) {
+func (f *fakeTOTP) ShowWaiting(_ context.Context, user account.User, password sensitive.Text, addr netip.Addr) (totp.Codes, error) {
 	f.calls++
-	f.user, f.password, f.addr = user, password, addr
+	f.user, f.password, f.addr = user, password.Reveal(), addr
 	return f.codes, f.err
 }
 
-func (f *fakeTOTP) Cancel(_ context.Context, userID int64) error {
+func (f *fakeTOTP) Cancel(_ context.Context, userID memberid.ID) error {
 	f.calls++
-	f.userID = userID
+	f.userID = userID.Int64()
 	return f.err
 }
 
@@ -157,7 +167,7 @@ func TestStartTOTPEnrollment(t *testing.T) {
 	for _, role := range []account.Role{account.RoleMember, account.RoleAdmin} {
 		t.Run(string(role), func(t *testing.T) {
 			sessions := memberSessions(role)
-			service := &fakeTOTP{started: totp.Started{Secret: "manual-secret", URI: "otpauth://test"}}
+			service := &fakeTOTP{started: totp.Started{Secret: sensitive.NewText("manual-secret"), URI: sensitive.NewText("otpauth://test")}}
 			var logs bytes.Buffer
 			api := newAPI(slog.New(slog.NewTextHandler(&logs, nil)), Services{TOTP: service, Session: sessions})
 
@@ -170,7 +180,7 @@ func TestStartTOTPEnrollment(t *testing.T) {
 			assert.Equal(t, "current password", service.password)
 			assert.Equal(t, netip.MustParseAddr("192.0.2.1"), service.addr, "wrong passwords count per client")
 			assert.Equal(t, 1, service.calls)
-			for _, secret := range []string{"current password", service.started.Secret, service.started.URI} {
+			for _, secret := range []string{"current password", service.started.Secret.Reveal(), service.started.URI.Reveal()} {
 				assert.NotContains(t, logs.String(), secret)
 			}
 		})
@@ -227,7 +237,7 @@ func TestStartTOTPProblems(t *testing.T) {
 		{"account deactivated", account.ErrDeactivated, http.StatusUnauthorized, "unauthenticated"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			service := &fakeTOTP{err: fmt.Errorf("wrapped: %w", c.err), started: totp.Started{Secret: "must-not-reveal"}}
+			service := &fakeTOTP{err: fmt.Errorf("wrapped: %w", c.err), started: totp.Started{Secret: sensitive.NewText("must-not-reveal")}}
 			api := newAPI(discard, Services{TOTP: service, Session: memberSessions(account.RoleMember)})
 
 			response := postTOTP(api, "", `{"password":"wrong password"}`, "http://example.com", totpAuthAuthenticated)
@@ -294,7 +304,7 @@ func TestTOTPUnexpectedFailure(t *testing.T) {
 // ========================
 
 func TestCheckTOTPEnrollmentCode(t *testing.T) {
-	service := &fakeTOTP{codes: totp.Codes{Codes: tenCodes, Token: "one-time-token"}}
+	service := &fakeTOTP{codes: totp.Codes{Codes: secretCodes(tenCodes...), Token: sensitive.NewText("one-time-token")}}
 	var logs bytes.Buffer
 	api := newAPI(slog.New(slog.NewTextHandler(&logs, nil)), Services{TOTP: service, Session: enrollingSessions()})
 
@@ -333,7 +343,7 @@ func TestCheckTOTPCodeProblems(t *testing.T) {
 		{"commit failed", errors.New("private commit failure"), http.StatusInternalServerError, "internal-error"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			service := &fakeTOTP{err: fmt.Errorf("check: %w", c.err), codes: totp.Codes{Codes: []string{"must-not-reveal"}}}
+			service := &fakeTOTP{err: fmt.Errorf("check: %w", c.err), codes: totp.Codes{Codes: secretCodes("must-not-reveal")}}
 			api := newAPI(discard, Services{TOTP: service, Session: enrollingSessions()})
 
 			response := postTOTP(api, "/enrollment/code", `{"code":"012345"}`, "http://example.com", totpAuthAuthenticated)
@@ -390,9 +400,9 @@ type fakeEnrollment struct {
 	calls   int
 }
 
-func (f *fakeEnrollment) FinishEnrollment(_ context.Context, current session.Authenticated, token string, device session.Device) (session.Finished, error) {
+func (f *fakeEnrollment) FinishEnrollment(_ context.Context, current session.Authenticated, token sensitive.Text, device session.Device) (session.Finished, error) {
 	f.calls++
-	f.current, f.token, f.device = current, token, device
+	f.current, f.token, f.device = current, token.Reveal(), device
 	return f.issued, f.err
 }
 
@@ -492,7 +502,7 @@ func TestFinishTOTPRequestGate(t *testing.T) {
 // ========================
 
 func TestShowWaitingBackupCodes(t *testing.T) {
-	service := &fakeTOTP{codes: totp.Codes{Codes: tenCodes, Token: "fresh-token"}}
+	service := &fakeTOTP{codes: totp.Codes{Codes: secretCodes(tenCodes...), Token: sensitive.NewText("fresh-token")}}
 	var logs bytes.Buffer
 	api := newAPI(slog.New(slog.NewTextHandler(&logs, nil)), Services{TOTP: service, Session: enrollingSessions()})
 
@@ -527,7 +537,7 @@ func TestShowWaitingBackupCodesProblems(t *testing.T) {
 		{"throttled", throttledFor(session.ErrThrottled), http.StatusTooManyRequests, "sign-in-throttled"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			service := &fakeTOTP{err: c.err, codes: totp.Codes{Codes: []string{"must-not-reveal"}}}
+			service := &fakeTOTP{err: c.err, codes: totp.Codes{Codes: secretCodes("must-not-reveal")}}
 			api := newAPI(discard, Services{TOTP: service, Session: enrollingSessions()})
 
 			response := postTOTP(api, "/backup-codes/waiting", `{"password":"pw"}`, "http://example.com", totpAuthAuthenticated)
@@ -553,22 +563,22 @@ type fakeBackups struct {
 	token  string
 }
 
-func (f *fakeBackups) Replace(_ context.Context, userID int64, code string) (totp.Codes, error) {
+func (f *fakeBackups) Replace(_ context.Context, userID memberid.ID, code sensitive.Text) (totp.Codes, error) {
 	f.calls++
-	f.userID, f.code = userID, code
+	f.userID, f.code = userID.Int64(), code.Reveal()
 	return f.codes, f.err
 }
 
-func (f *fakeBackups) Finish(_ context.Context, userID int64, token string) (int, error) {
+func (f *fakeBackups) Finish(_ context.Context, userID memberid.ID, token sensitive.Text) (int, error) {
 	f.calls++
-	f.userID, f.token = userID, token
+	f.userID, f.token = userID.Int64(), token.Reveal()
 	return f.active, f.err
 }
 
 func TestReplaceBackupCodes(t *testing.T) {
 	for _, role := range []account.Role{account.RoleMember, account.RoleAdmin} {
 		t.Run(string(role), func(t *testing.T) {
-			service := &fakeBackups{codes: totp.Codes{Codes: tenCodes, Token: "one-time-token"}}
+			service := &fakeBackups{codes: totp.Codes{Codes: secretCodes(tenCodes...), Token: sensitive.NewText("one-time-token")}}
 			var logs bytes.Buffer
 			api := newAPI(slog.New(slog.NewTextHandler(&logs, nil)), Services{Session: confirmedSessions(role), Backups: service})
 
@@ -606,7 +616,7 @@ func TestReplaceBackupCodesProblems(t *testing.T) {
 		{"commit failure", errors.New("private storage cause"), http.StatusInternalServerError, "internal-error"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			service := &fakeBackups{codes: totp.Codes{Codes: []string{"must-not-reveal"}}, err: fmt.Errorf("replace: %w", c.err)}
+			service := &fakeBackups{codes: totp.Codes{Codes: secretCodes("must-not-reveal")}, err: fmt.Errorf("replace: %w", c.err)}
 			api := newAPI(discard, Services{Session: memberSessions(account.RoleMember), Backups: service})
 
 			response := postTOTP(api, "/backup-codes", `{"code":"012345"}`, "http://example.com", totpAuthAuthenticated)
@@ -790,9 +800,9 @@ type fakeDisabler struct {
 	code   string
 }
 
-func (f *fakeDisabler) Disable(_ context.Context, userID int64, code string) error {
+func (f *fakeDisabler) Disable(_ context.Context, userID memberid.ID, code sensitive.Text) error {
 	f.calls++
-	f.userID, f.code = userID, code
+	f.userID, f.code = userID.Int64(), code.Reveal()
 	return f.err
 }
 

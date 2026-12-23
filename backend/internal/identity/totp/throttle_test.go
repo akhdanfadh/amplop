@@ -15,40 +15,47 @@ import (
 
 	"amplop/internal/infra/logging"
 	"amplop/internal/util/attemptlimit"
+	"amplop/internal/util/memberid"
 	"amplop/internal/util/microtime"
 )
+
+// savedAttempt is a row of [memoryCodeAttempts].
+type savedAttempt struct {
+	userID memberid.ID
+	at     time.Time
+}
 
 type memoryCodeAttempts struct {
 	mu         sync.Mutex
 	next       int64
-	rows       map[int64]Attempt
+	rows       map[int64]savedAttempt
 	reserveErr error
 	deleteErr  error
 }
 
-func (m *memoryCodeAttempts) ReserveTOTPAttempt(_ context.Context, attempt Attempt, cutoff time.Time, check func([]Attempt) error) (int64, error) {
+func (m *memoryCodeAttempts) ReserveTOTPAttempt(_ context.Context, userID memberid.ID, at, cutoff time.Time, check func([]time.Time) error) (int64, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.reserveErr != nil {
 		return 0, m.reserveErr
 	}
-	next := make(map[int64]Attempt)
+	next := make(map[int64]savedAttempt)
 	for id, row := range m.rows {
-		if row.CreatedAt.After(cutoff) {
+		if row.at.After(cutoff) {
 			next[id] = row
 		}
 	}
-	var rows []Attempt
+	var earlier []time.Time
 	for _, row := range next {
-		if row.UserID == attempt.UserID {
-			rows = append(rows, row)
+		if row.userID == userID {
+			earlier = append(earlier, row.at)
 		}
 	}
-	if err := check(rows); err != nil {
+	if err := check(earlier); err != nil {
 		return 0, err
 	}
 	m.next++
-	next[m.next] = attempt
+	next[m.next] = savedAttempt{userID: userID, at: at}
 	m.rows = next
 	return m.next, nil
 }
@@ -71,18 +78,18 @@ func TestThrottleShortWindow(t *testing.T) {
 	store := &memoryCodeAttempts{}
 	limiter := NewThrottle(store, clock.Now, slog.New(slog.DiscardHandler))
 	for range 5 {
-		_, err := limiter.Begin(t.Context(), 42)
+		_, err := limiter.Begin(t.Context(), memberid.From(42))
 		require.NoError(t, err)
 	}
-	_, err := limiter.Begin(t.Context(), 42)
+	_, err := limiter.Begin(t.Context(), memberid.From(42))
 	require.ErrorIs(t, err, ErrThrottled)
-	_, err = limiter.Begin(t.Context(), 43)
+	_, err = limiter.Begin(t.Context(), memberid.From(43))
 	require.NoError(t, err, "another user's attempts must not count")
 	clock.Advance(15*time.Minute - time.Nanosecond)
-	_, err = limiter.Begin(t.Context(), 42)
+	_, err = limiter.Begin(t.Context(), memberid.From(42))
 	require.ErrorIs(t, err, ErrThrottled)
 	clock.Advance(time.Nanosecond)
-	_, err = limiter.Begin(t.Context(), 42)
+	_, err = limiter.Begin(t.Context(), memberid.From(42))
 	require.NoError(t, err, "attempts exactly at the cutoff no longer count")
 }
 
@@ -92,21 +99,21 @@ func TestThrottleLongWindow(t *testing.T) {
 	limiter := NewThrottle(&memoryCodeAttempts{}, clock.Now, slog.New(slog.DiscardHandler))
 	for range 4 {
 		for range 5 {
-			_, err := limiter.Begin(t.Context(), 42)
+			_, err := limiter.Begin(t.Context(), memberid.From(42))
 			require.NoError(t, err)
 		}
 		clock.Advance(15 * time.Minute)
 	}
-	_, err := limiter.Begin(t.Context(), 42)
+	_, err := limiter.Begin(t.Context(), memberid.From(42))
 	require.ErrorIs(t, err, ErrThrottled, "the daily limit still applies after the short window expires")
 	refusal, ok := errors.AsType[*attemptlimit.Error](err)
 	require.True(t, ok)
 	assert.Equal(t, start.Add(24*time.Hour).Sub(clock.now), refusal.Wait, "the wait runs until the first attempt leaves the daily window")
 	clock.now = start.Add(24*time.Hour - time.Nanosecond)
-	_, err = limiter.Begin(t.Context(), 42)
+	_, err = limiter.Begin(t.Context(), memberid.From(42))
 	require.ErrorIs(t, err, ErrThrottled)
 	clock.Advance(time.Nanosecond)
-	_, err = limiter.Begin(t.Context(), 42)
+	_, err = limiter.Begin(t.Context(), memberid.From(42))
 	require.NoError(t, err)
 }
 
@@ -114,18 +121,18 @@ func TestThrottleSuccess(t *testing.T) {
 	store := &memoryCodeAttempts{}
 	limiter := NewThrottle(store, microtime.Now, slog.New(slog.DiscardHandler))
 	for range 4 {
-		_, err := limiter.Begin(t.Context(), 42)
+		_, err := limiter.Begin(t.Context(), memberid.From(42))
 		require.NoError(t, err)
 	}
-	id, err := limiter.Begin(t.Context(), 42)
+	id, err := limiter.Begin(t.Context(), memberid.From(42))
 	require.NoError(t, err)
 	require.Positive(t, id)
 	require.NoError(t, limiter.Succeed(t.Context(), id))
 	require.NoError(t, limiter.Succeed(t.Context(), id), "removing an already absent attempt is harmless")
 	assert.Len(t, store.rows, 4, "success must not erase earlier failed attempts")
-	_, err = limiter.Begin(t.Context(), 42)
+	_, err = limiter.Begin(t.Context(), memberid.From(42))
 	require.NoError(t, err)
-	_, err = limiter.Begin(t.Context(), 42)
+	_, err = limiter.Begin(t.Context(), memberid.From(42))
 	require.ErrorIs(t, err, ErrThrottled)
 }
 
@@ -142,7 +149,7 @@ func TestThrottleParallel(t *testing.T) {
 	for i := range requests {
 		group.Go(func() {
 			<-start
-			_, err := limiters[i%len(limiters)].Begin(t.Context(), 42)
+			_, err := limiters[i%len(limiters)].Begin(t.Context(), memberid.From(42))
 			results <- err
 		})
 	}
@@ -167,11 +174,11 @@ func TestThrottleWarning(t *testing.T) {
 	var logs bytes.Buffer
 	limiter := NewThrottle(&memoryCodeAttempts{}, microtime.Now, logging.New(&logs))
 	for range 5 {
-		_, err := limiter.Begin(t.Context(), 42)
+		_, err := limiter.Begin(t.Context(), memberid.From(42))
 		require.NoError(t, err)
 	}
 	assert.Empty(t, logs.String(), "allowed attempts need no warning")
-	_, err := limiter.Begin(logging.WithRequestID(t.Context(), "req-1"), 42)
+	_, err := limiter.Begin(logging.WithRequestID(t.Context(), "req-1"), memberid.From(42))
 	require.ErrorIs(t, err, ErrThrottled)
 	assert.Contains(t, logs.String(), "level=WARN")
 	assert.Contains(t, logs.String(), "user_id=42")
@@ -185,12 +192,12 @@ func TestThrottleStorageFailure(t *testing.T) {
 	store := &memoryCodeAttempts{reserveErr: failure}
 	var logs bytes.Buffer
 	limiter := NewThrottle(store, microtime.Now, slog.New(slog.NewTextHandler(&logs, nil)))
-	id, err := limiter.Begin(t.Context(), 42)
+	id, err := limiter.Begin(t.Context(), memberid.From(42))
 	require.ErrorIs(t, err, failure)
 	assert.Zero(t, id)
 	assert.Empty(t, logs.String())
 	store.reserveErr, store.deleteErr = nil, failure
-	id, err = limiter.Begin(t.Context(), 42)
+	id, err = limiter.Begin(t.Context(), memberid.From(42))
 	require.NoError(t, err)
 	require.Positive(t, id)
 	err = limiter.Succeed(t.Context(), id)
@@ -201,8 +208,8 @@ func TestThrottleStorageFailure(t *testing.T) {
 func TestThrottleInvalidUser(t *testing.T) {
 	store := &memoryCodeAttempts{}
 	limiter := NewThrottle(store, microtime.Now, slog.New(slog.DiscardHandler))
-	for _, userID := range []int64{0, -1} {
-		id, err := limiter.Begin(t.Context(), userID)
+	for _, userID := range []memberid.ID{{}, memberid.From(-1)} {
+		id, err := limiter.Begin(t.Context(), memberid.From(userID.Int64()))
 		require.ErrorIs(t, err, errAttemptUserID)
 		assert.Zero(t, id)
 	}
@@ -217,7 +224,7 @@ func TestThrottleRelease(t *testing.T) {
 	var id int64
 	for range 5 {
 		var err error
-		id, err = limiter.Begin(t.Context(), 42)
+		id, err = limiter.Begin(t.Context(), memberid.From(42))
 		require.NoError(t, err)
 	}
 	ctx, cancel := context.WithCancel(t.Context())
@@ -225,7 +232,7 @@ func TestThrottleRelease(t *testing.T) {
 
 	limiter.Release(ctx, id)
 
-	_, err := limiter.Begin(t.Context(), 42)
+	_, err := limiter.Begin(t.Context(), memberid.From(42))
 	require.NoError(t, err)
 }
 
@@ -237,7 +244,7 @@ func TestThrottleReleaseFailure(t *testing.T) {
 	var id int64
 	for range 5 {
 		var err error
-		id, err = limiter.Begin(t.Context(), 42)
+		id, err = limiter.Begin(t.Context(), memberid.From(42))
 		require.NoError(t, err)
 	}
 	store.deleteErr = errors.New("storage unavailable")
@@ -247,6 +254,6 @@ func TestThrottleReleaseFailure(t *testing.T) {
 	assert.Contains(t, logs.String(), "level=WARN")
 	assert.Contains(t, logs.String(), "request_id=req-1")
 	assert.Contains(t, logs.String(), fmt.Sprintf("attempt_id=%d", id))
-	_, err := limiter.Begin(t.Context(), 42)
+	_, err := limiter.Begin(t.Context(), memberid.From(42))
 	require.ErrorIs(t, err, ErrThrottled)
 }

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"amplop/internal/util/encryption"
+	"amplop/internal/util/memberid"
 	"amplop/internal/util/randomsecret"
 	"amplop/internal/util/sensitive"
 )
@@ -20,7 +21,7 @@ var errDisplayCodes = errors.New("invalid stored backup-code display copy")
 type waitingSet struct {
 	set        BackupCodes
 	sealedCopy encryption.Sealed
-	token      string
+	token      sensitive.Text
 	tokenHash  [sha256.Size]byte
 }
 
@@ -32,7 +33,7 @@ func newWaitingSet(ctx context.Context) (waitingSet, error) {
 		return waitingSet{}, err
 	}
 	token, tokenHash := randomsecret.New()
-	return waitingSet{set: set, token: token.Reveal(), tokenHash: tokenHash}, nil
+	return waitingSet{set: set, token: token, tokenHash: tokenHash}, nil
 }
 
 // sealCopy seals a display copy of the codes, bound to userID, so an
@@ -43,8 +44,12 @@ func newWaitingSet(ctx context.Context) (waitingSet, error) {
 // when the set becomes active, so active codes are only ever stored hashed
 // (NIST SP 800-63B, look-up secrets). A replacement set keeps no copy:
 // [Service.ShowWaiting] says why.
-func (w *waitingSet) sealCopy(keys sealer, userID int64) {
-	w.sealedCopy = keys.Seal(sensitive.NewText(strings.Join(w.set.Codes, "\n")), codesOwner(userID))
+func (w *waitingSet) sealCopy(keys sealer, userID memberid.ID) {
+	codes := make([]string, len(w.set.Codes))
+	for i, code := range w.set.Codes {
+		codes[i] = code.Reveal()
+	}
+	w.sealedCopy = keys.Seal(sensitive.NewText(strings.Join(codes, "\n")), codesOwner(userID))
 }
 
 // waiting returns the stored form of the set, expiring at expiresAt.
@@ -63,16 +68,20 @@ func (w waitingSet) codes() Codes {
 }
 
 // parseDisplayCodes reads a display copy [waitingSet.sealCopy] sealed.
-func parseDisplayCodes(plaintext []byte) ([]string, error) {
-	codes := strings.Split(string(plaintext), "\n")
-	if len(codes) != backupSetSize {
+func parseDisplayCodes(plaintext sensitive.Text) ([]sensitive.Text, error) {
+	parts := strings.Split(plaintext.Reveal(), "\n")
+	if len(parts) != backupSetSize {
 		return nil, errDisplayCodes
+	}
+	codes := make([]sensitive.Text, len(parts))
+	for i, part := range parts {
+		codes[i] = sensitive.NewText(part)
 	}
 	return codes, nil
 }
 
 // codesOwner binds a sealed display copy to its user, apart from the
 // authenticator secret, so neither ciphertext opens as the other.
-func codesOwner(userID int64) string {
-	return "totp-backup-codes:" + strconv.FormatInt(userID, 10)
+func codesOwner(userID memberid.ID) string {
+	return "totp-backup-codes:" + strconv.FormatInt(userID.Int64(), 10)
 }

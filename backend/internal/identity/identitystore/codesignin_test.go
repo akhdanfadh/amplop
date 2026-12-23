@@ -57,7 +57,7 @@ func TestCompleteSignInWaitsForMember(t *testing.T) {
 			completed := postgrestest.Blocked(t, f.db.pool, func() error {
 				return f.db.CompleteSignIn(t.Context(), memberid.From(f.member), challenge, func(state session.CodeSignInState) (session.CodeSignInChange, error) {
 					for _, code := range state.BackupCodes {
-						codes = append(codes, code.Hash)
+						codes = append(codes, code.Hash.Reveal())
 					}
 					return session.CodeSignInChange{}, stopped
 				})

@@ -42,11 +42,11 @@ func registerTOTPEnrollment(api *httpapi.API, handler totpHandler) {
 
 func (h totpHandler) handleStartTOTPEnrollment(ctx context.Context, in *passwordProofInput) (*httpapi.Output[totpEnrollment], error) {
 	user := currentFrom(ctx).Identity.User
-	started, err := h.service.Start(ctx, user, in.Body.Password, in.addr)
+	started, err := h.service.Start(ctx, user, in.Body.Password.Text, in.addr)
 	if err != nil {
 		return nil, totpEnrollmentProblem(err)
 	}
-	return httpapi.Data(totpEnrollment{Secret: started.Secret, URI: started.URI}), nil
+	return httpapi.Data(totpEnrollment{Secret: started.Secret.Reveal(), URI: started.URI.Reveal()}), nil
 }
 
 func totpEnrollmentResponses(api *httpapi.API) map[string]*huma.Response {
@@ -97,7 +97,7 @@ func registerTOTPCancellation(api *httpapi.API, handler totpHandler) {
 
 func (h totpHandler) handleCancelTOTPEnrollment(ctx context.Context, _ *struct{}) (*httpapi.Output[totpStatus], error) {
 	user := currentFrom(ctx).Identity.User
-	if err := h.service.Cancel(ctx, user.ID.Int64()); err != nil {
+	if err := h.service.Cancel(ctx, user.ID); err != nil {
 		return nil, totpEnrollmentProblem(err)
 	}
 
@@ -115,7 +115,7 @@ func totpCancellationResponses(api *httpapi.API) map[string]*huma.Response {
 
 type totpEnrollmentCode struct {
 	// Keep leading zeros; malformed codes within this bound count as attempts.
-	Code string `json:"code" writeOnly:"true" maxLength:"6" doc:"Six-digit code from the authenticator being set up."`
+	Code httpapi.SecretText `json:"code" writeOnly:"true" maxLength:"6" doc:"Six-digit code from the authenticator being set up."`
 }
 
 func registerTOTPCodeCheck(api *httpapi.API, handler totpHandler) {
@@ -132,11 +132,11 @@ func registerTOTPCodeCheck(api *httpapi.API, handler totpHandler) {
 
 func (h totpHandler) handleCheckTOTPEnrollmentCode(ctx context.Context, in *struct{ Body totpEnrollmentCode }) (*httpapi.Output[waitingBackupCodes], error) {
 	user := currentFrom(ctx).Identity.User
-	codes, err := h.service.VerifyCode(ctx, user.ID.Int64(), in.Body.Code)
+	codes, err := h.service.VerifyCode(ctx, user.ID, in.Body.Code.Text)
 	if err != nil {
 		return nil, totpCodeCheckProblem(err)
 	}
-	return httpapi.Data(waitingBackupCodes{BackupCodes: codes.Codes, Token: codes.Token}), nil
+	return httpapi.Data(shownCodes(codes)), nil
 }
 
 func totpCodeCheckResponses(api *httpapi.API) map[string]*huma.Response {
@@ -204,7 +204,7 @@ func registerTOTPFinish(api *httpapi.API, handler totpHandler) {
 
 func (h totpHandler) handleFinishTOTPEnrollment(ctx context.Context, in *totpFinishInput) (*totpFinishOutput, error) {
 	current := currentFrom(ctx)
-	finished, err := h.enrollment.FinishEnrollment(ctx, current, in.Body.Token, in.device)
+	finished, err := h.enrollment.FinishEnrollment(ctx, current, in.Body.Token.Text, in.device)
 	if err != nil {
 		return nil, totpEnrollmentProblem(err)
 	}
@@ -244,11 +244,11 @@ func registerWaitingBackupCodes(api *httpapi.API, handler totpHandler) {
 
 func (h totpHandler) handleShowWaitingTOTPBackupCodes(ctx context.Context, in *passwordProofInput) (*httpapi.Output[waitingBackupCodes], error) {
 	user := currentFrom(ctx).Identity.User
-	codes, err := h.service.ShowWaiting(ctx, user, in.Body.Password, in.addr)
+	codes, err := h.service.ShowWaiting(ctx, user, in.Body.Password.Text, in.addr)
 	if err != nil {
 		return nil, totpEnrollmentProblem(err)
 	}
-	return httpapi.Data(waitingBackupCodes{BackupCodes: codes.Codes, Token: codes.Token}), nil
+	return httpapi.Data(shownCodes(codes)), nil
 }
 
 func waitingBackupCodesResponses(api *httpapi.API) map[string]*huma.Response {

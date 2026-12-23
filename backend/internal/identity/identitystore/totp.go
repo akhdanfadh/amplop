@@ -11,12 +11,14 @@ import (
 	"amplop/internal/identity/account"
 	"amplop/internal/identity/identitystore/sqlc"
 	"amplop/internal/identity/totp"
+	"amplop/internal/identity/util/passwordhash"
 	"amplop/internal/util/encryption"
+	"amplop/internal/util/memberid"
 )
 
 // ReadTOTPStatus reads only the metadata needed for display, nil if absent.
-func (db *DB) ReadTOTPStatus(ctx context.Context, userID int64) (*totp.StatusRecord, error) {
-	row, err := sqlc.New(db.pool).ReadUserTOTPStatus(ctx, userID)
+func (db *DB) ReadTOTPStatus(ctx context.Context, userID memberid.ID) (*totp.StatusRecord, error) {
+	row, err := sqlc.New(db.pool).ReadUserTOTPStatus(ctx, userID.Int64())
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -31,12 +33,12 @@ func (db *DB) ReadTOTPStatus(ctx context.Context, userID int64) (*totp.StatusRec
 }
 
 // ReadTOTP returns nil when the user has no factor.
-func (db *DB) ReadTOTP(ctx context.Context, userID int64) (*totp.Factor, error) {
+func (db *DB) ReadTOTP(ctx context.Context, userID memberid.ID) (*totp.Factor, error) {
 	return readTOTP(ctx, sqlc.New(db.pool), userID)
 }
 
-func readTOTP(ctx context.Context, queries *sqlc.Queries, userID int64) (*totp.Factor, error) {
-	row, err := queries.ReadUserTOTP(ctx, userID)
+func readTOTP(ctx context.Context, queries *sqlc.Queries, userID memberid.ID) (*totp.Factor, error) {
+	row, err := queries.ReadUserTOTP(ctx, userID.Int64())
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -54,41 +56,41 @@ func readTOTP(ctx context.Context, queries *sqlc.Queries, userID int64) (*totp.F
 // wait to be saved. A confirmed factor and its active codes stay, and so does
 // an expired enrollment, which tells the member that their setup ran out of
 // time.
-func endUnfinishedTOTP(ctx context.Context, queries *sqlc.Queries, userID int64, now time.Time) error {
+func endUnfinishedTOTP(ctx context.Context, queries *sqlc.Queries, userID memberid.ID, now time.Time) error {
 	factor, err := readTOTP(ctx, queries, userID)
 	if err != nil {
 		return err
 	}
 	if factor != nil && factor.ConfirmedAt == nil && totp.CheckEnrollment(*factor, now) == nil {
-		if err := queries.DeleteUserTOTP(ctx, userID); err != nil {
+		if err := queries.DeleteUserTOTP(ctx, userID.Int64()); err != nil {
 			return fmt.Errorf("delete unfinished TOTP enrollment: %w", err)
 		}
 	}
-	if err := queries.DeleteTOTPWaitingBackupCodes(ctx, userID); err != nil {
+	if err := queries.DeleteTOTPWaitingBackupCodes(ctx, userID.Int64()); err != nil {
 		return fmt.Errorf("delete waiting backup codes: %w", err)
 	}
 	return nil
 }
 
 // saveTOTP saves userID's factor.
-func saveTOTP(ctx context.Context, queries *sqlc.Queries, userID int64, factor totp.Factor) error {
+func saveTOTP(ctx context.Context, queries *sqlc.Queries, userID memberid.ID, factor totp.Factor) error {
 	return queries.UpsertUserTOTP(ctx, sqlc.UpsertUserTOTPParams{
-		UserID: userID, KeyID: factor.Secret.KeyID(), SecretCiphertext: factor.Secret.Reveal(),
+		UserID: userID.Int64(), KeyID: factor.Secret.KeyID(), SecretCiphertext: factor.Secret.Reveal(),
 		ConfirmedAt: factor.ConfirmedAt, LastStep: factor.LastStep, StartedAt: factor.StartedAt,
 	})
 }
 
 // readWaiting returns userID's waiting backup-code set, nil when none. A set
 // without a display copy has the zero [totp.Waiting.Copy].
-func readWaiting(ctx context.Context, queries *sqlc.Queries, userID int64) (*totp.Waiting, error) {
-	row, err := queries.ReadTOTPWaitingBackupCodes(ctx, userID)
+func readWaiting(ctx context.Context, queries *sqlc.Queries, userID memberid.ID) (*totp.Waiting, error) {
+	row, err := queries.ReadTOTPWaitingBackupCodes(ctx, userID.Int64())
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, fmt.Errorf("read waiting backup codes: %w", err)
 	}
-	waiting := &totp.Waiting{Hashes: row.CodeHashes, ExpiresAt: row.ExpiresAt}
+	waiting := &totp.Waiting{Hashes: hashesFrom(row.CodeHashes), ExpiresAt: row.ExpiresAt}
 	if row.KeyID != nil {
 		waiting.Copy = encryption.SealedFrom(*row.KeyID, row.CodesCiphertext)
 	}
@@ -98,14 +100,32 @@ func readWaiting(ctx context.Context, queries *sqlc.Queries, userID int64) (*tot
 	return waiting, nil
 }
 
+// hashesFrom returns the backup-code hashes a row saved, as their type.
+func hashesFrom(saved []string) []passwordhash.Hash {
+	hashes := make([]passwordhash.Hash, len(saved))
+	for i, hash := range saved {
+		hashes[i] = passwordhash.From(hash)
+	}
+	return hashes
+}
+
+// revealHashes returns the texts of hashes, for a row to save.
+func revealHashes(hashes []passwordhash.Hash) []string {
+	texts := make([]string, len(hashes))
+	for i, hash := range hashes {
+		texts[i] = hash.Reveal()
+	}
+	return texts
+}
+
 // replaceBackupCodes replaces userID's whole set of active backup codes, so
 // no older hash survives.
-func replaceBackupCodes(ctx context.Context, queries *sqlc.Queries, userID int64, hashes []string) error {
-	if err := queries.DeleteTOTPBackupCodes(ctx, userID); err != nil {
+func replaceBackupCodes(ctx context.Context, queries *sqlc.Queries, userID memberid.ID, hashes []passwordhash.Hash) error {
+	if err := queries.DeleteTOTPBackupCodes(ctx, userID.Int64()); err != nil {
 		return fmt.Errorf("remove old backup codes: %w", err)
 	}
 	for _, hash := range hashes {
-		if err := queries.InsertTOTPBackupCode(ctx, sqlc.InsertTOTPBackupCodeParams{UserID: userID, CodeHash: hash}); err != nil {
+		if err := queries.InsertTOTPBackupCode(ctx, sqlc.InsertTOTPBackupCodeParams{UserID: userID.Int64(), CodeHash: hash.Reveal()}); err != nil {
 			return fmt.Errorf("save backup code: %w", err)
 		}
 	}
@@ -114,12 +134,12 @@ func replaceBackupCodes(ctx context.Context, queries *sqlc.Queries, userID int64
 
 // writeWaiting keeps, deletes, or saves userID's waiting set as change says.
 // A set without a display copy saves NULL for its key and ciphertext.
-func writeWaiting(ctx context.Context, queries *sqlc.Queries, userID int64, change totp.Change) error {
+func writeWaiting(ctx context.Context, queries *sqlc.Queries, userID memberid.ID, change totp.Change) error {
 	switch change.WaitingWrite {
 	case totp.KeepWaiting:
 		return nil
 	case totp.DeleteWaiting:
-		if err := queries.DeleteTOTPWaitingBackupCodes(ctx, userID); err != nil {
+		if err := queries.DeleteTOTPWaitingBackupCodes(ctx, userID.Int64()); err != nil {
 			return fmt.Errorf("delete waiting backup codes: %w", err)
 		}
 		return nil
@@ -129,7 +149,7 @@ func writeWaiting(ctx context.Context, queries *sqlc.Queries, userID int64, chan
 			return errors.New("save waiting backup codes: no set")
 		}
 		params := sqlc.UpsertTOTPWaitingBackupCodesParams{
-			UserID: userID, CodeHashes: w.Hashes, TokenHash: w.TokenHash[:], ExpiresAt: w.ExpiresAt,
+			UserID: userID.Int64(), CodeHashes: revealHashes(w.Hashes), TokenHash: w.TokenHash[:], ExpiresAt: w.ExpiresAt,
 		}
 		if !w.Copy.IsZero() {
 			keyID := w.Copy.KeyID()
@@ -146,13 +166,13 @@ func writeWaiting(ctx context.Context, queries *sqlc.Queries, userID int64, chan
 // UpdateTOTP saves the [totp.Change] update returns for userID's factor and
 // waiting set, each nil when absent, in one transaction. It returns
 // [account.ErrUserNotFound] when the user is missing or deactivated.
-func (db *DB) UpdateTOTP(ctx context.Context, userID int64, update func(totp.Record) (totp.Change, error)) error {
+func (db *DB) UpdateTOTP(ctx context.Context, userID memberid.ID, update func(totp.Record) (totp.Change, error)) error {
 	return pgx.BeginTxFunc(ctx, db.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
 		queries := sqlc.New(tx)
 
 		// 1. Lock the owner before reading, so first enrollment and restart
 		// serialize even when there is no factor row to lock yet.
-		deactivated, err := queries.LockTOTPUser(ctx, userID)
+		deactivated, err := queries.LockTOTPUser(ctx, userID.Int64())
 		// A deactivation ended the session this request was checked with.
 		if errors.Is(err, pgx.ErrNoRows) || deactivated {
 			return account.ErrUserNotFound
@@ -193,7 +213,7 @@ func (db *DB) UpdateTOTP(ctx context.Context, userID int64, update func(totp.Rec
 		// 4. Clear the attempt here, so it rolls back with the change and
 		// nothing fails after codes are revealed.
 		if next.AttemptID != 0 {
-			err := queries.DeleteUserTOTPAttempt(ctx, sqlc.DeleteUserTOTPAttemptParams{UserID: userID, ID: next.AttemptID})
+			err := queries.DeleteUserTOTPAttempt(ctx, sqlc.DeleteUserTOTPAttemptParams{UserID: userID.Int64(), ID: next.AttemptID})
 			if err != nil {
 				return fmt.Errorf("clear TOTP attempt: %w", err)
 			}
@@ -205,12 +225,12 @@ func (db *DB) UpdateTOTP(ctx context.Context, userID int64, update func(totp.Rec
 // CancelTOTP deletes userID's factor, in one transaction, if check accepts it,
 // nil when none. It returns [account.ErrUserNotFound] when the user is
 // missing or deactivated.
-func (db *DB) CancelTOTP(ctx context.Context, userID int64, check func(*totp.Factor) error) error {
+func (db *DB) CancelTOTP(ctx context.Context, userID memberid.ID, check func(*totp.Factor) error) error {
 	return pgx.BeginTxFunc(ctx, db.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
 		queries := sqlc.New(tx)
 
 		// 1. Lock the owner, the lock enrollment and confirmation share.
-		deactivated, err := queries.LockTOTPUser(ctx, userID)
+		deactivated, err := queries.LockTOTPUser(ctx, userID.Int64())
 		// A deactivation ended the session this request was checked with.
 		if errors.Is(err, pgx.ErrNoRows) || deactivated {
 			return account.ErrUserNotFound
@@ -229,7 +249,7 @@ func (db *DB) CancelTOTP(ctx context.Context, userID int64, check func(*totp.Fac
 		}
 
 		// 3. Delete the factor. Cascading deletion removes its waiting set.
-		if err := queries.DeleteUserTOTP(ctx, userID); err != nil {
+		if err := queries.DeleteUserTOTP(ctx, userID.Int64()); err != nil {
 			return fmt.Errorf("cancel TOTP enrollment: %w", err)
 		}
 		return nil

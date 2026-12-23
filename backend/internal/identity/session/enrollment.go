@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"amplop/internal/identity/totp"
+	"amplop/internal/identity/util/passwordhash"
 	"amplop/internal/util/sensitive"
 )
 
@@ -21,7 +22,7 @@ type EnrollmentState struct {
 type EnrollmentChange struct {
 	Factor       totp.Factor
 	Session      State
-	BackupHashes []string
+	BackupHashes []passwordhash.Hash
 }
 
 // Finished is what a finished enrollment gives the browser: the secret
@@ -42,7 +43,7 @@ type Finished struct {
 // when no live set waits for token, [ErrUnauthenticated] when current was
 // ended since it was checked, and [account.ErrUserNotFound] when its user
 // was deactivated.
-func (s *Service) FinishEnrollment(ctx context.Context, current Authenticated, token string, device Device) (Finished, error) {
+func (s *Service) FinishEnrollment(ctx context.Context, current Authenticated, token sensitive.Text, device Device) (Finished, error) {
 	userID := current.Identity.User.ID
 	issued := newSession(device, maxLifetime, s.now)
 	var active int

@@ -10,15 +10,15 @@ import (
 
 	"amplop/internal/identity/account"
 	"amplop/internal/identity/identitystore/sqlc"
-	"amplop/internal/identity/totp"
+	"amplop/internal/util/memberid"
 )
 
-// ReserveTOTPAttempt saves attempt, in one transaction, if check accepts its
-// user's attempts made after cutoff, and returns its ID. It returns
-// [account.ErrUserNotFound] when the user does not exist. An error from check
-// is returned unchanged and saves nothing. Code verification happens after
-// this transaction ends.
-func (db *DB) ReserveTOTPAttempt(ctx context.Context, attempt totp.Attempt, cutoff time.Time, check func([]totp.Attempt) error) (int64, error) {
+// ReserveTOTPAttempt saves a code attempt userID makes at the time at, in one
+// transaction, if check accepts the times of their attempts made after
+// cutoff, and returns its ID. It returns [account.ErrUserNotFound] when the
+// user does not exist. An error from check is returned unchanged and saves
+// nothing. Code verification happens after this transaction ends.
+func (db *DB) ReserveTOTPAttempt(ctx context.Context, userID memberid.ID, at, cutoff time.Time, check func(earlier []time.Time) error) (int64, error) {
 	var id int64
 	err := pgx.BeginTxFunc(ctx, db.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
 		queries := sqlc.New(tx)
@@ -27,7 +27,7 @@ func (db *DB) ReserveTOTPAttempt(ctx context.Context, attempt totp.Attempt, cuto
 		// deactivated owner still reserves an attempt, so the code step
 		// reaches CompleteSignIn, which deletes their challenge, if it is still
 		// in time, and says the account is deactivated.
-		if _, err := queries.LockTOTPUser(ctx, attempt.UserID); err != nil {
+		if _, err := queries.LockTOTPUser(ctx, userID.Int64()); err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
 				return account.ErrUserNotFound
 			}
@@ -35,25 +35,21 @@ func (db *DB) ReserveTOTPAttempt(ctx context.Context, attempt totp.Attempt, cuto
 		}
 
 		// 2. Delete attempts older than the window, then read the rest.
-		if err := queries.DeleteOldTOTPAttempts(ctx, sqlc.DeleteOldTOTPAttemptsParams{UserID: attempt.UserID, Cutoff: cutoff}); err != nil {
+		if err := queries.DeleteOldTOTPAttempts(ctx, sqlc.DeleteOldTOTPAttemptsParams{UserID: userID.Int64(), Cutoff: cutoff}); err != nil {
 			return fmt.Errorf("delete old TOTP attempts: %w", err)
 		}
-		rows, err := queries.ListTOTPAttempts(ctx, attempt.UserID)
+		earlier, err := queries.ListTOTPAttempts(ctx, userID.Int64())
 		if err != nil {
 			return fmt.Errorf("read TOTP attempts: %w", err)
 		}
-		attempts := make([]totp.Attempt, 0, len(rows))
-		for _, row := range rows {
-			attempts = append(attempts, totp.Attempt{UserID: row.UserID, CreatedAt: row.CreatedAt.UTC()})
-		}
 
 		// 3. Let check accept or refuse.
-		if err := check(attempts); err != nil {
+		if err := check(earlier); err != nil {
 			return err
 		}
 
 		// 4. Save the attempt.
-		id, err = queries.InsertTOTPAttempt(ctx, sqlc.InsertTOTPAttemptParams{UserID: attempt.UserID, CreatedAt: attempt.CreatedAt})
+		id, err = queries.InsertTOTPAttempt(ctx, sqlc.InsertTOTPAttemptParams{UserID: userID.Int64(), CreatedAt: at})
 		if err != nil {
 			return fmt.Errorf("reserve TOTP attempt: %w", err)
 		}
