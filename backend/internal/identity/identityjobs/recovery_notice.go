@@ -137,12 +137,13 @@ func listAdministrators(ctx context.Context, notices *recovery.Service) ([]int64
 }
 
 // EnqueueRecoveryNotice saves, in tx, the recovery notice workflow for the
-// recovery of the user with userID at recoveredAt on the email queue, so it
-// commits or rolls back with tx. Cancelling ctx stops its statements. It
-// returns DBOS's error, after which tx is aborted and must roll back.
+// recovery of the user with userID at recoveredAt on the email queue, saved
+// as portable JSON, so it commits or rolls back with tx. Cancelling ctx stops
+// its statements. It returns DBOS's error, after which tx is aborted and must
+// roll back.
 func (c *Client) EnqueueRecoveryNotice(ctx context.Context, tx pgx.Tx, userID memberid.ID, recoveredAt time.Time) error {
 	input := RecoveryNoticeInput{UserID: userID.Int64(), RecoveredAt: recoveredAt}
 	_, err := dbos.Enqueue[[]recipientOutcome](c.client.DBOS(), emailQueue, recoveryNoticeWorkflow, input,
-		dbosutil.InTx(ctx, tx)...)
+		portableInTx(ctx, tx)...)
 	return err
 }

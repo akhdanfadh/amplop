@@ -85,8 +85,8 @@ func Register(w *dbosutil.Worker, services Services, waits Waits, logger *slog.L
 // the doc comment of [dbos.WithPortableWorkflow] says it does, and
 // https://docs.dbos.dev/explanations/portable-workflows says it does not.
 // DBOS v1.10.0 saves it so. If a later DBOS follows that page, a failed
-// step logs DBOS's warning again, and TestPasswordResetLinkGivesUp and
-// TestPasswordChangedNoticeGivesUp fail.
+// step logs DBOS's warning again, and TestPasswordResetLinkGivesUp,
+// TestPasswordChangedNoticeGivesUp and TestRecoveryNoticeGivesUp fail.
 func portableInTx(ctx context.Context, tx pgx.Tx) []dbos.EnqueueOption {
 	return append(dbosutil.InTx(ctx, tx), dbos.WithEnqueuePortableWorkflow())
 }

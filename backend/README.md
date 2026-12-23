@@ -594,9 +594,10 @@ ORDER BY function_id;
 
 DBOS stores an output as base64 of its JSON, hence the decode, e.g.
 `{"Deleted":1000,"More":true}` for a cleanup step. Password reset's two
-jobs are saved as plain JSON (`serialization` is `portable_json`), so a
-failed step's `error` reads as JSON with the reason in `message`; another
-job's `error` is its text, or base64 when the error is DBOS's own.
+jobs and the recovery notice are saved as plain JSON (`serialization` is
+`portable_json`), so a failed step's `error` reads as JSON with the reason
+in `message`; another job's `error` is its text, or base64 when the error
+is DBOS's own.
 
 ## Container image
 
@@ -2236,7 +2237,7 @@ For a job that runs once per request, follow the recovery notice
    package's `Jobs` interface with the transaction, which the jobs
    package's `Client` implements with `dbos.Enqueue` and the options
    `dbosutil.InTx` returns, as `UpdateRecovery` and
-   `EnqueueRecoveryNotice` do. Password reset's jobs enqueue with
+   `EnqueueRecoveryNotice` do. Identity's jobs enqueue with
    `portableInTx`, whose comment says what it adds and why. `InTx` makes
    cancelling the caller stop the enqueue; DBOS alone would not. The
    feature never sees the transaction or DBOS. A test makes the change

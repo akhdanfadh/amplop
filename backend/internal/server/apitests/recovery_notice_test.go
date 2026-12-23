@@ -88,12 +88,14 @@ func TestRecoveryNoticeGivesUp(t *testing.T) {
 	// recipient only once.
 	mailServer := &noticeServer{refuse: func(to string, tries int) bool { return to == servertest.AdminEmail || tries == 1 }}
 	useNoticeServer(t, deployment, api, mailServer)
+	before := len(deployment.Logs())
 
 	_, err := deployment.RecoverAdmin(t, servertest.AdminEmail, recoveryPassword+"\n")
 
 	require.NoError(t, err)
 	deployment.WaitForJobs(t, recoveryNoticeWorkflow)
-	assert.Equal(t, dbos.WorkflowStatusError, runStatus(t, deployment, recoveryNoticeWorkflow).Status)
+	logs := deployment.Logs()[before:]
+	run := failedRun(t, deployment, recoveryNoticeWorkflow)
 	events := mailServer.events()
 	alert := []string{"try " + secondAdminEmail, "try " + secondAdminEmail, "sent " + secondAdminEmail}
 	require.Greater(t, len(events), len(alert)+1, "the notice was retried: %v", events)
@@ -103,14 +105,22 @@ func TestRecoveryNoticeGivesUp(t *testing.T) {
 		assert.Equal(t, "try "+servertest.AdminEmail, event)
 	}
 
+	// The failed step and the run keep the reason.
+	steps, err := dbos.GetWorkflowSteps(deployment.Jobs(t), run.ID)
+	require.NoError(t, err)
+	require.Len(t, steps, 3, "the list and two sends")
+	require.EqualError(t, steps[1].Error, "recovery notice not sent: failed at recipient")
+	assertPortableErrors(t, steps[1].Error, run.Error)
+
 	// Each refused send is logged with its purpose, the own notice's or the
 	// alert's, and the server's reply, which a notice need not hide, and
 	// the give-up as a warning.
 	recoveredID := adminID(t, deployment)
-	assert.Contains(t, deployment.Logs(), `msg="system email send failed" purpose="recovery notice"`)
-	assert.Contains(t, deployment.Logs(), `msg="system email send failed" purpose="recovery alert"`)
-	assert.Contains(t, deployment.Logs(), "try again later")
-	assert.Contains(t, deployment.Logs(), fmt.Sprintf(`level=WARN msg="recovery notice failed" recovered_id=%d user_id=%d`, recoveredID, recoveredID))
+	assert.Contains(t, logs, `msg="system email send failed" purpose="recovery notice"`)
+	assert.Contains(t, logs, `msg="system email send failed" purpose="recovery alert"`)
+	assert.Contains(t, logs, `err="SMTP error 451: try again later"`)
+	assert.Contains(t, logs, fmt.Sprintf(`level=WARN msg="recovery notice failed" recovered_id=%d user_id=%d`, recoveredID, recoveredID))
+	assertOwnProblemLines(t, logs, "system email send failed", "recovery notice not sent; trying again later", "recovery notice failed", "recovery notice")
 }
 
 // A worker stopped during a send leaves the notice to the next worker,
@@ -237,6 +247,7 @@ func TestRecoveryNoticeOlderBuild(t *testing.T) {
 		Workflow: "amplop.recovery-notice",
 		Input:    map[string]any{"UserID": recoveredID, "RecoveredAt": "2026-01-02T15:04:05Z"},
 		Worker:   "worker",
+		Portable: true,
 		Steps: []dbosutiltest.OlderStep{
 			{Name: "list administrators", Result: []int64{fourthID, recoveredID, thirdID}},
 			{Name: "send notice", Result: "sent"},

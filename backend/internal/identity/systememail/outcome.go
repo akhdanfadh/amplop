@@ -51,9 +51,10 @@ func SendOutcome(err, notSent error) (Outcome, error) {
 
 	// An unconfirmed send is retried too: a second copy costs less than none.
 	//
-	// The job logs this error and DBOS keeps it with the run, and the server's
-	// reply can quote what amplop sent it, e.g. a live reset link or the SMTP
-	// password; [Service.Send] has logged where the send failed.
+	// The job logs this error and DBOS keeps it with the run, readable in its
+	// tables, and the server's reply can quote what amplop sent it, e.g. a
+	// live reset link or the SMTP password; [Service.Send] has logged where
+	// the send failed.
 	state := ""
 	if failed.Unconfirmed {
 		state = ", unconfirmed"
