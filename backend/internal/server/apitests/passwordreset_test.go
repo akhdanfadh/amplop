@@ -400,17 +400,17 @@ func TestPasswordResetLinkLimits(t *testing.T) {
 	}
 }
 
-// A reset link sets its account's password and ends everything the old one
-// started.
+// A reset link sets its account's password, and ends the account's sign-ins
+// and what was in progress in two-factor.
 func TestPasswordResetCompletion(t *testing.T) {
 	t.Parallel()
 
 	t.Run("signed out everywhere", func(t *testing.T) {
 		t.Parallel()
 
-		// Given a member with two-factor authentication, a session, an
-		// unfinished sign-in, as many wrong passwords as one client may send
-		// for an email, and two reset links.
+		// Given a member with two-factor authentication and new backup codes
+		// not saved yet, a session, an unfinished sign-in, as many wrong
+		// passwords as one client may send for an email, and two reset links.
 		deployment, api, mailServer, earlier := linkedDeployment(t)
 		secret := sendResetLink(t, deployment, api, mailServer)
 		saveSignInRows(t, deployment)
@@ -423,7 +423,7 @@ func TestPasswordResetCompletion(t *testing.T) {
 		status, body := postSignIn(t, api, visitor, servertest.MemberEmail, "a wrong password")
 		require.Equal(t, http.StatusTooManyRequests, status, "body: %s", body)
 		before, others := accountRows(t, deployment.DB, member), accountRows(t, deployment.DB, admin)
-		for _, table := range []string{"sessions", "sign_in_challenges", "sign_in_attempts", "password_reset_links", "user_totp", "totp_backup_codes"} {
+		for _, table := range []string{"sessions", "sign_in_challenges", "sign_in_attempts", "password_reset_links", "user_totp", "totp_backup_codes", "totp_waiting_backup_codes"} {
 			require.NotEqual(t, noRows, before[table], table)
 		}
 		deployment.Clock.Advance(time.Minute)
@@ -438,10 +438,11 @@ func TestPasswordResetCompletion(t *testing.T) {
 		assert.JSONEq(t, `{"data":{"email":"`+servertest.MemberEmail+`"}}`, string(got.body))
 		assert.Empty(t, got.header.Values("Set-Cookie"))
 
-		// Sessions, sign-ins under way, counted failures and reset links are
-		// gone; two-factor authentication and other accounts stay.
+		// Sessions, sign-ins under way, counted failures, reset links and
+		// backup codes waiting to be saved are gone; two-factor authentication
+		// and other accounts stay.
 		after := accountRows(t, deployment.DB, member)
-		for _, table := range []string{"sessions", "sign_in_challenges", "sign_in_attempts", "password_reset_links"} {
+		for _, table := range []string{"sessions", "sign_in_challenges", "sign_in_attempts", "password_reset_links", "totp_waiting_backup_codes"} {
 			assert.Equal(t, noRows, after[table], table)
 		}
 		for _, table := range []string{"user_totp", "totp_backup_codes", "email_verification_links"} {
@@ -468,6 +469,48 @@ func TestPasswordResetCompletion(t *testing.T) {
 		assert.Equal(t, "Your amplop password was changed", messageSubject(t, messages[2]))
 		assert.Equal(t, []string{portableInput(t, map[string]any{"UserID": member, "ChangedAt": at})}, savedInputs(t, deployment, changedNoticeWorkflow))
 	})
+
+	for name, c := range map[string]struct {
+		checked bool          // whether the setup's code was checked, so its backup codes wait
+		age     time.Duration // how long before the reset the setup started
+		status  string        // what the member reads after it
+	}{
+		"two-factor setup without a checked code ends": {false, time.Minute, "off"},
+		"two-factor setup with a checked code ends":    {true, time.Minute, "off"},
+		"expired two-factor setup stays":               {true, 20 * time.Minute, "expired"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			// Given a reset link, and a member who left a two-factor setup, before
+			// or after its code was checked.
+			deployment := servertest.NewDeployment(t, servertest.Options{})
+			api := deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.All, RequestTimeout: enrollmentTime})
+			link := sendResetLink(t, deployment, api, useMailServer(t, api, deployment.Admin(t)))
+			member := deployment.Member(t)
+			earlier := startEnrollment(t, api, member, servertest.MemberPassword)
+			if c.checked {
+				checkEnrollmentCode(t, deployment, api, member, earlier)
+			}
+			deployment.Clock.Advance(c.age)
+
+			// When the link is used.
+			status, body := sendRequest(t, deployment.Client, resetCompletion(t, api, link, servertest.MemberEmail, chosenPassword))
+			deployment.WaitForJobs(t)
+
+			// Then no codes wait, and the next setup is a new one.
+			require.Equal(t, http.StatusOK, status, "body: %s", body)
+			assert.Zero(t, rowsOf(t, deployment, "totp_waiting_backup_codes", memberID(t, deployment, servertest.MemberEmail)))
+			status, body = sendRequest(t, member, signInRequest(t, api, servertest.MemberEmail, chosenPassword))
+			require.Equal(t, http.StatusCreated, status, "body: %s", body)
+			status, body = sendJSON(t, member, http.MethodGet, api.URL.JoinPath("/api/v0/totp").String(), "")
+			require.Equal(t, http.StatusOK, status, "body: %s", body)
+			assert.JSONEq(t, `{"data":{"status":"`+c.status+`","backupCodesLeft":0,"backupCodesWaiting":false}}`, string(body))
+			status, body = sendJSON(t, member, http.MethodPost, api.URL.JoinPath("/api/v0/totp/backup-codes/waiting").String(), `{"password":"`+chosenPassword+`"}`)
+			assert.Equal(t, http.StatusConflict, status, "body: %s", body)
+			assert.NotEqual(t, earlier, startEnrollment(t, api, member, chosenPassword))
+		})
+	}
 
 	t.Run("email in another spelling", func(t *testing.T) {
 		t.Parallel()

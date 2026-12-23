@@ -2928,7 +2928,7 @@ export const getRedeemPasswordResetLinkUrl = () => {
 }
 
 /**
- * Sets the password of the account the link was sent to, when the email given is the one the link was sent to; signs that account out everywhere and uses up all of its reset links. TOTP stays on. Needs no session and signs no one in; the account's owner is emailed that the password changed.
+ * Sets the password of the account the link was sent to, when the email given is the one the link was sent to; signs that account out everywhere and uses up all of its reset links. Two-factor authentication stays on; a setup still in progress, and backup codes not saved yet, are removed. Needs no session and signs no one in; the account's owner is emailed that the password changed.
  * @summary Reset Password
  */
 export const redeemPasswordResetLink = async (newPasswordFromLink: NewPasswordFromLink, options?: Parameters<typeof transport>[1]): Promise<ResponsePasswordResetResult> => {
@@ -2982,7 +2982,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type RedeemPasswordResetLinkMutationVariables = {data: NewPasswordFromLink}
 
     /**
- * Sets the password of the account the link was sent to, when the email given is the one the link was sent to; signs that account out everywhere and uses up all of its reset links. TOTP stays on. Needs no session and signs no one in; the account's owner is emailed that the password changed.
+ * Sets the password of the account the link was sent to, when the email given is the one the link was sent to; signs that account out everywhere and uses up all of its reset links. Two-factor authentication stays on; a setup still in progress, and backup codes not saved yet, are removed. Needs no session and signs no one in; the account's owner is emailed that the password changed.
  * @summary Reset Password
  */
 export const useRedeemPasswordResetLink = <TError = ErrorType<InvalidRequestResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | TooManyRequestsResponse | InternalErrorResponse | ServiceBusyResponse>,

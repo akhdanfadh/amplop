@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -45,6 +46,27 @@ func readTOTP(ctx context.Context, queries *sqlc.Queries, userID int64) (*totp.F
 		KeyID: row.KeyID, Ciphertext: row.SecretCiphertext, ConfirmedAt: row.ConfirmedAt,
 		LastStep: row.LastStep, StartedAt: row.StartedAt,
 	}, nil
+}
+
+// endUnfinishedTOTP deletes what userID started in two-factor and did not
+// finish by now: an enrollment still within its time, and backup codes that
+// wait to be saved. A confirmed factor and its active codes stay, and so does
+// an expired enrollment, which tells the member that their setup ran out of
+// time.
+func endUnfinishedTOTP(ctx context.Context, queries *sqlc.Queries, userID int64, now time.Time) error {
+	factor, err := readTOTP(ctx, queries, userID)
+	if err != nil {
+		return err
+	}
+	if factor != nil && factor.ConfirmedAt == nil && totp.CheckEnrollment(*factor, now) == nil {
+		if err := queries.DeleteUserTOTP(ctx, userID); err != nil {
+			return fmt.Errorf("delete unfinished TOTP enrollment: %w", err)
+		}
+	}
+	if err := queries.DeleteTOTPWaitingBackupCodes(ctx, userID); err != nil {
+		return fmt.Errorf("delete waiting backup codes: %w", err)
+	}
+	return nil
 }
 
 // saveTOTP saves userID's factor.

@@ -32,14 +32,16 @@ type CompleteChange struct {
 	PasswordHash passwordhash.Hash
 	// The notice to the owner names it, so a reset they did not ask for
 	// does not go unnoticed (OWASP's Forgot Password Cheat Sheet). The
-	// audit event records it too.
+	// audit event records it too. It also decides whether a two-factor setup
+	// is still in progress.
 	ChangedAt time.Time
 }
 
 // Complete sets input's password as the password of the user the reset link
 // with input's secret was sent to, when input's email is that link's, signs
-// that user out everywhere, and returns the user. It signs no one in. With
-// the reset it saves a background job that emails the user that their
+// that user out everywhere, ends a two-factor setup still in progress and
+// backup codes not saved yet, and returns the user. It signs no one in.
+// With the reset it saves a background job that emails the user that their
 // password changed. It returns [account.ErrPasswordInvalid] for a password
 // outside the length rule, [emailaddress.ErrInvalid] for an invalid email,
 // [ErrLinkInvalid] for a link that is malformed, unknown, used, expired,

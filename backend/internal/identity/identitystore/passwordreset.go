@@ -37,8 +37,8 @@ func (db *DB) CompletePasswordReset(ctx context.Context, hash [sha256.Size]byte,
 			return err
 		}
 
-		// 2. Lock the user's row. Completions, link steps, deactivations and
-		// sign-ins for the user take turns here.
+		// 2. Lock the user's row. Completions, link steps, deactivations,
+		// sign-ins and two-factor writes for the user take turns here.
 		if _, err := lockUser(ctx, queries, state.User.ID); err != nil {
 			return err
 		}
@@ -59,11 +59,17 @@ func (db *DB) CompletePasswordReset(ctx context.Context, hash [sha256.Size]byte,
 		user = state.User
 		userID := user.ID.Int64()
 
-		// 5. Replace the password and end everything the old one started.
+		// 5. Replace the password, and delete the sessions, the unfinished
+		// sign-ins, a two-factor setup still in progress, and backup codes that
+		// wait to be saved. A confirmed factor stays: a reset must not get
+		// around it (OWASP ASVS 5.0, 6.4.3).
 		if err := queries.UpdateUserPassword(ctx, sqlc.UpdateUserPasswordParams{UserID: userID, PasswordHash: change.PasswordHash.Reveal()}); err != nil {
 			return fmt.Errorf("replace reset password: %w", err)
 		}
 		if err := endSignIns(ctx, queries, user.ID, user.Email); err != nil {
+			return err
+		}
+		if err := endUnfinishedTOTP(ctx, queries, userID, change.ChangedAt); err != nil {
 			return err
 		}
 		if _, err := queries.DeleteUserPasswordResetLinks(ctx, userID); err != nil {

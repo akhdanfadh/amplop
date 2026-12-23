@@ -136,7 +136,8 @@ func registerPasswordResetComplete(api *httpapi.API, handler passwordResetHandle
 		Tags:        []string{tagPasswordReset},
 		Description: "Sets the password of the account the link was sent to, when the email given is the one the link was sent to; " +
 			"signs that account out everywhere and uses up all of its reset links. " +
-			"TOTP stays on. Needs no session and signs no one in; the account's owner is emailed that the password changed.",
+			"Two-factor authentication stays on; a setup still in progress, and backup codes not saved yet, are removed. " +
+			"Needs no session and signs no one in; the account's owner is emailed that the password changed.",
 		Responses: passwordResetCompleteResponses(api),
 	}, handler.handleRedeemPasswordResetLink)
 }

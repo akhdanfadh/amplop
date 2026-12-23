@@ -33,7 +33,7 @@ sequenceDiagram
     Service->>Store: ReadPasswordReset
     Note over Service: hash the password
     Service->>Store: CompletePasswordReset
-    Note over Store: one transaction: the account's lock, the password, the ended sign-ins, the deleted links and the saved notice job
+    Note over Store: one transaction: the account's lock, the password, the ended sign-ins and unfinished two-factor changes, the deleted links and the saved notice job
     API-->>Visitor: the account's email, to sign in with
     Worker->>Service: SendNotice
     Service->>Store: ReadPasswordChangedNotice
