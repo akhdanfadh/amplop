@@ -47,11 +47,8 @@ type contentStore interface {
 }
 
 // registerContentDeletion registers the workflow that deletes content
-// from store, or nothing when store is nil.
+// from store.
 func registerContentDeletion(w *dbosutil.Worker, store contentStore, retries dbosutil.Retries, logger *slog.Logger) error {
-	if store == nil {
-		return nil
-	}
 	run := func(ctx dbos.Context, input ContentDeletionInput) (int, error) {
 		return runContentDeletion(ctx, store, input, retries, logger)
 	}
@@ -85,15 +82,12 @@ func runContentDeletion(ctx dbos.Context, store contentStore, input ContentDelet
 }
 
 // registerAccountContentDeletion registers the workflow that deletes a
-// disconnected account's content from store, or nothing when store is nil.
+// disconnected account's content from store.
 //
 // DESIGN: A job of its own, not a step of the account removal, so a store
 // that fails or stalls never holds the token's revocation, and a worker
 // without Google settings still deletes the content.
 func registerAccountContentDeletion(w *dbosutil.Worker, store contentStore, retries dbosutil.Retries, logger *slog.Logger) error {
-	if store == nil {
-		return nil
-	}
 	run := func(ctx dbos.Context, input AccountContentDeletionInput) (struct{}, error) {
 		return struct{}{}, runAccountContentDeletion(ctx, store, input, retries, logger)
 	}

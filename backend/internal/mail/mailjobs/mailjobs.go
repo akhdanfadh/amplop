@@ -42,7 +42,7 @@ func Register(w *dbosutil.Worker, accounts *connectedaccount.Service, syncs *mai
 	}
 
 	// Gmail's jobs run only where Gmail is offered.
-	offersGmail := accounts != nil && accounts.Offers(provider.Gmail)
+	offersGmail := accounts.Offers(provider.Gmail)
 
 	if err := addConnectStateCleanup(w, accounts); err != nil {
 		return fmt.Errorf("schedule cleanup: %w", err)
