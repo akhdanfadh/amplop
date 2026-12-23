@@ -1,7 +1,9 @@
 package httpapi
 
 import (
+	"bytes"
 	"context"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -22,13 +24,16 @@ func (in *clientAddrInput) Resolve(ctx huma.Context) []error {
 }
 
 // An operation that takes the client address is handed the one Gin
-// selected, and answers 500 before its handler when Gin selected none.
+// selected, and answers 500 before its handler when Gin selected none,
+// logging why without telling the client.
 func TestClientAddr(t *testing.T) {
 	cases := []struct {
 		name, remote  string
 		status        int
 		called        bool
 		data, problem any
+		detail        any
+		causes        []any // the err of each "unexpected error" log line
 	}{
 		{
 			name:   "a request with a client address reaches the handler with that address",
@@ -39,12 +44,15 @@ func TestClientAddr(t *testing.T) {
 			name:   "a request without a client address is answered 500 before the handler",
 			remote: "invalid", status: http.StatusInternalServerError,
 			problem: ProblemPrefix + "internal-error",
+			detail:  "Something went wrong on our side.",
+			causes:  []any{"Cannot determine the client address."},
 		},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			// Given
-			a := New(discard, nil, Options{})
+			var out bytes.Buffer
+			a := New(slog.New(slog.NewJSONHandler(&out, nil)), nil, Options{})
 			called := false
 			huma.Register(a.Public(), huma.Operation{OperationID: "testClientAddr", Method: http.MethodGet, Path: "/test-client-addr"}, func(_ context.Context, in *clientAddrInput) (*Output[string], error) {
 				called = true
@@ -63,6 +71,15 @@ func TestClientAddr(t *testing.T) {
 			body := decodeJSON(t, response.Body.Bytes())
 			assert.Equal(t, c.data, body["data"])
 			assert.Equal(t, c.problem, body["type"])
+			assert.Equal(t, c.detail, body["detail"])
+			assert.NotContains(t, response.Body.String(), "client address", "body leaks the cause")
+			var causes []any
+			for _, line := range logLines(t, &out) {
+				if line["msg"] == "unexpected error" {
+					causes = append(causes, line["err"])
+				}
+			}
+			assert.Equal(t, c.causes, causes)
 		})
 	}
 }
