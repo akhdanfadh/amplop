@@ -2144,13 +2144,10 @@ resumes at the first step without one. The rules every job follows:
   logger carries, where DBOS's own retry line names no request. A new
   job's retried step does so, also one that sorts its own errors, as
   `passwordreset.Service.SendNotice` does: `Retry`'s doc comment says how
-  a try ends the tries. Password reset's two jobs call `Retry`; the
-  sync's steps that `syncStep` runs still have a loop of their own, and
-  every other retried step still sets DBOS's retries with
-  `Retries.Options`
-  ([#175](https://github.com/akhdanfadh/amplop/issues/175) for mail's,
-  [#39](https://github.com/akhdanfadh/amplop/issues/39) for the recovery
-  notice's).
+  a try ends the tries. Identity's jobs call `Retry`; the sync's steps
+  that `syncStep` runs still have a loop of their own, and mail's other
+  retried steps still set DBOS's retries with `Retries.Options`
+  ([#175](https://github.com/akhdanfadh/amplop/issues/175)).
 - Steps call plain feature methods. The area's jobs package is handed the
   feature's `*Service`, or a small interface it declares for what it
   calls, by the area's own package: `mailjobs.Register` as an argument,
@@ -2222,9 +2219,7 @@ For a job that runs once per request, follow the recovery notice
    plain numbers.
 2. The area's jobs package: an input struct holding IDs and no personal
    data, the workflow registered under a fixed name, with each retried
-   step's tries made by `dbosutil.Retry`, as
-   `identityjobs/passwordreset_changednotice.go` does (not as the
-   recovery notice, see the rule above), then `Worker.Listen` with the
+   step's tries made by `dbosutil.Retry`, then `Worker.Listen` with the
    queue its runs use, and a field in `Services` for the feature's type
    (in mail, an argument of `Register`). A job that sends amplop's email
    runs on `amplop.email` (`identityjobs.go`), one that calls Google in

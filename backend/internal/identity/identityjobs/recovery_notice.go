@@ -57,22 +57,25 @@ func registerRecoveryNotice(w *dbosutil.Worker, notices *recovery.Service, waits
 
 // runRecoveryNotice lists the active administrators, then sends each the
 // notice of input's recovery, the recovered one first, retrying the list
-// and each send as waits says. It logs each outcome to logger by user ID,
-// adding no address itself, and returns them. A send that runs out of
-// retries does not stop the others; it returns their errors joined, or the
-// list's error.
+// and each send as waits says. It logs to logger, by user ID and adding no
+// address itself, each failed try that another follows and each outcome, and
+// returns the outcomes. A send that runs out of retries does not stop the
+// others; it returns their errors joined, or the list's error.
 func runRecoveryNotice(ctx dbos.Context, notices *recovery.Service, input RecoveryNoticeInput, waits Waits, logger *slog.Logger) ([]recipientOutcome, error) {
+	logger = logger.With("recovered_id", input.UserID)
+
 	// DBOS records the list, so a resumed run gets this one back instead of
 	// listing again.
 	admins, err := dbos.RunAsStep(ctx, func(stepCtx context.Context) ([]int64, error) {
-		return listAdministrators(stepCtx, notices)
-	}, append(waits.ListRetries.Options(), dbos.WithStepName("list administrators"))...)
+		return dbosutil.Retry(stepCtx, waits.ListRetries, logger, "recovery notice administrators not listed; trying again later",
+			func(tryCtx context.Context) ([]int64, error) { return listAdministrators(tryCtx, notices) })
+	}, dbos.WithStepName("list administrators"))
 	if ctx.Err() != nil {
 		// The worker is stopping; the next one resumes at this step.
 		return nil, ctx.Err()
 	}
 	if err != nil {
-		logger.WarnContext(ctx, "recovery notice failed", "recovered_id", input.UserID, "err", err)
+		logger.WarnContext(ctx, "recovery notice failed", "err", err)
 		return nil, err
 	}
 
@@ -88,15 +91,19 @@ func runRecoveryNotice(ctx dbos.Context, notices *recovery.Service, input Recove
 	var outcomes []recipientOutcome
 	var failures []error
 	for _, admin := range admins {
+		logger := logger.With("user_id", admin)
 		outcome, err := dbos.RunAsStep(ctx, func(stepCtx context.Context) (recovery.NoticeOutcome, error) {
-			return notices.Send(stepCtx, memberid.From(input.UserID), input.RecoveredAt, memberid.From(admin))
-		}, append(waits.NoticeRetries.Options(), dbos.WithStepName("send notice"))...)
+			return dbosutil.Retry(stepCtx, waits.NoticeRetries, logger, "recovery notice not sent; trying again later",
+				func(tryCtx context.Context) (recovery.NoticeOutcome, error) {
+					return notices.Send(tryCtx, memberid.From(input.UserID), input.RecoveredAt, memberid.From(admin))
+				})
+		}, dbos.WithStepName("send notice"))
 		if ctx.Err() != nil {
 			// The worker is stopping; the next one resumes at this send.
 			return outcomes, ctx.Err()
 		}
 		if err != nil {
-			logger.WarnContext(ctx, "recovery notice failed", "recovered_id", input.UserID, "user_id", admin, "err", err)
+			logger.WarnContext(ctx, "recovery notice failed", "err", err)
 			failures = append(failures, err)
 			continue
 		}
@@ -105,7 +112,7 @@ func runRecoveryNotice(ctx dbos.Context, notices *recovery.Service, input Recove
 		if outcome != recovery.NoticeSent {
 			level = slog.LevelWarn
 		}
-		logger.Log(ctx, level, "recovery notice", "recovered_id", input.UserID, "user_id", admin, "outcome", outcome)
+		logger.Log(ctx, level, "recovery notice", "outcome", outcome)
 		outcomes = append(outcomes, recipientOutcome{UserID: admin, Outcome: outcome})
 	}
 

@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"amplop/internal/identity/identityjobs"
 	"amplop/internal/identity/systememail/smtp/smtptest"
 	"amplop/internal/infra/dbosutil/dbosutiltest"
 	"amplop/internal/infra/postgres/postgrestest"
@@ -67,6 +68,8 @@ func TestRecoveryNoticeRetried(t *testing.T) {
 	// retried as a failed read.
 	deployment.WaitForJobs(t)
 	assert.Equal(t, []string{"try " + servertest.AdminEmail, "try " + servertest.AdminEmail, "sent " + servertest.AdminEmail}, mailServer.events())
+	assert.Contains(t, deployment.Logs(), fmt.Sprintf(`level=WARN msg="recovery notice not sent; trying again later" recovered_id=%d user_id=%d try=1 tries=%d `,
+		recoveredID, recoveredID, identityjobs.DefaultWaits().NoticeRetries.Attempts+1), "the refused try has no line of amplop's")
 	assert.Contains(t, deployment.Logs(), fmt.Sprintf(`msg="recovery notice" recovered_id=%d user_id=%d outcome=sent`, recoveredID, recoveredID))
 	for _, skipped := range []int64{secondID, thirdID} {
 		assert.Contains(t, deployment.Logs(), fmt.Sprintf(`level=WARN msg="recovery notice" recovered_id=%d user_id=%d outcome="skipped: the account is missing or deactivated"`, recoveredID, skipped))
@@ -201,18 +204,14 @@ func TestRecoveryNoticeListGivesUp(t *testing.T) {
 	// When a worker starts.
 	deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.Worker})
 
-	// Then the run ends in error once the list's retries are spent.
+	// Then each failed list that another follows has a line, and the run ends
+	// in error once the list's retries are spent.
 	deployment.WaitForJobs(t, recoveryNoticeWorkflow)
-	run := runStatus(t, deployment, recoveryNoticeWorkflow)
-	assert.Equal(t, dbos.WorkflowStatusError, run.Status)
-	// DBOS checkpoints a step that used up its retries with
-	// ErrMaxStepRetriesExceeded as its outcome, which errors.Is reaches
-	// (DBOS's Go reference, "Error codes").
-	steps, err := dbos.GetWorkflowSteps(deployment.Jobs(t), run.ID)
-	require.NoError(t, err)
-	require.NotEmpty(t, steps)
-	assert.Equal(t, "list administrators", steps[0].StepName)
-	require.ErrorIs(t, steps[0].Error, dbos.ErrMaxStepRetriesExceeded)
+	failedRun(t, deployment, recoveryNoticeWorkflow)
+	retries := identityjobs.DefaultWaits().ListRetries.Attempts
+	tries := logLines(deployment.Logs(), `level=WARN msg="recovery notice administrators not listed; trying again later"`)
+	require.Len(t, tries, retries, "one line per failed list that another follows")
+	assert.Contains(t, tries[0], fmt.Sprintf("recovered_id=%d try=1 tries=%d ", recoveredID, retries+1))
 	assert.Contains(t, deployment.Logs(), fmt.Sprintf(`msg="recovery notice failed" recovered_id=%d`, recoveredID))
 }
 
