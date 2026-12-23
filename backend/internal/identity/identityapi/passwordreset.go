@@ -41,10 +41,6 @@ func registerPasswordReset(api *httpapi.API, requests passwordResetRequestServic
 	registerPasswordResetComplete(api, handler)
 }
 
-// ========================
-// Password reset link request
-// ========================
-
 const passwordResetThrottledType = httpapi.ProblemPrefix + "password-reset-throttled"
 
 // passwordResetRequestStatus is the one answer every accepted request gets.
@@ -120,10 +116,6 @@ func passwordResetRequestProblem(err error) error {
 	}
 	return err
 }
-
-// ========================
-// Password reset completion
-// ========================
 
 const passwordResetLinkInvalidType = httpapi.ProblemPrefix + "password-reset-link-invalid"
 
