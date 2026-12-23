@@ -92,6 +92,7 @@ func TestCleanupSchedule(t *testing.T) {
 // step's name and a step's result. A schedule or a run an older build saved
 // is read back in this form. TestCleanupSchedule holds the workflow's name,
 // and the server's TestSchedulesPaused the name of each cleanup amplop has.
+// The server's TestMountJobs lists the workflow as held here.
 func TestCleanupSavedShapes(t *testing.T) {
 	// Given a cleanup with rows for two steps.
 	rows := &expiredRows{batches: []int{3, 1}}

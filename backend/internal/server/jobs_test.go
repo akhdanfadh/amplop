@@ -5,18 +5,96 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/dbos-inc/dbos-transact-golang/dbos"
 	"github.com/hashicorp/go-gatedio"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"amplop/internal/identity"
+	"amplop/internal/identity/systememail/smtp"
+	"amplop/internal/infra/dbosutil"
+	"amplop/internal/infra/postgres/postgrestest"
+	"amplop/internal/mail"
+	"amplop/internal/mail/messagecontent/s3"
+	"amplop/internal/mail/provider/google"
 	"amplop/internal/mail/search/meilisearch"
+	"amplop/internal/util/microtime"
 	"amplop/internal/util/sensitive"
 )
+
+// held says how a job's saved names and shapes are held.
+type held string
+
+const (
+	// Nothing starts the job again, so a test resumes a run an older
+	// build left.
+	resumed held = "resumed"
+	// A schedule or a sweep starts the job again, so a test compares its
+	// saved names and shapes with literal text.
+	compared held = "compared"
+)
+
+// mountedJobs lists every job a copy registers, by the name DBOS saves its
+// runs under.
+var mountedJobs = map[string]held{
+	"amplop.password-reset-link":      resumed,
+	"amplop.password-changed-notice":  resumed,
+	"amplop.recovery-notice":          resumed,
+	"amplop.cleanup":                  compared,
+	"amplop.outgoing-message":         resumed,
+	"amplop.account-removal":          resumed,
+	"amplop.sync":                     compared,
+	"amplop.sync-schedule":            compared,
+	"amplop.message-bodies":           compared,
+	"amplop.message-bodies-schedule":  compared,
+	"amplop.content-deletion":         compared,
+	"amplop.account-content-deletion": compared,
+	"amplop.search-indexing":          compared,
+	"amplop.search-account-removal":   compared,
+	"amplop.search-rebuild":           compared,
+	"amplop.search-rebuild-schedule":  compared,
+	"amplop.search-member-rebuild":    compared,
+}
+
+// A copy registers exactly the jobs in mountedJobs. A run outlives the build
+// that saved it, so a new or renamed job gets its row here with the test
+// that holds what it saves. Nothing here checks that a mark is true.
+func TestMountJobs(t *testing.T) {
+	// Given a worker with both areas' jobs, as a copy mounts them, with
+	// Gmail offered.
+	logger := slog.New(slog.DiscardHandler)
+	w, err := dbosutil.NewWorker(databaseSettings(postgrestest.Migrated(t)), "amplop test", "worker", dbosutil.DefaultSettings(), logger)
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, w.Shutdown()) })
+	content := s3.New(s3.Settings{Endpoint: &url.URL{Scheme: "http", Host: "localhost"}})
+	index := meilisearch.New(meilisearch.Settings{URL: "http://localhost"})
+	gmail := google.New(google.Settings{ClientID: "a-client-id", ClientSecret: sensitive.NewText("a-client-secret")}, microtime.Now)
+	identityArea := identity.New(nil, nil, nil, 0, nil, sensitive.Text{}, smtp.NewSender("", microtime.Now), microtime.Now, logger)
+	mailArea := mail.New(nil, nil, nil, gmail, content, index, microtime.Now, logger)
+	require.NoError(t, mountJobs(w, identityArea, mailArea, DefaultJobs()))
+
+	// When the worker lists its jobs.
+	registered := dbos.ListRegisteredWorkflows(w.Context())
+
+	// Then each is a row, and each row is registered.
+	names := map[string]bool{}
+	for _, job := range registered {
+		names[job.Name] = true
+		assert.Contains(t, mountedJobs, job.Name, "a job is new or renamed: add its row, and the test that holds what it saves (a resumed older run, or its names and shapes against literal text)")
+	}
+	for name := range mountedJobs {
+		assert.True(t, names[name], "%s is in the table and no longer registered: a run an older build saved under it would never be taken", name)
+	}
+	for name, mark := range mountedJobs {
+		assert.Contains(t, []held{resumed, compared}, mark, "%s: say how its saved names and shapes are held", name)
+	}
+}
 
 // searchStandIn returns the address of a Meilisearch stand-in holding one
 // member's index, and the count of settings updates it received. It
