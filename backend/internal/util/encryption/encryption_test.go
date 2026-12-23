@@ -20,38 +20,37 @@ func TestSealOpen(t *testing.T) {
 	ring, err := encryption.New("1:" + key(1))
 	require.NoError(t, err)
 	plaintext := "authenticator secret"
-	id, sealed, err := ring.Seal(sensitive.NewText(plaintext), "totp:42")
-	require.NoError(t, err)
-	assert.Equal(t, "1", id)
-	assert.NotContains(t, string(sealed), plaintext)
-	opened, err := ring.Open(id, sealed, "totp:42")
+	sealed := ring.Seal(sensitive.NewText(plaintext), "totp:42")
+	assert.Equal(t, "1", sealed.KeyID())
+	assert.NotContains(t, string(sealed.Reveal()), plaintext)
+	opened, err := ring.Open(sealed, "totp:42")
 	require.NoError(t, err)
 	assert.Equal(t, plaintext, opened.Reveal())
-	_, second, err := ring.Seal(sensitive.NewText(plaintext), "totp:42")
-	require.NoError(t, err)
-	assert.NotEqual(t, sealed, second, "each encryption needs a fresh nonce")
+	second := ring.Seal(sensitive.NewText(plaintext), "totp:42")
+	assert.False(t, sealed.Equal(second), "each encryption needs a fresh nonce")
 }
 
 func TestOpenRejectsChanges(t *testing.T) {
 	ring, err := encryption.New("1:" + key(1) + ",2:" + key(2))
 	require.NoError(t, err)
-	id, sealed, err := ring.Seal(sensitive.NewText("secret"), "totp:42")
-	require.NoError(t, err)
-	damaged := bytes.Clone(sealed)
+	sealed := ring.Seal(sensitive.NewText("secret"), "totp:42")
+	id, ciphertext := sealed.KeyID(), sealed.Reveal()
+	damaged := bytes.Clone(ciphertext)
 	damaged[len(damaged)-1] ^= 1
 	for _, c := range []struct {
-		name, id, owner string
-		data            []byte
+		name, owner string
+		sealed      encryption.Sealed
 	}{
-		{"owner", id, "totp:43", sealed},
-		{"key", "2", "totp:42", sealed},
-		{"unknown key", "3", "totp:42", sealed},
-		{"tampered", id, "totp:42", damaged},
-		{"empty", id, "totp:42", nil},
-		{"truncated", id, "totp:42", sealed[:10]},
+		{"owner", "totp:43", sealed},
+		{"key", "totp:42", encryption.SealedFrom("2", ciphertext)},
+		{"unknown key", "totp:42", encryption.SealedFrom("3", ciphertext)},
+		{"tampered", "totp:42", encryption.SealedFrom(id, damaged)},
+		{"empty", "totp:42", encryption.SealedFrom(id, nil)},
+		{"truncated", "totp:42", encryption.SealedFrom(id, ciphertext[:10])},
+		{"none", "totp:42", encryption.Sealed{}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			opened, err := ring.Open(c.id, c.data, c.owner)
+			opened, err := ring.Open(c.sealed, c.owner)
 			require.Error(t, err)
 			assert.True(t, opened.IsZero())
 			assert.NotContains(t, err.Error(), "secret")
@@ -62,16 +61,13 @@ func TestOpenRejectsChanges(t *testing.T) {
 func TestKeyRotation(t *testing.T) {
 	old, err := encryption.New("1:" + key(1))
 	require.NoError(t, err)
-	id, sealed, err := old.Seal(sensitive.NewText("secret"), "totp:42")
-	require.NoError(t, err)
+	sealed := old.Seal(sensitive.NewText("secret"), "totp:42")
 	rotated, err := encryption.New("2:" + key(2) + ",1:" + key(1))
 	require.NoError(t, err)
-	opened, err := rotated.Open(id, sealed, "totp:42")
+	opened, err := rotated.Open(sealed, "totp:42")
 	require.NoError(t, err)
 	assert.Equal(t, "secret", opened.Reveal())
-	newID, _, err := rotated.Seal(opened, "totp:42")
-	require.NoError(t, err)
-	assert.Equal(t, "2", newID)
+	assert.Equal(t, "2", rotated.Seal(opened, "totp:42").KeyID())
 }
 
 func TestInvalidKeys(t *testing.T) {

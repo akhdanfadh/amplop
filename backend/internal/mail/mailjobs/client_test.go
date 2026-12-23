@@ -91,9 +91,8 @@ func connectAccount(t *testing.T, db *mailstore.DB, ring *encryption.Keyring, us
 		UserID: memberid.From(userID), Provider: provider.Gmail,
 		Email: identity.Email, Subject: identity.Subject, CreatedAt: microtime.Now().UTC(),
 	}
-	return db.InsertConnectedAccount(t.Context(), account, func(accountID int64) (connectedaccount.Credential, error) {
-		keyID, ciphertext, err := ring.Seal(sensitive.NewText(refreshToken), refreshTokenOwner(userID, accountID))
-		return connectedaccount.Credential{KeyID: keyID, Ciphertext: ciphertext}, err
+	return db.InsertConnectedAccount(t.Context(), account, func(accountID int64) encryption.Sealed {
+		return ring.Seal(sensitive.NewText(refreshToken), refreshTokenOwner(userID, accountID))
 	})
 }
 

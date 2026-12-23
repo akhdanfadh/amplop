@@ -104,7 +104,7 @@ func (s *Service) CompleteSignIn(ctx context.Context, challenge, code sensitive.
 		var secret sensitive.Text
 		if isTOTPCode(code.Reveal()) {
 			var err error
-			secret, err = s.keys.Open(state.Factor.KeyID, state.Factor.Ciphertext, "totp:"+strconv.FormatInt(userID.Int64(), 10))
+			secret, err = s.keys.Open(state.Factor.Secret, "totp:"+strconv.FormatInt(userID.Int64(), 10))
 			if err != nil {
 				return CodeSignInChange{}, err
 			}

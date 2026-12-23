@@ -5,7 +5,7 @@ import (
 	"time"
 	"uuid"
 
-	"amplop/internal/mail/connectedaccount"
+	"amplop/internal/util/encryption"
 	"amplop/internal/util/memberid"
 )
 
@@ -93,7 +93,7 @@ type Sender struct {
 	NeedsReconnect bool
 	// Credential is the account's sealed refresh token, only to check that a
 	// key still opens it.
-	Credential connectedaccount.Credential
+	Credential encryption.Sealed
 }
 
 // NewMessage is a message to save, before it has an ID.

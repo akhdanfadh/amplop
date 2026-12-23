@@ -140,14 +140,7 @@ func (a Account) AllowedActions(offered bool) []Action {
 // keeps it.
 type StoredAccount struct {
 	Account
-	Credential Credential
-}
-
-// Credential is a sealed refresh token and the ID of the key that sealed
-// it.
-type Credential struct {
-	KeyID      string
-	Ciphertext []byte
+	Credential encryption.Sealed
 }
 
 // NewAccount is an account to save, before it has an ID.
@@ -163,7 +156,7 @@ type NewAccount struct {
 // and the new refresh token.
 type Reconnection struct {
 	Email      string
-	Credential Credential
+	Credential encryption.Sealed
 }
 
 // Service applies the rules for connected accounts: the connect flow, the
@@ -242,7 +235,7 @@ func (s *Service) connect(ctx context.Context, userID memberid.ID, identity Iden
 	// would throw away amplop's only copy of a refresh token whose grant
 	// stays at Google, as [Service.Finish] leaves an unsaved grant unrevoked.
 	account := NewAccount{UserID: userID, Provider: provider.Gmail, Email: email, Subject: identity.Subject, CreatedAt: s.now().UTC()}
-	return usable(s.storage.InsertConnectedAccount(ctx, account, func(accountID int64) (Credential, error) {
+	return usable(s.storage.InsertConnectedAccount(ctx, account, func(accountID int64) encryption.Sealed {
 		return s.seal(userID, accountID, refreshToken)
 	}))
 }
@@ -261,10 +254,7 @@ func (s *Service) reconnect(ctx context.Context, userID memberid.ID, accountID i
 
 	// 2. Seal the token before storage locks the row; the account's ID is
 	// already known.
-	credential, err := s.seal(userID, accountID, refreshToken)
-	if err != nil {
-		return Account{}, err
-	}
+	credential := s.seal(userID, accountID, refreshToken)
 
 	// 3. Under the lock, refuse another Google account, and replace. A
 	// member deactivated meanwhile keeps the new token, for the reasons
@@ -345,7 +335,7 @@ func (s *Service) Disconnect(ctx context.Context, userID memberid.ID, accountID 
 // CheckToken returns [ErrTokenUnreadable] when no configured key opens
 // credential, the sealed refresh token of userID's account accountID, and
 // nil when one does.
-func (s *Service) CheckToken(userID memberid.ID, accountID int64, credential Credential) error {
+func (s *Service) CheckToken(userID memberid.ID, accountID int64, credential encryption.Sealed) error {
 	_, err := s.open(userID, accountID, credential)
 	return err
 }
@@ -376,18 +366,14 @@ func usable(account Account, err error) (Account, error) {
 }
 
 // seal returns refreshToken sealed for userID's account accountID.
-func (s *Service) seal(userID memberid.ID, accountID int64, refreshToken sensitive.Text) (Credential, error) {
-	keyID, ciphertext, err := s.keys.Seal(refreshToken, tokenOwner(userID, accountID))
-	if err != nil {
-		return Credential{}, err
-	}
-	return Credential{KeyID: keyID, Ciphertext: ciphertext}, nil
+func (s *Service) seal(userID memberid.ID, accountID int64, refreshToken sensitive.Text) encryption.Sealed {
+	return s.keys.Seal(refreshToken, tokenOwner(userID, accountID))
 }
 
 // open returns credential, the sealed refresh token of userID's account
 // accountID, opened, or an error wrapping [ErrTokenUnreadable].
-func (s *Service) open(userID memberid.ID, accountID int64, credential Credential) (sensitive.Text, error) {
-	token, err := s.keys.Open(credential.KeyID, credential.Ciphertext, tokenOwner(userID, accountID))
+func (s *Service) open(userID memberid.ID, accountID int64, credential encryption.Sealed) (sensitive.Text, error) {
+	token, err := s.keys.Open(credential, tokenOwner(userID, accountID))
 	if err != nil {
 		return sensitive.Text{}, fmt.Errorf("%w: %w", ErrTokenUnreadable, err)
 	}

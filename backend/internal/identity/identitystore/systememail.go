@@ -11,6 +11,7 @@ import (
 	"amplop/internal/identity/identitystore/sqlc"
 	"amplop/internal/identity/systememail"
 	"amplop/internal/infra/postgres"
+	"amplop/internal/util/encryption"
 	"amplop/internal/util/memberid"
 )
 
@@ -43,7 +44,7 @@ func readSystemEmail(ctx context.Context, queries *sqlc.Queries) (*systememail.R
 		record.Username = *row.Username
 	}
 	if row.PasswordKeyID != nil {
-		record.Password = &systememail.Password{KeyID: *row.PasswordKeyID, Ciphertext: row.PasswordCiphertext}
+		record.Password = encryption.SealedFrom(*row.PasswordKeyID, row.PasswordCiphertext)
 	}
 	return record, nil
 }
@@ -86,8 +87,9 @@ func (db *DB) UpdateSystemEmail(ctx context.Context, actorID memberid.ID, update
 		if next.Username != "" {
 			params.Username = &next.Username
 		}
-		if next.Password != nil {
-			params.PasswordKeyID, params.PasswordCiphertext = &next.Password.KeyID, next.Password.Ciphertext
+		if !next.Password.IsZero() {
+			keyID := next.Password.KeyID()
+			params.PasswordKeyID, params.PasswordCiphertext = &keyID, next.Password.Reveal()
 		}
 		if err := queries.UpsertSystemEmail(ctx, params); err != nil {
 			return fmt.Errorf("save system email: %w", err)

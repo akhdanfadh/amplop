@@ -68,23 +68,22 @@ func insertConnectingMember(t *testing.T, conn *pgx.Conn, email string) int64 {
 	return id
 }
 
-// storedCiphertext returns the sealed refresh token in account accountID's
-// row and the ID of the key that sealed it.
-func (c connectedAccountsTest) storedCiphertext(t *testing.T, accountID int64) (string, []byte) {
+// storedCredential returns the sealed refresh token in account accountID's
+// row.
+func (c connectedAccountsTest) storedCredential(t *testing.T, accountID int64) encryption.Sealed {
 	t.Helper()
 	var keyID string
 	var ciphertext []byte
 	require.NoError(t, c.conn.QueryRow(t.Context(),
 		"SELECT refresh_token_key_id, refresh_token_ciphertext FROM connected_accounts WHERE id = $1", accountID).Scan(&keyID, &ciphertext))
-	return keyID, ciphertext
+	return encryption.SealedFrom(keyID, ciphertext)
 }
 
 // storedToken returns the refresh token in account accountID's row, opened
 // with the owner it is bound to.
 func (c connectedAccountsTest) storedToken(t *testing.T, userID, accountID int64) string {
 	t.Helper()
-	keyID, ciphertext := c.storedCiphertext(t, accountID)
-	token, err := c.ring.Open(keyID, ciphertext, refreshTokenOwner(userID, accountID))
+	token, err := c.ring.Open(c.storedCredential(t, accountID), refreshTokenOwner(userID, accountID))
 	require.NoError(t, err)
 	return token.Reveal()
 }
@@ -98,8 +97,8 @@ func (c connectedAccountsTest) insert(t *testing.T, userID int64, identity conne
 		UserID: memberid.From(userID), Provider: provider.Gmail,
 		Email: identity.Email, Subject: identity.Subject, CreatedAt: microtime.Now().UTC(),
 	}
-	return c.db.InsertConnectedAccount(t.Context(), account, func(accountID int64) (connectedaccount.Credential, error) {
-		return c.seal(t, userID, accountID, refreshToken), nil
+	return c.db.InsertConnectedAccount(t.Context(), account, func(accountID int64) encryption.Sealed {
+		return c.seal(t, userID, accountID, refreshToken)
 	})
 }
 
@@ -149,8 +148,8 @@ func TestConnectedAccountStorage(t *testing.T) {
 		Email: alexIdentity.Email, Subject: alexIdentity.Subject, CreatedAt: connectedAt,
 	}
 
-	account, err := c.db.InsertConnectedAccount(t.Context(), saved, func(accountID int64) (connectedaccount.Credential, error) {
-		return c.seal(t, c.member, accountID, "refresh-1"), nil
+	account, err := c.db.InsertConnectedAccount(t.Context(), saved, func(accountID int64) encryption.Sealed {
+		return c.seal(t, c.member, accountID, "refresh-1")
 	})
 	require.NoError(t, err)
 
@@ -160,8 +159,7 @@ func TestConnectedAccountStorage(t *testing.T) {
 	assert.Equal(t, alexIdentity.Subject, account.Subject)
 	assert.Nil(t, account.NeedsReconnectSince)
 	assert.Equal(t, connectedAt, account.CreatedAt)
-	_, ciphertext := c.storedCiphertext(t, account.ID)
-	assert.NotContains(t, string(ciphertext), "refresh-1", "the token is stored sealed")
+	assert.NotContains(t, string(c.storedCredential(t, account.ID).Reveal()), "refresh-1", "the token is stored sealed")
 	assert.Equal(t, "refresh-1", c.storedToken(t, c.member, account.ID))
 	accounts, err := c.list(t, c.member)
 	require.NoError(t, err)
@@ -241,8 +239,8 @@ func TestConnectedAccountConnectDuringConnect(t *testing.T) {
 	// When the member connects it again meanwhile, and the first commits.
 	account := connectedaccount.NewAccount{UserID: memberid.From(c.member), Provider: provider.Gmail, Email: alexIdentity.Email, Subject: alexIdentity.Subject, CreatedAt: microtime.Now().UTC()}
 	second := postgrestest.Blocked(t, c.conn, func() error {
-		_, err := c.db.InsertConnectedAccount(t.Context(), account, func(int64) (connectedaccount.Credential, error) {
-			return connectedaccount.Credential{KeyID: "1", Ciphertext: []byte{2}}, nil
+		_, err := c.db.InsertConnectedAccount(t.Context(), account, func(int64) encryption.Sealed {
+			return encryption.SealedFrom("1", []byte{2})
 		})
 		return err
 	}, "the second connect waits for the first")
@@ -322,7 +320,7 @@ func TestConnectedAccountReconnectDuringDisconnect(t *testing.T) {
 	reconnected := postgrestest.Blocked(t, c.conn, func() error {
 		_, err := c.db.UpdateConnectedAccount(t.Context(), memberid.From(c.member), account.ID, func(connectedaccount.Account) (connectedaccount.Reconnection, error) {
 			called = true
-			return connectedaccount.Reconnection{Email: alexIdentity.Email, Credential: connectedaccount.Credential{KeyID: "1", Ciphertext: []byte{2}}}, nil
+			return connectedaccount.Reconnection{Email: alexIdentity.Email, Credential: encryption.SealedFrom("1", []byte{2})}, nil
 		})
 		return err
 	}, "the reconnect waits for the disconnect")
@@ -431,8 +429,8 @@ func TestAccountColorDuringConnect(t *testing.T) {
 	var connected connectedaccount.Account
 	account := connectedaccount.NewAccount{UserID: memberid.From(c.member), Provider: provider.Gmail, Email: alexIdentity.Email, Subject: alexIdentity.Subject, CreatedAt: microtime.Now().UTC()}
 	done := postgrestest.Blocked(t, c.db.pool, func() (err error) {
-		connected, err = c.db.InsertConnectedAccount(t.Context(), account, func(int64) (connectedaccount.Credential, error) {
-			return connectedaccount.Credential{KeyID: "1", Ciphertext: []byte{1}}, nil
+		connected, err = c.db.InsertConnectedAccount(t.Context(), account, func(int64) encryption.Sealed {
+			return encryption.SealedFrom("1", []byte{1})
 		})
 		return err
 	}, "the connect waits for the colour lock")
@@ -460,7 +458,7 @@ func TestConnectedAccountDisconnect(t *testing.T) {
 	c := newConnectedAccountsTest(t)
 	account, err := c.insert(t, c.member, alexIdentity, "refresh-1")
 	require.NoError(t, err)
-	keyID, ciphertext := c.storedCiphertext(t, account.ID)
+	credential := c.storedCredential(t, account.ID)
 
 	disconnected, err := c.db.DeleteConnectedAccount(t.Context(), memberid.From(c.member), account.ID)
 	require.NoError(t, err)
@@ -473,7 +471,7 @@ func TestConnectedAccountDisconnect(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, connectedaccount.Removal{
 		UserID: memberid.From(c.member), AccountID: account.ID,
-		Credential: connectedaccount.Credential{KeyID: keyID, Ciphertext: ciphertext},
+		Credential: credential,
 	}, removal)
 	assert.Equal(t, 1, savedJobs(t, c.conn, "amplop.account-removal"))
 	assert.Equal(t, 1, savedJobs(t, c.conn, "amplop.account-content-deletion"))
@@ -568,27 +566,25 @@ func TestConnectedAccountsChecks(t *testing.T) {
 }
 
 // connectAlex connects alex for the member with refresh-1 and returns the
-// account and its ciphertext.
-func (c connectedAccountsTest) connectAlex(t *testing.T) (connectedaccount.Account, []byte) {
+// account and its credential.
+func (c connectedAccountsTest) connectAlex(t *testing.T) (connectedaccount.Account, encryption.Sealed) {
 	t.Helper()
 	account, err := c.insert(t, c.member, alexIdentity, "refresh-1")
 	require.NoError(t, err)
-	_, ciphertext := c.storedCiphertext(t, account.ID)
-	return account, ciphertext
+	return account, c.storedCredential(t, account.ID)
 }
 
 func TestAccountAccess(t *testing.T) {
 	t.Run("saved", func(t *testing.T) {
 		c := newConnectedAccountsTest(t)
-		account, ciphertext := c.connectAlex(t)
+		account, credential := c.connectAlex(t)
 
 		state, err := c.db.ReadConnectedAccountAccess(t.Context(), account.ID)
 		require.NoError(t, err)
 
-		keyID, _ := c.storedCiphertext(t, account.ID)
 		assert.Equal(t, connectedaccount.AccessState{
 			UserID:     memberid.From(c.member),
-			Credential: connectedaccount.Credential{KeyID: keyID, Ciphertext: ciphertext},
+			Credential: credential,
 		}, state)
 	})
 
@@ -709,11 +705,9 @@ func TestReconnectMark(t *testing.T) {
 
 // seal returns refreshToken sealed for userID's account accountID, as the
 // connectedaccount package seals it.
-func (c connectedAccountsTest) seal(t *testing.T, userID, accountID int64, refreshToken string) connectedaccount.Credential {
+func (c connectedAccountsTest) seal(t *testing.T, userID, accountID int64, refreshToken string) encryption.Sealed {
 	t.Helper()
-	keyID, ciphertext, err := c.ring.Seal(sensitive.NewText(refreshToken), refreshTokenOwner(userID, accountID))
-	require.NoError(t, err)
-	return connectedaccount.Credential{KeyID: keyID, Ciphertext: ciphertext}
+	return c.ring.Seal(sensitive.NewText(refreshToken), refreshTokenOwner(userID, accountID))
 }
 
 // refreshTokenOwner returns the owner that userID's account accountID's
@@ -748,7 +742,7 @@ func TestAccountRemovalStorage(t *testing.T) {
 	require.NoError(t, err)
 	alone, err := c.insert(t, c.member, blairIdentity, "refresh-3")
 	require.NoError(t, err)
-	keyID, ciphertext := c.storedCiphertext(t, alone.ID)
+	credential := c.storedCredential(t, alone.ID)
 	sharedID, aloneID := c.keepRemoval(t, shared.ID), c.keepRemoval(t, alone.ID)
 
 	sharedRemoval, err := c.db.ReadAccountRemoval(t.Context(), sharedID)
@@ -759,7 +753,7 @@ func TestAccountRemovalStorage(t *testing.T) {
 	assert.True(t, sharedRemoval.Shared)
 	assert.Equal(t, connectedaccount.Removal{
 		UserID: memberid.From(c.member), AccountID: alone.ID,
-		Credential: connectedaccount.Credential{KeyID: keyID, Ciphertext: ciphertext},
+		Credential: credential,
 	}, aloneRemoval)
 	for range 2 {
 		require.NoError(t, c.db.DeleteAccountRemoval(t.Context(), aloneID))

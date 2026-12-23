@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/identity/account"
+	"amplop/internal/util/encryption"
 )
 
 type disableStorage struct {
@@ -37,7 +38,7 @@ func disableFixture() (*Disabler, *disableStorage, *backupOpener, *backupAttempt
 	now := time.Unix(59, 0).UTC()
 	store := &disableStorage{state: DisableState{
 		Role:   account.RoleMember,
-		Factor: &Factor{KeyID: "1", Ciphertext: []byte("encrypted"), ConfirmedAt: &now, LastStep: -1},
+		Factor: &Factor{Secret: encryption.SealedFrom("1", []byte("encrypted")), ConfirmedAt: &now, LastStep: -1},
 	}}
 	opener, attempts := &backupOpener{}, &backupAttempts{}
 	return NewDisabler(store, opener, NewVerifier(func() time.Time { return now }), attempts), store, opener, attempts

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"time"
 
+	"amplop/internal/util/encryption"
 	"amplop/internal/util/sensitive"
 )
 
@@ -12,7 +13,7 @@ import (
 var ErrNotOn = errors.New("TOTP is not on")
 
 type opener interface {
-	Open(keyID string, ciphertext []byte, owner string) (sensitive.Text, error)
+	Open(sealed encryption.Sealed, owner string) (sensitive.Text, error)
 }
 
 type codeAttempts interface {
@@ -33,8 +34,8 @@ type Backups struct {
 
 // NewBackups supplies storage, owner-bound decryption of the authenticator
 // secret, the code verifier and attempt limit, and a clock.
-func NewBackups(storage Storage, encryption opener, verifier *Verifier, throttle codeAttempts, now func() time.Time) *Backups {
-	return &Backups{storage: storage, encryption: encryption, verifier: verifier, throttle: throttle, now: now}
+func NewBackups(storage Storage, keys opener, verifier *Verifier, throttle codeAttempts, now func() time.Time) *Backups {
+	return &Backups{storage: storage, encryption: keys, verifier: verifier, throttle: throttle, now: now}
 }
 
 // Replace requires a checked user's ID and a fresh TOTP code, not a backup
@@ -66,7 +67,7 @@ func (s *Backups) Replace(ctx context.Context, userID int64, code string) (Codes
 		}
 
 		// 4. Decrypt the secret and verify the code.
-		secret, err := s.encryption.Open(factor.KeyID, factor.Ciphertext, secretOwner(userID))
+		secret, err := s.encryption.Open(factor.Secret, secretOwner(userID))
 		if err != nil {
 			return Change{}, err
 		}

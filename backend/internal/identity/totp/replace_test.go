@@ -15,7 +15,7 @@ func backupFixture() (*Backups, *memoryTOTP, *fakeCipher, *backupAttempts, *fake
 	clock := &fakeClock{now: time.Unix(59, 0).UTC()}
 	confirmed := clock.now.Add(-time.Hour)
 	store := &memoryTOTP{
-		record:       Record{Factor: &Factor{KeyID: "1", Ciphertext: sealedSecret, ConfirmedAt: &confirmed, LastStep: -1}},
+		record:       Record{Factor: &Factor{Secret: sealedSecret, ConfirmedAt: &confirmed, LastStep: -1}},
 		backupHashes: []string{"old-1", "old-2"},
 	}
 	cipher, attempts := &fakeCipher{}, &backupAttempts{}
@@ -38,8 +38,7 @@ func TestReplaceBackupCodes(t *testing.T) {
 	assert.Equal(t, []string{"old-1", "old-2"}, store.backupHashes, "the old codes work until finish")
 	assert.Equal(t, clock.now.Add(enrollmentLifetime), waiting.ExpiresAt)
 	assert.Empty(t, cipher.sealed, "a replacement keeps no display copy")
-	assert.Empty(t, waiting.KeyID)
-	assert.Empty(t, waiting.Ciphertext)
+	assert.True(t, waiting.Copy.IsZero())
 	require.NoError(t, VerifyWaiting(waiting, codes.Token, clock.now))
 	assert.Equal(t, int64(42), store.userID)
 	assert.Equal(t, int64(1), store.record.Factor.LastStep)

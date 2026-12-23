@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/identity/account"
+	"amplop/internal/util/encryption"
 	"amplop/internal/util/memberid"
 	"amplop/internal/util/microtime"
 	"amplop/internal/util/randomsecret"
@@ -32,7 +33,7 @@ func enrollmentFixture() (*Service, *memoryTOTP, *fakeCipher, *fakePasswords, *b
 
 // pendingFactor is the vector secret's enrollment for user 42, started at.
 func pendingFactor(at time.Time) *Factor {
-	return &Factor{KeyID: "1", Ciphertext: sealedSecret, LastStep: -1, StartedAt: at}
+	return &Factor{Secret: sealedSecret, LastStep: -1, StartedAt: at}
 }
 
 func TestStartEnrollment(t *testing.T) {
@@ -46,7 +47,7 @@ func TestStartEnrollment(t *testing.T) {
 	assert.Contains(t, first.URI, "otpauth://totp/")
 	assert.Contains(t, first.URI, "secret="+first.Secret)
 	assert.Equal(t, []string{"totp:42"}, cipher.sealed)
-	assert.Equal(t, append([]byte("totp:42|"), first.Secret...), store.record.Factor.Ciphertext)
+	assert.Equal(t, "totp:42|"+first.Secret, string(store.record.Factor.Secret.Reveal()))
 	assert.Nil(t, store.record.Factor.ConfirmedAt)
 	assert.Equal(t, int64(-1), store.record.Factor.LastStep)
 	assert.Equal(t, clock.now, store.record.Factor.StartedAt)
@@ -91,7 +92,7 @@ func TestStartEnrollmentRefused(t *testing.T) {
 		want     error
 	}{
 		{"wrong password", Record{}, "wrong", account.ErrInvalidCredentials},
-		{"already on", Record{Factor: &Factor{Ciphertext: sealedSecret, ConfirmedAt: &confirmed}}, "right", ErrAlreadyOn},
+		{"already on", Record{Factor: &Factor{Secret: sealedSecret, ConfirmedAt: &confirmed}}, "right", ErrAlreadyOn},
 		{"code checked", Record{Factor: pendingFactor(time.Unix(59, 0)), Waiting: &Waiting{ExpiresAt: time.Unix(59, 0).Add(enrollmentLifetime)}}, "right", ErrCodeChecked},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -112,15 +113,13 @@ func TestStartEnrollmentRefused(t *testing.T) {
 }
 
 func TestStartEnrollmentFailure(t *testing.T) {
-	failure := errors.New("storage, encryption, or password check unavailable")
-	for _, stage := range []string{"password", "seal", "storage"} {
+	failure := errors.New("storage or password check unavailable")
+	for _, stage := range []string{"password", "storage"} {
 		t.Run(stage, func(t *testing.T) {
-			service, store, cipher, passwords, _, _ := enrollmentFixture()
+			service, store, _, passwords, _, _ := enrollmentFixture()
 			switch stage {
 			case "password":
 				passwords.err = failure
-			case "seal":
-				cipher.sealErr = failure
 			case "storage":
 				store.readErr = failure
 			}
@@ -154,7 +153,7 @@ func TestVerifyCode(t *testing.T) {
 	assert.Equal(t, int64(1), store.record.Factor.LastStep, "the code is used up")
 	assert.Equal(t, started.Add(enrollmentLifetime), waiting.ExpiresAt, "the codes wait as long as the enrollment")
 	assert.Equal(t, []string{"totp-backup-codes:42"}, cipher.sealed)
-	assert.Equal(t, []byte("totp-backup-codes:42|"+strings.Join(codes.Codes, "\n")), waiting.Ciphertext)
+	assert.Equal(t, "totp-backup-codes:42|"+strings.Join(codes.Codes, "\n"), string(waiting.Copy.Reveal()))
 	tokenHash, err := randomsecret.Hash(sensitive.NewText(codes.Token))
 	require.NoError(t, err)
 	assert.Equal(t, tokenHash, waiting.TokenHash)
@@ -173,11 +172,11 @@ func TestVerifyCodeRefused(t *testing.T) {
 		wantRelease bool
 	}{
 		{"not started", Record{}, "287082", ErrNotPending, true},
-		{"already on", Record{Factor: &Factor{Ciphertext: sealedSecret, ConfirmedAt: &now}}, "287082", ErrAlreadyOn, true},
+		{"already on", Record{Factor: &Factor{Secret: sealedSecret, ConfirmedAt: &now}}, "287082", ErrAlreadyOn, true},
 		{"expired", Record{Factor: pendingFactor(now.Add(-enrollmentLifetime))}, "287082", ErrEnrollmentExpired, true},
 		{"code checked", Record{Factor: pendingFactor(now), Waiting: &Waiting{ExpiresAt: now.Add(enrollmentLifetime)}}, "287082", ErrCodeChecked, true},
 		{"wrong", Record{Factor: pendingFactor(now)}, "000000", ErrInvalidCode, false},
-		{"replay", Record{Factor: &Factor{Ciphertext: sealedSecret, LastStep: 1, StartedAt: now}}, "287082", ErrInvalidCode, false},
+		{"replay", Record{Factor: &Factor{Secret: sealedSecret, LastStep: 1, StartedAt: now}}, "287082", ErrInvalidCode, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			service, store, _, _, attempts, _ := enrollmentFixture()
@@ -318,10 +317,10 @@ func TestCancelEnrollment(t *testing.T) {
 		record  Record
 		wantErr error
 	}{
-		{"pending", Record{Factor: &Factor{KeyID: "1", Ciphertext: []byte("pending"), LastStep: -1}}, nil},
-		{"code checked", Record{Factor: &Factor{KeyID: "1", LastStep: 1}, Waiting: &Waiting{}}, nil},
+		{"pending", Record{Factor: &Factor{Secret: encryption.SealedFrom("1", []byte("pending")), LastStep: -1}}, nil},
+		{"code checked", Record{Factor: &Factor{LastStep: 1}, Waiting: &Waiting{}}, nil},
 		{"already absent", Record{}, nil},
-		{"confirmed", Record{Factor: &Factor{KeyID: "1", Ciphertext: []byte("confirmed"), ConfirmedAt: &now}}, ErrAlreadyOn},
+		{"confirmed", Record{Factor: &Factor{Secret: encryption.SealedFrom("1", []byte("confirmed")), ConfirmedAt: &now}}, ErrAlreadyOn},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			service, store, _, _, _, _ := enrollmentFixture()
@@ -342,7 +341,7 @@ func TestCancelEnrollment(t *testing.T) {
 func TestCancelEnrollmentFailure(t *testing.T) {
 	service, store, _, _, _, _ := enrollmentFixture()
 	failure := errors.New("cancellation storage unavailable")
-	original := Record{Factor: &Factor{Ciphertext: []byte("pending")}}
+	original := Record{Factor: &Factor{Secret: encryption.SealedFrom("1", []byte("pending"))}}
 	store.record, store.readErr = original, failure
 
 	err := service.Cancel(t.Context(), 42)

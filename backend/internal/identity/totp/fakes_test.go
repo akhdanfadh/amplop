@@ -7,6 +7,7 @@ import (
 	"net/netip"
 
 	"amplop/internal/identity/account"
+	"amplop/internal/util/encryption"
 	"amplop/internal/util/sensitive"
 )
 
@@ -81,22 +82,22 @@ func (m *memoryTOTP) CancelTOTP(_ context.Context, _ int64, check func(*Factor) 
 // fakeCipher seals by prefixing the owner, so opening checks the owner as
 // the real keyring does.
 type fakeCipher struct {
-	sealErr, openErr error
-	sealed           []string
-	opens            int
+	openErr error
+	sealed  []string
+	opens   int
 }
 
-func (f *fakeCipher) Seal(plaintext sensitive.Text, owner string) (string, []byte, error) {
+func (f *fakeCipher) Seal(secret sensitive.Text, owner string) encryption.Sealed {
 	f.sealed = append(f.sealed, owner)
-	return "1", append([]byte(owner+"|"), plaintext.Reveal()...), f.sealErr
+	return encryption.SealedFrom("1", append([]byte(owner+"|"), secret.Reveal()...))
 }
 
-func (f *fakeCipher) Open(_ string, ciphertext []byte, owner string) (sensitive.Text, error) {
+func (f *fakeCipher) Open(sealed encryption.Sealed, owner string) (sensitive.Text, error) {
 	f.opens++
 	if f.openErr != nil {
 		return sensitive.Text{}, f.openErr
 	}
-	plaintext, ok := bytes.CutPrefix(ciphertext, []byte(owner+"|"))
+	plaintext, ok := bytes.CutPrefix(sealed.Reveal(), []byte(owner+"|"))
 	if !ok {
 		return sensitive.Text{}, errors.New("wrong owner")
 	}
@@ -104,7 +105,7 @@ func (f *fakeCipher) Open(_ string, ciphertext []byte, owner string) (sensitive.
 }
 
 // sealedSecret is vectorSecret as [fakeCipher] seals it for user 42.
-var sealedSecret = []byte("totp:42|" + vectorSecret)
+var sealedSecret = encryption.SealedFrom("1", []byte("totp:42|"+vectorSecret))
 
 // fakePasswords accepts only password "right".
 type fakePasswords struct {
@@ -129,7 +130,7 @@ type backupOpener struct {
 	calls int
 }
 
-func (f *backupOpener) Open(_ string, _ []byte, owner string) (sensitive.Text, error) {
+func (f *backupOpener) Open(_ encryption.Sealed, owner string) (sensitive.Text, error) {
 	f.calls++
 	f.owner = owner
 	return sensitive.NewText(vectorSecret), f.err

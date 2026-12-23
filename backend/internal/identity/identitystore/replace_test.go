@@ -72,7 +72,7 @@ func TestReplacePersistence(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, factor)
 	assert.Equal(t, int64(1), factor.LastStep)
-	assert.Equal(t, f.factor.Ciphertext, factor.Ciphertext)
+	assert.Equal(t, f.factor.Secret, factor.Secret)
 	assert.Equal(t, f.factor.ConfirmedAt, factor.ConfirmedAt)
 	attempts, err := queries.ListTOTPAttempts(t.Context(), f.user.Int64())
 	require.NoError(t, err)

@@ -64,7 +64,7 @@ func (s *Disabler) Disable(ctx context.Context, userID int64, code string) error
 		// 3. Verify the code: a TOTP code against the decrypted secret, or
 		// else a backup code.
 		if isTOTPCode(code) {
-			secret, err := s.encryption.Open(state.Factor.KeyID, state.Factor.Ciphertext, secretOwner(userID))
+			secret, err := s.encryption.Open(state.Factor.Secret, secretOwner(userID))
 			if err != nil {
 				return err
 			}

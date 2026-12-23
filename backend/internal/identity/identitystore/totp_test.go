@@ -93,8 +93,8 @@ func TestTOTPEnrollmentStorage(t *testing.T) {
 	factor, err := db.ReadTOTP(t.Context(), id)
 	require.NoError(t, err)
 	require.NotNil(t, factor)
-	assert.NotContains(t, string(factor.Ciphertext), first.Secret)
-	opened, err := ring.Open(factor.KeyID, factor.Ciphertext, "totp:"+fmt.Sprint(id))
+	assert.NotContains(t, string(factor.Secret.Reveal()), first.Secret)
+	opened, err := ring.Open(factor.Secret, "totp:"+fmt.Sprint(id))
 	require.NoError(t, err)
 	assert.Equal(t, first.Secret, opened.Reveal())
 	assert.Nil(t, factor.ConfirmedAt)
@@ -122,7 +122,7 @@ func TestTOTPEnrollmentStorage(t *testing.T) {
 	assert.NotEqual(t, first.Secret, third.Secret)
 	factor, err = db.ReadTOTP(t.Context(), id)
 	require.NoError(t, err)
-	opened, err = ring.Open(factor.KeyID, factor.Ciphertext, "totp:"+fmt.Sprint(id))
+	opened, err = ring.Open(factor.Secret, "totp:"+fmt.Sprint(id))
 	require.NoError(t, err)
 	assert.Equal(t, third.Secret, opened.Reveal())
 
@@ -156,9 +156,8 @@ func TestTOTPWaitingCodesStorage(t *testing.T) {
 	now := time.Unix(59, 0).UTC()
 	clock := func() time.Time { return now }
 	service := newTOTPService(t, db, clock)
-	keyID, ciphertext, err := ring.Seal(sensitive.NewText(confirmationSecret), "totp:"+fmt.Sprint(alice.ID))
-	require.NoError(t, err)
-	require.NoError(t, saveFactor(t.Context(), db, alice.ID.Int64(), totp.Factor{KeyID: keyID, Ciphertext: ciphertext, LastStep: -1, StartedAt: now}))
+	sealed := ring.Seal(sensitive.NewText(confirmationSecret), "totp:"+fmt.Sprint(alice.ID))
+	require.NoError(t, saveFactor(t.Context(), db, alice.ID.Int64(), totp.Factor{Secret: sealed, LastStep: -1, StartedAt: now}))
 
 	codes, err := service.VerifyCode(t.Context(), alice.ID.Int64(), "287082")
 	require.NoError(t, err)
@@ -169,7 +168,7 @@ func TestTOTPWaitingCodesStorage(t *testing.T) {
 	for i, code := range codes.Codes {
 		require.NoError(t, totp.VerifyBackupCode(t.Context(), code, waiting.Hashes[i]))
 	}
-	copied, err := ring.Open(waiting.KeyID, waiting.Ciphertext, "totp-backup-codes:"+fmt.Sprint(alice.ID))
+	copied, err := ring.Open(waiting.Copy, "totp-backup-codes:"+fmt.Sprint(alice.ID))
 	require.NoError(t, err)
 	assert.Equal(t, strings.Join(codes.Codes, "\n"), copied.Reveal())
 	assert.True(t, now.Add(15*time.Minute).Equal(waiting.ExpiresAt))
@@ -197,7 +196,7 @@ func TestTOTPWaitingCodesBelongToTheirUser(t *testing.T) {
 	alice := backupCodeUser(t, conn, "alice@example.com")
 	bob := backupCodeUser(t, conn, "bob@example.com")
 	now := microtime.Now().UTC()
-	waiting := totp.Waiting{Hashes: []string{"hash"}, KeyID: "1", Ciphertext: []byte("copy"), ExpiresAt: now}
+	waiting := totp.Waiting{Hashes: []string{"hash"}, Copy: encryption.SealedFrom("1", []byte("copy")), ExpiresAt: now}
 	require.NoError(t, db.UpdateTOTP(t.Context(), alice, func(totp.Record) (totp.Change, error) {
 		return totp.Change{WaitingWrite: totp.SaveWaiting, Waiting: &waiting}, nil
 	}))
@@ -216,7 +215,7 @@ func TestTOTPWaitingCopyWhole(t *testing.T) {
 	now := microtime.Now().UTC()
 
 	// A display copy is its key and ciphertext together, or neither.
-	half := totp.Waiting{Hashes: []string{"hash"}, KeyID: "1", ExpiresAt: now}
+	half := totp.Waiting{Hashes: []string{"hash"}, Copy: encryption.SealedFrom("1", nil), ExpiresAt: now}
 	err := db.UpdateTOTP(t.Context(), alice, func(totp.Record) (totp.Change, error) {
 		return totp.Change{WaitingWrite: totp.SaveWaiting, Waiting: &half}, nil
 	})
@@ -229,8 +228,7 @@ func TestTOTPWaitingCopyWhole(t *testing.T) {
 	}))
 	saved := readWaitingCodes(t, conn, alice)
 	require.NotNil(t, saved)
-	assert.Empty(t, saved.KeyID)
-	assert.Empty(t, saved.Ciphertext)
+	assert.True(t, saved.Copy.IsZero())
 }
 
 // A second write of a member's factor waits for the first, even while the
@@ -239,7 +237,7 @@ func TestUpdateTOTPSerializes(t *testing.T) {
 	// Given a member's first factor write, held before it saves.
 	f := newMemberAccounts(t)
 	written := func(lastStep int64) *totp.Factor {
-		return &totp.Factor{KeyID: "1", Ciphertext: []byte("ciphertext"), LastStep: lastStep, StartedAt: fixtureTime}
+		return &totp.Factor{Secret: encryption.SealedFrom("1", []byte("ciphertext")), LastStep: lastStep, StartedAt: fixtureTime}
 	}
 	finish := postgrestest.HoldInCallback(t, f.conn, func(pause func() error) error {
 		return f.db.UpdateTOTP(t.Context(), f.member, func(totp.Record) (totp.Change, error) {

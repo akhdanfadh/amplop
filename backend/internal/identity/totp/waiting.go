@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"amplop/internal/util/encryption"
 	"amplop/internal/util/randomsecret"
 	"amplop/internal/util/sensitive"
 )
@@ -18,8 +19,7 @@ var errDisplayCodes = errors.New("invalid stored backup-code display copy")
 // hashes, a one-time token with its hash, and, once sealed, a display copy.
 type waitingSet struct {
 	set        BackupCodes
-	keyID      string
-	ciphertext []byte
+	sealedCopy encryption.Sealed
 	token      string
 	tokenHash  [sha256.Size]byte
 }
@@ -43,23 +43,17 @@ func newWaitingSet(ctx context.Context) (waitingSet, error) {
 // when the set becomes active, so active codes are only ever stored hashed
 // (NIST SP 800-63B, look-up secrets). A replacement set keeps no copy:
 // [Service.ShowWaiting] says why.
-func (w *waitingSet) sealCopy(encryption sealer, userID int64) error {
-	keyID, ciphertext, err := encryption.Seal(sensitive.NewText(strings.Join(w.set.Codes, "\n")), codesOwner(userID))
-	if err != nil {
-		return err
-	}
-	w.keyID, w.ciphertext = keyID, ciphertext
-	return nil
+func (w *waitingSet) sealCopy(keys sealer, userID int64) {
+	w.sealedCopy = keys.Seal(sensitive.NewText(strings.Join(w.set.Codes, "\n")), codesOwner(userID))
 }
 
 // waiting returns the stored form of the set, expiring at expiresAt.
 func (w waitingSet) waiting(expiresAt time.Time) *Waiting {
 	return &Waiting{
-		Hashes:     w.set.Hashes,
-		KeyID:      w.keyID,
-		Ciphertext: w.ciphertext,
-		TokenHash:  w.tokenHash,
-		ExpiresAt:  expiresAt.UTC(),
+		Hashes:    w.set.Hashes,
+		Copy:      w.sealedCopy,
+		TokenHash: w.tokenHash,
+		ExpiresAt: expiresAt.UTC(),
 	}
 }
 

@@ -19,6 +19,7 @@ import (
 	"amplop/internal/identity/totp"
 	"amplop/internal/identity/util/passwordhash"
 	"amplop/internal/infra/postgres/postgrestest"
+	"amplop/internal/util/encryption"
 	"amplop/internal/util/memberid"
 	"amplop/internal/util/sensitive"
 )
@@ -60,10 +61,9 @@ func newConfirmation(t *testing.T) *confirmationFixture {
 	ring := testKeyring(t)
 	now := time.Unix(59, 0).UTC()
 	clock := func() time.Time { return now }
-	keyID, ciphertext, err := ring.Seal(sensitive.NewText(confirmationSecret), "totp:"+strconv.FormatInt(user.ID.Int64(), 10))
-	require.NoError(t, err)
-	require.NoError(t, saveFactor(t.Context(), db, user.ID.Int64(), totp.Factor{KeyID: keyID, Ciphertext: ciphertext, LastStep: -1, StartedAt: now.Add(-time.Minute)}))
-	require.NoError(t, saveFactor(t.Context(), db, otherUser, totp.Factor{KeyID: "1", Ciphertext: []byte("other ciphertext"), ConfirmedAt: &now, LastStep: 1, StartedAt: now}))
+	sealed := ring.Seal(sensitive.NewText(confirmationSecret), "totp:"+strconv.FormatInt(user.ID.Int64(), 10))
+	require.NoError(t, saveFactor(t.Context(), db, user.ID.Int64(), totp.Factor{Secret: sealed, LastStep: -1, StartedAt: now.Add(-time.Minute)}))
+	require.NoError(t, saveFactor(t.Context(), db, otherUser, totp.Factor{Secret: encryption.SealedFrom("1", []byte("other ciphertext")), ConfirmedAt: &now, LastStep: 1, StartedAt: now}))
 	require.NoError(t, sqlc.New(conn).InsertTOTPBackupCode(t.Context(), sqlc.InsertTOTPBackupCodeParams{UserID: otherUser, CodeHash: setupTestHash}))
 
 	// This cookie is the base64url encoding of 32 zero bytes.

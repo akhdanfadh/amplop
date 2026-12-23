@@ -81,8 +81,8 @@ func (s *Service) Send(ctx context.Context, outgoing Outgoing) (int64, error) {
 
 	// 3. Decrypt the password.
 	var password sensitive.Text
-	if saved.Password != nil {
-		plaintext, err := s.keys.Open(saved.Password.KeyID, saved.Password.Ciphertext, passwordOwner(saved.Server))
+	if !saved.Password.IsZero() {
+		plaintext, err := s.keys.Open(saved.Password, passwordOwner(saved.Server))
 		if err != nil {
 			unreadable := fmt.Errorf("%w: %w", ErrPasswordUnreadable, err)
 			// Settings that cannot be decrypted cannot send, so they have not

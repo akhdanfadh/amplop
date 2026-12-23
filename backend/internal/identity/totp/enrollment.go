@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"amplop/internal/identity/account"
+	"amplop/internal/util/encryption"
 	"amplop/internal/util/randomsecret"
 	"amplop/internal/util/sensitive"
 )
@@ -53,8 +54,7 @@ var (
 // Factor is the encrypted factor, the last accepted step, and when its enrollment
 // started, saved by storage.
 type Factor struct {
-	KeyID       string
-	Ciphertext  []byte
+	Secret      encryption.Sealed // the authenticator's secret
 	ConfirmedAt *time.Time
 	LastStep    int64
 	StartedAt   time.Time
@@ -71,14 +71,14 @@ func CheckEnrollment(factor Factor, now time.Time) error {
 
 // Waiting is a backup-code set that waits for the person to say they saved
 // it: the hashes that become active, the hash of the one-time token that
-// activates it, and, for an enrollment's set only, an encrypted display
-// copy; a replacement set's KeyID and Ciphertext are empty.
+// activates it, and a display copy.
 type Waiting struct {
-	Hashes     []string
-	KeyID      string
-	Ciphertext []byte
-	TokenHash  [sha256.Size]byte
-	ExpiresAt  time.Time
+	Hashes []string
+	// Copy is the codes sealed for display, for an enrollment's set only;
+	// a replacement set's is the zero value.
+	Copy      encryption.Sealed
+	TokenHash [sha256.Size]byte
+	ExpiresAt time.Time
 }
 
 // checkWaiting returns [ErrNotWaiting] unless waiting is present and not
@@ -156,8 +156,8 @@ type Storage interface {
 }
 
 type sealer interface {
-	Seal(plaintext sensitive.Text, owner string) (string, []byte, error)
-	Open(keyID string, ciphertext []byte, owner string) (sensitive.Text, error)
+	Seal(secret sensitive.Text, owner string) encryption.Sealed
+	Open(sealed encryption.Sealed, owner string) (sensitive.Text, error)
 }
 
 type passwordVerifier interface {
@@ -177,8 +177,8 @@ type Service struct {
 // NewService supplies storage, owner-bound encryption for saved secrets, the
 // password check that guards showing them, the code verifier and attempt
 // limit, and a clock.
-func NewService(storage Storage, encryption sealer, passwords passwordVerifier, verifier *Verifier, throttle codeAttempts, now func() time.Time) *Service {
-	return &Service{storage: storage, encryption: encryption, passwords: passwords, verifier: verifier, throttle: throttle, now: now}
+func NewService(storage Storage, keys sealer, passwords passwordVerifier, verifier *Verifier, throttle codeAttempts, now func() time.Time) *Service {
+	return &Service{storage: storage, encryption: keys, passwords: passwords, verifier: verifier, throttle: throttle, now: now}
 }
 
 // Started is the enrollment data shown to the user after storage commits.
@@ -221,10 +221,7 @@ func (s *Service) Start(ctx context.Context, user account.User, password string,
 		return Started{}, err
 	}
 	owner := secretOwner(user.ID.Int64())
-	keyID, ciphertext, err := s.encryption.Seal(sensitive.NewText(fresh.secret), owner)
-	if err != nil {
-		return Started{}, err
-	}
+	sealed := s.encryption.Seal(sensitive.NewText(fresh.secret), owner)
 
 	// 3. Under the owner's lock, continue a live enrollment or save the new one.
 	var started Started
@@ -238,7 +235,7 @@ func (s *Service) Start(ctx context.Context, user account.User, password string,
 				if current.Waiting != nil {
 					return Change{}, ErrCodeChecked
 				}
-				secret, err := s.encryption.Open(factor.KeyID, factor.Ciphertext, owner)
+				secret, err := s.encryption.Open(factor.Secret, owner)
 				if err != nil {
 					return Change{}, err
 				}
@@ -252,7 +249,7 @@ func (s *Service) Start(ctx context.Context, user account.User, password string,
 		}
 
 		started = Started{Secret: fresh.secret, URI: fresh.uri}
-		factor := Factor{KeyID: keyID, Ciphertext: ciphertext, LastStep: -1, StartedAt: now}
+		factor := Factor{Secret: sealed, LastStep: -1, StartedAt: now}
 		return Change{Factor: &factor, WaitingWrite: DeleteWaiting}, nil
 	})
 	if err != nil {
@@ -282,14 +279,12 @@ func (s *Service) VerifyCode(ctx context.Context, userID int64, code string) (Co
 	// 2. Make the codes and seal their display copy before taking the
 	// owner's write lock: salted hashes are slow.
 	set, err := newWaitingSet(ctx)
-	if err == nil {
-		err = set.sealCopy(s.encryption, userID)
-	}
 	if err != nil {
 		// No code was verified.
 		s.throttle.Release(ctx, attemptID)
 		return Codes{}, err
 	}
+	set.sealCopy(s.encryption, userID)
 
 	verified := false
 	err = s.storage.UpdateTOTP(ctx, userID, func(current Record) (Change, error) {
@@ -310,7 +305,7 @@ func (s *Service) VerifyCode(ctx context.Context, userID int64, code string) (Co
 		}
 
 		// 4. Decrypt the secret, bound to this owner, and verify the code.
-		secret, err := s.encryption.Open(factor.KeyID, factor.Ciphertext, secretOwner(userID))
+		secret, err := s.encryption.Open(factor.Secret, secretOwner(userID))
 		if err != nil {
 			return Change{}, err
 		}
@@ -381,12 +376,12 @@ func (s *Service) ShowWaiting(ctx context.Context, user account.User, password s
 		if err := checkWaiting(waiting, now); err != nil {
 			return Change{}, err
 		}
-		if len(waiting.Ciphertext) == 0 {
+		if waiting.Copy.IsZero() {
 			return Change{}, ErrNotWaiting
 		}
 
 		// 3. Decrypt the display copy and replace the token.
-		plaintext, err := s.encryption.Open(waiting.KeyID, waiting.Ciphertext, codesOwner(user.ID.Int64()))
+		plaintext, err := s.encryption.Open(waiting.Copy, codesOwner(user.ID.Int64()))
 		if err != nil {
 			return Change{}, err
 		}

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	"amplop/internal/util/encryption"
 	"amplop/internal/util/memberid"
 )
 
@@ -32,7 +33,7 @@ type Removal struct {
 	// the sealed token is bound to.
 	UserID     memberid.ID
 	AccountID  int64
-	Credential Credential
+	Credential encryption.Sealed
 	// Shared is whether a connected account in the instance is the same
 	// Google account.
 	Shared bool

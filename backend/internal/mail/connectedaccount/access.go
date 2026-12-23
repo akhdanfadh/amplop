@@ -1,7 +1,6 @@
 package connectedaccount
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -9,6 +8,7 @@ import (
 	"time"
 
 	"amplop/internal/mail/provider"
+	"amplop/internal/util/encryption"
 	"amplop/internal/util/memberid"
 	"amplop/internal/util/sensitive"
 )
@@ -126,7 +126,7 @@ type Renewal struct {
 // Google.
 type AccessState struct {
 	UserID     memberid.ID
-	Credential Credential
+	Credential encryption.Sealed
 	// NeedsReconnect is whether Google has refused the saved refresh token.
 	NeedsReconnect bool
 	// Deactivated is whether the account's member is deactivated.
@@ -138,7 +138,7 @@ type AccessState struct {
 type keptToken struct {
 	token      AccessToken
 	expiry     time.Time
-	ciphertext []byte
+	credential encryption.Sealed
 }
 
 // Token returns an access token for account accountID's Gmail: one it traded at
@@ -247,7 +247,7 @@ func (s *Service) token(ctx context.Context, connector Connector, accountID int6
 
 	// 3. Hand out the token kept for this credential while it lasts. A
 	// reconnect or a replacement saved other bytes, so it is traded anew.
-	if token, ok := s.keptFor(accountID, state.Credential.Ciphertext); ok {
+	if token, ok := s.keptFor(accountID, state.Credential); ok {
 		return token, nil
 	}
 
@@ -255,7 +255,7 @@ func (s *Service) token(ctx context.Context, connector Connector, accountID int6
 	// refused: one a reconnect saved meanwhile has not been tried.
 	renewal, err := connector.Refresh(ctx, refreshToken)
 	if errors.Is(err, ErrRefreshRefused) {
-		if err := s.storage.MarkConnectedAccountReconnect(ctx, accountID, state.Credential.Ciphertext, s.now().UTC()); err != nil {
+		if err := s.storage.MarkConnectedAccountReconnect(ctx, accountID, state.Credential, s.now().UTC()); err != nil {
 			return AccessToken{}, err
 		}
 		return AccessToken{}, ErrNeedsReconnect
@@ -266,16 +266,13 @@ func (s *Service) token(ctx context.Context, connector Connector, accountID int6
 
 	// 5. Save a replacement before the access token is used, so the old
 	// refresh token is dropped only once the new one is stored.
-	saved := state.Credential.Ciphertext
+	saved := state.Credential
 	if !renewal.RefreshToken.IsZero() {
-		next, err := s.seal(state.UserID, accountID, renewal.RefreshToken)
-		if err != nil {
-			return AccessToken{}, err
-		}
+		next := s.seal(state.UserID, accountID, renewal.RefreshToken)
 		if err := s.storage.ReplaceConnectedAccountToken(ctx, accountID, saved, next); err != nil {
 			return AccessToken{}, err
 		}
-		saved = next.Ciphertext
+		saved = next
 	}
 
 	// 6. Read the account again, so a disconnect, deactivation, or refusal
@@ -285,7 +282,7 @@ func (s *Service) token(ctx context.Context, connector Connector, accountID int6
 	if err != nil {
 		return AccessToken{}, err
 	}
-	if !bytes.Equal(latest.Credential.Ciphertext, saved) {
+	if !latest.Credential.Equal(saved) {
 		return AccessToken{}, ErrCredentialChanged
 	}
 
@@ -297,22 +294,22 @@ func (s *Service) token(ctx context.Context, connector Connector, accountID int6
 }
 
 // keptFor returns the access token kept for account accountID if it was
-// traded for the sealed refresh token ciphertext and more than
+// traded for credential, the sealed refresh token, and more than
 // tokenRenewBefore remains of it.
-func (s *Service) keptFor(accountID int64, ciphertext []byte) (AccessToken, bool) {
+func (s *Service) keptFor(accountID int64, credential encryption.Sealed) (AccessToken, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	kept, ok := s.kept[accountID]
-	if !ok || !bytes.Equal(kept.ciphertext, ciphertext) || !s.now().Before(kept.expiry.Add(-tokenRenewBefore)) {
+	if !ok || !kept.credential.Equal(credential) || !s.now().Before(kept.expiry.Add(-tokenRenewBefore)) {
 		return AccessToken{}, false
 	}
 	return kept.token, true
 }
 
-// keep keeps renewal's access token for account accountID, traded for the
-// sealed refresh token ciphertext, unless Google gave no expiry, and drops
-// the expired tokens of other accounts, e.g. one disconnected since.
-func (s *Service) keep(accountID int64, renewal Renewal, ciphertext []byte) {
+// keep keeps renewal's access token for account accountID, traded for
+// credential, the sealed refresh token, unless Google gave no expiry, and
+// drops the expired tokens of other accounts, e.g. one disconnected since.
+func (s *Service) keep(accountID int64, renewal Renewal, credential encryption.Sealed) {
 	if renewal.Expiry.IsZero() {
 		return
 	}
@@ -324,7 +321,7 @@ func (s *Service) keep(accountID int64, renewal Renewal, ciphertext []byte) {
 			delete(s.kept, id)
 		}
 	}
-	s.kept[accountID] = keptToken{token: renewal.AccessToken, expiry: renewal.Expiry, ciphertext: ciphertext}
+	s.kept[accountID] = keptToken{token: renewal.AccessToken, expiry: renewal.Expiry, credential: credential}
 }
 
 // read returns account accountID's state. It returns [ErrNotFound],
