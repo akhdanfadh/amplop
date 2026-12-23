@@ -85,7 +85,7 @@ func (s *Service) Complete(ctx context.Context, input CompleteInput) (account.Us
 	if err != nil {
 		return account.User{}, err
 	}
-	if err := checkCompletion(state, email, s.now().UTC()); err != nil {
+	if err := checkCompletion(state, email, s.now()); err != nil {
 		return account.User{}, err
 	}
 
@@ -97,7 +97,7 @@ func (s *Service) Complete(ctx context.Context, input CompleteInput) (account.Us
 	return s.storage.CompletePasswordReset(ctx, hash, func(state CompleteState) (CompleteChange, error) {
 		// 4. Check again under the lock: another completion or a
 		// deactivation may have committed during the hash.
-		changedAt := s.now().UTC()
+		changedAt := s.now()
 		if err := checkCompletion(state, email, changedAt); err != nil {
 			return CompleteChange{}, err
 		}

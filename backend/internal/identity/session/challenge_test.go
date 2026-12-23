@@ -23,7 +23,7 @@ func TestNewChallenge(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, hash, state.TokenHash)
 	assert.Zero(t, state.Failures)
-	assert.Equal(t, clock.Now().UTC().Add(5*time.Minute), state.ExpiresAt)
+	assert.WithinDuration(t, clock.Now().Add(5*time.Minute), state.ExpiresAt, 0)
 }
 
 func TestChallengeSecrets(t *testing.T) {

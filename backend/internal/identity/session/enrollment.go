@@ -73,8 +73,7 @@ func (s *Service) FinishEnrollment(ctx context.Context, current Authenticated, t
 
 		// Describe the change without mutating the loaded factor before commit.
 		factor := *state.Factor
-		confirmedAt := now.UTC()
-		factor.ConfirmedAt = &confirmedAt
+		factor.ConfirmedAt = &now
 		active = len(state.Waiting.Hashes)
 		return EnrollmentChange{Factor: factor, Session: issued.state, BackupHashes: state.Waiting.Hashes}, nil
 	})

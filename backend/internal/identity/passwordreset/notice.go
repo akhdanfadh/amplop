@@ -55,10 +55,12 @@ func (s *Service) SendNotice(ctx context.Context, userID memberid.ID, changedAt 
 }
 
 // noticeBody returns the plain-text email telling an account's owner that
-// its password changed at changedAt, in changedAt's own zone.
+// its password changed at changedAt, in UTC.
 func (s *Service) noticeBody(changedAt time.Time) string {
+	// The time comes from a saved job input, in whatever zone it was read.
+	at := changedAt.UTC().Format("2 January 2006 at 15:04 MST")
 	return "The password of your amplop account at " + s.publicURL.String() + " was changed on " +
-		changedAt.Format("2 January 2006 at 15:04 MST") + ", using a password reset link sent to this email address.\n\n" +
+		at + ", using a password reset link sent to this email address.\n\n" +
 		"If you did this, you don't need to do anything.\n\n" +
 		"If you didn't, someone else may be able to read your email. Contact your amplop administrator.\n"
 }

@@ -178,6 +178,7 @@ func sendOutcome(err error) (NoticeOutcome, error) {
 
 // on returns the start of a sentence saying when at was, in UTC.
 func on(at time.Time) string {
+	// The time comes from a saved job input, in whatever zone it was read.
 	return "On " + at.UTC().Format("2 January 2006 at 15:04 MST")
 }
 

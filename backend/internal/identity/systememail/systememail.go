@@ -161,7 +161,7 @@ func (s *Service) Save(ctx context.Context, actorID memberid.ID, input Input) (S
 			FromAddress: input.FromAddress,
 			FromName:    input.FromName,
 		}
-		return Change{Record: saved, At: s.now().UTC()}, nil
+		return Change{Record: saved, At: s.now()}, nil
 	})
 	if err != nil {
 		return Settings{}, err

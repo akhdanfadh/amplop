@@ -145,7 +145,7 @@ func (s *Service) StartEnrollment(ctx context.Context, user account.User, sessio
 	// 3. Under the member's lock, continue a live enrollment or save the new one.
 	var started Started
 	err = s.storage.UpdateTOTP(ctx, user.ID, func(current Record) (Change, error) {
-		now := s.now().UTC()
+		now := s.now()
 		switch stateFor(current.Factor, sessionID, now) {
 		case StateOn:
 			return Change{}, ErrAlreadyOn

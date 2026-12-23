@@ -89,7 +89,7 @@ func (s *Service) Complete(ctx context.Context, input CompleteInput) (account.Us
 	if err != nil {
 		return account.User{}, err
 	}
-	if err := checkCompletion(state, email, s.now().UTC()); err != nil {
+	if err := checkCompletion(state, email, s.now()); err != nil {
 		return account.User{}, err
 	}
 
@@ -101,7 +101,7 @@ func (s *Service) Complete(ctx context.Context, input CompleteInput) (account.Us
 	return s.storage.CompleteRegistration(ctx, hash, email, func(state CompleteState) (CompleteChange, error) {
 		// 4. Check again under the lock: anything may have changed during
 		// the hash.
-		now := s.now().UTC()
+		now := s.now()
 		if err := checkCompletion(state, email, now); err != nil {
 			return CompleteChange{}, err
 		}

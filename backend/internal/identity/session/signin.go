@@ -87,7 +87,7 @@ func (s *Service) StartSignIn(ctx context.Context, email string, password sensit
 		if factorConfirmed(state.Factor) {
 			secret, challenge := newChallenge(s.now)
 			result = SignedIn{Step: SignInStepTOTP, Secret: secret, ExpiresAt: challenge.ExpiresAt}
-			return SignInChange{Step: result.Step, Challenge: challenge, Cutoff: s.now().UTC()}, nil
+			return SignInChange{Step: result.Step, Challenge: challenge, Cutoff: s.now()}, nil
 		}
 
 		var saved State
@@ -193,7 +193,7 @@ func (s *Service) signedIn(state SignInState, device Device) (SignedIn, State) {
 // the user's expired sessions and sign-in challenges.
 func (s *Service) sessionChange(saved State) SignInChange {
 	now := s.now()
-	return SignInChange{Step: SignInStepComplete, Session: saved, Expiry: expiryAt(now), Cutoff: now.UTC()}
+	return SignInChange{Step: SignInStepComplete, Session: saved, Expiry: expiryAt(now), Cutoff: now}
 }
 
 // factorConfirmed reports whether factor exists and is confirmed.

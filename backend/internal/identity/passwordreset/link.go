@@ -98,11 +98,11 @@ func (s *Service) saveLink(ctx context.Context, attemptID int64, userID memberid
 	secret, hash := randomsecret.New()
 
 	var email string
-	since := s.now().UTC().Add(-attemptRetention)
+	since := s.now().Add(-attemptRetention)
 	err := s.storage.CreatePasswordResetLink(ctx, attemptID, userID, since, func(state LinkState) (Link, error) {
 		// Under the account's lock, refuse unless the account may reset and is
 		// under its limits.
-		now := s.now().UTC()
+		now := s.now()
 		if !state.Verified || attemptlimit.Wait(state.LinksSent, now, linkBurstLimit, linkDailyLimit) > 0 {
 			return Link{}, errNotEligible
 		}
@@ -124,7 +124,7 @@ func (s *Service) checkLink(ctx context.Context, link savedLink) error {
 	if err != nil {
 		return err
 	}
-	return checkCompletion(state, link.email, s.now().UTC())
+	return checkCompletion(state, link.email, s.now())
 }
 
 // mailLink mails link, which saveLink returned, and returns

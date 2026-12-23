@@ -75,7 +75,7 @@ func (v *Verifier) Reserve(ctx context.Context, userID memberid.ID, verify func(
 	// removed, so guesses sent at once cannot pass the limit together. One
 	// whose request ends while the reservation commits stays counted:
 	// storage then returns no ID to give back (#24 tracks giving it back).
-	now := v.now().UTC()
+	now := v.now()
 	id, err := v.storage.ReserveTOTPAttempt(ctx, userID, now, now.Add(-longLimit.Window), func(earlier []time.Time) error {
 		if wait := attemptlimit.Wait(earlier, now, shortLimit, longLimit); wait > 0 {
 			return &attemptlimit.Error{Err: ErrThrottled, Wait: wait}

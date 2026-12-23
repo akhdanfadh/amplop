@@ -59,7 +59,7 @@ func (w waitingSet) waiting(expiresAt time.Time) *Waiting {
 		Hashes:    w.set.Hashes,
 		Copy:      w.sealedCopy,
 		TokenHash: w.tokenHash,
-		ExpiresAt: expiresAt.UTC(),
+		ExpiresAt: expiresAt,
 	}
 }
 

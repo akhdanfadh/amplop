@@ -73,7 +73,7 @@ type issued struct {
 // the session.
 func newSession(device Device, lifetime time.Duration, now func() time.Time) issued {
 	secret, hash := randomsecret.New()
-	createdAt := now().UTC()
+	createdAt := now()
 	return issued{
 		secret: secret,
 		state: State{
@@ -95,7 +95,6 @@ type Expiry struct {
 }
 
 func expiryAt(now time.Time) Expiry {
-	now = now.UTC()
 	return Expiry{ExpiresBy: now, LastUsedBy: now.Add(-idleTimeout)}
 }
 
@@ -111,7 +110,7 @@ func checkSession(state State, now func() time.Time) (State, error) {
 	}
 
 	if checkedAt.Sub(state.LastUsedAt) >= TouchInterval {
-		state.LastUsedAt = checkedAt.UTC()
+		state.LastUsedAt = checkedAt
 	}
 	return state, nil
 }

@@ -172,7 +172,7 @@ func (s *Service) claim(ctx context.Context, email string, input Input) (account
 		if state.AdminExists {
 			return Admin{}, ErrDone
 		}
-		admin.CreatedAt = s.now().UTC()
+		admin.CreatedAt = s.now()
 		return admin, nil
 	})
 }

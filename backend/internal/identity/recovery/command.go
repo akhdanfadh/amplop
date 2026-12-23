@@ -49,7 +49,7 @@ func (c *Command) Recover(ctx context.Context, email string, password sensitive.
 		if user.Role != account.RoleAdmin {
 			return Change{}, ErrForbidden
 		}
-		return Change{PasswordHash: hash, At: c.now().UTC()}, nil
+		return Change{PasswordHash: hash, At: c.now()}, nil
 	})
 }
 

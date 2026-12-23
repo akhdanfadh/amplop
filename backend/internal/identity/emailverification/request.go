@@ -66,7 +66,7 @@ func (s *Service) Request(ctx context.Context, memberID memberid.ID) (string, er
 	var link Link
 	err := s.storage.RequestEmailVerification(ctx, memberID, func(state RequestState) (Link, error) {
 		// Read under the user's lock, so a request that waited counts from now.
-		now := s.now().UTC()
+		now := s.now()
 		wait := attemptlimit.Wait(state.LinksCreatedAt, now, shortLimit, longLimit)
 		switch {
 		case state.Verified:

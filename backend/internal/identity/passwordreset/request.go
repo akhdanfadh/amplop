@@ -67,10 +67,10 @@ func (s *Service) Request(ctx context.Context, email string, client netip.Addr) 
 
 	// Under the client's lock, check its limit, record the attempt, and save the
 	// job that sends its link.
-	since := s.now().UTC().Add(-attemptRetention)
+	since := s.now().Add(-attemptRetention)
 	return s.storage.RecordPasswordResetRequest(ctx, prefix.String(), email, since, func(times []time.Time) (time.Time, error) {
 		// Read under the lock, so a request that waited counts from now.
-		now := s.now().UTC()
+		now := s.now()
 		if wait := attemptlimit.Wait(times, now, clientLimit); wait > 0 {
 			return time.Time{}, &attemptlimit.Error{Err: ErrThrottled, Wait: wait}
 		}

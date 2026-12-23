@@ -101,7 +101,7 @@ func (m *Service) Deactivate(ctx context.Context, actorID, memberID memberid.ID)
 		if state.DeactivatedAt != nil {
 			return Change{}, nil
 		}
-		return Change{Action: ActionDeactivate, At: m.now().UTC()}, nil
+		return Change{Action: ActionDeactivate, At: m.now()}, nil
 	})
 }
 
@@ -117,6 +117,6 @@ func (m *Service) Reactivate(ctx context.Context, actorID, memberID memberid.ID)
 		if state.DeactivatedAt == nil {
 			return Change{}, nil
 		}
-		return Change{Action: ActionReactivate, At: m.now().UTC()}, nil
+		return Change{Action: ActionReactivate, At: m.now()}, nil
 	})
 }
