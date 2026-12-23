@@ -152,12 +152,14 @@ func (s *Service) mailLink(ctx context.Context, link savedLink) (Outcome, error)
 			return OutcomeSignInFailed, nil
 		// A refusal for good gets the same answer again (RFC 5321, section
 		// 4.2.1), and the member can ask again. The recipient's is
-		// sendOutcome's.
+		// [systememail.SendOutcome]'s.
 		case failed.Permanent && failed.Reason != systememail.ReasonRecipient:
 			return OutcomeSendRefused, nil
 		}
 	}
-	return sendOutcome(err, errLinkNotSent)
+	// README.md says why this job stops at more failures than SendOutcome.
+	outcome, err := systememail.SendOutcome(err, errLinkNotSent)
+	return Outcome(outcome), err
 }
 
 // linkBody returns the plain-text email that carries secret in its link.

@@ -45,3 +45,5 @@ A failed sign-in logs, for example:
 ```text
 time=2026-11-01T10:00:00.000Z level=WARN msg="system email send failed" purpose="test message" reason=auth host=smtp.example.com port=587 security=starttls username=amplop@example.com code="535 5.7.8" err="SMTP error 535: 5.7.8" request_id=0b9d6a56-3f4e-4c1a-9d2b-7e8f0a1b2c3d
 ```
+
+How a send ends for a job, which failures are final and which are tried again, is in [`outcome.go`](outcome.go).

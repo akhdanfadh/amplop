@@ -8,9 +8,6 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-
-	"amplop/internal/identity/systememail"
-	"amplop/internal/util/emailaddress"
 )
 
 var noticeRecoveredAt = time.Date(2026, 11, 3, 11, 16, 0, 0, time.UTC)
@@ -24,51 +21,6 @@ func TestCheckRecipient(t *testing.T) {
 
 	require.ErrorIs(t, err, lost)
 	assert.Empty(t, outcome)
-}
-
-// Each way system email's send can end has its outcome; only failures a
-// retry may fix return an error, and that error never quotes the server's
-// reply, which DBOS keeps with the run.
-func TestSendOutcome(t *testing.T) {
-	lost := errors.New("connection lost")
-	reply := errors.New("535 authentication failed for password hunter2")
-	cases := map[string]struct {
-		err      error
-		want     NoticeOutcome
-		retry    error
-		retryMsg string
-	}{
-		"sent":                       {want: NoticeSent},
-		"not configured":             {err: systememail.ErrNotConfigured, want: NoticeNotConfigured},
-		"not tested":                 {err: systememail.ErrNotTested, want: NoticeNotTested},
-		"password unreadable":        {err: systememail.ErrPasswordUnreadable, want: NoticeUnsendable},
-		"invalid address":            {err: emailaddress.ErrInvalid, want: NoticeUnsendable},
-		"recipient refused for good": {err: &systememail.SendError{Reason: systememail.ReasonRecipient, Err: lost, Permanent: true}, want: NoticeRefused},
-		"recipient refused for now": {
-			err: &systememail.SendError{Reason: systememail.ReasonRecipient, Err: lost}, retry: ErrNoticeNotSent,
-			retryMsg: "recovery notice not sent: failed at recipient",
-		},
-		"sign-in refused for good": {
-			err: &systememail.SendError{Reason: systememail.ReasonAuth, Err: reply, Permanent: true}, retry: ErrNoticeNotSent,
-			retryMsg: "recovery notice not sent: failed at auth",
-		},
-		"unconfirmed": {
-			err: &systememail.SendError{Reason: systememail.ReasonTimeout, Err: reply, Unconfirmed: true}, retry: ErrNoticeNotSent,
-			retryMsg: "recovery notice not sent: failed at timeout, unconfirmed",
-		},
-		"settings unreadable": {err: lost, retry: lost, retryMsg: lost.Error()},
-	}
-	for name, c := range cases {
-		t.Run(name, func(t *testing.T) {
-			outcome, err := sendOutcome(c.err)
-
-			assert.Equal(t, c.want, outcome)
-			require.ErrorIs(t, err, c.retry)
-			if c.retry != nil {
-				assert.EqualError(t, err, c.retryMsg)
-			}
-		})
-	}
 }
 
 // Each body says when, on which server and to which account recovery

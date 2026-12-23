@@ -51,7 +51,8 @@ func (s *Service) SendNotice(ctx context.Context, userID memberid.ID, changedAt 
 	_, err = s.mail.Send(ctx, systememail.Outgoing{
 		Purpose: noticePurpose, To: state.Email, Subject: noticeSubject, Body: sensitive.NewText(s.noticeBody(changedAt)),
 	})
-	return sendOutcome(err, errNoticeNotSent)
+	outcome, err := systememail.SendOutcome(err, errNoticeNotSent)
+	return Outcome(outcome), err
 }
 
 // noticeBody returns the plain-text email telling an account's owner that

@@ -82,6 +82,9 @@ func (c *Command) NoticeBlocker(ctx context.Context) (NoticeOutcome, error) {
 	if err != nil {
 		return "", err
 	}
-	_, err = systememail.CheckSettings(saved, noticeRequiresTested)
-	return settingsOutcome(err), nil
+	if _, err := systememail.CheckSettings(saved, noticeRequiresTested); err != nil {
+		outcome, err := systememail.SendOutcome(err, errNoticeNotSent)
+		return NoticeOutcome(outcome), err
+	}
+	return "", nil
 }
