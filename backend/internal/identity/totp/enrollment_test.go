@@ -357,3 +357,9 @@ func TestCancelEnrollmentInvalidUser(t *testing.T) {
 		require.ErrorIs(t, service.Cancel(t.Context(), userID), account.ErrUserNotFound)
 	}
 }
+
+// The label is part of every saved secret's encryption: a changed one
+// opens no secret saved before it.
+func TestSecretOwner(t *testing.T) {
+	assert.Equal(t, "totp:42", secretOwner(42))
+}
