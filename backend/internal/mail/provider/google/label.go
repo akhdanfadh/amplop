@@ -255,8 +255,8 @@ func cleanLabelName(name string) string {
 // labelRefusal returns err, from a labels call made with ctx, as the
 // [label] error it means: a 409 as [label.ErrNameTaken], Gmail's 400 for a
 // name it keeps as [label.ErrNameReserved], and a 404 as
-// [label.ErrNotFound]. A refusal waiting can outlast wraps
-// [provider.ErrBusy]; any other error is redacted.
+// [label.ErrNotFound]. Gmail being busy ([busy]) wraps [provider.ErrBusy];
+// any other error is redacted.
 func labelRefusal(ctx context.Context, err error) error {
 	if errors.Is(err, provider.ErrBusy) {
 		return err
@@ -271,7 +271,7 @@ func labelRefusal(ctx context.Context, err error) error {
 			return label.ErrNotFound
 		}
 	}
-	if retryable(ctx, err) {
+	if busy(ctx, err) {
 		return fmt.Errorf("%w: %w", provider.ErrBusy, redactGmail(err))
 	}
 	return redactGmail(err)

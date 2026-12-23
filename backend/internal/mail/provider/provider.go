@@ -32,12 +32,12 @@ var ErrNotConfigured = errors.New("provider not configured")
 var (
 	// ErrBusy means the provider cannot serve the call for now: it
 	// refused for its rate limits or failed, past any retries, it asked
-	// to wait longer than a retry waits, or the account's share of its
-	// quota is spent and no request was sent. [BusyIfSpent] also wraps it
-	// when a call took longer than the provider budget gives it. The calls
-	// of a send never wrap it: they return the provider's error at once
-	// (README.md, "What holds for every connector"). Trying later may
-	// succeed.
+	// to wait longer than a retry waits, amplop's daily quota there is
+	// used up, or the account's share of its quota is spent and no request
+	// was sent. [BusyIfSpent] also wraps it when a call took longer than
+	// the provider budget gives it. The calls of a send never wrap it:
+	// they return the provider's error at once (README.md, "What holds for
+	// every connector"). Trying later may succeed.
 	ErrBusy = errors.New("provider is rate limiting or unavailable")
 	// ErrAccessTokenRefused means the provider refused the access token a
 	// call carried, e.g. Gmail's 401 once the member removed amplop's

@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -60,12 +61,16 @@ func stubGmail(t *testing.T, handler http.HandlerFunc) (*Client, *pauses) {
 	return client, p
 }
 
-// refuse writes a Gmail error with status and reason.
-func refuse(w http.ResponseWriter, status int, reason string) {
+// refuse writes a Gmail error with status and reasons.
+func refuse(w http.ResponseWriter, status int, reasons ...string) {
+	items := make([]string, len(reasons))
+	for i, reason := range reasons {
+		items[i] = `{"domain":"usageLimits","reason":"` + reason + `","message":"refused"}`
+	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_, _ = w.Write([]byte(`{"error":{"code":` + strconv.Itoa(status) + `,"message":"refused",` +
-		`"errors":[{"domain":"usageLimits","reason":"` + reason + `","message":"refused"}]}}`))
+		`"errors":[` + strings.Join(items, ",") + `]}}`))
 }
 
 // profileAfter answers getProfile with refusal for the first refusals
@@ -114,19 +119,37 @@ func TestRetryRefusals(t *testing.T) {
 	}
 }
 
-// A refusal waiting does not cure returns at once, as its status only.
+// A refusal waiting does not cure returns at once, as its status and
+// reason only: the project's used-up daily quota as the provider being
+// busy, a permission not.
 func TestRetryNotRetried(t *testing.T) {
-	for _, reason := range []string{"dailyLimitExceeded", "domainPolicy"} {
-		t.Run(reason, func(t *testing.T) {
-			handler, calls := profileAfter(1, func(w http.ResponseWriter) { refuse(w, http.StatusForbidden, reason) })
+	tests := []struct {
+		name    string
+		reasons []string
+		busy    bool
+		want    string
+	}{
+		{name: "a permission is not busy", reasons: []string{"domainPolicy"}, want: "gmail api: 403 domainPolicy"},
+		{name: "the daily quota is busy", reasons: []string{"dailyLimitExceeded"}, busy: true,
+			want: provider.ErrBusy.Error() + ": gmail api: 403 dailyLimitExceeded"},
+		{name: "every reason counts", reasons: []string{"domainPolicy", "dailyLimitExceeded"}, busy: true,
+			want: provider.ErrBusy.Error() + ": gmail api: 403 domainPolicy dailyLimitExceeded"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			// Given a Gmail that refuses the first call and asks for a wait.
+			handler, calls := profileAfter(1, func(w http.ResponseWriter) {
+				w.Header().Set(retryAfterHeader, "1")
+				refuse(w, http.StatusForbidden, tc.reasons...)
+			})
 			client, p := stubGmail(t, handler)
 
+			// When the client asks for its position.
 			_, err := client.Position(t.Context(), stubToken)
 
-			require.Error(t, err)
-			require.NotErrorIs(t, err, provider.ErrBusy)
-			assert.Contains(t, err.Error(), "403")
-			assert.NotContains(t, err.Error(), reason)
+			// Then it returns after one call, saying only what a log may hold.
+			require.EqualError(t, err, tc.want)
+			assert.Equal(t, tc.busy, errors.Is(err, provider.ErrBusy))
 			assert.Equal(t, int32(1), calls.Load())
 			assert.Empty(t, p.all())
 		})

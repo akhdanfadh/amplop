@@ -639,8 +639,9 @@ func TestSyncGivesUp(t *testing.T) {
 		}
 
 		require.Equal(t, http.StatusAccepted, requestSync(t, api, member, account).StatusCode)
+		// The Google project's daily quota is used up.
 		for _, reply := range held {
-			reply.Answer(t, http.StatusBadRequest)
+			reply.Refuse(t, http.StatusForbidden, "dailyLimitExceeded")
 		}
 		deployment.WaitForJobs(t, syncWorkflow)
 
@@ -648,6 +649,7 @@ func TestSyncGivesUp(t *testing.T) {
 		assert.Equal(t, "complete", listed.Sync.Status)
 		require.NotNil(t, listed.Sync.Failure)
 		assert.Equal(t, "provider", *listed.Sync.Failure)
+		assert.Contains(t, deployment.Logs(), "gmail api: 403 dailyLimitExceeded")
 	})
 }
 

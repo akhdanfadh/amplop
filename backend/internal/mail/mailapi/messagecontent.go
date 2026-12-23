@@ -27,7 +27,11 @@ const (
 
 // providerBusyRetry is the Retry-After of a request the mail provider
 // refused for now, amplop's choice: Gmail's backoff reaches its 32 seconds
-// within about a minute, while a member waits for the message.
+// within about a minute, while a member waits for the message. A used-up
+// daily quota lasts for hours, and the answer does not tell it from another
+// cause (the roadmap card "Show why a mail action failed, and retry all"
+// tracks it:
+// https://github.com/users/akhdanfadh/projects/2/views/1?pane=issue&itemId=319832987).
 const providerBusyRetry = 30 * time.Second
 
 type messageContentHandler struct {

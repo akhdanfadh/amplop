@@ -10,7 +10,7 @@ import (
 // for the account. Every method only reads, so a retried call changes
 // nothing. Each returns an error wrapping [provider.ErrBusy] or
 // [provider.ErrAccessTokenRefused] for what those mean, and one naming only
-// the provider's status for any other refusal.
+// the provider's status and reason code for any other refusal.
 //
 // DESIGN: A position is the provider's own text, which only its connector
 // reads, e.g. Gmail's history ID. Synchronization only stores it and passes

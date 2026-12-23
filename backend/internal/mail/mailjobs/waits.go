@@ -60,9 +60,9 @@ func DefaultWaits() Waits {
 		// runs wait behind the retrying one.
 		SearchRetries: dbosutil.Retries{Attempts: 7, Base: time.Minute, Ceiling: 15 * time.Minute},
 		// About five minutes, 30 seconds, then 1, 2, and 2 minutes: each
-		// Gmail call has already retried its own rate limits for about 15
-		// seconds, so these cover a short outage, at Google or of amplop's
-		// database, before the sync fails.
+		// Gmail call has already retried, for about 15 seconds, a rate limit
+		// that passes, so these cover a short outage, at Google or of
+		// amplop's database, before the sync fails.
 		SyncRetries: dbosutil.Retries{Attempts: 4, Base: 30 * time.Second, Ceiling: 2 * time.Minute},
 	}
 }

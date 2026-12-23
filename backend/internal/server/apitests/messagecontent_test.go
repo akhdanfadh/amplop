@@ -619,6 +619,25 @@ func TestMessageContentRefused(t *testing.T) {
 		})
 	}
 
+	t.Run("daily quota used up", func(t *testing.T) {
+		// Given a Gmail that refuses the message for the Google project's
+		// daily quota.
+		held := deployment.Gmail.Hold(t, http.MethodGet, messagesPath+"/m1")
+		request := jsonRequest(t, http.MethodGet, api.URL.JoinPath(messagePath(id, "content")).String(), "")
+
+		// When the member opens it.
+		answered := sendAway(member, request)
+		held.Refuse(t, http.StatusForbidden, "dailyLimitExceeded")
+		got := <-answered
+
+		// Then the mail provider is busy, and nothing is saved.
+		require.NoError(t, got.err)
+		require.Equal(t, http.StatusServiceUnavailable, got.status, string(got.body))
+		problem, _ := problemOf(t, got.body)
+		assert.Equal(t, "/api/v0/problems/mail-provider-busy", problem)
+		assert.Zero(t, partRows(t, deployment, id))
+	})
+
 	// Content is stored before the rows that name it, so a store that fails
 	// leaves no row naming content it never got.
 	t.Run("store down", func(t *testing.T) {
