@@ -24,7 +24,8 @@ sequenceDiagram
     Worker->>Service: LinkTry
     Service->>Store: CreatePasswordResetLink
     Note over Store: one transaction: the account's lock and limits, the link and its count
-    loop each try, the same link
+    loop each try, the same link while it works
+        Service->>Store: ReadPasswordReset, from the second try on
         Service->>Mail: Send the link
     end
     Visitor->>API: the link's secret, the email and a new password
@@ -68,3 +69,4 @@ An email without an account is neither kept nor logged: the attempt's row holds 
 A saved link's row holds its account's own address, until the link is deleted.
 
 Three writers delete an account's reset links, each in its own transaction: a completed reset, a deactivation ([`identitystore/members.go`](../identitystore/members.go)) and `amplop recover-admin` ([`identitystore/recovery.go`](../identitystore/recovery.go)).
+The link job checks its link before each later try ([`link.go`](link.go)), and mails nothing once the link no longer works.

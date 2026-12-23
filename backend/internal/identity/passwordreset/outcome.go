@@ -17,6 +17,7 @@ type Outcome string
 const (
 	OutcomeSent             Outcome = "sent"
 	OutcomeNotEligible      Outcome = "skipped: no account, or one that may not reset or is over its limits"
+	OutcomeLinkInvalid      Outcome = "skipped: the link stopped working before the next try"
 	OutcomeNoRecipient      Outcome = "skipped: the user is gone or deactivated"
 	OutcomeNotConfigured    Outcome = "skipped: system email is not configured"
 	OutcomeUnsendable       Outcome = "failed: the address or the saved password is unusable"
@@ -27,9 +28,9 @@ const (
 
 // Failed reports whether o means the job could not send what it should
 // have, e.g. because system email is not configured, as opposed to sending
-// it or having no one to send to.
+// it, having no one to send to, or holding a link that no longer works.
 func (o Outcome) Failed() bool {
-	return o != OutcomeSent && o != OutcomeNotEligible && o != OutcomeNoRecipient
+	return o != OutcomeSent && o != OutcomeNotEligible && o != OutcomeLinkInvalid && o != OutcomeNoRecipient
 }
 
 // sendOutcome returns what a send that returned err means for its job:

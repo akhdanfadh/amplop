@@ -24,7 +24,7 @@ func DefaultWaits() Waits {
 	return Waits{
 		// About 5 minutes, 1, 2, then 2 minutes: the member is waiting on the
 		// page, and after that asking again does better than a late link.
-		// Every retry mails the one link, which counts once toward the
+		// A retry makes no new link, so a request counts once toward the
 		// account's limits, except in the two cases that
 		// passwordreset/README.md names.
 		LinkRetries: dbosutil.Retries{Attempts: 3, Base: time.Minute, Ceiling: 2 * time.Minute},

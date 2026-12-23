@@ -2175,7 +2175,8 @@ resumes at the first step without one. The rules every job follows:
   secret, runs those tries around a function a feature method returns, as
   `runPasswordResetLink` does with `passwordreset.Service.LinkTry`. What
   the function keeps lives only in the worker's memory, so its first call
-  must be able to start over after a worker stops.
+  must be able to start over after a worker stops, and a later call must
+  check that what it kept still holds, as `LinkTry` does.
 
 To add work to the [scheduled cleanup](#scheduled-cleanup), e.g. expired
 rows of a new table, as password reset's links and attempts were added:

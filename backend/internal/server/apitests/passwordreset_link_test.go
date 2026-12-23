@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/identity/identityjobs"
+	"amplop/internal/identity/passwordreset"
 	"amplop/internal/identity/systememail"
 	"amplop/internal/identity/systememail/smtp/smtptest"
 	"amplop/internal/infra/dbosutil/dbosutiltest"
@@ -369,6 +370,119 @@ func TestPasswordResetLinkGivesUp(t *testing.T) {
 	assertOwnProblemLines(t, logs, "system email send failed", "password reset link not sent; trying again later", "password reset link failed")
 }
 
+// holdFirstLink starts, as system email, a mail server that reads the first
+// message and holds its answer, answer, "" for none, until the returned
+// function is called; it takes every later message. It asks for a link for
+// the member, and returns once the server holds it.
+func holdFirstLink(t *testing.T, deployment *servertest.Deployment, api *servertest.Copy, answer string) (*linkServer, func()) {
+	t.Helper()
+	reached, release := make(chan struct{}, 1), make(chan struct{})
+	releaseOnce := sync.OnceFunc(func() { close(release) })
+	t.Cleanup(releaseOnce)
+	mailServer := &linkServer{reply: func(n int) string {
+		if n > 1 {
+			return "250 OK"
+		}
+		reached <- struct{}{}
+		<-release
+		return answer
+	}}
+	useLinkServer(t, deployment, api, mailServer)
+	askResetLink(t, deployment, api, servertest.MemberEmail)
+	postgrestest.Receive(t, reached, "the link was never sent")
+	return mailServer, releaseOnce
+}
+
+// A link that stops working while its job waits for another try is not
+// mailed again, and the job ends with a line that says so, at info, since
+// nothing is left to send.
+func TestPasswordResetLinkInvalidMeanwhile(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name      string
+		answer    string // the mail server's to the first send
+		meanwhile func(t *testing.T, deployment *servertest.Deployment, api *servertest.Copy, secret string)
+	}{
+		{
+			// The message arrived though its send went unanswered.
+			name: "used",
+			meanwhile: func(t *testing.T, deployment *servertest.Deployment, api *servertest.Copy, secret string) {
+				t.Helper()
+				status, body := sendRequest(t, deployment.Client, resetCompletion(t, api, secret, servertest.MemberEmail, chosenPassword))
+				require.Equal(t, http.StatusOK, status, "body: %s", body)
+			},
+		},
+		{
+			name: "member deactivated", answer: "451 4.3.0 try again later",
+			meanwhile: func(t *testing.T, deployment *servertest.Deployment, api *servertest.Copy, _ string) {
+				t.Helper()
+				status, body := changeMember(t, api, deployment.Admin(t), memberID(t, deployment, servertest.MemberEmail), "deactivate")
+				require.Equal(t, http.StatusOK, status, "body: %s", body)
+			},
+		},
+		{
+			name: "expired", answer: "451 4.3.0 try again later",
+			meanwhile: func(_ *testing.T, deployment *servertest.Deployment, _ *servertest.Copy, _ string) {
+				deployment.Clock.Advance(passwordreset.LinkLifetime)
+			},
+		},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+
+			// Given a link whose first send the mail server holds, the
+			// message read, and will not confirm.
+			deployment := servertest.NewDeployment(t, servertest.Options{})
+			api := deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.All})
+			mailServer, release := holdFirstLink(t, deployment, api, c.answer)
+
+			// When the link stops working before the next try.
+			c.meanwhile(t, deployment, api, mailServer.secrets(t)[0])
+			release()
+			deployment.WaitForJobs(t)
+
+			// Then no other link is mailed, and the job's line says why.
+			mailServer.mu.Lock()
+			defer mailServer.mu.Unlock()
+			links := 0
+			for _, message := range mailServer.read {
+				if strings.Contains(messageText(t, message), resetPasswordPath) {
+					links++
+				}
+			}
+			assert.Equal(t, 1, links, "a link that no longer works was mailed")
+			assert.Equal(t, dbos.WorkflowStatusSuccess, runStatus(t, deployment, resetLinkWorkflow).Status)
+			assert.Len(t, logLines(deployment.Logs(), `msg="password reset link not sent; trying again later"`), 1)
+			assert.Contains(t, deployment.Logs(), `level=INFO msg="password reset link" `+requestIDs(t, deployment)+
+				` outcome="skipped: the link stopped working before the next try"`)
+		})
+	}
+}
+
+// A try that cannot read whether the link still works mails nothing and is
+// a failed try, so a job whose every later try fails so ends in error.
+func TestPasswordResetLinkUnreadable(t *testing.T) {
+	t.Parallel()
+
+	// Given a link whose first send the mail server holds and then refuses
+	// for now.
+	deployment := servertest.NewDeployment(t, servertest.Options{})
+	api := deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.All})
+	mailServer, release := holdFirstLink(t, deployment, api, "451 4.3.0 try again later")
+
+	// When the saved links cannot be read from the next try on.
+	_, err := deployment.DB.Exec(t.Context(), "ALTER TABLE password_reset_links RENAME TO password_reset_links_gone")
+	require.NoError(t, err)
+	release()
+	deployment.WaitForJobs(t, resetLinkWorkflow)
+
+	// Then nothing more is mailed, and the run ends in storage's error after
+	// every try.
+	assert.Len(t, mailServer.secrets(t), 1, "a link was mailed unread")
+	require.ErrorContains(t, failedRun(t, deployment, resetLinkWorkflow).Error, "read password reset link")
+	assert.Len(t, logLines(deployment.Logs(), `msg="password reset link not sent; trying again later"`), identityjobs.DefaultWaits().LinkRetries.Attempts)
+}
+
 // A worker stopped during a send leaves the job to the next worker, which
 // mails a second link for the same request: it counts for the account and
 // not for the client. The stopped worker logs no failure, since a stop is
@@ -380,27 +494,14 @@ func TestPasswordResetLinkStopped(t *testing.T) {
 	// message read and unanswered.
 	deployment := servertest.NewDeployment(t, servertest.Options{})
 	api := deployment.StartCopy(t, servertest.CopyOptions{})
-	reached, release := make(chan struct{}, 1), make(chan struct{})
-	releaseOnce := sync.OnceFunc(func() { close(release) })
-	t.Cleanup(releaseOnce)
-	mailServer := &linkServer{reply: func(n int) string {
-		if n > 1 {
-			return "250 OK"
-		}
-		reached <- struct{}{}
-		<-release
-		return ""
-	}}
-	useLinkServer(t, deployment, api, mailServer)
 	worker := deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.Worker})
-	askResetLink(t, deployment, api, servertest.MemberEmail)
-	postgrestest.Receive(t, reached, "the link was never sent")
+	mailServer, release := holdFirstLink(t, deployment, api, "")
 
 	// When the worker stops while the send waits, and a new one starts. The
 	// mail server lets go only once the stop is over, and also after a
 	// failed one, which is why its failure is recorded here.
 	stopped := record(t, func(t testing.TB) { worker.Stop(t) })
-	releaseOnce()
+	release()
 	require.False(t, stopped.Failed(), stopped.Messages())
 	left := runStatus(t, deployment, resetLinkWorkflow)
 	require.Equal(t, dbos.WorkflowStatusPending, left.Status)
@@ -482,6 +583,10 @@ func TestPasswordResetLinkOlderBuild(t *testing.T) {
 		{
 			"step recorded: not eligible", "skipped: no account, or one that may not reset or is over its limits",
 			`outcome="skipped: no account, or one that may not reset or is over its limits"`,
+		},
+		{
+			"step recorded: link invalid", "skipped: the link stopped working before the next try",
+			`outcome="skipped: the link stopped working before the next try"`,
 		},
 	} {
 		t.Run(c.name, func(t *testing.T) {

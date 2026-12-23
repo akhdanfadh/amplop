@@ -2,6 +2,7 @@ package passwordreset
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"time"
 
@@ -38,8 +39,9 @@ var errNotEligible = errors.New("account may not get a password reset link")
 // savedLink is a reset link that is saved and whose send no mail server has
 // confirmed.
 type savedLink struct {
-	email  string         // the account's email when the link was saved
-	secret sensitive.Text // what the link carries; only its hash is saved
+	email  string            // the account's email when the link was saved
+	secret sensitive.Text    // what the link carries; only its hash is saved
+	hash   [sha256.Size]byte // the saved hash of secret
 }
 
 // LinkTry returns the function the reset link job's step calls for each
@@ -48,9 +50,10 @@ type savedLink struct {
 // counts it toward the account's limits, when the account exists, is
 // active, has a verified email, and is under its limits, and returns
 // [OutcomeNotEligible] otherwise. It then mails the link; a later call mails
-// the same link and counts nothing more. It returns an error only for a
-// failure worth retrying. Call LinkTry once per run of the step; the
-// function is called once per try, never by two callers at once.
+// the same link and counts nothing more, or returns [OutcomeLinkInvalid] once
+// the link no longer works. It returns an error only for a failure worth
+// retrying. Call LinkTry once per run of the step; the function is called
+// once per try, never by two callers at once.
 //
 // DESIGN: the saved link lives in the returned function, not in the job's
 // saved state: a job framework records a step's result, so the secret may
@@ -58,19 +61,30 @@ type savedLink struct {
 func (s *Service) LinkTry(attemptID int64, userID memberid.ID) func(context.Context) (Outcome, error) {
 	var link *savedLink
 	return func(ctx context.Context) (Outcome, error) {
-		if link == nil {
-			saved, err := s.saveLink(ctx, attemptID, userID)
-			// No account, a deactivated one, and one that may not get a link
-			// now end the same way, and send nothing.
-			if errors.Is(err, account.ErrUserNotFound) || errors.Is(err, errNotEligible) {
-				return OutcomeNotEligible, nil
+		if link != nil {
+			// The link may have stopped working since the last try, e.g. used for
+			// a reset, when an unconfirmed send had arrived.
+			err := s.checkLink(ctx, *link)
+			if errors.Is(err, ErrLinkInvalid) {
+				return OutcomeLinkInvalid, nil
 			}
 			if err != nil {
 				return "", err
 			}
-			link = &saved
+			return s.mailLink(ctx, *link)
 		}
-		return s.mailLink(ctx, *link)
+
+		saved, err := s.saveLink(ctx, attemptID, userID)
+		// No account, a deactivated one, and one that may not get a link now
+		// end the same way, and send nothing.
+		if errors.Is(err, account.ErrUserNotFound) || errors.Is(err, errNotEligible) {
+			return OutcomeNotEligible, nil
+		}
+		if err != nil {
+			return "", err
+		}
+		link = &saved
+		return s.mailLink(ctx, saved)
 	}
 }
 
@@ -99,7 +113,19 @@ func (s *Service) saveLink(ctx context.Context, attemptID int64, userID memberid
 	if err != nil {
 		return savedLink{}, err
 	}
-	return savedLink{email: email, secret: secret}, nil
+	return savedLink{email: email, secret: secret, hash: hash}, nil
+}
+
+// checkLink returns [ErrLinkInvalid] unless [Service.Complete] would still
+// accept link, which saveLink returned, and storage's error unchanged. It
+// takes no lock, so link can stop working right after, as it can while it is
+// being mailed.
+func (s *Service) checkLink(ctx context.Context, link savedLink) error {
+	state, err := s.storage.ReadPasswordReset(ctx, link.hash)
+	if err != nil {
+		return err
+	}
+	return checkCompletion(state, link.email, s.now().UTC())
 }
 
 // mailLink mails link, which saveLink returned, and returns
