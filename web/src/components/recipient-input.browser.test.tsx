@@ -116,13 +116,16 @@ describe("RecipientInput", () => {
     expect(onChange).toHaveBeenLastCalledWith([]);
   });
 
-  it("marks an address that isn't one", async () => {
+  // DESIGN.md "Colour never alone": the red text is not the only mark.
+  it("marks an address that isn't one with an icon that says so", async () => {
     await render(<Field initial={["ana@example.com", "bo@"]} />);
 
-    await expect
-      .element(page.getByRole("row", { name: "bo@, not an email address" }))
-      .toBeInTheDocument();
-    await expect.element(page.getByRole("row", { name: "ana@example.com" })).toBeInTheDocument();
+    const mark = { name: "not an email address" };
+    const wrong = page.getByRole("row", { name: "bo@, not an email address" });
+    await expect.element(wrong.getByRole("img", mark)).toBeVisible();
+    const right = page.getByRole("row", { name: "ana@example.com" });
+    await expect.element(right).toBeVisible();
+    expect(right.getByRole("img", mark).elements()).toHaveLength(0);
   });
 
   it("reports leaving the field, after keeping what was typed", async () => {

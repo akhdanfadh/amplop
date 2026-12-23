@@ -1,11 +1,11 @@
 import { useState, type KeyboardEvent, type ReactElement } from "react";
 import { Button as AriaButton, Tag, TagGroup, TagList } from "react-aria-components";
-import { XIcon } from "lucide-react";
+import { CircleAlertIcon, XIcon } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { parseRecipients } from "@/lib/recipients";
 
 /**
- * What a chip adds after a value that isn't an address.
+ * What a chip's name adds after a value that isn't an address.
  */
 const notAnAddress = "not an email address";
 
@@ -188,11 +188,13 @@ function Chip({
         valid ? "bg-secondary text-foreground" : "bg-destructive/8 text-destructive",
       )}
     >
+      {/* So the mark does not rely on colour alone, as a field's error
+          (ErrorLine). */}
+      {!valid && <CircleAlertIcon aria-label={notAnAddress} className="mr-1 size-3.5 shrink-0" />}
       {/* The whole address on hover when a long one is cut short. */}
       <span className="truncate" translate="no" title={address}>
         {address}
       </span>
-      {!valid && <span className="sr-only">, {notAnAddress}</span>}
       {/* React Aria names it "Remove" and the chip's name. Out of the Tab
           order, as React Spectrum's tags are: one Tab stop reaches the
           chips, and Delete or Backspace removes one, which React Aria
