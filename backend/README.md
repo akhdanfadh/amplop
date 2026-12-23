@@ -454,8 +454,8 @@ schedule's, and 1 unit of its Gmail quota;
 (`mailsync.Service.Request`) enqueues `amplop.sync` for one of the
 member's accounts at once, skipping the minute's wait, the probe, and
 the wait after a failure; the plan still chooses poll or full sync. One
-transaction locks the sync state, refuses another member's account and
-one that needs reconnecting, allows one request per account per
+transaction refuses another member's account and one that needs
+reconnecting, allows one request per account per
 `mailsync.RequestWindow`, records `sync_requested_at`, and enqueues as
 above. A request that lands while a poll runs makes that poll read
 Gmail once more before it ends.
@@ -1490,16 +1490,14 @@ break or other control character (422 on `body.name`), trims white
 space, and clears the name when nothing is left. `color` is the
 account's mark in the web app, 1 to 8, given at connect: the lowest the
 member's other accounts use least, so a disconnected account's colour
-goes to the next and a ninth account starts the eight again. Two
-connects of one member at once take their colours in turn, under a lock
-on the member's colours. `status` is `needs-reconnect` once Google
-refused the token, `token-unreadable` when no configured key opens it,
-and `usable` otherwise; `Service.List` opens each token for it, saving
-nothing, so restoring a lost key makes an account usable again (see
-[Encryption keys](#encryption-keys)). `sync` is where the account's
-[sync](#synchronization) stands: `status`, `messagesSoFar` while
-running, `lastSyncedAt`, `failure`, and `failedAt`. `allowedActions` is
-what the member can ask of the account now
+goes to the next and a ninth account starts the eight again. `status` is
+`needs-reconnect` once Google refused the token, `token-unreadable` when
+no configured key opens it, and `usable` otherwise; `Service.List` opens
+each token for it, saving nothing, so restoring a lost key makes an
+account usable again (see [Encryption keys](#encryption-keys)). `sync` is
+where the account's [sync](#synchronization) stands: `status`,
+`messagesSoFar` while running, `lastSyncedAt`, `failure`, and `failedAt`.
+`allowedActions` is what the member can ask of the account now
 (`connectedaccount.Account.AllowedActions`), so a client offers only
 that: `sync` while Google accepts the token, `send` and `change-mail`
 (its conversations and [labels](internal/mail/label/README.md)) while
@@ -1623,13 +1621,12 @@ The migration lists, as comments, the columns IMAP and Outlook will need,
 such as a folder's UID validity and a message's UID in each folder.
 
 Every write goes through one method, `UpdateSyncedMail`, but the one
-[`mailsync`'s README](internal/mail/mailsync/README.md) names: it locks the
-account's sync state, passes it to a function that returns a
-`mailsync.Change`, and writes the change in one transaction: the
-mailboxes, the messages and their mailboxes, the sweep of earlier
-generations, the conversations of every thread these touched, the
-[content deletion](#content-deletion) of what the deleted messages had
-stored, the [search index](#search-index)'s job, and the new state. A
+[`mailsync`'s README](internal/mail/mailsync/README.md) names: it writes a
+`mailsync.Change` in one transaction: the mailboxes, the messages and
+their mailboxes, the sweep of earlier generations, the conversations of
+every thread these touched, the [content deletion](#content-deletion) of
+what the deleted messages had stored, the
+[search index](#search-index)'s job, and the new state. A
 feature that must act on the same writes adds its job to that
 transaction. Each message records the sync generation that last saved it
 and the provider's version its state was read at, so a full sync deletes
