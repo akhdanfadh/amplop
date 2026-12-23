@@ -191,12 +191,11 @@ export function ConversationRow({
         // part of it (RowActions): the page's at rest, the open row's,
         // and hover's.
         "[--row-fill:var(--color-background)] aria-[current=page]:[--row-fill:var(--color-selection)] data-hovered:not-aria-[current=page]:[--row-fill:var(--color-accent)]",
-        // An unread row's mark: a 3 px bar in primary at its leading edge,
-        // the text's colour in forced colours, which drop the others. Not
-        // the sidebar's bar for its current item: a row's current state is
-        // its selection fill.
+        // An unread row's mark: a 3 px bar in primary at its leading edge.
+        // Not the sidebar's bar for its current item: a row's current
+        // state is its selection fill.
         conversation.unread &&
-          "before:absolute before:inset-y-0 before:inset-s-0 before:w-0.75 before:bg-primary forced-colors:before:bg-[CanvasText]",
+          "before:absolute before:inset-y-0 before:inset-s-0 before:w-0.75 before:bg-primary",
       )}
     >
       {({ isSelected }) => (

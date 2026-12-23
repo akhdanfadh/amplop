@@ -1,4 +1,10 @@
-import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import { RouterProvider } from "@tanstack/react-router";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished } from "vite-plus/test";
+import { cdp, page, userEvent, type Locator } from "vite-plus/test/browser/context";
+import { render } from "vitest-browser-react";
+import { Dialog, DialogTitle } from "@/components/ui/dialog";
+import { appRouter } from "@/test/app-router";
+import { listedAccount, mailApi } from "@/test/mail-api";
 import { contrast, markContrast, textContrast } from "@/test/contrast";
 
 /**
@@ -196,5 +202,105 @@ describe.each(["light", "dark"])("the %s theme's tokens", (theme) => {
     );
 
     expect(low).toEqual([]);
+  });
+});
+
+/**
+ * Motion is where a surface is at the first and at the last frame of its
+ * animation.
+ */
+type Motion = { first: DOMRect; last: DOMRect };
+
+/**
+ * watchMotion returns a function that returns surface's next motion, as
+ * it opens or closes, once it has begun.
+ *
+ * DESIGN: it holds the animation at each of the two frames, reads the
+ * surface's box there, and ends it, so what it reads does not depend on
+ * the machine's speed.
+ */
+function watchMotion(surface: Locator): () => Motion | undefined {
+  let motion: Motion | undefined;
+  const read = () => {
+    const element = surface.query();
+    if (!element || motion) return;
+    // The surface's own animations, and those of what holds it: a dialog's
+    // panel moves, not the dialog in it.
+    const running = document
+      .getAnimations()
+      .filter(({ effect }) => effect instanceof KeyframeEffect && effect.target?.contains(element));
+    // Something else began, e.g. a control's own.
+    if (running.length === 0) return;
+    for (const animation of running) {
+      animation.pause();
+      animation.currentTime = 0;
+    }
+    const first = element.getBoundingClientRect();
+    // Just before the end: at the end itself, a closing surface's keyframes
+    // no longer apply.
+    for (const animation of running)
+      animation.currentTime = Number(animation.effect?.getComputedTiming().endTime) - 0.01;
+    motion = { first, last: element.getBoundingClientRect() };
+    for (const animation of running) animation.finish();
+  };
+  document.addEventListener("animationstart", read);
+  onTestFinished(() => document.removeEventListener("animationstart", read));
+  return () => motion;
+}
+
+function NewLabel({ isOpen }: { isOpen: boolean }) {
+  return (
+    <Dialog isOpen={isOpen}>
+      <DialogTitle>New label</DialogTitle>
+    </Dialog>
+  );
+}
+
+// DESIGN.md "Space, size, shape, motion": reduced motion turns movement
+// into fades. The rule in styles.css does it for every surface that moves
+// by animate-in or animate-out: a dialog grows as it opens and shrinks as
+// it closes, and the compose window rises, so each shows another part of
+// the rule.
+describe("with reduced motion", () => {
+  beforeEach(async () => {
+    await cdp().send("Emulation.setEmulatedMedia", {
+      features: [{ name: "prefers-reduced-motion", value: "reduce" }],
+    });
+  });
+  afterEach(async () => {
+    await cdp().send("Emulation.setEmulatedMedia", { features: [] });
+  });
+
+  it("a dialog opens in place", async () => {
+    const motion = watchMotion(page.getByRole("dialog", { name: "New label" }));
+
+    await render(<NewLabel isOpen />);
+
+    await expect.poll(motion).toBeDefined();
+    expect(motion()?.first.toJSON()).toEqual(motion()?.last.toJSON());
+  });
+
+  it("a dialog closes in place", async () => {
+    const dialog = page.getByRole("dialog", { name: "New label" });
+    const opening = watchMotion(dialog);
+    const { rerender } = await render(<NewLabel isOpen />);
+    await expect.poll(opening).toBeDefined();
+    const motion = watchMotion(dialog);
+
+    await rerender(<NewLabel isOpen={false} />);
+
+    await expect.poll(motion).toBeDefined();
+    expect(motion()?.first.toJSON()).toEqual(motion()?.last.toJSON());
+  });
+
+  it("the compose window opens in place", async () => {
+    const motion = watchMotion(page.getByRole("region", { name: "New message" }));
+    const api = mailApi([], [listedAccount(1, "ana@example.com")]);
+    await render(<RouterProvider router={await appRouter("/mail/inbox", api.server)} />);
+
+    await userEvent.click(page.getByRole("button", { name: "Compose" }));
+
+    await expect.poll(motion).toBeDefined();
+    expect(motion()?.first.toJSON()).toEqual(motion()?.last.toJSON());
   });
 });

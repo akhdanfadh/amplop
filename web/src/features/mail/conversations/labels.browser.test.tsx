@@ -1,9 +1,10 @@
 import { RouterProvider } from "@tanstack/react-router";
-import { afterEach, describe, expect, it } from "vite-plus/test";
-import { page, userEvent } from "vite-plus/test/browser/context";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { page, userEvent, type Locator } from "vite-plus/test/browser/context";
 import { render } from "vitest-browser-react";
 import type { ConversationRow, PlaceCount } from "@/api/generated/model";
 import { appRouter } from "@/test/app-router";
+import { contrast, markContrast } from "@/test/contrast";
 import { conversation, listedAccount, mailApi, type MailApi } from "@/test/mail-api";
 import { doubleTextSize } from "@/test/text-size";
 
@@ -252,6 +253,66 @@ describe("Labels at the contract's limit", () => {
     // here, and more than the default 15 s on a slower machine or under
     // coverage.
   }, 60_000);
+});
+
+/**
+ * openTicked opens Labels, by press, on a conversation with the label
+ * Clients. It returns the label's item, and what reads its tick's
+ * contrast with the tick's box, once their colours have stopped fading.
+ */
+async function openTicked(press: (target: Locator) => Promise<void>) {
+  const row = conversation(1, { accountId: 1, labelIds: [clients] });
+  await open([row], `/mail/inbox/${row.id}`);
+  await press(toolbar().getByRole("button", { name: "More actions" }));
+  await press(page.getByRole("menuitem", { name: "Labels…" }));
+  const item = page.getByRole("menuitemcheckbox", { name: "Clients", exact: true });
+  await expect.element(item).toBeVisible();
+  // The menu's own tick, at the row's end, is not drawn here (LabelItem).
+  const drawn = [...item.element().querySelectorAll("svg")].filter((svg) => svg.checkVisibility());
+  expect(drawn).toHaveLength(1);
+  const [tick] = drawn;
+  const box = tick.parentElement;
+  if (!box) throw new Error("The tick has no box.");
+  const ratio = async () => {
+    await expect.poll(() => box.getAnimations({ subtree: true })).toHaveLength(0);
+    return contrast(getComputedStyle(tick).color, getComputedStyle(box).backgroundColor);
+  };
+  return { item, ratio };
+}
+
+// WCAG 1.4.11, "Non-text Contrast": the tick is what says it is on.
+describe.each(["light", "dark"])("a ticked label's tick, %s", (theme) => {
+  beforeEach(() => {
+    document.documentElement.classList.toggle("dark", theme === "dark");
+  });
+  afterEach(() => {
+    document.documentElement.classList.remove("dark");
+  });
+
+  it("stands out from its box, at rest and highlighted", async () => {
+    const { item, ratio } = await openTicked((target) => userEvent.click(target));
+
+    expect(await ratio()).toBeGreaterThanOrEqual(markContrast);
+    const atRest = getComputedStyle(item.element()).backgroundColor;
+    await userEvent.keyboard("{ArrowDown}");
+    await expect.poll(() => getComputedStyle(item.element()).backgroundColor).not.toBe(atRest);
+    expect(await ratio()).toBeGreaterThanOrEqual(markContrast);
+  });
+
+  // The label then takes real focus, and with it the menu item's focus
+  // colours (TickBox).
+  it("stands out from its box while a phone's screen reader is on the label", async () => {
+    vi.spyOn(navigator, "userAgent", "get").mockReturnValue(`${navigator.userAgent} Android`);
+    // A screen reader's press is a click with no pointer.
+    const { item, ratio } = await openTicked(async (target) => {
+      await expect.element(target).toBeVisible();
+      target.element().dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+    });
+
+    item.element().focus();
+    await expect.element(item).toHaveFocus();
+    expect(await ratio()).toBeGreaterThanOrEqual(markContrast);
+  });
 });
 
 describe("a long label picker", () => {

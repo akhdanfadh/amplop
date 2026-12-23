@@ -601,10 +601,12 @@ describe("Sidebar", () => {
 
     await userEvent.keyboard("{Control>}b{/Control}");
     await expect.poll(() => members.getBoundingClientRect().top).toBe(before);
-    // Still named for screen readers, its words hidden behind a line.
-    const label = page.getByText("This amplop").element();
-    expect(getComputedStyle(label).color).toBe("rgba(0, 0, 0, 0)");
-    expect(getComputedStyle(label, "::before").height).toBe("1px");
+    await expect.element(members).toBeVisible();
+    const label = page.getByText("This amplop");
+    await expect.element(label).not.toBeVisible();
+    const line = getComputedStyle(label.element(), "::before");
+    expect(line.visibility).toBe("visible");
+    expect(line.height).toBe("1px");
   });
 
   it("names the shortcut in the trigger's tooltip", async () => {

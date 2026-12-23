@@ -190,7 +190,7 @@ export function LabelPicker({
         offset={4}
         // No entrance: it opens in More's place as More closes, and two
         // surfaces fading at one spot read as one muddy one.
-        className="z-50 flex w-60 max-w-[calc(100vw-2rem)] origin-(--trigger-anchor-point) flex-col overflow-hidden rounded-xl bg-popover text-popover-foreground shadow-popover ring-1 ring-border duration-200 ease-standard outline-none data-exiting:animate-out data-exiting:fade-out-0 data-exiting:zoom-out-95 **:data-[slot$=-item]:data-focused:bg-foreground/10 dark:ring-foreground/20 forced-colors:outline-1 forced-colors:outline-solid"
+        className="z-50 flex w-60 max-w-[calc(100vw-2rem)] origin-(--trigger-anchor-point) flex-col overflow-hidden rounded-xl bg-popover text-popover-foreground shadow-popover ring-1 ring-border duration-200 ease-standard outline-none data-exiting:animate-out data-exiting:fade-out-0 data-exiting:zoom-out-95 **:data-[slot$=-item]:data-focused:bg-foreground/10 dark:ring-foreground/20"
       >
         {/* 28 rem, so the cap grows with the text size (WCAG 1.4.4), as
             the list's rows do; a longer list scrolls inside. On the dialog,
@@ -825,9 +825,15 @@ function TickBox({ tick }: { tick: Tick }): ReactElement {
       className={cn(
         // On the name's first line: 2 px down a 20 px line.
         "mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-sm border border-input bg-card transition-colors [&>svg]:size-3.5",
-        // The menu item's focus colours its icons; the box keeps its own.
+        // The colour is on the box, and its icon takes it: a contrast theme
+        // swaps a box's colour for its text colour, but keeps one set on an
+        // icon, which would then be the same as the box.
+        // NOTE: both hold against the menu item's focus colours, which reach
+        // all it holds. A label can take real focus once a phone's screen
+        // reader has opened the picker (React Aria's useAutocomplete, from
+        // its source), and never with a mouse, a keyboard or a finger alone.
         tick !== "none" &&
-          "border-primary bg-primary [&>svg]:text-primary-foreground! forced-colors:[&>svg]:text-[CanvasText]!",
+          "border-primary bg-primary text-primary-foreground! [&>svg]:text-inherit!",
       )}
     >
       {tick === "all" ? <CheckIcon /> : tick === "some" ? <MinusIcon /> : null}

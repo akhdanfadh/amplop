@@ -465,6 +465,22 @@ export const lint = {
     // wrap-break-word for break-words, p-2 for px-2 py-2, text-xs/5 for
     // text-xs leading-5. `pnpm fix` rewrites it.
     "better-tailwindcss/enforce-canonical-classes": "error",
+    // Windows' contrast themes drop fills and shadows, and nobody checks
+    // the app in one (DESIGN.md "Known limits"). Not caught: a
+    // forced-color-adjust-* utility, and a forced-colors media rule in a
+    // stylesheet.
+    "better-tailwindcss/no-restricted-classes": [
+      "error",
+      {
+        restrict: [
+          {
+            pattern: "^(.*:)?(not-)?forced-colors:.*$",
+            message:
+              'Remove this class: amplop keeps no mark for contrast themes (web/DESIGN.md "Known limits").',
+          },
+        ],
+      },
+    ],
     // TypeScript's tools show on hover only a /** */ comment, so a //
     // above a declaration tells nothing to whoever meets the name
     // elsewhere. Held where a name is declared: at a module's top level

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
-import { cdp, page, userEvent } from "vite-plus/test/browser/context";
+import { page, userEvent } from "vite-plus/test/browser/context";
 import { useRef, type ReactElement } from "react";
 import { render } from "vitest-browser-react";
 import { shortcutModifier } from "@/lib/shortcut";
@@ -255,23 +255,6 @@ describe("UndoBar", () => {
       expect(getComputedStyle(countdown()).animationDuration).toBe("10s");
     } finally {
       applyTheme(dark ? "dark" : "light");
-    }
-  });
-
-  it("draws its countdown in the text's colour in forced colours", async () => {
-    await render(<Bar />);
-    undo();
-    await expect.element(page.getByRole("button", { name: "Undo" })).toBeVisible();
-    const session = cdp();
-    await session.send("Emulation.setEmulatedMedia", {
-      features: [{ name: "forced-colors", value: "active" }],
-    });
-    try {
-      const text = getComputedStyle(page.getByText("Archived").element()).color;
-      await expect.poll(() => getComputedStyle(countdown()).backgroundColor).toBe(text);
-      expect(text).not.toBe(getComputedStyle(bar()).backgroundColor);
-    } finally {
-      await session.send("Emulation.setEmulatedMedia", { features: [] });
     }
   });
 

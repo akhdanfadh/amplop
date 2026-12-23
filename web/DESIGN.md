@@ -257,5 +257,8 @@ A limit of one feature is in that feature's README.
   WCAG 4.1.3 (Status Messages) is not met for them.
   Nobody checks the app with a screen reader.
   Reopened by a member who uses a screen reader, or by a public claim of WCAG support.
+- In Windows' contrast themes, marks made of a fill or a shadow vanish, e.g. the unread bar, the open item's bar and a popover's edge; text and borders stay.
+  Nobody has checked the app in one.
+  Reopened by a member who uses one.
 - Buttons repeated per row, e.g. "Disconnect", share one name for a screen reader, and an address is read in parts, e.g. "ana @example.com".
   Reopened by a member who uses a screen reader.
