@@ -37,9 +37,9 @@ var cleanupCrons = map[Interval]string{
 	Daily:  "0 0 2 * * *",
 }
 
-// Batch deletes one bounded batch of expired rows, e.g. a feature's
-// DeleteExpired method. It returns how many it deleted and whether more
-// may remain.
+// Batch deletes one bounded batch of expired rows, e.g. password reset's
+// DeleteExpiredLinks method. It returns how many it deleted and whether
+// more may remain.
 type Batch func(ctx context.Context) (deleted int, more bool, err error)
 
 // scheduledCleanup is the context of a cleanup's schedule: which cleanup
