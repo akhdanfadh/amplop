@@ -34,7 +34,7 @@ func (db *DB) ReserveAttempt(ctx context.Context, attempt session.Attempt, since
 		}
 		attempts := make([]session.Attempt, 0, len(rows))
 		for _, row := range rows {
-			attempts = append(attempts, session.Attempt{Email: row.Email, ClientPrefix: row.ClientPrefix, CreatedAt: row.CreatedAt.UTC()})
+			attempts = append(attempts, session.Attempt{Email: row.Email, ClientPrefix: row.ClientPrefix, CreatedAt: row.CreatedAt})
 		}
 
 		if err := check(attempts); err != nil {

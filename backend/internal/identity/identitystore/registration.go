@@ -145,7 +145,7 @@ func (db *DB) RequestRegistration(ctx context.Context, email string, since time.
 				Email:        row.Email,
 				ClientPrefix: row.ClientPrefix,
 				Outcome:      registration.Outcome(row.Outcome),
-				CreatedAt:    row.CreatedAt.UTC(),
+				CreatedAt:    row.CreatedAt,
 			})
 		}
 
@@ -199,7 +199,7 @@ func readCompletion(ctx context.Context, queries *sqlc.Queries, open bool, hash 
 	if err != nil {
 		return registration.CompleteState{}, fmt.Errorf("read registration link: %w", err)
 	}
-	state.Link = &registration.Link{TokenHash: hash, Email: row.Email, CreatedAt: row.CreatedAt.UTC(), ExpiresAt: row.ExpiresAt.UTC()}
+	state.Link = &registration.Link{TokenHash: hash, Email: row.Email, CreatedAt: row.CreatedAt, ExpiresAt: row.ExpiresAt}
 	// Asked only once a link matches: only someone holding a link learns
 	// whether an email has an account.
 	state.AccountExists, err = queries.HasUserEmail(ctx, email)

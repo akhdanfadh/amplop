@@ -129,7 +129,7 @@ func TestOutgoingMessageStorage(t *testing.T) {
 	assert.Empty(t, saved.Failure)
 	assert.Empty(t, saved.ProviderMessageID)
 	assert.Nil(t, saved.SentAt)
-	assert.Equal(t, at, saved.CreatedAt.UTC())
+	assert.Equal(t, at, saved.CreatedAt)
 	read, err := o.db.ReadOutgoingMessage(t.Context(), memberid.From(o.member), saved.ID)
 	require.NoError(t, err)
 	assert.Equal(t, saved, read)

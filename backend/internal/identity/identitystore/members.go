@@ -123,15 +123,13 @@ func saveMemberChange(ctx context.Context, tx pgx.Tx, actorID, memberID memberid
 
 // memberFromRow returns the member a row describes, with times in UTC.
 func memberFromRow(row sqlc.ReadMemberUserRow) members.Member {
-	member := members.Member{
-		State:         members.State{User: account.User{ID: memberid.From(row.ID), Email: row.Email, Role: account.Role(row.Role)}},
-		JoinedAt:      row.CreatedAt.UTC(),
+	return members.Member{
+		State: members.State{
+			User:          account.User{ID: memberid.From(row.ID), Email: row.Email, Role: account.Role(row.Role)},
+			DeactivatedAt: row.DeactivatedAt,
+		},
+		JoinedAt:      row.CreatedAt,
 		EmailVerified: row.EmailVerified,
 		TOTPEnabled:   row.TotpEnabled,
 	}
-	if row.DeactivatedAt != nil {
-		at := row.DeactivatedAt.UTC()
-		member.DeactivatedAt = &at
-	}
-	return member
 }

@@ -389,7 +389,7 @@ func (db *DB) OldestMessage(ctx context.Context, accountID int64) (time.Time, bo
 	if !row.Found {
 		return time.Time{}, false, nil
 	}
-	return row.Oldest.UTC(), true, nil
+	return row.Oldest, true, nil
 }
 
 // DueSyncs returns, in account ID order, the accounts whose member is
@@ -506,7 +506,7 @@ func (db *DB) RequestSync(ctx context.Context, userID memberid.ID, accountID int
 		}
 
 		// 3. Let request decide, and record its time.
-		at, err := request(mailsync.SyncRequest{NeedsReconnect: needsReconnect, RequestedAt: inUTC(requestedAt)})
+		at, err := request(mailsync.SyncRequest{NeedsReconnect: needsReconnect, RequestedAt: requestedAt})
 		if err != nil {
 			return err
 		}
@@ -537,23 +537,14 @@ func reportFromRow(row sqlc.ReadSyncReportRow) mailsync.Report {
 		AccountID:     row.ConnectedAccountID,
 		Status:        mailsync.Status(row.Status),
 		MessagesSoFar: int(row.MessagesSoFar),
-		FailedAt:      inUTC(row.FailedAt),
-		LastSyncedAt:  inUTC(row.LastSyncedAt),
-		RequestedAt:   inUTC(row.SyncRequestedAt),
+		FailedAt:      row.FailedAt,
+		LastSyncedAt:  row.LastSyncedAt,
+		RequestedAt:   row.SyncRequestedAt,
 	}
 	if row.Failure != nil {
 		report.Failure = mailsync.Failure(*row.Failure)
 	}
 	return report
-}
-
-// inUTC returns a copy of at in UTC, or nil for nil.
-func inUTC(at *time.Time) *time.Time {
-	if at == nil {
-		return nil
-	}
-	utc := at.UTC()
-	return &utc
 }
 
 // uniqueStrings returns values without repeats, in their first order.
@@ -659,21 +650,15 @@ func syncStateParams(accountID int64, state mailsync.SyncState) (sqlc.UpdateSync
 // syncStateFromRow converts a row to a sync state.
 func syncStateFromRow(row sqlc.LockSyncStateRow) mailsync.SyncState {
 	state := mailsync.SyncState{
-		AccountID:  row.ConnectedAccountID,
-		Status:     mailsync.Status(row.Status),
-		Generation: int(row.SyncGeneration),
-		Position:   row.Position,
+		AccountID:    row.ConnectedAccountID,
+		Status:       mailsync.Status(row.Status),
+		Generation:   int(row.SyncGeneration),
+		Position:     row.Position,
+		FailedAt:     row.FailedAt,
+		LastSyncedAt: row.LastSyncedAt,
 	}
 	if row.Failure != nil {
 		state.Failure = mailsync.Failure(*row.Failure)
-	}
-	if row.FailedAt != nil {
-		at := row.FailedAt.UTC()
-		state.FailedAt = &at
-	}
-	if row.LastSyncedAt != nil {
-		at := row.LastSyncedAt.UTC()
-		state.LastSyncedAt = &at
 	}
 	return state
 }

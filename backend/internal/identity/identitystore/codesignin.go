@@ -67,7 +67,7 @@ func (db *DB) CompleteSignIn(ctx context.Context, userID memberid.ID, hash [sha2
 		}
 
 		next, err := update(session.CodeSignInState{
-			Challenge: session.Challenge{TokenHash: hash, ExpiresAt: row.ExpiresAt.UTC(), Failures: int(row.Failures)},
+			Challenge: session.Challenge{TokenHash: hash, ExpiresAt: row.ExpiresAt, Failures: int(row.Failures)},
 			Factor:    factor, BackupCodes: codes, Deactivated: user.DeactivatedAt != nil,
 		})
 		if err != nil {

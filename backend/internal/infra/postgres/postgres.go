@@ -108,14 +108,15 @@ func Validate(url string) error {
 // answers, so a wrong address fails at startup instead of on the first
 // request. Its connections show as name in PostgreSQL's pg_stat_activity,
 // unless the address or PGAPPNAME names them already. Each connection
-// also refuses Go's zero time given for a timestamptz value. It returns
-// an error from [Validate] for an address it refuses.
+// also refuses Go's zero time given for a timestamptz value and returns
+// every [time.Time] it reads in UTC. It returns an error from [Validate]
+// for an address it refuses.
 func Open(ctx context.Context, settings Settings, name string) (*pgxpool.Pool, error) {
 	cfg, err := poolConfig(settings, name)
 	if err != nil {
 		return nil, err
 	}
-	return open(ctx, cfg, refuseZeroTime)
+	return open(ctx, cfg, prepareConn)
 }
 
 // OpenDBOS is [Open] for a pool DBOS runs on, of at most size
@@ -132,7 +133,7 @@ func OpenDBOS(ctx context.Context, settings Settings, name string, size int32) (
 	return open(ctx, cfg, prepareDBOSConn)
 }
 
-// prepareDBOSConn prepares conn as [refuseZeroTime] does, then gives it
+// prepareDBOSConn prepares conn as [prepareConn] does, then gives it
 // DBOS's idle_in_transaction_session_timeout when the server gives it
 // none.
 //
@@ -144,7 +145,7 @@ func OpenDBOS(ctx context.Context, settings Settings, name string, size int32) (
 // reads 0 as off, so an operator's own non-zero value wins and an
 // operator's 0 does not.
 func prepareDBOSConn(ctx context.Context, conn *pgx.Conn) error {
-	if err := refuseZeroTime(ctx, conn); err != nil {
+	if err := prepareConn(ctx, conn); err != nil {
 		return err
 	}
 

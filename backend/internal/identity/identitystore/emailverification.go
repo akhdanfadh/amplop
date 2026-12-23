@@ -114,8 +114,8 @@ func (db *DB) RedeemEmailVerification(ctx context.Context, hash [sha256.Size]byt
 			Link: emailverification.Link{
 				TokenHash: hash,
 				Email:     row.Email,
-				CreatedAt: row.CreatedAt.UTC(),
-				ExpiresAt: row.ExpiresAt.UTC(),
+				CreatedAt: row.CreatedAt,
+				ExpiresAt: row.ExpiresAt,
 			},
 			Email:    user.Email,
 			Verified: verified,

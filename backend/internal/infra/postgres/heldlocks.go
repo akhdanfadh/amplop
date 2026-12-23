@@ -79,7 +79,7 @@ func HoldLock(ctx context.Context, settings Settings, appName, key string) (*Hel
 // lockSession prepares conn's session and tries the lock on key. It
 // returns whether it got the lock, or conn's error.
 func lockSession(ctx context.Context, conn *pgx.Conn, key string) (bool, error) {
-	if err := refuseZeroTime(ctx, conn); err != nil {
+	if err := prepareConn(ctx, conn); err != nil {
 		return false, err
 	}
 

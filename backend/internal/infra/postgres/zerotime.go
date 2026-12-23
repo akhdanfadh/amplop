@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -12,15 +13,16 @@ import (
 // value.
 var errZeroTime = errors.New("zero time for timestamptz: set the time (only a column that may be empty takes a nil *time.Time)")
 
-// refuseZeroTime makes conn refuse a zero time given for a timestamptz
-// value, alone or inside an array or range, in every query mode, batch,
-// and copy. A set time, a nil pointer, NULL, and infinity pass. Reading
-// is unchanged.
+// prepareConn sets how conn writes and reads a timestamptz value. It
+// refuses a zero time given for one, alone or inside an array or range,
+// in every query mode, batch, and copy; a set time, a nil pointer, NULL,
+// and infinity pass. Every [time.Time] it reads comes back in UTC.
 //
-// DESIGN: Go's zero time is 1 January of year 1, which PostgreSQL stores
-// as a real time, so a statement that forgets its time would save year 1
-// unnoticed; NOT NULL does not catch it. It also runs on the pools DBOS
-// is given ([OpenDBOS]). The guard does not reach:
+// DESIGN: pgx holds one codec per type, so both are set where the type is
+// registered. Go's zero time is 1 January of year 1, which PostgreSQL
+// stores as a real time, so a statement that forgets its time would save
+// year 1 unnoticed; NOT NULL does not catch it. It also runs on the pools
+// DBOS is given ([OpenDBOS]). The guard does not reach:
 //   - The connection dbosutil's Client.Tx opens on its own to save a
 //     workflow: it runs no pool hook, so it also lacks the
 //     idle_in_transaction_session_timeout [OpenDBOS] sets.
@@ -33,16 +35,25 @@ var errZeroTime = errors.New("zero time for timestamptz: set the time (only a co
 //     value where the parameter types are unknown ([pgx.QueryExecModeExec],
 //     the simple protocol).
 //
+// NOTE: A timestamptz[] read into a []pgtype.Timestamptz comes back in the
+// process's zone: pgx's array type keeps the timestamptz codec it was built
+// with (pgx v5.13.0, from its source, not documented). Read one into a
+// []time.Time.
+//
 // [errors.Is] does not find [errZeroTime] through [pgx.Conn.CopyFrom]: the
 // copy is refused, but its error carries only the message.
-func refuseZeroTime(_ context.Context, conn *pgx.Conn) error {
+func prepareConn(_ context.Context, conn *pgx.Conn) error {
 	typeMap := conn.TypeMap()
 	timestamptz, ok := typeMap.TypeForOID(pgtype.TimestamptzOID)
 	if !ok {
 		return errors.New("pgx has no timestamptz type")
 	}
 
-	typeMap.RegisterType(&pgtype.Type{Name: timestamptz.Name, OID: timestamptz.OID, Codec: zeroTimeCodec{Codec: timestamptz.Codec}})
+	// Every time.Time a query returns is in UTC, whatever zone the process is
+	// in, so no store converts one and a test compares it with a UTC value as
+	// it is.
+	codec := zeroTimeCodec{Codec: &pgtype.TimestamptzCodec{ScanLocation: time.UTC}}
+	typeMap.RegisterType(&pgtype.Type{Name: timestamptz.Name, OID: timestamptz.OID, Codec: codec})
 
 	// NOTE: Where a query's parameter types are unknown (QueryExecModeExec
 	// and the simple protocol, e.g. set in the database URL for PgBouncer),

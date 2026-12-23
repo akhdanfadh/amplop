@@ -117,7 +117,7 @@ func readPasswordReset(ctx context.Context, queries *sqlc.Queries, hash [sha256.
 		return passwordreset.CompleteState{}, fmt.Errorf("read password reset link: %w", err)
 	}
 	return passwordreset.CompleteState{
-		Link:        passwordreset.Link{TokenHash: hash, Email: row.Email, CreatedAt: row.CreatedAt.UTC(), ExpiresAt: row.ExpiresAt.UTC()},
+		Link:        passwordreset.Link{TokenHash: hash, Email: row.Email, CreatedAt: row.CreatedAt, ExpiresAt: row.ExpiresAt},
 		User:        account.User{ID: memberid.From(row.UserID), Email: row.UserEmail, Role: account.Role(row.Role)},
 		Deactivated: row.Deactivated,
 	}, nil
@@ -138,9 +138,6 @@ func (db *DB) RecordPasswordResetRequest(ctx context.Context, client, email stri
 		times, err := queries.ListPasswordResetClientAttempts(ctx, sqlc.ListPasswordResetClientAttemptsParams{ClientPrefix: &client, Since: since})
 		if err != nil {
 			return fmt.Errorf("read password reset attempts: %w", err)
-		}
-		for i := range times {
-			times[i] = times[i].UTC()
 		}
 
 		createdAt, err := check(times)
@@ -189,9 +186,6 @@ func (db *DB) CreatePasswordResetLink(ctx context.Context, attemptID int64, user
 		linksSent, err := queries.ListPasswordResetUserAttempts(ctx, sqlc.ListPasswordResetUserAttemptsParams{UserID: &id, Since: &since})
 		if err != nil {
 			return fmt.Errorf("read password reset links sent: %w", err)
-		}
-		for i := range linksSent {
-			linksSent[i] = linksSent[i].UTC()
 		}
 
 		link, err := create(passwordreset.LinkState{Email: user.Email, Verified: verified, LinksSent: linksSent})

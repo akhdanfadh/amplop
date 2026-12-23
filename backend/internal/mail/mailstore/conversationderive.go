@@ -126,7 +126,7 @@ func derivedMessageFromRow(row sqlc.ListThreadMessagesRow) (conversation.Message
 	}
 	return conversation.Message{
 		ID:        row.ID,
-		Date:      row.InternalDate.UTC(),
+		Date:      row.InternalDate,
 		Subject:   row.Subject,
 		Preview:   row.Preview,
 		From:      from,

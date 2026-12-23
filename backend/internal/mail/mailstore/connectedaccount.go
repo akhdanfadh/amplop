@@ -312,20 +312,17 @@ func storedAccountFromRow(row sqlc.ListConnectedAccountsRow) connectedaccount.St
 // one.
 func connectedAccountFromRow(row sqlc.InsertConnectedAccountRow) connectedaccount.Account {
 	account := connectedaccount.Account{
-		ID:        row.ID,
-		UserID:    memberid.From(row.UserID),
-		Provider:  provider.Name(row.Provider),
-		Email:     row.Email,
-		Subject:   row.OauthSubject,
-		CreatedAt: row.CreatedAt.UTC(),
-		Color:     int(row.Color),
+		ID:                  row.ID,
+		UserID:              memberid.From(row.UserID),
+		Provider:            provider.Name(row.Provider),
+		Email:               row.Email,
+		Subject:             row.OauthSubject,
+		CreatedAt:           row.CreatedAt,
+		Color:               int(row.Color),
+		NeedsReconnectSince: row.NeedsReconnectSince,
 	}
 	if row.Name != nil {
 		account.Name = *row.Name
-	}
-	if row.NeedsReconnectSince != nil {
-		since := row.NeedsReconnectSince.UTC()
-		account.NeedsReconnectSince = &since
 	}
 	return account
 }
@@ -428,8 +425,8 @@ func (db *DB) DeleteConnectState(ctx context.Context, stateHash [sha256.Size]byt
 		UserID:       memberid.From(row.UserID),
 		SessionID:    row.SessionID,
 		CodeVerifier: sensitive.NewText(row.CodeVerifier),
-		CreatedAt:    row.CreatedAt.UTC(),
-		ExpiresAt:    row.ExpiresAt.UTC(),
+		CreatedAt:    row.CreatedAt,
+		ExpiresAt:    row.ExpiresAt,
 	}
 	if row.AccountID != nil {
 		state.AccountID = *row.AccountID

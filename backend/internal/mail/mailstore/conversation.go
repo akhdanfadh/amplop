@@ -356,7 +356,7 @@ func conversationFromRow(row sqlc.ReadConversationRowsRow) (conversation.Convers
 	return conversation.Conversation{
 		ID:           row.ID,
 		AccountID:    row.ConnectedAccountID,
-		LatestDate:   row.LatestDate.UTC(),
+		LatestDate:   row.LatestDate,
 		Subject:      row.Subject,
 		Preview:      row.Preview,
 		LatestFrom:   latestFrom,
@@ -392,7 +392,7 @@ func conversationMessageFromRow(row sqlc.ListConversationMessagesRow) (conversat
 	}
 	return conversation.Message{
 		ID:        row.ID,
-		Date:      row.InternalDate.UTC(),
+		Date:      row.InternalDate,
 		Subject:   row.Subject,
 		Preview:   row.Preview,
 		From:      lists[0],
