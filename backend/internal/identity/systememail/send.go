@@ -103,24 +103,25 @@ func (s *Service) Send(ctx context.Context, outgoing Outgoing) (int64, error) {
 		Subject:     outgoing.Subject,
 		Body:        outgoing.Body,
 	}
-	err = s.sender.Send(ctx, saved.Server, password, message)
+	// The reply can quote the message, in any encoding or cut anywhere, so
+	// no part of a private one's leaves here, in the log or in the error.
+	err = withheld(s.sender.Send(ctx, saved.Server, password, message), outgoing.Private)
 	if failed, ok := errors.AsType[*SendError](err); ok {
 		attrs := []any{"purpose", outgoing.Purpose, "reason", failed.Reason,
 			"host", saved.Host, "port", saved.Port, "security", saved.Security, "username", saved.Username}
 		if failed.Unconfirmed {
 			attrs = append(attrs, "unconfirmed", true)
 		}
-		// The reply can quote the message, in any encoding or cut anywhere, so
-		// no part of a private one is safe to keep.
-		if !outgoing.Private {
-			// The sender hides the credentials and the recipient's address in
-			// the reply, which can still name the username, and can be long,
-			// so only its start is kept.
-			attrs = append(attrs, "err", truncate(failed.Err.Error(), maxLoggedReply))
+		if failed.Code != "" {
+			attrs = append(attrs, "code", failed.Code)
 		}
+		// The sender hides the credentials and the recipient's address in a
+		// reply that is kept, which can still name the username, and can be
+		// long, so only its start is kept.
+		attrs = append(attrs, "err", truncate(failed.Err.Error(), maxLoggedReply))
 		s.logger.WarnContext(ctx, "system email send failed", attrs...)
 	}
-	return saved.Revision, withheld(err, outgoing.Private)
+	return saved.Revision, err
 }
 
 // withheld returns err with a [SendError]'s Err replaced when private is
@@ -141,7 +142,8 @@ func withheld(err error, private bool) error {
 	case errors.Is(failed.Err, context.DeadlineExceeded):
 		copied.Err = context.DeadlineExceeded
 	// The reply can quote the message, and a caller that logs or returns
-	// the error would carry it on, so only the step and flags leave Send.
+	// the error would carry it on, so only the step, the code and the flags
+	// leave Send.
 	default:
 		copied.Err = errReplyWithheld
 	}

@@ -39,12 +39,12 @@ func TestCheckSettings(t *testing.T) {
 }
 
 // A private message's [SendError] leaves [Service.Send] without the
-// server's reply, keeping its step and flags, while a caller's cancellation
-// keeps only its context error, and any other message's error and any other
-// error are returned as they are.
+// server's reply, keeping its step, code and flags, while a caller's
+// cancellation keeps only its context error, and any other message's error
+// and any other error are returned as they are.
 func TestWithheld(t *testing.T) {
 	reply := errors.New("550 <kate@example.org> unknown: https://example.com/reset?token=secret")
-	refused := &SendError{Reason: ReasonRecipient, Err: reply, Unconfirmed: true, Permanent: true}
+	refused := &SendError{Reason: ReasonRecipient, Code: "550 5.1.1", Err: reply, Unconfirmed: true, Permanent: true}
 	canceled := &SendError{Reason: ReasonConnect, Err: fmt.Errorf("dial: %w", context.Canceled), Unconfirmed: true}
 	timedOut := &SendError{Reason: ReasonTimeout, Err: fmt.Errorf("waiting: %w", context.DeadlineExceeded), Unconfirmed: true}
 	other := errors.New("unsafe input")
@@ -53,9 +53,9 @@ func TestWithheld(t *testing.T) {
 
 	var failed *SendError
 	require.ErrorAs(t, got, &failed)
-	assert.Equal(t, &SendError{Reason: ReasonRecipient, Err: errReplyWithheld, Unconfirmed: true, Permanent: true}, failed)
+	assert.Equal(t, &SendError{Reason: ReasonRecipient, Code: "550 5.1.1", Err: errReplyWithheld, Unconfirmed: true, Permanent: true}, failed)
 	assert.NotContains(t, got.Error(), "token")
-	assert.Same(t, reply, refused.Err, "the logged error is not changed")
+	assert.Same(t, reply, refused.Err, "the sender's error is not changed")
 	assert.Same(t, refused, withheld(refused, false))
 	require.ErrorAs(t, withheld(canceled, true), &failed)
 	assert.Equal(t, &SendError{Reason: ReasonConnect, Err: context.Canceled, Unconfirmed: true}, failed)

@@ -59,9 +59,10 @@ func signIn(client *gosmtp.Client, username string, password sensitive.Text) ([]
 // later step is handled by [redaction], which keeps the rest of that reply.
 func signInError(err error) error {
 	// go-smtp documents a server's error from Auth as an *SMTPError. A new
-	// one with the same code keeps Permanent's decision in failed.
+	// one with the same codes keeps what failed reads: Permanent's decision
+	// and Code.
 	if smtpErr, ok := errors.AsType[*gosmtp.SMTPError](err); ok {
-		return &gosmtp.SMTPError{Code: smtpErr.Code, Message: enhancedCode(smtpErr.EnhancedCode)}
+		return &gosmtp.SMTPError{Code: smtpErr.Code, EnhancedCode: smtpErr.EnhancedCode, Message: enhancedCode(smtpErr.EnhancedCode)}
 	}
 	for _, known := range []error{
 		errCleartext, errNoSignIn, errTooLong, sasl.ErrUnexpectedServerChallenge,

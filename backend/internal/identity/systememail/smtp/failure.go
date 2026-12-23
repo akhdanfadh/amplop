@@ -4,20 +4,26 @@ import (
 	"errors"
 	"io"
 	"net"
+	"strconv"
+	"strings"
 
 	gosmtp "github.com/emersion/go-smtp"
 
 	"amplop/internal/identity/systememail"
 )
 
-// failed returns err as a [*systememail.SendError] with reason, permanent
-// when err holds a 5xx reply.
+// failed returns err as a [*systememail.SendError] with reason, the numbers of
+// a refusal err holds, and permanent when that is a 5xx reply.
 func failed(reason systememail.Reason, err error) *systememail.SendError {
 	// Checked here, where every SendError is made, so no step and no
 	// rewrap, e.g. a timeout's, loses it. go-smtp documents a 4xx or 5xx
 	// reply as an *SMTPError.
 	smtpErr, ok := errors.AsType[*gosmtp.SMTPError](err)
-	return &systememail.SendError{Reason: reason, Err: err, Permanent: ok && smtpErr.Code >= 500}
+	code := ""
+	if ok {
+		code = strings.TrimSpace(strconv.Itoa(smtpErr.Code) + " " + enhancedCode(smtpErr.EnhancedCode))
+	}
+	return &systememail.SendError{Reason: reason, Code: code, Err: err, Permanent: ok && smtpErr.Code >= 500}
 }
 
 // refused returns err as a [*systememail.SendError] with reason, or with

@@ -326,7 +326,8 @@ func TestSendUnconfirmed(t *testing.T) {
 }
 
 // A 5xx refusal is permanent, whatever the step; a 4xx refusal or a dropped
-// connection is not. None of them is unconfirmed.
+// connection is not. A refusal's numbers are its code, and a dropped
+// connection has none. None of them is unconfirmed.
 func TestSendPermanent(t *testing.T) {
 	// upTo answers everything before command, then answers it with answer.
 	upTo := func(command string, answer func(*textproto.Conn)) func(*textproto.Conn) {
@@ -352,27 +353,29 @@ func TestSendPermanent(t *testing.T) {
 		security  systememail.Security
 		script    func(*textproto.Conn)
 		reason    systememail.Reason
+		code      string
 		permanent bool
 	}{
-		{"greeting refused", systememail.SecurityNone, refuse("554 No SMTP service here"), systememail.ReasonConnect, true},
+		{"greeting refused", systememail.SecurityNone, refuse("554 No SMTP service here"), systememail.ReasonConnect, "554", true},
 		{"STARTTLS refused", systememail.SecuritySTARTTLS, func(conn *textproto.Conn) {
 			smtptest.Reply(conn, "220 localhost")
 			smtptest.Expect(conn, "EHLO")
 			smtptest.Reply(conn, "250-localhost", "250 STARTTLS")
 			smtptest.Expect(conn, "STARTTLS")
 			smtptest.Reply(conn, "554 TLS not available")
-		}, systememail.ReasonTLS, true},
-		{"sender refused", systememail.SecurityNone, upTo("MAIL", refuse("553 Sender not allowed")), systememail.ReasonSender, true},
-		{"recipient refused", systememail.SecurityNone, upTo("RCPT", refuse("550 No such user")), systememail.ReasonRecipient, true},
-		{"recipient refused for now", systememail.SecurityNone, upTo("RCPT", refuse("450 Greylisted, try again later")), systememail.ReasonRecipient, false},
-		{"closed at the recipient", systememail.SecurityNone, upTo("RCPT", func(*textproto.Conn) {}), systememail.ReasonConnect, false},
+		}, systememail.ReasonTLS, "554", true},
+		{"sender refused", systememail.SecurityNone, upTo("MAIL", refuse("553 Sender not allowed")), systememail.ReasonSender, "553", true},
+		{"recipient refused", systememail.SecurityNone, upTo("RCPT", refuse("550 No such user")), systememail.ReasonRecipient, "550", true},
+		{"recipient refused with an enhanced code", systememail.SecurityNone, upTo("RCPT", refuse("550 5.1.1 No such user")), systememail.ReasonRecipient, "550 5.1.1", true},
+		{"recipient refused for now", systememail.SecurityNone, upTo("RCPT", refuse("450 Greylisted, try again later")), systememail.ReasonRecipient, "450", false},
+		{"closed at the recipient", systememail.SecurityNone, upTo("RCPT", func(*textproto.Conn) {}), systememail.ReasonConnect, "", false},
 		{"message refused", systememail.SecurityNone, upTo("DATA", func(conn *textproto.Conn) {
 			smtptest.Reply(conn, "354 Go ahead")
 			if _, err := conn.ReadDotBytes(); err != nil {
 				return
 			}
 			smtptest.Reply(conn, "554 Rejected")
-		}), systememail.ReasonSender, true},
+		}), systememail.ReasonSender, "554", true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			server := smtptest.Scripted(t, c.script)
@@ -383,6 +386,7 @@ func TestSendPermanent(t *testing.T) {
 			var failed *systememail.SendError
 			require.ErrorAs(t, err, &failed)
 			assert.Equal(t, c.reason, failed.Reason)
+			assert.Equal(t, c.code, failed.Code)
 			assert.Equal(t, c.permanent, failed.Permanent)
 			assert.False(t, failed.Unconfirmed)
 		})

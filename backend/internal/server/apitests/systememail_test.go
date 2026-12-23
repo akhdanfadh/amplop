@@ -430,7 +430,7 @@ func TestSystemEmailTestMessageFailed(t *testing.T) {
 	assert.Nil(t, settings.TestedAt)
 	warning := sendWarning(t, deployment)
 	assert.Contains(t, warning, fmt.Sprintf(`purpose="test message" reason=recipient host=127.0.0.1 port=%d security=none username="" `+
-		`err="SMTP error 550: <[recipient]> unknown, xxx`, server.Port))
+		`code="550 5.1.1" err="SMTP error 550: <[recipient]> unknown, xxx`, server.Port))
 	assert.Contains(t, warning, "request_id=")
 	assert.NotContains(t, warning, long, "a long reply is cut")
 }
@@ -452,8 +452,8 @@ func TestSystemEmailSendPrivate(t *testing.T) {
 
 	require.Equal(t, http.StatusBadGateway, status, "body: %s", body)
 	warning := sendWarning(t, deployment)
-	assert.Contains(t, warning, fmt.Sprintf(`purpose="email verification" reason=recipient host=127.0.0.1 port=%d security=none username="" `, server.Port))
-	assert.NotContains(t, warning, "err=")
+	assert.Contains(t, warning, fmt.Sprintf(`purpose="email verification" reason=recipient host=127.0.0.1 port=%d security=none username="" `+
+		`code="550 5.1.1" err="the server's reply to a private message is withheld" request_id=`, server.Port))
 	assert.NotContains(t, deployment.Logs(), "No such user")
 }
 
@@ -485,7 +485,7 @@ func TestSystemEmailTestMessageUnconfirmed(t *testing.T) {
 
 	require.Equal(t, http.StatusOK, status, "body: %s", body)
 	assert.JSONEq(t, `{"data":{"status":"failed","reason":"connect"}}`, string(body))
-	assert.Contains(t, sendWarning(t, deployment), fmt.Sprintf(`reason=connect host=127.0.0.1 port=%d security=none username="" unconfirmed=true `, server.Port))
+	assert.Contains(t, sendWarning(t, deployment), fmt.Sprintf(`reason=connect host=127.0.0.1 port=%d security=none username="" unconfirmed=true err=`, server.Port))
 }
 
 // A saved password that no longer decrypts, under a key no longer listed or
