@@ -3,7 +3,6 @@ package identitystore
 import (
 	"errors"
 	"log/slog"
-	"sync"
 	"testing"
 	"time"
 
@@ -27,57 +26,39 @@ func totpAttemptUser(t *testing.T, conn *pgx.Conn, email string) int64 {
 	return id
 }
 
-func TestTOTPAttemptsParallel(t *testing.T) {
-	const requests = 16
-	for _, c := range []struct {
-		name            string
-		seeded, allowed int
-	}{
-		{"short window", 0, 5},
-		{"daily window", 18, 2},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			db, conn := setupStorage(t)
-			userID := totpAttemptUser(t, conn, "alice@example.com")
-			pool, err := postgres.Open(t.Context(), databaseSettings(conn.Config().ConnString()), "amplop test")
-			require.NoError(t, err)
-			t.Cleanup(pool.Close)
-			other := New(pool, nil)
-			now := time.Date(2026, time.October, 29, 12, 0, 0, 0, time.UTC)
-			_, err = conn.Exec(t.Context(), "INSERT INTO totp_attempts (user_id, created_at) SELECT $1, $2 FROM generate_series(1, $3)", userID, now.Add(-time.Hour), c.seeded)
-			require.NoError(t, err)
-			clock := func() time.Time { return now }
-			logger := slog.New(slog.DiscardHandler)
-			limiters := []*totp.Throttle{totp.NewThrottle(db, clock, logger), totp.NewThrottle(other, clock, logger)}
-			start := make(chan struct{})
-			results := make(chan error, requests)
-			var group sync.WaitGroup
-			for i := range requests {
-				group.Go(func() {
-					<-start
-					_, err := limiters[i%len(limiters)].Begin(t.Context(), userID)
-					results <- err
-				})
-			}
-			close(start)
-			waitFor(t, &group, "a code attempt did not finish")
-			close(results)
-			var allowed, blocked int
-			for err := range results {
-				if errors.Is(err, totp.ErrThrottled) {
-					blocked++
-					continue
-				}
-				require.NoError(t, err)
-				allowed++
-			}
-			assert.Equal(t, c.allowed, allowed)
-			assert.Equal(t, requests-c.allowed, blocked)
-			var count int
-			require.NoError(t, conn.QueryRow(t.Context(), "SELECT count(*) FROM totp_attempts WHERE user_id = $1", userID).Scan(&count))
-			assert.Equal(t, c.seeded+c.allowed, count, "blocked reservations must roll back")
-		})
+// Code attempts reserved at once count one after the other, so together
+// they cannot pass a limit that each one alone still fits.
+func TestReserveTOTPAttemptParallel(t *testing.T) {
+	// Given a member with no attempt, and a reservation held once it counted
+	// none.
+	f := newMemberAccounts(t)
+	full := errors.New("limit reached")
+	reserve := func(check func(earlier []totp.Attempt) error) error {
+		attempt := totp.Attempt{UserID: f.member, CreatedAt: fixtureTime}
+		_, err := f.db.ReserveTOTPAttempt(t.Context(), attempt, fixtureTime.Add(-time.Hour), check)
+		return err
 	}
+	finish := postgrestest.HoldInCallback(t, f.conn, func(pause func() error) error {
+		return reserve(func([]totp.Attempt) error { return pause() })
+	})
+
+	// When a second runs beside it, under a limit of one, and the first
+	// commits.
+	second := postgrestest.Blocked(t, f.db.pool, func() error {
+		return reserve(func(earlier []totp.Attempt) error {
+			if len(earlier) >= 1 {
+				return full
+			}
+			return nil
+		})
+	}, "the second reservation did not wait for the first")
+	require.NoError(t, finish())
+
+	// Then it counts the first and is refused.
+	require.ErrorIs(t, postgrestest.Receive(t, second, "the second reservation did not end"), full)
+	var saved int
+	require.NoError(t, f.conn.QueryRow(t.Context(), "SELECT count(*) FROM totp_attempts WHERE user_id = $1", f.member).Scan(&saved))
+	assert.Equal(t, 1, saved)
 }
 
 func TestTOTPAttemptsSuccessExpiry(t *testing.T) {
