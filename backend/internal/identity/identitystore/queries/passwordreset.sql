@@ -24,10 +24,8 @@ DELETE FROM password_reset_links WHERE token_hash IN (
 
 -- name: ReadPasswordChangedNotice :one
 -- The notice reads the address when it runs, which can be long after the
--- reset. FOR SHARE waits for a deactivation that holds the row, so the
--- flag is read after it, before mail goes out.
-SELECT email, (deactivated_at IS NULL)::boolean AS active FROM users WHERE id = @id
-FOR SHARE;
+-- reset.
+SELECT email, (deactivated_at IS NULL)::boolean AS active FROM users WHERE id = @id;
 
 -- name: LockPasswordResetClient :exec
 -- Serializes one client's requests, so the client limit counts every one.

@@ -14,14 +14,12 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"amplop/internal/identity/members"
 	"amplop/internal/identity/passwordreset"
 	"amplop/internal/identity/systememail"
 	"amplop/internal/identity/util/passwordhash"
 	"amplop/internal/infra/postgres"
 	"amplop/internal/infra/postgres/postgrestest"
 	"amplop/internal/util/memberid"
-	"amplop/internal/util/microtime"
 	"amplop/internal/util/randomsecret"
 )
 
@@ -214,32 +212,6 @@ func TestPasswordResetCompleteNoticeRollsBack(t *testing.T) {
 	require.ErrorIs(t, failedErr, failed)
 	assert.Equal(t, before, memberSnapshot(t, f.conn, f.member))
 	assert.Empty(t, changedNotices(t, f.conn))
-}
-
-// A notice that waits for a deactivation holding the user's lock reads the
-// user as deactivated, so it is not sent to an account just closed.
-func TestPasswordChangedNoticeWaitsForDeactivation(t *testing.T) {
-	f := newDeactivatedAccounts(t, false)
-
-	// Given a deactivation that holds the member's lock.
-	finish := postgrestest.HoldInCallback(t, f.db.pool, func(pause func() error) error {
-		_, err := f.db.UpdateMember(t.Context(), memberid.From(f.admin), memberid.From(f.member), func(members.State) (members.Change, error) {
-			return members.Change{Action: members.ActionDeactivate, At: microtime.Now()}, pause()
-		})
-		return err
-	})
-
-	// When the notice reads the member, and the deactivation commits.
-	var state passwordreset.NoticeState
-	read := postgrestest.Blocked(t, f.db.pool, func() (err error) {
-		state, err = f.db.ReadPasswordChangedNotice(t.Context(), memberid.From(f.member))
-		return err
-	}, "the notice did not wait for the deactivation")
-	require.NoError(t, finish())
-
-	// Then it reads the member as deactivated.
-	require.NoError(t, <-read)
-	assert.False(t, state.Active)
 }
 
 // resetPasswordHash returns the member's saved password hash.

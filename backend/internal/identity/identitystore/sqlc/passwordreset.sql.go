@@ -225,7 +225,6 @@ func (q *Queries) MarkPasswordResetAttemptLink(ctx context.Context, arg MarkPass
 
 const readPasswordChangedNotice = `-- name: ReadPasswordChangedNotice :one
 SELECT email, (deactivated_at IS NULL)::boolean AS active FROM users WHERE id = $1
-FOR SHARE
 `
 
 type ReadPasswordChangedNoticeRow struct {
@@ -234,8 +233,7 @@ type ReadPasswordChangedNoticeRow struct {
 }
 
 // The notice reads the address when it runs, which can be long after the
-// reset. FOR SHARE waits for a deactivation that holds the row, so the
-// flag is read after it, before mail goes out.
+// reset.
 func (q *Queries) ReadPasswordChangedNotice(ctx context.Context, id int64) (ReadPasswordChangedNoticeRow, error) {
 	row := q.db.QueryRow(ctx, readPasswordChangedNotice, id)
 	var i ReadPasswordChangedNoticeRow
