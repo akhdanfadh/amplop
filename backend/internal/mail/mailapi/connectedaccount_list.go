@@ -89,20 +89,13 @@ func registerConnectedAccountList(api *httpapi.API, handler connectedAccountHand
 func (h connectedAccountHandler) handleListConnectedAccounts(ctx context.Context, _ *struct{}) (*httpapi.Output[connectedAccounts], error) {
 	memberID := httpapi.CallerFrom(ctx).MemberID
 
-	// 1. List the member's accounts, which says whose sync states may be
-	// read.
+	// The accounts and their sync states are two reads, composed here
+	// since mailsync depends on connectedaccount.
 	accounts, err := h.accounts.List(ctx, memberID)
 	if err != nil {
 		return nil, err
 	}
-
-	// 2. Read their sync states. mailsync depends on connectedaccount, so
-	// the two reads are composed here.
-	ids := make([]int64, len(accounts))
-	for i, account := range accounts {
-		ids[i] = account.ID
-	}
-	reports, err := h.syncs.Reports(ctx, ids)
+	reports, err := h.syncs.Reports(ctx, memberID)
 	if err != nil {
 		return nil, err
 	}
@@ -111,7 +104,7 @@ func (h connectedAccountHandler) handleListConnectedAccounts(ctx context.Context
 		return nil, err
 	}
 
-	// 3. Pair them; an account disconnected between the reads has no sync
+	// Pair them; an account disconnected between the reads has no sync
 	// state left, and is left out.
 	byAccount := make(map[int64]mailsync.Report, len(reports))
 	for _, report := range reports {

@@ -75,8 +75,8 @@ FOR NO KEY UPDATE;
 UPDATE sync_states SET sync_requested_at = @sync_requested_at
 WHERE connected_account_id = @connected_account_id;
 
--- name: ListSyncReports :many
--- The accounts' sync states as the member sees them. A running full sync's
+-- name: ReadSyncReport :one
+-- An account's sync state as the member sees it. A running full sync's
 -- progress counts the messages stamped with its generation, through the
 -- account's message index: an index on the generation would cost every
 -- re-fetch its in-place (HOT) update.
@@ -86,8 +86,19 @@ SELECT s.connected_account_id, s.status, s.failure, s.failed_at, s.last_synced_a
         WHERE m.connected_account_id = s.connected_account_id AND m.sync_generation = s.sync_generation
     ) ELSE 0 END::bigint AS messages_so_far
 FROM sync_states s
-WHERE s.connected_account_id = ANY(@connected_account_ids::bigint[])
-ORDER BY s.connected_account_id;
+WHERE s.connected_account_id = @connected_account_id;
+
+-- name: ListMemberSyncReports :many
+-- The sync states of a member's accounts, in ReadSyncReport's columns: its
+-- rows convert to that query's, so the two cannot differ in a column.
+SELECT s.connected_account_id, s.status, s.failure, s.failed_at, s.last_synced_at, s.sync_requested_at,
+    CASE WHEN s.status = 'running' THEN (
+        SELECT count(*) FROM messages m
+        WHERE m.connected_account_id = s.connected_account_id AND m.sync_generation = s.sync_generation
+    ) ELSE 0 END::bigint AS messages_so_far
+FROM sync_states s
+JOIN connected_accounts a ON a.id = s.connected_account_id
+WHERE a.user_id = @user_id;
 
 -- name: UpsertMailbox :batchexec
 -- A mailbox the account already has keeps its row and ID, and so its

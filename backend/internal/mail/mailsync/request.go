@@ -67,11 +67,10 @@ type scheduleRuns interface {
 	SyncScheduleSucceeded(ctx context.Context, within time.Duration) (bool, error)
 }
 
-// Reports returns the reports of those of accountIDs that have a sync
-// state, in account ID order. The caller checks that the accounts are the
-// member's.
-func (s *Service) Reports(ctx context.Context, accountIDs []int64) ([]Report, error) {
-	return s.storage.Reports(ctx, accountIDs)
+// Reports returns the reports of memberID's accounts that have a sync
+// state.
+func (s *Service) Reports(ctx context.Context, memberID memberid.ID) ([]Report, error) {
+	return s.storage.MemberReports(ctx, memberID)
 }
 
 // Stopped reports whether syncing has stopped on this amplop: no run of the

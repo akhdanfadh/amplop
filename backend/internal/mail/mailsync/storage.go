@@ -42,9 +42,12 @@ type Storage interface {
 	// without the sync state's lock. It changes nothing when the account
 	// has no such message.
 	MarkBodyFailed(ctx context.Context, accountID int64, messageID uuid.UUID, at time.Time) error
-	// Reports returns the reports of those of accountIDs that have a sync
-	// state, in account ID order.
-	Reports(ctx context.Context, accountIDs []int64) ([]Report, error)
+	// Report returns account accountID's report, or [ErrNotFound] when it
+	// has no sync state.
+	Report(ctx context.Context, accountID int64) (Report, error)
+	// MemberReports returns the reports of memberID's accounts that have a
+	// sync state.
+	MemberReports(ctx context.Context, memberID memberid.ID) ([]Report, error)
 	// RequestSync, in one transaction: 1. locks userID's account
 	// accountID's sync state; 2. calls request with what it finds; 3.
 	// records the time request returns as [Report.RequestedAt]; and 4.

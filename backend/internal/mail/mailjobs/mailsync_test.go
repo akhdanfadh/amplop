@@ -65,6 +65,19 @@ func TestGmailSchedulesDeleted(t *testing.T) {
 	}
 }
 
+// The recheck after a poll says when the account is gone, rather than that
+// nobody asked for mail meanwhile.
+func TestSyncRecheckNotFound(t *testing.T) {
+	// Given a database without the account.
+	s, _ := newServices(t, postgrestest.Migrated(t), noGmailClient(), &scriptedIndex{})
+
+	// When its poll is rechecked.
+	_, err := s.syncs.Recheck(t.Context(), 1, nil)
+
+	// Then the account is not found.
+	require.ErrorIs(t, err, mailsync.ErrNotFound)
+}
+
 // A full sync polls after every pollEveryPages pages of its copy, counted
 // in pages so a resumed run polls where the first did.
 func TestSyncPollAfterPage(t *testing.T) {
