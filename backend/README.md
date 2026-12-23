@@ -1718,14 +1718,11 @@ where a rule deserves a pure-function test of its own.
    `internal/util/emailaddress`, which holds what counts as an email
    address.
 
-Two tests sit outside them, both in `internal/identity`.
-`TestNewBuildsEveryFeature` checks that `identity.New` sets every service,
-since a field missing from a struct literal compiles and `identityjobs`
-reads a nil service as a job to leave out. Mail has none: its `Register`s
-take each service they use as an argument
-([`mail`'s README](internal/mail/README.md)).
-`TestNewGivesJobsBackgroundSendTimeout` checks that the services that
-send only from jobs got the jobs' sender.
+`TestNewBuildsEveryFeature` in `internal/identity` sits outside them: it
+checks that `identity.New` sets every service, since a field missing from
+a struct literal compiles and `identityjobs` reads a nil service as a job
+to leave out. Mail has none: its `Register`s take each service they use as
+an argument ([`mail`'s README](internal/mail/README.md)).
 
 In the Go tests, a stand-in plays only what is outside the build under
 test, e.g. Gmail (the [Google emulator](#google-emulator)), a mail server
@@ -2047,18 +2044,15 @@ every feature of the area, for `server` to mount.
   prompts, confirmation and summary, on a `Console` of standard types.
 - `identity` and `mail` (`internal/identity`, `internal/mail`), each
   area's own package, build the area: `New` builds every feature's
-  `Service` once, whatever the role (system email's twice, below), and
-  keeps them unexported: `mail.New` in the two functions that call
-  `mailapi.Register` and `mailjobs.Register` with each service they use
-  as an argument, `identity.New` in `identityapi.Services` and
-  `identityjobs.Services`.
+  `Service` once, whatever the role, and keeps them unexported:
+  `mail.New` in the two functions that call `mailapi.Register` and
+  `mailjobs.Register` with each service they use as an argument,
+  `identity.New` in `identityapi.Services` and `identityjobs.Services`.
   It takes the database pool, the job client, the connectors and the few
   settings the area reads, and does no I/O, so `amplop export-openapi`
   builds the area with no database behind it.
   [`mail`'s README](internal/mail/README.md) says how the mail area is
   built and why.
-  `identity.New` builds a second system email service for jobs, whose
-  email gets a longer timeout than a request's.
   `MountAPI` mounts the area's operations on the API, through the
   area's `Register`, and `MountJobs` its jobs on the worker.
   `mail.New` builds every feature whatever the settings: without a

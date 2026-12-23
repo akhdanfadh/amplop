@@ -21,13 +21,17 @@ import (
 )
 
 const (
-	// exchangeTimeout bounds one whole send, from dialing to the server
-	// accepting the message. It stays below the 10-second request timeout, so
-	// a slow server reports a timeout instead of ending the request.
-	exchangeTimeout = 8 * time.Second
-	// callerMargin is left of a caller's own deadline to record a timeout result
-	// instead of failing with its own deadline.
-	callerMargin = time.Second
+	// sendTimeout bounds one whole send, from dialing to the server accepting
+	// the message, when its caller has no earlier deadline, e.g. a job. A slow
+	// server gets time to answer the message, which makes a send cut short
+	// there, and so possibly sent twice, rarer: RFC 5321 section 4.5.3.2.6
+	// gives a server up to 10 minutes for that answer.
+	sendTimeout = 5 * time.Minute
+	// callerMargin is left of a caller's own deadline, as a request has, to
+	// record a timeout result instead of failing with its own deadline. It
+	// is 2 seconds so that the result can still be saved, while a request's
+	// send, with 10 seconds in all, keeps 8.
+	callerMargin = 2 * time.Second
 	// quitTimeout bounds the goodbye after the server has accepted the message.
 	quitTimeout = time.Second
 )
@@ -62,15 +66,7 @@ type Sender struct {
 // system's trusted certificates and the saved host name, over TLS 1.2 or
 // newer.
 func NewSender(host string, now func() time.Time) *Sender {
-	return &Sender{timeout: exchangeTimeout, hello: helloName(host), now: now}
-}
-
-// WithTimeout returns a copy of s whose sends end after timeout, from
-// dialing to the server's last reply, instead of exchangeTimeout.
-func (s *Sender) WithTimeout(timeout time.Duration) *Sender {
-	copied := *s
-	copied.timeout = timeout
-	return &copied
+	return &Sender{timeout: sendTimeout, hello: helloName(host), now: now}
 }
 
 // helloName returns host as an EHLO argument: a domain unchanged, an IP

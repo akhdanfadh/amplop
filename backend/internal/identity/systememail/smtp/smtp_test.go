@@ -585,8 +585,11 @@ func TestSendReplyLimit(t *testing.T) {
 		}
 	})
 
-	// The production time limit, so only the size limit can end the send.
-	err := (&Sender{timeout: exchangeTimeout, hello: testHello, now: microtime.Now}).Send(t.Context(), server, sensitive.NewText(testPassword), testMessage())
+	// A request's time: longer than testTimeout, for the reason above, and
+	// short enough that a lost size limit fails before it fills the memory.
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	err := NewSender(testHello, microtime.Now).Send(ctx, server, sensitive.NewText(testPassword), testMessage())
 
 	assert.Equal(t, systememail.ReasonConnect, failure(t, err))
 	require.ErrorIs(t, err, errTooLong)
@@ -624,32 +627,48 @@ func TestSendQuitUnanswered(t *testing.T) {
 	assert.Less(t, time.Since(start), 3*time.Second)
 }
 
-// [Sender.WithTimeout] sets the limit of a copy, leaving the original's alone.
-func TestSenderWithTimeout(t *testing.T) {
-	port := silentServer(t)
-	server := systememail.Server{Host: "127.0.0.1", Port: port, Security: systememail.SecurityNone}
-	original := NewSender("amplop.example.com", microtime.Now)
-	start := microtime.Now()
+// A send ends sendTimeout after it starts, as from a job, and before the
+// deadline of a caller that has one, as in a request, which then still has
+// time to record the result.
+func TestSendTimeLimit(t *testing.T) {
+	for _, c := range []struct {
+		name     string
+		deadline time.Duration // zero: the caller set none
+		want     time.Duration
+	}{
+		// sendTimeout says why so long.
+		{"a caller without a deadline, as a job, gets 5 minutes", 0, 5 * time.Minute},
+		{"a caller with an hour gets 5 minutes", time.Hour, 5 * time.Minute},
+		// callerMargin says why 2 seconds less.
+		{"a caller with 10 seconds, as a request, gets 8", 10 * time.Second, 8 * time.Second},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			// The clock of a synctest bubble is fake, so nothing waits.
+			synctest.Test(t, func(t *testing.T) {
+				// Given a mail server that never answers.
+				sender := NewSender(testHello, microtime.Now)
+				sender.dial = func(ctx context.Context, _, _ string) (net.Conn, error) {
+					<-ctx.Done()
+					return nil, ctx.Err()
+				}
+				ctx := t.Context()
+				if c.deadline != 0 {
+					var cancel context.CancelFunc
+					ctx, cancel = context.WithTimeout(ctx, c.deadline)
+					defer cancel()
+				}
+				start := microtime.Now()
 
-	err := original.WithTimeout(100*time.Millisecond).Send(t.Context(), server, sensitive.NewText(testPassword), testMessage())
+				// When a message is sent to it.
+				err := sender.Send(ctx, systememail.Server{Host: "127.0.0.1", Port: 25, Security: systememail.SecurityNone}, sensitive.NewText(testPassword), testMessage())
 
-	assert.Equal(t, systememail.ReasonTimeout, failure(t, err))
-	assert.Less(t, time.Since(start), 2*time.Second)
-	assert.Equal(t, exchangeTimeout, original.timeout)
-}
-
-// A caller with less time left than the exchange limit still gets a timeout,
-// before its own deadline.
-func TestSendCallerDeadline(t *testing.T) {
-	port := silentServer(t)
-	ctx, cancel := context.WithTimeout(t.Context(), 1500*time.Millisecond)
-	defer cancel()
-	server := systememail.Server{Host: "127.0.0.1", Port: port, Security: systememail.SecurityNone}
-
-	err := (&Sender{timeout: exchangeTimeout, hello: testHello, now: microtime.Now}).Send(ctx, server, sensitive.NewText(testPassword), testMessage())
-
-	assert.Equal(t, systememail.ReasonTimeout, failure(t, err))
-	assert.NoError(t, ctx.Err(), "the caller still has time to record the result")
+				// Then the send ends as a timeout, with the caller's time left.
+				assert.Equal(t, systememail.ReasonTimeout, failure(t, err))
+				assert.Equal(t, c.want, time.Since(start))
+				assert.NoError(t, ctx.Err())
+			})
+		})
+	}
 }
 
 // pipeConn is an end of a [net.Pipe] that reports its own close as

@@ -42,12 +42,6 @@ import (
 	"amplop/internal/util/sensitive"
 )
 
-// backgroundSendTimeout bounds one email a job sends. No request waits for
-// it, so a slow server gets time to answer the message, which makes a send
-// cut short there, and so possibly sent twice, rarer: RFC 5321 section
-// 4.5.3.2.6 gives a server up to 10 minutes for that answer.
-const backgroundSendTimeout = 5 * time.Minute
-
 // Area is the identity area, built: every feature's services, ready to be
 // mounted.
 type Area struct {
@@ -60,9 +54,8 @@ type Area struct {
 // New builds the identity area on the database behind pool, saving its
 // jobs through client. keys seals and opens stored secrets, publicURL
 // starts the links it emails, setupToken guards first-administrator setup
-// (empty leaves setup unconfigured), and sender sends its email: as given
-// inside a request, with backgroundSendTimeout from a job. Its services
-// count expiries by now and log to logger.
+// (empty leaves setup unconfigured), and sender sends its email. Its
+// services count expiries by now and log to logger.
 func New(pool *pgxpool.Pool, client *dbosutil.Client, keys *encryption.Keyring, publicURL *url.URL, setupToken sensitive.Text, sender *smtp.Sender, now func() time.Time, logger *slog.Logger) *Area {
 	db := newStore(pool, client)
 
@@ -72,15 +65,13 @@ func New(pool *pgxpool.Pool, client *dbosutil.Client, keys *encryption.Keyring, 
 	sessions := session.New(db, account.New(db), verifier, now, logger)
 	twoFactor := totp.New(db, sessions, verifier, keys, now)
 	systemMail := systememail.New(db, keys, sender, now, logger)
-	jobSystemMail := systememail.New(db, keys, sender.WithTimeout(backgroundSendTimeout), now, logger)
 	setups := setup.New(db, sessions, setupToken, now)
 	// One service per feature serves both the API and the jobs. Email
-	// verification and registration send inside a request, with the request's
-	// mail timeout, and their jobs only clean up. Password reset sends only
-	// from its jobs, so it takes the jobs' sender.
+	// verification and registration send inside a request, and their jobs only
+	// clean up. Password reset sends only from its jobs.
 	verification := emailverification.New(db, systemMail, publicURL, now)
 	registrations := registration.New(db, systemMail, publicURL, now, logger)
-	passwordResets := passwordreset.New(db, jobSystemMail, publicURL, now)
+	passwordResets := passwordreset.New(db, systemMail, publicURL, now)
 
 	return &Area{
 		api: identityapi.Services{
@@ -100,7 +91,7 @@ func New(pool *pgxpool.Pool, client *dbosutil.Client, keys *encryption.Keyring, 
 			Session:           sessions,
 			TOTP:              twoFactor,
 			PasswordReset:     passwordResets,
-			RecoveryNotices:   recovery.New(db, jobSystemMail, publicURL),
+			RecoveryNotices:   recovery.New(db, systemMail, publicURL),
 		},
 		setup:  setups,
 		logger: logger,
