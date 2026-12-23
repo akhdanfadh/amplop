@@ -44,6 +44,32 @@ async function open(
 }
 
 /**
+ * openFromList renders the app at the Inbox, wide, or width wide, over
+ * rows, one account's, opens the one at index from its row by keyboard,
+ * and returns the app's router.
+ */
+async function openFromList(rows: ConversationRow[], index: number, width = 1440) {
+  await page.viewport(width, 900);
+  api = mailApi(rows, [listedAccount(1, "ana@example.com")]);
+  const router = await appRouter("/mail/inbox", api.server);
+  await render(<RouterProvider router={router} />);
+  const row = list().getByRole("row", { name: new RegExp(`${rows[index].subject},`) });
+  await expect.element(row).toBeVisible();
+  row.element().focus();
+  await userEvent.keyboard("{Enter}");
+  await expect.element(toolbar()).toBeVisible();
+  return router;
+}
+
+/**
+ * pressArchive presses the toolbar's Archive by keyboard.
+ */
+async function pressArchive(): Promise<void> {
+  toolbar().getByRole("button", { name: "Archive" }).element().focus();
+  await userEvent.keyboard("{Enter}");
+}
+
+/**
  * trashReads returns how many reads of Trash's list api has received.
  */
 function trashReads(): number {
@@ -131,7 +157,7 @@ const ctrlZ = { key: "z", code: "KeyZ", ctrlKey: true };
 describe("the reading pane's actions", () => {
   it("archives from the Inbox: back to the list, the next row focused, Undo in the bar puts it back", async () => {
     const rows = [conversation(3), conversation(2), conversation(1)];
-    const router = await open(rows, 1);
+    const router = await openFromList(rows, 1);
 
     await userEvent.click(toolbar().getByRole("button", { name: "Archive" }));
 
@@ -431,12 +457,43 @@ describe("the reading pane's actions", () => {
 
   it("focuses the next row on a phone too, not the place's heading", async () => {
     const rows = [conversation(3), conversation(2), conversation(1)];
-    const router = await open(rows, 1, "inbox", undefined, 390);
+    const router = await openFromList(rows, 1, 390);
 
     await userEvent.click(toolbar().getByRole("button", { name: "Archive" }));
 
     await expect.poll(() => router.state.location.pathname).toBe("/mail/inbox");
     await expect.element(list().getByRole("row", { name: /Subject 1/ })).toHaveFocus();
+  });
+
+  it("focuses the row before when the list's last one was archived", async () => {
+    // Given
+    const rows = [conversation(3), conversation(2), conversation(1)];
+    await openFromList(rows, 2);
+
+    // When
+    await pressArchive();
+
+    // Then
+    await expect.element(list().getByRole("row", { name: /Subject 1/ })).not.toBeInTheDocument();
+    await expect.element(list().getByRole("row", { name: /Subject 2/ })).toHaveFocus();
+  });
+
+  it("shows the row it focuses when the list was scrolled away from it", async () => {
+    // Given
+    const rows = Array.from({ length: 40 }, (_, i) => conversation(40 - i));
+    await openFromList(rows, 1);
+    const box = list().element();
+    // Not by End, which would move the list's own focused row too.
+    box.scrollTop = box.scrollHeight;
+    const next = list().getByRole("row", { name: /Subject 38,/ });
+    await expect.element(next).not.toBeInTheDocument();
+
+    // When
+    await pressArchive();
+
+    // Then
+    await expect.element(next).toHaveFocus();
+    await expect.element(next).toBeInViewport({ ratio: 1 });
   });
 
   it("focuses the conversation marked unread, still in its list", async () => {

@@ -258,6 +258,45 @@ describe("Connected accounts", () => {
     expect(page.getByRole("textbox").elements()).toHaveLength(0);
   });
 
+  it.each([
+    ["Save", "Work mail"],
+    ["Cancel", "Work"],
+  ])("gives focus back to the pencil after %s in the name's form", async (button, name) => {
+    // Given
+    const { server } = api([home, work]);
+    server.on("PATCH", "/api/v0/connected-accounts/{id}", () =>
+      data({ account: { ...work, name: "Work mail" } }),
+    );
+    await open(server);
+    const pencil = page.getByRole("button", { name: "Rename ana@work.example" });
+    pencil.element().focus();
+    await userEvent.keyboard("{Enter}");
+    await userEvent.fill(page.getByRole("textbox", { name: /^Name/ }), "Work mail");
+
+    // When
+    page.getByRole("button", { name: button }).element().focus();
+    await userEvent.keyboard("{Enter}");
+
+    // Then
+    await expect.element(page.getByRole("listitem").getByText(name, { exact: true })).toBeVisible();
+    await expect.element(pencil).toHaveFocus();
+  });
+
+  it("gives focus back to Disconnect when the question is cancelled", async () => {
+    // Given
+    const { server } = api([work, home]);
+    await open(server);
+    inRow("ana@home.example", "Disconnect").element().focus();
+    await userEvent.keyboard("{Enter}");
+
+    // When
+    await pressInDialog("Cancel");
+
+    // Then
+    await expect.element(page.getByRole("alertdialog")).not.toBeInTheDocument();
+    await expect.element(inRow("ana@home.example", "Disconnect")).toHaveFocus();
+  });
+
   it("disconnects after asking, then moves focus to the next account", async () => {
     const state = api([work, home]);
     await open(state.server);
