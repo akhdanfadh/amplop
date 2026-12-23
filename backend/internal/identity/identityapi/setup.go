@@ -27,16 +27,16 @@ type setupHandler struct {
 
 func registerSetup(api *httpapi.API, service *setup.Service, now func() time.Time) {
 	handler := setupHandler{service: service, now: now}
-	registerSetupStatus(api, handler)
-	registerFirstAdmin(api, handler)
+	registerGetSetupStatus(api, handler)
+	registerCreateFirstAdmin(api, handler)
 }
 
 type setupStatus struct {
 	Status setup.Status `json:"status" enum:"unconfigured,open,done"`
 }
 
-// registerSetupStatus adds the public setup-state operation.
-func registerSetupStatus(api *httpapi.API, handler setupHandler) {
+// registerGetSetupStatus adds the public setup-state operation.
+func registerGetSetupStatus(api *httpapi.API, handler setupHandler) {
 	huma.Register(api.Public(), huma.Operation{
 		OperationID: "getSetupStatus",
 		Method:      http.MethodGet,
@@ -93,8 +93,8 @@ type firstAdmin struct {
 	Email string `json:"email"`
 }
 
-// registerFirstAdmin adds the first-administrator operation.
-func registerFirstAdmin(api *httpapi.API, handler setupHandler) {
+// registerCreateFirstAdmin adds the first-administrator operation.
+func registerCreateFirstAdmin(api *httpapi.API, handler setupHandler) {
 	huma.Register(api.Public(), huma.Operation{
 		OperationID:   "createFirstAdmin",
 		Method:        http.MethodPost,
@@ -103,7 +103,7 @@ func registerFirstAdmin(api *httpapi.API, handler setupHandler) {
 		Tags:          []string{tagSetup},
 		Description:   "Creates the first administrator with the setup token and signs them in with a session that lasts " + duration.Words(session.EnrollmentSessionLifetime) + " and can only set up two-factor authentication. Works once, and only while a setup token is configured.",
 		DefaultStatus: http.StatusCreated,
-		Responses:     firstAdminResponses(api),
+		Responses:     createFirstAdminResponses(api),
 	}, handler.handleCreateFirstAdmin)
 }
 
@@ -116,7 +116,7 @@ func (h setupHandler) handleCreateFirstAdmin(ctx context.Context, in *setupInput
 		Device:   in.device,
 	})
 	if err != nil {
-		return nil, firstAdminProblem(err)
+		return nil, createFirstAdminProblem(err)
 	}
 	maxAge := int(signedIn.ExpiresAt.Sub(h.now()) / time.Second)
 	return &firstAdminOutput{
@@ -125,20 +125,20 @@ func (h setupHandler) handleCreateFirstAdmin(ctx context.Context, in *setupInput
 	}, nil
 }
 
-// firstAdminResponses documents the operation's expected failures.
-func firstAdminResponses(api *httpapi.API) map[string]*huma.Response {
+// createFirstAdminResponses documents the operation's expected failures.
+func createFirstAdminResponses(api *httpapi.API) map[string]*huma.Response {
 	responses := api.ProblemResponses(http.StatusForbidden, http.StatusConflict, http.StatusTooManyRequests)
 
 	conflict := responses[strconv.Itoa(http.StatusConflict)]
 	conflict.Description = "Setup is complete or no setup token is configured."
 	conflict.Content[httpapi.ProblemContentType].Examples = map[string]*huma.Example{
-		"setupDone":         {Value: firstAdminProblem(setup.ErrDone)},
-		"setupUnconfigured": {Value: firstAdminProblem(setup.ErrUnconfigured)},
+		"setupDone":         {Value: createFirstAdminProblem(setup.ErrDone)},
+		"setupUnconfigured": {Value: createFirstAdminProblem(setup.ErrUnconfigured)},
 	}
 
 	forbidden := responses[strconv.Itoa(http.StatusForbidden)]
 	forbidden.Description = "The setup token is invalid."
-	forbidden.Content[httpapi.ProblemContentType].Example = firstAdminProblem(setup.ErrTokenInvalid)
+	forbidden.Content[httpapi.ProblemContentType].Example = createFirstAdminProblem(setup.ErrTokenInvalid)
 
 	throttled := responses[strconv.Itoa(http.StatusTooManyRequests)]
 	throttled.Description = "Too many recent failed attempts from this address."
@@ -147,7 +147,7 @@ func firstAdminResponses(api *httpapi.API) map[string]*huma.Response {
 	return responses
 }
 
-func firstAdminProblem(err error) error {
+func createFirstAdminProblem(err error) error {
 	switch {
 	case errors.Is(err, setup.ErrDone):
 		return httpapi.NewProblem(http.StatusConflict, setupDoneType, "Setup complete", "An administrator has already been created.")

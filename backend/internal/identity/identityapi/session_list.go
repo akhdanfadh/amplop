@@ -31,7 +31,7 @@ type listedSessions struct {
 	Sessions []listedSession `json:"sessions" nullable:"false" doc:"Live sessions, newest sign-in first."`
 }
 
-func registerSessionList(api *httpapi.API, handler sessionHandler) {
+func registerListSessions(api *httpapi.API, handler sessionHandler) {
 	huma.Register(api.Member(), huma.Operation{
 		OperationID: "listSessions",
 		Method:      http.MethodGet,
@@ -77,7 +77,7 @@ type sessionEndInput struct {
 	ID uuid.UUID `path:"id" format:"uuid" doc:"Session ID from the session list."`
 }
 
-func registerSessionEnd(api *httpapi.API, handler sessionHandler) {
+func registerDeleteSession(api *httpapi.API, handler sessionHandler) {
 	huma.Register(api.Member(), huma.Operation{
 		OperationID: "deleteSession",
 		Method:      http.MethodDelete,
@@ -85,34 +85,34 @@ func registerSessionEnd(api *httpapi.API, handler sessionHandler) {
 		Summary:     "End Session",
 		Tags:        []string{tagSessions},
 		Description: "Ends another session of the signed-in account. To end the current session, sign out instead.",
-		Responses:   sessionEndResponses(api),
+		Responses:   deleteSessionResponses(api),
 	}, handler.handleDeleteSession)
 }
 
 func (h sessionHandler) handleDeleteSession(ctx context.Context, in *sessionEndInput) (*httpapi.Output[endedSessions], error) {
 	current := currentFrom(ctx)
 	if err := h.service.End(ctx, current, in.ID); err != nil {
-		return nil, sessionEndProblem(err)
+		return nil, deleteSessionProblem(err)
 	}
 	return httpapi.Data(endedSessions{Ended: 1}), nil
 }
 
-func sessionEndResponses(api *httpapi.API) map[string]*huma.Response {
+func deleteSessionResponses(api *httpapi.API) map[string]*huma.Response {
 	responses := api.ProblemResponses(http.StatusNotFound, http.StatusConflict)
 
 	notFound := responses[strconv.Itoa(http.StatusNotFound)]
 	notFound.Description = "The session has ended, expired, or is not one of this account's."
-	notFound.Content[httpapi.ProblemContentType].Example = sessionEndProblem(session.ErrNotFound)
+	notFound.Content[httpapi.ProblemContentType].Example = deleteSessionProblem(session.ErrNotFound)
 
 	conflict := responses[strconv.Itoa(http.StatusConflict)]
 	conflict.Description = "The session is the one making this request. Sign out instead."
-	conflict.Content[httpapi.ProblemContentType].Example = sessionEndProblem(session.ErrCurrentSession)
+	conflict.Content[httpapi.ProblemContentType].Example = deleteSessionProblem(session.ErrCurrentSession)
 
 	return responses
 }
 
-// sessionEndProblem maps the errors of ending one session.
-func sessionEndProblem(err error) error {
+// deleteSessionProblem maps the errors of ending one session.
+func deleteSessionProblem(err error) error {
 	switch {
 	case errors.Is(err, session.ErrNotFound):
 		return httpapi.NewProblem(http.StatusNotFound, sessionNotFoundType, "Session not found", "The session has already ended or does not exist.")
@@ -123,7 +123,7 @@ func sessionEndProblem(err error) error {
 	}
 }
 
-func registerOtherSessionsEnd(api *httpapi.API, handler sessionHandler) {
+func registerDeleteOtherSessions(api *httpapi.API, handler sessionHandler) {
 	huma.Register(api.Member(), huma.Operation{
 		OperationID: "deleteOtherSessions",
 		Method:      http.MethodDelete,

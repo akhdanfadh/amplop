@@ -16,7 +16,7 @@ type totpStatus struct {
 	BackupCodesWaiting bool       `json:"backupCodesWaiting" doc:"Whether new backup codes wait for Finish: during enrollment after the code check, or while replacing codes."`
 }
 
-func registerTOTPStatus(api *httpapi.API, handler totpHandler) {
+func registerGetTOTPStatus(api *httpapi.API, handler totpHandler) {
 	huma.Register(api.Enrollment(), huma.Operation{
 		OperationID: "getTOTPStatus",
 		Method:      http.MethodGet,

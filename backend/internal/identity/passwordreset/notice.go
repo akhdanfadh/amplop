@@ -33,7 +33,8 @@ type NoticeState struct {
 // that retrying cannot fix returns its outcome, e.g.
 // [OutcomeNotConfigured]. It returns storage's error, or an error wrapping
 // errNoticeNotSent for a send worth retrying, such as an unconfirmed one,
-// after which the user may get the notice twice.
+// after which the user may get the notice twice. The notice job's step calls
+// it, once per try.
 func (s *Service) SendNotice(ctx context.Context, userID memberid.ID, changedAt time.Time) (Outcome, error) {
 	// The job may run long after the reset, so it reads the address now.
 	state, err := s.storage.ReadPasswordChangedNotice(ctx, userID)

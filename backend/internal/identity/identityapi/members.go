@@ -29,9 +29,9 @@ type membersHandler struct {
 func registerMembers(api *httpapi.API, service *members.Service) {
 	handler := membersHandler{service: service}
 
-	registerMemberList(api, handler)
-	registerMemberDeactivation(api, handler)
-	registerMemberReactivation(api, handler)
+	registerListMembers(api, handler)
+	registerDeactivateMember(api, handler)
+	registerReactivateMember(api, handler)
 }
 
 // member is an account as the member list shows it, administrators included.
@@ -127,7 +127,7 @@ type listedMembers struct {
 	Members []member `json:"members" nullable:"false" doc:"Every account, oldest first."`
 }
 
-func registerMemberList(api *httpapi.API, handler membersHandler) {
+func registerListMembers(api *httpapi.API, handler membersHandler) {
 	huma.Register(api.Admin(), huma.Operation{
 		OperationID: "listMembers",
 		Method:      http.MethodGet,
@@ -150,7 +150,7 @@ func (h membersHandler) handleListMembers(ctx context.Context, _ *struct{}) (*ht
 	return httpapi.Data(listed), nil
 }
 
-func registerMemberDeactivation(api *httpapi.API, handler membersHandler) {
+func registerDeactivateMember(api *httpapi.API, handler membersHandler) {
 	huma.Register(api.Admin(), huma.Operation{
 		OperationID: "deactivateMember",
 		Method:      http.MethodPost,
@@ -176,7 +176,7 @@ func (h membersHandler) handleDeactivateMember(ctx context.Context, in *memberCh
 	return httpapi.Data(changedMember{Member: memberOf(changed)}), nil
 }
 
-func registerMemberReactivation(api *httpapi.API, handler membersHandler) {
+func registerReactivateMember(api *httpapi.API, handler membersHandler) {
 	huma.Register(api.Admin(), huma.Operation{
 		OperationID: "reactivateMember",
 		Method:      http.MethodPost,

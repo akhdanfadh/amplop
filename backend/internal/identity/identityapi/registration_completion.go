@@ -31,7 +31,7 @@ type registeredMember struct {
 	Email string `json:"email" doc:"The email the link was sent to, for signing in."`
 }
 
-func registerRegistrationComplete(api *httpapi.API, handler registrationHandler) {
+func registerRedeemRegistrationLink(api *httpapi.API, handler registrationHandler) {
 	huma.Register(api.Public(), huma.Operation{
 		OperationID: "redeemRegistrationLink",
 		Method:      http.MethodPost,
@@ -41,7 +41,7 @@ func registerRegistrationComplete(api *httpapi.API, handler registrationHandler)
 		Description: "Creates a member whose email, the one the link was sent to, is verified, when the email given is that one. " +
 			"A link works until it expires or registration closes. Needs no session and signs no one in.",
 		DefaultStatus: http.StatusCreated,
-		Responses:     registrationCompleteResponses(api),
+		Responses:     redeemRegistrationLinkResponses(api),
 	}, handler.handleRedeemRegistrationLink)
 }
 
@@ -52,35 +52,35 @@ func (h registrationHandler) handleRedeemRegistrationLink(ctx context.Context, i
 		Password: in.Body.Password.Text,
 	})
 	if err != nil {
-		return nil, registrationCompleteProblem(err)
+		return nil, redeemRegistrationLinkProblem(err)
 	}
 	return httpapi.Data(registeredMember{ID: user.ID.Int64(), Email: user.Email}), nil
 }
 
-func registrationCompleteResponses(api *httpapi.API) map[string]*huma.Response {
+func redeemRegistrationLinkResponses(api *httpapi.API) map[string]*huma.Response {
 	responses := api.ProblemResponses(http.StatusNotFound, http.StatusConflict, http.StatusUnprocessableEntity)
 
 	notFound := responses[strconv.Itoa(http.StatusNotFound)]
 	notFound.Description = "The link is unknown or expired."
-	notFound.Content[httpapi.ProblemContentType].Example = registrationCompleteProblem(registration.ErrLinkInvalid)
+	notFound.Content[httpapi.ProblemContentType].Example = redeemRegistrationLinkProblem(registration.ErrLinkInvalid)
 
 	conflict := responses[strconv.Itoa(http.StatusConflict)]
 	conflict.Description = "Registration is closed, or the email already has an account."
 	conflict.Content[httpapi.ProblemContentType].Examples = map[string]*huma.Example{
-		"closed":        {Value: registrationCompleteProblem(registration.ErrClosed)},
-		"accountExists": {Value: registrationCompleteProblem(registration.ErrAccountExists)},
+		"closed":        {Value: redeemRegistrationLinkProblem(registration.ErrClosed)},
+		"accountExists": {Value: redeemRegistrationLinkProblem(registration.ErrAccountExists)},
 	}
 
 	invalid := responses[strconv.Itoa(http.StatusUnprocessableEntity)]
 	invalid.Description = "The request inputs are invalid, or the link was sent to a different email."
 	invalid.Content[httpapi.ProblemContentType].Examples = map[string]*huma.Example{
-		"password":      {Value: registrationCompleteProblem(account.ErrPasswordInvalid)},
-		"emailMismatch": {Value: registrationCompleteProblem(registration.ErrEmailMismatch)},
+		"password":      {Value: redeemRegistrationLinkProblem(account.ErrPasswordInvalid)},
+		"emailMismatch": {Value: redeemRegistrationLinkProblem(registration.ErrEmailMismatch)},
 	}
 	return responses
 }
 
-func registrationCompleteProblem(err error) error {
+func redeemRegistrationLinkProblem(err error) error {
 	switch {
 	// The contract's limits refuse such a password first; this maps the
 	// service's own check.

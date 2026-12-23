@@ -31,7 +31,7 @@ func (registrationSettings) TransformSchema(_ huma.Registry, s *huma.Schema) *hu
 	return s
 }
 
-func registerRegistrationSettings(api *httpapi.API, handler registrationHandler) {
+func registerGetRegistrationSettings(api *httpapi.API, handler registrationHandler) {
 	huma.Register(api.Admin(), huma.Operation{
 		OperationID: "getRegistrationSettings",
 		Method:      http.MethodGet,
@@ -67,7 +67,7 @@ type newRegistrationSettings struct {
 	Open bool `json:"open" doc:"True opens registration to anyone who can reach this amplop; false closes it."`
 }
 
-func registerRegistrationSave(api *httpapi.API, handler registrationHandler) {
+func registerSaveRegistrationSettings(api *httpapi.API, handler registrationHandler) {
 	huma.Register(api.Admin(), huma.Operation{
 		OperationID: "saveRegistrationSettings",
 		Method:      http.MethodPut,
@@ -75,11 +75,11 @@ func registerRegistrationSave(api *httpapi.API, handler registrationHandler) {
 		Summary:     "Save Registration Settings",
 		Tags:        []string{tagRegistration},
 		Description: "Opens or closes registration. Opening needs system email settings that passed a test; closing always succeeds. A save that changes the state is recorded in the audit log.",
-		Responses:   registrationSaveResponses(api),
-	}, handler.handleSaveRegistration)
+		Responses:   saveRegistrationSettingsResponses(api),
+	}, handler.handleSaveRegistrationSettings)
 }
 
-func (h registrationHandler) handleSaveRegistration(ctx context.Context, in *struct{ Body newRegistrationSettings }) (*httpapi.Output[registrationSettings], error) {
+func (h registrationHandler) handleSaveRegistrationSettings(ctx context.Context, in *struct{ Body newRegistrationSettings }) (*httpapi.Output[registrationSettings], error) {
 	save := h.service.Close
 	if in.Body.Open {
 		save = h.service.Open
@@ -87,21 +87,21 @@ func (h registrationHandler) handleSaveRegistration(ctx context.Context, in *str
 	// The actor is the checked session's account, never a request value.
 	saved, err := save(ctx, currentFrom(ctx).Identity.User.ID)
 	if err != nil {
-		return nil, registrationSaveProblem(err)
+		return nil, saveRegistrationSettingsProblem(err)
 	}
 	return httpapi.Data(registrationSettingsOf(saved)), nil
 }
 
-func registrationSaveResponses(api *httpapi.API) map[string]*huma.Response {
+func saveRegistrationSettingsResponses(api *httpapi.API) map[string]*huma.Response {
 	responses := api.ProblemResponses(http.StatusConflict)
 
 	conflict := responses[strconv.Itoa(http.StatusConflict)]
 	conflict.Description = "The system email settings in use have not passed a test."
-	conflict.Content[httpapi.ProblemContentType].Example = registrationSaveProblem(registration.ErrSystemEmailNotTested)
+	conflict.Content[httpapi.ProblemContentType].Example = saveRegistrationSettingsProblem(registration.ErrSystemEmailNotTested)
 	return responses
 }
 
-func registrationSaveProblem(err error) error {
+func saveRegistrationSettingsProblem(err error) error {
 	if errors.Is(err, registration.ErrSystemEmailNotTested) {
 		return httpapi.NewProblem(http.StatusConflict, systemEmailNotTestedType, "System email not tested",
 			"Save the system email settings and send a test message that passes before opening registration.")

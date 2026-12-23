@@ -35,13 +35,13 @@ func registerSession(api *httpapi.API, service *session.Service, now func() time
 	})
 
 	handler := sessionHandler{service: service, now: now}
-	registerSignIn(api, handler)
-	registerCodeSignIn(api, handler)
-	registerCurrentSession(api, handler)
-	registerSignOut(api, handler)
-	registerSessionList(api, handler)
-	registerSessionEnd(api, handler)
-	registerOtherSessionsEnd(api, handler)
+	registerCreateSession(api, handler)
+	registerCreateSessionWithCode(api, handler)
+	registerGetCurrentSession(api, handler)
+	registerDeleteCurrentSession(api, handler)
+	registerListSessions(api, handler)
+	registerDeleteSession(api, handler)
+	registerDeleteOtherSessions(api, handler)
 }
 
 // accountDeactivatedProblem returns both sign-in steps' answer for a

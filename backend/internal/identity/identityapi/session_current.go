@@ -19,8 +19,8 @@ type currentSession struct {
 	EmailVerified bool         `json:"emailVerified" doc:"Whether the account proved control of its email address with a verification link."`
 }
 
-// registerCurrentSession adds the signed-in account operation.
-func registerCurrentSession(api *httpapi.API, handler sessionHandler) {
+// registerGetCurrentSession adds the signed-in account operation.
+func registerGetCurrentSession(api *httpapi.API, handler sessionHandler) {
 	huma.Register(api.Enrollment(), huma.Operation{
 		OperationID: "getCurrentSession",
 		Method:      http.MethodGet,
@@ -45,8 +45,8 @@ type signOutOutput struct {
 	SetCookie http.Cookie `header:"Set-Cookie"`
 }
 
-// registerSignOut adds browser session deletion.
-func registerSignOut(api *httpapi.API, handler sessionHandler) {
+// registerDeleteCurrentSession adds browser session deletion.
+func registerDeleteCurrentSession(api *httpapi.API, handler sessionHandler) {
 	huma.Register(api.Enrollment(), huma.Operation{
 		OperationID:   "deleteCurrentSession",
 		Method:        http.MethodDelete,

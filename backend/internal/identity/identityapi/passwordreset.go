@@ -30,8 +30,8 @@ type passwordResetHandler struct {
 func registerPasswordReset(api *httpapi.API, service *passwordreset.Service) {
 	handler := passwordResetHandler{service: service}
 
-	registerPasswordResetRequest(api, handler)
-	registerPasswordResetComplete(api, handler)
+	registerRequestPasswordResetLink(api, handler)
+	registerRedeemPasswordResetLink(api, handler)
 }
 
 const passwordResetThrottledType = httpapi.ProblemPrefix + "password-reset-throttled"
@@ -63,7 +63,7 @@ type passwordResetRequestResult struct {
 	Status passwordResetRequestStatus `json:"status" enum:"requested" doc:"The same for every accepted request, so it does not tell whether the email has an account."`
 }
 
-func registerPasswordResetRequest(api *httpapi.API, handler passwordResetHandler) {
+func registerRequestPasswordResetLink(api *httpapi.API, handler passwordResetHandler) {
 	huma.Register(api.Public(), huma.Operation{
 		OperationID: "requestPasswordResetLink",
 		Method:      http.MethodPost,
@@ -78,33 +78,33 @@ func registerPasswordResetRequest(api *httpapi.API, handler passwordResetHandler
 			passwordreset.MaxDailyLinks, duration.Words(passwordreset.DailyWindow),
 			passwordreset.MaxClientRequests, duration.Words(passwordreset.ClientWindow)),
 		DefaultStatus: http.StatusAccepted,
-		Responses:     passwordResetRequestResponses(api),
+		Responses:     requestPasswordResetLinkResponses(api),
 	}, handler.handleRequestPasswordResetLink)
 }
 
 func (h passwordResetHandler) handleRequestPasswordResetLink(ctx context.Context, in *passwordResetRequestInput) (*httpapi.Output[passwordResetRequestResult], error) {
 	if err := h.service.Request(ctx, in.Body.Email, in.addr); err != nil {
-		return nil, passwordResetRequestProblem(err)
+		return nil, requestPasswordResetLinkProblem(err)
 	}
 	return httpapi.Data(passwordResetRequestResult{Status: passwordResetRequested}), nil
 }
 
-func passwordResetRequestResponses(api *httpapi.API) map[string]*huma.Response {
+func requestPasswordResetLinkResponses(api *httpapi.API) map[string]*huma.Response {
 	responses := api.ProblemResponses(http.StatusUnprocessableEntity, http.StatusTooManyRequests)
 
 	invalid := responses[strconv.Itoa(http.StatusUnprocessableEntity)]
 	invalid.Description = "The email is not valid."
 	invalid.Content[httpapi.ProblemContentType].Examples = map[string]*huma.Example{
-		"invalidEmail": {Value: passwordResetRequestProblem(emailaddress.ErrInvalid)},
+		"invalidEmail": {Value: requestPasswordResetLinkProblem(emailaddress.ErrInvalid)},
 	}
 
 	throttled := responses[strconv.Itoa(http.StatusTooManyRequests)]
 	throttled.Description = "This client asked for too many reset links recently."
-	throttled.Content[httpapi.ProblemContentType].Example = passwordResetRequestProblem(passwordreset.ErrThrottled)
+	throttled.Content[httpapi.ProblemContentType].Example = requestPasswordResetLinkProblem(passwordreset.ErrThrottled)
 	return responses
 }
 
-func passwordResetRequestProblem(err error) error {
+func requestPasswordResetLinkProblem(err error) error {
 	switch {
 	case errors.Is(err, emailaddress.ErrInvalid):
 		return httpapi.InvalidEmail("body.email")
@@ -127,7 +127,7 @@ type passwordResetResult struct {
 	Email string `json:"email" doc:"The account's email, for signing in with the new password."`
 }
 
-func registerPasswordResetComplete(api *httpapi.API, handler passwordResetHandler) {
+func registerRedeemPasswordResetLink(api *httpapi.API, handler passwordResetHandler) {
 	huma.Register(api.Public(), huma.Operation{
 		OperationID: "redeemPasswordResetLink",
 		Method:      http.MethodPost,
@@ -138,7 +138,7 @@ func registerPasswordResetComplete(api *httpapi.API, handler passwordResetHandle
 			"signs that account out everywhere and uses up all of its reset links. " +
 			"Two-factor authentication stays on; a setup still in progress, and backup codes not saved yet, are removed. " +
 			"Needs no session and signs no one in; the account's owner is emailed that the password changed.",
-		Responses: passwordResetCompleteResponses(api),
+		Responses: redeemPasswordResetLinkResponses(api),
 	}, handler.handleRedeemPasswordResetLink)
 }
 
@@ -149,28 +149,28 @@ func (h passwordResetHandler) handleRedeemPasswordResetLink(ctx context.Context,
 		Password: in.Body.Password.Text,
 	})
 	if err != nil {
-		return nil, passwordResetCompleteProblem(err)
+		return nil, redeemPasswordResetLinkProblem(err)
 	}
 	return httpapi.Data(passwordResetResult{Email: user.Email}), nil
 }
 
-func passwordResetCompleteResponses(api *httpapi.API) map[string]*huma.Response {
+func redeemPasswordResetLinkResponses(api *httpapi.API) map[string]*huma.Response {
 	responses := api.ProblemResponses(http.StatusNotFound, http.StatusUnprocessableEntity)
 
 	notFound := responses[strconv.Itoa(http.StatusNotFound)]
 	notFound.Description = "The link is unknown, used, or expired, or its account is deactivated or no longer has the email it was sent to."
-	notFound.Content[httpapi.ProblemContentType].Example = passwordResetCompleteProblem(passwordreset.ErrLinkInvalid)
+	notFound.Content[httpapi.ProblemContentType].Example = redeemPasswordResetLinkProblem(passwordreset.ErrLinkInvalid)
 
 	invalid := responses[strconv.Itoa(http.StatusUnprocessableEntity)]
 	invalid.Description = "The request inputs are invalid, or the link was sent to a different email."
 	invalid.Content[httpapi.ProblemContentType].Examples = map[string]*huma.Example{
-		"password":      {Value: passwordResetCompleteProblem(account.ErrPasswordInvalid)},
-		"emailMismatch": {Value: passwordResetCompleteProblem(passwordreset.ErrEmailMismatch)},
+		"password":      {Value: redeemPasswordResetLinkProblem(account.ErrPasswordInvalid)},
+		"emailMismatch": {Value: redeemPasswordResetLinkProblem(passwordreset.ErrEmailMismatch)},
 	}
 	return responses
 }
 
-func passwordResetCompleteProblem(err error) error {
+func redeemPasswordResetLinkProblem(err error) error {
 	switch {
 	// The contract's limits refuse such a password first; this maps the
 	// service's own check.

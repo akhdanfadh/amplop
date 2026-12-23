@@ -61,7 +61,9 @@ type Outgoing struct {
 // the tested time when the password cannot be decrypted, a [*SendError]
 // when the server or network fails, without the server's reply when
 // outgoing is private, and the [Sender]'s other errors unchanged. Every
-// error after the settings are read comes with their revision.
+// error after the settings are read comes with their revision. The features
+// that email a link or a notice call it, each with a text of its own, and so
+// does [Service.SendTestMessage].
 func (s *Service) Send(ctx context.Context, outgoing Outgoing) (int64, error) {
 	// 1. Refuse an invalid recipient before reading the settings.
 	to, err := emailaddress.Parse(outgoing.To)
