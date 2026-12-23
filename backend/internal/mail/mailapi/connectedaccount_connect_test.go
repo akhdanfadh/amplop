@@ -6,6 +6,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"amplop/internal/infra/httpapi"
 	"amplop/internal/mail/connectedaccount"
 )
 
@@ -28,7 +29,9 @@ func TestCallbackOutcome(t *testing.T) {
 
 // The contract lists every outcome the landing route reads.
 func TestConnectOutcomeSchema(t *testing.T) {
-	doc, err := newAPI().OpenAPI()
+	api := httpapi.New(discard, nil, httpapi.Options{})
+	Register(api, nil, nil, nil, nil, nil, nil, nil, discard)
+	doc, err := api.OpenAPI()
 	require.NoError(t, err)
 
 	assert.Contains(t, string(doc), `"ConnectOutcome"`)

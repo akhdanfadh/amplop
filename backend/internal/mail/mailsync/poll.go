@@ -156,14 +156,11 @@ func (s *Service) Recheck(ctx context.Context, accountID int64, seen *time.Time)
 // requestedAt returns account accountID's [Report.RequestedAt], or
 // [ErrNotFound] when it has no sync state.
 func (s *Service) requestedAt(ctx context.Context, accountID int64) (*time.Time, error) {
-	reports, err := s.storage.Reports(ctx, []int64{accountID})
+	report, err := s.storage.Report(ctx, accountID)
 	if err != nil {
 		return nil, err
 	}
-	if len(reports) == 0 {
-		return nil, ErrNotFound
-	}
-	return reports[0].RequestedAt, nil
+	return report.RequestedAt, nil
 }
 
 // ReadChanges returns one page of account accountID's changes since

@@ -31,7 +31,7 @@ func (c *closeNoter) Close() error {
 // partAPI adds a test operation that answers with [messagePart] of part,
 // whose stored content is content.
 func partAPI(part messagecontent.Part, content io.ReadCloser) *httpapi.API {
-	a := newAPI()
+	a := httpapi.New(discard, nil, httpapi.Options{})
 	huma.Register(a.Public(), huma.Operation{
 		OperationID: "getTestPart",
 		Method:      http.MethodGet,

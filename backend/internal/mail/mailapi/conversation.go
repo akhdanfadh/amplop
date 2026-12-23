@@ -28,15 +28,15 @@ type conversationHandler struct {
 	logger        *slog.Logger
 }
 
-func registerConversations(api *httpapi.API, logger *slog.Logger, conversations *conversation.Service) {
+func registerConversations(api *httpapi.API, conversations *conversation.Service, logger *slog.Logger) {
 	handler := conversationHandler{conversations: conversations, logger: logger}
 
-	registerConversationList(api, handler)
-	registerNewConversationCount(api, handler)
-	registerPlaceList(api, handler)
-	registerConversationRead(api, handler)
-	registerConversationAction(api, handler)
-	registerConversationChanges(api, handler)
+	registerListConversations(api, handler)
+	registerCountNewConversations(api, handler)
+	registerListPlaces(api, handler)
+	registerGetConversation(api, handler)
+	registerApplyConversationAction(api, handler)
+	registerChangeConversations(api, handler)
 }
 
 // mailAddress is one entry of an address header.

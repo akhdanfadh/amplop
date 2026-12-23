@@ -454,8 +454,8 @@ schedule's, and 1 unit of its Gmail quota;
 (`mailsync.Service.Request`) enqueues `amplop.sync` for one of the
 member's accounts at once, skipping the minute's wait, the probe, and
 the wait after a failure; the plan still chooses poll or full sync. One
-transaction locks the sync state, refuses another member's account and
-one that needs reconnecting, allows one request per account per
+transaction refuses another member's account and one that needs
+reconnecting, allows one request per account per
 `mailsync.RequestWindow`, records `sync_requested_at`, and enqueues as
 above. A request that lands while a poll runs makes that poll read
 Gmail once more before it ends.
@@ -1490,16 +1490,14 @@ break or other control character (422 on `body.name`), trims white
 space, and clears the name when nothing is left. `color` is the
 account's mark in the web app, 1 to 8, given at connect: the lowest the
 member's other accounts use least, so a disconnected account's colour
-goes to the next and a ninth account starts the eight again. Two
-connects of one member at once take their colours in turn, under a lock
-on the member's colours. `status` is `needs-reconnect` once Google
-refused the token, `token-unreadable` when no configured key opens it,
-and `usable` otherwise; `Service.List` opens each token for it, saving
-nothing, so restoring a lost key makes an account usable again (see
-[Encryption keys](#encryption-keys)). `sync` is where the account's
-[sync](#synchronization) stands: `status`, `messagesSoFar` while
-running, `lastSyncedAt`, `failure`, and `failedAt`. `allowedActions` is
-what the member can ask of the account now
+goes to the next and a ninth account starts the eight again. `status` is
+`needs-reconnect` once Google refused the token, `token-unreadable` when
+no configured key opens it, and `usable` otherwise; `Service.List` opens
+each token for it, saving nothing, so restoring a lost key makes an
+account usable again (see [Encryption keys](#encryption-keys)). `sync` is
+where the account's [sync](#synchronization) stands: `status`,
+`messagesSoFar` while running, `lastSyncedAt`, `failure`, and `failedAt`.
+`allowedActions` is what the member can ask of the account now
 (`connectedaccount.Account.AllowedActions`), so a client offers only
 that: `sync` while Google accepts the token, `send` and `change-mail`
 (its conversations and [labels](internal/mail/label/README.md)) while
@@ -1623,13 +1621,12 @@ The migration lists, as comments, the columns IMAP and Outlook will need,
 such as a folder's UID validity and a message's UID in each folder.
 
 Every write goes through one method, `UpdateSyncedMail`, but the one
-[`mailsync`'s README](internal/mail/mailsync/README.md) names: it locks the
-account's sync state, passes it to a function that returns a
-`mailsync.Change`, and writes the change in one transaction: the
-mailboxes, the messages and their mailboxes, the sweep of earlier
-generations, the conversations of every thread these touched, the
-[content deletion](#content-deletion) of what the deleted messages had
-stored, the [search index](#search-index)'s job, and the new state. A
+[`mailsync`'s README](internal/mail/mailsync/README.md) names: it writes a
+`mailsync.Change` in one transaction: the mailboxes, the messages and
+their mailboxes, the sweep of earlier generations, the conversations of
+every thread these touched, the [content deletion](#content-deletion) of
+what the deleted messages had stored, the
+[search index](#search-index)'s job, and the new state. A
 feature that must act on the same writes adds its job to that
 transaction. Each message records the sync generation that last saved it
 and the provider's version its state was read at, so a full sync deletes
@@ -1723,11 +1720,13 @@ the `*gin.Context` itself serves.
 
 ## Checks
 
-[`.golangci.yml`](.golangci.yml) sets the Go linters, and
+[`.golangci.yml`](.golangci.yml) sets the Go linters, one of which reads
+amplop's own rules in `internal/gorules`, and
 [`.go-arch-lint.yml`](.go-arch-lint.yml) which package may import
 which; `make lint` runs both, and the query files' check of
 [Queries](#queries). `make fix-backend` applies the fixes
-[testifylint](https://github.com/Antonboom/testifylint) offers.
+[testifylint](https://github.com/Antonboom/testifylint) offers and
+deletes each `//nolint` nothing needs.
 
 Database tests start their own throwaway PostgreSQL in Docker
 ([Testcontainers](https://golang.testcontainers.org)), Gmail tests one
@@ -1866,11 +1865,12 @@ where a rule deserves a pure-function test of its own.
    `internal/util/emailaddress`, which holds what counts as an email
    address.
 
-One test sits outside them: `TestNewBuildsEveryFeature` in each area's
-package checks that `New` sets every service, since a field missing from
-a struct literal compiles and a jobs package reads a nil service as a job
-to leave out. It goes once each area's `Register` refuses a nil service
-at start.
+One test sits outside them: `TestNewBuildsEveryFeature` in
+`internal/identity` checks that `identity.New` sets every service, since
+a field missing from a struct literal compiles and `identityjobs` reads a
+nil service as a job to leave out. Mail has none: its `Register`s take
+each service they use as an argument
+([`mail`'s README](internal/mail/README.md)).
 
 In the Go tests, a stand-in plays only what is outside the build under
 test, e.g. Gmail (the [Google emulator](#google-emulator)), a mail server
@@ -2113,6 +2113,9 @@ every feature of the area, for `server` to mount.
   connection pool, the migrations, audit events, a session's advisory
   lock, and `querylint`, the query files' check), `httpapi`, the HTTP
   kit, and `webapp`.
+- `gorules` holds amplop's own lint rules. Only the linter builds it
+  (build tag `ruleguard`), so it is in no binary and in no component of
+  `.go-arch-lint.yml`.
 - A feature uses another feature through its `*Service`, or through an
   interface it declares: `emailverification` and `registration` send
   through the `*systememail.Service` that `identity.New` hands them, and
@@ -2171,8 +2174,10 @@ every feature of the area, for `server` to mount.
 - `identityjobs` and `mailjobs` are each area's technology package for
   [Background work](#background-work): `Register` registers the area's
   workflows, queues and cleanups on the job kit's worker. Their steps
-  call features through their `Services`, which the area's own package
-  fills in `New`, each with a feature's `*Service`, e.g.
+  call features' plain methods. `mailjobs.Register` takes the `*Service`
+  of each feature its jobs call as an argument, and the content store as
+  an interface it declares. `identityjobs.Register` takes a `Services`,
+  which `identity.New` fills, each field with a feature's `*Service`, e.g.
   `*recovery.Service`, or an interface the jobs package declares, e.g.
   for `passwordreset.Cleanup`.
   Each `Client` saves workflows inside a storage transaction, from
@@ -2186,12 +2191,16 @@ every feature of the area, for `server` to mount.
   prompts, confirmation and summary, on a `Console` of standard types.
 - `identity` and `mail` (`internal/identity`, `internal/mail`), each
   area's own package, build the area: `New` builds every feature's
-  `Service` once, whatever the role (system email's twice, below), fills
-  `identityapi.Services` and `identityjobs.Services`, or
-  `mailapi.Services` and `mailjobs.Services`, and keeps them unexported.
+  `Service` once, whatever the role (system email's twice, below), and
+  keeps them unexported: `mail.New` in the two functions that call
+  `mailapi.Register` and `mailjobs.Register` with each service they use
+  as an argument, `identity.New` in `identityapi.Services` and
+  `identityjobs.Services`.
   It takes the database pool, the job client, the connectors and the few
   settings the area reads, and does no I/O, so `amplop export-openapi`
   builds the area with no database behind it.
+  [`mail`'s README](internal/mail/README.md) says how the mail area is
+  built and why.
   `identity.New` builds a second system email service for jobs, whose
   email gets a longer timeout than a request's.
   `MountAPI` mounts the area's operations on the API, through the
@@ -2270,10 +2279,12 @@ To add a feature, e.g. `account`:
    [HTTP feature files](#http-feature-files). The handlers hold the
    feature's `*account.Service`, which a `registerAccount` entry point
    takes. Add an `Account` field of that type to the package's `Services`
-   and call `registerAccount` in its `Register`, which also adds a new tag
-   with `api.AddTag`.
+   (in mail, an argument of `mailapi.Register`) and call
+   `registerAccount` in its `Register`, which also adds a new tag with
+   `api.AddTag`.
 5. `internal/identity/identity.go`: set `Account` in `New`'s
-   `identityapi.Services`.
+   `identityapi.Services` (in mail, pass the service where `mail.New`
+   calls `mailapi.Register`).
    Test the operations through real requests on PostgreSQL, in a
    [server test](#server-tests) in `internal/server/apitests/account_test.go`.
 6. Regenerate `api/generated/openapi.json`.
@@ -2292,11 +2303,11 @@ resumes at the first step without one. The rules every job follows:
   a row it already added. Where it cannot be, e.g. an email, decide
   whether a repeat is acceptable, as the recovery notice accepts a second
   copy, and record why in a comment on the step.
-- Steps call plain feature methods. The area's jobs package, e.g.
-  `internal/mail/mailjobs`, holds in a field of its `Services` the
-  feature's `*Service`, e.g. `Syncs`, or a small interface it declares
-  for what it calls; the area's own package fills the field in `New`,
-  e.g. `internal/mail/mail.go`, beside `mailapi.Services`.
+- Steps call plain feature methods. The area's jobs package is handed the
+  feature's `*Service`, or a small interface it declares for what it
+  calls, by the area's own package: `mailjobs.Register` as an argument,
+  which `mail.New` passes, and `identityjobs.Register` in a field of its
+  `Services`, which `identity.New` fills.
   Its `Register` registers the area's workflows and schedules, as
   `mailapi.Register` registers the area's operations.
 - Bulk work runs in bounded batches, one step each, so a run makes durable
@@ -2328,12 +2339,13 @@ rows of a new table, as password reset's links and attempts were added:
    tested against PostgreSQL with a row another transaction holds, which
    it skips without waiting, as `DeleteExpiredEmailVerificationLinks` is.
 3. The area's jobs package: a field in `Services` for the feature's
-   `*Service`, and one `AddCleanup` call in the feature's file, called
-   from `Register`, as `identityjobs/emailverification.go` has, with a
-   name that stays fixed and an interval, hourly or daily, with the
-   reason for it.
+   `*Service` (in mail, an argument of `Register`), and one `AddCleanup`
+   call in the feature's file, called from `Register`, as
+   `identityjobs/emailverification.go` has, with a name that stays fixed
+   and an interval, hourly or daily, with the reason for it.
 4. The area's own package, e.g. `internal/identity/identity.go`: set the
-   field to the feature's service in `New`.
+   field to the feature's service in `New` (in mail, pass it where `New`
+   calls `mailjobs.Register`).
    Test its run in a [server test](#server-tests) that fires the
    schedule, as `TestWorkerClock` does.
 
@@ -2359,14 +2371,15 @@ For a job that runs once per request, follow the recovery notice
 2. The area's jobs package: an input struct holding IDs and no personal
    data, the workflow registered under a fixed name with each step's
    retry policy, then `Worker.Listen` with the queue its runs use, and a
-   field in `Services` for the feature's type. A job that sends amplop's
-   email runs on `amplop.email` (`identityjobs.go`), one that calls Google
-   in the background on `amplop.google`, and one a member waits for on
-   Gmail, a send, on `amplop.google-send` (`mailjobs.go`), so it never
-   waits behind long background runs; another kind of job adds its own
-   queue there.
+   field in `Services` for the feature's type (in mail, an argument of
+   `Register`). A job that sends amplop's email runs on `amplop.email`
+   (`identityjobs.go`), one that calls Google in the background on
+   `amplop.google`, and one a member waits for on Gmail, a send, on
+   `amplop.google-send` (`mailjobs.go`), so it never waits behind long
+   background runs; another kind of job adds its own queue there.
 3. The area's own package, e.g. `internal/identity/identity.go`: set
-   that field in `New`.
+   that field in `New` (in mail, pass it where `New` calls
+   `mailjobs.Register`).
 4. Save the workflow with the change that needs it, in one transaction.
    The feature's `Storage` method documents that it saves the job; its
    implementation in the area's database package calls a method of that

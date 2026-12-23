@@ -43,7 +43,7 @@ type conversationPage struct {
 	Conversations []conversationRow `json:"conversations" nullable:"false" doc:"Newest first, then by id descending. Fewer than limit means the place has no more."`
 }
 
-func registerConversationList(api *httpapi.API, handler conversationHandler) {
+func registerListConversations(api *httpapi.API, handler conversationHandler) {
 	huma.Register(api.Member(), huma.Operation{
 		OperationID: "listConversations",
 		Method:      http.MethodGet,
@@ -112,7 +112,7 @@ type newConversationCount struct {
 	Count int `json:"count" minimum:"0" doc:"How many conversations of the place are dated after after: new ones, and ones a new message moved up."`
 }
 
-func registerNewConversationCount(api *httpapi.API, handler conversationHandler) {
+func registerCountNewConversations(api *httpapi.API, handler conversationHandler) {
 	huma.Register(api.Member(), huma.Operation{
 		OperationID: "countNewConversations",
 		Method:      http.MethodGet,

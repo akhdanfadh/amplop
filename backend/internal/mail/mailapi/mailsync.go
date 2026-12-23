@@ -63,20 +63,20 @@ func accountSyncOf(report mailsync.Report) accountSync {
 	return sync
 }
 
-func registerAccountSync(api *httpapi.API, handler connectedAccountHandler) {
+func registerSyncConnectedAccount(api *httpapi.API, handler connectedAccountHandler) {
 	responses := api.ProblemResponses(http.StatusNotFound, http.StatusConflict, http.StatusTooManyRequests)
 	accountNotFoundResponse(responses)
 
 	conflict := responses[strconv.Itoa(http.StatusConflict)]
 	conflict.Description = "Google stopped accepting the account's permission, so reconnect it first; or no Google client is configured, so Gmail is not offered."
 	conflict.Content[httpapi.ProblemContentType].Examples = map[string]*huma.Example{
-		"needsReconnect":     {Value: accountSyncProblem(connectedaccount.ErrNeedsReconnect)},
-		"gmailNotConfigured": {Value: accountSyncProblem(provider.ErrNotConfigured)},
+		"needsReconnect":     {Value: syncConnectedAccountProblem(connectedaccount.ErrNeedsReconnect)},
+		"gmailNotConfigured": {Value: syncConnectedAccountProblem(provider.ErrNotConfigured)},
 	}
 
 	throttled := responses[strconv.Itoa(http.StatusTooManyRequests)]
 	throttled.Description = fmt.Sprintf("The account's sync was requested in the last %s.", duration.Words(mailsync.RequestWindow))
-	throttled.Content[httpapi.ProblemContentType].Example = accountSyncProblem(mailsync.ErrRequestThrottled)
+	throttled.Content[httpapi.ProblemContentType].Example = syncConnectedAccountProblem(mailsync.ErrRequestThrottled)
 
 	huma.Register(api.Member(), huma.Operation{
 		OperationID: "syncConnectedAccount",
@@ -90,18 +90,18 @@ func registerAccountSync(api *httpapi.API, handler connectedAccountHandler) {
 			"The account's allowedActions in the list says whether it can sync now.",
 		DefaultStatus: http.StatusAccepted,
 		Responses:     responses,
-	}, handler.handleSyncAccount)
+	}, handler.handleSyncConnectedAccount)
 }
 
-func (h connectedAccountHandler) handleSyncAccount(ctx context.Context, in *connectedAccountInput) (*httpapi.Output[accountSync], error) {
+func (h connectedAccountHandler) handleSyncConnectedAccount(ctx context.Context, in *connectedAccountInput) (*httpapi.Output[accountSync], error) {
 	report, err := h.syncs.Request(ctx, httpapi.CallerFrom(ctx).MemberID, in.ID)
 	if err != nil {
-		return nil, accountSyncProblem(err)
+		return nil, syncConnectedAccountProblem(err)
 	}
 	return httpapi.Data(accountSyncOf(report)), nil
 }
 
-func accountSyncProblem(err error) error {
+func syncConnectedAccountProblem(err error) error {
 	switch {
 	case errors.Is(err, mailsync.ErrNotFound):
 		return connectedAccountProblem(connectedaccount.ErrNotFound)

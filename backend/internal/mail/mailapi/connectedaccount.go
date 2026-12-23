@@ -48,17 +48,17 @@ type connectedAccountHandler struct {
 	logger *slog.Logger
 }
 
-func registerConnectedAccounts(api *httpapi.API, logger *slog.Logger, accounts *connectedaccount.Service, syncs *mailsync.Service) {
+func registerConnectedAccounts(api *httpapi.API, accounts *connectedaccount.Service, syncs *mailsync.Service, logger *slog.Logger) {
 	handler := connectedAccountHandler{accounts: accounts, syncs: syncs, lookup: api.Lookup, logger: logger}
 
-	registerConnectedAccountList(api, handler)
-	registerAccountSync(api, handler)
-	registerAccountProviders(api, handler)
-	registerGmailConnect(api, handler)
-	registerAccountReconnect(api, handler)
-	registerGoogleCallback(api, handler)
-	registerAccountRename(api, handler)
-	registerAccountDisconnect(api, handler)
+	registerListConnectedAccounts(api, handler)
+	registerSyncConnectedAccount(api, handler)
+	registerListAccountProviders(api, handler)
+	registerConnectGmail(api, handler)
+	registerReconnectConnectedAccount(api, handler)
+	registerFinishGoogleConnect(api, handler)
+	registerRenameConnectedAccount(api, handler)
+	registerDisconnectConnectedAccount(api, handler)
 }
 
 const (

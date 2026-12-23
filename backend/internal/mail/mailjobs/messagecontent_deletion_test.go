@@ -65,11 +65,9 @@ func (f *fakeContent) state() ([]messagecontent.Ref, []int64, int) {
 // retrying as jobs says, without Google settings.
 func contentWorker(t *testing.T, url string, store contentStore, jobs Waits) *dbosutil.Worker {
 	t.Helper()
-	worker, err := newWorker(url, "worker", Services{ContentStore: store}, jobs, discard)
-	require.NoError(t, err)
-	require.NoError(t, worker.Launch())
-	t.Cleanup(func() { assert.NoError(t, worker.Shutdown()) })
-	return worker
+	s, _ := newServices(t, url, noGmailClient(), &scriptedIndex{})
+	s.content = store
+	return launchWorker(t, url, s, jobs)
 }
 
 func TestContentDeletion(t *testing.T) {

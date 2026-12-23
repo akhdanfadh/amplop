@@ -20,40 +20,15 @@ import (
 	"amplop/internal/mail/search"
 )
 
-// Services holds the mail operations the area's jobs call; package mail
-// fills it, beside mailapi.Services. A nil field other than Syncs,
-// MessageContent and OutgoingMessages leaves its part of a workflow out,
-// e.g. in tests.
-type Services struct {
-	// Accounts cleans up connect states and, while it offers Gmail, revokes
-	// disconnected accounts' tokens; the worker then takes runs from
-	// googleQueue.
-	Accounts *connectedaccount.Service
-	// OutgoingMessages sends members' messages, while Accounts offers
-	// Gmail. Register does not check it, as for Syncs.
-	OutgoingMessages *outgoingmessage.Service
-	// Syncs runs synchronization's steps and picks the accounts due, while
-	// Accounts offers Gmail. mail.New always sets it; Register does not
-	// check, so with Accounts offering Gmail a nil Syncs fails the first
-	// run.
-	Syncs *mailsync.Service
-	// ContentStore is the store the content deletions delete from.
-	ContentStore contentStore
-	// MessageContent cleans up content no message uses and, while Accounts
-	// offers Gmail, fetches messages' bodies in the background, for the
-	// accounts the minute's body schedule finds them due. Register does not
-	// check the second, as for Syncs.
-	MessageContent *messagecontent.Service
-	// Search keeps members' search indexes in step with their mail, and
-	// rebuilds them when asked and nightly.
-	Search *search.Service
-}
-
 // Register adds the mail area's jobs to w: the queues they run on, the
-// workflows calling services, waiting and retrying as waits says and
-// logging to logger, and their cleanups and schedules. It returns an error
-// once w has launched, and DBOS's error saving a queue or a schedule.
-func Register(w *dbosutil.Worker, services Services, waits Waits, logger *slog.Logger) error {
+// workflows, which call the services and delete from content, waiting and
+// retrying as waits says and logging to logger, and their cleanups and
+// schedules. It registers Gmail's jobs, and listens to the Google queues,
+// only while accounts offers Gmail. It returns an error once w has
+// launched, and DBOS's error saving a queue or a schedule.
+func Register(w *dbosutil.Worker, accounts *connectedaccount.Service, syncs *mailsync.Service,
+	outgoingMessages *outgoingmessage.Service, messageContent *messagecontent.Service,
+	searches *search.Service, content contentStore, waits Waits, logger *slog.Logger) error {
 	// Every queue is saved whatever is configured: a copy in the role api
 	// saves runs on them whether or not a worker runs them. A saved one
 	// keeps the limits an operator gave it.
@@ -67,21 +42,21 @@ func Register(w *dbosutil.Worker, services Services, waits Waits, logger *slog.L
 	}
 
 	// Gmail's jobs run only where Gmail is offered.
-	offersGmail := services.Accounts != nil && services.Accounts.Offers(provider.Gmail)
+	offersGmail := accounts.Offers(provider.Gmail)
 
-	if err := addConnectStateCleanup(w, services.Accounts); err != nil {
+	if err := addConnectStateCleanup(w, accounts); err != nil {
 		return fmt.Errorf("schedule cleanup: %w", err)
 	}
-	if err := addUnusedContentCleanup(w, services.MessageContent); err != nil {
+	if err := addUnusedContentCleanup(w, messageContent); err != nil {
 		return fmt.Errorf("schedule cleanup: %w", err)
 	}
 	// Elsewhere the schedules an earlier start may have saved are deleted,
 	// so no run fires for a workflow this worker lacks.
 	if offersGmail {
-		if err := registerSyncSchedule(w, services.Syncs); err != nil {
+		if err := registerSyncSchedule(w, syncs); err != nil {
 			return fmt.Errorf("schedule sync: %w", err)
 		}
-		if err := registerMessageBodiesSchedule(w, services.MessageContent, logger); err != nil {
+		if err := registerMessageBodiesSchedule(w, messageContent, logger); err != nil {
 			return fmt.Errorf("schedule message bodies: %w", err)
 		}
 	} else {
@@ -92,20 +67,20 @@ func Register(w *dbosutil.Worker, services Services, waits Waits, logger *slog.L
 			return fmt.Errorf("schedule message bodies: %w", err)
 		}
 	}
-	if err := registerSearch(w, services.Search, waits.SearchRetries, logger); err != nil {
+	if err := registerSearch(w, searches, waits.SearchRetries, logger); err != nil {
 		return fmt.Errorf("register search: %w", err)
 	}
 
-	if err := registerContentDeletion(w, services.ContentStore, waits.ContentRetries, logger); err != nil {
+	if err := registerContentDeletion(w, content, waits.ContentRetries, logger); err != nil {
 		return err
 	}
-	if err := registerAccountContentDeletion(w, services.ContentStore, waits.ContentRetries, logger); err != nil {
+	if err := registerAccountContentDeletion(w, content, waits.ContentRetries, logger); err != nil {
 		return err
 	}
 	if offersGmail {
-		registerSync(w, services.Syncs, waits.SyncRetries, logger)
-		registerMessageBodies(w, services.MessageContent, logger)
-		if err := registerOutgoingMessage(w, services.OutgoingMessages, waits, logger); err != nil {
+		registerSync(w, syncs, waits.SyncRetries, logger)
+		registerMessageBodies(w, messageContent, logger)
+		if err := registerOutgoingMessage(w, outgoingMessages, waits, logger); err != nil {
 			return err
 		}
 	}
@@ -115,7 +90,7 @@ func Register(w *dbosutil.Worker, services Services, waits Waits, logger *slog.L
 	if !offersGmail {
 		return nil
 	}
-	registerAccountRemoval(w, services.Accounts, waits.RevokeRetries, logger)
+	registerAccountRemoval(w, accounts, waits.RevokeRetries, logger)
 	return w.Listen(googleQueue)
 }
 

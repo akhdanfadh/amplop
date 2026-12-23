@@ -75,7 +75,7 @@ func listedAccountOf(account connectedaccount.Account, report mailsync.Report, a
 	}
 }
 
-func registerConnectedAccountList(api *httpapi.API, handler connectedAccountHandler) {
+func registerListConnectedAccounts(api *httpapi.API, handler connectedAccountHandler) {
 	huma.Register(api.Member(), huma.Operation{
 		OperationID: "listConnectedAccounts",
 		Method:      http.MethodGet,
@@ -89,29 +89,22 @@ func registerConnectedAccountList(api *httpapi.API, handler connectedAccountHand
 func (h connectedAccountHandler) handleListConnectedAccounts(ctx context.Context, _ *struct{}) (*httpapi.Output[connectedAccounts], error) {
 	memberID := httpapi.CallerFrom(ctx).MemberID
 
-	// 1. List the member's accounts, which says whose sync states may be
-	// read.
+	// The accounts and their sync states are two reads, composed here
+	// since mailsync depends on connectedaccount.
 	accounts, err := h.accounts.List(ctx, memberID)
 	if err != nil {
 		return nil, err
 	}
-
-	// 2. Read their sync states. mailsync depends on connectedaccount, so
-	// the two reads are composed here.
-	ids := make([]int64, len(accounts))
-	for i, account := range accounts {
-		ids[i] = account.ID
-	}
-	reports, err := h.syncs.Reports(ctx, ids)
+	reports, err := h.syncs.Reports(ctx, memberID)
 	if err != nil {
 		return nil, err
 	}
-	stopped, err := h.syncs.Stopped(ctx)
+	stopped, err := h.syncs.Stopped(ctx) //nolint:gocritic // Whether syncing stopped is the whole amplop's, not a member's.
 	if err != nil {
 		return nil, err
 	}
 
-	// 3. Pair them; an account disconnected between the reads has no sync
+	// Pair them; an account disconnected between the reads has no sync
 	// state left, and is left out.
 	byAccount := make(map[int64]mailsync.Report, len(reports))
 	for _, report := range reports {
@@ -133,7 +126,7 @@ type accountProviders struct {
 	Offered []provider.Name `json:"offered" nullable:"false" enum:"gmail" doc:"Providers an account can be connected or reconnected with now. Gmail only while an administrator has set up a Google client; empty when none is offered."`
 }
 
-func registerAccountProviders(api *httpapi.API, handler connectedAccountHandler) {
+func registerListAccountProviders(api *httpapi.API, handler connectedAccountHandler) {
 	huma.Register(api.Member(), huma.Operation{
 		OperationID: "listAccountProviders",
 		Method:      http.MethodGet,

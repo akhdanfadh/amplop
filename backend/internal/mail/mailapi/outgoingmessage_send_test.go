@@ -12,7 +12,7 @@ import (
 // The contract's pattern accepts exactly what the handler parses, so a client
 // that checks the contract sends no key the server refuses.
 func TestIdempotencyKeyPattern(t *testing.T) {
-	doc := document(t, newAPI())
+	doc := document(t)
 	var pattern *regexp.Regexp
 	for _, param := range doc.Paths[outgoingMessagesPath].Post.Parameters {
 		if param.Name == "Idempotency-Key" {

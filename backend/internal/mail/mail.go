@@ -1,13 +1,5 @@
 // Package mail builds the mail area: connected mailboxes and what is in
-// them. [New] builds every feature once; a role then mounts what it runs,
-// the HTTP operations with [Area.MountAPI] or the background jobs with
-// [Area.MountJobs].
-//
-// DESIGN: [New] does no I/O: it opens no connection and no file, and asks
-// nothing of the database, Gmail, the content store or the search index.
-// So amplop export-openapi builds the area with no database behind it, to
-// describe the operations, and a role that mounts one half builds the
-// other at no cost.
+// them.
 package mail
 
 import (
@@ -34,59 +26,49 @@ import (
 	"amplop/internal/util/encryption"
 )
 
-// Area is the mail area, built: every feature's services, ready to be
-// mounted.
+// Area is the mail area, built: its operations and its jobs, each ready to
+// be mounted.
 type Area struct {
-	api    mailapi.Services
-	jobs   mailjobs.Services
-	logger *slog.Logger
+	mountAPI  func(api *httpapi.API)
+	mountJobs func(w *dbosutil.Worker, waits mailjobs.Waits) error
 }
 
 // New builds the mail area on the database behind pool, saving its jobs
-// through client. keys seals and opens stored tokens, content holds
-// message content, and index is the search index. gmail is the Google
-// client, built with or without credentials: without them Gmail is not
-// offered. Its services count expiries by now and log to logger.
+// through client. It builds every feature once and does no I/O: it opens
+// no connection and no file, and asks nothing of the database, Gmail, the
+// content store or the search index.
+//
+// keys seals and opens stored tokens, content holds message content, and
+// index is the search index. gmail is the Google client, built with or
+// without credentials: without them Gmail is not offered. Its services
+// count expiries by now and log to logger.
 func New(pool *pgxpool.Pool, client *dbosutil.Client, keys *encryption.Keyring, gmail *google.Client, content *s3.Store, index *meilisearch.Index, now func() time.Time, logger *slog.Logger) *Area {
 	jobClient := mailjobs.NewClient(client)
 	db := mailstore.New(pool, jobClient)
 
-	// Shared by several features.
 	accounts := connectedaccount.New(db, keys, gmail, now)
 	syncs := mailsync.New(db, accounts, jobClient, gmail, now, logger)
-	messageContent := messagecontent.New(db, accounts, syncs, content, gmail, now, logger)
-	searches := search.New(db, messageContent, index)
 	outgoingMessages := outgoingmessage.New(db, accounts, gmail, now)
+	messageContent := messagecontent.New(db, accounts, syncs, content, gmail, now, logger)
+	conversations := conversation.New(db, accounts, syncs, gmail, logger)
+	searches := search.New(db, messageContent, index)
+	labels := label.New(db, accounts, syncs, gmail, logger)
 
 	return &Area{
-		api: mailapi.Services{
-			ConnectedAccounts: accounts,
-			OutgoingMessages:  outgoingMessages,
-			Syncs:             syncs,
-			Conversations:     conversation.New(db, accounts, syncs, gmail, logger),
-			Labels:            label.New(db, accounts, syncs, gmail, logger),
-			Search:            searches,
-			MessageContent:    messageContent,
+		mountAPI: func(api *httpapi.API) {
+			mailapi.Register(api, accounts, syncs, outgoingMessages, messageContent, conversations, searches, labels, logger)
 		},
-		jobs: mailjobs.Services{
-			Accounts:         accounts,
-			OutgoingMessages: outgoingMessages,
-			Syncs:            syncs,
-			ContentStore:     content,
-			MessageContent:   messageContent,
-			Search:           searches,
+		mountJobs: func(w *dbosutil.Worker, waits mailjobs.Waits) error {
+			return mailjobs.Register(w, accounts, syncs, outgoingMessages, messageContent, searches, content, waits, logger)
 		},
-		logger: logger,
 	}
 }
 
 // MountAPI adds mail's operations to api.
-func (a *Area) MountAPI(api *httpapi.API) {
-	mailapi.Register(api, a.api, a.logger)
-}
+func (a *Area) MountAPI(api *httpapi.API) { a.mountAPI(api) }
 
 // MountJobs adds mail's jobs to w, waiting and retrying as waits says. It
 // returns the error [mailjobs.Register] returns.
 func (a *Area) MountJobs(w *dbosutil.Worker, waits mailjobs.Waits) error {
-	return mailjobs.Register(w, a.jobs, waits, a.logger)
+	return a.mountJobs(w, waits)
 }

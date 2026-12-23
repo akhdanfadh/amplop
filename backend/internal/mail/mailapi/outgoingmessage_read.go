@@ -22,7 +22,7 @@ func (outgoingMessages) TransformSchema(_ huma.Registry, s *huma.Schema) *huma.S
 	return s
 }
 
-func registerOutgoingMessageList(api *httpapi.API, handler outgoingMessageHandler) {
+func registerListOutgoingMessages(api *httpapi.API, handler outgoingMessageHandler) {
 	huma.Register(api.Member(), huma.Operation{
 		OperationID: "listOutgoingMessages",
 		Method:      http.MethodGet,
@@ -47,7 +47,7 @@ func (h outgoingMessageHandler) handleListOutgoingMessages(ctx context.Context, 
 	return httpapi.Data(listed), nil
 }
 
-func registerOutgoingMessageRead(api *httpapi.API, handler outgoingMessageHandler) {
+func registerGetOutgoingMessage(api *httpapi.API, handler outgoingMessageHandler) {
 	huma.Register(api.Member(), huma.Operation{
 		OperationID: "getOutgoingMessage",
 		Method:      http.MethodGet,

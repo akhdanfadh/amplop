@@ -1017,8 +1017,10 @@ func TestConfirmSynced(t *testing.T) {
 }
 
 // A running full sync's progress counts the messages its generation saved;
-// an account without a sync state is left out.
-func TestSyncReports(t *testing.T) {
+// an account without a sync state has no report.
+func TestSyncReport(t *testing.T) {
+	// Given an account running a full sync, an account whose sync is
+	// complete, at the same generation, and an ID with no sync state.
 	s := newSyncedMailTest(t).withMailboxes(t)
 	s.update(t, s.account, mailsync.Change{State: running(1), Saved: []mailsync.Message{syncedMessage("m1"), syncedMessage("m2")}})
 	s.update(t, s.account, mailsync.Change{State: running(2), Saved: []mailsync.Message{syncedMessage("m2"), syncedMessage("m3"), syncedMessage("m4")}})
@@ -1026,16 +1028,85 @@ func TestSyncReports(t *testing.T) {
 	// the earlier one.
 	s.update(t, s.account, mailsync.Change{State: running(2), Updated: []mailsync.MessageUpdate{{ProviderID: "m1", Seen: true, MailboxProviderIDs: []string{"INBOX"}, Version: 2}}})
 	failedAt := time.Date(2026, 11, 11, 9, 0, 0, 0, time.UTC)
-	complete := mailsync.SyncState{Status: mailsync.StatusComplete, Position: "100", Generation: 1, LastSyncedAt: &failedAt, Failure: mailsync.FailureProvider, FailedAt: &failedAt}
+	complete := mailsync.SyncState{Status: mailsync.StatusComplete, Position: "100", Generation: 2, LastSyncedAt: &failedAt, Failure: mailsync.FailureProvider, FailedAt: &failedAt}
 	s.update(t, s.other, mailsync.Change{State: complete, Saved: []mailsync.Message{syncedMessage("m1")}})
 
-	reports, err := s.db.Reports(t.Context(), []int64{s.other, s.account, s.other + 100})
+	for name, c := range map[string]struct {
+		accountID int64
+		want      mailsync.Report
+		err       error
+	}{
+		"a running sync counts its generation's messages": {
+			accountID: s.account,
+			want:      mailsync.Report{AccountID: s.account, Status: mailsync.StatusRunning, MessagesSoFar: 3},
+		},
+		"a complete sync has its times and failure": {
+			accountID: s.other,
+			want:      mailsync.Report{AccountID: s.other, Status: mailsync.StatusComplete, Failure: mailsync.FailureProvider, FailedAt: &failedAt, LastSyncedAt: &failedAt},
+		},
+		"no sync state is not found": {accountID: s.other + 100, err: mailsync.ErrNotFound},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// When the account's report is read.
+			report, err := s.db.Report(t.Context(), c.accountID)
 
+			// Then it is the account's own, or not found.
+			require.ErrorIs(t, err, c.err)
+			assert.Equal(t, c.want, report)
+		})
+	}
+}
+
+// A member's reports are of their own accounts alone.
+func TestMemberSyncReports(t *testing.T) {
+	// Given two members with accounts: the first's one is running a full
+	// sync whose second generation has saved one message, and their other is
+	// complete, with a message of the same generation.
+	s := newSyncedMailTest(t).withMailboxes(t)
+	blair := insertConnectingMember(t, s.conn, "blair@example.com")
+	insertSyncingAccount(t, s.conn, blair, "sub-casey")
+	s.update(t, s.account, mailsync.Change{State: running(1), Saved: []mailsync.Message{syncedMessage("m1")}})
+	s.update(t, s.account, mailsync.Change{State: running(2), Saved: []mailsync.Message{syncedMessage("m2")}})
+	complete := mailsync.SyncState{Status: mailsync.StatusComplete, Position: "100", Generation: 2}
+	s.update(t, s.other, mailsync.Change{State: complete, Saved: []mailsync.Message{syncedMessage("m1")}})
+
+	// When the first member's reports are read.
+	reports, err := s.db.MemberReports(t.Context(), memberid.From(s.member))
+
+	// Then they are that member's two, only the running sync's with progress.
 	require.NoError(t, err)
-	assert.Equal(t, []mailsync.Report{
-		{AccountID: s.account, Status: mailsync.StatusRunning, MessagesSoFar: 3},
-		{AccountID: s.other, Status: mailsync.StatusComplete, Failure: mailsync.FailureProvider, FailedAt: &failedAt, LastSyncedAt: &failedAt},
+	assert.ElementsMatch(t, []mailsync.Report{
+		{AccountID: s.account, Status: mailsync.StatusRunning, MessagesSoFar: 1},
+		{AccountID: s.other, Status: mailsync.StatusComplete},
 	}, reports)
+}
+
+// A read of reports that fails says so, rather than that the account has no
+// sync state or the member no accounts.
+func TestSyncReportsReadFailed(t *testing.T) {
+	// Given a caller that has left, so every read fails.
+	s := newSyncedMailTest(t)
+	ctx, leave := context.WithCancel(t.Context())
+	leave()
+
+	for name, read := range map[string]func() error{
+		"one account's report": func() error {
+			_, err := s.db.Report(ctx, s.account)
+			return err
+		},
+		"a member's reports": func() error {
+			_, err := s.db.MemberReports(ctx, memberid.From(s.member))
+			return err
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// When the reports are read.
+			err := read()
+
+			// Then the failure is returned.
+			require.ErrorIs(t, err, context.Canceled)
+		})
+	}
 }
 
 // A request records its time and saves the account's sync job; a second,
@@ -1082,9 +1153,9 @@ func TestRequestSyncNeedsReconnect(t *testing.T) {
 
 	require.ErrorIs(t, err, refused)
 	assert.True(t, found.NeedsReconnect)
-	state, err := s.db.Reports(t.Context(), []int64{s.account})
+	report, err := s.db.Report(t.Context(), s.account)
 	require.NoError(t, err)
-	assert.Nil(t, state[0].RequestedAt, "a refused request writes nothing")
+	assert.Nil(t, report.RequestedAt, "a refused request writes nothing")
 	assert.Zero(t, savedJobs(t, s.conn, "amplop.sync"))
 }
 

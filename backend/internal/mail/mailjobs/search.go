@@ -140,9 +140,8 @@ type SearchRebuildOutput struct {
 
 // registerSearch registers the workflows that write to the search index and
 // rebuild it, takes runs from both search queues, and schedules the rebuild
-// of every member nightly; with searches nil it does nothing. It returns,
-// joined, the kit's errors listening to the queues and the error saving the
-// schedule.
+// of every member nightly. It returns, joined, the kit's errors listening to
+// the queues and the error saving the schedule.
 //
 // DESIGN: The nightly run tries to repair what live indexing cannot see went
 // wrong, e.g. its runs that gave up while Meilisearch was down. DBOS does not
@@ -151,9 +150,6 @@ type SearchRebuildOutput struct {
 // small install's mail makes cheap; at a larger scale, compare first, e.g.
 // counts, and rebuild only the members that differ.
 func registerSearch(w *dbosutil.Worker, searches *search.Service, retries dbosutil.Retries, logger *slog.Logger) error {
-	if searches == nil {
-		return nil
-	}
 	indexing := func(ctx dbos.Context, input SearchIndexingInput) (int, error) {
 		return runSearchIndexing(ctx, searches, input, retries, logger)
 	}

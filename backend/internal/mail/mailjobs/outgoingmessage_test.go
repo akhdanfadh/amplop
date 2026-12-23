@@ -140,7 +140,7 @@ func newSendStack(t *testing.T) *sendStack {
 // job, and returns the message's ID.
 func (s *sendStack) send(t *testing.T) uuid.UUID {
 	t.Helper()
-	message, err := s.services.OutgoingMessages.Create(t.Context(), memberid.From(s.member), outgoingmessage.Draft{
+	message, err := s.services.outgoingMessages.Create(t.Context(), memberid.From(s.member), outgoingmessage.Draft{
 		ConnectedAccountID: s.account,
 		IdempotencyKey:     uuid.New(),
 		Content:            outgoingmessage.Content{To: []string{"blair@example.com"}, Subject: "Lunch", Body: "Friday?"},

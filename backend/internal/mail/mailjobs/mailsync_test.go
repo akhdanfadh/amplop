@@ -3,7 +3,6 @@ package mailjobs
 import (
 	"context"
 	"errors"
-	neturl "net/url"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -14,64 +13,20 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/infra/dbosutil"
-	"amplop/internal/infra/postgres"
 	"amplop/internal/infra/postgres/postgrestest"
 	"amplop/internal/mail/connectedaccount"
-	"amplop/internal/mail/mailstore"
 	"amplop/internal/mail/mailsync"
-	"amplop/internal/mail/messagecontent"
-	"amplop/internal/mail/messagecontent/s3"
 	"amplop/internal/mail/provider"
-	"amplop/internal/mail/provider/google"
 	"amplop/internal/util/microtime"
 )
-
-// syncServices returns the jobs' services with sync's and message
-// content's built on the database at url, as package mail builds them with
-// a Google client, and the kit's client on it. Both close when the test
-// ends.
-func syncServices(t *testing.T, url string) (Services, *dbosutil.Client) {
-	t.Helper()
-	kit, err := dbosutil.NewClient(t.Context(), databaseSettings(url), "amplop test", discard)
-	require.NoError(t, err)
-	t.Cleanup(func() { assert.NoError(t, kit.Close()) })
-	pool, err := postgres.Open(t.Context(), databaseSettings(url), "amplop test")
-	require.NoError(t, err)
-	t.Cleanup(pool.Close)
-
-	client := NewClient(kit)
-	db := mailstore.New(pool, client)
-	accounts, gmail := gmailAccounts(), gmailClient()
-	syncs := mailsync.New(db, accounts, client, gmail, microtime.Now, discard)
-	// Built only: these tests store no content, so nothing calls it.
-	content := s3.New(s3.Settings{Endpoint: &neturl.URL{Scheme: "http", Host: "localhost"}})
-	messageContent := messagecontent.New(db, accounts, syncs, content, gmail, microtime.Now, discard)
-	return Services{Accounts: accounts, Syncs: syncs, MessageContent: messageContent}, kit
-}
-
-// syncScheduleWorker launches a worker on url with services, with its
-// schedules paused so only the test fires one, and shuts it down when the
-// test ends.
-func syncScheduleWorker(t *testing.T, url string, services Services) *dbosutil.Worker {
-	t.Helper()
-	settings := dbosutil.DefaultSettings()
-	// A run firing on the minute during a test would race with the trigger.
-	settings.PauseSchedules = true
-	worker, err := dbosutil.NewWorker(databaseSettings(url), "amplop test", "worker", settings, discard)
-	require.NoError(t, err)
-	require.NoError(t, Register(worker, services, DefaultWaits(), discard))
-	require.NoError(t, worker.Launch())
-	t.Cleanup(func() { assert.NoError(t, worker.Shutdown()) })
-	return worker
-}
 
 // The client counts a run of the schedule only inside the window it is
 // given, counted back from now: one that ends now holds no run made
 // before.
 func TestScheduleSucceeded(t *testing.T) {
 	url := postgrestest.Migrated(t)
-	services, kit := syncServices(t, url)
-	worker := syncScheduleWorker(t, url, services)
+	s, kit := newServices(t, url, gmailClient(), &scriptedIndex{})
+	worker := launchWorker(t, url, s, DefaultWaits())
 	client := NewClient(kit)
 	handle, err := dbos.TriggerSchedule[int](worker.Context(), syncSchedule)
 	require.NoError(t, err)
@@ -87,25 +42,40 @@ func TestScheduleSucceeded(t *testing.T) {
 // A worker without Google deletes Gmail's schedules an earlier start
 // saved, so no run fires for a workflow it lacks.
 func TestGmailSchedulesDeleted(t *testing.T) {
+	// Given both schedules, saved by a worker with Google.
 	url := postgrestest.Migrated(t)
-	services, _ := syncServices(t, url)
-	first, err := newWorker(url, "worker", services, DefaultWaits(), discard)
+	withGmail, _ := newServices(t, url, gmailClient(), &scriptedIndex{})
+	first, err := newWorker(url, "worker", withGmail, DefaultWaits(), discard)
 	require.NoError(t, err)
 	_, syncErr := dbos.GetSchedule(first.Context(), syncSchedule)
 	_, bodiesErr := dbos.GetSchedule(first.Context(), messageBodiesSchedule)
 	require.NoError(t, first.Shutdown())
 	require.NoError(t, errors.Join(syncErr, bodiesErr), "the first worker saved both")
 
-	noGmail := connectedaccount.New(nil, nil, google.New(google.Settings{}, microtime.Now), microtime.Now)
-	services.Accounts = noGmail
-	second, err := newWorker(url, "worker", services, DefaultWaits(), discard)
+	// When a worker without Google registers its jobs.
+	withoutGmail, _ := newServices(t, url, noGmailClient(), &scriptedIndex{})
+	second, err := newWorker(url, "worker", withoutGmail, DefaultWaits(), discard)
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, second.Shutdown()) })
 
+	// Then neither schedule is left.
 	for _, schedule := range []string{syncSchedule, messageBodiesSchedule} {
 		_, err = dbos.GetSchedule(second.Context(), schedule)
 		assert.ErrorIs(t, err, dbos.ErrScheduleNotFound, schedule)
 	}
+}
+
+// The recheck after a poll says when the account is gone, rather than that
+// nobody asked for mail meanwhile.
+func TestSyncRecheckNotFound(t *testing.T) {
+	// Given a database without the account.
+	s, _ := newServices(t, postgrestest.Migrated(t), noGmailClient(), &scriptedIndex{})
+
+	// When its poll is rechecked.
+	_, err := s.syncs.Recheck(t.Context(), 1, nil)
+
+	// Then the account is not found.
+	require.ErrorIs(t, err, mailsync.ErrNotFound)
 }
 
 // A full sync polls after every pollEveryPages pages of its copy, counted

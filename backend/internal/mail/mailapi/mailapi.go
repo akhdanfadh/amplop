@@ -25,30 +25,21 @@ const (
 	tagLabels            = "Labels"
 )
 
-// Services holds what mail's operations call. Registering an operation
-// calls none of them, so a field may be nil where no request calls it,
-// e.g. in a test of one feature's operations.
-type Services struct {
-	ConnectedAccounts *connectedaccount.Service
-	OutgoingMessages  *outgoingmessage.Service
-	Syncs             *mailsync.Service
-	MessageContent    *messagecontent.Service
-	Conversations     *conversation.Service
-	Search            *search.Service
-	Labels            *label.Service
-}
-
-// Register adds mail's operations and tags to api; logger receives what
-// the operations log beside the request log.
-func Register(api *httpapi.API, services Services, logger *slog.Logger) {
+// Register adds mail's operations and tags to api. Each feature's
+// operations call its service, and registering calls none of them; logger
+// receives what the operations log beside the request log.
+func Register(api *httpapi.API, accounts *connectedaccount.Service, syncs *mailsync.Service,
+	outgoingMessages *outgoingmessage.Service, messageContent *messagecontent.Service,
+	conversations *conversation.Service, searches *search.Service, labels *label.Service,
+	logger *slog.Logger) {
 	addTags(api)
 
-	registerConnectedAccounts(api, logger, services.ConnectedAccounts, services.Syncs)
-	registerOutgoingMessages(api, services.OutgoingMessages)
-	registerMessageContent(api, services.MessageContent)
-	registerConversations(api, logger, services.Conversations)
-	registerSearch(api, logger, services.Search)
-	registerLabels(api, services.Labels)
+	registerConnectedAccounts(api, accounts, syncs, logger)
+	registerOutgoingMessages(api, outgoingMessages)
+	registerMessageContent(api, messageContent)
+	registerConversations(api, conversations, logger)
+	registerSearch(api, searches, logger)
+	registerLabels(api, labels)
 }
 
 // addTags adds mail's tags, each with what its operations do, in the order

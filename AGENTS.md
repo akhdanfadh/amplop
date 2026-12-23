@@ -70,6 +70,12 @@ folder's parts fit together. No tool loads a README by itself.
   dependency as an argument of a type of its own, so a swap does not
   compile; a dependency that would repeat a type gets a named type of
   its own first.
+- A feature's `New` takes storage, other features' services, kit values, a
+  connector, settings, the clock and the logger, in that order. An area's
+  `Register` and each `register<Feature>` take the kit's target first,
+  then services in the order the area's API package mounts them, with
+  those only its jobs use after them, then a connector, settings, the
+  clock and the logger.
 - No `var _ Interface = (*Type)(nil)` checks: each area's `New`
   (`internal/identity`, `internal/mail`) passes each implementation to
   the constructor that takes the interface, so the build already fails

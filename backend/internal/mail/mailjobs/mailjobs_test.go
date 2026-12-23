@@ -2,6 +2,7 @@ package mailjobs
 
 import (
 	"encoding/json"
+	"slices"
 	"testing"
 	"time"
 	"uuid"
@@ -15,49 +16,62 @@ import (
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/mailsync"
 	"amplop/internal/mail/messagecontent"
-	"amplop/internal/mail/outgoingmessage"
 	"amplop/internal/mail/provider/google"
 	"amplop/internal/mail/search"
 	"amplop/internal/util/memberid"
-	"amplop/internal/util/microtime"
 )
 
-// queueWorker launches a worker on url with the jobs' queues and no
-// workflows.
+// queueWorker launches a worker on url, which saves the jobs' queues,
+// without Google settings.
 func queueWorker(t *testing.T, url string) *dbosutil.Worker {
 	t.Helper()
 
-	worker, err := newWorker(url, "worker", Services{}, DefaultWaits(), discard)
+	s, _ := newServices(t, url, noGmailClient(), &scriptedIndex{})
+	worker, err := newWorker(url, "worker", s, DefaultWaits(), discard)
 	require.NoError(t, err)
 	require.NoError(t, worker.Launch())
 	return worker
 }
 
-// A worker takes runs only from the queues whose workflows it runs: without
-// Google settings, sends and the Google queue's runs stay queued for a
-// worker that has them, whatever other Gmail jobs it was given.
-func TestListenedQueues(t *testing.T) {
+// Gmail's jobs are registered, and runs taken from the Google queues, only
+// while Gmail is offered: without Google settings, sends and the Google
+// queue's runs stay queued for a worker that has them. The other queues a
+// worker always takes runs from.
+func TestRegister(t *testing.T) {
 	url := postgrestest.Migrated(t)
-	listened := func(services Services) []string {
-		worker, err := newWorker(url, "worker", services, DefaultWaits(), discard)
-		require.NoError(t, err)
-		t.Cleanup(func() { assert.NoError(t, worker.Shutdown()) })
-		return dbos.ListenedQueues(worker.Context())
+	gmailWorkflows := []string{
+		syncWorkflow, syncScheduleWorkflow, messageBodiesWorkflow, messageBodiesScheduleWorkflow,
+		outgoingMessageWorkflow, accountRemovalWorkflow,
 	}
+	for name, c := range map[string]struct {
+		gmail     *google.Client
+		queues    []string
+		workflows []string // those of gmailWorkflows
+	}{
+		"with Gmail":    {gmailClient(), []string{googleQueue, googleSendQueue, contentQueue, searchQueue, searchRebuildQueue}, gmailWorkflows},
+		"without Gmail": {noGmailClient(), []string{contentQueue, searchQueue, searchRebuildQueue}, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// Given every service on that Google client.
+			s, _ := newServices(t, url, c.gmail, &scriptedIndex{})
 
-	// Only the kit's own queue, which keeps the listen set from being empty.
-	assert.Len(t, listened(Services{}), 1)
-	gmail, _ := syncServices(t, url)
-	// Built only: registering calls none of its methods.
-	gmail.OutgoingMessages = outgoingmessage.New(nil, gmail.Accounts, gmailClient(), microtime.Now)
-	assert.ElementsMatch(t, []string{googleQueue, googleSendQueue}, listened(gmail))
-	assert.Equal(t, []string{contentQueue}, listened(Services{ContentStore: &fakeContent{}}))
-	noClient := google.New(google.Settings{}, microtime.Now)
-	noGmail := connectedaccount.New(nil, nil, noClient, microtime.Now)
-	withoutGmail := listened(Services{Accounts: noGmail, OutgoingMessages: outgoingmessage.New(nil, noGmail, noClient, microtime.Now)})
-	assert.NotContains(t, withoutGmail, googleQueue)
-	assert.NotContains(t, withoutGmail, googleSendQueue)
-	assert.ElementsMatch(t, []string{searchQueue, searchRebuildQueue}, listened(searchServices(t, url, &scriptedIndex{})))
+			// When a worker registers their jobs.
+			worker, err := newWorker(url, "worker", s, DefaultWaits(), discard)
+			require.NoError(t, err)
+			t.Cleanup(func() { assert.NoError(t, worker.Shutdown()) })
+
+			// Then it takes runs from these queues and no other, and has
+			// all of Gmail's workflows or none.
+			assert.ElementsMatch(t, c.queues, dbos.ListenedQueues(worker.Context()))
+			var registered []string
+			for _, workflow := range dbos.ListRegisteredWorkflows(worker.Context()) {
+				if slices.Contains(gmailWorkflows, workflow.Name) {
+					registered = append(registered, workflow.Name)
+				}
+			}
+			assert.ElementsMatch(t, c.workflows, registered)
+		})
+	}
 }
 
 // The names and shapes DBOS saves for mail's jobs outlive the code: a run

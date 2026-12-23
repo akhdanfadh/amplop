@@ -440,17 +440,37 @@ func (db *DB) MarkBodyFailed(ctx context.Context, accountID int64, messageID uui
 	return nil
 }
 
-// Reports returns the reports of those of accountIDs that have a sync
-// state, in account ID order, a running full sync's progress counted from
-// the messages stamped with its generation.
-func (db *DB) Reports(ctx context.Context, accountIDs []int64) ([]mailsync.Report, error) {
-	rows, err := sqlc.New(db.pool).ListSyncReports(ctx, accountIDs)
+// Report returns account accountID's report, a running full sync's progress
+// counted from the messages stamped with its generation, or
+// [mailsync.ErrNotFound] when it has no sync state.
+func (db *DB) Report(ctx context.Context, accountID int64) (mailsync.Report, error) {
+	return readReport(ctx, sqlc.New(db.pool), accountID)
+}
+
+// readReport returns account accountID's report as queries reads it, or
+// [mailsync.ErrNotFound] when it has no sync state.
+func readReport(ctx context.Context, queries *sqlc.Queries, accountID int64) (mailsync.Report, error) {
+	row, err := queries.ReadSyncReport(ctx, accountID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return mailsync.Report{}, mailsync.ErrNotFound
+	}
 	if err != nil {
-		return nil, fmt.Errorf("list sync reports: %w", err)
+		return mailsync.Report{}, fmt.Errorf("read sync report: %w", err)
+	}
+	return reportFromRow(row), nil
+}
+
+// MemberReports returns the reports of memberID's accounts that have a
+// sync state, their progress counted as [DB.Report] counts it.
+func (db *DB) MemberReports(ctx context.Context, memberID memberid.ID) ([]mailsync.Report, error) {
+	rows, err := sqlc.New(db.pool).ListMemberSyncReports(ctx, memberID.Int64())
+	if err != nil {
+		return nil, fmt.Errorf("list member sync reports: %w", err)
 	}
 	reports := make([]mailsync.Report, 0, len(rows))
 	for _, row := range rows {
-		reports = append(reports, reportFromRow(row))
+		// The conversion fails the build if the two queries' columns differ.
+		reports = append(reports, reportFromRow(sqlc.ReadSyncReportRow(row)))
 	}
 	return reports, nil
 }
@@ -502,15 +522,8 @@ func (db *DB) RequestSync(ctx context.Context, userID memberid.ID, accountID int
 		}
 
 		// 5. Read the report the member is answered with.
-		rows, err := queries.ListSyncReports(ctx, []int64{accountID})
-		if err != nil {
-			return fmt.Errorf("list sync reports: %w", err)
-		}
-		if len(rows) == 0 {
-			return mailsync.ErrNotFound
-		}
-		report = reportFromRow(rows[0])
-		return nil
+		report, err = readReport(ctx, queries, accountID)
+		return err
 	})
 	if err != nil {
 		return mailsync.Report{}, err
@@ -519,7 +532,7 @@ func (db *DB) RequestSync(ctx context.Context, userID memberid.ID, accountID int
 }
 
 // reportFromRow converts a row to a report.
-func reportFromRow(row sqlc.ListSyncReportsRow) mailsync.Report {
+func reportFromRow(row sqlc.ReadSyncReportRow) mailsync.Report {
 	report := mailsync.Report{
 		AccountID:     row.ConnectedAccountID,
 		Status:        mailsync.Status(row.Status),

@@ -87,7 +87,7 @@ func TestClientRemovalRollback(t *testing.T) {
 func TestAccountRemovalOlderBuild(t *testing.T) {
 	// Given a disconnected account whose removal an older build queued.
 	s := newAccountStack(t, &scriptedMail{})
-	_, err := s.services.Accounts.Disconnect(t.Context(), memberid.From(s.member), s.account)
+	_, err := s.services.accounts.Disconnect(t.Context(), memberid.From(s.member), s.account)
 	require.NoError(t, err)
 	var removal int64
 	require.NoError(t, s.conn.QueryRow(t.Context(), "SELECT id FROM account_removals").Scan(&removal))

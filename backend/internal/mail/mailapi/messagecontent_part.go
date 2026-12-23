@@ -43,7 +43,7 @@ type messagePartInput struct {
 	Part partPlace `path:"part" doc:"The part's place in the message, from the message's content: 0 is the whole message, 0.1 its second part, and so on."`
 }
 
-func registerMessagePartRead(api *httpapi.API, handler messageContentHandler) {
+func registerGetMessagePart(api *httpapi.API, handler messageContentHandler) {
 	responses := messageContentResponses(api, messagecontent.ErrPartNotFound)
 	responses["200"] = &huma.Response{
 		Description: "The part's bytes, as the sender sent them; a text body's in UTF-8. PNG, JPEG, GIF, and WebP images come inline; anything else as a download a browser runs nothing of.",

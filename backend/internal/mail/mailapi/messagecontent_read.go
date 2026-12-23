@@ -50,7 +50,7 @@ type messageInput struct {
 	ID uuid.UUID `path:"id" format:"uuid" doc:"Message ID from a conversation."`
 }
 
-func registerMessageContentRead(api *httpapi.API, handler messageContentHandler) {
+func registerGetMessageContent(api *httpapi.API, handler messageContentHandler) {
 	huma.Register(api.Member(), huma.Operation{
 		OperationID: "getMessageContent",
 		Method:      http.MethodGet,

@@ -10,7 +10,7 @@ import (
 // The contract names the places a change takes, so a client learns which
 // views a change can name, e.g. which lists a move can leave, from it.
 func TestChangePlaceSchema(t *testing.T) {
-	doc := document(t, newAPI())
+	doc := document(t)
 
 	place := doc.Components.Schemas.Map()[changePlaceSchemaName]
 	add := doc.Components.Schemas.Map()["ConversationChange"].Properties["add"]

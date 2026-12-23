@@ -22,6 +22,7 @@ import (
 	"amplop/internal/mail/messagecontent/s3"
 	"amplop/internal/mail/outgoingmessage"
 	"amplop/internal/mail/provider/google"
+	"amplop/internal/mail/search"
 	"amplop/internal/util/encryption"
 	"amplop/internal/util/microtime"
 	"amplop/internal/util/sensitive"
@@ -43,31 +44,94 @@ func databaseSettings(dbURL string) postgres.Settings {
 	return postgres.Settings{URL: postgrestest.Address(dbURL), Password: sensitive.NewText(postgrestest.Password())}
 }
 
-// newWorker opens a worker on url as the executor id with the kit's
-// settings, registers the jobs of services on it, waiting and retrying as
-// waits says, and returns it.
-func newWorker(url, id string, services Services, waits Waits, logger *slog.Logger) (*dbosutil.Worker, error) {
-	worker, err := dbosutil.NewWorker(databaseSettings(url), "amplop test", id, dbosutil.DefaultSettings(), logger)
+// services is what [Register] takes, so a test replaces what its jobs call
+// and registers the rest as built.
+type services struct {
+	accounts         *connectedaccount.Service
+	syncs            *mailsync.Service
+	outgoingMessages *outgoingmessage.Service
+	messageContent   *messagecontent.Service
+	searches         *search.Service
+	content          contentStore
+}
+
+// newServices returns the services [Register] takes on the database at url,
+// built as package mail builds them, with gmail as their Google client,
+// index as the search index, and a content store that nothing here calls.
+// They hold no keyring, so a job that takes an account's token needs
+// accounts of its own, as [newAccountStack] builds. The store the content
+// deletions delete from is a [fakeContent]. It returns the kit's client
+// too, which closes with the pool when the test ends.
+func newServices(t *testing.T, url string, gmail *google.Client, index search.Index) (services, *dbosutil.Client) {
+	t.Helper()
+	kit, err := dbosutil.NewClient(t.Context(), databaseSettings(url), "amplop test", discard)
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, kit.Close()) })
+	pool, err := postgres.Open(t.Context(), databaseSettings(url), "amplop test")
+	require.NoError(t, err)
+	t.Cleanup(pool.Close)
+
+	client := NewClient(kit)
+	db := mailstore.New(pool, client)
+	accounts := connectedaccount.New(db, nil, gmail, microtime.Now)
+	syncs := mailsync.New(db, accounts, client, gmail, microtime.Now, discard)
+	store := s3.New(s3.Settings{Endpoint: &neturl.URL{Scheme: "http", Host: "localhost"}})
+	messageContent := messagecontent.New(db, accounts, syncs, store, gmail, microtime.Now, discard)
+	return services{
+		accounts:         accounts,
+		syncs:            syncs,
+		outgoingMessages: outgoingmessage.New(db, accounts, gmail, microtime.Now),
+		messageContent:   messageContent,
+		searches:         search.New(db, messageContent, index),
+		content:          &fakeContent{},
+	}, kit
+}
+
+// register adds the jobs of s to w, as package mail does.
+func (s services) register(w *dbosutil.Worker, waits Waits, logger *slog.Logger) error {
+	return Register(w, s.accounts, s.syncs, s.outgoingMessages, s.messageContent, s.searches, s.content, waits, logger)
+}
+
+// newWorker opens a worker on url as the executor id, its schedules paused
+// so only a test fires one, registers the jobs of s on it, waiting and
+// retrying as waits says, and returns it.
+func newWorker(url, id string, s services, waits Waits, logger *slog.Logger) (*dbosutil.Worker, error) {
+	settings := dbosutil.DefaultSettings()
+	// A run firing by itself would race with the run a test fires, and ask
+	// a scripted Google for more than it answers.
+	settings.PauseSchedules = true
+	worker, err := dbosutil.NewWorker(databaseSettings(url), "amplop test", id, settings, logger)
 	if err != nil {
 		return nil, err
 	}
-	if err := Register(worker, services, waits, logger); err != nil {
+	if err := s.register(worker, waits, logger); err != nil {
 		return nil, errors.Join(err, worker.Shutdown())
 	}
 	return worker, nil
 }
 
-// gmailAccounts returns connected accounts with a Google client that has
-// made-up credentials, so a worker given them takes the Google queue's
-// runs. The client is built only: nothing here calls it.
-func gmailAccounts() *connectedaccount.Service {
-	return connectedaccount.New(nil, nil, gmailClient(), microtime.Now)
+// launchWorker launches a [newWorker] with s on url, waiting and retrying
+// as waits says, and shuts it down when the test ends.
+func launchWorker(t *testing.T, url string, s services, waits Waits) *dbosutil.Worker {
+	t.Helper()
+	worker, err := newWorker(url, "worker", s, waits, discard)
+	require.NoError(t, err)
+	require.NoError(t, worker.Launch())
+	t.Cleanup(func() { assert.NoError(t, worker.Shutdown()) })
+	return worker
 }
 
 // gmailClient returns a Google client with made-up credentials, for what is
-// built only: a job that called it would reach the real Gmail.
+// built only: a job that called it would reach the real Gmail. A worker
+// whose services hold it takes the Google queues' runs.
 func gmailClient() *google.Client {
 	return google.New(google.Settings{ClientID: "test-client", ClientSecret: sensitive.NewText("test-secret")}, microtime.Now)
+}
+
+// noGmailClient returns the Google client of an amplop without Google
+// settings, which does not offer Gmail.
+func noGmailClient() *google.Client {
+	return google.New(google.Settings{}, microtime.Now)
 }
 
 // accountStack is a [clientStack] with a member's connected account, whose
@@ -83,7 +147,7 @@ type accountStack struct {
 	gmail   *scriptedGoogle
 	// now is the clock the services count by.
 	now      time.Time
-	services Services
+	services services
 }
 
 // newAccountStack returns an [accountStack] whose syncs read the account's
@@ -99,41 +163,24 @@ func newAccountStack(t *testing.T, mail mailsync.Connector) *accountStack {
 		connectedaccount.Identity{Subject: "100000000000000000001", Email: "alex@example.com"}, "refresh-secret-1")
 	require.NoError(t, err)
 
-	s := &accountStack{db: db, conn: conn, url: url, member: member, account: account.ID, gmail: newScriptedGoogle(), now: microtime.Now().UTC()}
+	built, kit := newServices(t, url, gmailClient(), &scriptedIndex{})
+	s := &accountStack{db: db, conn: conn, url: url, member: member, account: account.ID, gmail: newScriptedGoogle(), now: microtime.Now().UTC(), services: built}
 	clock := func() time.Time { return s.now }
-	accounts := connectedaccount.New(db, ring, s.gmail, clock)
-	syncs := mailsync.New(db, accounts, NewClient(nil), mail, clock, discard)
-	// Built only: a worker with Gmail registers its jobs, which no test on
-	// this stack runs.
-	content := s3.New(s3.Settings{Endpoint: &neturl.URL{Scheme: "http", Host: "localhost"}})
-	s.services = Services{
-		Accounts:         accounts,
-		OutgoingMessages: outgoingmessage.New(db, accounts, s.gmail, clock),
-		Syncs:            syncs,
-		MessageContent:   messagecontent.New(db, accounts, syncs, content, gmailClient(), clock, discard),
-	}
+	// What a removal, a send and a sync call. The rest stays as built: the
+	// one other job that would reach Gmail, the body fetch, is started by its
+	// schedule alone, which every test worker pauses.
+	s.services.accounts = connectedaccount.New(db, ring, s.gmail, clock)
+	s.services.outgoingMessages = outgoingmessage.New(db, s.services.accounts, s.gmail, clock)
+	s.services.syncs = mailsync.New(db, s.services.accounts, NewClient(kit), mail, clock, discard)
 	return s
 }
 
-// worker launches a worker that runs jobs with the stack's services, its
-// schedules paused, waiting and retrying as waits says, and shuts it down
-// when the test ends.
+// worker launches a worker that runs jobs with the stack's services, waiting
+// and retrying as waits says, and shuts it down when the test ends.
 func (s *accountStack) worker(t *testing.T, waits Waits) *dbosutil.Worker {
 	t.Helper()
-	settings := dbosutil.DefaultSettings()
-	// A sync firing on the minute would be a second run of the account, and
-	// ask the scripted Google for more than it answers.
-	settings.PauseSchedules = true
-	worker, err := dbosutil.NewWorker(databaseSettings(s.url), "amplop test", "worker", settings, discard)
-	require.NoError(t, err)
-	require.NoError(t, Register(worker, s.services, waits, discard))
-	require.NoError(t, worker.Launch())
-	t.Cleanup(func() { assert.NoError(t, worker.Shutdown()) })
-	return worker
+	return launchWorker(t, s.url, s.services, waits)
 }
-
-// syncedAccount is the account the tests' jobs work on.
-const syncedAccount = 7
 
 // wait bounds every wait for a workflow in these tests.
 const wait = 10 * time.Second

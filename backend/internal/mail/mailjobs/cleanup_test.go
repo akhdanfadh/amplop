@@ -16,8 +16,6 @@ import (
 	"amplop/internal/infra/postgres/postgrestest"
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/mailstore"
-	"amplop/internal/mail/provider/google"
-	"amplop/internal/util/microtime"
 )
 
 // The cleanup deletes connect states that expired an hour or more ago.
@@ -48,8 +46,9 @@ func TestCleanupConnectStates(t *testing.T) {
 		_, err = conn.Exec(t.Context(), sql, args...)
 		require.NoError(t, err)
 	}
-	accounts := connectedaccount.New(db, nil, google.New(google.Settings{}, microtime.Now), func() time.Time { return now })
-	worker := cleanupWorker(t, url, Services{Accounts: accounts})
+	s, _ := newServices(t, url, noGmailClient(), &scriptedIndex{})
+	s.accounts = connectedaccount.New(db, nil, noGmailClient(), func() time.Time { return now })
+	worker := launchWorker(t, url, s, DefaultWaits())
 
 	// When the cleanup runs.
 	deleted, err := triggerCleanup(t, worker, "connect-states")
@@ -62,21 +61,6 @@ func TestCleanupConnectStates(t *testing.T) {
 	left, err := pgx.CollectRows(rows, pgx.RowTo[string])
 	require.NoError(t, err)
 	assert.Equal(t, []string{"02", "03"}, left)
-}
-
-// cleanupWorker launches a worker on url calling services, with its
-// schedules paused so only [triggerCleanup] runs a cleanup, shuts it down
-// when the test ends, and returns it.
-func cleanupWorker(t *testing.T, url string, services Services) *dbosutil.Worker {
-	t.Helper()
-
-	// A run firing on its own during a test would race with triggerCleanup.
-	worker, err := dbosutil.NewWorker(databaseSettings(url), "amplop test", "worker", dbosutil.Settings{QueuePoll: time.Second, PauseSchedules: true}, discard)
-	require.NoError(t, err)
-	require.NoError(t, Register(worker, services, DefaultWaits(), discard))
-	require.NoError(t, worker.Launch())
-	t.Cleanup(func() { assert.NoError(t, worker.Shutdown()) })
-	return worker
 }
 
 // triggerCleanup runs the schedule of the cleanup name now and returns how

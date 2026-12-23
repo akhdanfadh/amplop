@@ -237,18 +237,18 @@ func (q *Queries) ListDueSyncs(ctx context.Context, failedBefore *time.Time) ([]
 	return items, nil
 }
 
-const listSyncReports = `-- name: ListSyncReports :many
+const listMemberSyncReports = `-- name: ListMemberSyncReports :many
 SELECT s.connected_account_id, s.status, s.failure, s.failed_at, s.last_synced_at, s.sync_requested_at,
     CASE WHEN s.status = 'running' THEN (
         SELECT count(*) FROM messages m
         WHERE m.connected_account_id = s.connected_account_id AND m.sync_generation = s.sync_generation
     ) ELSE 0 END::bigint AS messages_so_far
 FROM sync_states s
-WHERE s.connected_account_id = ANY($1::bigint[])
-ORDER BY s.connected_account_id
+JOIN connected_accounts a ON a.id = s.connected_account_id
+WHERE a.user_id = $1
 `
 
-type ListSyncReportsRow struct {
+type ListMemberSyncReportsRow struct {
 	ConnectedAccountID int64
 	Status             string
 	Failure            *string
@@ -258,19 +258,17 @@ type ListSyncReportsRow struct {
 	MessagesSoFar      int64
 }
 
-// The accounts' sync states as the member sees them. A running full sync's
-// progress counts the messages stamped with its generation, through the
-// account's message index: an index on the generation would cost every
-// re-fetch its in-place (HOT) update.
-func (q *Queries) ListSyncReports(ctx context.Context, connectedAccountIds []int64) ([]ListSyncReportsRow, error) {
-	rows, err := q.db.Query(ctx, listSyncReports, connectedAccountIds)
+// The sync states of a member's accounts, in ReadSyncReport's columns: its
+// rows convert to that query's, so the two cannot differ in a column.
+func (q *Queries) ListMemberSyncReports(ctx context.Context, userID int64) ([]ListMemberSyncReportsRow, error) {
+	rows, err := q.db.Query(ctx, listMemberSyncReports, userID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []ListSyncReportsRow
+	var items []ListMemberSyncReportsRow
 	for rows.Next() {
-		var i ListSyncReportsRow
+		var i ListMemberSyncReportsRow
 		if err := rows.Scan(
 			&i.ConnectedAccountID,
 			&i.Status,
@@ -394,6 +392,45 @@ func (q *Queries) ReadRequestAccount(ctx context.Context, arg ReadRequestAccount
 	var needs_reconnect bool
 	err := row.Scan(&needs_reconnect)
 	return needs_reconnect, err
+}
+
+const readSyncReport = `-- name: ReadSyncReport :one
+SELECT s.connected_account_id, s.status, s.failure, s.failed_at, s.last_synced_at, s.sync_requested_at,
+    CASE WHEN s.status = 'running' THEN (
+        SELECT count(*) FROM messages m
+        WHERE m.connected_account_id = s.connected_account_id AND m.sync_generation = s.sync_generation
+    ) ELSE 0 END::bigint AS messages_so_far
+FROM sync_states s
+WHERE s.connected_account_id = $1
+`
+
+type ReadSyncReportRow struct {
+	ConnectedAccountID int64
+	Status             string
+	Failure            *string
+	FailedAt           *time.Time
+	LastSyncedAt       *time.Time
+	SyncRequestedAt    *time.Time
+	MessagesSoFar      int64
+}
+
+// An account's sync state as the member sees it. A running full sync's
+// progress counts the messages stamped with its generation, through the
+// account's message index: an index on the generation would cost every
+// re-fetch its in-place (HOT) update.
+func (q *Queries) ReadSyncReport(ctx context.Context, connectedAccountID int64) (ReadSyncReportRow, error) {
+	row := q.db.QueryRow(ctx, readSyncReport, connectedAccountID)
+	var i ReadSyncReportRow
+	err := row.Scan(
+		&i.ConnectedAccountID,
+		&i.Status,
+		&i.Failure,
+		&i.FailedAt,
+		&i.LastSyncedAt,
+		&i.SyncRequestedAt,
+		&i.MessagesSoFar,
+	)
+	return i, err
 }
 
 const readSyncState = `-- name: ReadSyncState :one
