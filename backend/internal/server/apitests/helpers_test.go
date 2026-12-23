@@ -701,7 +701,7 @@ func saveExpiredSessions(t testing.TB, deployment *servertest.Deployment, user i
 // secret.
 func startEnrollment(t testing.TB, api *servertest.Copy, client *http.Client, password string) string {
 	t.Helper()
-	status, body := sendJSON(t, client, http.MethodPost, api.URL.JoinPath("/api/v0/totp").String(), `{"password":"`+password+`"}`)
+	status, body := sendJSON(t, client, http.MethodPost, api.URL.JoinPath(totpPath).String(), `{"password":"`+password+`"}`)
 	require.Equal(t, http.StatusCreated, status, "body: %s", body)
 	var started struct{ Data struct{ Secret string } }
 	require.NoError(t, json.Unmarshal(body, &started))
@@ -722,7 +722,7 @@ const enrollmentTime = 25 * time.Second
 // that finishes the enrollment.
 func checkEnrollmentCode(t testing.TB, deployment *servertest.Deployment, api *servertest.Copy, client *http.Client, secret string) (backupCodes []string, token string) {
 	t.Helper()
-	status, body := sendJSON(t, client, http.MethodPost, api.URL.JoinPath("/api/v0/totp/enrollment/code").String(),
+	status, body := sendJSON(t, client, http.MethodPost, api.URL.JoinPath(enrollmentCodePath).String(),
 		`{"code":"`+deployment.AuthenticatorCode(t, secret)+`"}`)
 	require.Equal(t, http.StatusOK, status, "body: %s", body)
 	var checked struct {
@@ -745,7 +745,7 @@ func enrollTOTP(t testing.TB, deployment *servertest.Deployment, api *servertest
 	t.Helper()
 	secret = startEnrollment(t, api, client, password)
 	backupCodes, token := checkEnrollmentCode(t, deployment, api, client, secret)
-	status, body := sendJSON(t, client, http.MethodPost, api.URL.JoinPath("/api/v0/totp/enrollment/finish").String(), `{"token":"`+token+`"}`)
+	status, body := sendJSON(t, client, http.MethodPost, api.URL.JoinPath(enrollmentFinishPath).String(), `{"token":"`+token+`"}`)
 	require.Equal(t, http.StatusOK, status, "body: %s", body)
 	return secret, backupCodes
 }
