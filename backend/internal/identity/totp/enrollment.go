@@ -124,8 +124,8 @@ type Status struct {
 // started by returning its secret again. An expired enrollment, or another
 // session's, is replaced, with the codes that waited for it. It returns
 // [ErrCodeChecked] once the enrollment's code was checked, [ErrAlreadyOn] for
-// a confirmed factor, and the password check's errors. Starting again leaves
-// the member's code attempts counted.
+// a confirmed factor, and the password check's errors. A new enrollment
+// clears the member's counted code attempts; continuing one keeps them.
 func (s *Service) StartEnrollment(ctx context.Context, user account.User, sessionID uuid.UUID, password sensitive.Text, addr netip.Addr) (Started, error) {
 	// 1. Check the password before any secret is made or shown: a session
 	// cookie alone must not reveal or add an authenticator.
@@ -167,7 +167,11 @@ func (s *Service) StartEnrollment(ctx context.Context, user account.User, sessio
 
 		started = Started{Secret: fresh.secret, URI: fresh.uri}
 		factor := Factor{Secret: sealed, LastStep: -1, StartedAt: now, SessionID: sessionID}
-		return Change{Factor: &factor, DeleteWaiting: true}, nil
+		// With no confirmed factor, every counted attempt was at a secret that
+		// is gone, so none may make the new one's code wait. Starting takes the
+		// password and shows the secret, so whoever starts has nothing to
+		// guess.
+		return Change{Factor: &factor, DeleteWaiting: true, ClearAttempts: true}, nil
 	})
 	if err != nil {
 		return Started{}, err

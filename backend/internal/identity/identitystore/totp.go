@@ -195,8 +195,13 @@ func (db *DB) UpdateTOTP(ctx context.Context, userID memberid.ID, update func(to
 			}
 		}
 
-		// 4. Clear the attempt here, so it rolls back with the change and
+		// 4. Clear the attempts here, so they roll back with the change and
 		// nothing fails after codes are revealed.
+		if next.ClearAttempts {
+			if err := queries.DeleteUserTOTPAttempts(ctx, userID.Int64()); err != nil {
+				return fmt.Errorf("clear TOTP attempts: %w", err)
+			}
+		}
 		if next.AttemptID != 0 {
 			err := queries.DeleteUserTOTPAttempt(ctx, sqlc.DeleteUserTOTPAttemptParams{UserID: userID.Int64(), ID: next.AttemptID})
 			if err != nil {

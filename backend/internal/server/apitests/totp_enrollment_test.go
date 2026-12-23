@@ -344,19 +344,21 @@ func TestTOTPEnrollmentStart(t *testing.T) {
 
 	t.Run("again in time", func(t *testing.T) {
 		t.Parallel()
-		// Given an enrollment about to run out of time.
+		// Given an enrollment about to run out of time, and a wrong code sent
+		// for it.
 		deployment := servertest.NewDeployment(t, servertest.Options{})
 		api := deployment.StartCopy(t, servertest.CopyOptions{})
 		client, member := deployment.Member(t), memberID(t, deployment, servertest.MemberEmail)
 		first := start(t, api, client)
+		saveCodeFailures(t, deployment, member, 1, deployment.Clock.Now())
 		before := accountRows(t, deployment.DB, member)
 		deployment.Clock.Advance(enrollmentLifetime - time.Second)
 
 		// When the member starts again.
 		second := start(t, api, client)
 
-		// Then they see the same authenticator, and its time does not start
-		// again.
+		// Then they see the same authenticator, its time does not start
+		// again, and the wrong code still counts.
 		assert.Equal(t, first, second)
 		assert.Equal(t, before, accountRows(t, deployment.DB, member))
 	})
@@ -377,9 +379,9 @@ func TestTOTPEnrollmentStart(t *testing.T) {
 		second := start(t, api, client)
 
 		// Then it is a new authenticator, whose code is not checked yet, and
-		// the wrong code still counts.
+		// the wrong code no longer counts.
 		assert.NotEqual(t, first.Secret, second.Secret)
-		assert.Equal(t, 1, rowsOf(t, deployment, "totp_attempts", member))
+		assert.Zero(t, rowsOf(t, deployment, "totp_attempts", member))
 		assert.Zero(t, rowsOf(t, deployment, "totp_waiting_backup_codes", member))
 		assertTOTPStatus(t, api, client, totpStatusBody("pending", 0, false))
 		checkEnrollmentCode(t, deployment, api, client, second.Secret)
@@ -388,7 +390,8 @@ func TestTOTPEnrollmentStart(t *testing.T) {
 	t.Run("in another browser", func(t *testing.T) {
 		t.Parallel()
 		// Given a member whose backup codes wait to be saved in one browser,
-		// and who is signed in to a second.
+		// who is signed in to a second and has sent as many wrong codes as
+		// they may.
 		deployment := servertest.NewDeployment(t, servertest.Options{})
 		api := deployment.StartCopy(t, servertest.CopyOptions{RequestTimeout: enrollmentTime})
 		client, member := deployment.Member(t), memberID(t, deployment, servertest.MemberEmail)
@@ -396,12 +399,13 @@ func TestTOTPEnrollmentStart(t *testing.T) {
 		first := start(t, api, client)
 		checkEnrollmentCode(t, deployment, api, client, first.Secret)
 		deployment.Clock.Advance(time.Minute)
+		saveCodeFailures(t, deployment, member, codeFailures, deployment.Clock.Now())
 
 		// When they start in the second.
 		second := start(t, api, other)
 
 		// Then it is an enrollment of its own, with all of its time and no
-		// codes waiting, and the second browser goes on with it.
+		// codes waiting, and the second browser goes on with it at once.
 		assert.NotEqual(t, first.Secret, second.Secret)
 		assert.Zero(t, rowsOf(t, deployment, "totp_waiting_backup_codes", member))
 		var startedAt time.Time
@@ -439,11 +443,13 @@ func TestTOTPEnrollmentStartRefused(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
-			// Given a member whose two-factor is in c's state.
+			// Given a member whose two-factor is in c's state, and a wrong
+			// code they sent.
 			deployment := servertest.NewDeployment(t, servertest.Options{})
 			api := deployment.StartCopy(t, servertest.CopyOptions{RequestTimeout: enrollmentTime})
 			client, member := deployment.Member(t), memberID(t, deployment, servertest.MemberEmail)
 			c.given(t, deployment, api, client)
+			saveCodeFailures(t, deployment, member, 1, deployment.Clock.Now())
 			before := accountRows(t, deployment.DB, member)
 
 			// When they start an enrollment with c's password.

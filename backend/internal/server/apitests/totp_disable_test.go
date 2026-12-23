@@ -21,7 +21,7 @@ var proofs = map[string]func(t *testing.T, m totpMember) string{
 
 // Turning two-factor off removes the authenticator and every backup code,
 // the ones waiting to be saved included. Sessions stay, and so does the
-// count of wrong codes: turning it off and on again resets no limit.
+// count of wrong codes.
 func TestTOTPDisable(t *testing.T) {
 	t.Parallel()
 	for name, proof := range proofs {

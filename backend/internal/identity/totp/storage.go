@@ -92,6 +92,8 @@ type Change struct {
 	Waiting *Waiting
 	// BackupHashes, when not nil, replaces every active backup code.
 	BackupHashes []passwordhash.Hash
+	// ClearAttempts deletes every counted code attempt of the member.
+	ClearAttempts bool
 	// AttemptID, when not zero, removes the member's accepted attempt.
 	AttemptID int64
 }
