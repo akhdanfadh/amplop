@@ -1877,10 +1877,10 @@ test, e.g. Gmail (the [Google emulator](#google-emulator)), a mail server
 (`smtptest`, above), the search engine, the clock
 ([Server tests](#server-tests)), a failure forced at the edge to an
 outside system, as `Emulator.Hold` forces one at Gmail's, or an older
-build of amplop that left a job run behind (`leaveOlderRun` in
-`internal/mail/mailjobs`). It never plays this build's own database code
-or services: a test on such a fake passes when the fake agrees, not when
-amplop does.
+build of amplop that left a job run behind
+(`dbosutiltest.LeaveOlderRun`). It never plays this build's own database
+code or services: a test on such a fake passes when the fake agrees, not
+when amplop does.
 
 Each promise is tested once, at the boundary that holds it. Before adding
 a test, find what already holds its promise: a test that combines parts
@@ -2154,6 +2154,10 @@ every feature of the area, for `server` to mount.
   from a template, waits for a query blocked on a lock, and holds a lock
   open in a storage callback. It sits under the database kit,
   `infra/postgres`, whose migrations it applies.
+- `dbosutiltest` leaves a job run in a test's database as an older build
+  of amplop saved it, for a test that this build resumes it. It sits
+  under the job kit, `infra/dbosutil`, and imports nothing of it, so the
+  kit's own tests can use it too.
 - `servertest` starts amplop for a test: copies in any role, and
   clients whose answers it checks against the API spec
   ([Server tests](#server-tests)). It sits under `server`, named for the

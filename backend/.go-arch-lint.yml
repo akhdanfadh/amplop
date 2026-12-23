@@ -159,6 +159,7 @@ components:
   # each has its own importers and libraries. One entry holds every
   # package directly under testkit, the kits that serve several packages'
   # tests and know no feature.
+  dbosutiltest:        { in: internal/infra/dbosutil/dbosutiltest }
   googleemulator:      { in: internal/mail/provider/google/googleemulator }
   postgrestest:        { in: internal/infra/postgres/postgrestest }
   servertest:          { in: internal/server/servertest }
@@ -311,6 +312,9 @@ deps:
   webapp:
     canUse: [html]
 
+  dbosutiltest:
+    mayDependOn: [logging, postgres, postgrestest]
+    canUse: [dbos-sdk, pgx, testify]
   googleemulator:
     canUse: [docker, testcontainers, testify]
   postgrestest:
