@@ -1227,6 +1227,10 @@ session then shows the proxy's address, and all clients share one request
 limit, so one busy client can block everyone's sign-in. Trust
 only the proxy's address ranges; trusting all addresses lets a caller forge
 their throttling address and the sign-in address shown in the session list.
+A proxy that connects to Go from a link-local IPv6 address (`fe80::...`)
+cannot be trusted: such an address is unique only on its own link. A proxy
+given a name such as `server.local` can connect that way. Let the two
+connect over other addresses of both hosts, e.g. their IPv4 ones.
 
 For one nginx proxy on the same host as Go, keep Go on `127.0.0.1:8080` and
 set `AMPLOP_TRUSTED_PROXIES=127.0.0.1/32`. Go serves the web app too (see

@@ -75,8 +75,8 @@ type setupInput struct {
 	device session.Device
 }
 
-// Resolve reads the device details: the User-Agent and the client address
-// Gin's proxy rules select, used for throttling and kept by the new session.
+// Resolve reads the device details: the User-Agent and the client address,
+// used for throttling and kept by the new session.
 // Huma calls it automatically after parsing the request, before the handler.
 func (in *setupInput) Resolve(ctx huma.Context) []error {
 	return resolveDevice(ctx, &in.device)

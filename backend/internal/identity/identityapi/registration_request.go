@@ -39,7 +39,7 @@ type registrationRequestInput struct {
 	addr netip.Addr
 }
 
-// Resolve fills the client address for throttling using Gin's proxy rules.
+// Resolve fills the client address for throttling.
 // Huma calls it automatically after parsing the request, before the handler.
 func (in *registrationRequestInput) Resolve(ctx huma.Context) []error {
 	return httpapi.ClientAddr(ctx, &in.addr)

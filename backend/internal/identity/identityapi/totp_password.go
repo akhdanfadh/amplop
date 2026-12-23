@@ -31,7 +31,7 @@ type passwordProofInput struct {
 	Body passwordProof
 }
 
-// Resolve fills the client address for throttling using Gin's proxy rules.
+// Resolve fills the client address for throttling.
 func (in *passwordProofInput) Resolve(ctx huma.Context) []error {
 	return httpapi.ClientAddr(ctx, &in.addr)
 }

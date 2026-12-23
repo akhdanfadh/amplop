@@ -186,6 +186,23 @@ func TestRateLimitNoAddress(t *testing.T) {
 	}
 }
 
+// A peer whose address has a zone, e.g. a link-local IPv6 one, has a
+// budget like any client.
+func TestRateLimitZonedPeer(t *testing.T) {
+	// Given such a peer that has used up its burst.
+	api, _ := testAPI()
+	const peer = "[fe80::1%lo0]"
+	for i := range requestBurst {
+		require.Equal(t, http.StatusUnprocessableEntity, sendEmpty(api, testWritePath, peer, "").Code, "request %d", i+1)
+	}
+
+	// When it sends one more.
+	response := sendEmpty(api, testWritePath, peer, "")
+
+	// Then it is refused.
+	assert.Equal(t, http.StatusTooManyRequests, response.Code)
+}
+
 // The client is the address Gin trusts: the forwarded one from a trusted
 // proxy, the connection's own otherwise.
 func TestRateLimitBehindProxy(t *testing.T) {

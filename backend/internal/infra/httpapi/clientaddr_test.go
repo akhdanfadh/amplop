@@ -23,12 +23,14 @@ func (in *clientAddrInput) Resolve(ctx huma.Context) []error {
 	return ClientAddr(ctx, &in.addr)
 }
 
-// An operation that takes the client address is handed the one Gin
-// selected, and answers 500 before its handler when Gin selected none,
-// logging why without telling the client.
+// An operation that takes the client address is handed the request's,
+// without a zone, and answers 500 before its handler when the request has
+// none, logging why without telling the client.
 func TestClientAddr(t *testing.T) {
 	cases := []struct {
 		name, remote  string
+		trusted       []string
+		forwarded     string // the X-Forwarded-For header, unless empty
 		status        int
 		called        bool
 		data, problem any
@@ -39,6 +41,16 @@ func TestClientAddr(t *testing.T) {
 			name:   "a request with a client address reaches the handler with that address",
 			remote: "192.0.2.10:1234", status: http.StatusOK,
 			called: true, data: "192.0.2.10",
+		},
+		{
+			name:   "a request from a peer with a zone reaches the handler with its address without the zone",
+			remote: "[fe80::1%lo0]:1234", status: http.StatusOK,
+			called: true, data: "fe80::1",
+		},
+		{
+			name:   "a request from a trusted peer with a zone reaches the handler with the peer's address, the forwarded one ignored",
+			remote: "[fe80::1%lo0]:1234", trusted: []string{"fe80::/10"}, forwarded: "198.51.100.7", status: http.StatusOK,
+			called: true, data: "fe80::1",
 		},
 		{
 			name:   "a request without a client address is answered 500 before the handler",
@@ -53,6 +65,7 @@ func TestClientAddr(t *testing.T) {
 			// Given
 			var out bytes.Buffer
 			a := New(slog.New(slog.NewJSONHandler(&out, nil)), nil, Options{})
+			require.NoError(t, a.SetTrustedProxies(c.trusted))
 			called := false
 			huma.Register(a.Public(), huma.Operation{OperationID: "testClientAddr", Method: http.MethodGet, Path: "/test-client-addr"}, func(_ context.Context, in *clientAddrInput) (*Output[string], error) {
 				called = true
@@ -60,6 +73,9 @@ func TestClientAddr(t *testing.T) {
 			})
 			request := httptest.NewRequest(http.MethodGet, Prefix+"/test-client-addr", nil)
 			request.RemoteAddr = c.remote
+			if c.forwarded != "" {
+				request.Header.Set("X-Forwarded-For", c.forwarded)
+			}
 			response := httptest.NewRecorder()
 
 			// When
