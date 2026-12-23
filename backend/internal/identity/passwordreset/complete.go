@@ -2,7 +2,6 @@ package passwordreset
 
 import (
 	"context"
-	"crypto/sha256"
 	"time"
 
 	"amplop/internal/identity/account"
@@ -12,57 +11,39 @@ import (
 	"amplop/internal/util/sensitive"
 )
 
-// CompleteState is what completeStorage reads for one reset link.
+// CompleteState is what [Storage.ReadPasswordReset] and
+// [Storage.CompletePasswordReset] read for one reset link.
 type CompleteState struct {
-	Link        *Link        // nil: no link has the secret's hash
-	User        account.User // the link's user; zero without a link
+	Link        Link
+	User        account.User // the link's user
 	Deactivated bool         // the link's user is deactivated
+}
+
+// CompleteInput is the secret of a reset link, the email typed with it,
+// and the new password.
+type CompleteInput struct {
+	Secret   sensitive.Text
+	Email    string
+	Password sensitive.Text
 }
 
 // CompleteChange is the new password's hash and when it changed.
 type CompleteChange struct {
-	PasswordHash string
+	PasswordHash passwordhash.Hash
 	// The notice to the owner names it, so a reset they did not ask for
 	// does not go unnoticed (OWASP's Forgot Password Cheat Sheet). The
-	// audit event records it too.
+	// audit event records it too. It also decides whether a two-factor setup
+	// is still in progress.
 	ChangedAt time.Time
 }
 
-// completeStorage replaces passwords through reset links.
-type completeStorage interface {
-	// ReadPasswordReset returns the [CompleteState] for the link with hash,
-	// without a lock.
-	ReadPasswordReset(ctx context.Context, hash [sha256.Size]byte) (CompleteState, error)
-
-	// CompletePasswordReset locks the user of the link with hash, reads the
-	// [CompleteState] for that link, and calls complete. If complete
-	// succeeds, it saves the change's password hash, deletes all the user's
-	// sessions, sign-in challenges, and reset links, deletes the sign-in
-	// attempts counted for the user's email, records a password-reset event
-	// at the change's time with the user as target and no actor, and saves
-	// the job that tells the user their password changed then, all in one
-	// transaction, and returns the user. TOTP and backup codes stay. An
-	// error from complete rolls back and is returned unchanged.
-	CompletePasswordReset(ctx context.Context, hash [sha256.Size]byte, complete func(CompleteState) (CompleteChange, error)) (account.User, error)
-}
-
-// Completion replaces passwords through reset links.
-type Completion struct {
-	storage completeStorage
-	now     func() time.Time
-}
-
-// NewCompletion returns a [Completion] given storage and a clock.
-func NewCompletion(storage completeStorage, now func() time.Time) *Completion {
-	return &Completion{storage: storage, now: now}
-}
-
-// Complete sets password as the password of the user the reset link with
-// secret was sent to, when email is that link's email, signs that user out
-// everywhere, and returns the user. It signs no one in. With the reset it
-// saves a background job that emails the user that their password changed.
-// It returns [account.ErrPasswordInvalid] for a password outside the length
-// rule, [emailaddress.ErrInvalid] for an invalid email,
+// Complete sets input's password as the password of the user the reset link
+// with input's secret was sent to, when input's email is that link's, signs
+// that user out everywhere, ends a two-factor setup still in progress and
+// backup codes not saved yet, and returns the user. It signs no one in.
+// With the reset it saves a background job that emails the user that their
+// password changed. It returns [account.ErrPasswordInvalid] for a password
+// outside the length rule, [emailaddress.ErrInvalid] for an invalid email,
 // [ErrLinkInvalid] for a link that is malformed, unknown, used, expired,
 // sent to an email the user no longer has, or owned by a deactivated user,
 // [ErrEmailMismatch] for a live link sent to another email, and the
@@ -78,43 +59,49 @@ func NewCompletion(storage completeStorage, now func() time.Time) *Completion {
 // DESIGN: email must be the link's, so a link someone sends for an account
 // they control cannot set its password for a person who types their own
 // address (link fixation).
-func (c *Completion) Complete(ctx context.Context, secret, email, password string) (account.User, error) {
+//
+// DESIGN: a reset uses up every reset link of the account, not only its
+// own. A reset link sets a password, so a used one must not work twice,
+// and an older one, which someone else may hold, must not undo this
+// reset. A reset leaves registration and email verification links alone:
+// using one again changes nothing.
+func (s *Service) Complete(ctx context.Context, input CompleteInput) (account.User, error) {
 	// 1. Refuse what needs no storage: a bad password, an invalid email, or
 	// a malformed secret.
-	if err := account.ValidatePassword(sensitive.NewText(password)); err != nil {
+	if err := account.ValidatePassword(input.Password); err != nil {
 		return account.User{}, err
 	}
-	email, err := emailaddress.Parse(email)
+	email, err := emailaddress.Parse(input.Email)
 	if err != nil {
 		return account.User{}, err
 	}
-	hash, err := randomsecret.Hash(sensitive.NewText(secret))
+	hash, err := randomsecret.Hash(input.Secret)
 	if err != nil {
 		return account.User{}, ErrLinkInvalid
 	}
 
 	// 2. Check the link without a lock, so a guessed secret costs no hash.
-	state, err := c.storage.ReadPasswordReset(ctx, hash)
+	state, err := s.storage.ReadPasswordReset(ctx, hash)
 	if err != nil {
 		return account.User{}, err
 	}
-	if err := checkCompletion(state, email, c.now().UTC()); err != nil {
+	if err := checkCompletion(state, email, s.now().UTC()); err != nil {
 		return account.User{}, err
 	}
 
 	// 3. Hash before storage takes its lock: Argon2id is slow.
-	passwordHash, err := passwordhash.New(ctx, sensitive.NewText(password))
+	passwordHash, err := passwordhash.New(ctx, input.Password)
 	if err != nil {
 		return account.User{}, err
 	}
-	return c.storage.CompletePasswordReset(ctx, hash, func(state CompleteState) (CompleteChange, error) {
+	return s.storage.CompletePasswordReset(ctx, hash, func(state CompleteState) (CompleteChange, error) {
 		// 4. Check again under the lock: another completion or a
 		// deactivation may have committed during the hash.
-		changedAt := c.now().UTC()
+		changedAt := s.now().UTC()
 		if err := checkCompletion(state, email, changedAt); err != nil {
 			return CompleteChange{}, err
 		}
-		return CompleteChange{PasswordHash: passwordHash.Reveal(), ChangedAt: changedAt}, nil
+		return CompleteChange{PasswordHash: passwordHash, ChangedAt: changedAt}, nil
 	})
 }
 
@@ -122,7 +109,7 @@ func (c *Completion) Complete(ctx context.Context, secret, email, password strin
 // now, was sent to its user's current email, and the user is active, and
 // [ErrEmailMismatch] unless email is that link's.
 func checkCompletion(state CompleteState, email string, now time.Time) error {
-	if state.Link == nil || !state.Link.ExpiresAt.After(now) || state.Deactivated {
+	if !state.Link.ExpiresAt.After(now) || state.Deactivated {
 		return ErrLinkInvalid
 	}
 	// The link saved an exact copy of the email, which is already in

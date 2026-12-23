@@ -190,35 +190,6 @@ func (q *Queries) ListPasswordResetUserAttempts(ctx context.Context, arg ListPas
 	return items, nil
 }
 
-const lockPasswordResetAccount = `-- name: LockPasswordResetAccount :one
-SELECT id, email, role, (email_verified_at IS NOT NULL)::boolean AS verified,
-    (deactivated_at IS NOT NULL)::boolean AS deactivated
-FROM users WHERE id = $1 FOR UPDATE
-`
-
-type LockPasswordResetAccountRow struct {
-	ID          int64
-	Email       string
-	Role        string
-	Verified    bool
-	Deactivated bool
-}
-
-// The account lock serializes one account's requests, so the email limits
-// count every link, and orders a request with completions and deactivations.
-func (q *Queries) LockPasswordResetAccount(ctx context.Context, id int64) (LockPasswordResetAccountRow, error) {
-	row := q.db.QueryRow(ctx, lockPasswordResetAccount, id)
-	var i LockPasswordResetAccountRow
-	err := row.Scan(
-		&i.ID,
-		&i.Email,
-		&i.Role,
-		&i.Verified,
-		&i.Deactivated,
-	)
-	return i, err
-}
-
 const lockPasswordResetClient = `-- name: LockPasswordResetClient :exec
 SELECT pg_advisory_xact_lock(hashtextextended('amplop.password-reset:' || $1::text, 0))
 `
@@ -227,17 +198,6 @@ SELECT pg_advisory_xact_lock(hashtextextended('amplop.password-reset:' || $1::te
 // It also covers the first request, when there is no row to lock yet.
 func (q *Queries) LockPasswordResetClient(ctx context.Context, clientPrefix string) error {
 	_, err := q.db.Exec(ctx, lockPasswordResetClient, clientPrefix)
-	return err
-}
-
-const lockPasswordResetUser = `-- name: LockPasswordResetUser :exec
-SELECT id FROM users WHERE id = $1 FOR UPDATE
-`
-
-// The account lock is shared with sign-in, deactivation, and recovery, so a
-// completion and a deactivation each see the other's result.
-func (q *Queries) LockPasswordResetUser(ctx context.Context, userID int64) error {
-	_, err := q.db.Exec(ctx, lockPasswordResetUser, userID)
 	return err
 }
 
@@ -265,7 +225,6 @@ func (q *Queries) MarkPasswordResetAttemptLink(ctx context.Context, arg MarkPass
 
 const readPasswordChangedNotice = `-- name: ReadPasswordChangedNotice :one
 SELECT email, (deactivated_at IS NULL)::boolean AS active FROM users WHERE id = $1
-FOR SHARE
 `
 
 type ReadPasswordChangedNoticeRow struct {
@@ -274,8 +233,7 @@ type ReadPasswordChangedNoticeRow struct {
 }
 
 // The notice reads the address when it runs, which can be long after the
-// reset. FOR SHARE waits for a deactivation that holds the row, so the
-// flag is read after it, before mail goes out.
+// reset.
 func (q *Queries) ReadPasswordChangedNotice(ctx context.Context, id int64) (ReadPasswordChangedNoticeRow, error) {
 	row := q.db.QueryRow(ctx, readPasswordChangedNotice, id)
 	var i ReadPasswordChangedNoticeRow

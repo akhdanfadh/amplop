@@ -2,13 +2,15 @@ package passwordreset
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
-	"net/url"
 	"time"
 
 	"amplop/internal/identity/account"
 	"amplop/internal/identity/systememail"
 	"amplop/internal/util/attemptlimit"
+	"amplop/internal/util/duration"
+	"amplop/internal/util/memberid"
 	"amplop/internal/util/randomsecret"
 	"amplop/internal/util/sensitive"
 )
@@ -18,125 +20,158 @@ const (
 	linkSubject = "Reset your amplop password"
 )
 
-// ErrLinkNotSent means a reset link's send failed in a way worth retrying.
+// errLinkNotSent means a reset link's send failed in a way worth retrying.
 // It carries only where the send failed, never the server's reply.
-var ErrLinkNotSent = errors.New("password reset link not sent")
+var errLinkNotSent = errors.New("password reset link not sent")
 
-// Account is the account a reset request names, as read under its lock.
-type Account struct {
-	User        account.User
-	Verified    bool // the account proved control of its email
-	Deactivated bool
-}
-
-// LinkState is what linkStorage.CreatePasswordResetLink reads under the
+// LinkState is what [Storage.CreatePasswordResetLink] reads under the
 // account's lock.
 type LinkState struct {
-	Account   *Account    // nil: no account has the email
+	Email     string      // the account's email
+	Verified  bool        // the account proved control of its email
 	LinksSent []time.Time // when links were saved for the account, within the longest window
 }
 
-// LinkChange is the link to save, nil to send none.
-type LinkChange struct {
-	Link *Link
+// errNotEligible means the account may not get a link now: its email is
+// unverified, or it is over its limits.
+var errNotEligible = errors.New("account may not get a password reset link")
+
+// savedLink is a reset link that is saved and whose send no mail server has
+// confirmed.
+type savedLink struct {
+	email  string            // the account's email when the link was saved
+	secret sensitive.Text    // what the link carries; only its hash is saved
+	hash   [sha256.Size]byte // the saved hash of secret
 }
 
-// linkStorage saves reset links.
-type linkStorage interface {
-	// CreatePasswordResetLink locks the account with userID, if any, reads
-	// the [LinkState] with the times links were saved for it after since,
-	// and calls create. If create sets [LinkChange.Link], it saves it for
-	// the locked account and counts it: it marks the attempt with attemptID
-	// with the account and the link's creation time, or, when that attempt
-	// already counts a link or is gone, saves a row of its own for the
-	// account, all in one transaction. An error from create rolls back and
-	// is returned unchanged.
-	CreatePasswordResetLink(ctx context.Context, attemptID, userID int64, since time.Time, create func(LinkState) (LinkChange, error)) error
-}
+// LinkTry returns the function the reset link job's step calls for each
+// try, for the request with attemptID and the account with userID, 0 for
+// none. The function saves a link, unless an earlier call of it did, and
+// counts it toward the account's limits, when the account exists, is
+// active, has a verified email, and is under its limits, and returns
+// [OutcomeNotEligible] otherwise. It then mails the link; a later call mails
+// the same link and counts nothing more, or returns [OutcomeLinkInvalid] once
+// the link no longer works. It returns an error only for a failure worth
+// retrying. Call LinkTry once per run of the step; the function is called
+// once per try, never by two callers at once.
+//
+// DESIGN: the saved link lives in the returned function, not in the job's
+// saved state: a job framework records a step's result, so the secret may
+// not be one.
+func (s *Service) LinkTry(attemptID int64, userID memberid.ID) func(context.Context) (Outcome, error) {
+	var link *savedLink
+	return func(ctx context.Context) (Outcome, error) {
+		if link != nil {
+			// The link may have stopped working since the last try, e.g. used for
+			// a reset, when an unconfirmed send had arrived.
+			err := s.checkLink(ctx, *link)
+			if errors.Is(err, ErrLinkInvalid) {
+				return OutcomeLinkInvalid, nil
+			}
+			if err != nil {
+				return "", err
+			}
+			return s.mailLink(ctx, *link)
+		}
 
-// Links sends the reset links that requests asked for; the reset link job
-// calls [Links.Send].
-type Links struct {
-	storage   linkStorage
-	mailer    mailer
-	publicURL *url.URL
-	now       func() time.Time
-}
-
-// NewLinks returns [Links] given storage, the [systememail.Service] that
-// sends, the public URL links start with, and a clock.
-func NewLinks(storage linkStorage, mailer mailer, publicURL *url.URL, now func() time.Time) *Links {
-	return &Links{storage: storage, mailer: mailer, publicURL: publicURL, now: now}
-}
-
-// Send saves and mails a link for the request with attemptID to the account
-// with userID, 0 for none, when it exists, is active, has a verified email,
-// and is under its limits, and returns [OutcomeSent]; otherwise it saves and
-// sends nothing and returns [OutcomeNotEligible]. A send that retrying cannot fix
-// returns its outcome, e.g. [OutcomeNotConfigured]. It returns storage's error,
-// or an error wrapping [ErrLinkNotSent] for a send worth retrying, such as
-// an unconfirmed one. Each call saves a new link, which counts toward the
-// account's limits, so a retry may deliver a second working link.
-func (l *Links) Send(ctx context.Context, attemptID, userID int64) (Outcome, error) {
-	if userID == 0 {
-		return OutcomeNotEligible, nil
+		saved, err := s.saveLink(ctx, attemptID, userID)
+		// No account, a deactivated one, and one that may not get a link now
+		// end the same way, and send nothing.
+		if errors.Is(err, account.ErrUserNotFound) || errors.Is(err, errNotEligible) {
+			return OutcomeNotEligible, nil
+		}
+		if err != nil {
+			return "", err
+		}
+		link = &saved
+		return s.mailLink(ctx, saved)
 	}
+}
 
+// saveLink saves a link for the request with attemptID to the account with
+// userID, 0 for none, and counts it toward the account's limits, when the
+// account exists, is active, has a verified email, and is under its limits.
+// Otherwise it saves nothing. It returns storage's error unchanged, such as
+// [account.ErrUserNotFound] for no active account, and errNotEligible for one
+// that may not get a link now.
+func (s *Service) saveLink(ctx context.Context, attemptID int64, userID memberid.ID) (savedLink, error) {
 	// 1. Make the secret before storage takes the account's lock.
 	secret, hash := randomsecret.New()
 
-	var to string
-	since := l.now().UTC().Add(-attemptRetention)
-	err := l.storage.CreatePasswordResetLink(ctx, attemptID, userID, since, func(state LinkState) (LinkChange, error) {
-		// 2. Under the account's lock, send nothing unless the account may
-		// reset and is under its limits.
-		now := l.now().UTC()
-		var change LinkChange
-		if !mayReset(state.Account) || attemptlimit.Wait(state.LinksSent, now, emailShortLimit, emailLongLimit) > 0 {
-			return change, nil
+	var email string
+	since := s.now().UTC().Add(-attemptRetention)
+	err := s.storage.CreatePasswordResetLink(ctx, attemptID, userID, since, func(state LinkState) (Link, error) {
+		// 2. Under the account's lock, refuse unless the account may reset
+		// and is under its limits.
+		now := s.now().UTC()
+		if !state.Verified || attemptlimit.Wait(state.LinksSent, now, linkBurstLimit, linkDailyLimit) > 0 {
+			return Link{}, errNotEligible
 		}
-
-		// 3. Save a link for the stored email.
-		to = state.Account.User.Email
-		change.Link = &Link{
-			TokenHash: hash, UserID: state.Account.User.ID.Int64(), Email: to,
-			CreatedAt: now, ExpiresAt: now.Add(linkLifetime),
-		}
-		return change, nil
+		email = state.Email
+		return Link{TokenHash: hash, Email: email, CreatedAt: now, ExpiresAt: now.Add(LinkLifetime)}, nil
 	})
 	if err != nil {
-		return "", err
+		return savedLink{}, err
 	}
-	if to == "" {
-		return OutcomeNotEligible, nil
-	}
-
-	// 4. Mail the link once it is saved, and turn a failure retrying cannot
-	// fix into an outcome. A failed send keeps its link: a timed-out
-	// message may still arrive, and no one else holds the secret.
-	_, err = l.mailer.Send(ctx, systememail.Outgoing{
-		Purpose: linkPurpose, To: to, Subject: linkSubject, Body: sensitive.NewText(l.linkBody(secret.Reveal())), Private: true,
-	})
-	return sendOutcome(err, ErrLinkNotSent)
+	return savedLink{email: email, secret: secret, hash: hash}, nil
 }
 
-// mayReset reports whether account exists, is active, and has a verified
-// email.
-func mayReset(account *Account) bool {
-	return account != nil && account.Verified && !account.Deactivated
+// checkLink returns [ErrLinkInvalid] unless [Service.Complete] would still
+// accept link, which saveLink returned, and storage's error unchanged. It
+// takes no lock, so link can stop working right after, as it can while it is
+// being mailed.
+func (s *Service) checkLink(ctx context.Context, link savedLink) error {
+	state, err := s.storage.ReadPasswordReset(ctx, link.hash)
+	if err != nil {
+		return err
+	}
+	return checkCompletion(state, link.email, s.now().UTC())
+}
+
+// mailLink mails link, which saveLink returned, and returns
+// [OutcomeSent]. A refused sign-in, any other refusal for good, and a send
+// that retrying cannot fix return their outcome, e.g.
+// [OutcomeNotConfigured]; a sign-in that cannot be made ends the same way.
+// It returns an error wrapping errLinkNotSent for a send worth retrying,
+// such as an unconfirmed one. Calling it again mails the same link and
+// counts nothing.
+func (s *Service) mailLink(ctx context.Context, link savedLink) (Outcome, error) {
+	// A failure retrying cannot fix becomes an outcome. A failed send keeps
+	// its link: a timed-out message may still arrive, and no one else holds
+	// the secret.
+	_, err := s.mail.Send(ctx, systememail.Outgoing{
+		Purpose: linkPurpose, To: link.email, Subject: linkSubject, Body: s.linkBody(link.secret), Private: true,
+	})
+	if failed, ok := errors.AsType[*systememail.SendError](err); ok {
+		switch {
+		// A refused sign-in ends the job: providers lock an account after
+		// repeated ones, and answer a throttled sign-in with a 4xx, so the
+		// reply's code does not decide here. A server that refuses with a 4xx
+		// and then goes silent reads as a timeout, which is still retried
+		// (https://github.com/akhdanfadh/amplop/issues/182).
+		case failed.Reason == systememail.ReasonAuth:
+			return OutcomeSignInFailed, nil
+		// A refusal for good gets the same answer again (RFC 5321, section
+		// 4.2.1), and the member can ask again. The recipient's is
+		// sendOutcome's.
+		case failed.Permanent && failed.Reason != systememail.ReasonRecipient:
+			return OutcomeSendRefused, nil
+		}
+	}
+	return sendOutcome(err, errLinkNotSent)
 }
 
 // linkBody returns the plain-text email that carries secret in its link.
-func (l *Links) linkBody(secret string) string {
-	link := *l.publicURL
+func (s *Service) linkBody(secret sensitive.Text) sensitive.Text {
+	link := *s.publicURL
 	link.Path = resetPath
 	// The secret goes in the fragment, which browsers never send to a
 	// server, so it stays out of request logs, proxies, and Referer headers.
 	// The web app finds it by the name secret= and takes it out of the
 	// address at start, leaving any other fragment.
-	link.Fragment = "secret=" + secret
-	return "Someone asked to reset the password of your amplop account at " + l.publicURL.String() + ".\n\n" +
+	link.Fragment = "secret=" + secret.Reveal()
+	return sensitive.NewText("Someone asked to reset the password of your amplop account at " + s.publicURL.String() + ".\n\n" +
 		"To choose a new password, open this link:\n\n" +
 		link.String() + "\n\n" +
-		"The link expires in 1 hour. If you didn't ask for this, you can ignore this email. Your password stays the same unless the link is used.\n"
+		"The link expires in " + duration.Words(LinkLifetime) + ". If you didn't ask for this, you can ignore this email. Your password stays the same unless the link is used.\n")
 }

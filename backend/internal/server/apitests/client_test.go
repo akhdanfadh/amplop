@@ -2,7 +2,6 @@ package apitests
 
 import (
 	"net/http"
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -10,17 +9,6 @@ import (
 
 	"amplop/internal/server/servertest"
 )
-
-// resetLinkRequest returns a request for a password reset link, a write
-// anyone may send, which amplop's cross-origin and fetch destination
-// checks refuse from another site or as a page load.
-func resetLinkRequest(t *testing.T, api *servertest.Copy) *http.Request {
-	t.Helper()
-	request, err := http.NewRequest(http.MethodPost, api.URL.JoinPath("/api/v0/password-reset/links").String(), strings.NewReader(`{"email":"kate@example.org"}`))
-	require.NoError(t, err)
-	request.Header.Set("Content-Type", "application/json")
-	return request
-}
 
 // The client sends the web app's Fetch Metadata headers unless a request
 // sets its own: a write passes amplop's cross-origin check, and one that
@@ -40,7 +28,7 @@ func TestClientFetchHeaders(t *testing.T) {
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
-			request := resetLinkRequest(t, api)
+			request := resetRequest(t, api, "kate@example.org")
 			if c.header != "" {
 				request.Header.Set(c.header, c.value)
 			}
@@ -70,7 +58,7 @@ func TestClientOriginOnly(t *testing.T) {
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
-			request := resetLinkRequest(t, api)
+			request := resetRequest(t, api, "kate@example.org")
 			for _, header := range []string{"Sec-Fetch-Site", "Sec-Fetch-Mode", "Sec-Fetch-Dest"} {
 				request.Header.Set(header, "")
 			}

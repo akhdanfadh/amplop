@@ -71,7 +71,7 @@ records each finished **step**, so a stopped workflow resumes where it
 left off. The **worker** is the part of a copy in the role `all` or
 `worker` that runs workflows; a copy in the role `api` runs none. Every
 role saves a workflow with the change that needs it, e.g. a [password
-reset link](#password-reset-link) with its request, through its area's
+reset link](#password-reset-emails) with its request, through its area's
 jobs client, e.g. `identityjobs.Client`, so every role needs the
 workflow tables `migrate` creates. DBOS keeps its workflow state in
 PostgreSQL, so amplop runs no message broker. On a database that lacks
@@ -247,62 +247,13 @@ The workflow `amplop.recovery-notice` tells every administrator about a
 host recovery; see
 [`internal/identity/recovery/README.md`](internal/identity/recovery/README.md).
 
-### Password reset link
+### Password reset emails
 
-The workflow `amplop.password-reset-link`, run from the queue
-`amplop.email`, sends the link a [password reset request](#asking-for-a-link)
-asked for. The API saves it in the request's own transaction, so a request
-that was answered always gets its job, even if its copy stops right after.
-Its input is the request's attempt ID and the ID of the account with the
-requested email, 0 for none; it holds no email. Its one step, `send link`,
-locks the account and sends nothing when there is none, it is unverified
-or deactivated, or it is over its limits; otherwise it saves a link and
-mails it.
-
-Saving and sending are one step because the link's secret must not be
-recorded for a later one. A send that retrying cannot fix ends the run
-with its outcome: system email not configured, an unusable address or
-saved password, or a recipient the mail server refuses with a
-[permanent](internal/identity/systememail/sender.go) 5xx reply. Any
-other failure, [unconfirmed](internal/identity/systememail/sender.go)
-sends included, is retried 3 more times, waiting 1, 2, then 2 minutes:
-the member is waiting on the page, and after that asking again does
-better than a late link. DBOS counts these retries in memory, so a
-worker restarted meanwhile starts the count again. Each try saves a new
-link, so a retry may deliver a second working link, and each counts
-toward the account's limits: the request's attempt counts the first, and
-every later one gets an attempt row of its own with no client, so the
-client's limit, which counts requests, leaves it out. A retry at the
-account's limit therefore sends nothing.
-
-The run logs `password reset link` with the `attempt_id`, the `user_id`,
-and its outcome, a warning unless it was sent or skipped for lack of an
-eligible account, or
-`password reset link failed` with the error once its retries run out. That
-error, which DBOS also keeps with the run, names only where the send
-failed, e.g. `failed at timeout, unconfirmed`, never the server's reply,
-which can quote the message and its live link.
-
-### Password changed notice
-
-The workflow `amplop.password-changed-notice`, run from the queue
-`amplop.email`, tells a user that a reset link changed their password, so a
-reset they did not ask for does not go unnoticed. [Completing a
-reset](#completing-a-reset) saves it in the reset's own transaction, so a
-reset that committed always gets its notice. Its input is the user's ID
-and the time of the change, which the email names. Its one step, `send
-notice`, reads the user's current email, since it may run long after the
-reset, and sends nothing when the user is gone or deactivated. It reads
-under a share lock, so it waits for a deactivation in progress.
-
-A send that retrying cannot fix ends the run with its outcome, as for the
-[reset link](#password-reset-link). Any other failure, unconfirmed sends
-included, is retried 5 more times, waiting 1, 2, 4, 8, then 15 minutes:
-no one waits for it, and a late notice still tells. So a user may get the
-notice twice. The run logs `password changed notice` with the
-`user_id` and its outcome, a warning unless it was sent or skipped for a
-user gone or deactivated, or `password changed notice failed` with an
-error that names only where the send failed.
+The workflows `amplop.password-reset-link` and
+`amplop.password-changed-notice` send the link a password reset request
+asked for, and tell an account's owner that a reset changed their
+password; see
+[`internal/identity/passwordreset/README.md`](internal/identity/passwordreset/README.md).
 
 ### Account removal
 
@@ -630,14 +581,18 @@ steps:
 
 ```sql
 SELECT function_id, function_name,
-       convert_from(decode(output, 'base64'), 'UTF8') AS output, error
+       CASE WHEN serialization = 'portable_json' THEN output
+            ELSE convert_from(decode(output, 'base64'), 'UTF8') END AS output, error
 FROM dbos.operation_outputs
 WHERE workflow_uuid = '<workflow_uuid>'
 ORDER BY function_id;
 ```
 
-DBOS stores outputs as base64 of their JSON, hence the decode, e.g.
-`{"Deleted":1000,"More":true}` for a cleanup step.
+DBOS stores an output as base64 of its JSON, hence the decode, e.g.
+`{"Deleted":1000,"More":true}` for a cleanup step. Password reset's two
+jobs are saved as plain JSON (`serialization` is `portable_json`), so a
+failed step's `error` reads as JSON with the reason in `message`; another
+job's `error` is its text, or base64 when the error is DBOS's own.
 
 ## Container image
 
@@ -1326,136 +1281,6 @@ as meaningful is not supported for amplop's own addresses. Connected Gmail
 accounts are lowercased too, since Gmail ignores an address's case;
 recipients are not.
 
-## Password reset
-
-A user who forgot their password follows a link sent to their verified
-email and chooses a new one (`passwordreset`).
-
-### Links
-
-`password_reset_links` keeps the SHA-256 hash of each link's
-`randomsecret` secret, the user, the `email` it was sent to, and when it
-was created and expires, one hour later. Asking again keeps earlier links;
-completing a reset deletes all of the user's links, and so do deactivating
-a member and `amplop recover-admin`. The
-[cleanup](#scheduled-cleanup) deletes expired links, and attempts that no
-limit counts any more.
-
-### Asking for a link
-
-`POST /api/v0/password-reset/links` takes `{"email"}`, needs no session,
-and answers 202 `{"status": "requested"}` whatever happens to that email.
-Other answers:
-
-- 422 on `body.email` for an invalid email.
-- 429 `password-reset-throttled` with `Retry-After`: this client asked 10
-  times in 15 minutes. It never depends on the email.
-- 429 `too-many-requests`: the in-memory request limit every public write
-  has.
-
-The operation calls `passwordreset.Requests.Request` with the email and the
-client's address, which answers the same for every address. Before it
-returns, it only:
-
-1. checks that the email is valid (`emailaddress.Parse`);
-2. in one transaction, under a lock on the client, records an attempt in
-   `password_reset_attempts`, looks up the ID of the account with the
-   email, and saves the [reset link job](#password-reset-link) with both,
-   unless the client already made 10 requests in the last 15 minutes. A
-   client is an IPv4 address or an IPv6 /64 (`clientprefix`). Over the
-   limit it returns an `*attemptlimit.Error` wrapping
-   `passwordreset.ErrThrottled` with the wait.
-
-Every request does the same work, whether or not an account has the
-email, so the answer and its timing are nearly the same either way: an
-indexed lookup that finds a row costs a few microseconds more than one
-that does not, far below a network's jitter, and the client limit leaves
-too few tries to average it out. Everything that differs runs in the job,
-which `passwordreset.Links.Send` does. In one transaction it locks the
-account, if any, and decides:
-
-- no account, an unverified email, or a deactivated account: nothing is
-  sent;
-- 3 links sent to the account in the last hour, or 5 in 24 hours: nothing
-  is sent. These limits are silent, so the answer cannot depend on them.
-- otherwise: it saves a link for the account's stored email and counts
-  it: it sets the attempt's `user_id` and `linked_at`, or, for a later link
-  for that attempt, such as a retry's, or one whose attempt is gone, saves
-  an attempt row of its own with no client, which the client's limit leaves
-  out. The email limits count `linked_at`, the time the link was saved,
-  which can come later than the request.
-
-Then it mails the link to `<public URL>/reset-password#secret=<secret>`. The
-secret exists only in memory and the email; the message is `Private`, so a
-failed send's log, and the job's error, leave out the server's reply. A
-failed send keeps its link, and the job retries with a new one. No requested
-email is kept: the attempt holds the client, and the account as `user_id`
-only once it got a link, and the job's input holds IDs. The [cleanup](#scheduled-cleanup) deletes
-attempts whose request and link times are both over 24 hours old, an hour
-after that.
-
-### Completing a reset
-
-`POST /api/v0/password-reset/links/redeem` takes `{"secret", "email",
-"password"}` and needs no session. The email is the one the person types; it
-must be the link's, after `emailaddress.Parse`, so a link someone sends for
-an account they control cannot set its password for a person who types
-their own address. It answers 200 `{"email"}`, the account's email, so
-the sign-in form can be filled in, and sets no cookie. Other answers:
-
-- 422 on `body.password` for a password outside the rule.
-- 422 on `body.email` for an invalid email, or "Enter the email address
-  this link was sent to." for another one.
-- 404 `password-reset-link-invalid`: the link is unknown, used, or expired,
-  or its account can no longer reset. One answer for every reason.
-- 429 `too-many-requests`: the in-memory request limit.
-
-There is no attempt limit: a 256-bit secret cannot be guessed.
-
-The operation calls `passwordreset.Completion.Complete` with the link's
-secret, the email typed, and the new password, which follows setup's rule,
-15 to 128 characters (`account.ValidatePassword`).
-
-1. It reads the link and its user without a lock. A missing or expired
-   link, a deactivated user, a user whose email is no longer the link's,
-   or an email given that is not the link's is refused here, so a guessed
-   secret costs no password hash.
-2. It hashes the password with Argon2id, waiting for room in the hash
-   budget (`budget` in `passwordhash`).
-3. In one transaction it locks the user, the lock sign-in, deactivation,
-   and recovery take, and checks everything again.
-4. It saves the password, deletes the user's sessions, sign-in
-   challenges, and reset links, deletes the sign-in attempts counted for
-   the user's email, and records `password-reset` with the user as
-   `target_user_id` and no actor. TOTP and backup codes stay, so the next
-   sign-in still asks for a code.
-
-A password outside the rule is `account.ErrPasswordInvalid`, an invalid
-email `emailaddress.ErrInvalid`, and a live link given with another email
-`passwordreset.ErrEmailMismatch`. Every other refusal, a malformed, unknown,
-used, or expired link, a link whose account changed its email, or a
-deactivated user, is the same `passwordreset.ErrLinkInvalid`.
-On success it returns the user, so the caller can name the email to sign in
-with, and creates no session.
-
-With the reset, in its transaction, `Complete` saves the
-[password changed notice](#password-changed-notice), which emails the user
-that their password changed, naming the time; the answer does not wait for
-it. A notice that fails to send does not undo the reset.
-
-To list password resets, and recent requests:
-
-```sql
-SELECT id, occurred_at, target_user_id
-FROM audit_events
-WHERE action = 'password-reset'
-ORDER BY id DESC;
-
-SELECT id, created_at, client_prefix, user_id, linked_at
-FROM password_reset_attempts
-ORDER BY id DESC;
-```
-
 ## Gmail accounts
 
 A member connects Gmail accounts with Google's consent page
@@ -1865,22 +1690,24 @@ where a rule deserves a pure-function test of its own.
    `internal/util/emailaddress`, which holds what counts as an email
    address.
 
-One test sits outside them: `TestNewBuildsEveryFeature` in
-`internal/identity` checks that `identity.New` sets every service, since
-a field missing from a struct literal compiles and `identityjobs` reads a
-nil service as a job to leave out. Mail has none: its `Register`s take
-each service they use as an argument
+Two tests sit outside them, both in `internal/identity`.
+`TestNewBuildsEveryFeature` checks that `identity.New` sets every service,
+since a field missing from a struct literal compiles and `identityjobs`
+reads a nil service as a job to leave out. Mail has none: its `Register`s
+take each service they use as an argument
 ([`mail`'s README](internal/mail/README.md)).
+`TestNewGivesJobsBackgroundSendTimeout` checks that the services that
+send only from jobs got the jobs' sender.
 
 In the Go tests, a stand-in plays only what is outside the build under
 test, e.g. Gmail (the [Google emulator](#google-emulator)), a mail server
 (`smtptest`, above), the search engine, the clock
 ([Server tests](#server-tests)), a failure forced at the edge to an
 outside system, as `Emulator.Hold` forces one at Gmail's, or an older
-build of amplop that left a job run behind (`leaveOlderRun` in
-`internal/mail/mailjobs`). It never plays this build's own database code
-or services: a test on such a fake passes when the fake agrees, not when
-amplop does.
+build of amplop that left a job run behind
+(`dbosutiltest.LeaveOlderRun`). It never plays this build's own database
+code or services: a test on such a fake passes when the fake agrees, not
+when amplop does.
 
 Each promise is tested once, at the boundary that holds it. Before adding
 a test, find what already holds its promise: a test that combines parts
@@ -2117,10 +1944,11 @@ every feature of the area, for `server` to mount.
   (build tag `ruleguard`), so it is in no binary and in no component of
   `.go-arch-lint.yml`.
 - A feature uses another feature through its `*Service`, or through an
-  interface it declares: `emailverification` and `registration` send
-  through the `*systememail.Service` that `identity.New` hands them, and
-  `passwordreset` through its own `mailer`, which `identity.New` fills
-  with a `*systememail.Service`. A feature may import another's
+  interface it declares: `emailverification`, `registration` and
+  `passwordreset` send through the `*systememail.Service` that
+  `identity.New` hands them, and `totp` checks a password through its own
+  `passwordVerifier`, which `identity.New` fills with the
+  `*session.Service`. A feature may import another's
   plain rules directly: `registration` uses `account.ValidatePassword`
   and `account.User`.
 - `account` holds what the identity features share about one account:
@@ -2154,6 +1982,10 @@ every feature of the area, for `server` to mount.
   from a template, waits for a query blocked on a lock, and holds a lock
   open in a storage callback. It sits under the database kit,
   `infra/postgres`, whose migrations it applies.
+- `dbosutiltest` leaves a job run in a test's database as an older build
+  of amplop saved it, for a test that this build resumes it. It sits
+  under the job kit, `infra/dbosutil`, and imports nothing of it, so the
+  kit's own tests can use it too.
 - `servertest` starts amplop for a test: copies in any role, and
   clients whose answers it checks against the API spec
   ([Server tests](#server-tests)). It sits under `server`, named for the
@@ -2178,8 +2010,7 @@ every feature of the area, for `server` to mount.
   of each feature its jobs call as an argument, and the content store as
   an interface it declares. `identityjobs.Register` takes a `Services`,
   which `identity.New` fills, each field with a feature's `*Service`, e.g.
-  `*recovery.Service`, or an interface the jobs package declares, e.g.
-  for `passwordreset.Cleanup`.
+  `*recovery.Service`.
   Each `Client` saves workflows inside a storage transaction, from
   `recover-admin`, a request, or a worker's own steps:
   `identityjobs.Client` implements `identitystore.Jobs`, and
@@ -2303,6 +2134,19 @@ resumes at the first step without one. The rules every job follows:
   a row it already added. Where it cannot be, e.g. an email, decide
   whether a repeat is acceptable, as the recovery notice accepts a second
   copy, and record why in a comment on the step.
+- A step that makes its own tries calls `dbosutil.Retry` inside one step
+  and sets no retries of DBOS's: the loop waits as the job's `Retries`
+  says and logs each failed try in the job's own words with the IDs its
+  logger carries, where DBOS's own retry line names no request. A new
+  job's retried step does so, also one that sorts its own errors, as
+  `passwordreset.Service.SendNotice` does: `Retry`'s doc comment says how
+  a try ends the tries. Password reset's two jobs call `Retry`; the
+  sync's steps that `syncStep` runs still have a loop of their own, and
+  every other retried step still sets DBOS's retries with
+  `Retries.Options`
+  ([#175](https://github.com/akhdanfadh/amplop/issues/175) for mail's,
+  [#39](https://github.com/akhdanfadh/amplop/issues/39) for the recovery
+  notice's).
 - Steps call plain feature methods. The area's jobs package is handed the
   feature's `*Service`, or a small interface it declares for what it
   calls, by the area's own package: `mailjobs.Register` as an argument,
@@ -2326,7 +2170,13 @@ resumes at the first step without one. The rules every job follows:
   will not change, e.g. when the recovery happened; let its steps read
   the rest. A step's output holds what later steps need to resume, e.g.
   the recovery notice's list of administrator IDs, and never a secret or
-  personal data a later step can read itself.
+  personal data a later step can read itself. A step that must keep
+  between its tries something that may not be saved, e.g. a link's
+  secret, runs those tries around a function a feature method returns, as
+  `runPasswordResetLink` does with `passwordreset.Service.LinkTry`. What
+  the function keeps lives only in the worker's memory, so its first call
+  must be able to start over after a worker stops, and a later call must
+  check that what it kept still holds, as `LinkTry` does.
 
 To add work to the [scheduled cleanup](#scheduled-cleanup), e.g. expired
 rows of a new table, as password reset's links and attempts were added:
@@ -2366,17 +2216,18 @@ For a job that runs once per request, follow the recovery notice
    the IDs a later step works through. The jobs package turns what a
    step returns into a value DBOS can save as JSON, e.g. member IDs into
    plain numbers.
-   Return an error only for a failure worth retrying; end the job with an
-   outcome value for one that is not.
 2. The area's jobs package: an input struct holding IDs and no personal
-   data, the workflow registered under a fixed name with each step's
-   retry policy, then `Worker.Listen` with the queue its runs use, and a
-   field in `Services` for the feature's type (in mail, an argument of
-   `Register`). A job that sends amplop's email runs on `amplop.email`
-   (`identityjobs.go`), one that calls Google in the background on
-   `amplop.google`, and one a member waits for on Gmail, a send, on
-   `amplop.google-send` (`mailjobs.go`), so it never waits behind long
-   background runs; another kind of job adds its own queue there.
+   data, the workflow registered under a fixed name, with each retried
+   step's tries made by `dbosutil.Retry`, as
+   `identityjobs/passwordreset_changednotice.go` does (not as the
+   recovery notice, see the rule above), then `Worker.Listen` with the
+   queue its runs use, and a field in `Services` for the feature's type
+   (in mail, an argument of `Register`). A job that sends amplop's email
+   runs on `amplop.email` (`identityjobs.go`), one that calls Google in
+   the background on `amplop.google`, and one a member waits for on
+   Gmail, a send, on `amplop.google-send` (`mailjobs.go`), so it never
+   waits behind long background runs; another kind of job adds its own
+   queue there.
 3. The area's own package, e.g. `internal/identity/identity.go`: set
    that field in `New` (in mail, pass it where `New` calls
    `mailjobs.Register`).
@@ -2386,16 +2237,16 @@ For a job that runs once per request, follow the recovery notice
    package's `Jobs` interface with the transaction, which the jobs
    package's `Client` implements with `dbos.Enqueue` and the options
    `dbosutil.InTx` returns, as `UpdateRecovery` and
-   `EnqueueRecoveryNotice` do. `InTx` makes cancelling the caller stop
-   the enqueue; DBOS alone would not. The feature never sees the
-   transaction or DBOS. A test makes the change fail at commit and checks
-   that no workflow was saved.
+   `EnqueueRecoveryNotice` do. Password reset's jobs enqueue with
+   `portableInTx`, whose comment says what it adds and why. `InTx` makes
+   cancelling the caller stop the enqueue; DBOS alone would not. The
+   feature never sees the transaction or DBOS. A test makes the change
+   fail at commit and checks that no workflow was saved.
 
    A feature's job adds its method to the area's `Jobs`, as
    `EnqueueRecoveryNotice` is in `identitystore.Jobs`. Its store tests
-   save through the real job client, built as `clientStack`
-   (`identityjobs/client_test.go`) builds it, and read what was saved
-   from `dbos.workflow_status`, as the recovery store tests do
+   save through the real job client and read what was saved from
+   `dbos.workflow_status`, as the recovery store tests do
    (`recoveryStorage` and `savedNotices` in
    `identitystore/recovery_test.go`).
 5. The area's own package builds its storage with the client, which the

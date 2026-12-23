@@ -129,7 +129,7 @@ func TestRegistrationCompletionRefused(t *testing.T) {
 		{name: "closed, another email", change: closeRegistration, email: "alice@example.org", status: http.StatusConflict, problemType: registrationClosedType},
 		{name: "expired link, another email", change: expire, email: "alice@example.org", status: http.StatusNotFound, problemType: registrationLinkInvalidType},
 		{name: "another email", email: "alice@example.org", status: http.StatusUnprocessableEntity, problemType: validationType, location: "body.email", message: linkEmailMessage},
-		{name: "invalid email", email: "not an email", status: http.StatusUnprocessableEntity, problemType: validationType, location: "body.email", message: "Enter an email address, like name@example.com."},
+		{name: "hidden character in the email", email: "kate\u200b@example.org", status: http.StatusUnprocessableEntity, problemType: validationType, location: "body.email", message: "Enter an email address, like name@example.com."},
 		{name: "short password", password: "too short", status: http.StatusUnprocessableEntity, problemType: validationType, location: "body.password", message: "Use 15 to 128 characters."},
 		{name: "a member's email with the link", email: servertest.MemberEmail, status: http.StatusUnprocessableEntity, problemType: validationType, location: "body.email", message: linkEmailMessage},
 		{name: "a member's email with an unknown secret", secret: unknownSecret, email: servertest.MemberEmail, status: http.StatusNotFound, problemType: registrationLinkInvalidType},

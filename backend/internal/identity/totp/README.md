@@ -200,10 +200,10 @@ finished later. One clock runs from the start; continuing or checking the
 code does not reset it. An expired enrollment stays stored until the next
 start replaces it or cancellation deletes it, so the page can say it
 expired; its secret can no longer become active. The same holds for a
-waiting set past its expiry: it stays until the member's next write
-replaces or deletes it, and every path that reads it checks the expiry
-first, so nothing stored can be shown or activated. Nothing deletes
-expired rows on a schedule.
+waiting set past its expiry: it stays until a later write replaces
+or deletes it, and every path that reads it checks the expiry first, so
+nothing stored can be shown or activated. Nothing deletes expired rows on
+a schedule.
 
 ### Code check
 

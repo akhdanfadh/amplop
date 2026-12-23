@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"amplop/internal/infra/dbosutil/dbosutiltest"
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/util/encryption"
 	"amplop/internal/util/memberid"
@@ -92,7 +93,7 @@ func TestAccountRemovalOlderBuild(t *testing.T) {
 	var removal int64
 	require.NoError(t, s.conn.QueryRow(t.Context(), "SELECT id FROM account_removals").Scan(&removal))
 	deleteOwnRun(t, databaseSettings(s.url), accountRemovalWorkflow)
-	leaveOlderRun(t, databaseSettings(s.url), olderRun{
+	dbosutiltest.LeaveOlderRun(t, databaseSettings(s.url), dbosutiltest.OlderRun{
 		Queue: "amplop.google", Workflow: "amplop.account-removal",
 		Input: map[string]any{"RemovalID": removal},
 	})

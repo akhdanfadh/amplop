@@ -153,7 +153,7 @@ func TestTOTPEnrollmentFinishRefused(t *testing.T) {
 			client := deployment.Member(t)
 			member := memberID(t, deployment, servertest.MemberEmail)
 			token := c.given(t, deployment, api, client)
-			before, waiting := accountRows(t, deployment.DB, member), rowsOf(t, deployment, "totp_waiting_backup_codes", member)
+			before := accountRows(t, deployment.DB, member)
 
 			// When they finish it.
 			got := answerOf(t, client, finishRequest(t, api, token))
@@ -164,7 +164,6 @@ func TestTOTPEnrollmentFinishRefused(t *testing.T) {
 			assert.Equal(t, c.problem, typ)
 			assert.Empty(t, got.header.Values("Set-Cookie"))
 			assert.Equal(t, before, accountRows(t, deployment.DB, member))
-			assert.Equal(t, waiting, rowsOf(t, deployment, "totp_waiting_backup_codes", member))
 			status, body := sendRequest(t, client, currentRequest(t, api, http.MethodGet))
 			assert.Equal(t, http.StatusOK, status, "body: %s", body)
 		})

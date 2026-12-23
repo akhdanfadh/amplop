@@ -12,8 +12,10 @@ import (
 	"log/slog"
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
+	"github.com/jackc/pgx/v5"
 
 	"amplop/internal/identity/emailverification"
+	"amplop/internal/identity/passwordreset"
 	"amplop/internal/identity/recovery"
 	"amplop/internal/identity/registration"
 	"amplop/internal/identity/session"
@@ -29,22 +31,11 @@ const emailQueue = "amplop.email"
 // identity fills it, beside identityapi.Services. A nil field leaves its
 // job out, e.g. in tests.
 type Services struct {
-	EmailVerification           *emailverification.Service
-	Registration                *registration.Service
-	Session                     *session.Service
-	PasswordResetCleanup        expired
-	PasswordResetAttemptCleanup expired
-	RecoveryNotices             *recovery.Service
-	PasswordResetLinks          passwordResetLinks
-	PasswordChangedNotices      passwordChangedNotices
-}
-
-// expired deletes one bounded batch of a feature's expired rows, e.g.
-// passwordreset.Cleanup.
-type expired interface {
-	// DeleteExpired returns how many rows it deleted and whether more may
-	// remain.
-	DeleteExpired(ctx context.Context) (int, bool, error)
+	EmailVerification *emailverification.Service
+	Registration      *registration.Service
+	Session           *session.Service
+	PasswordReset     *passwordreset.Service
+	RecoveryNotices   *recovery.Service
 }
 
 // Register adds the identity area's jobs to w: the queue they run on, the
@@ -68,18 +59,29 @@ func Register(w *dbosutil.Worker, services Services, waits Waits, logger *slog.L
 	if err := addEmailVerificationCleanup(w, services.EmailVerification); err != nil {
 		return fmt.Errorf("schedule cleanup: %w", err)
 	}
-	if err := addResetAttemptCleanup(w, services.PasswordResetAttemptCleanup); err != nil {
-		return fmt.Errorf("schedule cleanup: %w", err)
-	}
-	if err := addResetLinkCleanup(w, services.PasswordResetCleanup); err != nil {
+	if err := addPasswordResetCleanup(w, services.PasswordReset); err != nil {
 		return fmt.Errorf("schedule cleanup: %w", err)
 	}
 
 	if err := registerRecoveryNotice(w, services.RecoveryNotices, waits, logger); err != nil {
 		return err
 	}
-	if err := registerPasswordResetLink(w, services.PasswordResetLinks, waits.LinkRetries, logger); err != nil {
+	if err := registerPasswordResetLink(w, services.PasswordReset, waits.LinkRetries, logger); err != nil {
 		return err
 	}
-	return registerPasswordChangedNotice(w, services.PasswordChangedNotices, waits.NoticeRetries, logger)
+	return registerPasswordChangedNotice(w, services.PasswordReset, waits.NoticeRetries, logger)
+}
+
+// portableInTx returns the options of an enqueue in tx whose run DBOS saves
+// as portable JSON: a failed run's error is then readable in DBOS's tables,
+// and DBOS logs no warning about the error's type.
+//
+// NOTE: DBOS's texts disagree on whether a step's row takes the format too:
+// the doc comment of [dbos.WithPortableWorkflow] says it does, and
+// https://docs.dbos.dev/explanations/portable-workflows says it does not.
+// DBOS v1.10.0 saves it so. If a later DBOS follows that page, a failed
+// step logs DBOS's warning again, and TestPasswordResetLinkGivesUp and
+// TestPasswordChangedNoticeGivesUp fail.
+func portableInTx(ctx context.Context, tx pgx.Tx) []dbos.EnqueueOption {
+	return append(dbosutil.InTx(ctx, tx), dbos.WithEnqueuePortableWorkflow())
 }

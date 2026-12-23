@@ -82,8 +82,8 @@ func registrationCompleteResponses(api *httpapi.API) map[string]*huma.Response {
 
 func registrationCompleteProblem(err error) error {
 	switch {
-	// Huma's length check refuses almost every such password first; the
-	// service's rule decides the rest.
+	// The contract's limits refuse such a password first; this maps the
+	// service's own check.
 	case errors.Is(err, account.ErrPasswordInvalid):
 		return invalidPasswordProblem("body.password")
 	case errors.Is(err, emailaddress.ErrInvalid):

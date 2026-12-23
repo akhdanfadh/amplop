@@ -196,7 +196,9 @@ func TestRegistrationRequestRefused(t *testing.T) {
 		api := deployment.StartCopy(t, servertest.CopyOptions{})
 		openRegistration(t, api, deployment.Admin(t))
 
-		status, body := sendRequest(t, deployment.Client, linkRequest(t, api, "Visitor <visitor@example.org>"))
+		// The contract's format lets a zero-width space through, so only
+		// amplop's own check refuses this one.
+		status, body := sendRequest(t, deployment.Client, linkRequest(t, api, "visitor\u200b@example.org"))
 
 		require.Equal(t, http.StatusUnprocessableEntity, status, "body: %s", body)
 		_, location := problemOf(t, body)

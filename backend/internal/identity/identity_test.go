@@ -3,9 +3,12 @@ package identity
 import (
 	"log/slog"
 	"reflect"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"amplop/internal/identity/systememail/smtp"
 	"amplop/internal/util/microtime"
@@ -27,6 +30,52 @@ func TestNewBuildsEveryFeature(t *testing.T) {
 	for name, state := range fieldStates(area.jobs) {
 		assert.Equal(t, fieldSet, state, "identityjobs.Services.%s", name)
 	}
+}
+
+// [New] gives the services that send only from jobs, password reset's and
+// the recovery notice's, a sender with backgroundSendTimeout. The compiler
+// cannot hold this: that sender and a request's have one type, and with a
+// request's a slow server would cut a job's send off, and the job would mail
+// it again.
+func TestNewGivesJobsBackgroundSendTimeout(t *testing.T) {
+	// Given a sender that ends each send within a request's time.
+	sender := smtp.NewSender("", microtime.Now)
+
+	// When the area is built with it.
+	area := New(nil, nil, nil, nil, sensitive.Text{}, sender, microtime.Now, slog.New(slog.DiscardHandler))
+
+	// Then each job's service sends with the jobs' timeout.
+	for _, c := range []struct {
+		name      string
+		service   any
+		mailField string // the field that holds its system email service
+	}{
+		{"password reset", area.jobs.PasswordReset, "mail"},
+		{"recovery notice", area.jobs.RecoveryNotices, "mailer"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			timeout := fieldAt(t, c.service, c.mailField, "sender", "timeout")
+			assert.Equal(t, backgroundSendTimeout, time.Duration(timeout.Int()))
+		})
+	}
+}
+
+// fieldAt returns the field that path, a list of field names, leads to from
+// value, a struct, through the pointers and interfaces on the way. It fails
+// the test, naming the field, when one on the path is missing.
+func fieldAt(t *testing.T, value any, path ...string) reflect.Value {
+	t.Helper()
+	at := reflect.ValueOf(value)
+	for i, name := range path {
+		for at.Kind() == reflect.Pointer || at.Kind() == reflect.Interface {
+			at = at.Elem()
+		}
+		read := strings.Join(path[:i+1], ".")
+		require.Equal(t, reflect.Struct, at.Kind(), "no struct to read %s of %T from", read, value)
+		at = at.FieldByName(name)
+		require.True(t, at.IsValid(), "%T has no field %s", value, read)
+	}
+	return at
 }
 
 // fieldState is what one field of a Services struct holds.

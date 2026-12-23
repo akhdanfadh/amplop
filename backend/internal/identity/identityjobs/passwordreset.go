@@ -1,28 +1,24 @@
 package identityjobs
 
-import "amplop/internal/infra/dbosutil"
+import (
+	"amplop/internal/identity/passwordreset"
+	"amplop/internal/infra/dbosutil"
+)
 
-// addResetAttemptCleanup adds the cleanup of old reset attempts
-// with rows, or nothing when rows is nil. It returns DBOS's error saving
-// its schedule.
-func addResetAttemptCleanup(w *dbosutil.Worker, rows expired) error {
-	if rows == nil {
+// addPasswordResetCleanup adds the cleanups of old reset attempts and of
+// expired reset links with service, or nothing when service is nil. It
+// returns DBOS's error saving a schedule.
+func addPasswordResetCleanup(w *dbosutil.Worker, service *passwordreset.Service) error {
+	if service == nil {
 		return nil
 	}
 	// Hourly: the row holds the address prefix of whoever asked, who may
 	// not be a member.
-	return w.AddCleanup("password-reset-attempts", rows.DeleteExpired, dbosutil.Hourly)
-}
-
-// addResetLinkCleanup adds the cleanup of expired reset links
-// with rows, or nothing when rows is nil. It returns DBOS's error saving
-// its schedule.
-func addResetLinkCleanup(w *dbosutil.Worker, rows expired) error {
-	if rows == nil {
-		return nil
+	if err := w.AddCleanup("password-reset-attempts", service.DeleteOldAttempts, dbosutil.Hourly); err != nil {
+		return err
 	}
-	// Daily: like email verification links, the row holds the member's
-	// own address, and redeeming refuses an expired link whether or not it
-	// is still there.
-	return w.AddCleanup("password-reset-links", rows.DeleteExpired, dbosutil.Daily)
+	// Daily: like email verification links, the row holds the member's own
+	// address, and redeeming refuses an expired link whether or not it is
+	// still there.
+	return w.AddCleanup("password-reset-links", service.DeleteExpiredLinks, dbosutil.Daily)
 }

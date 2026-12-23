@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/infra/dbosutil"
+	"amplop/internal/infra/dbosutil/dbosutiltest"
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/mailstore"
 	"amplop/internal/mail/outgoingmessage"
@@ -517,10 +518,10 @@ func TestOutgoingMessageOlderBuild(t *testing.T) {
 	id := s.send(t)
 	deleteOwnRun(t, databaseSettings(s.url), outgoingMessageWorkflow)
 	run := "amplop.outgoing-message/" + id.String()
-	leaveOlderRun(t, databaseSettings(s.url), olderRun{
+	dbosutiltest.LeaveOlderRun(t, databaseSettings(s.url), dbosutiltest.OlderRun{
 		Worker: "worker", Queue: "amplop.google-send", Workflow: "amplop.outgoing-message", ID: run,
 		Input: map[string]any{"MessageID": id.String()},
-		Steps: []olderStep{
+		Steps: []dbosutiltest.OlderStep{
 			{Name: "prepare send", Result: map[string]any{"Status": "waiting", "HistoryID": "7700"}},
 			{Name: "send message", Result: "sending"},
 		},

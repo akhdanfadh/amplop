@@ -3,15 +3,16 @@
 package passwordreset
 
 import (
-	"context"
 	"crypto/sha256"
 	"errors"
+	"net/url"
 	"time"
 
 	"amplop/internal/identity/systememail"
 )
 
-const linkLifetime = time.Hour
+// LinkLifetime is how long a reset link works.
+const LinkLifetime = time.Hour
 
 // resetPath is the web app's page that completes a reset; links carry their
 // secret in its fragment.
@@ -30,14 +31,24 @@ var (
 // Link is a saved reset link without its secret.
 type Link struct {
 	TokenHash [sha256.Size]byte
-	UserID    int64
 	Email     string // the user's email when the link was sent
 	CreatedAt time.Time
 	ExpiresAt time.Time
 }
 
-// mailer sends one message with the system email settings; a
-// [systememail.Service] does.
-type mailer interface {
-	Send(ctx context.Context, outgoing systememail.Outgoing) (int64, error)
+// Service answers requests for reset links, sends the links, completes
+// resets, tells users their password changed, and deletes expired links
+// and old attempts.
+type Service struct {
+	storage   Storage
+	mail      *systememail.Service
+	publicURL *url.URL
+	now       func() time.Time
+}
+
+// New returns a [Service] that keeps its state in storage, emails through
+// mail, starts each link with publicURL, and counts limits and expiry by
+// now.
+func New(storage Storage, mail *systememail.Service, publicURL *url.URL, now func() time.Time) *Service {
+	return &Service{storage: storage, mail: mail, publicURL: publicURL, now: now}
 }

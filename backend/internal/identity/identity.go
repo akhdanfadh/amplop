@@ -72,37 +72,35 @@ func New(pool *pgxpool.Pool, client *dbosutil.Client, keys *encryption.Keyring, 
 	systemMail := systememail.New(db, keys, sender, now, logger)
 	jobSystemMail := systememail.New(db, keys, sender.WithTimeout(backgroundSendTimeout), now, logger)
 	setups := setup.New(db, sessions, setupToken, now)
-	// One service per feature serves both the API and the jobs: requests
-	// send with the request's mail timeout, and the cleanups, the only
-	// methods a job calls, send nothing.
+	// One service per feature serves both the API and the jobs. Email
+	// verification and registration send inside a request, with the request's
+	// mail timeout, and their jobs only clean up. Password reset sends only
+	// from its jobs, so it takes the jobs' sender.
 	verification := emailverification.New(db, systemMail, publicURL, now)
 	registrations := registration.New(db, systemMail, publicURL, now, logger)
+	passwordResets := passwordreset.New(db, jobSystemMail, publicURL, now)
 
 	return &Area{
 		api: identityapi.Services{
-			EmailVerification:       verification,
-			Members:                 members.New(db, now),
-			SystemEmail:             systemMail,
-			Registration:            registrations,
-			PasswordResetRequests:   passwordreset.NewRequests(db, now),
-			PasswordResetCompletion: passwordreset.NewCompletion(db, now),
-			Disabler:                totp.NewDisabler(db, keys, totp.NewVerifier(now), codeThrottle),
-			Backups:                 totp.NewBackups(db, keys, totp.NewVerifier(now), codeThrottle, now),
-			Enrollment:              sessions,
-			TOTP:                    totp.NewService(db, keys, sessions, totp.NewVerifier(now), codeThrottle, now),
-			Setup:                   setups,
-			Session:                 sessions,
-			Now:                     now,
+			EmailVerification: verification,
+			Members:           members.New(db, now),
+			SystemEmail:       systemMail,
+			Registration:      registrations,
+			PasswordReset:     passwordResets,
+			Disabler:          totp.NewDisabler(db, keys, totp.NewVerifier(now), codeThrottle),
+			Backups:           totp.NewBackups(db, keys, totp.NewVerifier(now), codeThrottle, now),
+			Enrollment:        sessions,
+			TOTP:              totp.NewService(db, keys, sessions, totp.NewVerifier(now), codeThrottle, now),
+			Setup:             setups,
+			Session:           sessions,
+			Now:               now,
 		},
 		jobs: identityjobs.Services{
-			EmailVerification:           verification,
-			Registration:                registrations,
-			Session:                     sessions,
-			PasswordResetCleanup:        passwordreset.NewCleanup(db, now),
-			PasswordResetAttemptCleanup: passwordreset.NewAttemptCleanup(db, now),
-			RecoveryNotices:             recovery.New(db, jobSystemMail, publicURL),
-			PasswordResetLinks:          passwordreset.NewLinks(db, jobSystemMail, publicURL, now),
-			PasswordChangedNotices:      passwordreset.NewNotices(db, jobSystemMail, publicURL),
+			EmailVerification: verification,
+			Registration:      registrations,
+			Session:           sessions,
+			PasswordReset:     passwordResets,
+			RecoveryNotices:   recovery.New(db, jobSystemMail, publicURL),
 		},
 		setup:  setups,
 		logger: logger,

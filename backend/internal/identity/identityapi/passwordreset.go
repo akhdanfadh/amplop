@@ -3,6 +3,7 @@ package identityapi
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/netip"
 	"strconv"
@@ -12,6 +13,7 @@ import (
 	"amplop/internal/identity/account"
 	"amplop/internal/identity/passwordreset"
 	"amplop/internal/infra/httpapi"
+	"amplop/internal/util/duration"
 	"amplop/internal/util/emailaddress"
 )
 
@@ -21,29 +23,16 @@ const (
 	passwordResetRedeemPath = passwordResetLinksPath + "/redeem"
 )
 
-type passwordResetRequestService interface {
-	Request(ctx context.Context, email string, client netip.Addr) error
-}
-
-type passwordResetCompletionService interface {
-	Complete(ctx context.Context, secret, email, password string) (account.User, error)
-}
-
 type passwordResetHandler struct {
-	requests   passwordResetRequestService
-	completion passwordResetCompletionService
+	service *passwordreset.Service
 }
 
-func registerPasswordReset(api *httpapi.API, requests passwordResetRequestService, completion passwordResetCompletionService) {
-	handler := passwordResetHandler{requests: requests, completion: completion}
+func registerPasswordReset(api *httpapi.API, service *passwordreset.Service) {
+	handler := passwordResetHandler{service: service}
 
 	registerPasswordResetRequest(api, handler)
 	registerPasswordResetComplete(api, handler)
 }
-
-// ========================
-// Password reset link request
-// ========================
 
 const passwordResetThrottledType = httpapi.ProblemPrefix + "password-reset-throttled"
 
@@ -81,16 +70,20 @@ func registerPasswordResetRequest(api *httpapi.API, handler passwordResetHandler
 		Path:        passwordResetLinksPath,
 		Summary:     "Send Password Reset Link",
 		Tags:        []string{tagPasswordReset},
-		Description: "Answers at once, the same for every email. Afterwards, an active account with that verified email gets a link that expires in 1 hour, " +
-			"unless 3 links were sent to it in the last hour or 5 in 24 hours; any other email gets nothing. " +
-			"Earlier links keep working. One client may ask 10 times in 15 minutes.",
+		Description: fmt.Sprintf("Answers at once, the same for every email. Afterwards, an active account with that verified email gets a link that expires in %s, "+
+			"unless %d links were sent to it in %s or %d in %s; any other email gets nothing. "+
+			"Earlier links keep working. One client may ask %d times in %s.",
+			duration.Words(passwordreset.LinkLifetime),
+			passwordreset.MaxBurstLinks, duration.Words(passwordreset.BurstWindow),
+			passwordreset.MaxDailyLinks, duration.Words(passwordreset.DailyWindow),
+			passwordreset.MaxClientRequests, duration.Words(passwordreset.ClientWindow)),
 		DefaultStatus: http.StatusAccepted,
 		Responses:     passwordResetRequestResponses(api),
 	}, handler.handleRequestPasswordResetLink)
 }
 
 func (h passwordResetHandler) handleRequestPasswordResetLink(ctx context.Context, in *passwordResetRequestInput) (*httpapi.Output[passwordResetRequestResult], error) {
-	if err := h.requests.Request(ctx, in.Body.Email, in.addr); err != nil {
+	if err := h.service.Request(ctx, in.Body.Email, in.addr); err != nil {
 		return nil, passwordResetRequestProblem(err)
 	}
 	return httpapi.Data(passwordResetRequestResult{Status: passwordResetRequested}), nil
@@ -121,17 +114,13 @@ func passwordResetRequestProblem(err error) error {
 	return err
 }
 
-// ========================
-// Password reset completion
-// ========================
-
 const passwordResetLinkInvalidType = httpapi.ProblemPrefix + "password-reset-link-invalid"
 
 // newPasswordFromLink is the completion request body.
 type newPasswordFromLink struct {
-	Secret   string `json:"secret" writeOnly:"true" doc:"The secret= value after # in the emailed link."`
-	Email    string `json:"email" format:"idn-email" minLength:"3" maxLength:"254" doc:"The email the link was sent to, typed by the person using it. Letters A to Z match in either case."`
-	Password string `json:"password" writeOnly:"true" minLength:"15" maxLength:"128"`
+	Secret   httpapi.SecretText `json:"secret" writeOnly:"true" doc:"The secret= value after # in the emailed link."`
+	Email    string             `json:"email" format:"idn-email" minLength:"3" maxLength:"254" doc:"The email the link was sent to, typed by the person using it. Letters A to Z match in either case."`
+	Password httpapi.SecretText `json:"password" writeOnly:"true" minLength:"15" maxLength:"128"`
 }
 
 type passwordResetResult struct {
@@ -147,13 +136,18 @@ func registerPasswordResetComplete(api *httpapi.API, handler passwordResetHandle
 		Tags:        []string{tagPasswordReset},
 		Description: "Sets the password of the account the link was sent to, when the email given is the one the link was sent to; " +
 			"signs that account out everywhere and uses up all of its reset links. " +
-			"TOTP stays on. Needs no session and signs no one in; the account's owner is emailed that the password changed.",
+			"Two-factor authentication stays on; a setup still in progress, and backup codes not saved yet, are removed. " +
+			"Needs no session and signs no one in; the account's owner is emailed that the password changed.",
 		Responses: passwordResetCompleteResponses(api),
 	}, handler.handleRedeemPasswordResetLink)
 }
 
 func (h passwordResetHandler) handleRedeemPasswordResetLink(ctx context.Context, in *struct{ Body newPasswordFromLink }) (*httpapi.Output[passwordResetResult], error) {
-	user, err := h.completion.Complete(ctx, in.Body.Secret, in.Body.Email, in.Body.Password)
+	user, err := h.service.Complete(ctx, passwordreset.CompleteInput{
+		Secret:   in.Body.Secret.Text,
+		Email:    in.Body.Email,
+		Password: in.Body.Password.Text,
+	})
 	if err != nil {
 		return nil, passwordResetCompleteProblem(err)
 	}
@@ -178,8 +172,8 @@ func passwordResetCompleteResponses(api *httpapi.API) map[string]*huma.Response 
 
 func passwordResetCompleteProblem(err error) error {
 	switch {
-	// Huma's length check refuses almost every such password first; the
-	// service's rule decides the rest.
+	// The contract's limits refuse such a password first; this maps the
+	// service's own check.
 	case errors.Is(err, account.ErrPasswordInvalid):
 		return invalidPasswordProblem("body.password")
 	case errors.Is(err, emailaddress.ErrInvalid):

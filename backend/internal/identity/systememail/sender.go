@@ -40,7 +40,7 @@ type Reason string
 const (
 	ReasonConnect   Reason = "connect"   // No connection, or the server refused to talk.
 	ReasonTLS       Reason = "tls"       // The connection could not be protected.
-	ReasonAuth      Reason = "auth"      // The server refused the username or password.
+	ReasonAuth      Reason = "auth"      // The sign-in failed: the server refused it, or amplop could not make one.
 	ReasonSender    Reason = "sender"    // The server refused the From address or the message.
 	ReasonRecipient Reason = "recipient" // The server refused the recipient.
 	ReasonTimeout   Reason = "timeout"   // The server took too long to answer.

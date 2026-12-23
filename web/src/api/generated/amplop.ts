@@ -2851,7 +2851,7 @@ export const getRequestPasswordResetLinkUrl = () => {
 }
 
 /**
- * Answers at once, the same for every email. Afterwards, an active account with that verified email gets a link that expires in 1 hour, unless 3 links were sent to it in the last hour or 5 in 24 hours; any other email gets nothing. Earlier links keep working. One client may ask 10 times in 15 minutes.
+ * Answers at once, the same for every email. Afterwards, an active account with that verified email gets a link that expires in 1 hour, unless 3 links were sent to it in 1 hour or 5 in 24 hours; any other email gets nothing. Earlier links keep working. One client may ask 10 times in 15 minutes.
  * @summary Send Password Reset Link
  */
 export const requestPasswordResetLink = async (newPasswordResetRequest: NewPasswordResetRequest, options?: Parameters<typeof transport>[1]): Promise<ResponsePasswordResetRequestResult> => {
@@ -2905,7 +2905,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type RequestPasswordResetLinkMutationVariables = {data: NewPasswordResetRequest}
 
     /**
- * Answers at once, the same for every email. Afterwards, an active account with that verified email gets a link that expires in 1 hour, unless 3 links were sent to it in the last hour or 5 in 24 hours; any other email gets nothing. Earlier links keep working. One client may ask 10 times in 15 minutes.
+ * Answers at once, the same for every email. Afterwards, an active account with that verified email gets a link that expires in 1 hour, unless 3 links were sent to it in 1 hour or 5 in 24 hours; any other email gets nothing. Earlier links keep working. One client may ask 10 times in 15 minutes.
  * @summary Send Password Reset Link
  */
 export const useRequestPasswordResetLink = <TError = ErrorType<InvalidRequestResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | InternalErrorResponse | ServiceBusyResponse>,
@@ -2928,7 +2928,7 @@ export const getRedeemPasswordResetLinkUrl = () => {
 }
 
 /**
- * Sets the password of the account the link was sent to, when the email given is the one the link was sent to; signs that account out everywhere and uses up all of its reset links. TOTP stays on. Needs no session and signs no one in; the account's owner is emailed that the password changed.
+ * Sets the password of the account the link was sent to, when the email given is the one the link was sent to; signs that account out everywhere and uses up all of its reset links. Two-factor authentication stays on; a setup still in progress, and backup codes not saved yet, are removed. Needs no session and signs no one in; the account's owner is emailed that the password changed.
  * @summary Reset Password
  */
 export const redeemPasswordResetLink = async (newPasswordFromLink: NewPasswordFromLink, options?: Parameters<typeof transport>[1]): Promise<ResponsePasswordResetResult> => {
@@ -2982,7 +2982,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type RedeemPasswordResetLinkMutationVariables = {data: NewPasswordFromLink}
 
     /**
- * Sets the password of the account the link was sent to, when the email given is the one the link was sent to; signs that account out everywhere and uses up all of its reset links. TOTP stays on. Needs no session and signs no one in; the account's owner is emailed that the password changed.
+ * Sets the password of the account the link was sent to, when the email given is the one the link was sent to; signs that account out everywhere and uses up all of its reset links. Two-factor authentication stays on; a setup still in progress, and backup codes not saved yet, are removed. Needs no session and signs no one in; the account's owner is emailed that the password changed.
  * @summary Reset Password
  */
 export const useRedeemPasswordResetLink = <TError = ErrorType<InvalidRequestResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | TooManyRequestsResponse | InternalErrorResponse | ServiceBusyResponse>,

@@ -54,7 +54,7 @@ func (d *Deployment) WaitForJobs(t testing.TB, expectedFailures ...string) {
 // workflow is one of expected. Every such run counts as reported after.
 func (d *Deployment) reportFailedRuns(t testing.TB, client dbos.Client, expected []string) {
 	t.Helper()
-	runs, err := dbos.ListWorkflows(client, dbos.WithFilterStatus(failed...), dbos.WithFilterLoadInput(false))
+	runs, err := listFailedRuns(client)
 	require.NoError(t, err)
 	d.mu.Lock()
 	var report []dbos.WorkflowStatus
@@ -96,7 +96,7 @@ func (d *Deployment) closeJobs() {
 // failedRuns returns an error naming every job run through client that
 // ended in error, or DBOS's error, or nil.
 func failedRuns(client dbos.Client) error {
-	runs, err := dbos.ListWorkflows(client, dbos.WithFilterStatus(failed...), dbos.WithFilterLoadInput(false))
+	runs, err := listFailedRuns(client)
 	if err != nil {
 		return err
 	}
@@ -105,6 +105,14 @@ func failedRuns(client dbos.Client) error {
 		errs = append(errs, fmt.Errorf("job run %s of %s ended %s: %v", run.ID, run.Name, run.Status, run.Error))
 	}
 	return errors.Join(errs...)
+}
+
+// listFailedRuns returns, through client, every job run that ended in error,
+// with its error and without its input, or DBOS's error.
+func listFailedRuns(client dbos.Client) ([]dbos.WorkflowStatus, error) {
+	// A standalone client loads no error unless asked to load the output
+	// (DBOS's Go reference, "WithFilterLoadOutput").
+	return dbos.ListWorkflows(client, dbos.WithFilterStatus(failed...), dbos.WithFilterLoadInput(false), dbos.WithFilterLoadOutput(true))
 }
 
 // dbosShutdown closes client, which the kit opened.

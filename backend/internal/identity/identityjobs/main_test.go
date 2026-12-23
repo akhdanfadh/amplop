@@ -2,12 +2,9 @@ package identityjobs
 
 import (
 	"context"
-	"errors"
 	"log/slog"
 	"testing"
-	"time"
 
-	"amplop/internal/infra/dbosutil"
 	"amplop/internal/infra/postgres"
 	"amplop/internal/infra/postgres/postgrestest"
 	"amplop/internal/util/sensitive"
@@ -28,20 +25,3 @@ func TestMain(m *testing.M) {
 func databaseSettings(dbURL string) postgres.Settings {
 	return postgres.Settings{URL: postgrestest.Address(dbURL), Password: sensitive.NewText(postgrestest.Password())}
 }
-
-// newWorker opens a worker on url as the executor id with the kit's
-// settings, registers the jobs of services on it, retrying as waits says,
-// and returns it.
-func newWorker(url, id string, services Services, waits Waits, logger *slog.Logger) (*dbosutil.Worker, error) {
-	worker, err := dbosutil.NewWorker(databaseSettings(url), "amplop test", id, dbosutil.DefaultSettings(), logger)
-	if err != nil {
-		return nil, err
-	}
-	if err := Register(worker, services, waits, logger); err != nil {
-		return nil, errors.Join(err, worker.Shutdown())
-	}
-	return worker, nil
-}
-
-// wait bounds every wait for a workflow in these tests.
-const wait = 10 * time.Second
