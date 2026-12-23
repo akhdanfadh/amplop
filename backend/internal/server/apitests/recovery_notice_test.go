@@ -39,16 +39,13 @@ func TestRecoveryNoticeRetried(t *testing.T) {
 	recoveredID := adminID(t, deployment)
 	secondID := insertUser(t, deployment, secondAdminEmail, "admin")
 	thirdID := insertUser(t, deployment, thirdAdminEmail, "admin")
-	reached, release := make(chan struct{}, 1), make(chan struct{})
-	releaseOnce := sync.OnceFunc(func() { close(release) })
-	t.Cleanup(releaseOnce)
+	held := holdSend(t)
 	mailServer := &noticeServer{}
 	mailServer.refuse = func(to string, tries int) bool {
 		if to != servertest.AdminEmail || tries > 1 {
 			return false
 		}
-		reached <- struct{}{}
-		<-release
+		held.wait()
 		return true
 	}
 	useNoticeServer(t, deployment, api, mailServer)
@@ -58,12 +55,12 @@ func TestRecoveryNoticeRetried(t *testing.T) {
 	// third deleted.
 	_, err := deployment.RecoverAdmin(t, servertest.AdminEmail, recoveryPassword+"\n")
 	require.NoError(t, err)
-	postgrestest.Receive(t, reached, "the notice was never sent")
+	postgrestest.Receive(t, held.arrived, "the notice was never sent")
 	_, err = deployment.DB.Exec(t.Context(), "UPDATE users SET deactivated_at = $1 WHERE id = $2", deployment.Clock.Now(), secondID)
 	require.NoError(t, err)
 	_, err = deployment.DB.Exec(t.Context(), "DELETE FROM users WHERE id = $1", thirdID)
 	require.NoError(t, err)
-	releaseOnce()
+	held.release()
 
 	// Then the notice arrives on its second try, and the other two
 	// administrators get nothing: the deleted one is skipped too, not
@@ -122,30 +119,27 @@ func TestRecoveryNoticeStopped(t *testing.T) {
 	// Given a worker whose first send of the notice the mail server holds.
 	deployment := servertest.NewDeployment(t, servertest.Options{})
 	api := deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.API})
-	reached, release := make(chan struct{}, 1), make(chan struct{})
-	releaseOnce := sync.OnceFunc(func() { close(release) })
-	t.Cleanup(releaseOnce)
+	held := holdSend(t)
 	mailServer := &noticeServer{}
 	mailServer.refuse = func(_ string, tries int) bool {
 		if tries > 1 {
 			return false
 		}
-		reached <- struct{}{}
-		<-release
+		held.wait()
 		return true
 	}
 	useNoticeServer(t, deployment, api, mailServer)
 	worker := deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.Worker})
 	_, err := deployment.RecoverAdmin(t, servertest.AdminEmail, recoveryPassword+"\n")
 	require.NoError(t, err)
-	postgrestest.Receive(t, reached, "the notice was never sent")
+	postgrestest.Receive(t, held.arrived, "the notice was never sent")
 
 	// When the worker stops while the send waits, and only then does the
 	// mail server answer, and a new worker starts.
 	// A failed stop must still let the mail server go, before the
 	// cleanups close it, so the stop's failure is only recorded here.
 	stopped := record(t, func(t testing.TB) { worker.Stop(t) })
-	releaseOnce()
+	held.release()
 	require.False(t, stopped.Failed(), stopped.Messages())
 	next := deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.Worker})
 

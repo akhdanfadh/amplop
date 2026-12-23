@@ -376,21 +376,18 @@ func TestPasswordResetLinkGivesUp(t *testing.T) {
 // the member, and returns once the server holds it.
 func holdFirstLink(t *testing.T, deployment *servertest.Deployment, api *servertest.Copy, answer string) (*linkServer, func()) {
 	t.Helper()
-	reached, release := make(chan struct{}, 1), make(chan struct{})
-	releaseOnce := sync.OnceFunc(func() { close(release) })
-	t.Cleanup(releaseOnce)
+	held := holdSend(t)
 	mailServer := &linkServer{reply: func(n int) string {
 		if n > 1 {
 			return "250 OK"
 		}
-		reached <- struct{}{}
-		<-release
+		held.wait()
 		return answer
 	}}
 	useLinkServer(t, deployment, api, mailServer)
 	askResetLink(t, deployment, api, servertest.MemberEmail)
-	postgrestest.Receive(t, reached, "the link was never sent")
-	return mailServer, releaseOnce
+	postgrestest.Receive(t, held.arrived, "the link was never sent")
+	return mailServer, held.release
 }
 
 // A link that stops working while its job waits for another try is not

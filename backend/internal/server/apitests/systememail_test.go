@@ -9,7 +9,6 @@ import (
 	"net/mail"
 	"net/textproto"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -530,9 +529,7 @@ func TestSystemEmailTestMessageSavedDuring(t *testing.T) {
 	deployment := servertest.NewDeployment(t, servertest.Options{})
 	api := deployment.StartCopy(t, servertest.CopyOptions{})
 	admin := deployment.Admin(t)
-	reached, release := make(chan struct{}, 1), make(chan struct{})
-	releaseOnce := sync.OnceFunc(func() { close(release) })
-	t.Cleanup(releaseOnce)
+	held := holdSend(t)
 	server := smtptest.Scripted(t, func(conn *textproto.Conn) {
 		smtptest.Reply(conn, "220 localhost")
 		smtptest.Expect(conn, "EHLO")
@@ -542,8 +539,7 @@ func TestSystemEmailTestMessageSavedDuring(t *testing.T) {
 		smtptest.Expect(conn, "RCPT")
 		smtptest.Reply(conn, "250 OK")
 		smtptest.Expect(conn, "DATA")
-		reached <- struct{}{}
-		<-release
+		held.wait()
 		smtptest.Reply(conn, "354 Go ahead")
 		if _, err := conn.ReadDotBytes(); err != nil {
 			return
@@ -575,7 +571,7 @@ func TestSystemEmailTestMessageSavedDuring(t *testing.T) {
 		_, err = got.ReadFrom(resp.Body)
 		done <- result{status: resp.StatusCode, body: got.Bytes(), err: err}
 	}()
-	postgrestest.Receive(t, reached, "the test message did not reach DATA")
+	postgrestest.Receive(t, held.arrived, "the test message did not reach DATA")
 
 	// When the settings are saved again, and then the server accepts the
 	// message.
@@ -583,7 +579,7 @@ func TestSystemEmailTestMessageSavedDuring(t *testing.T) {
 	changed["fromName"] = "Changed"
 	status, body = saveSystemEmail(t, api, admin, changed)
 	require.Equal(t, http.StatusOK, status, "body: %s", body)
-	releaseOnce()
+	held.release()
 	tested := postgrestest.Receive(t, done, "the test message did not end")
 
 	// Then the test passed, and the new settings are still untested.
