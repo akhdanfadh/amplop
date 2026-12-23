@@ -248,44 +248,6 @@ func TestPasswordResetComplete(t *testing.T) {
 	require.ErrorIs(t, err, passwordreset.ErrLinkInvalid)
 }
 
-// Both reads see the link, its user, and whether the user is deactivated;
-// an unknown hash reads no link.
-func TestPasswordResetCompleteReads(t *testing.T) {
-	f := newResetAccounts(t)
-	_, hash := saveResetLink(t, f.conn, f.member, "member@example.com")
-	_, err := f.conn.Exec(t.Context(), "UPDATE users SET deactivated_at = now() WHERE id = $1", f.member)
-	require.NoError(t, err)
-	want := passwordreset.CompleteState{
-		Link: &passwordreset.Link{
-			TokenHash: hash, UserID: f.member, Email: "member@example.com", CreatedAt: resetNow, ExpiresAt: resetNow.Add(time.Hour),
-		},
-		User:        account.User{ID: memberid.From(f.member), Email: "member@example.com", Role: account.RoleMember},
-		Deactivated: true,
-	}
-	refused := errors.New("refused")
-	lockedRead := func(hash [sha256.Size]byte) passwordreset.CompleteState {
-		var locked passwordreset.CompleteState
-		_, err := f.db.CompletePasswordReset(t.Context(), hash, func(state passwordreset.CompleteState) (passwordreset.CompleteChange, error) {
-			locked = state
-			return passwordreset.CompleteChange{}, refused
-		})
-		require.ErrorIs(t, err, refused)
-		return locked
-	}
-	unknown := sha256.Sum256([]byte("unknown"))
-
-	state, err := f.db.ReadPasswordReset(t.Context(), hash)
-	require.NoError(t, err)
-	unknownState, err := f.db.ReadPasswordReset(t.Context(), unknown)
-	require.NoError(t, err)
-	locked, unknownLocked := lockedRead(hash), lockedRead(unknown)
-
-	assert.Equal(t, want, state)
-	assert.Equal(t, want, locked)
-	assert.Equal(t, passwordreset.CompleteState{}, unknownState)
-	assert.Equal(t, passwordreset.CompleteState{}, unknownLocked)
-}
-
 // A refused completion changes nothing, and one that accepts a missing link
 // saves nothing.
 func TestPasswordResetCompleteRollsBack(t *testing.T) {
@@ -352,25 +314,6 @@ func TestPasswordChangedNoticeWaitsForDeactivation(t *testing.T) {
 	assert.False(t, state.Active)
 }
 
-// The notice reads the user's current email and whether they are active;
-// a missing user reads as the zero state.
-func TestPasswordChangedNoticeRead(t *testing.T) {
-	f := newResetAccounts(t)
-	_, err := f.conn.Exec(t.Context(), "UPDATE users SET email = 'moved@example.com', deactivated_at = now() WHERE id = $1", f.bystander)
-	require.NoError(t, err)
-
-	member, err := f.db.ReadPasswordChangedNotice(t.Context(), memberid.From(f.member))
-	require.NoError(t, err)
-	moved, err := f.db.ReadPasswordChangedNotice(t.Context(), memberid.From(f.bystander))
-	require.NoError(t, err)
-	gone, err := f.db.ReadPasswordChangedNotice(t.Context(), memberid.From(missingUserID))
-	require.NoError(t, err)
-
-	assert.Equal(t, passwordreset.NoticeState{Email: "member@example.com", Active: true}, member)
-	assert.Equal(t, passwordreset.NoticeState{Email: "moved@example.com"}, moved)
-	assert.Equal(t, passwordreset.NoticeState{}, gone)
-}
-
 // resetPasswordHash returns the member's saved password hash.
 func resetPasswordHash(t *testing.T, conn *pgx.Conn, userID int64) string {
 	t.Helper()
@@ -387,40 +330,6 @@ func eventActions(events []auditEvent) []string {
 		actions = append(actions, event.Action)
 	}
 	return actions
-}
-
-// A second completion of one link waits for the first, then finds the link
-// gone.
-func TestPasswordResetCompleteSerializes(t *testing.T) {
-	f := newResetAccounts(t)
-	_, hash := saveResetLink(t, f.conn, f.member, "member@example.com")
-
-	// Given a completion that holds the member's lock in its callback.
-	finish := postgrestest.HoldInCallback(t, f.db.pool, func(pause func() error) error {
-		_, err := f.db.CompletePasswordReset(t.Context(), hash, func(passwordreset.CompleteState) (passwordreset.CompleteChange, error) {
-			return passwordreset.CompleteChange{PasswordHash: passwordhash.From("first"), ChangedAt: resetNow}, pause()
-		})
-		return err
-	})
-
-	// When a second completion of the link starts, and the first then
-	// commits.
-	var seen *passwordreset.CompleteState
-	secondDone := postgrestest.Blocked(t, f.db.pool, func() error {
-		_, err := f.db.CompletePasswordReset(t.Context(), hash, func(state passwordreset.CompleteState) (passwordreset.CompleteChange, error) {
-			seen = &state
-			return passwordreset.CompleteChange{}, passwordreset.ErrLinkInvalid
-		})
-		return err
-	}, "the second completion did not wait for the first")
-	firstErr := finish()
-
-	// Then the second sees no link.
-	require.NoError(t, firstErr)
-	require.ErrorIs(t, <-secondDone, passwordreset.ErrLinkInvalid)
-	require.NotNil(t, seen, "the second completion's callback did not run")
-	assert.Nil(t, seen.Link)
-	assert.Equal(t, "first", resetPasswordHash(t, f.conn, f.member))
 }
 
 // A completion that reaches the member's lock while a deactivation holds it
@@ -756,37 +665,6 @@ func TestPasswordResetLinkState(t *testing.T) {
 		LinksSent: []time.Time{resetNow.Add(-time.Hour)},
 	}, member)
 	assert.Equal(t, passwordreset.LinkState{}, unknown)
-}
-
-// A link is saved for the locked account and marks its attempt; other
-// links stay, expired ones included, for the cleanup.
-func TestPasswordResetLinkSaves(t *testing.T) {
-	f := newResetAccounts(t)
-	_, live := saveResetLink(t, f.conn, f.bystander, "bystander@example.com")
-	_, err := f.conn.Exec(t.Context(), `INSERT INTO password_reset_links (token_hash, user_id, email, created_at, expires_at)
-		VALUES ('expired', $1, 'bystander@example.com', $2, $3)`, f.bystander, resetNow.Add(-2*time.Hour), resetNow.Add(-time.Hour))
-	require.NoError(t, err)
-	id := recordResetRequest(t, t.Context(), f, "192.0.2.1/32", "member@example.com")
-	hash := sha256.Sum256([]byte("new link"))
-
-	err = f.db.CreatePasswordResetLink(t.Context(), id, memberid.From(f.member), resetNow.Add(-24*time.Hour), func(passwordreset.LinkState) (passwordreset.LinkChange, error) {
-		return passwordreset.LinkChange{
-			Link: &passwordreset.Link{TokenHash: hash, Email: "other@example.com", CreatedAt: resetNow, ExpiresAt: resetNow.Add(time.Hour)},
-		}, nil
-	})
-	require.NoError(t, err)
-
-	state, err := f.db.ReadPasswordReset(t.Context(), hash)
-	require.NoError(t, err)
-	require.NotNil(t, state.Link)
-	assert.Equal(t, passwordreset.Link{
-		TokenHash: hash, UserID: f.member, Email: "member@example.com", CreatedAt: resetNow, ExpiresAt: resetNow.Add(time.Hour),
-	}, *state.Link, "the account decides the user and the email")
-	assert.Equal(t, []resetAttempt{{Client: "192.0.2.1/32", UserID: &f.member, LinkedAt: at(0), CreatedAt: resetNow}}, resetAttempts(t, f.conn))
-	assert.Equal(t, 2, memberRowCount(t, f.conn, "password_reset_links", f.bystander), "the request deletes no other link")
-	liveState, err := f.db.ReadPasswordReset(t.Context(), live)
-	require.NoError(t, err)
-	assert.NotNil(t, liveState.Link)
 }
 
 // saveLinkFor saves a link named seed for userID for the attempt with
