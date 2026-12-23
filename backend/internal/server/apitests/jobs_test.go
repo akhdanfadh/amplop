@@ -32,6 +32,24 @@ func TestWaitForJobsFailed(t *testing.T) {
 	assert.False(t, checkExpected.Failed(), checkExpected.Messages())
 }
 
+// The wait for jobs names why a run ended in error, here a password changed
+// notice whose every send is refused.
+func TestWaitForJobsFailedReason(t *testing.T) {
+	t.Parallel()
+
+	// Given a completed reset whose notice the mail server never takes.
+	deployment := servertest.NewDeployment(t, servertest.Options{})
+	api := deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.All})
+	resetBeforeNotice(t, deployment, api, &noticeServer{refuse: func(string, int) bool { return true }})
+
+	// When a test waits for its jobs.
+	check := record(t, func(t testing.TB) { deployment.WaitForJobs(t) })
+
+	// Then the wait fails with the run's own error.
+	assert.True(t, check.Failed(), "the wait passed a run that ended in error")
+	assert.Contains(t, check.Messages(), "password changed notice not sent")
+}
+
 // The wait for jobs fails, naming the run, when a run stays unfinished,
 // e.g. with no worker to run it.
 func TestWaitForJobsStuck(t *testing.T) {
