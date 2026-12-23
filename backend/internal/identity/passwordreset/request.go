@@ -38,30 +38,6 @@ var (
 	ErrThrottled = errors.New("password reset requests throttled")
 )
 
-// requestStorage records reset requests.
-type requestStorage interface {
-	// RecordPasswordResetRequest serializes the requests of client, an
-	// IPv4 address or an IPv6 /64 written as a prefix, and calls check with
-	// the times of client's requests after since. If check succeeds, it
-	// records an attempt from client at the time check returns, looks up
-	// the ID of the account with email, if any, and saves the job that
-	// sends that account a link, all in one transaction and the same work
-	// for every email. An error from check rolls back and is returned
-	// unchanged.
-	RecordPasswordResetRequest(ctx context.Context, client, email string, since time.Time, check func([]time.Time) (time.Time, error)) error
-}
-
-// Requests answers requests for reset links.
-type Requests struct {
-	storage requestStorage
-	now     func() time.Time
-}
-
-// NewRequests returns [Requests] given storage and a clock.
-func NewRequests(storage requestStorage, now func() time.Time) *Requests {
-	return &Requests{storage: storage, now: now}
-}
-
 // Request accepts a request from client for a reset link to email and
 // returns nil, the same for every address. Once it records the attempt, a
 // background job, which it does not wait for, sends a link if email belongs
@@ -79,7 +55,7 @@ func NewRequests(storage requestStorage, now func() time.Time) *Requests {
 // few microseconds more when it finds a row; OWASP's Forgot Password Cheat
 // Sheet asks for that. The link limits are silent for the same reason:
 // past them, nothing is sent and the answer does not change.
-func (r *Requests) Request(ctx context.Context, email string, client netip.Addr) error {
+func (s *Service) Request(ctx context.Context, email string, client netip.Addr) error {
 	// 1. Refuse what needs no storage: a malformed email or no client.
 	email, err := emailaddress.Parse(email)
 	if err != nil {
@@ -92,10 +68,10 @@ func (r *Requests) Request(ctx context.Context, email string, client netip.Addr)
 
 	// 2. Under the client's lock, check its limit, record the attempt, and
 	// save the job that sends its link.
-	since := r.now().UTC().Add(-attemptRetention)
-	return r.storage.RecordPasswordResetRequest(ctx, prefix.String(), email, since, func(times []time.Time) (time.Time, error) {
+	since := s.now().UTC().Add(-attemptRetention)
+	return s.storage.RecordPasswordResetRequest(ctx, prefix.String(), email, since, func(times []time.Time) (time.Time, error) {
 		// Read under the lock, so a request that waited counts from now.
-		now := r.now().UTC()
+		now := s.now().UTC()
 		if wait := attemptlimit.Wait(times, now, clientLimit); wait > 0 {
 			return time.Time{}, &attemptlimit.Error{Err: ErrThrottled, Wait: wait}
 		}

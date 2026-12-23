@@ -16,6 +16,9 @@ import (
 // enqueued runs outlive the code that made them. Its runs use [emailQueue].
 const passwordResetLinkWorkflow = "amplop.password-reset-link"
 
+// sendResetLinkStep names the reset link job's one step in DBOS's tables.
+const sendResetLinkStep = "send link"
+
 // PasswordResetLinkInput is the reset link workflow's input: the request's
 // attempt and the ID of the account with the requested email, 0 for none.
 // The request looked the ID up, so the input holds no email, and the step
@@ -25,20 +28,14 @@ type PasswordResetLinkInput struct {
 	UserID    int64
 }
 
-// passwordResetLinks saves and sends reset links, e.g.
-// [passwordreset.Links].
-type passwordResetLinks interface {
-	Send(ctx context.Context, attemptID, userID int64) (passwordreset.Outcome, error)
-}
-
 // registerPasswordResetLink registers the workflow that sends reset links
-// with links, or nothing when links is nil.
-func registerPasswordResetLink(w *dbosutil.Worker, links passwordResetLinks, retries dbosutil.Retries, logger *slog.Logger) error {
-	if links == nil {
+// with service, or nothing when service is nil.
+func registerPasswordResetLink(w *dbosutil.Worker, service *passwordreset.Service, retries dbosutil.Retries, logger *slog.Logger) error {
+	if service == nil {
 		return nil
 	}
 	run := func(ctx dbos.Context, input PasswordResetLinkInput) (passwordreset.Outcome, error) {
-		return runPasswordResetLink(ctx, links, input, retries, logger)
+		return runPasswordResetLink(ctx, service, input, retries, logger)
 	}
 	dbos.RegisterWorkflow(w.Context(), run, dbos.WithWorkflowName(passwordResetLinkWorkflow))
 	return w.Listen(emailQueue)
@@ -48,14 +45,14 @@ func registerPasswordResetLink(w *dbosutil.Worker, links passwordResetLinks, ret
 // account may reset, retrying as retries says, logs the outcome to logger by
 // attempt and user ID, adding no address itself, and returns it, or the
 // send's error once its retries run out.
-func runPasswordResetLink(ctx dbos.Context, links passwordResetLinks, input PasswordResetLinkInput, retries dbosutil.Retries, logger *slog.Logger) (passwordreset.Outcome, error) {
+func runPasswordResetLink(ctx dbos.Context, service *passwordreset.Service, input PasswordResetLinkInput, retries dbosutil.Retries, logger *slog.Logger) (passwordreset.Outcome, error) {
 	// One step saves the link and sends it: the secret it makes may not be
 	// recorded for a later step. It is not repeat-safe: one that succeeded
 	// just before a crash runs again, as does an unconfirmed one, which is
 	// retried on purpose; a second working link costs less than none.
 	outcome, err := dbos.RunAsStep(ctx, func(stepCtx context.Context) (passwordreset.Outcome, error) {
-		return links.Send(stepCtx, input.AttemptID, input.UserID)
-	}, append(retries.Options(), dbos.WithStepName("send link"))...)
+		return service.SendLink(stepCtx, input.AttemptID, memberid.From(input.UserID))
+	}, append(retries.Options(), dbos.WithStepName(sendResetLinkStep))...)
 	if ctx.Err() != nil {
 		// The worker is stopping; the next one resumes at this step.
 		return "", ctx.Err()

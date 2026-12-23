@@ -1865,12 +1865,14 @@ where a rule deserves a pure-function test of its own.
    `internal/util/emailaddress`, which holds what counts as an email
    address.
 
-One test sits outside them: `TestNewBuildsEveryFeature` in
-`internal/identity` checks that `identity.New` sets every service, since
-a field missing from a struct literal compiles and `identityjobs` reads a
-nil service as a job to leave out. Mail has none: its `Register`s take
-each service they use as an argument
+Two tests sit outside them, both in `internal/identity`.
+`TestNewBuildsEveryFeature` checks that `identity.New` sets every service,
+since a field missing from a struct literal compiles and `identityjobs`
+reads a nil service as a job to leave out. Mail has none: its `Register`s
+take each service they use as an argument
 ([`mail`'s README](internal/mail/README.md)).
+`TestNewGivesJobsBackgroundSendTimeout` checks that the services that
+send only from jobs got the jobs' sender.
 
 In the Go tests, a stand-in plays only what is outside the build under
 test, e.g. Gmail (the [Google emulator](#google-emulator)), a mail server
@@ -2397,9 +2399,8 @@ For a job that runs once per request, follow the recovery notice
 
    A feature's job adds its method to the area's `Jobs`, as
    `EnqueueRecoveryNotice` is in `identitystore.Jobs`. Its store tests
-   save through the real job client, built as `clientStack`
-   (`identityjobs/client_test.go`) builds it, and read what was saved
-   from `dbos.workflow_status`, as the recovery store tests do
+   save through the real job client and read what was saved from
+   `dbos.workflow_status`, as the recovery store tests do
    (`recoveryStorage` and `savedNotices` in
    `identitystore/recovery_test.go`).
 5. The area's own package builds its storage with the client, which the

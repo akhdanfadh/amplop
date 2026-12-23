@@ -10,6 +10,7 @@ import (
 
 	"amplop/internal/identity/emailverification"
 	"amplop/internal/identity/members"
+	"amplop/internal/identity/passwordreset"
 	"amplop/internal/identity/registration"
 	"amplop/internal/identity/session"
 	"amplop/internal/identity/setup"
@@ -36,18 +37,17 @@ const (
 // no request calls them, e.g. in a test of one feature's operations:
 // registering an operation calls none of them.
 type Services struct {
-	EmailVerification       *emailverification.Service
-	Members                 *members.Service
-	SystemEmail             *systememail.Service
-	Registration            *registration.Service
-	PasswordResetRequests   passwordResetRequestService
-	PasswordResetCompletion passwordResetCompletionService
-	Disabler                disableService
-	Backups                 backupService
-	Enrollment              enrollmentService
-	TOTP                    totpService
-	Setup                   *setup.Service
-	Session                 *session.Service
+	EmailVerification *emailverification.Service
+	Members           *members.Service
+	SystemEmail       *systememail.Service
+	Registration      *registration.Service
+	PasswordReset     *passwordreset.Service
+	Disabler          disableService
+	Backups           backupService
+	Enrollment        enrollmentService
+	TOTP              totpService
+	Setup             *setup.Service
+	Session           *session.Service
 	// Now is the clock identity counts cookie lifetimes by; pass the one
 	// the services count by. Nil is [microtime.Now].
 	Now func() time.Time
@@ -79,7 +79,7 @@ func Register(api *httpapi.API, services Services) {
 	registerEmailVerification(api, services.EmailVerification)
 	registerMembers(api, services.Members)
 	registerRegistration(api, services.Registration)
-	registerPasswordReset(api, services.PasswordResetRequests, services.PasswordResetCompletion)
+	registerPasswordReset(api, services.PasswordReset)
 }
 
 // addTags adds identity's tags, each with what its operations do, in the

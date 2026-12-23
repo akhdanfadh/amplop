@@ -74,19 +74,3 @@ func migratedConn(t *testing.T) *pgx.Conn {
 	t.Cleanup(func() { conn.Close(context.Background()) })
 	return conn
 }
-
-// auditTimes lists when each audit event with action happened, oldest
-// first, in UTC.
-func auditTimes(t *testing.T, conn *pgx.Conn, action string) []time.Time {
-	t.Helper()
-
-	rows, err := conn.Query(t.Context(), "SELECT occurred_at FROM audit_events WHERE action = $1 ORDER BY id", action)
-	require.NoError(t, err)
-	times, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (time.Time, error) {
-		var at time.Time
-		err := row.Scan(&at)
-		return at.UTC(), err
-	})
-	require.NoError(t, err)
-	return times
-}

@@ -7,13 +7,13 @@
 package identityjobs
 
 import (
-	"context"
 	"fmt"
 	"log/slog"
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
 
 	"amplop/internal/identity/emailverification"
+	"amplop/internal/identity/passwordreset"
 	"amplop/internal/identity/recovery"
 	"amplop/internal/identity/registration"
 	"amplop/internal/identity/session"
@@ -29,22 +29,11 @@ const emailQueue = "amplop.email"
 // identity fills it, beside identityapi.Services. A nil field leaves its
 // job out, e.g. in tests.
 type Services struct {
-	EmailVerification           *emailverification.Service
-	Registration                *registration.Service
-	Session                     *session.Service
-	PasswordResetCleanup        expired
-	PasswordResetAttemptCleanup expired
-	RecoveryNotices             *recovery.Service
-	PasswordResetLinks          passwordResetLinks
-	PasswordChangedNotices      passwordChangedNotices
-}
-
-// expired deletes one bounded batch of a feature's expired rows, e.g.
-// passwordreset.Cleanup.
-type expired interface {
-	// DeleteExpired returns how many rows it deleted and whether more may
-	// remain.
-	DeleteExpired(ctx context.Context) (int, bool, error)
+	EmailVerification *emailverification.Service
+	Registration      *registration.Service
+	Session           *session.Service
+	PasswordReset     *passwordreset.Service
+	RecoveryNotices   *recovery.Service
 }
 
 // Register adds the identity area's jobs to w: the queue they run on, the
@@ -68,18 +57,15 @@ func Register(w *dbosutil.Worker, services Services, waits Waits, logger *slog.L
 	if err := addEmailVerificationCleanup(w, services.EmailVerification); err != nil {
 		return fmt.Errorf("schedule cleanup: %w", err)
 	}
-	if err := addResetAttemptCleanup(w, services.PasswordResetAttemptCleanup); err != nil {
-		return fmt.Errorf("schedule cleanup: %w", err)
-	}
-	if err := addResetLinkCleanup(w, services.PasswordResetCleanup); err != nil {
+	if err := addPasswordResetCleanup(w, services.PasswordReset); err != nil {
 		return fmt.Errorf("schedule cleanup: %w", err)
 	}
 
 	if err := registerRecoveryNotice(w, services.RecoveryNotices, waits, logger); err != nil {
 		return err
 	}
-	if err := registerPasswordResetLink(w, services.PasswordResetLinks, waits.LinkRetries, logger); err != nil {
+	if err := registerPasswordResetLink(w, services.PasswordReset, waits.LinkRetries, logger); err != nil {
 		return err
 	}
-	return registerPasswordChangedNotice(w, services.PasswordChangedNotices, waits.NoticeRetries, logger)
+	return registerPasswordChangedNotice(w, services.PasswordReset, waits.NoticeRetries, logger)
 }

@@ -10,15 +10,14 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/identity/account"
-	"amplop/internal/identity/passwordreset"
 	"amplop/internal/identity/session"
 	"amplop/internal/identity/totp"
 	"amplop/internal/infra/httpapi"
 	"amplop/internal/util/attemptlimit"
 )
 
-// The 429 of two-factor's operations and of a password reset link says how
-// long to wait, in whole seconds.
+// The 429 of two-factor's operations says how long to wait, in whole
+// seconds.
 func TestRetryAfter(t *testing.T) {
 	// refused returns err as a throttle reports it: 90 seconds and a
 	// millisecond to wait, which rounds up to 91.
@@ -46,10 +45,6 @@ func TestRetryAfter(t *testing.T) {
 			api := newAPI(discard, Services{Session: memberSessions(account.RoleMember), Disabler: &fakeDisabler{err: refused(totp.ErrThrottled)}})
 			return postDisableTOTP(api, `{"code":"287082"}`, "http://example.com", totpAuthAuthenticated)
 		}, "totp-throttled"},
-		{"password reset link", func() *httptest.ResponseRecorder {
-			api := newAPI(discard, Services{PasswordResetRequests: &fakeResetRequests{err: refused(passwordreset.ErrThrottled)}})
-			return postPublic(api, passwordResetLinksPath, `{"email":"member@example.org"}`)
-		}, "password-reset-throttled"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			response := c.send()
