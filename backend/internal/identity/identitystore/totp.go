@@ -31,11 +31,7 @@ func (db *DB) ReadTOTPStatus(ctx context.Context, userID memberid.ID) (*totp.Sta
 	}, nil
 }
 
-// ReadTOTP returns nil when the user has no factor.
-func (db *DB) ReadTOTP(ctx context.Context, userID memberid.ID) (*totp.Factor, error) {
-	return readTOTP(ctx, sqlc.New(db.pool), userID)
-}
-
+// readTOTP returns userID's factor, nil when none.
 func readTOTP(ctx context.Context, queries *sqlc.Queries, userID memberid.ID) (*totp.Factor, error) {
 	row, err := queries.ReadUserTOTP(ctx, userID.Int64())
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -93,9 +89,8 @@ func readWaiting(ctx context.Context, queries *sqlc.Queries, userID memberid.ID)
 	if row.KeyID != nil {
 		waiting.Copy = encryption.SealedFrom(*row.KeyID, row.CodesCiphertext)
 	}
-	if copy(waiting.TokenHash[:], row.TokenHash) != len(waiting.TokenHash) {
-		return nil, errors.New("invalid waiting backup-code token hash")
-	}
+	// The column's CHECK holds the saved hash to 32 bytes.
+	copy(waiting.TokenHash[:], row.TokenHash)
 	return waiting, nil
 }
 
@@ -131,35 +126,20 @@ func replaceBackupCodes(ctx context.Context, queries *sqlc.Queries, userID membe
 	return nil
 }
 
-// writeWaiting keeps, deletes, or saves userID's waiting set as change says.
-// A set without a display copy saves NULL for its key and ciphertext.
-func writeWaiting(ctx context.Context, queries *sqlc.Queries, userID memberid.ID, change totp.Change) error {
-	switch change.WaitingWrite {
-	case totp.KeepWaiting:
-		return nil
-	case totp.DeleteWaiting:
-		if err := queries.DeleteTOTPWaitingBackupCodes(ctx, userID.Int64()); err != nil {
-			return fmt.Errorf("delete waiting backup codes: %w", err)
-		}
-		return nil
-	case totp.SaveWaiting:
-		w := change.Waiting
-		if w == nil {
-			return errors.New("save waiting backup codes: no set")
-		}
-		params := sqlc.UpsertTOTPWaitingBackupCodesParams{
-			UserID: userID.Int64(), CodeHashes: revealHashes(w.Hashes), TokenHash: w.TokenHash[:], ExpiresAt: w.ExpiresAt,
-		}
-		if !w.Copy.IsZero() {
-			keyID := w.Copy.KeyID()
-			params.KeyID, params.CodesCiphertext = &keyID, w.Copy.Reveal()
-		}
-		if err := queries.UpsertTOTPWaitingBackupCodes(ctx, params); err != nil {
-			return fmt.Errorf("save waiting backup codes: %w", err)
-		}
-		return nil
+// saveWaiting saves userID's waiting set, replacing any. A set without a
+// display copy saves NULL for its key and ciphertext.
+func saveWaiting(ctx context.Context, queries *sqlc.Queries, userID memberid.ID, waiting totp.Waiting) error {
+	params := sqlc.UpsertTOTPWaitingBackupCodesParams{
+		UserID: userID.Int64(), CodeHashes: revealHashes(waiting.Hashes), TokenHash: waiting.TokenHash[:], ExpiresAt: waiting.ExpiresAt,
 	}
-	return fmt.Errorf("unknown waiting write %d", change.WaitingWrite)
+	if !waiting.Copy.IsZero() {
+		keyID := waiting.Copy.KeyID()
+		params.KeyID, params.CodesCiphertext = &keyID, waiting.Copy.Reveal()
+	}
+	if err := queries.UpsertTOTPWaitingBackupCodes(ctx, params); err != nil {
+		return fmt.Errorf("save waiting backup codes: %w", err)
+	}
+	return nil
 }
 
 // UpdateTOTP saves the [totp.Change] update returns for userID's factor and
@@ -197,8 +177,15 @@ func (db *DB) UpdateTOTP(ctx context.Context, userID memberid.ID, update func(to
 				return fmt.Errorf("save TOTP: %w", err)
 			}
 		}
-		if err := writeWaiting(ctx, queries, userID, next); err != nil {
-			return err
+		if next.DeleteWaiting {
+			if err := queries.DeleteTOTPWaitingBackupCodes(ctx, userID.Int64()); err != nil {
+				return fmt.Errorf("delete waiting backup codes: %w", err)
+			}
+		}
+		if next.Waiting != nil {
+			if err := saveWaiting(ctx, queries, userID, *next.Waiting); err != nil {
+				return err
+			}
 		}
 		if next.BackupHashes != nil {
 			if err := replaceBackupCodes(ctx, queries, userID, next.BackupHashes); err != nil {

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/netip"
 	"strconv"
+	"strings"
 	"time"
 
 	"amplop/internal/identity/account"
@@ -142,7 +143,7 @@ func (s *Service) StartEnrollment(ctx context.Context, user account.User, passwo
 
 		started = Started{Secret: fresh.secret, URI: fresh.uri}
 		factor := Factor{Secret: sealed, LastStep: -1, StartedAt: now}
-		return Change{Factor: &factor, WaitingWrite: DeleteWaiting}, nil
+		return Change{Factor: &factor, DeleteWaiting: true}, nil
 	})
 	if err != nil {
 		return Started{}, err
@@ -197,7 +198,7 @@ func (s *Service) VerifyEnrollmentCode(ctx context.Context, userID memberid.ID, 
 				return Change{}, err
 			}
 			return Change{
-				Factor: &next, WaitingWrite: SaveWaiting, Waiting: set.waiting(factor.StartedAt.Add(enrollmentLifetime)),
+				Factor: &next, Waiting: set.waiting(factor.StartedAt.Add(enrollmentLifetime)),
 				AttemptID: attempt.ID(),
 			}, nil
 		})
@@ -233,7 +234,7 @@ func (s *Service) ShowWaitingCodes(ctx context.Context, user account.User, passw
 	var codes []sensitive.Text
 	err := s.storage.UpdateTOTP(ctx, user.ID, func(current Record) (Change, error) {
 		// 2. Under the member's lock, refuse a confirmed factor, an expired
-		// enrollment, or a set that ended or has no copy to show.
+		// enrollment, or a set that ended.
 		now := s.now()
 		if current.Factor == nil {
 			return Change{}, ErrNotWaiting
@@ -248,22 +249,18 @@ func (s *Service) ShowWaitingCodes(ctx context.Context, user account.User, passw
 		if err := checkWaiting(waiting, now); err != nil {
 			return Change{}, err
 		}
-		if waiting.Copy.IsZero() {
-			return Change{}, ErrNotWaiting
-		}
 
 		// 3. Decrypt the display copy and replace the token.
 		plaintext, err := s.keys.Open(waiting.Copy, codesOwner(user.ID))
 		if err != nil {
 			return Change{}, err
 		}
-		codes, err = parseDisplayCodes(plaintext)
-		if err != nil {
-			return Change{}, err
+		for code := range strings.SplitSeq(plaintext.Reveal(), displayCopySeparator) {
+			codes = append(codes, sensitive.NewText(code))
 		}
 		next := *waiting
 		next.TokenHash = tokenHash
-		return Change{WaitingWrite: SaveWaiting, Waiting: &next}, nil
+		return Change{Waiting: &next}, nil
 	})
 	if err != nil {
 		return Codes{}, err
@@ -274,13 +271,8 @@ func (s *Service) ShowWaitingCodes(ctx context.Context, user account.User, passw
 // CancelEnrollment discards an unfinished enrollment, with any codes
 // waiting. Repeating a completed cancellation is safe.
 func (s *Service) CancelEnrollment(ctx context.Context, userID memberid.ID) error {
-	// 1. Refuse an invalid user ID before storage.
-	if userID.Int64() <= 0 {
-		return account.ErrUserNotFound
-	}
-
-	// 2. Delete the pending factor. Check it under the owner lock so
-	// finishing the enrollment cannot race this deletion.
+	// Check the factor under the member's lock, so finishing the enrollment
+	// cannot race this deletion.
 	return s.storage.CancelTOTP(ctx, userID, func(current *Factor) error {
 		if current != nil && current.ConfirmedAt != nil {
 			return ErrAlreadyOn

@@ -52,13 +52,9 @@ func passwordProofResponses(responses map[string]*huma.Response) {
 // passwordProblem maps the password check's failures, or returns err
 // unchanged.
 func passwordProblem(err error) error {
-	switch {
-	case errors.Is(err, account.ErrInvalidCredentials):
+	if errors.Is(err, account.ErrInvalidCredentials) {
 		return httpapi.NewProblem(http.StatusUnprocessableEntity, invalidPasswordType, "Incorrect password", invalidPasswordMessage,
 			httpapi.InputError{Location: "body.password", Message: invalidPasswordMessage})
-	// The account was deactivated after its session was checked.
-	case errors.Is(err, account.ErrDeactivated), errors.Is(err, account.ErrUserNotFound):
-		return httpapi.Unauthenticated()
 	}
 	return throttleProblem(err)
 }

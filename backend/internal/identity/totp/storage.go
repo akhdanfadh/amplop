@@ -74,27 +74,15 @@ type Record struct {
 	Waiting *Waiting
 }
 
-// WaitingWrite is what a [Change] does to the waiting backup-code set.
-type WaitingWrite int
-
-const (
-	// KeepWaiting leaves the waiting set as it is.
-	KeepWaiting WaitingWrite = iota
-	// DeleteWaiting deletes the waiting set.
-	DeleteWaiting
-	// SaveWaiting saves [Change.Waiting], replacing any waiting set.
-	SaveWaiting
-)
-
 // Change is one write to a member's factor. Storage applies, in this order,
 // each field that is set, all in one transaction.
 type Change struct {
 	// Factor, when set, saves the factor.
 	Factor *Factor
-	// WaitingWrite keeps, deletes, or saves the waiting set; Waiting is the
-	// set [SaveWaiting] saves and is nil otherwise.
-	WaitingWrite WaitingWrite
-	Waiting      *Waiting
+	// DeleteWaiting deletes the waiting set.
+	DeleteWaiting bool
+	// Waiting, when set, saves the waiting set, replacing any.
+	Waiting *Waiting
 	// BackupHashes, when not nil, replaces every active backup code.
 	BackupHashes []passwordhash.Hash
 	// AttemptID, when not zero, removes the member's accepted attempt.

@@ -43,7 +43,7 @@ func (s *Service) ReplaceBackupCodes(ctx context.Context, userID memberid.ID, co
 				return Change{}, err
 			}
 			return Change{
-				Factor: &next, WaitingWrite: SaveWaiting, Waiting: set.waiting(s.now().Add(enrollmentLifetime)),
+				Factor: &next, Waiting: set.waiting(s.now().Add(enrollmentLifetime)),
 				AttemptID: attempt.ID(),
 			}, nil
 		})
@@ -71,7 +71,7 @@ func (s *Service) FinishReplacement(ctx context.Context, userID memberid.ID, tok
 			return Change{}, err
 		}
 		active = len(current.Waiting.Hashes)
-		return Change{WaitingWrite: DeleteWaiting, BackupHashes: current.Waiting.Hashes}, nil
+		return Change{DeleteWaiting: true, BackupHashes: current.Waiting.Hashes}, nil
 	})
 	if err != nil {
 		return 0, err

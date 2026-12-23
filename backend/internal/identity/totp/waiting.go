@@ -3,7 +3,6 @@ package totp
 import (
 	"context"
 	"crypto/sha256"
-	"errors"
 	"strconv"
 	"strings"
 	"time"
@@ -14,7 +13,9 @@ import (
 	"amplop/internal/util/sensitive"
 )
 
-var errDisplayCodes = errors.New("invalid stored backup-code display copy")
+// displayCopySeparator stands between the codes of a display copy. No code
+// holds one (backupAlphabet).
+const displayCopySeparator = "\n"
 
 // waitingSet is a new backup-code set ready to wait: the codes to show, their
 // hashes, a one-time token with its hash, and, once sealed, a display copy.
@@ -49,7 +50,7 @@ func (w *waitingSet) sealCopy(keys *encryption.Keyring, userID memberid.ID) {
 	for i, code := range w.set.Codes {
 		codes[i] = code.Reveal()
 	}
-	w.sealedCopy = keys.Seal(sensitive.NewText(strings.Join(codes, "\n")), codesOwner(userID))
+	w.sealedCopy = keys.Seal(sensitive.NewText(strings.Join(codes, displayCopySeparator)), codesOwner(userID))
 }
 
 // waiting returns the stored form of the set, expiring at expiresAt.
@@ -65,19 +66,6 @@ func (w waitingSet) waiting(expiresAt time.Time) *Waiting {
 // codes returns what the member sees: the codes and the token.
 func (w waitingSet) codes() Codes {
 	return Codes{Codes: w.set.Codes, Token: w.token}
-}
-
-// parseDisplayCodes reads a display copy [waitingSet.sealCopy] sealed.
-func parseDisplayCodes(plaintext sensitive.Text) ([]sensitive.Text, error) {
-	parts := strings.Split(plaintext.Reveal(), "\n")
-	if len(parts) != backupSetSize {
-		return nil, errDisplayCodes
-	}
-	codes := make([]sensitive.Text, len(parts))
-	for i, part := range parts {
-		codes[i] = sensitive.NewText(part)
-	}
-	return codes, nil
 }
 
 // codesOwner binds a sealed display copy to its member, apart from the
