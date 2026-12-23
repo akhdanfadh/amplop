@@ -204,6 +204,7 @@ deps:
       - dbosutil
       - httpapi
       - identity-rules
+      - identity-util # only passwordhash.Budget, which New hands to the features
       - identityapi
       - identitycli
       - identityjobs

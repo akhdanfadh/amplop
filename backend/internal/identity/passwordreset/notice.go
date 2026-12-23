@@ -33,7 +33,8 @@ type NoticeState struct {
 // that retrying cannot fix returns its outcome, e.g.
 // [OutcomeNotConfigured]. It returns storage's error, or an error wrapping
 // errNoticeNotSent for a send worth retrying, such as an unconfirmed one,
-// after which the user may get the notice twice.
+// after which the user may get the notice twice. The notice job's step calls
+// it, once per try.
 func (s *Service) SendNotice(ctx context.Context, userID memberid.ID, changedAt time.Time) (Outcome, error) {
 	// The job may run long after the reset, so it reads the address now.
 	state, err := s.storage.ReadPasswordChangedNotice(ctx, userID)
@@ -50,14 +51,17 @@ func (s *Service) SendNotice(ctx context.Context, userID memberid.ID, changedAt 
 	_, err = s.mail.Send(ctx, systememail.Outgoing{
 		Purpose: noticePurpose, To: state.Email, Subject: noticeSubject, Body: sensitive.NewText(s.noticeBody(changedAt)),
 	})
-	return sendOutcome(err, errNoticeNotSent)
+	outcome, err := systememail.SendOutcome(err, errNoticeNotSent)
+	return Outcome(outcome), err
 }
 
 // noticeBody returns the plain-text email telling an account's owner that
-// its password changed at changedAt, in changedAt's own zone.
+// its password changed at changedAt, in UTC.
 func (s *Service) noticeBody(changedAt time.Time) string {
+	// The time comes from a saved job input, in whatever zone it was read.
+	at := changedAt.UTC().Format("2 January 2006 at 15:04 MST")
 	return "The password of your amplop account at " + s.publicURL.String() + " was changed on " +
-		changedAt.Format("2 January 2006 at 15:04 MST") + ", using a password reset link sent to this email address.\n\n" +
+		at + ", using a password reset link sent to this email address.\n\n" +
 		"If you did this, you don't need to do anything.\n\n" +
 		"If you didn't, someone else may be able to read your email. Contact your amplop administrator.\n"
 }

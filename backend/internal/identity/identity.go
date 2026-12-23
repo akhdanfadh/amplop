@@ -1,15 +1,6 @@
 // Package identity builds the identity area: accounts, members,
 // first-administrator setup, administrator recovery, sign-in, two-factor,
 // registration, email verification, password reset and system email.
-// [New] builds every feature once; a role then mounts what it runs, the
-// HTTP operations with [Area.MountAPI] or the background jobs with
-// [Area.MountJobs]. [RecoverAdmin] builds administrator recovery alone and
-// runs it.
-//
-// DESIGN: [New] does no I/O: it opens no connection and no file, and asks
-// nothing of the database or a mail server. So amplop export-openapi builds the
-// area with no database behind it, to describe the operations, and a role
-// that mounts one half builds the other at no cost.
 package identity
 
 import (
@@ -36,74 +27,62 @@ import (
 	"amplop/internal/identity/systememail"
 	"amplop/internal/identity/systememail/smtp"
 	"amplop/internal/identity/totp"
+	"amplop/internal/identity/util/passwordhash"
 	"amplop/internal/infra/dbosutil"
 	"amplop/internal/infra/httpapi"
 	"amplop/internal/util/encryption"
 	"amplop/internal/util/sensitive"
 )
 
-// backgroundSendTimeout bounds one email a job sends. No request waits for
-// it, so a slow server gets time to answer the message, which makes a send
-// cut short there, and so possibly sent twice, rarer: RFC 5321 section
-// 4.5.3.2.6 gives a server up to 10 minutes for that answer.
-const backgroundSendTimeout = 5 * time.Minute
-
-// Area is the identity area, built: every feature's services, ready to be
-// mounted.
+// Area is the identity area, built: its operations and its jobs, each
+// ready to be mounted, its access check, and first-administrator setup.
 type Area struct {
-	api    identityapi.Services
-	jobs   identityjobs.Services
-	setup  *setup.Service
-	logger *slog.Logger
+	mountAPI  func(api *httpapi.API)
+	mountJobs func(w *dbosutil.Worker, waits identityjobs.Waits) error
+	checker   httpapi.Checker
+	setup     *setup.Service
 }
 
 // New builds the identity area on the database behind pool, saving its
-// jobs through client. keys seals and opens stored secrets, publicURL
-// starts the links it emails, setupToken guards first-administrator setup
-// (empty leaves setup unconfigured), and sender sends its email: as given
-// inside a request, with backgroundSendTimeout from a job. Its services
-// count expiries by now and log to logger.
-func New(pool *pgxpool.Pool, client *dbosutil.Client, keys *encryption.Keyring, publicURL *url.URL, setupToken sensitive.Text, sender *smtp.Sender, now func() time.Time, logger *slog.Logger) *Area {
+// jobs through client. It builds every feature once and does no I/O: it
+// opens no connection and no file, and asks nothing of the database or a
+// mail server.
+//
+// keys seals and opens stored secrets, hashMemory is the KiB its password
+// hashes may use at once (zero is amplop's own), publicURL starts the links
+// it emails, setupToken guards first-administrator setup (empty leaves
+// setup unconfigured), and sender sends its email. Its services count
+// expiries by now and log to logger.
+func New(pool *pgxpool.Pool, client *dbosutil.Client, keys *encryption.Keyring, hashMemory int64, publicURL *url.URL, setupToken sensitive.Text, sender *smtp.Sender, now func() time.Time, logger *slog.Logger) *Area {
 	db := newStore(pool, client)
+	// One budget for every feature that hashes, so it bounds the process.
+	budget := passwordhash.NewBudget(hashMemory) //nolint:forbidigo // The one budget of a running copy.
 
 	// These three are built in the one order they allow: totp/README.md says
 	// why.
-	verifier := totp.NewVerifier(db, keys, now, logger)
-	sessions := session.New(db, account.New(db), verifier, now, logger)
-	twoFactor := totp.New(db, sessions, verifier, keys, now)
+	verifier := totp.NewVerifier(db, keys, budget, now, logger)
+	sessions := session.New(db, account.New(db, budget), verifier, now, logger)
+	twoFactor := totp.New(db, sessions, verifier, keys, budget, now)
 	systemMail := systememail.New(db, keys, sender, now, logger)
-	jobSystemMail := systememail.New(db, keys, sender.WithTimeout(backgroundSendTimeout), now, logger)
-	setups := setup.New(db, sessions, setupToken, now)
+	setups := setup.New(db, sessions, budget, setupToken, now)
 	// One service per feature serves both the API and the jobs. Email
-	// verification and registration send inside a request, with the request's
-	// mail timeout, and their jobs only clean up. Password reset sends only
-	// from its jobs, so it takes the jobs' sender.
+	// verification and registration send inside a request, and their jobs only
+	// clean up. Password reset sends only from its jobs.
 	verification := emailverification.New(db, systemMail, publicURL, now)
-	registrations := registration.New(db, systemMail, publicURL, now, logger)
-	passwordResets := passwordreset.New(db, jobSystemMail, publicURL, now)
+	registrations := registration.New(db, systemMail, budget, publicURL, now, logger)
+	passwordResets := passwordreset.New(db, systemMail, budget, publicURL, now)
+	memberService := members.New(db, now)
+	recoveries := recovery.New(db, systemMail, publicURL)
 
 	return &Area{
-		api: identityapi.Services{
-			EmailVerification: verification,
-			Members:           members.New(db, now),
-			SystemEmail:       systemMail,
-			Registration:      registrations,
-			PasswordReset:     passwordResets,
-			TOTP:              twoFactor,
-			Setup:             setups,
-			Session:           sessions,
-			Now:               now,
+		mountAPI: func(api *httpapi.API) {
+			identityapi.Register(api, setups, sessions, twoFactor, systemMail, verification, memberService, registrations, passwordResets, now)
 		},
-		jobs: identityjobs.Services{
-			EmailVerification: verification,
-			Registration:      registrations,
-			Session:           sessions,
-			TOTP:              twoFactor,
-			PasswordReset:     passwordResets,
-			RecoveryNotices:   recovery.New(db, jobSystemMail, publicURL),
+		mountJobs: func(w *dbosutil.Worker, waits identityjobs.Waits) error {
+			return identityjobs.Register(w, sessions, twoFactor, verification, registrations, passwordResets, recoveries, waits, logger)
 		},
-		setup:  setups,
-		logger: logger,
+		checker: identityapi.Checker(sessions),
+		setup:   setups,
 	}
 }
 
@@ -114,9 +93,11 @@ func New(pool *pgxpool.Pool, client *dbosutil.Client, keys *encryption.Keyring, 
 // writes to output. It returns the error [identitycli.RecoverAdmin]
 // returns.
 func RecoverAdmin(ctx context.Context, pool *pgxpool.Pool, client *dbosutil.Client, email string, input io.Reader, output io.Writer, readPassword func() (sensitive.Text, error), now func() time.Time) error {
+	budget := passwordhash.NewBudget(0) //nolint:forbidigo // The command is a process of its own.
+
 	// Only the database and the job client, so the command works when
 	// another setting is wrong.
-	command := recovery.NewCommand(newStore(pool, client), now)
+	command := recovery.NewCommand(newStore(pool, client), budget, now)
 	return identitycli.RecoverAdmin(ctx, command, email, identitycli.Console{Input: input, Output: output, ReadPassword: readPassword})
 }
 
@@ -128,19 +109,15 @@ func newStore(pool *pgxpool.Pool, client *dbosutil.Client) *identitystore.DB {
 
 // Checker returns identity's access check, which the HTTP kit asks about
 // every operation that needs a session.
-func (a *Area) Checker() httpapi.Checker {
-	return a.api.Checker()
-}
+func (a *Area) Checker() httpapi.Checker { return a.checker }
 
 // MountAPI adds identity's operations to api.
-func (a *Area) MountAPI(api *httpapi.API) {
-	identityapi.Register(api, a.api)
-}
+func (a *Area) MountAPI(api *httpapi.API) { a.mountAPI(api) }
 
 // MountJobs adds identity's jobs to w, waiting and retrying as waits says.
 // It returns the error [identityjobs.Register] returns.
 func (a *Area) MountJobs(w *dbosutil.Worker, waits identityjobs.Waits) error {
-	return identityjobs.Register(w, a.jobs, waits, a.logger)
+	return a.mountJobs(w, waits)
 }
 
 // SetupDone reports whether the first administrator exists. It returns

@@ -33,8 +33,8 @@ func (db *DB) FinishTOTP(ctx context.Context, userID memberid.ID, hash [sha256.S
 		// 2. Lock the session, which may have been ended meanwhile, and read
 		// the factor and the waiting set. Ending a session by its ID takes no
 		// member lock: it waits for this one and then finds the session gone.
-		// Without this lock, it could answer that it ended a session that
-		// step 5 then replaces with a new one.
+		// Without this lock, it could answer that it ended a session that a
+		// new one then replaces.
 		_, err := queries.LockUserSession(ctx, sqlc.LockUserSessionParams{UserID: userID.Int64(), TokenHash: hash[:]})
 		if errors.Is(err, pgx.ErrNoRows) {
 			return session.ErrNotFound
@@ -51,25 +51,23 @@ func (db *DB) FinishTOTP(ctx context.Context, userID memberid.ID, hash [sha256.S
 			return err
 		}
 
-		// 3. Let update accept or refuse.
 		next, err := update(session.EnrollmentState{Factor: factor, Waiting: waiting})
 		if err != nil {
 			return err
 		}
 
-		// 4. Activate the factor, make the waiting codes active, and delete
-		// the waiting set with its display copy.
 		if err := saveTOTP(ctx, queries, userID, next.Factor); err != nil {
 			return fmt.Errorf("activate TOTP factor: %w", err)
 		}
 		if err := replaceBackupCodes(ctx, queries, userID, next.BackupHashes); err != nil {
 			return err
 		}
+		// This deletes the codes' display copy too.
 		if err := queries.DeleteTOTPWaitingBackupCodes(ctx, userID.Int64()); err != nil {
 			return fmt.Errorf("delete finished waiting codes: %w", err)
 		}
 
-		// 5. Remove every old session, each proven by the password alone,
+		// 3. Remove every old session, each proven by the password alone,
 		// before inserting the replacement. An unfinished sign-in stays: it
 		// completes only with a code of the factor saved above.
 		if err := queries.DeleteUserSessions(ctx, userID.Int64()); err != nil {

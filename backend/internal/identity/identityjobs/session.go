@@ -6,12 +6,9 @@ import (
 )
 
 // addSessionCleanup adds the cleanups of old sign-in attempts and of expired
-// sessions and sign-in challenges with service, or nothing when service is
-// nil. It returns DBOS's error saving a schedule.
+// sessions and sign-in challenges with service. It returns DBOS's
+// error saving a schedule.
 func addSessionCleanup(w *dbosutil.Worker, service *session.Service) error {
-	if service == nil {
-		return nil
-	}
 	// Hourly: an attempt's row holds a typed email and an address prefix.
 	if err := w.AddCleanup("sign-in-attempts", service.DeleteOldAttempts, dbosutil.Hourly); err != nil {
 		return err

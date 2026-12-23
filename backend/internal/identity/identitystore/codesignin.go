@@ -66,16 +66,15 @@ func (db *DB) CompleteSignIn(ctx context.Context, userID memberid.ID, hash [sha2
 			codes = append(codes, session.BackupCode{ID: row.ID, Hash: passwordhash.From(row.CodeHash)})
 		}
 
-		// 4. Let update decide.
 		next, err := update(session.CodeSignInState{
-			Challenge: session.Challenge{TokenHash: hash, ExpiresAt: row.ExpiresAt.UTC(), Failures: int(row.Failures)},
+			Challenge: session.Challenge{TokenHash: hash, ExpiresAt: row.ExpiresAt, Failures: int(row.Failures)},
 			Factor:    factor, BackupCodes: codes, Deactivated: user.DeactivatedAt != nil,
 		})
 		if err != nil {
 			return err
 		}
 
-		// 5. Count a failure and keep the challenge for another try.
+		// Count a failure and keep the challenge for another try.
 		if next.Action == session.CodeActionFail {
 			if err := queries.UpdateSignInChallengeFailures(ctx, sqlc.UpdateSignInChallengeFailuresParams{
 				UserID: userID.Int64(), TokenHash: hash[:], Failures: int32(next.Failures),
@@ -85,7 +84,7 @@ func (db *DB) CompleteSignIn(ctx context.Context, userID memberid.ID, hash [sha2
 			return nil
 		}
 
-		// 6. Otherwise consume the challenge. A refused one ends here.
+		// Otherwise consume the challenge. A refused one ends here.
 		if _, err := queries.DeleteSignInChallenge(ctx, sqlc.DeleteSignInChallengeParams{UserID: userID.Int64(), TokenHash: hash[:]}); err != nil {
 			return fmt.Errorf("consume sign-in challenge: %w", err)
 		}
@@ -93,7 +92,6 @@ func (db *DB) CompleteSignIn(ctx context.Context, userID memberid.ID, hash [sha2
 			return nil
 		}
 
-		// 7. Consume the TOTP step or the backup code used.
 		if next.Factor != nil {
 			if err := saveTOTP(ctx, queries, userID, *next.Factor); err != nil {
 				return fmt.Errorf("consume sign-in TOTP step: %w", err)
@@ -105,7 +103,6 @@ func (db *DB) CompleteSignIn(ctx context.Context, userID memberid.ID, hash [sha2
 			}
 		}
 
-		// 8. Delete the user's expired sessions and save the new one.
 		if err := deleteUserExpiredSessions(ctx, queries, userID, next.Expiry); err != nil {
 			return err
 		}
@@ -113,7 +110,7 @@ func (db *DB) CompleteSignIn(ctx context.Context, userID memberid.ID, hash [sha2
 			return fmt.Errorf("save code sign-in session: %w", err)
 		}
 
-		// 9. Clear the attempt, which rolls back with the sign-in.
+		// Clear the attempt, which rolls back with the sign-in.
 		if err := queries.DeleteUserTOTPAttempt(ctx, sqlc.DeleteUserTOTPAttemptParams{UserID: userID.Int64(), ID: next.AttemptID}); err != nil {
 			return fmt.Errorf("clear code sign-in attempt: %w", err)
 		}

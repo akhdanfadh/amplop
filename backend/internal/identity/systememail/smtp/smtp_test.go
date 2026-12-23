@@ -3,12 +3,16 @@ package smtp
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"crypto/x509"
+	"errors"
 	"io"
 	"net"
 	"net/textproto"
 	"strings"
+	"syscall"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/emersion/go-message/mail"
@@ -18,6 +22,7 @@ import (
 
 	"amplop/internal/identity/systememail"
 	"amplop/internal/identity/systememail/smtp/smtptest"
+	"amplop/internal/testkit/tlstest"
 	"amplop/internal/util/microtime"
 	"amplop/internal/util/sensitive"
 )
@@ -326,7 +331,8 @@ func TestSendUnconfirmed(t *testing.T) {
 }
 
 // A 5xx refusal is permanent, whatever the step; a 4xx refusal or a dropped
-// connection is not. None of them is unconfirmed.
+// connection is not. A refusal's numbers are its code, and a dropped
+// connection has none. None of them is unconfirmed.
 func TestSendPermanent(t *testing.T) {
 	// upTo answers everything before command, then answers it with answer.
 	upTo := func(command string, answer func(*textproto.Conn)) func(*textproto.Conn) {
@@ -352,27 +358,29 @@ func TestSendPermanent(t *testing.T) {
 		security  systememail.Security
 		script    func(*textproto.Conn)
 		reason    systememail.Reason
+		code      string
 		permanent bool
 	}{
-		{"greeting refused", systememail.SecurityNone, refuse("554 No SMTP service here"), systememail.ReasonConnect, true},
+		{"greeting refused", systememail.SecurityNone, refuse("554 No SMTP service here"), systememail.ReasonConnect, "554", true},
 		{"STARTTLS refused", systememail.SecuritySTARTTLS, func(conn *textproto.Conn) {
 			smtptest.Reply(conn, "220 localhost")
 			smtptest.Expect(conn, "EHLO")
 			smtptest.Reply(conn, "250-localhost", "250 STARTTLS")
 			smtptest.Expect(conn, "STARTTLS")
 			smtptest.Reply(conn, "554 TLS not available")
-		}, systememail.ReasonTLS, true},
-		{"sender refused", systememail.SecurityNone, upTo("MAIL", refuse("553 Sender not allowed")), systememail.ReasonSender, true},
-		{"recipient refused", systememail.SecurityNone, upTo("RCPT", refuse("550 No such user")), systememail.ReasonRecipient, true},
-		{"recipient refused for now", systememail.SecurityNone, upTo("RCPT", refuse("450 Greylisted, try again later")), systememail.ReasonRecipient, false},
-		{"closed at the recipient", systememail.SecurityNone, upTo("RCPT", func(*textproto.Conn) {}), systememail.ReasonConnect, false},
+		}, systememail.ReasonTLS, "554", true},
+		{"sender refused", systememail.SecurityNone, upTo("MAIL", refuse("553 Sender not allowed")), systememail.ReasonSender, "553", true},
+		{"recipient refused", systememail.SecurityNone, upTo("RCPT", refuse("550 No such user")), systememail.ReasonRecipient, "550", true},
+		{"recipient refused with an enhanced code", systememail.SecurityNone, upTo("RCPT", refuse("550 5.1.1 No such user")), systememail.ReasonRecipient, "550 5.1.1", true},
+		{"recipient refused for now", systememail.SecurityNone, upTo("RCPT", refuse("450 Greylisted, try again later")), systememail.ReasonRecipient, "450", false},
+		{"closed at the recipient", systememail.SecurityNone, upTo("RCPT", func(*textproto.Conn) {}), systememail.ReasonConnect, "", false},
 		{"message refused", systememail.SecurityNone, upTo("DATA", func(conn *textproto.Conn) {
 			smtptest.Reply(conn, "354 Go ahead")
 			if _, err := conn.ReadDotBytes(); err != nil {
 				return
 			}
 			smtptest.Reply(conn, "554 Rejected")
-		}), systememail.ReasonSender, true},
+		}), systememail.ReasonSender, "554", true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			server := smtptest.Scripted(t, c.script)
@@ -383,7 +391,72 @@ func TestSendPermanent(t *testing.T) {
 			var failed *systememail.SendError
 			require.ErrorAs(t, err, &failed)
 			assert.Equal(t, c.reason, failed.Reason)
+			assert.Equal(t, c.code, failed.Code)
 			assert.Equal(t, c.permanent, failed.Permanent)
+			assert.False(t, failed.Unconfirmed)
+		})
+	}
+}
+
+// A connection the server drops at a step reads as connect, not as a refusal
+// of the step: it is not permanent and has no code. "closed at the
+// recipient" in TestSendPermanent is the third way to drop one.
+func TestSendDropped(t *testing.T) {
+	certificate, err := tlstest.ServerCertificate()
+	require.NoError(t, err)
+	plain := func(conn net.Conn) net.Conn { return conn }
+	overTLS := func(conn net.Conn) net.Conn {
+		return tls.Server(conn, &tls.Config{Certificates: []tls.Certificate{certificate}})
+	}
+	for _, c := range []struct {
+		name     string
+		security systememail.Security
+		wrap     func(net.Conn) net.Conn
+		drop     func(*net.TCPConn) error // what the server does before it closes
+		cause    error
+	}{
+		{"a reset connection reads as connect", systememail.SecurityNone, plain, func(conn *net.TCPConn) error {
+			return conn.SetLinger(0) // closing then sends a reset
+		}, syscall.ECONNRESET},
+		{"a connection closed inside a TLS record reads as connect", systememail.SecurityTLS, overTLS, func(conn *net.TCPConn) error {
+			// The header of a 32-byte record (RFC 8446, section 5.1) and one
+			// byte of it.
+			_, err := conn.Write([]byte{23, 3, 3, 0, 32, 0})
+			return err
+		}, io.ErrUnexpectedEOF},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			// Given a server that drops the connection at the recipient.
+			listener, err := net.Listen("tcp", "127.0.0.1:0")
+			require.NoError(t, err)
+			defer listener.Close()
+			go func() {
+				raw, err := listener.Accept()
+				if err != nil {
+					return
+				}
+				defer raw.Close()
+				conn := textproto.NewConn(c.wrap(raw))
+				smtptest.Reply(conn, "220 localhost")
+				smtptest.Expect(conn, "EHLO")
+				smtptest.Reply(conn, "250 localhost")
+				smtptest.Expect(conn, "MAIL")
+				smtptest.Reply(conn, "250 OK")
+				smtptest.Expect(conn, "RCPT")
+				assert.NoError(t, c.drop(raw.(*net.TCPConn)))
+			}()
+			server := systememail.Server{Host: "127.0.0.1", Port: listener.Addr().(*net.TCPAddr).Port, Security: c.security}
+
+			// When a message is sent to it.
+			err = (&Sender{timeout: testTimeout, hello: testHello, now: microtime.Now}).Send(t.Context(), server, sensitive.NewText(testPassword), testMessage())
+
+			// Then the failure is the connection's.
+			var failed *systememail.SendError
+			require.ErrorAs(t, err, &failed)
+			require.ErrorIs(t, failed.Err, c.cause)
+			assert.Equal(t, systememail.ReasonConnect, failed.Reason)
+			assert.Empty(t, failed.Code)
+			assert.False(t, failed.Permanent)
 			assert.False(t, failed.Unconfirmed)
 		})
 	}
@@ -479,11 +552,13 @@ func TestSendCanceledUnconfirmed(t *testing.T) {
 	// When it sends.
 	err := (&Sender{timeout: testTimeout, hello: testHello, now: microtime.Now}).Send(ctx, server, sensitive.NewText(testPassword), testMessage())
 
-	// Then the error is still the cancellation, and unconfirmed.
+	// Then the error is still the cancellation, unconfirmed, at the step
+	// that was waiting.
 	require.ErrorIs(t, err, context.Canceled)
 	var failed *systememail.SendError
 	require.ErrorAs(t, err, &failed)
 	assert.True(t, failed.Unconfirmed)
+	assert.Equal(t, systememail.ReasonSender, failed.Reason)
 }
 
 // A server that never stops replying is cut off at the size limit, and the
@@ -510,8 +585,11 @@ func TestSendReplyLimit(t *testing.T) {
 		}
 	})
 
-	// The production time limit, so only the size limit can end the send.
-	err := (&Sender{timeout: exchangeTimeout, hello: testHello, now: microtime.Now}).Send(t.Context(), server, sensitive.NewText(testPassword), testMessage())
+	// A request's time: longer than testTimeout, for the reason above, and
+	// short enough that a lost size limit fails before it fills the memory.
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	err := NewSender(testHello, microtime.Now).Send(ctx, server, sensitive.NewText(testPassword), testMessage())
 
 	assert.Equal(t, systememail.ReasonConnect, failure(t, err))
 	require.ErrorIs(t, err, errTooLong)
@@ -549,44 +627,121 @@ func TestSendQuitUnanswered(t *testing.T) {
 	assert.Less(t, time.Since(start), 3*time.Second)
 }
 
-// [Sender.WithTimeout] sets the limit of a copy, leaving the original's alone.
-func TestSenderWithTimeout(t *testing.T) {
-	port := silentServer(t)
-	server := systememail.Server{Host: "127.0.0.1", Port: port, Security: systememail.SecurityNone}
-	original := NewSender("amplop.example.com", microtime.Now)
-	start := microtime.Now()
+// A send ends sendTimeout after it starts, as from a job, and before the
+// deadline of a caller that has one, as in a request, which then still has
+// time to record the result.
+func TestSendTimeLimit(t *testing.T) {
+	for _, c := range []struct {
+		name     string
+		deadline time.Duration // zero: the caller set none
+		want     time.Duration
+	}{
+		// sendTimeout says why so long.
+		{"a caller without a deadline, as a job, gets 5 minutes", 0, 5 * time.Minute},
+		{"a caller with an hour gets 5 minutes", time.Hour, 5 * time.Minute},
+		// callerMargin says why 2 seconds less.
+		{"a caller with 10 seconds, as a request, gets 8", 10 * time.Second, 8 * time.Second},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			// The clock of a synctest bubble is fake, so nothing waits.
+			synctest.Test(t, func(t *testing.T) {
+				// Given a mail server that never answers.
+				sender := NewSender(testHello, microtime.Now)
+				sender.dial = func(ctx context.Context, _, _ string) (net.Conn, error) {
+					<-ctx.Done()
+					return nil, ctx.Err()
+				}
+				ctx := t.Context()
+				if c.deadline != 0 {
+					var cancel context.CancelFunc
+					ctx, cancel = context.WithTimeout(ctx, c.deadline)
+					defer cancel()
+				}
+				start := microtime.Now()
 
-	err := original.WithTimeout(100*time.Millisecond).Send(t.Context(), server, sensitive.NewText(testPassword), testMessage())
+				// When a message is sent to it.
+				err := sender.Send(ctx, systememail.Server{Host: "127.0.0.1", Port: 25, Security: systememail.SecurityNone}, sensitive.NewText(testPassword), testMessage())
 
-	assert.Equal(t, systememail.ReasonTimeout, failure(t, err))
-	assert.Less(t, time.Since(start), 2*time.Second)
-	assert.Equal(t, exchangeTimeout, original.timeout)
+				// Then the send ends as a timeout, with the caller's time left.
+				assert.Equal(t, systememail.ReasonTimeout, failure(t, err))
+				assert.Equal(t, c.want, time.Since(start))
+				assert.NoError(t, ctx.Err())
+			})
+		})
+	}
 }
 
-// A caller with less time left than the exchange limit still gets a timeout,
-// before its own deadline.
-func TestSendCallerDeadline(t *testing.T) {
-	port := silentServer(t)
-	ctx, cancel := context.WithTimeout(t.Context(), 1500*time.Millisecond)
-	defer cancel()
-	server := systememail.Server{Host: "127.0.0.1", Port: port, Security: systememail.SecurityNone}
+// pipeConn is an end of a [net.Pipe] that reports its own close as
+// [net.ErrClosed], which the net package documents for a network connection.
+// TestSendCanceledUnconfirmed closes a real one.
+type pipeConn struct{ net.Conn }
 
-	err := (&Sender{timeout: exchangeTimeout, hello: testHello, now: microtime.Now}).Send(ctx, server, sensitive.NewText(testPassword), testMessage())
+func (c pipeConn) Read(b []byte) (int, error) {
+	n, err := c.Conn.Read(b)
+	return n, networkClose("read", err)
+}
 
-	assert.Equal(t, systememail.ReasonTimeout, failure(t, err))
-	assert.NoError(t, ctx.Err(), "the caller still has time to record the result")
+func (c pipeConn) Write(b []byte) (int, error) {
+	n, err := c.Conn.Write(b)
+	return n, networkClose("write", err)
+}
+
+// networkClose returns err, a closed pipe's as a network connection's op
+// would return it.
+func networkClose(op string, err error) error {
+	if errors.Is(err, io.ErrClosedPipe) {
+		return &net.OpError{Op: op, Net: "tcp", Err: net.ErrClosed}
+	}
+	return err
 }
 
 // A timeout's error names the step that was waiting, without nesting its
 // SendError.
 func TestSendTimeoutCause(t *testing.T) {
-	port := silentServer(t)
-	server := systememail.Server{Host: "127.0.0.1", Port: port, Security: systememail.SecurityNone}
+	for _, c := range []struct {
+		name    string
+		answers []string // what the server says, one line per command after the first
+		step    string
+	}{
+		{"a server that never greets waits at connect", nil, "connect"},
+		{"a server silent after MAIL waits at sender", []string{"220 localhost", "250 localhost"}, "sender"},
+		{"a server silent after RCPT waits at recipient", []string{"220 localhost", "250 localhost", "250 OK"}, "recipient"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				// Given a server that goes silent, and a caller with a
+				// request's time.
+				ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+				defer cancel()
+				client, server := net.Pipe()
+				go func() {
+					conn := textproto.NewConn(server)
+					defer conn.Close()
+					for i, answer := range c.answers {
+						if i > 0 {
+							if _, err := conn.ReadLine(); err != nil {
+								return
+							}
+						}
+						smtptest.Reply(conn, answer)
+					}
+					_, _ = io.Copy(io.Discard, server)
+				}()
+				sender := &Sender{
+					timeout: time.Hour, hello: testHello, now: microtime.Now,
+					dial: func(context.Context, string, string) (net.Conn, error) { return pipeConn{client}, nil },
+				}
 
-	err := (&Sender{timeout: 100 * time.Millisecond, hello: testHello, now: microtime.Now}).Send(t.Context(), server, sensitive.NewText(testPassword), testMessage())
+				// When it sends.
+				err := sender.Send(ctx, systememail.Server{Host: "mail.example.com", Port: 25, Security: systememail.SecurityNone}, sensitive.NewText(testPassword), testMessage())
 
-	var failed *systememail.SendError
-	require.ErrorAs(t, err, &failed)
-	assert.NotErrorAs(t, failed.Err, new(*systememail.SendError))
-	assert.Contains(t, failed.Err.Error(), "waiting at connect")
+				// Then the timeout names the step.
+				var failed *systememail.SendError
+				require.ErrorAs(t, err, &failed)
+				assert.Equal(t, systememail.ReasonTimeout, failed.Reason)
+				assert.NotErrorAs(t, failed.Err, new(*systememail.SendError))
+				assert.Contains(t, failed.Err.Error(), "waiting at "+c.step+": ")
+			})
+		})
+	}
 }

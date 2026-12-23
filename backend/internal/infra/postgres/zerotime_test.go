@@ -6,6 +6,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/infra/postgres/postgrestest"
@@ -71,4 +72,42 @@ func TestZeroTime(t *testing.T) {
 
 		require.ErrorIs(t, err, errZeroTime)
 	})
+}
+
+// A pool from [Open] returns a stored time in UTC in each form amplop reads
+// one, and in pgx's own type, in the default query mode and the two that do
+// not ask PostgreSQL for the parameter types.
+func TestScanZone(t *testing.T) {
+	// Given a time in another zone, and a pool from Open.
+	at := time.Date(2026, time.December, 9, 10, 0, 0, 0, time.FixedZone("UTC+7", 7*60*60))
+	want := at.UTC()
+	modes := []pgx.QueryExecMode{pgx.QueryExecModeCacheStatement, pgx.QueryExecModeExec, pgx.QueryExecModeSimpleProtocol}
+	pool, err := Open(t.Context(), databaseSettings(postgrestest.Empty(t)), "amplop test")
+	require.NoError(t, err)
+	t.Cleanup(pool.Close)
+
+	for _, mode := range modes {
+		t.Run(mode.String(), func(t *testing.T) {
+			var one time.Time
+			var pointer *time.Time
+			var array, aggregate []time.Time
+			var own pgtype.Timestamptz
+			var bounds pgtype.Range[time.Time]
+
+			// When a query returns it in each form.
+			err := pool.QueryRow(t.Context(),
+				"SELECT $1::timestamptz, $1::timestamptz, ARRAY[$1::timestamptz], $1::timestamptz, tstzrange($1::timestamptz, $1::timestamptz, '[]'), array_agg(x) FROM (VALUES ($1::timestamptz)) v(x)",
+				mode, at).Scan(&one, &pointer, &array, &own, &bounds, &aggregate)
+			require.NoError(t, err)
+
+			// Then each is in UTC.
+			assert.Equal(t, want, one, "a time")
+			assert.Equal(t, &want, pointer, "a pointer to a time")
+			assert.Equal(t, []time.Time{want}, array, "an array of times")
+			assert.Equal(t, []time.Time{want}, aggregate, "an array_agg of times")
+			assert.Equal(t, want, own.Time, "pgx's type")
+			assert.Equal(t, want, bounds.Lower, "a range's lower bound")
+			assert.Equal(t, want, bounds.Upper, "a range's upper bound")
+		})
+	}
 }

@@ -23,8 +23,8 @@ type emailVerificationHandler struct {
 func registerEmailVerification(api *httpapi.API, service *emailverification.Service) {
 	handler := emailVerificationHandler{service: service}
 
-	registerEmailVerificationRequest(api, handler)
-	registerEmailVerificationRedeem(api, handler)
+	registerRequestEmailVerification(api, handler)
+	registerRedeemEmailVerification(api, handler)
 }
 
 const (
@@ -36,7 +36,7 @@ type sentEmailVerification struct {
 	Address string `json:"address" doc:"Where the link was sent: the account's email address."`
 }
 
-func registerEmailVerificationRequest(api *httpapi.API, handler emailVerificationHandler) {
+func registerRequestEmailVerification(api *httpapi.API, handler emailVerificationHandler) {
 	huma.Register(api.Member(), huma.Operation{
 		OperationID: "requestEmailVerification",
 		Method:      http.MethodPost,
@@ -48,39 +48,39 @@ func registerEmailVerificationRequest(api *httpapi.API, handler emailVerificatio
 			duration.Words(emailverification.LinkLifetime),
 			emailverification.MaxBurstLinks, duration.Words(emailverification.BurstWindow),
 			emailverification.MaxDailyLinks, duration.Words(emailverification.DailyWindow)),
-		Responses: emailVerificationRequestResponses(api),
+		Responses: requestEmailVerificationResponses(api),
 	}, handler.handleRequestEmailVerification)
 }
 
 func (h emailVerificationHandler) handleRequestEmailVerification(ctx context.Context, _ *struct{}) (*httpapi.Output[sentEmailVerification], error) {
 	address, err := h.service.Request(ctx, currentFrom(ctx).Identity.User.ID)
 	if err != nil {
-		return nil, emailVerificationRequestProblem(err)
+		return nil, requestEmailVerificationProblem(err)
 	}
 	return httpapi.Data(sentEmailVerification{Address: address}), nil
 }
 
-func emailVerificationRequestResponses(api *httpapi.API) map[string]*huma.Response {
+func requestEmailVerificationResponses(api *httpapi.API) map[string]*huma.Response {
 	responses := api.ProblemResponses(http.StatusConflict, http.StatusTooManyRequests, http.StatusBadGateway)
 
 	conflict := responses[strconv.Itoa(http.StatusConflict)]
 	conflict.Description = "The address is already verified, or no system email settings are saved."
 	conflict.Content[httpapi.ProblemContentType].Examples = map[string]*huma.Example{
-		"alreadyVerified": {Value: emailVerificationRequestProblem(emailverification.ErrAlreadyVerified)},
-		"notConfigured":   {Value: emailVerificationRequestProblem(systememail.ErrNotConfigured)},
+		"alreadyVerified": {Value: requestEmailVerificationProblem(emailverification.ErrAlreadyVerified)},
+		"notConfigured":   {Value: requestEmailVerificationProblem(systememail.ErrNotConfigured)},
 	}
 
 	throttled := responses[strconv.Itoa(http.StatusTooManyRequests)]
 	throttled.Description = "Too many links were sent recently."
-	throttled.Content[httpapi.ProblemContentType].Example = emailVerificationRequestProblem(emailverification.ErrThrottled)
+	throttled.Content[httpapi.ProblemContentType].Example = requestEmailVerificationProblem(emailverification.ErrThrottled)
 
 	badGateway := responses[strconv.Itoa(http.StatusBadGateway)]
 	badGateway.Description = "Sending failed or timed out. The link was saved and counts toward the limit; after a timeout the message may still arrive."
-	badGateway.Content[httpapi.ProblemContentType].Example = emailVerificationRequestProblem(&systememail.SendError{})
+	badGateway.Content[httpapi.ProblemContentType].Example = requestEmailVerificationProblem(&systememail.SendError{})
 	return responses
 }
 
-func emailVerificationRequestProblem(err error) error {
+func requestEmailVerificationProblem(err error) error {
 	switch {
 	// The account was deleted or deactivated after its session was checked.
 	case errors.Is(err, account.ErrUserNotFound):
@@ -114,7 +114,7 @@ type emailVerificationResult struct {
 	Status emailVerificationStatus `json:"status" enum:"verified"`
 }
 
-func registerEmailVerificationRedeem(api *httpapi.API, handler emailVerificationHandler) {
+func registerRedeemEmailVerification(api *httpapi.API, handler emailVerificationHandler) {
 	huma.Register(api.Public(), huma.Operation{
 		OperationID: "redeemEmailVerification",
 		Method:      http.MethodPost,
@@ -122,27 +122,27 @@ func registerEmailVerificationRedeem(api *httpapi.API, handler emailVerification
 		Summary:     "Verify Email Address",
 		Tags:        []string{tagEmailVerification},
 		Description: "Verifies the email address an emailed link was sent to. Needs no session and signs no one in. A link works until it expires, and verifying again changes nothing.",
-		Responses:   emailVerificationRedeemResponses(api),
+		Responses:   redeemEmailVerificationResponses(api),
 	}, handler.handleRedeemEmailVerification)
 }
 
 func (h emailVerificationHandler) handleRedeemEmailVerification(ctx context.Context, in *struct{ Body emailVerificationSecret }) (*httpapi.Output[emailVerificationResult], error) {
 	if err := h.service.Redeem(ctx, in.Body.Secret.Text); err != nil {
-		return nil, emailVerificationRedeemProblem(err)
+		return nil, redeemEmailVerificationProblem(err)
 	}
 	return httpapi.Data(emailVerificationResult{Status: emailVerificationVerified}), nil
 }
 
-func emailVerificationRedeemResponses(api *httpapi.API) map[string]*huma.Response {
+func redeemEmailVerificationResponses(api *httpapi.API) map[string]*huma.Response {
 	responses := api.ProblemResponses(http.StatusNotFound)
 
 	notFound := responses[strconv.Itoa(http.StatusNotFound)]
 	notFound.Description = "The link is unknown, expired, was sent to an address the account no longer has, or belongs to a deactivated account."
-	notFound.Content[httpapi.ProblemContentType].Example = emailVerificationRedeemProblem(emailverification.ErrLinkInvalid)
+	notFound.Content[httpapi.ProblemContentType].Example = redeemEmailVerificationProblem(emailverification.ErrLinkInvalid)
 	return responses
 }
 
-func emailVerificationRedeemProblem(err error) error {
+func redeemEmailVerificationProblem(err error) error {
 	if errors.Is(err, emailverification.ErrLinkInvalid) {
 		return httpapi.NewProblem(http.StatusNotFound, emailVerificationLinkInvalidType, "Link not valid", "This link has expired or is not valid. Ask for a new one.")
 	}

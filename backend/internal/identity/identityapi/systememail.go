@@ -26,9 +26,9 @@ type systemEmailHandler struct {
 func registerSystemEmail(api *httpapi.API, service *systememail.Service) {
 	handler := systemEmailHandler{service: service}
 
-	registerSystemEmailSettings(api, handler)
-	registerSystemEmailSave(api, handler)
-	registerSystemEmailTestMessage(api, handler)
+	registerGetSystemEmail(api, handler)
+	registerSaveSystemEmail(api, handler)
+	registerSendSystemEmailTestMessage(api, handler)
 }
 
 // emailNotSentProblem returns the 502 problem for a system email that failed
@@ -52,7 +52,7 @@ type systemEmailSettings struct {
 	TestedAt    *time.Time           `json:"testedAt" nullable:"true" doc:"When these settings last passed a test message; null if they have not."`
 }
 
-func registerSystemEmailSettings(api *httpapi.API, handler systemEmailHandler) {
+func registerGetSystemEmail(api *httpapi.API, handler systemEmailHandler) {
 	huma.Register(api.Admin(), huma.Operation{
 		OperationID: "getSystemEmail",
 		Method:      http.MethodGet,
@@ -99,7 +99,7 @@ type newSystemEmailSettings struct {
 	FromName    string               `json:"fromName" maxLength:"64" pattern:"\\S" patternDescription:"not blank"`
 }
 
-func registerSystemEmailSave(api *httpapi.API, handler systemEmailHandler) {
+func registerSaveSystemEmail(api *httpapi.API, handler systemEmailHandler) {
 	huma.Register(api.Admin(), huma.Operation{
 		OperationID: "saveSystemEmail",
 		Method:      http.MethodPut,
@@ -107,7 +107,7 @@ func registerSystemEmailSave(api *httpapi.API, handler systemEmailHandler) {
 		Summary:     "Save System Email Settings",
 		Tags:        []string{tagSystemEmail},
 		Description: "Replaces the saved settings. Saving clears the tested time until a test message passes. The save is recorded in the audit log, without setting values.",
-		Responses:   systemEmailSaveResponses(api),
+		Responses:   saveSystemEmailResponses(api),
 	}, handler.handleSaveSystemEmail)
 }
 
@@ -128,24 +128,24 @@ func (h systemEmailHandler) handleSaveSystemEmail(ctx context.Context, in *struc
 		FromName:    in.Body.FromName,
 	})
 	if err != nil {
-		return nil, systemEmailSaveProblem(err)
+		return nil, saveSystemEmailProblem(err)
 	}
 	return httpapi.Data(systemEmail{Settings: systemEmailSettingsOf(saved)}), nil
 }
 
-func systemEmailSaveResponses(api *httpapi.API) map[string]*huma.Response {
+func saveSystemEmailResponses(api *httpapi.API) map[string]*huma.Response {
 	responses := api.ProblemResponses(http.StatusUnprocessableEntity)
 	invalid := responses[strconv.Itoa(http.StatusUnprocessableEntity)]
 	invalid.Description = "The request inputs are invalid or do not fit together."
 	invalid.Content[httpapi.ProblemContentType].Examples = map[string]*huma.Example{
-		"cleartextUsername":       {Value: systemEmailSaveProblem(systememail.ErrCleartextUsername)},
-		"passwordWithoutUsername": {Value: systemEmailSaveProblem(systememail.ErrPasswordWithoutUsername)},
-		"passwordRequired":        {Value: systemEmailSaveProblem(systememail.ErrPasswordRequired)},
+		"cleartextUsername":       {Value: saveSystemEmailProblem(systememail.ErrCleartextUsername)},
+		"passwordWithoutUsername": {Value: saveSystemEmailProblem(systememail.ErrPasswordWithoutUsername)},
+		"passwordRequired":        {Value: saveSystemEmailProblem(systememail.ErrPasswordRequired)},
 	}
 	return responses
 }
 
-func systemEmailSaveProblem(err error) error {
+func saveSystemEmailProblem(err error) error {
 	var input httpapi.InputError
 	switch {
 	case errors.Is(err, systememail.ErrCleartextUsername):
@@ -189,7 +189,7 @@ type systemEmailTestMessageResult struct {
 	Reason systememail.Reason `json:"reason,omitempty" enum:"connect,tls,auth,sender,recipient,timeout" doc:"The step that failed. Present only when status is failed."`
 }
 
-func registerSystemEmailTestMessage(api *httpapi.API, handler systemEmailHandler) {
+func registerSendSystemEmailTestMessage(api *httpapi.API, handler systemEmailHandler) {
 	huma.Register(api.Admin(), huma.Operation{
 		OperationID: "sendSystemEmailTestMessage",
 		Method:      http.MethodPost,
@@ -197,16 +197,16 @@ func registerSystemEmailTestMessage(api *httpapi.API, handler systemEmailHandler
 		Summary:     "Send Test Message",
 		Tags:        []string{tagSystemEmail},
 		Description: "Sends a test message with the saved settings. A server or network refusal is a failed result, not an error. A pass records the tested time; a failure clears it. Test messages are not audited.",
-		Responses:   testMessageResponses(api),
-	}, handler.handleSendTestMessage)
+		Responses:   sendSystemEmailTestMessageResponses(api),
+	}, handler.handleSendSystemEmailTestMessage)
 }
 
-func (h systemEmailHandler) handleSendTestMessage(ctx context.Context, in *struct {
+func (h systemEmailHandler) handleSendSystemEmailTestMessage(ctx context.Context, in *struct {
 	Body systemEmailTestMessageRecipient
 }) (*httpapi.Output[systemEmailTestMessageResult], error) {
 	result, err := h.service.SendTestMessage(ctx, in.Body.Recipient)
 	if err != nil {
-		return nil, testMessageProblem(err)
+		return nil, sendSystemEmailTestMessageProblem(err)
 	}
 	if !result.Accepted {
 		return httpapi.Data(systemEmailTestMessageResult{Status: testMessageFailed, Reason: result.Reason}), nil
@@ -214,19 +214,19 @@ func (h systemEmailHandler) handleSendTestMessage(ctx context.Context, in *struc
 	return httpapi.Data(systemEmailTestMessageResult{Status: testMessageAccepted}), nil
 }
 
-func testMessageResponses(api *httpapi.API) map[string]*huma.Response {
+func sendSystemEmailTestMessageResponses(api *httpapi.API) map[string]*huma.Response {
 	responses := api.ProblemResponses(http.StatusConflict, http.StatusUnprocessableEntity)
 
 	conflict := responses[strconv.Itoa(http.StatusConflict)]
 	conflict.Description = "No system email settings are saved."
-	conflict.Content[httpapi.ProblemContentType].Example = testMessageProblem(systememail.ErrNotConfigured)
+	conflict.Content[httpapi.ProblemContentType].Example = sendSystemEmailTestMessageProblem(systememail.ErrNotConfigured)
 
 	invalid := responses[strconv.Itoa(http.StatusUnprocessableEntity)]
 	invalid.Description = "The recipient is missing or not a single email address."
 	return responses
 }
 
-func testMessageProblem(err error) error {
+func sendSystemEmailTestMessageProblem(err error) error {
 	if errors.Is(err, emailaddress.ErrInvalid) {
 		return httpapi.InvalidEmail("body.recipient")
 	}

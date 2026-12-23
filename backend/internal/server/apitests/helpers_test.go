@@ -11,6 +11,7 @@ import (
 	netmail "net/mail"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 	"uuid"
@@ -750,4 +751,29 @@ func enrollTOTP(t testing.TB, deployment *servertest.Deployment, api *servertest
 	status, body := sendJSON(t, client, http.MethodPost, api.URL.JoinPath(enrollmentFinishPath).String(), `{"token":"`+token+`"}`)
 	require.Equal(t, http.StatusOK, status, "body: %s", body)
 	return secret, backupCodes
+}
+
+// heldSend is a point at which a scripted mail server waits for the test:
+// the server calls wait there, and the test lets it go with release.
+type heldSend struct {
+	arrived chan struct{} // receives one when the server waits
+	gate    chan struct{}
+	release func() // lets the server go; a second call does nothing
+}
+
+// holdSend returns a [heldSend] that is released when the test ends at the
+// latest, so a failed test leaves no mail server waiting.
+func holdSend(t *testing.T) *heldSend {
+	t.Helper()
+	gate := make(chan struct{})
+	held := &heldSend{arrived: make(chan struct{}, 1), gate: gate, release: sync.OnceFunc(func() { close(gate) })}
+	t.Cleanup(held.release)
+	return held
+}
+
+// wait tells the test that the server arrived, and returns once the test
+// releases it.
+func (h *heldSend) wait() {
+	h.arrived <- struct{}{}
+	<-h.gate
 }

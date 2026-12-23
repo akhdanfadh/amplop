@@ -11,10 +11,12 @@ import (
 type Waits struct {
 	// LinkRetries retries the send of a password reset link.
 	LinkRetries dbosutil.Retries
-	// NoticeRetries retries the send of a notice: the recovery notice's and
-	// the password changed notice's.
+	// NoticeRetries retries the send of a notice, the recovery notice's and
+	// the password changed notice's, inside the step that sends it, which
+	// DBOS does not retry.
 	NoticeRetries dbosutil.Retries
-	// ListRetries retries the recovery notice's list of administrators.
+	// ListRetries retries the recovery notice's list of administrators,
+	// inside the job's first step, which DBOS does not retry.
 	ListRetries dbosutil.Retries
 }
 

@@ -152,8 +152,9 @@ func New(logger *slog.Logger, checker Checker, options Options) *API {
 	return a
 }
 
-// SetTrustedProxies sets which peers may supply forwarded client addresses.
-// Call before serving requests; nil trusts no proxies.
+// SetTrustedProxies sets which peers may supply forwarded client addresses;
+// a peer whose address has a zone never may. Call before serving requests;
+// nil trusts no proxies.
 func (a *API) SetTrustedProxies(cidrs []string) error {
 	return a.router.SetTrustedProxies(cidrs)
 }

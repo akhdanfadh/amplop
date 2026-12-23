@@ -109,8 +109,9 @@ func TestRegistrationCompletionRefused(t *testing.T) {
 	}
 
 	// The rows follow checkCompletion's order of refusals. Each comes
-	// before the registration row's lock, which the test holds, so a guessed
-	// secret waits for no completion.
+	// before the registration row's lock, which the test holds, and before
+	// the password hash, for which the copy has too little memory, so a
+	// guessed secret waits for no completion and costs no hash.
 	for _, c := range []struct {
 		name        string
 		change      func(t *testing.T, deployment *servertest.Deployment, api *servertest.Copy, admin *http.Client)
@@ -137,7 +138,7 @@ func TestRegistrationCompletionRefused(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			deployment := servertest.NewDeployment(t, servertest.Options{})
-			api := deployment.StartCopy(t, servertest.CopyOptions{})
+			api := deployment.StartCopy(t, servertest.CopyOptions{HashMemory: 1})
 			admin := deployment.Admin(t)
 			mailServer := openRegistration(t, api, admin)
 			events := registeredEvents(t, deployment)

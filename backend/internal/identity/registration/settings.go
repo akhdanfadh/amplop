@@ -56,7 +56,7 @@ func (s *Service) Open(ctx context.Context, actorID memberid.ID) (Settings, erro
 		if !slices.Contains(allowedActions(current), ActionOpen) {
 			return Change{}, ErrSystemEmailNotTested
 		}
-		return Change{Action: ActionOpen, At: s.now().UTC()}, nil
+		return Change{Action: ActionOpen, At: s.now()}, nil
 	})
 	if err != nil {
 		return Settings{}, err
@@ -77,7 +77,7 @@ func (s *Service) Close(ctx context.Context, actorID memberid.ID) (Settings, err
 		if !current.Open {
 			return Change{}, nil
 		}
-		return Change{Action: ActionClose, At: s.now().UTC()}, nil
+		return Change{Action: ActionClose, At: s.now()}, nil
 	})
 	if err != nil {
 		return Settings{}, err

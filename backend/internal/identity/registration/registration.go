@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"amplop/internal/identity/systememail"
+	"amplop/internal/identity/util/passwordhash"
 )
 
 // Status is whether visitors can register now.
@@ -56,15 +57,16 @@ type Record struct {
 type Service struct {
 	storage   Storage
 	mail      *systememail.Service
+	budget    *passwordhash.Budget
 	publicURL *url.URL
 	now       func() time.Time
 	logger    *slog.Logger
 }
 
 // New returns a [Service] that keeps its state in storage, emails through
-// mail, starts each link with publicURL, dates changes and counts limits
-// by now, and warns through logger when the limit on everyone refuses a
-// request.
-func New(storage Storage, mail *systememail.Service, publicURL *url.URL, now func() time.Time, logger *slog.Logger) *Service {
-	return &Service{storage: storage, mail: mail, publicURL: publicURL, now: now, logger: logger}
+// mail, takes the memory to hash a password from budget, starts each link
+// with publicURL, dates changes and counts limits by now, and warns through
+// logger when the limit on everyone refuses a request.
+func New(storage Storage, mail *systememail.Service, budget *passwordhash.Budget, publicURL *url.URL, now func() time.Time, logger *slog.Logger) *Service {
+	return &Service{storage: storage, mail: mail, budget: budget, publicURL: publicURL, now: now, logger: logger}
 }

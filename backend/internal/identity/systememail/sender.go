@@ -59,7 +59,11 @@ const (
 // a full mailbox, which can clear. Permanent reports the code, not a
 // promise.
 type SendError struct {
-	Reason      Reason
+	Reason Reason
+	// Code is a refusal's reply code and, when the server sent one RFC 3463
+	// allows, its enhanced status code, e.g. "550 5.1.1"; empty when the send
+	// failed without a refusal. It holds numbers only.
+	Code        string
 	Err         error
 	Unconfirmed bool
 	Permanent   bool

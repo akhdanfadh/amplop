@@ -6,12 +6,9 @@ import (
 )
 
 // addPasswordResetCleanup adds the cleanups of old reset attempts and of
-// expired reset links with service, or nothing when service is nil. It
-// returns DBOS's error saving a schedule.
+// expired reset links with service. It returns DBOS's error saving a
+// schedule.
 func addPasswordResetCleanup(w *dbosutil.Worker, service *passwordreset.Service) error {
-	if service == nil {
-		return nil
-	}
 	// Hourly: the row holds the address prefix of whoever asked, who may
 	// not be a member.
 	if err := w.AddCleanup("password-reset-attempts", service.DeleteOldAttempts, dbosutil.Hourly); err != nil {

@@ -34,9 +34,6 @@ func From(value int64) ID { return ID{value: value} }
 // Int64 returns the ID's value, e.g. for storage.
 func (id ID) Int64() int64 { return id.value }
 
-// IsZero reports whether id is the zero ID, which is no member's.
-func (id ID) IsZero() bool { return id.value == 0 }
-
 // Format writes the ID's value as a number with the caller's verb and
 // flags, e.g. 42 for %d and %v, or 2a for %x. It implements
 // [fmt.Formatter].

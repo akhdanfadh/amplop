@@ -12,7 +12,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"amplop/internal/identity/identityjobs"
 	"amplop/internal/identity/systememail/smtp/smtptest"
+	"amplop/internal/infra/dbosutil/dbosutiltest"
 	"amplop/internal/infra/postgres/postgrestest"
 	"amplop/internal/server/servertest"
 )
@@ -38,16 +40,13 @@ func TestRecoveryNoticeRetried(t *testing.T) {
 	recoveredID := adminID(t, deployment)
 	secondID := insertUser(t, deployment, secondAdminEmail, "admin")
 	thirdID := insertUser(t, deployment, thirdAdminEmail, "admin")
-	reached, release := make(chan struct{}, 1), make(chan struct{})
-	releaseOnce := sync.OnceFunc(func() { close(release) })
-	t.Cleanup(releaseOnce)
+	held := holdSend(t)
 	mailServer := &noticeServer{}
 	mailServer.refuse = func(to string, tries int) bool {
 		if to != servertest.AdminEmail || tries > 1 {
 			return false
 		}
-		reached <- struct{}{}
-		<-release
+		held.wait()
 		return true
 	}
 	useNoticeServer(t, deployment, api, mailServer)
@@ -57,18 +56,20 @@ func TestRecoveryNoticeRetried(t *testing.T) {
 	// third deleted.
 	_, err := deployment.RecoverAdmin(t, servertest.AdminEmail, recoveryPassword+"\n")
 	require.NoError(t, err)
-	postgrestest.Receive(t, reached, "the notice was never sent")
+	postgrestest.Receive(t, held.arrived, "the notice was never sent")
 	_, err = deployment.DB.Exec(t.Context(), "UPDATE users SET deactivated_at = $1 WHERE id = $2", deployment.Clock.Now(), secondID)
 	require.NoError(t, err)
 	_, err = deployment.DB.Exec(t.Context(), "DELETE FROM users WHERE id = $1", thirdID)
 	require.NoError(t, err)
-	releaseOnce()
+	held.release()
 
 	// Then the notice arrives on its second try, and the other two
 	// administrators get nothing: the deleted one is skipped too, not
 	// retried as a failed read.
 	deployment.WaitForJobs(t)
 	assert.Equal(t, []string{"try " + servertest.AdminEmail, "try " + servertest.AdminEmail, "sent " + servertest.AdminEmail}, mailServer.events())
+	assert.Contains(t, deployment.Logs(), fmt.Sprintf(`level=WARN msg="recovery notice not sent; trying again later" recovered_id=%d user_id=%d try=1 tries=%d `,
+		recoveredID, recoveredID, identityjobs.DefaultWaits().NoticeRetries.Attempts+1), "the refused try has no line of amplop's")
 	assert.Contains(t, deployment.Logs(), fmt.Sprintf(`msg="recovery notice" recovered_id=%d user_id=%d outcome=sent`, recoveredID, recoveredID))
 	for _, skipped := range []int64{secondID, thirdID} {
 		assert.Contains(t, deployment.Logs(), fmt.Sprintf(`level=WARN msg="recovery notice" recovered_id=%d user_id=%d outcome="skipped: the account is missing or deactivated"`, recoveredID, skipped))
@@ -87,12 +88,14 @@ func TestRecoveryNoticeGivesUp(t *testing.T) {
 	// recipient only once.
 	mailServer := &noticeServer{refuse: func(to string, tries int) bool { return to == servertest.AdminEmail || tries == 1 }}
 	useNoticeServer(t, deployment, api, mailServer)
+	before := len(deployment.Logs())
 
 	_, err := deployment.RecoverAdmin(t, servertest.AdminEmail, recoveryPassword+"\n")
 
 	require.NoError(t, err)
 	deployment.WaitForJobs(t, recoveryNoticeWorkflow)
-	assert.Equal(t, dbos.WorkflowStatusError, runStatus(t, deployment, recoveryNoticeWorkflow).Status)
+	logs := deployment.Logs()[before:]
+	run := failedRun(t, deployment, recoveryNoticeWorkflow)
 	events := mailServer.events()
 	alert := []string{"try " + secondAdminEmail, "try " + secondAdminEmail, "sent " + secondAdminEmail}
 	require.Greater(t, len(events), len(alert)+1, "the notice was retried: %v", events)
@@ -102,14 +105,22 @@ func TestRecoveryNoticeGivesUp(t *testing.T) {
 		assert.Equal(t, "try "+servertest.AdminEmail, event)
 	}
 
+	// The failed step and the run keep the reason.
+	steps, err := dbos.GetWorkflowSteps(deployment.Jobs(t), run.ID)
+	require.NoError(t, err)
+	require.Len(t, steps, 3, "the list and two sends")
+	require.EqualError(t, steps[1].Error, "recovery notice not sent: failed at recipient")
+	assertPortableErrors(t, steps[1].Error, run.Error)
+
 	// Each refused send is logged with its purpose, the own notice's or the
 	// alert's, and the server's reply, which a notice need not hide, and
 	// the give-up as a warning.
 	recoveredID := adminID(t, deployment)
-	assert.Contains(t, deployment.Logs(), `msg="system email send failed" purpose="recovery notice"`)
-	assert.Contains(t, deployment.Logs(), `msg="system email send failed" purpose="recovery alert"`)
-	assert.Contains(t, deployment.Logs(), "try again later")
-	assert.Contains(t, deployment.Logs(), fmt.Sprintf(`level=WARN msg="recovery notice failed" recovered_id=%d user_id=%d`, recoveredID, recoveredID))
+	assert.Contains(t, logs, `msg="system email send failed" purpose="recovery notice"`)
+	assert.Contains(t, logs, `msg="system email send failed" purpose="recovery alert"`)
+	assert.Contains(t, logs, `err="SMTP error 451: try again later"`)
+	assert.Contains(t, logs, fmt.Sprintf(`level=WARN msg="recovery notice failed" recovered_id=%d user_id=%d`, recoveredID, recoveredID))
+	assertOwnProblemLines(t, logs, "system email send failed", "recovery notice not sent; trying again later", "recovery notice failed", "recovery notice")
 }
 
 // A worker stopped during a send leaves the notice to the next worker,
@@ -121,30 +132,27 @@ func TestRecoveryNoticeStopped(t *testing.T) {
 	// Given a worker whose first send of the notice the mail server holds.
 	deployment := servertest.NewDeployment(t, servertest.Options{})
 	api := deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.API})
-	reached, release := make(chan struct{}, 1), make(chan struct{})
-	releaseOnce := sync.OnceFunc(func() { close(release) })
-	t.Cleanup(releaseOnce)
+	held := holdSend(t)
 	mailServer := &noticeServer{}
 	mailServer.refuse = func(_ string, tries int) bool {
 		if tries > 1 {
 			return false
 		}
-		reached <- struct{}{}
-		<-release
+		held.wait()
 		return true
 	}
 	useNoticeServer(t, deployment, api, mailServer)
 	worker := deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.Worker})
 	_, err := deployment.RecoverAdmin(t, servertest.AdminEmail, recoveryPassword+"\n")
 	require.NoError(t, err)
-	postgrestest.Receive(t, reached, "the notice was never sent")
+	postgrestest.Receive(t, held.arrived, "the notice was never sent")
 
 	// When the worker stops while the send waits, and only then does the
 	// mail server answer, and a new worker starts.
 	// A failed stop must still let the mail server go, before the
 	// cleanups close it, so the stop's failure is only recorded here.
 	stopped := record(t, func(t testing.TB) { worker.Stop(t) })
-	releaseOnce()
+	held.release()
 	require.False(t, stopped.Failed(), stopped.Messages())
 	next := deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.Worker})
 
@@ -206,19 +214,73 @@ func TestRecoveryNoticeListGivesUp(t *testing.T) {
 	// When a worker starts.
 	deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.Worker})
 
-	// Then the run ends in error once the list's retries are spent.
+	// Then each failed list that another follows has a line, and the run ends
+	// in error once the list's retries are spent.
 	deployment.WaitForJobs(t, recoveryNoticeWorkflow)
-	run := runStatus(t, deployment, recoveryNoticeWorkflow)
-	assert.Equal(t, dbos.WorkflowStatusError, run.Status)
-	// DBOS checkpoints a step that used up its retries with
-	// ErrMaxStepRetriesExceeded as its outcome, which errors.Is reaches
-	// (DBOS's Go reference, "Error codes").
-	steps, err := dbos.GetWorkflowSteps(deployment.Jobs(t), run.ID)
-	require.NoError(t, err)
-	require.NotEmpty(t, steps)
-	assert.Equal(t, "list administrators", steps[0].StepName)
-	require.ErrorIs(t, steps[0].Error, dbos.ErrMaxStepRetriesExceeded)
+	failedRun(t, deployment, recoveryNoticeWorkflow)
+	retries := identityjobs.DefaultWaits().ListRetries.Attempts
+	tries := logLines(deployment.Logs(), `level=WARN msg="recovery notice administrators not listed; trying again later"`)
+	require.Len(t, tries, retries, "one line per failed list that another follows")
+	assert.Contains(t, tries[0], fmt.Sprintf("recovered_id=%d try=1 tries=%d ", recoveredID, retries+1))
 	assert.Contains(t, deployment.Logs(), fmt.Sprintf(`msg="recovery notice failed" recovered_id=%d`, recoveredID))
+}
+
+// A recovery notice an older build left partway ends on this build: the
+// recorded list and send are read back, so the listed administrators whose
+// sends it did not record get the alert, and no one else gets mail.
+func TestRecoveryNoticeOlderBuild(t *testing.T) {
+	t.Parallel()
+
+	// Given four administrators, and a notice job whose list an older build
+	// recorded as fourth, recovered, third, with one send recorded.
+	deployment := servertest.NewDeployment(t, servertest.Options{})
+	api := deployment.StartCopy(t, servertest.CopyOptions{})
+	mailServer := useMailServer(t, api, deployment.Admin(t))
+	markTested(t, deployment)
+	recoveredID := adminID(t, deployment)
+	insertUser(t, deployment, secondAdminEmail, "admin")
+	thirdID := insertUser(t, deployment, thirdAdminEmail, "admin")
+	const fourthAdminEmail = "fourth@example.com"
+	fourthID := insertUser(t, deployment, fourthAdminEmail, "admin")
+	dbosutiltest.LeaveOlderRun(t, api.Config.Database, dbosutiltest.OlderRun{
+		Queue:    "amplop.email",
+		Workflow: "amplop.recovery-notice",
+		Input:    map[string]any{"UserID": recoveredID, "RecoveredAt": "2026-01-02T15:04:05Z"},
+		Worker:   "worker",
+		Portable: true,
+		Steps: []dbosutiltest.OlderStep{
+			{Name: "list administrators", Result: []int64{fourthID, recoveredID, thirdID}},
+			{Name: "send notice", Result: "sent"},
+		},
+	})
+
+	// When this build's worker starts.
+	deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.Worker})
+	// A run still unfinished here means this build's worker did not take or
+	// end it: the queue's name, the workflow's name or the application
+	// version no longer matches what the older build saved.
+	deployment.WaitForJobs(t)
+
+	// Then the recorded send is the recovered administrator's, whom this
+	// build puts first, so the fourth and the third get the alert, which
+	// names the recovered account and the saved time.
+	assert.Equal(t, dbos.WorkflowStatusSuccess, runStatus(t, deployment, "amplop.recovery-notice").Status,
+		"this build cannot end the run: a step's name or a saved form changed")
+	var recipients []string
+	for _, message := range mailServer.Messages() {
+		recipients = append(recipients, message.To)
+	}
+	require.Equal(t, []string{fourthAdminEmail, thirdAdminEmail}, recipients,
+		"the unrecorded sends go to the fourth and the third administrator: the saved input's UserID, the list, its order or the recorded send was not read back")
+	alert := messageText(t, mailServer.Messages()[0])
+	assert.Contains(t, alert, "you are also an administrator", "the fourth administrator did not get the alert")
+	assert.Contains(t, alert, "the administrator account "+servertest.AdminEmail, "the alert does not name the recovered account")
+	assert.Contains(t, alert, "On 2 January 2026 at 15:04 UTC", "the saved input's RecoveredAt no longer reads back")
+	for _, listed := range []int64{recoveredID, fourthID, thirdID} {
+		assert.Contains(t, deployment.Logs(), fmt.Sprintf(`level=INFO msg="recovery notice" recovered_id=%d user_id=%d outcome=sent`, recoveredID, listed),
+			"a listed administrator has no sent line")
+	}
+	assert.Len(t, logLines(deployment.Logs(), `msg="recovery notice" `), 3, "one line per listed administrator")
 }
 
 // noticeServer is a scripted mail server that notes each recipient it is

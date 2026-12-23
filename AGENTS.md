@@ -90,10 +90,11 @@ folder's parts fit together. No tool loads a README by itself.
   going back up; a lock that fits no rank is added to that list first.
 - Names: middleware `with<Thing>`, an area's registration `Register`,
   feature registration `register<Feature>`, operation registration
-  `register<Operation>`, handlers `handle<Operation>`. An operation is
-  registered on its access level's group, e.g. `api.Member()`; identity's
-  handlers read the checked session with `currentFrom`, mail's read the
-  caller with `httpapi.CallerFrom`.
+  `register<Operation>` and handlers `handle<Operation>` with the
+  operation's ID, e.g. `registerCreateSession` and `handleCreateSession`
+  for `createSession`. An operation is registered on its access level's
+  group, e.g. `api.Member()`; identity's handlers read the checked session
+  with `currentFrom`, mail's read the caller with `httpapi.CallerFrom`.
   One noun per concept across file, function, and test: `requestlog.go`,
   `withRequestLog`, `TestRequestLog`.
 - One verb per kind of test: `Validate` holds input to a rule and returns

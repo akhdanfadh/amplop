@@ -3,7 +3,6 @@ package apitests
 import (
 	"fmt"
 	"net/http"
-	"sync"
 	"testing"
 	"time"
 
@@ -225,25 +224,22 @@ func TestPasswordChangedNoticeStopped(t *testing.T) {
 	deployment := servertest.NewDeployment(t, servertest.Options{})
 	api := deployment.StartCopy(t, servertest.CopyOptions{})
 	worker := deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.Worker})
-	reached, release := make(chan struct{}, 1), make(chan struct{})
-	releaseOnce := sync.OnceFunc(func() { close(release) })
-	t.Cleanup(releaseOnce)
+	held := holdSend(t)
 	mailServer := &noticeServer{refuse: func(_ string, tries int) bool {
 		if tries > 1 {
 			return false
 		}
-		reached <- struct{}{}
-		<-release
+		held.wait()
 		return true
 	}}
 	resetBeforeNotice(t, deployment, api, mailServer)
-	postgrestest.Receive(t, reached, "the notice was never sent")
+	postgrestest.Receive(t, held.arrived, "the notice was never sent")
 
 	// When the worker stops while the send waits, and a new one starts. The
 	// mail server lets go only once the stop is over, and also after a
 	// failed one, which is why its failure is recorded here.
 	stopped := record(t, func(t testing.TB) { worker.Stop(t) })
-	releaseOnce()
+	held.release()
 	require.False(t, stopped.Failed(), stopped.Messages())
 	left := runStatus(t, deployment, changedNoticeWorkflow)
 	require.Equal(t, dbos.WorkflowStatusPending, left.Status)

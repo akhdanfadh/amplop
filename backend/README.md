@@ -198,52 +198,71 @@ runs an older release started, e.g. with
 
 Each cleanup deletes one kind of rows nobody can use any more, on a
 schedule of its own named `amplop.cleanup.<name>`, which starts the
-workflow `amplop.cleanup` with the cleanup's name. Times are UTC:
+workflow `amplop.cleanup` with the cleanup's name:
 
-| Schedule | Deletes | Runs |
-|---|---|---|
-| `amplop.cleanup.registration-links` | registration links that expired at least an hour ago | every hour on the hour |
-| `amplop.cleanup.registration-attempts` | registration attempts that no limit has counted for at least an hour | every hour on the hour |
-| `amplop.cleanup.sign-in-attempts` | sign-in and setup attempts that no limit has counted for at least an hour | every hour on the hour |
-| `amplop.cleanup.password-reset-attempts` | password reset attempts that no limit has counted for at least an hour, both of their times being over 25 hours old | every hour on the hour |
-| `amplop.cleanup.succeeded-workflow-runs` | runs that succeeded, as [Inspecting workflows](#inspecting-workflows) describes | every hour on the hour |
-| `amplop.cleanup.failed-workflow-runs` | runs that failed, likewise | every hour on the hour |
-| `amplop.cleanup.email-verification-links` | email verification links that expired at least an hour ago | every day at 02:00 |
-| `amplop.cleanup.password-reset-links` | password reset links that expired at least an hour ago | every day at 02:00 |
-| `amplop.cleanup.sessions` | sessions that expired, by either limit, at least an hour ago | every day at 02:00 |
-| `amplop.cleanup.sign-in-challenges` | sign-in challenges that expired at least an hour ago | every day at 02:00 |
-| `amplop.cleanup.waiting-backup-codes` | backup codes that stopped waiting to be saved at least an hour ago | every day at 02:00 |
-| `amplop.cleanup.connect-states` | [Gmail connect states](#connecting) that expired at least an hour ago | every day at 02:00 |
-| `amplop.cleanup.unused-message-content` | blobs of the [message content store](#message-content-store) that no message part names and were written over a day ago | every day at 02:00 |
+| Schedule | Deletes |
+|---|---|
+| `amplop.cleanup.registration-links` | registration links that have expired |
+| `amplop.cleanup.registration-attempts` | registration attempts that no limit counts any more |
+| `amplop.cleanup.sign-in-attempts` | sign-in and setup attempts that no limit counts any more |
+| `amplop.cleanup.password-reset-attempts` | password reset attempts that no limit counts any more |
+| `amplop.cleanup.succeeded-workflow-runs` | runs that succeeded, as [Inspecting workflows](#inspecting-workflows) describes |
+| `amplop.cleanup.failed-workflow-runs` | runs that failed, likewise |
+| `amplop.cleanup.email-verification-links` | email verification links that have expired |
+| `amplop.cleanup.password-reset-links` | password reset links that have expired |
+| `amplop.cleanup.sessions` | sessions that have expired, by either limit |
+| `amplop.cleanup.sign-in-challenges` | sign-in challenges that have expired |
+| `amplop.cleanup.waiting-backup-codes` | backup codes that stopped waiting to be saved |
+| `amplop.cleanup.connect-states` | [Gmail connect states](#connecting) that have expired |
+| `amplop.cleanup.unused-message-content` | blobs of the [message content store](#message-content-store) that no message part names and that are too old to belong to a save still under way |
 
-Registration rows, sign-in attempts and reset attempts go hourly because
-their rows hold data about someone who may not be a member: an email
-address, or the address prefix of whoever asked. Runs go hourly for
-their number. The other rows hold no one else's data and wait up to a
-day. The hour of grace covers a worker clock running ahead of the API's,
-which checks expiry and limits with its own clock. No request deletes
-one of these rows for being old, except a sign-in: it deletes its own
-member's expired sessions and sign-in challenges, which bounds those two
-tables however often someone signs in. Backup codes that stopped waiting
-also go when their member's two-factor setup or codes change. Their
-cleanup leaves the enrollment they belonged to, so its member can be
-told that it expired. A cleanup deletes up to 1,000 rows per step until
-a step finds fewer, and stops after 100 steps; anything left waits for
-its next run. Rows of its own table that a request is using are skipped,
-not waited for; a deleted session's connect states go with it and are
-waited for. A cleanup that fails logs `cleanup failed` and ends its own
-run in error; the others are not affected, and its next run tries again.
-No cleanup makes up for runs missed while the worker was down. Deleting
-is tidying, not protection: redeeming refuses an expired link whether or
-not its row is still there. While the worker is down, expired rows
-simply stay longer.
+Registration rows, sign-in attempts and reset attempts are deleted most
+often, because their rows hold data about someone who may not be a
+member: an email address, or the address prefix of whoever asked. How
+long an attempt is kept is `attemptRetention` in `registration` and
+`passwordreset`, and `attemptWindow` in `session`. Runs go as often, for
+their number. The other rows hold no one else's data and wait longer.
+When each cleanup runs is the cron its schedule was saved with, read in
+UTC:
 
-The content sweep deletes up to 1,000 blobs a step: what a save that
-failed between storing content and saving its rows left behind, and what
-a [content deletion](#content-deletion) that gave up left. Each sweep step
-lists the store from the start, so a large store costs a listing a day.
-Each run logs `deleted expired rows` with its cleanup's name and a count
-when it deleted any, and records the count as its output.
+```sql
+SELECT schedule_name, schedule, status
+FROM dbos.workflow_schedules
+ORDER BY schedule_name;
+```
+
+A cron here has six fields, with seconds first: `0 0 2 * * *` is every
+day at 02:00.
+
+A cleanup deletes a row only some time after it expired (each feature's
+`cleanupGrace`): the time covers a worker clock running ahead of the
+API's, which checks expiry and limits with its own clock. No request
+deletes one of these rows for being old, except a sign-in: it deletes its
+own member's expired sessions and sign-in challenges, which bounds those
+two tables however often someone signs in. Backup codes that stopped
+waiting also go when their member's two-factor setup or codes change.
+Their cleanup leaves the enrollment they belonged to, so its member can
+be told that it expired. A cleanup deletes one batch per step (each
+feature's `cleanupBatch`) until a step finds fewer, and stops after a
+fixed number of steps (`maxCleanupBatches` in
+`internal/infra/dbosutil/cleanup.go`); anything left waits for its next
+run. Rows of its own table that a request is using are skipped, not
+waited for; a deleted session's connect states go with it and are waited
+for. A cleanup that fails logs `cleanup failed` and ends its own run in
+error; the others are not affected, and its next run tries again. No
+cleanup makes up for runs missed while the worker was down. Deleting is
+tidying, not protection: redeeming refuses an expired link whether or not
+its row is still there. While the worker is down, expired rows simply
+stay longer.
+
+The content sweep deletes one batch of blobs a step (`unusedBatch`): what
+a save that failed between storing content and saving its rows left
+behind, and what a [content deletion](#content-deletion) that gave up
+left. A blob too old to belong to a save still under way is one older
+than `unusedAge` (`internal/mail/messagecontent/unused.go`). Each sweep
+step lists the store from the start, so a large store costs one listing
+per run. Each run logs `deleted expired rows` with its cleanup's name and
+a count when it deleted any, and records the count as its output.
 
 ### Recovery notice
 
@@ -562,13 +581,14 @@ copies, stopping the old ones first is the operator's to do.
 ### Inspecting workflows
 
 DBOS keeps each run in `dbos.workflow_status` and each finished step's
-result in `dbos.operation_outputs`. Two hourly
-[cleanups](#scheduled-cleanup) delete a run, with its steps, 7 days after
-it succeeded and 30 days after it failed: `ERROR`, `CANCELLED`, or
-`MAX_RECOVERY_ATTEMPTS_EXCEEDED`. Nearly every run succeeds and is rarely
-looked at again, while a failure may be looked into days later. Runs that
-have not finished are never deleted, however old. In `psql`, recent
-cleanup runs, each named by the schedule that started it:
+result in `dbos.operation_outputs`. Two [cleanups](#scheduled-cleanup)
+delete a run, with its steps: one that succeeded after `succeededKept`,
+and one that failed (`ERROR`, `CANCELLED`, or
+`MAX_RECOVERY_ATTEMPTS_EXCEEDED`) after `failedKept`, which is much longer
+(`internal/infra/dbosutil/workflowruns.go`). Nearly every run succeeds and
+is rarely looked at again, while a failure may be looked into days later.
+Runs that have not finished are never deleted, however old. In `psql`,
+recent cleanup runs, each named by the schedule that started it:
 
 ```sql
 SELECT workflow_uuid, schedule_name, status, executor_id, to_timestamp(created_at / 1000) AS created
@@ -593,10 +613,11 @@ ORDER BY function_id;
 ```
 
 DBOS stores an output as base64 of its JSON, hence the decode, e.g.
-`{"Deleted":1000,"More":true}` for a cleanup step. Password reset's two
-jobs are saved as plain JSON (`serialization` is `portable_json`), so a
-failed step's `error` reads as JSON with the reason in `message`; another
-job's `error` is its text, or base64 when the error is DBOS's own.
+`{"Deleted":3,"More":false}` for a cleanup step. Password reset's two
+jobs and the recovery notice are saved as plain JSON (`serialization` is
+`portable_json`), so a failed step's `error` reads as JSON with the reason
+in `message`; another job's `error` is its text, or base64 when the error
+is DBOS's own.
 
 ## Container image
 
@@ -1227,6 +1248,10 @@ session then shows the proxy's address, and all clients share one request
 limit, so one busy client can block everyone's sign-in. Trust
 only the proxy's address ranges; trusting all addresses lets a caller forge
 their throttling address and the sign-in address shown in the session list.
+A proxy that connects to Go from a link-local IPv6 address (`fe80::...`)
+cannot be trusted: such an address is unique only on its own link. A proxy
+given a name such as `server.local` can connect that way. Let the two
+connect over other addresses of both hosts, e.g. their IPv4 ones.
 
 For one nginx proxy on the same host as Go, keep Go on `127.0.0.1:8080` and
 set `AMPLOP_TRUSTED_PROXIES=127.0.0.1/32`. Go serves the web app too (see
@@ -1693,14 +1718,9 @@ where a rule deserves a pure-function test of its own.
    `internal/util/emailaddress`, which holds what counts as an email
    address.
 
-Two tests sit outside them, both in `internal/identity`.
-`TestNewBuildsEveryFeature` checks that `identity.New` sets every service,
-since a field missing from a struct literal compiles and `identityjobs`
-reads a nil service as a job to leave out. Mail has none: its `Register`s
-take each service they use as an argument
-([`mail`'s README](internal/mail/README.md)).
-`TestNewGivesJobsBackgroundSendTimeout` checks that the services that
-send only from jobs got the jobs' sender.
+`TestAuthenticateUnknownEmailHashes` in `internal/identity/account` sits
+outside them, because the check of an unknown email's password shows in no
+answer, row or log line, only in the time the answer takes.
 
 In the Go tests, a stand-in plays only what is outside the build under
 test, e.g. Gmail (the [Google emulator](#google-emulator)), a mail server
@@ -2006,11 +2026,9 @@ every feature of the area, for `server` to mount.
 - `identityjobs` and `mailjobs` are each area's technology package for
   [Background work](#background-work): `Register` registers the area's
   workflows, queues and cleanups on the job kit's worker. Their steps
-  call features' plain methods. `mailjobs.Register` takes the `*Service`
-  of each feature its jobs call as an argument, and the content store as
-  an interface it declares. `identityjobs.Register` takes a `Services`,
-  which `identity.New` fills, each field with a feature's `*Service`, e.g.
-  `*recovery.Service`.
+  call features' plain methods. `Register` takes the `*Service` of each
+  feature its jobs call as an argument, e.g. `*recovery.Service`, and a
+  connector as an interface it declares, e.g. mail's content store.
   Each `Client` saves workflows inside a storage transaction, from
   `recover-admin`, a request, or a worker's own steps:
   `identityjobs.Client` implements `identitystore.Jobs`, and
@@ -2022,18 +2040,12 @@ every feature of the area, for `server` to mount.
   prompts, confirmation and summary, on a `Console` of standard types.
 - `identity` and `mail` (`internal/identity`, `internal/mail`), each
   area's own package, build the area: `New` builds every feature's
-  `Service` once, whatever the role (system email's twice, below), and
-  keeps them unexported: `mail.New` in the two functions that call
-  `mailapi.Register` and `mailjobs.Register` with each service they use
-  as an argument, `identity.New` in `identityapi.Services` and
-  `identityjobs.Services`.
-  It takes the database pool, the job client, the connectors and the few
-  settings the area reads, and does no I/O, so `amplop export-openapi`
-  builds the area with no database behind it.
-  [`mail`'s README](internal/mail/README.md) says how the mail area is
-  built and why.
-  `identity.New` builds a second system email service for jobs, whose
-  email gets a longer timeout than a request's.
+  `Service` once, whatever the role, and keeps them unexported, in the
+  two functions that call the area's two `Register`s with each service
+  they use as an argument. It takes the database pool, the job client, the
+  connectors and the few settings the area reads. Each area's README says
+  how it is built and why: [`identity`'s](internal/identity/README.md),
+  [`mail`'s](internal/mail/README.md).
   `MountAPI` mounts the area's operations on the API, through the
   area's `Register`, and `MountJobs` its jobs on the worker.
   `mail.New` builds every feature whatever the settings: without a
@@ -2109,13 +2121,11 @@ To add a feature, e.g. `account`:
 4. `internal/identity/identityapi/account.go`: follow
    [HTTP feature files](#http-feature-files). The handlers hold the
    feature's `*account.Service`, which a `registerAccount` entry point
-   takes. Add an `Account` field of that type to the package's `Services`
-   (in mail, an argument of `mailapi.Register`) and call
-   `registerAccount` in its `Register`, which also adds a new tag with
-   `api.AddTag`.
-5. `internal/identity/identity.go`: set `Account` in `New`'s
-   `identityapi.Services` (in mail, pass the service where `mail.New`
-   calls `mailapi.Register`).
+   takes. Add an argument of that type to the package's `Register`, in
+   the place the root `AGENTS.md` gives it, and call `registerAccount`
+   there, which also adds a new tag with `api.AddTag`.
+5. `internal/identity/identity.go`: build the service in `New` and pass
+   it where `New` calls `identityapi.Register`.
    Test the operations through real requests on PostgreSQL, in a
    [server test](#server-tests) in `internal/server/apitests/account_test.go`.
 6. Regenerate `api/generated/openapi.json`.
@@ -2140,20 +2150,15 @@ resumes at the first step without one. The rules every job follows:
   logger carries, where DBOS's own retry line names no request. A new
   job's retried step does so, also one that sorts its own errors, as
   `passwordreset.Service.SendNotice` does: `Retry`'s doc comment says how
-  a try ends the tries. Password reset's two jobs call `Retry`; the
-  sync's steps that `syncStep` runs still have a loop of their own, and
-  every other retried step still sets DBOS's retries with
-  `Retries.Options`
-  ([#175](https://github.com/akhdanfadh/amplop/issues/175) for mail's,
-  [#39](https://github.com/akhdanfadh/amplop/issues/39) for the recovery
-  notice's).
+  a try ends the tries. Identity's jobs call `Retry`; the sync's steps
+  that `syncStep` runs still have a loop of their own, and mail's other
+  retried steps still set DBOS's retries with `Retries.Options`
+  ([#175](https://github.com/akhdanfadh/amplop/issues/175)).
 - Steps call plain feature methods. The area's jobs package is handed the
   feature's `*Service`, or a small interface it declares for what it
-  calls, by the area's own package: `mailjobs.Register` as an argument,
-  which `mail.New` passes, and `identityjobs.Register` in a field of its
-  `Services`, which `identity.New` fills.
-  Its `Register` registers the area's workflows and schedules, as
-  `mailapi.Register` registers the area's operations.
+  calls, as an argument of its `Register`, which the area's own package
+  passes in `New`. Its `Register` registers the area's workflows and
+  schedules, as `mailapi.Register` registers the area's operations.
 - Bulk work runs in bounded batches, one step each, so a run makes durable
   progress and no statement runs long.
 - Names DBOS records outlive the code: give the workflow a fixed name with
@@ -2188,14 +2193,13 @@ rows of a new table, as password reset's links and attempts were added:
    expired rows with `FOR UPDATE SKIP LOCKED`, and its `DB` method,
    tested against PostgreSQL with a row another transaction holds, which
    it skips without waiting, as `DeleteExpiredEmailVerificationLinks` is.
-3. The area's jobs package: a field in `Services` for the feature's
-   `*Service` (in mail, an argument of `Register`), and one `AddCleanup`
-   call in the feature's file, called from `Register`, as
-   `identityjobs/emailverification.go` has, with a name that stays fixed
-   and an interval, hourly or daily, with the reason for it.
-4. The area's own package, e.g. `internal/identity/identity.go`: set the
-   field to the feature's service in `New` (in mail, pass it where `New`
-   calls `mailjobs.Register`).
+3. The area's jobs package: an argument of `Register` for the feature's
+   `*Service`, and one `AddCleanup` call in the feature's file, called
+   from `Register`, as `identityjobs/emailverification.go` has, with a
+   name that stays fixed and an interval, hourly or daily, with the reason
+   for it.
+4. The area's own package, e.g. `internal/identity/identity.go`: pass
+   the feature's service where `New` calls the jobs package's `Register`.
    Test its run in a [server test](#server-tests) that fires the
    schedule, as `TestWorkerClock` does.
 
@@ -2218,26 +2222,22 @@ For a job that runs once per request, follow the recovery notice
    plain numbers.
 2. The area's jobs package: an input struct holding IDs and no personal
    data, the workflow registered under a fixed name, with each retried
-   step's tries made by `dbosutil.Retry`, as
-   `identityjobs/passwordreset_changednotice.go` does (not as the
-   recovery notice, see the rule above), then `Worker.Listen` with the
-   queue its runs use, and a field in `Services` for the feature's type
-   (in mail, an argument of `Register`). A job that sends amplop's email
-   runs on `amplop.email` (`identityjobs.go`), one that calls Google in
-   the background on `amplop.google`, and one a member waits for on
-   Gmail, a send, on `amplop.google-send` (`mailjobs.go`), so it never
-   waits behind long background runs; another kind of job adds its own
-   queue there.
-3. The area's own package, e.g. `internal/identity/identity.go`: set
-   that field in `New` (in mail, pass it where `New` calls
-   `mailjobs.Register`).
+   step's tries made by `dbosutil.Retry`, then `Worker.Listen` with the
+   queue its runs use, and an argument of `Register` for the feature's
+   type. A job that sends amplop's email runs on `amplop.email`
+   (`identityjobs.go`), one that calls Google in the background on
+   `amplop.google`, and one a member waits for on Gmail, a send, on
+   `amplop.google-send` (`mailjobs.go`), so it never waits behind long
+   background runs; another kind of job adds its own queue there.
+3. The area's own package, e.g. `internal/identity/identity.go`: pass
+   it where `New` calls the jobs package's `Register`.
 4. Save the workflow with the change that needs it, in one transaction.
    The feature's `Storage` method documents that it saves the job; its
    implementation in the area's database package calls a method of that
    package's `Jobs` interface with the transaction, which the jobs
    package's `Client` implements with `dbos.Enqueue` and the options
    `dbosutil.InTx` returns, as `UpdateRecovery` and
-   `EnqueueRecoveryNotice` do. Password reset's jobs enqueue with
+   `EnqueueRecoveryNotice` do. Identity's jobs enqueue with
    `portableInTx`, whose comment says what it adds and why. `InTx` makes
    cancelling the caller stop the enqueue; DBOS alone would not. The
    feature never sees the transaction or DBOS. A test makes the change

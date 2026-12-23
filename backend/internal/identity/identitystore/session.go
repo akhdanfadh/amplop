@@ -43,7 +43,7 @@ func sessionState(row sqlc.Session) (session.State, error) {
 	}
 	state := session.State{
 		TokenHash: [sha256.Size]byte(row.TokenHash), ID: row.ID,
-		CreatedAt: row.CreatedAt.UTC(), LastUsedAt: row.LastUsedAt.UTC(), ExpiresAt: row.ExpiresAt.UTC(),
+		CreatedAt: row.CreatedAt, LastUsedAt: row.LastUsedAt, ExpiresAt: row.ExpiresAt,
 	}
 	if row.UserAgent != nil {
 		state.Device.UserAgent = *row.UserAgent

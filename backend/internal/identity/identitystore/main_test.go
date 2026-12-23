@@ -36,7 +36,7 @@ func databaseSettings(dbURL string) postgres.Settings {
 // error.
 func hashPassword(t *testing.T, password string) string {
 	t.Helper()
-	hash, err := passwordhash.New(t.Context(), sensitive.NewText(password))
+	hash, err := passwordhash.New(t.Context(), passwordhash.NewBudget(0), sensitive.NewText(password))
 	require.NoError(t, err)
 	return hash.Reveal()
 }

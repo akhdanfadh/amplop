@@ -19,7 +19,7 @@ type totpReplacementCode struct {
 	Code httpapi.SecretText `json:"code" writeOnly:"true" maxLength:"6" doc:"Fresh code from the confirmed authenticator."`
 }
 
-func registerBackupReplacement(api *httpapi.API, handler totpHandler) {
+func registerReplaceTOTPBackupCodes(api *httpapi.API, handler totpHandler) {
 	huma.Register(api.Member(), huma.Operation{
 		OperationID: "replaceTOTPBackupCodes",
 		Method:      http.MethodPost,
@@ -27,7 +27,7 @@ func registerBackupReplacement(api *httpapi.API, handler totpHandler) {
 		Summary:     "Replace Backup Codes",
 		Tags:        []string{tagTwoFactor},
 		Description: fmt.Sprintf("Requires a fresh %d-digit authenticator code. Returns %d new backup codes and a one-time token, in this answer only: nothing shows them again. The old codes keep working until Finish Backup Code Replacement, within %s. Existing sessions stay signed in.", totp.CodeDigits, totp.BackupSetSize, duration.Words(totp.EnrollmentLifetime)),
-		Responses:   backupReplacementResponses(api),
+		Responses:   replaceTOTPBackupCodesResponses(api),
 	}, handler.handleReplaceTOTPBackupCodes)
 }
 
@@ -40,7 +40,7 @@ func (h totpHandler) handleReplaceTOTPBackupCodes(ctx context.Context, in *struc
 	return httpapi.Data(shownCodes(codes)), nil
 }
 
-func backupReplacementResponses(api *httpapi.API) map[string]*huma.Response {
+func replaceTOTPBackupCodesResponses(api *httpapi.API) map[string]*huma.Response {
 	responses := api.ProblemResponses(http.StatusConflict, http.StatusUnprocessableEntity, http.StatusTooManyRequests)
 
 	conflict := responses[strconv.Itoa(http.StatusConflict)]
@@ -86,7 +86,7 @@ func backupReplacementProblem(err error) error {
 	}
 }
 
-func registerBackupReplacementFinish(api *httpapi.API, handler totpHandler) {
+func registerFinishTOTPBackupCodeReplacement(api *httpapi.API, handler totpHandler) {
 	huma.Register(api.Member(), huma.Operation{
 		OperationID: "finishTOTPBackupCodeReplacement",
 		Method:      http.MethodPost,
@@ -94,7 +94,7 @@ func registerBackupReplacementFinish(api *httpapi.API, handler totpHandler) {
 		Summary:     "Finish Backup Code Replacement",
 		Tags:        []string{tagTwoFactor},
 		Description: "Call once the person has saved the new backup codes. Makes them active and ends the old ones. Existing sessions stay signed in.",
-		Responses:   backupReplacementFinishResponses(api),
+		Responses:   finishTOTPBackupCodeReplacementResponses(api),
 	}, handler.handleFinishTOTPBackupCodeReplacement)
 }
 
@@ -107,7 +107,7 @@ func (h totpHandler) handleFinishTOTPBackupCodeReplacement(ctx context.Context, 
 	return httpapi.Data(totpStatus{Status: totp.StateOn, BackupCodesLeft: active}), nil
 }
 
-func backupReplacementFinishResponses(api *httpapi.API) map[string]*huma.Response {
+func finishTOTPBackupCodeReplacementResponses(api *httpapi.API) map[string]*huma.Response {
 	responses := api.ProblemResponses(http.StatusConflict)
 	conflict := responses[strconv.Itoa(http.StatusConflict)]
 	conflict.Description = "No new backup codes wait for this token, or two-factor authentication is off."

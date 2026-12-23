@@ -28,23 +28,13 @@ import (
 // name it, so it is fixed like the workflows' names.
 const emailQueue = "amplop.email"
 
-// Services holds the identity operations the area's jobs call; package
-// identity fills it, beside identityapi.Services. A nil field leaves its
-// job out, e.g. in tests.
-type Services struct {
-	EmailVerification *emailverification.Service
-	Registration      *registration.Service
-	Session           *session.Service
-	TOTP              *totp.Service
-	PasswordReset     *passwordreset.Service
-	RecoveryNotices   *recovery.Service
-}
-
 // Register adds the identity area's jobs to w: the queue they run on, the
-// workflows calling services, waiting and retrying as waits says and
-// logging to logger, and their cleanups. It returns an error once w has
-// launched, and DBOS's error saving the queue or a schedule.
-func Register(w *dbosutil.Worker, services Services, waits Waits, logger *slog.Logger) error {
+// workflows, which call the services, waiting and retrying as waits says
+// and logging to logger, and their cleanups. It returns an error once w
+// has launched, and DBOS's error saving the queue or a schedule.
+func Register(w *dbosutil.Worker, sessions *session.Service, twoFactor *totp.Service,
+	verification *emailverification.Service, registrations *registration.Service,
+	passwordResets *passwordreset.Service, recoveries *recovery.Service, waits Waits, logger *slog.Logger) error {
 	// The queue is saved whatever is configured: a copy in the role api
 	// saves runs on it whether or not a worker runs them. A saved one
 	// keeps the limits an operator gave it.
@@ -52,29 +42,29 @@ func Register(w *dbosutil.Worker, services Services, waits Waits, logger *slog.L
 		return fmt.Errorf("register queue %s: %w", emailQueue, err)
 	}
 
-	if err := addRegistrationCleanup(w, services.Registration); err != nil {
+	if err := addRegistrationCleanup(w, registrations); err != nil {
 		return fmt.Errorf("schedule cleanup: %w", err)
 	}
-	if err := addSessionCleanup(w, services.Session); err != nil {
+	if err := addSessionCleanup(w, sessions); err != nil {
 		return fmt.Errorf("schedule cleanup: %w", err)
 	}
-	if err := addTOTPCleanup(w, services.TOTP); err != nil {
+	if err := addTOTPCleanup(w, twoFactor); err != nil {
 		return fmt.Errorf("schedule cleanup: %w", err)
 	}
-	if err := addEmailVerificationCleanup(w, services.EmailVerification); err != nil {
+	if err := addEmailVerificationCleanup(w, verification); err != nil {
 		return fmt.Errorf("schedule cleanup: %w", err)
 	}
-	if err := addPasswordResetCleanup(w, services.PasswordReset); err != nil {
+	if err := addPasswordResetCleanup(w, passwordResets); err != nil {
 		return fmt.Errorf("schedule cleanup: %w", err)
 	}
 
-	if err := registerRecoveryNotice(w, services.RecoveryNotices, waits, logger); err != nil {
+	if err := registerRecoveryNotice(w, recoveries, waits, logger); err != nil {
 		return err
 	}
-	if err := registerPasswordResetLink(w, services.PasswordReset, waits.LinkRetries, logger); err != nil {
+	if err := registerPasswordResetLink(w, passwordResets, waits.LinkRetries, logger); err != nil {
 		return err
 	}
-	return registerPasswordChangedNotice(w, services.PasswordReset, waits.NoticeRetries, logger)
+	return registerPasswordChangedNotice(w, passwordResets, waits.NoticeRetries, logger)
 }
 
 // portableInTx returns the options of an enqueue in tx whose run DBOS saves
@@ -85,8 +75,8 @@ func Register(w *dbosutil.Worker, services Services, waits Waits, logger *slog.L
 // the doc comment of [dbos.WithPortableWorkflow] says it does, and
 // https://docs.dbos.dev/explanations/portable-workflows says it does not.
 // DBOS v1.10.0 saves it so. If a later DBOS follows that page, a failed
-// step logs DBOS's warning again, and TestPasswordResetLinkGivesUp and
-// TestPasswordChangedNoticeGivesUp fail.
+// step logs DBOS's warning again, and TestPasswordResetLinkGivesUp,
+// TestPasswordChangedNoticeGivesUp and TestRecoveryNoticeGivesUp fail.
 func portableInTx(ctx context.Context, tx pgx.Tx) []dbos.EnqueueOption {
 	return append(dbosutil.InTx(ctx, tx), dbos.WithEnqueuePortableWorkflow())
 }

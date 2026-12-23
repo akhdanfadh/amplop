@@ -176,14 +176,18 @@ func TestSetupFirstSignInFailed(t *testing.T) {
 // A setup that is refused signs no one in and saves no account, and
 // neither its answer nor the log holds the token, the password or the
 // email. Once setup is done, every claim is refused as done, so the status
-// is read before the token.
+// is read before the token. The copy whose setup is open has too little
+// memory for any password hash, so a refusal that came after one would
+// answer 503.
 func TestSetupRefused(t *testing.T) {
 	t.Parallel()
+	noHashMemory := withSetupToken
+	noHashMemory.HashMemory = 1
 	open := servertest.NewDeployment(t, servertest.Options{Empty: true})
 	done := servertest.NewDeployment(t, servertest.Options{Empty: true})
 	insertUser(t, done, "admin@example.com", "admin")
 	copies := map[*servertest.Deployment]map[bool]*servertest.Copy{
-		open: {true: open.StartCopy(t, withSetupToken), false: open.StartCopy(t, servertest.CopyOptions{})},
+		open: {true: open.StartCopy(t, noHashMemory), false: open.StartCopy(t, servertest.CopyOptions{})},
 		done: {true: done.StartCopy(t, withSetupToken), false: done.StartCopy(t, servertest.CopyOptions{})},
 	}
 	cases := []struct {

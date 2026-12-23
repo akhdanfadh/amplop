@@ -44,8 +44,6 @@ func (db *DB) RequestEmailVerification(ctx context.Context, memberID memberid.ID
 			return err
 		}
 
-		// 3. Let create accept or refuse, and save its link for the locked
-		// account.
 		link, err := create(emailverification.RequestState{
 			Email:          user.Email,
 			Verified:       verified,
@@ -112,13 +110,12 @@ func (db *DB) RedeemEmailVerification(ctx context.Context, hash [sha256.Size]byt
 			return fmt.Errorf("read email verified: %w", err)
 		}
 
-		// 4. Let redeem accept or refuse.
 		change, err := redeem(emailverification.RedeemState{
 			Link: emailverification.Link{
 				TokenHash: hash,
 				Email:     row.Email,
-				CreatedAt: row.CreatedAt.UTC(),
-				ExpiresAt: row.ExpiresAt.UTC(),
+				CreatedAt: row.CreatedAt,
+				ExpiresAt: row.ExpiresAt,
 			},
 			Email:    user.Email,
 			Verified: verified,
@@ -127,8 +124,7 @@ func (db *DB) RedeemEmailVerification(ctx context.Context, hash [sha256.Size]byt
 			return err
 		}
 
-		// 5. Save the verified time and record the event, unless the email
-		// was already verified.
+		// An email that was already verified saves and records nothing.
 		if change.VerifiedAt != nil {
 			if err := queries.UpdateUserEmailVerifiedAt(ctx, sqlc.UpdateUserEmailVerifiedAtParams{
 				UserID: row.UserID, EmailVerifiedAt: change.VerifiedAt,

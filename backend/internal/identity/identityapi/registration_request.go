@@ -39,7 +39,7 @@ type registrationRequestInput struct {
 	addr netip.Addr
 }
 
-// Resolve fills the client address for throttling using Gin's proxy rules.
+// Resolve fills the client address for throttling.
 // Huma calls it automatically after parsing the request, before the handler.
 func (in *registrationRequestInput) Resolve(ctx huma.Context) []error {
 	return httpapi.ClientAddr(ctx, &in.addr)
@@ -49,7 +49,7 @@ type registrationRequestResult struct {
 	Status registrationRequestStatus `json:"status" enum:"requested" doc:"The same for every accepted request, so it does not tell whether the email has an account."`
 }
 
-func registerRegistrationRequest(api *httpapi.API, handler registrationHandler) {
+func registerRequestRegistrationLink(api *httpapi.API, handler registrationHandler) {
 	huma.Register(api.Public(), huma.Operation{
 		OperationID: "requestRegistrationLink",
 		Method:      http.MethodPost,
@@ -64,41 +64,41 @@ func registerRegistrationRequest(api *httpapi.API, handler registrationHandler) 
 			registration.MaxDailyEmails, duration.Words(registration.DailyWindow),
 			registration.MaxClientRequests, duration.Words(registration.ClientWindow),
 			registration.MaxInstanceRequests, duration.Words(registration.InstanceWindow)),
-		Responses: registrationRequestResponses(api),
+		Responses: requestRegistrationLinkResponses(api),
 	}, handler.handleRequestRegistrationLink)
 }
 
 func (h registrationHandler) handleRequestRegistrationLink(ctx context.Context, in *registrationRequestInput) (*httpapi.Output[registrationRequestResult], error) {
 	if err := h.service.Request(ctx, in.Body.Email, in.addr); err != nil {
-		return nil, registrationRequestProblem(err)
+		return nil, requestRegistrationLinkProblem(err)
 	}
 	return httpapi.Data(registrationRequestResult{Status: registrationRequested}), nil
 }
 
-func registrationRequestResponses(api *httpapi.API) map[string]*huma.Response {
+func requestRegistrationLinkResponses(api *httpapi.API) map[string]*huma.Response {
 	responses := api.ProblemResponses(http.StatusConflict, http.StatusUnprocessableEntity, http.StatusTooManyRequests, http.StatusBadGateway)
 
 	conflict := responses[strconv.Itoa(http.StatusConflict)]
 	conflict.Description = "Registration is closed, or paused until the system email settings pass a test."
-	conflict.Content[httpapi.ProblemContentType].Example = registrationRequestProblem(registration.ErrClosed)
+	conflict.Content[httpapi.ProblemContentType].Example = requestRegistrationLinkProblem(registration.ErrClosed)
 
 	invalid := responses[strconv.Itoa(http.StatusUnprocessableEntity)]
 	invalid.Description = "The email is not valid."
 	invalid.Content[httpapi.ProblemContentType].Examples = map[string]*huma.Example{
-		"invalidEmail": {Value: registrationRequestProblem(emailaddress.ErrInvalid)},
+		"invalidEmail": {Value: requestRegistrationLinkProblem(emailaddress.ErrInvalid)},
 	}
 
 	throttled := responses[strconv.Itoa(http.StatusTooManyRequests)]
 	throttled.Description = "This client, or everyone together, asked for too many registration emails recently."
-	throttled.Content[httpapi.ProblemContentType].Example = registrationRequestProblem(registration.ErrThrottled)
+	throttled.Content[httpapi.ProblemContentType].Example = requestRegistrationLinkProblem(registration.ErrThrottled)
 
 	badGateway := responses[strconv.Itoa(http.StatusBadGateway)]
 	badGateway.Description = "Sending failed or timed out. A link was saved and counts toward the limits; after a timeout the message may still arrive."
-	badGateway.Content[httpapi.ProblemContentType].Example = registrationRequestProblem(&systememail.SendError{})
+	badGateway.Content[httpapi.ProblemContentType].Example = requestRegistrationLinkProblem(&systememail.SendError{})
 	return responses
 }
 
-func registrationRequestProblem(err error) error {
+func requestRegistrationLinkProblem(err error) error {
 	switch {
 	case errors.Is(err, emailaddress.ErrInvalid):
 		return httpapi.InvalidEmail("body.email")

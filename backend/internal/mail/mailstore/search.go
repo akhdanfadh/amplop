@@ -29,7 +29,7 @@ func (db *DB) IndexSources(ctx context.Context, owner memberid.ID, ids []uuid.UU
 			ID:           row.ID,
 			AccountID:    row.ConnectedAccountID,
 			ThreadID:     row.ProviderThreadID,
-			InternalDate: row.InternalDate.UTC(),
+			InternalDate: row.InternalDate,
 			Subject:      row.Subject,
 			MailboxIDs:   row.MailboxIds,
 			HasParts:     row.HasParts,
@@ -156,7 +156,7 @@ func (db *DB) FoundMessages(ctx context.Context, owner memberid.ID, ids []uuid.U
 				Message: search.Message{
 					ID:        row.ID,
 					AccountID: row.ConnectedAccountID,
-					Date:      row.InternalDate.UTC(),
+					Date:      row.InternalDate,
 					From:      from,
 					Subject:   row.Subject,
 					Preview:   row.Preview,

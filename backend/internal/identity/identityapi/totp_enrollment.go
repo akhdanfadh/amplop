@@ -29,7 +29,7 @@ type totpEnrollment struct {
 	URI    string `json:"uri" doc:"Authenticator enrollment URI containing the secret. Keep private."`
 }
 
-func registerTOTPEnrollment(api *httpapi.API, handler totpHandler) {
+func registerStartTOTPEnrollment(api *httpapi.API, handler totpHandler) {
 	huma.Register(api.Enrollment(), huma.Operation{
 		OperationID:   "startTOTPEnrollment",
 		Method:        http.MethodPost,
@@ -38,7 +38,7 @@ func registerTOTPEnrollment(api *httpapi.API, handler totpHandler) {
 		Tags:          []string{tagTwoFactor},
 		Description:   "Checks the password, then starts an enrollment, or returns the same secret for one this session started in the last " + duration.Words(totp.EnrollmentLifetime) + ". An older unfinished enrollment, or another session's, is replaced. Both answer 201. Wrong passwords count toward the sign-in limits.",
 		DefaultStatus: http.StatusCreated,
-		Responses:     totpEnrollmentResponses(api),
+		Responses:     startTOTPEnrollmentResponses(api),
 	}, handler.handleStartTOTPEnrollment)
 }
 
@@ -51,7 +51,7 @@ func (h totpHandler) handleStartTOTPEnrollment(ctx context.Context, in *password
 	return httpapi.Data(totpEnrollment{Secret: started.Secret.Reveal(), URI: started.URI.Reveal()}), nil
 }
 
-func totpEnrollmentResponses(api *httpapi.API) map[string]*huma.Response {
+func startTOTPEnrollmentResponses(api *httpapi.API) map[string]*huma.Response {
 	responses := api.ProblemResponses(http.StatusConflict, http.StatusUnprocessableEntity, http.StatusTooManyRequests)
 	conflict := responses[strconv.Itoa(http.StatusConflict)]
 	conflict.Description = "Two-factor authentication is already on, or the enrollment's code was already checked."
@@ -84,7 +84,7 @@ func totpEnrollmentProblem(err error) error {
 	return passwordProblem(err)
 }
 
-func registerTOTPCancellation(api *httpapi.API, handler totpHandler) {
+func registerCancelTOTPEnrollment(api *httpapi.API, handler totpHandler) {
 	huma.Register(api.Enrollment(), huma.Operation{
 		OperationID:   "cancelTOTPEnrollment",
 		Method:        http.MethodDelete,
@@ -93,7 +93,7 @@ func registerTOTPCancellation(api *httpapi.API, handler totpHandler) {
 		Tags:          []string{tagTwoFactor},
 		Description:   "Removes an unfinished enrollment, whichever session started it, and any backup codes waiting. Repeating cancellation succeeds if no factor remains. Confirmed authenticators cannot be canceled; existing sessions stay signed in.",
 		DefaultStatus: http.StatusOK,
-		Responses:     totpCancellationResponses(api),
+		Responses:     cancelTOTPEnrollmentResponses(api),
 	}, handler.handleCancelTOTPEnrollment)
 }
 
@@ -107,7 +107,7 @@ func (h totpHandler) handleCancelTOTPEnrollment(ctx context.Context, _ *struct{}
 	return httpapi.Data(totpStatus{Status: totp.StateOff}), nil
 }
 
-func totpCancellationResponses(api *httpapi.API) map[string]*huma.Response {
+func cancelTOTPEnrollmentResponses(api *httpapi.API) map[string]*huma.Response {
 	responses := api.ProblemResponses(http.StatusConflict)
 	conflict := responses[strconv.Itoa(http.StatusConflict)]
 	conflict.Description = "Two-factor authentication is already on."
@@ -120,7 +120,7 @@ type totpEnrollmentCode struct {
 	Code httpapi.SecretText `json:"code" writeOnly:"true" maxLength:"6" doc:"Code from the authenticator being set up."`
 }
 
-func registerTOTPCodeCheck(api *httpapi.API, handler totpHandler) {
+func registerCheckTOTPEnrollmentCode(api *httpapi.API, handler totpHandler) {
 	huma.Register(api.Enrollment(), huma.Operation{
 		OperationID: "checkTOTPEnrollmentCode",
 		Method:      http.MethodPost,
@@ -128,7 +128,7 @@ func registerTOTPCodeCheck(api *httpapi.API, handler totpHandler) {
 		Summary:     "Check Two-Factor Enrollment Code",
 		Tags:        []string{tagTwoFactor},
 		Description: fmt.Sprintf("Checks a %d-digit code from the authenticator being set up, then returns %d backup codes and a one-time token. Two-factor authentication stays off until Finish Two-Factor Enrollment.", totp.CodeDigits, totp.BackupSetSize),
-		Responses:   totpCodeCheckResponses(api),
+		Responses:   checkTOTPEnrollmentCodeResponses(api),
 	}, handler.handleCheckTOTPEnrollmentCode)
 }
 
@@ -136,27 +136,27 @@ func (h totpHandler) handleCheckTOTPEnrollmentCode(ctx context.Context, in *stru
 	current := currentFrom(ctx)
 	codes, err := h.service.VerifyEnrollmentCode(ctx, current.Identity.User.ID, current.Session.ID(), in.Body.Code.Text)
 	if err != nil {
-		return nil, totpCodeCheckProblem(err)
+		return nil, checkTOTPEnrollmentCodeProblem(err)
 	}
 	return httpapi.Data(shownCodes(codes)), nil
 }
 
-func totpCodeCheckResponses(api *httpapi.API) map[string]*huma.Response {
+func checkTOTPEnrollmentCodeResponses(api *httpapi.API) map[string]*huma.Response {
 	responses := api.ProblemResponses(http.StatusConflict, http.StatusUnprocessableEntity, http.StatusTooManyRequests)
 
 	conflict := responses[strconv.Itoa(http.StatusConflict)]
 	conflict.Description = "No live enrollment awaits a code: this session started none or another replaced it, it expired, its code was already checked, or two-factor authentication is on."
 	conflict.Content[httpapi.ProblemContentType].Examples = map[string]*huma.Example{
-		"notPending":        {Value: totpCodeCheckProblem(totp.ErrNotPending)},
-		"enrollmentExpired": {Value: totpCodeCheckProblem(totp.ErrEnrollmentExpired)},
-		"codeChecked":       {Value: totpCodeCheckProblem(totp.ErrCodeChecked)},
-		"alreadyOn":         {Value: totpCodeCheckProblem(totp.ErrAlreadyOn)},
+		"notPending":        {Value: checkTOTPEnrollmentCodeProblem(totp.ErrNotPending)},
+		"enrollmentExpired": {Value: checkTOTPEnrollmentCodeProblem(totp.ErrEnrollmentExpired)},
+		"codeChecked":       {Value: checkTOTPEnrollmentCodeProblem(totp.ErrCodeChecked)},
+		"alreadyOn":         {Value: checkTOTPEnrollmentCodeProblem(totp.ErrAlreadyOn)},
 	}
 
 	invalid := responses[strconv.Itoa(http.StatusUnprocessableEntity)]
 	invalid.Description = "The request inputs or authenticator code are invalid."
 	invalid.Content[httpapi.ProblemContentType].Examples = map[string]*huma.Example{
-		"invalidCode": {Value: totpCodeCheckProblem(totp.ErrInvalidCode)},
+		"invalidCode": {Value: checkTOTPEnrollmentCodeProblem(totp.ErrInvalidCode)},
 	}
 
 	throttled := responses[strconv.Itoa(http.StatusTooManyRequests)]
@@ -165,7 +165,7 @@ func totpCodeCheckResponses(api *httpapi.API) map[string]*huma.Response {
 	return responses
 }
 
-func totpCodeCheckProblem(err error) error {
+func checkTOTPEnrollmentCodeProblem(err error) error {
 	switch {
 	case errors.Is(err, totp.ErrInvalidCode):
 		return httpapi.NewProblem(http.StatusUnprocessableEntity, invalidTOTPCodeType, "Invalid authenticator code", pendingTOTPCodeMessage,
@@ -192,7 +192,7 @@ type totpFinishOutput struct {
 	Body      httpapi.Response[totpStatus]
 }
 
-func registerTOTPFinish(api *httpapi.API, handler totpHandler) {
+func registerFinishTOTPEnrollment(api *httpapi.API, handler totpHandler) {
 	huma.Register(api.Enrollment(), huma.Operation{
 		OperationID: "finishTOTPEnrollment",
 		Method:      http.MethodPost,
@@ -200,7 +200,7 @@ func registerTOTPFinish(api *httpapi.API, handler totpHandler) {
 		Summary:     "Finish Two-Factor Enrollment",
 		Tags:        []string{tagTwoFactor},
 		Description: "Call once the person has saved the backup codes. Turns two-factor authentication on, makes the codes active, ends all existing sessions, and issues a replacement session cookie. An administrator's enrollment session, which lasts " + duration.Words(session.EnrollmentSessionLifetime) + ", becomes a full one.",
-		Responses:   totpFinishResponses(api),
+		Responses:   finishTOTPEnrollmentResponses(api),
 	}, handler.handleFinishTOTPEnrollment)
 }
 
@@ -219,7 +219,7 @@ func (h totpHandler) handleFinishTOTPEnrollment(ctx context.Context, in *totpFin
 	}, nil
 }
 
-func totpFinishResponses(api *httpapi.API) map[string]*huma.Response {
+func finishTOTPEnrollmentResponses(api *httpapi.API) map[string]*huma.Response {
 	responses := api.ProblemResponses(http.StatusConflict)
 	conflict := responses[strconv.Itoa(http.StatusConflict)]
 	conflict.Description = "No live enrollment has codes waiting for this token, or two-factor authentication is already on."
@@ -232,7 +232,7 @@ func totpFinishResponses(api *httpapi.API) map[string]*huma.Response {
 	return responses
 }
 
-func registerWaitingBackupCodes(api *httpapi.API, handler totpHandler) {
+func registerShowWaitingTOTPBackupCodes(api *httpapi.API, handler totpHandler) {
 	huma.Register(api.Enrollment(), huma.Operation{
 		OperationID: "showWaitingTOTPBackupCodes",
 		Method:      http.MethodPost,
@@ -240,7 +240,7 @@ func registerWaitingBackupCodes(api *httpapi.API, handler totpHandler) {
 		Summary:     "Show Waiting Backup Codes",
 		Tags:        []string{tagTwoFactor},
 		Description: "Checks the password, then returns the backup codes of the unfinished enrollment this session started, waiting to be saved, with a new one-time token that replaces the earlier one. Codes made by Replace Backup Codes are never shown again: once two-factor authentication is on, only a fresh authenticator code makes new ones. Wrong passwords count toward the sign-in limits.",
-		Responses:   waitingBackupCodesResponses(api),
+		Responses:   showWaitingTOTPBackupCodesResponses(api),
 	}, handler.handleShowWaitingTOTPBackupCodes)
 }
 
@@ -253,7 +253,7 @@ func (h totpHandler) handleShowWaitingTOTPBackupCodes(ctx context.Context, in *p
 	return httpapi.Data(shownCodes(codes)), nil
 }
 
-func waitingBackupCodesResponses(api *httpapi.API) map[string]*huma.Response {
+func showWaitingTOTPBackupCodesResponses(api *httpapi.API) map[string]*huma.Response {
 	responses := api.ProblemResponses(http.StatusConflict, http.StatusUnprocessableEntity, http.StatusTooManyRequests)
 	conflict := responses[strconv.Itoa(http.StatusConflict)]
 	conflict.Description = "No backup codes are waiting for this session, the enrollment they belong to expired, or two-factor authentication is on."

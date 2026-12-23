@@ -50,8 +50,8 @@ Run every command here from this folder, `deploy/`.
 
 4. Open `https://<your domain>/setup`, enter `AMPLOP_SETUP_TOKEN`, and
    create the first administrator. amplop signs you in and asks you to set
-   up two-factor authentication at once, within 15 minutes; an
-   administrator needs it. If you leave, sign in again to continue.
+   up two-factor authentication at once; an administrator needs it. If
+   you leave, sign in again to continue.
 
 5. Empty `AMPLOP_SETUP_TOKEN` in `.env` and apply it:
 

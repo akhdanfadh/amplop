@@ -18,7 +18,6 @@ import (
 	"amplop/internal/identity/totp"
 	"amplop/internal/infra/httpapi"
 	"amplop/internal/util/duration"
-	"amplop/internal/util/microtime"
 )
 
 // Each of identity's operations lists one of these tags, which the API
@@ -34,50 +33,32 @@ const (
 	tagSystemEmail       = "System Email"
 )
 
-// Services holds what identity's operations call. Fields may be nil where
-// no request calls them, e.g. in a test of one feature's operations:
-// registering an operation calls none of them.
-type Services struct {
-	EmailVerification *emailverification.Service
-	Members           *members.Service
-	SystemEmail       *systememail.Service
-	Registration      *registration.Service
-	PasswordReset     *passwordreset.Service
-	TOTP              *totp.Service
-	Setup             *setup.Service
-	Session           *session.Service
-	// Now is the clock identity counts cookie lifetimes by; pass the one
-	// the services count by. Nil is [microtime.Now].
-	Now func() time.Time
-}
-
 // Checker returns identity's access check, which the kit asks about every
-// operation that needs a session.
-func (s Services) Checker() httpapi.Checker {
-	return sessionChecker{service: s.Session}
+// operation that needs a session, on sessions.
+func Checker(sessions *session.Service) httpapi.Checker {
+	return sessionChecker{service: sessions}
 }
 
 // Register adds identity's operations, tags, refusals and parts of the API
-// overview to api.
-func Register(api *httpapi.API, services Services) {
-	now := services.Now
-	if now == nil {
-		now = microtime.Now
-	}
-
+// overview to api. Each feature's operations call its service, and
+// registering calls none of them; now is the clock identity counts cookie
+// lifetimes by, the one the services count by.
+func Register(api *httpapi.API, setups *setup.Service, sessions *session.Service, twoFactor *totp.Service,
+	systemMail *systememail.Service, verification *emailverification.Service, memberService *members.Service,
+	registrations *registration.Service, passwordResets *passwordreset.Service, now func() time.Time) {
 	addTags(api)
 	addAccessRefusals(api)
 	api.DescribeAccess(accessOverview())
 	api.DescribeInputExample(inputExample())
 
-	registerSetup(api, services.Setup, now)
-	registerSession(api, services.Session, now)
-	registerTOTP(api, services.TOTP, services.Session, now)
-	registerSystemEmail(api, services.SystemEmail)
-	registerEmailVerification(api, services.EmailVerification)
-	registerMembers(api, services.Members)
-	registerRegistration(api, services.Registration)
-	registerPasswordReset(api, services.PasswordReset)
+	registerSetup(api, setups, now)
+	registerSession(api, sessions, now)
+	registerTOTP(api, sessions, twoFactor, now)
+	registerSystemEmail(api, systemMail)
+	registerEmailVerification(api, verification)
+	registerMembers(api, memberService)
+	registerRegistration(api, registrations)
+	registerPasswordReset(api, passwordResets)
 }
 
 // addTags adds identity's tags, each with what its operations do, in the

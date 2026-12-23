@@ -25,10 +25,10 @@ func registerRegistration(api *httpapi.API, service *registration.Service) {
 	handler := registrationHandler{service: service}
 
 	registerGetRegistration(api, handler)
-	registerRegistrationSettings(api, handler)
-	registerRegistrationSave(api, handler)
-	registerRegistrationRequest(api, handler)
-	registerRegistrationComplete(api, handler)
+	registerGetRegistrationSettings(api, handler)
+	registerSaveRegistrationSettings(api, handler)
+	registerRequestRegistrationLink(api, handler)
+	registerRedeemRegistrationLink(api, handler)
 }
 
 type registrationAvailability struct {

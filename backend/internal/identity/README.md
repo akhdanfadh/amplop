@@ -1,0 +1,87 @@
+# Identity
+
+The identity area holds the accounts of an amplop instance and everything that decides who a request comes from: signing in, two-factor authentication, the first administrator, registration, and the email amplop itself sends.
+Every other area learns the signed-in member from its access check.
+
+## Features
+
+- `account`: an account's email, password and role, and the one place a password is checked.
+- `members`: an administrator's list of accounts, and deactivating or reactivating one.
+- `setup`: the first administrator, made once with the setup token.
+- [`recovery`](recovery/README.md): an administrator's password replaced from the host, and the notice that tells every administrator.
+- [`session`](session/README.md): signing in, with a password and then a code, and the sessions a member holds.
+- [`totp`](totp/README.md): two-factor authentication with an authenticator app and backup codes.
+- `registration`: whether new members may register, and the link that lets one in.
+- `emailverification`: the link that proves a member reads their email address.
+- [`passwordreset`](passwordreset/README.md): the link that lets a member choose a new password, and the notice afterwards.
+- [`systememail`](systememail/README.md): the mail server settings an administrator saves, and every message amplop sends through them.
+
+Around them, `identityapi` holds the operations, `identityjobs` the background jobs, `identitystore` the PostgreSQL code, `identitycli` the host commands, and `systememail/smtp` the connector to a mail server.
+[Package layout](../../README.md#package-layout) says what each is for, and [`.go-arch-lint.yml`](../../.go-arch-lint.yml) what it may import.
+
+## Which feature uses which
+
+```mermaid
+flowchart TD
+    Setup["setup"] --> Sessions["session"]
+    Sessions --> Accounts["account"]
+    Sessions --> TwoFactor["totp"]
+    TwoFactor --> Sessions
+    Verification["emailverification"] --> Mail["systememail"]
+    Registration["registration"] --> Mail
+    Reset["passwordreset"] --> Mail
+    Recovery["recovery"] --> Mail
+    Members["members"]
+```
+
+An arrow is a call from one feature's service to another's.
+`session` and `totp` call each other: sign-in asks `totp` to check a code, and `totp` asks sign-in to check the password before it shows a secret.
+[`totp`'s README](totp/README.md) says how the two are built in spite of that.
+The four arrows to `systememail` are sends.
+No feature calls `members`, `setup`, `recovery`, `registration`, `emailverification` or `passwordreset`.
+
+A feature also uses another's types and plain functions with no service call, which no arrow shows, e.g. `account`'s password rule, and reaches another's tables for a read.
+Only writes have one owner ([Queries](../../README.md#queries)).
+
+## How the area is built
+
+`identity.New` does no I/O (its comment says what that covers), whatever the role and the settings.
+So `amplop export-openapi` builds the area with no database behind it, and a role that mounts one half builds the other at no cost.
+`identityapi.Register` and `identityjobs.Register` take each service they use as an argument of its own type.
+A service that `New` forgets or swaps then fails the build, where a struct of services would compile with a field left empty and a job silently left out.
+`identity.RecoverAdmin` builds `recovery` alone, so the command works when another setting is wrong ([`recovery`'s README](recovery/README.md)).
+
+## Writes that span features
+
+A write that changes another feature's tables, or more than one feature's, is one method of `identitystore.DB` in one transaction:
+
+- `UpdateSetup` and `CompleteRegistration`: `account`'s new administrator, or new member.
+- `RedeemEmailVerification`: `account`'s verified time.
+- `CompleteSignIn`: `session`'s challenge and session, the code or backup code `totp` then counts as used, and `totp`'s counted attempt, which it clears.
+- `FinishTOTP`: `totp`'s factor and backup codes, and `session`'s sessions, which it replaces.
+- `UpdateMember`: `account`'s deactivation, and with it `session`'s sessions and unfinished sign-ins and the links of `emailverification` and `passwordreset`.
+- `CompletePasswordReset`: `passwordreset`'s links, `account`'s password, `session`'s sessions, sign-ins and attempts, `totp`'s unfinished setup and waiting backup codes, and the notice's job.
+- `UpdateRecovery`: `account`'s password, `totp`'s factor and attempts, `session`'s sessions, sign-ins and attempts, `passwordreset`'s links, and `recovery`'s job.
+
+Each takes its locks in the order the package comment of `internal/infra/postgres` gives.
+
+## Decisions across features
+
+**A member's ID is made from a number only at the edges.**
+A feature takes a member as a `memberid.ID` and never makes one, so only the members handlers, which administrators alone reach, can act for a member a request names.
+A lint rule says where one may be made ([`.golangci.yml`](../../.golangci.yml), the `memberid.From` entry).
+The area keeps no list of methods a handler must not call.
+Where a number from a request could do harm, the method takes a type that only the code that issued the number makes, e.g. `session.ReservedAttempt`.
+What a handler may hand a method such as `systememail.Service.Send` is left to review.
+
+**Every limit on attempts over a period counts the same way.**
+Sign-in, setup, two-factor codes, registration, verification links and password reset links each count their attempts with `attemptlimit.Wait`.
+Those that count per client (sign-in and setup, registration, password reset) name the client by `clientprefix`.
+A new limit does the same; the package comments of both say why.
+An unfinished sign-in has one more limit, which has no period: it ends after `challengeFailureLimit` wrong codes ([`session/challenge.go`](session/challenge.go)).
+
+**Elsewhere.**
+[`session`'s README](session/README.md) says how a sign-in runs and why the code step is sign-in's.
+[`systememail`'s README](systememail/README.md) says why the settings are a row and not environment variables, and how a failed send is logged.
+[`recovery`'s README](recovery/README.md) says why recovery has two types and what its notice is for.
+[Adding a background job](../../README.md#adding-a-background-job) says what a job's input may hold and why its steps read the rest.

@@ -28,18 +28,18 @@ type totpHandler struct {
 	now      func() time.Time // counts the session cookie's lifetime
 }
 
-func registerTOTP(api *httpapi.API, service *totp.Service, sessions *session.Service, now func() time.Time) {
+func registerTOTP(api *httpapi.API, sessions *session.Service, service *totp.Service, now func() time.Time) {
 	handler := totpHandler{service: service, sessions: sessions, now: now}
 
-	registerTOTPStatus(api, handler)
-	registerTOTPEnrollment(api, handler)
-	registerTOTPCancellation(api, handler)
-	registerTOTPCodeCheck(api, handler)
-	registerTOTPFinish(api, handler)
-	registerWaitingBackupCodes(api, handler)
-	registerBackupReplacement(api, handler)
-	registerBackupReplacementFinish(api, handler)
-	registerTOTPDisable(api, handler)
+	registerGetTOTPStatus(api, handler)
+	registerStartTOTPEnrollment(api, handler)
+	registerCancelTOTPEnrollment(api, handler)
+	registerCheckTOTPEnrollmentCode(api, handler)
+	registerFinishTOTPEnrollment(api, handler)
+	registerShowWaitingTOTPBackupCodes(api, handler)
+	registerReplaceTOTPBackupCodes(api, handler)
+	registerFinishTOTPBackupCodeReplacement(api, handler)
+	registerDisableTOTP(api, handler)
 }
 
 type waitingBackupCodes struct {

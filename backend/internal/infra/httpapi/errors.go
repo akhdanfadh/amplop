@@ -98,7 +98,8 @@ func configureErrors() {
 }
 
 // errorDetails preserves structured input details through [huma.ErrorDetailer].
-// Plain errors supply diagnostic text; nil entries are skipped.
+// A [Problem] that still holds the message it was built with supplies that,
+// and any other error its text, for the log; nil entries are skipped.
 func errorDetails(errs []error) []*huma.ErrorDetail {
 	var details []*huma.ErrorDetail
 	for _, err := range errs {
@@ -108,6 +109,13 @@ func errorDetails(errs []error) []*huma.ErrorDetail {
 
 		if detailed, ok := err.(huma.ErrorDetailer); ok {
 			details = append(details, detailed.ErrorDetail())
+			continue
+		}
+
+		// A problem among an input's errors hands on the message it was built
+		// with, for the log: its Error is the public text.
+		if problem, ok := err.(*Problem); ok && problem.raw != nil {
+			details = append(details, &huma.ErrorDetail{Message: problem.raw.Detail})
 			continue
 		}
 

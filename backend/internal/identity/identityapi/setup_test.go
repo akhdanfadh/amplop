@@ -26,5 +26,5 @@ func TestSetupPasswordRule(t *testing.T) {
 // (TestSetupPasswordRule), so no request reaches this; the service checks
 // again for any other caller.
 func TestSetupPasswordProblem(t *testing.T) {
-	assert.Equal(t, invalidPasswordProblem("body.password"), firstAdminProblem(account.ErrPasswordInvalid))
+	assert.Equal(t, invalidPasswordProblem("body.password"), createFirstAdminProblem(account.ErrPasswordInvalid))
 }

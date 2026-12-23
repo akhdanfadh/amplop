@@ -149,10 +149,10 @@ func (s *Service) Request(ctx context.Context, email string, client netip.Addr) 
 	secret, hash := randomsecret.New()
 	var change RequestChange
 	var everyoneWait time.Duration
-	since := s.now().UTC().Add(-attemptRetention)
+	since := s.now().Add(-attemptRetention)
 	err = s.storage.RequestRegistration(ctx, email, since, func(state RequestState) (RequestChange, error) {
 		// Read under the lock, so a request that waited counts from now.
-		now := s.now().UTC()
+		now := s.now()
 		// An administrator may have closed it while this request waited.
 		if statusOf(state.Registration) != StatusOpen {
 			return RequestChange{}, ErrClosed

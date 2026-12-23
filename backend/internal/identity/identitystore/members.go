@@ -47,7 +47,6 @@ func (db *DB) UpdateMember(ctx context.Context, actorID, memberID memberid.ID, u
 			return err
 		}
 
-		// 2. Let update decide, and save its change.
 		change, err := update(members.State(locked))
 		if err != nil {
 			return err
@@ -56,7 +55,7 @@ func (db *DB) UpdateMember(ctx context.Context, actorID, memberID memberid.ID, u
 			return err
 		}
 
-		// 3. Read the member last, so the answer shows what was saved.
+		// 2. Read the member last, so the answer shows what was saved.
 		row, err := queries.ReadMemberUser(ctx, memberID.Int64())
 		if err != nil {
 			return fmt.Errorf("read member: %w", err)
@@ -124,15 +123,13 @@ func saveMemberChange(ctx context.Context, tx pgx.Tx, actorID, memberID memberid
 
 // memberFromRow returns the member a row describes, with times in UTC.
 func memberFromRow(row sqlc.ReadMemberUserRow) members.Member {
-	member := members.Member{
-		State:         members.State{User: account.User{ID: memberid.From(row.ID), Email: row.Email, Role: account.Role(row.Role)}},
-		JoinedAt:      row.CreatedAt.UTC(),
+	return members.Member{
+		State: members.State{
+			User:          account.User{ID: memberid.From(row.ID), Email: row.Email, Role: account.Role(row.Role)},
+			DeactivatedAt: row.DeactivatedAt,
+		},
+		JoinedAt:      row.CreatedAt,
 		EmailVerified: row.EmailVerified,
 		TOTPEnabled:   row.TotpEnabled,
 	}
-	if row.DeactivatedAt != nil {
-		at := row.DeactivatedAt.UTC()
-		member.DeactivatedAt = &at
-	}
-	return member
 }

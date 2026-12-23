@@ -1061,6 +1061,23 @@ func TestSessionSignInInvalidEmail(t *testing.T) {
 	assert.Zero(t, countRows(t, deployment, "sign_in_attempts"), "a refused email reserves no attempt")
 }
 
+// A sign-in checks its password in the memory the copy's settings give it:
+// on a copy with too little for any hash, a right password is not checked.
+func TestSessionSignInHashMemory(t *testing.T) {
+	t.Parallel()
+	// Given a copy with too little memory for any password hash.
+	deployment := servertest.NewDeployment(t, servertest.Options{})
+	api := deployment.StartCopy(t, servertest.CopyOptions{HashMemory: 1})
+
+	// When a member signs in with the right password.
+	request := signInRequest(t, api, servertest.MemberEmail, servertest.MemberPassword)
+	status, body := sendRequest(t, servertest.NewClient(t), servertest.ExpectStatus(request, http.StatusInternalServerError))
+
+	// Then the check is refused for its memory.
+	require.Equal(t, http.StatusInternalServerError, status, "body: %s", body)
+	assert.Contains(t, api.Logs(), `err="invalid password hash"`)
+}
+
 // Hashes of [servertest.MemberPassword] and [servertest.AdminPassword] at
 // costs passwordhash accepts and amplop never saves: ten passes over 64
 // MiB, about seventeen times its own work and half of what all hashes at

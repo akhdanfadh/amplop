@@ -31,8 +31,8 @@ type sessionInput struct {
 	device session.Device
 }
 
-// Resolve reads the device details: the User-Agent and the client address
-// Gin's proxy rules select, used for throttling and kept by a new session.
+// Resolve reads the device details: the User-Agent and the client address,
+// used for throttling and kept by a new session.
 // Huma calls it automatically after parsing the request, before the handler.
 func (in *sessionInput) Resolve(ctx huma.Context) []error {
 	return resolveDevice(ctx, &in.device)
@@ -49,8 +49,8 @@ type sessionOutput struct {
 	Body      httpapi.Response[signInResult]
 }
 
-// registerSignIn adds password sign-in.
-func registerSignIn(api *httpapi.API, handler sessionHandler) {
+// registerCreateSession adds password sign-in.
+func registerCreateSession(api *httpapi.API, handler sessionHandler) {
 	huma.Register(api.Public(), huma.Operation{
 		OperationID:   "createSession",
 		Method:        http.MethodPost,
@@ -59,7 +59,7 @@ func registerSignIn(api *httpapi.API, handler sessionHandler) {
 		Tags:          []string{tagSessions},
 		Description:   "Checks the email and password. An account without a confirmed authenticator is signed in; one with an authenticator gets step totp and a challenge cookie instead, and Sign In with Code finishes the sign-in.",
 		DefaultStatus: http.StatusCreated,
-		Responses:     signInResponses(api),
+		Responses:     createSessionResponses(api),
 	}, handler.handleCreateSession)
 }
 
@@ -67,7 +67,7 @@ func registerSignIn(api *httpapi.API, handler sessionHandler) {
 func (h sessionHandler) handleCreateSession(ctx context.Context, in *sessionInput) (*sessionOutput, error) {
 	issued, err := h.service.StartSignIn(ctx, in.Body.Email, in.Body.Password.Text, in.device)
 	if err != nil {
-		return nil, signInProblem(err)
+		return nil, createSessionProblem(err)
 	}
 
 	// The browser should keep only the proof cookie for the current step.
@@ -87,14 +87,14 @@ func (h sessionHandler) handleCreateSession(ctx context.Context, in *sessionInpu
 	}, nil
 }
 
-// signInResponses documents credential, deactivated-account, and throttle
-// failures.
-func signInResponses(api *httpapi.API) map[string]*huma.Response {
+// createSessionResponses documents credential, deactivated-account, and
+// throttle failures.
+func createSessionResponses(api *httpapi.API) map[string]*huma.Response {
 	responses := api.ProblemResponses(http.StatusUnauthorized, http.StatusForbidden, http.StatusTooManyRequests)
 
 	unauthorized := responses[strconv.Itoa(http.StatusUnauthorized)]
 	unauthorized.Description = "The email or password is incorrect."
-	unauthorized.Content[httpapi.ProblemContentType].Example = signInProblem(account.ErrInvalidCredentials)
+	unauthorized.Content[httpapi.ProblemContentType].Example = createSessionProblem(account.ErrInvalidCredentials)
 
 	forbidden := responses[strconv.Itoa(http.StatusForbidden)]
 	forbidden.Description = "The password is right, but an administrator has deactivated the account."
@@ -107,8 +107,9 @@ func signInResponses(api *httpapi.API) map[string]*huma.Response {
 	return responses
 }
 
-// signInProblem maps expected credential and throttle failures to safe text.
-func signInProblem(err error) error {
+// createSessionProblem maps expected credential and throttle failures to safe
+// text.
+func createSessionProblem(err error) error {
 	if errors.Is(err, account.ErrInvalidCredentials) {
 		return httpapi.NewProblem(http.StatusUnauthorized, invalidCredentialsType, "Sign-in failed", "The email or password is incorrect.")
 	}
@@ -147,7 +148,7 @@ func (in *codeSessionInput) Resolve(ctx huma.Context) []error {
 	return resolveDevice(ctx, &in.device)
 }
 
-func registerCodeSignIn(api *httpapi.API, handler sessionHandler) {
+func registerCreateSessionWithCode(api *httpapi.API, handler sessionHandler) {
 	huma.Register(api.Public(), huma.Operation{
 		OperationID:   "createSessionWithCode",
 		Method:        http.MethodPost,
@@ -157,14 +158,14 @@ func registerCodeSignIn(api *httpapi.API, handler sessionHandler) {
 		Description:   "Completes a sign-in that needs a second factor, with an authenticator code or a backup code.",
 		DefaultStatus: http.StatusCreated,
 		Security:      []map[string][]string{{challengeSecuritySchemeName: {}}},
-		Responses:     codeSignInResponses(api),
+		Responses:     createSessionWithCodeResponses(api),
 	}, handler.handleCreateSessionWithCode)
 }
 
 func (h sessionHandler) handleCreateSessionWithCode(ctx context.Context, in *codeSessionInput) (*sessionOutput, error) {
 	issued, err := h.service.CompleteSignIn(ctx, in.challenge, in.Body.Code.Text, in.device)
 	if err != nil {
-		problem := codeSignInProblem(err)
+		problem := createSessionWithCodeProblem(err)
 		if errors.Is(err, session.ErrInvalidChallenge) || errors.Is(err, account.ErrDeactivated) {
 			// Discard proof that can't complete, so the browser starts again
 			// with a password.
@@ -184,20 +185,20 @@ func (h sessionHandler) handleCreateSessionWithCode(ctx context.Context, in *cod
 	}, nil
 }
 
-func codeSignInResponses(api *httpapi.API) map[string]*huma.Response {
+func createSessionWithCodeResponses(api *httpapi.API) map[string]*huma.Response {
 	responses := api.ProblemResponses(http.StatusUnauthorized, http.StatusForbidden, http.StatusUnprocessableEntity, http.StatusTooManyRequests)
 
 	unauthorized := responses[strconv.Itoa(http.StatusUnauthorized)]
 	unauthorized.Description = "The challenge is missing, expired, consumed, or exhausted. Enter the password again."
-	unauthorized.Content[httpapi.ProblemContentType].Example = codeSignInProblem(session.ErrInvalidChallenge)
+	unauthorized.Content[httpapi.ProblemContentType].Example = createSessionWithCodeProblem(session.ErrInvalidChallenge)
 
 	forbidden := responses[strconv.Itoa(http.StatusForbidden)]
 	forbidden.Description = "An administrator deactivated the account after the password step. The challenge is discarded."
-	forbidden.Content[httpapi.ProblemContentType].Example = codeSignInProblem(account.ErrDeactivated)
+	forbidden.Content[httpapi.ProblemContentType].Example = createSessionWithCodeProblem(account.ErrDeactivated)
 
 	invalid := responses[strconv.Itoa(http.StatusUnprocessableEntity)]
 	invalid.Description = "The request inputs or second-factor code are invalid."
-	invalid.Content[httpapi.ProblemContentType].Example = codeSignInProblem(totp.ErrInvalidCode)
+	invalid.Content[httpapi.ProblemContentType].Example = createSessionWithCodeProblem(totp.ErrInvalidCode)
 
 	throttled := responses[strconv.Itoa(http.StatusTooManyRequests)]
 	throttled.Description = "Too many recent failed code attempts for this account."
@@ -206,7 +207,7 @@ func codeSignInResponses(api *httpapi.API) map[string]*huma.Response {
 	return responses
 }
 
-func codeSignInProblem(err error) error {
+func createSessionWithCodeProblem(err error) error {
 	switch {
 	case errors.Is(err, account.ErrDeactivated):
 		return accountDeactivatedProblem()

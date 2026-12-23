@@ -62,9 +62,9 @@ type CompleteChange struct {
 //
 // DESIGN: Complete has no throttle. The secret has 256 random bits, so guessing
 // one is hopeless however fast the guesses come. Guesses are refused before
-// the Argon2id hash, and passwordhash bounds the hashes in progress across
-// the process, so one live link sent many times at once cannot exhaust
-// memory.
+// the Argon2id hash, and the one budget identity's features hash from bounds
+// the hashes in progress, so one live link sent many times at once cannot
+// exhaust memory.
 //
 // DESIGN: input's email must be the link's, so a link someone sends for an
 // address they control cannot create that account for a person who types
@@ -89,19 +89,19 @@ func (s *Service) Complete(ctx context.Context, input CompleteInput) (account.Us
 	if err != nil {
 		return account.User{}, err
 	}
-	if err := checkCompletion(state, email, s.now().UTC()); err != nil {
+	if err := checkCompletion(state, email, s.now()); err != nil {
 		return account.User{}, err
 	}
 
 	// 3. Hash before storage takes its lock: Argon2id is slow.
-	passwordHash, err := passwordhash.New(ctx, input.Password)
+	passwordHash, err := passwordhash.New(ctx, s.budget, input.Password)
 	if err != nil {
 		return account.User{}, err
 	}
 	return s.storage.CompleteRegistration(ctx, hash, email, func(state CompleteState) (CompleteChange, error) {
 		// 4. Check again under the lock: anything may have changed during
 		// the hash.
-		now := s.now().UTC()
+		now := s.now()
 		if err := checkCompletion(state, email, now); err != nil {
 			return CompleteChange{}, err
 		}

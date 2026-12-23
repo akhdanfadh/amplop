@@ -79,26 +79,27 @@ func TestSendSignInReply(t *testing.T) {
 		answer    func(*textproto.Conn)
 		reason    systememail.Reason
 		want      string
+		code      string
 		permanent bool
 	}{
 		{"refusal", refuse("535 5.7.8 Authentication failed for AUTH PLAIN " + credentials),
-			systememail.ReasonAuth, "SMTP error 535: 5.7.8", true},
+			systememail.ReasonAuth, "SMTP error 535: 5.7.8", "535 5.7.8", true},
 		{"refusal without an enhanced code", refuse("454 Try again, you sent " + credentials),
-			systememail.ReasonAuth, "SMTP error 454", false},
+			systememail.ReasonAuth, "SMTP error 454", "454", false},
 		{"enhanced code out of range", refuse("535 5.7.123456789 " + credentials),
-			systememail.ReasonAuth, "SMTP error 535", true},
+			systememail.ReasonAuth, "SMTP error 535", "535", true},
 		{"multi-line refusal", func(conn *textproto.Conn) {
 			smtptest.Reply(conn, "535-5.7.8 You sent "+credentials, "535 5.7.8 Denied")
-		}, systememail.ReasonAuth, "SMTP error 535: 5.7.8", true},
+		}, systememail.ReasonAuth, "SMTP error 535: 5.7.8", "535 5.7.8", true},
 		{"reply without a code", refuse(credentials),
-			systememail.ReasonAuth, errUnexpectedReply.Error(), false},
+			systememail.ReasonAuth, errUnexpectedReply.Error(), "", false},
 		{"challenge, then a quoting reply to the abort", func(conn *textproto.Conn) {
 			smtptest.Reply(conn, "334 ")
 			smtptest.Expect(conn, "*")
 			smtptest.Reply(conn, "501 5.0.0 Cancelled "+credentials)
-		}, systememail.ReasonAuth, sasl.ErrUnexpectedServerChallenge.Error(), false},
+		}, systememail.ReasonAuth, sasl.ErrUnexpectedServerChallenge.Error(), "", false},
 		{"connection closed", func(*textproto.Conn) {},
-			systememail.ReasonConnect, io.EOF.Error(), false},
+			systememail.ReasonConnect, io.EOF.Error(), "", false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			server := smtptest.ScriptedTLS(t, func(conn *textproto.Conn) {
@@ -117,6 +118,7 @@ func TestSendSignInReply(t *testing.T) {
 			require.True(t, ok, "err = %v", err)
 			assert.Equal(t, c.reason, failed.Reason)
 			assert.Equal(t, c.permanent, failed.Permanent)
+			assert.Equal(t, c.code, failed.Code)
 			assert.Equal(t, c.want, failed.Err.Error())
 			assert.NotContains(t, err.Error(), credentials)
 			assert.NotContains(t, err.Error(), testPassword)

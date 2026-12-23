@@ -28,7 +28,7 @@ func (s *Service) ReplaceBackupCodes(ctx context.Context, userID memberid.ID, co
 		// hashes are slow. They keep no display copy, so nothing can show
 		// them again.
 		var err error
-		if set, err = newWaitingSet(ctx); err != nil {
+		if set, err = newWaitingSet(ctx, s.budget); err != nil {
 			return err
 		}
 		return s.storage.UpdateTOTP(ctx, userID, func(current Record) (Change, error) {

@@ -272,9 +272,8 @@ Not yet true: the checks are not required until the web test that
 fails to load by chance is fixed and twenty runs in a row are green, so
 until then a pull request whose last commit says `[skip ci]` runs no
 checks and shows nothing red; no release workflow exists, so no release
-check runs; there is no
-migration linter and no test of two servers updating one database at
-once; and a secret prints as itself.
+check runs; and there is no migration linter and no test of two servers
+updating one database at once.
 
 A red result means something is broken. Nothing retries by itself, at
 any level: a retry would hide a test that fails by chance. A test that

@@ -34,15 +34,13 @@ func (db *DB) ReserveAttempt(ctx context.Context, attempt session.Attempt, since
 		}
 		attempts := make([]session.Attempt, 0, len(rows))
 		for _, row := range rows {
-			attempts = append(attempts, session.Attempt{Email: row.Email, ClientPrefix: row.ClientPrefix, CreatedAt: row.CreatedAt.UTC()})
+			attempts = append(attempts, session.Attempt{Email: row.Email, ClientPrefix: row.ClientPrefix, CreatedAt: row.CreatedAt})
 		}
 
-		// 3. Let check accept or refuse.
 		if err := check(attempts); err != nil {
 			return err
 		}
 
-		// 4. Save the attempt.
 		id, err = queries.InsertSignInAttempt(ctx, sqlc.InsertSignInAttemptParams{
 			Email: attempt.Email, ClientPrefix: attempt.ClientPrefix, CreatedAt: attempt.CreatedAt,
 		})

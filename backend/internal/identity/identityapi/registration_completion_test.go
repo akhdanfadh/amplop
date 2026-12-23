@@ -24,5 +24,5 @@ func TestRegistrationCompletionPasswordRule(t *testing.T) {
 // ([TestRegistrationCompletionPasswordRule]), so no request reaches this;
 // the service checks again for any other caller.
 func TestRegistrationCompletionPasswordProblem(t *testing.T) {
-	assert.Equal(t, invalidPasswordProblem("body.password"), registrationCompleteProblem(account.ErrPasswordInvalid))
+	assert.Equal(t, invalidPasswordProblem("body.password"), redeemRegistrationLinkProblem(account.ErrPasswordInvalid))
 }

@@ -60,15 +60,17 @@ type State struct {
 type Service struct {
 	storage  Storage
 	sessions *session.Service
+	budget   *passwordhash.Budget
 	token    sensitive.Text // zero: no setup token configured
 	now      func() time.Time
 }
 
 // New returns a [Service] that saves through storage, counts attempts and
-// signs the first administrator in with sessions, and dates them by now.
+// signs the first administrator in with sessions, takes the memory to hash
+// the password from budget, and dates what it saves by now.
 // token is empty, or one whose length was checked at startup.
-func New(storage Storage, sessions *session.Service, token sensitive.Text, now func() time.Time) *Service {
-	return &Service{storage: storage, sessions: sessions, token: token, now: now}
+func New(storage Storage, sessions *session.Service, budget *passwordhash.Budget, token sensitive.Text, now func() time.Time) *Service {
+	return &Service{storage: storage, sessions: sessions, budget: budget, token: token, now: now}
 }
 
 // Status returns [StatusDone] once an administrator exists, even after the
@@ -123,8 +125,7 @@ func (s *Service) Setup(ctx context.Context, input Input) (account.User, session
 		return account.User{}, session.SignedIn{}, err
 	}
 
-	// 4. Sign the administrator in, only once they exist. If this fails,
-	// they stay saved and sign in as usual.
+	// If this fails, the administrator stays saved and signs in as usual.
 	signedIn, err := s.sessions.SignInFirstAdmin(ctx, user.ID, input.Device)
 	if err != nil {
 		return account.User{}, session.SignedIn{}, err
@@ -161,7 +162,7 @@ func (s *Service) claim(ctx context.Context, email string, input Input) (account
 
 	// 3. Hash the password: Argon2id must finish before storage takes the
 	// table lock.
-	passwordHash, err := passwordhash.New(ctx, input.Password)
+	passwordHash, err := passwordhash.New(ctx, s.budget, input.Password)
 	if err != nil {
 		return account.User{}, err
 	}
@@ -173,7 +174,7 @@ func (s *Service) claim(ctx context.Context, email string, input Input) (account
 		if state.AdminExists {
 			return Admin{}, ErrDone
 		}
-		admin.CreatedAt = s.now().UTC()
+		admin.CreatedAt = s.now()
 		return admin, nil
 	})
 }

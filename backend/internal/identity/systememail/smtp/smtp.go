@@ -21,13 +21,17 @@ import (
 )
 
 const (
-	// exchangeTimeout bounds one whole send, from dialing to the server
-	// accepting the message. It stays below the 10-second request timeout, so
-	// a slow server reports a timeout instead of ending the request.
-	exchangeTimeout = 8 * time.Second
-	// callerMargin is left of a caller's own deadline to record a timeout result
-	// instead of failing with its own deadline.
-	callerMargin = time.Second
+	// sendTimeout bounds one whole send, from dialing to the server accepting
+	// the message, when its caller has no earlier deadline, e.g. a job. A slow
+	// server gets time to answer the message, which makes a send cut short
+	// there, and so possibly sent twice, rarer: RFC 5321 section 4.5.3.2.6
+	// gives a server up to 10 minutes for that answer.
+	sendTimeout = 5 * time.Minute
+	// callerMargin is left of a caller's own deadline, as a request has, to
+	// record a timeout result instead of failing with its own deadline. It
+	// is 2 seconds so that the result can still be saved, while a request's
+	// send, with 10 seconds in all, keeps 8.
+	callerMargin = 2 * time.Second
 	// quitTimeout bounds the goodbye after the server has accepted the message.
 	quitTimeout = time.Second
 )
@@ -62,15 +66,7 @@ type Sender struct {
 // system's trusted certificates and the saved host name, over TLS 1.2 or
 // newer.
 func NewSender(host string, now func() time.Time) *Sender {
-	return &Sender{timeout: exchangeTimeout, hello: helloName(host), now: now}
-}
-
-// WithTimeout returns a copy of s whose sends end after timeout, from
-// dialing to the server's last reply, instead of exchangeTimeout.
-func (s *Sender) WithTimeout(timeout time.Duration) *Sender {
-	copied := *s
-	copied.timeout = timeout
-	return &copied
+	return &Sender{timeout: sendTimeout, hello: helloName(host), now: now}
 }
 
 // helloName returns host as an EHLO argument: a domain unchanged, an IP
@@ -104,8 +100,7 @@ func (s *Sender) Send(ctx context.Context, server systememail.Server, password s
 		return err
 	}
 
-	// 3. Bound the session. End before the caller's own deadline, so it can
-	// still record the result.
+	// End before the caller's own deadline, so it can still record the result.
 	limit := s.timeout
 	if deadline, ok := ctx.Deadline(); ok {
 		limit = min(limit, time.Until(deadline)-callerMargin)
@@ -113,14 +108,13 @@ func (s *Sender) Send(ctx context.Context, server systememail.Server, password s
 	bounded, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 
-	// 4. Run the session.
 	err = s.exchange(bounded, server, password, message, body)
 	if err == nil {
 		return nil
 	}
 
-	// 5. Label a failure: the caller giving up, then time running out, then
-	// the step's own reason.
+	// Label a failure: the caller giving up, then time running out, then the
+	// step's own reason.
 	if ctx.Err() != nil {
 		// The caller gave up; the server is not at fault. Waiting for the
 		// answer to a whole message, the send stays unconfirmed, and the
@@ -156,7 +150,6 @@ func (s *Sender) Send(ctx context.Context, server systememail.Server, password s
 // context or TLS settings, has no plain mode, and returns one error for
 // every step, so it cannot meet the deadline or report a reason.
 func (s *Sender) exchange(ctx context.Context, server systememail.Server, password sensitive.Text, message systememail.Message, body []byte) error {
-	// 1. Connect.
 	dial := s.dial
 	if dial == nil {
 		dial = (&net.Dialer{}).DialContext
@@ -173,14 +166,14 @@ func (s *Sender) exchange(ctx context.Context, server systememail.Server, passwo
 	defer stop()
 	defer raw.Close() //nolint:errcheck // Only releases the connection; the send reports its own result.
 
-	// 2. Protect the connection and greet the server.
+	// Protect the connection and greet the server.
 	client, err := s.open(ctx, conn, server)
 	if err != nil {
 		return err
 	}
 	defer client.Close() //nolint:errcheck // Only releases the connection; the send reports its own result.
 
-	// 3. Sign in, which needs the protected connection.
+	// 1. Sign in, which needs the protected connection.
 	sent := redaction{recipient: message.To}
 	if server.Username != "" {
 		sent.credentials, err = signIn(client, server.Username, password)
@@ -190,7 +183,7 @@ func (s *Sender) exchange(ctx context.Context, server systememail.Server, passwo
 		}
 	}
 
-	// 4. Name the sender and the recipient (MAIL, RCPT). A non-ASCII
+	// 2. Name the sender and the recipient (MAIL, RCPT). A non-ASCII
 	// address needs the server's SMTPUTF8 extension (RFC 6531). From here
 	// on a reply can quote the sign-in or the recipient, so each failure
 	// passes through sent.
@@ -205,7 +198,7 @@ func (s *Sender) exchange(ctx context.Context, server systememail.Server, passwo
 		return refused(systememail.ReasonRecipient, sent.redact(err))
 	}
 
-	// 5. Send the message (DATA). A refusal after the recipients is about
+	// 3. Send the message (DATA). A refusal after the recipients is about
 	// the message itself. For a test message that is nearly always the From
 	// address, e.g. an unverified sender.
 	data, err := client.Data()
@@ -229,8 +222,8 @@ func (s *Sender) exchange(ctx context.Context, server systememail.Server, passwo
 		return failure
 	}
 
-	// 6. Say goodbye (QUIT). The server has accepted the message; a slow or
-	// failed goodbye changes nothing.
+	// Say goodbye (QUIT). The server has accepted the message; a slow or failed
+	// goodbye changes nothing.
 	client.CommandTimeout = quitTimeout
 	_ = client.Quit()
 	return nil

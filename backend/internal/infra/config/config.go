@@ -122,6 +122,7 @@ type Config struct {
 	Database       postgres.Settings   // where PostgreSQL is and how to sign in
 	Encryption     *encryption.Keyring // validated keys for stored secrets
 	Google         *Google             // nil: Gmail is not offered
+	HashMemory     int64               // KiB the password hashes in progress may use, which identity.New takes; no variable sets it
 	HTTPAddr       string              // host:port the copy listens on, e.g. 0.0.0.0:8080
 	PublicURL      *url.URL            // where users open amplop: scheme, host, and port only
 	RequestTimeout time.Duration       // each request's time, which httpapi's Options.RequestTimeout takes; no variable sets it

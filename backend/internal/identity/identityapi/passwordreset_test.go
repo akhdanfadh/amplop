@@ -24,5 +24,5 @@ func TestRedeemPasswordResetLinkPasswordRule(t *testing.T) {
 // ([TestRedeemPasswordResetLinkPasswordRule]), so no request reaches this;
 // the service checks again for any other caller.
 func TestPasswordResetCompletePasswordProblem(t *testing.T) {
-	assert.Equal(t, invalidPasswordProblem("body.password"), passwordResetCompleteProblem(account.ErrPasswordInvalid))
+	assert.Equal(t, invalidPasswordProblem("body.password"), redeemPasswordResetLinkProblem(account.ErrPasswordInvalid))
 }

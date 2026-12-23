@@ -227,6 +227,34 @@ func TestBusinessInputError(t *testing.T) {
 	assert.Equal(t, []any{map[string]any{"location": "body.note", "message": "This name is already used."}}, body["errors"])
 }
 
+// mappedInput refuses every request with a problem amplop mapped, from
+// Resolve.
+type mappedInput struct{}
+
+// Resolve returns the problem. Huma calls it before the handler.
+func (*mappedInput) Resolve(huma.Context) []error {
+	return []error{NewProblem(http.StatusNotFound, ProblemPrefix+"sample-missing", "Sample missing", "No such sample.")}
+}
+
+// An input may refuse a request with a mapped problem, which carries no
+// message for the log: the request is answered with the problem's status,
+// as the kit's own problem for it.
+func TestMappedInputError(t *testing.T) {
+	// Given an operation whose input returns such a problem.
+	a := New(discard, nil, Options{})
+	huma.Register(a.Public(), huma.Operation{OperationID: "getMapped", Method: http.MethodGet, Path: "/mapped"}, func(context.Context, *mappedInput) (*struct{}, error) {
+		return nil, nil
+	})
+	response := httptest.NewRecorder()
+
+	// When a request reaches it.
+	a.Handler().ServeHTTP(response, httptest.NewRequest(http.MethodGet, Prefix+"/mapped", nil))
+
+	// Then it is answered, not ended by a panic.
+	require.Equal(t, http.StatusNotFound, response.Code, response.Body.String())
+	assert.Equal(t, ProblemPrefix+"not-found", decodeJSON(t, response.Body.Bytes())["type"])
+}
+
 func TestResponseFormatProblem(t *testing.T) {
 	response := post(errorAPI(discard), `{"note":"format","password":"x"}`)
 

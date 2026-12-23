@@ -41,13 +41,11 @@ type Authenticated struct {
 // It writes the last use only when the saved one is at least [TouchInterval]
 // old.
 func (s *Service) Current(ctx context.Context, secret sensitive.Text) (Authenticated, error) {
-	// 1. Refuse a malformed secret before any storage.
 	hash, err := randomsecret.Hash(secret)
 	if err != nil {
 		return Authenticated{}, ErrUnauthenticated
 	}
 
-	// 2. Read the session with its account, in one statement, and check it.
 	// Nothing is locked: a check beside this one may also write the last use,
 	// and either order ends in a valid state.
 	state, err := s.storage.ReadSessionIdentity(ctx, hash)
@@ -69,11 +67,9 @@ func (s *Service) Current(ctx context.Context, secret sensitive.Text) (Authentic
 		}
 	}
 
-	// 3. Give the account the access its role and factor allow.
-	//
-	// Role alone is insufficient: an administrator without a confirmed
-	// factor may only set one up, because for an administrator the password
-	// alone must not open mail or administration.
+	// Role alone is insufficient: an administrator without a confirmed factor
+	// may only set one up, because for an administrator the password alone must
+	// not open mail or administration.
 	identity := Identity{User: state.User, Access: access.Member, EmailVerified: state.EmailVerified}
 	if state.User.Role == account.RoleAdmin {
 		identity.TOTPRequired = !state.TOTPConfirmed

@@ -29,11 +29,8 @@ type PasswordResetLinkInput struct {
 }
 
 // registerPasswordResetLink registers the workflow that sends reset links
-// with service, or nothing when service is nil.
+// with service.
 func registerPasswordResetLink(w *dbosutil.Worker, service *passwordreset.Service, retries dbosutil.Retries, logger *slog.Logger) error {
-	if service == nil {
-		return nil
-	}
 	run := func(ctx dbos.Context, input PasswordResetLinkInput) (passwordreset.Outcome, error) {
 		return runPasswordResetLink(ctx, service, input, retries, logger)
 	}

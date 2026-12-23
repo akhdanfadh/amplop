@@ -77,6 +77,12 @@ linters:
             input or step result, or a number an outside system returns:
             only the store, the jobs package, a connector and the members
             handlers make one from a number.
+        - pattern: ^passwordhash\.NewBudget$
+          pkg: ^amplop/internal/identity/util/passwordhash$
+          msg: >-
+            Take the hashing budget from identity.New, as a constructor
+            argument: a second budget lets the process use more memory for
+            hashes than one budget allows.
         # The rule cannot tell a saved time from a deadline, so it cannot
         # see a time amplop saves that came from microtime.Now and not
         # from the clock passed in. It does not reach a library that
@@ -176,15 +182,21 @@ linters:
       - path: internal/mail/provider/google/
         linters: [forbidigo]
         text: "because \"Get an account's access token"
-      # Identity makes a member's ID from its own rows, in any of its
-      # packages until its rework narrows this to its store, jobs package
-      # and members handlers. Mail's database and jobs packages make one
-      # again from a number they stored: a row or a job's input or step
-      # result. Mail's search engine connector makes one from a number the
-      # engine returns. A test makes one for its fakes.
-      - path: (internal/identity/|internal/mail/mail(store|jobs)/|internal/mail/search/meilisearch/|_test\.go)
+      # Identity makes a member's ID from a number at its edges: its store
+      # from a row, its jobs package from a job's input or step result, and
+      # the members handlers from the path of an administrator's request.
+      # Mail's database and jobs packages make one again from a number they
+      # stored: a row or a job's input or step result. Mail's search engine
+      # connector makes one from a number the engine returns. A test makes
+      # one for its fakes.
+      - path: (internal/identity/identity(store|jobs)/|internal/identity/identityapi/members\.go$|internal/mail/mail(store|jobs)/|internal/mail/search/meilisearch/|_test\.go)
         linters: [forbidigo]
         text: "because \"Take a member's ID from the caller"
+      # A test builds a budget freely. The two calls outside the tests carry
+      # a nolint each, so a second budget in identity.New is a finding too.
+      - path: _test\.go
+        linters: [forbidigo]
+        text: "because \"Take the hashing budget from identity.New"
       # Each area's own package mounts the area; a test mounts an area's
       # operations or jobs itself, on services it built, or on none to read
       # the contract.

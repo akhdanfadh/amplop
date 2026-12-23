@@ -60,24 +60,22 @@ func interruptible(ctx context.Context, run func() error) error {
 // runRecovery keeps input and output at the command boundary, outside
 // recovery's rules.
 func runRecovery(ctx context.Context, email string, command *recovery.Command, console Console) error {
-	// 1. Find the administrator before asking for anything.
+	// Find the administrator before asking for anything.
 	user, err := command.Administrator(ctx, email)
 	if err != nil {
 		return recoveryError(err)
 	}
 
-	// 2. Read the new password, and on a terminal ask to continue.
+	// On a terminal this also asks to continue.
 	password, err := console.recoveryInput(ctx, user.Email)
 	if err != nil {
 		return err
 	}
 
-	// 3. Recover, saving the notice in the same transaction.
 	if err := command.Recover(ctx, email, password); err != nil {
 		return recoveryError(err)
 	}
 
-	// 4. Report what changed, then whether the administrators will be emailed.
 	blocker, err := command.NoticeBlocker(ctx)
 	return writeSummary(console.Output, blocker, err)
 }

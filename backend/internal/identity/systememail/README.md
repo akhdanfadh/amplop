@@ -30,19 +30,20 @@ sequenceDiagram
     Note over SMTP: a sign-in reply keeps only its codes (signin.go)
     Note over SMTP: a later reply loses credentials and recipient (redaction.go)
     SMTP-->>Service: SendError with the step and the cleaned reply
-    Note over Service: the warning leaves out a private message's reply (send.go)
+    Note over Service: a private message's SendError loses the reply (send.go)
     Service->>Service: log the warning
-    Note over Service: a private message's SendError loses the reply too (send.go)
     Service-->>Feature: SendError
 ```
 
 - [`smtp/signin.go`](smtp/signin.go): what a failed sign-in keeps of the reply.
 - [`smtp/redaction.go`](smtp/redaction.go): what a later reply loses.
-- [`send.go`](send.go): what the warning holds, and when it and the returned error leave out the reply ([`Outgoing.Private`](send.go)).
+- [`send.go`](send.go): what the warning holds, and when the returned error, and with it the warning, leaves out the reply ([`Outgoing.Private`](send.go)).
 - [`sender.go`](sender.go): when a send is unconfirmed (`unconfirmed=true` in the warning) and when a refusal is permanent ([`SendError`](sender.go)).
 
 A failed sign-in logs, for example:
 
 ```text
-time=2026-11-01T10:00:00.000+07:00 level=WARN msg="system email send failed" purpose="test message" reason=auth host=smtp.example.com port=587 security=starttls username=amplop@example.com err="SMTP error 535: 5.7.8" request_id=0b9d6a56-3f4e-4c1a-9d2b-7e8f0a1b2c3d
+time=2026-11-01T10:00:00.000Z level=WARN msg="system email send failed" purpose="test message" reason=auth host=smtp.example.com port=587 security=starttls username=amplop@example.com code="535 5.7.8" err="SMTP error 535: 5.7.8" request_id=0b9d6a56-3f4e-4c1a-9d2b-7e8f0a1b2c3d
 ```
+
+How a send ends for a job, which failures are final and which are tried again, is in [`outcome.go`](outcome.go).

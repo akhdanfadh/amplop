@@ -31,7 +31,7 @@ func newChallenge(now func() time.Time) (sensitive.Text, Challenge) {
 	secret, hash := randomsecret.New()
 	return secret, Challenge{
 		TokenHash: hash,
-		ExpiresAt: now().UTC().Add(challengeLifetime),
+		ExpiresAt: now().Add(challengeLifetime),
 	}
 }
 

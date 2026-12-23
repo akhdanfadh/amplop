@@ -40,7 +40,7 @@ sequenceDiagram
     Service->>Mail: Send the notice
 ```
 
-- [`request.go`](request.go), [`link.go`](link.go), [`complete.go`](complete.go), [`notice.go`](notice.go) and [`cleanup.go`](cleanup.go): the rules of each step; [`outcome.go`](outcome.go): how a send ends.
+- [`request.go`](request.go), [`link.go`](link.go), [`complete.go`](complete.go), [`notice.go`](notice.go) and [`cleanup.go`](cleanup.go): the rules of each step; [`outcome.go`](outcome.go): how a job ends.
 - [`identityapi/passwordreset.go`](../identityapi/passwordreset.go): the two operations.
 - [`identitystore/passwordreset.go`](../identitystore/passwordreset.go): what each transaction locks and changes.
 - [`identityjobs/passwordreset_link.go`](../identityjobs/passwordreset_link.go) and [`identityjobs/passwordreset_changednotice.go`](../identityjobs/passwordreset_changednotice.go): the two workflows; [`identityjobs/waits.go`](../identityjobs/waits.go): their retries; [`identityjobs/passwordreset.go`](../identityjobs/passwordreset.go): the cleanups' schedules.
@@ -58,7 +58,7 @@ The rejected choices:
 The two jobs do not retry the same failures.
 Both stop when retrying cannot help, e.g. at a recipient the mail server refuses for good.
 The link job also stops at a refused sign-in and at any other refusal for good ([`link.go`](link.go)): any visitor's request for a known email starts one, so its retries would repeat a refused sign-in as often as people ask, and the member can ask again.
-The notice job retries those ([`outcome.go`](outcome.go)): no one can ask for a lost notice again, its retries leave an administrator time to fix the settings, and only a completed reset starts one.
+The notice job retries those ([`systememail/outcome.go`](../systememail/outcome.go)): no one can ask for a lost notice again, its retries leave an administrator time to fix the settings, and only a completed reset starts one.
 The rejected choices:
 
 - One rule for both jobs: either a notice is lost at its first refusal, or the link job repeats refused sign-ins.
