@@ -715,3 +715,34 @@ func TestPasswordResetRequestWindow(t *testing.T) {
 	assert.Equal(t, []time.Time{inside}, seen)
 	assert.Equal(t, []string{"192.0.2.1/32", "192.0.2.1/32", "192.0.2.2/32"}, passwordResetClients(t, conn))
 }
+
+// A link step reads only the links saved for its account after since, by
+// the time each link was saved and not the time it was asked for; older
+// ones stay for the cleanup.
+func TestPasswordResetLinkWindow(t *testing.T) {
+	// Given two links of one member, both asked for before since, one saved
+	// at since and one after it.
+	db, conn := setupStorage(t)
+	member := insertResetMember(t, conn)
+	since := passwordResetNow.Add(-24 * time.Hour)
+	inside := since.Add(time.Second)
+	for _, linkedAt := range []time.Time{since, inside} {
+		_, err := conn.Exec(t.Context(), "INSERT INTO password_reset_attempts (client_prefix, user_id, linked_at, created_at) VALUES ('192.0.2.1/32', $1, $2, $3)",
+			member, linkedAt, since.Add(-time.Hour))
+		require.NoError(t, err)
+	}
+	refused := errors.New("refused by the test")
+	var seen []time.Time
+
+	// When a link step runs for the member.
+	err := db.CreatePasswordResetLink(t.Context(), 1, memberid.From(member), since, func(state passwordreset.LinkState) (passwordreset.Link, error) {
+		seen = state.LinksSent
+		return passwordreset.Link{}, refused
+	})
+
+	// Then it counts the one link saved after since, and its refusal saves
+	// nothing.
+	require.ErrorIs(t, err, refused)
+	assert.Equal(t, []time.Time{inside}, seen)
+	assert.Empty(t, passwordResetLinkHashes(t, conn))
+}
