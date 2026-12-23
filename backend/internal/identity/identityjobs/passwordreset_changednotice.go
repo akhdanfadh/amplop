@@ -44,28 +44,34 @@ func registerPasswordChangedNotice(w *dbosutil.Worker, service *passwordreset.Se
 }
 
 // runPasswordChangedNotice sends the notice of input's change, retrying as
-// retries says, logs the outcome to logger by user ID, adding no address
-// itself, and returns it, or the send's error once its retries run out.
+// retries says, and logs to logger, by user ID and adding no address itself,
+// each failed try that another follows and the outcome. It returns the
+// outcome, or the last try's error once the tries are used up.
 func runPasswordChangedNotice(ctx dbos.Context, service *passwordreset.Service, input PasswordChangedNoticeInput, retries dbosutil.Retries, logger *slog.Logger) (passwordreset.Outcome, error) {
-	// A send is not repeat-safe: one that succeeded just before a crash runs
-	// again, as does an unconfirmed one, which is retried on purpose; a
-	// second copy of this notice costs less than none.
+	logger = logger.With("user_id", input.UserID)
+	// One step makes every try, and DBOS retries nothing. A send is not
+	// repeat-safe: one that succeeded just before a crash runs again, as does
+	// an unconfirmed one, which is retried on purpose; a second copy of this
+	// notice costs less than none.
 	outcome, err := dbos.RunAsStep(ctx, func(stepCtx context.Context) (passwordreset.Outcome, error) {
-		return service.SendNotice(stepCtx, memberid.From(input.UserID), input.ChangedAt)
-	}, append(retries.Options(), dbos.WithStepName(sendChangedNoticeStep))...)
+		return dbosutil.Retry(stepCtx, retries, logger, "password changed notice not sent; trying again later",
+			func(ctx context.Context) (passwordreset.Outcome, error) {
+				return service.SendNotice(ctx, memberid.From(input.UserID), input.ChangedAt)
+			})
+	}, dbos.WithStepName(sendChangedNoticeStep))
 	if ctx.Err() != nil {
 		// The worker is stopping; the next one resumes at this step.
 		return "", ctx.Err()
 	}
 	if err != nil {
-		logger.WarnContext(ctx, "password changed notice failed", "user_id", input.UserID, "err", err)
+		logger.WarnContext(ctx, "password changed notice failed", "err", err)
 		return "", err
 	}
 	level := slog.LevelInfo
 	if outcome.Failed() {
 		level = slog.LevelWarn
 	}
-	logger.Log(ctx, level, "password changed notice", "user_id", input.UserID, "outcome", outcome)
+	logger.Log(ctx, level, "password changed notice", "outcome", outcome)
 	return outcome, nil
 }
 

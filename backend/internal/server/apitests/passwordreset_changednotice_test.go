@@ -89,7 +89,7 @@ func TestPasswordChangedNotice(t *testing.T) {
 }
 
 // A notice the mail server refuses for now is sent again until it is
-// taken.
+// taken, and each refused try is logged with the member.
 func TestPasswordChangedNoticeRetried(t *testing.T) {
 	t.Parallel()
 
@@ -102,11 +102,18 @@ func TestPasswordChangedNoticeRetried(t *testing.T) {
 	resetBeforeNotice(t, deployment, api, server)
 	deployment.WaitForJobs(t)
 
-	// Then the third try sends the notice.
+	// Then the third try sends the notice, and each refused try has its
+	// line.
 	attempt := "try " + servertest.MemberEmail
 	assert.Equal(t, []string{attempt, attempt, attempt, "sent " + servertest.MemberEmail}, server.events())
 	assert.Equal(t, dbos.WorkflowStatusSuccess, runStatus(t, deployment, changedNoticeWorkflow).Status)
-	assert.Contains(t, deployment.Logs(), fmt.Sprintf(`level=INFO msg="password changed notice" user_id=%d outcome=sent`, memberID(t, deployment, servertest.MemberEmail)))
+	member := memberID(t, deployment, servertest.MemberEmail)
+	refused := logLines(deployment.Logs(), `msg="password changed notice not sent; trying again later"`)
+	require.Len(t, refused, 2)
+	for _, line := range refused {
+		assert.Contains(t, line, fmt.Sprintf("user_id=%d", member))
+	}
+	assert.Contains(t, deployment.Logs(), fmt.Sprintf(`level=INFO msg="password changed notice" user_id=%d outcome=sent`, member))
 }
 
 // A notice whose every send fails ends its job in error once its retries
@@ -134,8 +141,7 @@ func TestPasswordChangedNoticeGivesUp(t *testing.T) {
 	steps, err := dbos.GetWorkflowSteps(deployment.Jobs(t), run.ID)
 	require.NoError(t, err)
 	require.Len(t, steps, 1)
-	require.ErrorIs(t, steps[0].Error, dbos.ErrMaxStepRetriesExceeded)
-	assert.NotContains(t, steps[0].Error.Error(), "try again later")
+	require.EqualError(t, steps[0].Error, "password changed notice not sent: failed at recipient")
 	failures := logLines(deployment.Logs(), `level=WARN msg="password changed notice failed"`)
 	require.Len(t, failures, 1)
 	assert.Contains(t, failures[0], fmt.Sprintf("user_id=%d", memberID(t, deployment, servertest.MemberEmail)))
