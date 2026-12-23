@@ -5,9 +5,12 @@ import { render } from "vitest-browser-react";
 import { getGetCurrentSessionQueryKey } from "@/api/generated/amplop";
 import type { CurrentSession } from "@/api/generated/model";
 import { appRouter } from "@/test/app-router";
+import { pressInDialog } from "@/test/dialog";
 import { held, memberSession, problem } from "@/test/server";
 import {
+  codeField,
   off,
+  offStatus,
   on,
   onNotice,
   password,
@@ -23,6 +26,7 @@ import {
 // the app's own routes.
 
 const unauthorized = 401;
+const conflict = 409;
 const fault = 500;
 
 /**
@@ -99,6 +103,28 @@ describe("two-factor setup card", () => {
       .toBeVisible();
     await expect.element(passwordField()).toBeVisible();
     expect(router.state.location.pathname).toBe("/two-factor-setup");
+  });
+
+  it("says a setup started after a cancel ended elsewhere, not that it was canceled", async () => {
+    const server = off("admin");
+    await openCard(server);
+    await toQr();
+    await userEvent.click(page.getByRole("button", { name: "Cancel setup" }));
+    await pressInDialog("Cancel setup");
+    await expect.element(page.getByText(/^Setup canceled\./)).toBeVisible();
+    expect(page.getByText(/so this one ended\./).query()).toBeNull();
+    await toQr();
+    server.server.once("POST", "/api/v0/totp/enrollment/code", () => {
+      server.totp = offStatus;
+      return problem(conflict, "/api/v0/problems/totp-not-pending");
+    });
+
+    await userEvent.click(codeField());
+    await userEvent.keyboard("123456");
+    await userEvent.click(page.getByRole("button", { name: "Continue" }));
+
+    await expect.element(page.getByText(/so this one ended\./)).toBeVisible();
+    expect(page.getByText(/^Setup canceled\./).query()).toBeNull();
   });
 
   it("signs out from the card", async () => {

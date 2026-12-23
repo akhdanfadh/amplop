@@ -44,7 +44,14 @@ export const codes = [
  */
 export const onNotice = "Two-factor authentication is on. Your other browsers are signed out.";
 
-const offStatus: TotpStatus = { status: "off", backupCodesLeft: 0, backupCodesWaiting: false };
+/**
+ * The two-factor status while it is off.
+ */
+export const offStatus: TotpStatus = {
+  status: "off",
+  backupCodesLeft: 0,
+  backupCodesWaiting: false,
+};
 const onStatus: TotpStatus = { status: "on", backupCodesLeft: 10, backupCodesWaiting: false };
 
 const enrollment: TotpEnrollment = {

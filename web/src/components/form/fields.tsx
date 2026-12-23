@@ -151,15 +151,19 @@ export function EmailField({
  * password (Firefox may still fill a saved password there), or
  * "off" for a password that is not the member's own, e.g. a mail server's.
  * toggle names the password in the button's label, e.g. "Show new password
- * confirmation"; it defaults to the label in lowercase.
+ * confirmation"; it defaults to the label in lowercase. describedBy is the
+ * id of an element outside the field that a screen reader reads before the
+ * field's own description, e.g. a notice above it.
  */
 export function PasswordField({
   autoComplete,
   toggle,
+  describedBy,
   ...text
 }: FieldProps & {
   autoComplete: "current-password" | "new-password" | "one-time-code" | "off";
   toggle?: string;
+  describedBy?: string | undefined;
 }): ReactElement {
   // Browsers ignore "off" on a password (MDN, "autocomplete": preventing
   // autofilling), so another service's is sent as "new-password", which
@@ -171,6 +175,9 @@ export function PasswordField({
       {(control, change) => (
         <PasswordInput
           {...control}
+          aria-describedby={
+            [describedBy, control["aria-describedby"]].filter(Boolean).join(" ") || undefined
+          }
           {...(ignored && ignoredByManagers)}
           onChange={(event) => change(event.target.value)}
           label={toggle ?? text.label.toLowerCase()}

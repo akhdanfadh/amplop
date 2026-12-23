@@ -113,13 +113,28 @@ export const expiredNotice =
   "This setup expired after 15 minutes. Remove the amplop entry from your authenticator app, then start again.";
 
 /**
- * Leaving the backup codes step loses nothing for 15 minutes, but someone
- * may leave thinking two-factor authentication is already on.
+ * What the password step says above its field when the setup this page
+ * showed is gone: another browser started or canceled one, or another tab
+ * canceled this one.
+ */
+export const endedNotice =
+  "Two-factor setup was started or canceled in another browser or tab, so this one ended. If that wasn't you, sign out and reset your password.";
+
+/**
+ * The password step's words under endedNotice, in place of startLead: a
+ * member who was setting up has the app it names.
+ */
+export const endedLead = "Enter your password to start again here.";
+
+/**
+ * Leaving the backup codes step loses nothing while the setup lasts and
+ * this browser stays signed in, but someone may leave thinking two-factor
+ * authentication is already on.
  */
 export const setupLeaveText: LeaveWarningText = {
   title: "Leave before two-factor authentication is on?",
   description:
-    "It turns on when you confirm you've saved your backup codes. You can come back within 15 minutes.",
+    "It turns on when you confirm you've saved your backup codes. You can come back in this browser within 15 minutes.",
   stay: "Stay",
   leave: "Leave anyway",
   leaveVariant: "default",
