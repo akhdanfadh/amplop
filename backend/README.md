@@ -353,11 +353,11 @@ not resumed: during an outage a run stays unfinished.
 and the two delays above, each with its reason. The run logs `outgoing
 message` with the `message_id` and the status it ended with, a warning
 unless `sent`; `outgoing message step failed`, a warning with an error
-that holds only Gmail's status; and `outgoing message give up failed`, a
-warning, for each `give up` round that failed. The worker registers the
-workflow, and listens to `amplop.google-send`, only when the Google
-settings are set, as for account removal: without them a waiting message
-stays queued for a worker that has them.
+that holds only Gmail's status and reason code; and `outgoing message
+give up failed`, a warning, for each `give up` round that failed. The
+worker registers the workflow, and listens to `amplop.google-send`, only
+when the Google settings are set, as for account removal: without them a
+waiting message stays queued for a worker that has them.
 
 ### Synchronization
 
@@ -434,10 +434,10 @@ reconnect.
 A failure records its time, `failed_at`, and fails the run, so DBOS
 keeps it as long as any failed run ([Inspecting
 workflows](#inspecting-workflows)). The run logs `sync step failed` with
-the step and an error holding only Gmail's status when a step runs out
-of retries, then `full sync failed` or `poll failed` with the failure,
-or `full sync ended`, `poll ended`, or `sync ended` with how it ended
-otherwise; each line carries the `account_id`.
+the step and an error holding only Gmail's status and reason code when a
+step runs out of retries, then `full sync failed` or `poll failed` with
+the failure, or `full sync ended`, `poll ended`, or `sync ended` with
+how it ended otherwise; each line carries the `account_id`.
 
 A sync stopped with its worker resumes at the step it stopped in (see
 [Which worker resumes what](#which-worker-resumes-what)): updating the
@@ -1150,9 +1150,9 @@ uses a small `httptest` stub instead:
 - Its revocation endpoint answers 200 for any token, where Google
   answers 400 `invalid_token` for one it does not know.
 - `history.list` never answers 404 for an old history ID, and nothing
-  returns quota errors; a test sends that 404 with `Answer`, below. A
-  deletion reaches history only by deleting a message for good, which
-  needs a wider scope than amplop's.
+  returns quota errors; a test sends that 404 with `Answer` and a quota
+  error with `Refuse`, below. A deletion reaches history only by
+  deleting a message for good, which needs a wider scope than amplop's.
 - A history record of a message left with no label carries
   `labelIds: []`, where Gmail leaves the field out, so the connector's
   reread of such a message is never reached through the emulator.
@@ -1204,6 +1204,7 @@ the emulator has acted on it. `Accepted` waits until the reply is held,
 as when Gmail sent a message and its answer never reached amplop.
 `Answer` sends an empty reply with a status the test chooses in its place,
 e.g. the 404 that `history.list` gives for history Gmail no longer keeps.
+`Refuse` sends Gmail's error with a status and a reason in its place.
 A reply still held when the test ends is dropped.
 
 The first `Start` in a run builds the image, never taking an existing
@@ -1513,14 +1514,12 @@ of those units, whose comment says what it leaves room for and which
 process's fetches it counts; `fetchConcurrency` bounds one call's
 fetches in flight (both in `internal/mail/provider/google/messages.go`).
 A call whose wait for the pace would outlast its context's deadline
-returns `provider.ErrBusy` at once, sending nothing. Each
-`mailsync.Connector` call retries what waiting can outlast: a rate
-limit, a server error, or a timeout. After `retryAttempts` tries, or
-when Gmail asks for a wait past `backoffMax` (both in
-`internal/mail/provider/google/retry.go`), it returns `provider.ErrBusy`
-for the job to try later. Errors keep only Gmail's status, never its
-text, and an answer that does not decode fails without quoting it. The
-Google client's own logging is off, since at
+returns `provider.ErrBusy` at once, sending nothing. How a
+`mailsync.Connector` call retries, when it returns `provider.ErrBusy`
+for the job to try later, and what its errors hold is in [What holds for
+every
+connector](internal/mail/provider/README.md#what-holds-for-every-connector).
+The Google client's own logging is off, since at
 `GOOGLE_SDK_GO_LOGGING_LEVEL=debug` it would log whole answers.
 
 ## Logs and request IDs
@@ -2304,9 +2303,10 @@ while `Service.Offers` is true for Gmail. The worker listens to
 `amplop.google` only while `Service.Offers` is true for Gmail, so a job
 on that queue needs no listen of its own.
 
-The `mailsync.Connector` methods back off Gmail's rate limits themselves,
-as [Synchronized mail](#synchronized-mail) describes, and return
-`provider.ErrBusy` once the retries run out.
+The `mailsync.Connector` methods back off Gmail's rate limits
+themselves, as [What holds for every
+connector](internal/mail/provider/README.md#what-holds-for-every-connector)
+says.
 
 Keep the token out of a step's output: DBOS saves outputs in the
 database. JSON refuses to encode an `AccessToken`, and it prints as a

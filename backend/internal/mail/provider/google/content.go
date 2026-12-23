@@ -46,8 +46,9 @@ const formatFull = "full"
 // returns [messagecontent.ErrGone] when Gmail no longer has the message,
 // [messagecontent.ErrTooLarge] when the answer passes 16 MiB,
 // [messagecontent.ErrUnreadable] when Gmail refuses the request or its
-// answer cannot be read, and [provider.ErrBusy] when the account's
-// pace or Gmail's rate limits keep it waiting too long.
+// answer cannot be read, and [provider.ErrBusy] when the account's pace or
+// Gmail's rate limits keep it waiting too long, or the project's daily
+// quota is used up.
 func (c *Client) Message(ctx context.Context, token connectedaccount.AccessToken, accountID int64, providerID string) (messagecontent.Received, error) {
 	pace := c.paces.take(accountID)
 	defer c.paces.release(accountID)
@@ -176,7 +177,7 @@ func contentError(err error) error {
 	case isSyntax || isType:
 		return fmt.Errorf("%w: gmail answer does not decode", messagecontent.ErrUnreadable)
 	case isRefusal && refusesMessage(refused.Code):
-		return fmt.Errorf("%w: gmail api: %d", messagecontent.ErrUnreadable, refused.Code)
+		return fmt.Errorf("%w: %s", messagecontent.ErrUnreadable, refusalText(refused))
 	default:
 		return redactGmail(err)
 	}
@@ -184,9 +185,9 @@ func contentError(err error) error {
 
 // refusesMessage reports whether status, Gmail's answer to a request about
 // one message, refuses that message rather than the account or the
-// moment: a 4xx, except 401 for the access token, 403 for a rate limit or
-// the account's permission, 408 for a timeout, and 429 for a rate limit
-// (Gmail's "Resolve errors" guide).
+// moment: a 4xx, except 401 for the access token, 403 for one of Google's
+// limits or the account's permission, 408 for a timeout, and 429 for a rate
+// limit (Gmail's "Resolve errors" guide).
 func refusesMessage(status int) bool {
 	switch status {
 	case http.StatusUnauthorized, http.StatusForbidden, http.StatusRequestTimeout, http.StatusTooManyRequests:

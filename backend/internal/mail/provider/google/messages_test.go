@@ -167,8 +167,7 @@ func TestMessagesTooLarge(t *testing.T) {
 	assert.Nil(t, fetched.Messages[0].References)
 }
 
-// One fetch that fails fails the call, as its status only; a rate limit
-// is retried first.
+// One fetch that fails fails the call; a rate limit is retried first.
 func TestMessagesFailure(t *testing.T) {
 	var calls atomic.Int32
 	client, p := stubGmail(t, func(w http.ResponseWriter, r *http.Request) {

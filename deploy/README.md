@@ -139,6 +139,43 @@ client and silently ends the oldest, so connecting the same Google
 account again and again elsewhere could end this server's connection to
 it.
 
+Google also limits how much amplop may ask of Gmail. To see whether a
+limit stopped amplop, search its log for Google's answer:
+
+```sh
+docker compose logs amplop | grep 'gmail api:'
+```
+
+- **Each Google account's requests** (`gmail api: 403
+  userRateLimitExceeded`, `403 rateLimitExceeded`, or a `429`). amplop
+  fetches mail below [Google's limit per
+  minute](https://developers.google.com/workspace/gmail/api/reference/quota)
+  and tries again when it meets a limit, so members usually only get
+  mail a little later. It passes by itself, though a `429` can last some
+  hours.
+- **The whole project, per day** (`gmail api: 403 dailyLimitExceeded`).
+  A project has a daily quota only if [its owner set
+  one](https://developers.google.com/workspace/gmail/api/guides/handle-errors).
+  Once it is used up, every member is affected until midnight Pacific
+  Time: new mail stops arriving, sending fails, archiving, starring or
+  moving a conversation fails, no account can be connected, and opening
+  a message or an attachment amplop has not stored yet, or changing a
+  label, says that the mail provider is not answering right now. Raise
+  the quota of your Google Cloud project under
+  [Quotas](https://console.cloud.google.com/apis/api/gmail.googleapis.com/quotas);
+  Google may ask for a billing account first.
+- **Each account's sending, per day.** Gmail limits [how much an account
+  sends in a day](https://support.google.com/mail/answer/22839). A
+  message past it fails, and the member reads that the account reached
+  Gmail's daily sending limit. The log says only `outgoing message` with
+  `status=failed`. You cannot raise this limit.
+
+Not every limit amplop meets is in the log. One that passes within
+seconds, while amplop tries again, may not be. A message past the
+sending limit logs only the line above. Opening a message or an
+attachment logs only `status=503`, without Google's answer, and
+changing a label may too.
+
 ## Roles
 
 amplop does two things: it answers requests (the website and its API),

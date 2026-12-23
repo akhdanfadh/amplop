@@ -124,37 +124,56 @@ func TestContentRefused(t *testing.T) {
 
 // Answers Gmail sends whole but that do not decode, have no value, or
 // refuse this one message are unreadable, for messages.get and
-// messages.attachments.get alike; none quotes Gmail's answer.
+// messages.attachments.get alike; none quotes the text of Gmail's
+// answer, and a refusal says only its status and reason.
 func TestContentUnreadable(t *testing.T) {
 	full := `{"id":"m1","payload":{"partId":"","mimeType":"multipart/mixed","parts":[` +
 		`{"partId":"0","mimeType":"application/pdf","filename":"a.pdf","body":{"attachmentId":"att-1","size":3}}]}}`
-	for name, answer := range map[string]func(http.ResponseWriter){
-		"not json": func(w http.ResponseWriter) { writeRaw(w, http.StatusOK, `{"secret": `) },
-		"wrong type": func(w http.ResponseWriter) {
+	for name, tc := range map[string]struct {
+		answer func(http.ResponseWriter)
+		// refusal is what the error says of Gmail's refusal, empty for an
+		// answer that is none.
+		refusal string
+	}{
+		"not json": {answer: func(w http.ResponseWriter) { writeRaw(w, http.StatusOK, `{"secret": `) }},
+		"wrong type": {answer: func(w http.ResponseWriter) {
 			writeRaw(w, http.StatusOK, `{"data":true,"payload":{"body":{"data":true}},"secret":1}`)
+		}},
+		"null":       {answer: func(w http.ResponseWriter) { writeRaw(w, http.StatusOK, `null`) }},
+		"no content": {answer: func(w http.ResponseWriter) { w.WriteHeader(http.StatusNoContent) }},
+		"bad request": {
+			answer:  func(w http.ResponseWriter) { refuse(w, http.StatusBadRequest, "invalidArgument") },
+			refusal: "gmail api: 400 invalidArgument",
 		},
-		"null":          func(w http.ResponseWriter) { writeRaw(w, http.StatusOK, `null`) },
-		"no content":    func(w http.ResponseWriter) { w.WriteHeader(http.StatusNoContent) },
-		"bad request":   func(w http.ResponseWriter) { refuse(w, http.StatusBadRequest, "invalidArgument") },
-		"unprocessable": func(w http.ResponseWriter) { refuse(w, http.StatusUnprocessableEntity, "secret") },
+		"unprocessable": {
+			answer:  func(w http.ResponseWriter) { gmailError(w, http.StatusUnprocessableEntity, "secret", "invalid") },
+			refusal: "gmail api: 422 invalid",
+		},
 	} {
-		t.Run(name, func(t *testing.T) {
-			client, _ := stubGmail(t, func(w http.ResponseWriter, _ *http.Request) { answer(w) })
-			_, err := client.Message(t.Context(), stubToken, testAccountID, "m1")
+		// requireUnreadable checks err, from either call.
+		requireUnreadable := func(t *testing.T, err error) {
+			t.Helper()
 			require.ErrorIs(t, err, messagecontent.ErrUnreadable)
 			assert.NotContains(t, err.Error(), "secret")
+			if tc.refusal != "" {
+				assert.EqualError(t, err, messagecontent.ErrUnreadable.Error()+": "+tc.refusal)
+			}
+		}
+		t.Run(name, func(t *testing.T) {
+			client, _ := stubGmail(t, func(w http.ResponseWriter, _ *http.Request) { tc.answer(w) })
+			_, err := client.Message(t.Context(), stubToken, testAccountID, "m1")
+			requireUnreadable(t, err)
 
 			// The attachment's own answer, after a good messages.get.
 			client, _ = stubGmail(t, func(w http.ResponseWriter, r *http.Request) {
 				if strings.Contains(r.URL.Path, "/attachments/") {
-					answer(w)
+					tc.answer(w)
 					return
 				}
 				writeRaw(w, http.StatusOK, full)
 			})
 			_, _, err = client.PartContent(t.Context(), stubToken, testAccountID, "m1", "0")
-			require.ErrorIs(t, err, messagecontent.ErrUnreadable)
-			assert.NotContains(t, err.Error(), "secret")
+			requireUnreadable(t, err)
 		})
 	}
 }

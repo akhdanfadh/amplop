@@ -111,6 +111,29 @@ func TestHoldAnswer(t *testing.T) {
 	assert.Equal(t, int64(2), messagesTotal(t, service), "the seeded message and the sent one")
 }
 
+// [HeldReply.Refuse] sends the client Gmail's error with the status and
+// reason it is given in place of the emulator's reply: the emulator sent
+// the message, and the client learns only the error.
+func TestHoldRefuse(t *testing.T) {
+	// Given a send whose reply is held.
+	e, service, send := startSending(t)
+	held := e.Hold(t, http.MethodPost, sendPath)
+	result := send()
+
+	// When the test refuses it with a status and a reason.
+	held.Refuse(t, http.StatusForbidden, "dailyLimitExceeded")
+
+	// Then the client decodes both, and the message was sent.
+	got := <-result
+	var answered *googleapi.Error
+	require.ErrorAs(t, got.err, &answered)
+	assert.Equal(t, http.StatusForbidden, answered.Code)
+	require.Len(t, answered.Errors, 1)
+	assert.Equal(t, "dailyLimitExceeded", answered.Errors[0].Reason)
+	assert.Equal(t, "application/json", answered.Header.Get("Content-Type"))
+	assert.Equal(t, int64(2), messagesTotal(t, service), "the seeded message and the sent one")
+}
+
 // A reply still held when the test ends is dropped.
 func TestHoldTestEnd(t *testing.T) {
 	e, _, send := startSending(t)

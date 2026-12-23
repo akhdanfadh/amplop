@@ -39,7 +39,7 @@ func TestProfileRefusedToken(t *testing.T) {
 	require.Error(t, err)
 }
 
-// A refusal from Gmail keeps its status and none of the body.
+// A refusal from Gmail keeps its status and none of the body's text.
 func TestProfileRefusalRedacted(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		http.Error(w, "secret page body", http.StatusForbidden)

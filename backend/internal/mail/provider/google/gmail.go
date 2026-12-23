@@ -122,15 +122,16 @@ func noGmail(err error) bool {
 // errGmailAnswer stands in for an answer from Gmail that could not be read.
 var errGmailAnswer = errors.New("gmail api: unreadable answer")
 
-// redactGmail returns err, from the Gmail API, without any of Gmail's
+// redactGmail returns err, from the Gmail API, without the text of Gmail's
 // answer, for the same reason as [redactToken]: an error answer as only its
-// HTTP status, a 401 wrapping [provider.ErrAccessTokenRefused], and an
-// answer that could not be decoded as [errGmailAnswer], since a decoding
-// error can quote it. A transport error keeps its operation and amplop's
-// own request URL, and its cause only when that cannot hold the answer: the
-// context ending, a timeout, or a network failure. The context's own error,
-// which callers compare, is returned as it is, and so is [retry]'s
-// [provider.ErrBusy], already redacted.
+// HTTP status and reason codes ([refusalText]), a 401 wrapping
+// [provider.ErrAccessTokenRefused], and an answer that could not be decoded
+// as [errGmailAnswer], since a decoding error can quote it. A transport
+// error keeps its operation and amplop's own request URL, and its cause
+// only when that cannot hold the answer: the context ending, a timeout, or
+// a network failure. The context's own error, which callers compare, is
+// returned as it is, and so is [retry]'s [provider.ErrBusy], already
+// redacted.
 //
 // NOTE: net/http also reports an answer it cannot parse, e.g. a malformed
 // Content-Length or Location, as a [*url.Error] whose cause quotes it.
@@ -142,9 +143,9 @@ func redactGmail(err error) error {
 		// Gmail no longer accepts the access token ("Resolve errors", 401
 		// errors); refusalTransport has already reported it.
 		if refused.Code == http.StatusUnauthorized {
-			return fmt.Errorf("%w: gmail api: %d", provider.ErrAccessTokenRefused, refused.Code)
+			return fmt.Errorf("%w: %s", provider.ErrAccessTokenRefused, refusalText(refused))
 		}
-		return fmt.Errorf("gmail api: %d", refused.Code)
+		return errors.New(refusalText(refused))
 	}
 	if failed, ok := errors.AsType[*url.Error](err); ok {
 		return &url.Error{Op: failed.Op, URL: failed.URL, Err: transportCause(failed.Err)}
@@ -152,6 +153,17 @@ func redactGmail(err error) error {
 	// NOTE: when the context has ended, Google's client returns the
 	// context's error in place of the transport's (gensupport's send).
 	return transportCause(err)
+}
+
+// refusalText returns what a log may hold of refused, an error answer from
+// the Gmail API: its HTTP status and each reason code in it, e.g.
+// "gmail api: 403 dailyLimitExceeded".
+func refusalText(refused *googleapi.Error) string {
+	text := fmt.Sprintf("gmail api: %d", refused.Code)
+	for _, item := range refused.Errors {
+		text += " " + item.Reason
+	}
+	return text
 }
 
 // transportCause returns cause, a transport failure or the context's

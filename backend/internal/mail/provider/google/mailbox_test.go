@@ -98,9 +98,9 @@ func TestNest(t *testing.T) {
 	}, mailboxes)
 }
 
-// A refusal keeps only its status, and one of the access token is named.
-// The answer is the one Gmail's "Resolve errors" guide shows under "401
-// errors".
+// A refusal keeps only its status and reason, and one of the access token
+// is named. The answer is the one Gmail's "Resolve errors" guide shows
+// under "401 errors".
 func TestMailboxesRefused(t *testing.T) {
 	client, _ := stubGmail(t, func(w http.ResponseWriter, _ *http.Request) {
 		gmailError(w, http.StatusUnauthorized, "Invalid Credentials", "authError")
@@ -111,5 +111,5 @@ func TestMailboxesRefused(t *testing.T) {
 	require.ErrorIs(t, err, provider.ErrAccessTokenRefused)
 	assert.Contains(t, err.Error(), "401")
 	assert.NotContains(t, err.Error(), "Invalid Credentials")
-	assert.NotContains(t, err.Error(), "authError")
+	assert.Contains(t, err.Error(), "authError")
 }

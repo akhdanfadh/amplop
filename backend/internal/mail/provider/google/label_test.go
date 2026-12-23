@@ -7,6 +7,7 @@ import (
 	"path"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -15,6 +16,7 @@ import (
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/label"
 	"amplop/internal/mail/mailsync"
+	"amplop/internal/mail/provider"
 	"amplop/internal/mail/provider/google/googleemulator"
 )
 
@@ -85,6 +87,30 @@ func TestCreateMailboxRefused(t *testing.T) {
 		})
 	}
 	assert.Len(t, labelNames(t, client, token), len(workLabels()), "nothing made")
+}
+
+// Creating a label once the Google project's daily quota is used up is the
+// provider being busy, after one create.
+func TestCreateMailboxBusy(t *testing.T) {
+	// Given a Gmail that lists no labels and refuses a create for the daily
+	// quota.
+	var creates atomic.Int32
+	client, p := stubGmail(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			creates.Add(1)
+			refuse(w, http.StatusForbidden, "dailyLimitExceeded")
+			return
+		}
+		writeJSON(w, map[string]any{"labels": []any{}})
+	})
+
+	// When a label is created.
+	_, err := client.CreateMailbox(t.Context(), stubToken, "", "Work")
+
+	// Then the provider is busy, and the create was sent once.
+	require.ErrorIs(t, err, provider.ErrBusy)
+	assert.Equal(t, int32(1), creates.Load())
+	assert.Empty(t, p.all())
 }
 
 // A name at Gmail's limits is made.

@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptrace"
-	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -29,19 +28,6 @@ const (
 	// historyMessageAdded is the history type of a message added to the
 	// mailbox.
 	historyMessageAdded = "messageAdded"
-)
-
-// The 403 reasons Gmail gives for limits that pass ("Resolve errors").
-// dailyLimitExceeded is the Google project's quota, which lasts until the
-// day ends.
-//
-// NOTE: neither Gmail's client nor googleapi exports these;
-// [googleapi.ErrorItem.Reason] is a plain string, and the values come from
-// Gmail's error guide.
-const (
-	reasonRateLimit     = "rateLimitExceeded"
-	reasonUserRateLimit = "userRateLimitExceeded"
-	reasonDailyLimit    = "dailyLimitExceeded"
 )
 
 // sendingLimitFragment is in the message of Gmail's 429 for the daily
@@ -144,17 +130,10 @@ func sendAnswer(refused *googleapi.Error) error {
 	case refused.Code == http.StatusUnauthorized:
 		// The token was refused; the next attempt takes a new one.
 		return outgoingmessage.ErrNotSent
-	case refused.Code == http.StatusForbidden && hasReason(refused, reasonRateLimit, reasonUserRateLimit, reasonDailyLimit):
+	case overLimit(refused):
 		return outgoingmessage.ErrNotSent
 	}
 	return outgoingmessage.ErrRefused
-}
-
-// hasReason reports whether refused gives one of reasons.
-func hasReason(refused *googleapi.Error, reasons ...string) bool {
-	return slices.ContainsFunc(refused.Errors, func(item googleapi.ErrorItem) bool {
-		return slices.Contains(reasons, item.Reason)
-	})
 }
 
 // FindSent returns the message Gmail added to Sent after historyID, in the

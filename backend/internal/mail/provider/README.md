@@ -31,10 +31,10 @@ They answer with the account's state, or, when the provider handed out another t
 A refusal that is not the answer is not asked about: the list of labels after a change that already failed, and the rest of a conversation change the provider made in part.
 Nor is the list of mailboxes a conversation action may need for its write, nor a thread's refusal once that action's budget is over ([An action's path](../conversation/README.md#an-actions-path)).
 
-A call that goes through `google`'s `retry`, i.e. the sync and content calls, a label's edit and delete, and a conversation's change, waits and tries again when Gmail rate-limits it, and ends in [`provider.ErrBusy`](provider.go) when the tries run out.
+A call that goes through `google`'s `retry`, i.e. the sync and content calls, a label's edit and delete, and a conversation's change, waits and tries again while Gmail is busy (a rate limit, a server error or a timeout), and ends in [`provider.ErrBusy`](provider.go) when the tries run out, or at once when waiting there cannot help, e.g. when the Google project's daily quota is used up.
 These return the provider's error at once: the call that creates a label (Gmail may have made it before failing; the label list read before it is retried), the send's calls (the send, the sending mailbox's address, and the check after an unanswered send), the connect flow's profile read, and the OAuth calls (the code exchange, a refresh, a revoke).
 
-An error from a connector carries the provider's status or error code, never a token or the body of the provider's answer, since errors are logged.
+An error from a connector carries the provider's status and its reason or error code (Gmail's `reason`, or OAuth's `error`), never a token or the body of the provider's answer, since errors are logged.
 
 The provider's own IDs are words the features share: the message and thread IDs that `mailsync` saves are what `conversation`, `label`, `messagecontent` and `outgoingmessage` give back to the provider.
 
