@@ -43,7 +43,7 @@ func (s *Service) Authenticate(ctx context.Context, email string, password sensi
 		return Credentials{}, err
 	}
 	if missing {
-		credentials.PasswordHash = passwordhash.From(dummyPasswordHash)
+		credentials.PasswordHash = s.unknownHash
 	}
 
 	match, err := credentials.PasswordHash.Verify(ctx, password)

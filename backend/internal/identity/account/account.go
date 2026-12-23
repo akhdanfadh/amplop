@@ -1,7 +1,10 @@
 // Package account owns local users and their credentials.
 package account
 
-import "amplop/internal/util/memberid"
+import (
+	"amplop/internal/identity/util/passwordhash"
+	"amplop/internal/util/memberid"
+)
 
 // Role is an account's assigned role, separate from its current access.
 type Role string
@@ -22,9 +25,11 @@ type User struct {
 // Service holds local account rules.
 type Service struct {
 	storage Storage
+	// unknownHash is what an unknown email's password is checked against.
+	unknownHash passwordhash.Hash
 }
 
 // New returns a [Service] that reads accounts through storage.
 func New(storage Storage) *Service {
-	return &Service{storage: storage}
+	return &Service{storage: storage, unknownHash: passwordhash.From(dummyPasswordHash)}
 }
