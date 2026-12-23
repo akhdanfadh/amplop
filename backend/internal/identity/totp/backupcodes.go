@@ -51,6 +51,11 @@ func newBackupCodes(ctx context.Context) (backupCodes, error) {
 			continue
 		}
 		seen[code] = struct{}{}
+		// A code holds about 50 random bits, below the 112 NIST asks of a
+		// secret stored under a fast hash, so each is hashed like a
+		// password, slowly and with its own salt: a digest to look codes up
+		// by would make guessing cheap.
+		// https://pages.nist.gov/800-63-4/sp800-63b.html#look-up-secret-verifiers
 		hash, err := passwordhash.New(ctx, sensitive.NewText(code))
 		if err != nil {
 			return backupCodes{}, err

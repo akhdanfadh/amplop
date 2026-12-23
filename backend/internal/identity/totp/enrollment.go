@@ -27,9 +27,10 @@ const (
 )
 
 // EnrollmentLifetime bounds an unfinished enrollment from its start, and a waiting
-// replacement set from the code check that made it. Product policy: long
-// enough to scan a code and save the backup codes, short enough that a
-// forgotten enrollment does not stay open.
+// replacement set from the code check that made it. An enrollment has one
+// clock: continuing it or checking its code does not restart it. Product
+// policy: long enough to scan a code and save the backup codes, short enough
+// that a forgotten enrollment does not stay open.
 const EnrollmentLifetime = 15 * time.Minute
 
 var (
@@ -52,7 +53,8 @@ var (
 )
 
 // CheckEnrollment returns [ErrEnrollmentExpired] for an unconfirmed factor whose enrollment
-// started [EnrollmentLifetime] or more before now, and nil otherwise.
+// started [EnrollmentLifetime] or more before now, and nil otherwise. An
+// expired enrollment stays saved, so the status can say it expired.
 func CheckEnrollment(factor Factor, now time.Time) error {
 	if factor.ConfirmedAt == nil && !now.Before(factor.StartedAt.Add(EnrollmentLifetime)) {
 		return ErrEnrollmentExpired
@@ -61,7 +63,8 @@ func CheckEnrollment(factor Factor, now time.Time) error {
 }
 
 // checkWaiting returns [ErrNotWaiting] unless waiting is present and not
-// expired at now.
+// expired at now: an expired set may still be saved, so every reader refuses
+// it.
 func checkWaiting(waiting *Waiting, now time.Time) error {
 	if waiting == nil || !now.Before(waiting.ExpiresAt) {
 		return ErrNotWaiting
@@ -99,7 +102,7 @@ type Status struct {
 // continues an unfinished one by returning its secret again. An expired
 // enrollment is replaced. It returns [ErrCodeChecked] once the enrollment's
 // code was checked, [ErrAlreadyOn] for a confirmed factor, and the password
-// check's errors.
+// check's errors. Starting again leaves the member's code attempts counted.
 func (s *Service) StartEnrollment(ctx context.Context, user account.User, password sensitive.Text, addr netip.Addr) (Started, error) {
 	// 1. Check the password before any secret is made or shown: a session
 	// cookie alone must not reveal or add an authenticator.
@@ -269,7 +272,9 @@ func (s *Service) ShowWaitingCodes(ctx context.Context, user account.User, passw
 }
 
 // CancelEnrollment discards an unfinished enrollment, with any codes
-// waiting. Repeating a completed cancellation is safe.
+// waiting. Repeating a completed cancellation is safe. It asks for no code and
+// needs no encryption key, because it cannot remove a confirmed authenticator:
+// that returns [ErrAlreadyOn].
 func (s *Service) CancelEnrollment(ctx context.Context, userID memberid.ID) error {
 	// Check the factor under the member's lock, so finishing the enrollment
 	// cannot race this deletion.

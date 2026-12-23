@@ -66,8 +66,8 @@ type Area struct {
 func New(pool *pgxpool.Pool, client *dbosutil.Client, keys *encryption.Keyring, publicURL *url.URL, setupToken sensitive.Text, sender *smtp.Sender, now func() time.Time, logger *slog.Logger) *Area {
 	db := newStore(pool, client)
 
-	// The code check is built first: sign-in's code step takes it, and
-	// two-factor's service takes sign-in's password check.
+	// These three are built in the one order they allow: totp/README.md says
+	// why.
 	verifier := totp.NewVerifier(db, keys, now, logger)
 	sessions := session.New(db, account.New(db), verifier, now, logger)
 	twoFactor := totp.New(db, sessions, verifier, keys, now)

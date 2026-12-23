@@ -43,6 +43,11 @@ type Finished struct {
 // when no live set waits for token, [ErrUnauthenticated] when current was
 // ended since it was checked, and [account.ErrUserNotFound] when its user
 // was deactivated.
+//
+// DESIGN: no limit counts wrong tokens, since a token is 256 random bits and
+// cannot be guessed. A lost answer loses nothing secret: either nothing was
+// saved and the same request works again, or two-factor is on and the person
+// already has the codes.
 func (s *Service) FinishEnrollment(ctx context.Context, current Authenticated, token sensitive.Text, device Device) (Finished, error) {
 	userID := current.Identity.User.ID
 	issued := newSession(device, maxLifetime, s.now)

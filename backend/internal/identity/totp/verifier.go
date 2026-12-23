@@ -23,7 +23,12 @@ var (
 	errClock  = errors.New("TOTP clock is before the Unix epoch")
 )
 
-// Product policy: OWASP recommends strict limits without prescribing these values.
+// The limits on a member's code attempts. Authenticator, backup and already
+// used codes share them, over sign-in, the enrollment's code check, the
+// replacement of backup codes and the turn-off. Product policy: OWASP
+// recommends strict limits without prescribing values.
+// https://cheatsheetseries.owasp.org/cheatsheets/Multifactor_Authentication_Cheat_Sheet.html#one-time-password-otp-handling-and-storage
+// https://cheatsheetseries.owasp.org/cheatsheets/Authentication_Cheat_Sheet.html#login-throttling
 var (
 	shortLimit = attemptlimit.Limit{Window: 15 * time.Minute, Max: 5}
 	longLimit  = attemptlimit.Limit{Window: 24 * time.Hour, Max: 20}
@@ -37,11 +42,8 @@ const releaseTimeout = 5 * time.Second
 
 // Verifier compares authenticator and backup codes with what a member has
 // saved, under the member's code limit: a code is compared only through
-// an [Attempt], which [Verifier.Reserve] makes.
-//
-// DESIGN: it is a type of its own because session's code step needs it,
-// and [Service] needs session's password check: the area builds the
-// verifier, then session, then the service.
+// an [Attempt], which [Verifier.Reserve] makes. The package's README.md says
+// why it is a type of its own.
 type Verifier struct {
 	storage Storage
 	keys    *encryption.Keyring
