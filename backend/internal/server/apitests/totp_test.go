@@ -18,13 +18,14 @@ import (
 
 // Two-factor's operations, under the API's address.
 const (
-	totpPath             = "/api/v0/totp"
-	enrollmentPath       = totpPath + "/enrollment"
-	enrollmentCodePath   = totpPath + "/enrollment/code"
-	enrollmentFinishPath = totpPath + "/enrollment/finish"
-	waitingCodesPath     = totpPath + "/backup-codes/waiting"
-	replacementPath      = totpPath + "/backup-codes"
-	disablePath          = totpPath + "/disable"
+	totpPath              = "/api/v0/totp"
+	enrollmentPath        = totpPath + "/enrollment"
+	enrollmentCodePath    = totpPath + "/enrollment/code"
+	enrollmentFinishPath  = totpPath + "/enrollment/finish"
+	waitingCodesPath      = totpPath + "/backup-codes/waiting"
+	replacementPath       = totpPath + "/backup-codes"
+	replacementFinishPath = totpPath + "/backup-codes/finish"
+	disablePath           = totpPath + "/disable"
 )
 
 // The refusals several of two-factor's operations answer, whole, so a body
@@ -130,6 +131,17 @@ func totpRequest(t *testing.T, api *servertest.Copy, path, field, value string) 
 func cancelRequest(t *testing.T, api *servertest.Copy) *http.Request {
 	t.Helper()
 	return jsonRequest(t, http.MethodDelete, api.URL.JoinPath(enrollmentPath).String(), "")
+}
+
+// signInWithCode signs the account with email in through api from a new
+// browser, with its password and then code, and returns the code step's
+// status. [passwordOf] must know the account.
+func signInWithCode(t *testing.T, api *servertest.Copy, email, code string) int {
+	t.Helper()
+	client := servertest.NewClient(t)
+	startCodeSignIn(t, api, client, email)
+	status, _ := sendRequest(t, client, codeRequest(t, api, code))
+	return status
 }
 
 // totpStatusBody returns the answer that says two-factor is in state, with
