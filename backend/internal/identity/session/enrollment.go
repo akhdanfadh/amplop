@@ -55,7 +55,8 @@ func (s *Service) FinishEnrollment(ctx context.Context, current Authenticated, t
 	err := s.storage.FinishTOTP(ctx, userID, current.Session.hash, func(state EnrollmentState) (EnrollmentChange, error) {
 		// 1. Refuse anything but a live enrollment whose codes wait for this
 		// token. The token proves this browser received the codes, which a
-		// stolen session cookie alone cannot.
+		// stolen session cookie alone cannot. It was shown only to the session
+		// that started the enrollment, so that needs no check here.
 		now := s.now()
 		if state.Factor == nil {
 			return EnrollmentChange{}, totp.ErrNotPending

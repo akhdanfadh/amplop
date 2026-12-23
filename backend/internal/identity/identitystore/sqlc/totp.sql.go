@@ -8,6 +8,8 @@ package sqlc
 import (
 	"context"
 	"time"
+
+	"uuid"
 )
 
 const consumeTOTPBackupCode = `-- name: ConsumeTOTPBackupCode :one
@@ -245,7 +247,7 @@ func (q *Queries) ReadTOTPWaitingBackupCodes(ctx context.Context, userID int64) 
 }
 
 const readUserTOTP = `-- name: ReadUserTOTP :one
-SELECT key_id, secret_ciphertext, confirmed_at, last_step, started_at
+SELECT key_id, secret_ciphertext, confirmed_at, last_step, started_at, session_id
 FROM user_totp WHERE user_id = $1
 `
 
@@ -255,6 +257,7 @@ type ReadUserTOTPRow struct {
 	ConfirmedAt      *time.Time
 	LastStep         int64
 	StartedAt        time.Time
+	SessionID        uuid.UUID
 }
 
 func (q *Queries) ReadUserTOTP(ctx context.Context, userID int64) (ReadUserTOTPRow, error) {
@@ -266,12 +269,13 @@ func (q *Queries) ReadUserTOTP(ctx context.Context, userID int64) (ReadUserTOTPR
 		&i.ConfirmedAt,
 		&i.LastStep,
 		&i.StartedAt,
+		&i.SessionID,
 	)
 	return i, err
 }
 
 const readUserTOTPStatus = `-- name: ReadUserTOTPStatus :one
-SELECT factor.confirmed_at, factor.started_at,
+SELECT factor.confirmed_at, factor.started_at, factor.session_id,
     (SELECT count(*) FROM totp_backup_codes AS codes WHERE codes.user_id = $1) AS backup_codes_left,
     waiting.expires_at AS waiting_expires_at
 FROM user_totp AS factor
@@ -282,6 +286,7 @@ WHERE factor.user_id = $1
 type ReadUserTOTPStatusRow struct {
 	ConfirmedAt      *time.Time
 	StartedAt        time.Time
+	SessionID        uuid.UUID
 	BackupCodesLeft  int64
 	WaitingExpiresAt *time.Time
 }
@@ -293,6 +298,7 @@ func (q *Queries) ReadUserTOTPStatus(ctx context.Context, userID int64) (ReadUse
 	err := row.Scan(
 		&i.ConfirmedAt,
 		&i.StartedAt,
+		&i.SessionID,
 		&i.BackupCodesLeft,
 		&i.WaitingExpiresAt,
 	)
@@ -332,14 +338,15 @@ func (q *Queries) UpsertTOTPWaitingBackupCodes(ctx context.Context, arg UpsertTO
 }
 
 const upsertUserTOTP = `-- name: UpsertUserTOTP :exec
-INSERT INTO user_totp (user_id, key_id, secret_ciphertext, confirmed_at, last_step, started_at)
-VALUES ($1, $2, $3, $4, $5, $6)
+INSERT INTO user_totp (user_id, key_id, secret_ciphertext, confirmed_at, last_step, started_at, session_id)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
 ON CONFLICT (user_id) DO UPDATE SET
     key_id = EXCLUDED.key_id,
     secret_ciphertext = EXCLUDED.secret_ciphertext,
     confirmed_at = EXCLUDED.confirmed_at,
     last_step = EXCLUDED.last_step,
-    started_at = EXCLUDED.started_at
+    started_at = EXCLUDED.started_at,
+    session_id = EXCLUDED.session_id
 `
 
 type UpsertUserTOTPParams struct {
@@ -349,6 +356,7 @@ type UpsertUserTOTPParams struct {
 	ConfirmedAt      *time.Time
 	LastStep         int64
 	StartedAt        time.Time
+	SessionID        uuid.UUID
 }
 
 func (q *Queries) UpsertUserTOTP(ctx context.Context, arg UpsertUserTOTPParams) error {
@@ -359,6 +367,7 @@ func (q *Queries) UpsertUserTOTP(ctx context.Context, arg UpsertUserTOTPParams) 
 		arg.ConfirmedAt,
 		arg.LastStep,
 		arg.StartedAt,
+		arg.SessionID,
 	)
 	return err
 }

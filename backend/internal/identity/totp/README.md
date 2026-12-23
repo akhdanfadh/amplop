@@ -48,3 +48,5 @@ sequenceDiagram
 ```
 
 The finish is `session`'s, because it replaces the browser's session and ends the others, and making a session's secret is private to that package.
+
+A setup's secret and backup codes are shown only to the session that started it, and a reload keeps that session.

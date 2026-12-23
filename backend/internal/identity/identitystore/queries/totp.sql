@@ -1,10 +1,10 @@
 -- name: ReadUserTOTP :one
-SELECT key_id, secret_ciphertext, confirmed_at, last_step, started_at
+SELECT key_id, secret_ciphertext, confirmed_at, last_step, started_at, session_id
 FROM user_totp WHERE user_id = @user_id;
 
 -- name: ReadUserTOTPStatus :one
 -- One statement keeps the factor and count consistent during concurrent writes.
-SELECT factor.confirmed_at, factor.started_at,
+SELECT factor.confirmed_at, factor.started_at, factor.session_id,
     (SELECT count(*) FROM totp_backup_codes AS codes WHERE codes.user_id = @user_id) AS backup_codes_left,
     waiting.expires_at AS waiting_expires_at
 FROM user_totp AS factor
@@ -12,14 +12,15 @@ LEFT JOIN totp_waiting_backup_codes AS waiting ON waiting.user_id = factor.user_
 WHERE factor.user_id = @user_id;
 
 -- name: UpsertUserTOTP :exec
-INSERT INTO user_totp (user_id, key_id, secret_ciphertext, confirmed_at, last_step, started_at)
-VALUES (@user_id, @key_id, @secret_ciphertext, @confirmed_at, @last_step, @started_at)
+INSERT INTO user_totp (user_id, key_id, secret_ciphertext, confirmed_at, last_step, started_at, session_id)
+VALUES (@user_id, @key_id, @secret_ciphertext, @confirmed_at, @last_step, @started_at, @session_id)
 ON CONFLICT (user_id) DO UPDATE SET
     key_id = EXCLUDED.key_id,
     secret_ciphertext = EXCLUDED.secret_ciphertext,
     confirmed_at = EXCLUDED.confirmed_at,
     last_step = EXCLUDED.last_step,
-    started_at = EXCLUDED.started_at;
+    started_at = EXCLUDED.started_at,
+    session_id = EXCLUDED.session_id;
 
 -- name: DeleteUserTOTP :exec
 DELETE FROM user_totp WHERE user_id = @user_id;

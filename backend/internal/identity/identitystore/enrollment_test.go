@@ -12,14 +12,16 @@ import (
 	"amplop/internal/util/memberid"
 )
 
-// Two finishes of one enrollment, from two sessions of its member: the
+// Two finishes of one enrollment, as two tabs of one session send them: the
 // second waits for the first, which replaced every session of the member
-// with its new one, so it changes nothing and one session is left.
+// with its new one, so it changes nothing and one session is left. Each has
+// a session of its own here: with one for both, the second would wait for
+// that session's row and find it gone, also without the member's lock.
 func TestFinishTOTPParallel(t *testing.T) {
 	// Given a member's enrollment, and a finish of it from one of their two
 	// sessions, held once it was accepted.
 	f := newMemberAccounts(t)
-	_, err := f.conn.Exec(t.Context(), "INSERT INTO user_totp (user_id, key_id, secret_ciphertext, started_at) VALUES ($1, '1', 'ciphertext', $2)", f.member, fixtureTime)
+	_, err := f.conn.Exec(t.Context(), "INSERT INTO user_totp (user_id, key_id, secret_ciphertext, started_at, session_id) VALUES ($1, '1', 'ciphertext', $2, gen_random_uuid())", f.member, fixtureTime)
 	require.NoError(t, err)
 	first, second, replacement := sessionOf("first"), sessionOf("second"), sessionOf("replacement")
 	insertSession(t, f.db.pool, memberid.From(f.member), first)
@@ -60,7 +62,7 @@ func TestFinishTOTPHoldsSession(t *testing.T) {
 	// Given a member's enrollment, and a finish of it held once it was
 	// accepted.
 	f := newMemberAccounts(t)
-	_, err := f.conn.Exec(t.Context(), "INSERT INTO user_totp (user_id, key_id, secret_ciphertext, started_at) VALUES ($1, '1', 'ciphertext', $2)", f.member, fixtureTime)
+	_, err := f.conn.Exec(t.Context(), "INSERT INTO user_totp (user_id, key_id, secret_ciphertext, started_at, session_id) VALUES ($1, '1', 'ciphertext', $2, gen_random_uuid())", f.member, fixtureTime)
 	require.NoError(t, err)
 	current, replacement := sessionOf("current"), sessionOf("replacement")
 	insertSession(t, f.db.pool, memberid.From(f.member), current)

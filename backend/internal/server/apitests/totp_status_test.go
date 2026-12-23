@@ -14,7 +14,9 @@ import (
 // The status says how far an account's own setup is, how many backup codes
 // are unused, and whether new ones wait to be saved. Every member's row has
 // another account beside it, the administrator, whose authenticator and
-// backup codes count for nothing in the answer.
+// backup codes count for nothing in the answer. A setup is under way only for
+// the session that started it, but every session is told that one ran out of
+// time.
 func TestTOTPStatus(t *testing.T) {
 	t.Parallel()
 	member := func(t *testing.T) (*servertest.Deployment, *servertest.Copy, *http.Client) {
@@ -23,6 +25,14 @@ func TestTOTPStatus(t *testing.T) {
 	}
 	check := func(t *testing.T, deployment *servertest.Deployment, api *servertest.Copy, client *http.Client) {
 		checkEnrollmentCode(t, deployment, api, client, startEnrollment(t, api, client, servertest.MemberPassword))
+	}
+	// elsewhere brings the account's two-factor to a state with given, from
+	// another browser of theirs.
+	elsewhere := func(given func(*testing.T, *servertest.Deployment, *servertest.Copy, *http.Client)) func(*testing.T, *servertest.Deployment, *servertest.Copy, *http.Client) {
+		return func(t *testing.T, deployment *servertest.Deployment, api *servertest.Copy, _ *http.Client) {
+			other, _ := signInAs(t, api, servertest.MemberEmail, "")
+			given(t, deployment, api, other)
+		}
 	}
 	replace := func(t *testing.T, deployment *servertest.Deployment, api *servertest.Copy, client *http.Client) {
 		secret, _ := enrollTOTP(t, deployment, api, client, servertest.MemberPassword)
@@ -51,6 +61,11 @@ func TestTOTPStatus(t *testing.T) {
 			check(t, deployment, api, client)
 			deployment.Clock.Advance(enrollmentLifetime)
 		}, totpStatusBody("expired", 0, false)},
+		{"code checked in another browser", member, elsewhere(check), totpStatusBody("off", 0, false)},
+		{"out of time in another browser", member, elsewhere(func(t *testing.T, deployment *servertest.Deployment, api *servertest.Copy, other *http.Client) {
+			startEnrollment(t, api, other, servertest.MemberPassword)
+			deployment.Clock.Advance(enrollmentLifetime)
+		}), totpStatusBody("expired", 0, false)},
 		{"on, one backup code used", member, func(t *testing.T, deployment *servertest.Deployment, api *servertest.Copy, client *http.Client) {
 			_, backupCodes := enrollTOTP(t, deployment, api, client, servertest.MemberPassword)
 			other := servertest.NewClient(t)

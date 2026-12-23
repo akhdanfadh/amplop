@@ -360,8 +360,8 @@ func TestTOTPWaitingCodesCleanup(t *testing.T) {
 				INSERT INTO users (email, password_hash, role, created_at)
 				SELECT replace($1::text, ' ', '-') || n || '@example.org', 'unused', 'member', $3::timestamptz FROM generate_series(1, $2) AS n RETURNING id),
 			factors AS (
-				INSERT INTO user_totp (user_id, key_id, secret_ciphertext, confirmed_at, started_at)
-				SELECT id, '1', 'ciphertext', $3, $3 FROM added RETURNING user_id),
+				INSERT INTO user_totp (user_id, key_id, secret_ciphertext, confirmed_at, started_at, session_id)
+				SELECT id, '1', 'ciphertext', $3, $3, gen_random_uuid() FROM added RETURNING user_id),
 			codes AS (INSERT INTO totp_backup_codes (user_id, code_hash) SELECT user_id, 'in use' FROM factors)
 			INSERT INTO totp_waiting_backup_codes (user_id, code_hashes, token_hash, expires_at)
 			SELECT user_id, ARRAY[$1::text], sha256('token'), $4 FROM factors`, c.name, c.n, now, c.expiresAt)

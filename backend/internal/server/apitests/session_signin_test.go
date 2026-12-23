@@ -1302,7 +1302,7 @@ func assertChallengeRefused(t *testing.T, got awayAnswer, status int, problem st
 func saveFactor(t *testing.T, deployment *servertest.Deployment, user int64, at time.Time) {
 	t.Helper()
 	_, err := deployment.DB.Exec(t.Context(),
-		"INSERT INTO user_totp (user_id, key_id, secret_ciphertext, confirmed_at, started_at) VALUES ($1, '1', 'ciphertext', $2, $2)", user, at)
+		"INSERT INTO user_totp (user_id, key_id, secret_ciphertext, confirmed_at, started_at, session_id) VALUES ($1, '1', 'ciphertext', $2, $2, gen_random_uuid())", user, at)
 	require.NoError(t, err)
 }
 

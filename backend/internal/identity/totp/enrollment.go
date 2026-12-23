@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"uuid"
 
 	"amplop/internal/identity/account"
 	"amplop/internal/util/memberid"
@@ -37,7 +38,7 @@ var (
 	// ErrAlreadyOn prevents replacing a confirmed authenticator through enrollment.
 	ErrAlreadyOn = errors.New("TOTP is already on")
 
-	// ErrNotPending means no unfinished enrollment exists.
+	// ErrNotPending means the session has no unfinished enrollment.
 	ErrNotPending = errors.New("TOTP enrollment is not pending")
 
 	// ErrEnrollmentExpired means the unfinished enrollment started [EnrollmentLifetime] or
@@ -48,7 +49,8 @@ var (
 	// backup codes wait to be saved.
 	ErrCodeChecked = errors.New("TOTP enrollment code already checked")
 
-	// ErrNotWaiting means no live backup-code set waits for this token.
+	// ErrNotWaiting means no live backup-code set waits for this session or
+	// token.
 	ErrNotWaiting = errors.New("no backup codes waiting")
 )
 
@@ -60,6 +62,25 @@ func CheckEnrollment(factor Factor, now time.Time) error {
 		return ErrEnrollmentExpired
 	}
 	return nil
+}
+
+// stateFor returns what factor, a member's saved one or nil, is to the
+// session with sessionID. Only the session that started an enrollment is
+// shown its secret and backup codes: to any other a live one reads off, and
+// a start from there makes an enrollment of its own. An expired one reads
+// expired to every session.
+func stateFor(factor *Factor, sessionID uuid.UUID, now time.Time) State {
+	switch {
+	case factor == nil:
+		return StateOff
+	case factor.ConfirmedAt != nil:
+		return StateOn
+	case CheckEnrollment(*factor, now) != nil:
+		return StateExpired
+	case factor.SessionID != sessionID:
+		return StateOff
+	}
+	return StatePending
 }
 
 // checkWaiting returns [ErrNotWaiting] unless waiting is present and not
@@ -98,12 +119,14 @@ type Status struct {
 	BackupCodesWaiting bool
 }
 
-// StartEnrollment checks user's password, then starts an enrollment, or
-// continues an unfinished one by returning its secret again. An expired
-// enrollment is replaced. It returns [ErrCodeChecked] once the enrollment's
-// code was checked, [ErrAlreadyOn] for a confirmed factor, and the password
-// check's errors. Starting again leaves the member's code attempts counted.
-func (s *Service) StartEnrollment(ctx context.Context, user account.User, password sensitive.Text, addr netip.Addr) (Started, error) {
+// StartEnrollment checks user's password, then starts an enrollment for the
+// session with sessionID, or continues the unfinished one that session
+// started by returning its secret again. An expired enrollment, or another
+// session's, is replaced, with the codes that waited for it. It returns
+// [ErrCodeChecked] once the enrollment's code was checked, [ErrAlreadyOn] for
+// a confirmed factor, and the password check's errors. Starting again leaves
+// the member's code attempts counted.
+func (s *Service) StartEnrollment(ctx context.Context, user account.User, sessionID uuid.UUID, password sensitive.Text, addr netip.Addr) (Started, error) {
 	// 1. Check the password before any secret is made or shown: a session
 	// cookie alone must not reveal or add an authenticator.
 	if err := s.passwords.VerifyPassword(ctx, user, password, addr); err != nil {
@@ -123,29 +146,27 @@ func (s *Service) StartEnrollment(ctx context.Context, user account.User, passwo
 	var started Started
 	err = s.storage.UpdateTOTP(ctx, user.ID, func(current Record) (Change, error) {
 		now := s.now().UTC()
-		if factor := current.Factor; factor != nil {
-			if factor.ConfirmedAt != nil {
-				return Change{}, ErrAlreadyOn
+		switch stateFor(current.Factor, sessionID, now) {
+		case StateOn:
+			return Change{}, ErrAlreadyOn
+		case StatePending:
+			if current.Waiting != nil {
+				return Change{}, ErrCodeChecked
 			}
-			if CheckEnrollment(*factor, now) == nil {
-				if current.Waiting != nil {
-					return Change{}, ErrCodeChecked
-				}
-				secret, err := s.keys.Open(factor.Secret, owner)
-				if err != nil {
-					return Change{}, err
-				}
-				existing, err := existingEnrollment(user.Email, secret)
-				if err != nil {
-					return Change{}, err
-				}
-				started = Started{Secret: existing.secret, URI: existing.uri}
-				return Change{}, nil
+			secret, err := s.keys.Open(current.Factor.Secret, owner)
+			if err != nil {
+				return Change{}, err
 			}
+			existing, err := existingEnrollment(user.Email, secret)
+			if err != nil {
+				return Change{}, err
+			}
+			started = Started{Secret: existing.secret, URI: existing.uri}
+			return Change{}, nil
 		}
 
 		started = Started{Secret: fresh.secret, URI: fresh.uri}
-		factor := Factor{Secret: sealed, LastStep: -1, StartedAt: now}
+		factor := Factor{Secret: sealed, LastStep: -1, StartedAt: now, SessionID: sessionID}
 		return Change{Factor: &factor, DeleteWaiting: true}, nil
 	})
 	if err != nil {
@@ -161,12 +182,13 @@ type Codes struct {
 	Token sensitive.Text
 }
 
-// VerifyEnrollmentCode verifies a code from the unfinished enrollment's
-// authenticator, then makes the backup codes that wait for the member to
-// save them. Two-factor stays off. It returns [ErrNotPending],
+// VerifyEnrollmentCode verifies a code from the authenticator of the
+// unfinished enrollment that the session with sessionID started, then makes
+// the backup codes that wait for the member to save them. Two-factor stays
+// off. It returns [ErrNotPending], also for another session's enrollment,
 // [ErrAlreadyOn], [ErrEnrollmentExpired], [ErrCodeChecked],
 // [ErrInvalidCode], or the attempt limit's error.
-func (s *Service) VerifyEnrollmentCode(ctx context.Context, userID memberid.ID, code sensitive.Text) (Codes, error) {
+func (s *Service) VerifyEnrollmentCode(ctx context.Context, userID memberid.ID, sessionID uuid.UUID, code sensitive.Text) (Codes, error) {
 	var set waitingSet
 	// 1. Reserve an attempt before any code is verified.
 	err := s.verifier.Reserve(ctx, userID, func(attempt *Attempt) error {
@@ -181,14 +203,16 @@ func (s *Service) VerifyEnrollmentCode(ctx context.Context, userID memberid.ID, 
 			// 3. Under the member's lock, refuse anything but a live
 			// enrollment whose code is unchecked.
 			factor := current.Factor
-			if factor == nil {
+			switch stateFor(factor, sessionID, s.now()) {
+			case StateOff:
+				// Also when another browser started again since: a code from
+				// this one's authenticator could only count as a wrong guess
+				// at the other's.
 				return Change{}, ErrNotPending
-			}
-			if factor.ConfirmedAt != nil {
+			case StateOn:
 				return Change{}, ErrAlreadyOn
-			}
-			if err := CheckEnrollment(*factor, s.now()); err != nil {
-				return Change{}, err
+			case StateExpired:
+				return Change{}, ErrEnrollmentExpired
 			}
 			if current.Waiting != nil {
 				return Change{}, ErrCodeChecked
@@ -215,19 +239,20 @@ func (s *Service) VerifyEnrollmentCode(ctx context.Context, userID memberid.ID, 
 	return set.codes(), nil
 }
 
-// ShowWaitingCodes checks user's password, then returns an unfinished
-// enrollment's waiting backup codes again with a fresh one-time token, which
-// replaces the earlier one. It returns [ErrAlreadyOn] once two-factor is on,
-// [ErrEnrollmentExpired] for an expired enrollment, [ErrNotWaiting] when no
-// live set waits, and the password check's errors.
+// ShowWaitingCodes checks user's password, then returns the waiting backup
+// codes of the unfinished enrollment that the session with sessionID started
+// again, with a fresh one-time token, which replaces the earlier one. It
+// returns [ErrAlreadyOn] once two-factor is on, [ErrEnrollmentExpired] for an
+// expired enrollment, [ErrNotWaiting] when no live set waits for this session,
+// and the password check's errors.
 //
-// DESIGN: only an enrollment's codes are shown again. While two-factor is
-// off the password is the account's only proof, so showing them behind it
-// gives no one more than the password already does. Once it is on, new codes
-// appear only in the answer to [Service.ReplaceBackupCodes], which proved the
-// authenticator: showing them behind the password alone would let someone
-// with a stolen session cookie and password take over the backup codes.
-func (s *Service) ShowWaitingCodes(ctx context.Context, user account.User, password sensitive.Text, addr netip.Addr) (Codes, error) {
+// DESIGN: only an enrollment's codes are shown again, and only to the session
+// that started it, which was shown its secret too. Once two-factor is on, new
+// codes appear only in the answer to [Service.ReplaceBackupCodes], which
+// proved the authenticator: showing them behind the password alone would let
+// someone with a stolen session cookie and password take over the backup
+// codes.
+func (s *Service) ShowWaitingCodes(ctx context.Context, user account.User, sessionID uuid.UUID, password sensitive.Text, addr netip.Addr) (Codes, error) {
 	// 1. Check the password before showing codes, as for the enrollment secret.
 	if err := s.passwords.VerifyPassword(ctx, user, password, addr); err != nil {
 		return Codes{}, err
@@ -239,14 +264,13 @@ func (s *Service) ShowWaitingCodes(ctx context.Context, user account.User, passw
 		// 2. Under the member's lock, refuse a confirmed factor, an expired
 		// enrollment, or a set that ended.
 		now := s.now()
-		if current.Factor == nil {
+		switch stateFor(current.Factor, sessionID, now) {
+		case StateOff:
 			return Change{}, ErrNotWaiting
-		}
-		if current.Factor.ConfirmedAt != nil {
+		case StateOn:
 			return Change{}, ErrAlreadyOn
-		}
-		if err := CheckEnrollment(*current.Factor, now); err != nil {
-			return Change{}, err
+		case StateExpired:
+			return Change{}, ErrEnrollmentExpired
 		}
 		waiting := current.Waiting
 		if err := checkWaiting(waiting, now); err != nil {
@@ -271,10 +295,10 @@ func (s *Service) ShowWaitingCodes(ctx context.Context, user account.User, passw
 	return Codes{Codes: codes, Token: token}, nil
 }
 
-// CancelEnrollment discards an unfinished enrollment, with any codes
-// waiting. Repeating a completed cancellation is safe. It asks for no code and
-// needs no encryption key, because it cannot remove a confirmed authenticator:
-// that returns [ErrAlreadyOn].
+// CancelEnrollment discards an unfinished enrollment, whichever session
+// started it, with any codes waiting. Repeating a completed cancellation is
+// safe. It asks for no code and needs no encryption key, because it cannot
+// remove a confirmed authenticator: that returns [ErrAlreadyOn].
 func (s *Service) CancelEnrollment(ctx context.Context, userID memberid.ID) error {
 	// Check the factor under the member's lock, so finishing the enrollment
 	// cannot race this deletion.
@@ -286,10 +310,11 @@ func (s *Service) CancelEnrollment(ctx context.Context, userID memberid.ID) erro
 	})
 }
 
-// Status reports off for a missing factor, pending or expired for an
-// unfinished enrollment, and on for a confirmed factor, with whether a live
-// backup-code set waits to be saved.
-func (s *Service) Status(ctx context.Context, userID memberid.ID) (Status, error) {
+// Status reports to the session with sessionID: off for a missing factor or
+// another session's live enrollment, which this one can only replace, pending
+// for its own, expired for any session's that ran out of time, and on for a
+// confirmed factor, with whether a live backup-code set waits to be saved.
+func (s *Service) Status(ctx context.Context, userID memberid.ID, sessionID uuid.UUID) (Status, error) {
 	record, err := s.storage.ReadTOTPStatus(ctx, userID)
 	if err != nil {
 		return Status{}, err
@@ -300,13 +325,15 @@ func (s *Service) Status(ctx context.Context, userID memberid.ID) (Status, error
 
 	now := s.now()
 	waiting := record.WaitingExpiresAt != nil && now.Before(*record.WaitingExpiresAt)
-	if record.ConfirmedAt == nil {
-		if CheckEnrollment(Factor{StartedAt: record.StartedAt}, now) != nil {
-			return Status{State: StateExpired}, nil
-		}
-		return Status{State: StatePending, BackupCodesWaiting: waiting}, nil
+	factor := Factor{ConfirmedAt: record.ConfirmedAt, StartedAt: record.StartedAt, SessionID: record.SessionID}
+	switch state := stateFor(&factor, sessionID, now); state {
+	case StateOn:
+		return Status{State: state, BackupCodesLeft: record.BackupCodesLeft, BackupCodesWaiting: waiting}, nil
+	case StatePending:
+		return Status{State: state, BackupCodesWaiting: waiting}, nil
+	default:
+		return Status{State: state}, nil
 	}
-	return Status{State: StateOn, BackupCodesLeft: record.BackupCodesLeft, BackupCodesWaiting: waiting}, nil
 }
 
 // secretOwner binds an encrypted authenticator secret to its member.

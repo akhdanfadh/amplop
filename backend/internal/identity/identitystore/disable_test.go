@@ -18,7 +18,7 @@ import (
 func TestDisableTOTPPromotion(t *testing.T) {
 	// Given a member with two-factor on, whom a side transaction promotes.
 	f := newMemberAccounts(t)
-	_, err := f.conn.Exec(t.Context(), "INSERT INTO user_totp (user_id, key_id, secret_ciphertext, confirmed_at, started_at) VALUES ($1, '1', 'ciphertext', $2, $2)", f.member, fixtureTime)
+	_, err := f.conn.Exec(t.Context(), "INSERT INTO user_totp (user_id, key_id, secret_ciphertext, confirmed_at, started_at, session_id) VALUES ($1, '1', 'ciphertext', $2, $2, gen_random_uuid())", f.member, fixtureTime)
 	require.NoError(t, err)
 	promotion, err := f.conn.Begin(t.Context())
 	require.NoError(t, err)

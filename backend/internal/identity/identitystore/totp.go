@@ -27,7 +27,7 @@ func (db *DB) ReadTOTPStatus(ctx context.Context, userID memberid.ID) (*totp.Sta
 	}
 
 	return &totp.StatusRecord{
-		ConfirmedAt: row.ConfirmedAt, StartedAt: row.StartedAt,
+		ConfirmedAt: row.ConfirmedAt, StartedAt: row.StartedAt, SessionID: row.SessionID,
 		BackupCodesLeft: int(row.BackupCodesLeft), WaitingExpiresAt: row.WaitingExpiresAt,
 	}, nil
 }
@@ -43,7 +43,7 @@ func readTOTP(ctx context.Context, queries *sqlc.Queries, userID memberid.ID) (*
 	}
 	return &totp.Factor{
 		Secret: encryption.SealedFrom(row.KeyID, row.SecretCiphertext), ConfirmedAt: row.ConfirmedAt,
-		LastStep: row.LastStep, StartedAt: row.StartedAt,
+		LastStep: row.LastStep, StartedAt: row.StartedAt, SessionID: row.SessionID,
 	}, nil
 }
 
@@ -73,6 +73,7 @@ func saveTOTP(ctx context.Context, queries *sqlc.Queries, userID memberid.ID, fa
 	return queries.UpsertUserTOTP(ctx, sqlc.UpsertUserTOTPParams{
 		UserID: userID.Int64(), KeyID: factor.Secret.KeyID(), SecretCiphertext: factor.Secret.Reveal(),
 		ConfirmedAt: factor.ConfirmedAt, LastStep: factor.LastStep, StartedAt: factor.StartedAt,
+		SessionID: factor.SessionID,
 	})
 }
 

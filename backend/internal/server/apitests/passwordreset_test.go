@@ -498,15 +498,16 @@ func TestPasswordResetCompletion(t *testing.T) {
 			status, body := sendRequest(t, deployment.Client, resetCompletion(t, api, link, servertest.MemberEmail, chosenPassword))
 			deployment.WaitForJobs(t)
 
-			// Then no codes wait, and the next setup is a new one.
+			// Then no codes wait, the status is c's, also once the setup's own
+			// time has passed, and the next setup is a new one.
 			require.Equal(t, http.StatusOK, status, "body: %s", body)
 			assert.Zero(t, rowsOf(t, deployment, "totp_waiting_backup_codes", memberID(t, deployment, servertest.MemberEmail)))
 			status, body = sendRequest(t, member, signInRequest(t, api, servertest.MemberEmail, chosenPassword))
 			require.Equal(t, http.StatusCreated, status, "body: %s", body)
-			status, body = sendJSON(t, member, http.MethodGet, api.URL.JoinPath("/api/v0/totp").String(), "")
-			require.Equal(t, http.StatusOK, status, "body: %s", body)
-			assert.JSONEq(t, `{"data":{"status":"`+c.status+`","backupCodesLeft":0,"backupCodesWaiting":false}}`, string(body))
-			status, body = sendJSON(t, member, http.MethodPost, api.URL.JoinPath("/api/v0/totp/backup-codes/waiting").String(), `{"password":"`+chosenPassword+`"}`)
+			assertTOTPStatus(t, api, member, totpStatusBody(c.status, 0, false))
+			deployment.Clock.Advance(enrollmentLifetime)
+			assertTOTPStatus(t, api, member, totpStatusBody(c.status, 0, false))
+			status, body = sendJSON(t, member, http.MethodPost, api.URL.JoinPath(waitingCodesPath).String(), `{"password":"`+chosenPassword+`"}`)
 			assert.Equal(t, http.StatusConflict, status, "body: %s", body)
 			assert.NotEqual(t, earlier, startEnrollment(t, api, member, chosenPassword))
 		})

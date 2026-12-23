@@ -56,7 +56,7 @@ func TestCancelTOTPWaitsForMember(t *testing.T) {
 	// Given a member's enrollment, and a side transaction that holds their
 	// row.
 	f := newMemberAccounts(t)
-	_, err := f.conn.Exec(t.Context(), "INSERT INTO user_totp (user_id, key_id, secret_ciphertext, started_at) VALUES ($1, '1', 'ciphertext', $2)", f.member, fixtureTime)
+	_, err := f.conn.Exec(t.Context(), "INSERT INTO user_totp (user_id, key_id, secret_ciphertext, started_at, session_id) VALUES ($1, '1', 'ciphertext', $2, gen_random_uuid())", f.member, fixtureTime)
 	require.NoError(t, err)
 	holder, err := f.conn.Begin(t.Context())
 	require.NoError(t, err)
@@ -100,7 +100,7 @@ func TestExpiredTOTPWaitingCodes(t *testing.T) {
 		_, err := f.conn.Exec(t.Context(), `WITH added AS (
 				INSERT INTO users (email, password_hash, role, created_at) VALUES ($1 || '@example.com', 'unused', 'member', $2) RETURNING id),
 			factor AS (
-				INSERT INTO user_totp (user_id, key_id, secret_ciphertext, started_at) SELECT id, '1', 'ciphertext', $2 FROM added RETURNING user_id)
+				INSERT INTO user_totp (user_id, key_id, secret_ciphertext, started_at, session_id) SELECT id, '1', 'ciphertext', $2, gen_random_uuid() FROM added RETURNING user_id)
 			INSERT INTO totp_waiting_backup_codes (user_id, code_hashes, token_hash, expires_at)
 			SELECT user_id, ARRAY['a hash'], sha256($1::text::bytea), $2 FROM factor`, name, endedAt)
 		require.NoError(t, err)

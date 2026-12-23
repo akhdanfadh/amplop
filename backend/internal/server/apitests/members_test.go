@@ -74,7 +74,7 @@ func TestMembersList(t *testing.T) {
 	// And the template's member, who started to set up an authenticator.
 	member := memberID(t, deployment, servertest.MemberEmail)
 	_, err = deployment.DB.Exec(t.Context(),
-		"INSERT INTO user_totp (user_id, key_id, secret_ciphertext, confirmed_at, started_at) VALUES ($1, '1', 'ciphertext', NULL, $2)", member, template)
+		"INSERT INTO user_totp (user_id, key_id, secret_ciphertext, confirmed_at, started_at, session_id) VALUES ($1, '1', 'ciphertext', NULL, $2, gen_random_uuid())", member, template)
 	require.NoError(t, err)
 
 	// TestWithUsers holds the role and whether the email is verified.
@@ -226,7 +226,7 @@ func TestMembersReactivate(t *testing.T) {
 	_, err := deployment.DB.Exec(t.Context(), "UPDATE users SET email_verified_at = NULL WHERE id = $1", id)
 	require.NoError(t, err)
 	_, err = deployment.DB.Exec(t.Context(),
-		"INSERT INTO user_totp (user_id, key_id, secret_ciphertext, confirmed_at, started_at) VALUES ($1, '1', 'ciphertext', NULL, $2)", id, deployment.Clock.Now())
+		"INSERT INTO user_totp (user_id, key_id, secret_ciphertext, confirmed_at, started_at, session_id) VALUES ($1, '1', 'ciphertext', NULL, $2, gen_random_uuid())", id, deployment.Clock.Now())
 	require.NoError(t, err)
 	listed := listedMemberOf(t, api, admin, id)
 
@@ -404,7 +404,7 @@ func TestMembersChangeWaits(t *testing.T) {
 			sendInto(&got, deployment.Admin(t), changeRequest(t, api, id, "deactivate")),
 			"the deactivation did not wait for the member's row")
 		_, err := holder.Exec(t.Context(),
-			"INSERT INTO user_totp (user_id, key_id, secret_ciphertext, confirmed_at, started_at) VALUES ($1, '1', 'ciphertext', $2, $2)", id, deployment.Clock.Now())
+			"INSERT INTO user_totp (user_id, key_id, secret_ciphertext, confirmed_at, started_at, session_id) VALUES ($1, '1', 'ciphertext', $2, $2, gen_random_uuid())", id, deployment.Clock.Now())
 		require.NoError(t, err)
 		require.NoError(t, holder.Commit(t.Context()))
 		require.NoError(t, postgrestest.Receive(t, changed, "the deactivation did not end"))
@@ -511,7 +511,7 @@ func saveSignInRows(t *testing.T, deployment *servertest.Deployment) {
 		sql  string
 		args []any
 	}{
-		{"INSERT INTO user_totp (user_id, key_id, secret_ciphertext, confirmed_at, started_at) VALUES ($1, '1', 'ciphertext', $2, $2)", []any{member, now}},
+		{"INSERT INTO user_totp (user_id, key_id, secret_ciphertext, confirmed_at, started_at, session_id) VALUES ($1, '1', 'ciphertext', $2, $2, gen_random_uuid())", []any{member, now}},
 		{"INSERT INTO totp_backup_codes (user_id, code_hash) VALUES ($1, 'backup code hash')", []any{member}},
 		{`INSERT INTO totp_waiting_backup_codes (user_id, code_hashes, token_hash, expires_at)
 			VALUES ($1, '{waiting code hash}', sha256('token'), $2::timestamptz + interval '15 minutes')`, []any{member, now}},

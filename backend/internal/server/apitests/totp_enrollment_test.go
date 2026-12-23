@@ -301,9 +301,9 @@ func TestTOTPEnrollmentStartPassword(t *testing.T) {
 }
 
 // A start shows an authenticator's secret and saves it sealed. Within the
-// enrollment's lifetime, starting again shows the same one, so a reload
-// loses nothing; after it, the old secret and the codes that waited for it
-// are gone for good.
+// enrollment's lifetime, starting again in the same session shows the same
+// one, so a reload loses nothing. After it, or in another session, the old
+// secret and the codes that waited for it are gone for good.
 func TestTOTPEnrollmentStart(t *testing.T) {
 	t.Parallel()
 	type started struct{ Secret, URI string }
@@ -383,6 +383,31 @@ func TestTOTPEnrollmentStart(t *testing.T) {
 		assert.Zero(t, rowsOf(t, deployment, "totp_waiting_backup_codes", member))
 		assertTOTPStatus(t, api, client, totpStatusBody("pending", 0, false))
 		checkEnrollmentCode(t, deployment, api, client, second.Secret)
+	})
+
+	t.Run("in another browser", func(t *testing.T) {
+		t.Parallel()
+		// Given a member whose backup codes wait to be saved in one browser,
+		// and who is signed in to a second.
+		deployment := servertest.NewDeployment(t, servertest.Options{})
+		api := deployment.StartCopy(t, servertest.CopyOptions{RequestTimeout: enrollmentTime})
+		client, member := deployment.Member(t), memberID(t, deployment, servertest.MemberEmail)
+		other, _ := signInAs(t, api, servertest.MemberEmail, "")
+		first := start(t, api, client)
+		checkEnrollmentCode(t, deployment, api, client, first.Secret)
+		deployment.Clock.Advance(time.Minute)
+
+		// When they start in the second.
+		second := start(t, api, other)
+
+		// Then it is an enrollment of its own, with all of its time and no
+		// codes waiting, and the second browser goes on with it.
+		assert.NotEqual(t, first.Secret, second.Secret)
+		assert.Zero(t, rowsOf(t, deployment, "totp_waiting_backup_codes", member))
+		var startedAt time.Time
+		require.NoError(t, deployment.DB.QueryRow(t.Context(), "SELECT started_at FROM user_totp WHERE user_id = $1", member).Scan(&startedAt))
+		assert.Equal(t, deployment.Clock.Now(), startedAt.UTC())
+		checkEnrollmentCode(t, deployment, api, other, second.Secret)
 	})
 }
 
@@ -528,6 +553,12 @@ func TestTOTPEnrollmentCodeRefused(t *testing.T) {
 			startEnrollment(t, api, client, servertest.MemberPassword)
 			return "1234567"
 		}, longCodeProblem, 0},
+		// Every code of the first browser's authenticator is wrong for the
+		// second's, and none may count as a guess.
+		{"started again in another browser", right(func(t *testing.T, _ *servertest.Deployment, api *servertest.Copy, _ *http.Client, _ string) {
+			other, _ := signInAs(t, api, servertest.MemberEmail, "")
+			startEnrollment(t, api, other, servertest.MemberPassword)
+		}), notPendingProblem, 0},
 		{"a secret that cannot be read", right(func(t *testing.T, deployment *servertest.Deployment, _ *servertest.Copy, _ *http.Client, _ string) {
 			_, err := deployment.DB.Exec(t.Context(), damageSecrets)
 			require.NoError(t, err)
@@ -578,8 +609,9 @@ func TestTOTPEnrollmentShowWaiting(t *testing.T) {
 	assert.Equal(t, http.StatusOK, status, "body: %s", body)
 }
 
-// No backup codes are shown to someone who does not know the password, nor
-// once none wait, and the token in use stays good.
+// No backup codes are shown to someone who does not know the password, to
+// another session than the one that started the enrollment, nor once none
+// wait, and the token in use stays good.
 func TestTOTPEnrollmentShowWaitingRefused(t *testing.T) {
 	t.Parallel()
 	check := func(t *testing.T, deployment *servertest.Deployment, api *servertest.Copy, client *http.Client) {
@@ -597,6 +629,10 @@ func TestTOTPEnrollmentShowWaitingRefused(t *testing.T) {
 		{"nothing started", func(*testing.T, *servertest.Deployment, *servertest.Copy, *http.Client) {}, servertest.MemberPassword, notWaitingProblem, 0},
 		{"a code not checked yet", func(t *testing.T, _ *servertest.Deployment, api *servertest.Copy, client *http.Client) {
 			startEnrollment(t, api, client, servertest.MemberPassword)
+		}, servertest.MemberPassword, notWaitingProblem, 0},
+		{"waiting in another browser", func(t *testing.T, deployment *servertest.Deployment, api *servertest.Copy, _ *http.Client) {
+			other, _ := signInAs(t, api, servertest.MemberEmail, "")
+			check(t, deployment, api, other)
 		}, servertest.MemberPassword, notWaitingProblem, 0},
 		{"too late", func(t *testing.T, deployment *servertest.Deployment, api *servertest.Copy, client *http.Client) {
 			check(t, deployment, api, client)
@@ -625,9 +661,9 @@ func TestTOTPEnrollmentShowWaitingRefused(t *testing.T) {
 	}
 }
 
-// Canceling removes an unfinished enrollment and the codes that wait for
-// it, and leaves the sessions and the count of wrong codes. It turns no
-// one's two-factor off.
+// Canceling removes an unfinished enrollment, whichever session started it,
+// and the codes that wait for it, and leaves the sessions and the count of
+// wrong codes. It turns no one's two-factor off.
 func TestTOTPEnrollmentCancel(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
@@ -664,6 +700,22 @@ func TestTOTPEnrollmentCancel(t *testing.T) {
 			assert.JSONEq(t, totpStatusBody("off", 0, false), string(body))
 		})
 	}
+
+	t.Run("started in another browser", func(t *testing.T) {
+		t.Parallel()
+		// Given a member who started an enrollment in one browser, and is
+		// signed in to a second.
+		m := newMember(t)
+		other, _ := signInAs(t, m.api, servertest.MemberEmail, "")
+		startEnrollment(t, m.api, m.client, servertest.MemberPassword)
+
+		// When they cancel in the second.
+		status, body := sendRequest(t, other, cancelRequest(t, m.api))
+
+		// Then nothing of it is left.
+		require.Equal(t, http.StatusOK, status, "body: %s", body)
+		assert.Zero(t, rowsOf(t, m.deployment, "user_totp", m.id))
+	})
 
 	t.Run("commit refused", func(t *testing.T) {
 		t.Parallel()

@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"time"
+	"uuid"
 
 	"amplop/internal/identity/account"
 	"amplop/internal/identity/util/passwordhash"
@@ -51,13 +52,14 @@ type Storage interface {
 	DeleteExpiredTOTPWaitingCodes(ctx context.Context, expiredBy time.Time, limit int) (int, error)
 }
 
-// Factor is the encrypted factor, the last accepted step, and when its enrollment
-// started, saved by storage.
+// Factor is the encrypted factor, the last accepted step, and when and by
+// which session its enrollment started, saved by storage.
 type Factor struct {
 	Secret      encryption.Sealed // the authenticator's secret
 	ConfirmedAt *time.Time
 	LastStep    int64
 	StartedAt   time.Time
+	SessionID   uuid.UUID // the session that started the enrollment
 }
 
 // Waiting is a backup-code set that waits for the member to say they saved
@@ -99,6 +101,7 @@ type Change struct {
 type StatusRecord struct {
 	ConfirmedAt      *time.Time
 	StartedAt        time.Time
+	SessionID        uuid.UUID
 	BackupCodesLeft  int
 	WaitingExpiresAt *time.Time
 }
