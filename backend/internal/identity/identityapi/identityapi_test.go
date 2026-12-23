@@ -15,6 +15,7 @@ import (
 
 	"amplop/internal/infra/httpapi"
 	"amplop/internal/util/access"
+	"amplop/internal/util/microtime"
 )
 
 // discard silences request logs in tests that do not inspect them.
@@ -23,16 +24,12 @@ var discard = slog.New(slog.DiscardHandler)
 // sessionCookieName is the kit's session cookie's name.
 var sessionCookieName = httpapi.ClearedSessionCookie().Name
 
-// newAPI returns the kit with identity's operations, which ask services.
-func newAPI(logger *slog.Logger, services Services) *httpapi.API {
-	api := httpapi.New(logger, services.Checker(), httpapi.Options{Now: services.Now})
-	Register(api, services)
-	return api
-}
-
-// document ends api's registration and returns its OpenAPI document.
-func document(t *testing.T, api *httpapi.API) *huma.OpenAPI {
+// document returns the OpenAPI document of identity's operations.
+// Registering calls no service, so it passes none.
+func document(t *testing.T) *huma.OpenAPI {
 	t.Helper()
+	api := httpapi.New(discard, nil, httpapi.Options{})
+	Register(api, nil, nil, nil, nil, nil, nil, nil, nil, microtime.Now)
 	_, err := api.OpenAPI()
 	require.NoError(t, err)
 	return api.Public().OpenAPI()
@@ -115,7 +112,7 @@ func decodeJSON(t *testing.T, data []byte) map[string]any {
 
 // The rule picks exactly the writes anyone can send without a session.
 func TestRateLimitedOperations(t *testing.T) {
-	doc := document(t, newAPI(discard, Services{}))
+	doc := document(t)
 
 	var limited []string
 	for _, op := range operations(doc) {
@@ -144,7 +141,7 @@ func TestRateLimitedOperations(t *testing.T) {
 // The API overview's input example is valid JSON in a fence the docs
 // renderer keeps indented.
 func TestInputExample(t *testing.T) {
-	description := document(t, newAPI(discard, Services{})).Info.Description
+	description := document(t).Info.Description
 	fence := regexp.MustCompile("(?s)(?:`{3,}|~{3,})json\\n(.*?)\\n(?:`{3,}|~{3,})")
 	match := fence.FindStringSubmatch(description)
 

@@ -1718,11 +1718,9 @@ where a rule deserves a pure-function test of its own.
    `internal/util/emailaddress`, which holds what counts as an email
    address.
 
-`TestNewBuildsEveryFeature` in `internal/identity` sits outside them: it
-checks that `identity.New` sets every service, since a field missing from
-a struct literal compiles and `identityjobs` reads a nil service as a job
-to leave out. Mail has none: its `Register`s take each service they use as
-an argument ([`mail`'s README](internal/mail/README.md)).
+`TestAuthenticateUnknownEmailHashes` in `internal/identity/account` sits
+outside them, because the check of an unknown email's password shows in no
+answer, row or log line, only in the time the answer takes.
 
 In the Go tests, a stand-in plays only what is outside the build under
 test, e.g. Gmail (the [Google emulator](#google-emulator)), a mail server
@@ -2028,11 +2026,9 @@ every feature of the area, for `server` to mount.
 - `identityjobs` and `mailjobs` are each area's technology package for
   [Background work](#background-work): `Register` registers the area's
   workflows, queues and cleanups on the job kit's worker. Their steps
-  call features' plain methods. `mailjobs.Register` takes the `*Service`
-  of each feature its jobs call as an argument, and the content store as
-  an interface it declares. `identityjobs.Register` takes a `Services`,
-  which `identity.New` fills, each field with a feature's `*Service`, e.g.
-  `*recovery.Service`.
+  call features' plain methods. `Register` takes the `*Service` of each
+  feature its jobs call as an argument, e.g. `*recovery.Service`, and a
+  connector as an interface it declares, e.g. mail's content store.
   Each `Client` saves workflows inside a storage transaction, from
   `recover-admin`, a request, or a worker's own steps:
   `identityjobs.Client` implements `identitystore.Jobs`, and
@@ -2044,13 +2040,11 @@ every feature of the area, for `server` to mount.
   prompts, confirmation and summary, on a `Console` of standard types.
 - `identity` and `mail` (`internal/identity`, `internal/mail`), each
   area's own package, build the area: `New` builds every feature's
-  `Service` once, whatever the role, and keeps them unexported:
-  `mail.New` in the two functions that call `mailapi.Register` and
-  `mailjobs.Register` with each service they use as an argument,
-  `identity.New` in `identityapi.Services` and `identityjobs.Services`.
-  It takes the database pool, the job client, the connectors and the few
-  settings the area reads, and does no I/O, so `amplop export-openapi`
-  builds the area with no database behind it.
+  `Service` once, whatever the role, and keeps them unexported, in the
+  two functions that call the area's two `Register`s with each service
+  they use as an argument. It takes the database pool, the job client, the
+  connectors and the few settings the area reads, and does no I/O, so
+  `amplop export-openapi` builds the area with no database behind it.
   [`mail`'s README](internal/mail/README.md) says how the mail area is
   built and why.
   `MountAPI` mounts the area's operations on the API, through the
@@ -2128,13 +2122,11 @@ To add a feature, e.g. `account`:
 4. `internal/identity/identityapi/account.go`: follow
    [HTTP feature files](#http-feature-files). The handlers hold the
    feature's `*account.Service`, which a `registerAccount` entry point
-   takes. Add an `Account` field of that type to the package's `Services`
-   (in mail, an argument of `mailapi.Register`) and call
-   `registerAccount` in its `Register`, which also adds a new tag with
-   `api.AddTag`.
-5. `internal/identity/identity.go`: set `Account` in `New`'s
-   `identityapi.Services` (in mail, pass the service where `mail.New`
-   calls `mailapi.Register`).
+   takes. Add an argument of that type to the package's `Register`, in
+   the place the root `AGENTS.md` gives it, and call `registerAccount`
+   there, which also adds a new tag with `api.AddTag`.
+5. `internal/identity/identity.go`: build the service in `New` and pass
+   it where `New` calls `identityapi.Register`.
    Test the operations through real requests on PostgreSQL, in a
    [server test](#server-tests) in `internal/server/apitests/account_test.go`.
 6. Regenerate `api/generated/openapi.json`.
@@ -2165,11 +2157,9 @@ resumes at the first step without one. The rules every job follows:
   ([#175](https://github.com/akhdanfadh/amplop/issues/175)).
 - Steps call plain feature methods. The area's jobs package is handed the
   feature's `*Service`, or a small interface it declares for what it
-  calls, by the area's own package: `mailjobs.Register` as an argument,
-  which `mail.New` passes, and `identityjobs.Register` in a field of its
-  `Services`, which `identity.New` fills.
-  Its `Register` registers the area's workflows and schedules, as
-  `mailapi.Register` registers the area's operations.
+  calls, as an argument of its `Register`, which the area's own package
+  passes in `New`. Its `Register` registers the area's workflows and
+  schedules, as `mailapi.Register` registers the area's operations.
 - Bulk work runs in bounded batches, one step each, so a run makes durable
   progress and no statement runs long.
 - Names DBOS records outlive the code: give the workflow a fixed name with
@@ -2204,14 +2194,13 @@ rows of a new table, as password reset's links and attempts were added:
    expired rows with `FOR UPDATE SKIP LOCKED`, and its `DB` method,
    tested against PostgreSQL with a row another transaction holds, which
    it skips without waiting, as `DeleteExpiredEmailVerificationLinks` is.
-3. The area's jobs package: a field in `Services` for the feature's
-   `*Service` (in mail, an argument of `Register`), and one `AddCleanup`
-   call in the feature's file, called from `Register`, as
-   `identityjobs/emailverification.go` has, with a name that stays fixed
-   and an interval, hourly or daily, with the reason for it.
-4. The area's own package, e.g. `internal/identity/identity.go`: set the
-   field to the feature's service in `New` (in mail, pass it where `New`
-   calls `mailjobs.Register`).
+3. The area's jobs package: an argument of `Register` for the feature's
+   `*Service`, and one `AddCleanup` call in the feature's file, called
+   from `Register`, as `identityjobs/emailverification.go` has, with a
+   name that stays fixed and an interval, hourly or daily, with the reason
+   for it.
+4. The area's own package, e.g. `internal/identity/identity.go`: pass
+   the feature's service where `New` calls the jobs package's `Register`.
    Test its run in a [server test](#server-tests) that fires the
    schedule, as `TestWorkerClock` does.
 
@@ -2235,16 +2224,14 @@ For a job that runs once per request, follow the recovery notice
 2. The area's jobs package: an input struct holding IDs and no personal
    data, the workflow registered under a fixed name, with each retried
    step's tries made by `dbosutil.Retry`, then `Worker.Listen` with the
-   queue its runs use, and a field in `Services` for the feature's type
-   (in mail, an argument of `Register`). A job that sends amplop's email
-   runs on `amplop.email` (`identityjobs.go`), one that calls Google in
-   the background on `amplop.google`, and one a member waits for on
-   Gmail, a send, on `amplop.google-send` (`mailjobs.go`), so it never
-   waits behind long background runs; another kind of job adds its own
-   queue there.
-3. The area's own package, e.g. `internal/identity/identity.go`: set
-   that field in `New` (in mail, pass it where `New` calls
-   `mailjobs.Register`).
+   queue its runs use, and an argument of `Register` for the feature's
+   type. A job that sends amplop's email runs on `amplop.email`
+   (`identityjobs.go`), one that calls Google in the background on
+   `amplop.google`, and one a member waits for on Gmail, a send, on
+   `amplop.google-send` (`mailjobs.go`), so it never waits behind long
+   background runs; another kind of job adds its own queue there.
+3. The area's own package, e.g. `internal/identity/identity.go`: pass
+   it where `New` calls the jobs package's `Register`.
 4. Save the workflow with the change that needs it, in one transaction.
    The feature's `Storage` method documents that it saves the job; its
    implementation in the area's database package calls a method of that

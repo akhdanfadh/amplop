@@ -42,13 +42,13 @@ import (
 	"amplop/internal/util/sensitive"
 )
 
-// Area is the identity area, built: every feature's services, ready to be
-// mounted.
+// Area is the identity area, built: its operations and its jobs, each
+// ready to be mounted, its access check, and first-administrator setup.
 type Area struct {
-	api    identityapi.Services
-	jobs   identityjobs.Services
-	setup  *setup.Service
-	logger *slog.Logger
+	mountAPI  func(api *httpapi.API)
+	mountJobs func(w *dbosutil.Worker, waits identityjobs.Waits) error
+	checker   httpapi.Checker
+	setup     *setup.Service
 }
 
 // New builds the identity area on the database behind pool, saving its
@@ -72,29 +72,18 @@ func New(pool *pgxpool.Pool, client *dbosutil.Client, keys *encryption.Keyring, 
 	verification := emailverification.New(db, systemMail, publicURL, now)
 	registrations := registration.New(db, systemMail, publicURL, now, logger)
 	passwordResets := passwordreset.New(db, systemMail, publicURL, now)
+	memberService := members.New(db, now)
+	recoveries := recovery.New(db, systemMail, publicURL)
 
 	return &Area{
-		api: identityapi.Services{
-			EmailVerification: verification,
-			Members:           members.New(db, now),
-			SystemEmail:       systemMail,
-			Registration:      registrations,
-			PasswordReset:     passwordResets,
-			TOTP:              twoFactor,
-			Setup:             setups,
-			Session:           sessions,
-			Now:               now,
+		mountAPI: func(api *httpapi.API) {
+			identityapi.Register(api, setups, sessions, twoFactor, systemMail, verification, memberService, registrations, passwordResets, now)
 		},
-		jobs: identityjobs.Services{
-			EmailVerification: verification,
-			Registration:      registrations,
-			Session:           sessions,
-			TOTP:              twoFactor,
-			PasswordReset:     passwordResets,
-			RecoveryNotices:   recovery.New(db, systemMail, publicURL),
+		mountJobs: func(w *dbosutil.Worker, waits identityjobs.Waits) error {
+			return identityjobs.Register(w, sessions, twoFactor, verification, registrations, passwordResets, recoveries, waits, logger)
 		},
-		setup:  setups,
-		logger: logger,
+		checker: identityapi.Checker(sessions),
+		setup:   setups,
 	}
 }
 
@@ -119,19 +108,15 @@ func newStore(pool *pgxpool.Pool, client *dbosutil.Client) *identitystore.DB {
 
 // Checker returns identity's access check, which the HTTP kit asks about
 // every operation that needs a session.
-func (a *Area) Checker() httpapi.Checker {
-	return a.api.Checker()
-}
+func (a *Area) Checker() httpapi.Checker { return a.checker }
 
 // MountAPI adds identity's operations to api.
-func (a *Area) MountAPI(api *httpapi.API) {
-	identityapi.Register(api, a.api)
-}
+func (a *Area) MountAPI(api *httpapi.API) { a.mountAPI(api) }
 
 // MountJobs adds identity's jobs to w, waiting and retrying as waits says.
 // It returns the error [identityjobs.Register] returns.
 func (a *Area) MountJobs(w *dbosutil.Worker, waits identityjobs.Waits) error {
-	return identityjobs.Register(w, a.jobs, waits, a.logger)
+	return a.mountJobs(w, waits)
 }
 
 // SetupDone reports whether the first administrator exists. It returns

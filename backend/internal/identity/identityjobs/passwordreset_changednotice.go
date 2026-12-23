@@ -31,11 +31,8 @@ type PasswordChangedNoticeInput struct {
 }
 
 // registerPasswordChangedNotice registers the workflow that sends password
-// changed notices with service, or nothing when service is nil.
+// changed notices with service.
 func registerPasswordChangedNotice(w *dbosutil.Worker, service *passwordreset.Service, retries dbosutil.Retries, logger *slog.Logger) error {
-	if service == nil {
-		return nil
-	}
 	run := func(ctx dbos.Context, input PasswordChangedNoticeInput) (passwordreset.Outcome, error) {
 		return runPasswordChangedNotice(ctx, service, input, retries, logger)
 	}

@@ -28,7 +28,7 @@ type totpHandler struct {
 	now      func() time.Time // counts the session cookie's lifetime
 }
 
-func registerTOTP(api *httpapi.API, service *totp.Service, sessions *session.Service, now func() time.Time) {
+func registerTOTP(api *httpapi.API, sessions *session.Service, service *totp.Service, now func() time.Time) {
 	handler := totpHandler{service: service, sessions: sessions, now: now}
 
 	registerGetTOTPStatus(api, handler)

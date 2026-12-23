@@ -36,7 +36,7 @@ type recipientOutcome struct {
 }
 
 // registerRecoveryNotice registers the workflow that sends recovery notices
-// with notices, or nothing when notices is nil.
+// with notices.
 //
 // DESIGN: one step lists the administrators, then one step sends to each.
 // DBOS records the list, by ID only, and each finished send, so a resumed
@@ -45,9 +45,6 @@ type recipientOutcome struct {
 // again, as does an unconfirmed one, which is retried on purpose; a second
 // copy of this notice costs less than none.
 func registerRecoveryNotice(w *dbosutil.Worker, notices *recovery.Service, waits Waits, logger *slog.Logger) error {
-	if notices == nil {
-		return nil
-	}
 	run := func(ctx dbos.Context, input RecoveryNoticeInput) ([]recipientOutcome, error) {
 		return runRecoveryNotice(ctx, notices, input, waits, logger)
 	}
