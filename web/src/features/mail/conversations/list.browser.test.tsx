@@ -1,7 +1,7 @@
 import { onlineManager } from "@tanstack/react-query";
 import { RouterProvider } from "@tanstack/react-router";
 import { describe, expect, it } from "vite-plus/test";
-import { cdp, page, userEvent } from "vite-plus/test/browser/context";
+import { page, userEvent } from "vite-plus/test/browser/context";
 import { cleanup, render } from "vitest-browser-react";
 import { Toaster } from "@/components/ui/toast";
 import { clearAccountData } from "@/api/account-data";
@@ -11,6 +11,7 @@ import { fakeClock, type Clock } from "@/test/clock";
 import { conversation, listedAccount, mailApi, type MailApi } from "@/test/mail-api";
 import { pointTo } from "@/test/pointer";
 import { held } from "@/test/server";
+import { doubleTextSize } from "@/test/text-size";
 import { checkingEveryMs, currentMail, refreshNewest } from "./mail-data";
 import { repeatUntil, waitFor } from "@/test/wait";
 
@@ -349,6 +350,20 @@ describe("the list's rows", () => {
       await waitFor(() => expect(row.element().getBoundingClientRect().height).toBe(2 * usual));
     } finally {
       document.documentElement.style.fontSize = "";
+    }
+  });
+
+  it("fit their text at a larger text size, set before the list opens", async () => {
+    doubleTextSize();
+    await open(mailApi([conversation(1)], one));
+    const row = page.getByRole("row", { name: /Subject 1,/ });
+    await expect.element(row).toBeVisible();
+
+    const box = row.element().getBoundingClientRect();
+    for (const text of ["Bo Tan", "Subject 1", "Preview 1"]) {
+      const shown = row.getByText(text, { exact: true }).element().getBoundingClientRect();
+      expect(shown.top).toBeGreaterThanOrEqual(box.top);
+      expect(shown.bottom).toBeLessThanOrEqual(box.bottom);
     }
   });
 });
@@ -714,21 +729,6 @@ describe("an unread row", () => {
       );
     } finally {
       document.documentElement.classList.remove("dark");
-    }
-  });
-
-  it("draws its bar in the text's colour in forced colours", async () => {
-    await open(readAndUnread());
-    const unread = page.getByRole("row", { name: /Subject 1,/ });
-    await expect.element(unread).toBeVisible();
-    const session = cdp();
-    await session.send("Emulation.setEmulatedMedia", {
-      features: [{ name: "forced-colors", value: "active" }],
-    });
-    try {
-      await expect.poll(() => bar(unread.element()).backgroundColor).toBe(subjectStyle(1).color);
-    } finally {
-      await session.send("Emulation.setEmulatedMedia", { features: [] });
     }
   });
 });

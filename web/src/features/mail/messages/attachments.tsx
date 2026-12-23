@@ -57,8 +57,7 @@ export function Attachments({
 /**
  * Chip is one attachment's link. A name too long for the chip is cut in
  * the middle, so its end, which tells similar files apart, always shows;
- * screen readers read the whole name, and a tooltip shows it while the
- * name is cut.
+ * a tooltip shows it whole while it is cut.
  */
 function Chip({ attachment }: { attachment: Attachment }): ReactElement {
   const nameRef = useRef<HTMLElement>(null);
@@ -76,16 +75,16 @@ function Chip({ attachment }: { attachment: Attachment }): ReactElement {
         href={attachment.url}
         // React Aria's router leaves a link with download to the browser.
         download={attachment.filename || true}
+        // The name whole: read from the parts below, it would have a space
+        // at each split.
+        aria-label={`${name} ${formatSize(attachment.size)}`}
         className="flex min-h-9 max-w-72 items-center gap-2 rounded-lg border border-input bg-card px-3 py-1.5 text-sm transition-colors outline-none hover:bg-accent data-focus-visible:focus-ring pointer-coarse:min-h-11"
       >
         {fileIcon(attachment.mediaType)}
-        {/* The name whole for screen readers: in parts, the shown one would
-            be read with a space at each split. */}
-        <span className="sr-only">{name}</span>
         {/* The sender's text, so bdi keeps a direction override in it from
             reordering the size after it, and an Arabic or Hebrew name runs
             right to left, its extension on its left. */}
-        <bdi ref={nameRef} aria-hidden className="flex min-w-0">
+        <bdi ref={nameRef} className="flex min-w-0">
           {/* The start gives way first, down to a character and its
               ellipsis, so what follows never reads as the whole name; then
               the characters before the extension; the extension never. */}

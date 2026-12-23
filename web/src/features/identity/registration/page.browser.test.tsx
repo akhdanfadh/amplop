@@ -123,7 +123,6 @@ async function reread(): Promise<void> {
 
 const button = (name: string) => page.getByRole("button", { name, exact: true });
 const dialog = () => page.getByRole("alertdialog");
-const announcement = () => page.getByRole("status").last();
 
 /**
  * frames waits for the browser to draw twice, e.g. after a scroll.
@@ -155,7 +154,6 @@ describe("Registration", () => {
     await expect.element(dialog()).not.toBeInTheDocument();
     await expect.element(page.getByText("Open", { exact: true })).toBeVisible();
     await expect.element(button("Close registration")).toHaveFocus();
-    await expect.element(announcement()).toHaveTextContent("Registration opened.");
   });
 
   it("explains a missing Open and leads to System email", async () => {

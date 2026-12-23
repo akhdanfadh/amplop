@@ -11,6 +11,7 @@ import { appRouter } from "@/test/app-router";
 import { type Clock, fakeClock } from "@/test/clock";
 import { mailApi, outgoingMessage } from "@/test/mail-api";
 import { data, problem, type Server } from "@/test/server";
+import { doubleTextSize } from "@/test/text-size";
 import { sendPollMs } from "./poll";
 import { noMessageOpen } from "./text";
 
@@ -355,6 +356,35 @@ describe("OutboxPage", () => {
     await expect.element(list.getByRole("rowgroup", { name: "Done" })).toBeInTheDocument();
     expect(list.getByRole("rowgroup", { name: "Not sent yet" }).elements()).toHaveLength(0);
     expect(list.getByText("Not sent yet").elements()).toHaveLength(0);
+  });
+
+  it("gives a section's heading more room at a larger text size", async () => {
+    serve({ messages: [refused] });
+    const list = page.getByRole("grid", { name: "Messages sent from amplop" });
+    const row = list.getByRole("row", { name: /Q4 deck, Not sent/ });
+    // The first section's heading fills the room above its first row.
+    const room = () =>
+      row.element().getBoundingClientRect().top - list.element().getBoundingClientRect().top;
+    await show();
+    await expect.element(row).toBeVisible();
+    const usual = room();
+    await cleanup();
+    doubleTextSize();
+    await show();
+    await expect.element(row).toBeVisible();
+
+    expect(room()).toBeGreaterThan(usual);
+  });
+
+  it("grows its rows with a text size changed while it is open", async () => {
+    serve({ messages: [refused] });
+    await show();
+    const row = page.getByRole("row", { name: /Q4 deck, Not sent/ });
+    await expect.element(row).toBeVisible();
+    const usual = row.element().getBoundingClientRect().height;
+
+    doubleTextSize();
+    await expect.poll(() => row.element().getBoundingClientRect().height).toBeGreaterThan(usual);
   });
 
   it("moves a message to Done once it is sent, keeping it open", async () => {

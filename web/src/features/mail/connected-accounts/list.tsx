@@ -370,8 +370,6 @@ function AccountRow({
   // The sync a Check now was accepted against, until the list shows a
   // newer outcome or syncNowRefresh passes.
   const [waitingFor, setWaitingFor] = useState<AccountSync>();
-  // The account as that check's outcome landed, which the row says once.
-  const [landedAs, setLandedAs] = useState<ListedAccount>();
   const timer = useRef<number>(undefined);
   const allowed = account.allowedActions;
   const usable = account.status === "usable";
@@ -379,10 +377,6 @@ function AccountRow({
   // Whether the list shows the outcome of the Check now it waits for.
   const landed = waitingFor !== undefined && checkLanded(account.sync, waitingFor);
   const waiting = waitingFor !== undefined && !landed;
-  // Kept as it landed: a later read, e.g. a full sync's count every 2 s,
-  // would otherwise be said again (react.dev, "Storing information from
-  // previous renders").
-  if (landed && landedAs === undefined) setLandedAs(account);
   const checking = sync.isPending || waiting;
   // An account amplop can't use needs its permission again, which Reconnect
   // gives; a sync waiting or copying needs no start.
@@ -416,11 +410,6 @@ function AccountRow({
   function check(): void {
     if (checking) return;
     onAction();
-    // The last check's wait ends with it: still landed, it would at once
-    // hold its outcome again as this check's.
-    window.clearTimeout(timer.current);
-    setWaitingFor(undefined);
-    setLandedAs(undefined);
     const before = account.sync;
     sync.mutate(
       { id: account.id },
@@ -431,12 +420,10 @@ function AccountRow({
         onSuccess: () => {
           onSyncStarted();
           setWaitingFor(before);
+          // The last check's timer would end this wait early.
           window.clearTimeout(timer.current);
           // As long as the page reads the list often after it.
-          timer.current = window.setTimeout(() => {
-            setWaitingFor(undefined);
-            setLandedAs(undefined);
-          }, syncNowRefresh);
+          timer.current = window.setTimeout(() => setWaitingFor(undefined), syncNowRefresh);
         },
         onError: (err) => {
           if (!isSessionEnded(err)) onNotice(syncNotice(err, name));
@@ -474,23 +461,6 @@ function AccountRow({
         <p className="text-sm text-muted-foreground">
           <StatusLine account={account} view={view} reconnectable={showReconnect} />
         </p>
-        {/* Says the line above once a Check now's outcome lands, which
-            only the spinner's end shows the eye: the focused button reads
-            just its own name again. Always present, so the words are
-            announced as they fill it; empty again when the wait's 30 s
-            end or another check starts. */}
-        <output className="sr-only">
-          {landedAs && (
-            <>
-              {accountName(landedAs)}:{" "}
-              <StatusLine
-                account={landedAs}
-                view={syncView(landedAs.sync)}
-                reconnectable={showReconnect}
-              />
-            </>
-          )}
-        </output>
       </div>
       <div className="flex flex-wrap gap-2">
         {showSync && (
@@ -518,7 +488,6 @@ function AccountRow({
                 {checkingText}
               </span>
             </span>
-            <span className="sr-only"> {account.email}</span>
           </Button>
         )}
         {showReconnect && (
@@ -537,7 +506,6 @@ function AccountRow({
             ) : (
               reconnectText
             )}
-            <span className="sr-only"> {account.email}</span>
           </Button>
         )}
         {allowed.includes("disconnect") && (
@@ -549,7 +517,6 @@ function AccountRow({
             onPress={onDisconnect}
           >
             {disconnectText}
-            <span className="sr-only"> {account.email}</span>
           </Button>
         )}
       </div>

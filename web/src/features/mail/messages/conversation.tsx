@@ -291,9 +291,6 @@ function Thread({
 
   return (
     <>
-      {/* Present from the start, so a screen reader announces what
-          enters it: the answered message going while the member types. */}
-      <output className="sr-only">{answeredGone ? answeredDeleted : ""}</output>
       <ol className="-mx-2 flex flex-col border-t">
         {[
           ...rows.map((row, i) =>

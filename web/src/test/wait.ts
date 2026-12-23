@@ -1,4 +1,5 @@
-import { vi } from "vite-plus/test";
+import { expect, vi } from "vite-plus/test";
+import { userEvent, type Locator } from "vite-plus/test/browser/context";
 import { waitBudgetMs } from "./wait-budget";
 
 /**
@@ -28,5 +29,17 @@ export function repeatUntil(act: () => Promise<void>, reached: () => void): Prom
       reached();
     },
     { timeout: waitBudgetMs },
+  );
+}
+
+/**
+ * focusBack presses Shift+Tab until target has focus, e.g. to read its
+ * tooltip: focus from the keyboard opens one at once, a hover only after
+ * its delay.
+ */
+export function focusBack(target: Locator): Promise<void> {
+  return repeatUntil(
+    () => userEvent.keyboard("{Shift>}{Tab}{/Shift}"),
+    () => expect(document.activeElement).toBe(target.element()),
   );
 }

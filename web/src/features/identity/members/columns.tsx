@@ -157,7 +157,6 @@ function ActionCell({
   return (
     <Button type="button" variant="outline" onPress={() => onChoose(action, member)}>
       {actionWords(action).action}
-      <span className="sr-only"> {member.email}</span>
     </Button>
   );
 }

@@ -200,7 +200,10 @@ export function UndoBar({
           what changes inside a live region, and many say nothing for one
           added with its text already in it. Polite and atomic stated, as
           not every browser makes an output live by itself; each message
-          its own node, so the same words twice are said twice. */}
+          its own node, so the same words twice are said twice. It is
+          the one hidden announcement left (web/AGENTS.md, "Components and
+          styling"); https://github.com/akhdanfadh/amplop/issues/51 reworks
+          the bar. */}
       <output aria-live="polite" aria-atomic="true" className="sr-only">
         {message && <span key={message.key}>{message.text}</span>}
       </output>
@@ -320,10 +323,9 @@ function Bar({
         aria-hidden="true"
         // The countdown keeps running through a theme switch, which ends
         // every other animation at once (styles.css), and with reduced
-        // motion: it is the countdown, not decoration. In forced colours a
-        // background is the page's, so the line takes the text's colour.
+        // motion: it is the countdown, not decoration.
         data-countdown=""
-        className="pointer-events-none absolute inset-x-0 top-0 h-0.5 origin-left animate-[undo-drain_10s_linear_forwards] bg-primary forced-colors:bg-[CanvasText]"
+        className="pointer-events-none absolute inset-x-0 top-0 h-0.5 origin-left animate-[undo-drain_10s_linear_forwards] bg-primary"
         style={{ animationPlayState: paused ? "paused" : "running" }}
         onAnimationEnd={() => closeUndo(undo.key)}
       />

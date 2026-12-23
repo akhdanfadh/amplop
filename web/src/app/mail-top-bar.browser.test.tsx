@@ -82,7 +82,7 @@ describe("the top bar, where the sidebar is a drawer", () => {
     await expect.element(bar.getByRole("heading", { level: 1, name: "Inbox" })).toBeVisible();
     await expect.element(bar.getByRole("button", { name: "Check for new mail" })).toBeVisible();
     // The list's bold rows show what is unread; the drawer has the counts.
-    expect(bar.getByText(/unread/).elements()).toHaveLength(0);
+    expect(bar.element().textContent).not.toMatch(/\d/);
     // The logo gives way to the place's own bar.
     expect(bar.getByRole("link", { name: "amplop" }).elements()).toHaveLength(0);
   });
@@ -115,7 +115,7 @@ describe("the top bar, where the sidebar is a drawer", () => {
     await expect.element(bar.getByRole("button", { name: "Check for new mail" })).toBeVisible();
   });
 
-  it("shows a nested label by its own name, its path read to screen readers", async () => {
+  it("shows a nested label by its own name", async () => {
     await open(390, {
       place: projects,
       name: "Work/Projects",
@@ -125,9 +125,8 @@ describe("the top bar, where the sidebar is a drawer", () => {
 
     const bar = page.getByRole("banner");
     await expect
-      .element(bar.getByRole("heading", { level: 1, name: "Work/Projects" }))
-      .toBeInTheDocument();
-    await expect.element(bar.getByText("Projects", { exact: true })).toBeVisible();
+      .element(bar.getByRole("heading", { level: 1, name: "Projects", exact: true }))
+      .toBeVisible();
     await expect.element(bar.getByText("ana@example.com")).toBeVisible();
   });
 

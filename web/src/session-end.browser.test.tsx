@@ -57,7 +57,11 @@ async function endSession(router: Awaited<ReturnType<typeof appRouter>>): Promis
   await refreshNewest(router.options.context.queryClient);
 }
 
-const banner = () => page.getByRole("region", { name: "Signed out" });
+/**
+ * banner returns the banner that says the session ended. It is in a live
+ * region, so a screen reader announces it (DESIGN.md "Banners").
+ */
+const banner = () => page.getByRole("status").getByRole("region", { name: "Signed out" });
 
 describe("an ended session", () => {
   it("opens sign-in, which says why and returns here, with nothing to lose", async () => {

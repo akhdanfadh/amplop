@@ -67,8 +67,7 @@ export function ConnectedAccountsPage({
     if (!outcome) return;
     // 1. Remove the outcome from the address: reloading, or coming back with
     // Back, would otherwise report an old connection as if it had just ended.
-    // 2. Then show it: the page fills its notice a frame after it draws, so
-    // a screen reader announces it.
+    // 2. Then show it.
     void navigate({ to: "/settings/connected-accounts", search: {}, replace: true }).then(() =>
       setNotice(outcomeNotice(outcome)),
     );

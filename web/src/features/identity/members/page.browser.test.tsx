@@ -122,7 +122,19 @@ async function reread(): Promise<void> {
 
 const button = (name: string) => page.getByRole("button", { name, exact: true });
 const dialog = () => page.getByRole("alertdialog");
-const announcement = () => page.getByRole("status").last();
+
+/**
+ * rowOf returns the row of the member with email.
+ */
+const rowOf = (email: string) =>
+  page.getByRole("row").filter({ has: page.getByText(email, { exact: true }) });
+
+/**
+ * inRow returns the button named exactly name in the row of the member
+ * with email.
+ */
+const inRow = (email: string, name: string) =>
+  rowOf(email).getByRole("button", { name, exact: true });
 
 /**
  * fade returns the member list's fade on side, "right" or "below", if shown.
@@ -155,21 +167,18 @@ describe("Members", () => {
     await expect.element(page.getByText("Admin", { exact: true })).toBeVisible();
     await expect.element(page.getByText("Not verified", { exact: true })).toBeVisible();
     await expect.element(page.getByText("Deactivated", { exact: true })).toBeVisible();
-    await expect.element(button("Deactivate jo@example.com")).toBeVisible();
-    await expect.element(button("Reactivate sam@example.com")).toBeVisible();
+    await expect.element(inRow("jo@example.com", "Deactivate")).toBeVisible();
+    await expect.element(inRow("sam@example.com", "Reactivate")).toBeVisible();
     // The page uses what its loader just read rather than reading it again.
     await frames();
     expect(
       sent(server.requests).filter((request) => request === `GET ${membersPath}`),
     ).toHaveLength(1);
     // Neither the administrator nor a member the server keeps has a button.
-    // In the page: the frame's account menu is named for the member too.
-    expect(
-      page
-        .getByRole("main")
-        .getByRole("button", { name: /ana@example\.com|kept@example\.com/ })
-        .all(),
-    ).toEqual([]);
+    await expect.element(rowOf(admin.email)).toBeVisible();
+    expect(rowOf(admin.email).getByRole("button").elements()).toHaveLength(0);
+    await expect.element(rowOf(kept.email)).toBeVisible();
+    expect(rowOf(kept.email).getByRole("button").elements()).toHaveLength(0);
   });
 
   it("holds a change in its dialog, then returns focus to the row", async () => {
@@ -180,22 +189,20 @@ describe("Members", () => {
       return earlier();
     });
     await open(server);
-    await expect.element(button("Deactivate jo@example.com")).toBeVisible();
+    await expect.element(inRow("jo@example.com", "Deactivate")).toBeVisible();
 
-    await userEvent.click(button("Deactivate jo@example.com"));
-    // Heard whole, though the address is split for line breaks.
+    await userEvent.click(inRow("jo@example.com", "Deactivate"));
     await expect
-      .element(page.getByRole("alertdialog", { name: "Deactivate jo@example.com?" }))
-      .toBeVisible();
+      .element(dialog().getByRole("heading"))
+      .toHaveTextContent("Deactivate jo@example.com?");
     await pressInDialog("Deactivate");
     await expect.element(button("Deactivating...")).toBeVisible();
     await expect.element(button("Cancel")).toBeDisabled();
 
     save.resolve();
     await expect.element(dialog()).not.toBeInTheDocument();
-    await expect.element(button("Reactivate jo@example.com")).toHaveFocus();
+    await expect.element(inRow("jo@example.com", "Reactivate")).toHaveFocus();
     await expect.element(page.getByText("Deactivated", { exact: true })).toBeVisible();
-    await expect.element(announcement()).toHaveTextContent("jo@example.com is deactivated.");
   });
 
   it("shows a failure in the dialog, where pressing again retries", async () => {
@@ -203,7 +210,7 @@ describe("Members", () => {
     state.server.once("POST", "/api/v0/members/{id}/deactivate", serverFault);
     await open(state.server);
 
-    await userEvent.click(button("Deactivate jo@example.com"));
+    await userEvent.click(inRow("jo@example.com", "Deactivate"));
     await pressInDialog("Deactivate");
     await expect
       .element(dialog().getByRole("alert"))
@@ -220,19 +227,19 @@ describe("Members", () => {
     const { server } = api([admin, jo]);
     await open(server);
 
-    await expect.element(button("Deactivate jo@example.com")).toBeVisible();
+    await expect.element(inRow("jo@example.com", "Deactivate")).toBeVisible();
     // The page's own reread, e.g. on returning to the window, fails.
     server.on("GET", "/api/v0/members", serverFault);
     await reread();
     await expect.element(page.getByText(/Couldn't refresh the member list/)).toBeVisible();
-    await expect.element(button("Deactivate jo@example.com")).toBeVisible();
+    await expect.element(inRow("jo@example.com", "Deactivate")).toBeVisible();
   });
 
   it("scrolls the list in its own box, header and member column held", async () => {
     const many = Array.from({ length: 20 }, (_, i) => member(10 + i, `member${i}@example.com`));
     const { server } = api([admin, ...many]);
     await open(server);
-    await expect.element(button("Deactivate member19@example.com")).toBeInTheDocument();
+    await expect.element(inRow("member19@example.com", "Deactivate")).toBeInTheDocument();
     // With the refresh banner above it, the list keeps the height left.
     server.on("GET", "/api/v0/members", serverFault);
     await reread();
@@ -275,7 +282,7 @@ describe("Members", () => {
       expect(fade("below")).toBeNull();
     });
     // Scrolling back up to a button stops below the header, not under it.
-    const earlier = button("Deactivate member3@example.com").element();
+    const earlier = inRow("member3@example.com", "Deactivate").element();
     await waitFor(() => {
       box.scrollTop = box.scrollHeight;
       // As Shift+Tab scrolls a button into view: to the nearest edge.
@@ -285,7 +292,7 @@ describe("Members", () => {
       );
     });
     // Scrolling down to a button stops above the bottom fade.
-    const later = button("Deactivate member15@example.com").element();
+    const later = inRow("member15@example.com", "Deactivate").element();
     await waitFor(() => {
       box.scrollTop = 0;
       later.scrollIntoView({ block: "nearest" });
@@ -294,13 +301,13 @@ describe("Members", () => {
       );
     });
     // A row's action still answers a press.
-    await userEvent.click(button("Deactivate member19@example.com"));
+    await userEvent.click(inRow("member19@example.com", "Deactivate"));
     await expect.element(dialog()).toBeVisible();
   });
 
   it("takes a Tab stop only while the list scrolls", async () => {
     await open(api([admin, jo]).server, desktop);
-    await expect.element(button("Deactivate jo@example.com")).toBeVisible();
+    await expect.element(inRow("jo@example.com", "Deactivate")).toBeVisible();
     const box = document.querySelector("[data-slot=table-container]");
 
     // Wide and short enough to fit: nothing to scroll, so no Tab stop, no

@@ -33,10 +33,6 @@ type Words = {
    */
   description: string;
   /**
-   * Its result, announced once saved.
-   */
-  saved: string;
-  /**
    * Its past participle.
    */
   done: string;
@@ -54,7 +50,6 @@ const words: Record<RegistrationAction, Words> = {
     title: "Open registration?",
     description:
       "Anyone who can reach this amplop can create a member account. Each member adds storage and sync work to this server.",
-    saved: "Registration opened.",
     done: "opened",
   },
   close: {
@@ -63,7 +58,6 @@ const words: Record<RegistrationAction, Words> = {
     working: "Closing...",
     title: "Close registration?",
     description: "Sign-up links already sent stop working. Existing members keep their accounts.",
-    saved: "Registration closed.",
     done: "closed",
   },
 };

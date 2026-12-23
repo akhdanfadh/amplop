@@ -441,16 +441,9 @@ function PlaceHeader({
           tabIndex={-1}
           className="truncate text-lg font-semibold"
         >
-          {inTopBar && ownName !== name ? (
-            // The top bar has room for the own name, the part that tells a
-            // label from its parents; screen readers still hear the path.
-            <>
-              <span className="sr-only">{name}</span>
-              <span aria-hidden="true">{ownName}</span>
-            </>
-          ) : (
-            name
-          )}
+          {/* The top bar has room for the own name, the part that tells a
+              label from its parents. */}
+          {inTopBar ? ownName : name}
         </h1>
         {account && (
           <AccountMark

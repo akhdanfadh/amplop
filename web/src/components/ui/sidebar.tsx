@@ -488,9 +488,8 @@ function SidebarGroup({ className, ...props }: React.ComponentProps<"div">) {
 
 /**
  * SidebarGroupLabel names a group of items, e.g. "This amplop". On the rail
- * its words give way to a hairline of the same height, so the items below
- * keep their place; screen readers still read the words. Forced colours
- * would show the clear words, so there they take the background colour.
+ * a hairline shows in place of its words, at the same height, so the items
+ * below keep their place.
  */
 function SidebarGroupLabel({
   className,
@@ -501,7 +500,7 @@ function SidebarGroupLabel({
     <Element
       data-slot="sidebar-group-label"
       className={cn(
-        "relative flex h-8 shrink-0 items-center overflow-hidden px-2 text-xs whitespace-nowrap text-muted-foreground group-data-[collapsible=icon]:text-transparent group-data-[collapsible=icon]:before:absolute group-data-[collapsible=icon]:before:inset-x-2 group-data-[collapsible=icon]:before:top-1/2 group-data-[collapsible=icon]:before:h-px group-data-[collapsible=icon]:before:bg-sidebar-border forced-colors:group-data-[collapsible=icon]:text-[Canvas] forced-colors:group-data-[collapsible=icon]:forced-color-adjust-none forced-colors:group-data-[collapsible=icon]:before:bg-[CanvasText] [&>svg]:size-4 [&>svg]:shrink-0",
+        "relative flex h-8 shrink-0 items-center overflow-hidden px-2 text-xs whitespace-nowrap text-muted-foreground group-data-[collapsible=icon]:invisible group-data-[collapsible=icon]:before:visible group-data-[collapsible=icon]:before:absolute group-data-[collapsible=icon]:before:inset-x-2 group-data-[collapsible=icon]:before:top-1/2 group-data-[collapsible=icon]:before:h-px group-data-[collapsible=icon]:before:bg-sidebar-border [&>svg]:size-4 [&>svg]:shrink-0",
         className,
       )}
       {...props}
@@ -563,11 +562,10 @@ function SidebarMenuItem({ className, ...props }: React.ComponentProps<"li">) {
 
 /**
  * The open item's bar: 2 px in the text colour at its left edge, so it
- * stands out from a hovered row without bold, which means unread. Forced
- * colours, which blank fills and so the tint, keep it in the text colour.
+ * stands out from a hovered row without bold, which means unread.
  */
 const activeBarClass =
-  "data-active:before:absolute data-active:before:inset-y-1.5 data-active:before:left-0 data-active:before:w-0.5 data-active:before:rounded-full data-active:before:bg-foreground forced-colors:data-active:before:bg-[CanvasText] forced-colors:data-active:before:forced-color-adjust-none";
+  "data-active:before:absolute data-active:before:inset-y-1.5 data-active:before:left-0 data-active:before:w-0.5 data-active:before:rounded-full data-active:before:bg-foreground";
 
 /**
  * Rows are 32 px for a fine pointer, 44 px for a coarse one (DESIGN.md
@@ -658,8 +656,7 @@ function SidebarMenuAction({
  * SidebarMenuButton, e.g. its unread count, in the weight that means
  * unread. It takes the width it needs and the name gives way, so nothing
  * overlaps; status words, e.g. "Sync failed", follow the name the same
- * way. It is part of the item's name for a screen reader, so a bare count
- * needs words beside it, e.g. a sr-only "unread".
+ * way.
  */
 function SidebarMenuBadge({ className, ...props }: React.ComponentProps<"span">) {
   return (

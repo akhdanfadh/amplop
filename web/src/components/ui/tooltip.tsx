@@ -38,9 +38,9 @@ export const restMs = 500;
  * React Aria's 500 ms close delay dropped, which left a tooltip up after its
  * button's hover had faded (its warm-up keeps its own 500 ms); no styling
  * for a kbd inside, since a shortcut is written in words
- * (shortcutModifier). A tooltip holds no words found nowhere else:
- * inside a dialog or drawer it is outside the modal, so assistive
- * technology never reads it. React Aria describes the trigger by its open
+ * (shortcutModifier). Inside a dialog or drawer a tooltip holds no words
+ * found nowhere else: it is outside the modal, so assistive technology
+ * never reads it. React Aria describes the trigger by its open
  * tooltip (aria-describedby), so an icon button whose tooltip is its name
  * is announced with its name twice; that is React Aria's, and stays.
  */
@@ -80,7 +80,7 @@ function Tooltip({
       // The duration is for opening and closing only: with no transition, the
       // position React Aria sets as it follows the trigger moves at once.
       className={cn(
-        "inline-flex w-fit max-w-xs origin-(--trigger-anchor-point) items-center gap-1.5 rounded-md bg-foreground px-3 py-1.5 text-xs text-background transition-none duration-200 ease-standard data-entering:animate-in data-entering:fade-in-0 data-entering:zoom-in-95 data-exiting:animate-out data-exiting:fade-out-0 data-exiting:zoom-out-95 data-[placement=bottom]:slide-in-from-top-2 data-[placement=left]:slide-in-from-right-2 data-[placement=right]:slide-in-from-left-2 data-[placement=top]:slide-in-from-bottom-2 forced-colors:outline-1 forced-colors:outline-solid",
+        "inline-flex w-fit max-w-xs origin-(--trigger-anchor-point) items-center gap-1.5 rounded-md bg-foreground px-3 py-1.5 text-xs text-background transition-none duration-200 ease-standard data-entering:animate-in data-entering:fade-in-0 data-entering:zoom-in-95 data-exiting:animate-out data-exiting:fade-out-0 data-exiting:zoom-out-95 data-[placement=bottom]:slide-in-from-top-2 data-[placement=left]:slide-in-from-right-2 data-[placement=right]:slide-in-from-left-2 data-[placement=top]:slide-in-from-bottom-2",
         className,
       )}
       {...props}

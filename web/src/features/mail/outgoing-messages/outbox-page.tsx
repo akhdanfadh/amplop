@@ -28,7 +28,6 @@ import {
   outboxEnd,
   outboxFailed,
   outboxListName,
-  outboxLoading,
   outboxName,
   outboxSections,
   outboxStale,
@@ -134,7 +133,7 @@ function OutboxList({ openId }: { openId: string | undefined }): ReactElement {
         />
       </div>
     );
-  if (!messages) return <Placeholder loading={outboxLoading} />;
+  if (!messages) return <Placeholder />;
   // A failed reread keeps what was read, even an empty list, saying it may
   // be out of date.
   const stale = list.error && !keptSignedOut && (

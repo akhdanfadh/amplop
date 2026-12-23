@@ -669,10 +669,6 @@ export const outboxEnd =
 export const outboxEmptyTitle = "Nothing sent from amplop yet";
 export const outboxEmptyText =
   "Messages you send from amplop show here, with whether Gmail took each one. Write one with Compose.";
-/**
- * What the Outbox says while its list loads, for a screen reader.
- */
-export const outboxLoading = "Loading messages...";
 
 // What the Outbox says when its list can't be read, before the reason,
 // and when a reread failed, so the list may be out of date.

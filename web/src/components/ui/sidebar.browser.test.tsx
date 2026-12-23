@@ -548,9 +548,7 @@ describe("Sidebar", () => {
               <SidebarMenuButton href="#studio">
                 <InboxIcon aria-hidden="true" />
                 <span>studio.team.accounts@amplop-example.org</span>
-                <SidebarMenuBadge>
-                  1,204<span className="sr-only"> unread</span>
-                </SidebarMenuBadge>
+                <SidebarMenuBadge>1,204</SidebarMenuBadge>
               </SidebarMenuButton>
             </SidebarMenuItem>
           </SidebarMenu>
@@ -567,12 +565,6 @@ describe("Sidebar", () => {
       );
       expect(name.scrollWidth).toBeGreaterThan(name.clientWidth);
     });
-    // A screen reader hears the count with the name.
-    await expect
-      .element(
-        page.getByRole("link", { name: "studio.team.accounts@amplop-example.org 1,204 unread" }),
-      )
-      .toBeInTheDocument();
   });
 
   it("names each icon in a tooltip on the rail", async () => {
@@ -609,10 +601,12 @@ describe("Sidebar", () => {
 
     await userEvent.keyboard("{Control>}b{/Control}");
     await expect.poll(() => members.getBoundingClientRect().top).toBe(before);
-    // Still named for screen readers, its words hidden behind a line.
-    const label = page.getByText("This amplop").element();
-    expect(getComputedStyle(label).color).toBe("rgba(0, 0, 0, 0)");
-    expect(getComputedStyle(label, "::before").height).toBe("1px");
+    await expect.element(members).toBeVisible();
+    const label = page.getByText("This amplop");
+    await expect.element(label).not.toBeVisible();
+    const line = getComputedStyle(label.element(), "::before");
+    expect(line.visibility).toBe("visible");
+    expect(line.height).toBe("1px");
   });
 
   it("names the shortcut in the trigger's tooltip", async () => {

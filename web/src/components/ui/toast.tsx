@@ -178,14 +178,14 @@ export function Toaster(): ReactElement {
           // With details, the icon and Close keep to the title's line as
           // the details open below it.
           className={cn(
-            "dark flex shrink-0 animate-in gap-3 rounded-xl bg-popover p-3 text-sm text-popover-foreground ring-1 ring-border transition-none duration-200 ease-standard fade-in-0 outline-none data-focus-visible:focus-ring-inset forced-colors:outline-1 forced-colors:outline-solid",
+            "dark flex shrink-0 animate-in gap-3 rounded-xl bg-popover p-3 text-sm text-popover-foreground ring-1 ring-border transition-none duration-200 ease-standard fade-in-0 outline-none data-focus-visible:focus-ring-inset",
             toast.content.details ? "items-start" : "items-center",
           )}
         >
           <CircleAlertIcon
             aria-hidden="true"
             className={cn(
-              "size-4 shrink-0 text-destructive forced-colors:text-[CanvasText]",
+              "size-4 shrink-0 text-destructive",
               // Centred on the title's 20 px line, the close button's
               // 32 px less its 6 px of space above the words.
               toast.content.details && "mt-2",

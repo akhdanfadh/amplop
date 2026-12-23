@@ -463,12 +463,8 @@ describe("ConversationView", () => {
     await userEvent.click(page.getByRole("button", { name: "Sync removes the first message" }));
 
     await expect
-      .element(page.getByText("The message you're answering was deleted.", { exact: true }).first())
+      .element(page.getByText("The message you're answering was deleted.", { exact: true }))
       .toBeVisible();
-    // Announced, as it comes while the member types.
-    await expect
-      .element(page.getByRole("status"))
-      .toHaveTextContent("The message you're answering was deleted.");
     await expect.element(page.getByRole("textbox", { name: "Message" })).toHaveValue("Noon works.");
   });
 

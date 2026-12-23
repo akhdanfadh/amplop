@@ -74,9 +74,6 @@ export function MessageStatus({
   const sectionRef = useRef<HTMLElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const dismissRef = useRef<HTMLButtonElement>(null);
-  // The status is put in the live region after the first render: one that
-  // appears with its text is often not announced.
-  const [announced, setAnnounced] = useState(false);
   // The Send again error focus last moved for.
   const focusedFor = useRef<unknown>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -110,11 +107,6 @@ export function MessageStatus({
   const color = accounts?.find((account) => account.id === message.connectedAccountId)?.color;
   const reconnect = steps.offers.includes("reconnect") || needsReconnect(again.error);
 
-  useEffect(() => {
-    // After the first paint, when the empty region is in place.
-    const frame = requestAnimationFrame(() => setAnnounced(true));
-    return () => cancelAnimationFrame(frame);
-  }, []);
   const sendable = steps.offers.includes("send-again");
   useEffect(() => {
     if (!again.error || again.isPending) return;
@@ -240,47 +232,45 @@ export function MessageStatus({
     >
       {/* Stays mounted, so each change of status is announced. */}
       <output aria-atomic="true" className="block">
-        {announced && (
-          // A new status rises into place, as a step does (stepEnterClass).
-          <span
-            key={`${message.status}-${dismissed}`}
-            className={cn(
-              "flex items-start gap-3 p-4",
-              (look !== "pane" || message.status !== opened || dismissed !== openedDismissed) &&
-                stepEnterClass,
-            )}
-          >
-            <MessageStatusMark message={message} />
-            <span className="flex min-w-0 flex-1 flex-col gap-0.5 pt-1">
-              <span className="font-medium wrap-anywhere">{sentSummary(message)}</span>
-              <span className="text-sm text-muted-foreground">
-                {message.status === "failed" || message.status === "unknown" ? (
-                  steps.text.replace(notSentPrefix, "")
-                ) : (
-                  <span className="flex min-w-0 items-center gap-1.5">
-                    {color !== undefined && (
-                      <span
-                        aria-hidden="true"
-                        className={cn("size-2 shrink-0 rounded-full", accountDot(color))}
-                      />
-                    )}
-                    <span className="truncate" translate="no">
-                      From {message.from}
-                    </span>
-                    {message.sentAt !== null && sent && (
-                      <>
-                        <span aria-hidden="true">·</span>
-                        <time dateTime={message.sentAt} title={sent.full} className="shrink-0">
-                          {sent.short}
-                        </time>
-                      </>
-                    )}
+        {/* A new status rises into place, as a step does (stepEnterClass). */}
+        <span
+          key={`${message.status}-${dismissed}`}
+          className={cn(
+            "flex items-start gap-3 p-4",
+            (look !== "pane" || message.status !== opened || dismissed !== openedDismissed) &&
+              stepEnterClass,
+          )}
+        >
+          <MessageStatusMark message={message} />
+          <span className="flex min-w-0 flex-1 flex-col gap-0.5 pt-1">
+            <span className="font-medium wrap-anywhere">{sentSummary(message)}</span>
+            <span className="text-sm text-muted-foreground">
+              {message.status === "failed" || message.status === "unknown" ? (
+                steps.text.replace(notSentPrefix, "")
+              ) : (
+                <span className="flex min-w-0 items-center gap-1.5">
+                  {color !== undefined && (
+                    <span
+                      aria-hidden="true"
+                      className={cn("size-2 shrink-0 rounded-full", accountDot(color))}
+                    />
+                  )}
+                  <span className="truncate" translate="no">
+                    From {message.from}
                   </span>
-                )}
-              </span>
+                  {message.sentAt !== null && sent && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <time dateTime={message.sentAt} title={sent.full} className="shrink-0">
+                        {sent.short}
+                      </time>
+                    </>
+                  )}
+                </span>
+              )}
             </span>
           </span>
-        )}
+        </span>
       </output>
       <div className="flex flex-col gap-3 px-4 pb-4 pl-15 empty:hidden">
         {!offersAny && outboxLink && (

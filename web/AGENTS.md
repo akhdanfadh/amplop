@@ -61,7 +61,9 @@ Two messages need more than they say:
   Other buttons the write blocks get `isDisabled`.
 - A focus ring uses React Aria's `data-focus-visible` and the `focus-ring` utility from `src/styles.css`, never `:focus-visible` on a React Aria part ([shadcn-ui/ui#11258](https://github.com/shadcn-ui/ui/issues/11258)).
   A text field rings on any focus (`data-focused`), a click included.
-- A mark made of a fill or a shadow, e.g. the open item's bar, the chosen theme, or a popover's outline, gets a `forced-colors:` variant that keeps it in Windows' contrast themes, which drop both.
+- A control's label and a standard attribute, e.g. `aria-label` on an icon button, name it.
+  Text hidden from sight (`sr-only`) stays only where a thing would otherwise have no name, or where a layout or a kind of pointer hides a word that another shows: no hidden announcement, no extra word after a button's label.
+  Nobody checks the app with a screen reader, so such text goes wrong unseen (`DESIGN.md`, "Known limits").
 - A class string outside `className`, `cn(...)` and `cva(...)` is kept under a name ending in `Class`, `Classes`, or `ClassName`: lint reads no other.
 - A table uses [TanStack Table](https://tanstack.com/table), even for a plain list, so every table shares typed column definitions and cell data, and sorting or paging can be added without a rewrite.
   A table used in one place calls `useTable` directly, with its column definitions and features at module scope in a `columns.tsx` beside it, as `src/features/identity/members` does.

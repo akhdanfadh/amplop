@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactElement } from "react";
+import type { ReactElement } from "react";
 import { MailXIcon } from "lucide-react";
 import { useGetCurrentSession, useListConnectedAccounts } from "@/api/generated/amplop";
 import { Banner } from "@/components/banner";
@@ -25,20 +25,10 @@ export function SyncStopped(): ReactElement {
     query: { staleTime: loadedFreshMs, refetchInterval: idleRefresh },
   });
   const stopped = list.data?.data.syncStopped ?? false;
-  // Whether the live region exists yet. A screen reader announces a live
-  // region's change, not what it already holds when it appears (MDN, "ARIA
-  // live regions"), and a loader often has the list before the frame
-  // draws, so the banner fills a frame after the region does.
-  const [listening, setListening] = useState(false);
-
-  useEffect(() => {
-    const frame = requestAnimationFrame(() => setListening(true));
-    return () => cancelAnimationFrame(frame);
-  }, []);
 
   return (
     <output className="contents">
-      {listening && stopped && (
+      {stopped && (
         // A landmark while it shows, so a screen reader that missed the
         // announcement finds it again (WAI-ARIA APG, "Landmark Regions").
         <section aria-label={syncStoppedText.label} className="shrink-0">

@@ -7,6 +7,8 @@ import type { OutgoingMessageSummary, PlaceCount } from "@/api/generated/model";
 import { appRouter } from "@/test/app-router";
 import { listedAccount, mailApi } from "@/test/mail-api";
 import { data } from "@/test/server";
+import { defaultViewport } from "@/test/viewport";
+import { focusBack } from "@/test/wait";
 
 /**
  * message returns an Outbox message with status, sent again as the
@@ -39,11 +41,17 @@ function message(
 }
 
 /**
- * open renders the app at the Inbox, wide, so the mail sidebar is open,
- * for a member with one account, whose Outbox read answers with messages
- * and List Places with places. It returns the app's router.
+ * open renders the app at the Inbox on a window width wide, by default
+ * wide enough for the open mail sidebar, for a member with one account,
+ * whose Outbox read answers with messages and List Places with places. It
+ * returns the app's router.
  */
-async function open(messages: OutgoingMessageSummary[], places: PlaceCount[] = []) {
+async function open(
+  messages: OutgoingMessageSummary[],
+  places: PlaceCount[] = [],
+  width = defaultViewport.width,
+) {
+  await page.viewport(width, defaultViewport.height);
   const api = mailApi([], [listedAccount(1, "ana@example.com")]);
   api.places = places;
   api.server.on("GET", "/api/v0/outgoing-messages", () => data({ messages }));
@@ -57,6 +65,10 @@ async function open(messages: OutgoingMessageSummary[], places: PlaceCount[] = [
  */
 function nav() {
   return page.getByRole("navigation", { name: "Mail" });
+}
+
+function tooltip() {
+  return page.getByRole("tooltip");
 }
 
 describe("MailNav", () => {
@@ -75,7 +87,7 @@ describe("MailNav", () => {
     ];
     await open(messages);
     await expect
-      .element(nav().getByRole("link", { name: "Outbox 3 not sent" }))
+      .element(nav().getByRole("link", { name: "Outbox 3", exact: true }))
       .toHaveAttribute("href", "/mail/outbox");
   });
 
@@ -116,7 +128,7 @@ describe("MailNav", () => {
       ],
     );
 
-    const inbox = nav().getByRole("link", { name: "Inbox 12,849 unread" });
+    const inbox = nav().getByRole("link", { name: "Inbox 12,849", exact: true });
     await expect.element(inbox).toBeVisible();
     // NavCount and SidebarMenuBadge: unread is the name and count in 600
     // weight.
@@ -126,5 +138,24 @@ describe("MailNav", () => {
     ).not.toBe("600");
     // Only the Inbox counts among the views.
     await expect.element(nav().getByRole("link", { name: "Spam" })).toBeVisible();
+  });
+
+  it("says in the rail's tooltips what each count counts", async () => {
+    await open(
+      [message("waiting", "0193c8a0-0000-7000-8000-000000000001")],
+      [{ accountId: 1, place: "inbox", name: null, parent: null, unread: 5 }],
+      // The rail: too narrow for the open sidebar.
+      1100,
+    );
+    const account = nav().getByRole("link", { name: /^ana@example\.com/ });
+    await expect.element(account).toBeVisible();
+
+    // Back from the page's heading, which has focus: the last link first.
+    await focusBack(account);
+    await expect.element(tooltip()).toHaveTextContent("ana@example.com, 5 unread");
+    await focusBack(nav().getByRole("link", { name: /^Outbox/ }));
+    await expect.element(tooltip()).toHaveTextContent("Outbox, 1 not sent");
+    await focusBack(nav().getByRole("link", { name: /^Inbox/ }));
+    await expect.element(tooltip()).toHaveTextContent("Inbox, 5 unread");
   });
 });

@@ -57,7 +57,6 @@ import {
   olderResultsFailed,
   resultsCount,
   resultsEnd,
-  resultsLoading,
   resultsLoadingMore,
   resultsName,
   searchBusy,
@@ -315,7 +314,7 @@ export function SearchResults({
       </div>
     );
   } else if (!search.data) {
-    body = <Placeholder loading={resultsLoading} />;
+    body = <Placeholder />;
   } else if (total === 0 || (rows.length === 0 && !search.hasNextPage)) {
     body = (
       <Empty className="px-4">

@@ -262,9 +262,11 @@ describe("two-factor setup", () => {
   it("drops what the old session read once I've saved, so Security reads afresh", async () => {
     const server = off();
     await open(server, "/settings/security");
-    await expect
-      .element(page.getByRole("button", { name: "Sign out Safari on iOS" }))
-      .toBeVisible();
+    const signOut = page
+      .getByRole("listitem")
+      .filter({ hasText: "Safari on iOS" })
+      .getByRole("button", { name: "Sign out", exact: true });
+    await expect.element(signOut).toBeVisible();
     await userEvent.click(page.getByRole("link", { name: "Set up two-factor authentication" }));
     await toQr();
     await toCodes();
@@ -281,7 +283,7 @@ describe("two-factor setup", () => {
 
     await expect.element(page.getByText(onNotice)).toBeVisible();
     await expect.element(page.getByText("Loading signed-in browsers...")).toBeVisible();
-    expect(page.getByRole("button", { name: "Sign out Safari on iOS" }).query()).toBeNull();
+    expect(signOut.query()).toBeNull();
   });
 
   it("keeps the member's other reads once I've saved, e.g. mail's", async () => {
