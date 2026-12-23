@@ -99,7 +99,7 @@ func (h connectedAccountHandler) handleListConnectedAccounts(ctx context.Context
 	if err != nil {
 		return nil, err
 	}
-	stopped, err := h.syncs.Stopped(ctx)
+	stopped, err := h.syncs.Stopped(ctx) //nolint:gocritic // Whether syncing stopped is the whole amplop's, not a member's.
 	if err != nil {
 		return nil, err
 	}

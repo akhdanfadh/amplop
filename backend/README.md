@@ -1723,11 +1723,13 @@ the `*gin.Context` itself serves.
 
 ## Checks
 
-[`.golangci.yml`](.golangci.yml) sets the Go linters, and
+[`.golangci.yml`](.golangci.yml) sets the Go linters, one of which reads
+amplop's own rules in `internal/gorules`, and
 [`.go-arch-lint.yml`](.go-arch-lint.yml) which package may import
 which; `make lint` runs both, and the query files' check of
 [Queries](#queries). `make fix-backend` applies the fixes
-[testifylint](https://github.com/Antonboom/testifylint) offers.
+[testifylint](https://github.com/Antonboom/testifylint) offers and
+deletes each `//nolint` nothing needs.
 
 Database tests start their own throwaway PostgreSQL in Docker
 ([Testcontainers](https://golang.testcontainers.org)), Gmail tests one
@@ -2113,6 +2115,9 @@ every feature of the area, for `server` to mount.
   connection pool, the migrations, audit events, a session's advisory
   lock, and `querylint`, the query files' check), `httpapi`, the HTTP
   kit, and `webapp`.
+- `gorules` holds amplop's own lint rules. Only the linter builds it
+  (build tag `ruleguard`), so it is in no binary and in no component of
+  `.go-arch-lint.yml`.
 - A feature uses another feature through its `*Service`, or through an
   interface it declares: `emailverification` and `registration` send
   through the `*systememail.Service` that `identity.New` hands them, and

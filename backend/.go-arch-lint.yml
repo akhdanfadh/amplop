@@ -1,10 +1,11 @@
 version: 3
 
-# Which package may import which. Every package belongs to a component
-# with an allow-list, so a package in no component fails, a component
-# whose folder is gone fails, and a package imports only what its
-# component's entry under deps lists. The standard library is never
-# checked. README.md, "Package layout", says why.
+# Which package may import which. Every package but internal/gorules,
+# which excludeFiles leaves out, belongs to a component with an
+# allow-list, so a package in no component fails, a component whose folder
+# is gone fails, and a package imports only what its component's entry
+# under deps lists. The standard library is never checked. README.md,
+# "Package layout", says why.
 
 allow:
   # A library is imported only where a component's canUse lists it.
@@ -17,9 +18,11 @@ allow:
 
 # Only the code that ships: a test may import what its package may not,
 # e.g. a jobs package's tests save through their area's database
-# package, and google's start the Google emulator.
+# package, and google's start the Google emulator. The lint rules that
+# gocritic reads, in internal/gorules, do not ship either.
 excludeFiles:
   - _test\.go$
+  - internal/gorules/
 
 vendors:
   aws-sdk:         { in: github.com/aws/aws-sdk-go-v2/** }

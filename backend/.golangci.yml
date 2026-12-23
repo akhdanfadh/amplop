@@ -1,11 +1,16 @@
 version: "2"
 
+run:
+  # Test files hold the calls that prove the rules of internal/gorules.
+  tests: true
+
 linters:
   default: none
   enable:
     - bodyclose
     - errcheck
     - forbidigo
+    - gocritic
     - godox
     - ineffassign
     - nolintlint
@@ -95,6 +100,23 @@ linters:
             microtime.Now, or start a clock the test moves at it:
             clockwork.NewFakeClockAt(microtime.Now().UTC()).
 
+    # amplop's own rules that forbidigo cannot hold, since they depend on
+    # what a call passes and not on a name. Each rule and its reason are in
+    # internal/gorules.
+    # NOTE: after a change to a rule file alone, golangci-lint answers
+    # from its cache, so a tightened rule can pass here and fail in CI:
+    # clean the cache once, with the Makefile's GOLANGCI_LINT and
+    # "cache clean". A //nolint:gocritic exempts its line from every rule
+    # in internal/gorules, not from one.
+    gocritic:
+      disable-all: true
+      enabled-checks:
+        - ruleguard
+      settings:
+        ruleguard:
+          rules: '${base-path}/internal/gorules/*.go'
+          failOn: all
+
     # A banner comment heads a part of a file that only a reader already in
     # the file sees; a file of its own shows the part to the editor, ls and
     # git log. Split the file by part instead, as backend/README.md "HTTP
@@ -104,6 +126,13 @@ linters:
         - "===="
 
     nolintlint:
+      # An unused exception is how a rule of internal/gorules that stopped
+      # matching is noticed: a test file of the package the rule guards
+      # holds a call of each shape its patterns refuse, e.g. with one
+      # argument and with several, each with an exception. No other rule may
+      # report that line, or its report keeps the exception in use. A linter
+      # taken out of `enable` is not noticed.
+      allow-unused: false
       require-explanation: true
       require-specific: true
 
