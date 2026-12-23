@@ -77,10 +77,10 @@ limits instead (`session.Service.VerifyPassword`).
 
 `Verifier.Reserve` saves an attempt before a code is checked. Pending checks count
 against both limits, so parallel requests cannot all pass an earlier count.
-The attempt stays saved when a code fails. Success removes its own attempt,
-preserving earlier failures. A request that fails before checking any code,
-e.g. turn-off with TOTP off, gets its attempt back, because it made no
-guess. A rejected reservation saves nothing and must not trigger code
+The attempt stays saved when a code is wrong. Success removes its own attempt,
+preserving earlier failures. A request that fails any other way, e.g.
+turn-off with TOTP off or a right code whose save failed, gets its attempt
+back, because it made no guess. A rejected reservation saves nothing and must not trigger code
 verification.
 
 The policy allows 5 failed or pending attempts per 15 minutes and 20 per 24

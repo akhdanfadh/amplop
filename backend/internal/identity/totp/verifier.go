@@ -60,11 +60,12 @@ func NewVerifier(storage Storage, keys *encryption.Keyring, now func() time.Time
 // Reserve reserves a code attempt for userID, calls verify with it, and
 // returns verify's error. When one more attempt does not fit the member's
 // limits it returns an [*attemptlimit.Error] wrapping [ErrThrottled]
-// without calling verify. An attempt whose code was wrong stays saved, so
-// it counts. One whose code was accepted is deleted by the storage
-// transaction that accepts it ([Attempt.ID]), so the delete rolls back with
-// it. One whose request failed before any code was compared is given back
-// here, so only guesses count, but for the one step 1 names.
+// without calling verify. An attempt that found a code wrong stays saved, so
+// it counts, also when a check of backup codes broke off after that
+// ([Attempt.MatchBackupCode]). One whose code was accepted is deleted by the
+// storage transaction that accepts it ([Attempt.ID]), so the delete rolls
+// back with it. Any other attempt whose request failed is given back here,
+// so only guesses count, but for the one step 1 names.
 func (v *Verifier) Reserve(ctx context.Context, userID memberid.ID, verify func(*Attempt) error) error {
 	// 1. Reserve the attempt, if the member's earlier ones leave room,
 	// before any code is compared: a reserved attempt counts until it is
@@ -89,9 +90,10 @@ func (v *Verifier) Reserve(ctx context.Context, userID memberid.ID, verify func(
 	attempt := &Attempt{verifier: v, userID: userID, id: id}
 	err = verify(attempt)
 
-	// 3. Give the attempt back when the request failed before any code was
-	// compared, e.g. with nothing pending: it made no guess.
-	if err != nil && !attempt.compared {
+	// 3. Give the attempt back unless it found a code wrong. A right code
+	// whose save failed, and a request refused before any comparison, made no
+	// guess.
+	if err != nil && !attempt.mismatched {
 		v.release(ctx, id)
 	}
 	return err
@@ -104,8 +106,10 @@ type Attempt struct {
 	verifier *Verifier
 	userID   memberid.ID
 	id       int64
-	// compared is whether a code was compared with a saved secret.
-	compared bool
+	// mismatched is whether a code was found wrong, so the attempt was a
+	// guess. It is only ever set: a later comparison on the same attempt
+	// must not make the guess free.
+	mismatched bool
 }
 
 // ID returns the ID of the attempt's row, for the storage transaction
@@ -120,16 +124,16 @@ func (a *Attempt) ID() int64 {
 // accepted twice. It returns [ErrInvalidCode] for a wrong, malformed or
 // already accepted code.
 func (a *Attempt) Verify(factor Factor, code sensitive.Text) (Factor, error) {
-	// 1. Open the secret, which is bound to this member. One that does not
-	// open compared nothing.
+	// Open the secret, which is bound to this member.
 	secret, err := a.verifier.keys.Open(factor.Secret, secretOwner(a.userID))
 	if err != nil {
 		return Factor{}, err
 	}
 
-	// 2. Compare.
-	a.compared = true
 	step, err := a.verifier.verify(secret.Reveal(), code.Reveal(), factor.LastStep)
+	if errors.Is(err, ErrInvalidCode) {
+		a.mismatched = true
+	}
 	if err != nil {
 		return Factor{}, err
 	}
@@ -145,9 +149,12 @@ func (a *Attempt) Verify(factor Factor, code sensitive.Text) (Factor, error) {
 // that read the hashes.
 func (a *Attempt) MatchBackupCode(ctx context.Context, code sensitive.Text, stored []passwordhash.Hash) (int, error) {
 	i, err := matchBackupCode(ctx, code.Reveal(), stored)
-	// A request that ended while it waited for the first comparison made
-	// no guess.
-	a.compared = !errors.Is(err, errNotCompared)
+	// A check that broke off before the first comparison made no guess.
+	// After one, the code has already failed to match a saved code, and a
+	// client that leaves while verifying must not get guesses for free.
+	if err != nil && !errors.Is(err, errNotCompared) {
+		a.mismatched = true
+	}
 	return i, err
 }
 
@@ -209,8 +216,8 @@ func (v *Verifier) verify(secret, code string, lastStep int64) (int64, error) {
 	return 0, ErrInvalidCode
 }
 
-// release removes attempt id when its request ended before checking any
-// code, so only guesses count. It logs a failure instead of returning it.
+// release removes attempt id when its request failed and it found no code
+// wrong. It logs a failure instead of returning it.
 //
 // DESIGN: the request already failed with its own error, which is the one to
 // report. An attempt that cannot be removed counts until it expires, as a

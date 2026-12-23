@@ -216,8 +216,8 @@ func TestTOTPBackupReplacementRefused(t *testing.T) {
 }
 
 // A replacement, or its finish, that fails at its last write or only at its
-// commit changes nothing: the old codes stay in use, and codes that waited
-// still do.
+// commit changes nothing: the old codes stay in use, codes that waited
+// still do, and a right code counts no guess.
 func TestTOTPBackupReplacementRollsBack(t *testing.T) {
 	t.Parallel()
 	replacement := func(t *testing.T, m totpMember) *http.Request {
@@ -230,19 +230,19 @@ func TestTOTPBackupReplacementRollsBack(t *testing.T) {
 		name    string
 		request func(t *testing.T, m totpMember) *http.Request
 		trigger string
-		// counted is how many codes of the request count, or -1 where the
-		// count shows nothing: a trigger that refuses to delete the attempt
-		// keeps it whatever amplop does.
-		counted int
+		// counts is whether the count of this request's code shows anything:
+		// a trigger that refuses to delete the attempt keeps it whatever
+		// amplop does.
+		counts bool
 	}{
 		// The last write deletes the accepted code's attempt.
-		{"replacement, last write refused", replacement, refuseAttemptDelete, -1},
+		{"replacement, last write refused", replacement, refuseAttemptDelete, false},
 		// The commit is refused on another table, which giving back an
 		// attempt afterwards does not write.
-		{"replacement, commit refused", replacement, "CREATE CONSTRAINT TRIGGER refuse_write AFTER INSERT ON totp_waiting_backup_codes DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION refuse_write()", 1},
+		{"replacement, commit refused", replacement, "CREATE CONSTRAINT TRIGGER refuse_write AFTER INSERT ON totp_waiting_backup_codes DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION refuse_write()", true},
 		// The last writes save the new codes.
-		{"finish, last write refused", finish, "CREATE TRIGGER refuse_write BEFORE INSERT ON totp_backup_codes FOR EACH ROW EXECUTE FUNCTION refuse_write()", 0},
-		{"finish, commit refused", finish, "CREATE CONSTRAINT TRIGGER refuse_write AFTER INSERT ON totp_backup_codes DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION refuse_write()", 0},
+		{"finish, last write refused", finish, "CREATE TRIGGER refuse_write BEFORE INSERT ON totp_backup_codes FOR EACH ROW EXECUTE FUNCTION refuse_write()", true},
+		{"finish, commit refused", finish, "CREATE CONSTRAINT TRIGGER refuse_write AFTER INSERT ON totp_backup_codes DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION refuse_write()", true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -257,10 +257,11 @@ func TestTOTPBackupReplacementRollsBack(t *testing.T) {
 			// When they send it.
 			got := answerOf(t, m.client, servertest.ExpectStatus(request, http.StatusInternalServerError))
 
-			// Then nothing changed, and a code, which was checked, counts.
+			// Then nothing changed, and a code, which was right, counts no
+			// guess.
 			assertProblem(t, unexpectedProblem, got)
-			if c.counted >= 0 {
-				assert.Equal(t, c.counted, rowsOf(t, m.deployment, "totp_attempts", m.id))
+			if c.counts {
+				assert.Zero(t, rowsOf(t, m.deployment, "totp_attempts", m.id))
 			}
 			after := accountRows(t, m.deployment.DB, m.id)
 			after["totp_attempts"] = before["totp_attempts"]

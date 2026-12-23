@@ -69,8 +69,8 @@ func (s *Service) CompleteSignIn(ctx context.Context, challenge, code sensitive.
 	}
 
 	// 3. Reserve a code attempt before any code is verified. The verifier
-	// gives it back when the request fails before a code was compared, e.g.
-	// with an expired challenge: it made no guess.
+	// gives it back unless a code was found wrong, e.g. with an expired
+	// challenge or a save that failed: it made no guess.
 	var fresh issued
 	err = s.verifier.Reserve(ctx, userID, func(attempt *totp.Attempt) error {
 		outcome := ErrInvalidChallenge

@@ -1,7 +1,9 @@
 package totp
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
 	"slices"
 	"testing"
 	"testing/synctest"
@@ -11,6 +13,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/util/attemptlimit"
+	"amplop/internal/util/encryption"
+	"amplop/internal/util/memberid"
 	"amplop/internal/util/sensitive"
 )
 
@@ -205,6 +209,46 @@ func TestCodeLimits(t *testing.T) {
 
 			// Then it waits until both limits have room
 			assert.Equal(t, c.want, wait)
+		})
+	}
+}
+
+// An authenticator's code counts as a guess only when it was found wrong: a
+// saved secret that is none, or a clock before 1970, is the server's fault.
+// Once an attempt found a code wrong, nothing makes it free again.
+func TestAttemptVerifyMismatch(t *testing.T) {
+	keys, err := encryption.New("1:" + base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{1}, 32)))
+	require.NoError(t, err)
+	member := memberid.From(42)
+	at := time.Unix(90, 0)
+	for name, c := range map[string]struct {
+		// earlier is a code compared before on the same attempt, if any.
+		secret, earlier, code string
+		at                    time.Time
+		mismatched            bool
+		want                  error
+	}{
+		"a match":                             {vectorSecret, "", "969429", at, false, nil},
+		"a wrong code":                        {vectorSecret, "", "000000", at, true, ErrInvalidCode},
+		"a wrong code, then a match":          {vectorSecret, "000000", "969429", at, true, nil},
+		"a secret that is no authenticator's": {"private-invalid-secret", "", "969429", at, false, errSecret},
+		"a clock before 1970":                 {vectorSecret, "", "969429", time.Unix(-1, 0), false, errClock},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// Given an attempt that compared at most the earlier code
+			attempt := &Attempt{verifier: &Verifier{keys: keys, now: func() time.Time { return c.at }}, userID: member}
+			factor := Factor{Secret: keys.Seal(sensitive.NewText(c.secret), secretOwner(member)), LastStep: -1}
+			if c.earlier != "" {
+				_, err := attempt.Verify(factor, sensitive.NewText(c.earlier))
+				require.ErrorIs(t, err, ErrInvalidCode)
+			}
+
+			// When the code is compared with the saved secret
+			_, err := attempt.Verify(factor, sensitive.NewText(c.code))
+
+			// Then only an attempt that found a code wrong is a guess
+			require.ErrorIs(t, err, c.want)
+			assert.Equal(t, c.mismatched, attempt.mismatched)
 		})
 	}
 }

@@ -750,7 +750,7 @@ func TestTOTPEnrollmentWaitsForMember(t *testing.T) {
 }
 
 // A code check that fails at its last write, or only at its commit, shows
-// no codes and saves nothing.
+// no codes and saves nothing, and the right code counts no guess.
 func TestTOTPEnrollmentRollsBack(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
@@ -785,11 +785,12 @@ func TestTOTPEnrollmentRollsBack(t *testing.T) {
 			request := totpRequest(t, api, enrollmentCodePath, "code", deployment.AuthenticatorCode(t, secret))
 			got := answerOf(t, client, servertest.ExpectStatus(request, http.StatusInternalServerError))
 
-			// Then nothing changed, and the code, which was checked, counts.
+			// Then nothing changed, and the code, which was right, counts no
+			// guess.
 			assertProblem(t, unexpectedProblem, got)
 			assert.Equal(t, 2, codeAttemptsAt(t, deployment, member, failedAt))
 			if c.counts {
-				assert.Equal(t, 1, codeAttemptsAt(t, deployment, member, deployment.Clock.Now()))
+				assert.Zero(t, codeAttemptsAt(t, deployment, member, deployment.Clock.Now()))
 			}
 			after := accountRows(t, deployment.DB, member)
 			after["totp_attempts"] = before["totp_attempts"]

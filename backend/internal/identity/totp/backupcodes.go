@@ -30,8 +30,8 @@ type backupCodes struct {
 var errBackupHash = errors.New("invalid stored backup-code hash")
 
 // errNotCompared means verifying a backup code ended before it compared the
-// code with any stored hash, so it made no guess. It comes with the context's
-// error.
+// code with any stored hash, so it made no guess. It comes with the error
+// that ended it.
 var errNotCompared = errors.New("backup code not verified")
 
 // newBackupCodes creates distinct codes with an independently salted hash
@@ -118,7 +118,7 @@ func verifyBackupCode(ctx context.Context, input string, stored passwordhash.Has
 // normalizing input as [verifyBackupCode] does. It returns [ErrInvalidCode]
 // when input is malformed or matches none, and the error of
 // [verifyBackupCode] for a damaged hash or a context that ends while waiting
-// to verify. A context that ends before the first comparison also matches
+// to verify. An error before the first comparison also matches
 // [errNotCompared].
 func matchBackupCode(ctx context.Context, input string, stored []passwordhash.Hash) (int, error) {
 	// Independently salted hashes require verifying each remaining code.
@@ -130,10 +130,8 @@ func matchBackupCode(ctx context.Context, input string, stored []passwordhash.Ha
 		if errors.Is(err, ErrInvalidCode) {
 			continue
 		}
-		// Only the first wait ends with nothing compared. After a
-		// comparison the attempt counts, or a client that leaves while
-		// verifying would get free guesses.
-		if i == 0 && (errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)) {
+		// Only an error at the first hash ends with nothing compared.
+		if i == 0 {
 			return 0, fmt.Errorf("%w: %w", errNotCompared, err)
 		}
 		return 0, err

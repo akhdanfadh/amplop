@@ -1,6 +1,7 @@
 package apitests
 
 import (
+	"context"
 	"net/http"
 	"testing"
 	"time"
@@ -184,7 +185,7 @@ func TestTOTPDisableRefused(t *testing.T) {
 
 // A turn-off that fails at its last write, or only at its commit, removes
 // nothing: two-factor stays on with every backup code, the one sent
-// included.
+// included, and the right code counts no guess.
 func TestTOTPDisableRollsBack(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
@@ -214,10 +215,11 @@ func TestTOTPDisableRollsBack(t *testing.T) {
 			request := totpRequest(t, m.api, disablePath, "code", proofs[c.proof](t, m))
 			got := answerOf(t, m.client, servertest.ExpectStatus(request, http.StatusInternalServerError))
 
-			// Then nothing changed, and the code, which was checked, counts.
+			// Then nothing changed, and the code, which was right, counts no
+			// guess.
 			assertProblem(t, unexpectedProblem, got)
 			if c.counts {
-				assert.Equal(t, 1, rowsOf(t, m.deployment, "totp_attempts", m.id))
+				assert.Zero(t, rowsOf(t, m.deployment, "totp_attempts", m.id))
 			}
 			after := accountRows(t, m.deployment.DB, m.id)
 			after["totp_attempts"] = before["totp_attempts"]
@@ -249,4 +251,35 @@ func TestTOTPDisableWaitsForMember(t *testing.T) {
 	// it.
 	assertSessionRefused(t, got)
 	assert.Equal(t, changed, accountRows(t, m.deployment.DB, m.id))
+}
+
+// A turn-off whose client leaves once its right code was checked counts no
+// guess, though the request has ended by the time the attempt is given
+// back.
+func TestTOTPDisableClientLeft(t *testing.T) {
+	t.Parallel()
+	// Given a member with two-factor on, and a turn-off with the right code
+	// that waits to delete the factor, which it does once the code was
+	// checked.
+	m := newTOTPMember(t)
+	before := accountRows(t, m.deployment.DB, m.id)
+	takeLocks(t, m.deployment, "SELECT FROM user_totp WHERE user_id = $1 FOR UPDATE", m.id)
+	request, leave := context.WithCancel(t.Context())
+	defer leave()
+	var got awayAnswer
+	sent := postgrestest.Blocked(t, m.deployment.DB,
+		sendInto(&got, m.client, totpRequest(t, m.api, disablePath, "code", m.code(t)).WithContext(request)),
+		"the turn-off did not wait for the factor")
+	require.Equal(t, 1, rowsOf(t, m.deployment, "totp_attempts", m.id))
+
+	// When its client leaves.
+	leave()
+	require.ErrorIs(t, postgrestest.Receive(t, sent, "the client did not leave"), context.Canceled)
+
+	// Then, once the server is done with the request, nothing changed and no
+	// guess counts.
+	require.Eventually(t, func() bool {
+		return len(logLines(m.api.Logs(), "msg=request method=POST path="+disablePath+" ")) == 1
+	}, signInWait, signInPoll, "the turn-off did not end")
+	assert.Equal(t, before, accountRows(t, m.deployment.DB, m.id))
 }

@@ -110,14 +110,18 @@ func TestMatchBackupCode(t *testing.T) {
 	matched, matchErr := matchBackupCode(t.Context(), "abcde-fghjk", stored)
 	_, wrongErr := matchBackupCode(t.Context(), "ABCDE-FGHJM", stored)
 	_, noneErr := matchBackupCode(t.Context(), "ABCDE-FGHJK", nil)
-	_, damagedErr := matchBackupCode(t.Context(), "ABCDE-FGHJK", []passwordhash.Hash{passwordhash.From("damaged")})
+	damaged := passwordhash.From("damaged")
+	_, damagedErr := matchBackupCode(t.Context(), "ABCDE-FGHJK", []passwordhash.Hash{damaged})
+	_, laterErr := matchBackupCode(t.Context(), "ABCDE-FGHJM", []passwordhash.Hash{stored[0], damaged})
 
 	require.NoError(t, matchErr)
 	assert.Equal(t, 1, matched)
 	require.ErrorIs(t, wrongErr, ErrInvalidCode)
 	require.ErrorIs(t, noneErr, ErrInvalidCode)
 	require.ErrorIs(t, damagedErr, errBackupHash)
-	assert.NotErrorIs(t, damagedErr, errNotCompared)
+	require.ErrorIs(t, damagedErr, errNotCompared)
+	require.ErrorIs(t, laterErr, errBackupHash)
+	assert.NotErrorIs(t, laterErr, errNotCompared, "the code failed to match the first hash")
 }
 
 // A context that ends before the first comparison checked nothing, so the
@@ -133,5 +137,39 @@ func TestMatchBackupCodeEnded(t *testing.T) {
 
 	require.ErrorIs(t, err, errNotCompared)
 	require.ErrorIs(t, err, context.Canceled)
-	assert.False(t, attempt.compared)
+	assert.False(t, attempt.mismatched)
+}
+
+// A code counts as a guess when a comparison found it wrong, even if the
+// check then broke off, and never when it matched.
+func TestMatchBackupCodeMismatch(t *testing.T) {
+	stored := hashPassword(t, "ABCDEFGHJK")
+	for name, c := range map[string]struct {
+		// earlier is a code compared before on the same attempt, if any.
+		earlier, code string
+		stored        []passwordhash.Hash
+		mismatched    bool
+	}{
+		"a match":                          {"", "ABCDE-FGHJK", []passwordhash.Hash{stored}, false},
+		"a mismatch, then a match":         {"ABCDE-FGHJM", "ABCDE-FGHJK", []passwordhash.Hash{stored}, true},
+		"a mismatch":                       {"", "ABCDE-FGHJM", []passwordhash.Hash{stored}, true},
+		"a mismatch before a damaged hash": {"", "ABCDE-FGHJM", []passwordhash.Hash{stored, passwordhash.From("damaged")}, true},
+		"a damaged hash first":             {"", "ABCDE-FGHJM", []passwordhash.Hash{passwordhash.From("damaged"), stored}, false},
+		"no backup code left":              {"", "ABCDE-FGHJK", nil, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// Given an attempt that compared at most the earlier code
+			attempt := &Attempt{}
+			if c.earlier != "" {
+				_, err := attempt.MatchBackupCode(t.Context(), sensitive.NewText(c.earlier), c.stored)
+				require.ErrorIs(t, err, ErrInvalidCode)
+			}
+
+			// When the code is compared with the saved ones
+			_, _ = attempt.MatchBackupCode(t.Context(), sensitive.NewText(c.code), c.stored)
+
+			// Then only an attempt that found a code wrong is a guess
+			assert.Equal(t, c.mismatched, attempt.mismatched)
+		})
+	}
 }
