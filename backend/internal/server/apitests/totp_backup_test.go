@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dbos-inc/dbos-transact-golang/dbos"
+	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -321,4 +323,70 @@ func TestTOTPCodeAttemptsExpire(t *testing.T) {
 	assert.Equal(t, 1, codeAttemptsAt(t, m.deployment, m.id, counted))
 	assert.Equal(t, 2, rowsOf(t, m.deployment, "totp_attempts", m.id))
 	assert.Equal(t, adminBefore, accountRows(t, m.deployment.DB, admin))
+}
+
+// The worker's cleanup deletes backup codes that stopped waiting an hour or
+// more ago, an enrollment's and a replacement's, through more than one
+// batch, and keeps the rest. The expired enrollment itself stays, so its
+// member still learns that it expired, and can start again.
+func TestTOTPWaitingCodesCleanup(t *testing.T) {
+	t.Parallel()
+	// Given a member whose enrollment, its code checked, expired an hour
+	// ago.
+	deployment := servertest.NewDeployment(t, servertest.Options{})
+	api := deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.All, RequestTimeout: enrollmentTime})
+	client, member := deployment.Member(t), memberID(t, deployment, servertest.MemberEmail)
+	secret := startEnrollment(t, api, client, servertest.MemberPassword)
+	checkEnrollmentCode(t, deployment, api, client, secret)
+	deployment.Clock.Advance(enrollmentLifetime + time.Hour)
+	before := accountRows(t, deployment.DB, member)
+	require.NotEqual(t, noRows, before["totp_waiting_backup_codes"])
+
+	// And as many replacements as one batch deletes (totp's cleanupBatch)
+	// whose codes stopped waiting then too, one whose codes stopped within
+	// the hour, and one whose codes still wait, each of a member with a
+	// backup code in use.
+	now := deployment.Clock.Now()
+	for _, c := range []struct {
+		name      string
+		n         int
+		expiresAt time.Time
+	}{
+		{"expired", 1000, now.Add(-time.Hour)},
+		{"just expired", 1, now.Add(-59 * time.Minute)},
+		{"live", 1, now.Add(time.Minute)},
+	} {
+		_, err := deployment.DB.Exec(t.Context(), `WITH added AS (
+				INSERT INTO users (email, password_hash, role, created_at)
+				SELECT replace($1::text, ' ', '-') || n || '@example.org', 'unused', 'member', $3::timestamptz FROM generate_series(1, $2) AS n RETURNING id),
+			factors AS (
+				INSERT INTO user_totp (user_id, key_id, secret_ciphertext, confirmed_at, started_at)
+				SELECT id, '1', 'ciphertext', $3, $3 FROM added RETURNING user_id),
+			codes AS (INSERT INTO totp_backup_codes (user_id, code_hash) SELECT user_id, 'in use' FROM factors)
+			INSERT INTO totp_waiting_backup_codes (user_id, code_hashes, token_hash, expires_at)
+			SELECT user_id, ARRAY[$1::text], sha256('token'), $4 FROM factors`, c.name, c.n, now, c.expiresAt)
+		require.NoError(t, err)
+	}
+	inUse, factors := countRows(t, deployment, "totp_backup_codes"), countRows(t, deployment, "user_totp")
+
+	// When the cleanup's schedule fires.
+	_, err := dbos.TriggerSchedule[any](deployment.Jobs(t), waitingCodesCleanup)
+	require.NoError(t, err)
+	deployment.WaitForJobs(t)
+
+	// Then only those last two sets are left, and no other row went.
+	rows, err := deployment.DB.Query(t.Context(), "SELECT code_hashes[1] FROM totp_waiting_backup_codes")
+	require.NoError(t, err)
+	kept, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	require.NoError(t, err)
+	assert.ElementsMatch(t, []string{"just expired", "live"}, kept)
+	assert.Equal(t, inUse, countRows(t, deployment, "totp_backup_codes"))
+	assert.Equal(t, factors, countRows(t, deployment, "user_totp"))
+	before["totp_waiting_backup_codes"] = noRows
+	assert.Equal(t, before, accountRows(t, deployment.DB, member))
+
+	// And the member still reads that the enrollment expired, and starts
+	// again with a new secret.
+	assertTOTPStatus(t, api, client, totpStatusBody("expired", 0, false))
+	assert.NotEqual(t, secret, startEnrollment(t, api, client, servertest.MemberPassword))
 }

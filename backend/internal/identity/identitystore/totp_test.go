@@ -2,8 +2,11 @@ package identitystore
 
 import (
 	"errors"
+	"math"
 	"testing"
+	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -81,4 +84,61 @@ func TestCancelTOTPWaitsForMember(t *testing.T) {
 	var kept bool
 	require.NoError(t, f.conn.QueryRow(t.Context(), "SELECT EXISTS (SELECT FROM user_totp WHERE user_id = $1)", f.member).Scan(&kept))
 	assert.True(t, kept)
+}
+
+// The cleanup of waiting backup codes deletes the sets that ended at or
+// before its cutoff, at most limit at a time, and leaves a set another
+// transaction holds for a later call.
+func TestExpiredTOTPWaitingCodes(t *testing.T) {
+	// Given members whose sets ended at, before, and after the cutoff, one of
+	// them held by another transaction.
+	f := newMemberAccounts(t)
+	cutoff := fixtureTime
+	for name, endedAt := range map[string]time.Time{
+		"at": cutoff, "before": cutoff.Add(-time.Hour), "held": cutoff.Add(-2 * time.Hour), "after": cutoff.Add(time.Second),
+	} {
+		_, err := f.conn.Exec(t.Context(), `WITH added AS (
+				INSERT INTO users (email, password_hash, role, created_at) VALUES ($1 || '@example.com', 'unused', 'member', $2) RETURNING id),
+			factor AS (
+				INSERT INTO user_totp (user_id, key_id, secret_ciphertext, started_at) SELECT id, '1', 'ciphertext', $2 FROM added RETURNING user_id)
+			INSERT INTO totp_waiting_backup_codes (user_id, code_hashes, token_hash, expires_at)
+			SELECT user_id, ARRAY['a hash'], sha256($1::text::bytea), $2 FROM factor`, name, endedAt)
+		require.NoError(t, err)
+	}
+	left := func() []string {
+		rows, err := f.db.pool.Query(t.Context(), "SELECT split_part(email, '@', 1) FROM users JOIN totp_waiting_backup_codes ON user_id = id")
+		require.NoError(t, err)
+		names, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		require.NoError(t, err)
+		return names
+	}
+	holder, err := f.conn.Begin(t.Context())
+	require.NoError(t, err)
+	defer holder.Rollback(t.Context()) //nolint:errcheck // Only cleans up after a failed test; after the test's own rollback it reports the transaction closed.
+	_, err = holder.Exec(t.Context(),
+		"SELECT 1 FROM totp_waiting_backup_codes WHERE user_id = (SELECT id FROM users WHERE email = 'held@example.com') FOR UPDATE")
+	require.NoError(t, err)
+
+	// When the cleanup runs one set at a time, until it deletes none.
+	var batches []int
+	for range 3 {
+		var deleted int
+		err := postgrestest.NotBlocked(t, f.db.pool, func() (err error) {
+			deleted, err = f.db.DeleteExpiredTOTPWaitingCodes(t.Context(), cutoff, 1)
+			return err
+		}, "the cleanup waited for the held set")
+		require.NoError(t, err)
+		batches = append(batches, deleted)
+	}
+
+	// Then the two free sets that ended go, the held and the later one stay,
+	// and the held one goes once released.
+	assert.Equal(t, []int{1, 1, 0}, batches)
+	assert.ElementsMatch(t, []string{"held", "after"}, left())
+	require.NoError(t, holder.Rollback(t.Context()))
+	// The largest limit reaches the clamp to PostgreSQL's 32-bit LIMIT.
+	deleted, err := f.db.DeleteExpiredTOTPWaitingCodes(t.Context(), cutoff, math.MaxInt)
+	require.NoError(t, err)
+	assert.Equal(t, 1, deleted)
+	assert.Equal(t, []string{"after"}, left())
 }

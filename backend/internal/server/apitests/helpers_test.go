@@ -44,10 +44,11 @@ const (
 	signInAttemptCleanup  = "amplop.cleanup.sign-in-attempts"
 	sessionCleanup        = "amplop.cleanup.sessions"
 	challengeCleanup      = "amplop.cleanup.sign-in-challenges"
+	waitingCodesCleanup   = "amplop.cleanup.waiting-backup-codes"
 )
 
 // workerSchedules are the crons of every schedule a worker with Gmail
-// saves, by name: six cleanups hourly, the other six daily at 02:00.
+// saves, by name: six cleanups hourly, the other seven daily at 02:00.
 var workerSchedules = map[string]string{
 	"amplop.cleanup.registration-links":       "0 0 * * * *",
 	"amplop.cleanup.registration-attempts":    "0 0 * * * *",
@@ -59,6 +60,7 @@ var workerSchedules = map[string]string{
 	"amplop.cleanup.password-reset-links":     "0 0 2 * * *",
 	sessionCleanup:                            "0 0 2 * * *",
 	challengeCleanup:                          "0 0 2 * * *",
+	waitingCodesCleanup:                       "0 0 2 * * *",
 	"amplop.cleanup.connect-states":           "0 0 2 * * *",
 	"amplop.cleanup.unused-message-content":   "0 0 2 * * *",
 	syncSchedule:                              "0 * * * * *",

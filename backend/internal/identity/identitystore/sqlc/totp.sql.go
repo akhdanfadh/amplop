@@ -29,6 +29,32 @@ func (q *Queries) ConsumeTOTPBackupCode(ctx context.Context, arg ConsumeTOTPBack
 	return id, err
 }
 
+const deleteExpiredTOTPWaitingBackupCodeBatch = `-- name: DeleteExpiredTOTPWaitingBackupCodeBatch :execrows
+DELETE FROM totp_waiting_backup_codes WHERE user_id IN (
+    SELECT expired.user_id FROM totp_waiting_backup_codes expired
+    WHERE expired.expires_at <= $1
+    LIMIT $2
+    FOR UPDATE SKIP LOCKED)
+`
+
+type DeleteExpiredTOTPWaitingBackupCodeBatchParams struct {
+	ExpiredBy time.Time
+	BatchSize int32
+}
+
+// The cleanup job deletes every member's backup codes that stopped
+// waiting, a batch at a time: an unfinished enrollment's set and an
+// unfinished replacement's. Go supplies the cutoff, so the expiry rule
+// stays in one place. Rows a request holds are left for a later batch
+// instead of waited for.
+func (q *Queries) DeleteExpiredTOTPWaitingBackupCodeBatch(ctx context.Context, arg DeleteExpiredTOTPWaitingBackupCodeBatchParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteExpiredTOTPWaitingBackupCodeBatch, arg.ExpiredBy, arg.BatchSize)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const deleteOldTOTPAttempts = `-- name: DeleteOldTOTPAttempts :exec
 DELETE FROM totp_attempts WHERE user_id = $1 AND created_at <= $2
 `

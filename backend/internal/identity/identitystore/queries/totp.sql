@@ -41,6 +41,18 @@ ON CONFLICT (user_id) DO UPDATE SET
 -- name: DeleteTOTPWaitingBackupCodes :exec
 DELETE FROM totp_waiting_backup_codes WHERE user_id = @user_id;
 
+-- name: DeleteExpiredTOTPWaitingBackupCodeBatch :execrows
+-- The cleanup job deletes every member's backup codes that stopped
+-- waiting, a batch at a time: an unfinished enrollment's set and an
+-- unfinished replacement's. Go supplies the cutoff, so the expiry rule
+-- stays in one place. Rows a request holds are left for a later batch
+-- instead of waited for.
+DELETE FROM totp_waiting_backup_codes WHERE user_id IN (
+    SELECT expired.user_id FROM totp_waiting_backup_codes expired
+    WHERE expired.expires_at <= @expired_by
+    LIMIT @batch_size
+    FOR UPDATE SKIP LOCKED);
+
 -- name: InsertTOTPBackupCode :exec
 INSERT INTO totp_backup_codes (user_id, code_hash)
 VALUES (@user_id, @code_hash);

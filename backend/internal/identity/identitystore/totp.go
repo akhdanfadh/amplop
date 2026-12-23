@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -234,4 +235,16 @@ func (db *DB) CancelTOTP(ctx context.Context, userID memberid.ID, check func(*to
 		}
 		return nil
 	})
+}
+
+// DeleteExpiredTOTPWaitingCodes implements
+// [totp.Storage.DeleteExpiredTOTPWaitingCodes].
+func (db *DB) DeleteExpiredTOTPWaitingCodes(ctx context.Context, expiredBy time.Time, limit int) (int, error) {
+	deleted, err := sqlc.New(db.pool).DeleteExpiredTOTPWaitingBackupCodeBatch(ctx, sqlc.DeleteExpiredTOTPWaitingBackupCodeBatchParams{
+		ExpiredBy: expiredBy, BatchSize: int32(min(limit, math.MaxInt32)),
+	})
+	if err != nil {
+		return 0, fmt.Errorf("delete expired waiting backup codes: %w", err)
+	}
+	return int(deleted), nil
 }

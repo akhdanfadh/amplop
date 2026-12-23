@@ -212,6 +212,7 @@ workflow `amplop.cleanup` with the cleanup's name. Times are UTC:
 | `amplop.cleanup.password-reset-links` | password reset links that expired at least an hour ago | every day at 02:00 |
 | `amplop.cleanup.sessions` | sessions that expired, by either limit, at least an hour ago | every day at 02:00 |
 | `amplop.cleanup.sign-in-challenges` | sign-in challenges that expired at least an hour ago | every day at 02:00 |
+| `amplop.cleanup.waiting-backup-codes` | backup codes that stopped waiting to be saved at least an hour ago | every day at 02:00 |
 | `amplop.cleanup.connect-states` | [Gmail connect states](#connecting) that expired at least an hour ago | every day at 02:00 |
 | `amplop.cleanup.unused-message-content` | blobs of the [message content store](#message-content-store) that no message part names and were written over a day ago | every day at 02:00 |
 
@@ -223,16 +224,19 @@ day. The hour of grace covers a worker clock running ahead of the API's,
 which checks expiry and limits with its own clock. No request deletes
 one of these rows for being old, except a sign-in: it deletes its own
 member's expired sessions and sign-in challenges, which bounds those two
-tables however often someone signs in. A cleanup deletes up to 1,000
-rows per step until a step finds fewer, and stops after 100 steps;
-anything left waits for its next run. Rows of its own table that a
-request is using are skipped, not waited for; a deleted session's
-connect states go with it and are waited for. A cleanup that fails logs
-`cleanup failed` and ends its own run in error; the others are not
-affected, and its next run tries again. No cleanup makes up for runs
-missed while the worker was down. Deleting is tidying, not protection:
-redeeming refuses an expired link whether or not its row is still there.
-While the worker is down, expired rows simply stay longer.
+tables however often someone signs in. Backup codes that stopped waiting
+also go when their member's two-factor setup or codes change. Their
+cleanup leaves the enrollment they belonged to, so its member can be
+told that it expired. A cleanup deletes up to 1,000 rows per step until
+a step finds fewer, and stops after 100 steps; anything left waits for
+its next run. Rows of its own table that a request is using are skipped,
+not waited for; a deleted session's connect states go with it and are
+waited for. A cleanup that fails logs `cleanup failed` and ends its own
+run in error; the others are not affected, and its next run tries again.
+No cleanup makes up for runs missed while the worker was down. Deleting
+is tidying, not protection: redeeming refuses an expired link whether or
+not its row is still there. While the worker is down, expired rows
+simply stay longer.
 
 The content sweep deletes up to 1,000 blobs a step: what a save that
 failed between storing content and saving its rows left behind, and what
@@ -1031,11 +1035,11 @@ without leading zeros; each key is 32 random bytes in standard base64, from
 the list is empty or an entry is malformed or repeated.
 
 The first entry encrypts new TOTP secrets, the copy of a two-factor
-enrollment's backup codes kept until the member saves them, a newly
-entered system email password, and the refresh token of a newly connected
-or reconnected Gmail account with AES-256-GCM. Every entry can decrypt.
-Each stored secret records its key ID and is bound to what it belongs to:
-a TOTP secret and a backup-code copy to their user; the system email
+enrollment's backup codes that wait to be saved, a newly entered system
+email password, and the refresh token of a newly connected or
+reconnected Gmail account with AES-256-GCM. Every entry can decrypt.
+Each stored secret records its key ID and is bound to what it belongs
+to: a TOTP secret and a backup-code copy to their user; the system email
 password to its mail server host, port, and username; a refresh token to
 its member and connected account. A ciphertext copied elsewhere does not
 decrypt. Backup codes and account passwords use Argon2id hashes and do

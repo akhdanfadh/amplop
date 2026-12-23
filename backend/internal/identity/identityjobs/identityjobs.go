@@ -19,6 +19,7 @@ import (
 	"amplop/internal/identity/recovery"
 	"amplop/internal/identity/registration"
 	"amplop/internal/identity/session"
+	"amplop/internal/identity/totp"
 	"amplop/internal/infra/dbosutil"
 )
 
@@ -34,6 +35,7 @@ type Services struct {
 	EmailVerification *emailverification.Service
 	Registration      *registration.Service
 	Session           *session.Service
+	TOTP              *totp.Service
 	PasswordReset     *passwordreset.Service
 	RecoveryNotices   *recovery.Service
 }
@@ -54,6 +56,9 @@ func Register(w *dbosutil.Worker, services Services, waits Waits, logger *slog.L
 		return fmt.Errorf("schedule cleanup: %w", err)
 	}
 	if err := addSessionCleanup(w, services.Session); err != nil {
+		return fmt.Errorf("schedule cleanup: %w", err)
+	}
+	if err := addTOTPCleanup(w, services.TOTP); err != nil {
 		return fmt.Errorf("schedule cleanup: %w", err)
 	}
 	if err := addEmailVerificationCleanup(w, services.EmailVerification); err != nil {

@@ -44,6 +44,11 @@ type Storage interface {
 
 	// DeleteTOTPAttempt removes an attempt by ID. A missing row is harmless.
 	DeleteTOTPAttempt(ctx context.Context, id int64) error
+
+	// DeleteExpiredTOTPWaitingCodes deletes up to limit waiting backup-code
+	// sets of any member that expired at or before expiredBy, and returns how
+	// many. It skips sets another transaction holds.
+	DeleteExpiredTOTPWaitingCodes(ctx context.Context, expiredBy time.Time, limit int) (int, error)
 }
 
 // Factor is the encrypted factor, the last accepted step, and when its enrollment
