@@ -254,6 +254,28 @@ describe("ComposeWindow", () => {
     await expect.element(compose()).toHaveFocus();
   });
 
+  it("gives focus back to Compose when closed by keyboard from full screen", async () => {
+    // Given
+    await open();
+    await expect.element(compose()).toBeVisible();
+    compose().element().focus();
+    await userEvent.keyboard("{Enter}");
+    const fullScreen = page.getByRole("button", { name: "Full screen", exact: true });
+    await expect.element(fullScreen).toBeVisible();
+    fullScreen.element().focus();
+    await userEvent.keyboard("{Enter}");
+    const window = page.getByRole("dialog", { name: "New message" });
+    await expect.element(window).toBeVisible();
+
+    // When
+    window.getByRole("button", { name: "Close", exact: true }).element().focus();
+    await userEvent.keyboard("{Enter}");
+
+    // Then
+    await expect.element(window).not.toBeInTheDocument();
+    await expect.element(compose()).toHaveFocus();
+  });
+
   it("closes an empty window at once", async () => {
     await open();
     await userEvent.click(compose());

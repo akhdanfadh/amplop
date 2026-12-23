@@ -509,6 +509,59 @@ describe("ConversationReply", () => {
     expect(again()[0].headers.has("Idempotency-Key")).toBe(false);
   });
 
+  it("moves focus to the reply's status when Send takes the editor away", async () => {
+    // Given
+    serve();
+    await show();
+    await userEvent.click(page.getByRole("button", { name: "Reply", exact: true }));
+    await userEvent.keyboard("Noon works.");
+
+    // When
+    page.getByRole("button", { name: "Send" }).element().focus();
+    await userEvent.keyboard("{Enter}");
+
+    // Then
+    await expect.element(page.getByRole("form", { name: "Reply" })).not.toBeInTheDocument();
+    const reply = page.getByRole("region", { name: "Your reply" });
+    await expect.element(reply).toBeVisible();
+    await expect.poll(() => reply.element().contains(document.activeElement)).toBe(true);
+  });
+
+  it("keeps focus in the status inside the reply when Dismiss goes", async () => {
+    // Given
+    const refused = saved("failed", "refused");
+    const dismissed: OutgoingMessage = {
+      ...refused,
+      dismissedAt: "2026-11-13T09:00:00Z",
+      outstanding: false,
+      allowedActions: ["send-again"],
+    };
+    const statuses = [refused];
+    const server = serve({ reply: () => data(refused, created), statuses });
+    server.on("POST", "/api/v0/outgoing-messages/{id}/dismiss", () => {
+      statuses.splice(0, 1, dismissed);
+      return data(dismissed);
+    });
+    await show();
+    await userEvent.click(page.getByRole("button", { name: "Reply", exact: true }));
+    await userEvent.keyboard("Noon works.");
+    await userEvent.click(page.getByRole("button", { name: "Send" }));
+    const status = page
+      .getByRole("region", { name: "Your reply" })
+      .getByRole("region", { name: "Status" });
+    const dismiss = status.getByRole("button", { name: "Dismiss" });
+    await expect.element(dismiss).toBeVisible();
+
+    // When
+    dismiss.element().focus();
+    await userEvent.keyboard("{Enter}");
+
+    // Then
+    await expect.element(status.getByText("Dismissed", { exact: true })).toBeVisible();
+    await expect.element(dismiss).not.toBeInTheDocument();
+    await expect.poll(() => status.element().contains(document.activeElement)).toBe(true);
+  });
+
   it("offers no Edit and send or Dismiss for a refused reply the API allows neither", async () => {
     const refused: OutgoingMessage = { ...saved("failed", "refused"), allowedActions: [] };
     serve({

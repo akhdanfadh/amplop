@@ -190,6 +190,26 @@ describe("search", () => {
     await expect.element(results().getByRole("row", { name: /invoice/i })).toHaveLength(2);
   });
 
+  it("keeps the box focused, with its words, as more of them search again", async () => {
+    // Given
+    const clock = fakeClock();
+    const router = await open("/mail/inbox");
+    await userEvent.click(box());
+    await userEvent.keyboard("inv");
+    await clock.advance(searchAfterMs);
+    await expect.element(results()).toBeVisible();
+
+    // When
+    await userEvent.keyboard("oice");
+    await rested(clock);
+
+    // Then
+    await expect.poll(() => router.state.location.search).toEqual({ q: "invoice" });
+    await expect.poll(() => router.state.status).toBe("idle");
+    await expect.element(box()).toHaveFocus();
+    await expect.element(box()).toHaveValue("invoice");
+  });
+
   it("drops typing not yet searched when the member opens another place", async () => {
     const clock = fakeClock();
     const router = await open("/mail/inbox");
