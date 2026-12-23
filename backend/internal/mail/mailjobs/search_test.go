@@ -20,7 +20,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/infra/dbosutil"
-	"amplop/internal/infra/postgres"
 	"amplop/internal/infra/postgres/postgrestest"
 	"amplop/internal/mail/mailstore"
 	"amplop/internal/mail/mailsync"
@@ -191,28 +190,12 @@ func memberIDs(numbers []int64) []memberid.ID {
 	return ids
 }
 
-// searchServices returns the jobs' services with search's built on the
-// database at url and index, as package mail builds them.
-func searchServices(t *testing.T, url string, index search.Index) Services {
-	t.Helper()
-	built, _ := syncServices(t, url)
-	pool, err := postgres.Open(t.Context(), databaseSettings(url), "amplop test")
-	require.NoError(t, err)
-	t.Cleanup(pool.Close)
-	db := mailstore.New(pool, nil)
-
-	return Services{Search: search.New(db, built.MessageContent, index)}
-}
-
 // launchSearch launches a worker on url that keeps index, retrying as waits
 // says, and shuts it down when the test ends.
 func launchSearch(t *testing.T, url string, index search.Index, waits Waits) *dbosutil.Worker {
 	t.Helper()
-	worker, err := newWorker(url, "worker", searchServices(t, url, index), waits, discard)
-	require.NoError(t, err)
-	require.NoError(t, worker.Launch())
-	t.Cleanup(func() { assert.NoError(t, worker.Shutdown()) })
-	return worker
+	s, _ := newServices(t, url, noGmailClient(), index)
+	return launchWorker(t, url, s, waits)
 }
 
 // enqueueIndexing queues owner's indexing of ids in owner's partition, as
@@ -324,7 +307,8 @@ func loggedWorker(t *testing.T, url string, index *scriptedIndex) (*dbosutil.Wor
 	waits := DefaultWaits()
 	waits.SearchRetries = quick(waits.SearchRetries)
 	var logs bytes.Buffer
-	worker, err := newWorker(url, "worker", searchServices(t, url, index), waits, slog.New(slog.NewTextHandler(&logs, nil)))
+	s, _ := newServices(t, url, noGmailClient(), index)
+	worker, err := newWorker(url, "worker", s, waits, slog.New(slog.NewTextHandler(&logs, nil)))
 	require.NoError(t, err)
 	require.NoError(t, worker.Launch())
 	return worker, &logs
@@ -764,7 +748,8 @@ func TestSearchScheduleNotSaved(t *testing.T) {
 	refuseInsert(t, conn, "dbos.workflow_schedules", "schedule_name", searchRebuildSchedule)
 
 	// When a worker registers search's jobs.
-	_, err = newWorker(url, "worker", searchServices(t, url, &scriptedIndex{}), DefaultWaits(), discard)
+	s, _ := newServices(t, url, noGmailClient(), &scriptedIndex{})
+	_, err = newWorker(url, "worker", s, DefaultWaits(), discard)
 
 	// Then it fails with the database's error.
 	require.ErrorContains(t, err, "insert rejected")

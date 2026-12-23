@@ -21,7 +21,7 @@ import (
 // bodyAPI adds a test operation that answers with [messageBody] of body
 // under remote, as a frame loads it.
 func bodyAPI(body io.ReadCloser, remote messagecontent.Remote) *httpapi.API {
-	a := newAPI()
+	a := httpapi.New(discard, nil, httpapi.Options{})
 	huma.Register(a.Public(), huma.Operation{
 		OperationID: "getTestBody",
 		Metadata:    map[string]any{httpapi.FetchDestKey: []string{httpapi.FetchDestIframe}},

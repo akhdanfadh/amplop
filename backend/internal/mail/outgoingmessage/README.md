@@ -65,4 +65,4 @@ The profile is read twice for each message, once to note Gmail's position and on
 `mail.New` builds the one `Service` whatever the settings.
 Without a Google client the service refuses every send before it reads or saves anything, so no message waits for a worker that never sends it, while reads and Dismiss go on.
 `mailjobs.Register` registers the job, and listens to its queue, only while Gmail is offered, so a message saved before the settings were removed stays queued for a worker that has them.
-`TestStartWithoutGmail`, `TestOutgoingMessageWithoutGmail` and `TestListenedQueues` hold the three.
+`TestStartWithoutGmail`, `TestOutgoingMessageWithoutGmail` and `TestRegister` hold the three.
