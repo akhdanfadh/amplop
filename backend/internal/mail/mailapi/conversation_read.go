@@ -19,8 +19,8 @@ import (
 
 const conversationNotFoundType = httpapi.ProblemPrefix + "conversation-not-found"
 
-// conversationReadProblem maps the errors of reading one conversation.
-func conversationReadProblem(err error) error {
+// getConversationProblem maps the errors of reading one conversation.
+func getConversationProblem(err error) error {
 	if errors.Is(err, conversation.ErrNotFound) {
 		return httpapi.NewProblem(http.StatusNotFound, conversationNotFoundType, "Conversation not found", "The conversation does not exist. It may have been deleted.")
 	}
@@ -67,11 +67,11 @@ type conversationDetail struct {
 	ProviderURL  *string               `json:"providerUrl" nullable:"true" format:"uri" doc:"Where the provider's own web app shows the conversation, signed in as its connected account, e.g. in Gmail; null for a provider without one. Gmail documents no such address, so it may stop working."`
 }
 
-func registerConversationRead(api *httpapi.API, handler conversationHandler) {
+func registerGetConversation(api *httpapi.API, handler conversationHandler) {
 	responses := api.ProblemResponses(http.StatusNotFound)
 	notFound := responses[strconv.Itoa(http.StatusNotFound)]
 	notFound.Description = "The signed-in account has no conversation with this id."
-	notFound.Content[httpapi.ProblemContentType].Example = conversationReadProblem(conversation.ErrNotFound)
+	notFound.Content[httpapi.ProblemContentType].Example = getConversationProblem(conversation.ErrNotFound)
 
 	huma.Register(api.Member(), huma.Operation{
 		OperationID: "getConversation",
@@ -88,7 +88,7 @@ func (h conversationHandler) handleGetConversation(ctx context.Context, in *conv
 	memberID := httpapi.CallerFrom(ctx).MemberID
 	read, err := h.conversations.Get(ctx, memberID, in.ID)
 	if err != nil {
-		return nil, conversationReadProblem(err)
+		return nil, getConversationProblem(err)
 	}
 	detail := conversationDetail{Conversation: conversationRowOf(read.Conversation), Messages: make([]conversationMessage, 0, len(read.Messages))}
 	if read.ProviderURL != "" {

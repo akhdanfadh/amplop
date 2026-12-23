@@ -61,12 +61,12 @@ type outgoingMessageHandler struct {
 func registerOutgoingMessages(api *httpapi.API, service *outgoingmessage.Service) {
 	handler := outgoingMessageHandler{service: service}
 
-	registerOutgoingMessageSend(api, handler)
+	registerSendMessage(api, handler)
 	registerReplyToMessage(api, handler)
-	registerOutgoingMessageList(api, handler)
-	registerOutgoingMessageRead(api, handler)
-	registerSendAgain(api, handler)
-	registerOutgoingMessageDismissal(api, handler)
+	registerListOutgoingMessages(api, handler)
+	registerGetOutgoingMessage(api, handler)
+	registerSendMessageAgain(api, handler)
+	registerDismissOutgoingMessage(api, handler)
 }
 
 // outgoingMessageSummary is an outgoing message without its body, as the

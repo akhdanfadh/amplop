@@ -56,7 +56,7 @@ func (newOutgoingMessage) TransformSchema(_ huma.Registry, s *huma.Schema) *huma
 	return withContentLimits(s)
 }
 
-func registerOutgoingMessageSend(api *httpapi.API, handler outgoingMessageHandler) {
+func registerSendMessage(api *httpapi.API, handler outgoingMessageHandler) {
 	huma.Register(api.Member(), huma.Operation{
 		OperationID: "sendMessage",
 		Method:      http.MethodPost,
@@ -66,7 +66,7 @@ func registerOutgoingMessageSend(api *httpapi.API, handler outgoingMessageHandle
 		Description: "Saves a message from one of the signed-in account's connected accounts, waiting to be sent, and returns it. A background job sends it; read it again to follow its status. " +
 			sendLimitDescription(),
 		DefaultStatus: http.StatusCreated,
-		Responses:     outgoingMessageSendResponses(api),
+		Responses:     sendMessageResponses(api),
 		Extensions:    httpapi.Idempotent(),
 	}, handler.handleSendMessage)
 }
@@ -121,7 +121,7 @@ var (
 	errKeyForm         = errors.New("idempotency key is not a hyphenated UUID")
 )
 
-func outgoingMessageSendResponses(api *httpapi.API) map[string]*huma.Response {
+func sendMessageResponses(api *httpapi.API) map[string]*huma.Response {
 	responses := api.ProblemResponses(http.StatusConflict, http.StatusUnprocessableEntity, http.StatusTooManyRequests)
 	sendResponses(responses)
 
@@ -170,7 +170,7 @@ func registerReplyToMessage(api *httpapi.API, handler outgoingMessageHandler) {
 			"Sent from the account that holds the answered message, it asks Gmail for that message's thread; from another account, it carries only the headers and starts a new thread in that account's Gmail. " +
 			sendLimitDescription(),
 		DefaultStatus: http.StatusCreated,
-		Responses:     replyResponses(api),
+		Responses:     replyToMessageResponses(api),
 		Extensions:    httpapi.Idempotent(),
 	}, handler.handleReplyToMessage)
 }
@@ -193,31 +193,31 @@ func (h outgoingMessageHandler) handleReplyToMessage(ctx context.Context, in *re
 		Body:               in.Body.Body,
 	})
 	if err != nil {
-		return nil, replyProblem(err)
+		return nil, replyToMessageProblem(err)
 	}
 	return httpapi.Data(outgoingMessageOf(message)), nil
 }
 
-func replyResponses(api *httpapi.API) map[string]*huma.Response {
+func replyToMessageResponses(api *httpapi.API) map[string]*huma.Response {
 	responses := api.ProblemResponses(http.StatusNotFound, http.StatusConflict, http.StatusUnprocessableEntity, http.StatusTooManyRequests)
 	sendResponses(responses)
 
 	notFound := responses[strconv.Itoa(http.StatusNotFound)]
 	notFound.Description = "The signed-in account has no message with this id, e.g. a sync deleted it."
-	notFound.Content[httpapi.ProblemContentType].Example = replyProblem(outgoingmessage.ErrAnsweredNotFound)
+	notFound.Content[httpapi.ProblemContentType].Example = replyToMessageProblem(outgoingmessage.ErrAnsweredNotFound)
 
 	invalid := responses[strconv.Itoa(http.StatusUnprocessableEntity)]
 	invalid.Description = "The request inputs are invalid, the sending account is not one of the signed-in account's, or the Idempotency-Key was used for another request."
 	invalid.Content[httpapi.ProblemContentType].Examples = map[string]*huma.Example{
-		"noRecipients": {Value: replyProblem(outgoingmessage.ErrNoRecipients)},
-		"noAccount":    {Value: replyProblem(connectedaccount.ErrNotFound)},
-		"keyReused":    {Value: replyProblem(outgoingmessage.ErrKeyReused)},
+		"noRecipients": {Value: replyToMessageProblem(outgoingmessage.ErrNoRecipients)},
+		"noAccount":    {Value: replyToMessageProblem(connectedaccount.ErrNotFound)},
+		"keyReused":    {Value: replyToMessageProblem(outgoingmessage.ErrKeyReused)},
 	}
 	return responses
 }
 
-// replyProblem maps the errors of replying to a message.
-func replyProblem(err error) error {
+// replyToMessageProblem maps the errors of replying to a message.
+func replyToMessageProblem(err error) error {
 	if errors.Is(err, outgoingmessage.ErrAnsweredNotFound) {
 		return messageNotFound()
 	}

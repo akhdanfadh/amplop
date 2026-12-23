@@ -210,7 +210,7 @@ func (h searchHandler) handleSearchConversations(ctx context.Context, in *conver
 	// 1. Refuse a range nothing is in before taking a slot, so the answer
 	// says what to correct rather than to wait.
 	if err := search.ValidateRange(in.Since, in.Before); err != nil {
-		return nil, searchProblem(err)
+		return nil, searchConversationsProblem(err)
 	}
 
 	// 2. Search, in one of the member's slots.
@@ -229,7 +229,7 @@ func (h searchHandler) handleSearchConversations(ctx context.Context, in *conver
 		return h.searches.Search(runCtx, memberID, request)
 	})
 	if err != nil {
-		return nil, searchProblem(err)
+		return nil, searchConversationsProblem(err)
 	}
 	out := conversationSearchPage{Results: make([]foundConversation, 0, len(page.Found)), Total: page.Total}
 	for _, f := range page.Found {
@@ -274,8 +274,8 @@ func utf16Length(text string) int {
 	return n
 }
 
-// searchProblem maps the errors of a search.
-func searchProblem(err error) error {
+// searchConversationsProblem maps the errors of a search.
+func searchConversationsProblem(err error) error {
 	switch {
 	case errors.Is(err, conversation.ErrAccountNotFound), errors.Is(err, conversation.ErrLabelNotFound):
 		return placeProblem(err)
@@ -297,13 +297,13 @@ func badRangeProblem() *httpapi.Problem {
 }
 
 // searchesRunningProblem returns the 429 for a search past
-// [maxRunningSearches]; [searchProblem] adds its Retry-After.
+// [maxRunningSearches]; [searchConversationsProblem] adds its Retry-After.
 func searchesRunningProblem() *httpapi.Problem {
 	return httpapi.NewProblem(http.StatusTooManyRequests, searchesRunningType, "Too many searches", "Too many searches are running for this account. Try again in a moment.")
 }
 
 // searchUnavailableProblem returns the 503 for a search the index did not
-// answer; [searchProblem] adds its Retry-After.
+// answer; [searchConversationsProblem] adds its Retry-After.
 func searchUnavailableProblem() *httpapi.Problem {
 	return httpapi.NewProblem(http.StatusServiceUnavailable, searchUnavailableType, "Search unavailable", "Search is not available right now. Try again shortly.")
 }

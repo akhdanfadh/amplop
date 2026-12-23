@@ -82,7 +82,7 @@ type messageBodyInput struct {
 	Remote string    `query:"remote" enum:"blocked,allowed" default:"blocked" doc:"allowed loads the remote images the body refers to, telling their sender the message was read; blocked leaves them out."`
 }
 
-func registerMessageBodyRead(api *httpapi.API, handler messageContentHandler) {
+func registerGetMessageBody(api *httpapi.API, handler messageContentHandler) {
 	responses := messageContentResponses(api, messagecontent.ErrPartNotFound)
 	responses["200"] = &huma.Response{
 		Description: "The body as an HTML document, sanitized: no script, form, or frame, and only the images allowed. Its Content-Security-Policy refuses anything else.",

@@ -66,7 +66,7 @@ func conversationActionProblem(err error) error {
 	return err
 }
 
-func registerConversationAction(api *httpapi.API, handler conversationHandler) {
+func registerApplyConversationAction(api *httpapi.API, handler conversationHandler) {
 	responses := api.ProblemResponses(http.StatusConflict)
 	conflict := responses[strconv.Itoa(http.StatusConflict)]
 	conflict.Description = "No Google client is configured, so amplop can't reach Gmail."
@@ -287,15 +287,15 @@ func parseChanges(body conversationChangesBody) ([]conversation.Change, error) {
 	return changes, nil
 }
 
-// conversationChangesProblem maps the errors of applying changes.
-func conversationChangesProblem(err error) error {
+// changeConversationsProblem maps the errors of applying changes.
+func changeConversationsProblem(err error) error {
 	if errors.Is(err, conversation.ErrLabelNotFound) {
 		return placeProblem(err)
 	}
 	return conversationActionProblem(err)
 }
 
-func registerConversationChanges(api *httpapi.API, handler conversationHandler) {
+func registerChangeConversations(api *httpapi.API, handler conversationHandler) {
 	responses := api.ProblemResponses(http.StatusNotFound, http.StatusConflict)
 	conflict := responses[strconv.Itoa(http.StatusConflict)]
 	conflict.Description = "No Google client is configured, so amplop can't reach Gmail."
@@ -325,7 +325,7 @@ func (h conversationHandler) handleChangeConversations(ctx context.Context, in *
 	memberID := httpapi.CallerFrom(ctx).MemberID
 	applied, err := h.conversations.ApplyChanges(ctx, memberID, changes)
 	if err != nil {
-		return nil, conversationChangesProblem(err)
+		return nil, changeConversationsProblem(err)
 	}
 	return h.respondApplied(ctx, memberID, applied)
 }

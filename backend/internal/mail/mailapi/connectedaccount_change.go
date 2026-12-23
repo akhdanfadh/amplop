@@ -42,7 +42,7 @@ type renamedAccount struct {
 	Account connectedAccount `json:"account"`
 }
 
-func registerAccountRename(api *httpapi.API, handler connectedAccountHandler) {
+func registerRenameConnectedAccount(api *httpapi.API, handler connectedAccountHandler) {
 	responses := api.ProblemResponses(http.StatusNotFound)
 	accountNotFoundResponse(responses)
 
@@ -54,20 +54,20 @@ func registerAccountRename(api *httpapi.API, handler connectedAccountHandler) {
 		Tags:        []string{tagConnectedAccounts},
 		Description: "Sets the name the web app shows for a connected account instead of its email, or clears it. Only amplop keeps the name; Google's account is unchanged.",
 		Responses:   responses,
-	}, handler.handleRenameAccount)
+	}, handler.handleRenameConnectedAccount)
 }
 
-func (h connectedAccountHandler) handleRenameAccount(ctx context.Context, in *accountRenameInput) (*httpapi.Output[renamedAccount], error) {
+func (h connectedAccountHandler) handleRenameConnectedAccount(ctx context.Context, in *accountRenameInput) (*httpapi.Output[renamedAccount], error) {
 	memberID := httpapi.CallerFrom(ctx).MemberID
 	account, err := h.accounts.Rename(ctx, memberID, in.ID, in.Body.Name)
 	if err != nil {
-		return nil, accountRenameProblem(err)
+		return nil, renameConnectedAccountProblem(err)
 	}
 	return httpapi.Data(renamedAccount{Account: connectedAccountOf(account)}), nil
 }
 
-// accountRenameProblem maps the errors of renaming an account.
-func accountRenameProblem(err error) error {
+// renameConnectedAccountProblem maps the errors of renaming an account.
+func renameConnectedAccountProblem(err error) error {
 	var message string
 	switch {
 	case errors.Is(err, connectedaccount.ErrNameTooLong):
@@ -86,7 +86,7 @@ type disconnectedAccount struct {
 	Account connectedAccount `json:"account" doc:"The account as it was before disconnecting."`
 }
 
-func registerAccountDisconnect(api *httpapi.API, handler connectedAccountHandler) {
+func registerDisconnectConnectedAccount(api *httpapi.API, handler connectedAccountHandler) {
 	responses := api.ProblemResponses(http.StatusNotFound)
 	accountNotFoundResponse(responses)
 
@@ -99,10 +99,10 @@ func registerAccountDisconnect(api *httpapi.API, handler connectedAccountHandler
 		Description: "Deletes a connected account and everything amplop keeps for it. " +
 			"Afterwards amplop asks Google to end its permission, unless another member connected the same Google account.",
 		Responses: responses,
-	}, handler.handleDisconnectAccount)
+	}, handler.handleDisconnectConnectedAccount)
 }
 
-func (h connectedAccountHandler) handleDisconnectAccount(ctx context.Context, in *connectedAccountInput) (*httpapi.Output[disconnectedAccount], error) {
+func (h connectedAccountHandler) handleDisconnectConnectedAccount(ctx context.Context, in *connectedAccountInput) (*httpapi.Output[disconnectedAccount], error) {
 	memberID := httpapi.CallerFrom(ctx).MemberID
 	account, err := h.accounts.Disconnect(ctx, memberID, in.ID)
 	if err != nil {

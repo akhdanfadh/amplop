@@ -36,9 +36,9 @@ type messageContentHandler struct {
 
 func registerMessageContent(api *httpapi.API, messageContent *messagecontent.Service) {
 	handler := messageContentHandler{messageContent: messageContent}
-	registerMessageContentRead(api, handler)
-	registerMessageBodyRead(api, handler)
-	registerMessagePartRead(api, handler)
+	registerGetMessageContent(api, handler)
+	registerGetMessageBody(api, handler)
+	registerGetMessagePart(api, handler)
 }
 
 // messageNotFound returns the problem for a message the member does not

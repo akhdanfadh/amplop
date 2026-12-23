@@ -24,9 +24,9 @@ type labelHandler struct {
 
 func registerLabels(api *httpapi.API, labels *label.Service) {
 	handler := labelHandler{labels: labels}
-	registerLabelCreate(api, handler)
-	registerLabelEdit(api, handler)
-	registerLabelDelete(api, handler)
+	registerCreateLabel(api, handler)
+	registerEditLabel(api, handler)
+	registerDeleteLabel(api, handler)
 }
 
 // labelResource is one of the member's labels, as List Places shows it.
@@ -183,7 +183,7 @@ func (labelCreateInputBody) TransformSchema(_ huma.Registry, s *huma.Schema) *hu
 	return s
 }
 
-func registerLabelCreate(api *httpapi.API, handler labelHandler) {
+func registerCreateLabel(api *httpapi.API, handler labelHandler) {
 	responses := labelResponses(api, "The signed-in account has no connected account with this id.",
 		connectedAccountProblem(connectedaccount.ErrNotFound), labelInvalidExamples())
 	huma.Register(api.Member(), huma.Operation{
@@ -235,7 +235,7 @@ func (labelEditInputBody) TransformSchema(_ huma.Registry, s *huma.Schema) *huma
 	return s
 }
 
-func registerLabelEdit(api *httpapi.API, handler labelHandler) {
+func registerEditLabel(api *httpapi.API, handler labelHandler) {
 	responses := labelResponses(api, "The signed-in account has no label with this id, e.g. deleted since.", labelNotFoundProblem(), labelInvalidExamples())
 	huma.Register(api.Member(), huma.Operation{
 		OperationID: "editLabel",
@@ -263,7 +263,7 @@ type deletedLabels struct {
 	Deleted []uuid.UUID `json:"deleted" nullable:"false" format:"uuid" doc:"The ids of the labels deleted: the label and each label inside it that amplop had."`
 }
 
-func registerLabelDelete(api *httpapi.API, handler labelHandler) {
+func registerDeleteLabel(api *httpapi.API, handler labelHandler) {
 	responses := labelResponses(api, "The signed-in account has no label with this id, e.g. deleted since.", labelNotFoundProblem(), nil)
 	huma.Register(api.Member(), huma.Operation{
 		OperationID: "deleteLabel",

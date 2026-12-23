@@ -34,7 +34,7 @@ func (authorization) TransformSchema(_ huma.Registry, s *huma.Schema) *huma.Sche
 	return s
 }
 
-func registerGmailConnect(api *httpapi.API, handler connectedAccountHandler) {
+func registerConnectGmail(api *httpapi.API, handler connectedAccountHandler) {
 	huma.Register(api.Member(), huma.Operation{
 		OperationID: "connectGmail",
 		Method:      http.MethodPost,
@@ -92,7 +92,7 @@ func connectStartProblem(err error) error {
 	}
 }
 
-func registerAccountReconnect(api *httpapi.API, handler connectedAccountHandler) {
+func registerReconnectConnectedAccount(api *httpapi.API, handler connectedAccountHandler) {
 	responses := connectStartResponses(api)
 	maps.Copy(responses, api.ProblemResponses(http.StatusNotFound))
 	accountNotFoundResponse(responses)
@@ -106,10 +106,10 @@ func registerAccountReconnect(api *httpapi.API, handler connectedAccountHandler)
 		Description: "Starts reconnecting a connected account, e.g. one that needs reconnecting: returns the address of Google's consent page. " +
 			"The member must choose the same Google account there. Limits as for connecting.",
 		Responses: responses,
-	}, handler.handleReconnectAccount)
+	}, handler.handleReconnectConnectedAccount)
 }
 
-func (h connectedAccountHandler) handleReconnectAccount(ctx context.Context, in *connectedAccountInput) (*httpapi.Output[authorization], error) {
+func (h connectedAccountHandler) handleReconnectConnectedAccount(ctx context.Context, in *connectedAccountInput) (*httpapi.Output[authorization], error) {
 	return h.start(ctx, in.ID)
 }
 
@@ -159,7 +159,7 @@ type landing struct {
 	Location string `header:"Location" doc:"The web app's /connected-accounts page with an outcome parameter."`
 }
 
-func registerGoogleCallback(api *httpapi.API, handler connectedAccountHandler) {
+func registerFinishGoogleConnect(api *httpapi.API, handler connectedAccountHandler) {
 	huma.Register(api.Public(), huma.Operation{
 		OperationID: "finishGoogleConnect",
 		Method:      http.MethodGet,
@@ -182,7 +182,7 @@ func registerGoogleCallback(api *httpapi.API, handler connectedAccountHandler) {
 		// and keeps it in the contract, which drops schemas nothing
 		// references, for the web to type them.
 		Extensions: map[string]any{"x-landing-outcome": map[string]any{"$ref": "#/components/schemas/" + connectOutcomeSchemaName}},
-	}, handler.handleGoogleCallback)
+	}, handler.handleFinishGoogleConnect)
 
 	enum := make([]any, len(connectOutcomes))
 	for i, outcome := range connectOutcomes {
@@ -198,7 +198,7 @@ func registerGoogleCallback(api *httpapi.API, handler connectedAccountHandler) {
 // connectOutcomeSchemaName names the contract's list of connect outcomes.
 const connectOutcomeSchemaName = "ConnectOutcome"
 
-func (h connectedAccountHandler) handleGoogleCallback(ctx context.Context, in *googleCallbackInput) (*landing, error) {
+func (h connectedAccountHandler) handleFinishGoogleConnect(ctx context.Context, in *googleCallbackInput) (*landing, error) {
 	outcome := h.finish(ctx, in)
 	// A relative reference: the browser resolves it against amplop's own
 	// address, whatever the request's Host header says.

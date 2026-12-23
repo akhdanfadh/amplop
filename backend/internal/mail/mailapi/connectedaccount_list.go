@@ -75,7 +75,7 @@ func listedAccountOf(account connectedaccount.Account, report mailsync.Report, a
 	}
 }
 
-func registerConnectedAccountList(api *httpapi.API, handler connectedAccountHandler) {
+func registerListConnectedAccounts(api *httpapi.API, handler connectedAccountHandler) {
 	huma.Register(api.Member(), huma.Operation{
 		OperationID: "listConnectedAccounts",
 		Method:      http.MethodGet,
@@ -126,7 +126,7 @@ type accountProviders struct {
 	Offered []provider.Name `json:"offered" nullable:"false" enum:"gmail" doc:"Providers an account can be connected or reconnected with now. Gmail only while an administrator has set up a Google client; empty when none is offered."`
 }
 
-func registerAccountProviders(api *httpapi.API, handler connectedAccountHandler) {
+func registerListAccountProviders(api *httpapi.API, handler connectedAccountHandler) {
 	huma.Register(api.Member(), huma.Operation{
 		OperationID: "listAccountProviders",
 		Method:      http.MethodGet,
