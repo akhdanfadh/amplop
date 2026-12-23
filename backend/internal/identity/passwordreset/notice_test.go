@@ -12,7 +12,7 @@ import (
 // read, and the email says it in UTC.
 func TestNoticeBodyUTC(t *testing.T) {
 	// Given
-	service := New(nil, nil, &url.URL{Scheme: "https", Host: "mail.example.com"}, nil)
+	service := New(nil, nil, nil, &url.URL{Scheme: "https", Host: "mail.example.com"}, nil)
 	changedAt := time.Date(2026, time.October, 30, 1, 30, 0, 0, time.FixedZone("UTC+7", 7*60*60))
 
 	// When

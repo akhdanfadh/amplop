@@ -47,16 +47,18 @@ const releaseTimeout = 5 * time.Second
 type Verifier struct {
 	storage Storage
 	keys    *encryption.Keyring
+	budget  *passwordhash.Budget
 	now     func() time.Time
 	logger  *slog.Logger
 }
 
 // NewVerifier returns a Verifier that counts attempts in storage, opens a
-// factor's secret with keys, reads the code window and the limits' windows
-// from now, and logs a refusal and a failed release, neither with a code
-// or a secret, to logger.
-func NewVerifier(storage Storage, keys *encryption.Keyring, now func() time.Time, logger *slog.Logger) *Verifier {
-	return &Verifier{storage: storage, keys: keys, now: now, logger: logger}
+// factor's secret with keys, takes the memory of each backup code's check
+// from budget, reads the code window and the limits' windows from now, and
+// logs a refusal and a failed release, neither with a code or a secret, to
+// logger.
+func NewVerifier(storage Storage, keys *encryption.Keyring, budget *passwordhash.Budget, now func() time.Time, logger *slog.Logger) *Verifier {
+	return &Verifier{storage: storage, keys: keys, budget: budget, now: now, logger: logger}
 }
 
 // Reserve reserves a code attempt for userID, calls verify with it, and
@@ -151,7 +153,7 @@ func (a *Attempt) Verify(factor Factor, code sensitive.Text) (Factor, error) {
 // does not use the code up: the caller deletes its row in the transaction
 // that read the hashes.
 func (a *Attempt) MatchBackupCode(ctx context.Context, code sensitive.Text, stored []passwordhash.Hash) (int, error) {
-	i, err := matchBackupCode(ctx, code.Reveal(), stored)
+	i, err := matchBackupCode(ctx, a.verifier.budget, code.Reveal(), stored)
 	// A check that broke off before the first comparison made no guess.
 	// After one, the code has already failed to match a saved code, and a
 	// client that leaves while verifying must not get guesses for free.

@@ -16,7 +16,7 @@ import (
 // reaches this.
 func TestRegistrationCompletionChecksPasswordFirst(t *testing.T) {
 	// Given a service without storage or mail.
-	service := New(nil, nil, nil, microtime.Now, nil)
+	service := New(nil, nil, nil, nil, microtime.Now, nil)
 
 	// When a completion comes with a password that is too short.
 	_, err := service.Complete(t.Context(), CompleteInput{Email: "member@example.com", Password: sensitive.NewText("too short")})

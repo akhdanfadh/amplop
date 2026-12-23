@@ -77,6 +77,12 @@ linters:
             input or step result, or a number an outside system returns:
             only the store, the jobs package, a connector and the members
             handlers make one from a number.
+        - pattern: ^passwordhash\.NewBudget$
+          pkg: ^amplop/internal/identity/util/passwordhash$
+          msg: >-
+            Take the hashing budget from identity.New, as a constructor
+            argument: a second budget lets the process use more memory for
+            hashes than one budget allows.
         # The rule cannot tell a saved time from a deadline, so it cannot
         # see a time amplop saves that came from microtime.Now and not
         # from the clock passed in. It does not reach a library that
@@ -186,6 +192,11 @@ linters:
       - path: (internal/identity/identity(store|jobs)/|internal/identity/identityapi/members\.go$|internal/mail/mail(store|jobs)/|internal/mail/search/meilisearch/|_test\.go)
         linters: [forbidigo]
         text: "because \"Take a member's ID from the caller"
+      # A test builds a budget freely. The two calls outside the tests carry
+      # a nolint each, so a second budget in identity.New is a finding too.
+      - path: _test\.go
+        linters: [forbidigo]
+        text: "because \"Take the hashing budget from identity.New"
       # Each area's own package mounts the area; a test mounts an area's
       # operations or jobs itself, on services it built, or on none to read
       # the contract.

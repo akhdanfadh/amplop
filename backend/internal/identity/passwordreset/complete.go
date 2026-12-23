@@ -51,10 +51,10 @@ type CompleteChange struct {
 //
 // DESIGN: Complete has no throttle. The secret has 256 random bits, so
 // guessing one is hopeless however fast the guesses come. Guesses are
-// refused before the Argon2id hash, and passwordhash bounds the hashes in
-// progress across the process. Every refusal of the link itself is the same
-// [ErrLinkInvalid], so a holder of an old link cannot tell a deactivated
-// account from a used link.
+// refused before the Argon2id hash, and the one budget identity's features
+// hash from bounds the hashes in progress. Every refusal of the link itself
+// is the same [ErrLinkInvalid], so a holder of an old link cannot tell a
+// deactivated account from a used link.
 //
 // DESIGN: email must be the link's, so a link someone sends for an account
 // they control cannot set its password for a person who types their own
@@ -90,7 +90,7 @@ func (s *Service) Complete(ctx context.Context, input CompleteInput) (account.Us
 	}
 
 	// 3. Hash before storage takes its lock: Argon2id is slow.
-	passwordHash, err := passwordhash.New(ctx, input.Password)
+	passwordHash, err := passwordhash.New(ctx, s.budget, input.Password)
 	if err != nil {
 		return account.User{}, err
 	}

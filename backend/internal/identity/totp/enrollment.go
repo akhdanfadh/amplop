@@ -199,7 +199,7 @@ func (s *Service) VerifyEnrollmentCode(ctx context.Context, userID memberid.ID, 
 		// 2. Make the codes and seal their display copy before taking the
 		// member's write lock: salted hashes are slow.
 		var err error
-		if set, err = newWaitingSet(ctx); err != nil {
+		if set, err = newWaitingSet(ctx, s.budget); err != nil {
 			return err
 		}
 		set.sealCopy(s.keys, userID)

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"amplop/internal/identity/util/passwordhash"
 	"amplop/internal/util/encryption"
 	"amplop/internal/util/memberid"
 	"amplop/internal/util/randomsecret"
@@ -26,10 +27,11 @@ type waitingSet struct {
 	tokenHash  [sha256.Size]byte
 }
 
-// newWaitingSet makes a set of backup codes and the token that activates them.
-// It returns the context's error if ctx ends while waiting to hash.
-func newWaitingSet(ctx context.Context) (waitingSet, error) {
-	set, err := newBackupCodes(ctx)
+// newWaitingSet makes a set of backup codes, taking each hash's memory from
+// budget, and the token that activates them. It returns the context's error
+// if ctx ends while waiting to hash.
+func newWaitingSet(ctx context.Context, budget *passwordhash.Budget) (waitingSet, error) {
+	set, err := newBackupCodes(ctx, budget)
 	if err != nil {
 		return waitingSet{}, err
 	}

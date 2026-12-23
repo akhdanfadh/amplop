@@ -16,7 +16,7 @@ import (
 // first, so no server test reaches this; the email's order is held by
 // TestSetupRefused.
 func TestSetupChecksInputFirst(t *testing.T) {
-	service := New(nil, nil, sensitive.NewText("a-setup-token-of-at-least-32-characters"), microtime.Now)
+	service := New(nil, nil, nil, sensitive.NewText("a-setup-token-of-at-least-32-characters"), microtime.Now)
 
 	_, _, err := service.Setup(t.Context(), Input{Email: "admin@example.com", Password: sensitive.NewText("too short")})
 

@@ -36,6 +36,7 @@ import (
 	"amplop/internal/identity/systememail"
 	"amplop/internal/identity/systememail/smtp"
 	"amplop/internal/identity/totp"
+	"amplop/internal/identity/util/passwordhash"
 	"amplop/internal/infra/dbosutil"
 	"amplop/internal/infra/httpapi"
 	"amplop/internal/util/encryption"
@@ -52,26 +53,29 @@ type Area struct {
 }
 
 // New builds the identity area on the database behind pool, saving its
-// jobs through client. keys seals and opens stored secrets, publicURL
-// starts the links it emails, setupToken guards first-administrator setup
-// (empty leaves setup unconfigured), and sender sends its email. Its
-// services count expiries by now and log to logger.
-func New(pool *pgxpool.Pool, client *dbosutil.Client, keys *encryption.Keyring, publicURL *url.URL, setupToken sensitive.Text, sender *smtp.Sender, now func() time.Time, logger *slog.Logger) *Area {
+// jobs through client. keys seals and opens stored secrets, hashMemory is
+// the KiB its password hashes may use at once (zero is amplop's own),
+// publicURL starts the links it emails, setupToken guards
+// first-administrator setup (empty leaves setup unconfigured), and sender
+// sends its email. Its services count expiries by now and log to logger.
+func New(pool *pgxpool.Pool, client *dbosutil.Client, keys *encryption.Keyring, hashMemory int64, publicURL *url.URL, setupToken sensitive.Text, sender *smtp.Sender, now func() time.Time, logger *slog.Logger) *Area {
 	db := newStore(pool, client)
+	// One budget for every feature that hashes, so it bounds the process.
+	budget := passwordhash.NewBudget(hashMemory) //nolint:forbidigo // The one budget of a running copy.
 
 	// These three are built in the one order they allow: totp/README.md says
 	// why.
-	verifier := totp.NewVerifier(db, keys, now, logger)
-	sessions := session.New(db, account.New(db), verifier, now, logger)
-	twoFactor := totp.New(db, sessions, verifier, keys, now)
+	verifier := totp.NewVerifier(db, keys, budget, now, logger)
+	sessions := session.New(db, account.New(db, budget), verifier, now, logger)
+	twoFactor := totp.New(db, sessions, verifier, keys, budget, now)
 	systemMail := systememail.New(db, keys, sender, now, logger)
-	setups := setup.New(db, sessions, setupToken, now)
+	setups := setup.New(db, sessions, budget, setupToken, now)
 	// One service per feature serves both the API and the jobs. Email
 	// verification and registration send inside a request, and their jobs only
 	// clean up. Password reset sends only from its jobs.
 	verification := emailverification.New(db, systemMail, publicURL, now)
-	registrations := registration.New(db, systemMail, publicURL, now, logger)
-	passwordResets := passwordreset.New(db, systemMail, publicURL, now)
+	registrations := registration.New(db, systemMail, budget, publicURL, now, logger)
+	passwordResets := passwordreset.New(db, systemMail, budget, publicURL, now)
 	memberService := members.New(db, now)
 	recoveries := recovery.New(db, systemMail, publicURL)
 
@@ -94,9 +98,11 @@ func New(pool *pgxpool.Pool, client *dbosutil.Client, keys *encryption.Keyring, 
 // writes to output. It returns the error [identitycli.RecoverAdmin]
 // returns.
 func RecoverAdmin(ctx context.Context, pool *pgxpool.Pool, client *dbosutil.Client, email string, input io.Reader, output io.Writer, readPassword func() (sensitive.Text, error), now func() time.Time) error {
+	budget := passwordhash.NewBudget(0) //nolint:forbidigo // The command is a process of its own.
+
 	// Only the database and the job client, so the command works when
 	// another setting is wrong.
-	command := recovery.NewCommand(newStore(pool, client), now)
+	command := recovery.NewCommand(newStore(pool, client), budget, now)
 	return identitycli.RecoverAdmin(ctx, command, email, identitycli.Console{Input: input, Output: output, ReadPassword: readPassword})
 }
 

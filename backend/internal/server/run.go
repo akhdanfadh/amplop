@@ -176,7 +176,7 @@ func runCopy(ctx context.Context, cfg config.Config, jobs Jobs, now func() time.
 		pool.Close()
 	}()
 	// The public URL names amplop to mail servers.
-	identityArea := identity.New(pool, client, cfg.Encryption, cfg.PublicURL, cfg.SetupToken,
+	identityArea := identity.New(pool, client, cfg.Encryption, cfg.HashMemory, cfg.PublicURL, cfg.SetupToken,
 		smtp.NewSender(cfg.PublicURL.Hostname(), now), now, logger)
 	// One Google client for the API and the jobs: revoking and refreshing
 	// send no redirect URI.

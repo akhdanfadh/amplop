@@ -25,11 +25,13 @@ type User struct {
 // Service holds local account rules.
 type Service struct {
 	storage Storage
+	budget  *passwordhash.Budget
 	// unknownHash is what an unknown email's password is checked against.
 	unknownHash passwordhash.Hash
 }
 
-// New returns a [Service] that reads accounts through storage.
-func New(storage Storage) *Service {
-	return &Service{storage: storage, unknownHash: passwordhash.From(dummyPasswordHash)}
+// New returns a [Service] that reads accounts through storage and takes the
+// memory to check a password from budget.
+func New(storage Storage, budget *passwordhash.Budget) *Service {
+	return &Service{storage: storage, budget: budget, unknownHash: passwordhash.From(dummyPasswordHash)}
 }

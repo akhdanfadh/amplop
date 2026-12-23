@@ -13,7 +13,7 @@ import (
 )
 
 func TestNewBackupCodes(t *testing.T) {
-	set, err := newBackupCodes(t.Context())
+	set, err := newBackupCodes(t.Context(), passwordhash.NewBudget(0))
 	require.NoError(t, err)
 	require.Len(t, set.Codes, 10)
 	require.Len(t, set.Hashes, 10)
@@ -24,7 +24,7 @@ func TestNewBackupCodes(t *testing.T) {
 		_, duplicate := seen[code]
 		assert.False(t, duplicate)
 		seen[code] = struct{}{}
-		require.NoError(t, verifyBackupCode(t.Context(), code, set.Hashes[i]))
+		require.NoError(t, verifyBackupCode(t.Context(), passwordhash.NewBudget(0), code, set.Hashes[i]))
 		assert.Regexp(t, `^\$argon2id\$v=19\$m=19456,t=2,p=1\$[A-Za-z0-9+/]{22}\$[A-Za-z0-9+/]{43}$`, hash)
 		assert.NotContains(t, hash, strings.ReplaceAll(code, "-", ""))
 	}
@@ -59,9 +59,9 @@ func TestVerifyBackupCode(t *testing.T) {
 	require.Len(t, secondParts, 6)
 	assert.NotEqual(t, firstParts[4], secondParts[4])
 	assert.NotEqual(t, firstParts[5], secondParts[5])
-	require.NoError(t, verifyBackupCode(t.Context(), " abcde - fghjk ", first))
-	require.ErrorIs(t, verifyBackupCode(t.Context(), "ABCDE-FGHJM", first), ErrInvalidCode)
-	require.ErrorIs(t, verifyBackupCode(t.Context(), "invalid-code", first), ErrInvalidCode)
+	require.NoError(t, verifyBackupCode(t.Context(), passwordhash.NewBudget(0), " abcde - fghjk ", first))
+	require.ErrorIs(t, verifyBackupCode(t.Context(), passwordhash.NewBudget(0), "ABCDE-FGHJM", first), ErrInvalidCode)
+	require.ErrorIs(t, verifyBackupCode(t.Context(), passwordhash.NewBudget(0), "invalid-code", first), ErrInvalidCode)
 }
 
 func TestVerifyBackupHashInvalid(t *testing.T) {
@@ -74,7 +74,7 @@ func TestVerifyBackupHashInvalid(t *testing.T) {
 		valid + "\n",
 	} {
 		t.Run(encoded, func(t *testing.T) {
-			err := verifyBackupCode(t.Context(), "ABCDE-FGHJK", passwordhash.From(encoded))
+			err := verifyBackupCode(t.Context(), passwordhash.NewBudget(0), "ABCDE-FGHJK", passwordhash.From(encoded))
 			require.ErrorIs(t, err, errBackupHash)
 			assert.NotContains(t, err.Error(), "ABCDEFGHJK")
 			assert.NotContains(t, err.Error(), "private-hash")
@@ -86,7 +86,7 @@ func TestVerifyBackupHashInvalid(t *testing.T) {
 // error.
 func hashPassword(t *testing.T, password string) passwordhash.Hash {
 	t.Helper()
-	hash, err := passwordhash.New(t.Context(), sensitive.NewText(password))
+	hash, err := passwordhash.New(t.Context(), passwordhash.NewBudget(0), sensitive.NewText(password))
 	require.NoError(t, err)
 	return hash
 }
@@ -98,7 +98,7 @@ func TestVerifyBackupCodeContext(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
-	err := verifyBackupCode(ctx, "ABCDE-FGHJK", passwordhash.From(stored.Reveal()))
+	err := verifyBackupCode(ctx, passwordhash.NewBudget(0), "ABCDE-FGHJK", passwordhash.From(stored.Reveal()))
 
 	require.ErrorIs(t, err, context.Canceled)
 	assert.NotErrorIs(t, err, errBackupHash)
@@ -107,12 +107,12 @@ func TestVerifyBackupCodeContext(t *testing.T) {
 func TestMatchBackupCode(t *testing.T) {
 	stored := []passwordhash.Hash{hashPassword(t, "ZZZZZZZZZZ"), hashPassword(t, "ABCDEFGHJK")}
 
-	matched, matchErr := matchBackupCode(t.Context(), "abcde-fghjk", stored)
-	_, wrongErr := matchBackupCode(t.Context(), "ABCDE-FGHJM", stored)
-	_, noneErr := matchBackupCode(t.Context(), "ABCDE-FGHJK", nil)
+	matched, matchErr := matchBackupCode(t.Context(), passwordhash.NewBudget(0), "abcde-fghjk", stored)
+	_, wrongErr := matchBackupCode(t.Context(), passwordhash.NewBudget(0), "ABCDE-FGHJM", stored)
+	_, noneErr := matchBackupCode(t.Context(), passwordhash.NewBudget(0), "ABCDE-FGHJK", nil)
 	damaged := passwordhash.From("damaged")
-	_, damagedErr := matchBackupCode(t.Context(), "ABCDE-FGHJK", []passwordhash.Hash{damaged})
-	_, laterErr := matchBackupCode(t.Context(), "ABCDE-FGHJM", []passwordhash.Hash{stored[0], damaged})
+	_, damagedErr := matchBackupCode(t.Context(), passwordhash.NewBudget(0), "ABCDE-FGHJK", []passwordhash.Hash{damaged})
+	_, laterErr := matchBackupCode(t.Context(), passwordhash.NewBudget(0), "ABCDE-FGHJM", []passwordhash.Hash{stored[0], damaged})
 
 	require.NoError(t, matchErr)
 	assert.Equal(t, 1, matched)
@@ -131,7 +131,7 @@ func TestMatchBackupCodeEnded(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
-	attempt := &Attempt{}
+	attempt := &Attempt{verifier: &Verifier{budget: passwordhash.NewBudget(0)}}
 
 	_, err := attempt.MatchBackupCode(ctx, sensitive.NewText("ABCDE-FGHJK"), stored)
 
@@ -159,7 +159,7 @@ func TestMatchBackupCodeMismatch(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			// Given an attempt that compared at most the earlier code
-			attempt := &Attempt{}
+			attempt := &Attempt{verifier: &Verifier{budget: passwordhash.NewBudget(0)}}
 			if c.earlier != "" {
 				_, err := attempt.MatchBackupCode(t.Context(), sensitive.NewText(c.earlier), c.stored)
 				require.ErrorIs(t, err, ErrInvalidCode)

@@ -21,7 +21,7 @@ func TestAuthenticateUnknownEmailHashes(t *testing.T) {
 	pool, err := postgres.Open(t.Context(), databaseSettings(postgrestest.Migrated(t)), "amplop test")
 	require.NoError(t, err)
 	t.Cleanup(pool.Close)
-	accounts := account.New(identitystore.New(pool, nil))
+	accounts := account.New(identitystore.New(pool, nil), passwordhash.NewBudget(0))
 	accounts.SetUnknownHash(passwordhash.From("unreadable"))
 
 	// When someone signs in with an unknown email.

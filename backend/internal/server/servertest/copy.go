@@ -92,6 +92,11 @@ type CopyOptions struct {
 	// settings carry to its API, e.g. for a test of a request that runs out
 	// of it.
 	RequestTimeout time.Duration
+	// HashMemory, if set, is the KiB the copy's password hashes may use,
+	// which its settings carry to identity. With less than one hash needs,
+	// a request that checks a saved hash answers 500 at once, and one that
+	// makes a new hash waits until its time is up.
+	HashMemory int64
 }
 
 // Copy is one run of amplop in a role in a deployment. A run that ended
@@ -161,6 +166,7 @@ func (d *Deployment) LaunchCopy(t testing.TB, options CopyOptions) *Copy {
 	if options.RequestTimeout != 0 {
 		cfg.RequestTimeout = options.RequestTimeout
 	}
+	cfg.HashMemory = options.HashMemory
 
 	// 1. Listen and open the relay, so the copy has its address before a
 	// test reads it.

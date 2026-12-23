@@ -12,6 +12,7 @@ import (
 	otptotp "github.com/pquerna/otp/totp"
 
 	"amplop/internal/identity/account"
+	"amplop/internal/identity/util/passwordhash"
 	"amplop/internal/util/encryption"
 	"amplop/internal/util/sensitive"
 )
@@ -36,6 +37,7 @@ type Service struct {
 	passwords passwordVerifier
 	verifier  *Verifier
 	keys      *encryption.Keyring
+	budget    *passwordhash.Budget
 	now       func() time.Time
 }
 
@@ -47,10 +49,10 @@ type passwordVerifier interface {
 
 // New returns a Service that saves through storage, checks an account's
 // password with passwords before it shows a secret, checks codes with
-// verifier, seals and opens saved secrets with keys, and counts
-// lifetimes by now.
-func New(storage Storage, passwords passwordVerifier, verifier *Verifier, keys *encryption.Keyring, now func() time.Time) *Service {
-	return &Service{storage: storage, passwords: passwords, verifier: verifier, keys: keys, now: now}
+// verifier, seals and opens saved secrets with keys, takes the memory to
+// hash backup codes from budget, and counts lifetimes by now.
+func New(storage Storage, passwords passwordVerifier, verifier *Verifier, keys *encryption.Keyring, budget *passwordhash.Budget, now func() time.Time) *Service {
+	return &Service{storage: storage, passwords: passwords, verifier: verifier, keys: keys, budget: budget, now: now}
 }
 
 type enrollment struct {

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"amplop/internal/identity/systememail"
+	"amplop/internal/identity/util/passwordhash"
 )
 
 // LinkLifetime is how long a reset link works.
@@ -42,13 +43,14 @@ type Link struct {
 type Service struct {
 	storage   Storage
 	mail      *systememail.Service
+	budget    *passwordhash.Budget
 	publicURL *url.URL
 	now       func() time.Time
 }
 
 // New returns a [Service] that keeps its state in storage, emails through
-// mail, starts each link with publicURL, and counts limits and expiry by
-// now.
-func New(storage Storage, mail *systememail.Service, publicURL *url.URL, now func() time.Time) *Service {
-	return &Service{storage: storage, mail: mail, publicURL: publicURL, now: now}
+// mail, takes the memory to hash a password from budget, starts each link
+// with publicURL, and counts limits and expiry by now.
+func New(storage Storage, mail *systememail.Service, budget *passwordhash.Budget, publicURL *url.URL, now func() time.Time) *Service {
+	return &Service{storage: storage, mail: mail, budget: budget, publicURL: publicURL, now: now}
 }

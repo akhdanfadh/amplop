@@ -10,6 +10,7 @@ import (
 
 	"amplop/internal/identity/identitystore"
 	"amplop/internal/identity/recovery"
+	"amplop/internal/identity/util/passwordhash"
 	"amplop/internal/infra/dbosutil"
 	"amplop/internal/infra/postgres"
 	"amplop/internal/infra/postgres/postgrestest"
@@ -57,7 +58,7 @@ func TestClientRecoveryCancelled(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	done := postgrestest.Blocked(t, observer, func() error {
-		err := recovery.NewCommand(db, microtime.Now).Recover(ctx, "admin@example.com", sensitive.NewText("a new recovery password"))
+		err := recovery.NewCommand(db, passwordhash.NewBudget(0), microtime.Now).Recover(ctx, "admin@example.com", sensitive.NewText("a new recovery password"))
 		return err
 	}, "the recovery did not wait for the workflow table")
 

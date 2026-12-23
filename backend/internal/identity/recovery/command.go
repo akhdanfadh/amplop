@@ -14,13 +14,15 @@ import (
 // Command restores password access for a host operator, without encryption keys.
 type Command struct {
 	storage Storage
+	budget  *passwordhash.Budget
 	now     func() time.Time
 }
 
 // NewCommand returns a [Command] that reads and changes accounts through
-// storage and dates recoveries by now.
-func NewCommand(storage Storage, now func() time.Time) *Command {
-	return &Command{storage: storage, now: now}
+// storage, takes the memory to hash a password from budget, and dates
+// recoveries by now.
+func NewCommand(storage Storage, budget *passwordhash.Budget, now func() time.Time) *Command {
+	return &Command{storage: storage, budget: budget, now: now}
 }
 
 // Recover replaces an administrator's password and removes old authentication data.
@@ -38,7 +40,7 @@ func (c *Command) Recover(ctx context.Context, email string, password sensitive.
 	}
 
 	// 3. Finish Argon2id before acquiring the user lock.
-	hash, err := passwordhash.New(ctx, password)
+	hash, err := passwordhash.New(ctx, c.budget, password)
 	if err != nil {
 		return err
 	}
