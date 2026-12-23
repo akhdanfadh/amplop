@@ -11,18 +11,26 @@ import (
 	"amplop/internal/util/emailaddress"
 )
 
-// Product policy, the same as registration's email and client limits. The
-// email limits keep one inbox from being flooded; the client limit slows one
-// visitor.
+// The limits, amplop's own choice. The link limits keep one inbox from
+// being flooded; the client limit slows one visitor.
+const (
+	MaxBurstLinks     = 3 // links to one account in any BurstWindow
+	BurstWindow       = time.Hour
+	MaxDailyLinks     = 5 // links to one account in any DailyWindow
+	DailyWindow       = 24 * time.Hour
+	MaxClientRequests = 10 // requests from one client in any ClientWindow
+	ClientWindow      = 15 * time.Minute
+)
+
 var (
-	emailShortLimit = attemptlimit.Limit{Window: time.Hour, Max: 3}
-	emailLongLimit  = attemptlimit.Limit{Window: 24 * time.Hour, Max: 5}
-	clientLimit     = attemptlimit.Limit{Window: 15 * time.Minute, Max: 10}
+	linkBurstLimit = attemptlimit.Limit{Window: BurstWindow, Max: MaxBurstLinks}
+	linkDailyLimit = attemptlimit.Limit{Window: DailyWindow, Max: MaxDailyLinks}
+	clientLimit    = attemptlimit.Limit{Window: ClientWindow, Max: MaxClientRequests}
 )
 
 // attemptRetention is the longest window, so dropping older attempts loses
 // no count.
-const attemptRetention = 24 * time.Hour
+const attemptRetention = max(BurstWindow, DailyWindow, ClientWindow)
 
 var (
 	// ErrThrottled means the client has asked for too many reset links
@@ -69,7 +77,7 @@ func NewRequests(storage requestStorage, now func() time.Time) *Requests {
 // as checking the account and sending, runs in the job, so the answer and
 // its timing are nearly the same for every address, the lookup costing a
 // few microseconds more when it finds a row; OWASP's Forgot Password Cheat
-// Sheet asks for that. The email limits are silent for the same reason:
+// Sheet asks for that. The link limits are silent for the same reason:
 // past them, nothing is sent and the answer does not change.
 func (r *Requests) Request(ctx context.Context, email string, client netip.Addr) error {
 	// 1. Refuse what needs no storage: a malformed email or no client.

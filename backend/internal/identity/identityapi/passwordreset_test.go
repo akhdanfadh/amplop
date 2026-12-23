@@ -56,12 +56,12 @@ func (m *resetRequestMemory) RecordPasswordResetRequest(_ context.Context, _, em
 
 // CreatePasswordResetLink calls create with the account with userID and the
 // links sent to it.
-func (m *resetRequestMemory) CreatePasswordResetLink(_ context.Context, _, userID int64, _ time.Time, create func(passwordreset.LinkState) (passwordreset.LinkChange, error)) error {
+func (m *resetRequestMemory) CreatePasswordResetLink(_ context.Context, _ int64, userID memberid.ID, _ time.Time, create func(passwordreset.LinkState) (passwordreset.LinkChange, error)) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	var state passwordreset.LinkState
 	for _, found := range m.accounts {
-		if found.User.ID.Int64() == userID {
+		if found.User.ID == userID {
 			state = passwordreset.LinkState{Account: &found, LinksSent: m.linksSent[found.User.ID.Int64()]}
 		}
 	}

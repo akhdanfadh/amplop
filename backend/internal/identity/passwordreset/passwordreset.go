@@ -11,7 +11,8 @@ import (
 	"amplop/internal/identity/systememail"
 )
 
-const linkLifetime = time.Hour
+// LinkLifetime is how long a reset link works.
+const LinkLifetime = time.Hour
 
 // resetPath is the web app's page that completes a reset; links carry their
 // secret in its fragment.

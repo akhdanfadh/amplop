@@ -31,12 +31,12 @@ func New(pool *pgxpool.Pool, jobs Jobs) *DB {
 type Jobs interface {
 	// EnqueuePasswordResetLink saves, in tx, the workflow that sends a reset
 	// link for the request with attemptID to the account with userID, if it
-	// may reset; userID is 0 when no account has the requested email.
-	EnqueuePasswordResetLink(ctx context.Context, tx pgx.Tx, attemptID, userID int64) error
+	// may reset; userID is the zero ID when no account has the requested email.
+	EnqueuePasswordResetLink(ctx context.Context, tx pgx.Tx, attemptID int64, userID memberid.ID) error
 
 	// EnqueuePasswordChangedNotice saves, in tx, the workflow that tells the
 	// user with userID that their password changed at changedAt.
-	EnqueuePasswordChangedNotice(ctx context.Context, tx pgx.Tx, userID int64, changedAt time.Time) error
+	EnqueuePasswordChangedNotice(ctx context.Context, tx pgx.Tx, userID memberid.ID, changedAt time.Time) error
 
 	// EnqueueRecoveryNotice saves, in tx, the workflow that emails every
 	// active administrator about the recovery of the one with userID at

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"amplop/internal/identity/systememail"
+	"amplop/internal/util/memberid"
 	"amplop/internal/util/sensitive"
 )
 
@@ -30,7 +31,7 @@ type NoticeState struct {
 type noticeStorage interface {
 	// ReadPasswordChangedNotice returns the [NoticeState] of the user with
 	// userID, the zero state when that user is gone.
-	ReadPasswordChangedNotice(ctx context.Context, userID int64) (NoticeState, error)
+	ReadPasswordChangedNotice(ctx context.Context, userID memberid.ID) (NoticeState, error)
 }
 
 // Notices tells users their password was changed through a reset link;
@@ -56,7 +57,7 @@ func NewNotices(storage noticeStorage, mailer mailer, publicURL *url.URL) *Notic
 // after which the user may get the notice twice.
 func (n *Notices) Send(ctx context.Context, userID int64, changedAt time.Time) (Outcome, error) {
 	// The job may run long after the reset, so it reads the address now.
-	state, err := n.storage.ReadPasswordChangedNotice(ctx, userID)
+	state, err := n.storage.ReadPasswordChangedNotice(ctx, memberid.From(userID))
 	if err != nil {
 		return "", err
 	}

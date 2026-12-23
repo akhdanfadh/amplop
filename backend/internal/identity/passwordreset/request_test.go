@@ -14,6 +14,7 @@ import (
 	"amplop/internal/util/attemptlimit"
 	"amplop/internal/util/clientprefix"
 	"amplop/internal/util/emailaddress"
+	"amplop/internal/util/memberid"
 )
 
 var clientAddr = netip.MustParseAddr("192.0.2.1")
@@ -78,12 +79,12 @@ func (m *requestMemory) RecordPasswordResetRequest(_ context.Context, client, em
 // CreatePasswordResetLink returns createErr, or calls create with the
 // account with userID and the times links were saved for it after since,
 // and saves the link create returns.
-func (m *requestMemory) CreatePasswordResetLink(_ context.Context, attemptID, userID int64, since time.Time, create func(LinkState) (LinkChange, error)) error {
+func (m *requestMemory) CreatePasswordResetLink(_ context.Context, attemptID int64, userID memberid.ID, since time.Time, create func(LinkState) (LinkChange, error)) error {
 	if m.createErr != nil {
 		return m.createErr
 	}
 	var state LinkState
-	if at := slices.IndexFunc(m.accounts, func(a Account) bool { return a.User.ID.Int64() == userID }); at >= 0 {
+	if at := slices.IndexFunc(m.accounts, func(a Account) bool { return a.User.ID == userID }); at >= 0 {
 		found := m.accounts[at]
 		state.Account = &found
 		for _, attempt := range m.attempts {

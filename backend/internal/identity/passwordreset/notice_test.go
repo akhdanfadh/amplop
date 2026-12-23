@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/identity/systememail"
+	"amplop/internal/util/memberid"
 )
 
 // noticeMemory answers ReadPasswordChangedNotice with state, or err.
@@ -19,8 +20,8 @@ type noticeMemory struct {
 	read  []int64
 }
 
-func (m *noticeMemory) ReadPasswordChangedNotice(_ context.Context, userID int64) (NoticeState, error) {
-	m.read = append(m.read, userID)
+func (m *noticeMemory) ReadPasswordChangedNotice(_ context.Context, userID memberid.ID) (NoticeState, error) {
+	m.read = append(m.read, userID.Int64())
 	return m.state, m.err
 }
 

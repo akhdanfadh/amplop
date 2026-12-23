@@ -10,6 +10,7 @@ import (
 
 	"amplop/internal/identity/passwordreset"
 	"amplop/internal/infra/dbosutil"
+	"amplop/internal/util/memberid"
 )
 
 // passwordChangedNoticeWorkflow names the password changed notice in DBOS's
@@ -75,8 +76,8 @@ func runPasswordChangedNotice(ctx dbos.Context, notices passwordChangedNotices, 
 // email queue, so it commits or rolls back with tx. Cancelling ctx stops
 // its statements. It returns DBOS's error, after which tx is aborted and
 // must roll back.
-func (c *Client) EnqueuePasswordChangedNotice(ctx context.Context, tx pgx.Tx, userID int64, changedAt time.Time) error {
-	input := PasswordChangedNoticeInput{UserID: userID, ChangedAt: changedAt}
+func (c *Client) EnqueuePasswordChangedNotice(ctx context.Context, tx pgx.Tx, userID memberid.ID, changedAt time.Time) error {
+	input := PasswordChangedNoticeInput{UserID: userID.Int64(), ChangedAt: changedAt}
 	_, err := dbos.Enqueue[passwordreset.Outcome](c.client.DBOS(), emailQueue, passwordChangedNoticeWorkflow, input,
 		dbosutil.InTx(ctx, tx)...)
 	return err

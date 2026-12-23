@@ -9,6 +9,7 @@ import (
 
 	"amplop/internal/identity/passwordreset"
 	"amplop/internal/infra/dbosutil"
+	"amplop/internal/util/memberid"
 )
 
 // passwordResetLinkWorkflow names the reset link job in DBOS's tables, where
@@ -72,12 +73,12 @@ func runPasswordResetLink(ctx dbos.Context, links passwordResetLinks, input Pass
 }
 
 // EnqueuePasswordResetLink saves, in tx, the reset link workflow for the
-// request with attemptID and the account with userID, 0 for none, on the
-// email queue, so it commits or rolls back with tx. Cancelling ctx stops
-// its statements. It returns DBOS's error, after which tx is aborted and
-// must roll back.
-func (c *Client) EnqueuePasswordResetLink(ctx context.Context, tx pgx.Tx, attemptID, userID int64) error {
-	input := PasswordResetLinkInput{AttemptID: attemptID, UserID: userID}
+// request with attemptID and the account with userID, the zero ID for none,
+// on the email queue, so it commits or rolls back with tx. Cancelling ctx
+// stops its statements. It returns DBOS's error, after which tx is aborted
+// and must roll back.
+func (c *Client) EnqueuePasswordResetLink(ctx context.Context, tx pgx.Tx, attemptID int64, userID memberid.ID) error {
+	input := PasswordResetLinkInput{AttemptID: attemptID, UserID: userID.Int64()}
 	_, err := dbos.Enqueue[passwordreset.Outcome](c.client.DBOS(), emailQueue, passwordResetLinkWorkflow, input,
 		dbosutil.InTx(ctx, tx)...)
 	return err

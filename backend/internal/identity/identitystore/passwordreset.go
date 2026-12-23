@@ -73,7 +73,7 @@ func (db *DB) CompletePasswordReset(ctx context.Context, hash [sha256.Size]byte,
 		userID := user.ID.Int64()
 
 		// 4. Replace the password and end everything the old one started.
-		if err := queries.UpdateUserPassword(ctx, sqlc.UpdateUserPasswordParams{UserID: userID, PasswordHash: change.PasswordHash}); err != nil {
+		if err := queries.UpdateUserPassword(ctx, sqlc.UpdateUserPasswordParams{UserID: userID, PasswordHash: change.PasswordHash.Reveal()}); err != nil {
 			return fmt.Errorf("replace reset password: %w", err)
 		}
 		if err := queries.DeleteUserSessions(ctx, userID); err != nil {
@@ -101,7 +101,7 @@ func (db *DB) CompletePasswordReset(ctx context.Context, hash [sha256.Size]byte,
 
 		// 6. Save the notice to the owner in this transaction, so it commits
 		// or rolls back with the reset.
-		if err := db.jobs.EnqueuePasswordChangedNotice(ctx, tx, userID, change.ChangedAt); err != nil {
+		if err := db.jobs.EnqueuePasswordChangedNotice(ctx, tx, user.ID, change.ChangedAt); err != nil {
 			return fmt.Errorf("save password changed notice: %w", err)
 		}
 		return nil
@@ -114,8 +114,8 @@ func (db *DB) CompletePasswordReset(ctx context.Context, hash [sha256.Size]byte,
 
 // ReadPasswordChangedNotice returns the current email of the user with
 // userID and whether they are active, or the zero state when they are gone.
-func (db *DB) ReadPasswordChangedNotice(ctx context.Context, userID int64) (passwordreset.NoticeState, error) {
-	row, err := sqlc.New(db.pool).ReadPasswordChangedNotice(ctx, userID)
+func (db *DB) ReadPasswordChangedNotice(ctx context.Context, userID memberid.ID) (passwordreset.NoticeState, error) {
+	row, err := sqlc.New(db.pool).ReadPasswordChangedNotice(ctx, userID.Int64())
 	if errors.Is(err, pgx.ErrNoRows) {
 		return passwordreset.NoticeState{}, nil
 	}
@@ -187,7 +187,7 @@ func (db *DB) RecordPasswordResetRequest(ctx context.Context, client, email stri
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return fmt.Errorf("read password reset account: %w", err)
 		}
-		if err := db.jobs.EnqueuePasswordResetLink(ctx, tx, attemptID, userID); err != nil {
+		if err := db.jobs.EnqueuePasswordResetLink(ctx, tx, attemptID, memberid.From(userID)); err != nil {
 			return fmt.Errorf("save password reset link job: %w", err)
 		}
 		return nil
@@ -200,15 +200,16 @@ func (db *DB) RecordPasswordResetRequest(ctx context.Context, client, email stri
 // with attemptID with the account and the link's time, or saves a row of its
 // own when that attempt already counts a link or is gone. It returns
 // create's error unchanged, and errNoAccount for a link without an account.
-func (db *DB) CreatePasswordResetLink(ctx context.Context, attemptID, userID int64, since time.Time, create func(passwordreset.LinkState) (passwordreset.LinkChange, error)) error {
+func (db *DB) CreatePasswordResetLink(ctx context.Context, attemptID int64, userID memberid.ID, since time.Time, create func(passwordreset.LinkState) (passwordreset.LinkChange, error)) error {
 	return pgx.BeginTxFunc(ctx, db.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
 		queries := sqlc.New(tx)
+		id := userID.Int64()
 		var state passwordreset.LinkState
 
 		// 1. Lock the account, if it still exists. The lock orders this
 		// with the account's other requests, its completions, and its
 		// deactivation.
-		row, err := queries.LockPasswordResetAccount(ctx, userID)
+		row, err := queries.LockPasswordResetAccount(ctx, id)
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return fmt.Errorf("lock password reset account: %w", err)
 		}
@@ -247,7 +248,7 @@ func (db *DB) CreatePasswordResetLink(ctx context.Context, attemptID, userID int
 		// in it.
 		link := change.Link
 		if err := queries.InsertPasswordResetLink(ctx, sqlc.InsertPasswordResetLinkParams{
-			TokenHash: link.TokenHash[:], UserID: userID, Email: state.Account.User.Email,
+			TokenHash: link.TokenHash[:], UserID: id, Email: state.Account.User.Email,
 			CreatedAt: link.CreatedAt, ExpiresAt: link.ExpiresAt,
 		}); err != nil {
 			return fmt.Errorf("insert password reset link: %w", err)
@@ -259,14 +260,14 @@ func (db *DB) CreatePasswordResetLink(ctx context.Context, attemptID, userID int
 		// counts. The account limits count that time, which can be well
 		// after the request's when this waited for the lock.
 		marked, err := queries.MarkPasswordResetAttemptLink(ctx, sqlc.MarkPasswordResetAttemptLinkParams{
-			ID: attemptID, UserID: &userID, LinkedAt: &link.CreatedAt,
+			ID: attemptID, UserID: &id, LinkedAt: &link.CreatedAt,
 		})
 		if err != nil {
 			return fmt.Errorf("mark password reset attempt: %w", err)
 		}
 		if marked == 0 {
 			if err := queries.InsertPasswordResetLinkAttempt(ctx, sqlc.InsertPasswordResetLinkAttemptParams{
-				UserID: &userID, LinkedAt: &link.CreatedAt,
+				UserID: &id, LinkedAt: &link.CreatedAt,
 			}); err != nil {
 				return fmt.Errorf("count password reset link: %w", err)
 			}

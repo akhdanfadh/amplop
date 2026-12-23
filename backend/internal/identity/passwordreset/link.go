@@ -9,6 +9,7 @@ import (
 	"amplop/internal/identity/account"
 	"amplop/internal/identity/systememail"
 	"amplop/internal/util/attemptlimit"
+	"amplop/internal/util/memberid"
 	"amplop/internal/util/randomsecret"
 	"amplop/internal/util/sensitive"
 )
@@ -51,7 +52,7 @@ type linkStorage interface {
 	// already counts a link or is gone, saves a row of its own for the
 	// account, all in one transaction. An error from create rolls back and
 	// is returned unchanged.
-	CreatePasswordResetLink(ctx context.Context, attemptID, userID int64, since time.Time, create func(LinkState) (LinkChange, error)) error
+	CreatePasswordResetLink(ctx context.Context, attemptID int64, userID memberid.ID, since time.Time, create func(LinkState) (LinkChange, error)) error
 }
 
 // Links sends the reset links that requests asked for; the reset link job
@@ -87,12 +88,12 @@ func (l *Links) Send(ctx context.Context, attemptID, userID int64) (Outcome, err
 
 	var to string
 	since := l.now().UTC().Add(-attemptRetention)
-	err := l.storage.CreatePasswordResetLink(ctx, attemptID, userID, since, func(state LinkState) (LinkChange, error) {
+	err := l.storage.CreatePasswordResetLink(ctx, attemptID, memberid.From(userID), since, func(state LinkState) (LinkChange, error) {
 		// 2. Under the account's lock, send nothing unless the account may
 		// reset and is under its limits.
 		now := l.now().UTC()
 		var change LinkChange
-		if !mayReset(state.Account) || attemptlimit.Wait(state.LinksSent, now, emailShortLimit, emailLongLimit) > 0 {
+		if !mayReset(state.Account) || attemptlimit.Wait(state.LinksSent, now, linkBurstLimit, linkDailyLimit) > 0 {
 			return change, nil
 		}
 
@@ -100,7 +101,7 @@ func (l *Links) Send(ctx context.Context, attemptID, userID int64) (Outcome, err
 		to = state.Account.User.Email
 		change.Link = &Link{
 			TokenHash: hash, UserID: state.Account.User.ID.Int64(), Email: to,
-			CreatedAt: now, ExpiresAt: now.Add(linkLifetime),
+			CreatedAt: now, ExpiresAt: now.Add(LinkLifetime),
 		}
 		return change, nil
 	})

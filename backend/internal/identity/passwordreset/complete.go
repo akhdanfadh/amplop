@@ -21,7 +21,7 @@ type CompleteState struct {
 
 // CompleteChange is the new password's hash and when it changed.
 type CompleteChange struct {
-	PasswordHash string
+	PasswordHash passwordhash.Hash
 	// The notice to the owner names it, so a reset they did not ask for
 	// does not go unnoticed (OWASP's Forgot Password Cheat Sheet). The
 	// audit event records it too.
@@ -114,7 +114,7 @@ func (c *Completion) Complete(ctx context.Context, secret, email, password strin
 		if err := checkCompletion(state, email, changedAt); err != nil {
 			return CompleteChange{}, err
 		}
-		return CompleteChange{PasswordHash: passwordHash.Reveal(), ChangedAt: changedAt}, nil
+		return CompleteChange{PasswordHash: passwordHash, ChangedAt: changedAt}, nil
 	})
 }
 

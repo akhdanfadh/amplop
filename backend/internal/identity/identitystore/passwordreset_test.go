@@ -53,11 +53,11 @@ type fakeResetJobs struct {
 	err error
 }
 
-func (w fakeResetJobs) EnqueuePasswordResetLink(ctx context.Context, tx pgx.Tx, attemptID, userID int64) error {
+func (w fakeResetJobs) EnqueuePasswordResetLink(ctx context.Context, tx pgx.Tx, attemptID int64, userID memberid.ID) error {
 	if w.err != nil {
 		return w.err
 	}
-	_, err := tx.Exec(ctx, "INSERT INTO test_reset_link_jobs (attempt_id, user_id) VALUES ($1, $2)", attemptID, userID)
+	_, err := tx.Exec(ctx, "INSERT INTO test_reset_link_jobs (attempt_id, user_id) VALUES ($1, $2)", attemptID, userID.Int64())
 	return err
 }
 
@@ -66,11 +66,11 @@ const missingUserID int64 = -1
 
 // EnqueuePasswordChangedNotice saves the notice as a row of
 // test_password_changed_notices in tx.
-func (w fakeResetJobs) EnqueuePasswordChangedNotice(ctx context.Context, tx pgx.Tx, userID int64, changedAt time.Time) error {
+func (w fakeResetJobs) EnqueuePasswordChangedNotice(ctx context.Context, tx pgx.Tx, userID memberid.ID, changedAt time.Time) error {
 	if w.err != nil {
 		return w.err
 	}
-	_, err := tx.Exec(ctx, "INSERT INTO test_password_changed_notices (user_id, changed_at) VALUES ($1, $2)", userID, changedAt)
+	_, err := tx.Exec(ctx, "INSERT INTO test_password_changed_notices (user_id, changed_at) VALUES ($1, $2)", userID.Int64(), changedAt)
 	return err
 }
 
@@ -190,7 +190,7 @@ var resetPublicURL = &url.URL{Scheme: "https", Host: "mail.example.com"}
 // that job, as [fakeResetJobs] does.
 type fakeNoticeJobs struct{ Jobs }
 
-func (fakeNoticeJobs) EnqueuePasswordChangedNotice(context.Context, pgx.Tx, int64, time.Time) error {
+func (fakeNoticeJobs) EnqueuePasswordChangedNotice(context.Context, pgx.Tx, memberid.ID, time.Time) error {
 	return nil
 }
 
@@ -295,10 +295,10 @@ func TestPasswordResetCompleteRollsBack(t *testing.T) {
 	refused := errors.New("refused")
 
 	_, refusedErr := f.db.CompletePasswordReset(t.Context(), hash, func(passwordreset.CompleteState) (passwordreset.CompleteChange, error) {
-		return passwordreset.CompleteChange{PasswordHash: "unused", ChangedAt: resetNow}, refused
+		return passwordreset.CompleteChange{PasswordHash: passwordhash.From("unused"), ChangedAt: resetNow}, refused
 	})
 	_, missingErr := f.db.CompletePasswordReset(t.Context(), sha256.Sum256([]byte("unknown")), func(passwordreset.CompleteState) (passwordreset.CompleteChange, error) {
-		return passwordreset.CompleteChange{PasswordHash: "unused", ChangedAt: resetNow}, nil
+		return passwordreset.CompleteChange{PasswordHash: passwordhash.From("unused"), ChangedAt: resetNow}, nil
 	})
 
 	require.ErrorIs(t, refusedErr, refused)
@@ -316,7 +316,7 @@ func TestPasswordResetCompleteNoticeRollsBack(t *testing.T) {
 	before := memberSnapshot(t, f.conn, f.member)
 	failed := errors.New("queue unavailable")
 	accept := func(passwordreset.CompleteState) (passwordreset.CompleteChange, error) {
-		return passwordreset.CompleteChange{PasswordHash: "new hash", ChangedAt: resetNow}, nil
+		return passwordreset.CompleteChange{PasswordHash: passwordhash.From("new hash"), ChangedAt: resetNow}, nil
 	}
 
 	_, failedErr := New(f.db.pool, fakeResetJobs{err: failed}).CompletePasswordReset(t.Context(), hash, accept)
@@ -342,7 +342,7 @@ func TestPasswordChangedNoticeWaitsForDeactivation(t *testing.T) {
 	// When the notice reads the member, and the deactivation commits.
 	var state passwordreset.NoticeState
 	read := postgrestest.Blocked(t, f.db.pool, func() (err error) {
-		state, err = f.db.ReadPasswordChangedNotice(t.Context(), f.member)
+		state, err = f.db.ReadPasswordChangedNotice(t.Context(), memberid.From(f.member))
 		return err
 	}, "the notice did not wait for the deactivation")
 	require.NoError(t, finish())
@@ -359,11 +359,11 @@ func TestPasswordChangedNoticeRead(t *testing.T) {
 	_, err := f.conn.Exec(t.Context(), "UPDATE users SET email = 'moved@example.com', deactivated_at = now() WHERE id = $1", f.bystander)
 	require.NoError(t, err)
 
-	member, err := f.db.ReadPasswordChangedNotice(t.Context(), f.member)
+	member, err := f.db.ReadPasswordChangedNotice(t.Context(), memberid.From(f.member))
 	require.NoError(t, err)
-	moved, err := f.db.ReadPasswordChangedNotice(t.Context(), f.bystander)
+	moved, err := f.db.ReadPasswordChangedNotice(t.Context(), memberid.From(f.bystander))
 	require.NoError(t, err)
-	gone, err := f.db.ReadPasswordChangedNotice(t.Context(), missingUserID)
+	gone, err := f.db.ReadPasswordChangedNotice(t.Context(), memberid.From(missingUserID))
 	require.NoError(t, err)
 
 	assert.Equal(t, passwordreset.NoticeState{Email: "member@example.com", Active: true}, member)
@@ -398,7 +398,7 @@ func TestPasswordResetCompleteSerializes(t *testing.T) {
 	// Given a completion that holds the member's lock in its callback.
 	finish := postgrestest.HoldInCallback(t, f.db.pool, func(pause func() error) error {
 		_, err := f.db.CompletePasswordReset(t.Context(), hash, func(passwordreset.CompleteState) (passwordreset.CompleteChange, error) {
-			return passwordreset.CompleteChange{PasswordHash: "first", ChangedAt: resetNow}, pause()
+			return passwordreset.CompleteChange{PasswordHash: passwordhash.From("first"), ChangedAt: resetNow}, pause()
 		})
 		return err
 	})
@@ -462,7 +462,7 @@ func TestDeactivationWaitsForPasswordReset(t *testing.T) {
 	// Given a completion that holds the member's lock.
 	finish := postgrestest.HoldInCallback(t, f.db.pool, func(pause func() error) error {
 		_, err := New(f.db.pool, fakeNoticeJobs{}).CompletePasswordReset(t.Context(), hash, func(passwordreset.CompleteState) (passwordreset.CompleteChange, error) {
-			return passwordreset.CompleteChange{PasswordHash: "reset", ChangedAt: resetNow}, pause()
+			return passwordreset.CompleteChange{PasswordHash: passwordhash.From("reset"), ChangedAt: resetNow}, pause()
 		})
 		return err
 	})
@@ -739,7 +739,7 @@ func TestPasswordResetLinkState(t *testing.T) {
 	require.NoError(t, err)
 	read := func(userID int64) passwordreset.LinkState {
 		var state passwordreset.LinkState
-		require.NoError(t, f.db.CreatePasswordResetLink(t.Context(), 1, userID, resetNow.Add(-24*time.Hour), func(s passwordreset.LinkState) (passwordreset.LinkChange, error) {
+		require.NoError(t, f.db.CreatePasswordResetLink(t.Context(), 1, memberid.From(userID), resetNow.Add(-24*time.Hour), func(s passwordreset.LinkState) (passwordreset.LinkChange, error) {
 			state = s
 			return passwordreset.LinkChange{}, nil
 		}))
@@ -769,7 +769,7 @@ func TestPasswordResetLinkSaves(t *testing.T) {
 	id := recordResetRequest(t, t.Context(), f, "192.0.2.1/32", "member@example.com")
 	hash := sha256.Sum256([]byte("new link"))
 
-	err = f.db.CreatePasswordResetLink(t.Context(), id, f.member, resetNow.Add(-24*time.Hour), func(passwordreset.LinkState) (passwordreset.LinkChange, error) {
+	err = f.db.CreatePasswordResetLink(t.Context(), id, memberid.From(f.member), resetNow.Add(-24*time.Hour), func(passwordreset.LinkState) (passwordreset.LinkChange, error) {
 		return passwordreset.LinkChange{
 			Link: &passwordreset.Link{TokenHash: hash, Email: "other@example.com", CreatedAt: resetNow, ExpiresAt: resetNow.Add(time.Hour)},
 		}, nil
@@ -793,7 +793,7 @@ func TestPasswordResetLinkSaves(t *testing.T) {
 // attemptID at [resetNow].
 func saveLinkFor(t *testing.T, f resetAccounts, attemptID, userID int64, seed string) {
 	t.Helper()
-	require.NoError(t, f.db.CreatePasswordResetLink(t.Context(), attemptID, userID, resetNow.Add(-24*time.Hour), func(passwordreset.LinkState) (passwordreset.LinkChange, error) {
+	require.NoError(t, f.db.CreatePasswordResetLink(t.Context(), attemptID, memberid.From(userID), resetNow.Add(-24*time.Hour), func(passwordreset.LinkState) (passwordreset.LinkChange, error) {
 		return passwordreset.LinkChange{
 			Link: &passwordreset.Link{TokenHash: sha256.Sum256([]byte(seed)), CreatedAt: resetNow, ExpiresAt: resetNow.Add(time.Hour)},
 		}, nil
@@ -817,7 +817,7 @@ func TestPasswordResetLinkCountsEach(t *testing.T) {
 		{UserID: &f.member, LinkedAt: at(0), CreatedAt: resetNow},
 	}, resetAttempts(t, f.conn))
 	var seen passwordreset.LinkState
-	require.NoError(t, f.db.CreatePasswordResetLink(t.Context(), id, f.member, resetNow.Add(-24*time.Hour), func(state passwordreset.LinkState) (passwordreset.LinkChange, error) {
+	require.NoError(t, f.db.CreatePasswordResetLink(t.Context(), id, memberid.From(f.member), resetNow.Add(-24*time.Hour), func(state passwordreset.LinkState) (passwordreset.LinkChange, error) {
 		seen = state
 		return passwordreset.LinkChange{}, nil
 	}))
@@ -837,10 +837,10 @@ func TestPasswordResetLinkRollsBack(t *testing.T) {
 	refused := errors.New("refused")
 	link := &passwordreset.Link{TokenHash: sha256.Sum256([]byte("link")), CreatedAt: resetNow, ExpiresAt: resetNow.Add(time.Hour)}
 
-	unknownErr := f.db.CreatePasswordResetLink(t.Context(), 1, missingUserID, resetNow, func(passwordreset.LinkState) (passwordreset.LinkChange, error) {
+	unknownErr := f.db.CreatePasswordResetLink(t.Context(), 1, memberid.From(missingUserID), resetNow, func(passwordreset.LinkState) (passwordreset.LinkChange, error) {
 		return passwordreset.LinkChange{Link: link}, nil
 	})
-	refusedErr := f.db.CreatePasswordResetLink(t.Context(), 1, f.member, resetNow, func(passwordreset.LinkState) (passwordreset.LinkChange, error) {
+	refusedErr := f.db.CreatePasswordResetLink(t.Context(), 1, memberid.From(f.member), resetNow, func(passwordreset.LinkState) (passwordreset.LinkChange, error) {
 		return passwordreset.LinkChange{Link: link}, refused
 	})
 
@@ -863,7 +863,7 @@ func TestPasswordResetLinkSerializes(t *testing.T) {
 
 	// Given a link step that holds the member's lock and sends a link.
 	finish := postgrestest.HoldInCallback(t, f.db.pool, func(pause func() error) error {
-		return f.db.CreatePasswordResetLink(t.Context(), ids[0], f.member, since, func(passwordreset.LinkState) (passwordreset.LinkChange, error) {
+		return f.db.CreatePasswordResetLink(t.Context(), ids[0], memberid.From(f.member), since, func(passwordreset.LinkState) (passwordreset.LinkChange, error) {
 			return passwordreset.LinkChange{
 				Link: &passwordreset.Link{TokenHash: sha256.Sum256([]byte("first")), CreatedAt: resetNow, ExpiresAt: resetNow.Add(time.Hour)},
 			}, pause()
@@ -873,7 +873,7 @@ func TestPasswordResetLinkSerializes(t *testing.T) {
 	// When a second one for the member starts, and the first commits.
 	var seen passwordreset.LinkState
 	secondDone := postgrestest.Blocked(t, f.db.pool, func() error {
-		return f.db.CreatePasswordResetLink(t.Context(), ids[1], f.member, since, func(state passwordreset.LinkState) (passwordreset.LinkChange, error) {
+		return f.db.CreatePasswordResetLink(t.Context(), ids[1], memberid.From(f.member), since, func(state passwordreset.LinkState) (passwordreset.LinkChange, error) {
 			seen = state
 			return passwordreset.LinkChange{}, nil
 		})
@@ -905,7 +905,7 @@ func TestPasswordResetLinkWaitsForDeactivation(t *testing.T) {
 	// deactivation commits.
 	var state passwordreset.LinkState
 	linkDone := postgrestest.Blocked(t, f.db.pool, func() error {
-		return f.db.CreatePasswordResetLink(t.Context(), 1, f.member, resetNow.Add(-24*time.Hour), func(seen passwordreset.LinkState) (passwordreset.LinkChange, error) {
+		return f.db.CreatePasswordResetLink(t.Context(), 1, memberid.From(f.member), resetNow.Add(-24*time.Hour), func(seen passwordreset.LinkState) (passwordreset.LinkChange, error) {
 			state = seen
 			return passwordreset.LinkChange{}, nil
 		})
