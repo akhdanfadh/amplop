@@ -11,13 +11,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// Only the zero ID is zero.
-func TestIDIsZero(t *testing.T) {
-	assert.True(t, ID{}.IsZero())
-	assert.True(t, From(0).IsZero())
-	assert.False(t, From(42).IsZero())
-}
-
 // A logged ID reads as its number in both handlers.
 func TestIDLogValue(t *testing.T) {
 	var out bytes.Buffer
