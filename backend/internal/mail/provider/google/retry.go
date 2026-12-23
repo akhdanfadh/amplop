@@ -46,8 +46,9 @@ func pause(ctx context.Context, d time.Duration) error {
 // retry returns call's result, calling it again after a wait while it
 // fails for a reason waiting can outlast, at most [retryAttempts] times.
 // Once those run out, or Gmail asks to wait past [backoffMax], it returns
-// an error wrapping [provider.ErrBusy] and the last one's status;
-// any other error is returned as call returned it.
+// an error wrapping [provider.ErrBusy] and the last one's status. When ctx
+// ends during a wait, it returns ctx's error with the text of the last
+// failure; any other error is returned as call returned it.
 func retry[T any](ctx context.Context, c *Client, call func() (T, error)) (T, error) {
 	var zero T
 	for attempt := 1; ; attempt++ {
@@ -62,8 +63,10 @@ func retry[T any](ctx context.Context, c *Client, call func() (T, error)) (T, er
 		if !ok || attempt == retryAttempts {
 			return zero, fmt.Errorf("%w: %w", provider.ErrBusy, redactGmail(err))
 		}
-		if err := c.pause(ctx, wait); err != nil {
-			return zero, err
+		if ended := c.pause(ctx, wait); ended != nil {
+			// The failure is text, not wrapped: httpapi tells a client that
+			// left by an error that wraps only the cancellation.
+			return zero, fmt.Errorf("%w: %s", ended, redactGmail(err))
 		}
 	}
 }

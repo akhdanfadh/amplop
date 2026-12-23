@@ -2,6 +2,7 @@ package google
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -191,8 +192,12 @@ func TestRetryAfter(t *testing.T) {
 	}
 }
 
-// An ended context stops the retries.
+// A context that ends during a wait stops the retries, and its error still
+// names Gmail's refusal, as text only: a client that left is told by an
+// error that wraps nothing but the cancellation.
 func TestRetryCancelled(t *testing.T) {
+	// Given a Gmail that refuses every call, and a context that ends during
+	// the first wait.
 	handler, calls := profileAfter(retryAttempts, func(w http.ResponseWriter) {
 		refuse(w, http.StatusServiceUnavailable, "backendError")
 	})
@@ -203,8 +208,12 @@ func TestRetryCancelled(t *testing.T) {
 		return context.Canceled
 	}
 
+	// When the client asks for its position.
 	_, err := client.Position(ctx, stubToken)
 
+	// Then it returns after one call.
 	require.ErrorIs(t, err, context.Canceled)
+	assert.Contains(t, err.Error(), "gmail api: 503")
+	assert.Equal(t, context.Canceled, errors.Unwrap(err))
 	assert.Equal(t, int32(1), calls.Load())
 }
