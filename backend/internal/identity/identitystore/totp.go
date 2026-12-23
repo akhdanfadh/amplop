@@ -8,7 +8,6 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"amplop/internal/identity/account"
 	"amplop/internal/identity/identitystore/sqlc"
 	"amplop/internal/identity/totp"
 	"amplop/internal/identity/util/passwordhash"
@@ -170,15 +169,12 @@ func (db *DB) UpdateTOTP(ctx context.Context, userID memberid.ID, update func(to
 	return pgx.BeginTxFunc(ctx, db.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
 		queries := sqlc.New(tx)
 
-		// 1. Lock the owner before reading, so first enrollment and restart
-		// serialize even when there is no factor row to lock yet.
-		deactivated, err := queries.LockTOTPUser(ctx, userID.Int64())
-		// A deactivation ended the session this request was checked with.
-		if errors.Is(err, pgx.ErrNoRows) || deactivated {
-			return account.ErrUserNotFound
-		}
-		if err != nil {
-			return fmt.Errorf("lock TOTP owner: %w", err)
+		// 1. Lock the member before reading, so a first enrollment and a
+		// restart run one after the other even when there is no factor row to
+		// lock yet. A deactivation ended the session this request was checked
+		// with.
+		if _, err := lockActiveUser(ctx, queries, userID); err != nil {
+			return err
 		}
 
 		// 2. Read the factor and waiting set, and let update decide.
@@ -229,14 +225,11 @@ func (db *DB) CancelTOTP(ctx context.Context, userID memberid.ID, check func(*to
 	return pgx.BeginTxFunc(ctx, db.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
 		queries := sqlc.New(tx)
 
-		// 1. Lock the owner, the lock enrollment and confirmation share.
-		deactivated, err := queries.LockTOTPUser(ctx, userID.Int64())
-		// A deactivation ended the session this request was checked with.
-		if errors.Is(err, pgx.ErrNoRows) || deactivated {
-			return account.ErrUserNotFound
-		}
-		if err != nil {
-			return fmt.Errorf("lock TOTP cancellation owner: %w", err)
+		// 1. Lock the member, the lock every write of the enrollment takes
+		// first, its finish included. A deactivation ended the session this
+		// request was checked with.
+		if _, err := lockActiveUser(ctx, queries, userID); err != nil {
+			return err
 		}
 
 		// 2. Read the factor and let check accept or refuse.

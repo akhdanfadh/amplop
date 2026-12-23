@@ -2,13 +2,11 @@ package identitystore
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 
-	"amplop/internal/identity/account"
 	"amplop/internal/identity/identitystore/sqlc"
 	"amplop/internal/util/memberid"
 )
@@ -23,15 +21,12 @@ func (db *DB) ReserveTOTPAttempt(ctx context.Context, userID memberid.ID, at, cu
 	err := pgx.BeginTxFunc(ctx, db.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
 		queries := sqlc.New(tx)
 
-		// 1. Lock the user. The lock covers the count and the insert. A
-		// deactivated owner still reserves an attempt, so the code step
+		// 1. Lock the member. The lock covers the count and the insert. A
+		// deactivated member still reserves an attempt, so the code step
 		// reaches CompleteSignIn, which deletes their challenge, if it is still
 		// in time, and says the account is deactivated.
-		if _, err := queries.LockTOTPUser(ctx, userID.Int64()); err != nil {
-			if errors.Is(err, pgx.ErrNoRows) {
-				return account.ErrUserNotFound
-			}
-			return fmt.Errorf("lock TOTP attempt owner: %w", err)
+		if _, err := lockUser(ctx, queries, userID); err != nil {
+			return err
 		}
 
 		// 2. Delete attempts older than the window, then read the rest.

@@ -2,12 +2,10 @@ package identitystore
 
 import (
 	"context"
-	"errors"
 	"fmt"
 
 	"github.com/jackc/pgx/v5"
 
-	"amplop/internal/identity/account"
 	"amplop/internal/identity/identitystore/sqlc"
 	"amplop/internal/identity/totp"
 	"amplop/internal/identity/util/passwordhash"
@@ -22,14 +20,11 @@ func (db *DB) DisableTOTP(ctx context.Context, userID memberid.ID, attemptID int
 	return pgx.BeginTxFunc(ctx, db.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
 		queries := sqlc.New(tx)
 
-		// 1. Lock the owner and read their current role under the lock.
-		owner, err := queries.LockTOTPUserRole(ctx, userID.Int64())
-		// A deactivation ended the session this request was checked with.
-		if errors.Is(err, pgx.ErrNoRows) || owner.Deactivated {
-			return account.ErrUserNotFound
-		}
+		// 1. Lock the member and read their role under the lock. A
+		// deactivation ended the session this request was checked with.
+		owner, err := lockActiveUser(ctx, queries, userID)
 		if err != nil {
-			return fmt.Errorf("lock TOTP turn-off owner: %w", err)
+			return err
 		}
 
 		// 2. Read the factor and the backup codes.
@@ -47,7 +42,7 @@ func (db *DB) DisableTOTP(ctx context.Context, userID memberid.ID, attemptID int
 		}
 
 		// 3. Let check accept or refuse.
-		if err := check(totp.DisableState{Role: account.Role(owner.Role), Factor: factor, BackupHashes: hashes}); err != nil {
+		if err := check(totp.DisableState{Role: owner.Role, Factor: factor, BackupHashes: hashes}); err != nil {
 			return err
 		}
 

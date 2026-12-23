@@ -162,39 +162,6 @@ func (q *Queries) ListTOTPAttempts(ctx context.Context, userID int64) ([]time.Ti
 	return items, nil
 }
 
-const lockTOTPUser = `-- name: LockTOTPUser :one
-SELECT (deactivated_at IS NOT NULL)::boolean AS deactivated
-FROM users WHERE id = $1 FOR UPDATE
-`
-
-// Lock the existing owner even before their first factor row exists, and
-// read whether a deactivation committed first.
-func (q *Queries) LockTOTPUser(ctx context.Context, userID int64) (bool, error) {
-	row := q.db.QueryRow(ctx, lockTOTPUser, userID)
-	var deactivated bool
-	err := row.Scan(&deactivated)
-	return deactivated, err
-}
-
-const lockTOTPUserRole = `-- name: LockTOTPUserRole :one
-SELECT role, (deactivated_at IS NOT NULL)::boolean AS deactivated
-FROM users WHERE id = $1 FOR UPDATE
-`
-
-type LockTOTPUserRoleRow struct {
-	Role        string
-	Deactivated bool
-}
-
-// Role checks must share the owner lock with factor deletion and promotion;
-// also reads whether a deactivation committed first.
-func (q *Queries) LockTOTPUserRole(ctx context.Context, userID int64) (LockTOTPUserRoleRow, error) {
-	row := q.db.QueryRow(ctx, lockTOTPUserRole, userID)
-	var i LockTOTPUserRoleRow
-	err := row.Scan(&i.Role, &i.Deactivated)
-	return i, err
-}
-
 const readTOTPBackupCodes = `-- name: ReadTOTPBackupCodes :many
 SELECT id, code_hash FROM totp_backup_codes
 WHERE user_id = $1 ORDER BY id
