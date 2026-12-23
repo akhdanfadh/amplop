@@ -1,0 +1,68 @@
+package httpapi
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"net/netip"
+	"testing"
+
+	"github.com/danielgtaylor/huma/v2"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// clientAddrInput calls [ClientAddr] from Resolve, as a feature's input
+// does.
+type clientAddrInput struct{ addr netip.Addr }
+
+// Resolve fills the client address. Huma calls it before the handler.
+func (in *clientAddrInput) Resolve(ctx huma.Context) []error {
+	return ClientAddr(ctx, &in.addr)
+}
+
+// An operation that takes the client address is handed the one Gin
+// selected, and answers 500 before its handler when Gin selected none.
+func TestClientAddr(t *testing.T) {
+	cases := []struct {
+		name, remote  string
+		status        int
+		called        bool
+		data, problem any
+	}{
+		{
+			name:   "a request with a client address reaches the handler with that address",
+			remote: "192.0.2.10:1234", status: http.StatusOK,
+			called: true, data: "192.0.2.10",
+		},
+		{
+			name:   "a request without a client address is answered 500 before the handler",
+			remote: "invalid", status: http.StatusInternalServerError,
+			problem: ProblemPrefix + "internal-error",
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			// Given
+			a := New(discard, nil, Options{})
+			called := false
+			huma.Register(a.Public(), huma.Operation{OperationID: "testClientAddr", Method: http.MethodGet, Path: "/test-client-addr"}, func(_ context.Context, in *clientAddrInput) (*Output[string], error) {
+				called = true
+				return Data(in.addr.String()), nil
+			})
+			request := httptest.NewRequest(http.MethodGet, Prefix+"/test-client-addr", nil)
+			request.RemoteAddr = c.remote
+			response := httptest.NewRecorder()
+
+			// When
+			a.Handler().ServeHTTP(response, request)
+
+			// Then
+			require.Equal(t, c.status, response.Code, response.Body.String())
+			assert.Equal(t, c.called, called)
+			body := decodeJSON(t, response.Body.Bytes())
+			assert.Equal(t, c.data, body["data"])
+			assert.Equal(t, c.problem, body["type"])
+		})
+	}
+}
