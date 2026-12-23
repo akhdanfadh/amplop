@@ -546,7 +546,8 @@ func TestPasswordResetCompletion(t *testing.T) {
 }
 
 // A refused completion answers its reason and leaves the account, its
-// password and its links as they were.
+// password and its links as they were. The copy has too little memory for
+// any password hash, so a refusal that came after one would answer 503.
 func TestPasswordResetCompletionRefused(t *testing.T) {
 	t.Parallel()
 	const (
@@ -585,7 +586,8 @@ func TestPasswordResetCompletionRefused(t *testing.T) {
 			t.Parallel()
 
 			// Given a reset link the member got, and what happened since.
-			deployment, api, _, secret := linkedDeployment(t)
+			deployment, _, _, secret := linkedDeployment(t)
+			api := deployment.StartCopy(t, servertest.CopyOptions{HashMemory: 1})
 			member := memberID(t, deployment, servertest.MemberEmail)
 			if c.change != "" {
 				_, err := deployment.DB.Exec(t.Context(), c.change, member)
