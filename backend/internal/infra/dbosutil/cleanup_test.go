@@ -2,6 +2,7 @@ package dbosutil
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"testing"
 	"time"
@@ -85,6 +86,43 @@ func TestCleanupSchedule(t *testing.T) {
 		"amplop.cleanup.rows-hourly": "0 0 * * * *",
 		"amplop.cleanup.rows-daily":  "0 0 2 * * *",
 	}, crons)
+}
+
+// What a cleanup saves, compared with literal text: a schedule's context, a
+// step's name and a step's result. A schedule or a run an older build saved
+// is read back in this form. TestCleanupSchedule holds the workflow's name,
+// and the server's TestSchedulesPaused the name of each cleanup amplop has.
+func TestCleanupSavedShapes(t *testing.T) {
+	// Given a cleanup with rows for two steps.
+	rows := &expiredRows{batches: []int{3, 1}}
+	worker := cleanupWorker(t, postgrestest.Migrated(t), map[string]*expiredRows{"stale-rows": rows})
+
+	// When its schedule runs it.
+	handle, err := dbos.TriggerSchedule[int](worker.ctx, "amplop.cleanup.stale-rows")
+	require.NoError(t, err)
+	_, err = handle.GetResult(dbos.WithHandleTimeout(wait))
+	require.NoError(t, err)
+
+	// Then DBOS saved the schedule's context and each step's name as an
+	// older build did.
+	schedule, err := dbos.GetSchedule(worker.ctx, "amplop.cleanup.stale-rows")
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"cleanup":"stale-rows"}`, string(schedule.Context),
+		"a saved schedule's context no longer names its cleanup")
+	steps, err := dbos.GetWorkflowSteps(worker.ctx, handle.GetWorkflowID())
+	require.NoError(t, err)
+	require.Len(t, steps, 2)
+	for _, step := range steps {
+		assert.Equal(t, "delete expired stale-rows", step.StepName,
+			"a run an older build started fails on a step whose name differs from the one it recorded")
+	}
+
+	// The result is compared from its Go type: DBOS documents no form for
+	// the one it returns.
+	result, err := json.Marshal(cleanupStep{Deleted: 3, More: true})
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"Deleted":3,"More":true}`, string(result),
+		"a step an older build recorded no longer reads back")
 }
 
 // A run deletes batches until one reports no more, and stops after

@@ -596,6 +596,66 @@ func TestSystemEmailTestMessageSavedDuring(t *testing.T) {
 	assert.Nil(t, saved.TestedAt)
 }
 
+// A test message the server accepted, whose pass cannot be recorded, is a
+// server error: the settings stay untested, and only the log names the cause.
+func TestSystemEmailTestMessageNotRecorded(t *testing.T) {
+	t.Parallel()
+
+	// Given saved settings, and a database that then refuses every write of
+	// them.
+	deployment := servertest.NewDeployment(t, servertest.Options{})
+	api := deployment.StartCopy(t, servertest.CopyOptions{})
+	admin := deployment.Admin(t)
+	mailServer := useMailServer(t, api, admin)
+	_, err := deployment.DB.Exec(t.Context(), `CREATE FUNCTION refuse_write() RETURNS trigger LANGUAGE plpgsql AS
+		$$ BEGIN RAISE EXCEPTION 'tested time write refused'; END $$;
+		CREATE TRIGGER refuse_write BEFORE UPDATE ON system_email FOR EACH ROW EXECUTE FUNCTION refuse_write()`)
+	require.NoError(t, err)
+
+	// When an administrator sends a test message.
+	status, body := sendRequest(t, admin, servertest.ExpectStatus(testMessageRequest(t, api, "kate@example.org"), http.StatusInternalServerError))
+
+	// Then the message went out, the answer is the fixed server error, and
+	// the settings are untested.
+	require.Equal(t, http.StatusInternalServerError, status, "body: %s", body)
+	var problem struct{ Type, Detail string }
+	require.NoError(t, json.Unmarshal(body, &problem))
+	assert.Equal(t, "/api/v0/problems/internal-error", problem.Type)
+	assert.Equal(t, "Something went wrong on our side.", problem.Detail)
+	assert.Contains(t, deployment.Logs(), "tested time write refused")
+	assert.Len(t, mailServer.Messages(), 1)
+	settings := readSystemEmail(t, api, admin)
+	require.NotNil(t, settings)
+	assert.Nil(t, settings.TestedAt)
+}
+
+// Settings that cannot be read fail a test message as a server error, not as
+// settings that are missing, and nothing is sent.
+func TestSystemEmailTestMessageUnreadableSettings(t *testing.T) {
+	t.Parallel()
+
+	// Given saved settings, and a database that then cannot read them.
+	deployment := servertest.NewDeployment(t, servertest.Options{})
+	api := deployment.StartCopy(t, servertest.CopyOptions{})
+	admin := deployment.Admin(t)
+	mailServer := useMailServer(t, api, admin)
+	_, err := deployment.DB.Exec(t.Context(), "ALTER TABLE system_email RENAME TO system_email_gone")
+	require.NoError(t, err)
+
+	// When an administrator sends a test message.
+	status, body := sendRequest(t, admin, servertest.ExpectStatus(testMessageRequest(t, api, "kate@example.org"), http.StatusInternalServerError))
+
+	// Then it is the fixed server error, nothing was sent, and the log names
+	// the cause.
+	require.Equal(t, http.StatusInternalServerError, status, "body: %s", body)
+	var problem struct{ Type, Detail string }
+	require.NoError(t, json.Unmarshal(body, &problem))
+	assert.Equal(t, "/api/v0/problems/internal-error", problem.Type)
+	assert.Equal(t, "Something went wrong on our side.", problem.Detail)
+	assert.Empty(t, mailServer.Messages())
+	assert.Contains(t, deployment.Logs(), `relation \"system_email\" does not exist`)
+}
+
 // A recipient the contract's format lets through but amplop's own check
 // refuses, e.g. one with a zero-width space, is refused at its field,
 // sends nothing, and leaves the tested time.

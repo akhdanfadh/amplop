@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/identity/systememail/smtp/smtptest"
+	"amplop/internal/infra/dbosutil/dbosutiltest"
 	"amplop/internal/infra/postgres/postgrestest"
 	"amplop/internal/server/servertest"
 )
@@ -219,6 +220,63 @@ func TestRecoveryNoticeListGivesUp(t *testing.T) {
 	assert.Equal(t, "list administrators", steps[0].StepName)
 	require.ErrorIs(t, steps[0].Error, dbos.ErrMaxStepRetriesExceeded)
 	assert.Contains(t, deployment.Logs(), fmt.Sprintf(`msg="recovery notice failed" recovered_id=%d`, recoveredID))
+}
+
+// A recovery notice an older build left partway ends on this build: the
+// recorded list and send are read back, so the listed administrators whose
+// sends it did not record get the alert, and no one else gets mail.
+func TestRecoveryNoticeOlderBuild(t *testing.T) {
+	t.Parallel()
+
+	// Given four administrators, and a notice job whose list an older build
+	// recorded as fourth, recovered, third, with one send recorded.
+	deployment := servertest.NewDeployment(t, servertest.Options{})
+	api := deployment.StartCopy(t, servertest.CopyOptions{})
+	mailServer := useMailServer(t, api, deployment.Admin(t))
+	markTested(t, deployment)
+	recoveredID := adminID(t, deployment)
+	insertUser(t, deployment, secondAdminEmail, "admin")
+	thirdID := insertUser(t, deployment, thirdAdminEmail, "admin")
+	const fourthAdminEmail = "fourth@example.com"
+	fourthID := insertUser(t, deployment, fourthAdminEmail, "admin")
+	dbosutiltest.LeaveOlderRun(t, api.Config.Database, dbosutiltest.OlderRun{
+		Queue:    "amplop.email",
+		Workflow: "amplop.recovery-notice",
+		Input:    map[string]any{"UserID": recoveredID, "RecoveredAt": "2026-01-02T15:04:05Z"},
+		Worker:   "worker",
+		Steps: []dbosutiltest.OlderStep{
+			{Name: "list administrators", Result: []int64{fourthID, recoveredID, thirdID}},
+			{Name: "send notice", Result: "sent"},
+		},
+	})
+
+	// When this build's worker starts.
+	deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.Worker})
+	// A run still unfinished here means this build's worker did not take or
+	// end it: the queue's name, the workflow's name or the application
+	// version no longer matches what the older build saved.
+	deployment.WaitForJobs(t)
+
+	// Then the recorded send is the recovered administrator's, whom this
+	// build puts first, so the fourth and the third get the alert, which
+	// names the recovered account and the saved time.
+	assert.Equal(t, dbos.WorkflowStatusSuccess, runStatus(t, deployment, "amplop.recovery-notice").Status,
+		"this build cannot end the run: a step's name or a saved form changed")
+	var recipients []string
+	for _, message := range mailServer.Messages() {
+		recipients = append(recipients, message.To)
+	}
+	require.Equal(t, []string{fourthAdminEmail, thirdAdminEmail}, recipients,
+		"the unrecorded sends go to the fourth and the third administrator: the saved input's UserID, the list, its order or the recorded send was not read back")
+	alert := messageText(t, mailServer.Messages()[0])
+	assert.Contains(t, alert, "you are also an administrator", "the fourth administrator did not get the alert")
+	assert.Contains(t, alert, "the administrator account "+servertest.AdminEmail, "the alert does not name the recovered account")
+	assert.Contains(t, alert, "On 2 January 2026 at 15:04 UTC", "the saved input's RecoveredAt no longer reads back")
+	for _, listed := range []int64{recoveredID, fourthID, thirdID} {
+		assert.Contains(t, deployment.Logs(), fmt.Sprintf(`level=INFO msg="recovery notice" recovered_id=%d user_id=%d outcome=sent`, recoveredID, listed),
+			"a listed administrator has no sent line")
+	}
+	assert.Len(t, logLines(deployment.Logs(), `msg="recovery notice" `), 3, "one line per listed administrator")
 }
 
 // noticeServer is a scripted mail server that notes each recipient it is
