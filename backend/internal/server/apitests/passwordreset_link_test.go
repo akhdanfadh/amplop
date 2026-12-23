@@ -1,0 +1,411 @@
+package apitests
+
+import (
+	"fmt"
+	"net/http"
+	"net/textproto"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/dbos-inc/dbos-transact-golang/dbos"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"amplop/internal/identity/systememail"
+	"amplop/internal/identity/systememail/smtp/smtptest"
+	"amplop/internal/infra/dbosutil/dbosutiltest"
+	"amplop/internal/infra/postgres/postgrestest"
+	"amplop/internal/server/servertest"
+)
+
+// linkServer is a scripted mail server that keeps each message it reads,
+// also one it then refuses.
+type linkServer struct {
+	// reply answers the nth message, counted from one, after its final dot;
+	// "" hangs up without an answer. It may block, e.g. to hold the send.
+	reply func(n int) string
+
+	mu   sync.Mutex
+	read []smtptest.Message
+}
+
+// useLinkServer starts server and saves it as system email through api, as
+// the administrator.
+func useLinkServer(t *testing.T, deployment *servertest.Deployment, api *servertest.Copy, server *linkServer) {
+	t.Helper()
+	status, body := saveSystemEmail(t, api, deployment.Admin(t), plainSettings(smtptest.Scripted(t, server.script)))
+	require.Equal(t, http.StatusOK, status, "body: %s", body)
+}
+
+// script speaks one connection's SMTP.
+func (s *linkServer) script(conn *textproto.Conn) {
+	smtptest.Reply(conn, "220 localhost")
+	smtptest.Expect(conn, "EHLO")
+	smtptest.Reply(conn, "250 localhost")
+	smtptest.Expect(conn, "MAIL")
+	smtptest.Reply(conn, "250 OK")
+	smtptest.Expect(conn, "RCPT")
+	smtptest.Reply(conn, "250 OK")
+	smtptest.Expect(conn, "DATA")
+	smtptest.Reply(conn, "354 Go ahead")
+	data, err := conn.ReadDotBytes()
+	if err != nil {
+		return
+	}
+	s.mu.Lock()
+	s.read = append(s.read, smtptest.Message{Data: data})
+	n := len(s.read)
+	s.mu.Unlock()
+
+	reply := s.reply(n)
+	if reply == "" {
+		return
+	}
+	smtptest.Reply(conn, reply)
+	smtptest.Expect(conn, "QUIT")
+	smtptest.Reply(conn, "221 Bye")
+}
+
+// secrets returns the reset link's secret of each message the server read,
+// oldest first.
+func (s *linkServer) secrets(t *testing.T) []string {
+	t.Helper()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	secrets := make([]string, len(s.read))
+	for i, message := range s.read {
+		secrets[i] = linkSecret(t, message, resetPasswordPath)
+	}
+	return secrets
+}
+
+// accountLinkCount returns how many links count toward the member's limits.
+func accountLinkCount(t *testing.T, deployment *servertest.Deployment) int {
+	t.Helper()
+	return savedRows(t, deployment, "SELECT count(linked_at) FROM password_reset_attempts WHERE user_id IS NOT NULL")
+}
+
+// clientRequestCount returns how many requests count toward a client's
+// limit.
+func clientRequestCount(t *testing.T, deployment *servertest.Deployment) int {
+	t.Helper()
+	return savedRows(t, deployment, "SELECT count(client_prefix) FROM password_reset_attempts")
+}
+
+// requestIDs returns the attributes by which the link job's lines name the
+// one request made and the member.
+func requestIDs(t *testing.T, deployment *servertest.Deployment) string {
+	t.Helper()
+	var attempt int64
+	require.NoError(t, deployment.DB.QueryRow(t.Context(), "SELECT min(id) FROM password_reset_attempts").Scan(&attempt))
+	return fmt.Sprintf("attempt_id=%d user_id=%d", attempt, memberID(t, deployment, servertest.MemberEmail))
+}
+
+// logLines returns the lines of logs that hold substr.
+func logLines(logs, substr string) []string {
+	var lines []string
+	for line := range strings.Lines(logs) {
+		if strings.Contains(line, substr) {
+			lines = append(lines, line)
+		}
+	}
+	return lines
+}
+
+// requireMemberID requires that the member's ID is want, which a test's
+// literal input names.
+func requireMemberID(t *testing.T, deployment *servertest.Deployment, want int64) {
+	t.Helper()
+	require.Equal(t, want, memberID(t, deployment, servertest.MemberEmail), "the literal input names the member")
+}
+
+// A link the mail server refuses for now is sent again, and the one that
+// arrives works. The request still counts once for its client, and the log
+// holds neither the server's reply, which can quote the message, nor the
+// link.
+func TestPasswordResetLinkRetried(t *testing.T) {
+	t.Parallel()
+
+	// Given a mail server that reads each message and refuses the first two
+	// for now.
+	deployment := servertest.NewDeployment(t, servertest.Options{})
+	api := deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.All})
+	mailServer := &linkServer{reply: func(n int) string {
+		if n <= 2 {
+			return "451 4.3.0 try again later"
+		}
+		return "250 OK"
+	}}
+	useLinkServer(t, deployment, api, mailServer)
+
+	// When the member asks for a link.
+	askResetLink(t, deployment, api, servertest.MemberEmail)
+	deployment.WaitForJobs(t)
+
+	// Then the third try sends it, and it completes a reset.
+	secrets := mailServer.secrets(t)
+	require.Len(t, secrets, 3)
+	assert.Equal(t, dbos.WorkflowStatusSuccess, runStatus(t, deployment, resetLinkWorkflow).Status)
+	assert.Equal(t, 1, clientRequestCount(t, deployment))
+	assert.Contains(t, deployment.Logs(), `level=INFO msg="password reset link" `+requestIDs(t, deployment)+` outcome=sent`)
+	assert.NotContains(t, deployment.Logs(), "try again later")
+	for _, secret := range secrets {
+		assert.NotContains(t, deployment.Logs(), secret)
+	}
+	status, body := sendRequest(t, deployment.Client, resetCompletion(t, api, secrets[2], servertest.MemberEmail, chosenPassword))
+	assert.Equal(t, http.StatusOK, status, "body: %s", body)
+	deployment.WaitForJobs(t)
+}
+
+// A link that retrying cannot send ends its job after one try, with a
+// warning that names the request, the member and the reason. One with no
+// account to send to is no problem, so its line is no warning.
+func TestPasswordResetLinkOutcomes(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name    string
+		prepare func(t *testing.T, deployment *servertest.Deployment, api *servertest.Copy)
+		sends   int // sends that failed, by system email's log
+		level   string
+		outcome string
+	}{
+		{
+			name: "system email not configured",
+			prepare: func(t *testing.T, deployment *servertest.Deployment, _ *servertest.Copy) {
+				t.Helper()
+				_, err := deployment.DB.Exec(t.Context(), "DELETE FROM system_email")
+				require.NoError(t, err)
+			},
+			level: "WARN", outcome: "skipped: system email is not configured",
+		},
+		{
+			name: "saved password unusable",
+			prepare: func(t *testing.T, deployment *servertest.Deployment, api *servertest.Copy) {
+				t.Helper()
+				mailServer := &smtptest.Server{Security: systememail.SecuritySTARTTLS}
+				status, body := saveSystemEmail(t, api, deployment.Admin(t), signInSettings(mailServer.Start(t)))
+				require.Equal(t, http.StatusOK, status, "body: %s", body)
+				_, err := deployment.DB.Exec(t.Context(), "UPDATE system_email SET password_key_id = '9'")
+				require.NoError(t, err)
+			},
+			level: "WARN", outcome: "failed: the address or the saved password is unusable",
+		},
+		{
+			name: "recipient refused for good",
+			prepare: func(t *testing.T, deployment *servertest.Deployment, api *servertest.Copy) {
+				t.Helper()
+				mailServer := &smtptest.Server{Security: systememail.SecurityNone, RejectRcpt: true}
+				status, body := saveSystemEmail(t, api, deployment.Admin(t), plainSettings(mailServer.Start(t)))
+				require.Equal(t, http.StatusOK, status, "body: %s", body)
+			},
+			sends: 1,
+			level: "WARN", outcome: "failed: the mail server refused the address for good",
+		},
+		{
+			name: "account deactivated",
+			prepare: func(t *testing.T, deployment *servertest.Deployment, _ *servertest.Copy) {
+				t.Helper()
+				_, err := deployment.DB.Exec(t.Context(), "UPDATE users SET deactivated_at = now() WHERE email = $1", servertest.MemberEmail)
+				require.NoError(t, err)
+			},
+			level: "INFO", outcome: "skipped: no account, or one that may not reset or is over its limits",
+		},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+
+			// Given system email or an account that no retry can send to.
+			deployment := servertest.NewDeployment(t, servertest.Options{})
+			api := deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.All})
+			c.prepare(t, deployment, api)
+
+			// When a link is asked for.
+			askResetLink(t, deployment, api, servertest.MemberEmail)
+			deployment.WaitForJobs(t)
+
+			// Then the job ends without a retry, its outcome in the log.
+			assert.Equal(t, dbos.WorkflowStatusSuccess, runStatus(t, deployment, resetLinkWorkflow).Status)
+			lines := logLines(deployment.Logs(), `msg="password reset link"`)
+			require.Len(t, lines, 1)
+			assert.Contains(t, lines[0], fmt.Sprintf(`level=%s msg="password reset link" %s outcome="%s"`, c.level, requestIDs(t, deployment), c.outcome))
+			assert.Len(t, logLines(deployment.Logs(), `msg="system email send failed"`), c.sends)
+		})
+	}
+}
+
+// A link job whose every try fails ends in error, and the log names the
+// request and the member.
+func TestPasswordResetLinkGivesUp(t *testing.T) {
+	t.Parallel()
+
+	// Given a database that refuses every reset link.
+	deployment := servertest.NewDeployment(t, servertest.Options{})
+	api := deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.All})
+	_, err := deployment.DB.Exec(t.Context(), `CREATE FUNCTION refuse_write() RETURNS trigger LANGUAGE plpgsql AS
+		$$ BEGIN RAISE EXCEPTION 'write refused'; END $$;
+		CREATE TRIGGER refuse_write BEFORE INSERT ON password_reset_links FOR EACH ROW EXECUTE FUNCTION refuse_write()`)
+	require.NoError(t, err)
+
+	// When the member asks for a link.
+	askResetLink(t, deployment, api, servertest.MemberEmail)
+	deployment.WaitForJobs(t, resetLinkWorkflow)
+
+	// Then the run ended in error once its retries ran out.
+	run := runStatus(t, deployment, resetLinkWorkflow)
+	require.Equal(t, dbos.WorkflowStatusError, run.Status)
+	steps, err := dbos.GetWorkflowSteps(deployment.Jobs(t), run.ID)
+	require.NoError(t, err)
+	require.Len(t, steps, 1)
+	require.ErrorIs(t, steps[0].Error, dbos.ErrMaxStepRetriesExceeded)
+	failures := logLines(deployment.Logs(), `level=WARN msg="password reset link failed"`)
+	require.Len(t, failures, 1)
+	assert.Contains(t, failures[0], requestIDs(t, deployment))
+}
+
+// A worker stopped during a send leaves the job to the next worker, which
+// mails a second link for the same request: it counts for the account and
+// not for the client. The stopped worker logs no failure, since a stop is
+// no failure of the send.
+func TestPasswordResetLinkStopped(t *testing.T) {
+	t.Parallel()
+
+	// Given a worker whose first send of the link the mail server holds, the
+	// message read and unanswered.
+	deployment := servertest.NewDeployment(t, servertest.Options{})
+	api := deployment.StartCopy(t, servertest.CopyOptions{})
+	reached, release := make(chan struct{}, 1), make(chan struct{})
+	releaseOnce := sync.OnceFunc(func() { close(release) })
+	t.Cleanup(releaseOnce)
+	mailServer := &linkServer{reply: func(n int) string {
+		if n > 1 {
+			return "250 OK"
+		}
+		reached <- struct{}{}
+		<-release
+		return ""
+	}}
+	useLinkServer(t, deployment, api, mailServer)
+	worker := deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.Worker})
+	askResetLink(t, deployment, api, servertest.MemberEmail)
+	postgrestest.Receive(t, reached, "the link was never sent")
+
+	// When the worker stops while the send waits, and a new one starts. The
+	// mail server lets go only once the stop is over, and also after a
+	// failed one, which is why its failure is recorded here.
+	stopped := record(t, func(t testing.TB) { worker.Stop(t) })
+	releaseOnce()
+	require.False(t, stopped.Failed(), stopped.Messages())
+	left := runStatus(t, deployment, resetLinkWorkflow)
+	require.Equal(t, dbos.WorkflowStatusPending, left.Status)
+	steps, err := dbos.GetWorkflowSteps(deployment.Jobs(t), left.ID)
+	require.NoError(t, err)
+	require.Empty(t, steps, "the stop came after the step")
+	next := deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.Worker})
+	deployment.WaitForJobs(t)
+
+	// Then the new worker mails another link, and the stopped one logged no
+	// failure.
+	assert.Equal(t, dbos.WorkflowStatusSuccess, runStatus(t, deployment, resetLinkWorkflow).Status)
+	secrets := mailServer.secrets(t)
+	require.Len(t, secrets, 2)
+	assert.NotEqual(t, secrets[0], secrets[1], "the new worker mailed the stopped worker's link")
+	assert.Len(t, resetLinkRows(t, deployment), 2)
+	assert.Equal(t, 2, accountLinkCount(t, deployment))
+	assert.Equal(t, 1, clientRequestCount(t, deployment))
+	assert.Contains(t, next.Logs(), "outcome=sent")
+	assert.NotContains(t, worker.Logs(), "password reset link failed")
+}
+
+// A reset link job an older build left behind ends on this build: one it
+// only queued is sent, and one whose send it recorded ends without a second
+// mail.
+func TestPasswordResetLinkOlderBuild(t *testing.T) {
+	t.Parallel()
+
+	t.Run("queued", func(t *testing.T) {
+		t.Parallel()
+
+		// Given the attempt row a request saved, and its job as an older
+		// build queued it and never took it.
+		deployment := servertest.NewDeployment(t, servertest.Options{})
+		api := deployment.StartCopy(t, servertest.CopyOptions{})
+		mailServer := useMailServer(t, api, deployment.Admin(t))
+		requireMemberID(t, deployment, 2)
+		var attempt int64
+		require.NoError(t, deployment.DB.QueryRow(t.Context(),
+			"INSERT INTO password_reset_attempts (client_prefix, created_at) VALUES ($1, $2) RETURNING id",
+			otherClient, deployment.Clock.Now().Add(-time.Minute)).Scan(&attempt))
+		dbosutiltest.LeaveOlderRun(t, api.Config.Database, dbosutiltest.OlderRun{
+			Queue:    "amplop.email",
+			Workflow: "amplop.password-reset-link",
+			Input:    map[string]any{"AttemptID": attempt, "UserID": 2},
+		})
+
+		// When this build's worker starts.
+		deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.Worker})
+		// A run still unfinished here means this build's worker did not take
+		// or end it: the queue's name, the workflow's name or the application
+		// version no longer matches what the older build saved.
+		deployment.WaitForJobs(t)
+
+		// Then the member gets a link that works, and the request's own
+		// attempt row counts it.
+		assert.Equal(t, dbos.WorkflowStatusSuccess, runStatus(t, deployment, "amplop.password-reset-link").Status)
+		require.Len(t, mailServer.Messages(), 1, "no link was mailed: the saved input's UserID no longer reads back")
+		assert.Equal(t, servertest.MemberEmail, mailServer.Messages()[0].To, "the link went to another account than the saved input names")
+		links := resetLinkRows(t, deployment)
+		require.Len(t, links, 1)
+		ids, attempts := resetAttemptRows(t, deployment)
+		require.Equal(t, []int64{attempt}, ids, "the link was counted on a row of its own: the saved input's AttemptID no longer reads back")
+		member := int64(2)
+		assert.Equal(t, &member, attempts[0].UserID, "the request's attempt row does not name the account")
+		assert.Equal(t, &links[0].CreatedAt, attempts[0].LinkedAt, "the request's attempt row does not hold the link's time")
+		assert.Contains(t, deployment.Logs(), fmt.Sprintf(`level=INFO msg="password reset link" attempt_id=%d user_id=2 outcome=sent`, attempt),
+			"the job's line does not hold the saved input's IDs and a sent outcome")
+		status, body := sendRequest(t, deployment.Client, resetCompletion(t, api, linkSecret(t, mailServer.Messages()[0], resetPasswordPath), servertest.MemberEmail, chosenPassword))
+		assert.Equal(t, http.StatusOK, status, "the mailed link does not work: %s", body)
+		deployment.WaitForJobs(t)
+	})
+
+	// A row for each outcome the job returns that is no failure, as an older
+	// build recorded it.
+	for _, c := range []struct{ name, result, outcome string }{
+		{"step recorded: sent", "sent", `outcome=sent`},
+		{
+			"step recorded: not eligible", "skipped: no account, or one that may not reset or is over its limits",
+			`outcome="skipped: no account, or one that may not reset or is over its limits"`,
+		},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+
+			// Given a link job whose send an older build ran and recorded,
+			// stopped before the run ended.
+			deployment := servertest.NewDeployment(t, servertest.Options{})
+			api := deployment.StartCopy(t, servertest.CopyOptions{})
+			mailServer := useMailServer(t, api, deployment.Admin(t))
+			dbosutiltest.LeaveOlderRun(t, api.Config.Database, dbosutiltest.OlderRun{
+				Queue:    "amplop.email",
+				Workflow: "amplop.password-reset-link",
+				Input:    map[string]any{"AttemptID": 41, "UserID": 2},
+				Worker:   "worker",
+				Steps:    []dbosutiltest.OlderStep{{Name: "send link", Result: c.result}},
+			})
+
+			// When this build's worker starts.
+			deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.Worker})
+			// A run still unfinished here means what it does for a queued one.
+			deployment.WaitForJobs(t)
+
+			// Then the run ends in success, mails nothing, and logs the
+			// input's IDs and the recorded outcome.
+			assert.Equal(t, dbos.WorkflowStatusSuccess, runStatus(t, deployment, "amplop.password-reset-link").Status,
+				"this build cannot end the run: the step's name or its result's form changed")
+			assert.Empty(t, mailServer.Messages(), "a recorded send was sent again")
+			assert.Contains(t, deployment.Logs(), `level=INFO msg="password reset link" attempt_id=41 user_id=2 `+c.outcome,
+				"the job's line does not hold the saved input's IDs, or the recorded outcome no longer reads as this build's")
+		})
+	}
+}
