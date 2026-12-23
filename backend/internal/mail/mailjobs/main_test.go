@@ -89,14 +89,7 @@ func newServices(t *testing.T, url string, gmail *google.Client, index search.In
 
 // register adds the jobs of s to w, as package mail does.
 func (s services) register(w *dbosutil.Worker, waits Waits, logger *slog.Logger) error {
-	return Register(w, Services{
-		Accounts:         s.accounts,
-		OutgoingMessages: s.outgoingMessages,
-		Syncs:            s.syncs,
-		ContentStore:     s.content,
-		MessageContent:   s.messageContent,
-		Search:           s.searches,
-	}, waits, logger)
+	return Register(w, s.accounts, s.syncs, s.outgoingMessages, s.messageContent, s.searches, s.content, waits, logger)
 }
 
 // newWorker opens a worker on url as the executor id, its schedules paused

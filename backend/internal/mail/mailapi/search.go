@@ -29,7 +29,7 @@ type searchHandler struct {
 }
 
 // registerSearch adds searching, which logs a search that panics to logger.
-func registerSearch(api *httpapi.API, logger *slog.Logger, searches *search.Service) {
+func registerSearch(api *httpapi.API, searches *search.Service, logger *slog.Logger) {
 	registerSearchConversations(api, searchHandler{
 		searches: searches,
 		running:  newRunningSearches(maxRunningSearches, api.RequestTimeout()+searchRunMargin, logger),

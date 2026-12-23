@@ -18,7 +18,7 @@ var discard = slog.New(slog.DiscardHandler)
 func document(t *testing.T) *huma.OpenAPI {
 	t.Helper()
 	api := httpapi.New(discard, nil, httpapi.Options{})
-	Register(api, Services{}, discard)
+	Register(api, nil, nil, nil, nil, nil, nil, nil, discard)
 	_, err := api.OpenAPI()
 	require.NoError(t, err)
 	return api.Public().OpenAPI()

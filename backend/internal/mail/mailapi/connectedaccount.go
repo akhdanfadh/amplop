@@ -48,7 +48,7 @@ type connectedAccountHandler struct {
 	logger *slog.Logger
 }
 
-func registerConnectedAccounts(api *httpapi.API, logger *slog.Logger, accounts *connectedaccount.Service, syncs *mailsync.Service) {
+func registerConnectedAccounts(api *httpapi.API, accounts *connectedaccount.Service, syncs *mailsync.Service, logger *slog.Logger) {
 	handler := connectedAccountHandler{accounts: accounts, syncs: syncs, lookup: api.Lookup, logger: logger}
 
 	registerConnectedAccountList(api, handler)

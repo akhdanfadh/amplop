@@ -28,7 +28,7 @@ type conversationHandler struct {
 	logger        *slog.Logger
 }
 
-func registerConversations(api *httpapi.API, logger *slog.Logger, conversations *conversation.Service) {
+func registerConversations(api *httpapi.API, conversations *conversation.Service, logger *slog.Logger) {
 	handler := conversationHandler{conversations: conversations, logger: logger}
 
 	registerConversationList(api, handler)

@@ -30,7 +30,7 @@ func TestCallbackOutcome(t *testing.T) {
 // The contract lists every outcome the landing route reads.
 func TestConnectOutcomeSchema(t *testing.T) {
 	api := httpapi.New(discard, nil, httpapi.Options{})
-	Register(api, Services{}, discard)
+	Register(api, nil, nil, nil, nil, nil, nil, nil, discard)
 	doc, err := api.OpenAPI()
 	require.NoError(t, err)
 
