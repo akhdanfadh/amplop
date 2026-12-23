@@ -27,12 +27,16 @@ func failed(reason systememail.Reason, err error) *systememail.SendError {
 }
 
 // refused returns err as a [*systememail.SendError] with reason, or with
-// connect when the connection dropped or passed the reply limit.
+// connect when the server dropped the connection or passed the reply limit.
 func refused(reason systememail.Reason, err error) *systememail.SendError {
-	// The step's reason applies only when the server answered it.
+	// A connection amplop closed itself, when time ran out or the caller
+	// gave up, keeps the step that was waiting, which [Sender.Send] names.
+	if errors.Is(err, net.ErrClosed) {
+		return failed(reason, err)
+	}
+	// Otherwise the step's reason applies only when the server answered it.
 	var opErr *net.OpError
-	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, net.ErrClosed) ||
-		errors.Is(err, errTooLong) || errors.As(err, &opErr) {
+	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, errTooLong) || errors.As(err, &opErr) {
 		return failed(systememail.ReasonConnect, err)
 	}
 	return failed(reason, err)
