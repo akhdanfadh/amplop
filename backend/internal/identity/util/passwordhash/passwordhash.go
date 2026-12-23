@@ -126,6 +126,10 @@ func (h Hash) Verify(ctx context.Context, password sensitive.Text) (bool, error)
 // salt and costs once params' memory is free in the budget, or the
 // context's error if ctx ends first.
 func deriveKey(ctx context.Context, password string, params passwordHash, length uint32) ([]byte, error) {
+	// NOTE: an ended context gets no memory even when the budget has room.
+	// Acquire's documentation leaves that case open; its source and its own
+	// test refuse it (https://go.dev/issue/63615). TestBudgetEndedContext
+	// fails if that changes.
 	if err := budget.Acquire(ctx, int64(params.memory)); err != nil {
 		return nil, err
 	}
