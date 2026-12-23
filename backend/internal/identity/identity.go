@@ -1,15 +1,6 @@
 // Package identity builds the identity area: accounts, members,
 // first-administrator setup, administrator recovery, sign-in, two-factor,
 // registration, email verification, password reset and system email.
-// [New] builds every feature once; a role then mounts what it runs, the
-// HTTP operations with [Area.MountAPI] or the background jobs with
-// [Area.MountJobs]. [RecoverAdmin] builds administrator recovery alone and
-// runs it.
-//
-// DESIGN: [New] does no I/O: it opens no connection and no file, and asks
-// nothing of the database or a mail server. So amplop export-openapi builds the
-// area with no database behind it, to describe the operations, and a role
-// that mounts one half builds the other at no cost.
 package identity
 
 import (
@@ -53,11 +44,15 @@ type Area struct {
 }
 
 // New builds the identity area on the database behind pool, saving its
-// jobs through client. keys seals and opens stored secrets, hashMemory is
-// the KiB its password hashes may use at once (zero is amplop's own),
-// publicURL starts the links it emails, setupToken guards
-// first-administrator setup (empty leaves setup unconfigured), and sender
-// sends its email. Its services count expiries by now and log to logger.
+// jobs through client. It builds every feature once and does no I/O: it
+// opens no connection and no file, and asks nothing of the database or a
+// mail server.
+//
+// keys seals and opens stored secrets, hashMemory is the KiB its password
+// hashes may use at once (zero is amplop's own), publicURL starts the links
+// it emails, setupToken guards first-administrator setup (empty leaves
+// setup unconfigured), and sender sends its email. Its services count
+// expiries by now and log to logger.
 func New(pool *pgxpool.Pool, client *dbosutil.Client, keys *encryption.Keyring, hashMemory int64, publicURL *url.URL, setupToken sensitive.Text, sender *smtp.Sender, now func() time.Time, logger *slog.Logger) *Area {
 	db := newStore(pool, client)
 	// One budget for every feature that hashes, so it bounds the process.

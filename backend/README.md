@@ -2043,10 +2043,9 @@ every feature of the area, for `server` to mount.
   `Service` once, whatever the role, and keeps them unexported, in the
   two functions that call the area's two `Register`s with each service
   they use as an argument. It takes the database pool, the job client, the
-  connectors and the few settings the area reads, and does no I/O, so
-  `amplop export-openapi` builds the area with no database behind it.
-  [`mail`'s README](internal/mail/README.md) says how the mail area is
-  built and why.
+  connectors and the few settings the area reads. Each area's README says
+  how it is built and why: [`identity`'s](internal/identity/README.md),
+  [`mail`'s](internal/mail/README.md).
   `MountAPI` mounts the area's operations on the API, through the
   area's `Register`, and `MountJobs` its jobs on the worker.
   `mail.New` builds every feature whatever the settings: without a
