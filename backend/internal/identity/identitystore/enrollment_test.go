@@ -1,115 +1,16 @@
 package identitystore
 
 import (
-	"crypto/sha256"
-	"strconv"
 	"testing"
-	"time"
 	"uuid"
 
-	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"amplop/internal/identity/account"
-	"amplop/internal/identity/identitystore/sqlc"
 	"amplop/internal/identity/session"
-	"amplop/internal/identity/setup"
-	"amplop/internal/identity/totp"
-	"amplop/internal/identity/util/passwordhash"
 	"amplop/internal/infra/postgres/postgrestest"
-	"amplop/internal/util/encryption"
 	"amplop/internal/util/memberid"
-	"amplop/internal/util/sensitive"
 )
-
-// RFC 6238's SHA-1 secret matches code 287082 at Unix second 59.
-const confirmationSecret = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"
-
-// confirmationFixture is an administrator whose enrollment's code was checked, so
-// ten codes wait for token, with two sessions, another user's confirmed
-// factor and session, and two earlier failed code attempts.
-type confirmationFixture struct {
-	db         *DB
-	conn       *pgx.Conn
-	sessions   *session.Service
-	current    session.Authenticated
-	user       memberid.ID // the administrator
-	otherUser  memberid.ID
-	state      session.State
-	other      session.State
-	foreign    session.State
-	factor     *totp.Factor
-	waiting    *totp.Waiting
-	codes      totp.Codes
-	attemptIDs []int64
-	now        time.Time
-}
-
-func newConfirmation(t *testing.T) *confirmationFixture {
-	t.Helper()
-	db, conn := setupStorage(t)
-	user, err := db.UpdateSetup(t.Context(), func(setup.State) (setup.Admin, error) {
-		return setup.Admin{Email: "admin@example.com", PasswordHash: passwordhash.From(setupTestHash), CreatedAt: fixtureTime}, nil
-	})
-	require.NoError(t, err)
-	require.Positive(t, user.ID.Int64())
-	var otherUser int64
-	require.NoError(t, conn.QueryRow(t.Context(), "INSERT INTO users (email, password_hash, role, created_at) VALUES ('other@example.com', 'unused', 'member', now()) RETURNING id").Scan(&otherUser))
-	require.Positive(t, otherUser)
-	ring := testKeyring(t)
-	now := time.Unix(59, 0).UTC()
-	clock := func() time.Time { return now }
-	sealed := ring.Seal(sensitive.NewText(confirmationSecret), "totp:"+strconv.FormatInt(user.ID.Int64(), 10))
-	require.NoError(t, saveFactor(t.Context(), db, user.ID.Int64(), totp.Factor{Secret: sealed, LastStep: -1, StartedAt: now.Add(-time.Minute)}))
-	require.NoError(t, saveFactor(t.Context(), db, otherUser, totp.Factor{Secret: encryption.SealedFrom("1", []byte("other ciphertext")), ConfirmedAt: &now, LastStep: 1, StartedAt: now}))
-	require.NoError(t, sqlc.New(conn).InsertTOTPBackupCode(t.Context(), sqlc.InsertTOTPBackupCodeParams{UserID: otherUser, CodeHash: setupTestHash}))
-
-	// This cookie is the base64url encoding of 32 zero bytes.
-	const cookie = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
-	state := session.State{TokenHash: sha256.Sum256(make([]byte, 32)), CreatedAt: now, LastUsedAt: now, ExpiresAt: now.Add(15 * time.Minute)}
-	other, foreign := state, state
-	other.TokenHash = sha256.Sum256([]byte("another session"))
-	foreign.TokenHash = sha256.Sum256([]byte("another user's session"))
-	insertSession(t, db.pool, user.ID, state)
-	insertSession(t, db.pool, user.ID, other)
-	insertSession(t, db.pool, memberid.From(otherUser), foreign)
-	sessions := session.New(db, account.New(db), nil, clock, discard)
-	current, err := sessions.Current(t.Context(), sensitive.NewText(cookie))
-	require.NoError(t, err)
-	codes, err := newTOTPService(t, db, clock).VerifyEnrollmentCode(t.Context(), user.ID, sensitive.NewText("287082"))
-	require.NoError(t, err)
-	factor, err := db.ReadTOTP(t.Context(), user.ID)
-	require.NoError(t, err)
-	require.NotNil(t, factor)
-	f := &confirmationFixture{
-		db: db, conn: conn, sessions: sessions, current: current,
-		user: user.ID, otherUser: memberid.From(otherUser), state: state, other: other, foreign: foreign,
-		factor: factor, waiting: readWaitingCodes(t, conn, user.ID.Int64()), codes: codes, now: now,
-	}
-	require.NotNil(t, f.waiting)
-	for range 2 {
-		var id int64
-		require.NoError(t, conn.QueryRow(t.Context(), "INSERT INTO totp_attempts (user_id, created_at) VALUES ($1, $2) RETURNING id", user.ID.Int64(), now).Scan(&id))
-		f.attemptIDs = append(f.attemptIDs, id)
-	}
-	return f
-}
-
-// assertPendingConfirmation checks that nothing changed since the fixture.
-func assertPendingConfirmation(t *testing.T, f *confirmationFixture) {
-	t.Helper()
-	factor, err := f.db.ReadTOTP(t.Context(), f.user)
-	require.NoError(t, err)
-	assert.Equal(t, f.factor, factor)
-	assert.Equal(t, f.waiting, readWaitingCodes(t, f.conn, f.user.Int64()))
-	rows, err := sqlc.New(f.conn).ReadTOTPBackupCodes(t.Context(), f.user.Int64())
-	require.NoError(t, err)
-	assert.Empty(t, rows)
-	for _, row := range []session.State{f.state, f.other, f.foreign} {
-		assert.Equal(t, row, readSession(t, f.db, row.TokenHash))
-	}
-}
 
 // Two finishes of one enrollment, from two sessions of its member: the
 // second waits for the first, which replaced every session of the member

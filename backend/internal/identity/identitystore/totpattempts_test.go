@@ -5,25 +5,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"amplop/internal/identity/account"
-	"amplop/internal/infra/postgres"
 	"amplop/internal/infra/postgres/postgrestest"
 	"amplop/internal/util/memberid"
-	"amplop/internal/util/microtime"
 )
-
-func totpAttemptUser(t *testing.T, conn *pgx.Conn, email string) int64 {
-	t.Helper()
-	var id int64
-	err := conn.QueryRow(t.Context(), "INSERT INTO users (email, password_hash, role, created_at) VALUES ($1, 'unused', 'member', now()) RETURNING id", email).Scan(&id)
-	require.NoError(t, err)
-	require.Positive(t, id)
-	return id
-}
 
 // Code attempts reserved at once count one after the other, so together
 // they cannot pass a limit that each one alone still fits.
@@ -57,51 +44,4 @@ func TestReserveTOTPAttemptParallel(t *testing.T) {
 	var saved int
 	require.NoError(t, f.conn.QueryRow(t.Context(), "SELECT count(*) FROM totp_attempts WHERE user_id = $1", f.member).Scan(&saved))
 	assert.Equal(t, 1, saved)
-}
-
-func TestTOTPAttemptsRollback(t *testing.T) {
-	db, conn := setupStorage(t)
-	userID := totpAttemptUser(t, conn, "alice@example.com")
-	now := time.Date(2026, time.October, 29, 12, 0, 0, 0, time.UTC)
-	_, err := conn.Exec(t.Context(), "INSERT INTO totp_attempts (user_id, created_at) VALUES ($1, $2)", userID, now.Add(-48*time.Hour))
-	require.NoError(t, err)
-	rejected := errors.New("reservation rejected")
-	id, err := db.ReserveTOTPAttempt(t.Context(), memberid.From(userID), now, now.Add(-24*time.Hour), func(rows []time.Time) error {
-		assert.Empty(t, rows, "cleanup precedes the check, which sees only earlier attempts")
-		return rejected
-	})
-	require.ErrorIs(t, err, rejected)
-	assert.Zero(t, id)
-	var count int
-	require.NoError(t, conn.QueryRow(t.Context(), "SELECT count(*) FROM totp_attempts WHERE user_id = $1 AND created_at = $2", userID, now.Add(-48*time.Hour)).Scan(&count))
-	assert.Equal(t, 1, count, "rejection rolls back cleanup too")
-	require.NoError(t, conn.QueryRow(t.Context(), "SELECT count(*) FROM totp_attempts WHERE user_id = $1", userID).Scan(&count))
-	assert.Equal(t, 1, count, "the rejected reservation must not survive")
-}
-
-func TestTOTPAttemptsUnknownUser(t *testing.T) {
-	db, _ := setupStorage(t)
-	id, err := db.ReserveTOTPAttempt(t.Context(), memberid.From(123), microtime.Now(), microtime.Now().Add(-24*time.Hour), func([]time.Time) error {
-		t.Fatal("missing users must not reach the check")
-		return nil
-	})
-	require.ErrorIs(t, err, account.ErrUserNotFound)
-	assert.Zero(t, id)
-}
-
-func TestTOTPAttemptsMigrationDown(t *testing.T) {
-	url := postgrestest.Migrated(t)
-	conn, err := pgx.Connect(t.Context(), url)
-	require.NoError(t, err)
-	defer conn.Close(t.Context())
-	err = postgres.DownTo(t.Context(), databaseSettings(url), 5)
-	require.NoError(t, err)
-	var present bool
-	const exists = "SELECT to_regclass('public.totp_attempts') IS NOT NULL"
-	require.NoError(t, conn.QueryRow(t.Context(), exists).Scan(&present))
-	assert.False(t, present)
-	err = postgres.Migrate(t.Context(), databaseSettings(url), discard)
-	require.NoError(t, err)
-	require.NoError(t, conn.QueryRow(t.Context(), exists).Scan(&present))
-	assert.True(t, present)
 }

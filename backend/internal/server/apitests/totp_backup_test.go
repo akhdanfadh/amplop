@@ -111,6 +111,29 @@ func TestTOTPBackupReplacement(t *testing.T) {
 	})
 }
 
+// Two accounts can have new codes waiting at once: one that saves theirs
+// changes nothing of the other's.
+func TestTOTPBackupReplacementOtherAccount(t *testing.T) {
+	t.Parallel()
+	// Given a member whose new codes wait, and an administrator whose new
+	// codes wait too.
+	m := newTOTPMember(t)
+	shown := m.replace(t)
+	admin := adminID(t, m.deployment)
+	_, err := m.deployment.DB.Exec(t.Context(),
+		"INSERT INTO totp_waiting_backup_codes (user_id, code_hashes, token_hash, expires_at) SELECT $1, code_hashes, sha256('another token'), expires_at FROM totp_waiting_backup_codes WHERE user_id = $2", admin, m.id)
+	require.NoError(t, err)
+	before := accountRows(t, m.deployment.DB, admin)
+	require.NotEqual(t, noRows, before["totp_backup_codes"], "the administrator has no codes in use to check")
+
+	// When the member says theirs are saved.
+	got := answerOf(t, m.client, totpRequest(t, m.api, replacementFinishPath, "token", shown.Token))
+
+	// Then the administrator's waiting codes, and the ones in use, stay.
+	require.Equal(t, http.StatusOK, got.status, "body: %s", got.body)
+	assert.Equal(t, before, accountRows(t, m.deployment.DB, admin))
+}
+
 // Backup codes are replaced only with two-factor on, by a code the
 // authenticator shows and amplop has not taken, and swapped only with the
 // newest token, in time and once. Only a wrong code counts toward the
@@ -269,4 +292,32 @@ func TestTOTPBackupReplacementWaitsForMember(t *testing.T) {
 	// it.
 	assertSessionRefused(t, got)
 	assert.Equal(t, changed, accountRows(t, m.deployment.DB, m.id))
+}
+
+// A code attempt removes the account's attempts that no limit counts any
+// more, and no other account's.
+func TestTOTPCodeAttemptsExpire(t *testing.T) {
+	t.Parallel()
+	// Given a member and an administrator, each with an attempt that has
+	// just left the longer limit's window (longLimit in identity/totp) and
+	// one still in it.
+	m := newTOTPMember(t)
+	admin := adminID(t, m.deployment)
+	left := m.deployment.Clock.Now().Add(-24 * time.Hour)
+	counted := left.Add(time.Second)
+	for _, user := range []int64{m.id, admin} {
+		saveCodeFailures(t, m.deployment, user, 1, left)
+		saveCodeFailures(t, m.deployment, user, 1, counted)
+	}
+	adminBefore := accountRows(t, m.deployment.DB, admin)
+
+	// When the member sends a wrong code.
+	got := answerOf(t, m.client, totpRequest(t, m.api, replacementPath, "code", wrongCode(t, m.deployment, m.secret)))
+
+	// Then of theirs only the old one is gone, and the new one counts.
+	require.Equal(t, http.StatusUnprocessableEntity, got.status, "body: %s", got.body)
+	assert.Zero(t, codeAttemptsAt(t, m.deployment, m.id, left))
+	assert.Equal(t, 1, codeAttemptsAt(t, m.deployment, m.id, counted))
+	assert.Equal(t, 2, rowsOf(t, m.deployment, "totp_attempts", m.id))
+	assert.Equal(t, adminBefore, accountRows(t, m.deployment.DB, admin))
 }
