@@ -37,7 +37,7 @@ const buttonVariants = cva(
         default: `bg-primary text-primary-foreground hover:bg-primary-hover ${pressedClass}`,
         outline: `border-input bg-card hover:bg-accent aria-expanded:bg-accent dark:bg-transparent ${pressedClass}`,
         ghost: `hover:bg-accent aria-expanded:bg-accent ${pressedClass}`,
-        destructive: `bg-destructive/8 text-destructive hover:bg-destructive/12 dark:bg-destructive/12 dark:hover:bg-destructive/16 ${pressedClass}`,
+        destructive: `bg-destructive-tint text-destructive hover:bg-destructive-tint-hover ${pressedClass}`,
         link: "text-primary underline underline-offset-4 hover:decoration-2",
       },
       size: {
@@ -66,6 +66,10 @@ type ButtonProps = Omit<ButtonPrimitiveProps, "className"> &
 /**
  * Button is React Aria's button: isDisabled takes it out of the tab order,
  * isPending keeps it focusable while it blocks presses and is announced.
+ *
+ * DESIGN: shadcn's LinkButton is left out: a link that looks like a button
+ * takes buttonVariants itself, since most are TanStack Router's Link, which
+ * LinkButton is not.
  */
 function Button({ className, variant = "default", size = "default", ...props }: ButtonProps) {
   return (

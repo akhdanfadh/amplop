@@ -1,10 +1,12 @@
+import { CheckIcon } from "lucide-react";
 import { useState } from "react";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser/context";
 import { render } from "vitest-browser-react";
 import * as z from "zod";
 import { emailAddress } from "@/api/validation";
 import { RecipientInput } from "./recipient-input";
+import { StatusBadge } from "./status-badge";
 
 const none: string[] = [];
 const address = emailAddress(z.string());
@@ -126,6 +128,28 @@ describe("RecipientInput", () => {
     const right = page.getByRole("row", { name: "ana@example.com" });
     await expect.element(right).toBeVisible();
     expect(right.getByRole("img", mark).elements()).toHaveLength(0);
+  });
+
+  // DESIGN.md "Colour": a status's text and icons stand on its own tint.
+  it("colours an address that isn't one as a destructive badge, in the dark theme", async () => {
+    // Given
+    const html = document.documentElement;
+    html.classList.add("dark");
+    onTestFinished(() => html.classList.remove("dark"));
+
+    // When
+    await render(
+      <>
+        <Field initial={["ana"]} />
+        <StatusBadge tone="destructive" icon={CheckIcon}>
+          Not sent
+        </StatusBadge>
+      </>,
+    );
+
+    // Then
+    const { backgroundColor, color } = getComputedStyle(page.getByText("Not sent").element());
+    expect(getComputedStyle(chips().element())).toMatchObject({ backgroundColor, color });
   });
 
   it("reports leaving the field, after keeping what was typed", async () => {

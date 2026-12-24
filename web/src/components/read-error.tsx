@@ -1,5 +1,6 @@
 import type { ReactElement } from "react";
 import type { ApiError } from "@/api/transport";
+import { RequestReference } from "@/components/request-reference";
 import { Button } from "@/components/ui/button";
 
 const buttonClass = "w-fit whitespace-normal";
@@ -28,11 +29,7 @@ export function ReadError({
   return (
     <div className="flex flex-col gap-3" role={placement === "in-page" ? "alert" : undefined}>
       <p>{message}</p>
-      {error?.requestId && (
-        <p className="text-sm text-muted-foreground">
-          Request reference: <code className="break-all">{error.requestId}</code>
-        </p>
-      )}
+      <RequestReference id={error?.requestId} />
       <Button
         type="button"
         variant="outline"

@@ -1,3 +1,11 @@
+import {
+  differenceCiede2000,
+  filterDeficiencyDeuter,
+  filterDeficiencyProt,
+  filterDeficiencyTrit,
+  parse,
+  type Color,
+} from "culori";
 import { RouterProvider } from "@tanstack/react-router";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished } from "vite-plus/test";
 import { cdp, page, userEvent, type Locator } from "vite-plus/test/browser/context";
@@ -49,30 +57,16 @@ const textPairs: [token: string, on: string[]][] = [
   ["background", ["foreground"]],
 ];
 
-const destructiveTintClass = "bg-destructive/8 dark:bg-destructive/12";
 /**
- * A hovered destructive button's tint, one step stronger.
+ * Each status token with a tint its text is drawn on; a tint is
+ * see-through, over any surface.
  */
-const destructiveHoverTintClass = "bg-destructive/12 dark:bg-destructive/16";
-/**
- * A focused destructive menu item's tint.
- */
-const destructiveMenuTintClass = "bg-destructive/10 dark:bg-destructive/20";
-const successTintClass = "bg-success/8 dark:bg-success/12";
-const warningTintClass = "bg-warning/8 dark:bg-warning/12";
-const infoTintClass = "bg-info/8 dark:bg-info/12";
-
-/**
- * Each status token with a tint its text is drawn on, and the surfaces
- * under that tint.
- */
-const tintPairs: [token: string, tintClasses: string, on: string[]][] = [
-  ["destructive", destructiveTintClass, surfaces],
-  ["destructive", destructiveHoverTintClass, surfaces],
-  ["destructive", destructiveMenuTintClass, ["popover"]],
-  ["success", successTintClass, surfaces],
-  ["warning", warningTintClass, surfaces],
-  ["info", infoTintClass, surfaces],
+const tintPairs: [token: string, tint: string][] = [
+  ["destructive", "destructive-tint"],
+  ["destructive", "destructive-tint-hover"],
+  ["success", "success-tint"],
+  ["warning", "warning-tint"],
+  ["info", "info-tint"],
 ];
 
 /**
@@ -137,20 +131,21 @@ function colourOf(element: HTMLElement, token: string): string {
 }
 
 /**
- * tintOf returns the see-through colour a tint's classes paint in the
- * element's theme.
+ * drawnTint returns the colour a status's tint is drawn in by its class, as
+ * a component takes it. The hovered tint's comes from its token: Button's
+ * own test holds its class.
  */
-function tintOf(element: HTMLElement, tintClasses: string): string {
+function drawnTint(element: HTMLElement, tint: string): Color {
   element.style.backgroundColor = "";
-  element.className = tintClasses;
-  const colour = getComputedStyle(element).backgroundColor;
-
-  // A class that builds no CSS paints nothing, which would score the text
-  // on the bare surface, the easier case.
-  if (colour === noColour) {
-    throw new Error(`${tintClasses} paints no colour`);
-  }
-
+  element.className = `bg-${tint}`;
+  // It has no class of its own to read: only the hover: and focus: ones
+  // that use it are built.
+  const drawn =
+    tint === "destructive-tint-hover"
+      ? colourOf(element, tint)
+      : getComputedStyle(element).backgroundColor;
+  const colour = parse(drawn);
+  if (!colour) throw new Error(`${tint} is no colour`);
   return colour;
 }
 
@@ -173,20 +168,54 @@ describe.each(["light", "dark"])("the %s theme's tokens", (theme) => {
   it("keep a status's text readable on its tint, over every surface", () => {
     const element = themed(theme);
 
-    const low = tintPairs.flatMap(([token, tintClasses, on]) =>
-      on
+    const low = tintPairs.flatMap(([token, tint]) =>
+      surfaces
         .map((surface) => ({
-          pair: `${token} on ${tintClasses} over ${surface}`,
+          pair: `${token} on ${tint} over ${surface}`,
           ratio: contrast(
             colourOf(element, token),
             colourOf(element, surface),
-            tintOf(element, tintClasses),
+            colourOf(element, tint),
           ),
         }))
         .filter(({ ratio }) => ratio < textContrast),
     );
 
     expect(low).toEqual([]);
+  });
+
+  // DESIGN.md "Colour": a status's text and icons stand on its own tint.
+  it("make each tint of its status's colour, see-through", () => {
+    // Given
+    const element = themed(theme);
+
+    // When: the same colour but for rounding differs by less than 1, as
+    // CIEDE2000 measures it.
+    const difference = differenceCiede2000();
+    const wrong = tintPairs.flatMap(([token, tint]) => {
+      const status = parse(colourOf(element, token));
+      if (!status) throw new Error(`--${token} is no colour`);
+      const drawn = drawnTint(element, tint);
+      const strength = drawn.alpha ?? 1;
+      const apart = difference({ ...drawn, alpha: 1 }, status);
+      return strength > 0 && strength < 1 && apart < 1 ? [] : [{ tint, strength, apart }];
+    });
+
+    // Then
+    expect(wrong).toEqual([]);
+  });
+
+  it("make a destructive tint stronger under the pointer", () => {
+    // Given
+    const element = themed(theme);
+
+    // When
+    const [rest, hovered] = ["destructive-tint", "destructive-tint-hover"].map(
+      (tint) => drawnTint(element, tint).alpha,
+    );
+
+    // Then
+    expect(hovered).toBeGreaterThan(rest ?? 1);
   });
 
   it("keep a field's outline, the focus ring and the account colours visible on every surface", () => {
@@ -204,6 +233,67 @@ describe.each(["light", "dark"])("the %s theme's tokens", (theme) => {
     expect(low).toEqual([]);
   });
 });
+
+// The strengths are set once for each theme in styles.css, "How much of a
+// status's colour its tint holds": a dark surface needs more of it to show.
+it.each(tintPairs.map(([, tint]) => tint))("draws %s stronger in the dark theme", (tint) => {
+  // Given
+  const themes = [themed("light"), themed("dark")];
+
+  // When
+  const [light, dark] = themes.map((element) => drawnTint(element, tint).alpha);
+
+  // Then
+  expect(dark).toBeGreaterThan(light ?? 1);
+});
+
+/**
+ * How a colour looks under the three kinds of colour blindness DESIGN.md
+ * "Colour" names.
+ */
+const deficiencies = {
+  protanopia: filterDeficiencyProt(1),
+  deuteranopia: filterDeficiencyDeuter(1),
+  tritanopia: filterDeficiencyTrit(1),
+};
+
+/**
+ * The least difference two account colours keep, as CIEDE2000 measures it:
+ * amplop's own choice.
+ */
+const leastDifference = 10;
+
+// DESIGN.md "Colour": account colours 1 to 4 stay distinct under protanopia,
+// deuteranopia, and tritanopia.
+it.each(["light", "dark"])(
+  "keeps account colours 1 to 4 apart under protanopia, deuteranopia, and tritanopia, %s",
+  (theme) => {
+    // Given
+    const element = themed(theme);
+    const difference = differenceCiede2000();
+
+    // When
+    const close = Object.entries(deficiencies).flatMap(([kind, seen]) => {
+      const colours = [1, 2, 3, 4].map((n) => {
+        const colour = parse(colourOf(element, `account-${n}`));
+        if (!colour) throw new Error(`--account-${n} is no colour`);
+        return seen(colour);
+      });
+      return colours.flatMap((colour, i) =>
+        colours
+          .slice(i + 1)
+          .map((other, j) => ({
+            pair: `${i + 1} and ${i + j + 2} under ${kind}`,
+            apart: difference(colour, other),
+          }))
+          .filter(({ apart }) => apart < leastDifference),
+      );
+    });
+
+    // Then
+    expect(close).toEqual([]);
+  },
+);
 
 /**
  * Motion is where a surface is at the first and at the last frame of its

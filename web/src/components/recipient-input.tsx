@@ -185,7 +185,7 @@ function Chip({
       textValue={valid ? address : `${address}, ${notAnAddress}`}
       className={cn(
         "inline-flex h-7 max-w-full cursor-default items-center gap-0.5 rounded-full pr-0.5 pl-2.5 text-sm outline-none data-focus-visible:focus-ring pointer-coarse:h-9",
-        valid ? "bg-secondary text-foreground" : "bg-destructive/8 text-destructive",
+        valid ? "bg-secondary text-foreground" : "bg-destructive-tint text-destructive",
       )}
     >
       {/* So the mark does not rely on colour alone, as a field's error

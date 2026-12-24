@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState, type ReactElement, type ReactNode } from "react";
 import { cn } from "@/lib/cn";
+import { Address } from "@/components/address";
 import { stepEnterClass } from "@/components/step-change";
 import { Card, CardContent, CardDescription, CardHeader } from "@/components/ui/card";
 
@@ -69,7 +70,11 @@ export function SignedOutPage({
           >
             {title}
           </h1>
-          {address && <AddressLine>{address}</AddressLine>}
+          {address && (
+            <p className="font-medium">
+              <Address email={address} />
+            </p>
+          )}
           {lead && <CardDescription>{lead}</CardDescription>}
         </CardHeader>
         {children && (
@@ -83,18 +88,5 @@ export function SignedOutPage({
       </Card>
       {after}
     </main>
-  );
-}
-
-/**
- * AddressLine shows an email address as one value to check, on a line of
- * its own in the text colour, not broken into a sentence's words: a long
- * address wraps at its own hyphens and reads like hyphenated words.
- */
-export function AddressLine({ children }: { children: string }): ReactElement {
-  return (
-    // line-break: anywhere fills each line to its edge, so a line ends on
-    // a hyphen only by chance.
-    <span className="block font-medium text-foreground [line-break:anywhere]">{children}</span>
   );
 }

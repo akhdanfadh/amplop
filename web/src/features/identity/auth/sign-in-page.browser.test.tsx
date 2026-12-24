@@ -35,4 +35,32 @@ describe("sign-in", () => {
       .toBeVisible();
     expect(router.state.location.pathname).toBe("/settings/connected-accounts");
   });
+
+  it.each([
+    {
+      after: "a sign-up",
+      state: { registeredEmail: "ana@example.com" },
+      done: "Your account is created.",
+    },
+    {
+      after: "a password change",
+      state: { passwordResetEmail: "ana@example.com" },
+      done: "Your password is changed.",
+    },
+  ])("names the account in its notice after $after", async ({ state, done }) => {
+    // Given
+    const router = await appRouter("/sign-in", fakeServer());
+
+    // When
+    await router.navigate({ to: "/sign-in", state });
+    await render(<RouterProvider router={router} />);
+
+    // Then
+    const notice = page.getByText(`ana@example.com${done} Sign in with your new password.`);
+    await expect.element(notice).toBeVisible();
+    // The address on a line of its own, which getByText does not see.
+    const element = notice.element();
+    if (!(element instanceof HTMLElement)) throw new Error("The notice is no HTML element.");
+    expect(element.innerText).toBe(`ana@example.com\n${done} Sign in with your new password.`);
+  });
 });

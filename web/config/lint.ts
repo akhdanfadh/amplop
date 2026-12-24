@@ -459,7 +459,9 @@ export const lint = {
     // A Tailwind 3 name, e.g. flex-shrink-0, which the message replaces.
     "better-tailwindcss/no-deprecated-classes": "error",
     // Tailwind builds only the class names written out whole, so one
-    // pieced together, e.g. `text-${size}`, builds nothing.
+    // pieced together, e.g. `text-${size}`, builds nothing, unless
+    // `@source inline` in src/styles.css lists it, as it does the account
+    // colours'.
     "better-tailwindcss/no-concatenated-classes": "error",
     // One spelling per style, the one Tailwind's own tools suggest, e.g.
     // wrap-break-word for break-words, p-2 for px-2 py-2, text-xs/5 for
@@ -477,6 +479,14 @@ export const lint = {
             pattern: "^(.*:)?(not-)?forced-colors:.*$",
             message:
               'Remove this class: amplop keeps no mark for contrast themes (web/DESIGN.md "Known limits").',
+          },
+          // A tint's strength differs by theme, and shadcn's components
+          // arrive with strengths of their own. Not caught: a class in an
+          // object's value (see settings).
+          {
+            pattern: "^(.*:)?bg-(destructive|success|warning|info)/.+$",
+            message:
+              "Use the status's tint token, e.g. bg-destructive-tint: its strength is set once for each theme, in src/styles.css.",
           },
         ],
       },

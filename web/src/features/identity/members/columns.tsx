@@ -49,7 +49,11 @@ export const columns = column.columns([
       // the columns scroll under it.
       headClassName:
         "left-0 z-30 group-data-scrolled/table:shadow-[inset_-1px_-1px_0_var(--color-border)]",
-      cellClassName: `${pinnedClass} z-10 max-w-64 min-w-36 whitespace-normal @md:min-w-48`,
+      // An address can hold one character wider than the column, which no
+      // browser breaks, e.g. Korean consonants in a row. It is cut here, or
+      // it would lie over the row's button and take its presses; and below
+      // @md it cannot widen the column, or that would lie over every row's.
+      cellClassName: `${pinnedClass} z-10 max-w-36 min-w-36 overflow-hidden whitespace-normal @md:max-w-64 @md:min-w-48`,
     },
     cell: ({ row, table }) => (
       <MemberCell

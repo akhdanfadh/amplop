@@ -52,6 +52,8 @@ Two messages need more than they say:
 
 - `src/components/ui` is our code: edit a component to pass lint.
   Add one with `make web-add-ui NAME=dialog`, with its first caller, then read it: some registry files lag React Aria.
+  A file from the registry keeps its components, restyled to `DESIGN.md`, also one nothing calls yet, so it can be compared with the registry's; a component left out on purpose is named in the file's `DESIGN:` paragraph.
+  A file with no caller is deleted.
 - Before `shadcn add --overwrite`, which brings the registry's version back, read the component's `DESIGN:` paragraph on its main part, where it has one: it says how ours differs.
 - React Aria components take React Aria props: `isDisabled`, not `disabled`; `onPress`, not `onClick`; `isSelected` and `onChange` on a checkbox or switch.
 - A button whose write the screen waits for gets `isPending` while it runs, not `isDisabled`: a disabled button leaves the tab order, and a pending one keeps focus and ignores presses.
@@ -89,7 +91,7 @@ What the policy lets through.
   Any `<style>` element, or a `style` attribute in the shell's HTML, is blocked.
   A library that adds its own `<style>` needs its rules in a stylesheet, as `InputOTP` does for input-otp: the policy never changes for a library.
   React Aria's iOS scroll lock adds such a `<style>` while an overlay is open, so an iPhone's console logs a violation.
-  The dialogs, the sidebar's drawer and the menus put `overscroll-contain` on their scrolling area instead, e.g. `DialogOverlay`; `Select`'s list and `Popover` do not.
+  Each React Aria overlay that scrolls puts `overscroll-contain` on its scrolling area instead, e.g. `DialogOverlay`.
 - Images, fonts, and requests: only amplop's own origin.
   No `data:` URLs, no CDNs, and no calls to other sites.
 - Framing: no site, amplop included, may show a page of the app in a frame.

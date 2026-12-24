@@ -327,4 +327,25 @@ describe("Members", () => {
     const element = cell.element();
     expect(element.scrollWidth).toBeLessThanOrEqual(element.clientWidth + 1);
   });
+
+  // An address of 21 Korean consonants, which every browser draws as one
+  // character: 63 octets before the "@", the most that fit in the 64 RFC
+  // 5321 allows (section 4.5.3.1.1), and enough to reach the middle of the
+  // row's button.
+  const unbreakable = member(5, `${"\u1100".repeat(21)}@example.com`);
+
+  it.each([
+    { row: "its own row", email: unbreakable.email },
+    { row: "another row", email: jo.email },
+  ])("leaves the button of $row free beside an address that cannot break", async ({ email }) => {
+    // Given: the narrowest window, a 1280 px one zoomed to 400% (WCAG 2.2,
+    // 1.4.10).
+    await open(api([admin, unbreakable, jo]).server, { width: 320, height: 640 });
+
+    // When: a click lands on the button's middle.
+    await userEvent.click(inRow(email, "Deactivate"));
+
+    // Then
+    await expect.element(dialog().getByRole("heading")).toHaveTextContent(`Deactivate ${email}?`);
+  });
 });

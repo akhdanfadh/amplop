@@ -1,4 +1,5 @@
 import type { ReactElement, ReactNode } from "react";
+import { RequestReference } from "@/components/request-reference";
 import { FieldError } from "@/components/ui/field";
 import { cn } from "@/lib/cn";
 
@@ -29,11 +30,7 @@ export function RequestError({
       {children}
       {/* No errors means the fields show the whole refusal; a reference is
           for reporting a fault, which a refused value is not. */}
-      {errors.length > 0 && requestId && (
-        <p className="text-sm text-muted-foreground">
-          Request reference: <code className="break-all">{requestId}</code>
-        </p>
-      )}
+      {errors.length > 0 && <RequestReference id={requestId} />}
     </div>
   );
 }

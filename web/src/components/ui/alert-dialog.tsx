@@ -37,7 +37,8 @@ function AlertDialogTrigger(props: DialogTriggerProps) {
  * DESIGN: ours differs from shadcn's: one AlertDialog holds the overlay
  * and the dialog, where shadcn's puts an AlertDialogContent inside it;
  * AlertDialogDescription is React Aria's description slot, so the dialog
- * is described by it; Cancel takes focus as the dialog opens; and
+ * is described by it; there is no AlertDialogMedia, shadcn's place for an
+ * icon; Cancel takes focus as the dialog opens; and
  * AlertDialogAction ignores an early press and can leave closing to its
  * caller (closes).
  */

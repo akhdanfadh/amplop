@@ -10,7 +10,8 @@ import { CodeForm } from "./code-form";
 import { SetupDoneNotice } from "@/features/identity/setup/done-notice";
 import { clearAccountData } from "@/api/account-data";
 import { textLinkClass } from "@/components/link-style";
-import { AddressLine, SignedOutPage } from "@/components/signed-out-page";
+import { Address } from "@/components/address";
+import { SignedOutPage } from "@/components/signed-out-page";
 
 const noticeId = "sign-in-notice";
 
@@ -93,7 +94,9 @@ export function SignInPage({ redirect }: { redirect: string | undefined }): Reac
       {notice && (
         <p id={noticeId}>
           {/* The address the page before changed, on a line of its own. */}
-          <AddressLine>{notice.address}</AddressLine>
+          <span className="block font-medium">
+            <Address email={notice.address} />
+          </span>
           {notice.done} Sign in with your new password.
         </p>
       )}

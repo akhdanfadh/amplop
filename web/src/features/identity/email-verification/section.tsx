@@ -3,6 +3,7 @@ import { CircleCheckIcon, CircleDashedIcon } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { getGetCurrentSessionQueryKey, useRequestEmailVerification } from "@/api/generated/amplop";
 import { StatusBadge } from "@/components/status-badge";
+import { RequestReference } from "@/components/request-reference";
 import { SettingsSection } from "@/components/settings-page";
 import { Button } from "@/components/ui/button";
 import { alreadyVerified, emailAbout, emailTitle, sendErrorMessage, sentMessage } from "./text";
@@ -102,11 +103,7 @@ export function EmailVerificationSection({
           {send.error && !expired && (
             <div className="flex flex-col gap-2" role="alert">
               <p>{sendErrorMessage(send.error)}</p>
-              {send.error.requestId && (
-                <p className="text-sm text-muted-foreground">
-                  Request reference: <code className="break-all">{send.error.requestId}</code>
-                </p>
-              )}
+              <RequestReference id={send.error.requestId} />
             </div>
           )}
         </>

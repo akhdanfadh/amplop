@@ -1,8 +1,10 @@
 import { RouterProvider } from "@tanstack/react-router";
+import { CheckIcon } from "lucide-react";
 import { expect, it } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser/context";
 import { render } from "vitest-browser-react";
 import type { TotpStatus } from "@/api/generated/model";
+import { StatusBadge } from "@/components/status-badge";
 import { appRouter } from "@/test/app-router";
 import { adminSession, data, fakeServer, type Server } from "@/test/server";
 
@@ -70,6 +72,30 @@ it("asks to remove the setup token on sign-in when setup didn't sign them in", a
 
   await expect.element(page.getByRole("button", { name: "Sign in" })).toBeVisible();
   await expect.element(page.getByText(/Remove AMPLOP_SETUP_TOKEN/)).toBeVisible();
+});
+
+// DESIGN.md "Colour": a status's text and icons stand on its own tint.
+it("tells of a finished setup in the colours of a success badge", async () => {
+  // Given
+  await render(
+    <StatusBadge tone="success" icon={CheckIcon}>
+      Badge
+    </StatusBadge>,
+  );
+  const server = fakeServer();
+  server.on("POST", "/api/v0/setup", () => {
+    server.on("GET", "/api/v0/setup", () => data({ status: "done" }));
+    return data({ id: 1, email: "ana@example.com" }, created);
+  });
+
+  // When
+  await setUp(server);
+
+  // Then
+  const notice = page.getByText(/Remove AMPLOP_SETUP_TOKEN/);
+  await expect.element(notice).toBeVisible();
+  const { backgroundColor, color } = getComputedStyle(page.getByText("Badge").element());
+  expect(getComputedStyle(notice.element())).toMatchObject({ backgroundColor, color });
 });
 
 it("says nothing of setup on sign-in when setup was done before", async () => {

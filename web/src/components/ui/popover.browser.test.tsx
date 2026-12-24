@@ -30,4 +30,28 @@ describe("Popover", () => {
     await expect.element(dialog.getByRole("heading", { name: "ana@example.com" })).toBeVisible();
     await expect.element(dialog.getByText("Signed in")).toBeVisible();
   });
+
+  it("stops scrolling at its end, so the page behind stays still", async () => {
+    // Given: more than the window holds.
+    await render(
+      <PopoverTrigger>
+        <Button>Account</Button>
+        <Popover aria-label="Account menu">
+          <div style={{ height: "200vh" }}>ana@example.com</div>
+        </Popover>
+      </PopoverTrigger>,
+    );
+
+    // When
+    await userEvent.click(page.getByRole("button", { name: "Account" }));
+
+    // Then
+    const popover = page.getByRole("dialog").element().parentElement;
+    if (!popover) throw new Error("no popover");
+    expect(popover.scrollHeight).toBeGreaterThan(popover.clientHeight);
+    expect(getComputedStyle(popover)).toMatchObject({
+      overflowY: "auto",
+      overscrollBehaviorY: "contain",
+    });
+  });
 });
