@@ -2,7 +2,6 @@ import { useRef, useState } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser/context";
 import { render } from "vitest-browser-react";
-import { pressInDialog } from "@/test/dialog";
 import { held } from "@/test/server";
 import { ConfirmDialog, type Failure } from "./confirm-dialog";
 
@@ -114,7 +113,7 @@ describe("ConfirmDialog", () => {
     await render(<Change save={() => answer.promise} />);
 
     await userEvent.click(opener());
-    await pressInDialog("Close registration");
+    await userEvent.click(dialog().getByRole("button", { name: "Close registration" }));
     await expect.element(dialog().getByRole("button", { name: "Closing..." })).toBeVisible();
     await expect.element(dialog().getByRole("button", { name: "Cancel" })).toBeDisabled();
     // A change already sent can't be called back.
@@ -134,7 +133,7 @@ describe("ConfirmDialog", () => {
     await render(<Change save={save} />);
 
     await userEvent.click(opener());
-    await pressInDialog("Close registration");
+    await userEvent.click(dialog().getByRole("button", { name: "Close registration" }));
     await expect
       .element(dialog().getByRole("alert"))
       .toHaveTextContent("Couldn't close registration.");
@@ -156,7 +155,7 @@ describe("ConfirmDialog", () => {
     await render(<Change save={save} />);
 
     await userEvent.click(opener());
-    await pressInDialog("Close registration");
+    await userEvent.click(dialog().getByRole("button", { name: "Close registration" }));
     await expect.element(dialog().getByRole("alert")).toBeVisible();
     await userEvent.keyboard("{Escape}");
 
@@ -169,7 +168,7 @@ describe("ConfirmDialog", () => {
     await render(<Change save={() => Promise.resolve()} opener="goes" />);
 
     await userEvent.click(opener());
-    await pressInDialog("Close registration");
+    await userEvent.click(dialog().getByRole("button", { name: "Close registration" }));
 
     await expect.element(dialog()).not.toBeInTheDocument();
     await expect.element(page.getByRole("link", { name: "Go to System email" })).toHaveFocus();

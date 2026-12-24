@@ -1,6 +1,8 @@
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser/context";
 import { render } from "vitest-browser-react";
+import { dropQuickRepeats } from "@/lib/quick-repeat";
+import { dblClickPlaceOf } from "@/test/double-click";
 import { Button } from "./button";
 import {
   Popover,
@@ -53,5 +55,42 @@ describe("Popover", () => {
       overflowY: "auto",
       overscrollBehaviorY: "contain",
     });
+  });
+
+  it("stays open after a double click on its button", async () => {
+    // Given
+    onTestFinished(dropQuickRepeats());
+    await render(
+      <PopoverTrigger>
+        <Button>Account</Button>
+        <Popover aria-label="Account menu">ana@example.com</Popover>
+      </PopoverTrigger>,
+    );
+    const button = page.getByRole("button", { name: "Account" }).element();
+
+    // When
+    await userEvent.dblClick(button);
+
+    // Then
+    expect(button.getAttribute("aria-expanded")).toBe("true");
+  });
+
+  it("stays closed after a double click that closes it", async () => {
+    // Given
+    onTestFinished(dropQuickRepeats());
+    await render(
+      <PopoverTrigger>
+        <Button>Account</Button>
+        <Popover aria-label="Account menu">ana@example.com</Popover>
+      </PopoverTrigger>,
+    );
+    const button = page.getByRole("button", { name: "Account" }).element();
+    await userEvent.click(button);
+
+    // When
+    await dblClickPlaceOf(button);
+
+    // Then
+    expect(button.getAttribute("aria-expanded")).toBe("false");
   });
 });

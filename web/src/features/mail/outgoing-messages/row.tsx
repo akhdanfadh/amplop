@@ -1,10 +1,11 @@
 import { Fragment, memo, type ReactElement } from "react";
-import { linkOptions } from "@tanstack/react-router";
+import { linkOptions, useRouter } from "@tanstack/react-router";
 import type { OutgoingMessageSummary } from "@/api/generated/model";
 import { accountName, type AccountColor } from "@/components/account-mark";
 import { GridListItem } from "@/components/ui/grid-list";
 import { fullDate, listDate } from "@/features/mail/conversations/dates";
 import { senders } from "@/features/mail/conversations/people";
+import { isReading } from "@/features/mail/conversations/places";
 import { useIsOpen, type OpenStore } from "@/features/mail/conversations/row";
 import { SenderAvatar } from "@/features/mail/conversations/sender-avatar";
 import { subjectText } from "@/features/mail/conversations/text";
@@ -45,7 +46,8 @@ export function OutboxRow({
   const open = useIsOpen(openStore, message.id);
   // Opening a message while another is open replaces that one in the
   // history, as a conversation's row does (ConversationRow).
-  const replaces = () => openStore.get() !== undefined;
+  const router = useRouter();
+  const replaces = () => isReading(router);
   const names = recipientNames(message);
   const to = names.join(", ") || noRecipients;
   const first = message.to[0] ?? message.cc[0] ?? message.bcc[0];

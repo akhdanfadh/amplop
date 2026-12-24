@@ -1,4 +1,5 @@
 import { cn } from "@/lib/cn";
+import { closesOnOutsidePress } from "@/lib/quick-repeat";
 import {
   Dialog,
   DialogTrigger,
@@ -27,7 +28,8 @@ function PopoverTrigger(props: DialogTriggerProps) {
  * it uses DESIGN.md's menu surface (popover shadow, hairline, rounded-xl)
  * and opens in 200 ms on its easing. Taller than the room React Aria gives
  * it, e.g. the date chooser on a short phone, it scrolls, so its last
- * button stays in reach.
+ * button stays in reach. It stays open after a double click on its button
+ * (closesOnOutsidePress).
  */
 function Popover({
   className,
@@ -47,6 +49,7 @@ function Popover({
       placement={placement}
       offset={offset}
       crossOffset={crossOffset}
+      shouldCloseOnInteractOutside={closesOnOutsidePress}
       // The duration is for opening and closing only: with no transition, the
       // position React Aria sets as it follows the trigger moves at once.
       // overscroll-contain: as in DropdownMenu, and for its reason.

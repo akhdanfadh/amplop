@@ -1,5 +1,6 @@
 import * as React from "react";
 import { cn } from "@/lib/cn";
+import { closesOnOutsidePress } from "@/lib/quick-repeat";
 import {
   Dialog,
   DialogTrigger,
@@ -10,16 +11,9 @@ import {
   Text,
   type DialogTriggerProps,
   type ModalOverlayProps,
-  type PressEvent,
 } from "react-aria-components";
 
 import { Button, type ButtonProps } from "@/components/ui/button";
-import { doubleClickTime } from "@/lib/double-click";
-
-/**
- * When the open dialog appeared, as performance.now(); read by its action.
- */
-const OpenedAtContext = React.createContext<React.RefObject<number> | null>(null);
 
 /**
  * AlertDialogTrigger opens the AlertDialog among its children when the
@@ -38,9 +32,10 @@ function AlertDialogTrigger(props: DialogTriggerProps) {
  * and the dialog, where shadcn's puts an AlertDialogContent inside it;
  * AlertDialogDescription is React Aria's description slot, so the dialog
  * is described by it; there is no AlertDialogMedia, shadcn's place for an
- * icon; Cancel takes focus as the dialog opens; and
- * AlertDialogAction ignores an early press and can leave closing to its
- * caller (closes).
+ * icon; Cancel takes focus as the dialog opens; the pointer can press
+ * nothing in it until it has shown for a moment (Unread); AlertDialogAction
+ * can leave closing to its caller (closes); and one that isDismissable stays
+ * open after a double click on its button (closesOnOutsidePress).
  */
 function AlertDialog({
   className,
@@ -55,6 +50,7 @@ function AlertDialog({
     <ModalOverlay
       data-slot="alert-dialog-overlay"
       isDismissable={isDismissable}
+      shouldCloseOnInteractOutside={closesOnOutsidePress}
       // A tall dialog scrolls here; past the end the page behind stays still,
       // as React Aria's iOS scroll lock would have it: the
       // Content-Security-Policy blocks the <style> that lock adds.
@@ -73,7 +69,7 @@ function AlertDialog({
           role="alertdialog"
           className="flex flex-col gap-6 p-6 outline-none"
         >
-          <OpenedAt>{children}</OpenedAt>
+          <Unread>{children}</Unread>
         </Dialog>
       </Modal>
     </ModalOverlay>
@@ -81,16 +77,48 @@ function AlertDialog({
 }
 
 /**
- * OpenedAt records when the dialog last opened for its AlertDialogAction,
- * including a reopen while it was still closing.
+ * How long a dialog takes no press once it shows, amplop's own choice, in
+ * milliseconds: nobody has read its question before.
  */
-function OpenedAt({ children }: { children: React.ReactNode }) {
-  const isOpen = React.use(OverlayTriggerStateContext)?.isOpen;
-  const openedAt = React.useRef(0);
+export const unreadMs = 500;
+
+/**
+ * Unread keeps the pointer from children until the dialog around them has
+ * shown for unreadMs, so a press aimed at what it came up over, e.g. an
+ * impatient second one on a slow phone, answers nothing. dropQuickRepeats
+ * alone would let through a second press that lands farther off or comes
+ * later. The keyboard is not held: Cancel has focus, so a second Enter only
+ * cancels.
+ *
+ * DESIGN: by CSS first, not only by ignoring the press, so a browser test's
+ * click waits for the button by itself. One opened again while it still
+ * closes is not held anew: its question has been read.
+ */
+function Unread({ children }: { children: React.ReactNode }) {
+  // The time, by the page's clock, from which a press counts.
+  const [takesFrom, setTakesFrom] = React.useState(Infinity);
+
   React.useEffect(() => {
-    if (isOpen) openedAt.current = performance.now();
-  }, [isOpen]);
-  return <OpenedAtContext value={openedAt}>{children}</OpenedAtContext>;
+    // From the frame that draws it: a busy page can have the dialog long
+    // before it shows it. Nothing to stop when the dialog closes sooner: React
+    // ignores a state set after that
+    // (https://github.com/reactwg/react-18/discussions/82).
+    requestAnimationFrame(() => setTimeout(() => setTakesFrom(performance.now()), unreadMs));
+  }, []);
+
+  return (
+    <div
+      className={cn("contents", takesFrom === Infinity && "pointer-events-none")}
+      // NOTE: after a page was too busy to answer, Chromium can run the timer
+      // above before it hands over a tap made earlier, so the tap's own time
+      // counts too.
+      onPointerDownCapture={(event) => {
+        if (event.timeStamp < takesFrom) event.stopPropagation();
+      }}
+    >
+      {children}
+    </div>
+  );
 }
 
 function AlertDialogHeader({ className, ...props }: React.ComponentProps<"div">) {
@@ -153,47 +181,26 @@ function AlertDialogDescription({
 /**
  * AlertDialogAction is the confirming button; it closes the dialog after
  * onPress, or, with closes "by-caller", leaves that to the caller, e.g. once
- * the change it confirms is saved. It ignores a mouse or touch press that
- * starts within a double-click of the dialog opening, and the dialog stays
- * open: the second click of a double-click on the button that opened the
- * dialog can land on it. A keyboard press is kept.
+ * the change it confirms is saved.
  */
 function AlertDialogAction({
   className,
-  onPressStart,
   onPress,
   closes = "on-press",
   ...props
 }: ButtonProps & { closes?: "on-press" | "by-caller" }) {
-  const openedAt = React.use(OpenedAtContext);
   const dialog = React.use(OverlayTriggerStateContext);
-  const early = React.useRef(false);
   return (
     <Button
       data-slot="alert-dialog-action"
       className={className}
-      onPressStart={(event) => {
-        early.current = isEarly(event, openedAt);
-        onPressStart?.(event);
-      }}
       onPress={(event) => {
-        if (early.current) return;
         onPress?.(event);
         if (closes === "on-press") dialog?.close();
       }}
       {...props}
     />
   );
-}
-
-/**
- * isEarly reports whether a mouse or touch press started within
- * doubleClickTime of the dialog opening at openedAt.
- */
-function isEarly(event: PressEvent, openedAt: React.RefObject<number> | null): boolean {
-  if (event.pointerType === "keyboard" || event.pointerType === "virtual") return false;
-  if (!openedAt) return false;
-  return performance.now() - openedAt.current < doubleClickTime;
 }
 
 /**

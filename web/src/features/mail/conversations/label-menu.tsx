@@ -26,6 +26,7 @@ import {
   InputGroupButton,
   InputGroupInput,
 } from "@/components/ui/input-group";
+import { closesOnOutsidePress } from "@/lib/quick-repeat";
 import { cn } from "@/lib/cn";
 import type { Conversation } from "./mail-data";
 import { canMoveFrom, type Label } from "./labels";
@@ -183,6 +184,7 @@ export function LabelPicker({
       <Popover
         triggerRef={triggerRef}
         isOpen={picker !== null}
+        shouldCloseOnInteractOutside={closesOnOutsidePress}
         onOpenChange={(open) => {
           if (!open) close("back");
         }}

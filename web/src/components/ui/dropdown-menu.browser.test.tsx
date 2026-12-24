@@ -1,6 +1,8 @@
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser/context";
 import { render } from "vitest-browser-react";
+import { dropQuickRepeats } from "@/lib/quick-repeat";
+import { dblClickPlaceOf } from "@/test/double-click";
 import { Button } from "./button";
 import {
   DropdownMenu,
@@ -8,6 +10,20 @@ import {
   DropdownMenuShortcut,
   DropdownMenuTrigger,
 } from "./dropdown-menu";
+
+/**
+ * Menu is a menu of one item, opened by the button called name.
+ */
+function Menu({ name }: { name: string }) {
+  return (
+    <DropdownMenuTrigger>
+      <Button>{name}</Button>
+      <DropdownMenu aria-label={name}>
+        <DropdownMenuItem id="only">Only</DropdownMenuItem>
+      </DropdownMenu>
+    </DropdownMenuTrigger>
+  );
+}
 
 describe("DropdownMenu", () => {
   it.each(["none", "single", "multiple"] as const)(
@@ -96,5 +112,88 @@ describe("DropdownMenu", () => {
     const item = page.getByRole("menuitem", { name: "Delete..." });
     await expect.element(item).toHaveFocus();
     expect(getComputedStyle(item.element())).toMatchObject({ backgroundColor, color });
+  });
+
+  it("stays open after a double click on its button", async () => {
+    // Given
+    onTestFinished(dropQuickRepeats());
+    await render(<Menu name="More" />);
+    const button = page.getByRole("button", { name: "More" }).element();
+
+    // When
+    await userEvent.dblClick(button);
+
+    // Then
+    expect(button.getAttribute("aria-expanded")).toBe("true");
+  });
+
+  it("stays closed after a double click that closes it", async () => {
+    // Given
+    onTestFinished(dropQuickRepeats());
+    await render(<Menu name="More" />);
+    const button = page.getByRole("button", { name: "More" }).element();
+    await userEvent.click(button);
+
+    // When
+    await dblClickPlaceOf(button);
+
+    // Then
+    expect(button.getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("opens again at once after a press opened it and Escape closed it", async () => {
+    // Given
+    onTestFinished(dropQuickRepeats());
+    vi.spyOn(Event.prototype, "timeStamp", "get").mockReturnValue(1000);
+    await render(<Menu name="More" />);
+    const button = page.getByRole("button", { name: "More" });
+    await userEvent.click(button);
+    await userEvent.keyboard("{Escape}");
+    await expect.element(button).toHaveAttribute("aria-expanded", "false");
+
+    // When
+    await userEvent.click(button);
+
+    // Then
+    expect(button.element().getAttribute("aria-expanded")).toBe("true");
+  });
+
+  it("lets a double click whose first click closed it press another button once", async () => {
+    // Given
+    onTestFinished(dropQuickRepeats());
+    let archived = 0;
+    await render(
+      <>
+        <Menu name="More" />
+        <Button onPress={() => archived++}>Archive</Button>
+      </>,
+    );
+    const archive = page.getByRole("button", { name: "Archive" }).element();
+    await userEvent.click(page.getByRole("button", { name: "More" }));
+
+    // When
+    await dblClickPlaceOf(archive);
+
+    // Then
+    expect(archived).toBe(1);
+  });
+
+  it("opens by a double click whose first click closed another menu", async () => {
+    // Given
+    onTestFinished(dropQuickRepeats());
+    await render(
+      <>
+        <Menu name="More" />
+        <Menu name="Sort" />
+      </>,
+    );
+    const sort = page.getByRole("button", { name: "Sort" }).element();
+    await userEvent.click(page.getByRole("button", { name: "More" }));
+
+    // When
+    await dblClickPlaceOf(sort);
+
+    // Then
+    expect(sort.getAttribute("aria-expanded")).toBe("true");
   });
 });

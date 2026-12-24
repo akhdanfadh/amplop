@@ -83,16 +83,6 @@ async function labelAction(path: string, item: string) {
 }
 
 /**
- * confirm presses the button named name in dialog from the keyboard: a
- * pointer's press just after the dialog opens is taken for a double
- * click's second, which the dialog ignores (AlertDialogAction).
- */
-async function confirm(dialog: ReturnType<typeof page.getByRole>, name: string) {
-  dialog.getByRole("button", { name }).element().focus();
-  await userEvent.keyboard("{Enter}");
-}
-
-/**
  * toolbar returns the reading pane's toolbar.
  */
 function toolbar() {
@@ -227,7 +217,7 @@ describe("a sidebar label's Delete", () => {
     await expect
       .element(dialog.getByRole("list", { name: "Also deleted" }))
       .toHaveTextContent("Acme");
-    await confirm(dialog, "Delete Clients");
+    await userEvent.click(dialog.getByRole("button", { name: "Delete Clients" }));
 
     await expect.element(dialog).not.toBeInTheDocument();
     expect(api.labelWrites).toEqual([`DELETE /api/v0/labels/${clients}`]);
@@ -243,7 +233,7 @@ describe("a sidebar label's Delete", () => {
 
     await labelAction("Clients", "Delete label…");
     const dialog = page.getByRole("alertdialog", { name: "Delete Clients?" });
-    await confirm(dialog, "Delete Clients");
+    await userEvent.click(dialog.getByRole("button", { name: "Delete Clients" }));
 
     // Acme went before Gmail stopped: its page gives way to the Inbox.
     await expect
@@ -259,14 +249,14 @@ describe("a sidebar label's Delete", () => {
     // Work's labels show, as the filter's account's do.
     await labelAction("Clients", "Delete label…");
     const dialog = page.getByRole("alertdialog", { name: "Delete Clients?" });
-    await confirm(dialog, "Delete Clients");
+    await userEvent.click(dialog.getByRole("button", { name: "Delete Clients" }));
 
     await expect
       .element(dialog.getByRole("alert"))
       .toHaveTextContent("Some labels weren't deleted. Delete again to finish.");
     // Acme went: the list and the words say what is left.
     expect(dialog.getByRole("list", { name: "Also deleted" }).elements()).toHaveLength(0);
-    await confirm(dialog, "Delete Clients");
+    await userEvent.click(dialog.getByRole("button", { name: "Delete Clients" }));
     await expect.element(dialog).not.toBeInTheDocument();
     expect(placeOf(1, "Clients")).toBeUndefined();
   });

@@ -42,8 +42,7 @@ import { RowLabelsContext, rowLabelsOf, useLabels } from "./labels";
 import { isViewPlace, type Place } from "./places";
 import { ConversationRow, PickingContext, createOpenStore, type RowAccount } from "./row";
 import { perform } from "./perform";
-import { usePressGuard } from "./press-guard";
-import { changersOf, placeWhere, type Action } from "./rules";
+import { changersOf, placeWhere } from "./rules";
 import {
   connectGmail,
   emptyTitle,
@@ -175,11 +174,8 @@ export function ConversationList({
   const focusKey = listKey(place, account);
   const focusRequest = useRowFocusRequest(focusKey);
   // A row's action runs as the reading pane's toolbar runs it, the open
-  // row's too, and drops the list's presses for a moment, as a double
-  // press's second would land on the row that slid into its place
-  // (usePressGuard).
-  const guard = usePressGuard();
-  const { act } = useAct(
+  // row's too.
+  const { act: rowAction } = useAct(
     { client, conversations, placeCounts },
     {
       places: [place],
@@ -189,10 +185,6 @@ export function ConversationList({
     },
     openId,
   );
-  const rowAction = (conversation: Conversation, action: Action) => {
-    guard.hold();
-    act(conversation, action);
-  };
 
   // Not while the first page loads, which would leave no row to focus.
   const drawn = !list.isLoading && !list.isIdle;
@@ -256,8 +248,6 @@ export function ConversationList({
     picking,
     rows,
     hrefOf: conversationHref,
-    replaces: () => openStore.get() !== undefined,
-    guard,
   });
   const readAhead = useRestIntent((id) => {
     void router.preloadRoute(conversationHref(id));

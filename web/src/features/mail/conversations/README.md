@@ -9,7 +9,7 @@ Every source file is under one part.
 - **Sidebar and places.** The mail sidebar, the places it lists, a place's address and page.
   `nav.tsx`, `account-status.ts`, `folds.ts`, `overflow.ts`, `places.ts`, `address.ts`, `place-page.tsx`, `panes.tsx`, `check-mail.tsx`
 - **List and rows.** One place's conversations and how a row shows one.
-  `list.tsx`, `list-state.ts`, `row.tsx`, `people.ts`, `dates.ts`, `sender-avatar.tsx`, `focus-request.ts`, `press-guard.ts`
+  `list.tsx`, `list-state.ts`, `row.tsx`, `people.ts`, `dates.ts`, `sender-avatar.tsx`, `focus-request.ts`
 - **Picking.** Choosing several rows and the bar that acts on them.
   `picking.ts`, `picking-bar.tsx`
 - **Actions and undo.** What an action may do and which conversations a place holds, an action's guess, sending it, and taking it back.

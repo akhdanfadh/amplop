@@ -114,7 +114,7 @@ Mail's actions take another path (`AGENTS.md` "Reading and writing data" has the
 2. **The page.** `PlacePage`, in `src/features/mail/conversations/place-page.tsx`, draws `ConversationList` beside the reading pane.
 3. **The data.** `ConversationList`, in `src/features/mail/conversations/list.tsx`, reads its rows with a live query over the conversations of `mailData`, in `src/features/mail/conversations/mail-data.ts`.
 4. **The press.** `RowActions`, in `src/features/mail/conversations/row.tsx`, offers what `actionsFor`, in `src/features/mail/conversations/rules.ts`, gives.
-   Archive calls the list's `rowAction`, which runs `act` from `useAct`, in `src/features/mail/conversations/act.ts`.
+   Archive calls the list's `rowAction`, the `act` that `useAct`, in `src/features/mail/conversations/act.ts`, returns.
 5. **The action.** `useAct` calls `perform`, in `src/features/mail/conversations/perform.ts`, which shows the Undo and says why a refused action failed.
 6. **The write.** `perform` calls `runAction`, in `src/features/mail/conversations/actions.ts`.
    It changes the rows and the unread counts at once, by `guess` and `countChanges` in `src/features/mail/conversations/rules.ts`, then sends the request and keeps the rows the server answers with.
@@ -263,7 +263,7 @@ Its factories build the values several test files need: `conversation(n)`, `list
 ### Setup and cleanup
 
 Cleanup is central (`AGENTS.md` "Setup and cleanup").
-Three test files are the exception: each calls `vi.restoreAllMocks()` or `vi.unstubAllGlobals()` itself, to put a real global or method back before its test ends, because something reads it before the next test: `src/lib/local-store.browser.test.tsx` (the cleanup after each test, in `src/test/browser-setup.ts`, clears the real `Storage`), `src/root.browser.test.tsx` (React Aria rereads the browser's language), and `src/features/mail/conversations/folds.browser.test.tsx` (the page gets its real `sessionStorage` back before the test goes on).
+Four test files are the exception: each calls `vi.restoreAllMocks()` or `vi.unstubAllGlobals()` itself, to put a real global or method back before its test ends, because something reads it before the next test: `src/lib/local-store.browser.test.tsx` (the cleanup after each test, in `src/test/browser-setup.ts`, clears the real `Storage`), `src/root.browser.test.tsx` (React Aria rereads the browser's language), `src/features/mail/conversations/folds.browser.test.tsx` (the page gets its real `sessionStorage` back before the test goes on), and `src/components/ui/alert-dialog.browser.test.tsx` (the fake clock waits for a real frame).
 
 ### Time
 

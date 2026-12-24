@@ -1,5 +1,6 @@
 import * as React from "react";
 import { cn } from "@/lib/cn";
+import { closesOnOutsidePress } from "@/lib/quick-repeat";
 import {
   Button as ButtonPrimitive,
   composeRenderProps,
@@ -29,7 +30,8 @@ import { ChevronDownIcon, SearchIcon, CheckIcon } from "lucide-react";
  * trigger's focus ring follows React Aria's data-focus-visible, not CSS
  * :focus-visible; the trigger takes Input's height, surface, and touch
  * height, and shows the root's invalid state; the list uses DESIGN.md's menu
- * surface.
+ * surface, and stays open after a double click on the trigger
+ * (closesOnOutsidePress).
  */
 function Select<T extends object, M extends "single" | "multiple" = "single">({
   className,
@@ -111,6 +113,7 @@ function SelectContent({
       placement={placement}
       offset={offset}
       crossOffset={crossOffset}
+      shouldCloseOnInteractOutside={closesOnOutsidePress}
       {...props}
     >
       <SelectList>{children}</SelectList>

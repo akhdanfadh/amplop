@@ -5,7 +5,6 @@ import { render } from "vitest-browser-react";
 import { getGetCurrentSessionQueryKey } from "@/api/generated/amplop";
 import type { CurrentSession } from "@/api/generated/model";
 import { appRouter } from "@/test/app-router";
-import { pressInDialog } from "@/test/dialog";
 import { held, memberSession, problem } from "@/test/server";
 import {
   codeField,
@@ -88,11 +87,7 @@ describe("two-factor setup card", () => {
 
     await userEvent.click(page.getByRole("button", { name: "Cancel setup" }));
     const dialog = page.getByRole("alertdialog", { name: "Cancel setup?" });
-    await expect.element(dialog.getByRole("button", { name: "Keep setting up" })).toHaveFocus();
-    // NOTE: the dialog's action ignores a pointer press just after it opens
-    // (components/ui/alert-dialog.tsx); the keyboard is kept.
-    await userEvent.keyboard("{Tab}");
-    await userEvent.keyboard("{Enter}");
+    await userEvent.click(dialog.getByRole("button", { name: "Cancel setup" }));
 
     await expect
       .element(
@@ -110,7 +105,9 @@ describe("two-factor setup card", () => {
     await openCard(server);
     await toQr();
     await userEvent.click(page.getByRole("button", { name: "Cancel setup" }));
-    await pressInDialog("Cancel setup");
+    await userEvent.click(
+      page.getByRole("alertdialog").getByRole("button", { name: "Cancel setup" }),
+    );
     await expect.element(page.getByText(/^Setup canceled\./)).toBeVisible();
     expect(page.getByText(/so this one ended\./).query()).toBeNull();
     await toQr();

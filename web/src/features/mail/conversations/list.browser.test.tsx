@@ -5,9 +5,9 @@ import { page, userEvent } from "vite-plus/test/browser/context";
 import { cleanup, render } from "vitest-browser-react";
 import { Toaster } from "@/components/ui/toast";
 import { clearAccountData } from "@/api/account-data";
-import { doubleClickTime } from "@/lib/double-click";
 import { appRouter } from "@/test/app-router";
 import { fakeClock, type Clock } from "@/test/clock";
+import { middleOf } from "@/test/double-click";
 import { conversation, listedAccount, mailApi, type MailApi } from "@/test/mail-api";
 import { pointTo } from "@/test/pointer";
 import { held } from "@/test/server";
@@ -74,19 +74,6 @@ async function anchored(api: MailApi): Promise<void> {
  */
 function toLastRowUntil(reached: () => void): Promise<void> {
   return repeatUntil(toLastRow, reached);
-}
-
-/**
- * guardOver waits until the list's press guard, held by a row's action
- * before the call, is over (usePressGuard).
- *
- * NOTE: a wait in real time, as long as the guard itself. The guard reads
- * performance.now(), which fakeClock leaves real, so no test can move a
- * clock past it.
- */
-async function guardOver(): Promise<void> {
-  const from = performance.now();
-  await expect.poll(() => performance.now() - from).toBeGreaterThanOrEqual(doubleClickTime);
 }
 
 /**
@@ -280,6 +267,26 @@ describe("ConversationList", () => {
       .poll(() => router.state.location.pathname)
       .toBe(`/mail/inbox/${conversation(3).id}`);
     expect(router.history.length).toBe(before + 1);
+    router.history.back();
+    await expect.poll(() => router.state.location.pathname).toBe("/mail/inbox");
+  });
+
+  it("goes back to the list from the last of two conversations opened at once", async () => {
+    // Given
+    const { router } = await open(mailApi([conversation(1), conversation(2)], one));
+    const first = page.getByRole("row", { name: /Subject 1,/ });
+    const second = page.getByRole("row", { name: /Subject 2,/ });
+    await expect.element(first).toBeVisible();
+    const before = router.history.length;
+
+    // When: in one task, so the first has moved the address and nothing has drawn.
+    for (const element of [first.element(), second.element()])
+      if (element instanceof HTMLElement) element.click();
+
+    // Then
+    await expect.element(second).toHaveAttribute("aria-current", "page");
+    expect(router.history.length).toBe(before + 1);
+    expect(router.state.location.state.fromList).toBe(true);
     router.history.back();
     await expect.poll(() => router.state.location.pathname).toBe("/mail/inbox");
   });
@@ -620,56 +627,65 @@ describe("a hovered row's actions", () => {
     expect(router.state.location.pathname).toBe("/mail/inbox");
   });
 
-  it("drop a press in the list for a moment after one, so a double press acts once", async () => {
+  it("act once on a double click, whatever the first click put under the pointer", async () => {
+    // Given
     const api = mailApi([conversation(1), conversation(2), conversation(3)], one);
     const { router } = await open(api);
+    const row = page.getByRole("row", { name: /Subject 2,/ });
+    await userEvent.unhover(row);
+    await userEvent.hover(row);
+
+    // When: the second click lands on the row that slid into its place.
+    await userEvent.dblClick(row.getByRole("button", { name: "Archive" }));
+
+    // Then
+    await expect.element(row).not.toBeInTheDocument();
+    expect(api.actions).toEqual([{ action: "archive", ids: [conversation(2).id] }]);
+    expect(router.state.location.pathname).toBe("/mail/inbox");
+  });
+
+  it("act on no double click that begins with a menu open, which hides them", async () => {
+    // Given
+    const api = mailApi([conversation(1), conversation(2)], one);
+    const { router } = await open(api);
+    const row = page.getByRole("row", { name: /Subject 2,/ });
+    await userEvent.unhover(row);
+    await userEvent.hover(row);
+    const archive = row.getByRole("button", { name: "Archive" }).element();
+    const member = page.getByRole("button", { name: "ana@example.com", exact: true });
+    await userEvent.click(member);
+    await expect.element(member).toHaveAttribute("aria-expanded", "true");
+
+    // When: the first click closes the menu, which shows the buttons, and the
+    // second lands on one. It is sent by hand, once the row shows them, which
+    // a real double click may not wait for.
+    await userEvent.click(document.documentElement, { position: middleOf(archive), force: true });
+    await expect.element(row).toHaveAttribute("data-hovered", "true");
+    const second = { bubbles: true, cancelable: true, pointerType: "mouse", detail: 2 };
+    for (const type of ["pointerdown", "pointerup", "click"]) {
+      archive.dispatchEvent(new PointerEvent(type, second));
+    }
+
+    // Then
+    await expect.element(member).toHaveAttribute("aria-expanded", "false");
+    expect(api.actions).toEqual([]);
+    expect(router.state.location.pathname).toBe("/mail/inbox");
+  });
+
+  it("act once on a double click on a button that turns into its opposite", async () => {
+    // Given
+    const api = mailApi([conversation(1)], one);
+    await open(api);
     const row = page.getByRole("row", { name: /Subject 1,/ });
     await userEvent.unhover(row);
     await userEvent.hover(row);
-    // The second press lands on Mark read, which took Mark unread's place.
-    await userEvent.dblClick(row.getByRole("button", { name: "Mark unread" }));
-    await expect.element(row.getByRole("button", { name: "Mark read" })).toBeInTheDocument();
-    await guardOver();
-    // Archive, then a press on the row that slid under the pointer.
-    const second = page.getByRole("row", { name: /Subject 2,/ });
-    await userEvent.unhover(second);
-    await userEvent.hover(second);
-    await userEvent.click(second.getByRole("button", { name: "Archive" }));
-    await userEvent.click(row);
-    expect(api.actions).toEqual([
-      { action: "unread", ids: [conversation(1).id] },
-      { action: "archive", ids: [conversation(2).id] },
-    ]);
-    expect(router.state.location.pathname).toBe("/mail/inbox");
-    // Then presses act again.
-    await guardOver();
-    await userEvent.click(row);
-    await expect
-      .poll(() => router.state.location.pathname)
-      .toBe(`/mail/inbox/${conversation(1).id}`);
-  });
 
-  it("drop Enter and Space for a moment after a keyboard press, so a double press acts once", async () => {
-    const api = mailApi([conversation(1, { unread: true })], one);
-    await open(api);
-    const row = page.getByRole("row", { name: /Subject 1,/ });
-    await expect.element(row).toBeVisible();
-    row.element().focus();
-    await userEvent.keyboard("{ArrowRight}{ArrowRight}{ArrowRight}");
-    await expect.element(row.getByRole("button", { name: "Mark read" })).toHaveFocus();
-    await userEvent.keyboard("{Enter}{Enter}");
-    await userEvent.keyboard(" ");
-    const mark = row.getByRole("button", { name: "Mark unread" });
-    await expect.element(mark).toHaveFocus();
-    expect(api.actions).toEqual([{ action: "read", ids: [conversation(1).id] }]);
-    // Then the keys act again.
-    await guardOver();
-    await userEvent.keyboard("{Enter}");
-    await expect.element(row.getByRole("button", { name: "Mark read" })).toHaveFocus();
-    expect(api.actions).toEqual([
-      { action: "read", ids: [conversation(1).id] },
-      { action: "unread", ids: [conversation(1).id] },
-    ]);
+    // When
+    await userEvent.dblClick(row.getByRole("button", { name: "Mark unread" }));
+
+    // Then
+    await expect.element(row.getByRole("button", { name: "Mark read" })).toBeInTheDocument();
+    expect(api.actions).toEqual([{ action: "unread", ids: [conversation(1).id] }]);
   });
 
   it("are left out of a row too narrow for them, e.g. at twice the text size", async () => {

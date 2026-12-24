@@ -1,5 +1,6 @@
 import * as React from "react";
 import { cn } from "@/lib/cn";
+import { closesOnOutsidePress } from "@/lib/quick-repeat";
 import {
   Heading,
   ModalOverlay as ModalOverlayPrimitive,
@@ -48,6 +49,7 @@ function SheetOverlay({
     <ModalOverlayPrimitive
       data-slot="sheet-overlay"
       isDismissable
+      shouldCloseOnInteractOutside={closesOnOutsidePress}
       className={cn(
         "fixed inset-0 z-50 bg-scrim transition-opacity duration-250 ease-standard data-entering:opacity-0 data-exiting:opacity-0",
         className,
@@ -66,7 +68,8 @@ function SheetOverlay({
  *
  * DESIGN: amplop's copy differs from shadcn's: the scrim, shadow, easing,
  * and duration are DESIGN.md's dialog ones; it slides only where motion is
- * welcome; the title is a dialog title (18/24, 600). It stays on React
+ * welcome; the title is a dialog title (18/24, 600); it stays open after a
+ * double click on its button (closesOnOutsidePress). It stays on React
  * Aria's ModalOverlay: React Aria's own Sheet (react-aria-components 1.22)
  * adds swiping, but is new. There is no drawer component: shadcn's drawer
  * is a swipeable panel, usually from the bottom, and the React Aria

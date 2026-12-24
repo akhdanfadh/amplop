@@ -61,6 +61,14 @@ Two messages need more than they say:
   A mail action shows its result at once and needs none.
   The pending label says what is running, e.g. "Disconnecting...": React Aria announces the label, not a busy state ([Button, Pending](https://react-aria.adobe.com/Button#pending)).
   Other buttons the write blocks get `isDisabled`.
+- No control guards itself against a double click or a double tap: `dropQuickRepeats` drops the second press for every control that acts on a click.
+  `src/lib/quick-repeat.ts` has it, and what the exceptions below use.
+  A control pressed quickly on purpose spreads `takesQuickRepeats`.
+  Action buttons that a pointer sees only on hover, or the element around them, spread `shownOnHover`.
+  An overlay that a press outside closes takes `closesOnOutsidePress` as its `shouldCloseOnInteractOutside`.
+  A frame's document gets `dropQuickRepeatsIn`.
+- `AlertDialog` alone also takes no press by pointer while it has just come up, and does so by itself (`Unread`).
+  `DESIGN.md`, "Feedback", says which questions go there.
 - A focus ring uses React Aria's `data-focus-visible` and the `focus-ring` utility from `src/styles.css`, never `:focus-visible` on a React Aria part ([shadcn-ui/ui#11258](https://github.com/shadcn-ui/ui/issues/11258)).
   A text field rings on any focus (`data-focused`), a click included.
 - A control's label and a standard attribute, e.g. `aria-label` on an icon button, name it.
@@ -134,13 +142,18 @@ Then the way to keep it, by the value's shape:
 
 ### Time
 
-- A test never sleeps or waits out one of the app's timers in real time: a poll, a delay, a press guard, a timeout.
+- A test never sleeps or waits out one of the app's timers in real time: a poll, a delay, a timeout.
   It fakes the clock with `fakeClock()` and moves it.
+  The one exception is a click in a dialog that asks a question (below).
   Only the transport's unit tests call `vi.useFakeTimers` themselves, and one browser test that fakes only the date, with its reason beside the call.
 - A wait that proves nothing happened moves the clock past where it would have happened, then checks with a plain `expect`.
   It never sleeps: a sleep as long as the app's own window comes up short on a busy machine.
-- No test sleeps through an alert dialog's press guard or clicks its confirming button: it presses it with `pressInDialog`.
-  Only the guard's own tests click it.
+- A test makes a double click with `userEvent.dblClick`, never with two clicks: it counts the second one as a second by itself, however slow the machine is.
+  One that closes an overlay, or that holds Ctrl or Cmd, uses `dblClickPlaceOf`, since `dropQuickRepeats` times that one.
+  One that must check the page between the two presses sends the second itself, with `detail: 2`, and says why.
+  A menu's or a select's button that comes up where the test has just clicked is timed too: the test uses another control first, e.g. fills in a field, or its click may do nothing.
+- A click on a button of a dialog that asks a question waits by itself until the dialog takes presses (`unreadMs`).
+  Under a fake clock the test first waits for the frame that draws the dialog, `await clock.advance(0)`, then moves the clock, `await clock.advance(unreadMs)`.
 - A CSS transition or animation is real time too.
   A test waits for its end by what React Aria marks, e.g. nothing `data-entering` before a size is read, and a position that moves is read inside a retried assertion.
   Escape closes an open tooltip first, and the pointer rests where the last click was, so a test that closes a drawer or dialog it opened by a click presses its button, or moves the pointer away first.
@@ -149,7 +162,7 @@ Then the way to keep it, by the value's shape:
 
 - Cleanup is central: `src/test/setup.ts`, `src/test/browser-setup.ts`, and the test settings in `vite.config.ts`.
   A test file adds none, and its own `afterEach` holds only what no other file needs, e.g. a class it put on `<html>` or its own module's state.
-  `README.md` "Setup and cleanup" names the three files that put a real global or method back themselves.
+  `README.md` "Setup and cleanup" names the files that put a real global or method back themselves.
 - A test makes its stubs and spies in the test or a `beforeEach`: one made once for the whole file is undone before its first test.
 
 ### What a test asserts

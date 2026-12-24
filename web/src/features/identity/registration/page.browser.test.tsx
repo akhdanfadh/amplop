@@ -8,7 +8,6 @@ import {
   type SystemEmailSettings,
   type SystemEmailTestMessageResult,
 } from "@/api/generated/model";
-import { pressInDialog } from "@/test/dialog";
 import { appRouter } from "@/test/app-router";
 import { adminSession, data, fakeServer, held, problem, type Server } from "@/test/server";
 
@@ -143,7 +142,7 @@ describe("Registration", () => {
     await expect.element(page.getByText("Closed", { exact: true })).toBeVisible();
 
     await userEvent.click(button("Open registration"));
-    await pressInDialog("Open registration");
+    await userEvent.click(dialog().getByRole("button", { name: "Open registration" }));
     await expect.element(button("Opening...")).toBeVisible();
     await expect.element(button("Cancel")).toBeDisabled();
     // A change already sent can't be called back.
@@ -171,7 +170,7 @@ describe("Registration", () => {
     await expect.element(page.getByText("Paused", { exact: true })).toBeVisible();
 
     await userEvent.click(button("Close registration"));
-    await pressInDialog("Close registration");
+    await userEvent.click(dialog().getByRole("button", { name: "Close registration" }));
 
     await expect.element(dialog()).not.toBeInTheDocument();
     await expect.element(page.getByText("Closed", { exact: true })).toBeVisible();
@@ -184,7 +183,7 @@ describe("Registration", () => {
     await open(state.server);
 
     await userEvent.click(button("Open registration"));
-    await pressInDialog("Open registration");
+    await userEvent.click(dialog().getByRole("button", { name: "Open registration" }));
     // A fault leaves it unknown whether the change was saved.
     await expect
       .element(dialog().getByRole("alert"))

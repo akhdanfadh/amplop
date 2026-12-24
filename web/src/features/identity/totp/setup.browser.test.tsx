@@ -4,7 +4,6 @@ import { afterEach, describe, expect, it, onTestFinished } from "vite-plus/test"
 import { page, userEvent } from "vite-plus/test/browser/context";
 import { render } from "vitest-browser-react";
 import { appRouter } from "@/test/app-router";
-import { pressInDialog } from "@/test/dialog";
 import type { TotpStatus } from "@/api/generated/model";
 import { data, held, lose, problem } from "@/test/server";
 import {
@@ -361,7 +360,9 @@ describe("two-factor setup", () => {
     });
 
     await userEvent.click(page.getByRole("button", { name: "Cancel setup" }));
-    await pressInDialog("Cancel setup");
+    await userEvent.click(
+      page.getByRole("alertdialog").getByRole("button", { name: "Cancel setup" }),
+    );
 
     await expect.element(passwordField()).toHaveFocus();
     expect(endedNotice().query()).toBeNull();
@@ -374,7 +375,9 @@ describe("two-factor setup", () => {
     server.server.once("DELETE", "/api/v0/totp/enrollment", () => lose());
     const reads = statusReads(server);
     await userEvent.click(page.getByRole("button", { name: "Cancel setup" }));
-    await pressInDialog("Cancel setup");
+    await userEvent.click(
+      page.getByRole("alertdialog").getByRole("button", { name: "Cancel setup" }),
+    );
     await statusRead(server, router, reads);
 
     await endElsewhere(server);
@@ -388,7 +391,9 @@ describe("two-factor setup", () => {
     await toQr();
     server.server.once("DELETE", "/api/v0/totp/enrollment", () => problem(tooManyRequests));
     await userEvent.click(page.getByRole("button", { name: "Cancel setup" }));
-    await pressInDialog("Cancel setup");
+    await userEvent.click(
+      page.getByRole("alertdialog").getByRole("button", { name: "Cancel setup" }),
+    );
     await expect.element(page.getByText("It failed. Try again later.")).toBeVisible();
     await expect.element(page.getByRole("alertdialog")).not.toBeInTheDocument();
 
@@ -406,7 +411,9 @@ describe("two-factor setup", () => {
       return lose();
     });
     await userEvent.click(page.getByRole("button", { name: "Cancel setup" }));
-    await pressInDialog("Cancel setup");
+    await userEvent.click(
+      page.getByRole("alertdialog").getByRole("button", { name: "Cancel setup" }),
+    );
     await toQr();
 
     await endElsewhere(server);
@@ -423,7 +430,9 @@ describe("two-factor setup", () => {
     server.server.on("GET", "/api/v0/totp", (_, earlier) => (online ? earlier() : lose()));
     let reads = statusReads(server);
     await userEvent.click(page.getByRole("button", { name: "Cancel setup" }));
-    await pressInDialog("Cancel setup");
+    await userEvent.click(
+      page.getByRole("alertdialog").getByRole("button", { name: "Cancel setup" }),
+    );
     await statusRead(server, router, reads);
     online = true;
     reads = statusReads(server);
@@ -476,12 +485,7 @@ describe("two-factor setup", () => {
     expect(sent(server)).not.toContain("DELETE /api/v0/totp/enrollment");
 
     await userEvent.click(page.getByRole("button", { name: "Cancel setup" }));
-    await expect.element(dialog.getByRole("button", { name: "Keep setting up" })).toHaveFocus();
-    // NOTE: the dialog's action ignores a pointer press just after it opens
-    // (components/ui/alert-dialog.tsx); the keyboard is kept.
-    await userEvent.keyboard("{Tab}");
-    await expect.element(dialog.getByRole("button", { name: "Cancel setup" })).toHaveFocus();
-    await userEvent.keyboard("{Enter}");
+    await userEvent.click(dialog.getByRole("button", { name: "Cancel setup" }));
 
     await expect
       .element(
@@ -633,12 +637,7 @@ describe("two-factor setup", () => {
       name: "Leave before two-factor authentication is on?",
     });
     await expect.element(dialog).toBeVisible();
-    // NOTE: a pointer press on Leave anyway soon after the dialog opens is
-    // dropped and the leave never proceeds; the keyboard is not affected.
-    await expect.element(dialog.getByRole("button", { name: "Stay" })).toHaveFocus();
-    await userEvent.keyboard("{Tab}");
-    await expect.element(dialog.getByRole("button", { name: "Leave anyway" })).toHaveFocus();
-    await userEvent.keyboard("{Enter}");
+    await userEvent.click(dialog.getByRole("button", { name: "Leave anyway" }));
     await expect.element(page.getByRole("heading", { level: 1, name: "Security" })).toBeVisible();
     const finishAt = sent(server).indexOf("POST /api/v0/totp/enrollment/finish");
     expect(sent(server).slice(finishAt)).toEqual(["POST /api/v0/totp/enrollment/finish"]);

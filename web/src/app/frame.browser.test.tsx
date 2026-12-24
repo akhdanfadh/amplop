@@ -6,7 +6,6 @@ import { getGetCurrentSessionQueryKey } from "@/api/generated/amplop";
 import type { CurrentSession } from "@/api/generated/model";
 import { ComposeProvider, ComposeStore } from "@/features/mail/outgoing-messages/compose-store";
 import { ComposeWindow } from "@/features/mail/outgoing-messages/compose-window";
-import { pressInDialog } from "@/test/dialog";
 import { testQueryClient } from "@/test/query-client";
 import { type Server, fakeServer, memberSession } from "@/test/server";
 import { stubRouter } from "@/test/stub-router";
@@ -169,11 +168,13 @@ describe("Frame", () => {
     compose.setLoses("typed");
     await show({ compose });
     await signOut();
-    await pressInDialog("Keep writing");
+    await userEvent.click(
+      page.getByRole("alertdialog").getByRole("button", { name: "Keep writing" }),
+    );
     expect(server.requests.some((asked) => asked.method === "DELETE")).toBe(false);
 
     await signOut();
-    await pressInDialog("Sign out");
+    await userEvent.click(page.getByRole("alertdialog").getByRole("button", { name: "Sign out" }));
     await expect.element(page.getByRole("heading", { name: "/sign-in" })).toBeVisible();
   });
 

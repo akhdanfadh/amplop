@@ -5,6 +5,7 @@ import { render } from "vitest-browser-react";
 import type { ConversationRow } from "@/api/generated/model";
 import { appRouter } from "@/test/app-router";
 import { fakeClock } from "@/test/clock";
+import { dblClickPlaceOf } from "@/test/double-click";
 import { conversation, listedAccount, mailApi, type MailApi } from "@/test/mail-api";
 import { repeatUntil } from "@/test/wait";
 
@@ -121,6 +122,19 @@ describe("picking", () => {
     await expect.element(row("Subject 2")).toHaveAttribute("aria-selected", "false");
   });
 
+  it("picks a further row once on a double click with Ctrl or Cmd", async () => {
+    // Given
+    await open([conversation(1), conversation(2)]);
+    await userEvent.click(box("Subject 1"));
+    await expect.element(row("Subject 1")).toHaveAttribute("aria-selected", "true");
+
+    // When
+    await dblClickPlaceOf(row("Subject 2").element(), ["ControlOrMeta"]);
+
+    // Then
+    await expect.element(row("Subject 2")).toHaveAttribute("aria-selected", "true");
+  });
+
   it("opens a row pressed on its text while rows are picked, and keeps the picks", async () => {
     const rows = [conversation(5), conversation(4), conversation(3)];
     const router = await open(rows);
@@ -171,6 +185,29 @@ describe("picking", () => {
 
     await expect.poll(() => router.state.location.pathname).toBe(`/mail/inbox/${rows[1].id}`);
     await expect.element(count(1)).toBeVisible();
+    await settled(router);
+  });
+
+  it("goes back to the list from the last of two rows opened at once while rows are picked", async () => {
+    // Given
+    const rows = [conversation(5), conversation(4), conversation(3)];
+    const router = await open(rows);
+    await pickBox("Subject 5");
+    await expect.poll(() => router.history.location.state.picking).toBeDefined();
+    const before = router.history.length;
+
+    // When: in one task, so the first has moved the address and nothing has drawn.
+    for (const subject of ["Subject 4", "Subject 3"])
+      row(subject)
+        .element()
+        .dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+
+    // Then
+    await expect.element(row("Subject 3")).toHaveAttribute("aria-current", "page");
+    expect(router.history.length).toBe(before + 1);
+    expect(router.state.location.state.fromList).toBe(true);
+    router.history.back();
+    await expect.poll(() => router.state.location.pathname).toBe("/mail/inbox");
     await settled(router);
   });
 

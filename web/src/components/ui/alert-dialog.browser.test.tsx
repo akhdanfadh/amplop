@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser/context";
 import { render } from "vitest-browser-react";
 import {
@@ -10,8 +10,12 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
+  AlertDialogTrigger,
+  unreadMs,
 } from "./alert-dialog";
-import { doubleClickTime } from "@/lib/double-click";
+import { dropQuickRepeats } from "@/lib/quick-repeat";
+import { fakeClock } from "@/test/clock";
+import { middleOf } from "@/test/double-click";
 import { Button } from "./button";
 
 /**
@@ -37,34 +41,14 @@ function Confirm({ onConfirm }: { onConfirm: () => void }) {
 }
 
 /**
- * The clock the double-click guard reads; a test moves it past the
- * double-click time instead of waiting.
+ * settled waits until the dialog's entrance has run, so its action is where
+ * it stays.
  */
-let now = 0;
-
-/**
- * Shown is an AlertDialog whose isOpen the test sets through rerender.
- */
-function Shown({ open, onConfirm }: { open: boolean; onConfirm: () => void }) {
-  return (
-    <AlertDialog isOpen={open}>
-      <AlertDialogHeader>
-        <AlertDialogTitle>Disconnect Studio?</AlertDialogTitle>
-      </AlertDialogHeader>
-      <AlertDialogFooter>
-        <AlertDialogCancel>Cancel</AlertDialogCancel>
-        <AlertDialogAction onPress={onConfirm}>Disconnect Studio</AlertDialogAction>
-      </AlertDialogFooter>
-    </AlertDialog>
-  );
+async function settled(): Promise<void> {
+  await expect.poll(() => document.querySelector("[data-entering]")).toBeNull();
 }
 
 describe("AlertDialog", () => {
-  beforeEach(() => {
-    now = 0;
-    vi.spyOn(performance, "now").mockImplementation(() => now);
-  });
-
   it("names and describes itself and focuses Cancel", async () => {
     await render(<Confirm onConfirm={() => {}} />);
     await userEvent.click(page.getByRole("button", { name: "Disconnect" }));
@@ -80,14 +64,26 @@ describe("AlertDialog", () => {
     expect(getComputedStyle(overlay).backgroundColor).toBe("rgba(0, 0, 0, 0.3)");
   });
 
+  it("keeps its buttons apart from its question", async () => {
+    await render(<Confirm onConfirm={() => {}} />);
+    await userEvent.click(page.getByRole("button", { name: "Disconnect" }));
+    await expect.element(page.getByRole("alertdialog")).toBeVisible();
+    await settled();
+
+    const question = page.getByText("Your mail in Gmail stays as it is.").element();
+    const buttons = ["Disconnect Studio", "Cancel"].map((name) =>
+      page.getByRole("button", { name }).element().getBoundingClientRect(),
+    );
+    const top = Math.min(...buttons.map((button) => button.top));
+    expect(top).toBeGreaterThan(question.getBoundingClientRect().bottom);
+  });
+
   it("runs the action and returns focus to the opening button", async () => {
     const onConfirm = vi.fn<() => void>();
     await render(<Confirm onConfirm={onConfirm} />);
     const opener = page.getByRole("button", { name: "Disconnect" });
     await userEvent.click(opener);
     await expect.element(page.getByRole("alertdialog")).toBeInTheDocument();
-    // Past the double-click time, so the press counts.
-    now = doubleClickTime;
     await userEvent.click(page.getByRole("button", { name: "Disconnect Studio" }));
 
     expect(onConfirm).toHaveBeenCalledOnce();
@@ -96,38 +92,145 @@ describe("AlertDialog", () => {
   });
 
   it("ignores the second click of a double-click that opened it", async () => {
+    // Given: the opener lies under where the dialog draws its action.
+    fakeClock();
     const onConfirm = vi.fn<() => void>();
-    await render(<Confirm onConfirm={onConfirm} />);
-    const opener = page.getByRole("button", { name: "Disconnect" });
-    // Open, then click again at once where the action now is, as the second
-    // click of a double-click lands.
+    await render(
+      <div className="fixed inset-0 grid *:size-full">
+        <Confirm onConfirm={onConfirm} />
+      </div>,
+    );
+    const opener = page.getByRole("button", { name: "Disconnect", exact: true });
+    const action = page.getByRole("button", { name: "Disconnect Studio" });
     await userEvent.click(opener);
-    await userEvent.click(page.getByRole("button", { name: "Disconnect Studio" }));
+    await expect.element(action).toBeVisible();
+    await settled();
+    const position = middleOf(action.element());
+    await userEvent.keyboard("{Escape}");
+    await expect.element(page.getByRole("alertdialog")).not.toBeInTheDocument();
 
-    expect(onConfirm).not.toHaveBeenCalled();
-    await expect.element(page.getByRole("alertdialog")).toBeInTheDocument();
-  });
+    // When
+    await userEvent.dblClick(opener, { position });
 
-  it("ignores a quick press after reopening while it closed", async () => {
-    const onConfirm = vi.fn<() => void>();
-    const { rerender } = await render(<Shown open onConfirm={onConfirm} />);
-    now = doubleClickTime;
-    // Closed and, at once, opened again: the dialog never unmounted.
-    await rerender(<Shown open={false} onConfirm={onConfirm} />);
-    expect(page.getByRole("alertdialog").query()).not.toBeNull();
-    await rerender(<Shown open onConfirm={onConfirm} />);
-    await userEvent.click(page.getByRole("button", { name: "Disconnect Studio" }));
-
+    // Then
+    await expect.element(page.getByRole("alertdialog")).toBeVisible();
+    await settled();
     expect(onConfirm).not.toHaveBeenCalled();
   });
 
-  it("keeps a keyboard press at once", async () => {
+  it.each([
+    { name: "takes no press just before it has shown for a moment", ms: unreadMs - 1, confirms: 0 },
+    { name: "takes a press after that", ms: unreadMs, confirms: 1 },
+  ])("$name", async ({ ms, confirms }) => {
+    // Given
+    const clock = fakeClock();
     const onConfirm = vi.fn<() => void>();
     await render(<Confirm onConfirm={onConfirm} />);
     await userEvent.click(page.getByRole("button", { name: "Disconnect" }));
-    await userEvent.keyboard("{Tab}{Enter}");
+    const action = page.getByRole("button", { name: "Disconnect Studio" });
+    await expect.element(action).toBeVisible();
+    await settled();
+    await clock.advance(ms);
 
-    expect(onConfirm).toHaveBeenCalledOnce();
+    // When: a member's press, which waits for nothing.
+    await userEvent.click(action, { force: true });
+
+    // Then
+    expect(onConfirm).toHaveBeenCalledTimes(confirms);
+  });
+
+  it("counts its time from the frame that draws it, which a busy page can delay", async () => {
+    // Given: no frame is drawn yet.
+    const clock = fakeClock();
+    const frames: FrameRequestCallback[] = [];
+    const onConfirm = vi.fn<() => void>();
+    await render(<Confirm onConfirm={onConfirm} />);
+    const opener = page.getByRole("button", { name: "Disconnect" }).element();
+    vi.stubGlobal("requestAnimationFrame", (draw: FrameRequestCallback) => frames.push(draw));
+    if (opener instanceof HTMLElement) opener.click();
+    const action = page.getByRole("button", { name: "Disconnect Studio" });
+    await expect.element(action).toBeInTheDocument();
+    vi.unstubAllGlobals();
+    await clock.advance(unreadMs);
+    for (const draw of frames) draw(performance.now());
+
+    // When
+    await userEvent.click(action, { force: true });
+
+    // Then
+    expect(onConfirm).not.toHaveBeenCalled();
+  });
+
+  it("takes no press made before then that a busy page hears only after", async () => {
+    // Given
+    const clock = fakeClock();
+    const onConfirm = vi.fn<() => void>();
+    await render(<Confirm onConfirm={onConfirm} />);
+    await userEvent.click(page.getByRole("button", { name: "Disconnect" }));
+    const action = page.getByRole("button", { name: "Disconnect Studio" });
+    await expect.element(action).toBeVisible();
+    // An event keeps the time it was made.
+    const finger = {
+      bubbles: true,
+      cancelable: true,
+      pointerId: 2,
+      pointerType: "touch",
+      detail: 1,
+    };
+    const tap = ["pointerdown", "pointerup", "click"].map((type) => new PointerEvent(type, finger));
+    await settled();
+    await clock.advance(0);
+    await clock.advance(unreadMs);
+
+    // When
+    for (const event of tap) action.element().dispatchEvent(event);
+
+    // Then
+    expect(onConfirm).not.toHaveBeenCalled();
+  });
+
+  it("takes no press at first when it opens again either", async () => {
+    // Given
+    const clock = fakeClock();
+    const onConfirm = vi.fn<() => void>();
+    await render(<Confirm onConfirm={onConfirm} />);
+    const opener = page.getByRole("button", { name: "Disconnect", exact: true });
+    await userEvent.click(opener);
+    await expect.element(page.getByRole("alertdialog")).toBeVisible();
+    await settled();
+    await clock.advance(unreadMs);
+    await userEvent.keyboard("{Escape}");
+    await expect.element(page.getByRole("alertdialog")).not.toBeInTheDocument();
+    await userEvent.click(opener);
+    const action = page.getByRole("button", { name: "Disconnect Studio" });
+    await expect.element(action).toBeVisible();
+    await settled();
+
+    // When
+    await userEvent.click(action, { force: true });
+
+    // Then
+    expect(onConfirm).not.toHaveBeenCalled();
+  });
+
+  it("stays open after a double click on its button when a press outside closes it", async () => {
+    // Given
+    onTestFinished(dropQuickRepeats());
+    await render(
+      <AlertDialogTrigger>
+        <Button className="fixed right-0">Disconnect</Button>
+        <AlertDialog isDismissable>
+          <AlertDialogTitle>Disconnect Studio?</AlertDialogTitle>
+        </AlertDialog>
+      </AlertDialogTrigger>,
+    );
+    const button = page.getByRole("button", { name: "Disconnect" }).element();
+
+    // When
+    await userEvent.dblClick(button);
+
+    // Then
+    expect(button.getAttribute("aria-expanded")).toBe("true");
   });
 
   it("leaves closing to the caller when asked", async () => {
