@@ -5,6 +5,16 @@ import { Button } from "./button";
 import { Popover, PopoverTrigger } from "./popover";
 import { waitFor } from "@/test/wait";
 
+/**
+ * looksOf returns the fill and the text colour element has once its
+ * transition has ended.
+ */
+function looksOf(element: Element) {
+  for (const change of element.getAnimations()) change.finish();
+  const { backgroundColor, color } = getComputedStyle(element);
+  return { backgroundColor, color };
+}
+
 describe("Button", () => {
   it("keeps focus and ignores presses while pending", async () => {
     const onPress = vi.fn<() => void>();
@@ -37,6 +47,44 @@ describe("Button", () => {
     await userEvent.keyboard("{Tab}");
     // The focus-ring utility in `src/styles.css`: a 2 px outline.
     await expect.element(button).toHaveStyle({ outlineStyle: "solid", outlineWidth: "2px" });
+  });
+
+  // DESIGN.md "Colour": a status's text stands on its own tint, and
+  // destructive-tint-hover is a destructive button under the pointer.
+
+  it("has a destructive status's text on its tint when destructive", async () => {
+    // When
+    const { container } = await render(
+      <>
+        <i style={{ backgroundColor: "var(--destructive-tint)", color: "var(--destructive)" }} />
+        <Button variant="destructive">Discard</Button>
+      </>,
+    );
+
+    // Then
+    const [status, button] = [...container.children].map(looksOf);
+    expect(button).toEqual(status);
+  });
+
+  it("takes the stronger tint under the pointer when destructive", async () => {
+    // Given
+    const { container } = await render(
+      <>
+        <i
+          style={{ backgroundColor: "var(--destructive-tint-hover)", color: "var(--destructive)" }}
+        />
+        <Button variant="destructive">Discard</Button>
+      </>,
+    );
+    const button = page.getByRole("button", { name: "Discard" });
+
+    // When
+    await userEvent.hover(button);
+    await expect.poll(() => button.element().matches(":hover")).toBe(true);
+
+    // Then
+    const [status, hovered] = [...container.children].map(looksOf);
+    expect(hovered).toEqual(status);
   });
 
   it("scales while a key holds it pressed", async () => {

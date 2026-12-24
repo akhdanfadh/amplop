@@ -42,4 +42,36 @@ describe("DropdownMenu", () => {
     const menu = page.getByRole("menu").element();
     expect(getComputedStyle(menu).overscrollBehaviorY).toBe("contain");
   });
+
+  // DESIGN.md "Colour": destructive-tint-hover is both a destructive button
+  // under the pointer and a destructive menu item in focus.
+  it("colours a destructive item in focus as a destructive button under the pointer", async () => {
+    // Given
+    await render(
+      <>
+        <Button variant="destructive">Discard</Button>
+        <DropdownMenuTrigger>
+          <Button>More</Button>
+          <DropdownMenu aria-label="More">
+            <DropdownMenuItem variant="destructive">Delete...</DropdownMenuItem>
+          </DropdownMenu>
+        </DropdownMenuTrigger>
+      </>,
+    );
+    const button = page.getByRole("button", { name: "Discard" });
+    await userEvent.hover(button);
+    await expect.poll(() => button.element().matches(":hover")).toBe(true);
+    // The fill changes over a transition, so its end is read.
+    for (const change of button.element().getAnimations()) change.finish();
+    const { backgroundColor, color } = getComputedStyle(button.element());
+
+    // When
+    page.getByRole("button", { name: "More" }).element().focus();
+    await userEvent.keyboard("{ArrowDown}");
+
+    // Then
+    const item = page.getByRole("menuitem", { name: "Delete..." });
+    await expect.element(item).toHaveFocus();
+    expect(getComputedStyle(item.element())).toMatchObject({ backgroundColor, color });
+  });
 });

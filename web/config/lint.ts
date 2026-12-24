@@ -478,6 +478,14 @@ export const lint = {
             message:
               'Remove this class: amplop keeps no mark for contrast themes (web/DESIGN.md "Known limits").',
           },
+          // A tint's strength differs by theme, and shadcn's components
+          // arrive with strengths of their own. Not caught: a class in an
+          // object's value (see settings).
+          {
+            pattern: "^(.*:)?bg-(destructive|success|warning|info)/.+$",
+            message:
+              "Use the status's tint token, e.g. bg-destructive-tint: its strength is set once for each theme, in src/styles.css.",
+          },
         ],
       },
     ],

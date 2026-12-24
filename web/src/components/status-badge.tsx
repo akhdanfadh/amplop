@@ -50,14 +50,15 @@ export function StatusBadge({
 }
 
 /**
- * The tint of each tone's mark, as its badge's (badgeVariants).
+ * The fill of each tone's mark: a status's tint, as its badge's
+ * (badgeVariants), and grey for neutral, which has none.
  */
 const markTints: Record<Tone, string> = {
   neutral: "bg-secondary text-secondary-foreground",
-  info: "bg-info/8 text-info dark:bg-info/12",
-  success: "bg-success/8 text-success dark:bg-success/12",
-  warning: "bg-warning/8 text-warning dark:bg-warning/12",
-  destructive: "bg-destructive/8 text-destructive dark:bg-destructive/12",
+  info: "bg-info-tint text-info",
+  success: "bg-success-tint text-success",
+  warning: "bg-warning-tint text-warning",
+  destructive: "bg-destructive-tint text-destructive",
 };
 
 /**

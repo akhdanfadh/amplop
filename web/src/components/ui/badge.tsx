@@ -12,11 +12,11 @@ const badgeVariants = cva(
         // On an accent surface, e.g. a hovered list row, give it the
         // page's fill.
         secondary: "border-border bg-accent text-foreground",
-        destructive: "bg-destructive/8 text-destructive dark:bg-destructive/12",
-        // amplop's status tones, on destructive's tint (DESIGN.md "Colour").
-        info: "bg-info/8 text-info dark:bg-info/12",
-        success: "bg-success/8 text-success dark:bg-success/12",
-        warning: "bg-warning/8 text-warning dark:bg-warning/12",
+        destructive: "bg-destructive-tint text-destructive",
+        // amplop's status tones, each on its tint (DESIGN.md "Colour").
+        info: "bg-info-tint text-info",
+        success: "bg-success-tint text-success",
+        warning: "bg-warning-tint text-warning",
         outline: "border-border text-foreground [a]:hover:bg-muted [a]:hover:text-muted-foreground",
         ghost: "hover:bg-muted hover:text-muted-foreground dark:hover:bg-muted/50",
         link: "text-primary underline-offset-4 hover:underline",

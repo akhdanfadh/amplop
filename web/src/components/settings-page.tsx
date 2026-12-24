@@ -13,11 +13,11 @@ export type NoticeTone = "success" | "neutral" | "problem";
  * its tint.
  */
 const noticeLooks = {
-  success: { icon: CircleCheckIcon, box: "bg-success/8 text-success dark:bg-success/12" },
+  success: { icon: CircleCheckIcon, box: "bg-success-tint text-success" },
   neutral: { icon: InfoIcon, box: "bg-muted text-foreground" },
   problem: {
     icon: CircleAlertIcon,
-    box: "bg-destructive/8 text-destructive dark:bg-destructive/12",
+    box: "bg-destructive-tint text-destructive",
   },
 } as const;
 

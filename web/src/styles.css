@@ -42,6 +42,11 @@
   --color-success: var(--success);
   --color-warning: var(--warning);
   --color-info: var(--info);
+  --color-destructive-tint: var(--destructive-tint);
+  --color-destructive-tint-hover: var(--destructive-tint-hover);
+  --color-success-tint: var(--success-tint);
+  --color-warning-tint: var(--warning-tint);
+  --color-info-tint: var(--info-tint);
   --color-scrim: var(--scrim);
   --color-highlight: var(--highlight);
   --color-border: var(--border);
@@ -128,6 +133,9 @@
   --destructive: #a8000a;
   --success: #0f6630;
   --warning: #904500;
+  /* How much of a status's colour its tint holds, and one step stronger. */
+  --tint: 8%;
+  --tint-hover: 12%;
   --highlight: #fff3b0;
   --border: #e3e3e3;
   --input: #848484;
@@ -170,6 +178,8 @@
   --destructive: #ffa3a5;
   --success: #4ade80;
   --warning: #fbbf24;
+  --tint: 12%;
+  --tint-hover: 16%;
   --highlight: #5c4a00;
   --border: #2e2e2e;
   --input: #808080;
@@ -205,6 +215,12 @@
   --secondary-foreground: var(--foreground);
   --accent-foreground: var(--foreground);
   --info: var(--primary);
+  /* See-through, so a tint suits whatever surface it is drawn on. */
+  --destructive-tint: color-mix(in oklab, var(--destructive) var(--tint), transparent);
+  --destructive-tint-hover: color-mix(in oklab, var(--destructive) var(--tint-hover), transparent);
+  --success-tint: color-mix(in oklab, var(--success) var(--tint), transparent);
+  --warning-tint: color-mix(in oklab, var(--warning) var(--tint), transparent);
+  --info-tint: color-mix(in oklab, var(--info) var(--tint), transparent);
   --ring: var(--primary);
   --sidebar-foreground: var(--foreground);
   --sidebar-primary: var(--primary);

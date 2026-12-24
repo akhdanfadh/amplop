@@ -13,7 +13,7 @@ export function SetupDoneNotice(): ReactElement | null {
   const { completedHere } = useSetup();
   if (!completedHere) return null;
   return (
-    <output className="block rounded-md bg-success/8 px-3 py-2 text-sm text-success dark:bg-success/12">
+    <output className="block rounded-md bg-success-tint px-3 py-2 text-sm text-success">
       <strong className="font-semibold">{setupDone.result}</strong> {setupDone.before}{" "}
       <code>{setupDone.setting}</code> {setupDone.after}
     </output>

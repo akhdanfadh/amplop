@@ -24,8 +24,8 @@ export function Banner({
         // apart; it only separates, so it needs no contrast.
         "flex shrink-0 items-start gap-2 border-b px-4 py-2 text-sm",
         tone === "warning"
-          ? "border-warning/35 bg-warning/8 text-warning dark:bg-warning/12"
-          : "border-info/35 bg-info/8 text-info dark:bg-info/12",
+          ? "border-warning/35 bg-warning-tint text-warning"
+          : "border-info/35 bg-info-tint text-info",
       )}
     >
       {/* On the first line's centre, however many lines the text takes. */}

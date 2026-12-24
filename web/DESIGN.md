@@ -32,27 +32,29 @@ Any other fill mixed in a component is checked by hand.
 A new pair joins that test's list before it is used; never assume a grey pair passes.
 The values are in `src/styles.css`.
 
-| Token                                       | Use                                                                                                                                                      |
-| ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `background`                                | Page and panes (mild, never pure white or black)                                                                                                         |
-| `foreground`                                | Body text                                                                                                                                                |
-| `sidebar`, `muted`, `secondary`             | The sidebar, and any surface a step off the page                                                                                                         |
-| `card`, `popover`                           | Raised surfaces, menus                                                                                                                                   |
-| `sheet`                                     | The message body's sheet, white in both themes                                                                                                           |
-| `muted-foreground`                          | Secondary text, meta, snippets                                                                                                                           |
-| `read-foreground`                           | A read row's sender and subject, a step quieter than an unread row's `foreground`                                                                        |
-| `border`                                    | Hairlines; decoration only                                                                                                                               |
-| `input`                                     | Field outlines                                                                                                                                           |
-| `accent`                                    | Hover surface (shadcn's name; not a brand colour)                                                                                                        |
-| `primary`, `primary-foreground`             | Primary buttons, links                                                                                                                                   |
-| `primary-hover`                             | A hovered primary button                                                                                                                                 |
-| `logo-ink`                                  | The logo's letters, the logo only                                                                                                                        |
-| `selection`                                 | The open row, the current nav item, the chosen theme, and the flash on a message a link opened                                                           |
-| `destructive`, `success`, `warning`, `info` | A status's text and icons, alone or on that colour's tint: 8%, 12% in dark. A hovered destructive button's tint is one step stronger (12%, 16% in dark). |
-| `highlight`                                 | Search matches; text on it uses `foreground`                                                                                                             |
-| `ring`                                      | The focus ring                                                                                                                                           |
-| `qr`                                        | The QR code's frame                                                                                                                                      |
-| `account-1` to `account-8`                  | An account's colour, which the server hands out and stores with the account (`Color` in `../backend/internal/mail/connectedaccount`)                     |
+| Token                                                           | Use                                                                                                                                  |
+| --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `background`                                                    | Page and panes (mild, never pure white or black)                                                                                     |
+| `foreground`                                                    | Body text                                                                                                                            |
+| `sidebar`, `muted`, `secondary`                                 | The sidebar, and any surface a step off the page                                                                                     |
+| `card`, `popover`                                               | Raised surfaces, menus                                                                                                               |
+| `sheet`                                                         | The message body's sheet, white in both themes                                                                                       |
+| `muted-foreground`                                              | Secondary text, meta, snippets                                                                                                       |
+| `read-foreground`                                               | A read row's sender and subject, a step quieter than an unread row's `foreground`                                                    |
+| `border`                                                        | Hairlines; decoration only                                                                                                           |
+| `input`                                                         | Field outlines                                                                                                                       |
+| `accent`                                                        | Hover surface (shadcn's name; not a brand colour)                                                                                    |
+| `primary`, `primary-foreground`                                 | Primary buttons, links                                                                                                               |
+| `primary-hover`                                                 | A hovered primary button                                                                                                             |
+| `logo-ink`                                                      | The logo's letters, the logo only                                                                                                    |
+| `selection`                                                     | The open row, the current nav item, the chosen theme, and the flash on a message a link opened                                       |
+| `destructive`, `success`, `warning`, `info`                     | A status's text and icons, alone or on its own tint                                                                                  |
+| `destructive-tint`, `success-tint`, `warning-tint`, `info-tint` | Behind a status's text and icons                                                                                                     |
+| `destructive-tint-hover`                                        | A destructive button under the pointer, and a destructive menu item in focus                                                         |
+| `highlight`                                                     | Search matches; text on it uses `foreground`                                                                                         |
+| `ring`                                                          | The focus ring                                                                                                                       |
+| `qr`                                                            | The QR code's frame                                                                                                                  |
+| `account-1` to `account-8`                                      | An account's colour, which the server hands out and stores with the account (`Color` in `../backend/internal/mail/connectedaccount`) |
 
 Account colours 1 to 4 stay distinct under protanopia, deuteranopia, and tritanopia; 5 to 8 are distinct for typical vision only.
 No account colour is blue, red, or pure green, so an account never reads as a link or a status.
