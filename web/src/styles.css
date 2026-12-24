@@ -29,7 +29,6 @@
   --color-popover: var(--popover);
   --color-popover-foreground: var(--popover-foreground);
   --color-sheet: var(--sheet);
-  --color-sheet-foreground: var(--sheet-foreground);
   --color-primary: var(--primary);
   --color-primary-foreground: var(--primary-foreground);
   --color-primary-hover: var(--primary-hover);
@@ -115,7 +114,6 @@
   --card: #ffffff;
   --popover: #ffffff;
   --sheet: #ffffff;
-  --sheet-foreground: #0a0a0a;
   /* The QR code's frame: scanners need dark squares on a light ground, so
    * the dark theme keeps it. */
   --qr: #ffffff;

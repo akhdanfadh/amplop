@@ -2,7 +2,12 @@ import { describe, expect, it } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser/context";
 import { render } from "vitest-browser-react";
 import { Button } from "./button";
-import { DropdownMenu, DropdownMenuItem, DropdownMenuTrigger } from "./dropdown-menu";
+import {
+  DropdownMenu,
+  DropdownMenuItem,
+  DropdownMenuShortcut,
+  DropdownMenuTrigger,
+} from "./dropdown-menu";
 
 describe("DropdownMenu", () => {
   it.each(["none", "single", "multiple"] as const)(
@@ -41,6 +46,15 @@ describe("DropdownMenu", () => {
 
     const menu = page.getByRole("menu").element();
     expect(getComputedStyle(menu).overscrollBehaviorY).toBe("contain");
+  });
+
+  // DESIGN.md "Type": no letter-spaced labels.
+  it("shows an item's shortcut in normal letter spacing", async () => {
+    // When
+    await render(<DropdownMenuShortcut>Shift+3</DropdownMenuShortcut>);
+
+    // Then
+    expect(getComputedStyle(page.getByText("Shift+3").element()).letterSpacing).toBe("normal");
   });
 
   // DESIGN.md "Colour": destructive-tint-hover is both a destructive button
