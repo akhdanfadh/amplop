@@ -248,7 +248,6 @@ export function ConversationList({
     picking,
     rows,
     hrefOf: conversationHref,
-    replaces: () => openStore.get() !== undefined,
   });
   const readAhead = useRestIntent((id) => {
     void router.preloadRoute(conversationHref(id));

@@ -188,6 +188,29 @@ describe("picking", () => {
     await settled(router);
   });
 
+  it("goes back to the list from the last of two rows opened at once while rows are picked", async () => {
+    // Given
+    const rows = [conversation(5), conversation(4), conversation(3)];
+    const router = await open(rows);
+    await pickBox("Subject 5");
+    await expect.poll(() => router.history.location.state.picking).toBeDefined();
+    const before = router.history.length;
+
+    // When: in one task, so the first has moved the address and nothing has drawn.
+    for (const subject of ["Subject 4", "Subject 3"])
+      row(subject)
+        .element()
+        .dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+
+    // Then
+    await expect.element(row("Subject 3")).toHaveAttribute("aria-current", "page");
+    expect(router.history.length).toBe(before + 1);
+    expect(router.state.location.state.fromList).toBe(true);
+    router.history.back();
+    await expect.poll(() => router.state.location.pathname).toBe("/mail/inbox");
+    await settled(router);
+  });
+
   it("picks with Space, and Escape stops picking", async () => {
     await open([conversation(5), conversation(4)]);
 

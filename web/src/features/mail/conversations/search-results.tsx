@@ -219,7 +219,6 @@ export function SearchResults({
       const row = rows.find((r) => r.id === id);
       return row && href(row);
     },
-    replaces: () => openStore.get() !== undefined,
   });
   const complete = !search.hasNextPage;
   useEffect(() => onRows(rows, complete), [onRows, rows, complete]);

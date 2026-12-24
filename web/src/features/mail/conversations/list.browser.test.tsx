@@ -271,6 +271,26 @@ describe("ConversationList", () => {
     await expect.poll(() => router.state.location.pathname).toBe("/mail/inbox");
   });
 
+  it("goes back to the list from the last of two conversations opened at once", async () => {
+    // Given
+    const { router } = await open(mailApi([conversation(1), conversation(2)], one));
+    const first = page.getByRole("row", { name: /Subject 1,/ });
+    const second = page.getByRole("row", { name: /Subject 2,/ });
+    await expect.element(first).toBeVisible();
+    const before = router.history.length;
+
+    // When: in one task, so the first has moved the address and nothing has drawn.
+    for (const element of [first.element(), second.element()])
+      if (element instanceof HTMLElement) element.click();
+
+    // Then
+    await expect.element(second).toHaveAttribute("aria-current", "page");
+    expect(router.history.length).toBe(before + 1);
+    expect(router.state.location.state.fromList).toBe(true);
+    router.history.back();
+    await expect.poll(() => router.state.location.pathname).toBe("/mail/inbox");
+  });
+
   it("marks the conversation the reading pane shows", async () => {
     await open(
       mailApi([conversation(1), conversation(2)], one),

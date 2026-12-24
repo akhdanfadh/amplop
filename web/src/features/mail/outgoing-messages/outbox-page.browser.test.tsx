@@ -517,6 +517,27 @@ describe("OutboxPage", () => {
     expect(router.state.location.pathname).toBe("/mail/outbox");
   });
 
+  it("goes back to the list from the last of two messages opened at once", async () => {
+    // Given
+    serve();
+    const router = await show();
+    const first = page.getByRole("row", { name: /Lunch/ });
+    const second = page.getByRole("row", { name: /Q4 deck/ });
+    await expect.element(first).toBeVisible();
+    const before = router.history.length;
+
+    // When: in one task, so the first has moved the address and nothing has drawn.
+    for (const element of [first.element(), second.element()])
+      if (element instanceof HTMLElement) element.click();
+
+    // Then
+    await expect.element(second).toHaveAttribute("aria-current", "page");
+    expect(router.history.length).toBe(before + 1);
+    expect(router.state.location.state.fromList).toBe(true);
+    router.history.back();
+    await expect.poll(() => router.state.location.pathname).toBe("/mail/outbox");
+  });
+
   it("dismisses a message: Done holds it as Dismissed, its ways on stay, focus goes to its status", async () => {
     const dismissible: OutgoingMessage = { ...refused, allowedActions: ["send-again", "dismiss"] };
     serve({ messages: [sent, dismissible], dismiss: { id: dismissible.id } });

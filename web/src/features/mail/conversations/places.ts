@@ -73,6 +73,24 @@ export function mailPage(
 }
 
 /**
+ * isReading reports whether the address is an open conversation's or an
+ * open Outbox message's, so a row opened now takes its history entry.
+ *
+ * DESIGN: the address, not OpenStore: it moves as a row is pressed, while
+ * OpenStore follows once the page has loaded and drawn, and a row pressed
+ * in between would add an entry.
+ */
+export function isReading(router: RegisteredRouter): boolean {
+  return router
+    .matchRoutes(router.state.location.pathname)
+    .some(
+      ({ routeId }) =>
+        routeId === "/_app/_mail/mail/$place/$conversationId" ||
+        routeId === "/_app/_mail/mail/outbox/$id",
+    );
+}
+
+/**
  * useRememberMailPage keeps the page the mail frame shows for Back to
  * mail, as mailPage reads it.
  */

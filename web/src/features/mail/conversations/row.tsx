@@ -9,6 +9,7 @@ import {
   type ReactElement,
   type ReactNode,
 } from "react";
+import { useRouter } from "@tanstack/react-router";
 import { cn } from "@/lib/cn";
 import { shownOnHover } from "@/lib/quick-repeat";
 import { CheckboxContext, ToggleButton, useSlottedContext } from "react-aria-components";
@@ -19,7 +20,7 @@ import { Button } from "@/components/ui/button";
 import { GridListItem } from "@/components/ui/grid-list";
 import { Tooltip, TooltipTrigger } from "@/components/ui/tooltip";
 import type { SearchMatchOutput } from "@/api/generated/model/searchMatch.zod";
-import type { AppHref, Place } from "./places";
+import { isReading, type AppHref, type Place } from "./places";
 import type { Conversation } from "./mail-data";
 import { fullDate, listDate } from "./dates";
 import { Marked } from "./marks";
@@ -125,9 +126,9 @@ export function ConversationRow({
   // history: choosing in the reading pane is not a new page, so Back, the
   // phone's or the browser's, returns to the list rather than through each
   // conversation. Read as the row opens: React Aria draws a row once and
-  // keeps it, so a value set then would be stale (the reason for
-  // openStore).
-  const replaces = () => openStore.get() !== undefined;
+  // keeps it, so a value set then would be stale.
+  const router = useRouter();
+  const replaces = () => isReading(router);
   const names = senders(match ? match.from : conversation.participants, account?.email);
   const who = names.join(", ") || unknownSender;
   const dateText = match ? match.date : conversation.date;
