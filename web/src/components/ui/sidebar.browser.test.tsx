@@ -6,7 +6,10 @@ import { InboxIcon, PlusIcon } from "lucide-react";
 import { useLayout } from "@/hooks/use-layout";
 import { shortcutModifier } from "@/lib/shortcut";
 import { fakeClock } from "@/test/clock";
+import { shortcutHeld } from "@/test/shortcut";
+import { AlertDialog, AlertDialogCancel, AlertDialogTitle } from "./alert-dialog";
 import { Button } from "./button";
+import { DropdownMenu, DropdownMenuItem, DropdownMenuTrigger } from "./dropdown-menu";
 import { Popover, PopoverTrigger } from "./popover";
 import {
   Sidebar,
@@ -29,6 +32,7 @@ import {
   SidebarTrigger,
   useSidebar,
 } from "./sidebar";
+import { showError, Toaster } from "./toast";
 import { restMs } from "./tooltip";
 import { waitFor } from "@/test/wait";
 
@@ -249,51 +253,32 @@ describe("Sidebar", () => {
     // SidebarProvider: the sidebar is 240 px, its rail 56 px.
     await expect.poll(navWidth).toBe(240);
 
-    await userEvent.keyboard("{Control>}b{/Control}");
+    await userEvent.keyboard("{ControlOrMeta>}b{/ControlOrMeta}");
     expect(state()).toBe("collapsed");
     await expect.poll(navWidth).toBe(56);
     await expect.element(expandButton()).toBeInTheDocument();
 
     // Caps Lock gives "B"; the key, not the letter, counts.
-    await userEvent.keyboard("{Control>}{Shift>}{/Shift}B{/Control}");
+    await userEvent.keyboard("{ControlOrMeta>}{Shift>}{/Shift}B{/ControlOrMeta}");
     expect(state()).toBe("expanded");
-  });
-
-  it("takes Cmd+B too, but not Ctrl+Alt+B or a held key", async () => {
-    await render(<Frame />);
-    await userEvent.keyboard("{Meta>}b{/Meta}");
-    expect(state()).toBe("collapsed");
-
-    await userEvent.keyboard("{Control>}{Alt>}b{/Alt}{/Control}");
-    expect(state()).toBe("collapsed");
-    press({ key: "b", code: "KeyB", ctrlKey: true, repeat: true });
-    await frame();
-    expect(state()).toBe("collapsed");
-    press({ key: "b", code: "KeyB", ctrlKey: true, metaKey: true });
-    await frame();
-    expect(state()).toBe("collapsed");
-    await userEvent.click(page.getByText("The list"));
-    await userEvent.keyboard("b");
-    await frame();
-    expect(state()).toBe("collapsed");
   });
 
   it("follows the key in a non-Latin layout, the letter in a Latin one", async () => {
     await render(<Frame />);
     // Cyrillic: the B key types "и".
-    press({ key: "и", code: "KeyB", ctrlKey: true });
+    press({ key: "и", code: "KeyB", ...shortcutHeld });
     await frame();
     expect(state()).toBe("collapsed");
-    press({ key: "и", code: "KeyB", ctrlKey: true });
+    press({ key: "и", code: "KeyB", ...shortcutHeld });
     await frame();
     expect(state()).toBe("expanded");
 
     // Dvorak: the B key types "x", where Ctrl+X is cut, and "b" is on the
     // N key.
-    press({ key: "x", code: "KeyB", ctrlKey: true });
+    press({ key: "x", code: "KeyB", ...shortcutHeld });
     await frame();
     expect(state()).toBe("expanded");
-    press({ key: "b", code: "KeyN", ctrlKey: true });
+    press({ key: "b", code: "KeyN", ...shortcutHeld });
     await frame();
     expect(state()).toBe("collapsed");
   });
@@ -302,7 +287,7 @@ describe("Sidebar", () => {
     await render(<Frame />);
     const wordmark = page.getByRole("link", { name: "amplop" });
     wordmark.element().focus();
-    await userEvent.keyboard("{Control>}b{/Control}");
+    await userEvent.keyboard("{ControlOrMeta>}b{/ControlOrMeta}");
     expect(state()).toBe("collapsed");
     await expect.element(expandButton()).toHaveFocus();
   });
@@ -320,14 +305,31 @@ describe("Sidebar", () => {
     }
   });
 
-  it("leaves Ctrl+B to a text field and to Ctrl+Shift+B", async () => {
+  it("toggles with Ctrl+B while the member types, whose text and focus stay", async () => {
+    // Given
     await render(<Frame />);
-    await userEvent.click(page.getByRole("textbox", { name: "Search mail" }));
-    await userEvent.keyboard("{Control>}b{/Control}");
-    expect(state()).toBe("expanded");
+    const field = page.getByRole("textbox", { name: "Search mail" });
+    await userEvent.type(field, "lunch");
 
+    // When
+    await userEvent.keyboard("{ControlOrMeta>}b{/ControlOrMeta}");
+
+    // Then
+    await expect.poll(state).toBe("collapsed");
+    await expect.element(field).toHaveValue("lunch");
+    await expect.element(field).toHaveFocus();
+  });
+
+  it("leaves Ctrl+Shift+B alone", async () => {
+    // Given
+    await render(<Frame />);
     await userEvent.click(page.getByText("The list"));
-    await userEvent.keyboard("{Control>}{Shift>}b{/Shift}{/Control}");
+
+    // When
+    await userEvent.keyboard("{ControlOrMeta>}{Shift>}b{/Shift}{/ControlOrMeta}");
+
+    // Then
+    await frame();
     expect(state()).toBe("expanded");
   });
 
@@ -367,13 +369,13 @@ describe("Sidebar", () => {
     await page.viewport(1100, 800);
     await render(<Frame />);
     await userEvent.click(page.getByText("The list"));
-    await userEvent.keyboard("{Control>}b{/Control}");
+    await userEvent.keyboard("{ControlOrMeta>}b{/ControlOrMeta}");
     await opened();
     await expect.poll(() => sheet().element().contains(document.activeElement)).toBe(true);
-    await userEvent.keyboard("{Control>}b{/Control}");
+    await userEvent.keyboard("{ControlOrMeta>}b{/ControlOrMeta}");
     await expect.element(sheet()).not.toBeInTheDocument();
 
-    await userEvent.keyboard("{Control>}b{/Control}");
+    await userEvent.keyboard("{ControlOrMeta>}b{/ControlOrMeta}");
     await opened();
     await userEvent.keyboard("{Escape}");
     await expect.element(sheet()).not.toBeInTheDocument();
@@ -391,13 +393,133 @@ describe("Sidebar", () => {
     await expect.element(sheet()).toBeVisible();
   });
 
-  it("leaves Ctrl+B alone in an open popover", async () => {
+  it("keeps the drawer, and a popover open from it, on Ctrl+B", async () => {
+    // Given
+    await page.viewport(1100, 800);
+    await render(<Frame />);
+    await userEvent.click(expandButton());
+    await opened();
+    await userEvent.click(sheet().getByRole("button", { name: "Member menu" }));
+    const popover = page.getByRole("dialog", { name: "Member menu" });
+    await expect.element(popover).toBeVisible();
+
+    // When
+    await userEvent.keyboard("{ControlOrMeta>}b{/ControlOrMeta}");
+
+    // Then
+    await frame();
+    await expect.element(popover).toBeVisible();
+    // The popover hides the drawer from the accessibility tree, and one that
+    // closes stays in the page until its animation ends.
+    expect(document.querySelector("[data-sidebar=drawer]")).not.toBeNull();
+    expect(document.querySelector("[data-exiting]")).toBeNull();
+  });
+
+  it("does nothing with Ctrl+B in an open popover, nor lets the browser", async () => {
+    // Given
     await render(<Frame />);
     await userEvent.click(page.getByRole("button", { name: "Member menu" }));
     await expect.element(page.getByRole("dialog", { name: "Member menu" })).toBeVisible();
-    await userEvent.keyboard("{Control>}b{/Control}");
+    const left: boolean[] = [];
+    const hear = (event: KeyboardEvent) => {
+      if (event.code === "KeyB") left.push(!event.defaultPrevented);
+    };
+    window.addEventListener("keydown", hear);
+
+    // When
+    await userEvent.keyboard("{ControlOrMeta>}b{/ControlOrMeta}");
+
+    // Then
+    window.removeEventListener("keydown", hear);
     await frame();
     expect(state()).toBe("expanded");
+    expect(left).toEqual([false]);
+  });
+
+  it.each([
+    {
+      overlay: "confirmation",
+      role: "alertdialog",
+      shown: (
+        <AlertDialog isOpen>
+          <AlertDialogTitle>Disconnect Studio?</AlertDialogTitle>
+          <AlertDialogCancel>Cancel</AlertDialogCancel>
+        </AlertDialog>
+      ),
+    },
+    {
+      overlay: "menu",
+      role: "menu",
+      shown: (
+        <DropdownMenuTrigger isOpen>
+          <Button>More</Button>
+          <DropdownMenu>
+            <DropdownMenuItem>Report spam</DropdownMenuItem>
+          </DropdownMenu>
+        </DropdownMenuTrigger>
+      ),
+    },
+  ] as const)("does nothing with Ctrl+B while a $overlay is open", async ({ role, shown }) => {
+    // Given
+    await render(
+      <>
+        <Frame />
+        {shown}
+      </>,
+    );
+    await expect.element(page.getByRole(role)).toBeVisible();
+
+    // When
+    await userEvent.keyboard("{ControlOrMeta>}b{/ControlOrMeta}");
+
+    // Then
+    await frame();
+    expect(state()).toBe("expanded");
+  });
+
+  it("toggles with Ctrl+B from an error toast, which is no open dialog", async () => {
+    // Given
+    await render(
+      <>
+        <Frame />
+        <Toaster />
+      </>,
+    );
+    showError("Couldn't archive the conversation");
+    const close = page.getByRole("alertdialog").getByRole("button", { name: "Close" });
+    await expect.element(close).toBeVisible();
+    close.element().focus();
+
+    // When
+    await userEvent.keyboard("{ControlOrMeta>}b{/ControlOrMeta}");
+
+    // Then
+    await expect.poll(state).toBe("collapsed");
+  });
+
+  it("does nothing with Ctrl+B from an error toast over an open popover", async () => {
+    // Given
+    await render(
+      <>
+        <Frame />
+        <Toaster />
+      </>,
+    );
+    showError("Couldn't archive the conversation");
+    await userEvent.click(page.getByRole("button", { name: "Member menu" }));
+    const popover = page.getByRole("dialog", { name: "Member menu" });
+    await expect.element(popover).toBeVisible();
+    await userEvent.click(page.getByText("Couldn't archive the conversation"));
+    const toast = page.getByRole("alertdialog").element();
+    await expect.poll(() => toast.contains(document.activeElement)).toBe(true);
+
+    // When
+    await userEvent.keyboard("{ControlOrMeta>}b{/ControlOrMeta}");
+
+    // Then
+    await frame();
+    expect(state()).toBe("expanded");
+    await expect.element(popover).toBeVisible();
   });
 
   it("closes the rail's drawer when the window leaves the rail layout and returns", async () => {
@@ -570,7 +692,7 @@ describe("Sidebar", () => {
   it("names each icon in a tooltip on the rail", async () => {
     const clock = fakeClock();
     await render(<Frame />);
-    await userEvent.keyboard("{Control>}b{/Control}");
+    await userEvent.keyboard("{ControlOrMeta>}b{/ControlOrMeta}");
     await userEvent.hover(page.getByRole("button", { name: "Members" }));
     await clock.advance(restMs);
     await expect.element(page.getByRole("tooltip")).toHaveTextContent("Members");
@@ -590,7 +712,7 @@ describe("Sidebar", () => {
       expect(field.getBoundingClientRect().height).toBe(32);
     });
 
-    await userEvent.keyboard("{Control>}b{/Control}");
+    await userEvent.keyboard("{ControlOrMeta>}b{/ControlOrMeta}");
     expect(action.checkVisibility()).toBe(false);
   });
 
@@ -599,7 +721,7 @@ describe("Sidebar", () => {
     const members = page.getByRole("button", { name: "Members" }).element();
     const before = members.getBoundingClientRect().top;
 
-    await userEvent.keyboard("{Control>}b{/Control}");
+    await userEvent.keyboard("{ControlOrMeta>}b{/ControlOrMeta}");
     await expect.poll(() => members.getBoundingClientRect().top).toBe(before);
     await expect.element(members).toBeVisible();
     const label = page.getByText("This amplop");

@@ -9,13 +9,14 @@ import {
 import { PanelLeftIcon } from "lucide-react";
 
 import { useLayout } from "@/hooks/use-layout";
+import { usePageShortcut } from "@/hooks/use-page-shortcut";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
 import { Sheet, SheetTitle } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tooltip, TooltipTrigger } from "@/components/ui/tooltip";
-import { isShortcut, shortcutName } from "@/lib/shortcut";
+import { shortcutName } from "@/lib/shortcut";
 
 /**
  * The drawer's width. The open sidebar (240 px) and the rail (56 px; 68 px
@@ -25,11 +26,11 @@ const drawerStyle: React.CSSProperties & Record<"--sheet-width", string> = {
   "--sheet-width": "18rem",
 };
 
-// The shortcut that opens and closes the sidebar: B with Ctrl, or with Cmd
-// on a Mac, as in shadcn's sidebar and Gmail's (isShortcut).
-
-const shortcutLetter = "b";
-const shortcutCode = "KeyB";
+/**
+ * The letter that opens and closes the sidebar with Ctrl, or with Cmd on a
+ * Mac, as in shadcn's sidebar and Gmail's (usePageShortcut).
+ */
+const shortcutLetter = "B";
 
 const triggerSelector = "[data-slot=sidebar-trigger]";
 const drawerSelector = "[data-sidebar=drawer]";
@@ -231,18 +232,18 @@ function SidebarProvider({
 
   const dismiss = React.useCallback(() => setDrawerOpen(false), []);
 
-  React.useEffect(() => {
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (!isShortcut(event, shortcutLetter, shortcutCode, drawerSelector)) return;
-      event.preventDefault();
+  usePageShortcut(
+    shortcutLetter,
+    () => {
+      if (otherOverlayOpen()) return;
       if (hasDrawer) setDrawerOpen((value) => !value);
       else if (fullOpen) collapse();
       else onOpenChange(true);
-    };
-
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [hasDrawer, fullOpen, collapse, onOpenChange]);
+    },
+    // A plain text field has no use for the key, and Firefox would open its
+    // bookmarks. An editor that makes text bold with it takes it first.
+    { whileTyping: true },
+  );
 
   const state = open ? "expanded" : "collapsed";
   const rail = !isDrawer && !open;
@@ -282,6 +283,24 @@ function SidebarProvider({
       </div>
     </SidebarContext.Provider>
   );
+}
+
+/**
+ * otherOverlayOpen reports whether a menu, popover, or dialog other than the
+ * drawer is open. The sidebar's shortcut does nothing then: the drawer would
+ * open over a menu, or close a dialog opened from it with what the member
+ * typed.
+ */
+function otherOverlayOpen(): boolean {
+  // Not only where focus is: a toast stays in reach over an open dialog.
+  // NOTE: a menu counts because its popover has the role dialog. An error
+  // toast has a confirmation's role, alertdialog, but is marked as not
+  // modal: the page beside it stays in use (React Aria's Popover and
+  // useToast, from their source).
+  const overlays = document.querySelectorAll(
+    "[role=dialog], [role=alertdialog]:not([aria-modal=false])",
+  );
+  return Array.from(overlays).some((overlay) => overlay.closest(drawerSelector) === null);
 }
 
 /**

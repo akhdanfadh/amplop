@@ -8,6 +8,7 @@ import { shortcutModifier } from "@/lib/shortcut";
 import { appRouter } from "@/test/app-router";
 import { fakeClock } from "@/test/clock";
 import { conversation, listedAccount, mailApi, message, type MailApi } from "@/test/mail-api";
+import { shortcutHeld } from "@/test/shortcut";
 
 let api: MailApi;
 
@@ -149,10 +150,9 @@ function press(target: Element, init: KeyboardEventInit): boolean {
 }
 
 /**
- * The key press that runs Undo, Ctrl+Z, which isShortcut takes on any
- * platform, as it takes Cmd+Z.
+ * The key press that runs Undo: Cmd+Z on a Mac, Ctrl+Z elsewhere.
  */
-const ctrlZ = { key: "z", code: "KeyZ", ctrlKey: true };
+const undoPress = { key: "z", code: "KeyZ", ...shortcutHeld };
 
 describe("the reading pane's actions", () => {
   it("archives from the Inbox: back to the list, the next row focused, Undo in the bar puts it back", async () => {
@@ -649,14 +649,50 @@ describe("the Undo bar's keys", () => {
     await userEvent.click(toolbar().getByRole("button", { name: "Archive" }));
     await expect.element(bar()).toBeVisible();
 
-    await userEvent.keyboard("{Control>}z{/Control}");
+    await userEvent.keyboard("{ControlOrMeta>}z{/ControlOrMeta}");
 
     await expect.poll(() => api.actions.at(-1)?.action).toBe("changes");
     await expect.element(bar()).not.toBeInTheDocument();
     await expect.element(list().getByRole("row", { name: /Subject 1, .*In Inbox/ })).toBeVisible();
   });
 
-  it("leaves Ctrl+Z to the reply editor, Ctrl+Shift+Z, and an open menu, dialog, or sheet", async () => {
+  it("undoes with Ctrl+Z in an open menu, which stays open", async () => {
+    // Given
+    const rows = [conversation(2), conversation(1)];
+    await open(rows, 0, "all");
+    await userEvent.click(toolbar().getByRole("button", { name: "Archive" }));
+    await expect.element(bar()).toBeVisible();
+    await userEvent.click(toolbar().getByRole("button", { name: "More actions" }));
+    await expect.element(page.getByRole("menu")).toBeVisible();
+
+    // When
+    await userEvent.keyboard("{ControlOrMeta>}z{/ControlOrMeta}");
+
+    // Then
+    await expect.poll(() => api.actions.at(-1)?.action).toBe("changes");
+    await expect.element(page.getByRole("menu")).toBeVisible();
+  });
+
+  it("leaves Ctrl+Z to the field that filters labels", async () => {
+    // Given
+    const rows = [conversation(2), conversation(1)];
+    await open(rows, 0, "all");
+    await userEvent.click(toolbar().getByRole("button", { name: "Archive" }));
+    await expect.element(bar()).toBeVisible();
+    await userEvent.click(toolbar().getByRole("button", { name: "More actions" }));
+    await userEvent.click(page.getByRole("menuitem", { name: /^Labels/ }));
+    const filter = page.getByRole("searchbox", { name: "Filter labels" });
+    await userEvent.type(filter, "Cli");
+
+    // When
+    await userEvent.keyboard("{ControlOrMeta>}z{/ControlOrMeta}");
+
+    // Then
+    await expect.element(filter).not.toHaveValue("Cli");
+    expect(api.actions.map((a) => a.action)).toEqual(["archive"]);
+  });
+
+  it("leaves Ctrl+Z to the reply editor, and Ctrl+Shift+Z", async () => {
     const rows = [conversation(2), conversation(1)];
     api = mailApi(rows, [listedAccount(1, "ana@example.com")]);
     await open(rows, 0, "all");
@@ -664,32 +700,12 @@ describe("the Undo bar's keys", () => {
     await userEvent.click(toolbar().getByRole("button", { name: "Archive" }));
     await expect.element(bar()).toBeVisible();
 
-    expect(press(toolbar().element(), { ...ctrlZ, shiftKey: true })).toBe(false);
-
-    await userEvent.click(toolbar().getByRole("button", { name: "More actions" }));
-    const menu = page.getByRole("menu");
-    await expect.element(menu).toBeVisible();
-    expect(press(menu.element(), ctrlZ)).toBe(false);
-    await userEvent.keyboard("{Escape}");
-
-    const dialog = document.createElement("div");
-    dialog.setAttribute("role", "dialog");
-    const inside = document.createElement("button");
-    dialog.append(inside);
-    document.body.append(dialog);
-    try {
-      expect(press(inside, ctrlZ)).toBe(false);
-      // A side sheet, e.g. the sidebar's drawer, is a dialog too.
-      dialog.dataset.slot = "sheet";
-      expect(press(inside, ctrlZ)).toBe(false);
-    } finally {
-      dialog.remove();
-    }
+    expect(press(toolbar().element(), { ...undoPress, shiftKey: true })).toBe(false);
 
     await userEvent.click(page.getByRole("button", { name: "Reply", exact: true }).last());
     const editor = page.getByRole("textbox", { name: "Message" });
     await expect.element(editor).toHaveFocus();
-    expect(press(editor.element(), ctrlZ)).toBe(false);
+    expect(press(editor.element(), undoPress)).toBe(false);
 
     expect(api.actions.map((a) => a.action)).toEqual(["archive"]);
     await expect.element(bar()).toBeVisible();
@@ -698,7 +714,7 @@ describe("the Undo bar's keys", () => {
   it("leaves Ctrl+Z to the browser with no Undo showing", async () => {
     await open([conversation(1)], 0);
 
-    expect(press(toolbar().element(), ctrlZ)).toBe(false);
+    expect(press(toolbar().element(), undoPress)).toBe(false);
     expect(api.actions).toEqual([]);
   });
 

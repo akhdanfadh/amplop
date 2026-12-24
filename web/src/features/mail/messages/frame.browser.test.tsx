@@ -95,6 +95,54 @@ describe("watch", () => {
     expect(click.defaultPrevented).toBe(false);
   });
 
+  it("hands a key pressed in the body to the page, and keeps one the page takes from the browser", async () => {
+    // Given
+    const root = await shown(show("fluid"));
+    const heard: KeyboardEvent[] = [];
+    const take = (event: KeyboardEvent) => {
+      heard.push(event);
+      if (event.key === "z") event.preventDefault();
+    };
+    document.addEventListener("keydown", take);
+    const held = { ctrlKey: true, metaKey: true, altKey: true, shiftKey: true, repeat: true };
+    const keys = [
+      { key: "z", code: "KeyZ", ...held },
+      { key: "x", code: "KeyX", repeat: false },
+    ];
+
+    // When
+    const left = keys.map((key) =>
+      root.dispatchEvent(
+        new KeyboardEvent("keydown", { bubbles: true, cancelable: true, detail: 1, ...key }),
+      ),
+    );
+
+    // Then
+    document.removeEventListener("keydown", take);
+    expect(heard).toMatchObject(keys);
+    // A copy of the whole event, not of its named fields, would keep detail.
+    expect(heard.map((key) => key.detail)).toEqual([0, 0]);
+    expect(left).toEqual([false, true]);
+  });
+
+  it("hands over no key once it stops watching", async () => {
+    // Given
+    const view = show("fluid");
+    const root = await shown(view);
+    const heard = vi.fn<() => void>();
+    view.frame.addEventListener("keydown", heard);
+    const press = () => root.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true }));
+    press();
+    expect(heard).toHaveBeenCalledOnce();
+
+    // When
+    mounted.find(({ frame }) => frame === view.frame)?.stop();
+
+    // Then
+    press();
+    expect(heard).toHaveBeenCalledOnce();
+  });
+
   it("keeps mail that fits at its full size", async () => {
     const root = await shown(show("fluid"));
 

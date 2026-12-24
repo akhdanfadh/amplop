@@ -14,15 +14,16 @@ import { XIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipTrigger } from "@/components/ui/tooltip";
 import { onAccountDataClear } from "@/api/account-data";
+import { usePageShortcut } from "@/hooks/use-page-shortcut";
 import { cn } from "@/lib/cn";
-import { isShortcut, shortcutName } from "@/lib/shortcut";
+import { shortcutName } from "@/lib/shortcut";
 import { closeName, findItIn, undoBarName, undone, undoName, undoTooltip } from "./text";
 
-// The shortcut that runs the showing Undo: Z with Ctrl, or with Cmd on a
-// Mac, as everywhere else (isShortcut).
-
-const undoLetter = "z";
-const undoCode = "KeyZ";
+/**
+ * The letter that runs the showing Undo with Ctrl, or with Cmd on a Mac, as
+ * everywhere else (usePageShortcut).
+ */
+const undoLetter = "Z";
 
 /**
  * PendingUndo is the last action's Undo: what it did, e.g. "Archived"; the
@@ -149,7 +150,7 @@ function runUndo(undo: PendingUndo): void {
  * hidden; the next action's Undo takes its place. It is part of the layout,
  * so it covers nothing, and it follows the panes in the page, so Tab
  * reaches it from the list; F6 reaches it as a landmark, and Ctrl or Cmd+Z
- * runs its Undo from anywhere but a text field or an open menu or dialog.
+ * runs its Undo (usePageShortcut).
  * As it closes, by Undo, Close, its countdown, or its action's refusal,
  * focus inside it goes back to where it came from, else to fallbackFocus,
  * e.g. the list's heading. Screen readers hear it as it appears, and where
@@ -180,18 +181,9 @@ export function UndoBar({
     back?.focus();
   }, [pending, fallbackFocus]);
 
-  useEffect(() => {
-    if (!pending) return undefined;
-    const onKeyDown = (event: KeyboardEvent) => {
-      // A key that composes text, e.g. in a Japanese input method, is the
-      // input method's.
-      if (event.isComposing || !isShortcut(event, undoLetter, undoCode)) return;
-      event.preventDefault();
-      runUndo(pending);
-    };
-    document.addEventListener("keydown", onKeyDown);
-    return () => document.removeEventListener("keydown", onKeyDown);
-  }, [pending]);
+  usePageShortcut(undoLetter, () => pending && runUndo(pending), {
+    enabled: pending !== undefined,
+  });
 
   const message = pending ? { key: pending.key, text: undoSaid(pending) } : said;
   return (

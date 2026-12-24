@@ -59,8 +59,8 @@ export function HtmlBody({ url, title }: { url: string; title: string }): ReactE
         // The body's own Content-Security-Policy repeats this sandbox.
         // Without allow-scripts nothing in the body runs; allow-same-origin
         // lets its inline images load with the session cookie and lets this
-        // page read its height; links open in a new tab, outside the
-        // sandbox.
+        // page read its height and hear its keys and clicks; links open in a
+        // new tab, outside the sandbox.
         // NOTE: a plain string attribute, since lint reads only that form
         // when it refuses allow-scripts with allow-same-origin, with which
         // a body could remove its own sandbox.

@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser/context";
+import type { ReactElement } from "react";
 import { render } from "vitest-browser-react";
 import { ApiError } from "@/api/transport";
+import { usePageShortcut } from "@/hooks/use-page-shortcut";
 import { bodySandbox, messagePath } from "@/test/message-server";
 import { Attachments, type Attachment } from "./attachments";
 import { HtmlBody } from "./html-body";
@@ -308,7 +310,31 @@ describe("Bodies", () => {
   });
 });
 
+/**
+ * BodyPage shows an HTML body on a page with a shortcut on Z.
+ */
+function BodyPage({ run }: { run: () => void }): ReactElement {
+  usePageShortcut("Z", run);
+  return <HtmlBody url={`${messagePath}fluid`} title="Message body" />;
+}
+
 describe("HtmlBody", () => {
+  it("runs a page shortcut pressed in the body, once while held", async () => {
+    // Given
+    const run = vi.fn<() => void>();
+    await render(<BodyPage run={run} />);
+    const body = page.getByTitle("Message body");
+    await expect.element(body).toBeVisible();
+    await userEvent.click(body);
+    await expect.element(body).toHaveFocus();
+
+    // When
+    await userEvent.keyboard("{ControlOrMeta>}{z>3}{/z}{/ControlOrMeta}");
+
+    // Then
+    expect(run).toHaveBeenCalledOnce();
+  });
+
   it("shows a body that loads on Try again, and gives it focus", async () => {
     await render(
       <HtmlBody url={`${messagePath}flaky?key=${crypto.randomUUID()}`} title="Message body" />,

@@ -24,8 +24,9 @@ const (
 	// Repeats the message view's iframe sandbox, so a body opened on its
 	// own runs no script either. Without allow-scripts, nothing in the
 	// body runs; allow-same-origin keeps its origin, so its inline images
-	// load with the session cookie and the view can measure its height;
-	// links open in a new tab, outside the sandbox.
+	// load with the session cookie and the view can measure its height
+	// and hear its keys and clicks; links open in a new tab, outside the
+	// sandbox.
 	bodySandbox = "sandbox allow-same-origin allow-popups allow-popups-to-escape-sandbox"
 	// Nothing loads but what the policy names, and only amplop may frame
 	// the body. The body's own CSS, in <style> and style attributes,
