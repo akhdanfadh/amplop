@@ -33,9 +33,14 @@ function show(name: string, width = 480) {
 }
 
 /**
+ * A watched frame, with the states it reported.
+ */
+type View = ReturnType<typeof show>;
+
+/**
  * shown waits until frame shows its body, and returns the body's root.
  */
-async function shown(view: ReturnType<typeof show>): Promise<HTMLElement> {
+async function shown(view: View): Promise<HTMLElement> {
   await expect.poll(() => view.states).toEqual(["shown"]);
   const root = view.frame.contentDocument?.documentElement;
   if (!root) throw new Error("the frame shows no document");
@@ -88,6 +93,54 @@ describe("watch", () => {
 
     // Then
     expect(click.defaultPrevented).toBe(false);
+  });
+
+  it("hands a key pressed in the body to the page, and keeps one the page takes from the browser", async () => {
+    // Given
+    const root = await shown(show("fluid"));
+    const heard: KeyboardEvent[] = [];
+    const take = (event: KeyboardEvent) => {
+      heard.push(event);
+      if (event.key === "z") event.preventDefault();
+    };
+    document.addEventListener("keydown", take);
+    const held = { ctrlKey: true, metaKey: true, altKey: true, shiftKey: true, repeat: true };
+    const keys = [
+      { key: "z", code: "KeyZ", ...held },
+      { key: "x", code: "KeyX", repeat: false },
+    ];
+
+    // When
+    const left = keys.map((key) =>
+      root.dispatchEvent(
+        new KeyboardEvent("keydown", { bubbles: true, cancelable: true, detail: 1, ...key }),
+      ),
+    );
+
+    // Then
+    document.removeEventListener("keydown", take);
+    expect(heard).toMatchObject(keys);
+    // A copy of the whole event, not of its named fields, would keep detail.
+    expect(heard.map((key) => key.detail)).toEqual([0, 0]);
+    expect(left).toEqual([false, true]);
+  });
+
+  it("hands over no key once it stops watching", async () => {
+    // Given
+    const view = show("fluid");
+    const root = await shown(view);
+    const heard = vi.fn<() => void>();
+    view.frame.addEventListener("keydown", heard);
+    const press = () => root.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true }));
+    press();
+    expect(heard).toHaveBeenCalledOnce();
+
+    // When
+    mounted.find(({ frame }) => frame === view.frame)?.stop();
+
+    // Then
+    press();
+    expect(heard).toHaveBeenCalledOnce();
   });
 
   it("keeps mail that fits at its full size", async () => {
@@ -183,6 +236,57 @@ describe("watch", () => {
     details?.removeAttribute("open");
 
     await expect.poll(() => view.frame.offsetHeight).toBe(closed);
+  });
+
+  it.each([
+    {
+      change: "the frame's width changes",
+      make: ({ frame }: View) => {
+        frame.style.width = "400px";
+      },
+    },
+    {
+      change: "an image arrives",
+      make: () => {
+        void fetch(`${messagePath}release-late`);
+      },
+    },
+    {
+      change: "a details element opens",
+      make: ({ frame }: View) => {
+        frame.contentDocument?.querySelector("details")?.setAttribute("open", "");
+      },
+    },
+  ])("keeps the page scrolled in long mail when $change", async ({ make }) => {
+    // Given
+    const view = show("long");
+    await shown(view);
+    const before = view.frame.offsetHeight;
+    window.scrollTo(0, 1000);
+
+    // When
+    make(view);
+
+    // Then
+    await expect.poll(() => view.frame.offsetHeight).not.toBe(before);
+    expect(window.scrollY).toBe(1000);
+  });
+
+  it("leaves no gap below long mail that gets shorter", async () => {
+    // Given
+    const view = show("long");
+    await shown(view);
+    const before = view.frame.offsetHeight;
+    const gap = () =>
+      document.body.getBoundingClientRect().bottom - view.frame.getBoundingClientRect().bottom;
+    const gapBefore = gap();
+
+    // When
+    view.frame.style.width = "400px";
+
+    // Then
+    await expect.poll(() => view.frame.offsetHeight).toBeLessThan(before);
+    expect(gap()).toBeCloseTo(gapBefore, 0);
   });
 
   it("loads an inline image with the session cookie", async () => {

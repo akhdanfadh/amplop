@@ -87,6 +87,12 @@ const bodies: Record<string, string> = {
   details:
     '<details><summary>More</summary><div style="height:500px">Hidden</div></details>' +
     "<p>Short</p>",
+  // Mail ten times as tall as it is wide, so a new width changes its height
+  // too, below a banner that arrives late and a part that opens.
+  long:
+    `<img alt="Banner" src="${messagePath}late.svg" style="display:block;width:100%">` +
+    '<details><summary>More</summary><div style="height:500px">Hidden</div></details>' +
+    '<div style="aspect-ratio:1/10">A long letter</div>',
 };
 
 /**

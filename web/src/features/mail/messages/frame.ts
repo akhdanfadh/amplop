@@ -38,8 +38,9 @@ const minScale = 0.6;
  * watch shows the body in frame once its document has been read, without
  * waiting for its images, and from then on keeps the frame as tall as the
  * body and the body scaled to the frame's width, and makes a double click
- * act once in it (dropQuickRepeatsIn). It reports each state to report and
- * returns a function that stops watching.
+ * act once in it (dropQuickRepeatsIn). It hands the page each key pressed in
+ * the body. It reports each state to report and returns a function that
+ * stops watching.
  */
 export function watch(frame: HTMLIFrameElement, report: (state: FrameState) => void): () => void {
   const deadline = Date.now() + timeoutMs;
@@ -52,6 +53,29 @@ export function watch(frame: HTMLIFrameElement, report: (state: FrameState) => v
     if (shown) fit(frame, shown);
   }
 
+  // A key pressed in the body goes to the body's document alone. The page
+  // gets a copy, from the frame, so its shortcuts act there too; one the
+  // page takes is kept from the browser, whose undo reaches from the body
+  // into the page's fields in WebKit, Safari's engine.
+  // NOTE: the copy names each field. Made from the whole event, it would
+  // also carry WebKit's old keyIdentifier, and WebKit acts on such a copy
+  // too: Tab would skip a control.
+  function handOver(event: KeyboardEvent): void {
+    const { key, code, repeat, ctrlKey, metaKey, altKey, shiftKey } = event;
+    const copy = new KeyboardEvent("keydown", {
+      bubbles: true,
+      cancelable: true,
+      key,
+      code,
+      repeat,
+      ctrlKey,
+      metaKey,
+      altKey,
+      shiftKey,
+    });
+    if (!frame.dispatchEvent(copy)) event.preventDefault();
+  }
+
   function stop(): void {
     clearInterval(timer);
     frame.removeEventListener("load", handleLoad);
@@ -59,6 +83,7 @@ export function watch(frame: HTMLIFrameElement, report: (state: FrameState) => v
     stopRepeats?.();
     shown?.removeEventListener("load", refit, true);
     shown?.removeEventListener("error", refit, true);
+    shown?.removeEventListener("keydown", handOver);
   }
 
   function fail(): void {
@@ -100,6 +125,7 @@ export function watch(frame: HTMLIFrameElement, report: (state: FrameState) => v
     // only while capturing.
     doc.addEventListener("load", refit, true);
     doc.addEventListener("error", refit, true);
+    doc.addEventListener("keydown", handOver);
 
     // 5. Fit it now and show it.
     fit(frame, doc);
@@ -143,7 +169,8 @@ function autoHeight(doc: Document): void {
 function fit(frame: HTMLIFrameElement, doc: Document): void {
   const root = doc.documentElement;
   const view = doc.defaultView;
-  if (!view) return;
+  const parent = frame.parentElement;
+  if (!view || !parent) return;
 
   // 1. Scale the body to the frame, measured at full size: scaled down,
   // mail that fills the frame's width reads as fitting at any scale, so it
@@ -160,7 +187,10 @@ function fit(frame: HTMLIFrameElement, doc: Document): void {
   root.style.setProperty("overflow-x", "auto", "important");
 
   // 2. Collapse the frame. A document is never shorter than its frame, so
-  // measuring at the old height could only grow it, never shrink it.
+  // measuring at the old height could only grow it, never shrink it. Its
+  // parent keeps its height meanwhile: else the page can for a moment be too
+  // short to stay scrolled, and jumps up.
+  parent.style.minHeight = `${parent.offsetHeight}px`;
   frame.style.height = "0";
   frame.style.height = `${root.scrollHeight}px`;
 
@@ -169,4 +199,5 @@ function fit(frame: HTMLIFrameElement, doc: Document): void {
   // leaves out.
   const scrollBar = view.innerHeight - root.clientHeight;
   if (scrollBar > 0) frame.style.height = `${root.scrollHeight + scrollBar}px`;
+  parent.style.minHeight = "";
 }

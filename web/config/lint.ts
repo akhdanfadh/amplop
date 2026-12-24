@@ -96,6 +96,16 @@ const libraryImports = {
       allowTypeImports: true,
       message: formMessage,
     },
+    // The hook holds the rules every page-wide shortcut keeps, e.g. that
+    // it acts once however long the keys are held, which the library's
+    // own hooks leave to each call. The hook disables this rule on its
+    // import, and so does src/lib/shortcut.ts, which picks the word for
+    // the key.
+    {
+      name: "@tanstack/react-hotkeys",
+      message:
+        "A page-wide shortcut goes through usePageShortcut (src/hooks/use-page-shortcut.ts).",
+    },
     { name: "react-aria-components", importNames: ["Form"], message: formMessage },
     { name: "react-aria-components/Form", message: formMessage },
     // A collection on browser storage, and TanStack DB's IndexedDB
