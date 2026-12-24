@@ -5,6 +5,7 @@ import { render } from "vitest-browser-react";
 import type { ConversationRow } from "@/api/generated/model";
 import { appRouter } from "@/test/app-router";
 import { fakeClock } from "@/test/clock";
+import { dblClickPlaceOf } from "@/test/double-click";
 import { conversation, listedAccount, mailApi, type MailApi } from "@/test/mail-api";
 import { repeatUntil } from "@/test/wait";
 
@@ -119,6 +120,19 @@ describe("picking", () => {
     await expect.element(count(3)).toBeVisible();
     await expect.element(row("Subject 4")).toHaveAttribute("aria-selected", "true");
     await expect.element(row("Subject 2")).toHaveAttribute("aria-selected", "false");
+  });
+
+  it("picks a further row once on a double click with Ctrl or Cmd", async () => {
+    // Given
+    await open([conversation(1), conversation(2)]);
+    await userEvent.click(box("Subject 1"));
+    await expect.element(row("Subject 1")).toHaveAttribute("aria-selected", "true");
+
+    // When
+    await dblClickPlaceOf(row("Subject 2").element(), ["ControlOrMeta"]);
+
+    // Then
+    await expect.element(row("Subject 2")).toHaveAttribute("aria-selected", "true");
   });
 
   it("opens a row pressed on its text while rows are picked, and keeps the picks", async () => {

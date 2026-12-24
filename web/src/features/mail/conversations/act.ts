@@ -62,19 +62,14 @@ export function useAct(
     if (router.state.location.state.fromList) router.history.back();
     else void navigate({ ...back, replace: true });
   };
-  // The open conversation an action took out of its list, which takes no
-  // more actions: going back takes a moment, and a second press of a
-  // double click would land on the button's opposite, e.g. Move to Inbox.
-  const left = useRef<string | null>(null);
   // Read at the press: a list's rows keep the act they were drawn with.
   const opened = useRef(openId);
   useEffect(() => {
     opened.current = openId;
-    left.current = null;
   }, [openId]);
 
   const act = (row: Conversation, performed: Performed) => {
-    if (!mail || left.current === row.id) return;
+    if (!mail) return;
     const open = row.id === opened.current;
     const leaves = open
       ? leavesList(row, performed, places, account)
@@ -95,7 +90,6 @@ export function useAct(
       now: !open,
     });
     if (!open) return;
-    left.current = row.id;
     goBack();
   };
   return { act, goBack };

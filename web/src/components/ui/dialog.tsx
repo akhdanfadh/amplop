@@ -1,5 +1,6 @@
 import * as React from "react";
 import { cn } from "@/lib/cn";
+import { closesOnOutsidePress } from "@/lib/quick-repeat";
 import {
   Dialog as DialogPrimitive,
   DialogTrigger as DialogTriggerPrimitive,
@@ -47,6 +48,7 @@ function DialogOverlay({
   return (
     <ModalOverlayPrimitive
       data-slot="dialog-overlay"
+      shouldCloseOnInteractOutside={closesOnOutsidePress}
       // A tall dialog scrolls here; past the end the page behind stays still,
       // as React Aria's iOS scroll lock would have it: the
       // Content-Security-Policy blocks the <style> that lock adds.
@@ -72,7 +74,8 @@ function DialogOverlay({
  * padding, easing, and duration are the alert dialog's (AlertDialog),
  * so both read as one kind of surface; it centres in a scrolling overlay
  * rather than by a transform, so a tall one scrolls; no close button by
- * default, as its form has Cancel.
+ * default, as its form has Cancel; and one that isDismissable stays open
+ * after a double click on its button (closesOnOutsidePress).
  */
 function Dialog({
   className,

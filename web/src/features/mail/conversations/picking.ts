@@ -6,13 +6,11 @@ import {
   useRef,
   useState,
   type KeyboardEvent,
-  type MouseEvent,
   type PointerEvent,
 } from "react";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import type { Key, Selection } from "react-aria-components";
 import type { AppHref } from "./places";
-import type { PressGuard } from "./press-guard";
 import type { Picks } from "./row";
 
 /**
@@ -215,7 +213,6 @@ export type PickingGrid = {
   };
   boxProps: {
     onPointerDownCapture: (event: PointerEvent) => void;
-    onClickCapture: (event: MouseEvent) => void;
     onKeyDownCapture: (event: KeyboardEvent) => void;
   };
   picks: Picks;
@@ -227,8 +224,7 @@ export type PickingGrid = {
  * or Cmd, and Enter open the row even while rows are picked, at hrefOf's
  * address, replacing the open conversation's entry while replaces says one
  * is open; a press on the row's box, Space, Shift ranges, and a touch tap
- * while picking pick; Ctrl or Cmd+A picks every row loaded. guard drops the
- * list's presses just after a row's action, before any of this hears them.
+ * while picking pick; Ctrl or Cmd+A picks every row loaded.
  *
  * DESIGN: React Aria picks on any press once a row is picked, so the box
  * notes where each press began, and a press it took as picking opens the
@@ -240,13 +236,11 @@ export function usePickingGrid({
   rows,
   hrefOf,
   replaces,
-  guard,
 }: {
   picking: Picking;
   rows: readonly { id: string }[];
   hrefOf: (id: string) => AppHref | undefined;
   replaces: () => boolean;
-  guard: PressGuard;
 }): PickingGrid {
   const navigate = useNavigate();
   // Where the last press on the list began.
@@ -281,7 +275,6 @@ export function usePickingGrid({
     },
     boxProps: {
       onPointerDownCapture: (event) => {
-        if (guard.onPointerDownCapture(event)) return;
         const target = event.target instanceof Element ? event.target : null;
         const plain = !event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey;
         press.current = {
@@ -291,9 +284,7 @@ export function usePickingGrid({
             target?.closest("[data-conversation]")?.getAttribute("data-conversation") ?? undefined,
         };
       },
-      onClickCapture: guard.onClickCapture,
       onKeyDownCapture: (event) => {
-        if (guard.onKeyDownCapture(event)) return;
         press.current = undefined;
         const plain = !event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey;
         const id =

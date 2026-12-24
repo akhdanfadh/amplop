@@ -266,3 +266,17 @@ A limit of one feature is in that feature's README.
   Reopened by a member who uses a screen reader.
 - On a signed-out page (`SignedOutPage`) and in sign-in's notice a long address may take one more line than its length needs, because it breaks before the "@", a dot, or a hyphen.
   Reopened when a member reports it.
+- Quick presses on one spot act once, e.g. archiving row after row by clicking in place.
+  With a mouse nothing more acts until a pause as long as the browser's double-click time, mostly the system's own.
+  With a finger or a pen the next tap acts half a second after the last one that did, or at once when it lands 22 px or more away, so a double tap that drifts can star a message and unstar it.
+  A press that hit nothing counts too, so a button ignores a quick press right after one just beside it.
+  Reopened when a member reports it.
+- Some controls answer quick presses on one spot in their own way.
+  The calendar's month buttons take every press.
+  With a mouse, a button that opens a menu or a list ignores a press within half a second of the one before, e.g. just after it closed its menu, or just after it came up under the pointer, and so does a row while Ctrl or Cmd is held.
+  A row's hover buttons ignore the second of two quick clicks whose first closed a menu, though they are in view again by then.
+  Reopened when a member reports it.
+- A dialog that asks a question takes no press by mouse, finger, or pen in the first half second it shows, and gives no sign that it ignored one.
+  An ignored press counts as a quick press all the same: with a mouse, clicks that go on after it act only after the pause above; with a finger or a pen, the next tap acts at the latest half a second after it.
+  Escape and Enter work at once, except in WebKit, Safari's engine: there one pressed in the first half second leaves the dialog up, with its buttons still working.
+  Reopened when a member reports it.

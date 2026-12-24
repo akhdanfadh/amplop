@@ -10,7 +10,6 @@ import type {
   ListedSessions,
   TotpStatus,
 } from "@/api/generated/model";
-import { pressInDialog } from "@/test/dialog";
 import { appRouter } from "@/test/app-router";
 import { fakeClock } from "@/test/clock";
 import { listedAccount } from "@/test/mail-api";
@@ -290,7 +289,7 @@ describe("Connected accounts", () => {
     await userEvent.keyboard("{Enter}");
 
     // When
-    await pressInDialog("Cancel");
+    await userEvent.click(page.getByRole("alertdialog").getByRole("button", { name: "Cancel" }));
 
     // Then
     await expect.element(page.getByRole("alertdialog")).not.toBeInTheDocument();
@@ -305,7 +304,7 @@ describe("Connected accounts", () => {
     const dialog = page.getByRole("alertdialog");
     await expect.element(dialog).toHaveAccessibleName("Disconnect Work?");
     await expect.element(dialog.getByRole("button", { name: "Cancel" })).toHaveFocus();
-    await pressInDialog("Disconnect Work");
+    await userEvent.click(dialog.getByRole("button", { name: "Disconnect Work" }));
 
     await expect
       .poll(() => sent(state.server.requests))
@@ -323,7 +322,9 @@ describe("Connected accounts", () => {
     await open(api([unoffered], { offered: false }).server);
 
     await userEvent.click(inRow("ana@work.example", "Disconnect"));
-    await pressInDialog("Disconnect Work");
+    await userEvent.click(
+      page.getByRole("alertdialog").getByRole("button", { name: "Disconnect Work" }),
+    );
 
     await expect.element(page.getByText("Work is disconnected.")).toBeVisible();
     await expect.element(page.getByRole("heading", { name: "Gmail accounts" })).toHaveFocus();
@@ -340,7 +341,9 @@ describe("Connected accounts", () => {
     await open(state.server);
 
     await userEvent.click(inRow("ana@work.example", "Disconnect"));
-    await pressInDialog("Disconnect Work");
+    await userEvent.click(
+      page.getByRole("alertdialog").getByRole("button", { name: "Disconnect Work" }),
+    );
 
     await expect.element(page.getByText("Work was already disconnected.")).toBeVisible();
     await expect.element(page.getByRole("alertdialog")).not.toBeInTheDocument();
@@ -510,7 +513,7 @@ describe("Connected accounts", () => {
 
     await userEvent.click(inRow("ana@work.example", "Disconnect"));
     const dialog = page.getByRole("alertdialog");
-    await pressInDialog("Disconnect Work");
+    await userEvent.click(dialog.getByRole("button", { name: "Disconnect Work" }));
     await expect.element(dialog.getByRole("alert")).toHaveTextContent(
       // A fault may have come after the account went, so it is unknown.
       "Something went wrong on our side. Couldn't confirm whether Work is disconnected. Check the list before trying again.",
@@ -563,7 +566,7 @@ describe("Connected accounts", () => {
 
     await userEvent.click(inRow("ana@work.example", "Disconnect"));
     const dialog = page.getByRole("alertdialog");
-    await pressInDialog("Disconnect Work");
+    await userEvent.click(dialog.getByRole("button", { name: "Disconnect Work" }));
 
     await expect.element(dialog.getByRole("button", { name: "Cancel" })).toBeDisabled();
     await expect.element(dialog.getByText("Disconnecting...")).toBeVisible();
@@ -581,7 +584,9 @@ describe("Connected accounts", () => {
     const release = holdReads(state.server);
 
     await userEvent.click(inRow("ana@work.example", "Disconnect"));
-    await pressInDialog("Disconnect Work");
+    await userEvent.click(
+      page.getByRole("alertdialog").getByRole("button", { name: "Disconnect Work" }),
+    );
     await expect.element(page.getByText("Work is disconnected.")).toBeVisible();
     state.accounts = [{ ...home, name: "Home" }];
     release();

@@ -29,12 +29,11 @@ import { takeRowFocus, useRowFocusRequest } from "./focus-request";
 import { Placeholder, rowAccount, syncing } from "./list";
 import { useRestIntent, useRowSize } from "./list-state";
 import { perform } from "./perform";
-import { usePressGuard } from "./press-guard";
 import { RowLabelsContext, rowLabelsOf, useLabels } from "./labels";
 import { isViewPlace, searchPlace } from "./places";
 import { usePickingGrid, type Picking } from "./picking";
 import { ConversationRow, PickingContext, createOpenStore } from "./row";
-import { changersOf, inList, type Action } from "./rules";
+import { changersOf, inList } from "./rules";
 import {
   filtered,
   mostResults,
@@ -199,8 +198,7 @@ export function SearchResults({
   const listBox = useRef<HTMLDivElement>(null);
   useFocusRequest({ focusKey, openId, order: ids, rows, rowSize, listBox, heading });
   // A row's action runs as a place's list runs it (ConversationList).
-  const guard = usePressGuard();
-  const { act } = useAct(
+  const { act: rowAction } = useAct(
     { client, conversations, placeCounts },
     {
       places,
@@ -214,10 +212,6 @@ export function SearchResults({
     },
     openId,
   );
-  const rowAction = (conversation: Conversation, action: Action) => {
-    guard.hold();
-    act(conversation, action);
-  };
   const pickingGrid = usePickingGrid({
     picking,
     rows,
@@ -226,7 +220,6 @@ export function SearchResults({
       return row && href(row);
     },
     replaces: () => openStore.get() !== undefined,
-    guard,
   });
   const complete = !search.hasNextPage;
   useEffect(() => onRows(rows, complete), [onRows, rows, complete]);

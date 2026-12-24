@@ -5,8 +5,8 @@ import { render } from "vitest-browser-react";
 import type { ConversationRow, ListedSessions, TotpStatus } from "@/api/generated/model";
 import { refreshNewest } from "@/features/mail/conversations/mail-data";
 import { appRouter } from "@/test/app-router";
+import { unreadMs } from "@/components/ui/alert-dialog";
 import { fakeClock } from "@/test/clock";
-import { pressInDialog } from "@/test/dialog";
 import { conversation, listedAccount, mailApi, message, type MailApi } from "@/test/mail-api";
 import { data, fakeServer, memberSession } from "@/test/server";
 
@@ -102,7 +102,13 @@ describe("an ended session", () => {
     await expect.element(typed).toHaveValue("See you at nine.");
 
     await userEvent.click(page.getByRole("button", { name: "Discard" }));
-    await pressInDialog("Discard");
+    const discard = page.getByRole("alertdialog").getByRole("button", { name: "Discard" });
+    await expect.element(discard).toBeVisible();
+    // The dialog takes no press before, counted from the frame that draws it,
+    // which advance(0) waits for.
+    await clock.advance(0);
+    await clock.advance(unreadMs);
+    await userEvent.click(discard);
 
     await expect.element(page.getByText("Your session ended. Sign in to continue.")).toBeVisible();
     expect(router.state.location.search).toEqual({ redirect: `/mail/inbox/${row.id}` });
@@ -122,7 +128,7 @@ describe("an ended session", () => {
 
     // Leaving for sign-in would close the window, so it asks.
     await userEvent.click(window.getByRole("link", { name: "sign in" }));
-    await pressInDialog("Discard");
+    await userEvent.click(page.getByRole("alertdialog").getByRole("button", { name: "Discard" }));
 
     await expect.element(page.getByText("Your session ended. Sign in to continue.")).toBeVisible();
     expect(router.state.location.search).toEqual({ redirect: "/mail/inbox" });

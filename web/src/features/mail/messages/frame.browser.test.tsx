@@ -46,6 +46,13 @@ function zoom(root: HTMLElement): number {
   return Number(getComputedStyle(root).zoom);
 }
 
+/**
+ * secondClick is the second click of a mouse's double click.
+ */
+function secondClick(): PointerEvent {
+  return new PointerEvent("click", { bubbles: true, cancelable: true, detail: 2 });
+}
+
 describe("watch", () => {
   it("fits the frame to the body, which runs no script", async () => {
     const view = show("script");
@@ -56,6 +63,31 @@ describe("watch", () => {
     expect(view.frame.offsetHeight).toBe(root.scrollHeight);
     expect(view.frame.offsetHeight).toBeLessThan(150);
     expect(Reflect.get(window, "scriptRan")).toBeUndefined();
+  });
+
+  it("lets the second click of a double click press nothing in the body", async () => {
+    // Given
+    const root = await shown(show("fluid"));
+    const click = secondClick();
+
+    // When
+    root.querySelector("p")?.dispatchEvent(click);
+
+    // Then
+    expect(click.defaultPrevented).toBe(true);
+  });
+
+  it("leaves the body's clicks alone once stopped", async () => {
+    // Given
+    const root = await shown(show("fluid"));
+    mounted.at(-1)?.stop();
+    const click = secondClick();
+
+    // When
+    root.querySelector("p")?.dispatchEvent(click);
+
+    // Then
+    expect(click.defaultPrevented).toBe(false);
   });
 
   it("keeps mail that fits at its full size", async () => {

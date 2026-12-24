@@ -10,6 +10,7 @@ import {
   type ReactNode,
 } from "react";
 import { cn } from "@/lib/cn";
+import { shownOnHover } from "@/lib/quick-repeat";
 import { CheckboxContext, ToggleButton, useSlottedContext } from "react-aria-components";
 import { CheckIcon, StarIcon } from "lucide-react";
 import { accountBorder, accountName, type AccountColor } from "@/components/account-mark";
@@ -559,6 +560,7 @@ function RowActions({
   return (
     <div
       data-slot="row-actions"
+      {...shownOnHover}
       className={cn(
         // Over the first line, 16 px from the row's end, as the date's and
         // the star's icons end there. 16rem leaves at least 4rem of the

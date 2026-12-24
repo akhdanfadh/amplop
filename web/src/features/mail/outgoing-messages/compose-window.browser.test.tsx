@@ -12,7 +12,6 @@ import type {
 import { clearAccountData } from "@/api/account-data";
 import { appRouter } from "@/test/app-router";
 import { fakeClock } from "@/test/clock";
-import { pressInDialog } from "@/test/dialog";
 import { conversation, mailApi, message, outgoingMessage, type MailApi } from "@/test/mail-api";
 import { data, fakeServer, memberSession, problem } from "@/test/server";
 import { ComposeStore } from "./compose-store";
@@ -245,11 +244,13 @@ describe("ComposeWindow", () => {
     await userEvent.type(page.getByRole("textbox", { name: "Subject" }), "Lunch");
 
     await userEvent.click(page.getByRole("button", { name: "Close", exact: true }));
-    await pressInDialog("Keep editing");
+    await userEvent.click(
+      page.getByRole("alertdialog").getByRole("button", { name: "Keep editing" }),
+    );
     await expect.element(page.getByRole("textbox", { name: "Subject" })).toHaveValue("Lunch");
 
     await userEvent.click(page.getByRole("button", { name: "Close", exact: true }));
-    await pressInDialog("Discard");
+    await userEvent.click(page.getByRole("alertdialog").getByRole("button", { name: "Discard" }));
     await expect.element(page.getByRole("region", { name: "Lunch" })).not.toBeInTheDocument();
     await expect.element(compose()).toHaveFocus();
   });
@@ -329,11 +330,13 @@ describe("ComposeWindow", () => {
     await userEvent.type(page.getByRole("textbox", { name: "Subject" }), "Mine");
 
     await userEvent.click(editAndSend());
-    await pressInDialog("Keep writing");
+    await userEvent.click(
+      page.getByRole("alertdialog").getByRole("button", { name: "Keep writing" }),
+    );
     await expect.element(page.getByRole("textbox", { name: "Subject" })).toHaveValue("Mine");
 
     await userEvent.click(editAndSend());
-    await pressInDialog("Replace");
+    await userEvent.click(page.getByRole("alertdialog").getByRole("button", { name: "Replace" }));
     await expect.element(page.getByRole("textbox", { name: "Subject" })).toHaveValue("Refused");
   });
 
@@ -571,11 +574,13 @@ describe("ComposeWindow", () => {
       await userEvent.type(page.getByRole("textbox", { name: "Subject" }), "Lunch");
 
       void router.navigate({ href: "/mail/starred" });
-      await pressInDialog("Keep editing");
+      await userEvent.click(
+        page.getByRole("alertdialog").getByRole("button", { name: "Keep editing" }),
+      );
       await expect.element(page.getByRole("textbox", { name: "Subject" })).toHaveValue("Lunch");
 
       void router.navigate({ href: "/mail/starred" });
-      await pressInDialog("Discard");
+      await userEvent.click(page.getByRole("alertdialog").getByRole("button", { name: "Discard" }));
       await expect.element(page.getByRole("dialog", { name: "Lunch" })).not.toBeInTheDocument();
       await expect.element(page.getByRole("heading", { name: "Starred" })).toBeVisible();
     });
@@ -609,9 +614,11 @@ describe("ComposeWindow", () => {
       await composeInDrawer();
       await expect.poll(() => router.history.location.state.composeWindow).toBeDefined();
       const entries = router.history.length;
+      // To before From: From comes up where Compose was pressed, so a press on
+      // it at once would be the second of a double click (dropQuickRepeats).
+      await userEvent.type(page.getByRole("textbox", { name: "To" }), "ana@example.com,");
       await userEvent.click(page.getByRole("button", { name: /From/ }));
       await userEvent.click(page.getByRole("option", { name: "studio@example.com Studio" }));
-      await userEvent.type(page.getByRole("textbox", { name: "To" }), "ana@example.com,");
       await userEvent.click(page.getByRole("button", { name: "Send" }));
 
       await userEvent.click(editAndSend());

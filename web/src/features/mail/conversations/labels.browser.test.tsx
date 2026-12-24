@@ -124,6 +124,29 @@ describe("Move to", () => {
       .toBeVisible();
   });
 
+  it("stays open when the second click of the one that opened it lands outside it", async () => {
+    // Given: a quick second click can come before the picker is in place.
+    const row = conversation(1, { accountId: 1 });
+    await open([row], `/mail/inbox/${row.id}`);
+    await more("Move to");
+    const acmeItem = page.getByRole("menuitem", { name: "Clients/Acme" });
+    await expect.element(acmeItem).toBeVisible();
+
+    // When
+    const outside = { clientX: 5, clientY: 5, pointerType: "mouse" };
+    const under = document.elementFromPoint(outside.clientX, outside.clientY) ?? document.body;
+    for (const type of ["pointerdown", "pointerup", "click"])
+      under.dispatchEvent(
+        new PointerEvent(type, { ...outside, bubbles: true, cancelable: true, detail: 2 }),
+      );
+
+    // Then
+    await userEvent.click(acmeItem);
+    await expect
+      .poll(() => api.changes)
+      .toEqual([[{ ids: [row.id], add: [acme], remove: ["inbox"] }]]);
+  });
+
   it("is not offered where nothing can leave, e.g. All mail", async () => {
     const row = conversation(1, { accountId: 1 });
     await open([row], `/mail/all/${row.id}`);

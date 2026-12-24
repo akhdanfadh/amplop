@@ -1,5 +1,7 @@
 // The HTML body's frame: how it shows its body.
 
+import { dropQuickRepeatsIn } from "@/lib/quick-repeat";
+
 /**
  * What a frame is doing with its body.
  */
@@ -35,14 +37,16 @@ const minScale = 0.6;
 /**
  * watch shows the body in frame once its document has been read, without
  * waiting for its images, and from then on keeps the frame as tall as the
- * body and the body scaled to the frame's width. It reports each state to
- * report and returns a function that stops watching.
+ * body and the body scaled to the frame's width, and makes a double click
+ * act once in it (dropQuickRepeatsIn). It reports each state to report and
+ * returns a function that stops watching.
  */
 export function watch(frame: HTMLIFrameElement, report: (state: FrameState) => void): () => void {
   const deadline = Date.now() + timeoutMs;
   // The body's document, once shown.
   let shown: Document | undefined;
   let observer: ResizeObserver | undefined;
+  let stopRepeats: (() => void) | undefined;
 
   function refit(): void {
     if (shown) fit(frame, shown);
@@ -52,6 +56,7 @@ export function watch(frame: HTMLIFrameElement, report: (state: FrameState) => v
     clearInterval(timer);
     frame.removeEventListener("load", handleLoad);
     observer?.disconnect();
+    stopRepeats?.();
     shown?.removeEventListener("load", refit, true);
     shown?.removeEventListener("error", refit, true);
   }
@@ -79,6 +84,7 @@ export function watch(frame: HTMLIFrameElement, report: (state: FrameState) => v
     // content before anything measures them.
     clearInterval(timer);
     shown = doc;
+    stopRepeats = dropQuickRepeatsIn(doc);
     autoHeight(doc);
 
     // 4. Refit from now on: a body changes size after it is read, e.g. as

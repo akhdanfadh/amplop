@@ -16,6 +16,7 @@ import {
 import { ChevronLeftIcon, ChevronRightIcon } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { takesQuickRepeats } from "@/lib/quick-repeat";
 import {
   Select,
   SelectContent,
@@ -34,7 +35,8 @@ import {
  * touch size; it fills its column's width, each day as wide as a seventh of
  * it, so it lines up with fields above it and a range's shading runs unbroken;
  * dayClassName lets a caller mark days the selection alone cannot, e.g. a
- * range's other end.
+ * range's other end; Previous month and Next month take every quick press
+ * (takesQuickRepeats).
  */
 function Calendar<T extends DateValue>({
   className,
@@ -51,7 +53,13 @@ function Calendar<T extends DateValue>({
       {...props}
     >
       <header className="flex items-center gap-1">
-        <Button variant="ghost" size="icon-sm" slot="previous" aria-label="Previous month">
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          slot="previous"
+          {...takesQuickRepeats}
+          aria-label="Previous month"
+        >
           <ChevronLeftIcon aria-hidden="true" />
         </Button>
         <CalendarMonthPicker>
@@ -86,7 +94,13 @@ function Calendar<T extends DateValue>({
             </Select>
           )}
         </CalendarYearPicker>
-        <Button variant="ghost" size="icon-sm" slot="next" aria-label="Next month">
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          slot="next"
+          {...takesQuickRepeats}
+          aria-label="Next month"
+        >
           <ChevronRightIcon aria-hidden="true" />
         </Button>
       </header>

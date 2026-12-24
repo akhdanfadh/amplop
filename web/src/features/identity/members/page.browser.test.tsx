@@ -3,7 +3,6 @@ import { page, userEvent } from "vite-plus/test/browser/context";
 import { render } from "vitest-browser-react";
 import { RouterProvider } from "@tanstack/react-router";
 import type { ListedMembers, Member } from "@/api/generated/model";
-import { pressInDialog } from "@/test/dialog";
 import { appRouter } from "@/test/app-router";
 import {
   adminSession,
@@ -195,7 +194,7 @@ describe("Members", () => {
     await expect
       .element(dialog().getByRole("heading"))
       .toHaveTextContent("Deactivate jo@example.com?");
-    await pressInDialog("Deactivate");
+    await userEvent.click(dialog().getByRole("button", { name: "Deactivate" }));
     await expect.element(button("Deactivating...")).toBeVisible();
     await expect.element(button("Cancel")).toBeDisabled();
 
@@ -211,7 +210,7 @@ describe("Members", () => {
     await open(state.server);
 
     await userEvent.click(inRow("jo@example.com", "Deactivate"));
-    await pressInDialog("Deactivate");
+    await userEvent.click(dialog().getByRole("button", { name: "Deactivate" }));
     await expect
       .element(dialog().getByRole("alert"))
       .toHaveTextContent(

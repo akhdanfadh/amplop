@@ -1,6 +1,7 @@
 import * as React from "react";
 import { cva } from "class-variance-authority";
 import { cn } from "@/lib/cn";
+import { closesOnOutsidePress } from "@/lib/quick-repeat";
 import {
   composeRenderProps,
   Header as HeaderPrimitive,
@@ -25,7 +26,8 @@ function DropdownMenuTrigger({ ...props }: React.ComponentProps<typeof MenuTrigg
  * trigger, at its start, unless placement says otherwise.
  *
  * DESIGN: ours differs from shadcn's: its items are 44 px tall on a touch
- * screen (pointer-coarse:min-h-11), as DESIGN.md "Control height" asks.
+ * screen (pointer-coarse:min-h-11), as DESIGN.md "Control height" asks; and
+ * it stays open after a double click on its button (closesOnOutsidePress).
  */
 function DropdownMenu({
   "data-slot": dataSlot = "dropdown-menu-content",
@@ -47,6 +49,7 @@ function DropdownMenu({
       placement={placement}
       offset={offset}
       crossOffset={crossOffset}
+      shouldCloseOnInteractOutside={closesOnOutsidePress}
       className={cn(
         "z-50 w-(--trigger-width) min-w-32 origin-(--trigger-anchor-point) overflow-x-hidden overflow-y-auto rounded-xl bg-popover p-1 text-popover-foreground shadow-popover ring-1 ring-border transition-none duration-200 ease-standard outline-none data-entering:animate-in data-entering:fade-in-0 data-entering:zoom-in-95 data-exiting:animate-out data-exiting:overflow-hidden data-exiting:fade-out-0 data-exiting:zoom-out-95 data-[placement=bottom]:slide-in-from-top-2 data-[placement=left]:slide-in-from-right-2 data-[placement=right]:slide-in-from-left-2 data-[placement=top]:slide-in-from-bottom-2 **:data-[slot$=-item]:data-focused:bg-foreground/10 dark:ring-foreground/20",
         className,

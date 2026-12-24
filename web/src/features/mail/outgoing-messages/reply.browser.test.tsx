@@ -6,7 +6,6 @@ import { retryDelay } from "@/api/retry";
 import { ApiError } from "@/api/transport";
 import { shortcutModifier } from "@/lib/shortcut";
 import { fakeClock } from "@/test/clock";
-import { pressInDialog } from "@/test/dialog";
 import { listedAccount, mailApi } from "@/test/mail-api";
 import { type Asked, type Handler, type Server, data, problem } from "@/test/server";
 import { stubRouter } from "@/test/stub-router";
@@ -308,7 +307,7 @@ describe("ConversationReply", () => {
     await userEvent.click(page.getByRole("button", { name: "Discard" }));
     const dialog = page.getByRole("alertdialog", { name: "Discard this reply?" });
     await expect.element(dialog.getByRole("button", { name: "Keep editing" })).toHaveFocus();
-    await pressInDialog("Discard");
+    await userEvent.click(dialog.getByRole("button", { name: "Discard" }));
 
     await expect.element(page.getByRole("form")).not.toBeInTheDocument();
     await expect.element(page.getByRole("button", { name: "Reply", exact: true })).toHaveFocus();
