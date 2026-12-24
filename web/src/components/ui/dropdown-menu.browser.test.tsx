@@ -33,18 +33,27 @@ describe("DropdownMenu", () => {
   );
 
   it("stops scrolling at its end, so the page behind stays still", async () => {
+    // Given: more than the window holds.
+    const labels = Array.from({ length: 100 }, (_, index) => `Label ${index}`);
     await render(
       <DropdownMenuTrigger>
         <Button>More</Button>
         <DropdownMenu aria-label="More">
-          <DropdownMenuItem id="gmail">Open in Gmail</DropdownMenuItem>
+          {labels.map((label) => (
+            <DropdownMenuItem key={label} id={label}>
+              {label}
+            </DropdownMenuItem>
+          ))}
         </DropdownMenu>
       </DropdownMenuTrigger>,
     );
 
+    // When
     await userEvent.click(page.getByRole("button", { name: "More" }));
 
+    // Then
     const menu = page.getByRole("menu").element();
+    expect(menu.scrollHeight).toBeGreaterThan(menu.clientHeight);
     expect(getComputedStyle(menu).overscrollBehaviorY).toBe("contain");
   });
 

@@ -89,7 +89,7 @@ What the policy lets through.
   Any `<style>` element, or a `style` attribute in the shell's HTML, is blocked.
   A library that adds its own `<style>` needs its rules in a stylesheet, as `InputOTP` does for input-otp: the policy never changes for a library.
   React Aria's iOS scroll lock adds such a `<style>` while an overlay is open, so an iPhone's console logs a violation.
-  The dialogs, the sidebar's drawer and the menus put `overscroll-contain` on their scrolling area instead, e.g. `DialogOverlay`; `Select`'s list and `Popover` do not.
+  Each React Aria overlay that scrolls puts `overscroll-contain` on its scrolling area instead, e.g. `DialogOverlay`.
 - Images, fonts, and requests: only amplop's own origin.
   No `data:` URLs, no CDNs, and no calls to other sites.
 - Framing: no site, amplop included, may show a page of the app in a frame.

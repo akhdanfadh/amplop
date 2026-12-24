@@ -150,8 +150,9 @@ function SelectList<T extends object>({ className, ...props }: ListBoxProps<T>) 
   return (
     <ListBoxPrimitive
       data-slot="select-list"
+      // overscroll-contain: as in DropdownMenu, and for its reason.
       className={cn(
-        "group/select-list max-h-[inherit] overflow-x-hidden overflow-y-auto p-0 outline-hidden",
+        "group/select-list max-h-[inherit] overflow-x-hidden overflow-y-auto overscroll-contain p-0 outline-hidden",
         className,
       )}
       {...props}
