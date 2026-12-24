@@ -33,9 +33,14 @@ function show(name: string, width = 480) {
 }
 
 /**
+ * A watched frame, with the states it reported.
+ */
+type View = ReturnType<typeof show>;
+
+/**
  * shown waits until frame shows its body, and returns the body's root.
  */
-async function shown(view: ReturnType<typeof show>): Promise<HTMLElement> {
+async function shown(view: View): Promise<HTMLElement> {
   await expect.poll(() => view.states).toEqual(["shown"]);
   const root = view.frame.contentDocument?.documentElement;
   if (!root) throw new Error("the frame shows no document");
@@ -183,6 +188,57 @@ describe("watch", () => {
     details?.removeAttribute("open");
 
     await expect.poll(() => view.frame.offsetHeight).toBe(closed);
+  });
+
+  it.each([
+    {
+      change: "the frame's width changes",
+      make: ({ frame }: View) => {
+        frame.style.width = "400px";
+      },
+    },
+    {
+      change: "an image arrives",
+      make: () => {
+        void fetch(`${messagePath}release-late`);
+      },
+    },
+    {
+      change: "a details element opens",
+      make: ({ frame }: View) => {
+        frame.contentDocument?.querySelector("details")?.setAttribute("open", "");
+      },
+    },
+  ])("keeps the page scrolled in long mail when $change", async ({ make }) => {
+    // Given
+    const view = show("long");
+    await shown(view);
+    const before = view.frame.offsetHeight;
+    window.scrollTo(0, 1000);
+
+    // When
+    make(view);
+
+    // Then
+    await expect.poll(() => view.frame.offsetHeight).not.toBe(before);
+    expect(window.scrollY).toBe(1000);
+  });
+
+  it("leaves no gap below long mail that gets shorter", async () => {
+    // Given
+    const view = show("long");
+    await shown(view);
+    const before = view.frame.offsetHeight;
+    const gap = () =>
+      document.body.getBoundingClientRect().bottom - view.frame.getBoundingClientRect().bottom;
+    const gapBefore = gap();
+
+    // When
+    view.frame.style.width = "400px";
+
+    // Then
+    await expect.poll(() => view.frame.offsetHeight).toBeLessThan(before);
+    expect(gap()).toBeCloseTo(gapBefore, 0);
   });
 
   it("loads an inline image with the session cookie", async () => {

@@ -143,7 +143,8 @@ function autoHeight(doc: Document): void {
 function fit(frame: HTMLIFrameElement, doc: Document): void {
   const root = doc.documentElement;
   const view = doc.defaultView;
-  if (!view) return;
+  const parent = frame.parentElement;
+  if (!view || !parent) return;
 
   // 1. Scale the body to the frame, measured at full size: scaled down,
   // mail that fills the frame's width reads as fitting at any scale, so it
@@ -160,7 +161,10 @@ function fit(frame: HTMLIFrameElement, doc: Document): void {
   root.style.setProperty("overflow-x", "auto", "important");
 
   // 2. Collapse the frame. A document is never shorter than its frame, so
-  // measuring at the old height could only grow it, never shrink it.
+  // measuring at the old height could only grow it, never shrink it. Its
+  // parent keeps its height meanwhile: else the page can for a moment be too
+  // short to stay scrolled, and jumps up.
+  parent.style.minHeight = `${parent.offsetHeight}px`;
   frame.style.height = "0";
   frame.style.height = `${root.scrollHeight}px`;
 
@@ -169,4 +173,5 @@ function fit(frame: HTMLIFrameElement, doc: Document): void {
   // leaves out.
   const scrollBar = view.innerHeight - root.clientHeight;
   if (scrollBar > 0) frame.style.height = `${root.scrollHeight + scrollBar}px`;
+  parent.style.minHeight = "";
 }
