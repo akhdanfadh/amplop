@@ -153,4 +153,20 @@ describe("Security", () => {
       .toBeVisible();
     await expect.element(send).toHaveFocus();
   });
+
+  it("shows the reference of a verification link that could not be sent", async () => {
+    // Given
+    const { server } = await openSecurity();
+    server.on("POST", "/api/v0/account/email-verification", () => {
+      const answer = serverFault();
+      answer.headers.set("X-Request-ID", "req-7");
+      return answer;
+    });
+
+    // When
+    await userEvent.click(page.getByRole("button", { name: "Send verification link" }));
+
+    // Then
+    await expect.element(page.getByText("Request reference: req-7")).toBeVisible();
+  });
 });
