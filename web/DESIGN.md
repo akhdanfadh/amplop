@@ -43,7 +43,7 @@ The values are in `src/styles.css`.
 | `read-foreground`                                               | A read row's sender and subject, a step quieter than an unread row's `foreground`                                                    |
 | `border`                                                        | Hairlines; decoration only                                                                                                           |
 | `input`                                                         | Field outlines                                                                                                                       |
-| `accent`                                                        | Hover surface (shadcn's name; not a brand colour)                                                                                    |
+| `accent`                                                        | Hover surface (shadcn's name; not a brand colour); an item of a menu or a select takes see-through `foreground` instead              |
 | `primary`, `primary-foreground`                                 | Primary buttons, links                                                                                                               |
 | `primary-hover`                                                 | A hovered primary button                                                                                                             |
 | `logo-ink`                                                      | The logo's letters, the logo only                                                                                                    |
@@ -62,7 +62,7 @@ No account colour is blue, red, or pure green, so an account never reads as a li
 ### Type
 
 IBM Plex Sans Variable (`@fontsource-variable/ibm-plex-sans`), one family, bundled with the app.
-It tells `I`, `l`, `1`, `O`, and `0` apart, which sender addresses and codes need.
+Its `I`, `l`, and `1` have shapes of their own, which sender addresses need; its `0` is only narrower than its `O`.
 
 | Use                                                                    | Class                          | Weight                                                        |
 | ---------------------------------------------------------------------- | ------------------------------ | ------------------------------------------------------------- |

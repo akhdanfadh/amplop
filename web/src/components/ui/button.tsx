@@ -66,6 +66,10 @@ type ButtonProps = Omit<ButtonPrimitiveProps, "className"> &
 /**
  * Button is React Aria's button: isDisabled takes it out of the tab order,
  * isPending keeps it focusable while it blocks presses and is announced.
+ *
+ * DESIGN: shadcn's LinkButton is left out: a link that looks like a button
+ * takes buttonVariants itself, since most are TanStack Router's Link, which
+ * LinkButton is not.
  */
 function Button({ className, variant = "default", size = "default", ...props }: ButtonProps) {
   return (

@@ -1,4 +1,11 @@
-import { differenceCiede2000, parse, type Color } from "culori";
+import {
+  differenceCiede2000,
+  filterDeficiencyDeuter,
+  filterDeficiencyProt,
+  filterDeficiencyTrit,
+  parse,
+  type Color,
+} from "culori";
 import { RouterProvider } from "@tanstack/react-router";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished } from "vite-plus/test";
 import { cdp, page, userEvent, type Locator } from "vite-plus/test/browser/context";
@@ -239,6 +246,54 @@ it.each(tintPairs.map(([, tint]) => tint))("draws %s stronger in the dark theme"
   // Then
   expect(dark).toBeGreaterThan(light ?? 1);
 });
+
+/**
+ * How a colour looks under the three kinds of colour blindness DESIGN.md
+ * "Colour" names.
+ */
+const deficiencies = {
+  protanopia: filterDeficiencyProt(1),
+  deuteranopia: filterDeficiencyDeuter(1),
+  tritanopia: filterDeficiencyTrit(1),
+};
+
+/**
+ * The least difference two account colours keep, as CIEDE2000 measures it:
+ * amplop's own choice.
+ */
+const leastDifference = 10;
+
+// DESIGN.md "Colour": account colours 1 to 4 stay distinct under protanopia,
+// deuteranopia, and tritanopia.
+it.each(["light", "dark"])(
+  "keeps account colours 1 to 4 apart under protanopia, deuteranopia, and tritanopia, %s",
+  (theme) => {
+    // Given
+    const element = themed(theme);
+    const difference = differenceCiede2000();
+
+    // When
+    const close = Object.entries(deficiencies).flatMap(([kind, seen]) => {
+      const colours = [1, 2, 3, 4].map((n) => {
+        const colour = parse(colourOf(element, `account-${n}`));
+        if (!colour) throw new Error(`--account-${n} is no colour`);
+        return seen(colour);
+      });
+      return colours.flatMap((colour, i) =>
+        colours
+          .slice(i + 1)
+          .map((other, j) => ({
+            pair: `${i + 1} and ${i + j + 2} under ${kind}`,
+            apart: difference(colour, other),
+          }))
+          .filter(({ apart }) => apart < leastDifference),
+      );
+    });
+
+    // Then
+    expect(close).toEqual([]);
+  },
+);
 
 /**
  * Motion is where a surface is at the first and at the last frame of its
