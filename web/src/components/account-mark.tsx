@@ -7,57 +7,22 @@ import { cn } from "@/lib/cn";
  */
 export type AccountColor = number;
 
-// Each colour as a background and as an avatar's ring, written out whole
-// so Tailwind finds the class names in the source.
-
-const backgrounds = [
-  "bg-account-1",
-  "bg-account-2",
-  "bg-account-3",
-  "bg-account-4",
-  "bg-account-5",
-  "bg-account-6",
-  "bg-account-7",
-  "bg-account-8",
-];
-const rings = [
-  "after:border-account-1",
-  "after:border-account-2",
-  "after:border-account-3",
-  "after:border-account-4",
-  "after:border-account-5",
-  "after:border-account-6",
-  "after:border-account-7",
-  "after:border-account-8",
-];
-
-/**
- * Each colour as a plain border, for a ring drawn as its own element.
- */
-const borders = [
-  "border-account-1",
-  "border-account-2",
-  "border-account-3",
-  "border-account-4",
-  "border-account-5",
-  "border-account-6",
-  "border-account-7",
-  "border-account-8",
-];
+// The class names below are built from a number; styles.css lists them for
+// Tailwind (`@source inline`).
 
 /**
  * accountBorder returns the class that colours a border in color, e.g. the
  * ring a picked row's box keeps in the avatar's place.
  */
 export function accountBorder(color: AccountColor): string {
-  return borders[colorIndex(color)];
+  return `border-account-${color}`;
 }
 
 /**
  * accountDot returns the class that fills an account's dot in color.
  */
 export function accountDot(color: AccountColor): string {
-  return backgrounds[colorIndex(color)];
+  return `bg-account-${color}`;
 }
 
 /**
@@ -65,7 +30,7 @@ export function accountDot(color: AccountColor): string {
  * it draws over its own edge, in color.
  */
 export function accountRing(color: AccountColor): string {
-  return rings[colorIndex(color)];
+  return `after:border-account-${color}`;
 }
 
 /**
@@ -102,12 +67,4 @@ export function AccountMark({
  */
 export function accountName(account: { name: string | null; email: string }): string {
   return account.name ?? account.email;
-}
-
-/**
- * colorIndex returns color's place in the lists above; a colour the app
- * does not know, e.g. from a newer server, takes the first.
- */
-function colorIndex(color: AccountColor): number {
-  return Number.isInteger(color) && color >= 1 && color <= backgrounds.length ? color - 1 : 0;
 }

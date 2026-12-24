@@ -3,6 +3,10 @@
 @import "shadcn/tailwind.css";
 @import "@fontsource-variable/ibm-plex-sans";
 
+/* The account colours' classes, whose names account-mark.tsx builds from a
+ * number: Tailwind finds only names written out whole in the source. */
+@source inline("{bg,border,after:border}-account-{1..8}");
+
 /* The theme script in src/routes/__root.tsx puts .dark on <html>. */
 @custom-variant dark (&:is(.dark *));
 
