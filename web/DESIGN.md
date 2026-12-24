@@ -264,3 +264,5 @@ A limit of one feature is in that feature's README.
   Reopened by a member who uses one.
 - Buttons repeated per row, e.g. "Disconnect", share one name for a screen reader, and an address is read in parts, e.g. "ana @example.com".
   Reopened by a member who uses a screen reader.
+- On a signed-out page (`SignedOutPage`) and in sign-in's notice a long address may take one more line than its length needs, because it breaks before the "@", a dot, or a hyphen.
+  Reopened when a member reports it.
