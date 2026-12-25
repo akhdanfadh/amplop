@@ -1,6 +1,7 @@
 package apitests
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
@@ -16,7 +17,7 @@ import (
 
 // The schedules that delete a limit's attempts once no limit counts them.
 const (
-	signInAttemptCleanup       = "amplop.cleanup.sign-in-attempts"
+	signInAttemptCleanup       = "amplop.cleanup.attempts"
 	registrationAttemptCleanup = "amplop.cleanup.registration-attempts"
 	resetAttemptsCleanup       = "amplop.cleanup.password-reset-attempts"
 )
@@ -41,26 +42,32 @@ const (
 	lockResetClient = "SELECT pg_advisory_xact_lock(hashtextextended('amplop.password-reset:' || $1::text, 0))"
 )
 
-// savedAttempts says where the attempts of one kind are: in table, those of
-// the account with ID $1 by the condition account.
+// savedAttempts says where the attempts of one kind are: in table, by the
+// name limit where the table holds other limits' too, and those of the
+// account with ID $1 by the condition account.
 type savedAttempts struct {
 	name    string // what [accountRows] calls them
 	table   string
+	limit   string
 	account string
 }
 
 var (
 	// signInAttempts are failed sign-ins, and at setup failed claims, which
 	// belong to no account.
-	signInAttempts = savedAttempts{"failed sign-ins", "sign_in_attempts", "email = (SELECT email FROM users WHERE id = $1)"}
+	signInAttempts = savedAttempts{"failed sign-ins", "attempts", "sign-in", "limit_name = 'sign-in' AND subject = (SELECT email FROM users WHERE id = $1)"}
 	// codeAttempts are an account's wrong two-factor codes.
-	codeAttempts = savedAttempts{"wrong codes", "totp_attempts", "user_id = $1"}
+	codeAttempts = savedAttempts{"wrong codes", "totp_attempts", "", "user_id = $1"}
 )
 
 // countAttempts returns how many of attempts are saved.
 func countAttempts(t *testing.T, deployment *servertest.Deployment, attempts savedAttempts) int {
 	t.Helper()
-	return savedRows(t, deployment, "SELECT count(*) FROM "+attempts.table)
+	query := "SELECT count(*) FROM " + attempts.table
+	if attempts.limit != "" {
+		query += " WHERE limit_name = '" + attempts.limit + "'"
+	}
+	return savedRows(t, deployment, query)
 }
 
 // accountAttempts returns how many of attempts the account with id has.
@@ -72,16 +79,41 @@ func accountAttempts(t *testing.T, deployment *servertest.Deployment, attempts s
 	return count
 }
 
+// when returns the condition by which a trigger fires for attempts alone,
+// of row, NEW or OLD.
+func (a savedAttempts) when(row string) string {
+	if a.limit == "" {
+		return ""
+	}
+	return " WHEN (" + row + ".limit_name = '" + a.limit + "')"
+}
+
 // refuseDelete returns a trigger that refuses to delete one of attempts,
 // with the function [refuseWrites] makes.
 func (a savedAttempts) refuseDelete() string {
-	return "CREATE TRIGGER refuse_write BEFORE DELETE ON " + a.table + " FOR EACH ROW EXECUTE FUNCTION refuse_write()"
+	return "CREATE TRIGGER refuse_write BEFORE DELETE ON " + a.table + " FOR EACH ROW" + a.when("OLD") + " EXECUTE FUNCTION refuse_write()"
 }
 
 // refuseCommit returns a trigger that lets one of attempts be saved and
 // refuses the commit, with the function [refuseWrites] makes.
 func (a savedAttempts) refuseCommit() string {
-	return "CREATE CONSTRAINT TRIGGER refuse_write AFTER INSERT ON " + a.table + " DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION refuse_write()"
+	return "CREATE CONSTRAINT TRIGGER refuse_write AFTER INSERT ON " + a.table + " DEFERRABLE INITIALLY DEFERRED FOR EACH ROW" + a.when("NEW") + " EXECUTE FUNCTION refuse_write()"
+}
+
+// commitLock is the key of the advisory lock a commit waits for once
+// [savedAttempts.holdCommit] ran.
+const commitLock = 42
+
+// holdCommit returns a trigger that lets one of attempts be saved, and has
+// the commit wait for [commitLock]. It waits on when PostgreSQL is asked to
+// cancel the commit, as it is once the request ends, and then commits: the
+// client that asked never learns it.
+func (a savedAttempts) holdCommit() string {
+	lock := fmt.Sprintf("PERFORM pg_advisory_xact_lock_shared(%d); RETURN NULL;", commitLock)
+	return "CREATE FUNCTION hold_commit() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN " + lock +
+		" EXCEPTION WHEN query_canceled THEN " + lock + " END $$;" +
+		"CREATE CONSTRAINT TRIGGER hold_commit AFTER INSERT ON " + a.table +
+		" DEFERRABLE INITIALLY DEFERRED FOR EACH ROW" + a.when("NEW") + " EXECUTE FUNCTION hold_commit();"
 }
 
 // allowWrites drops the trigger of [savedAttempts.refuseDelete] or
@@ -95,8 +127,8 @@ func (a savedAttempts) allowWrites() string {
 // would meet the kit's limit on requests first.
 func saveSignInFailures(t *testing.T, deployment *servertest.Deployment, email, client string, n int, at time.Time) {
 	t.Helper()
-	_, err := deployment.DB.Exec(t.Context(), `INSERT INTO sign_in_attempts (email, client_prefix, created_at)
-		SELECT nullif($1, ''), $2, $3 FROM generate_series(1, $4)`, email, client, at, n)
+	_, err := deployment.DB.Exec(t.Context(), `INSERT INTO attempts (limit_name, subject, client, created_at, expires_at)
+		SELECT 'sign-in', nullif($1, ''), $2, $3::timestamptz, $3::timestamptz + interval '15 minutes' FROM generate_series(1, $4)`, email, client, at, n)
 	require.NoError(t, err)
 }
 
@@ -107,7 +139,7 @@ type signInFailure struct{ Email, Client string }
 // signInFailures returns the saved failed sign-ins, oldest first.
 func signInFailures(t *testing.T, deployment *servertest.Deployment) []signInFailure {
 	t.Helper()
-	rows, err := deployment.DB.Query(t.Context(), "SELECT coalesce(email, ''), client_prefix FROM sign_in_attempts ORDER BY id")
+	rows, err := deployment.DB.Query(t.Context(), "SELECT coalesce(subject, ''), client FROM attempts WHERE limit_name = 'sign-in' ORDER BY id")
 	require.NoError(t, err)
 	failures, err := pgx.CollectRows(rows, pgx.RowToStructByPos[signInFailure])
 	require.NoError(t, err)

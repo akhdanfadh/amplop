@@ -20,7 +20,7 @@ sequenceDiagram
     Note over Store: under the client's lock
     Session->>Account: Authenticate
     Note over Account: the slow password hash, with no lock held
-    Session->>Store: DeleteAttempt, unless the password was wrong
+    Session->>Store: GiveBackAttempt, unless the password was wrong
     Session->>Store: StartSignIn
     Note over Store: under the member's lock: compare the hash again, then save a session or a challenge
     API-->>Browser: a session cookie, or a challenge cookie

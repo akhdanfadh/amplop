@@ -16,7 +16,6 @@ var tableRules = rules{
 	owners: map[string]string{
 		"users":                     identityQueries + "account.sql",
 		"sessions":                  identityQueries + "session.sql",
-		"sign_in_attempts":          identityQueries + "session.sql",
 		"sign_in_challenges":        identityQueries + "session.sql",
 		"user_totp":                 identityQueries + "totp.sql",
 		"totp_waiting_backup_codes": identityQueries + "totp.sql",

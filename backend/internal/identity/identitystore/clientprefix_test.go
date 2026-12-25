@@ -13,8 +13,8 @@ import (
 	"amplop/internal/util/clientprefix"
 )
 
-// beforeClientPrefixMigration is the version before sign-in and registration
-// attempts counted a client by its prefix.
+// beforeClientPrefixMigration is the version before registration attempts
+// counted a client by its prefix.
 const beforeClientPrefixMigration = 21
 
 // savedAddrs are addresses the throttles saved before the migration: IPv4
@@ -30,8 +30,6 @@ func TestClientPrefixMigration(t *testing.T) {
 	require.NoError(t, err)
 	defer conn.Close(t.Context())
 	for _, addr := range savedAddrs {
-		_, err = conn.Exec(t.Context(), "INSERT INTO sign_in_attempts (client_addr, created_at) VALUES ($1, now())", addr)
-		require.NoError(t, err)
 		_, err = conn.Exec(t.Context(), `INSERT INTO registration_attempts (email, client_addr, outcome, created_at)
 			VALUES ('a@example.org', $1, 'link', now())`, addr)
 		require.NoError(t, err)
@@ -48,7 +46,6 @@ func TestClientPrefixMigration(t *testing.T) {
 		require.NoError(t, err)
 		want = append(want, prefix.String())
 	}
-	assert.Equal(t, want, queryStrings[string](t, conn, "SELECT client_prefix FROM sign_in_attempts ORDER BY id"))
 	assert.Equal(t, want, queryStrings[string](t, conn, "SELECT client_prefix FROM registration_attempts ORDER BY id"))
 }
 
@@ -61,7 +58,8 @@ func TestClientPrefixMigrationDown(t *testing.T) {
 	require.NoError(t, err)
 	defer conn.Close(t.Context())
 	for _, prefix := range []string{"192.0.2.1/32", "2001:db8:1:2::/64"} {
-		_, err = conn.Exec(t.Context(), "INSERT INTO sign_in_attempts (client_prefix, created_at) VALUES ($1, now())", prefix)
+		_, err = conn.Exec(t.Context(), `INSERT INTO registration_attempts (email, client_prefix, outcome, created_at)
+			VALUES ('a@example.org', $1, 'link', now())`, prefix)
 		require.NoError(t, err)
 	}
 
@@ -70,10 +68,10 @@ func TestClientPrefixMigrationDown(t *testing.T) {
 	require.NoError(t, err)
 
 	// Then each holds an address again.
-	assert.Equal(t, []string{"192.0.2.1", "2001:db8:1:2::"}, queryStrings[string](t, conn, "SELECT client_addr FROM sign_in_attempts ORDER BY id"))
+	assert.Equal(t, []string{"192.0.2.1", "2001:db8:1:2::"}, queryStrings[string](t, conn, "SELECT client_addr FROM registration_attempts ORDER BY id"))
 
 	// And applying the migration again restores the prefixes.
 	err = postgres.Migrate(t.Context(), databaseSettings(url), discard)
 	require.NoError(t, err)
-	assert.Equal(t, []string{"192.0.2.1/32", "2001:db8:1:2::/64"}, queryStrings[string](t, conn, "SELECT client_prefix FROM sign_in_attempts ORDER BY id"))
+	assert.Equal(t, []string{"192.0.2.1/32", "2001:db8:1:2::/64"}, queryStrings[string](t, conn, "SELECT client_prefix FROM registration_attempts ORDER BY id"))
 }

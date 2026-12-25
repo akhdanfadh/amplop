@@ -65,7 +65,7 @@ func (db *DB) CompletePasswordReset(ctx context.Context, hash [sha256.Size]byte,
 		if err := queries.UpdateUserPassword(ctx, sqlc.UpdateUserPasswordParams{UserID: userID, PasswordHash: change.PasswordHash.Reveal()}); err != nil {
 			return fmt.Errorf("replace reset password: %w", err)
 		}
-		if err := endSignIns(ctx, queries, user.ID, user.Email); err != nil {
+		if err := endSignIns(ctx, tx, user.ID, user.Email); err != nil {
 			return err
 		}
 		if err := endUnfinishedTOTP(ctx, queries, user.ID, change.ChangedAt); err != nil {

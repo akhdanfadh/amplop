@@ -66,7 +66,7 @@
 // this order: no transaction holds it, and it is taken with
 // pg_try_advisory_lock, which never waits, so it joins no deadlock. It
 // shares rank 1's key space, the 64-bit hash of a text; every amplop lock's
-// text starts with amplop. and its purpose, e.g. amplop.sign-in: or
+// text starts with amplop. and its purpose, e.g. amplop.attempts: or
 // amplop.worker-name:, so two purposes never lock the same text.
 //
 // DESIGN: SERIALIZABLE was tried and not taken. A sync write and a

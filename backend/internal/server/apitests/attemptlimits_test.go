@@ -1,8 +1,10 @@
 package apitests
 
 import (
+	"context"
 	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 	"uuid"
@@ -11,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/identity/systememail/smtp/smtptest"
+	"amplop/internal/infra/postgres/postgrestest"
 	"amplop/internal/server/servertest"
 )
 
@@ -321,4 +324,83 @@ func TestPasswordResetFreesClient(t *testing.T) {
 	// Then the client's next sign-in is checked, whoever's it is.
 	status, body = postSignIn(t, api, deployment.Client, servertest.AdminEmail, servertest.AdminPassword)
 	assert.Equal(t, http.StatusCreated, status, "body: %s", body)
+}
+
+// A request that ends while its attempt is being saved made no guess, so it
+// must not count, though PostgreSQL may save the attempt after all.
+func TestAttemptCommitUnanswered(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name     string
+		attempts savedAttempts
+		// start returns a copy, the member's browser on it, and their
+		// request, which saves one of attempts before it checks anything.
+		start func(t *testing.T) (*servertest.Deployment, *servertest.Copy, *http.Client, *http.Request)
+	}{
+		{"sign-in", signInAttempts, func(t *testing.T) (*servertest.Deployment, *servertest.Copy, *http.Client, *http.Request) {
+			deployment := servertest.NewDeployment(t, servertest.Options{})
+			api := deployment.StartCopy(t, servertest.CopyOptions{})
+			return deployment, api, servertest.NewClient(t), signInRequest(t, api, servertest.MemberEmail, servertest.MemberPassword)
+		}},
+	} {
+		for _, refused := range []bool{false, true} {
+			name := c.name + " is given back"
+			if refused {
+				name = c.name + " that cannot be given back is logged"
+			}
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+				// Given a request whose attempt is saved and being committed.
+				deployment, api, client, request := c.start(t)
+				before := countAttempts(t, deployment, c.attempts)
+				triggers := c.attempts.holdCommit()
+				if refused {
+					triggers += refuseWrites + c.attempts.refuseDelete()
+				}
+				_, err := deployment.DB.Exec(t.Context(), triggers)
+				require.NoError(t, err)
+				holder := takeLocks(t, deployment, "SELECT pg_advisory_xact_lock($1)", commitLock)
+				away, leave := context.WithCancel(t.Context())
+				defer leave()
+				var got awayAnswer
+				sent := postgrestest.Blocked(t, deployment.DB, sendInto(&got, client, request.WithContext(away)), "the commit did not wait")
+
+				// When the client leaves, and the commit goes through only once
+				// the server gives the attempt back.
+				leave()
+				require.ErrorIs(t, postgrestest.Receive(t, sent, "the client did not leave"), context.Canceled)
+				require.EventuallyWithT(t, func(collect *assert.CollectT) {
+					var waiting int
+					require.NoError(collect, deployment.DB.QueryRow(t.Context(),
+						"SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND backend_type = 'client backend'").Scan(&waiting))
+					assert.Equal(collect, 2, waiting, "the commit, and the give-back behind its lock")
+				}, signInWait, signInPoll, "the give-back did not wait for the commit")
+				require.NoError(t, holder.Rollback(t.Context()))
+
+				// Then, once the server is done with the request, nothing counts,
+				// and the log says the client left. An attempt the database keeps
+				// is an error, which names it.
+				ended := "msg=request method=POST path=" + request.URL.Path + " "
+				var line string
+				require.Eventually(t, func() bool {
+					lines := logLines(api.Logs(), ended)
+					if len(lines) == 0 {
+						return false
+					}
+					line = lines[len(lines)-1]
+					return strings.Contains(line, "status=499") || strings.Contains(line, "status=500")
+				}, signInWait, signInPoll, "the request did not end")
+				if refused {
+					assert.Contains(t, line, "status=500")
+					assert.Contains(t, api.Logs(), "give back attempt ")
+					assert.Contains(t, api.Logs(), "write refused")
+					assert.Equal(t, before+1, countAttempts(t, deployment, c.attempts))
+					return
+				}
+				assert.Contains(t, line, "status=499")
+				assert.Contains(t, api.Logs(), `level=INFO msg="client closed request"`)
+				assert.Equal(t, before, countAttempts(t, deployment, c.attempts))
+			})
+		}
+	}
 }

@@ -48,17 +48,17 @@ func DefaultJobs() Jobs {
 }
 
 // startJobs opens DBOS on the database in cfg under the copy's name, with
-// each area's jobs and the waits in jobs, and launches it: DBOS resumes
+// what [mountJobs] adds and the waits in jobs, and launches it: DBOS resumes
 // the runs the name left unfinished, then takes queued and scheduled ones.
 // It returns the launched worker, or the first error, joined with any
 // error stopping DBOS; a failed launch wraps
 // [dbosutil.ErrShutdownUnfinished].
-func startJobs(cfg config.Config, jobs Jobs, identityArea *identity.Area, mailArea *mail.Area, logger *slog.Logger) (*dbosutil.Worker, error) {
+func startJobs(cfg config.Config, jobs Jobs, identityArea *identity.Area, mailArea *mail.Area, attempts dbosutil.Batch, logger *slog.Logger) (*dbosutil.Worker, error) {
 	w, err := dbosutil.NewWorker(cfg.Database, poolName(cfg)+dbosWorkerSuffix, cfg.WorkerName, jobs.Kit, logger)
 	if err != nil {
 		return nil, fmt.Errorf("open DBOS: %w", err)
 	}
-	if err := mountJobs(w, identityArea, mailArea, jobs); err != nil {
+	if err := mountJobs(w, identityArea, mailArea, attempts, jobs); err != nil {
 		return nil, errors.Join(fmt.Errorf("register jobs: %w", err), w.Shutdown())
 	}
 	// Launch shuts DBOS down itself when it fails.
@@ -68,9 +68,15 @@ func startJobs(cfg config.Config, jobs Jobs, identityArea *identity.Area, mailAr
 	return w, nil
 }
 
-// mountJobs adds each area's jobs to w, with the waits in jobs, and
-// returns the first area's error.
-func mountJobs(w *dbosutil.Worker, identityArea *identity.Area, mailArea *mail.Area, jobs Jobs) error {
+// mountJobs adds each area's jobs to w, with the waits in jobs, and the
+// cleanup of the attempts both areas' limits count, which attempts deletes a
+// batch at a time. It returns the first error.
+func mountJobs(w *dbosutil.Worker, identityArea *identity.Area, mailArea *mail.Area, attempts dbosutil.Batch, jobs Jobs) error {
+	// Hourly: a row can hold a typed email and the address prefix of someone
+	// who is no member.
+	if err := w.AddCleanup("attempts", attempts, dbosutil.Hourly); err != nil {
+		return fmt.Errorf("schedule attempts cleanup: %w", err)
+	}
 	if err := identityArea.MountJobs(w, jobs.Identity); err != nil {
 		return err
 	}

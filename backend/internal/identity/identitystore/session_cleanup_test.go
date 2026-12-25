@@ -26,15 +26,6 @@ func TestSessionCleanups(t *testing.T) {
 		delete              func(ctx context.Context, db *DB, cutoff time.Time, limit int) (int, error)
 	}{
 		{
-			name:   "sign-in attempts",
-			insert: "INSERT INTO sign_in_attempts (client_prefix, created_at) VALUES ($1, $2)",
-			hold:   "SELECT 1 FROM sign_in_attempts WHERE client_prefix = $1 FOR UPDATE",
-			names:  "SELECT client_prefix FROM sign_in_attempts",
-			delete: func(ctx context.Context, db *DB, cutoff time.Time, limit int) (int, error) {
-				return db.DeleteOldSignInAttempts(ctx, cutoff, limit)
-			},
-		},
-		{
 			name: "sessions past their expiry",
 			insert: `INSERT INTO sessions (token_hash, user_id, created_at, last_used_at, expires_at)
 				SELECT $1::text::bytea, id, $2, $2, $2 FROM users WHERE role = 'member'`,

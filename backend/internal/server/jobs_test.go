@@ -74,7 +74,8 @@ func TestMountJobs(t *testing.T) {
 	gmail := google.New(google.Settings{ClientID: "a-client-id", ClientSecret: sensitive.NewText("a-client-secret")}, microtime.Now)
 	identityArea := identity.New(nil, nil, nil, 0, nil, sensitive.Text{}, smtp.NewSender("", microtime.Now), microtime.Now, logger)
 	mailArea := mail.New(nil, nil, nil, gmail, nil, index, microtime.Now, logger)
-	require.NoError(t, mountJobs(w, identityArea, mailArea, DefaultJobs()))
+	noAttempts := func(context.Context) (int, bool, error) { return 0, false, nil }
+	require.NoError(t, mountJobs(w, identityArea, mailArea, noAttempts, DefaultJobs()))
 
 	// When the worker lists its jobs.
 	registered := dbos.ListRegisteredWorkflows(w.Context())
@@ -91,6 +92,24 @@ func TestMountJobs(t *testing.T) {
 	for name, mark := range mountedJobs {
 		assert.Contains(t, []held{resumed, compared}, mark, "%s: say how its saved names and shapes are held", name)
 	}
+}
+
+// A copy whose cleanup of attempts cannot be scheduled does not start: the
+// rows would keep strangers' emails for good, and nothing would say so.
+func TestMountJobsAttemptCleanupRefused(t *testing.T) {
+	// Given a worker that already has a cleanup of that name, which the job
+	// kit refuses to add twice.
+	w, err := dbosutil.NewWorker(databaseSettings(postgrestest.Migrated(t)), "amplop test", "worker", dbosutil.DefaultSettings(), slog.New(slog.DiscardHandler))
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, w.Shutdown()) })
+	noAttempts := func(context.Context) (int, bool, error) { return 0, false, nil }
+	require.NoError(t, w.AddCleanup("attempts", noAttempts, dbosutil.Hourly))
+
+	// When the jobs are mounted.
+	err = mountJobs(w, nil, nil, noAttempts, DefaultJobs())
+
+	// Then the first error comes back, before either area's jobs are added.
+	assert.ErrorContains(t, err, "schedule attempts cleanup: ")
 }
 
 // searchStandIn returns the address of a Meilisearch stand-in holding one

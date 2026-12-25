@@ -202,7 +202,7 @@ workflow `amplop.cleanup` with the cleanup's name:
 |---|---|
 | `amplop.cleanup.registration-links` | registration links that have expired |
 | `amplop.cleanup.registration-attempts` | registration attempts that no limit counts any more |
-| `amplop.cleanup.sign-in-attempts` | sign-in and setup attempts that no limit counts any more |
+| `amplop.cleanup.attempts` | attempts that no limit counts any more |
 | `amplop.cleanup.password-reset-attempts` | password reset attempts that no limit counts any more |
 | `amplop.cleanup.succeeded-workflow-runs` | runs that succeeded, as [Inspecting workflows](#inspecting-workflows) describes |
 | `amplop.cleanup.failed-workflow-runs` | runs that failed, likewise |
@@ -214,11 +214,11 @@ workflow `amplop.cleanup` with the cleanup's name:
 | `amplop.cleanup.connect-states` | [Gmail connect states](#connecting) that have expired |
 | `amplop.cleanup.unused-message-content` | blobs of the [message content folder](#message-content-folder) that no message part names and that are too old to belong to a save still under way |
 
-Registration rows, sign-in attempts and reset attempts are deleted most
-often, because their rows hold data about someone who may not be a
-member: an email address, or the address prefix of whoever asked. How
-long an attempt is kept is `attemptRetention` in `registration` and
-`passwordreset`, and `attemptWindow` in `session`. Runs go as often, for
+Registration links and attempts are deleted most often, because a row can
+hold data about someone who may not be a member: an email address, or the
+address prefix of whoever asked. An attempt's row says when no limit
+counts it any more (`expires_at`); in `registration` and `passwordreset`,
+`attemptRetention` does. Runs go as often, for
 their number. The other rows hold no one else's data and wait longer.
 When each cleanup runs is the cron its schedule was saved with, read in
 UTC:
@@ -233,17 +233,17 @@ A cron here has six fields, with seconds first: `0 0 2 * * *` is every
 day at 02:00.
 
 A cleanup deletes a row only some time after it expired (each feature's
-`cleanupGrace`): the time covers a worker clock running ahead of the
-API's, which checks expiry and limits with its own clock. No request
-deletes one of these rows for being old, except a sign-in: it deletes its
-own member's expired sessions and sign-in challenges, which keeps the
-challenges few however often someone signs in. A member's sessions are
-bounded by `session.MaxSessions`. Backup codes that stopped waiting also
-go when their member's two-factor setup or codes change. Their cleanup
-leaves the enrollment they belonged to, so its member can be told that it
-expired. A cleanup deletes one batch per step (each
-feature's `cleanupBatch`) until a step finds fewer, and stops after a
-fixed number of steps (`maxCleanupBatches` in
+and `attemptstore`'s `cleanupGrace`): the time covers a worker clock
+running ahead of the API's, which checks expiry and limits with its own
+clock. No request deletes one of these rows for being old, except a
+sign-in: it deletes its own member's expired sessions and sign-in
+challenges, which keeps the challenges few however often someone signs in.
+A member's sessions are bounded by `session.MaxSessions`. Backup codes
+that stopped waiting also go when their member's two-factor setup or codes
+change. Their cleanup leaves the enrollment they belonged to, so its
+member can be told that it expired. A cleanup deletes one batch per step
+(each feature's and `attemptstore`'s `cleanupBatch`) until a step finds
+fewer, and stops after a fixed number of steps (`maxCleanupBatches` in
 `internal/infra/dbosutil/cleanup.go`); anything left waits for its next
 run. Rows of its own table that a request is using are skipped, not
 waited for; a deleted session's connect states go with it and are waited
@@ -904,9 +904,9 @@ still running after the drain keeps the pool open until its deadline
 keeps its connection past it: a search, which runs up to
 `searchRunMargin` (`internal/mail/mailapi/search.go`) past its request,
 and the removal of a TOTP or a sign-in attempt, which outlives a cancelled
-request for up to its own `releaseTimeout`
-(`internal/identity/totp/verifier.go`,
-`internal/identity/session/throttle.go`). So a stop can take as long as
+request for up to `giveBackTimeout`
+(`internal/infra/postgres/attemptstore/attemptstore.go`) or its own
+`releaseTimeout` (`internal/identity/totp/verifier.go`). So a stop can take as long as
 the deadline, plus the longest of these overruns, plus the lock's release;
 Air and Compose wait for that before they kill (`kill_delay` in
 `backend/.air.toml`, `stop_grace_period` in `deploy/compose.yaml`). When

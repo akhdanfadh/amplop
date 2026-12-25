@@ -150,8 +150,6 @@ func (s *Service) VerifyPassword(ctx context.Context, user account.User, passwor
 func (s *Service) authenticate(ctx context.Context, email string, password sensitive.Text, addr netip.Addr) (account.Credentials, error) {
 	// 1. Reserve an attempt before the password hash, so a refused guess
 	// costs no hash and guesses sent at once cannot pass the limit together.
-	// One whose request ends while the reservation commits stays counted:
-	// storage then returns no ID to give back (#24 tracks giving it back).
 	id, err := s.reserveAttempt(ctx, &email, addr)
 	if err != nil {
 		return account.Credentials{}, err
@@ -167,11 +165,9 @@ func (s *Service) authenticate(ctx context.Context, email string, password sensi
 		return account.Credentials{}, err
 	}
 
-	// 3. Remove the attempt, even if the request ended during the hash,
+	// 3. Give the attempt back, even if the request ended during the hash,
 	// which nothing interrupts: only failures count.
-	release, cancel := releaseContext(ctx)
-	defer cancel()
-	if err := s.storage.DeleteAttempt(release, id); err != nil {
+	if err := s.storage.GiveBackAttempt(ctx, id); err != nil {
 		return account.Credentials{}, err
 	}
 	return credentials, nil

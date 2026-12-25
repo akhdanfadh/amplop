@@ -10,12 +10,7 @@ import (
 	"amplop/internal/util/clientprefix"
 )
 
-const (
-	attemptWindow = 15 * time.Minute
-
-	// releaseTimeout bounds removing an attempt that is no failure.
-	releaseTimeout = 5 * time.Second
-)
+const attemptWindow = 15 * time.Minute
 
 var (
 	// pairLimit counts one email from one client.
@@ -33,7 +28,7 @@ var ErrThrottled = errors.New("sign-in throttled")
 type Attempt struct {
 	Email        *string
 	ClientPrefix string
-	CreatedAt    time.Time
+	attemptlimit.Span
 }
 
 // ReservedAttempt names one attempt [Service.ReserveSetupAttempt] reserved.
@@ -50,7 +45,7 @@ func attemptFor(email *string, addr netip.Addr, now time.Time) (Attempt, error) 
 	if err != nil {
 		return Attempt{}, err
 	}
-	return Attempt{Email: email, ClientPrefix: prefix.String(), CreatedAt: now}, nil
+	return Attempt{Email: email, ClientPrefix: prefix.String(), Span: attemptlimit.NewSpan(now, pairLimit, clientLimit)}, nil
 }
 
 // ReserveSetupAttempt reserves an attempt at first-admin setup from addr
@@ -68,7 +63,7 @@ func (s *Service) ReserveSetupAttempt(ctx context.Context, addr netip.Addr) (Res
 // ClearAttempt removes attempt, which [Service.ReserveSetupAttempt]
 // returned. Setup calls it once it succeeded: only failures count.
 func (s *Service) ClearAttempt(ctx context.Context, attempt ReservedAttempt) error {
-	return s.storage.DeleteAttempt(ctx, attempt.id)
+	return s.storage.GiveBackAttempt(ctx, attempt.id)
 }
 
 // reserveAttempt reserves an attempt for email, nil at setup, from addr and
@@ -82,7 +77,7 @@ func (s *Service) reserveAttempt(ctx context.Context, email *string, addr netip.
 		return 0, err
 	}
 
-	return s.storage.ReserveAttempt(ctx, attempt, now.Add(-attemptWindow), func(rows []Attempt) error {
+	return s.storage.ReserveAttempt(ctx, attempt, func(rows []Attempt) error {
 		var client, pair []time.Time
 		for _, row := range rows {
 			client = append(client, row.CreatedAt)
@@ -105,18 +100,7 @@ func (s *Service) reserveAttempt(ctx context.Context, email *string, addr netip.
 // to report. An attempt that cannot be removed counts until it leaves the
 // window, as a wrong password would.
 func (s *Service) releaseAttempt(ctx context.Context, id int64) {
-	ctx, cancel := releaseContext(ctx)
-	defer cancel()
-	if err := s.storage.DeleteAttempt(ctx, id); err != nil {
+	if err := s.storage.GiveBackAttempt(ctx, id); err != nil {
 		s.logger.WarnContext(ctx, "sign-in attempt not released", "attempt_id", id, "err", err)
 	}
-}
-
-// releaseContext returns a context to remove an attempt with. It keeps
-// the values of ctx, a request's, but not its end, so it is open even when
-// the client has gone. It ends [releaseTimeout] from now, so a stuck
-// database does not hold the request open, or when the function returned
-// with it is called.
-func releaseContext(ctx context.Context) (context.Context, context.CancelFunc) {
-	return context.WithTimeout(context.WithoutCancel(ctx), releaseTimeout)
 }

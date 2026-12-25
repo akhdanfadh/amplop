@@ -14,6 +14,7 @@ import (
 	"amplop/internal/identity/account"
 	"amplop/internal/identity/identitystore/sqlc"
 	"amplop/internal/identity/session"
+	"amplop/internal/infra/postgres/attemptstore"
 	"amplop/internal/util/memberid"
 )
 
@@ -227,14 +228,11 @@ func endSessions(ctx context.Context, queries *sqlc.Queries, userID memberid.ID)
 // endSignIns ends the member's sessions and unfinished sign-ins, as
 // [endSessions] does, and forgets the failed sign-in attempts counted
 // against email, their address as emailaddress.Parse returns it.
-func endSignIns(ctx context.Context, queries *sqlc.Queries, userID memberid.ID, email string) error {
-	if err := endSessions(ctx, queries, userID); err != nil {
+func endSignIns(ctx context.Context, tx pgx.Tx, userID memberid.ID, email string) error {
+	if err := endSessions(ctx, sqlc.New(tx), userID); err != nil {
 		return err
 	}
 	// The password those attempts guessed at is replaced, so they no longer
 	// count. Saved emails and throttle keys share emailaddress.Parse's form.
-	if err := queries.DeleteSignInAttemptsByEmail(ctx, &email); err != nil {
-		return fmt.Errorf("clear sign-in attempts: %w", err)
-	}
-	return nil
+	return attemptstore.DeleteBySubject(ctx, tx, attemptstore.SignIn, email)
 }

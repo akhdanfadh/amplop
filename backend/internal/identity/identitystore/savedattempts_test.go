@@ -10,6 +10,7 @@ import (
 	"amplop/internal/identity/passwordreset"
 	"amplop/internal/identity/registration"
 	"amplop/internal/identity/session"
+	"amplop/internal/util/attemptlimit"
 	"amplop/internal/util/memberid"
 )
 
@@ -29,23 +30,23 @@ const (
 
 // Counts of attempts: those of the account with ID $1, and setup's.
 const (
-	countAccountSignIns = "SELECT count(*) FROM sign_in_attempts WHERE email=(SELECT email FROM users WHERE id=$1)"
+	countAccountSignIns = "SELECT count(*) FROM attempts WHERE limit_name='sign-in' AND subject=(SELECT email FROM users WHERE id=$1)"
 	countAccountCodes   = "SELECT count(*) FROM totp_attempts WHERE user_id=$1"
-	countSetups         = "SELECT count(*) FROM sign_in_attempts WHERE email IS NULL"
+	countSetups         = "SELECT count(*) FROM attempts WHERE limit_name='sign-in' AND subject IS NULL"
 )
 
 // Attempts as JSON, for a snapshot of the account with ID $1: its wrong
 // codes, and its failed sign-ins with setup's.
 const (
 	accountCodesJSON          = "(SELECT jsonb_agg(to_jsonb(t) ORDER BY id) FROM totp_attempts t WHERE user_id = $1)"
-	accountAndSetupSignInJSON = "(SELECT jsonb_agg(to_jsonb(t) ORDER BY id) FROM sign_in_attempts t WHERE email=(SELECT email FROM users WHERE id=$1) OR email IS NULL)"
+	accountAndSetupSignInJSON = "(SELECT jsonb_agg(to_jsonb(t) ORDER BY id) FROM attempts t WHERE limit_name='sign-in' AND (subject=(SELECT email FROM users WHERE id=$1) OR subject IS NULL))"
 )
 
 // saveSignInAttempt saves a failed sign-in for email, nil at setup, from
 // client at at.
 func saveSignInAttempt(t *testing.T, conn *pgx.Conn, email *string, client string, at time.Time) {
 	t.Helper()
-	_, err := conn.Exec(t.Context(), "INSERT INTO sign_in_attempts (email, client_prefix, created_at) VALUES ($1, $2, $3)", email, client, at)
+	_, err := conn.Exec(t.Context(), "INSERT INTO attempts (limit_name, subject, client, created_at, expires_at) VALUES ('sign-in', $1, $2, $3, $4)", email, client, at, at.Add(signInWindow))
 	require.NoError(t, err)
 }
 
@@ -53,8 +54,8 @@ func saveSignInAttempt(t *testing.T, conn *pgx.Conn, email *string, client strin
 // accepts the times of the client's attempts that still count.
 func reserveSignIn(t *testing.T, db *DB, client string, now time.Time, check func(earlier []time.Time) error) error {
 	t.Helper()
-	attempt := session.Attempt{ClientPrefix: client, CreatedAt: now}
-	_, err := db.ReserveAttempt(t.Context(), attempt, now.Add(-signInWindow), func(attempts []session.Attempt) error {
+	attempt := session.Attempt{ClientPrefix: client, Span: attemptlimit.Span{CreatedAt: now, ExpiresAt: now.Add(signInWindow)}}
+	_, err := db.ReserveAttempt(t.Context(), attempt, func(attempts []session.Attempt) error {
 		var earlier []time.Time
 		for _, attempt := range attempts {
 			earlier = append(earlier, attempt.CreatedAt)
@@ -68,7 +69,7 @@ func reserveSignIn(t *testing.T, db *DB, client string, now time.Time, check fun
 // included.
 func countSignIns(t *testing.T, conn *pgx.Conn) int {
 	t.Helper()
-	return rowCount(t, conn, "SELECT count(*) FROM sign_in_attempts")
+	return rowCount(t, conn, "SELECT count(*) FROM attempts WHERE limit_name = 'sign-in'")
 }
 
 // lockAttempt locks the code attempt with ID $1, as a statement that changes

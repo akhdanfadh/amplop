@@ -82,37 +82,6 @@ JOIN users ON users.id = sessions.user_id
 LEFT JOIN user_totp ON user_totp.user_id = users.id
 WHERE sessions.token_hash = @token_hash AND users.deactivated_at IS NULL;
 
--- name: LockAttemptClient :exec
--- LockAttemptClient takes a transaction-scoped advisory lock for one client.
--- It also covers the first attempt, when there is no row to lock yet.
-SELECT pg_advisory_xact_lock(hashtextextended('amplop.sign-in:' || @client_prefix::text, 0));
-
--- name: InsertSignInAttempt :one
-INSERT INTO sign_in_attempts (email, client_prefix, created_at)
-VALUES (@email, @client_prefix, @created_at)
-RETURNING id;
-
--- name: ListSignInAttempts :many
--- The client's attempts within the window; the cleanup deletes older ones.
-SELECT email, client_prefix, created_at FROM sign_in_attempts
-WHERE client_prefix = @client_prefix AND created_at > @since;
-
--- name: DeleteOldSignInAttemptBatch :execrows
--- The cleanup job deletes attempts no limit counts, a batch at a time.
--- Rows another transaction holds are left for a later batch instead of
--- waited for.
-DELETE FROM sign_in_attempts WHERE id IN (
-    SELECT old.id FROM sign_in_attempts old
-    WHERE old.created_at <= @since
-    LIMIT @batch_size
-    FOR UPDATE SKIP LOCKED);
-
--- name: DeleteSignInAttempt :exec
-DELETE FROM sign_in_attempts WHERE id = @id;
-
--- name: DeleteSignInAttemptsByEmail :exec
-DELETE FROM sign_in_attempts WHERE email = @email;
-
 -- name: InsertSignInChallenge :exec
 INSERT INTO sign_in_challenges (token_hash, user_id, expires_at)
 VALUES (@token_hash, @user_id, @expires_at);
