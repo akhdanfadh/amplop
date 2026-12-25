@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { flushSync } from "react-dom";
-import { Button } from "react-aria-components/Button";
+import { Button } from "react-aria-components";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser/context";
 import { render } from "vitest-browser-react";
