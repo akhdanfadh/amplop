@@ -85,8 +85,8 @@ type CopyOptions struct {
 	// AMPLOP_ENCRYPTION_KEYS stay the kit's: every copy runs on the
 	// deployment's database, and the template's secrets and links depend on
 	// the keys and the public URL. AMPLOP_ROLE is [CopyOptions.Role]. The
-	// search index prefix and the bucket, which no variable sets, are always
-	// the deployment's.
+	// search index prefix, which no variable sets, is always the
+	// deployment's.
 	Settings map[string]string
 	// RequestTimeout, if set, is each request's time, which the copy's
 	// settings carry to its API, e.g. for a test of a request that runs out
@@ -161,7 +161,7 @@ func (d *Deployment) LaunchCopy(t testing.TB, options CopyOptions) *Copy {
 		_, set := options.Settings[name]
 		require.False(t, set, "servertest keeps %s the same in every copy", name)
 	}
-	cfg, err := copyConfig(d.dbURL, d.Gmail, d.indexPrefix, d.bucket, options.Settings)
+	cfg, err := copyConfig(d.dbURL, d.Gmail, d.indexPrefix, d.contentFolder, options.Settings)
 	require.NoError(t, err, "the copy's settings")
 	if options.RequestTimeout != 0 {
 		cfg.RequestTimeout = options.RequestTimeout

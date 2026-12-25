@@ -73,8 +73,6 @@ fi
 # stack lives only as long as this script.
 postgres_password=$(openssl rand -hex 32)
 meilisearch_key=$(openssl rand -hex 32)
-s3_access_key_id=$(openssl rand -hex 32)
-s3_secret_access_key=$(openssl rand -hex 32)
 encryption_key=$(openssl rand -base64 32)
 setup_token=$(openssl rand -base64 32)
 umask 077
@@ -86,8 +84,6 @@ AMPLOP_CADDY_HTTP_PORT=8088
 AMPLOP_CADDY_HTTPS_PORT=8443
 AMPLOP_POSTGRES_PASSWORD=$postgres_password
 AMPLOP_MEILISEARCH_KEY=$meilisearch_key
-AMPLOP_S3_ACCESS_KEY_ID=$s3_access_key_id
-AMPLOP_S3_SECRET_ACCESS_KEY=$s3_secret_access_key
 AMPLOP_ENCRYPTION_KEYS=1:$encryption_key
 AMPLOP_SETUP_TOKEN=$setup_token
 EOF

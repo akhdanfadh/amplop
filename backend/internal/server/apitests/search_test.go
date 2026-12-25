@@ -7,6 +7,8 @@ import (
 	"net/http/httptest"
 	"net/http/httputil"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -534,7 +536,7 @@ func TestSearchRebuild(t *testing.T) {
 func TestSearchUnavailable(t *testing.T) {
 	t.Parallel()
 	deployment := servertest.NewDeployment(t, servertest.Options{})
-	api := deployment.StartCopy(t, servertest.CopyOptions{Settings: servicesDown()})
+	api := deployment.StartCopy(t, servertest.CopyOptions{Settings: map[string]string{"AMPLOP_MEILISEARCH_URL": "http://127.0.0.1:1"}})
 
 	got := <-sendAway(deployment.Member(t), jsonRequest(t, http.MethodGet, api.URL.JoinPath(searchPath).String()+"?q=invoice", ""))
 
@@ -842,7 +844,7 @@ func TestSearchBodies(t *testing.T) {
 		// 1. Delete the HTML while no job runs.
 		id := messageIDs(t, deployment, account)["m1"]
 		ref := messagecontent.Ref{Account: account, ID: blobOf(t, deployment, id, "text", "text/html")}
-		require.NoError(t, contentStore(api).Delete(t.Context(), []messagecontent.Ref{ref}))
+		require.NoError(t, contentStore(t, deployment, api).Delete(t.Context(), []messagecontent.Ref{ref}))
 
 		// 2. Index the mail again: the lost word going proves that the
 		// index read the content after 1.
@@ -867,19 +869,7 @@ func TestSearchStoreDown(t *testing.T) {
 	}
 	deployment := servertest.NewDeployment(t, servertest.Options{Gmail: &seed})
 	api := deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.API})
-	// The worker reaches the store through a proxy the test can stop: a
-	// worker whose store is down from its start does not start.
-	var down atomic.Bool
-	forward := httputil.NewSingleHostReverseProxy(api.Config.S3.Endpoint)
-	store := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if down.Load() {
-			w.WriteHeader(http.StatusForbidden)
-			return
-		}
-		forward.ServeHTTP(w, r)
-	}))
-	t.Cleanup(store.Close)
-	deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.Worker, Settings: map[string]string{"AMPLOP_S3_ENDPOINT": store.URL}})
+	deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.Worker})
 	member := deployment.Member(t)
 	connectGmail(t, deployment, api, member)
 	deployment.WaitForJobs(t)
@@ -887,7 +877,9 @@ func TestSearchStoreDown(t *testing.T) {
 	deployment.WaitForJobs(t)
 	require.Equal(t, []string{"Both"}, found(t, api, member, "q=plumword"))
 
-	down.Store(true)
+	stored := filepath.Join(api.Config.ContentFolder, syncedFolder)
+	require.NoError(t, os.Chmod(stored, 0))
+	t.Cleanup(func() { assert.NoError(t, os.Chmod(stored, 0o700)) })
 	_, err := dbos.TriggerSchedule[any](deployment.Jobs(t), searchRebuild)
 	require.NoError(t, err)
 	deployment.WaitForJobs(t, "amplop.search-member-rebuild", "amplop.search-rebuild-schedule")

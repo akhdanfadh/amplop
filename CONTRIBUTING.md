@@ -11,10 +11,10 @@ contract, and docs, for people and coding agents alike.
 
 - Go, at the version `backend/go.mod` names or newer
 - pnpm, which downloads the pinned pnpm and Node.js versions itself
-- Docker, for PostgreSQL, Mailpit, Meilisearch, SeaweedFS, the Google
-  emulator, the Go tests that start their own copies of them,
-  ShellCheck, which `make lint` runs, and, on Linux, the browser that
-  the web's tests and `make check-app` run in
+- Docker, for PostgreSQL, Mailpit, Meilisearch, the Google emulator, the
+  Go tests that start their own copies of them, ShellCheck, which
+  `make lint` runs, and, on Linux, the browser that the web's tests and
+  `make check-app` run in
 - A C compiler, e.g. gcc, for SQLC, which `make generate` and
   `make check` run, and for the query files' check `make lint` runs
 - GNU Make
@@ -30,8 +30,8 @@ make db-migrate      # create the tables
 make dev             # Go on 127.0.0.1:8080, the web app on localhost:5173
 ```
 
-`make services-start` runs PostgreSQL, Mailpit, Meilisearch, SeaweedFS,
-and the Google emulator. Open `http://localhost:5173`. Ctrl+C stops the
+`make services-start` runs PostgreSQL, Mailpit, Meilisearch, and the
+Google emulator. Open `http://localhost:5173`. Ctrl+C stops the
 servers; `make services-stop` stops the Docker services and keeps their
 data.
 
@@ -128,16 +128,17 @@ still fails on what it guards against, that its API check picks the
 right release and catches each kind of change, that the check for
 out-of-date generated code fails for each stale path a command writes,
 that its shell check reads every shell file, the weekly run's fuzz
-corpus download, and when the web tests' browser image is pulled; the
-`Makefile` says how to run one file alone. `make check-app` builds the
-image, starts it with `deploy/compose.yaml` as a stack of its own, runs
-one background job in it, the search index's rebuild, and walks the
-first administrator's setup, two-factor setup, and every page that
-needs no mail in Chromium, failing on anything the browser blocks;
+corpus download, when the web tests' browser image is pulled, and that
+Make gives each stack a content folder of its own; the `Makefile` says
+how to run one file alone. `make check-app` builds the image, starts it
+with `deploy/compose.yaml` as a stack of its own, runs one background job
+in it, the search index's rebuild, and walks the first administrator's
+setup, two-factor setup, and every page that needs no mail in Chromium,
+failing on anything the browser blocks;
 `make check` leaves it out, since it takes minutes. `make lint` runs the
-linters alone, checks that versions which must match do, e.g. Go's in
-the Dockerfile and `backend/go.mod`, checks that no pnpm project weakens
-pnpm's 7-day wait or trust policy, compares the API with the last
+linters alone, checks that versions and paths which must match do, e.g.
+Go's in the Dockerfile and `backend/go.mod`, checks that no pnpm project
+weakens pnpm's 7-day wait or trust policy, compares the API with the last
 release's, checks the GitHub workflows (`make lint-workflows`), checks
 which query file may write or name which table, checks that every
 file starting with `#!` is executable (`make lint-scripts`), and checks
@@ -425,7 +426,7 @@ including the token GitHub's lookups of the actions need.
 
 ## Local services
 
-PostgreSQL, Mailpit, Meilisearch, SeaweedFS, and a Google emulator run in
+PostgreSQL, Mailpit, Meilisearch, and a Google emulator run in
 Docker Compose (`compose.yaml`). From the repository root, create your
 local settings once, then start them in the background:
 
@@ -437,21 +438,24 @@ docker compose up -d --wait --build
 `--wait` returns once PostgreSQL accepts connections on `127.0.0.1:5432`
 (`AMPLOP_POSTGRES_PORT` in `.env`) and the others are ready. `--build`
 builds the emulator's image the first time, which downloads emulate from
-npm, and again after `google-emulator/` changes. PostgreSQL's,
-Meilisearch's, and SeaweedFS's data live in Docker volumes and survive
-`docker compose down`. To delete them and start empty, e.g. after
+npm, and again after `google-emulator/` changes. PostgreSQL's and
+Meilisearch's data live in Docker volumes and survive `docker compose
+down`. To delete them and start empty, e.g. after
 changing the user or password in `.env`, run `docker compose down -v`. A
 `.env` from before Meilisearch lacks `AMPLOP_MEILISEARCH_KEY` and
 `AMPLOP_MEILISEARCH_URL`: Compose then stops with an error naming the key,
 and `amplop start` with one naming the URL. Copy both lines from
 `.env.example`.
 
-SeaweedFS holds message content and answers on `127.0.0.1:8333`
-(`AMPLOP_SEAWEEDFS_PORT`); [Message content
-store](backend/README.md#message-content-store) explains its settings. A
-`.env` from before it lacks the `AMPLOP_S3_*` settings, which Compose
-and `amplop start` need: Compose stops with an error naming a key.
-Copy them, and `AMPLOP_SEAWEEDFS_PORT`, from `.env.example`.
+Message content is not in Docker: `amplop start` keeps it in the
+checkout, in `.content/default`, or `.content/<name>` for a stack with its
+own `COMPOSE_PROJECT_NAME` ([Message content
+folder](backend/README.md#message-content-folder)). Make sets that path;
+to use another, set `AMPLOP_CONTENT_FOLDER` in `.env`. `docker compose
+down -v` leaves these files, which may hold real mail: delete them too,
+e.g. with `rm -rf .content/default`. Otherwise the daily
+[sweep](backend/README.md#scheduled-cleanup) of a running server deletes
+each one once it is old enough.
 
 Mailpit catches mail sent to `127.0.0.1:1025` (`AMPLOP_MAILPIT_SMTP_PORT`)
 and shows it at `http://localhost:8025` (`AMPLOP_MAILPIT_WEB_PORT`). It

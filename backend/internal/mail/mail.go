@@ -18,7 +18,7 @@ import (
 	"amplop/internal/mail/mailstore"
 	"amplop/internal/mail/mailsync"
 	"amplop/internal/mail/messagecontent"
-	"amplop/internal/mail/messagecontent/s3"
+	"amplop/internal/mail/messagecontent/folder"
 	"amplop/internal/mail/outgoingmessage"
 	"amplop/internal/mail/provider/google"
 	"amplop/internal/mail/search"
@@ -42,7 +42,7 @@ type Area struct {
 // index is the search index. gmail is the Google client, built with or
 // without credentials: without them Gmail is not offered. Its services
 // count expiries by now and log to logger.
-func New(pool *pgxpool.Pool, client *dbosutil.Client, keys *encryption.Keyring, gmail *google.Client, content *s3.Store, index *meilisearch.Index, now func() time.Time, logger *slog.Logger) *Area {
+func New(pool *pgxpool.Pool, client *dbosutil.Client, keys *encryption.Keyring, gmail *google.Client, content *folder.Store, index *meilisearch.Index, now func() time.Time, logger *slog.Logger) *Area {
 	jobClient := mailjobs.NewClient(client)
 	db := mailstore.New(pool, jobClient)
 

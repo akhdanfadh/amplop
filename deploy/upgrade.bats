@@ -27,7 +27,7 @@ calls_are() {
 # The calls every upgrade makes before it switches the image.
 before_switch='AMPLOP_IMAGE=amplop:candidate [previous] docker compose -p probe build
 AMPLOP_IMAGE=amplop:candidate [previous] docker compose -p probe run --rm migrate
-[previous] docker compose -p probe up -d --wait --remove-orphans=false postgres meilisearch seaweedfs'
+[previous] docker compose -p probe up -d --wait --remove-orphans=false postgres meilisearch'
 
 # What the script says when the new release fails, then the failed
 # copy's log, which fake-docker answers with this line, and when the
@@ -58,7 +58,7 @@ EOF
 }
 
 @test "a service that fails keeps the old image" {
-	FAIL='seaweedfs' run sh "$SCRIPT" -p probe
+	FAIL='meilisearch' run sh "$SCRIPT" -p probe
 	[ "$status" -eq 1 ]
 	calls_are <<EOF
 $before_switch
@@ -204,7 +204,7 @@ EOF
 	calls_are <<'EOF'
 AMPLOP_IMAGE=amplop:candidate [none] docker compose -p probe build
 AMPLOP_IMAGE=amplop:candidate [none] docker compose -p probe run --rm migrate
-[none] docker compose -p probe up -d --wait --remove-orphans=false postgres meilisearch seaweedfs
+[none] docker compose -p probe up -d --wait --remove-orphans=false postgres meilisearch
 [none] docker tag amplop:candidate amplop:local
 [amplop:candidate] docker compose -p probe up -d --wait --remove-orphans
 EOF

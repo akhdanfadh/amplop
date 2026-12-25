@@ -1,14 +1,14 @@
-# A self-hosted amplop: PostgreSQL, Meilisearch for search, SeaweedFS for
-# message content, a one-off migration, amplop, which also runs its
-# background work, and Caddy for HTTPS. Values come from deploy/.env; copy
-# .env.example.
+# A self-hosted amplop: PostgreSQL, Meilisearch for search, a one-off
+# migration, amplop, which also runs its background work and keeps message
+# content in a volume, and Caddy for HTTPS. Values come from deploy/.env;
+# copy .env.example.
 # From deploy/, start it with docker compose up -d --build, and upgrade it
 # with ./upgrade.sh. The repository root's compose.yaml is for development.
 #
 # NOTE: The images below are pinned by version and digest, like the
 # Dockerfile's base images; the Dockerfile says how they are updated. The
-# Go tests find their images here by service name (postgres, meilisearch,
-# seaweedfs): renaming one of those services needs
+# Go tests find their images here by service name (postgres, meilisearch):
+# renaming one of those services needs
 # backend/internal/testkit/deployimage's callers changed too. Go's test
 # cache does not see this file, so after changing an image, run the Go
 # tests uncached, as backend/README.md's "Checks" says.
@@ -21,11 +21,6 @@ name: amplop-deploy
 # refuses a password in the URL, and takes this one as it is.
 x-database-url: &database-url postgres://amplop@postgres:5432/amplop?sslmode=disable
 x-database-password: &database-password ${AMPLOP_POSTGRES_PASSWORD:?set it in deploy/.env}
-
-# amplop keeps message content in SeaweedFS with these keys,
-# which SeaweedFS takes as its admin identity on every start.
-x-s3-access-key-id: &s3-access-key-id ${AMPLOP_S3_ACCESS_KEY_ID:?set it in deploy/.env}
-x-s3-secret-access-key: &s3-secret-access-key ${AMPLOP_S3_SECRET_ACCESS_KEY:?set it in deploy/.env}
 
 services:
   postgres:
@@ -92,36 +87,6 @@ services:
     networks:
       - db
 
-  # Holds message content behind an S3 API: a cache of what Gmail has, so
-  # its volume needs no backup. The image's version matches compose.yaml's;
-  # change both together.
-  seaweedfs:
-    image: chrislusf/seaweedfs:4.58@sha256:f26673b1a6c7545d8b68f70513ebe07b71d2c5d1173357039e5b679bcb5ea168
-    restart: unless-stopped
-    # One process runs every SeaweedFS part. A command replaces the image's
-    # whole default, so -dir=/data, which keeps the data in the volume, is
-    # repeated. The usage report SeaweedFS sends by default is off, and so is
-    # the vector search engine it starts by default, which amplop does not
-    # use.
-    command: mini -dir=/data -master.telemetry=false -vector=false
-    environment:
-      AWS_ACCESS_KEY_ID: *s3-access-key-id
-      AWS_SECRET_ACCESS_KEY: *s3-secret-access-key
-    volumes:
-      - seaweedfs:/data
-    healthcheck:
-      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8333/healthz"]
-      interval: 10s
-      timeout: 5s
-      retries: 3
-      start_period: 60s
-      start_interval: 2s
-
-    # No published port, and on content only: its S3 port checks the keys,
-    # but its other ports let anyone who reaches them read and write.
-    networks:
-      - content
-
   # Applies pending migrations, then exits. Every docker compose up or
   # start runs it again, which does nothing once the database is current.
   migrate:
@@ -178,9 +143,6 @@ services:
       # Google.
       AMPLOP_GOOGLE_CLIENT_ID: ${AMPLOP_GOOGLE_CLIENT_ID:-}
       AMPLOP_GOOGLE_CLIENT_SECRET: ${AMPLOP_GOOGLE_CLIENT_SECRET:-}
-      AMPLOP_S3_ENDPOINT: http://seaweedfs:8333
-      AMPLOP_S3_ACCESS_KEY_ID: *s3-access-key-id
-      AMPLOP_S3_SECRET_ACCESS_KEY: *s3-secret-access-key
       # It searches members' mail, keeps the index in step with it, and
       # sends the index's settings.
       AMPLOP_MEILISEARCH_URL: http://meilisearch:7700
@@ -188,10 +150,9 @@ services:
       # Caddy's own addresses below, and nothing else: a forwarded client
       # address from any other peer is ignored.
       AMPLOP_TRUSTED_PROXIES: 10.83.70.2/32,fd24:44bd:915f::2/128
-    # SeaweedFS healthy: a copy that runs background work opens the store
-    # when it starts, and stops if it does not answer. Meilisearch only
-    # started: amplop starts without it and sends the index's settings once
-    # it answers, so an index that is down keeps no one from signing in.
+    # Meilisearch only started: amplop starts without it and sends the
+    # index's settings once it answers, so an index that is down keeps no
+    # one from signing in.
     # Started, so that starting amplop alone brings the index along, and
     # down stops amplop before the index it writes to.
     # https://docs.docker.com/reference/compose-file/workload-spec/#depends_on
@@ -202,17 +163,20 @@ services:
         condition: service_healthy
       migrate:
         condition: service_completed_successfully
-      seaweedfs:
-        condition: service_healthy
       meilisearch:
         condition: service_started
+
+    # The text and attachments of members' mail, in amplop's default
+    # content folder. A new volume belongs to the image's user, as the
+    # Dockerfile says.
+    volumes:
+      - content:/var/lib/amplop/content
 
     # The image listens on 0.0.0.0:8080 with no published port. From
     # outside, only Caddy reaches it, on edge.
     networks:
       - edge
       - db
-      - content
 
   caddy:
     image: caddy:2.11.9@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7
@@ -270,18 +234,12 @@ networks:
   db:
     internal: true
 
-  # SeaweedFS and amplop, with no internet access. Only the service that
-  # holds its keys can reach it, since its ports other than S3 need none.
-  content:
-    internal: true
-
 # docker compose down -v deletes these: postgres holds the only copy of the
-# database, and caddy-data the certificates. seaweedfs holds message
-# content, which amplop fetches again from Gmail when it is gone. Plain down
-# keeps them.
+# database, content the text and attachments of members' mail, and
+# caddy-data the certificates. Plain down keeps them.
 volumes:
   postgres:
+  content:
   meilisearch-1.56.1:
-  seaweedfs:
   caddy-data:
   caddy-config:

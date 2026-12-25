@@ -9,7 +9,7 @@ import (
 
 // Each image a test starts is pinned by version and digest.
 func TestRef(t *testing.T) {
-	for _, service := range []string{"postgres", "meilisearch", "seaweedfs"} {
+	for _, service := range []string{"postgres", "meilisearch"} {
 		t.Run(service, func(t *testing.T) {
 			image, err := Ref(service)
 

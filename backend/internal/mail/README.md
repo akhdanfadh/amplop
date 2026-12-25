@@ -9,7 +9,7 @@ Every request works on the mail of one member, the signed-in one.
 - [`mailsync`](mailsync/README.md): the copy of each account's messages and mailboxes, and the only writer of it.
 - [`conversation`](conversation/README.md): the list a member reads, derived from that copy, and the changes a member makes to it.
 - [`label`](label/README.md): a member's own labels, changed at the provider.
-- [`messagecontent`](messagecontent/README.md): what a message holds, its bytes kept in an object store.
+- [`messagecontent`](messagecontent/README.md): what a message holds, its bytes kept in a folder.
 - [`outgoingmessage`](outgoingmessage/README.md): the messages members send, and what became of each.
 - [`search`](search/README.md): finds a member's messages through an index outside PostgreSQL.
 

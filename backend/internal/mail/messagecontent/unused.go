@@ -35,9 +35,10 @@ func (s *Service) DeleteUnusedContent(ctx context.Context) (int, bool, error) {
 // batch it deletes from or the listing's end. It returns how many that
 // batch deleted, whether more may remain, and the first error.
 //
-// DESIGN: The store lists keys in pages and cannot resume a listing, so
-// each sweep lists from the start, stopping at the first batch it deletes
-// from; unused content is rare, so it usually lists the store once.
+// DESIGN: A listing comes in no set order ([Store.ListOlder]), so a sweep
+// can't go on where the last one stopped: each lists from the start,
+// stopping at the first batch it deletes from; unused content is rare, so
+// it usually lists the store once.
 func sweep(listing iter.Seq2[Ref, error], size int, deleteUnused func([]Ref) (int, error)) (int, bool, error) {
 	batch := make([]Ref, 0, size)
 	for ref, err := range listing {

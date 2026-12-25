@@ -5,7 +5,10 @@ import (
 	"context"
 	"encoding/base64"
 	"io"
+	"log/slog"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -16,7 +19,7 @@ import (
 
 	"amplop/internal/infra/postgres/postgrestest"
 	"amplop/internal/mail/messagecontent"
-	"amplop/internal/mail/messagecontent/s3"
+	"amplop/internal/mail/messagecontent/folder"
 	"amplop/internal/mail/provider/google/googleemulator"
 	"amplop/internal/server/servertest"
 	"amplop/internal/util/microtime"
@@ -74,14 +77,34 @@ func load(t testing.TB, api *servertest.Copy, member *http.Client, path, dest st
 	return answer{StatusCode: resp.StatusCode, Header: resp.Header}, string(body)
 }
 
-// contentStore returns the object store api's copies keep content in.
-func contentStore(api *servertest.Copy) *s3.Store {
-	return s3.New(s3.Settings{
-		Endpoint:        api.Config.S3.Endpoint,
-		AccessKeyID:     api.Config.S3.AccessKeyID,
-		SecretAccessKey: api.Config.S3.SecretAccessKey,
-		Bucket:          api.Config.S3.Bucket,
-	})
+// The folders amplop makes in a content folder (messagecontent/folder's
+// package comment): for the files still being written, and for the content
+// it synced.
+const (
+	tmpFolder    = "amplop-content/tmp"
+	syncedFolder = "amplop-content/synced"
+)
+
+// contentStore returns the store on the folder deployment's copies keep
+// content in, dating files by the deployment's clock as they do.
+func contentStore(t testing.TB, deployment *servertest.Deployment, api *servertest.Copy) *folder.Store {
+	t.Helper()
+	store, err := folder.Open(t.Context(), api.Config.ContentFolder, deployment.Clock.Now, slog.New(slog.DiscardHandler))
+	require.NoError(t, err)
+	return store
+}
+
+// startReadOnly starts a copy on a content folder of its own that takes no
+// files any more once the copy runs.
+func startReadOnly(t *testing.T, deployment *servertest.Deployment) *servertest.Copy {
+	t.Helper()
+	dir := t.TempDir()
+	api := deployment.StartCopy(t, servertest.CopyOptions{Settings: map[string]string{"AMPLOP_CONTENT_FOLDER": dir}})
+	for _, name := range []string{tmpFolder, syncedFolder} {
+		require.NoError(t, os.Chmod(filepath.Join(dir, name), 0o500))
+		t.Cleanup(func() { assert.NoError(t, os.Chmod(filepath.Join(dir, name), 0o700)) })
+	}
+	return api
 }
 
 // blobOf returns the ID that message id's only part of kind and mediaType,
@@ -336,9 +359,9 @@ func TestMessageContent(t *testing.T) {
 
 	// A file is stored before its row names it, so a store that fails
 	// leaves the row naming nothing.
-	t.Run("a file with the store down", func(t *testing.T) {
-		noStore := deployment.StartCopy(t, servertest.CopyOptions{Settings: map[string]string{"AMPLOP_S3_ENDPOINT": "http://127.0.0.1:1"}})
-		request := jsonRequest(t, http.MethodGet, noStore.URL.String()+partURLs["spare.gif"], "")
+	t.Run("a file with a read-only content folder", func(t *testing.T) {
+		readOnly := startReadOnly(t, deployment)
+		request := jsonRequest(t, http.MethodGet, readOnly.URL.String()+partURLs["spare.gif"], "")
 		request.Header.Set("Sec-Fetch-Dest", "empty")
 
 		got, raw := sendRequest(t, member, servertest.ExpectStatus(request, http.StatusInternalServerError))
@@ -367,10 +390,10 @@ func TestMessageContent(t *testing.T) {
 		assert.Equal(t, http.StatusServiceUnavailable, got.status)
 	})
 
-	// Content the store lost, e.g. with a volume, is fetched and stored
+	// Content the store lost, e.g. with its disk, is fetched and stored
 	// again under the ID its row names.
 	t.Run("lost", func(t *testing.T) {
-		store := contentStore(api)
+		store := contentStore(t, deployment, api)
 		refs := []messagecontent.Ref{
 			{Account: account, ID: blobOf(t, deployment, id, "text", "text/html")},
 			{Account: account, ID: blobOf(t, deployment, id, "attachment", "application/pdf")},
@@ -431,7 +454,7 @@ func TestMessageContent(t *testing.T) {
 		// Far more than the connection's buffers hold while nobody reads.
 		large := bytes.Repeat([]byte(pdfBytes), 2<<20)
 		ref := messagecontent.Ref{Account: account, ID: blobOf(t, deployment, id, "attachment", "application/pdf")}
-		require.NoError(t, contentStore(api).Put(t.Context(), ref, bytes.NewReader(large)))
+		require.NoError(t, contentStore(t, deployment, api).Put(t.Context(), ref, bytes.NewReader(large)))
 		request, err := http.NewRequest(http.MethodGet, short.URL.String()+partURLs["report.pdf"], nil)
 		require.NoError(t, err)
 
@@ -529,7 +552,7 @@ func TestMessageContentLong(t *testing.T) {
 
 		// Lost, then downloaded rather than shown, it is converted again.
 		ref := messagecontent.Ref{Account: account, ID: blobOf(t, deployment, ids["m2"], "text", "text/html")}
-		require.NoError(t, contentStore(api).Delete(t.Context(), []messagecontent.Ref{ref}))
+		require.NoError(t, contentStore(t, deployment, api).Delete(t.Context(), []messagecontent.Ref{ref}))
 		_, file := load(t, api, member, messagePath(ids["m2"], "parts/"+content.Bodies[0].PartID), "empty")
 		assert.Contains(t, file, longLatin1Words)
 	})
@@ -539,7 +562,7 @@ func TestMessageContentLong(t *testing.T) {
 	t.Run("converted by Gmail", func(t *testing.T) {
 		body := readContent(t, api, member, ids["m3"]).Bodies[0]
 		ref := messagecontent.Ref{Account: account, ID: blobOf(t, deployment, ids["m3"], "text", "text/html")}
-		require.NoError(t, contentStore(api).Delete(t.Context(), []messagecontent.Ref{ref}))
+		require.NoError(t, contentStore(t, deployment, api).Delete(t.Context(), []messagecontent.Ref{ref}))
 
 		_, file := load(t, api, member, messagePath(ids["m3"], "parts/"+body.PartID), "empty")
 
@@ -640,10 +663,10 @@ func TestMessageContentRefused(t *testing.T) {
 
 	// Content is stored before the rows that name it, so a store that fails
 	// leaves no row naming content it never got.
-	t.Run("store down", func(t *testing.T) {
-		noStore := deployment.StartCopy(t, servertest.CopyOptions{Settings: map[string]string{"AMPLOP_S3_ENDPOINT": "http://127.0.0.1:1"}})
+	t.Run("read-only content folder", func(t *testing.T) {
+		readOnly := startReadOnly(t, deployment)
 
-		assert.Equal(t, "internal-error", refused(t, noStore, http.StatusInternalServerError))
+		assert.Equal(t, "internal-error", refused(t, readOnly, http.StatusInternalServerError))
 		assert.Zero(t, partRows(t, deployment, id))
 	})
 

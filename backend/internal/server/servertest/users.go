@@ -13,6 +13,7 @@ import (
 	"net/http/cookiejar"
 	"net/mail"
 	"net/url"
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -138,14 +139,18 @@ func makeUsers() (*users, error) {
 // fillUsers makes the accounts through an API copy on the database at
 // dbURL, logging to logs, and saves what the tests need in u.
 func fillUsers(dbURL string, logs io.Writer, u *users) (err error) {
-	ctx := context.Background()
 	setupToken := strings.Repeat("t", 32)
-	prefix, bucket, deleteIndexes, err := newStores(ctx)
+	contentFolder, err := os.MkdirTemp("", "amplop-template-content-")
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, os.RemoveAll(contentFolder)) }()
+	prefix, deleteIndexes, err := newIndexPrefix()
 	if err != nil {
 		return err
 	}
 	defer func() { err = errors.Join(err, deleteIndexes()) }()
-	cfg, err := copyConfig(dbURL, nil, prefix, bucket, map[string]string{"AMPLOP_SETUP_TOKEN": setupToken})
+	cfg, err := copyConfig(dbURL, nil, prefix, contentFolder, map[string]string{"AMPLOP_SETUP_TOKEN": setupToken})
 	if err != nil {
 		return err
 	}

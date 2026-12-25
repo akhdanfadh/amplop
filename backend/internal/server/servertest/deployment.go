@@ -24,7 +24,6 @@ import (
 	"amplop/internal/infra/postgres"
 	"amplop/internal/infra/postgres/postgrestest"
 	"amplop/internal/mail/mailapi"
-	"amplop/internal/mail/messagecontent/s3"
 	"amplop/internal/mail/provider/google/googleemulator"
 	"amplop/internal/mail/search/meilisearch"
 	"amplop/internal/util/sensitive"
@@ -69,8 +68,8 @@ type Options struct {
 }
 
 // Deployment is what the copies of amplop in one test share: a database, a
-// clock, a search index prefix, a bucket, and Gmail on request. It runs no
-// process: a test starts each copy of the server with
+// clock, a search index prefix, a content folder, and Gmail on request. It
+// runs no process: a test starts each copy of the server with
 // [Deployment.StartCopy].
 type Deployment struct {
 	// Client sends requests as the web app does (see [NewClient]),
@@ -98,9 +97,6 @@ type Deployment struct {
 	//   - DBOS dates its runs by real time, and amplop reads them by it: a
 	//     moved clock neither makes syncing look stopped nor ages runs
 	//     toward deletion.
-	//   - The object store dates content by real time: once the clock is a
-	//     day ahead, a cleanup run deletes content no message part names,
-	//     however recently it was written.
 	//   - Log lines carry real times.
 	Clock *clockwork.FakeClock
 	// DB is a pool on the test's database, for checks of what was saved.
@@ -109,12 +105,12 @@ type Deployment struct {
 	// Gmail is the test's Google emulator, nil without [Options.Gmail].
 	Gmail *googleemulator.Emulator
 
-	t           testing.TB
-	empty       bool
-	dbURL       string
-	indexPrefix string
-	bucket      string
-	logs        *gatedio.ByteBuffer
+	t             testing.TB
+	empty         bool
+	dbURL         string
+	indexPrefix   string
+	contentFolder string
+	logs          *gatedio.ByteBuffer
 
 	// mu guards the bookkeeping below, which copies and checks running on
 	// other goroutines change.
@@ -128,8 +124,8 @@ type Deployment struct {
 }
 
 // NewDeployment sets up a deployment for the test: a database of its own,
-// a clock, a search index prefix and a bucket of its own, and Gmail if
-// options ask for it. It runs no copy of the server. It fails the test if
+// a clock, a search index prefix and a content folder of its own, and Gmail
+// if options ask for it. It runs no copy of the server. It fails the test if
 // any of these cannot be set up. When the test ends, after every copy has
 // stopped, it fails the test for each job run that ended in error and
 // that no [Deployment.WaitForJobs] reported, and deletes the search
@@ -148,16 +144,17 @@ func NewDeployment(t testing.TB, options Options) *Deployment {
 		dbURL = users.template.Copy(t)
 	}
 
-	// 2. Start Gmail, and make the search index prefix and the bucket,
-	// whose indexes are deleted after every copy, which stops in a later
-	// cleanup.
+	// 2. Start Gmail, and make the content folder and the search index
+	// prefix. The folder, and the indexes under the prefix, are deleted
+	// after every copy, which stops in a later cleanup.
 	d := &Deployment{
-		t:        t,
-		empty:    options.Empty,
-		dbURL:    dbURL,
-		Clock:    clockwork.NewFakeClockAt(programTime()),
-		logs:     gatedio.NewByteBuffer(),
-		accepted: map[string]bool{},
+		t:             t,
+		empty:         options.Empty,
+		dbURL:         dbURL,
+		Clock:         clockwork.NewFakeClockAt(programTime()),
+		logs:          gatedio.NewByteBuffer(),
+		accepted:      map[string]bool{},
+		contentFolder: t.TempDir(),
 	}
 	if options.Gmail != nil {
 		seed := *options.Gmail
@@ -166,10 +163,10 @@ func NewDeployment(t testing.TB, options Options) *Deployment {
 		seed.Clients = append([]googleemulator.Client{client}, seed.Clients...)
 		d.Gmail = googleemulator.Start(t, seed)
 	}
-	prefix, bucket, deleteIndexes, err := newStores(t.Context())
+	prefix, deleteIndexes, err := newIndexPrefix()
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, deleteIndexes()) })
-	d.indexPrefix, d.bucket = prefix, bucket
+	d.indexPrefix = prefix
 	d.DB, err = pgxpool.New(t.Context(), dbURL)
 	require.NoError(t, err)
 	t.Cleanup(d.DB.Close)
@@ -186,27 +183,17 @@ func (d *Deployment) Logs() string {
 	return d.logs.String()
 }
 
-// newStores makes a search index prefix and a bucket no other test uses,
-// in the program's Meilisearch and SeaweedFS; the bucket is created. It
-// returns them with a function that deletes the indexes under the prefix,
-// or an error if the bucket cannot be made.
-func newStores(ctx context.Context) (prefix, bucket string, deleteIndexes func() error, err error) {
+// newIndexPrefix makes a search index prefix no other test uses, in the
+// program's Meilisearch. It returns the prefix with a function that deletes
+// the indexes under it, or an error if Meilisearch did not start.
+func newIndexPrefix() (prefix string, deleteIndexes func() error, err error) {
 	systems, err := startedOutside()
 	if err != nil {
-		return "", "", nil, err
+		return "", nil, err
 	}
 	// Meilisearch lists a worker's indexes by prefix, so no prefix may
 	// start another: each is as long as every other and ends in "_".
 	prefix = "t" + newName() + "_"
-	bucket = "test-" + newName()
-	if _, err := s3.Open(ctx, s3.Settings{
-		Endpoint:        systems.store,
-		AccessKeyID:     storeAccessKeyID,
-		SecretAccessKey: sensitive.NewText(storeSecretAccessKey),
-		Bucket:          bucket,
-	}); err != nil {
-		return "", "", nil, fmt.Errorf("create the test's bucket: %w", err)
-	}
 	deleteIndexes = func() error {
 		index := meilisearch.New(meilisearch.Settings{URL: systems.searchURL, Key: sensitive.NewText(systems.searchKey), IndexPrefix: prefix})
 		// Each deletion waits for Meilisearch's task; a stuck one would
@@ -225,28 +212,26 @@ func newStores(ctx context.Context) (prefix, bucket string, deleteIndexes func()
 		}
 		return errors.Join(errs...)
 	}
-	return prefix, bucket, deleteIndexes, nil
+	return prefix, deleteIndexes, nil
 }
 
 // copyConfig returns the settings of a copy on the database at dbURL, with
-// Gmail at gmail if not nil, the search index prefix and the bucket given,
-// and settings over the kit's, as [config.Parse] reads them. It returns an
-// error if the settings are refused.
-func copyConfig(dbURL string, gmail *googleemulator.Emulator, prefix, bucket string, settings map[string]string) (config.Config, error) {
+// Gmail at gmail if not nil, the search index prefix and the content folder
+// given, and settings over the kit's, as [config.Parse] reads them. It
+// returns an error if the settings are refused.
+func copyConfig(dbURL string, gmail *googleemulator.Emulator, prefix, contentFolder string, settings map[string]string) (config.Config, error) {
 	systems, err := startedOutside()
 	if err != nil {
 		return config.Config{}, err
 	}
 	env := map[string]string{
-		"AMPLOP_DATABASE_URL":         postgrestest.Address(dbURL),
-		"AMPLOP_DATABASE_PASSWORD":    postgrestest.Password(),
-		"AMPLOP_PUBLIC_URL":           PublicURL,
-		"AMPLOP_ENCRYPTION_KEYS":      encryptionKeys,
-		"AMPLOP_MEILISEARCH_URL":      systems.searchURL,
-		"AMPLOP_MEILISEARCH_KEY":      systems.searchKey,
-		"AMPLOP_S3_ENDPOINT":          systems.store.String(),
-		"AMPLOP_S3_ACCESS_KEY_ID":     storeAccessKeyID,
-		"AMPLOP_S3_SECRET_ACCESS_KEY": storeSecretAccessKey,
+		"AMPLOP_DATABASE_URL":      postgrestest.Address(dbURL),
+		"AMPLOP_DATABASE_PASSWORD": postgrestest.Password(),
+		"AMPLOP_PUBLIC_URL":        PublicURL,
+		"AMPLOP_ENCRYPTION_KEYS":   encryptionKeys,
+		"AMPLOP_MEILISEARCH_URL":   systems.searchURL,
+		"AMPLOP_MEILISEARCH_KEY":   systems.searchKey,
+		"AMPLOP_CONTENT_FOLDER":    contentFolder,
 	}
 	if gmail != nil {
 		env["AMPLOP_GOOGLE_CLIENT_ID"] = googleClient.ID
@@ -258,14 +243,13 @@ func copyConfig(dbURL string, gmail *googleemulator.Emulator, prefix, bucket str
 	if err != nil {
 		return config.Config{}, err
 	}
-	// No variable sets these.
+	// No variable sets it.
 	cfg.Search.IndexPrefix = prefix
-	cfg.S3.Bucket = bucket
 	return cfg, nil
 }
 
-// startedOutside returns the program's Meilisearch and SeaweedFS, or an
-// error if they did not start or [Main] did not run.
+// startedOutside returns the program's Meilisearch, or an error if it did
+// not start or [Main] did not run.
 func startedOutside() (outsideSystems, error) {
 	if outside == nil {
 		return outsideSystems{}, errors.New("servertest: call servertest.Main from the package's TestMain")

@@ -1,11 +1,12 @@
 # Message content
 
 `messagecontent` keeps what a message holds, its text, files and inline images, and shows it safely.
-The bytes, called blobs, sit in an object store, and PostgreSQL's `message_parts` keeps one row for each part of a message, naming its blob.
+The bytes, called blobs, sit in a folder of the server, and PostgreSQL's `message_parts` keeps one row for each part of a message, naming its blob.
 Its one `Service` answers a member who opens a message, fetches recent messages' bodies in the background, gives search the stored text, and deletes blobs no row names.
-Five other packages do the rest: `mailstore` implements `Storage` on PostgreSQL, `messagecontent/s3` implements `Store` on the object store, `messagecontent/folder` implements it on a folder, which amplop does not use yet, `provider/google` implements `Connector` for Gmail, and `mailjobs` runs the background jobs.
-Code reaches the store through `Store`, never the S3 SDK.
-The backend README says what an operator sees: [the jobs](../../../README.md#message-bodies) and [the store's settings](../../../README.md#message-content-store).
+Four other packages do the rest: `mailstore` implements `Storage` on PostgreSQL, `messagecontent/folder` implements `Store` on a folder, `provider/google` implements `Connector` for Gmail, and `mailjobs` runs the background jobs.
+No feature or job names the folder's package: each uses `Store`, or the part of it that it needs.
+Another place to keep content is another implementation of `Store`, a setting for it (`config`), and a change where the server opens the store and hands it on (`runCopy` in `server/run.go`, and `mail.New`).
+The backend README says what an operator sees: [the jobs](../../../README.md#message-bodies) and [the folder](../../../README.md#message-content-folder).
 
 ## The flow
 
@@ -49,7 +50,7 @@ What a view shows is chosen from the rows (`Choose`), and its HTML is sanitized,
 
 ## Blobs before rows, and after them
 
-The object store and PostgreSQL share no transaction, so the order of their writes keeps them right.
+The folder and PostgreSQL share no transaction, so the order of their writes keeps them right.
 
 A save stores the blobs first and then the rows that name them, so a row never names content that was never stored (`save`'s `DESIGN:` paragraph).
 A delete goes the other way: the rows go in sync's transaction, which also saves the job that deletes their blobs once it commits.
@@ -91,4 +92,4 @@ It takes no provider budget (`provider.WithBudget`), which would only shorten th
 Blobs a failed save left stay until the sweep finds them.
 Until then nothing names them, and no member can open them.
 
-Content the store lost, e.g. with its volume, comes back message by message as members open their mail, not all at once, and search misses those words until then.
+Content the folder lost, e.g. with its disk, comes back message by message as members open their mail, not all at once, and search misses those words until then.

@@ -18,8 +18,8 @@ import (
 	"amplop/internal/util/microtime"
 )
 
-// Connected accounts in the contract. One's ID is a prefix of the other's,
-// as a key prefix would be without its closing slash.
+// Connected accounts in the contract. One's ID starts with the other's, so
+// a store that finds an account's content by the start of a name mixes them.
 const (
 	work int64 = 1
 	home int64 = 11
