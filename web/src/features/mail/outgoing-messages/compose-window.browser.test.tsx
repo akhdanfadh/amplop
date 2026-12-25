@@ -723,6 +723,18 @@ describe("ComposeWindow", () => {
       await expect.poll(() => shownWhole(failure)).toBe(true);
     });
 
+    // Safari on iOS enlarges the page for a field with smaller text.
+    it("writes the message in at least 16 px", async () => {
+      // When
+      await open();
+      await composeInDrawer();
+
+      // Then
+      const text = page.getByRole("textbox", { name: "Message" });
+      await expect.element(text).toBeVisible();
+      expect(parseFloat(getComputedStyle(text.element()).fontSize)).toBeGreaterThanOrEqual(16);
+    });
+
     // On a phone Compose sits in the drawer, which closes as it opens the
     // window, so the status's Edit and send is the opener that stays.
     it("gives focus back to what opened it when Back closes it", async () => {
