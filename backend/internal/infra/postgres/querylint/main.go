@@ -132,7 +132,7 @@ func findings(r rules, file string, written, named []string) []string {
 			// A common table expression or a locking clause's alias: every
 			// table and view of the schema has an owner.
 		case area(owner) == "infra" && area(file) != "infra" && writes:
-			found = append(found, fmt.Sprintf("writes %s, which the database kit owns: record an audit event with the kit's InsertAuditEvent instead.", relation))
+			found = append(found, fmt.Sprintf("writes %s, which the database kit owns: use its functions instead, postgres.InsertAuditEvent or the package attemptstore.", relation))
 		case area(owner) == "infra" && area(file) != "infra":
 			found = append(found, fmt.Sprintf("names %s, which the database kit owns: add the query to %s and call it through the kit.", relation, owner))
 		case writes && isFolder(owner):

@@ -200,8 +200,8 @@ db-status: $(ENV_FILE) ## List applied and pending migrations
 db-rollback: $(ENV_FILE) ## Undo the last applied migration
 	$(WITH_ENV) $(GOOSE) down
 
-db-reset: $(ENV_FILE) ## Undo amplop's migrations (not dbos), then apply all again
-	$(WITH_ENV) $(GOOSE) reset
+db-reset: $(ENV_FILE) ## Empty the database, then apply every migration
+	$(WITH_ENV) $(GOOSE) -dir internal/infra/postgres/reset -no-versioning up
 	$(WITH_ENV) go -C backend run ./cmd/amplop migrate
 
 db-migration: $(ENV_FILE) ## Add the next migration file, e.g. NAME=add_x

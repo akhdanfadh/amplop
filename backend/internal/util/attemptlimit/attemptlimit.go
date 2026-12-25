@@ -33,6 +33,20 @@ type Limit struct {
 	Max    int
 }
 
+// Span is how long an attempt counts: from when it was made until the last
+// limit it was made under stops counting it.
+type Span struct{ CreatedAt, ExpiresAt time.Time }
+
+// NewSpan returns the span of an attempt made at now under limits: it ends
+// with the longest [Limit.Window] of them.
+func NewSpan(now time.Time, limits ...Limit) Span {
+	var longest time.Duration
+	for _, limit := range limits {
+		longest = max(longest, limit.Window)
+	}
+	return Span{CreatedAt: now, ExpiresAt: now.Add(longest)}
+}
+
 // Wait returns how long after now one more attempt fits every limit, given
 // the times of the attempts already counted, in any order. It returns zero
 // when the attempt fits now. An attempt counts toward a limit until it is

@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"errors"
 	"log/slog"
+	"os"
 	"sync"
 	"testing"
 	"time"
@@ -202,6 +203,85 @@ func TestMigrateDown(t *testing.T) {
 
 	_, err = provider.Up(t.Context())
 	require.NoError(t, err)
+}
+
+// resetProvider returns a Goose provider for the database at url that runs
+// what make db-reset runs, with no version recorded.
+func resetProvider(t *testing.T, url string) *goose.Provider {
+	t.Helper()
+	db, err := sql.Open("pgx", url)
+	require.NoError(t, err)
+	t.Cleanup(func() { db.Close() })
+	provider, err := goose.NewProvider(goose.DialectPostgres, db, os.DirFS("reset"), goose.WithDisableVersioning(true))
+	require.NoError(t, err)
+	return provider
+}
+
+// countTables returns how many tables amplop's schema and the job library's
+// hold.
+func countTables(t *testing.T, conn *pgx.Conn) int {
+	t.Helper()
+	var tables int
+	require.NoError(t, conn.QueryRow(t.Context(), "SELECT count(*) FROM pg_tables WHERE schemaname IN ('public', 'dbos')").Scan(&tables))
+	return tables
+}
+
+// make db-reset empties a database whatever migrations made it, also one
+// whose files are gone, and the migrations then apply from nothing.
+func TestReset(t *testing.T) {
+	// Given a migrated database with a table no migration makes, which holds
+	// on to one that a migration does.
+	url := postgrestest.Migrated(t)
+	conn, err := pgx.Connect(t.Context(), url)
+	require.NoError(t, err)
+	defer conn.Close(context.Background())
+	_, err = conn.Exec(t.Context(), "CREATE TABLE left_over (user_id bigint REFERENCES users (id))")
+	require.NoError(t, err)
+
+	// When it is reset.
+	_, err = resetProvider(t, url).Up(t.Context())
+
+	// Then no table is left, and amplop migrate makes them all again.
+	require.NoError(t, err)
+	assert.Zero(t, countTables(t, conn))
+	require.NoError(t, Migrate(t.Context(), databaseSettings(url), discard))
+	requireWorkflowTables(t, url)
+	_, err = conn.Exec(t.Context(), "SELECT FROM users")
+	require.NoError(t, err)
+}
+
+// make db-reset refuses while amplop runs on the database: a worker saves
+// its schedules and queues only when it starts, so one that went on would do
+// no background work, and nothing would say so.
+func TestResetWhileRunning(t *testing.T) {
+	// Given a database a copy of amplop is connected to, under the name its
+	// pool gives (poolName in internal/server).
+	url := postgrestest.Migrated(t)
+	conn, err := pgx.Connect(t.Context(), url)
+	require.NoError(t, err)
+	defer conn.Close(context.Background())
+	before := countTables(t, conn)
+	running, err := Open(t.Context(), databaseSettings(url), "amplop all worker")
+	require.NoError(t, err)
+	defer running.Close()
+
+	// When it is reset.
+	_, err = resetProvider(t, url).Up(t.Context())
+
+	// Then it is refused with what to do, and nothing is dropped.
+	require.ErrorContains(t, err, "amplop is running on this database: stop it")
+	assert.Equal(t, before, countTables(t, conn))
+
+	// And once the copy stops, the reset goes through.
+	running.Close()
+	require.EventuallyWithT(t, func(c *assert.CollectT) {
+		var sessions int
+		require.NoError(c, conn.QueryRow(t.Context(), "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND application_name = 'amplop all worker'").Scan(&sessions))
+		assert.Zero(c, sessions)
+	}, time.Minute, 5*time.Millisecond, "the copy's connections did not end")
+	_, err = resetProvider(t, url).Up(t.Context())
+	require.NoError(t, err)
+	assert.Zero(t, countTables(t, conn))
 }
 
 // No time column of amplop's has a default: every insert passes the time

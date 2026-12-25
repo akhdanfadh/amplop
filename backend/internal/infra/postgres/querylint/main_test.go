@@ -219,7 +219,7 @@ MERGE INTO sessions s USING users u ON s.user_id = u.id WHEN MATCHED THEN DELETE
 			name: "an area that writes the audit table", migrations: schema,
 			queries: mailFile("-- name: InsertAccountAudit :exec\nINSERT INTO audit_events (id, action) VALUES (@id, 'connected');\n"),
 			want: []string{
-				mailQueries + "connectedaccount.sql: InsertAccountAudit writes audit_events, which the database kit owns: record an audit event with the kit's InsertAuditEvent instead.",
+				mailQueries + "connectedaccount.sql: InsertAccountAudit writes audit_events, which the database kit owns: use its functions instead, postgres.InsertAuditEvent or the package attemptstore.",
 			},
 		},
 		{

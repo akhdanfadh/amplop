@@ -115,7 +115,7 @@ components:
 
   # Each area's database code, and the queries SQLC generates for it. A
   # generated package has its own entry, so only its own database package
-  # can import it.
+  # can import it, and attemptstore the kit's.
   identitystore:       { in: internal/identity/identitystore }
   identity-sqlc:       { in: internal/identity/identitystore/sqlc }
   mailstore:           { in: internal/mail/mailstore }
@@ -142,6 +142,7 @@ components:
   httpapi:             { in: internal/infra/httpapi }
   logging:             { in: internal/infra/logging }
   postgres:            { in: internal/infra/postgres }
+  attemptstore:        { in: internal/infra/postgres/attemptstore }
   postgres-sqlc:       { in: internal/infra/postgres/sqlc }
   webapp:              { in: internal/infra/webapp }
 
@@ -182,6 +183,7 @@ deps:
     canUse: [term]
   server:
     mayDependOn:
+      - attemptstore # only DeleteExpired, for the cleanup
       - config
       - dbosutil
       - folder
@@ -284,13 +286,13 @@ deps:
   identitystore:
     # identity-util for passwordhash.Hash, which the store reads from a
     # row.
-    mayDependOn: [identity-rules, identity-sqlc, identity-util, postgres]
+    mayDependOn: [attemptstore, identity-rules, identity-sqlc, identity-util, postgres]
     canUse: [pgx]
   identity-sqlc:
     canUse: [pgx]
   mailstore:
     # mail-provider for provider.Name, which the store reads from a row.
-    mayDependOn: [mail-provider, mail-rules, mail-sqlc, postgres]
+    mayDependOn: [attemptstore, mail-provider, mail-rules, mail-sqlc, postgres]
     canUse: [pgerrcode, pgx]
   mail-sqlc:
     canUse: [pgx]
@@ -305,6 +307,11 @@ deps:
   postgres:
     mayDependOn: [logging, postgres-sqlc]
     canUse: [dbos-sdk, goose, pgx]
+  # The database kit's table of attempts, in a package of its own: its
+  # importers above are the only ones that may touch them.
+  attemptstore:
+    mayDependOn: [postgres-sqlc]
+    canUse: [pgx]
   postgres-sqlc:
     canUse: [pgx]
   querylint:

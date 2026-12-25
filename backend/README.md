@@ -1866,13 +1866,9 @@ pins, with the `GOOSE_*` settings in `.env` and the password from
 ```sh
 make db-status                # applied and pending files
 make db-rollback              # undo the last applied file
-make db-reset                 # run every Down part, then migrate again
+make db-reset                 # empty the database, then migrate again
 make db-migration NAME=add_x  # next numbered file
 ```
-
-Goose knows only amplop's files: `make db-reset` leaves the `dbos`
-schema in place. To empty that too, run `DROP SCHEMA dbos CASCADE;` in
-`psql`; the next `migrate` creates it again.
 
 Until the first release, amplop is deployed nowhere, so a schema change
 edits the migration that made the table rather than adding one that
@@ -1976,9 +1972,10 @@ every feature of the area, for `server` to mount.
   schedules and cleanups, launches and shuts down, and a client that
   saves runs in a caller's transaction), `logging` (how loggers are
   built and tagged with the request), `postgres`, the database kit (the
-  connection pool, the migrations, audit events, a session's advisory
-  lock, and `querylint`, the query files' check), `httpapi`, the HTTP
-  kit, and `webapp`.
+  connection pool, the migrations, audit events, `attemptstore`, which
+  saves the attempts that limits count, a session's advisory lock, and
+  `querylint`, the query files' check), `httpapi`, the HTTP kit, and
+  `webapp`.
 - `gorules` holds amplop's own lint rules. Only the linter builds it
   (build tag `ruleguard`), so it is in no binary and in no component of
   `.go-arch-lint.yml`.
