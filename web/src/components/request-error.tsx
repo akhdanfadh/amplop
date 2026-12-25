@@ -1,14 +1,14 @@
 import type { ReactElement, ReactNode } from "react";
+import { ErrorLine } from "@/components/error-line";
 import { RequestReference } from "@/components/request-reference";
-import { FieldError } from "@/components/ui/field";
 import { cn } from "@/lib/cn";
 
 /**
- * RequestError shows why a form's request failed: errors as an alert, then
- * children, e.g. a button to check the outcome, then the request reference
- * when requestId is given. The failure scrolls into the window as it
- * appears, unless a field of its form was refused too. It renders nothing
- * without errors.
+ * RequestError shows why a form's request failed: errors as an alert,
+ * marked with an icon as a field's error is, then children, e.g. a button
+ * to check the outcome, then the request reference when requestId is
+ * given. The failure scrolls into the window as it appears, unless a field
+ * of its form was refused too. It renders nothing without errors.
  */
 export function RequestError({
   errors,
@@ -29,7 +29,7 @@ export function RequestError({
     <div className={cn("flex scroll-room flex-col gap-2", className)}>
       {/* Unlike a field's error, which is read with its field, nothing
           points at this one, so it is announced as it appears. */}
-      <FieldError ref={showFailure} role="alert" errors={errors} />
+      <ErrorLine ref={showFailure} role="alert" errors={errors} />
       {children}
       <RequestReference id={requestId} />
     </div>

@@ -48,6 +48,15 @@ type FieldParts<T> = {
 };
 
 /**
+ * How a field looks while its form sends: its words go grey, on its root,
+ * which its label and value inherit from.
+ *
+ * DESIGN: grey, not half strength: the field where Enter was pressed keeps
+ * focus, and opacity would fade its focus ring below 3:1 (WCAG 2.2, 1.4.11).
+ */
+const sendingClass = "text-muted-foreground";
+
+/**
  * FieldRoot is the element around the whole current field, label to error:
  * children draws the field in it from its parts. description is the
  * field's own, when it has one; describedBy is the id of an element
@@ -56,7 +65,7 @@ type FieldParts<T> = {
  *
  * DESIGN: the only way to a control's props, so no field can leave out what
  * the form needs of it: the mark and the room Form scrolls a refused field
- * in by.
+ * in by, and the grey while the form sends.
  *
  * DESIGN: change refuses while the form sends, so the lock holds whatever
  * a control lets through: a script that sets an input's value and sends
@@ -89,7 +98,7 @@ export function FieldRoot<T>({
     .join(" ");
 
   return (
-    <Root data-invalid={invalid} data-disabled={sending} className={cn(className, "scroll-room")}>
+    <Root data-invalid={invalid} className={cn(className, "scroll-room", sending && sendingClass)}>
       {children({
         control: {
           id,

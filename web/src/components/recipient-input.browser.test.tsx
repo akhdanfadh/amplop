@@ -58,6 +58,11 @@ function Field({
 const input = () => page.getByRole("textbox", { name: "To" });
 const chips = () => page.getByRole("row");
 
+/**
+ * chipWidth returns the one chip's width, in CSS pixels.
+ */
+const chipWidth = () => chips().element().getBoundingClientRect().width;
+
 describe("RecipientInput", () => {
   it("turns an address into a chip on comma, semicolon, Enter, and leaving", async () => {
     const onChange = vi.fn<(value: string[]) => void>();
@@ -200,5 +205,20 @@ describe("RecipientInput", () => {
 
     // Then
     expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("hides a chip's remove button while read-only but keeps its width, so the rows below stay put", async () => {
+    // Given
+    const { rerender } = await render(<Field initial={["ana@example.com"]} />);
+    const editable = chipWidth();
+    await expect.element(page.getByRole("button", { name: /^Remove/ })).toBeVisible();
+
+    // When
+    await rerender(<Field initial={["ana@example.com"]} readOnly />);
+    await expect.element(input()).toHaveAttribute("readonly");
+
+    // Then
+    expect(chipWidth()).toBe(editable);
+    expect(page.getByRole("button", { name: /^Remove/ }).elements()).toEqual([]);
   });
 });

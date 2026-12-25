@@ -4,7 +4,7 @@ import { revalidateLogic } from "@tanstack/react-form";
 import { QueryClientProvider, useMutation } from "@tanstack/react-query";
 import { testQueryClient } from "@/test/query-client";
 import * as z from "zod";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { page, userEvent, type Locator } from "vite-plus/test/browser/context";
 import { render } from "vitest-browser-react";
 import { CatchBoundary } from "@tanstack/react-router";
@@ -137,6 +137,12 @@ async function fill() {
 const email = () => page.getByRole("textbox", { name: "Email address" });
 const password = () => page.getByLabelText("Password (optional)", { exact: true });
 const submit = () => page.getByRole("button", { name: /Send/ });
+
+/**
+ * icon returns the icon beside an error's words.
+ */
+const icon = (words: string) =>
+  page.getByText(words, { exact: true }).element().parentElement?.querySelector("svg");
 
 /**
  * inWindow says whether the elements with these words are whole inside the
@@ -312,6 +318,32 @@ describe("shared form fields", () => {
     // Then
     await expect.element(page.getByRole("alert")).toHaveTextContent("The request failed.");
     expect(scrollY).toBe(before);
+  });
+
+  it("mark a refused field with an icon that screen readers skip", async () => {
+    // Given
+    await show(async () => {});
+
+    // When
+    await userEvent.click(submit());
+
+    // Then
+    const refused = "Enter an email address, like name@example.com.";
+    await expect.element(page.getByText(refused)).toBeVisible();
+    expect(icon(refused)).toHaveAttribute("aria-hidden", "true");
+  });
+
+  it("mark a failed request with an icon that screen readers skip", async () => {
+    // Given
+    await show(() => Promise.reject(new ApiError("network", { method: "POST" })));
+    await fill();
+
+    // When
+    await userEvent.click(submit());
+
+    // Then
+    await expect.element(page.getByRole("alert")).toHaveTextContent("The request failed.");
+    expect(icon("The request failed.")).toHaveAttribute("aria-hidden", "true");
   });
 
   it("take no paste into a code while sending", async () => {
@@ -1043,6 +1075,95 @@ describe("the select kind", () => {
 });
 
 /**
+ * wordColor returns the colour element's words are drawn in.
+ */
+function wordColor(element: Element): string {
+  return getComputedStyle(element).color;
+}
+
+/**
+ * faded says whether element, or a box around it in its form, is drawn at
+ * less than full strength.
+ */
+function faded(element: Element): boolean {
+  for (let box: Element | null = element; box && box.tagName !== "FORM"; box = box.parentElement)
+    if (getComputedStyle(box).opacity !== "1") return true;
+  return false;
+}
+
+/**
+ * EveryKindForm is a form with each stacked kind of field, that sends for
+ * ever.
+ */
+function EveryKindForm() {
+  const form = useAppForm({
+    defaultValues: { name: "Ana", mode: "tls", folder: "work", code: "123456", secret: "secret" },
+    onSubmit: () => new Promise<void>(() => {}),
+  });
+  return (
+    <form.AppForm>
+      <form.Form label="Every kind">
+        <form.AppField name="name">
+          {(field) => <field.TextField label="Name" autoComplete="off" />}
+        </form.AppField>
+        <form.AppField name="mode">
+          {(field) => <field.ChoiceField label="Security" options={modes} />}
+        </form.AppField>
+        <form.AppField name="folder">
+          {(field) => (
+            <field.SelectField label="Folder" options={[{ value: "work", label: "Work" }]} />
+          )}
+        </form.AppField>
+        <form.AppField name="code">
+          {(field) => (
+            <field.CodeField label="Code" length={6} pattern="^\d+$" inputMode="numeric" />
+          )}
+        </form.AppField>
+        <form.AppField name="secret">
+          {(field) => <field.PasswordField label="Password" autoComplete="off" />}
+        </form.AppField>
+        <form.SubmitButton working="Saving...">Save</form.SubmitButton>
+      </form.Form>
+    </form.AppForm>
+  );
+}
+
+/**
+ * stackedWords returns the labels and the values EveryKindForm draws.
+ */
+const stackedWords = () => [
+  ...["Name", "Security", "TLS", "Folder", "Work", "Code", "6", "Password"].map((text) =>
+    page.getByText(text, { exact: true }).first().element(),
+  ),
+  page.getByRole("textbox", { name: "Name" }).element(),
+  page.getByLabelText("Password", { exact: true }).element(),
+];
+
+/**
+ * rowWords returns the values a filled MessageTestForm draws.
+ */
+const rowWords = () => [
+  page.getByRole("button", { name: /From/ }).getByText("studio@example.com").element(),
+  page.getByText("ana@example.com").element(),
+  page.getByRole("textbox", { name: "Subject" }).element(),
+  page.getByRole("textbox", { name: "Message" }).element(),
+];
+
+/**
+ * boxColors returns the distinct background colours of EveryKindForm's
+ * boxes: an input's, a select's, a code's, and a password's.
+ */
+function boxColors(): string[] {
+  const boxes = [
+    page.getByRole("textbox", { name: "Name" }).element(),
+    page.getByRole("button", { name: /Folder/ }).element(),
+    page.getByText("6", { exact: true }).element(),
+    page.getByLabelText("Password", { exact: true }).element().parentElement,
+  ];
+  return [...new Set(boxes.flatMap((box) => (box ? [getComputedStyle(box).backgroundColor] : [])))];
+}
+
+/**
  * pressOnly presses button and moves no focus to it, as a script does and
  * an assistive tool may; a mouse and a finger do move it.
  */
@@ -1052,6 +1173,68 @@ function pressOnly(button: Locator): void {
 }
 
 describe("a field while its form sends", () => {
+  it("turns grey, whichever kind, and keeps its focus ring whole", async () => {
+    // Given
+    await render(<EveryKindForm />);
+    const rest = stackedWords().map(wordColor);
+    await userEvent.click(page.getByRole("textbox", { name: "Name" }));
+
+    // When
+    await userEvent.keyboard("{Enter}");
+    await expect.element(page.getByRole("button", { name: "Saving..." })).toBeVisible();
+
+    // Then
+    await expect
+      .poll(() => stackedWords().filter((word, index) => wordColor(word) === rest[index]))
+      .toEqual([]);
+    await expect.poll(() => stackedWords().filter(faded)).toEqual([]);
+    await expect
+      .element(page.getByRole("textbox", { name: "Name" }))
+      .toHaveStyle("outline-style: solid");
+  });
+
+  it.each(["light", "dark"])("has one grey box, whichever kind, in %s", async (theme) => {
+    // Given
+    const html = document.documentElement;
+    onTestFinished(() => html.classList.remove("dark"));
+    html.classList.toggle("dark", theme === "dark");
+    await render(<EveryKindForm />);
+    const [rest, ...others] = boxColors();
+    expect(others).toEqual([]);
+
+    // When
+    await userEvent.click(page.getByRole("button", { name: "Save" }));
+    await expect.element(page.getByRole("button", { name: "Saving..." })).toBeVisible();
+
+    // Then
+    // One check, as the colours change over a transition: they are one at
+    // rest too.
+    await expect
+      .poll(() => {
+        const colors = boxColors();
+        return { colors: colors.length, atRest: colors.includes(rest ?? "") };
+      })
+      .toEqual({ colors: 1, atRest: false });
+  });
+
+  // The box has round corners and the input inside square ones.
+  it("paints nothing of its own inside a password's box in the dark theme", async () => {
+    // Given
+    const html = document.documentElement;
+    onTestFinished(() => html.classList.remove("dark"));
+    html.classList.add("dark");
+    await render(<EveryKindForm />);
+
+    // When
+    await userEvent.click(page.getByRole("button", { name: "Save" }));
+    await expect.element(page.getByRole("button", { name: "Saving..." })).toBeVisible();
+
+    // Then
+    const secret = page.getByLabelText("Password", { exact: true }).element();
+    await expect.poll(() => secret.getAnimations().length).toBe(0);
+    expect(getComputedStyle(secret).backgroundColor).toBe("rgba(0, 0, 0, 0)");
+  });
+
   it("moves focus to the pressed button when the press moved none from a select", async () => {
     // Given
     await render(<FolderForm send={() => new Promise<void>(() => {})} />);
@@ -1101,5 +1284,28 @@ describe("a field while its form sends", () => {
     // Then
     await expect.element(page.getByRole("button", { name: "Sending..." })).toBeVisible();
     await expect.element(text).toHaveFocus();
+  });
+
+  it("turns grey in the message editor too", async () => {
+    // Given
+    await render(
+      <QueryClientProvider client={testQueryClient()}>
+        <MessageTestForm send={() => new Promise<void>(() => {})} />
+      </QueryClientProvider>,
+    );
+    await userEvent.click(page.getByRole("button", { name: /From/ }));
+    await userEvent.click(page.getByRole("option", { name: "studio@example.com" }));
+    await userEvent.type(page.getByRole("textbox", { name: "To" }), "ana@example.com,");
+    const rest = rowWords().map(wordColor);
+
+    // When
+    await userEvent.click(page.getByRole("button", { name: "Send" }));
+    await expect.element(page.getByRole("button", { name: "Sending..." })).toBeVisible();
+
+    // Then
+    await expect
+      .poll(() => rowWords().filter((word, index) => wordColor(word) === rest[index]))
+      .toEqual([]);
+    await expect.poll(() => rowWords().filter(faded)).toEqual([]);
   });
 });

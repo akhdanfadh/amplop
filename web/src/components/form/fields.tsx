@@ -56,6 +56,17 @@ const ignoredByManagers = {
 };
 
 /**
+ * The box of a control that is no input, e.g. a select's button, while its
+ * form sends, as a read-only input draws its own.
+ */
+const sendingBoxClass = "bg-muted dark:bg-muted";
+/**
+ * A select while its form sends: disabled, as React Aria's has no read-only
+ * state, and drawn as the read-only fields around it are, not faded.
+ */
+const sendingSelectClass = "data-disabled:opacity-100";
+
+/**
  * TextField is the current field as a one-line text input. autoComplete
  * tells the browser what it holds; "off" is for a value that is not the
  * member's own, e.g. a mail server's host or username, which password
@@ -305,7 +316,9 @@ export function SelectField({
               )}
             </FieldLabel>
             {description && <FieldDescription id={descriptionId}>{description}</FieldDescription>}
-            <SelectTrigger className="w-full">
+            <SelectTrigger
+              className={cn("w-full", sending && [sendingBoxClass, sendingSelectClass])}
+            >
               <SelectValue className="flex min-w-0 items-center gap-2 truncate">
                 {({ defaultChildren }) => {
                   const chosen = options.find((option) => option.value === control.value);
@@ -396,7 +409,10 @@ export function CodeField({
                     index={start + offset}
                     // The input, not a box, says the field is invalid; a box
                     // only takes its colour.
-                    className="group-data-[invalid=true]/field:border-destructive"
+                    className={cn(
+                      "group-data-[invalid=true]/field:border-destructive",
+                      control.readOnly && sendingBoxClass,
+                    )}
                   />
                 ))}
               </InputOTPGroup>
@@ -502,6 +518,7 @@ export function FromField({
               // keep 16 px on phones so Safari doesn't zoom in on focus;
               // a button never zooms.
               "text-sm",
+              control.readOnly && sendingSelectClass,
             )}
           >
             <SelectValue className="min-w-0" />

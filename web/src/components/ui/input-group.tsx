@@ -18,7 +18,7 @@ function InputGroup({ className, ...props }: Omit<GroupProps, "role">) {
       role="presentation"
       data-slot="input-group"
       className={cn(
-        "group/input-group relative flex h-9 w-full min-w-0 items-center rounded-lg border border-input bg-card transition-colors outline-none has-disabled:bg-muted has-disabled:opacity-50 has-aria-invalid:border-destructive has-[[data-slot=input-group-control][data-focused]]:focus-ring has-[>[data-align=block-end]]:h-auto has-[>[data-align=block-end]]:flex-col has-[>[data-align=block-start]]:h-auto has-[>[data-align=block-start]]:flex-col has-[>textarea]:h-auto dark:bg-input/10 pointer-coarse:h-11 has-[>[data-align=block-end]]:[&>input]:pt-3 has-[>[data-align=block-start]]:[&>input]:pb-3 has-[>[data-align=inline-end]]:[&>input]:pr-1 has-[>[data-align=inline-start]]:[&>input]:pl-1",
+        "group/input-group relative flex h-9 w-full min-w-0 items-center rounded-lg border border-input bg-card transition-colors outline-none has-disabled:bg-muted has-disabled:opacity-50 has-aria-invalid:border-destructive has-[[data-slot=input-group-control]:read-only]:bg-muted has-[[data-slot=input-group-control][data-focused]]:focus-ring has-[>[data-align=block-end]]:h-auto has-[>[data-align=block-end]]:flex-col has-[>[data-align=block-start]]:h-auto has-[>[data-align=block-start]]:flex-col has-[>textarea]:h-auto dark:bg-input/10 pointer-coarse:h-11 has-[>[data-align=block-end]]:[&>input]:pt-3 has-[>[data-align=block-start]]:[&>input]:pb-3 has-[>[data-align=inline-end]]:[&>input]:pr-1 has-[>[data-align=inline-start]]:[&>input]:pl-1",
         className,
       )}
       {...props}
@@ -112,10 +112,11 @@ function InputGroupInput({ className, ...props }: React.ComponentProps<"input">)
   return (
     <Input
       data-slot="input-group-control"
-      // The group draws the field and fades it once when disabled, so the
-      // input inside neither fades again nor paints its own background.
+      // The group draws the field: it fades it once when disabled and paints
+      // the read-only surface, so the input inside neither fades again nor
+      // paints a background of its own.
       className={cn(
-        "h-full flex-1 rounded-none border-0 bg-transparent shadow-none read-only:bg-transparent dark:bg-transparent data-disabled:opacity-100",
+        "h-full flex-1 rounded-none border-0 bg-transparent shadow-none read-only:bg-transparent dark:bg-transparent dark:read-only:bg-transparent data-disabled:opacity-100",
         className,
       )}
       {...props}

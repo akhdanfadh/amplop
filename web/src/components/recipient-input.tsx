@@ -187,7 +187,7 @@ function chipKeys(value: string[]): string[] {
 
 /**
  * Chip is one address in a RecipientInput, marked when valid is false.
- * readOnly hides its remove button.
+ * readOnly hides its remove button, which keeps its room.
  */
 function Chip({
   id,
@@ -206,7 +206,7 @@ function Chip({
       textValue={valid ? address : `${address}, ${notAnAddress}`}
       className={cn(
         "inline-flex h-7 max-w-full cursor-default items-center gap-0.5 rounded-full pr-0.5 pl-2.5 text-sm outline-none data-focus-visible:focus-ring pointer-coarse:h-9",
-        valid ? "bg-secondary text-foreground" : "bg-destructive-tint text-destructive",
+        valid ? "bg-secondary" : "bg-destructive-tint text-destructive",
       )}
     >
       {/* So the mark does not rely on colour alone, as a field's error
@@ -227,7 +227,7 @@ function Chip({
         // "Control height"), as the sidebar's actions have.
         className={cn(
           "relative grid size-6 shrink-0 place-items-center rounded-full transition-colors outline-none after:absolute after:-inset-1.5 hover:bg-accent data-focus-visible:focus-ring pointer-coarse:size-8 pointer-fine:after:hidden",
-          readOnly && "hidden",
+          readOnly && "invisible",
         )}
       >
         <XIcon className="size-3.5" aria-hidden="true" />
