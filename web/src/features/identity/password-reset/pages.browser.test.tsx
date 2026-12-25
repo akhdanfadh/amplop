@@ -4,6 +4,7 @@ import { page, userEvent } from "vite-plus/test/browser/context";
 import { render } from "vitest-browser-react";
 import type { PasswordResetRequestResult } from "@/api/generated/model";
 import { appRouter } from "@/test/app-router";
+import { focusRingCut } from "@/test/focus-ring";
 import { data, fakeServer, problem, type Server } from "@/test/server";
 
 // The tests of a visitor's password reset pages, /forgot-password and
@@ -66,9 +67,11 @@ describe("password reset pages", () => {
     await open("/forgot-password", requesting());
     await userEvent.type(page.getByRole("textbox", { name: "Email address" }), "ana@example.com");
 
-    await userEvent.click(page.getByRole("button", { name: "Send reset link" }));
+    await userEvent.keyboard("{Enter}");
 
-    await expect.element(page.getByRole("heading", { name: "Check your email" })).toHaveFocus();
+    const title = page.getByRole("heading", { name: "Check your email" });
+    await expect.element(title).toHaveFocus();
+    expect(focusRingCut(title.element())).toBeUndefined();
     // The address the link went to, on a line of its own.
     await expect.element(page.getByText("ana@example.com", { exact: true })).toBeVisible();
   });

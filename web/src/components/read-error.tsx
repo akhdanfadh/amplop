@@ -8,10 +8,10 @@ const buttonClass = "w-fit whitespace-normal";
 /**
  * ReadError says that a read the page needs failed, with message, the
  * error's request reference when the API answered, and Try again, which
- * runs onRetry and is disabled while retrying. placement says where it
- * shows: "in-page", the default, as an alert, which a screen reader reads
- * at once; or as the "whole-page" state, whose focused heading already
- * announces it.
+ * runs onRetry and waits, keeping focus, while retrying. placement says
+ * where it shows: "in-page", the default, as an alert, which a screen
+ * reader reads at once; or as the "whole-page" state, whose focused heading
+ * already announces it.
  */
 export function ReadError({
   message,
@@ -34,10 +34,10 @@ export function ReadError({
         type="button"
         variant="outline"
         className={buttonClass}
-        isDisabled={retrying}
+        isPending={retrying}
         onPress={onRetry}
       >
-        Try again
+        {retrying ? "Trying again..." : "Try again"}
       </Button>
     </div>
   );
