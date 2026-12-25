@@ -19,6 +19,13 @@ async function open(text: string, tone?: NoticeTone) {
   );
 }
 
+/**
+ * contentTop returns where the page's content starts, in pixels.
+ */
+function contentTop(): number {
+  return page.getByText("Content").element().getBoundingClientRect().top;
+}
+
 describe("SettingsPage's notice", () => {
   it("reports news politely, success by default", async () => {
     await open("Your Gmail account is connected.");
@@ -45,6 +52,42 @@ describe("SettingsPage's notice", () => {
       .toHaveTextContent("Gmail wasn't connected. Connect again.");
     // Its polite region stays, empty, for the next notice.
     await expect.element(page.getByRole("status")).toHaveTextContent("");
+  });
+
+  it.each([
+    { noticeTone: "success", role: "status" },
+    { noticeTone: "problem", role: "alert" },
+  ] as const)(
+    "stands apart from the lead above it as a $noticeTone",
+    async ({ noticeTone, role }) => {
+      // When
+      await open("Something happened.", noticeTone);
+
+      // Then
+      const notice = page.getByRole(role).element().firstElementChild;
+      if (!notice) throw new Error("no notice");
+      const lead = page.getByText("The accounts.").element();
+      expect(notice.getBoundingClientRect().top).toBeGreaterThan(
+        lead.getBoundingClientRect().bottom,
+      );
+    },
+  );
+
+  it("takes no space while there is none", async () => {
+    // Given
+    await render(
+      <SettingsPage title="Connected accounts" lead="The accounts.">
+        <p>Content</p>
+      </SettingsPage>,
+    );
+    const withPlace = contentTop();
+
+    // When the empty place for a notice is gone.
+    page.getByRole("status").element().remove();
+    const withoutPlace = contentTop();
+
+    // Then
+    expect(withPlace).toBe(withoutPlace);
   });
 
   // DESIGN.md "Colour": a status's text and icons stand on its own tint.
