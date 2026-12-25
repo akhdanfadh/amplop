@@ -86,7 +86,8 @@ type Shown =
  * "I've saved these codes" turns it on. It follows the server's status, so
  * a reload, or another tab, lands on the step the setup is at; only what
  * the server shows after the password is held here. It returns the stage
- * and its content, for the page to place, e.g. in a settings page.
+ * and its content, for the page to place, e.g. in a settings page, and
+ * isOff, whether the status last read is off.
  * onFinished runs once two-factor is on here, after the session cookie it
  * replaced is cleared from the cache; onCanceled once the setup is
  * canceled; onError receives every request's failure, the status reads'
@@ -103,7 +104,7 @@ export function useSetupFlow({
   onFinished: () => void;
   onCanceled: () => void;
   onError: (err: ApiError) => void;
-}): { stage: SetupStage; content: ReactNode } {
+}): { stage: SetupStage; content: ReactNode; isOff: boolean } {
   const client = useQueryClient();
   const [shown, setShown] = useState<Shown>();
   // While the answer to a cancel here stays lost, when the status then held
@@ -256,7 +257,12 @@ export function useSetupFlow({
         label={showCodesForm}
         lead={waitingLead}
         mutation={reveal}
-        onDone={(result) => showCodes(result.data)}
+        onDone={(result) => {
+          // Another tab may have started this setup after a Cancel here,
+          // which says nothing about it.
+          cancel.reset();
+          showCodes(result.data);
+        }}
         onRefused={recheck}
       />
     );
@@ -274,6 +280,9 @@ export function useSetupFlow({
         lead={lead}
         mutation={start}
         onDone={(result) => {
+          // An earlier setup's Cancel says nothing about this one, and its
+          // answer, if still on its way, must not close it.
+          cancel.reset();
           setShown({ kind: "secret", enrollment: result.data });
           void showStatus({ status: "pending", backupCodesLeft: 0, backupCodesWaiting: false });
         }}
@@ -333,7 +342,7 @@ export function useSetupFlow({
       </CodesStep>
     );
 
-  return { stage, content };
+  return { stage, content, isOff: current?.status === "off" };
 }
 
 /**

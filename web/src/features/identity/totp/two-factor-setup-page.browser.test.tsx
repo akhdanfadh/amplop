@@ -3,12 +3,15 @@ import { describe, expect, it } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser/context";
 import { render } from "vitest-browser-react";
 import { getGetCurrentSessionQueryKey, getGetTOTPStatusQueryKey } from "@/api/generated/amplop";
-import type { CurrentSession } from "@/api/generated/model";
+import type { CurrentSession, TotpStatus } from "@/api/generated/model";
 import { appRouter } from "@/test/app-router";
 import { fakeClock } from "@/test/clock";
 import { data, held, memberSession, problem } from "@/test/server";
 import {
+  type TotpApi,
+  cancelSetup,
   codeField,
+  comeBack,
   off,
   offStatus,
   on,
@@ -16,9 +19,9 @@ import {
   password,
   passwordField,
   sent,
+  statusReads,
   toCodes,
   toQr,
-  type TotpApi,
 } from "./test/helpers";
 
 // The tests of the setup card, /two-factor-setup, where an administrator
@@ -35,6 +38,16 @@ const fault = 500;
 const setupSession: CurrentSession = { ...memberSession, role: "admin", totpRequired: true };
 
 const signIn = () => page.getByRole("heading", { name: "Sign in to amplop" });
+const canceledNotice = () => page.getByText(/^Setup canceled\./);
+
+/**
+ * The status once a tab has set two-factor up to its backup codes.
+ */
+const codesWaiting: TotpStatus = {
+  status: "pending",
+  backupCodesLeft: 0,
+  backupCodesWaiting: true,
+};
 
 /**
  * openCard renders the app at the setup card for api's member, an
@@ -48,6 +61,16 @@ async function openCard(api: TotpApi, stale: "stale-session" | "no-cache" = "no-
   });
   await render(<RouterProvider router={router} />);
   return router;
+}
+
+/**
+ * showWaitingCodes enters the password to see the codes of a setup that
+ * another tab started.
+ */
+async function showWaitingCodes(): Promise<void> {
+  await userEvent.fill(passwordField(), password);
+  await userEvent.click(page.getByRole("button", { name: "Continue" }));
+  await expect.element(page.getByRole("list", { name: "Backup codes" })).toBeVisible();
 }
 
 describe("two-factor setup card", () => {
@@ -123,6 +146,82 @@ describe("two-factor setup card", () => {
 
     await expect.element(page.getByText(/so this one ended\./)).toBeVisible();
     expect(page.getByText(/^Setup canceled\./).query()).toBeNull();
+  });
+
+  it.each([
+    { name: "started here", again: () => toQr().then(toCodes) },
+    {
+      name: "started in another tab",
+      again: async (server: TotpApi, router: Awaited<ReturnType<typeof openCard>>) => {
+        server.totp = codesWaiting;
+        await comeBack(server, router);
+        await expect
+          .element(
+            page.getByText("Enter your password to see the backup codes you haven't saved yet."),
+          )
+          .toBeVisible();
+        await showWaitingCodes();
+      },
+    },
+  ])("asks before leaving the codes of a setup $name after a Cancel", async ({ again }) => {
+    // Given a setup canceled here, and another one's codes on the card.
+    const server = off("admin");
+    const router = await openCard(server);
+    await toQr();
+    await cancelSetup();
+    await expect.element(canceledNotice()).toBeVisible();
+    await again(server, router);
+
+    // When the member leaves: nothing on the card leads away, so this stands
+    // in for the browser's Back.
+    void router.navigate({ to: "/settings/security" });
+
+    // Then the card asks, since two-factor is not on yet.
+    await expect
+      .element(
+        page.getByRole("alertdialog", { name: "Leave before two-factor authentication is on?" }),
+      )
+      .toBeVisible();
+  });
+
+  it("does not say to remove the app's entry while a setup from another tab waits", async () => {
+    // Given a setup canceled here, which the card says.
+    const server = off("admin");
+    const router = await openCard(server);
+    await toQr();
+    await cancelSetup();
+    await expect.element(canceledNotice()).toBeVisible();
+
+    // When another tab has started one, up to its codes.
+    server.totp = codesWaiting;
+    await comeBack(server, router);
+
+    // Then the card asks for the password to see them, and nothing else.
+    await expect
+      .element(page.getByText("Enter your password to see the backup codes you haven't saved yet."))
+      .toBeVisible();
+    expect(canceledNotice().query()).toBeNull();
+  });
+
+  it("says another tab's setup ended there, not that it was canceled here", async () => {
+    // Given a setup canceled here, then one from another tab, its codes on
+    // the card.
+    const server = off("admin");
+    const router = await openCard(server);
+    await toQr();
+    await cancelSetup();
+    await expect.element(canceledNotice()).toBeVisible();
+    server.totp = codesWaiting;
+    await comeBack(server, router);
+    await showWaitingCodes();
+
+    // When the other tab cancels it.
+    server.totp = offStatus;
+    await comeBack(server, router);
+
+    // Then the card says only that.
+    await expect.element(page.getByText(/so this one ended\./)).toBeVisible();
+    expect(canceledNotice().query()).toBeNull();
   });
 
   it("signs out from the card", async () => {
@@ -219,10 +318,9 @@ describe("two-factor setup card", () => {
     const finished = held();
     const afresh = held();
     const start = held();
-    const statusReads = () => sent(server).filter((s) => s === "GET /api/v0/totp").length;
-    const opened = statusReads();
+    const opened = statusReads(server);
     server.server.on("GET", "/api/v0/totp", async () => {
-      await (statusReads() === opened + 1 ? finished : afresh).promise;
+      await (statusReads(server) === opened + 1 ? finished : afresh).promise;
       return data(on("admin").totp);
     });
     server.server.on("POST", "/api/v0/totp", async () => {
@@ -232,14 +330,14 @@ describe("two-factor setup card", () => {
     void router.options.context.queryClient.refetchQueries({
       queryKey: getGetTOTPStatusQueryKey(),
     });
-    await expect.poll(statusReads).toBe(opened + 1);
+    await expect.poll(() => statusReads(server)).toBe(opened + 1);
     await userEvent.click(page.getByRole("button", { name: "Continue" }));
     await expect.poll(() => sent(server)).toContain("POST /api/v0/totp");
 
     // When the card, told it is on, reads the account afresh, and the
     // password's answer says the session ended before that read's comes.
     finished.resolve();
-    await expect.poll(statusReads).toBe(opened + 2);
+    await expect.poll(() => statusReads(server)).toBe(opened + 2);
     server.server.session = undefined;
     start.resolve();
 
@@ -266,9 +364,8 @@ describe("two-factor setup card", () => {
     // Every status read after the first, and the sign-out, wait.
     const status = held();
     const signOut = held();
-    const statusReads = () => sent(server).filter((s) => s === "GET /api/v0/totp").length;
     server.server.on("GET", "/api/v0/totp", async (_, earlier) => {
-      if (statusReads() > 1) await status.promise;
+      if (statusReads(server) > 1) await status.promise;
       return earlier();
     });
     server.server.on("DELETE", "/api/v0/sessions/current", async (_, earlier) => {
@@ -276,7 +373,7 @@ describe("two-factor setup card", () => {
       return earlier();
     });
     const router = await openCard(server, "stale-session");
-    await expect.poll(() => statusReads()).toBe(2);
+    await expect.poll(() => statusReads(server)).toBe(2);
     const visited: string[] = [];
     router.subscribe("onResolved", ({ toLocation }) => visited.push(toLocation.pathname));
 

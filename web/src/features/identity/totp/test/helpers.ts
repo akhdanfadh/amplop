@@ -273,3 +273,13 @@ export async function comeBack(api: TotpApi, router: Router): Promise<void> {
     .toBeGreaterThan(before);
   await statusRead(api, router, before);
 }
+
+/**
+ * cancelSetup presses Cancel setup, and again in the dialog that asks.
+ */
+export async function cancelSetup(): Promise<void> {
+  await userEvent.click(page.getByRole("button", { name: "Cancel setup" }));
+  await userEvent.click(
+    page.getByRole("alertdialog").getByRole("button", { name: "Cancel setup" }),
+  );
+}

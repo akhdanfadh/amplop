@@ -9,6 +9,7 @@ import type { TotpStatus } from "@/api/generated/model";
 import { data, held, lose, problem } from "@/test/server";
 import {
   type TotpApi,
+  cancelSetup,
   codeField,
   codes,
   comeBack,
@@ -462,6 +463,76 @@ describe("two-factor setup", () => {
     await endElsewhere(server);
 
     await expect.element(endedNotice()).toBeVisible();
+  });
+
+  it("shows no failure under a setup started after a lost Cancel", async () => {
+    // Given a setup the server canceled, with its answer lost.
+    const server = off();
+    server.server.once("DELETE", "/api/v0/totp/enrollment", async (_, earlier) => {
+      await earlier();
+      return lose();
+    });
+    await open(server);
+    await toQr();
+    await cancelSetup();
+
+    // When the member starts another.
+    await toQr();
+
+    // Then nothing says canceling this one failed.
+    await expect.element(page.getByRole("button", { name: "Cancel setup" })).toBeVisible();
+    expect(page.getByRole("alert").query()).toBeNull();
+  });
+
+  it("shows no failure under the codes of another tab's setup after a lost Cancel", async () => {
+    // Given a setup the server canceled, with its answer lost, and then one
+    // that another tab brought up to its codes.
+    const server = off();
+    server.server.once("DELETE", "/api/v0/totp/enrollment", async (_, earlier) => {
+      await earlier();
+      return lose();
+    });
+    const router = await open(server);
+    await toQr();
+    await cancelSetup();
+    await expect.element(passwordField()).toBeVisible();
+    server.totp = { status: "pending", backupCodesLeft: 0, backupCodesWaiting: true };
+    await comeBack(server, router);
+
+    // When the member has its codes shown here.
+    await userEvent.fill(passwordField(), password);
+    await userEvent.click(page.getByRole("button", { name: "Continue" }));
+    await expect.element(page.getByRole("list", { name: "Backup codes" })).toBeVisible();
+
+    // Then nothing says canceling this setup failed.
+    expect(page.getByRole("alert").query()).toBeNull();
+  });
+
+  it("keeps a new setup's QR code when the last setup's Cancel answers late", async () => {
+    // Given a setup the server canceled, whose answer is still on its way
+    // when the member starts another.
+    const server = off();
+    const answer = held();
+    release = answer.resolve;
+    server.server.once("DELETE", "/api/v0/totp/enrollment", async (_, earlier) => {
+      const canceled = await earlier();
+      await answer.promise;
+      return canceled;
+    });
+    const router = await open(server);
+    await toQr();
+    await cancelSetup();
+    await expect.element(page.getByRole("button", { name: "Canceling setup..." })).toBeVisible();
+    await comeBack(server, router);
+    await toQr();
+
+    // When the answer comes.
+    answer.resolve();
+    await comeBack(server, router);
+
+    // Then the new setup goes on.
+    await expect.element(page.getByRole("heading", { name: /Scan this QR code/ })).toBeVisible();
+    expect(router.state.location.pathname).toBe("/settings/security/two-factor");
   });
 
   it("says the setup ended elsewhere after a Cancel offline, once the page is back online", async () => {

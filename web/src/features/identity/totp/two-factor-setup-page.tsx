@@ -80,15 +80,16 @@ export function TwoFactorSetupPage({ session }: { session: CurrentSession }): Re
     },
   });
 
-  const { stage, content } = useSetupFlow({
+  const { stage, content, isOff } = useSetupFlow({
     email: session.email,
     onError,
     onFinished: toSecurity,
     onCanceled: () => setCanceled(true),
   });
-  // A setup started after a cancel makes the cancel old news. Set while
-  // rendering, as React's "Adjusting some state when a prop changes" does.
-  if (canceled && stage === "qr") setCanceled(false);
+  // A setup shown after a cancel, started here or in another tab, makes the
+  // cancel old news. Set while rendering, as React's "Adjusting some state
+  // when a prop changes" does.
+  if (canceled && (stage === "qr" || stage === "codes")) setCanceled(false);
 
   // Turned on elsewhere, e.g. in another tab, or by a finish whose answer
   // was lost. The cached session still says it may only set it up, which
@@ -135,7 +136,9 @@ export function TwoFactorSetupPage({ session }: { session: CurrentSession }): Re
       }
     >
       <SetupDoneNotice />
-      {canceled && stage === "password" && <output>{changeNotice.canceled}</output>}
+      {/* Not while a setup from another tab runs: the authenticator app
+          must keep that one's entry. */}
+      {canceled && isOff && <output>{changeNotice.canceled}</output>}
       {content}
     </SignedOutPage>
   );
