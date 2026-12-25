@@ -148,7 +148,7 @@ func (s *Service) Request(ctx context.Context, email string, client netip.Addr) 
 	// or a skip.
 	secret, hash := randomsecret.New()
 	var change RequestChange
-	var everyoneWait time.Duration
+	var everyoneWait, emailWait time.Duration
 	since := s.now().Add(-attemptRetention)
 	err = s.storage.RequestRegistration(ctx, email, since, func(state RequestState) (RequestChange, error) {
 		// Read under the lock, so a request that waited counts from now.
@@ -180,8 +180,9 @@ func (s *Service) Request(ctx context.Context, email string, client netip.Addr) 
 		change = RequestChange{
 			Attempt: Attempt{Email: email, ClientPrefix: clientPrefix, Outcome: OutcomeLink, CreatedAt: now},
 		}
+		emailWait = attemptlimit.Wait(toEmail, now, emailShortLimit, emailLongLimit)
 		switch {
-		case attemptlimit.Wait(toEmail, now, emailShortLimit, emailLongLimit) > 0:
+		case emailWait > 0:
 			change.Attempt.Outcome = OutcomeSkipped
 		// A deactivated account gets the notice too: the answer must not
 		// depend on the account's state.
@@ -193,7 +194,8 @@ func (s *Service) Request(ctx context.Context, email string, client netip.Addr) 
 		return change, nil
 	})
 	// A full limit on everyone refuses every visitor, and may be someone
-	// keeping it full; nothing else tells an administrator.
+	// keeping it full. The request's own line names a problem the client's
+	// limit shares, so only this one tells the two apart.
 	if errors.Is(err, ErrThrottled) && everyoneWait > 0 {
 		s.logger.WarnContext(ctx, "registration limit on everyone reached", "wait", everyoneWait)
 	}
@@ -205,19 +207,31 @@ func (s *Service) Request(ctx context.Context, email string, client netip.Addr) 
 	// since the lock above still carry it: the visitor asked for this mail,
 	// so it is not sent with Outgoing.RequireTested, and refusing now would
 	// leave a link saved and counted but never sent.
+	//
+	// Each that succeeds gets the visitor the same answer; the log, which
+	// names no address, and the saved attempt say which it was.
 	var outgoing systememail.Outgoing
+	var sent string
 	switch change.Attempt.Outcome {
 	case OutcomeSkipped:
+		s.logger.InfoContext(ctx, "registration email", "outcome", "skipped: the address is over its limits", "wait", emailWait, "client", clientPrefix)
 		return nil
 	case OutcomeNotice:
 		outgoing = systememail.Outgoing{Purpose: noticePurpose, To: email, Subject: noticeSubject, Body: s.noticeBody()}
+		sent = "sent: a notice, as the address has an account"
 	case OutcomeLink:
 		// A failed send keeps its link: a timed-out message may still
 		// arrive, and no one else holds the secret.
 		outgoing = systememail.Outgoing{Purpose: linkPurpose, To: email, Subject: linkSubject, Body: s.linkBody(secret), Private: true}
+		sent = "sent: a link"
 	}
-	_, err = s.mail.Send(ctx, outgoing)
-	return err
+	// A failed send has its line from the mail service, or gets one as the
+	// request's error.
+	if _, err := s.mail.Send(ctx, outgoing); err != nil {
+		return err
+	}
+	s.logger.InfoContext(ctx, "registration email", "outcome", sent)
+	return nil
 }
 
 // linkBody returns the plain-text email that carries secret in its link.
