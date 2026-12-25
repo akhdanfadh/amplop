@@ -152,20 +152,26 @@ func (db *DB) DeleteExpiredChallenges(ctx context.Context, expiredBy time.Time, 
 	return int(deleted), nil
 }
 
-// deleteUserExpiredSessions runs in a sign-in transaction that holds the
-// user's lock. No limit counts a sign-in with the right password, so this
-// delete is what bounds the table: no expired session outlives its
-// member's next sign-in (#24 tracks a limit). Its error fails the sign-in:
-// after a failed statement PostgreSQL aborts the transaction, so the
-// session insert could not succeed anyway.
-func deleteUserExpiredSessions(ctx context.Context, queries *sqlc.Queries, userID memberid.ID, expiry session.Expiry) error {
-	err := queries.DeleteUserExpiredSessions(ctx, sqlc.DeleteUserExpiredSessionsParams{
-		UserID: userID.Int64(), ExpiresBy: expiry.ExpiresBy, LastUsedBy: expiry.LastUsedBy,
+// saveSignInSession saves state as userID's new session, through queries,
+// the caller's transaction, which holds the user's lock. It deletes the
+// user's sessions that expiry counts as expired and as many of the live
+// ones, used longest ago first, as it takes to keep the new one within
+// [session.MaxSessions]. It returns how many live ones it ended.
+func saveSignInSession(ctx context.Context, queries *sqlc.Queries, userID memberid.ID, state session.State, expiry session.Expiry) (int, error) {
+	// 1. Make room before the insert, so the new session is never the one to
+	// go, whatever the clocks of two copies of the API say.
+	ended, err := queries.DeleteUserSurplusSessions(ctx, sqlc.DeleteUserSurplusSessionsParams{
+		UserID: userID.Int64(), ExpiresBy: expiry.ExpiresBy, LastUsedBy: expiry.LastUsedBy, Keep: session.MaxSessions - 1,
 	})
 	if err != nil {
-		return fmt.Errorf("delete expired sessions: %w", err)
+		return 0, fmt.Errorf("delete surplus sessions: %w", err)
 	}
-	return nil
+
+	// 2. Save the new one.
+	if err := queries.InsertSession(ctx, insertSessionParams(userID, state)); err != nil {
+		return 0, fmt.Errorf("save session: %w", err)
+	}
+	return int(ended), nil
 }
 
 func sessionStates(rows []sqlc.Session) ([]session.State, error) {

@@ -133,23 +133,6 @@ func (q *Queries) DeleteSignInChallenge(ctx context.Context, arg DeleteSignInCha
 	return token_hash, err
 }
 
-const deleteUserExpiredSessions = `-- name: DeleteUserExpiredSessions :exec
-DELETE FROM sessions
-WHERE user_id = $1 AND (expires_at <= $2 OR last_used_at <= $3)
-`
-
-type DeleteUserExpiredSessionsParams struct {
-	UserID     int64
-	ExpiresBy  time.Time
-	LastUsedBy time.Time
-}
-
-// Go supplies both limits, so the expiry rule stays in one place.
-func (q *Queries) DeleteUserExpiredSessions(ctx context.Context, arg DeleteUserExpiredSessionsParams) error {
-	_, err := q.db.Exec(ctx, deleteUserExpiredSessions, arg.UserID, arg.ExpiresBy, arg.LastUsedBy)
-	return err
-}
-
 const deleteUserExpiredSignInChallenges = `-- name: DeleteUserExpiredSignInChallenges :exec
 DELETE FROM sign_in_challenges
 WHERE user_id = $1 AND expires_at <= $2
@@ -254,6 +237,45 @@ func (q *Queries) DeleteUserSignInChallenges(ctx context.Context, userID int64) 
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const deleteUserSurplusSessions = `-- name: DeleteUserSurplusSessions :one
+WITH deleted AS (
+    DELETE FROM sessions WHERE sessions.user_id = $3 AND sessions.token_hash NOT IN (
+        SELECT kept.token_hash FROM sessions kept
+        WHERE kept.user_id = $3 AND kept.expires_at > $1 AND kept.last_used_at > $2
+        ORDER BY kept.last_used_at DESC, kept.created_at DESC, kept.id DESC
+        LIMIT $4)
+    RETURNING sessions.token_hash)
+SELECT count(*) FROM deleted JOIN sessions chosen ON chosen.token_hash = deleted.token_hash
+WHERE chosen.expires_at > $1 AND chosen.last_used_at > $2
+`
+
+type DeleteUserSurplusSessionsParams struct {
+	ExpiresBy  time.Time
+	LastUsedBy time.Time
+	UserID     int64
+	Keep       int32
+}
+
+// Keeps the member's @keep most recently used live sessions, and returns
+// how many live ones it deleted. It counts them as they were when it chose
+// them: an expired one that a request uses while this waits for its row is
+// deleted as expired, so it is not counted as live. Go supplies the number
+// and both limits, so the rules stay in one place. The expired ones go in
+// the same statement: a statement of their own would hold their connect
+// states while this one waits for a session, which goes back up the lock
+// order.
+func (q *Queries) DeleteUserSurplusSessions(ctx context.Context, arg DeleteUserSurplusSessionsParams) (int64, error) {
+	row := q.db.QueryRow(ctx, deleteUserSurplusSessions,
+		arg.ExpiresBy,
+		arg.LastUsedBy,
+		arg.UserID,
+		arg.Keep,
+	)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
 }
 
 const insertSession = `-- name: InsertSession :exec

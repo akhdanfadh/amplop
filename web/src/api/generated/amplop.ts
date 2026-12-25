@@ -3571,7 +3571,7 @@ export const getListSessionsUrl = () => {
 }
 
 /**
- * Lists the signed-in account's live sessions. A session's lastActiveAt can be up to 1 hour behind its last request.
+ * Lists the signed-in account's live sessions. An account keeps at most 100 of them. A sign-in beyond that is not refused: it ends the one with the oldest lastActiveAt. A session's lastActiveAt can be up to 1 hour behind its last request.
  * @summary List Sessions
  */
 export const listSessions = async ( options?: Parameters<typeof transport>[1]): Promise<ResponseListedSessions> => {
@@ -3621,7 +3621,7 @@ export type ListSessionsQueryError = ErrorType<UnauthenticatedResponse | Problem
 
 
 /**
- * Lists the signed-in account's live sessions. A session's lastActiveAt can be up to 1 hour behind its last request.
+ * Lists the signed-in account's live sessions. An account keeps at most 100 of them. A sign-in beyond that is not refused: it ends the one with the oldest lastActiveAt. A session's lastActiveAt can be up to 1 hour behind its last request.
  * @summary List Sessions
  */
 export function useListSessions<TData = Awaited<ReturnType<typeof listSessions>>, TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse | ServiceBusyResponse>>(
@@ -3635,7 +3635,7 @@ export function useListSessions<TData = Awaited<ReturnType<typeof listSessions>>
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listSessions>>, TError> }
 /**
- * Lists the signed-in account's live sessions. A session's lastActiveAt can be up to 1 hour behind its last request.
+ * Lists the signed-in account's live sessions. An account keeps at most 100 of them. A sign-in beyond that is not refused: it ends the one with the oldest lastActiveAt. A session's lastActiveAt can be up to 1 hour behind its last request.
  * @summary List Sessions
  */
 export function useListSessions<TData = Awaited<ReturnType<typeof listSessions>>, TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse | ServiceBusyResponse>>(
@@ -3649,7 +3649,7 @@ export function useListSessions<TData = Awaited<ReturnType<typeof listSessions>>
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listSessions>>, TError> }
 /**
- * Lists the signed-in account's live sessions. A session's lastActiveAt can be up to 1 hour behind its last request.
+ * Lists the signed-in account's live sessions. An account keeps at most 100 of them. A sign-in beyond that is not refused: it ends the one with the oldest lastActiveAt. A session's lastActiveAt can be up to 1 hour behind its last request.
  * @summary List Sessions
  */
 export function useListSessions<TData = Awaited<ReturnType<typeof listSessions>>, TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse | ServiceBusyResponse>>(
@@ -3657,7 +3657,7 @@ export function useListSessions<TData = Awaited<ReturnType<typeof listSessions>>
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listSessions>>, TError> }
 /**
- * Lists the signed-in account's live sessions. A session's lastActiveAt can be up to 1 hour behind its last request.
+ * Lists the signed-in account's live sessions. An account keeps at most 100 of them. A sign-in beyond that is not refused: it ends the one with the oldest lastActiveAt. A session's lastActiveAt can be up to 1 hour behind its last request.
  * @summary List Sessions
  */
 export function useListSessions<TData = Awaited<ReturnType<typeof listSessions>>, TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse | ServiceBusyResponse>>(

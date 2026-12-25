@@ -4,8 +4,8 @@ import { cn } from "@/lib/cn";
 import { canHoldFocus, useFocusHome } from "@/lib/focus-home";
 
 /**
- * NoticeTone is what a page's notice reports: a change that worked, news
- * that changed nothing, or a problem the member can fix.
+ * NoticeTone is what a NoticeBox says: a change that worked, something to
+ * know that needs no action, or a problem the member can fix.
  */
 export type NoticeTone = "success" | "neutral" | "problem";
 
@@ -86,13 +86,13 @@ export function SettingsPage({
       <p className="mt-1 text-sm text-muted-foreground">{lead}</p>
       {/* Always present, so a screen reader announces the notice that fills
           it; empty, it takes no space. */}
-      <output className="block">
+      <output className="block not-empty:mt-4">
         {notice && noticeTone !== "problem" && <NoticeBox tone={noticeTone}>{notice}</NoticeBox>}
       </output>
       {/* A problem interrupts: a screen reader reads an alert as it
           appears, not only when the member is idle. */}
       {notice && noticeTone === "problem" && (
-        <div role="alert">
+        <div role="alert" className="mt-4">
           <NoticeBox tone="problem">{notice}</NoticeBox>
         </div>
       )}
@@ -109,12 +109,20 @@ export function SettingsPage({
 }
 
 /**
- * NoticeBox is a page's notice, children, in tone's look.
+ * NoticeBox shows children, a sentence or two, in tone's look: a page's
+ * notice, or a note in a section, e.g. that a list is full. It announces
+ * nothing: a result goes in an `<output>`, a problem in an alert.
  */
-function NoticeBox({ tone, children }: { tone: NoticeTone; children: string }): ReactElement {
+export function NoticeBox({
+  tone,
+  children,
+}: {
+  tone: NoticeTone;
+  children: string;
+}): ReactElement {
   const { icon: Icon, box } = noticeLooks[tone];
   return (
-    <span className={cn("mt-4 flex w-fit items-start gap-2 rounded-md px-3 py-2 text-sm", box)}>
+    <span className={cn("flex w-fit items-start gap-2 rounded-md px-3 py-2 text-sm", box)}>
       {/* On the first line's centre, however many lines the text takes. */}
       <Icon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
       <span className="min-w-0">{children}</span>

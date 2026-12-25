@@ -26,13 +26,10 @@ func (db *DB) ChallengeUser(ctx context.Context, hash [sha256.Size]byte) (member
 	return memberid.From(id), nil
 }
 
-// CompleteSignIn saves the outcome update returns for userID's challenge with
-// hash, in one transaction: a counted failure, a deleted challenge, or a new
-// session that consumes the challenge and the code used. It returns
-// [session.ErrNotFound] when the challenge is missing, and
-// [account.ErrUserNotFound] when the user is.
-func (db *DB) CompleteSignIn(ctx context.Context, userID memberid.ID, hash [sha256.Size]byte, update func(session.CodeSignInState) (session.CodeSignInChange, error)) error {
-	return pgx.BeginTxFunc(ctx, db.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
+// CompleteSignIn implements [session.Storage.CompleteSignIn].
+func (db *DB) CompleteSignIn(ctx context.Context, userID memberid.ID, hash [sha256.Size]byte, update func(session.CodeSignInState) (session.CodeSignInChange, error)) (int, error) {
+	var ended int
+	err := pgx.BeginTxFunc(ctx, db.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
 		queries := sqlc.New(tx)
 
 		// 1. Lock the member, the lock every two-factor write takes first, so
@@ -103,17 +100,18 @@ func (db *DB) CompleteSignIn(ctx context.Context, userID memberid.ID, hash [sha2
 			}
 		}
 
-		if err := deleteUserExpiredSessions(ctx, queries, userID, next.Expiry); err != nil {
-			return err
-		}
-		if err := queries.InsertSession(ctx, insertSessionParams(userID, next.Session)); err != nil {
-			return fmt.Errorf("save code sign-in session: %w", err)
-		}
-
-		// Clear the attempt, which rolls back with the sign-in.
+		// 4. Clear the attempt, which rolls back with the sign-in. It goes
+		// before the session is saved: that may delete connect states, which
+		// come after a member's own rows in the lock order.
 		if err := queries.DeleteUserTOTPAttempt(ctx, sqlc.DeleteUserTOTPAttemptParams{UserID: userID.Int64(), ID: next.AttemptID}); err != nil {
 			return fmt.Errorf("clear code sign-in attempt: %w", err)
 		}
-		return nil
+
+		ended, err = saveSignInSession(ctx, queries, userID, next.Session, next.Expiry)
+		return err
 	})
+	if err != nil {
+		return 0, err
+	}
+	return ended, nil
 }

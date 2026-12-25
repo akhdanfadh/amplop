@@ -32,9 +32,12 @@ type Storage interface {
 	// StartSignIn locks the owner and reads the current password hash, factor,
 	// and whether the owner is deactivated.
 	// It saves the chosen session or challenge and deletes expired challenges
-	// atomically; saving a session also deletes the user's expired sessions.
-	// A missing user returns [account.ErrUserNotFound].
-	StartSignIn(ctx context.Context, userID memberid.ID, update func(SignInState) (SignInChange, error)) error
+	// atomically. Before it saves a session, it deletes the user's expired
+	// sessions and as many of the live ones, used longest ago first, as it
+	// takes to keep the new one within [MaxSessions], so the new one never
+	// goes; it returns how many live ones that ended. A missing user returns
+	// [account.ErrUserNotFound].
+	StartSignIn(ctx context.Context, userID memberid.ID, update func(SignInState) (SignInChange, error)) (int, error)
 
 	// DeleteSession succeeds even when the row is already missing.
 	DeleteSession(ctx context.Context, hash [sha256.Size]byte) error
@@ -83,13 +86,17 @@ type Storage interface {
 	// to, without granting them anything, or [ErrNotFound].
 	ChallengeUser(ctx context.Context, hash [sha256.Size]byte) (memberid.ID, error)
 
-	// CompleteSignIn locks the user, reads the owned challenge and calls update.
-	// Completion consumes the challenge and optional backup code, saves the step
-	// and session, deletes the user's expired sessions, and removes only the
-	// successful attempt in one transaction. It reads whether the owner is
-	// deactivated. A missing challenge returns [ErrNotFound], and a missing
-	// user [account.ErrUserNotFound].
-	CompleteSignIn(ctx context.Context, userID memberid.ID, hash [sha256.Size]byte, update func(CodeSignInState) (CodeSignInChange, error)) error
+	// CompleteSignIn locks the user, reads the owned challenge and whether the
+	// owner is deactivated, and calls update. In the same transaction it saves
+	// the outcome update returns: a counted failure, a deleted challenge, or a
+	// completed sign-in. Completion consumes the challenge and optional backup
+	// code, saves the step, removes only the successful attempt, and then
+	// makes room for the session and saves it, as [Storage.StartSignIn] does,
+	// with the same count returned. The attempt goes first, because an ended
+	// session takes its connect states along, which come later in the lock
+	// order. A missing challenge returns [ErrNotFound], and a missing user
+	// [account.ErrUserNotFound].
+	CompleteSignIn(ctx context.Context, userID memberid.ID, hash [sha256.Size]byte, update func(CodeSignInState) (CodeSignInChange, error)) (int, error)
 
 	// FinishTOTP locks the user, then the session, and loads the factor and
 	// the waiting set. A missing session returns [ErrNotFound], and a missing

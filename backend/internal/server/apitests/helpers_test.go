@@ -688,14 +688,14 @@ const expiredSessions = 2
 
 // saveExpiredSessions saves two sessions of user that have ended: one that
 // reached its own end just now, though used a moment ago, and one with time
-// left that nobody has used for 30 days, longer than session's idleTimeout.
+// left that nobody has used for exactly 7 days, session's idleTimeout.
 func saveExpiredSessions(t testing.TB, deployment *servertest.Deployment, user int64) {
 	t.Helper()
 	now := deployment.Clock.Now()
 	_, err := deployment.DB.Exec(t.Context(), `INSERT INTO sessions (token_hash, user_id, created_at, last_used_at, expires_at) VALUES
 		(sha256(('ended' || $1::bigint)::bytea), $1, $2, $3, $4),
-		(sha256(('idle' || $1::bigint)::bytea), $1, $2, $2, $5)`,
-		user, now.AddDate(0, 0, -30), now.Add(-time.Second), now, now.Add(time.Hour))
+		(sha256(('idle' || $1::bigint)::bytea), $1, $2, $5, $6)`,
+		user, now.AddDate(0, 0, -30), now.Add(-time.Second), now, now.AddDate(0, 0, -7), now.Add(time.Hour))
 	require.NoError(t, err)
 }
 

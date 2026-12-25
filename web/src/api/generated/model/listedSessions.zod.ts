@@ -6,7 +6,11 @@
  */
 import * as zod from 'zod';
 
+export const listedSessionsMaxSessionsMin = 1;
+
+
 export const ListedSessions = zod.object({
+  "maxSessions": zod.int().min(listedSessionsMaxSessionsMin).describe('The most live sessions an account keeps.'),
   "sessions": zod.array(zod.object({
   "browser": zod.string(),
   "current": zod.boolean().describe('True for the session that made this request.'),

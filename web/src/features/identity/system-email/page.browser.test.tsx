@@ -28,7 +28,7 @@ const fault = 500;
 // What Security, the page a test leaves to, reads.
 
 const twoFactorOn: TotpStatus = { status: "on", backupCodesLeft: 10, backupCodesWaiting: false };
-const browsers: ListedSessions = { sessions: [] };
+const browsers: ListedSessions = { sessions: [], maxSessions: 100 };
 
 /**
  * api returns a fake server for an administrator, which holds settings as

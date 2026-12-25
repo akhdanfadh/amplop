@@ -18,6 +18,21 @@ const (
 	idleTimeout = 7 * 24 * time.Hour
 	maxLifetime = 30 * 24 * time.Hour
 
+	// MaxSessions is the most live sessions a member keeps. A sign-in beyond
+	// that ends the one used longest ago, by its saved last use. It bounds
+	// what one holder of a password can save: only the kit's limit on
+	// requests slows a sign-in that succeeds, so without a cap one client
+	// could keep hundreds of thousands alive, and the session list reads them
+	// all. Product policy: ten sign-ins a day from private windows, each
+	// alive for idleTimeout, are 70 at a time.
+	//
+	// DESIGN: No sign-in is refused for it: whoever holds the password could
+	// then fill the number and keep the member out. Ending a session gives
+	// them nothing new: they can already end all the others, with End Other
+	// Sessions or, on an administrator's account without two-factor
+	// authentication, by finishing its setup.
+	MaxSessions = 100
+
 	// TouchInterval is how old a session's saved last use must be before a
 	// check writes it again. A check before that reads only, which saves a
 	// write on most requests; every check still reads the session and its
@@ -42,10 +57,11 @@ type Service struct {
 	logger   *slog.Logger
 }
 
-// New returns a [Service] that keeps sessions, sign-in challenges and
+// New returns a [Service] that keeps sessions, sign-in challenges, and
 // sign-in attempts in storage, checks passwords with accounts and sign-in
 // codes with verifier, dates what it saves by now, and logs to logger an
-// attempt it could not give back.
+// attempt it could not give back and the sessions a sign-in ended at the
+// cap.
 func New(storage Storage, accounts *account.Service, verifier *totp.Verifier, now func() time.Time, logger *slog.Logger) *Service {
 	return &Service{storage: storage, accounts: accounts, verifier: verifier, now: now, logger: logger}
 }

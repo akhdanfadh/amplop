@@ -19,7 +19,7 @@ const archived = conversation(1, { inbox: false });
 // What Security, the settings' first page, reads.
 
 const twoFactorOff: TotpStatus = { status: "off", backupCodesLeft: 0, backupCodesWaiting: false };
-const browsers: ListedSessions = { sessions: [] };
+const browsers: ListedSessions = { sessions: [], maxSessions: 100 };
 
 /**
  * open renders the app at the Inbox in a window width wide, over inInbox

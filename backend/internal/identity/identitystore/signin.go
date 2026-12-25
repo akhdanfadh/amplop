@@ -12,11 +12,10 @@ import (
 	"amplop/internal/util/memberid"
 )
 
-// StartSignIn saves the session or the TOTP challenge update returns for
-// userID, in one transaction. It returns [account.ErrUserNotFound] when the
-// user does not exist.
-func (db *DB) StartSignIn(ctx context.Context, userID memberid.ID, update func(session.SignInState) (session.SignInChange, error)) error {
-	return pgx.BeginTxFunc(ctx, db.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
+// StartSignIn implements [session.Storage.StartSignIn].
+func (db *DB) StartSignIn(ctx context.Context, userID memberid.ID, update func(session.SignInState) (session.SignInChange, error)) (int, error) {
+	var ended int
+	err := pgx.BeginTxFunc(ctx, db.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
 		queries := sqlc.New(tx)
 
 		// 1. Lock the member, so the sign-in waits for a recovery, a password
@@ -45,17 +44,14 @@ func (db *DB) StartSignIn(ctx context.Context, userID memberid.ID, update func(s
 
 		// Delete the member's expired challenges. No limit counts a sign-in with
 		// the right password, so this delete is what keeps the table small however
-		// often someone signs in (#24 tracks a limit).
+		// often someone signs in: a challenge lives minutes.
 		if err := queries.DeleteUserExpiredSignInChallenges(ctx, sqlc.DeleteUserExpiredSignInChallengesParams{UserID: userID.Int64(), Cutoff: next.Cutoff}); err != nil {
 			return fmt.Errorf("prune sign-in challenges: %w", err)
 		}
 
 		switch next.Step {
 		case session.SignInStepComplete:
-			if err := deleteUserExpiredSessions(ctx, queries, userID, next.Expiry); err != nil {
-				return err
-			}
-			err = queries.InsertSession(ctx, insertSessionParams(userID, next.Session))
+			ended, err = saveSignInSession(ctx, queries, userID, next.Session, next.Expiry)
 		case session.SignInStepTOTP:
 			err = queries.InsertSignInChallenge(ctx, sqlc.InsertSignInChallengeParams{
 				UserID: userID.Int64(), TokenHash: next.Challenge.TokenHash[:], ExpiresAt: next.Challenge.ExpiresAt,
@@ -66,4 +62,8 @@ func (db *DB) StartSignIn(ctx context.Context, userID memberid.ID, update func(s
 		}
 		return nil
 	})
+	if err != nil {
+		return 0, err
+	}
+	return ended, nil
 }

@@ -16,7 +16,7 @@ func TestDescribeUserAgent(t *testing.T) {
 	cases := []struct {
 		name, agent, browser, os string
 	}{
-		{"Chrome on macOS", chromeOnMac, "Chrome", "MacOS"},
+		{"Chrome on macOS", chromeOnMac, "Chrome", "macOS"},
 		{"Firefox on Windows", firefoxOnWin, "Firefox", "Windows"},
 		{"Safari on iOS", safariOnIPhone, "Safari", "iOS"},
 		{"Edge on Windows", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36 Edg/130.0.0.0", "Edge", "Windows"},

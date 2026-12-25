@@ -199,6 +199,7 @@ When a signed-out page's form gives way to a result, e.g. "Check your email", "T
   The system email step reflects the last test, not whether mail sent since arrives: the server records only tests.
   Ends when the server records failed sends and the step follows them.
   Signed-out pages show only offline.
+  A limit one section has reached, e.g. a full list of signed-in browsers, is said in that section, in a neutral `NoticeBox`.
 
 ### States
 

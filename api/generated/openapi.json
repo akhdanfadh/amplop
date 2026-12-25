@@ -1415,6 +1415,12 @@
       "ListedSessions": {
         "additionalProperties": false,
         "properties": {
+          "maxSessions": {
+            "description": "The most live sessions an account keeps.",
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          },
           "sessions": {
             "description": "Live sessions, newest sign-in first.",
             "items": {
@@ -1424,7 +1430,8 @@
           }
         },
         "required": [
-          "sessions"
+          "sessions",
+          "maxSessions"
         ],
         "type": "object"
       },
@@ -9268,7 +9275,7 @@
     },
     "/sessions": {
       "get": {
-        "description": "Lists the signed-in account's live sessions. A session's lastActiveAt can be up to 1 hour behind its last request.",
+        "description": "Lists the signed-in account's live sessions. An account keeps at most 100 of them. A sign-in beyond that is not refused: it ends the one with the oldest lastActiveAt. A session's lastActiveAt can be up to 1 hour behind its last request.",
         "operationId": "listSessions",
         "responses": {
           "200": {

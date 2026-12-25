@@ -236,11 +236,12 @@ A cleanup deletes a row only some time after it expired (each feature's
 `cleanupGrace`): the time covers a worker clock running ahead of the
 API's, which checks expiry and limits with its own clock. No request
 deletes one of these rows for being old, except a sign-in: it deletes its
-own member's expired sessions and sign-in challenges, which bounds those
-two tables however often someone signs in. Backup codes that stopped
-waiting also go when their member's two-factor setup or codes change.
-Their cleanup leaves the enrollment they belonged to, so its member can
-be told that it expired. A cleanup deletes one batch per step (each
+own member's expired sessions and sign-in challenges, which keeps the
+challenges few however often someone signs in. A member's sessions are
+bounded by `session.MaxSessions`. Backup codes that stopped waiting also
+go when their member's two-factor setup or codes change. Their cleanup
+leaves the enrollment they belonged to, so its member can be told that it
+expired. A cleanup deletes one batch per step (each
 feature's `cleanupBatch`) until a step finds fewer, and stops after a
 fixed number of steps (`maxCleanupBatches` in
 `internal/infra/dbosutil/cleanup.go`); anything left waits for its next

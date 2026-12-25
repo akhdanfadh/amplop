@@ -156,7 +156,7 @@ async function open(one: (typeof places)[number]) {
   server.on("GET", "/api/v0/messages/{id}/content", () => data(text));
   server.on("GET", "/api/v0/outgoing-messages", () => data({ messages: [sent] }));
   server.on("GET", "/api/v0/outgoing-messages/{id}", () => data(sent));
-  server.on("GET", "/api/v0/sessions", () => data({ sessions: [] }));
+  server.on("GET", "/api/v0/sessions", () => data({ sessions: [], maxSessions: 100 }));
   server.on("GET", "/api/v0/totp", () =>
     data({ status: "off", backupCodesLeft: 0, backupCodesWaiting: false }),
   );

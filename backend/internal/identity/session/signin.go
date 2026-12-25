@@ -72,7 +72,7 @@ func (s *Service) StartSignIn(ctx context.Context, email string, password sensit
 	// Under the user's lock, check the proof again and issue a session or a code
 	// challenge.
 	var result SignedIn
-	err = s.storage.StartSignIn(ctx, credentials.User.ID, func(state SignInState) (SignInChange, error) {
+	ended, err := s.storage.StartSignIn(ctx, credentials.User.ID, func(state SignInState) (SignInChange, error) {
 		// A recovery invalidates password proof even when the plaintext is unchanged.
 		if state.PasswordHash.Reveal() != credentials.PasswordHash.Reveal() {
 			return SignInChange{}, account.ErrInvalidCredentials
@@ -97,6 +97,7 @@ func (s *Service) StartSignIn(ctx context.Context, email string, password sensit
 	if err != nil {
 		return SignedIn{}, err
 	}
+	s.logCapReached(ctx, credentials.User.ID, ended)
 	return result, nil
 }
 
@@ -112,7 +113,8 @@ func (s *Service) StartSignIn(ctx context.Context, email string, password sensit
 // commits, the administrator still exists and signs in as usual.
 func (s *Service) SignInFirstAdmin(ctx context.Context, userID memberid.ID, device Device) (SignedIn, error) {
 	var result SignedIn
-	err := s.storage.StartSignIn(ctx, userID, func(state SignInState) (SignInChange, error) {
+	// An account just saved is far from the cap, so nothing ended.
+	_, err := s.storage.StartSignIn(ctx, userID, func(state SignInState) (SignInChange, error) {
 		// Two-factor authentication turned on since setup saved the account: a
 		// session without a code would skip it.
 		if factorConfirmed(state.Factor) {
@@ -189,8 +191,17 @@ func (s *Service) signedIn(state SignInState, device Device) (SignedIn, State) {
 	return SignedIn{Step: SignInStepComplete, Secret: issued.secret, ExpiresAt: issued.state.ExpiresAt}, issued.state
 }
 
+// logCapReached logs that a sign-in of userID ended live sessions to keep
+// [MaxSessions], if it ended any: nothing else tells an operator why a
+// member was signed out.
+func (s *Service) logCapReached(ctx context.Context, userID memberid.ID, ended int) {
+	if ended > 0 {
+		s.logger.InfoContext(ctx, "session cap reached", "user_id", userID, "ended", ended)
+	}
+}
+
 // sessionChange returns the change that saves the given session and deletes
-// the user's expired sessions and sign-in challenges.
+// the user's sign-in challenges and sessions that have expired by now.
 func (s *Service) sessionChange(saved State) SignInChange {
 	now := s.now()
 	return SignInChange{Step: SignInStepComplete, Session: saved, Expiry: expiryAt(now), Cutoff: now}
