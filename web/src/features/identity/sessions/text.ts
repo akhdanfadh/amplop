@@ -1,6 +1,7 @@
 import type { ListedSession, ProblemType } from "@/api/generated/model";
 import { uncertainMessage, uncertainOutcome, userMessage } from "@/api/problem";
 import type { ApiError } from "@/api/transport";
+import { formatCount } from "@/lib/count";
 import { dayAndTime } from "@/lib/datetime";
 
 const notFound = 404;
@@ -56,6 +57,14 @@ export function endMessage(err: ApiError, name?: string): string {
 export function endedOthersMessage(ended: number): string {
   if (ended === 0) return "No other browsers were signed in.";
   return `Signed out of ${ended} other ${ended === 1 ? "browser" : "browsers"}.`;
+}
+
+/**
+ * fullMessage says that the account has max signed-in browsers, all it can
+ * have, and what the next sign-in does.
+ */
+export function fullMessage(max: number): string {
+  return `You have ${formatCount(max)} signed-in browsers, the most an account can have. Each new sign-in signs out the one used longest ago.`;
 }
 
 // Security's signed-in browsers section: its heading, what it is for, and

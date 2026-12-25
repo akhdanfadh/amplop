@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import { ApiError } from "@/api/transport";
-import { browserName, endedOthersMessage, endMessage, lastActive } from "./text";
+import { browserName, endedOthersMessage, endMessage, fullMessage, lastActive } from "./text";
 
 const httpStatus = { ok: 200, notFound: 404, conflict: 409, internalServerError: 500 };
 const sessionNotFound = {
@@ -25,6 +25,12 @@ describe("session rows", () => {
     expect(lastActive(lastActiveAt, at("09:59:59"))).toBe("Active in the last hour");
     // The exact wording follows the reader's locale.
     expect(lastActive(lastActiveAt, at("10:00:00"))).toMatch(/^Last active \S/);
+  });
+});
+
+describe("the note on a full list", () => {
+  it("writes the most an account can have with a comma", () => {
+    expect(fullMessage(1284)).toContain("You have 1,284 signed-in browsers,");
   });
 });
 

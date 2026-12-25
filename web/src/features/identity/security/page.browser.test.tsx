@@ -309,4 +309,69 @@ describe("Security", () => {
     // Then
     await expect.element(page.getByText("Request reference: req-7")).toBeVisible();
   });
+
+  it("says that the account has all the browsers it can have, until one is signed out", async () => {
+    // Given an account with as many signed-in browsers as the server lets it have.
+    const { server, queryClient } = await openSecurity();
+    const other = {
+      ...browsers.sessions[0],
+      id: "0193c8a0-0000-7000-8000-000000000002",
+      browser: "Chrome",
+      os: "macOS",
+      current: false,
+    };
+    let sessions = [...browsers.sessions, other];
+    server.on("GET", "/api/v0/sessions", () => data({ sessions, maxSessions: 2 }));
+    server.on("DELETE", "/api/v0/sessions/{id}", () => {
+      sessions = browsers.sessions;
+      return data({ ended: 1 });
+    });
+    const full = page.getByText(
+      "You have 2 signed-in browsers, the most an account can have. Each new sign-in signs out the one used longest ago.",
+    );
+    await expect.element(full).not.toBeInTheDocument();
+    await queryClient.refetchQueries({ queryKey: getListSessionsQueryKey() });
+    await expect.element(full).toBeVisible();
+
+    // When the member signs one out.
+    await userEvent.click(page.getByRole("button", { name: "Sign out", exact: true }));
+
+    // Then the list no longer says so.
+    await expect.element(page.getByText("Chrome on macOS was signed out.")).toBeVisible();
+    await expect.element(full).not.toBeInTheDocument();
+  });
+
+  it("says the most an account can have to one that has more, as from before there was a most", async () => {
+    // Given
+    const { server, queryClient } = await openSecurity();
+    const sessions = Array.from({ length: 3 }, (_, n) => ({
+      ...browsers.sessions[0],
+      id: `0193c8a0-0000-7000-8000-00000000001${n}`,
+      current: n === 0,
+    }));
+
+    // When
+    server.on("GET", "/api/v0/sessions", () => data({ sessions, maxSessions: 2 }));
+    await queryClient.refetchQueries({ queryKey: getListSessionsQueryKey() });
+
+    // Then
+    await expect.element(page.getByText(/2 signed-in browsers, the most an account/)).toBeVisible();
+  });
+
+  it("still says that the account has all the browsers it can have when the list can't be read again", async () => {
+    // Given
+    const { server, queryClient } = await openSecurity();
+    server.on("GET", "/api/v0/sessions", () => data({ ...browsers, maxSessions: 1 }));
+    await queryClient.refetchQueries({ queryKey: getListSessionsQueryKey() });
+    const full = page.getByText(/the most an account can have/);
+    await expect.element(full).toBeVisible();
+
+    // When
+    server.on("GET", "/api/v0/sessions", serverFault);
+    await queryClient.refetchQueries({ queryKey: getListSessionsQueryKey() });
+
+    // Then
+    await expect.element(page.getByText(/Could not load signed-in browsers\./)).toBeVisible();
+    await expect.element(full).toBeVisible();
+  });
 });

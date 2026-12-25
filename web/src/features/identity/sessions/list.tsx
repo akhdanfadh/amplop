@@ -22,13 +22,14 @@ import {
 } from "@/components/ui/alert-dialog";
 import { StatusBadge } from "@/components/status-badge";
 import { RetryButton } from "@/components/retry-button";
-import { SettingsSection } from "@/components/settings-page";
+import { NoticeBox, SettingsSection } from "@/components/settings-page";
 import { Button } from "@/components/ui/button";
 import {
   browserName,
   endedOthersMessage,
   endMessage,
   formatTime,
+  fullMessage,
   lastActive,
   sessionsAbout,
   sessionsTitle,
@@ -71,7 +72,9 @@ export function SessionList({
     query: { enabled: !paused && !pending, networkMode: "always" },
   });
   const failure = useReadFailure(list);
-  const sessions = list.data?.data.sessions;
+  const listed = list.data?.data;
+  const sessions = listed?.sessions;
+  const full = listed && listed.sessions.length >= listed.maxSessions;
   const others = sessions?.filter((session) => !session.current).length ?? 0;
   const notice = end.isSuccess
     ? `${endedName} was signed out.`
@@ -131,6 +134,13 @@ export function SessionList({
             onRetry={failure.retry}
           />
         </div>
+      )}
+      {/* No live region: it states a condition of the list, and reports no
+          result. */}
+      {full && (
+        <p>
+          <NoticeBox tone="neutral">{fullMessage(listed.maxSessions)}</NoticeBox>
+        </p>
       )}
       {sessions && (
         <ul className="flex w-full flex-col divide-y" aria-busy={list.isFetching}>
