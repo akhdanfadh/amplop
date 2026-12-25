@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -178,4 +179,17 @@ func TestNoClientTimeout(t *testing.T) {
 
 	assert.Zero(t, client.http.Timeout)
 	assert.Zero(t, client.authorized(connectedaccount.NewAccessToken("access-1"), maxResponseBytes).Timeout)
+}
+
+// A timeout that is not the context's, e.g. of a TLS handshake, keeps its
+// cause: it says why Google did not answer, and quotes nothing.
+func TestRedactTransportTimeout(t *testing.T) {
+	// Given a call that ended in a timeout of the connection's own.
+	failed := &url.Error{Op: "Post", URL: "https://oauth2.googleapis.com/token", Err: os.ErrDeadlineExceeded}
+
+	// When
+	err := redactTransport(failed, errTokenAnswer)
+
+	// Then
+	require.ErrorIs(t, err, os.ErrDeadlineExceeded)
 }

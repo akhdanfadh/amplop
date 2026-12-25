@@ -10,11 +10,12 @@
 // the profile; mailbox.go, messages.go, and history.go read an account's
 // labels, messages, and changes for mailsync, headers.go decodes their
 // headers, and retry.go backs off Gmail's rate limits; transport.go is the
-// HTTP client that carries codes and tokens; content.go reads a message
-// whole and receivedpart.go turns its parts into messagecontent's input;
-// send.go sends for outgoingmessage; thread.go changes a thread's labels
-// for conversation, and webapp.go names where Gmail's web app shows it;
-// label.go creates, edits, and deletes labels for label.
+// HTTP client that carries codes and tokens, and keeps Google's answers out
+// of its errors; content.go reads a message whole and receivedpart.go turns
+// its parts into messagecontent's input; send.go sends for outgoingmessage;
+// thread.go changes a thread's labels for conversation, and webapp.go names
+// where Gmail's web app shows it; label.go creates, edits, and deletes
+// labels for label.
 package google
 
 import (
