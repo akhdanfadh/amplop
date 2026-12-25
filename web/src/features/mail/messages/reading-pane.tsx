@@ -1,4 +1,12 @@
-import { useEffect, useId, useRef, useState, type ReactElement, type ReactNode } from "react";
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactElement,
+  type ReactNode,
+} from "react";
 import { Toolbar } from "react-aria-components";
 import { cn } from "@/lib/cn";
 
@@ -43,16 +51,20 @@ export function ReadingPane({
     heading.current?.focus({ preventScroll: true });
   }, []);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const bar = toolbar.current;
     const pane = scroller.current;
     if (!bar || !pane) return undefined;
     // Whatever scrolls into view, by focus or by a link, stops below the
     // pinned toolbar (WCAG 2.4.11); once it no longer pins, nothing covers.
-    const observer = new ResizeObserver(() => {
+    // A layout effect: a conversation opened at one of its messages scrolls to
+    // it in an effect, and a child's run before its parent's.
+    const measure = () => {
       const pinned = getComputedStyle(bar).position === "sticky";
       pane.style.scrollPaddingTop = pinned ? `${bar.offsetHeight}px` : "";
-    });
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
     observer.observe(bar);
     return () => observer.disconnect();
   }, []);
