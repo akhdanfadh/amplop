@@ -153,9 +153,9 @@ One rule answers every 401 a signed-in page gets.
 These give it:
 
 - `transport` tells each listener registered with `onUnauthorized` of each 401, before the caller sees the failure.
-- `watchSessionEnd`, which `buildRouter` starts, hears it and acts only while the router shows a page under `_app` or `/two-factor-setup`; its doc comment says what it does with work held and without.
+- `watchSessionEnd`, which `buildRouter` starts, hears it and acts only while the router shows a page under `_app` or `/two-factor-setup`; its doc comment says what it does with work held or not, and while a Sign out waits for its answer.
 - Work is held (`useHeldWork`) by an active `LeaveWarning` whose `onSessionEnd` is `"stay"`, or by a compose window that would lose its message; `SessionEndedBanner` then says why the page stayed.
-- While work is held, a loader's 401 shows `RouteError`'s signed-out view.
+- While work is held, or a Sign out waits, a loader's 401 shows `RouteError`'s signed-out view.
 
 `src/session-end.browser.test.tsx` tests the rule.
 `AGENTS.md` "Reading and writing data" says what a page does with a 401.

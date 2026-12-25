@@ -1,4 +1,5 @@
-import { RouterProvider } from "@tanstack/react-router";
+import type { QueryClient } from "@tanstack/react-query";
+import { RouterProvider, type AnyRouter } from "@tanstack/react-router";
 import { describe, expect, it } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser/context";
 import { render } from "vitest-browser-react";
@@ -14,9 +15,9 @@ import type {
 import { refreshNewest } from "@/features/mail/conversations/mail-data";
 import { appRouter } from "@/test/app-router";
 import { unreadMs } from "@/components/ui/alert-dialog";
-import { fakeClock } from "@/test/clock";
+import { fakeClock, type Clock } from "@/test/clock";
 import { conversation, listedAccount, mailApi, message, type MailApi } from "@/test/mail-api";
-import { adminSession, data, fakeServer, memberSession } from "@/test/server";
+import { adminSession, data, fakeServer, held, lose, memberSession, problem } from "@/test/server";
 
 // The tests of the one rule for a session that ends on an open page
 // (watchSessionEnd, web/README.md "Routes"), through the app's own pages.
@@ -127,6 +128,63 @@ const unsent = () => page.getByRole("textbox", { name: "Subject" });
  * region, so a screen reader announces it (DESIGN.md "Banners").
  */
 const banner = () => page.getByRole("status").getByRole("region", { name: "Signed out" });
+
+const noContent = 204;
+const unauthorized = 401;
+
+/**
+ * noSession is the server's answer to a request without a session.
+ */
+const noSession = () => problem(unauthorized, "/api/v0/problems/unauthenticated");
+
+/**
+ * holdSignOut has the server end the session as Sign out reaches it, which
+ * resolves ended, and keep back what answer returns until the test resolves
+ * answered.
+ */
+function holdSignOut(answer = () => new Response(null, { status: noContent })) {
+  const ended = held();
+  const answered = held();
+  api.server.once("DELETE", "/api/v0/sessions/current", async () => {
+    api.signedOut = true;
+    ended.resolve();
+    await answered.promise;
+    return answer();
+  });
+  return { ended, answered };
+}
+
+/**
+ * askWithPassword sends the setup card's password, and returns once the card
+ * shows the failure.
+ */
+async function askWithPassword(): Promise<void> {
+  await userEvent.fill(page.getByLabelText("Password", { exact: true }), "correct horse battery");
+  await userEvent.click(page.getByRole("button", { name: "Continue" }));
+  await expect.element(page.getByRole("alert")).toBeVisible();
+}
+
+/**
+ * confirm presses action in the dialog that asks a question, once it takes
+ * presses.
+ */
+async function confirm(action: string, clock: Clock): Promise<void> {
+  const button = page.getByRole("alertdialog").getByRole("button", { name: action });
+  await expect.element(button).toBeVisible();
+  await clock.advance(0);
+  await clock.advance(unreadMs);
+  await userEvent.click(button);
+}
+
+/**
+ * expectSignedOut waits for sign-in as a pressed Sign out opens it: with no
+ * word that the session ended, and no page to return to.
+ */
+async function expectSignedOut(router: AnyRouter): Promise<void> {
+  await expect.element(page.getByRole("heading", { name: "Sign in to amplop" })).toBeVisible();
+  expect(router.state.location.search).toEqual({});
+  expect(page.getByText("Your session ended. Sign in to continue.").query()).toBeNull();
+}
 
 describe("an ended session", () => {
   it("opens sign-in, which says why and returns here, with nothing to lose", async () => {
@@ -365,4 +423,162 @@ describe("an ended session", () => {
       expect(page.getByText("Your session ended. Sign in to continue.").query()).toBeNull();
     },
   );
+
+  it.each([
+    {
+      place: "in the member menu",
+      address: "/mail/inbox",
+      session: memberSession,
+      menu: "ana@example.com",
+      signOut: "Sign out",
+      ask: (client: QueryClient) => client.refetchQueries({ type: "active" }),
+    },
+    {
+      place: "on Security",
+      address: "/settings/security",
+      session: memberSession,
+      menu: undefined,
+      signOut: "Sign out of this browser",
+      ask: (client: QueryClient) => client.refetchQueries({ type: "active" }),
+    },
+    {
+      place: "on the two-factor setup card",
+      address: "/two-factor-setup",
+      session: setupSession,
+      menu: undefined,
+      signOut: "Sign out",
+      ask: askWithPassword,
+    },
+  ])(
+    "is not what another request finds while a Sign out $place waits, which alone leaves the page",
+    async ({ address, session, menu, signOut, ask }) => {
+      // Given a Sign out that ended the session and still waits for its answer.
+      const clock = fakeClock();
+      const router = await open(address, conversation(1), { session });
+      const { ended, answered } = holdSignOut();
+      if (menu) await userEvent.click(page.getByRole("button", { name: menu }));
+      await userEvent.click(page.getByRole("button", { name: signOut, exact: true }));
+      await ended.promise;
+
+      // When another request finds no session.
+      await ask(router.options.context.queryClient);
+
+      // Then the page stays until the Sign out is answered, which opens
+      // sign-in as any Sign out does. It would leave as it hears of the
+      // other request's 401, which a second of the clock is well past.
+      await clock.advance(1000);
+      await expect.poll(() => router.state.status).toBe("idle");
+      expect(router.state.location.pathname).toBe(address);
+      answered.resolve();
+      await expectSignedOut(router);
+    },
+  );
+
+  it("is not what a second Sign out says after the first one's answer was lost", async () => {
+    // Given a Sign out that ended the session, another request that found no
+    // session meanwhile, and then the Sign out's answer lost.
+    const router = await open("/two-factor-setup", conversation(1), { session: setupSession });
+    const { ended, answered } = holdSignOut(lose);
+    const signOut = page.getByRole("button", { name: "Sign out", exact: true });
+    await userEvent.click(signOut);
+    await ended.promise;
+    await askWithPassword();
+    // Checked here: sign-in can load slowly, with this page still shown.
+    expect(router.state.location.pathname).toBe("/two-factor-setup");
+    answered.resolve();
+    // The button has its name back once the Sign out failed.
+    await expect.element(signOut).toBeVisible();
+
+    // When the member presses it again.
+    await userEvent.click(signOut);
+
+    // Then sign-in opens as after any Sign out.
+    await expectSignedOut(router);
+  });
+
+  it("is what the next request finds after a Sign out failed", async () => {
+    // Given a Sign out that ended the session, but whose answer was lost.
+    const router = await open("/mail/inbox", conversation(1));
+    const { answered } = holdSignOut(lose);
+    answered.resolve();
+    await userEvent.click(page.getByRole("button", { name: "ana@example.com" }));
+    await userEvent.click(page.getByRole("button", { name: "Sign out", exact: true }));
+    await expect.element(page.getByText("Couldn't sign out")).toBeVisible();
+
+    // When the list's refresh finds no session.
+    await refreshNewest(router.options.context.queryClient);
+
+    // Then sign-in opens, which says why and returns here.
+    await expect.element(page.getByText("Your session ended. Sign in to continue.")).toBeVisible();
+    expect(router.state.location.search).toEqual({ redirect: "/mail/inbox" });
+  });
+
+  it("keeps a page opened while a Sign out waits, which says it can't load", async () => {
+    // Given a Sign out that ended the session and still waits for its answer.
+    const router = await open("/mail/inbox", conversation(1));
+    const { ended, answered } = holdSignOut();
+    await userEvent.click(page.getByRole("button", { name: "ana@example.com" }));
+    await userEvent.click(page.getByRole("button", { name: "Sign out", exact: true }));
+    await ended.promise;
+
+    // When a page is opened that must read something first.
+    await router.navigate({ to: "/settings/connected-accounts" });
+
+    // Then it says why it can't, until the Sign out is answered.
+    await expect.element(page.getByRole("heading", { name: "You're signed out" })).toBeVisible();
+    expect(router.state.location.pathname).toBe("/settings/connected-accounts");
+    answered.resolve();
+    await expectSignedOut(router);
+  });
+
+  it("puts up no banner over unsent work while a Sign out waits", async () => {
+    // Given an unsent message, and a Sign out the member chose over it, which
+    // ended the session and still waits for its answer.
+    const clock = fakeClock();
+    const router = await openWithUnsent();
+    const { ended, answered } = holdSignOut();
+    await userEvent.click(page.getByRole("button", { name: "ana@example.com" }));
+    await userEvent.click(page.getByRole("button", { name: "Sign out", exact: true }));
+    await confirm("Sign out", clock);
+    await ended.promise;
+
+    // When the list's refresh finds no session.
+    await refreshNewest(router.options.context.queryClient);
+
+    // Then nothing says so, and the Sign out leaves the page once answered.
+    await clock.advance(1000);
+    expect(banner().query()).toBeNull();
+    await expect.element(unsent()).toHaveValue("Lunch");
+    answered.resolve();
+    await expectSignedOut(router);
+  });
+
+  it("stays on a kept page whose unsent work is discarded while a Sign out waits", async () => {
+    // Given an unsent message on a page kept once the session had ended, and
+    // a Sign out the member chose over it. Only that one read says the
+    // session is gone, since the fake server holds no answer without one.
+    const clock = fakeClock();
+    const router = await openWithUnsent();
+    api.server.once("GET", "/api/v0/conversations", noSession);
+    await refreshNewest(router.options.context.queryClient);
+    await expect.element(banner()).toBeVisible();
+    const { ended, answered } = holdSignOut(noSession);
+    await userEvent.click(page.getByRole("button", { name: "ana@example.com" }));
+    await userEvent.click(page.getByRole("button", { name: "Sign out", exact: true }));
+    await confirm("Sign out", clock);
+    await ended.promise;
+
+    // When the member discards the message.
+    await userEvent.click(page.getByRole("button", { name: "Discard" }));
+    await confirm("Discard", clock);
+    await expect.element(unsent()).not.toBeInTheDocument();
+
+    // Then the page stays until the Sign out is answered. It would leave as
+    // the message goes, which a second of the clock is well past.
+    await clock.advance(1000);
+    await expect.poll(() => router.state.status).toBe("idle");
+    expect(router.state.location.pathname).toBe("/mail/inbox");
+    answered.resolve();
+    await expectSignedOut(router);
+  });
 });

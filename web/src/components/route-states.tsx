@@ -222,8 +222,8 @@ export function CrashScreen(): ReactElement {
 /**
  * SignedOut replaces a page that could not load because the session ended
  * while another part of the app, e.g. the compose window, kept work to
- * copy: Try again would fail the same way, so it offers sign-in, which
- * returns here.
+ * copy, or while a Sign out waits for its answer: Try again would fail the
+ * same way, so it offers sign-in, which returns here.
  */
 function SignedOut(): ReactElement {
   return (
