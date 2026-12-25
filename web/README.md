@@ -377,7 +377,7 @@ const form = useAppForm({
   `request.send` awaits the generated mutation hook's `mutateAsync`, and `onSubmit` awaits `send`, so TanStack Form's `isSubmitting` lasts as long as the request: the fields lock, the button shows its `working` words and ignores presses (React Aria's `isPending`), and `Form` ignores Enter.
   `Form`'s doc comment says where focus goes on a submit.
 - **Request failures** stay in the mutation (`create.error`), and an edit clears one with `create.reset()`.
-  `request.summary` builds what `RequestError` shows under the button, from a function that words the failure.
+  `request.summary` builds what `RequestError` shows, from a function that words the failure.
 - **Field kinds** are the members of `fieldComponents`.
 - **Several submit buttons**, e.g. "Save and send test" and "Save only", each name an `action`, with `onSubmitMeta` as the default; `Form`'s and `SubmitButton`'s doc comments say how `onSubmit` gets it and which button shows its `working` words.
 - **A new field kind** goes in `src/components/form/fields.tsx` with its first form: render the control through `FieldFrame` for a stacked field, or `RowFrame` for a message editor's row.

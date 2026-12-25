@@ -1,6 +1,6 @@
 import { RouterProvider } from "@tanstack/react-router";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
-import { page, userEvent } from "vite-plus/test/browser/context";
+import { page, userEvent, type Locator } from "vite-plus/test/browser/context";
 import { render } from "vitest-browser-react";
 import type {
   ConversationRow,
@@ -20,6 +20,7 @@ import { editNote } from "./text";
 
 const created = 201;
 const notFound = 404;
+const unprocessable = 422;
 const fault = 500;
 
 const studio: ListedAccount = {
@@ -175,6 +176,52 @@ function compose() {
 async function composeInDrawer(): Promise<void> {
   await userEvent.click(page.getByRole("button", { name: "Open sidebar" }));
   await userEvent.click(page.getByRole("button", { name: "Compose" }));
+}
+
+/**
+ * box returns where the one element locator finds is drawn.
+ */
+function box(locator: Locator): DOMRect {
+  return locator.element().getBoundingClientRect();
+}
+
+/**
+ * writeLong fills the open compose window with a message from Studio to
+ * Ana, longer than any window shows, and returns its text field.
+ */
+async function writeLong(): Promise<Locator> {
+  // To before From, which comes up where a phone's Compose was just pressed:
+  // a press on it at once would be the second of a double click
+  // (dropQuickRepeats).
+  await userEvent.type(page.getByRole("textbox", { name: "To" }), "ana@example.com,");
+  await userEvent.click(page.getByRole("button", { name: /From/ }));
+  await userEvent.click(page.getByRole("option", { name: "studio@example.com Studio" }));
+  const text = page.getByRole("textbox", { name: "Message" });
+  await userEvent.fill(text, "One line of many.\n".repeat(60));
+  return text;
+}
+
+/**
+ * failSends makes every send fail with a fault that names its request, the
+ * longest reason a send fails for.
+ */
+function failSends(): void {
+  api.server.on("POST", "/api/v0/outgoing-messages", () => {
+    const answer = problem(fault, "/api/v0/problems/internal-error");
+    answer.headers.set("X-Request-ID", "0193c8a0-0000-7000-8000-0000000000dd");
+    return answer;
+  });
+}
+
+/**
+ * shownWhole says whether all of the element locator finds is in the
+ * window, with nothing drawn over its middle.
+ */
+function shownWhole(locator: Locator): boolean {
+  const { top, bottom, left, width, height } = box(locator);
+  if (top < 0 || bottom > innerHeight) return false;
+  const front = document.elementFromPoint(left + width / 2, top + height / 2);
+  return locator.element().contains(front);
 }
 
 describe("ComposeWindow", () => {
@@ -545,6 +592,65 @@ describe("ComposeWindow", () => {
     await expect.element(page.getByRole("button", { name: "Try again" })).toBeVisible();
   });
 
+  // 1280 by 1024 at 400% zoom leaves a page of 320 by 256 (WCAG 2.2, 1.4.10).
+  it("keeps Send and Discard in the window when a send fails at 400% zoom", async () => {
+    // Given
+    await open();
+    await userEvent.click(compose());
+    await writeLong();
+    failSends();
+    await page.viewport(320, 256);
+
+    // When
+    await userEvent.click(page.getByRole("button", { name: "Send" }));
+
+    // Then
+    await expect.element(page.getByRole("alert")).toMatchTextContent("Sending again is safe");
+    await expect.poll(() => shownWhole(page.getByRole("button", { name: "Send" }))).toBe(true);
+    await expect.poll(() => shownWhole(page.getByRole("button", { name: "Discard" }))).toBe(true);
+  });
+
+  it("shows a refused long message's error above the buttons in a low window", async () => {
+    // Given
+    await open();
+    await userEvent.click(compose());
+    await writeLong();
+    await page.viewport(900, 300);
+    api.server.on("POST", "/api/v0/outgoing-messages", () =>
+      problem(unprocessable, "/api/v0/problems/validation-error", {
+        errors: [{ location: "body.body", message: "Write a shorter message." }],
+      }),
+    );
+
+    // When
+    await userEvent.click(page.getByRole("button", { name: "Send" }));
+
+    // Then
+    const error = page.getByText("Write a shorter message.");
+    await expect.poll(() => shownWhole(error)).toBe(true);
+  });
+
+  it("lets both the failure and the rows be read at 400% zoom", async () => {
+    // Given
+    await open();
+    await userEvent.click(compose());
+    await writeLong();
+    failSends();
+    await page.viewport(320, 256);
+
+    // When
+    await userEvent.click(page.getByRole("button", { name: "Send" }));
+
+    // Then
+    const reference = page.getByText(/^Request reference/);
+    await expect.element(reference).toBeInTheDocument();
+    reference.element().scrollIntoView({ block: "nearest" });
+    await expect.poll(() => shownWhole(reference)).toBe(true);
+    const subject = page.getByRole("textbox", { name: "Subject" });
+    subject.element().scrollIntoView({ block: "nearest" });
+    await expect.poll(() => shownWhole(subject)).toBe(true);
+  });
+
   describe("on a phone", () => {
     beforeEach(async () => {
       await page.viewport(390, 844);
@@ -595,6 +701,26 @@ describe("ComposeWindow", () => {
       window.getByRole("button", { name: "Discard" }).element().focus();
       await userEvent.tab();
       await expect.element(window.getByRole("button", { name: "Close" })).toHaveFocus();
+    });
+
+    it("keeps why a send failed in sight while a long message scrolls", async () => {
+      // Given
+      await page.viewport(390, 400);
+      await open();
+      await composeInDrawer();
+      const text = await writeLong();
+      failSends();
+      await userEvent.click(page.getByRole("button", { name: "Send" }));
+      const failure = page.getByRole("alert");
+      await expect.element(failure).toMatchTextContent("Sending again is safe");
+      text.element().scrollIntoView({ block: "end" });
+      await expect.poll(() => shownWhole(failure)).toBe(true);
+
+      // When
+      page.getByRole("button", { name: /From/ }).element().scrollIntoView();
+
+      // Then
+      await expect.poll(() => shownWhole(failure)).toBe(true);
     });
 
     // On a phone Compose sits in the drawer, which closes as it opens the

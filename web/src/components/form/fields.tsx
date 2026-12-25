@@ -716,7 +716,10 @@ function RowFrame<T>({
       className={cn(
         "@container",
         divider === "below" && "border-b",
-        height === "fill" && "flex min-h-0 flex-1 flex-col",
+        // No min-h-0: shorter than its text area, the row would let it stick
+        // out over its own error, and a scroll to the row would stop short
+        // of that error. The editor scrolls.
+        height === "fill" && "flex flex-1 flex-col",
       )}
     >
       {({ control, change, descriptionId, errorId, errors }) => (

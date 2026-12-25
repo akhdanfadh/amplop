@@ -112,20 +112,23 @@ export function EditNote(): ReactElement {
 
 /**
  * EditorCard is the message editor: one card holding children, the editor's
- * rows, then a bar with Send, its tooltip naming the shortcut, and after,
- * e.g. Discard. Ctrl+Enter, or Cmd+Enter on a Mac, sends from any of its
- * fields. look "card" draws its edge; "window" fills the compose window,
- * which is the edge, its message taking the height left; "full-screen" also
- * leaves Send to the window's top bar (send null), where a phone's keyboard
- * can't cover it.
+ * rows, then failure, why a send failed, which stays in sight while the
+ * rows scroll, then a bar with Send, its tooltip naming the shortcut, and
+ * after, e.g. Discard. Ctrl+Enter, or Cmd+Enter on a Mac, sends from any
+ * of its fields. look "card" draws its edge; "window" fills the compose
+ * window, which is the edge, its message taking the height left;
+ * "full-screen" also leaves Send to the window's top bar (send null), where
+ * a phone's keyboard can't cover it.
  */
 export function EditorCard({
   look = "card",
+  failure,
   send,
   after,
   children,
 }: {
   look?: "card" | "window" | "full-screen";
+  failure?: ReactNode;
   send: ReactNode;
   after?: ReactNode;
   children: ReactNode;
@@ -149,6 +152,9 @@ export function EditorCard({
       ) : (
         <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">{children}</div>
       )}
+      {/* At most half of the editor, and it can shrink further: at 400% zoom
+          a strip of its full height would push the bar out of the window. */}
+      <div className="max-h-1/2 overflow-y-auto border-t px-4 py-2 empty:hidden">{failure}</div>
       {(send || after) && (
         <div className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-t px-3 py-2">
           {/* NOTE: React Aria's Button drops aria-keyshortcuts, so the
@@ -290,10 +296,10 @@ function ignoreTyping(_lists: ReadonlySet<string>): void {}
 export const recipientLists = { to: "to", cc: "cc", bcc: "bcc" } as const;
 
 /**
- * SendFailure shows why a send failed, under the editor: errors, from the
- * form's request summary, with requestId for a fault, then a way to check
- * the Outbox when an earlier try may have saved the message, and a way to
- * reconnect an account the server refused.
+ * SendFailure shows why a send failed: errors, from the form's request
+ * summary, with requestId for a fault, then a way to check the Outbox when
+ * an earlier try may have saved the message, and a way to reconnect an
+ * account the server refused.
  */
 export function SendFailure({
   errors,

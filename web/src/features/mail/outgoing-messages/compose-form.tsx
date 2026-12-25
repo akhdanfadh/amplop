@@ -155,7 +155,18 @@ export function ComposeForm({
           send: look === "full-screen" ? sendButton : null,
         })}
         <div ref={rowsRef} hidden={collapsed} className="flex min-h-0 flex-1 flex-col">
-          <EditorCard look={look} send={look === "window" ? sendButton : null} after={discard}>
+          <EditorCard
+            look={look}
+            failure={
+              <SendFailure
+                errors={request.summary(edit ? sendAgainErrorMessage : sendErrorMessage)}
+                requestId={request.reference}
+                error={send.error}
+              />
+            }
+            send={look === "window" ? sendButton : null}
+            after={discard}
+          >
             {note}
             {edit ? (
               <>
@@ -182,13 +193,6 @@ export function ComposeForm({
             <form.AppField name="body">
               {(field) => <field.MessageField label="Message" size="fill" />}
             </form.AppField>
-            <div className="px-4 empty:hidden">
-              <SendFailure
-                errors={request.summary(edit ? sendAgainErrorMessage : sendErrorMessage)}
-                requestId={request.reference}
-                error={send.error}
-              />
-            </div>
           </EditorCard>
         </div>
       </form.Form>
