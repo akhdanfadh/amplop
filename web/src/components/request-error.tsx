@@ -6,9 +6,9 @@ import { cn } from "@/lib/cn";
 /**
  * RequestError shows why a form's request failed: errors as an alert, then
  * children, e.g. a button to check the outcome, then the request reference
- * when there are errors and requestId is given. The failure scrolls into
- * the window as it appears, unless a field of its form was refused too. It
- * renders nothing when it has neither errors nor children.
+ * when requestId is given. The failure scrolls into the window as it
+ * appears, unless a field of its form was refused too. It renders nothing
+ * without errors.
  */
 export function RequestError({
   errors,
@@ -21,7 +21,9 @@ export function RequestError({
   className?: string;
   children?: ReactNode;
 }): ReactElement | null {
-  if (errors.length === 0 && !children) return null;
+  // Nothing failed, or the fields show the whole refusal; a reference is
+  // for reporting a fault, which a refused value is not.
+  if (errors.length === 0) return null;
 
   return (
     <div className={cn("flex scroll-room flex-col gap-2", className)}>
@@ -29,9 +31,7 @@ export function RequestError({
           points at this one, so it is announced as it appears. */}
       <FieldError ref={showFailure} role="alert" errors={errors} />
       {children}
-      {/* No errors means the fields show the whole refusal; a reference is
-          for reporting a fault, which a refused value is not. */}
-      {errors.length > 0 && <RequestReference id={requestId} />}
+      <RequestReference id={requestId} />
     </div>
   );
 }
