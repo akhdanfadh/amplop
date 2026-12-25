@@ -224,6 +224,39 @@ describe("two-factor setup card", () => {
     expect(canceledNotice().query()).toBeNull();
   });
 
+  it.each([
+    { how: "Enter", send: () => userEvent.keyboard("{Enter}") },
+    {
+      how: "Continue",
+      // Forced: a click waits for a button that takes presses.
+      send: () => userEvent.click(page.getByRole("button", { name: "Continue" }), { force: true }),
+    },
+  ])("sends no code with $how while Cancel setup runs", async ({ send }) => {
+    // Given a setup the server canceled, with its answer still on its way,
+    // and a code typed.
+    const server = off("admin");
+    const answer = held();
+    server.server.once("DELETE", "/api/v0/totp/enrollment", async (_, earlier) => {
+      const canceled = await earlier();
+      await answer.promise;
+      return canceled;
+    });
+    await openCard(server);
+    await toQr();
+    await cancelSetup();
+    await expect.element(page.getByRole("button", { name: "Canceling setup..." })).toBeVisible();
+    await userEvent.click(codeField());
+    await userEvent.keyboard("123456");
+
+    // When the member sends it.
+    await send();
+
+    // Then the server gets no code, and the card says the setup is gone.
+    answer.resolve();
+    await expect.element(canceledNotice()).toBeVisible();
+    expect(sent(server)).not.toContain("POST /api/v0/totp/enrollment/code");
+  });
+
   it("signs out from the card", async () => {
     const server = off("admin");
     const router = await openCard(server);

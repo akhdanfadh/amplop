@@ -28,7 +28,8 @@ type CodeMutation<TData> = {
  * its field error, if any, shows. label names the form for a screen reader;
  * action and working are its button's words. focusOnShow puts focus in the
  * field when it appears, for a step the member asked for, e.g. Replace
- * backup codes. children follow the button, e.g. a way back.
+ * backup codes. isDisabled holds the button, e.g. while the setup is being
+ * canceled. children follow the button, e.g. a way back.
  */
 export function CodeStep<TData>({
   label,
@@ -37,6 +38,7 @@ export function CodeStep<TData>({
   schema,
   mutation,
   focusOnShow = false,
+  isDisabled = false,
   onDone,
   onRefused,
   children,
@@ -47,6 +49,7 @@ export function CodeStep<TData>({
   schema: typeof EnrollmentCodeSchema;
   mutation: CodeMutation<TData>;
   focusOnShow?: boolean;
+  isDisabled?: boolean;
   onDone: (data: TData) => void;
   onRefused?: (err: ApiError) => void;
   children?: ReactNode;
@@ -89,7 +92,9 @@ export function CodeStep<TData>({
           </form.AppField>
         </FieldGroup>
         <div className="flex flex-wrap gap-3">
-          <form.SubmitButton working={working}>{action}</form.SubmitButton>
+          <form.SubmitButton working={working} isDisabled={isDisabled}>
+            {action}
+          </form.SubmitButton>
           {children}
         </div>
         <RequestError errors={request.summary(userMessage)} requestId={request.reference} />

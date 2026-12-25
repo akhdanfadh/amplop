@@ -200,7 +200,9 @@ export function useSetupFlow({
   }
 
   // Canceling throws away a secret the app may already hold, so it asks
-  // first (DESIGN.md "Feedback").
+  // first (DESIGN.md "Feedback"). It must not race a code check or a finish,
+  // which need the setup it ends: while one of them runs, this button waits,
+  // and theirs wait while it runs.
   const cancelButton = (
     <div className="flex flex-col items-start gap-2">
       <AlertDialogTrigger>
@@ -298,6 +300,7 @@ export function useSetupFlow({
           working={checkingLabel}
           schema={EnrollmentCodeSchema}
           mutation={check}
+          isDisabled={cancel.isPending}
           onDone={(result) => {
             showCodes(result.data);
             void showStatus({ status: "pending", backupCodesLeft: 0, backupCodesWaiting: true });
@@ -316,8 +319,6 @@ export function useSetupFlow({
         codes={shown.codes.backupCodes}
         saving={finish.isPending}
         error={finish.error?.status === unauthorized ? null : finish.error}
-        // Canceling and finishing must not race: one ends the setup the
-        // other needs.
         isDisabled={cancel.isPending}
         leaveWarning={!finish.isSuccess && !cancel.isSuccess}
         onSaved={() => {
