@@ -3,13 +3,20 @@ import { describe, expect, it } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser/context";
 import { render } from "vitest-browser-react";
 import { getGetTOTPStatusQueryKey } from "@/api/generated/amplop";
-import type { ConversationRow, ListedSessions, TotpStatus } from "@/api/generated/model";
+import type {
+  ConversationRow,
+  CurrentSession,
+  ListedMembers,
+  ListedSessions,
+  RegistrationSettings,
+  TotpStatus,
+} from "@/api/generated/model";
 import { refreshNewest } from "@/features/mail/conversations/mail-data";
 import { appRouter } from "@/test/app-router";
 import { unreadMs } from "@/components/ui/alert-dialog";
 import { fakeClock } from "@/test/clock";
 import { conversation, listedAccount, mailApi, message, type MailApi } from "@/test/mail-api";
-import { data, fakeServer, memberSession } from "@/test/server";
+import { adminSession, data, fakeServer, memberSession } from "@/test/server";
 
 // The tests of the one rule for a session that ends on an open page
 // (watchSessionEnd, web/README.md "Routes"), through the app's own pages.
@@ -17,6 +24,12 @@ import { data, fakeServer, memberSession } from "@/test/server";
 let api: MailApi;
 
 const twoFactorOff: TotpStatus = { status: "off", backupCodesLeft: 0, backupCodesWaiting: false };
+
+/**
+ * The session of an administrator who must set up two-factor
+ * authentication first, which opens only the setup card.
+ */
+const setupSession: CurrentSession = { ...adminSession, totpRequired: true };
 
 /**
  * The signed-in browsers, this one alone.
@@ -37,12 +50,46 @@ const browsers: ListedSessions = {
 };
 
 /**
- * open renders the app at address, width wide, over row and one account,
- * with row's message and its content, and returns its router.
+ * The members of this amplop, one beside the administrator who looks.
  */
-async function open(address: string, row: ConversationRow, width = 1440) {
+const members: ListedMembers = {
+  members: [
+    {
+      id: 2,
+      email: "bo@example.com",
+      role: "member",
+      joinedAt: "2026-03-01T09:00:00Z",
+      emailVerified: true,
+      totpEnabled: false,
+      deactivatedAt: null,
+      allowedActions: ["deactivate", "reactivate"],
+    },
+  ],
+};
+
+const registration: RegistrationSettings = {
+  status: "closed",
+  systemEmailTested: true,
+  allowedActions: ["open", "close"],
+};
+
+/**
+ * open renders the app at address, width wide, for the member of session,
+ * over row and one account, with row's message and its content, and returns
+ * its router. The settings pages' reads are answered too.
+ */
+async function open(
+  address: string,
+  row: ConversationRow,
+  { width = 1440, session = memberSession } = {},
+) {
   await page.viewport(width, 900);
   api = mailApi([row], [listedAccount(1, "ana@example.com")]);
+  api.server.session = session;
+  api.server.on("GET", "/api/v0/totp", () => data(twoFactorOff));
+  api.server.on("GET", "/api/v0/sessions", () => data(browsers));
+  api.server.on("GET", "/api/v0/members", () => data(members));
+  api.server.on("GET", "/api/v0/registration/settings", () => data(registration));
   // The one message of row, from Bo, for the reply to answer.
   api.messages[row.id] = [message(row)];
   const router = await appRouter(address, api.server);
@@ -58,6 +105,22 @@ async function endSession(router: Awaited<ReturnType<typeof appRouter>>): Promis
   api.signedOut = true;
   await refreshNewest(router.options.context.queryClient);
 }
+
+/**
+ * openWithUnsent renders the app as open does, with an unsent message in the
+ * compose window, which keeps every page open once the session ends, and
+ * returns its router.
+ */
+async function openWithUnsent(options?: Parameters<typeof open>[2]) {
+  const router = await open("/compose", conversation(1), options);
+  await userEvent.type(unsent(), "Lunch");
+  return router;
+}
+
+/**
+ * unsent returns the subject of the message in the compose window.
+ */
+const unsent = () => page.getByRole("textbox", { name: "Subject" });
 
 /**
  * banner returns the banner that says the session ended. It is in a live
@@ -118,7 +181,7 @@ describe("an ended session", () => {
 
   it("keeps the compose window's message on a phone, saying so in the window", async () => {
     const row = conversation(1);
-    const router = await open("/compose", row, 390);
+    const router = await open("/compose", row, { width: 390 });
     const window = page.getByRole("dialog");
     await userEvent.type(window.getByRole("textbox", { name: "Subject" }), "Lunch");
 
@@ -168,6 +231,35 @@ describe("an ended session", () => {
     await expect.element(page.getByRole("heading", { name: "You're signed out" })).toBeVisible();
     await expect.element(page.getByRole("textbox", { name: "Subject" })).toHaveValue("Lunch");
   });
+
+  it.each([
+    ["Registration", "/settings/registration", "Open registration"],
+    ["System email", "/settings/system-email", "Tested"],
+    ["Security", "/settings/security", "This browser"],
+    ["Members", "/settings/members", "bo@example.com"],
+    ["Connected accounts", "/settings/connected-accounts", "ana@example.com"],
+  ] as const)(
+    "leaves %s with no failure of its own while the page is kept",
+    async (_, to, shown) => {
+      // Given the page beside an unsent message, all its reads answered: a
+      // read sent while the first one runs would join it and get no 401.
+      const clock = fakeClock();
+      const router = await openWithUnsent({ session: adminSession });
+      await router.navigate({ to });
+      const content = page.getByRole("main");
+      await expect.element(content.getByText(shown, { exact: true })).toBeVisible();
+
+      // When each of its reads finds the session ended.
+      api.signedOut = true;
+      await router.options.context.queryClient.refetchQueries({ type: "active" });
+
+      // Then only the banner says so, over what the page showed.
+      await expect.element(banner()).toBeVisible();
+      await clock.advance(0);
+      expect(content.getByRole("alert").query()).toBeNull();
+      await expect.element(content.getByText(shown, { exact: true })).toBeVisible();
+    },
+  );
 
   it("opens sign-in without the message for a visitor who had no session", async () => {
     // The guard's own session read gets the 401, before any page draws.
@@ -232,16 +324,45 @@ describe("an ended session", () => {
     expect(router.state.location.search).toEqual({ redirect: "/mail/outbox" });
   });
 
-  it("is not what a Sign out says, even when the session was already gone", async () => {
-    const row = conversation(1);
-    const router = await open("/mail/inbox", row);
-    await userEvent.click(page.getByRole("button", { name: /ana@example.com/ }));
-    api.signedOut = true;
+  it.each([
+    {
+      place: "in the member menu",
+      address: "/mail/inbox",
+      session: memberSession,
+      menu: "ana@example.com",
+      signOut: "Sign out",
+    },
+    {
+      place: "on Security",
+      address: "/settings/security",
+      session: memberSession,
+      menu: undefined,
+      signOut: "Sign out of this browser",
+    },
+    {
+      place: "on the two-factor setup card",
+      address: "/two-factor-setup",
+      session: setupSession,
+      menu: undefined,
+      signOut: "Sign out",
+    },
+  ])(
+    "is not what a Sign out $place says, even when the session was already gone",
+    async ({ address, session, menu, signOut }) => {
+      // Given a page whose session ended with nothing noticing it yet.
+      const router = await open(address, conversation(1), { session });
+      if (menu) await userEvent.click(page.getByRole("button", { name: menu }));
+      const button = page.getByRole("button", { name: signOut, exact: true });
+      await expect.element(button).toBeEnabled();
+      api.signedOut = true;
 
-    await userEvent.click(page.getByRole("button", { name: "Sign out" }));
+      // When the member signs out.
+      await userEvent.click(button);
 
-    await expect.poll(() => router.state.location.pathname).toBe("/sign-in");
-    await expect.element(page.getByRole("heading", { name: "Sign in to amplop" })).toBeVisible();
-    expect(page.getByText("Your session ended. Sign in to continue.").query()).toBeNull();
-  });
+      // Then sign-in opens as after any Sign out.
+      await expect.poll(() => router.state.location.pathname).toBe("/sign-in");
+      await expect.element(page.getByRole("heading", { name: "Sign in to amplop" })).toBeVisible();
+      expect(page.getByText("Your session ended. Sign in to continue.").query()).toBeNull();
+    },
+  );
 });

@@ -2,10 +2,11 @@ import { RouterProvider } from "@tanstack/react-router";
 import { describe, expect, it } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser/context";
 import { render } from "vitest-browser-react";
-import { getGetCurrentSessionQueryKey } from "@/api/generated/amplop";
+import { getGetCurrentSessionQueryKey, getGetTOTPStatusQueryKey } from "@/api/generated/amplop";
 import type { CurrentSession } from "@/api/generated/model";
 import { appRouter } from "@/test/app-router";
-import { held, memberSession, problem } from "@/test/server";
+import { fakeClock } from "@/test/clock";
+import { data, held, memberSession, problem } from "@/test/server";
 import {
   codeField,
   off,
@@ -154,6 +155,34 @@ describe("two-factor setup card", () => {
     expect(sent(server).filter((s) => s === "DELETE /api/v0/sessions/current")).toHaveLength(2);
   });
 
+  it("shows no failure for a Sign out that finds the session already ended", async () => {
+    // Given a Sign out on its way, and the session read that sign-in waits
+    // for unanswered, so the card is still there when the answer comes. The
+    // clock stands still, so no loading view replaces the card either.
+    fakeClock();
+    const server = off("admin");
+    const answer = held();
+    server.server.on("DELETE", "/api/v0/sessions/current", async () => {
+      await answer.promise;
+      return problem(unauthorized, "/api/v0/problems/unauthenticated");
+    });
+    await openCard(server);
+    await expect.element(passwordField()).toHaveFocus();
+    server.server.on("GET", "/api/v0/sessions/current", async () => {
+      await held().promise;
+      return problem(unauthorized, "/api/v0/problems/unauthenticated");
+    });
+    await userEvent.click(page.getByRole("button", { name: "Sign out" }));
+    await expect.element(page.getByRole("button", { name: "Signing out..." })).toBeVisible();
+
+    // When the server answers that no session is left.
+    answer.resolve();
+
+    // Then the card has the answer, and says nothing went wrong.
+    await expect.element(page.getByRole("button", { name: "Sign out" })).toBeVisible();
+    expect(page.getByRole("alert").query()).toBeNull();
+  });
+
   it("opens sign-in when the card's session ended, e.g. after its 15 minutes", async () => {
     const server = off("admin");
     const router = await openCard(server);
@@ -179,6 +208,45 @@ describe("two-factor setup card", () => {
 
     await expect.element(signIn()).toBeVisible();
     expect(router.state.location.pathname).toBe("/sign-in");
+  });
+
+  it("returns here after sign-in when the session ends as the card sees two-factor on", async () => {
+    // Given a status read that another tab's finish turned to on, and a
+    // password sent after it, both answers still on their way.
+    const server = off("admin");
+    const router = await openCard(server);
+    await userEvent.fill(passwordField(), password);
+    const finished = held();
+    const afresh = held();
+    const start = held();
+    const statusReads = () => sent(server).filter((s) => s === "GET /api/v0/totp").length;
+    const opened = statusReads();
+    server.server.on("GET", "/api/v0/totp", async () => {
+      await (statusReads() === opened + 1 ? finished : afresh).promise;
+      return data(on("admin").totp);
+    });
+    server.server.on("POST", "/api/v0/totp", async () => {
+      await start.promise;
+      return problem(unauthorized, "/api/v0/problems/unauthenticated");
+    });
+    void router.options.context.queryClient.refetchQueries({
+      queryKey: getGetTOTPStatusQueryKey(),
+    });
+    await expect.poll(statusReads).toBe(opened + 1);
+    await userEvent.click(page.getByRole("button", { name: "Continue" }));
+    await expect.poll(() => sent(server)).toContain("POST /api/v0/totp");
+
+    // When the card, told it is on, reads the account afresh, and the
+    // password's answer says the session ended before that read's comes.
+    finished.resolve();
+    await expect.poll(statusReads).toBe(opened + 2);
+    server.server.session = undefined;
+    start.resolve();
+
+    // Then the card does not go on to Security, which sign-in would return
+    // to instead.
+    await expect.element(page.getByText("Your session ended. Sign in to continue.")).toBeVisible();
+    expect(router.state.location.search).toEqual({ redirect: "/two-factor-setup" });
   });
 
   it("opens Security when two-factor was turned on in another tab", async () => {
