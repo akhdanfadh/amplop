@@ -1560,9 +1560,23 @@ The workflow library chooses the levels of its own lines: at `ERROR` it
 also logs `context canceled` when a copy stops, which needs no action,
 and a step it will try again. net/http's own lines are all at `ERROR`.
 
-A client is named, by the address or prefix the limits count, only where a
-limit refused or skipped something: a client's broken connection is logged by
-its cause alone.
+A line names things by what amplop gave them: a member by ID, and their
+things by theirs, e.g. a connected account or a message; an operation by
+its method and path; a problem or an outcome by its name. A client is
+named, by the address or prefix the limits count, only where a limit
+refused or skipped something. No line holds what a member or a visitor
+typed, e.g. an email address or a search, nor what a message holds, e.g.
+its subject or its sender, nor a secret. So the request line leaves out
+the query string, and no operation of amplop's takes any of these in its
+path; a path, or a value in one, that amplop does not know is logged as
+sent. The exception is a setting, which a line may hold without its
+secret, e.g. the mail server's user name, often an email address, when a
+send fails, or the database's address at each start. An error is logged
+as it is, so code that hands such text to a library or another server
+keeps it out of the error: of a provider's answer only the status and
+reason codes stay, and of a mail server's reply only its start, without
+the credentials and the recipient's address, and nothing when the message
+carries a secret; of a client's broken connection only the cause stays.
 
 Each response has an `X-Request-ID` header, and that request's log lines
 carry the same value as `request_id`, including warnings services log while

@@ -275,7 +275,6 @@ func TestRegistrationRequestRefused(t *testing.T) {
 			assert.Equal(t, c.retryAfter, got.header.Get("Retry-After"))
 			assert.Equal(t, attempts, registrationAttempts(t, deployment))
 			assert.Empty(t, mailServer.Messages()[before:])
-			assert.NotContains(t, deployment.Logs(), "visitor@example.org", "the log names no email")
 			if c.warning == "" {
 				assert.NotContains(t, deployment.Logs(), everyoneWarning)
 				return

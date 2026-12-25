@@ -160,6 +160,52 @@ linters:
       # only in a context.Context or *http.Request parameter, missing the
       # middleware's *gin.Context and huma.Context.
       context: all
+      # Every name a field of amplop's own log lines may have. Before adding
+      # one, read what a line may hold in README.md, "Logs and request IDs".
+      # The linter sees names, not values, and no name in a []any built
+      # before the call: build a []slog.Attr there.
+      allowed-keys:
+        - account_id
+        - addr
+        - attempt_id
+        - blob_id
+        - cleanup
+        - client
+        - code
+        - conversation_id
+        - deleted
+        - duration
+        - ended
+        - err
+        - failure
+        - file
+        - folder
+        - host
+        - message_id
+        - method
+        - outcome
+        - panic
+        - path
+        - port
+        - problem
+        - purpose
+        - reason
+        - recovered_id
+        - removal_id
+        - request_id
+        - retry_in
+        - security
+        - stack
+        - status
+        - step
+        - tries
+        - try
+        - unconfirmed
+        - user_id
+        - user_ids
+        - username
+        - value
+        - wait
 
   exclusions:
     warn-unused: true
@@ -194,6 +240,10 @@ linters:
       - path: (internal/identity/identity(store|jobs)/|internal/identity/identityapi/members\.go$|internal/mail/mail(store|jobs)/|internal/mail/search/meilisearch/|_test\.go)
         linters: [forbidigo]
         text: "because \"Take a member's ID from the caller"
+      # A test logs what it likes, e.g. a secret, to see it hidden.
+      - path: _test\.go
+        linters: [sloglint]
+        text: "key is not allowed"
       # A test builds a budget freely. The two calls outside the tests carry
       # a nolint each, so a second budget in identity.New is a finding too.
       - path: _test\.go
