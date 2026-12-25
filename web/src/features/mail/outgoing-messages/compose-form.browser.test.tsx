@@ -19,6 +19,7 @@ import {
   problem,
 } from "@/test/server";
 import { stubRouter } from "@/test/stub-router";
+import { repeatEnter } from "@/test/held-key";
 import { ComposeForm } from "./compose-form";
 import { composeValues, type ComposeValues } from "./compose-schema";
 import type { LeaveState } from "./text";
@@ -236,6 +237,36 @@ describe("ComposeForm", () => {
     // Then
     await expect.poll(() => posts(server)).toHaveLength(1);
     expect(posts(server)[0]?.body).toMatchObject({ to: [...message.to, "cy@example.com"] });
+  });
+
+  it("sends once for a Ctrl+Enter held through a failure", async () => {
+    // Given
+    const server = serve([lost]);
+    await show(composeValues(message));
+    await userEvent.click(page.getByRole("textbox", { name: "Message" }));
+    await userEvent.keyboard("{Control>}{Enter>}");
+    await expect.element(page.getByRole("alert")).toBeVisible();
+
+    // When
+    await repeatEnter("Control+Enter");
+
+    // Then
+    await userEvent.keyboard("{/Enter}{/Control}");
+    expect(posts(server)).toHaveLength(1);
+  });
+
+  it("types a new line for each repeat of an Enter held in the message", async () => {
+    // Given
+    serve();
+    await show();
+    const text = page.getByRole("textbox", { name: "Message" });
+    await userEvent.click(text);
+
+    // When
+    await userEvent.keyboard("{Enter>3/}");
+
+    // Then
+    await expect.element(text).toHaveValue("\n\n\n");
   });
 
   it("keeps the member's place among the recipients through a failed send", async () => {

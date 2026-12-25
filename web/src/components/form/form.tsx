@@ -23,14 +23,15 @@ const SubmitAction = createContext<string | undefined>(undefined);
 /**
  * Form is the current form's `<form>` element, named label for screen
  * readers. It submits through TanStack Form and ignores a submit while
- * one is sending. Focus stays in a text field or a choice through a
- * submit, e.g. where Enter sent it, and from anything else moves to the
- * button pressed, if one was, unless the form's own onSubmit moves it;
- * after each submit, it moves to the first invalid field, if any, which
- * also scrolls into the window. A submit that throws shows the app's crash
- * screen. A form with several submit buttons passes the pressed one's
- * action to onSubmit as its meta, { action }: Enter in a field presses the
- * first.
+ * one is sending. An Enter held down submits once: outside a text area,
+ * where each repeat is a new line, its repeats do nothing. Focus stays in
+ * a text field or a choice through a submit, e.g. where Enter sent it,
+ * and from anything else moves to the button pressed, if one was, unless
+ * the form's own onSubmit moves it; after each submit, it moves to the
+ * first invalid field, if any, which also scrolls into the window. A
+ * submit that throws shows the app's crash screen. A form with several
+ * submit buttons passes the pressed one's action to onSubmit as its meta,
+ * { action }: Enter in a field presses the first.
  */
 export function Form({
   label,
@@ -68,6 +69,13 @@ export function Form({
       noValidate
       aria-label={label}
       aria-busy={sending}
+      // On the way down to the field: React Aria's Button stops a repeat on
+      // its way up, and lets the browser submit with it.
+      onKeyDownCapture={(event) => {
+        const { key, repeat, target } = event.nativeEvent;
+        if (key === "Enter" && repeat && !(target instanceof HTMLTextAreaElement))
+          event.preventDefault();
+      }}
       onSubmit={(event) => {
         event.preventDefault();
         // Enter in a field submits even while the button is pending.
