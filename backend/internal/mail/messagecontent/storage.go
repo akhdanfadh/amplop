@@ -69,6 +69,8 @@ type Storage interface {
 	// MessagesNeedingBodies returns up to limit of account accountID's
 	// messages without parts that filter keeps, newest first.
 	MessagesNeedingBodies(ctx context.Context, accountID int64, filter DueFilter, limit int) ([]Message, error)
+	// NamesContent reports whether any part names a blob.
+	NamesContent(ctx context.Context) (bool, error)
 	// UnusedBlobs returns those of ids that no part names.
 	UnusedBlobs(ctx context.Context, ids []uuid.UUID) ([]uuid.UUID, error)
 }

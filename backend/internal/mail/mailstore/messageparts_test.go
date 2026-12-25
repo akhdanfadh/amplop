@@ -228,6 +228,28 @@ func TestMessagePartsDisconnect(t *testing.T) {
 	assert.Zero(t, parts)
 }
 
+// A part names a blob only once its content is stored.
+func TestNamesContent(t *testing.T) {
+	// Given a message whose one part names no blob yet.
+	s := newMessagePartsTest(t)
+	ids := s.save(t, "m1")
+	tree := messagecontent.Part{ID: "0", MediaType: "application/pdf", Disposition: "attachment", Kind: messagecontent.KindAttachment}
+	_, err := s.db.SaveMessageParts(t.Context(), s.account, ids[0], tree)
+	require.NoError(t, err)
+	before, err := s.db.NamesContent(t.Context())
+	require.NoError(t, err)
+
+	// When its content is saved.
+	_, err = s.db.SavePartBlob(t.Context(), s.account, ids[0], []int{}, uuid.New())
+	require.NoError(t, err)
+
+	// Then content is named, which it was not before.
+	after, err := s.db.NamesContent(t.Context())
+	require.NoError(t, err)
+	assert.False(t, before)
+	assert.True(t, after)
+}
+
 // The sweep learns which blobs no part names.
 func TestMessagePartsUnused(t *testing.T) {
 	s := newMessagePartsTest(t)

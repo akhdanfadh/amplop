@@ -472,8 +472,9 @@ docker compose up -d --build --wait amplop
 ```
 
 The last line brings the database up to this release and makes the
-content folder. Then follow the steps above without the `pg_restore`
-line.
+content folder. amplop then warns that the content folder is empty, which
+is right at this point. Then follow the steps above without the
+`pg_restore` line.
 
 Use the same `AMPLOP_ENCRYPTION_KEYS` as when the dump was made. The
 `caddy-data` volume needs no backup: Caddy requests new certificates if
@@ -556,6 +557,10 @@ services:
   `create_host_path: false`, Docker then refuses to start amplop while the
   disk is not mounted, where amplop would otherwise fill the server's own
   disk. Once it is mounted, run `docker compose up -d`.
+- If amplop finds the folder empty while its database names content, it
+  starts and logs a warning, `the content folder is empty`. After a
+  restore without the content that is right. Otherwise stop amplop, and
+  mount the disk or put the folder back.
 - One folder belongs to one database: amplop deletes files its database
   does not name, so a second amplop on the same folder would lose its
   content.

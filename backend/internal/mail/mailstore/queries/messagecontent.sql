@@ -21,6 +21,10 @@ FROM message_parts
 WHERE connected_account_id = @connected_account_id AND message_id = @message_id
 ORDER BY path;
 
+-- name: NamesContent :one
+-- Whether any part names a blob.
+SELECT EXISTS (SELECT 1 FROM message_parts WHERE blob_id IS NOT NULL);
+
 -- name: ListUnusedBlobs :many
 -- Those of the blob IDs no part names.
 SELECT given.id::uuid AS id

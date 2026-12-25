@@ -241,6 +241,18 @@ func (q *Queries) MessageHasParts(ctx context.Context, arg MessageHasPartsParams
 	return has_parts, err
 }
 
+const namesContent = `-- name: NamesContent :one
+SELECT EXISTS (SELECT 1 FROM message_parts WHERE blob_id IS NOT NULL)
+`
+
+// Whether any part names a blob.
+func (q *Queries) NamesContent(ctx context.Context) (bool, error) {
+	row := q.db.QueryRow(ctx, namesContent)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const setMessagePartBlob = `-- name: SetMessagePartBlob :one
 UPDATE message_parts SET blob_id = coalesce(blob_id, $1::uuid)
 WHERE connected_account_id = $2 AND message_id = $3 AND path = $4

@@ -190,6 +190,15 @@ func partFromRow(row sqlc.ListMessagePartsRow) messagecontent.Part {
 	return part
 }
 
+// NamesContent reports whether any part names a blob.
+func (db *DB) NamesContent(ctx context.Context) (bool, error) {
+	named, err := sqlc.New(db.pool).NamesContent(ctx)
+	if err != nil {
+		return false, fmt.Errorf("look for a named blob: %w", err)
+	}
+	return named, nil
+}
+
 // UnusedBlobs returns those of ids that no part names.
 func (db *DB) UnusedBlobs(ctx context.Context, ids []uuid.UUID) ([]uuid.UUID, error) {
 	unused, err := sqlc.New(db.pool).ListUnusedBlobs(ctx, ids)

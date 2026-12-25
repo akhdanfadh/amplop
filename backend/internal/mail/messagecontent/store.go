@@ -32,6 +32,14 @@ var ErrDamaged = errors.New("messagecontent: damaged")
 // content before committing the row that names it, and deletes it after
 // the row is gone. A failed write leaves at worst content no row names,
 // which a sweep finds through [Store.ListOlder].
+//
+// DESIGN: Everything stored is a copy of what the provider has, and the code
+// relies on it: content that is lost is fetched again, and a start on an
+// empty store only logs a warning ([Service.ContentMissing]). Content that
+// only amplop has, e.g. a file a member uploads to send, breaks both. Before
+// a store takes any, a start must refuse a store that is not its database's,
+// e.g. an unmounted disk or a folder two installs share, and lost content
+// must be reported.
 type Store interface {
 	// Put stores content, from its current offset to its end, under ref,
 	// replacing any content there, so a retry may repeat it. A store may

@@ -414,6 +414,57 @@ func TestMessageContent(t *testing.T) {
 		}
 	})
 
+	// A copy in any role on an empty folder, e.g. where a disk is not
+	// mounted, says so once at its start.
+	const emptyWarning = `level=WARN msg="the content folder is empty, but the database names content in it; check that its disk is mounted" folder=`
+	for name, role := range everyRole {
+		t.Run("an empty content folder in the role "+name, func(t *testing.T) {
+			// Given a database that names content, an empty folder, and no job
+			// left, which a copy on that folder would run without the content.
+			deployment.WaitForJobs(t)
+			empty := t.TempDir()
+
+			// When a copy starts on that folder.
+			other := deployment.StartCopy(t, servertest.CopyOptions{Role: role, Settings: map[string]string{
+				"AMPLOP_CONTENT_FOLDER": empty, "AMPLOP_WORKER_NAME": "other",
+			}})
+			// Stopped before the next subtest saves a job.
+			other.Stop(t)
+
+			// Then it warns once.
+			assert.Equal(t, 1, strings.Count(other.Logs(), emptyWarning+empty))
+		})
+	}
+
+	// A copy on the folder that holds the content does not say that it is
+	// empty.
+	t.Run("the deployment's content folder", func(t *testing.T) {
+		// Given a database that names content.
+		// When a copy starts on the folder that holds it.
+		same := deployment.StartCopy(t, servertest.CopyOptions{})
+
+		// Then it does not warn, as the first copy did not on a new database.
+		assert.NotContains(t, same.Logs(), emptyWarning)
+		assert.NotContains(t, api.Logs(), emptyWarning, "a new deployment, whose database names no content")
+	})
+
+	// A disk that can't read one account's folder costs that content, not
+	// the start.
+	t.Run("a content folder that can't be listed", func(t *testing.T) {
+		// Given a folder in which one account's can't be read.
+		dir := t.TempDir()
+		require.NoError(t, os.MkdirAll(filepath.Join(dir, syncedFolder), 0o700))
+		require.NoError(t, os.Mkdir(filepath.Join(dir, syncedFolder, "1"), 0))
+
+		// When a copy starts on it.
+		unlisted := deployment.StartCopy(t, servertest.CopyOptions{Settings: map[string]string{"AMPLOP_CONTENT_FOLDER": dir}})
+
+		// Then it runs, and says that the folder can't be listed, not that it
+		// is empty.
+		assert.Equal(t, 1, strings.Count(unlisted.Logs(), `level=WARN msg="stored message content can't be listed"`))
+		assert.NotContains(t, unlisted.Logs(), "the content folder is empty")
+	})
+
 	// Without a Google client, what is stored is read as before, and only
 	// what has to come from Gmail is refused.
 	t.Run("without Gmail", func(t *testing.T) {

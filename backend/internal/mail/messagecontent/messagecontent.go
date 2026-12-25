@@ -37,8 +37,8 @@ type Service struct {
 // New returns the service given storage, the service that hands out
 // accounts' access tokens, the one that owns synchronized messages, the
 // store that keeps content, the connector it is fetched through, the clock
-// that dates failures and counts ages, and a logger for the messages whose
-// fetch fails for good.
+// that dates failures and counts ages, and a logger for what fails without
+// an error to a caller, e.g. a message whose fetch fails for good.
 func New(storage Storage, accounts *connectedaccount.Service, syncs *mailsync.Service, store Store, connector Connector, now func() time.Time, logger *slog.Logger) *Service {
 	return &Service{storage: storage, accounts: accounts, syncs: syncs, store: store, connector: connector, now: now, logger: logger}
 }

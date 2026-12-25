@@ -122,6 +122,22 @@ func TestContentFolderClosed(t *testing.T) {
 	assert.Equal(t, 1, strings.Count(closed.Logs(), `level=WARN msg="content folder was open to other users; closed it" folder=`+own))
 }
 
+// A copy whose content folder is empty stops when it can't ask the database
+// whether content is missing, here for want of the table.
+func TestContentMissingUnknown(t *testing.T) {
+	t.Parallel()
+	// Given a database without the table that names content.
+	deployment := servertest.NewDeployment(t, servertest.Options{})
+	_, err := deployment.DB.Exec(t.Context(), "DROP TABLE message_parts CASCADE")
+	require.NoError(t, err)
+
+	// When a copy starts.
+	err = deployment.LaunchCopy(t, servertest.CopyOptions{Role: servertest.API}).WaitExit(t)
+
+	// Then it stops, saying at which step.
+	require.ErrorContains(t, err, "check for missing message content: ")
+}
+
 // API copies start while the search index is down, send no search settings,
 // and save jobs but run none: two API copies each save a reset link's job,
 // which waits until a worker copy starts, then runs under the worker's
