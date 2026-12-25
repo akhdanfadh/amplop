@@ -529,9 +529,10 @@ func TestOutgoingMessageAccountStopped(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, http.StatusOK, readAnswer(t, resp).StatusCode)
 
-		deployment.StartCopy(t, workerOptions)
+		gone := deployment.StartCopy(t, workerOptions)
 		deployment.WaitForJobs(t)
 
+		assert.Contains(t, gone.Logs(), `level=INFO msg="outgoing message" message_id=`+id.String())
 		var left int64
 		require.NoError(t, deployment.DB.QueryRow(t.Context(), "SELECT count(*) FROM outgoing_messages WHERE id = $1", id).Scan(&left))
 		assert.Zero(t, left)

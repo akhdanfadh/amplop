@@ -374,12 +374,13 @@ not resumed: during an outage a run stays unfinished.
 `check sent` as `CheckRetries` says; `mailjobs.DefaultWaits` holds these
 and the two delays above, each with its reason. The run logs `outgoing
 message` with the `message_id` and the status it ended with, a warning
-unless `sent`; `outgoing message step failed`, a warning with an error
-that holds only Gmail's status and reason code; and `outgoing message
-give up failed`, a warning, for each `give up` round that failed. The
-worker registers the workflow, and listens to `amplop.google-send`, only
-when the Google settings are set, as for account removal: without them a
-waiting message stays queued for a worker that has them.
+unless `sent`, or empty for a message that went with its account;
+`outgoing message step failed`, a warning with an error that holds only
+Gmail's status and reason code; and `outgoing message give up failed`, a
+warning, for each `give up` round that failed. The worker registers the
+workflow, and listens to `amplop.google-send`, only when the Google
+settings are set, as for account removal: without them a waiting message
+stays queued for a worker that has them.
 
 ### Synchronization
 

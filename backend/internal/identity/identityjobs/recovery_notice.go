@@ -106,7 +106,7 @@ func runRecoveryNotice(ctx dbos.Context, notices *recovery.Service, input Recove
 		}
 
 		level := slog.LevelInfo
-		if outcome != recovery.NoticeSent {
+		if outcome.Failed() {
 			level = slog.LevelWarn
 		}
 		logger.Log(ctx, level, "recovery notice", "outcome", outcome)
