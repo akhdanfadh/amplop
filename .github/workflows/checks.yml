@@ -121,12 +121,11 @@ jobs:
         with:
           working-directory: web
           require-lockfile: true
-      # Installed on every run: Playwright advises against caching it.
-      # Without --with-deps: the runner image already has Chromium's
-      # libraries, and the apt step it adds once took 13 minutes on a slow
-      # mirror (December 2026).
-      - run: pnpm exec playwright install chromium
-        working-directory: web
+      # Playwright's Chromium is not installed, on purpose: the tests run it
+      # in a container (web/src/test/test-browser.ts), so a run that does
+      # not connect to it has no browser and fails. The container's image is
+      # pulled on every run: kept in GitHub's cache, it would take 1 GB of
+      # the repository's 10 to save one download.
       - run: make check-web
       # A failed browser test's screenshot, kept with the run.
       - if: failure()
@@ -156,8 +155,6 @@ jobs:
         with:
           working-directory: web
           require-lockfile: true
-      - run: pnpm exec playwright install chromium
-        working-directory: web
       # For check-scripts' version and API tests. A Go cache here would add
       # another Go cache of about 850 MB (see lint's comment) to save their
       # build of oasdiff, about 30 s in a job that is not the slowest.
@@ -170,7 +167,8 @@ jobs:
       # as long to download as to install, compiled Go stays in cache
       # mounts GitHub does not keep, and uploading the changed layers took
       # up to 3 minutes (2:43 without it; with it, 3:35 on its first run and
-      # 6:22 on a web-only change, December 2026).
+      # 6:22 on a web-only change, December 2026). Playwright's Chromium is
+      # not installed, as in check-web.
       - run: make check-app
       # The failed check's trace (web/e2e/playwright.config.ts).
       - if: failure()

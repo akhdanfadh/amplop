@@ -26,8 +26,9 @@ folder's parts fit together. No tool loads a README by itself.
   ShellCheck.
 - `make check` passes. It needs Docker for the Go database and Google
   emulator tests; the emulator's first build also needs the npm registry.
-  The web's browser tests need Playwright's Chromium, installed once as
-  `web/README.md`, "Checks and tests", says.
+  The web's browser tests need Playwright's Chromium, installed once on
+  macOS and run by Docker on Linux, as `web/README.md`, "Checks and
+  tests", says.
 - Generated code is committed with the change that caused it.
 
 ## Running things

@@ -12,8 +12,9 @@ contract, and docs, for people and coding agents alike.
 - Go, at the version `backend/go.mod` names or newer
 - pnpm, which downloads the pinned pnpm and Node.js versions itself
 - Docker, for PostgreSQL, Mailpit, Meilisearch, SeaweedFS, the Google
-  emulator, the Go tests that start their own copies of them, and
-  ShellCheck, which `make lint` runs
+  emulator, the Go tests that start their own copies of them,
+  ShellCheck, which `make lint` runs, and, on Linux, the browser that
+  the web's tests and `make check-app` run in
 - A C compiler, e.g. gcc, for SQLC, which `make generate` and
   `make check` run, and for the query files' check `make lint` runs
 - GNU Make
@@ -126,9 +127,9 @@ rollback, that each rule of `make lint`'s version and pnpm policy checks
 still fails on what it guards against, that its API check picks the
 right release and catches each kind of change, that the check for
 out-of-date generated code fails for each stale path a command writes,
-that its shell check reads every shell file,
-and the weekly run's fuzz corpus download; the `Makefile` says how to
-run one file alone. `make check-app` builds the
+that its shell check reads every shell file, the weekly run's fuzz
+corpus download, and when the web tests' browser image is pulled; the
+`Makefile` says how to run one file alone. `make check-app` builds the
 image, starts it with `deploy/compose.yaml` as a stack of its own, runs
 one background job in it, the search index's rebuild, and walks the
 first administrator's setup, two-factor setup, and every page that
@@ -153,8 +154,7 @@ the dependency updates Renovate would propose
 ([Dependency updates](#dependency-updates)).
 Commands that need `.env` copy it from `.env.example` when it is missing.
 The web app's component tests and `make check-app` run in Playwright's
-Chromium, installed once per machine as `web/README.md`, "Checks and
-tests", says.
+Chromium, set up as `web/README.md`, "Checks and tests", says.
 
 ## Checks on GitHub
 
@@ -268,12 +268,11 @@ its own change: review holds it; and code in Renovate's own packages,
 which runs with a token that can merge to `dev` unreviewed: Renovate's
 waits, its lockfile, and its own pull request hold it.
 
-Not yet true: the checks are not required until the web test that
-fails to load by chance is fixed and twenty runs in a row are green, so
-until then a pull request whose last commit says `[skip ci]` runs no
-checks and shows nothing red; no release workflow exists, so no release
-check runs; and there is no migration linter and no test of two servers
-updating one database at once.
+Not yet true: the checks are not required until twenty runs in a row are
+green, so until then a pull request whose last commit says `[skip ci]`
+runs no checks and shows nothing red; no release workflow exists, so no
+release check runs; and there is no migration linter and no test of two
+servers updating one database at once.
 
 A red result means something is broken. Nothing retries by itself, at
 any level: a retry would hide a test that fails by chance. A test that
