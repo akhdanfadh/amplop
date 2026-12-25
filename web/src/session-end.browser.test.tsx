@@ -205,7 +205,7 @@ async function confirm(action: string, clock: Clock): Promise<void> {
 async function expectSignedOut(router: AnyRouter): Promise<void> {
   await expect.element(page.getByRole("heading", { name: "Sign in to amplop" })).toBeVisible();
   expect(router.state.location.search).toEqual({});
-  expect(page.getByText("Your session ended. Sign in to continue.").query()).toBeNull();
+  expect(page.getByText("You've been signed out. Sign in to continue.").query()).toBeNull();
 }
 
 describe("an ended session", () => {
@@ -216,7 +216,9 @@ describe("an ended session", () => {
 
     await endSession(router);
 
-    await expect.element(page.getByText("Your session ended. Sign in to continue.")).toBeVisible();
+    await expect
+      .element(page.getByText("You've been signed out. Sign in to continue."))
+      .toBeVisible();
     expect(router.state.location.pathname).toBe("/sign-in");
     expect(router.state.location.search).toEqual({ redirect: "/mail/inbox" });
   });
@@ -255,7 +257,9 @@ describe("an ended session", () => {
     await clock.advance(unreadMs);
     await userEvent.click(discard);
 
-    await expect.element(page.getByText("Your session ended. Sign in to continue.")).toBeVisible();
+    await expect
+      .element(page.getByText("You've been signed out. Sign in to continue."))
+      .toBeVisible();
     expect(router.state.location.search).toEqual({ redirect: `/mail/inbox/${row.id}` });
   });
 
@@ -275,7 +279,9 @@ describe("an ended session", () => {
     await userEvent.click(window.getByRole("link", { name: "sign in" }));
     await userEvent.click(page.getByRole("alertdialog").getByRole("button", { name: "Discard" }));
 
-    await expect.element(page.getByText("Your session ended. Sign in to continue.")).toBeVisible();
+    await expect
+      .element(page.getByText("You've been signed out. Sign in to continue."))
+      .toBeVisible();
     expect(router.state.location.search).toEqual({ redirect: "/mail/inbox" });
   });
 
@@ -338,6 +344,47 @@ describe("an ended session", () => {
       await clock.advance(0);
       expect(content.getByRole("alert").query()).toBeNull();
       await expect.element(content.getByText(shown, { exact: true })).toBeVisible();
+    },
+  );
+
+  it.each([
+    ["the signed-in browsers", "/settings/security", "/api/v0/sessions"],
+    ["two-factor authentication", "/settings/security", "/api/v0/totp"],
+    ["a conversation", `/mail/inbox/${conversation(1).id}`, "/api/v0/conversations/{id}"],
+    ["a search", "/mail/search?q=lunch", "/api/v0/conversations/search"],
+  ] as const)(
+    "says no failure of its own as %s, never read before, is read again",
+    async (_, address, path) => {
+      // Given a page beside an unsent message, whose first read finds the
+      // session ended.
+      const clock = fakeClock();
+      const router = await openWithUnsent();
+      const client = router.options.context.queryClient;
+      api.server.on("GET", path, async () => {
+        // An answer takes a moment, and failures are told apart by their time
+        // (useReadFailure): a conversation is read twice as it opens.
+        await clock.advance(1);
+        return noSession();
+      });
+      await router.navigate({ href: address });
+      await expect.element(banner()).toBeVisible();
+      // The page draws that failure, which it keeps from then on.
+      await expect.poll(() => client.isFetching()).toBe(0);
+      await clock.advance(0);
+      const again = held();
+      api.server.on("GET", path, () => {
+        again.resolve();
+        return new Promise<Response>(() => {});
+      });
+
+      // When it is read again, e.g. as the member comes back to the window.
+      void client.refetchQueries({ type: "active" });
+      await again.promise;
+
+      // Then only the banner says so.
+      await clock.advance(0);
+      expect(page.getByRole("alert").elements()).toEqual([]);
+      await expect.element(banner()).toBeVisible();
     },
   );
 
@@ -554,7 +601,9 @@ describe("an ended session", () => {
     server.session = undefined;
     await router.options.context.queryClient.refetchQueries({ type: "active" });
 
-    await expect.element(page.getByText("Your session ended. Sign in to continue.")).toBeVisible();
+    await expect
+      .element(page.getByText("You've been signed out. Sign in to continue."))
+      .toBeVisible();
     expect(router.state.location.search).toEqual({ redirect: "/settings/security" });
   });
 
@@ -592,7 +641,9 @@ describe("an ended session", () => {
     api.signedOut = true;
     await router.options.context.queryClient.refetchQueries({ type: "active" });
 
-    await expect.element(page.getByText("Your session ended. Sign in to continue.")).toBeVisible();
+    await expect
+      .element(page.getByText("You've been signed out. Sign in to continue."))
+      .toBeVisible();
     expect(router.state.location.search).toEqual({ redirect: "/mail/outbox" });
   });
 
@@ -634,7 +685,7 @@ describe("an ended session", () => {
       // Then sign-in opens as after any Sign out.
       await expect.poll(() => router.state.location.pathname).toBe("/sign-in");
       await expect.element(page.getByRole("heading", { name: "Sign in to amplop" })).toBeVisible();
-      expect(page.getByText("Your session ended. Sign in to continue.").query()).toBeNull();
+      expect(page.getByText("You've been signed out. Sign in to continue.").query()).toBeNull();
     },
   );
 
@@ -723,7 +774,9 @@ describe("an ended session", () => {
     await refreshNewest(router.options.context.queryClient);
 
     // Then sign-in opens, which says why and returns here.
-    await expect.element(page.getByText("Your session ended. Sign in to continue.")).toBeVisible();
+    await expect
+      .element(page.getByText("You've been signed out. Sign in to continue."))
+      .toBeVisible();
     expect(router.state.location.search).toEqual({ redirect: "/mail/inbox" });
   });
 

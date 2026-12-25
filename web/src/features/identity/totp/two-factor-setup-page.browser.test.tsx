@@ -380,7 +380,9 @@ describe("two-factor setup card", () => {
 
     // Then the card does not go on to Security, which sign-in would return
     // to instead.
-    await expect.element(page.getByText("Your session ended. Sign in to continue.")).toBeVisible();
+    await expect
+      .element(page.getByText("You've been signed out. Sign in to continue."))
+      .toBeVisible();
     expect(router.state.location.search).toEqual({ redirect: "/two-factor-setup" });
   });
 

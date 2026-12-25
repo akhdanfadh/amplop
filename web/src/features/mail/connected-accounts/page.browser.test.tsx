@@ -427,7 +427,9 @@ describe("Connected accounts", () => {
     // drawn, so the rule opens sign-in.
     server.session = undefined;
     frameRead.resolve();
-    await expect.element(page.getByText("Your session ended. Sign in to continue.")).toBeVisible();
+    await expect
+      .element(page.getByText("You've been signed out. Sign in to continue."))
+      .toBeVisible();
     expect(router.state.location.pathname).toBe("/sign-in");
     expect(router.state.location.search).toEqual({ redirect: "/settings/connected-accounts" });
   });

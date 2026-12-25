@@ -438,7 +438,9 @@ describe("two-factor management", () => {
     server.server.session = undefined;
     await userEvent.click(page.getByRole("button", { name: "Continue" }));
 
-    await expect.element(page.getByText("Your session ended. Sign in to continue.")).toBeVisible();
+    await expect
+      .element(page.getByText("You've been signed out. Sign in to continue."))
+      .toBeVisible();
     expect(router.state.location.pathname).toBe("/sign-in");
     expect(router.state.location.search).toEqual({ redirect: "/settings/security/two-factor" });
   });

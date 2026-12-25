@@ -15,13 +15,16 @@ const unauthorized = 401;
 /**
  * A session read this recent counts as fresh: a page that mounts right
  * after its route guard read the session uses that read instead of
- * sending another, which would show "Checking your session" for nothing.
+ * sending another, which would show "Checking if you're signed in..." for
+ * nothing.
  */
 export const sessionFreshMs = 5_000;
 
 /**
- * isSessionEnded reports whether err is a request's 401: on a signed-in
- * page, a session that ended (the root AGENTS.md, "API contract").
+ * isSessionEnded reports whether err is a request's 401: the browser has no
+ * session, on a signed-in page because it ended (the root AGENTS.md, "API
+ * contract"). A sign-in's own 401, e.g. a wrong password, says something
+ * else: tell it by its problem type.
  */
 export function isSessionEnded(err: unknown): boolean {
   return err instanceof ApiError && err.status === unauthorized;
@@ -43,7 +46,7 @@ export async function readSession(client: QueryClient): Promise<CurrentSession |
     const response = await cachedRead(client, getGetCurrentSessionQueryOptions());
     return response.data;
   } catch (err) {
-    if (err instanceof ApiError && err.status === unauthorized) return undefined;
+    if (isSessionEnded(err)) return undefined;
     throw err;
   }
 }

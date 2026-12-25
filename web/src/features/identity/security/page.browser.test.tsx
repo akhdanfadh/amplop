@@ -16,7 +16,7 @@ import type {
 import { checkingStatus } from "@/features/identity/totp/text";
 import { appRouter } from "@/test/app-router";
 import { focusRingCut } from "@/test/focus-ring";
-import { data, fakeServer, held, memberSession, problem, type Server } from "@/test/server";
+import { data, fakeServer, held, lose, memberSession, problem, type Server } from "@/test/server";
 
 const conflict = 409;
 const fault = 500;
@@ -60,14 +60,14 @@ const serverFault = () => problem(fault, "/api/v0/problems/internal-error");
 
 /**
  * openSecurity renders the app at Security for a member whose address is
- * not verified, with two-factor authentication off and one signed-in
- * browser, and returns the server and the query client, to refresh a read
- * as a background check would.
+ * not verified, with two-factor authentication off and listed's signed-in
+ * browsers, this one alone when left out, and returns the server and the
+ * query client, to refresh a read as a background check would.
  */
-async function openSecurity() {
+async function openSecurity(listed = browsers) {
   const server: Server = fakeServer({ ...memberSession, emailVerified: false });
   server.on("GET", "/api/v0/totp", () => data(twoFactorOff));
-  server.on("GET", "/api/v0/sessions", () => data(browsers));
+  server.on("GET", "/api/v0/sessions", () => data(listed));
   const router = await appRouter("/settings/security", server);
   await render(<RouterProvider router={router} />);
   await expect.element(page.getByText(/Firefox on Linux/)).toBeVisible();
@@ -83,14 +83,16 @@ describe("Security", () => {
     server.on("GET", "/api/v0/sessions/current", serverFault);
     await queryClient.refetchQueries({ queryKey: getGetCurrentSessionQueryKey() });
 
-    await expect.element(page.getByText(/Could not check your session\./)).toBeVisible();
+    await expect.element(page.getByText(/Couldn't check if you're signed in\./)).toBeVisible();
     await expect.element(page.getByRole("heading", { name: "Email address" })).toBeVisible();
     await expect.element(signOut).toBeDisabled();
 
     server.on("GET", "/api/v0/sessions/current", () => data(server.session));
     await userEvent.click(page.getByRole("button", { name: "Try again" }));
 
-    await expect.element(page.getByText(/Could not check your session\./)).not.toBeInTheDocument();
+    await expect
+      .element(page.getByText(/Couldn't check if you're signed in\./))
+      .not.toBeInTheDocument();
     await expect.element(signOut).toBeEnabled();
   });
 
@@ -318,6 +320,48 @@ describe("Security", () => {
     await expect.element(page.getByText("Your email address is already verified.")).toBeVisible();
     await expect.element(page.getByRole("heading", { name: "Email address" })).toHaveFocus();
   });
+
+  it.each([
+    {
+      which: "one other browser",
+      path: "/api/v0/sessions/{id}",
+      press: () => userEvent.click(page.getByRole("button", { name: "Sign out", exact: true })),
+      message: "Chrome on macOS might still be signed in.",
+    },
+    {
+      which: "all other browsers",
+      path: "/api/v0/sessions/others",
+      press: async () => {
+        await userEvent.click(page.getByRole("button", { name: "Sign out of all other browsers" }));
+        await userEvent.click(
+          page.getByRole("alertdialog").getByRole("button", { name: "Sign out of other browsers" }),
+        );
+      },
+      message: "Other browsers might still be signed in.",
+    },
+    {
+      which: "this browser",
+      path: "/api/v0/sessions/current",
+      press: () => userEvent.click(page.getByRole("button", { name: "Sign out of this browser" })),
+      message: "You might still be signed in.",
+    },
+  ] as const)(
+    "says after a lost sign-out of $which who might still be signed in",
+    async ({ path, press, message }) => {
+      // Given
+      const { server } = await openSecurity({
+        ...browsers,
+        sessions: [...browsers.sessions, chrome],
+      });
+      server.on("DELETE", path, () => lose());
+
+      // When
+      await press();
+
+      // Then
+      await expect.element(page.getByRole("alert").filter({ hasText: message })).toBeVisible();
+    },
+  );
 
   it("keeps focus on Send verification link while it sends", async () => {
     const { server } = await openSecurity();

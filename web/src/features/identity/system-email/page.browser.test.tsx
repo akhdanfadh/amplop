@@ -292,7 +292,9 @@ describe("System email", () => {
       page.getByRole("alertdialog").getByRole("button", { name: "Discard changes" }),
     );
 
-    await expect.element(page.getByText("Your session ended. Sign in to continue.")).toBeVisible();
+    await expect
+      .element(page.getByText("You've been signed out. Sign in to continue."))
+      .toBeVisible();
     expect(router.state.location.pathname).toBe("/sign-in");
     expect(router.state.location.search).toEqual({ redirect: "/settings/system-email" });
     expect(router.state.location.state.sessionEnded).toBe(true);
@@ -312,7 +314,9 @@ describe("System email", () => {
     });
     const router = await open(server);
 
-    await expect.element(page.getByText("Your session ended. Sign in to continue.")).toBeVisible();
+    await expect
+      .element(page.getByText("You've been signed out. Sign in to continue."))
+      .toBeVisible();
     expect(router.state.location.pathname).toBe("/sign-in");
     expect(router.state.location.search).toEqual({ redirect: "/settings/system-email" });
   });
@@ -325,7 +329,9 @@ describe("System email", () => {
     server.session = undefined;
     await userEvent.click(button("Send test message"));
 
-    await expect.element(page.getByText("Your session ended. Sign in to continue.")).toBeVisible();
+    await expect
+      .element(page.getByText("You've been signed out. Sign in to continue."))
+      .toBeVisible();
     expect(router.state.location.pathname).toBe("/sign-in");
     expect(router.state.location.search).toEqual({ redirect: "/settings/system-email" });
   });

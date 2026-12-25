@@ -8,14 +8,12 @@ import { cn } from "@/lib/cn";
 import { smallTargetClass } from "@/components/link-style";
 import { SignedOutPage } from "@/components/signed-out-page";
 import { Button } from "@/components/ui/button";
-import { resetSession } from "@/api/session";
+import { isSessionEnded, resetSession } from "@/api/session";
 import { clearAccountData } from "@/api/account-data";
 import { sessionMessage } from "@/features/identity/auth/session-error";
 import { SetupDoneNotice } from "@/features/identity/setup/done-notice";
 import { useSetupFlow } from "./setup";
 import { adminSetupLead, cardSignOut, changeNotice, setUpName } from "./text";
-
-const unauthorized = 401;
 
 /**
  * TwoFactorSetupPage is the setup's steps in a card, with a way to sign out
@@ -64,7 +62,7 @@ export function TwoFactorSetupPage({ session }: { session: CurrentSession }): Re
   // out waits, that rule leaves the page to it (watchSessionEnd), and so
   // does the card.
   const onError = useCallback((err: ApiError) => {
-    if (err.status === unauthorized && exit.current !== "signing-out") exit.current = "left";
+    if (isSessionEnded(err) && exit.current !== "signing-out") exit.current = "left";
   }, []);
   // The callbacks sit on the hook, not on mutate(), so they run even if
   // the card has gone when the answer comes.
@@ -76,7 +74,7 @@ export function TwoFactorSetupPage({ session }: { session: CurrentSession }): Re
       },
       onSuccess: toSignIn,
       onError: (error) => {
-        if (error.status === unauthorized) toSignIn();
+        if (isSessionEnded(error)) toSignIn();
         else if (exit.current === "signing-out") exit.current = "staying";
       },
     },
@@ -131,7 +129,7 @@ export function TwoFactorSetupPage({ session }: { session: CurrentSession }): Re
               {signOut.isPending ? cardSignOut.working : cardSignOut.label}
             </Button>
           </p>
-          {signOut.error && signOut.error.status !== unauthorized && (
+          {signOut.error && !isSessionEnded(signOut.error) && (
             <p role="alert">{sessionMessage(signOut.error, "sign-out")}</p>
           )}
         </div>

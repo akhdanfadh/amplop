@@ -1,4 +1,5 @@
 import type { ReactElement } from "react";
+import { isSessionEnded } from "@/api/session";
 import {
   useGetRegistrationSettings,
   type GetRegistrationSettingsQueryResult,
@@ -10,8 +11,6 @@ import { loadedFreshMs } from "@/api/cached-read";
 import { RegistrationBadge, RegistrationSection } from "./section";
 import { readFailed, registrationLead, registrationName } from "./text";
 import { SettingsPage } from "@/components/settings-page";
-
-const unauthorized = 401;
 
 /**
  * RegistrationPage is whether visitors can create their own accounts.
@@ -34,7 +33,7 @@ export function RegistrationPage({
     >
       {/* A failed refresh keeps the section and says why (DESIGN.md
           "States"); a 401 is the session-end rule's. */}
-      {failure.error && failure.error.status !== unauthorized && (
+      {failure.error && !isSessionEnded(failure.error) && (
         <div className="py-6 text-sm">
           <ReadError message={`${readFailed} ${userMessage(failure.error)}`} failure={failure} />
         </div>

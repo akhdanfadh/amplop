@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { MonitorIcon } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
+import { isSessionEnded } from "@/api/session";
 import {
   getListSessionsQueryKey,
   useDeleteOtherSessions,
@@ -73,7 +74,7 @@ export function SessionList({
   });
   const failure = useReadFailure(list);
   // An ended session, which the session-end rule answers (watchSessionEnd).
-  const ended = failure.error?.status === unauthorized;
+  const ended = isSessionEnded(failure.error);
   const listed = list.data?.data;
   const sessions = listed?.sessions;
   const full = listed && listed.sessions.length >= listed.maxSessions;

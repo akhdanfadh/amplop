@@ -62,19 +62,36 @@ describe("session request errors", () => {
 });
 
 describe("code step errors", () => {
-  it("ends the challenge on a 401 or 403", () => {
-    for (const status of [httpStatus.unauthorized, httpStatus.forbidden]) {
-      expect(challengeEnded(new ApiError("http", { method: "POST", status }))).toBe(true);
-    }
+  const challengeInvalid = "/api/v0/problems/sign-in-challenge-invalid";
+
+  it.each([
+    ["a challenge no longer valid", httpStatus.unauthorized, challengeInvalid],
+    ["a 403", httpStatus.forbidden, undefined],
+  ])("ends the sign-in attempt on %s", (_, status, type) => {
+    // Given the code step's refusal.
+    const err = new ApiError("http", { method: "POST", status, problem: { type } });
+
+    // When it is asked whether it ends the attempt.
+    const ended = challengeEnded(err);
+
+    // Then only starting again can go on.
+    expect(ended).toBe(true);
   });
 
-  it("keeps the challenge for a rejected code or an unknown outcome", () => {
-    for (const err of [
-      new ApiError("http", { method: "POST", status: httpStatus.unprocessable }),
-      new ApiError("http", { method: "POST", status: httpStatus.internalServerError }),
-      new ApiError("network", { method: "POST" }),
-    ]) {
-      expect(challengeEnded(err)).toBe(false);
-    }
+  it.each([
+    ["a rejected code", new ApiError("http", { method: "POST", status: httpStatus.unprocessable })],
+    ["a 5xx", new ApiError("http", { method: "POST", status: httpStatus.internalServerError })],
+    ["no answer", new ApiError("network", { method: "POST" })],
+    [
+      "a 401 that is not amplop's",
+      new ApiError("http", { method: "POST", status: httpStatus.unauthorized }),
+    ],
+  ])("keeps the sign-in attempt after %s", (_, err) => {
+    // Given err, the code step's failure.
+    // When it is asked whether it ends the attempt.
+    const ended = challengeEnded(err);
+
+    // Then another try may still work.
+    expect(ended).toBe(false);
   });
 });

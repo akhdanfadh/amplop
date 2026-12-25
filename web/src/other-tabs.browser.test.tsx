@@ -139,7 +139,7 @@ const emailField = () => page.getByRole("textbox", { name: "Email address" });
 /**
  * signedOutNotice finds what sign-in says after a session that ended.
  */
-const signedOutNotice = () => page.getByText("Your session ended. Sign in to continue.");
+const signedOutNotice = () => page.getByText("You've been signed out. Sign in to continue.");
 const unsent = () => page.getByRole("textbox", { name: "Subject" });
 /**
  * unsentHidden finds the subject also while nothing on the page shows.
@@ -517,7 +517,9 @@ describe("a page whose session another tab changed", () => {
     await tell("changed");
 
     // Then
-    await expect.element(page.getByText("Your session ended. Sign in to continue.")).toBeVisible();
+    await expect
+      .element(page.getByText("You've been signed out. Sign in to continue."))
+      .toBeVisible();
     expect(startPageOpens).toEqual([]);
   });
 

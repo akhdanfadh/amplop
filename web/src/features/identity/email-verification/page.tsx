@@ -1,5 +1,6 @@
 import { useState, type ReactElement } from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import { isSessionEnded } from "@/api/session";
 import {
   getGetCurrentSessionQueryKey,
   useGetCurrentSession,
@@ -14,7 +15,6 @@ import { SignedOutPage } from "@/components/signed-out-page";
 import { Spinner } from "@/components/ui/spinner";
 import { linkInvalid, redeemErrorMessage } from "./text";
 
-const unauthorized = 401;
 const title = "Verify your email address";
 
 /**
@@ -27,9 +27,9 @@ export function VerifyEmailPage({ secret }: { secret: string }): ReactElement {
   const client = useQueryClient();
   // Signed out is a normal state here: a 401 only means no account to show.
   const current = useGetCurrentSession({ query: { networkMode: "always" } });
-  const account = current.error?.status === unauthorized ? undefined : current.data?.data;
+  const account = isSessionEnded(current.error) ? undefined : current.data?.data;
   // Only a 401 says no one is signed in; a failed read could hide a session.
-  const visitor: Visitor = current.error?.status === unauthorized ? "signedOut" : "maybeSignedIn";
+  const visitor: Visitor = isSessionEnded(current.error) ? "signedOut" : "maybeSignedIn";
   const redeem = useRedeemEmailVerification({
     mutation: {
       gcTime: 0,
@@ -64,7 +64,7 @@ export function VerifyEmailPage({ secret }: { secret: string }): ReactElement {
             (pending-delay). */}
           <output className="flex pending-delay items-center gap-2 text-muted-foreground">
             <Spinner />
-            Checking your session...
+            Checking if you&apos;re signed in...
           </output>
         </SignedOutPage>
       );

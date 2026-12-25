@@ -21,7 +21,7 @@ import { useSidebar } from "@/components/ui/sidebar";
 import { showError } from "@/components/ui/toast";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { Tooltip, TooltipTrigger } from "@/components/ui/tooltip";
-import { useSignedInSession } from "@/api/session";
+import { isSessionEnded, useSignedInSession } from "@/api/session";
 import { clearAccountData } from "@/api/account-data";
 import { sessionMessage } from "@/features/identity/auth/session-error";
 import { useTheme } from "@/hooks/use-theme";
@@ -29,8 +29,6 @@ import { ChoiceDialog } from "@/components/choice-dialog";
 import { useCompose } from "@/features/mail/outgoing-messages/compose-store";
 import { signOutText } from "@/features/mail/outgoing-messages/text";
 import type { Theme } from "@/lib/theme";
-
-const unauthorized = 401;
 
 const themeChoices: { theme: Theme; name: string; icon: LucideIcon }[] = [
   { theme: "light", name: "Light", icon: SunIcon },
@@ -69,7 +67,7 @@ export function MemberMenu(): ReactElement {
       onSuccess: finishSignOut,
       onError: (err) => {
         // An absent or expired session is already signed out; Go clears its cookie.
-        if (err.status === unauthorized) finishSignOut();
+        if (isSessionEnded(err)) finishSignOut();
         else showError("Couldn't sign out", sessionMessage(err, "sign-out"));
       },
     },

@@ -1,8 +1,9 @@
+import type { ProblemType } from "@/api/generated/model";
 import { failureMessage } from "@/api/problem";
 import type { ApiError } from "@/api/transport";
 
-const unauthorized = 401;
 const forbidden = 403;
+const challengeInvalidType: ProblemType = "/api/v0/problems/sign-in-challenge-invalid";
 
 const unknownOutcomes = {
   "sign-in": "Signing in might not have worked. Check if you're signed in before trying again.",
@@ -19,11 +20,13 @@ export function sessionMessage(err: ApiError, action: "sign-in" | "sign-out"): s
 
 /**
  * challengeEnded reports whether err from the code step ends the sign-in
- * attempt, so that only starting again can continue: a 401 or a 403.
+ * attempt, so that only starting again can continue: the challenge is no
+ * longer valid, or a 403.
  */
 export function challengeEnded(err: ApiError): boolean {
-  // A 401 is an expired or used challenge. A 403 is mostly an account
-  // deactivated after its password was accepted, but a refused request
-  // source is one too; starting again is the way on from either.
-  return err.status === unauthorized || err.status === forbidden;
+  // The type is an expired or used challenge, and needs no status beside it:
+  // only this step's 401 has it. A 403 is mostly an account deactivated after
+  // its password was accepted, but a refused request source is one too;
+  // starting again is the way on from any of them.
+  return err.problem?.type === challengeInvalidType || err.status === forbidden;
 }
