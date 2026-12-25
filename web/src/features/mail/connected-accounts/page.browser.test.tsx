@@ -220,6 +220,25 @@ describe("Connected accounts", () => {
     expect(sent(state.server.requests)).toContain("POST /api/v0/connected-accounts/2/sync");
   });
 
+  it("gives focus to the pencil when a full sync takes Check now away", async () => {
+    // Given
+    const state = api([work]);
+    const { client } = await open(state.server);
+    const check = inRow("ana@work.example", "Check now");
+    check.element().focus();
+    await expect.element(check).toHaveFocus();
+
+    // When
+    state.accounts = [{ ...work, sync: { ...work.sync, status: "running", messagesSoFar: 0 } }];
+    await client.refetchQueries();
+
+    // Then
+    await expect.element(check).not.toBeInTheDocument();
+    await expect
+      .element(page.getByRole("button", { name: "Rename ana@work.example" }))
+      .toHaveFocus();
+  });
+
   it("says a check started moments ago in words when it is refused for that", async () => {
     const { server } = api([home]);
     server.on("POST", "/api/v0/connected-accounts/{id}/sync", () =>

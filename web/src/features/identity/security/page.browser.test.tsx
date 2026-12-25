@@ -9,8 +9,11 @@ import {
 } from "@/api/generated/amplop";
 import type { ListedSessions, SentEmailVerification, TotpStatus } from "@/api/generated/model";
 import { appRouter } from "@/test/app-router";
+import { focusRingCut } from "@/test/focus-ring";
 import { data, fakeServer, held, memberSession, problem, type Server } from "@/test/server";
 
+const noContent = 204;
+const conflict = 409;
 const fault = 500;
 
 const twoFactorOff: TotpStatus = { status: "off", backupCodesLeft: 0, backupCodesWaiting: false };
@@ -126,6 +129,141 @@ describe("Security", () => {
       .toBeVisible();
     await expect.element(page.getByText(/Firefox on Linux/)).toBeVisible();
     await expect.element(failure).not.toBeInTheDocument();
+  });
+
+  it("keeps focus on the browsers' Try again while it reads, and says so", async () => {
+    // Given
+    const { server, queryClient } = await openSecurity();
+    server.on("GET", "/api/v0/sessions", serverFault);
+    await queryClient.refetchQueries({ queryKey: getListSessionsQueryKey() });
+    const retry = page.getByRole("button", { name: "Try again" });
+    await expect.element(retry).toBeVisible();
+    const read = held();
+    server.on("GET", "/api/v0/sessions", async () => {
+      await read.promise;
+      return data(browsers);
+    });
+
+    // When
+    retry.element().focus();
+    await userEvent.keyboard("{Enter}");
+
+    // Then
+    await expect.element(page.getByRole("button", { name: "Trying again..." })).toHaveFocus();
+    read.resolve();
+    await expect.element(page.getByRole("heading", { name: "Signed-in browsers" })).toHaveFocus();
+  });
+
+  it("focuses the page's title once Try again has checked the session", async () => {
+    // Given
+    const { server, queryClient } = await openSecurity();
+    server.on("GET", "/api/v0/sessions/current", serverFault);
+    await queryClient.refetchQueries({ queryKey: getGetCurrentSessionQueryKey() });
+    const retry = page.getByRole("button", { name: "Try again" });
+    await expect.element(retry).toBeVisible();
+    server.on("GET", "/api/v0/sessions/current", () => data(server.session));
+
+    // When
+    retry.element().focus();
+    await userEvent.keyboard("{Enter}");
+
+    // Then
+    await expect.element(retry).not.toBeInTheDocument();
+    const title = page.getByRole("heading", { level: 1, name: "Security" });
+    await expect.element(title).toHaveFocus();
+    expect(focusRingCut(title.element())).toBeUndefined();
+  });
+
+  it("gives focus back to the button that opened a dialog, disabled as it closed, and stays in place", async () => {
+    // Given
+    const { server, queryClient } = await openSecurity();
+    const [firefox] = browsers.sessions;
+    const others = Array.from({ length: 8 }, (_, n) => ({
+      ...firefox,
+      id: `0193c8a0-0000-7000-8000-00000000001${n}`,
+      browser: "Chrome",
+      current: false,
+    }));
+    server.on("GET", "/api/v0/sessions", () => data({ sessions: [firefox, ...others] }));
+    await queryClient.refetchQueries({ queryKey: getListSessionsQueryKey() });
+    const signOut = page.getByRole("button", { name: "Sign out of all other browsers" });
+    await expect.element(signOut).toBeVisible();
+    signOut.element().focus();
+    const top = () => signOut.element().getBoundingClientRect().top;
+    const before = top();
+    await userEvent.keyboard("{Enter}");
+    const cancel = page.getByRole("alertdialog").getByRole("button", { name: "Cancel" });
+    await expect.element(cancel).toBeVisible();
+    // The page checks the session again, as when the tab is opened again.
+    const check = held();
+    server.on("GET", "/api/v0/sessions/current", async () => {
+      await check.promise;
+      return data(server.session);
+    });
+    void queryClient.refetchQueries({ queryKey: getGetCurrentSessionQueryKey() });
+    cancel.element().focus();
+    await userEvent.keyboard("{Enter}");
+    await expect.element(page.getByRole("alertdialog")).not.toBeInTheDocument();
+    await expect.element(signOut).toBeDisabled();
+
+    // When
+    check.resolve();
+
+    // Then
+    await expect.element(signOut).toHaveFocus();
+    expect(top()).toBe(before);
+  });
+
+  it("focuses the section's heading once another browser is signed out", async () => {
+    // Given
+    const { server, queryClient } = await openSecurity();
+    const [firefox] = browsers.sessions;
+    const chrome = {
+      ...firefox,
+      id: "0193c8a0-0000-7000-8000-000000000002",
+      browser: "Chrome",
+      os: "macOS",
+      current: false,
+    };
+    let sessions = [firefox, chrome];
+    server.on("GET", "/api/v0/sessions", () => data({ sessions }));
+    server.on("DELETE", "/api/v0/sessions/{id}", () => {
+      sessions = [firefox];
+      return new Response(null, { status: noContent });
+    });
+    await queryClient.refetchQueries({ queryKey: getListSessionsQueryKey() });
+    const signOut = page
+      .getByRole("listitem")
+      .filter({ hasText: "Chrome on macOS" })
+      .getByRole("button", { name: "Sign out", exact: true });
+    await expect.element(signOut).toBeVisible();
+
+    // When
+    signOut.element().focus();
+    await userEvent.keyboard("{Enter}");
+
+    // Then
+    await expect.element(signOut).not.toBeInTheDocument();
+    await expect.element(page.getByRole("heading", { name: "Signed-in browsers" })).toHaveFocus();
+  });
+
+  it("focuses the section's heading when the address turns out verified", async () => {
+    // Given
+    const { server } = await openSecurity();
+    server.on("POST", "/api/v0/account/email-verification", () => {
+      // Verified meanwhile, e.g. from the link in another tab.
+      server.session = { ...memberSession, emailVerified: true };
+      return problem(conflict, "/api/v0/problems/email-already-verified");
+    });
+    const send = page.getByRole("button", { name: "Send verification link" });
+
+    // When
+    send.element().focus();
+    await userEvent.keyboard("{Enter}");
+
+    // Then
+    await expect.element(page.getByText("Your email address is already verified.")).toBeVisible();
+    await expect.element(page.getByRole("heading", { name: "Email address" })).toHaveFocus();
   });
 
   it("keeps focus on Send verification link while it sends", async () => {

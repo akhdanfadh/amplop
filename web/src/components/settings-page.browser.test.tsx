@@ -1,8 +1,11 @@
 import { CheckIcon } from "lucide-react";
+import { useRef, type ReactElement } from "react";
 import { describe, expect, it } from "vite-plus/test";
 import { page } from "vite-plus/test/browser/context";
 import { render } from "vitest-browser-react";
-import { SettingsPage, type NoticeTone } from "./settings-page";
+import { Button } from "@/components/ui/button";
+import { focusRingCut } from "@/test/focus-ring";
+import { SettingsPage, SettingsSection, type NoticeTone } from "./settings-page";
 import { StatusBadge } from "./status-badge";
 
 /**
@@ -84,5 +87,47 @@ describe("SettingsPage's notice", () => {
     expect(getComputedStyle(notice).backgroundColor).toBe(
       getComputedStyle(surface).backgroundColor,
     );
+  });
+});
+
+/**
+ * Name is a page with one section, whose Edit button, disabled while saving,
+ * takes focus when its form's Save goes.
+ */
+function Name({ editing, saving }: { editing: boolean; saving: boolean }): ReactElement {
+  const edit = useRef<HTMLButtonElement>(null);
+  return (
+    <SettingsPage title="Account" lead="Your account.">
+      <SettingsSection title="Name" about="What others see." home={() => edit.current}>
+        <Button ref={edit} isDisabled={saving}>
+          Edit
+        </Button>
+        {editing && <Button>Save</Button>}
+      </SettingsSection>
+    </SettingsPage>
+  );
+}
+
+describe("SettingsSection's focus home", () => {
+  it.each([
+    { name: "the section's home takes focus", saving: false, role: "button", takes: "Edit" },
+    {
+      name: "a home that can't take focus leaves it to the section's heading",
+      saving: true,
+      role: "heading",
+      takes: "Name",
+    },
+  ] as const)("when a control goes, $name", async ({ saving, role, takes }) => {
+    // Given
+    const { rerender } = await render(<Name editing saving={saving} />);
+    page.getByRole("button", { name: "Save" }).element().focus();
+
+    // When
+    await rerender(<Name editing={false} saving={saving} />);
+
+    // Then
+    const taken = page.getByRole(role, { name: takes });
+    await expect.element(taken).toHaveFocus();
+    await expect.poll(() => focusRingCut(taken.element())).toBeUndefined();
   });
 });

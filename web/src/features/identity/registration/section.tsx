@@ -40,7 +40,6 @@ export function RegistrationSection({
   settings: RegistrationSettings;
 }): ReactElement {
   const client = useQueryClient();
-  const headingRef = useRef<HTMLHeadingElement>(null);
   const actionsRef = useRef<HTMLDivElement>(null);
   // The change the dialog asks about, kept while it closes so its words stay.
   const [asked, setAsked] = useState<RegistrationAction>("open");
@@ -82,7 +81,13 @@ export function RegistrationSection({
   }
 
   return (
-    <SettingsSection title={signUpTitle} about={signUpAbout} headingRef={headingRef}>
+    <SettingsSection
+      title={signUpTitle}
+      about={signUpAbout}
+      // Closing a paused registration whose email is untested leaves no
+      // Close button: the way to System email is what remains.
+      home={() => actionsRef.current?.querySelector<HTMLElement>("button, a") ?? null}
+    >
       <p>{statusMessage(settings.status)}</p>
       {blocked && <p className="text-muted-foreground">{untestedNote}</p>}
       {(action || linkShown) && (
@@ -122,11 +127,6 @@ export function RegistrationSection({
         pending={save.isPending}
         failure={failure}
         onConfirm={confirm}
-        // Closing a paused registration whose email is untested leaves no
-        // Close button: the way to System email is what remains.
-        fallbackFocus={() =>
-          actionsRef.current?.querySelector<HTMLElement>("button, a") ?? headingRef.current
-        }
       />
     </SettingsSection>
   );

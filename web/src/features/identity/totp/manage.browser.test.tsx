@@ -35,7 +35,7 @@ describe("two-factor management", () => {
     await expect.element(codeField()).toHaveFocus();
     await userEvent.click(page.getByRole("button", { name: "Keep two-factor authentication" }));
     await expect.element(codeField()).not.toBeInTheDocument();
-    await expect.element(page.getByRole("heading", { name: "Turn off" })).toHaveFocus();
+    await expect.element(turnOff).toHaveFocus();
 
     await userEvent.click(turnOff);
     await userEvent.keyboard("123456");
@@ -108,6 +108,25 @@ describe("two-factor management", () => {
       .element(page.getByText("New backup codes are active. The old ones no longer work."))
       .toBeVisible();
     await expect.element(page.getByText(/10 of 10 backup codes left\./)).toBeVisible();
+  });
+
+  it("gives focus back to the button that replaces the codes once the new ones are saved", async () => {
+    // Given
+    await open(on());
+    const replace = page.getByRole("button", { name: "Replace backup codes" });
+    await userEvent.click(replace);
+    await expect.element(codeField()).toHaveFocus();
+    await userEvent.keyboard("123456");
+    await userEvent.click(page.getByRole("button", { name: "Continue" }));
+    const saved = page.getByRole("button", { name: "I've saved these codes" });
+    await expect.element(saved).toBeVisible();
+
+    // When
+    saved.element().focus();
+    await userEvent.keyboard("{Enter}");
+
+    // Then
+    await expect.element(replace).toHaveFocus();
   });
 
   it("says codes left unsaved earlier were not saved, with no way to show them again", async () => {

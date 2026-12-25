@@ -383,7 +383,7 @@ function QrStep({
     <div className="flex w-full flex-col items-start gap-8">
       <div className="flex w-full flex-col items-start gap-3">
         {/* The steps sit straight under the page's title. */}
-        <h2 ref={headingRef} tabIndex={-1} className="font-medium outline-none">
+        <h2 ref={headingRef} tabIndex={-1} className="font-medium">
           {qrText.scan}
         </h2>
         {/* Centred under a signed-out card's centred title, and on a narrow

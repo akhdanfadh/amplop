@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactElement } from "react";
+import type { ReactElement } from "react";
 import { CircleCheckIcon, CircleDashedIcon } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { getGetCurrentSessionQueryKey, useRequestEmailVerification } from "@/api/generated/amplop";
@@ -27,11 +27,6 @@ export function EmailVerificationSection({
   onWritingChange: (pending: boolean) => void;
 }): ReactElement {
   const client = useQueryClient();
-  const headingRef = useRef<HTMLHeadingElement>(null);
-  const buttonRef = useRef<HTMLButtonElement>(null);
-  // Set when a send starts; once it ends, focus that fell to the page goes
-  // back to the button, or to the heading if the answer removed it.
-  const refocus = useRef(false);
   const send = useRequestEmailVerification({
     mutation: {
       gcTime: 0,
@@ -52,19 +47,8 @@ export function EmailVerificationSection({
         ? "Your email address is already verified."
         : "";
 
-  // The button keeps focus while it sends. Focus falls to the page when a
-  // lock disables it meanwhile, or a verified address removes it: give it
-  // back to the button once usable, or to the heading.
-  useEffect(() => {
-    if (!refocus.current || send.isPending || locked) return;
-    refocus.current = false;
-    // Focus the user moved elsewhere in the meantime stays there.
-    if (document.activeElement === document.body)
-      (buttonRef.current ?? headingRef.current)?.focus();
-  });
-
   return (
-    <SettingsSection title={emailTitle} about={emailAbout} headingRef={headingRef}>
+    <SettingsSection title={emailTitle} about={emailAbout}>
       <p className="flex flex-wrap items-center gap-2">
         <span className="font-medium">{email}</span>
         {verified ? (
@@ -84,7 +68,6 @@ export function EmailVerificationSection({
             forgotten password can&apos;t be reset by email.
           </p>
           <Button
-            ref={buttonRef}
             type="button"
             variant="outline"
             className="whitespace-normal"
@@ -94,7 +77,6 @@ export function EmailVerificationSection({
             isPending={send.isPending}
             onPress={() => {
               if (locked || send.isPending) return;
-              refocus.current = true;
               send.mutate();
             }}
           >

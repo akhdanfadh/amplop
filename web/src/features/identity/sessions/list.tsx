@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { MonitorIcon } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
@@ -58,8 +58,6 @@ export function SessionList({
   children?: ReactNode;
 }) {
   const client = useQueryClient();
-  const headingRef = useRef<HTMLHeadingElement>(null);
-  const restoreFocus = useRef(false);
   const [endedName, setEndedName] = useState("");
   const [confirming, setConfirming] = useState(false);
   const end = useDeleteSession({ mutation: { onMutate: prepareWrite, onSettled: finishWrite } });
@@ -78,16 +76,8 @@ export function SessionList({
       ? endedOthersMessage(endOthers.data.data.ended)
       : "";
 
-  useEffect(() => {
-    // An ended row or the end-all button can leave the page with nothing focused.
-    if (!restoreFocus.current || pending || list.isFetching) return;
-    restoreFocus.current = false;
-    if (document.activeElement === document.body) headingRef.current?.focus();
-  }, [pending, list.isFetching]);
-
   async function prepareWrite(): Promise<void> {
     onWritingChange(true);
-    restoreFocus.current = true;
     await client.cancelQueries({ queryKey: getListSessionsQueryKey(), exact: true });
   }
 
@@ -118,7 +108,7 @@ export function SessionList({
   }
 
   return (
-    <SettingsSection title={sessionsTitle} about={sessionsAbout} headingRef={headingRef}>
+    <SettingsSection title={sessionsTitle} about={sessionsAbout}>
       {/* Stay mounted so screen readers announce changed text. */}
       <output className={notice ? undefined : "sr-only"}>{notice}</output>
       {end.error && end.error.status !== unauthorized && (
@@ -135,10 +125,11 @@ export function SessionList({
             type="button"
             variant="outline"
             className={buttonClass}
-            isDisabled={locked || pending || list.isFetching}
+            isDisabled={locked || pending}
+            isPending={list.isFetching}
             onPress={() => void list.refetch()}
           >
-            Try again
+            {list.isFetching ? "Trying again..." : "Try again"}
           </Button>
         </div>
       )}

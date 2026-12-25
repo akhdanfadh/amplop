@@ -78,7 +78,7 @@ export function BackupCodesSection({
   onReplaced: () => void;
 }): ReactElement {
   const client = useQueryClient();
-  const headingRef = useRef<HTMLHeadingElement>(null);
+  const openerRef = useRef<HTMLButtonElement>(null);
   const [replacing, setReplacing] = useState<Replacing>("idle");
   const [codes, setCodes] = useState<WaitingBackupCodes>();
   const replace = useReplaceTOTPBackupCodes({ mutation: { gcTime: 0, onError } });
@@ -96,8 +96,6 @@ export function BackupCodesSection({
     setCodes(undefined);
     replace.reset();
     finish.reset();
-    // The button that had focus is gone.
-    headingRef.current?.focus();
   }
 
   function recheck(err: ApiError): void {
@@ -117,12 +115,13 @@ export function BackupCodesSection({
       title={backupText.title}
       about={backupText.about}
       layout={step === "idle" ? "columns" : "stacked"}
-      headingRef={headingRef}
+      home={() => openerRef.current}
     >
       {step === "idle" && (
         <>
           <p>{codesLeft(status)}</p>
           <Button
+            ref={openerRef}
             type="button"
             variant="outline"
             isDisabled={open === "turnOff"}
@@ -208,29 +207,12 @@ export function TurnOffSection({
   onStale: () => void;
 }): ReactElement {
   const client = useQueryClient();
-  const headingRef = useRef<HTMLHeadingElement>(null);
-  // Whether the form was open at the last commit, so a role change that
-  // removes it moves focus to the heading, not the page's body.
-  const formWasOpen = useRef(false);
-
-  useEffect(() => {
-    if (role === "member") {
-      formWasOpen.current = open === "turnOff";
-      return;
-    }
-    if (!formWasOpen.current) return;
-    formWasOpen.current = false;
-    headingRef.current?.focus();
-  }, [role, open]);
+  const openerRef = useRef<HTMLButtonElement>(null);
 
   if (role !== "member")
     return (
       // Why it stays on, in place of what turning off does.
-      <SettingsSection
-        title={turnOffText.title}
-        about={turnOffText.adminReason}
-        headingRef={headingRef}
-      >
+      <SettingsSection title={turnOffText.title} about={turnOffText.adminReason}>
         {null}
       </SettingsSection>
     );
@@ -240,14 +222,11 @@ export function TurnOffSection({
       title={turnOffText.title}
       about={turnOffText.about}
       layout={open === "turnOff" ? "stacked" : "columns"}
-      headingRef={headingRef}
+      home={() => openerRef.current}
     >
       {open === "turnOff" ? (
         <TurnOffForm
-          onClose={() => {
-            onOpen("none");
-            headingRef.current?.focus();
-          }}
+          onClose={() => onOpen("none")}
           onError={onError}
           onRefused={(err) => {
             // The role may have changed since this page read the session;
@@ -259,6 +238,7 @@ export function TurnOffSection({
         />
       ) : (
         <Button
+          ref={openerRef}
           type="button"
           variant="destructive"
           isDisabled={open === "backup"}

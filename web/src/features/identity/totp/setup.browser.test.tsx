@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, onTestFinished } from "vite-plus/test"
 import { page, userEvent } from "vite-plus/test/browser/context";
 import { render } from "vitest-browser-react";
 import { appRouter } from "@/test/app-router";
+import { focusRingCut } from "@/test/focus-ring";
 import type { TotpStatus } from "@/api/generated/model";
 import { data, held, lose, problem } from "@/test/server";
 import {
@@ -188,6 +189,38 @@ describe("two-factor setup", () => {
       )
       .toBeVisible();
     await expect.element(page.getByRole("heading", { level: 1, name: "Security" })).toBeVisible();
+  });
+
+  it("focuses the QR code's heading, with a ring, when Enter sends the password", async () => {
+    // Given
+    await open(off());
+    await userEvent.fill(passwordField(), password);
+
+    // When
+    await userEvent.keyboard("{Enter}");
+
+    // Then
+    const heading = page.getByRole("heading", { name: /Scan this QR code/ });
+    await expect.element(heading).toHaveFocus();
+    // The step slides in, and the ring with it.
+    await expect.poll(() => focusRingCut(heading.element())).toBeUndefined();
+  });
+
+  it("focuses the backup codes' heading, with a ring, when Enter sends the code", async () => {
+    // Given
+    await open(off());
+    await toQr();
+    await userEvent.click(codeField());
+    await userEvent.keyboard("123456");
+
+    // When
+    await userEvent.keyboard("{Enter}");
+
+    // Then
+    const heading = page.getByRole("heading", { level: 2, name: "Save your backup codes" });
+    await expect.element(heading).toHaveFocus();
+    // The step slides in, and the ring with it.
+    await expect.poll(() => focusRingCut(heading.element())).toBeUndefined();
   });
 
   it("asks before leaving the codes step, and Stay keeps the codes", async () => {
