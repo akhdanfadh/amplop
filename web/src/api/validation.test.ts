@@ -55,6 +55,12 @@ describe("validationMessage", () => {
     ["text with a minimum length", z.string().min(3), "ab", "Must be at least 3 characters."],
     ["text of at most one character", z.string().max(1), "ab", "Must be at most 1 character."],
     [
+      "text between two lengths over a thousand",
+      z.string().min(1000).max(2000),
+      "ab",
+      "Must be 1,000 to 2,000 characters.",
+    ],
+    [
       "a list over its limit",
       z.array(z.string()).max(100),
       Array(101).fill("a"),

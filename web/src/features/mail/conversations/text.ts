@@ -1,5 +1,6 @@
 import { uncertainOutcome, userMessage } from "@/api/problem";
 import { formatCount } from "@/lib/count";
+import { names } from "@/lib/names";
 import type { ApiError } from "@/api/transport";
 import {
   accountNotFoundType,
@@ -12,11 +13,6 @@ import type { ViewPlace } from "./places";
 const notFound = 404;
 const conflict = 409;
 const tooManyRequests = 429;
-
-/**
- * Names in a sentence: "A, B, and C".
- */
-const names = new Intl.ListFormat("en-US", { type: "conjunction" });
 
 /**
  * Each view's name, as the sidebar and the list's heading show it.
