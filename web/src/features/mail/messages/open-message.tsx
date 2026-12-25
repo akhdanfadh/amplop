@@ -1,14 +1,7 @@
-import {
-  Fragment,
-  useEffect,
-  useId,
-  useRef,
-  useState,
-  type ReactElement,
-  type ReactNode,
-} from "react";
+import { Fragment, useId, useRef, useState, type ReactElement, type ReactNode } from "react";
 import { ChevronDownIcon, ChevronUpIcon, ReplyIcon } from "lucide-react";
 import { cn } from "@/lib/cn";
+import { useFocusHome } from "@/lib/focus-home";
 import { AccountMark, type AccountColor } from "@/components/account-mark";
 import { inlineLinkButtonClass } from "@/components/link-style";
 import { Button } from "@/components/ui/button";
@@ -325,26 +318,21 @@ function AddressField({
   const [all, setAll] = useState(false);
   // The first address "Show all" reveals takes focus from the button,
   // which goes away.
+  const field = useRef<HTMLElement>(null);
   const firstRevealed = useRef<HTMLSpanElement>(null);
-  const revealed = useRef(false);
-  useEffect(() => {
-    if (!all || !revealed.current) return;
-    revealed.current = false;
-    firstRevealed.current?.focus();
-  }, [all]);
+  useFocusHome(field, () => firstRevealed.current);
   if (entries.length === 0) return null;
   const shown = all ? entries : entries.slice(0, shownAddresses);
   return (
     <>
       <dt className="text-muted-foreground">{label}</dt>
-      <dd className={cn("wrap-break-word", strong && "font-semibold")}>
+      <dd ref={field} className={cn("wrap-break-word", strong && "font-semibold")}>
         {shown.map((entry, i) => (
           <span
             // oxlint-disable-next-line react/no-array-index-key -- an address listed twice is the sender's doing; the index keeps the keys apart, and the list never reorders.
             key={`${i} ${entry.address}`}
             ref={i === shownAddresses ? firstRevealed : undefined}
             tabIndex={i === shownAddresses ? -1 : undefined}
-            className="rounded-sm outline-none focus-visible:focus-ring"
           >
             <AddressText entry={entry} suffix={i < shown.length - 1 ? "," : ""} />{" "}
           </span>
@@ -354,10 +342,7 @@ function AddressField({
             variant="link"
             size="sm"
             className={inlineLinkButtonClass}
-            onPress={() => {
-              revealed.current = true;
-              setAll(true);
-            }}
+            onPress={() => setAll(true)}
           >
             {showAllAddresses(entries.length)}
           </Button>

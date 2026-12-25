@@ -9,6 +9,7 @@ import {
 } from "react";
 import { PaperclipIcon } from "lucide-react";
 import { cn } from "@/lib/cn";
+import { useFocusHome } from "@/lib/focus-home";
 import type { ConversationMessageOutput } from "@/api/generated/model";
 import { AccountMark } from "@/components/account-mark";
 import {
@@ -24,7 +25,7 @@ import { fullNames } from "@/features/mail/conversations/people";
 import { SenderAvatar } from "@/features/mail/conversations/sender-avatar";
 import { subjectText, unknownSender } from "@/features/mail/conversations/text";
 import { useMessageContent } from "./content";
-import { foldRows, initiallyOpen, type Folding } from "./folding";
+import { foldRows, initiallyOpen, type FoldedRow, type Folding } from "./folding";
 import {
   conversationActions,
   answeredDeleted,
@@ -238,6 +239,7 @@ function Thread({
       ? withGone(messages, { ...answeredMessage, unread: false, gone: true })
       : messages;
 
+  const itemId = (row: FoldedRow<ThreadMessage>) => `${id}-item-${keyOf(row)}`;
   const rowId = (messageId: string) => `${id}-row-${messageId}`;
   const foldId = (messageId: string) => `${id}-fold-${messageId}`;
   const articleId = (shownId: string) => `${id}-message-${shownId}`;
@@ -287,6 +289,7 @@ function Thread({
     };
   }
   const rows = foldRows(listed, shown, folding);
+  const order = rows.map(itemId);
   // messageAbove returns the ID of the message on the row above row i, if
   // that row is one message, not "N more messages".
   function messageAbove(i: number): string | undefined {
@@ -297,9 +300,17 @@ function Thread({
   return (
     <>
       <ol className="-mx-2 flex flex-col border-t">
-        {rows.map((row, i) =>
-          row.kind === "more" ? (
-            <li key={`more-${row.messages[0].id}`} className="scroll-mt-(--row-space) border-b">
+        {rows.map((row, i) => (
+          <ThreadRow
+            // The answered message's row keeps its key once the message has
+            // gone, so React keeps the editor in it rather than remounting it.
+            key={keyOf(row)}
+            id={itemId(row)}
+            order={order}
+            flashes={row.kind === "message" && flashed === row.message.id}
+            onFlashed={() => setFlashed(null)}
+          >
+            {row.kind === "more" ? (
               <button
                 type="button"
                 onClick={() => showFolded(row.messages[0])}
@@ -314,50 +325,41 @@ function Thread({
                 </span>
                 {moreMessages(row.messages.length)}
               </button>
-            </li>
-          ) : (
-            <li
-              // The answered message's row keeps its key once the message has
-              // gone, so React keeps the editor in it rather than remounting it.
-              key={row.message.id}
-              className={cn(
-                "scroll-mt-(--row-space) border-b",
-                flashed === row.message.id && "flash-selection",
-              )}
-              onAnimationEnd={(event) => {
-                if (event.target === event.currentTarget) setFlashed(null);
-              }}
-            >
-              {"gone" in row.message ? (
-                <p className="px-2 py-3 text-sm text-muted-foreground">{answeredDeleted}</p>
-              ) : open.has(row.message.id) ? (
-                <LoadedMessage
-                  message={row.message}
-                  account={account}
-                  fold={{ id: foldId(row.message.id), onFold: () => foldMessage(row.message.id) }}
-                  id={articleId(row.message.id)}
-                  answers={answersLine(row.message, messageAbove(i))}
-                  actions={
-                    <>
-                      <MessageReplyActions message={answered(row.message, account)} />
-                      {messageActions?.(row.message)}
-                    </>
-                  }
-                  today={today}
-                />
-              ) : (
-                <FoldedMessage
-                  message={row.message}
-                  account={account}
-                  id={rowId(row.message.id)}
-                  onOpen={() => openMessage(row.message.id)}
-                  today={today}
-                />
-              )}
-              <ReplyEditorSlot messageId={row.message.id} />
-            </li>
-          ),
-        )}
+            ) : (
+              <>
+                {"gone" in row.message ? (
+                  <p tabIndex={-1} className="px-2 py-3 text-sm text-muted-foreground">
+                    {answeredDeleted}
+                  </p>
+                ) : open.has(row.message.id) ? (
+                  <LoadedMessage
+                    message={row.message}
+                    account={account}
+                    fold={{ id: foldId(row.message.id), onFold: () => foldMessage(row.message.id) }}
+                    id={articleId(row.message.id)}
+                    answers={answersLine(row.message, messageAbove(i))}
+                    actions={
+                      <>
+                        <MessageReplyActions message={answered(row.message, account)} />
+                        {messageActions?.(row.message)}
+                      </>
+                    }
+                    today={today}
+                  />
+                ) : (
+                  <FoldedMessage
+                    message={row.message}
+                    account={account}
+                    id={rowId(row.message.id)}
+                    onOpen={() => openMessage(row.message.id)}
+                    today={today}
+                  />
+                )}
+                <ReplyEditorSlot messageId={row.message.id} />
+              </>
+            )}
+          </ThreadRow>
+        ))}
       </ol>
       {newest && (
         <div className="mt-4">
@@ -474,4 +476,73 @@ function withGone(messages: readonly ConversationMessage[], gone: GoneMessage): 
   const next = messages.findIndex(isAfter);
   const at = next === -1 ? messages.length : next;
   return [...messages.slice(0, at), gone, ...messages.slice(at)];
+}
+
+/**
+ * keyOf returns the key of row in the thread: its message's ID, or of the
+ * first message folded in it.
+ */
+function keyOf(row: FoldedRow<ThreadMessage>): string {
+  return row.kind === "more" ? `more-${row.messages[0].id}` : row.message.id;
+}
+
+/**
+ * ThreadRow is one row of the thread, the list item id, one of order, the IDs
+ * of all rows. When a control in it goes, focus goes to its first button, e.g.
+ * the sender's avatar, or to the words that its message was deleted; when the
+ * row goes too, e.g. as its message is deleted on another device, to those of
+ * the row that takes its place. It flashes while flashes is true, and onFlashed
+ * hears that it has.
+ *
+ * DESIGN: the avatar takes focus, not the message: one taller than the pane
+ * would scroll to its top.
+ */
+function ThreadRow({
+  id,
+  order,
+  flashes,
+  onFlashed,
+  children,
+}: {
+  id: string;
+  order: readonly string[];
+  flashes: boolean;
+  onFlashed: () => void;
+  children: ReactNode;
+}): ReactElement {
+  const item = useRef<HTMLLIElement>(null);
+  useFocusHome(item, () => {
+    const stays = item.current ?? besideIn(order, id);
+    return stays?.querySelector<HTMLElement>("p[tabindex='-1'], button") ?? null;
+  });
+  return (
+    <li
+      ref={item}
+      id={id}
+      className={cn("scroll-mt-(--row-space) border-b", flashes && "flash-selection")}
+      onAnimationEnd={(event) => {
+        if (event.target === event.currentTarget) onFlashed();
+      }}
+    >
+      {children}
+    </li>
+  );
+}
+
+/**
+ * besideIn returns the list item that takes the place of the one with id in
+ * order, the items as last drawn: the next still in the page, else the nearest
+ * before it; null when none is.
+ */
+function besideIn(order: readonly string[], id: string): HTMLElement | null {
+  const from = order.indexOf(id);
+  for (let i = from + 1; i < order.length; i++) {
+    const next = document.getElementById(order[i]);
+    if (next) return next;
+  }
+  for (let i = from - 1; i >= 0; i--) {
+    const before = document.getElementById(order[i]);
+    if (before) return before;
+  }
+  return null;
 }

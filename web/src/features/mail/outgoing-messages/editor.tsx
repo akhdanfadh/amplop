@@ -1,3 +1,4 @@
+import { flushSync } from "react-dom";
 import {
   useEffect,
   useRef,
@@ -303,11 +304,8 @@ export const RecipientRows = withFieldGroup({
 
     // show shows the Cc or Bcc row and moves focus into it.
     function show(list: "cc" | "bcc"): void {
-      setShown((lists) => [...lists, list]);
-      // After React has drawn the row.
-      requestAnimationFrame(() =>
-        rows.current?.querySelector<HTMLElement>(`[data-list="${list}"] input`)?.focus(),
-      );
+      flushSync(() => setShown((lists) => [...lists, list]));
+      rows.current?.querySelector<HTMLElement>(`[data-list="${list}"] input`)?.focus();
     }
 
     const hidden = (["cc", "bcc"] as const).filter((list) => !shown.includes(list));

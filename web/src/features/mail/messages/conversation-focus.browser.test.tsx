@@ -5,9 +5,10 @@ import { render } from "vitest-browser-react";
 import { getGetConversationQueryKey } from "@/api/generated/amplop";
 import type { MessageContent } from "@/api/generated/model";
 import { appRouter } from "@/test/app-router";
+import { focusRingCut } from "@/test/focus-ring";
 import { conversation, listedAccount, mailApi, message, outgoingMessage } from "@/test/mail-api";
 import { messagePath } from "@/test/message-server";
-import { data } from "@/test/server";
+import { data, problem } from "@/test/server";
 import { twoFrames } from "@/test/wait";
 import { HtmlBody } from "./html-body";
 import { ReadingPane } from "./reading-pane";
@@ -43,20 +44,35 @@ function text(lines: number): MessageContent {
 
 /**
  * open renders the app at a conversation of count messages, message n from
- * "Sender n", taller than the pane. Every message is unread, so open. They are
- * an hour apart, or of one date once sameDate. startAt is the message the
- * address names. The window is width wide.
+ * "Sender n", taller than the pane. Every message is unread, so open, unless
+ * read says otherwise. They are an hour apart, or of one date once sameDate;
+ * toOthers says which someone else received too, content gives each one's text,
+ * by default one line, and startAt is the message the address names. The
+ * provider shows the conversation at providerUrl. The window is width wide.
  *
- * It returns the fake API, the app's router, and remove, which deletes messages
- * on another device.
+ * It returns the fake API, the app's router, and what can happen on another
+ * device: remove deletes messages, add brings message n, and reconnect has the
+ * account need reconnecting, so it takes no actions.
  */
 async function open(
   count: number,
   {
+    read = () => false,
+    toOthers = () => false,
+    content = () => data(text(1)),
     sameDate = false,
     startAt,
+    providerUrl = "https://mail.google.com/mail/#all/18c2",
     width = 1280,
-  }: { sameDate?: boolean; startAt?: number; width?: number } = {},
+  }: {
+    read?: (n: number) => boolean;
+    toOthers?: (n: number) => boolean;
+    content?: (n: number) => Response;
+    sameDate?: boolean;
+    startAt?: number;
+    providerUrl?: string | null;
+    width?: number;
+  } = {},
 ) {
   await page.viewport(width, 700);
   const api = mailApi([row], [studio]);
@@ -65,10 +81,19 @@ async function open(
       id: id(n),
       from: [{ name: `Sender ${n}`, address: `sender${n}@example.com` }],
       date: new Date(Date.UTC(2026, 10, 1, sameDate ? 0 : n)).toISOString(),
-      unread: true,
+      to: [studio.email, ...(toOthers(n) ? ["ben@example.com"] : [])].map((address) => ({
+        name: "",
+        address,
+      })),
+      unread: !read(n),
     });
   api.messages[row.id] = Array.from({ length: count }, (_, i) => nth(i + 1));
-  api.server.on("GET", "/api/v0/messages/{id}/content", () => data(text(1)));
+  api.server.on("GET", "/api/v0/conversations/{id}", () =>
+    data({ conversation: row, messages: api.messages[row.id], providerUrl }),
+  );
+  api.server.on("GET", "/api/v0/messages/{id}/content", ({ params }) =>
+    content(Number(params.id.slice(-2))),
+  );
   const search = startAt === undefined ? "" : `?message=${id(startAt)}`;
   const router = await appRouter(`/mail/inbox/${row.id}${search}`, api.server);
   await render(<RouterProvider router={router} />);
@@ -77,6 +102,8 @@ async function open(
   // Every message's content has come, so nothing moves by itself.
   await expect.element(page.getByText("Loading message...").first()).not.toBeInTheDocument();
   await expect.poll(() => client.isFetching()).toBe(0);
+  const reread = () =>
+    client.refetchQueries({ queryKey: getGetConversationQueryKey(row.id), exact: true });
 
   return {
     api,
@@ -84,7 +111,21 @@ async function open(
     remove: async (...gone: number[]) => {
       const ids = new Set(gone.map(id));
       api.messages[row.id] = api.messages[row.id].filter((one) => !ids.has(one.id));
-      await client.refetchQueries({ queryKey: getGetConversationQueryKey(row.id), exact: true });
+      await reread();
+    },
+    add: async (n: number) => {
+      api.messages[row.id] = [...api.messages[row.id], nth(n)];
+      await reread();
+    },
+    reconnect: async () => {
+      api.accounts = [
+        {
+          ...studio,
+          status: "needs-reconnect",
+          allowedActions: ["reconnect", "rename", "disconnect"],
+        },
+      ];
+      await client.refetchQueries();
     },
   };
 }
@@ -95,11 +136,19 @@ async function open(
 const nthMessage = (n: number) => page.getByRole("article", { name: new RegExp(`^Sender ${n}, `) });
 
 /**
- * replyOf returns open message n's Reply, and foldOf its avatar, which folds it.
+ * detailsOf returns open message n's Details button, replyOf its Reply, and
+ * foldOf its avatar, which folds it.
  */
+const detailsOf = (n: number) => nthMessage(n).getByRole("button", { name: "Details" });
 const replyOf = (n: number) => nthMessage(n).getByRole("button", { name: "Reply", exact: true });
 const foldOf = (n: number) =>
   page.getByRole("button", { name: `Fold the message from Sender ${n}`, exact: true });
+
+/**
+ * foldedRow returns the row of folded message n, which opens it.
+ */
+const foldedRow = (n: number) =>
+  page.getByRole("button", { name: new RegExp(`Sender ${n}(?!\\d)`), expanded: false });
 
 /**
  * newestReply returns the Reply after the last message.
@@ -107,6 +156,7 @@ const foldOf = (n: number) =>
 const newestReply = () => page.getByRole("button", { name: "Reply", exact: true }).last();
 
 const button = (name: string) => page.getByRole("button", { name, exact: true });
+const title = () => page.getByRole("heading", { level: 2, name: row.subject });
 const deletedLine = () => page.getByText("The message you're answering was deleted.");
 const field = () => page.getByRole("textbox", { name: "Message" });
 const topOf = (one: Locator) => one.element().getBoundingClientRect().top;
@@ -166,7 +216,129 @@ async function scrollBy(pixels: number): Promise<void> {
   await twoFrames();
 }
 
+describe("a conversation's focus, as another device deletes messages", () => {
+  it.each([
+    { what: "the message", gone: [15], next: 16 },
+    { what: "it and the next one", gone: [15, 16], next: 17 },
+  ])("goes from a button in $what to the message that takes its place", async ({ gone, next }) => {
+    // Given
+    const { remove } = await open(25);
+    await press(detailsOf(15));
+    await twoFrames();
+    const top = topOf(nthMessage(14));
+
+    // When
+    await remove(...gone);
+
+    // Then
+    await expect.element(foldOf(next)).toHaveFocus();
+    await expect.element(foldOf(next)).toBeInViewport();
+    expect(topOf(nthMessage(14))).toBeCloseTo(top, 0);
+  });
+
+  it("goes there without a scroll once the member has read on", async () => {
+    // Given
+    const { remove } = await open(25);
+    await press(detailsOf(12));
+    await scrollBy(700);
+    const top = topOf(nthMessage(20));
+
+    // When
+    await remove(12);
+
+    // Then
+    await expect.element(foldOf(13)).toHaveFocus();
+    expect(topOf(nthMessage(20))).toBeCloseTo(top, 0);
+  });
+
+  it("goes from the last message to the one before it", async () => {
+    // Given
+    const { remove } = await open(25);
+    await press(detailsOf(25));
+    await twoFrames();
+
+    // When
+    await remove(25);
+
+    // Then
+    await expect.element(foldOf(24)).toHaveFocus();
+    await expect.element(foldOf(24)).toBeInViewport();
+  });
+
+  it("goes past folded messages to the next one that shows", async () => {
+    // Given
+    // Message 10 alone lies open between two "N more messages", which then join.
+    const { remove } = await open(25, { read: (n) => n !== 10 });
+    await press(detailsOf(10));
+    await twoFrames();
+
+    // When
+    await remove(10);
+
+    // Then
+    await expect.element(foldedRow(23)).toHaveFocus();
+    await expect.element(foldedRow(23)).toBeInViewport();
+  });
+
+  it("leaves in sight the top of a next message taller than the pane", async () => {
+    // Given
+    const { remove } = await open(6, { content: () => data(text(80)) });
+    await press(detailsOf(3));
+    await twoFrames();
+    const top = topOf(nthMessage(3));
+
+    // When
+    await remove(3);
+
+    // Then
+    await expect.element(foldOf(4)).toHaveFocus();
+    await expect.element(foldOf(4)).toBeInViewport();
+    expect(topOf(nthMessage(4))).toBeCloseTo(top, 0);
+  });
+
+  it("stays put when it closes the compose window over what the member read on", async () => {
+    // Given
+    const { remove } = await open(25);
+    await userEvent.click(button("Compose"));
+    const subject = page.getByRole("textbox", { name: "Subject" });
+    await expect.element(subject).toBeVisible();
+    await press(detailsOf(12));
+    subject.element().focus();
+    // Read on beside the window, by the mouse's wheel.
+    await scrollBy(700);
+    await remove(12);
+    await expect.element(nthMessage(12)).not.toBeInTheDocument();
+    const top = topOf(nthMessage(20));
+
+    // When
+    button("Close").element().focus();
+    await userEvent.keyboard("{Enter}");
+
+    // Then
+    await expect.element(foldOf(13)).toHaveFocus();
+    expect(topOf(nthMessage(20))).toBeCloseTo(top, 0);
+  });
+});
+
 describe("a reply to a message deleted on another device", () => {
+  it("stays in its place, focus going from the message to the words above it", async () => {
+    // Given
+    const { remove } = await open(25);
+    await press(replyOf(15));
+    await expect.element(field()).toHaveFocus();
+    await press(detailsOf(15));
+    await twoFrames();
+    const top = topOf(nthMessage(14));
+
+    // When
+    await remove(15);
+
+    // Then
+    await expect.element(deletedLine()).toHaveFocus();
+    await expectInPlace(16);
+    expect(topOf(nthMessage(14))).toBeCloseTo(top, 0);
+  });
+
   it.each([
     { dates: "their own dates", sameDate: false },
     { dates: "one date", sameDate: true },
@@ -231,6 +403,126 @@ describe("a reply to a message deleted on another device", () => {
     // Then
     await expect.element(field()).toHaveFocus();
     await expectInPlace(6);
+  });
+
+  it("gives focus to the next message on Discard", async () => {
+    // Given
+    const { remove } = await open(25);
+    await press(replyOf(5));
+    await remove(5);
+    await expect.element(deletedLine()).toBeInTheDocument();
+
+    // When
+    await press(button("Discard"));
+
+    // Then
+    await expect.element(foldOf(6)).toHaveFocus();
+    await expect.element(foldOf(6)).toBeInViewport();
+  });
+
+  it("does not draw focus back to it from the conversation's end", async () => {
+    // Given
+    const { add, remove } = await open(25, { toOthers: (n) => n === 25 });
+    await press(replyOf(5));
+    await press(button("Discard"));
+    await expect.element(replyOf(5)).toHaveFocus();
+    await remove(5);
+    await expect.element(nthMessage(5)).not.toBeInTheDocument();
+    const replyAll = button("Reply all").last();
+    replyAll.element().focus();
+    await twoFrames();
+
+    // When
+    // The new last message went to the account alone.
+    await add(26);
+
+    // Then
+    await expect.element(newestReply()).toHaveFocus();
+    await expect.element(newestReply()).toBeInViewport();
+  });
+});
+
+describe("a conversation's focus, as a button goes", () => {
+  it("goes to a message's row on Discard, once the message is folded", async () => {
+    // Given
+    await open(25);
+    await press(replyOf(5));
+    await press(foldOf(5));
+    await expect.element(foldedRow(5)).toHaveFocus();
+
+    // When
+    await press(button("Discard"));
+
+    // Then
+    await expect.element(foldedRow(5)).toHaveFocus();
+    await expect.element(foldedRow(5)).toBeInViewport();
+  });
+
+  it("leaves in place a message whose tall text comes on Try again", async () => {
+    // Given
+    let fails = true;
+    await open(6, {
+      content: (n) =>
+        n === 3 && fails
+          ? problem(500, "/api/v0/problems/internal-error")
+          : data(text(n === 3 ? 80 : 1)),
+    });
+    const tryAgain = nthMessage(3).getByRole("button", { name: "Try again" });
+    await expect.element(tryAgain).toBeVisible();
+    tryAgain.element().focus();
+    await twoFrames();
+    const top = topOf(nthMessage(3));
+    fails = false;
+
+    // When
+    await userEvent.keyboard("{Enter}");
+
+    // Then
+    await expect.element(foldOf(3)).toHaveFocus();
+    expect(topOf(nthMessage(3))).toBeCloseTo(top, 0);
+  });
+
+  it.each([
+    { where: "beside the list", width: 1280 },
+    // Its toolbar starts with Back to list, which stays too.
+    { where: "on a phone", width: 390 },
+  ])(
+    "goes to More as the account needs reconnecting, the text in place, $where",
+    async (window_) => {
+      // Given
+      const { reconnect } = await open(25, window_);
+      action("Archive").element().focus();
+      await scrollBy(900);
+      const top = topOf(nthMessage(12));
+
+      // When
+      await reconnect();
+
+      // Then
+      await expect.element(action("More actions")).toHaveFocus();
+      expect(topOf(nthMessage(12))).toBeCloseTo(top, 0);
+    },
+  );
+
+  it("shows the title below the toolbar, its ring whole, when the toolbar has no button left", async () => {
+    // Given
+    // No address at the provider, so no Open in Gmail, all More then holds.
+    const { reconnect } = await open(25, { providerUrl: null });
+    await userEvent.keyboard("{Tab}");
+    const pinned = bar();
+    action("Archive").element().focus();
+    // The title half under the toolbar.
+    await scrollBy(topOf(title()) - pinned.getBoundingClientRect().bottom + 12);
+
+    // When
+    await reconnect();
+
+    // Then
+    await expect.element(title()).toHaveFocus();
+    expect(focusRingCut(title().element())).toBeUndefined();
+    const { outlineWidth, outlineOffset } = getComputedStyle(title().element());
+    const ring = Number.parseFloat(outlineWidth) + Number.parseFloat(outlineOffset);
+    expect(topOf(title()) - ring).toBeGreaterThanOrEqual(pinned.getBoundingClientRect().bottom);
   });
 });
 

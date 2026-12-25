@@ -1,10 +1,11 @@
-import { Fragment, useEffect, useRef, useState, type ReactElement } from "react";
+import { Fragment, useRef, useState, type ReactElement } from "react";
 import { sentence, userMessage } from "@/api/problem";
 import type { ApiError } from "@/api/transport";
 import { ReadError } from "@/components/read-error";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { textLinkClass } from "@/components/link-style";
+import { useFocusHome } from "@/lib/focus-home";
 import { Attachments, type Attachment } from "./attachments";
 import { HtmlBody } from "./html-body";
 import { MessageLoading } from "./loading";
@@ -87,20 +88,12 @@ function Bodies({
   // a flag, so bodies of another message never load with them.
   const [allowed, setAllowed] = useState<readonly string[]>([]);
   const notice = useRef<HTMLDivElement>(null);
-  // Set by "Show images", whose button goes away.
-  const focusNotice = useRef(false);
   const html = bodies.flatMap((body) => (body.type === "html" ? [body] : []));
   const remoteShown = html.length > 0 && html.every((body) => allowed.includes(body.remoteUrl));
 
-  useEffect(() => {
-    if (!remoteShown || !focusNotice.current) return;
-    focusNotice.current = false;
-    // After the notice's new text is in place, so it is what is read.
-    notice.current?.focus();
-  }, [remoteShown]);
+  useFocusHome(notice);
 
   function allowRemote(): void {
-    focusNotice.current = true;
     setAllowed(html.map((body) => body.remoteUrl));
   }
 

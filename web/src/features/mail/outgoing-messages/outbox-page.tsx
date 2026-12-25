@@ -20,6 +20,7 @@ import { MailPanes } from "@/features/mail/conversations/panes";
 import { createOpenStore, headingHeight } from "@/features/mail/conversations/row";
 import { useFocusOnOpen } from "@/hooks/use-focus-on-open";
 import { useLayout } from "@/hooks/use-layout";
+import { useFocusHome } from "@/lib/focus-home";
 import { useOutbox } from "./outbox";
 import { OutboxRow } from "./row";
 import {
@@ -52,11 +53,18 @@ export function OutboxPage({
   pane: "list" | "reader";
   reader: ReactNode;
 }): ReactElement {
+  const page = useRef<HTMLDivElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
+  // As PlacePage's: the list; with none, the heading.
+  // The open message's subject is its own pane's (ReadingPane).
+  useFocusHome(
+    page,
+    () => page.current?.querySelector<HTMLElement>("[role=grid]") ?? headingRef.current,
+  );
   const { inBar, placed, put } = useTopBarSlot();
   // The page focuses its heading when it opens (DESIGN.md "Focus"); what
   // the reading pane shows takes focus itself.
-  useFocusOnOpen(headingRef, pane === "list" && placed ? "outbox" : null);
+  useFocusOnOpen(headingRef, placed ? "outbox" : null, { unless: pane === "reader" });
   // On a phone the open message has its own bar, so the heading leaves the
   // top bar to the logo.
   const hidden = useLayout() === "phone" && pane === "reader";
@@ -72,7 +80,7 @@ export function OutboxPage({
   );
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <div ref={page} className="flex min-h-0 flex-1 flex-col">
       <MailPanes
         pane={pane}
         list={

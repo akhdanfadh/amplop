@@ -9,6 +9,7 @@ import {
 import { Button as AriaButton, Tag, TagGroup, TagList } from "react-aria-components";
 import { CircleAlertIcon, XIcon } from "lucide-react";
 import { cn } from "@/lib/cn";
+import { useFocusHome } from "@/lib/focus-home";
 import { parseRecipients } from "@/lib/recipients";
 
 /**
@@ -75,6 +76,10 @@ export function RecipientInput({
   const [text, setText] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
   const keys = chipKeys(value);
+  const field = useRef<HTMLDivElement>(null);
+  // The last chip takes the group of chips with it, so no chip is left to
+  // take focus.
+  useFocusHome(field, () => inputRef.current);
 
   // type sets the input's text and reports whether any is left unkept.
   function type(next: string): void {
@@ -115,13 +120,13 @@ export function RecipientInput({
   }
 
   return (
-    <div className={cn("flex min-w-0 flex-1 flex-wrap items-center gap-1", className)}>
+    <div ref={field} className={cn("flex min-w-0 flex-1 flex-wrap items-center gap-1", className)}>
       {value.length > 0 && (
         <TagGroup
           aria-label={label}
           // Refused here, not with disabledKeys: React Aria forgets which
           // chip has focus once it is disabled, so after a failed send
-          // Delete would drop focus to the page.
+          // Delete would move focus to the input, not to the next chip.
           onRemove={(removed) => {
             if (!readOnly) onChange(value.filter((_, index) => !removed.has(keys[index])));
           }}

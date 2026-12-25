@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactElement } from "react";
+import { useRef, useState, type ReactElement } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import {
@@ -23,6 +23,7 @@ import { accountDot } from "@/components/account-mark";
 import { stepEnterClass } from "@/components/step-change";
 import { formatReceived } from "@/features/mail/messages/text";
 import { cn } from "@/lib/cn";
+import { useFocusHome } from "@/lib/focus-home";
 import { useCompose } from "./compose-store";
 import { MessageStatusMark } from "./status-badge";
 import {
@@ -72,10 +73,6 @@ export function MessageStatus({
   const client = useQueryClient();
   const compose = useCompose().store;
   const sectionRef = useRef<HTMLElement>(null);
-  const buttonRef = useRef<HTMLButtonElement>(null);
-  const dismissRef = useRef<HTMLButtonElement>(null);
-  // The Send again error focus last moved for.
-  const focusedFor = useRef<unknown>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
   // The status the pane opened on, which shows in place: the member opens
   // messages often, and by keyboard, so only a change while open rises.
@@ -108,30 +105,13 @@ export function MessageStatus({
   const reconnect = steps.offers.includes("reconnect") || needsReconnect(again.error);
 
   const sendable = steps.offers.includes("send-again");
-  useEffect(() => {
-    if (!again.error || again.isPending) return;
-    // 1. Move focus to the button once per failure, so the error after it
-    // is read next.
-    if (focusedFor.current !== again.error) {
-      focusedFor.current = again.error;
-      (buttonRef.current ?? sectionRef.current)?.focus();
-      return;
-    }
-    // 2. A reread after the failure, e.g. one finding the copy saved, can
-    // remove the button; focus then falls to the page, so catch it.
-    if (document.activeElement === document.body) sectionRef.current?.focus();
-  }, [again.error, again.isPending, sendable]);
   const dismissible = message.allowedActions.includes("dismiss");
   // A Dismiss whose answer was lost but which the reread shows done needs
   // no word: its advice, to try again, has no button left.
   const dismissFailure = dismissed ? null : dismiss.error;
-  useEffect(() => {
-    // Dismiss refused because the message changed: the reread can remove
-    // the button, and focus falls to the page; catch it, so the error
-    // after is read next.
-    if (dismiss.error && !dismissible && document.activeElement === document.body)
-      sectionRef.current?.focus();
-  }, [dismiss.error, dismissible]);
+  // A button goes with its step, e.g. Dismiss once dismissed, or Send again
+  // as a reread finds the copy saved: the status, which says so, takes focus.
+  useFocusHome(sectionRef);
 
   function sendAgain(): void {
     if (again.isPending) return;
@@ -143,7 +123,6 @@ export function MessageStatus({
     <>
       {sendable && (
         <Button
-          ref={buttonRef}
           type="button"
           className={buttonClass}
           // Pending, not disabled: focus stays here while it sends, and
@@ -172,26 +151,13 @@ export function MessageStatus({
         // sends. No dialog and no Undo: a dismissed message can still be
         // sent again.
         <Button
-          ref={dismissRef}
           type="button"
           variant="outline"
           className={buttonClass}
           isPending={dismiss.isPending}
           onPress={() => {
             if (dismiss.isPending) return;
-            dismiss.mutate(
-              { id: message.id },
-              {
-                onSuccess: () => {
-                  // The button goes once dismissed; focus moves to the
-                  // status, which says so, unless the member moved on
-                  // while it waited.
-                  const active = document.activeElement;
-                  if (active === document.body || active === dismissRef.current)
-                    sectionRef.current?.focus();
-                },
-              },
-            );
+            dismiss.mutate({ id: message.id });
           }}
         >
           {dismiss.isPending ? "Dismissing..." : dismissLabel}
@@ -227,7 +193,12 @@ export function MessageStatus({
     <section
       ref={sectionRef}
       tabIndex={-1}
-      className={cn("flex flex-col outline-none", look === "pane" && "rounded-lg border bg-card")}
+      // In a window's look it fills the compose window's scrolling box, which
+      // cuts a ring drawn outside it.
+      className={cn(
+        "flex flex-col",
+        look === "pane" ? "rounded-lg border bg-card" : "focus-visible:focus-ring-inset",
+      )}
       aria-label="Status"
     >
       {/* Stays mounted, so each change of status is announced. */}

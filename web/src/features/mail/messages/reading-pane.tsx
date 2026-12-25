@@ -9,6 +9,7 @@ import {
 } from "react";
 import { Toolbar } from "react-aria-components";
 import { cn } from "@/lib/cn";
+import { useFocusHome } from "@/lib/focus-home";
 
 /**
  * ReadingPane is what the reading pane shows: a toolbar pinned to the top,
@@ -44,6 +45,14 @@ export function ReadingPane({
   const scroller = useRef<HTMLDivElement>(null);
   const toolbar = useRef<HTMLDivElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
+  useFocusHome(scroller, () => heading.current);
+  // The toolbar is pinned, so its own button is in sight where the title may be
+  // far up. The last is More, which opens a menu: a press meant for the button
+  // that went runs no other action.
+  useFocusHome(toolbar, () => {
+    const buttons = toolbar.current?.querySelectorAll("button") ?? [];
+    return [...buttons].at(-1) ?? null;
+  });
   const [titleHidden, setTitleHidden] = useState(false);
 
   useEffect(() => {
@@ -143,7 +152,7 @@ export function ReadingPane({
             id={`${id}-title`}
             tabIndex={-1}
             dir="auto"
-            className="text-subject font-semibold wrap-break-word outline-none"
+            className="text-subject font-semibold wrap-break-word"
           >
             {title}
           </h2>

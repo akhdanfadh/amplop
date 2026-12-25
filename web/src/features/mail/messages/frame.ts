@@ -1,5 +1,6 @@
 // The HTML body's frame: how it shows its body.
 
+import { holdFocus } from "@/lib/focus-home";
 import { dropQuickRepeatsIn } from "@/lib/quick-repeat";
 
 /**
@@ -76,6 +77,10 @@ export function watch(frame: HTMLIFrameElement, report: (state: FrameState) => v
     if (!frame.dispatchEvent(copy)) event.preventDefault();
   }
 
+  function handleFocus(): void {
+    holdFocus(frame);
+  }
+
   function stop(): void {
     clearInterval(timer);
     frame.removeEventListener("load", handleLoad);
@@ -126,6 +131,8 @@ export function watch(frame: HTMLIFrameElement, report: (state: FrameState) => v
     doc.addEventListener("load", refit, true);
     doc.addEventListener("error", refit, true);
     doc.addEventListener("keydown", handOver);
+    // The page hears nothing as focus enters the body; the body's window does.
+    doc.defaultView?.addEventListener("focus", handleFocus);
 
     // 5. Fit it now and show it.
     fit(frame, doc);

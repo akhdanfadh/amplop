@@ -41,10 +41,6 @@ export type ComposeState = {
    */
   replacing: OutgoingMessage | null;
   /**
-   * What had focus when the window opened, for focus to return to.
-   */
-  opener: HTMLElement | null;
-  /**
    * Whether the window covers the page, full screen, which the page is
    * then inert behind.
    */
@@ -56,7 +52,6 @@ const closed: ComposeState = {
   shown: 0,
   loses: null,
   replacing: null,
-  opener: null,
   covering: false,
 };
 
@@ -96,9 +91,8 @@ export class ComposeStore {
   open = (edit?: OutgoingMessage): void => {
     const { message, loses, shown } = this.state;
     if (message === null) {
-      const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
       const next = { id: this.nextId++, window: crypto.randomUUID(), edit };
-      this.set({ ...closed, message: next, shown, opener });
+      this.set({ ...closed, message: next, shown });
       return;
     }
     if (loses === null) {

@@ -89,8 +89,9 @@ export function Form({
         // Enter submits from an input, and a text area keeps focus too, so
         // with focus elsewhere this is a press that moved none, e.g. a
         // script's click(). Focus follows it, as after any press: the submit
-        // disables other buttons, a select's too, and takes a failure's link
-        // away, which would drop focus to the page.
+        // disables other buttons, a select's too, which would leave focus
+        // nowhere until the answer, and takes a failure's link away, which
+        // would send it to a home (useFocusHome), e.g. the page's title.
         if (!document.activeElement?.matches("input, textarea")) pressed?.focus();
         form.handleSubmit(name === undefined ? undefined : { action: name }).then(
           () => setFinished((count) => count + 1),

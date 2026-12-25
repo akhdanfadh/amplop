@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactElement } from "react";
 import { Button } from "@/components/ui/button";
+import { useFocusHome } from "@/lib/focus-home";
 import { watch, type FrameState } from "./frame";
 import { MessageLoading } from "./loading";
 import { bodyFailed } from "./text";
@@ -15,8 +16,7 @@ export function HtmlBody({ url, title }: { url: string; title: string }): ReactE
   const [state, setState] = useState<FrameState>("loading");
   // A retry mounts a new frame, which loads the URL again.
   const [attempt, setAttempt] = useState(0);
-  // Set by a retry, whose button goes away while the frame loads.
-  const restoreFocus = useRef(false);
+  const box = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const current = frame.current;
@@ -25,23 +25,15 @@ export function HtmlBody({ url, title }: { url: string; title: string }): ReactE
     return watch(current, setState);
   }, [attempt]);
 
-  useEffect(() => {
-    if (!restoreFocus.current || state === "loading") return;
-    restoreFocus.current = false;
-    // Only when nothing else took focus meanwhile.
-    if (document.activeElement !== document.body) return;
-    if (state === "failed") retryButton.current?.focus();
-    else frame.current?.focus();
-  }, [state]);
+  useFocusHome(box, () => (state === "failed" ? retryButton.current : frame.current));
 
   function retry(): void {
-    restoreFocus.current = true;
     setState("loading");
     setAttempt((n) => n + 1);
   }
 
   return (
-    <div className="flex flex-col gap-3">
+    <div ref={box} className="flex flex-col gap-3">
       {state === "loading" && <MessageLoading />}
       {state === "failed" && (
         <div className="flex flex-col items-start gap-3" role="alert">

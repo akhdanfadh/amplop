@@ -243,6 +243,23 @@ async function show(path = "/mail/outbox", width = 1280) {
 }
 
 describe("OutboxPage", () => {
+  it.each([390, 1280])("focuses the message's row on Back from it, at %i px", async (width) => {
+    // Given
+    serve();
+    const router = await show("/mail/outbox", width);
+    const row = page.getByRole("row", { name: /Q4 deck/ });
+    await expect.element(row).toBeVisible();
+    row.element().focus();
+    await userEvent.keyboard("{Enter}");
+    await expect.element(page.getByRole("heading", { name: "Q4 deck", level: 2 })).toHaveFocus();
+
+    // When
+    router.history.back();
+
+    // Then
+    await expect.element(row).toHaveFocus();
+  });
+
   it("lists each message by its recipients, subject, and status", async () => {
     serve();
     await show();
@@ -636,6 +653,28 @@ describe("OutboxPage", () => {
       .toHaveTextContent("This message can't be dismissed: its status has changed.");
   });
 
+  it("gives focus to the status when a refused Dismiss takes its button away", async () => {
+    // Given
+    const dismissible: OutgoingMessage = { ...refused, allowedActions: ["send-again", "dismiss"] };
+    const dismiss = { id: dismissible.id, refused: true };
+    serve({ messages: [dismissible], dismiss });
+    await show();
+    await userEvent.click(page.getByRole("row", { name: /Q4 deck/ }));
+    const status = page.getByRole("region", { name: "Status" });
+    const button = status.getByRole("button", { name: "Dismiss" });
+    await expect.element(button).toBeVisible();
+    // The message changed meanwhile, e.g. in another tab.
+    serve({ messages: [refused], dismiss });
+
+    // When
+    button.element().focus();
+    await userEvent.keyboard("{Enter}");
+
+    // Then
+    await expect.element(button).not.toBeInTheDocument();
+    await expect.element(status).toHaveFocus();
+  });
+
   it("says nothing of a lost Dismiss answer once the reread shows it dismissed", async () => {
     const dismissible: OutgoingMessage = { ...refused, allowedActions: ["send-again", "dismiss"] };
     serve({ messages: [dismissible], dismiss: { id: dismissible.id, lost: true } });
@@ -696,6 +735,44 @@ describe("OutboxPage", () => {
     serve();
     await userEvent.click(page.getByRole("button", { name: "Try again" }));
     await expect.element(page.getByRole("row", { name: /Lunch/ })).toBeVisible();
+  });
+
+  it("focuses the page's title once Try again finds no messages", async () => {
+    // Given
+    serve({ outbox: internalError });
+    await show();
+    const retry = page.getByRole("button", { name: "Try again" });
+    await expect.element(retry).toBeVisible();
+    serve({ messages: [] });
+
+    // When
+    retry.element().focus();
+    await userEvent.keyboard("{Enter}");
+
+    // Then
+    await expect.element(retry).not.toBeInTheDocument();
+    await expect.element(page.getByRole("heading", { name: "Outbox", level: 1 })).toHaveFocus();
+  });
+
+  it("focuses the list once Try again has refreshed it", async () => {
+    // Given
+    serve({ outbox: internalError, failFrom: 1 });
+    const router = await show();
+    await expect.element(page.getByRole("row", { name: /Q4 deck/ })).toBeVisible();
+    await router.options.context.queryClient.invalidateQueries({
+      queryKey: getListOutgoingMessagesQueryKey(),
+    });
+    const retry = page.getByRole("button", { name: "Try again" });
+    await expect.element(retry).toBeVisible();
+    serve();
+
+    // When
+    retry.element().focus();
+    await userEvent.keyboard("{Enter}");
+
+    // Then
+    await expect.element(retry).not.toBeInTheDocument();
+    await expect.element(page.getByRole("row", { name: /Q4 deck/ })).toHaveFocus();
   });
 
   describe("on a phone", () => {
