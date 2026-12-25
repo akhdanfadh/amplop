@@ -12,7 +12,9 @@ import (
 func TestOutcomeFailed(t *testing.T) {
 	for outcome, failed := range map[Outcome]bool{
 		OutcomeSent:             false,
-		OutcomeNotEligible:      false,
+		OutcomeNoAccount:        false,
+		OutcomeUnverified:       false,
+		OutcomeOverLimits:       false,
 		OutcomeLinkInvalid:      false,
 		OutcomeNoRecipient:      false,
 		OutcomeNotConfigured:    true,

@@ -98,12 +98,13 @@ func clientRequestCount(t *testing.T, deployment *servertest.Deployment) int {
 }
 
 // requestIDs returns the attributes by which the link job's lines name the
-// one request made and the member.
-func requestIDs(t *testing.T, deployment *servertest.Deployment) string {
+// one request made, the only saved attempt with a client, and the account
+// with the ID user, 0 for none.
+func requestIDs(t *testing.T, deployment *servertest.Deployment, user int64) string {
 	t.Helper()
 	var attempt int64
-	require.NoError(t, deployment.DB.QueryRow(t.Context(), "SELECT min(id) FROM password_reset_attempts").Scan(&attempt))
-	return fmt.Sprintf("attempt_id=%d user_id=%d", attempt, memberID(t, deployment, servertest.MemberEmail))
+	require.NoError(t, deployment.DB.QueryRow(t.Context(), "SELECT min(id) FROM password_reset_attempts WHERE client_prefix IS NOT NULL").Scan(&attempt))
+	return fmt.Sprintf("attempt_id=%d user_id=%d", attempt, user)
 }
 
 // logLines returns the lines of logs that hold substr.
@@ -200,9 +201,9 @@ func TestPasswordResetLinkRetried(t *testing.T) {
 	refused := logLines(deployment.Logs(), `msg="password reset link not sent; trying again later"`)
 	require.Len(t, refused, 2)
 	for _, line := range refused {
-		assert.Contains(t, line, requestIDs(t, deployment))
+		assert.Contains(t, line, requestIDs(t, deployment, memberID(t, deployment, servertest.MemberEmail)))
 	}
-	assert.Contains(t, deployment.Logs(), `level=INFO msg="password reset link" `+requestIDs(t, deployment)+` outcome=sent`)
+	assert.Contains(t, deployment.Logs(), `level=INFO msg="password reset link" `+requestIDs(t, deployment, memberID(t, deployment, servertest.MemberEmail))+` outcome=sent`)
 	assert.NotContains(t, deployment.Logs(), "try again later")
 	for _, secret := range secrets {
 		assert.NotContains(t, deployment.Logs(), secret)
@@ -214,16 +215,18 @@ func TestPasswordResetLinkRetried(t *testing.T) {
 
 // A link that retrying cannot send, or whose sign-in the mail server
 // refuses, ends its job after one try, with a warning that names the
-// request, the member and the reason. One with no account to send to is no
-// problem, so its line is no warning.
+// request, the member and the reason. One that no account may get is no
+// problem, so its line is no warning; it names which reason it was, and the
+// wait of an account over its limits.
 func TestPasswordResetLinkOutcomes(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
 		name    string
 		prepare func(t *testing.T, deployment *servertest.Deployment, api *servertest.Copy)
-		sends   int // sends that failed, by system email's log
+		email   string // asked for, one without an account; the member's when empty
+		sends   int    // sends that failed, by system email's log
 		level   string
-		outcome string
+		outcome string // to the line's end, as the log quotes it
 	}{
 		{
 			name: "system email not configured",
@@ -232,7 +235,7 @@ func TestPasswordResetLinkOutcomes(t *testing.T) {
 				_, err := deployment.DB.Exec(t.Context(), "DELETE FROM system_email")
 				require.NoError(t, err)
 			},
-			level: "WARN", outcome: "skipped: system email is not configured",
+			level: "WARN", outcome: `"skipped: system email is not configured"`,
 		},
 		{
 			name: "saved password unusable",
@@ -244,7 +247,7 @@ func TestPasswordResetLinkOutcomes(t *testing.T) {
 				_, err := deployment.DB.Exec(t.Context(), "UPDATE system_email SET password_key_id = '9'")
 				require.NoError(t, err)
 			},
-			level: "WARN", outcome: "failed: the address or the saved password is unusable",
+			level: "WARN", outcome: `"failed: the address or the saved password is unusable"`,
 		},
 		{
 			name: "recipient refused for good",
@@ -255,17 +258,17 @@ func TestPasswordResetLinkOutcomes(t *testing.T) {
 				require.Equal(t, http.StatusOK, status, "body: %s", body)
 			},
 			sends: 1,
-			level: "WARN", outcome: "failed: the mail server refused the address for good",
+			level: "WARN", outcome: `"failed: the mail server refused the address for good"`,
 		},
 		{
 			name: "sign-in refused for good", prepare: refuseSignIn("535 5.7.8 Authentication credentials invalid"),
 			sends: 1,
-			level: "WARN", outcome: "failed: could not sign in to the mail server",
+			level: "WARN", outcome: `"failed: could not sign in to the mail server"`,
 		},
 		{
 			name: "sign-in refused for now", prepare: refuseSignIn("454 4.7.0 Temporary authentication failure"),
 			sends: 1,
-			level: "WARN", outcome: "failed: could not sign in to the mail server",
+			level: "WARN", outcome: `"failed: could not sign in to the mail server"`,
 		},
 		{
 			name: "From address refused for good",
@@ -276,7 +279,7 @@ func TestPasswordResetLinkOutcomes(t *testing.T) {
 				require.Equal(t, http.StatusOK, status, "body: %s", body)
 			},
 			sends: 1,
-			level: "WARN", outcome: "failed: the mail server refused the send for good",
+			level: "WARN", outcome: `"failed: the mail server refused the send for good"`,
 		},
 		{
 			name: "account deactivated",
@@ -285,7 +288,30 @@ func TestPasswordResetLinkOutcomes(t *testing.T) {
 				_, err := deployment.DB.Exec(t.Context(), "UPDATE users SET deactivated_at = now() WHERE email = $1", servertest.MemberEmail)
 				require.NoError(t, err)
 			},
-			level: "INFO", outcome: "skipped: no account, or one that may not reset or is over its limits",
+			level: "INFO", outcome: `"skipped: the user is gone or deactivated"`,
+		},
+		{
+			name: "no account", email: "kate@example.org",
+			level: "INFO", outcome: `"skipped: no account has the email"`,
+		},
+		{
+			name: "account's email not verified",
+			prepare: func(t *testing.T, deployment *servertest.Deployment, _ *servertest.Copy) {
+				t.Helper()
+				_, err := deployment.DB.Exec(t.Context(), "UPDATE users SET email_verified_at = NULL WHERE email = $1", servertest.MemberEmail)
+				require.NoError(t, err)
+			},
+			level: "INFO", outcome: `"skipped: the account's email is not verified"`,
+		},
+		{
+			// Its links of 20 minutes ago leave the hour's window in 40.
+			name: "account over its limits",
+			prepare: func(t *testing.T, deployment *servertest.Deployment, _ *servertest.Copy) {
+				t.Helper()
+				_, err := deployment.DB.Exec(t.Context(), saveLinkAttempts, passwordreset.MaxBurstLinks, memberID(t, deployment, servertest.MemberEmail), deployment.Clock.Now().Add(-20*time.Minute))
+				require.NoError(t, err)
+			},
+			level: "INFO", outcome: `"skipped: the account is over its limits" wait=` + (passwordreset.BurstWindow - 20*time.Minute).String(),
 		},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -294,17 +320,23 @@ func TestPasswordResetLinkOutcomes(t *testing.T) {
 			// Given what the row's name says of system email or the account.
 			deployment := servertest.NewDeployment(t, servertest.Options{})
 			api := deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.All})
-			c.prepare(t, deployment, api)
+			if c.prepare != nil {
+				c.prepare(t, deployment, api)
+			}
+			email, user := servertest.MemberEmail, memberID(t, deployment, servertest.MemberEmail)
+			if c.email != "" {
+				email, user = c.email, 0
+			}
 
 			// When a link is asked for.
-			askResetLink(t, deployment, api, servertest.MemberEmail)
+			askResetLink(t, deployment, api, email)
 			deployment.WaitForJobs(t)
 
 			// Then the job ends without a retry, its outcome in the log.
 			assert.Equal(t, dbos.WorkflowStatusSuccess, runStatus(t, deployment, resetLinkWorkflow).Status)
 			lines := logLines(deployment.Logs(), `msg="password reset link"`)
 			require.Len(t, lines, 1)
-			assert.Contains(t, lines[0], fmt.Sprintf(`level=%s msg="password reset link" %s outcome="%s"`, c.level, requestIDs(t, deployment), c.outcome))
+			assert.Contains(t, lines[0], fmt.Sprintf("level=%s msg=\"password reset link\" %s outcome=%s\n", c.level, requestIDs(t, deployment, user), c.outcome))
 			assert.Len(t, logLines(deployment.Logs(), `msg="system email send failed"`), c.sends)
 		})
 	}
@@ -365,7 +397,7 @@ func TestPasswordResetLinkGivesUp(t *testing.T) {
 	assertPortableErrors(t, steps[0].Error, run.Error)
 	failures := logLines(logs, `level=WARN msg="password reset link failed"`)
 	require.Len(t, failures, 1)
-	assert.Contains(t, failures[0], requestIDs(t, deployment))
+	assert.Contains(t, failures[0], requestIDs(t, deployment, memberID(t, deployment, servertest.MemberEmail)))
 	assert.Contains(t, failures[0], "failed at connect, unconfirmed")
 	assertOwnProblemLines(t, logs, "system email send failed", "password reset link not sent; trying again later", "password reset link failed")
 }
@@ -450,7 +482,7 @@ func TestPasswordResetLinkInvalidMeanwhile(t *testing.T) {
 			assert.Equal(t, 1, links, "a link that no longer works was mailed")
 			assert.Equal(t, dbos.WorkflowStatusSuccess, runStatus(t, deployment, resetLinkWorkflow).Status)
 			assert.Len(t, logLines(deployment.Logs(), `msg="password reset link not sent; trying again later"`), 1)
-			assert.Contains(t, deployment.Logs(), `level=INFO msg="password reset link" `+requestIDs(t, deployment)+
+			assert.Contains(t, deployment.Logs(), `level=INFO msg="password reset link" `+requestIDs(t, deployment, memberID(t, deployment, servertest.MemberEmail))+
 				` outcome="skipped: the link stopped working before the next try"`)
 		})
 	}
@@ -573,13 +605,28 @@ func TestPasswordResetLinkOlderBuild(t *testing.T) {
 		deployment.WaitForJobs(t)
 	})
 
-	// A row for each outcome the job returns that is no failure, as an older
-	// build recorded it.
+	// A row for each outcome the job returns that is no failure, as its step
+	// records it. An older build recorded one text for no account, an account
+	// that may not reset, and one over its limits; a run it left with that
+	// text ends the same way, but logs a warning, as Outcome.Failed does not
+	// know the text.
 	for _, c := range []struct{ name, result, outcome string }{
 		{"step recorded: sent", "sent", `outcome=sent`},
 		{
-			"step recorded: not eligible", "skipped: no account, or one that may not reset or is over its limits",
-			`outcome="skipped: no account, or one that may not reset or is over its limits"`,
+			"step recorded: no account", "skipped: no account has the email",
+			`outcome="skipped: no account has the email"`,
+		},
+		{
+			"step recorded: account gone", "skipped: the user is gone or deactivated",
+			`outcome="skipped: the user is gone or deactivated"`,
+		},
+		{
+			"step recorded: email not verified", "skipped: the account's email is not verified",
+			`outcome="skipped: the account's email is not verified"`,
+		},
+		{
+			"step recorded: over its limits", "skipped: the account is over its limits",
+			`outcome="skipped: the account is over its limits"`,
 		},
 		{
 			"step recorded: link invalid", "skipped: the link stopped working before the next try",
@@ -589,8 +636,8 @@ func TestPasswordResetLinkOlderBuild(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 
-			// Given a link job whose send an older build ran and recorded,
-			// stopped before the run ended.
+			// Given a link job whose send was recorded, stopped before the run
+			// ended.
 			deployment := servertest.NewDeployment(t, servertest.Options{})
 			api := deployment.StartCopy(t, servertest.CopyOptions{})
 			mailServer := useMailServer(t, api, deployment.Admin(t))
