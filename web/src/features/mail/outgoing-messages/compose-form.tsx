@@ -191,7 +191,14 @@ export function ComposeForm({
               </form.AppField>
             )}
             <form.AppField name="body">
-              {(field) => <field.MessageField label="Message" size="fill" />}
+              {(field) => (
+                // Above a phone's keyboard only a few lines fit under the
+                // other rows, so there they scroll away with the message.
+                <field.MessageField
+                  label="Message"
+                  size={look === "full-screen" ? "fill-grow" : "fill"}
+                />
+              )}
             </form.AppField>
           </EditorCard>
         </div>

@@ -24,3 +24,7 @@ Three places outside the window open it: the sidebar's Compose (`MailNav`, in `c
 
 The docked compose window lies over the lower right of the page, and the member minimises it to reach what is under it.
 Reopened when a member reports they cannot reach something under it.
+
+On a phone on its side, and in the docked compose window on a tablet, the on-screen keyboard can hide Send while a member types ([#221](https://github.com/akhdanfadh/amplop/issues/221) is about that, and about whatever else the keyboard covers).
+On an iPhone, a word picked with a long press low in a long message can stay behind the keyboard until the next key.
+Reopened when a member reports it.

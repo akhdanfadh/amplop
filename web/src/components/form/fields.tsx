@@ -655,8 +655,10 @@ export function SubjectField({ label }: { label: string }): ReactElement {
  * MessageField is the current field as a message editor's message: a text
  * area without a box of its own, named label for assistive technology.
  * focus "mount" moves focus into it when it appears, e.g. a reply's, whose
- * recipients are already filled in. size "grow" grows it with its text;
- * "fill" fills the height its editor gives it, e.g. the compose window's.
+ * recipients are already filled in. size "grow" grows it with its text up
+ * to most of the window, then scrolls it; "fill" fills the height its editor
+ * gives it, e.g. the compose window's, and scrolls it there; "fill-grow"
+ * fills that height and grows past it, so the editor's rows scroll as one.
  */
 export function MessageField({
   label,
@@ -665,7 +667,7 @@ export function MessageField({
 }: {
   label: string;
   focus?: "mount";
-  size?: "grow" | "fill";
+  size?: "grow" | "fill" | "fill-grow";
 }): ReactElement {
   const ref = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
@@ -673,7 +675,7 @@ export function MessageField({
   }, [focus]);
 
   return (
-    <RowFrame<string> divider="none" height={size === "fill" ? "fill" : "content"}>
+    <RowFrame<string> divider="none" height={size === "grow" ? "content" : size}>
       {(control, change) => (
         <textarea
           {...control}
@@ -684,8 +686,14 @@ export function MessageField({
             // As it reads once sent, but 16 px on phones, as inputs are, so
             // Safari doesn't zoom in on focus.
             "block min-h-44 w-full bg-transparent px-4 py-3 text-base outline-none md:text-message",
-            // With size grow, it grows with its text up to 60% of the window, then scrolls.
-            size === "grow" ? "field-sizing-content max-h-[60svh] resize-y" : "flex-1 resize-none",
+            size === "grow" && "field-sizing-content max-h-[60svh] resize-y",
+            size === "fill" && "flex-1 resize-none",
+            // No minimum height, which would keep it past the rows' end below
+            // a short text as a phone's keyboard opens. A browser without
+            // field-sizing keeps it: there the text area could shrink to two
+            // lines.
+            size === "fill-grow" &&
+              "field-sizing-content grow resize-none supports-[field-sizing:content]:min-h-0",
           )}
         />
       )}
@@ -699,7 +707,9 @@ export function MessageField({
  * sets its value, then description and the field's errors under the value.
  * divider "none" leaves out the hairline under the row, e.g. for the
  * message, which the editor's bar edges. height "fill" makes the row take
- * the height its editor has left, e.g. the message in the compose window.
+ * the height its editor has left, e.g. the message in the compose window;
+ * "fill-grow" lets it grow past that, its error staying in sight above the
+ * bar while the editor's rows scroll.
  */
 function RowFrame<T>({
   description,
@@ -709,7 +719,7 @@ function RowFrame<T>({
 }: {
   description?: string;
   divider?: "below" | "none";
-  height?: "content" | "fill";
+  height?: "content" | "fill" | "fill-grow";
   children: (control: ControlProps<T>, change: (value: T) => void) => ReactNode;
 }): ReactElement {
   return (
@@ -721,7 +731,7 @@ function RowFrame<T>({
         // No min-h-0: shorter than its text area, the row would let it stick
         // out over its own error, and a scroll to the row would stop short
         // of that error. The editor scrolls.
-        height === "fill" && "flex flex-1 flex-col",
+        height !== "content" && "flex flex-1 flex-col",
       )}
     >
       {({ control, change, descriptionId, errorId, errors }) => (
@@ -740,7 +750,13 @@ function RowFrame<T>({
           {control["aria-invalid"] && (
             // An error naming a long value, e.g. an address, breaks anywhere
             // rather than run past the card.
-            <div className={cn(underValueClass, "min-w-0 wrap-anywhere")}>
+            <div
+              className={cn(
+                underValueClass,
+                "min-w-0 wrap-anywhere",
+                height === "fill-grow" && "sticky bottom-0 bg-background",
+              )}
+            >
               <ErrorLine id={errorId} errors={errors} />
             </div>
           )}

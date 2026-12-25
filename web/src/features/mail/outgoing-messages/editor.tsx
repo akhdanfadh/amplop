@@ -1,4 +1,12 @@
-import { useRef, useState, type KeyboardEvent, type ReactElement, type ReactNode } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactElement,
+  type ReactNode,
+  type RefObject,
+} from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import {
@@ -111,14 +119,15 @@ export function EditNote(): ReactElement {
 }
 
 /**
- * EditorCard is the message editor: one card holding children, the editor's
- * rows, then failure, why a send failed, which stays in sight while the
- * rows scroll, then a bar with Send, its tooltip naming the shortcut, and
- * after, e.g. Discard. Ctrl+Enter, or Cmd+Enter on a Mac, sends from any
- * of its fields. look "card" draws its edge; "window" fills the compose
- * window, which is the edge, its message taking the height left;
- * "full-screen" also leaves Send to the window's top bar (send null), where
- * a phone's keyboard can't cover it.
+ * EditorCard is the message editor: one card holding children, the
+ * editor's rows, then failure, why a send failed, which stays in sight
+ * while the rows scroll, then a bar with Send, its tooltip naming the
+ * shortcut, and after, e.g. Discard. Ctrl+Enter, or Cmd+Enter on a Mac,
+ * sends from any of its fields. look "card"
+ * draws its edge; "window" fills the compose window, which is the edge,
+ * its message taking the height left; "full-screen" also leaves Send to
+ * the window's top bar (send null), where it stays in sight above a
+ * phone's keyboard.
  */
 export function EditorCard({
   look = "card",
@@ -133,6 +142,7 @@ export function EditorCard({
   after?: ReactNode;
   children: ReactNode;
 }): ReactElement {
+  const rowsRef = useFieldInSight();
   return (
     // Its outline, not each field's ring, marks the editor in use: a text
     // field's caret already shows where typing goes (DESIGN.md "Focus").
@@ -150,7 +160,13 @@ export function EditorCard({
       {look === "card" ? (
         children
       ) : (
-        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">{children}</div>
+        // Room for the message's error, which in the full-screen look sticks
+        // to the end of the rows: without it the browser scrolls the line
+        // being typed in under it. The docked window has the room too, and
+        // needs none.
+        <div ref={rowsRef} className="flex min-h-0 flex-1 scroll-pb-10 flex-col overflow-y-auto">
+          {children}
+        </div>
       )}
       {/* At most half of the editor, and it can shrink further: at 400% zoom
           a strip of its full height would push the bar out of the window. */}
@@ -166,6 +182,60 @@ export function EditorCard({
       )}
     </div>
   );
+}
+
+/**
+ * useFieldInSight returns the ref of an editor's scrolling rows. As they get
+ * shorter, e.g. when a phone's keyboard opens, it scrolls them so the field
+ * in focus stays above their end; of a message, which can be taller than
+ * the rows, the place last pressed, until a key or an edit can move the
+ * caret from it. What the member had scrolled out of sight stays there.
+ */
+function useFieldInSight(): RefObject<HTMLDivElement | null> {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const rows = ref.current;
+    if (!rows) return undefined;
+    // How far down the message the member pressed, in CSS pixels.
+    let pressed: number | null = null;
+    const onClick = (event: MouseEvent) => {
+      if (event.target instanceof HTMLTextAreaElement)
+        pressed = event.clientY - event.target.getBoundingClientRect().top;
+    };
+    const forget = () => {
+      pressed = null;
+    };
+    let height = rows.clientHeight;
+    const observer = new ResizeObserver(() => {
+      const shrunk = height - rows.clientHeight;
+      height = rows.clientHeight;
+      const field = document.activeElement;
+      if (!field || !rows.contains(field)) return;
+      const { top, bottom } = field.getBoundingClientRect();
+      let end = bottom;
+      if (field instanceof HTMLTextAreaElement) {
+        if (pressed === null) return;
+        // On a phone a press below a short text ends where the text area
+        // does, which the shorter rows have already moved up.
+        end = Math.min(top + pressed, bottom);
+      }
+      // The room the rows' class leaves at their end.
+      const room = Number.parseFloat(getComputedStyle(rows).scrollPaddingBottom);
+      const below = end - (rows.getBoundingClientRect().bottom - room);
+      if (below > 0 && below <= shrunk + room) rows.scrollTop += below;
+    });
+    observer.observe(rows);
+    rows.addEventListener("click", onClick);
+    rows.addEventListener("keydown", forget);
+    rows.addEventListener("input", forget);
+    return () => {
+      observer.disconnect();
+      rows.removeEventListener("click", onClick);
+      rows.removeEventListener("keydown", forget);
+      rows.removeEventListener("input", forget);
+    };
+  }, []);
+  return ref;
 }
 
 /**
