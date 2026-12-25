@@ -41,7 +41,8 @@ func (s *Store) Put(ctx context.Context, ref messagecontent.Ref, content io.Read
 
 // Get returns ref's content as a stream, which the caller closes. It
 // returns [messagecontent.ErrNotStored] when the bucket has no object for
-// ref.
+// ref. A checksum that does not match comes as the SDK's error, not as
+// [messagecontent.ErrDamaged].
 func (s *Store) Get(ctx context.Context, ref messagecontent.Ref) (io.ReadCloser, error) {
 	key := contentKey(ref)
 	out, err := s.client.GetObject(ctx, &s3api.GetObjectInput{

@@ -108,7 +108,8 @@ components:
   mail-provider:       { in: internal/mail/provider }
 
   # Connectors: each talks to one outside system for its area, with that
-  # system's library, which no rules package may import.
+  # system's library where it has one, which no rules package may import.
+  folder:              { in: internal/mail/messagecontent/folder }
   google:              { in: internal/mail/provider/google }
   meilisearch:         { in: internal/mail/search/meilisearch }
   s3:                  { in: internal/mail/messagecontent/s3 }
@@ -243,8 +244,10 @@ deps:
     canUse: [password-hash]
 
   # A connector imports its own area's rules packages, whose types it
-  # returns, and the library of the system it talks to; a mail provider's
-  # connector also imports mail-provider.
+  # returns, and the library of the system it talks to, if it has one; a
+  # mail provider's connector also imports mail-provider.
+  folder:
+    mayDependOn: [mail-rules]
   google:
     mayDependOn: [mail-provider, mail-rules, mail-util]
     canUse: [errgroup, gmail, go-message, oauth2, rate]
