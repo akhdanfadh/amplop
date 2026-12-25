@@ -28,7 +28,8 @@ type listedSession struct {
 }
 
 type listedSessions struct {
-	Sessions []listedSession `json:"sessions" nullable:"false" doc:"Live sessions, newest sign-in first."`
+	Sessions    []listedSession `json:"sessions" nullable:"false" doc:"Live sessions, newest sign-in first."`
+	MaxSessions int             `json:"maxSessions" minimum:"1" doc:"The most live sessions an account keeps."`
 }
 
 func registerListSessions(api *httpapi.API, handler sessionHandler) {
@@ -38,7 +39,8 @@ func registerListSessions(api *httpapi.API, handler sessionHandler) {
 		Path:        sessionsPath,
 		Summary:     "List Sessions",
 		Tags:        []string{tagSessions},
-		Description: "Lists the signed-in account's live sessions. A session's lastActiveAt can be up to " +
+		Description: "Lists the signed-in account's live sessions. An account keeps at most " + strconv.Itoa(session.MaxSessions) +
+			" of them. A sign-in beyond that is not refused: it ends the one with the oldest lastActiveAt. A session's lastActiveAt can be up to " +
 			duration.Words(session.TouchInterval) + " behind its last request.",
 	}, handler.handleListSessions)
 }
@@ -49,7 +51,7 @@ func (h sessionHandler) handleListSessions(ctx context.Context, _ *struct{}) (*h
 	if err != nil {
 		return nil, err
 	}
-	listed := listedSessions{Sessions: make([]listedSession, 0, len(sessions))}
+	listed := listedSessions{Sessions: make([]listedSession, 0, len(sessions)), MaxSessions: session.MaxSessions}
 	for _, l := range sessions {
 		item := listedSession{
 			ID: l.ID, Browser: l.Browser, OS: l.OS,

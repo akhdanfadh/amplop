@@ -18,6 +18,7 @@ const fault = 500;
 const twoFactorOff: TotpStatus = { status: "off", backupCodesLeft: 0, backupCodesWaiting: false };
 
 const browsers: ListedSessions = {
+  maxSessions: 100,
   sessions: [
     {
       id: "0193c8a0-0000-7000-8000-000000000001",
@@ -115,7 +116,7 @@ describe("Security", () => {
       os: "macOS",
       current: false,
     };
-    server.on("GET", "/api/v0/sessions", () => data({ sessions: [firefox, chrome] }));
+    server.on("GET", "/api/v0/sessions", () => data({ ...browsers, sessions: [firefox, chrome] }));
     await userEvent.click(failure.getByRole("button", { name: "Try again" }));
 
     await expect
@@ -183,7 +184,9 @@ describe("Security", () => {
       browser: "Chrome",
       current: false,
     }));
-    server.on("GET", "/api/v0/sessions", () => data({ sessions: [firefox, ...others] }));
+    server.on("GET", "/api/v0/sessions", () =>
+      data({ ...browsers, sessions: [firefox, ...others] }),
+    );
     await queryClient.refetchQueries({ queryKey: getListSessionsQueryKey() });
     const signOut = page.getByRole("button", { name: "Sign out of all other browsers" });
     await expect.element(signOut).toBeVisible();
@@ -225,7 +228,7 @@ describe("Security", () => {
       current: false,
     };
     let sessions = [firefox, chrome];
-    server.on("GET", "/api/v0/sessions", () => data({ sessions }));
+    server.on("GET", "/api/v0/sessions", () => data({ ...browsers, sessions }));
     server.on("DELETE", "/api/v0/sessions/{id}", () => {
       sessions = [firefox];
       return data({ ended: 1 });

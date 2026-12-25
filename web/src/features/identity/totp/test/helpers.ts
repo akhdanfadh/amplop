@@ -124,6 +124,7 @@ export function totpApi(totp: TotpStatus, role: CurrentSession["role"] = "member
   });
   server.on("GET", "/api/v0/sessions", () =>
     data({
+      maxSessions: 100,
       // Turning on signs out the other browsers.
       sessions: api.totp.status === "on" ? [thisBrowser] : [thisBrowser, otherBrowser],
     } satisfies ListedSessions),

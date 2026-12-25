@@ -22,6 +22,7 @@ const twoFactorOff: TotpStatus = { status: "off", backupCodesLeft: 0, backupCode
  * The signed-in browsers, this one alone.
  */
 const browsers: ListedSessions = {
+  maxSessions: 100,
   sessions: [
     {
       id: "0193c8a0-0000-7000-8000-000000000001",

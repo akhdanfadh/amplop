@@ -36,7 +36,7 @@ const listPath = "/api/v0/connected-accounts";
 // What Security, another signed-in page, reads.
 
 const twoFactorOff: TotpStatus = { status: "off", backupCodesLeft: 0, backupCodesWaiting: false };
-const browsers: ListedSessions = { sessions: [] };
+const browsers: ListedSessions = { sessions: [], maxSessions: 100 };
 
 /**
  * Api is the fake server and what it holds: accounts as the list shows

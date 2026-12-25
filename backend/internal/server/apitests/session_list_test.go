@@ -10,13 +10,15 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"amplop/internal/identity/session"
 	"amplop/internal/infra/postgres/postgrestest"
 	"amplop/internal/server/servertest"
 )
 
 // The list holds the account's live sessions, newest sign-in first, each
 // with the browser and address it was started from, where known, and which
-// one is asking. It leaves out expired ones, without deleting them.
+// one is asking, and the most an account keeps. It leaves out expired ones,
+// without deleting them.
 func TestSessionList(t *testing.T) {
 	t.Parallel()
 	// Given a member with a session saved without details, one from a
@@ -53,7 +55,8 @@ func TestSessionList(t *testing.T) {
 		{ID: ids[currentAt], Browser: "Firefox", OS: "Linux", SignedInAt: currentAt, LastActiveAt: currentAt, SignedInFrom: "127.0.0.1", Current: true},
 		{ID: ids[phoneAt], Browser: "Safari", OS: "iOS", SignedInAt: phoneAt, LastActiveAt: phoneUsedAt, SignedInFrom: "127.0.0.1"},
 		{ID: ids[unknownAt], SignedInAt: unknownAt, LastActiveAt: unknownAt},
-	}, got)
+	}, got.Sessions)
+	assert.Equal(t, session.MaxSessions, got.MaxSessions)
 	assert.Equal(t, 3+expiredSessions, rowsOf(t, deployment, "sessions", member), "a list deletes nothing")
 }
 
@@ -253,16 +256,22 @@ type listedSession struct {
 	Current      bool
 }
 
-// listSessions returns the sessions api lists to client.
-func listSessions(t *testing.T, api *servertest.Copy, client *http.Client) []listedSession {
+// listedSessions is the answer of the list.
+type listedSessions struct {
+	Sessions    []listedSession
+	MaxSessions int `json:"maxSessions"`
+}
+
+// listSessions returns what api lists to client.
+func listSessions(t *testing.T, api *servertest.Copy, client *http.Client) listedSessions {
 	t.Helper()
 	status, body := sendJSON(t, client, http.MethodGet, api.URL.JoinPath("/api/v0/sessions").String(), "")
 	require.Equal(t, http.StatusOK, status, "body: %s", body)
 	var listed struct {
-		Data struct{ Sessions []listedSession }
+		Data listedSessions
 	}
 	require.NoError(t, json.Unmarshal(body, &listed))
-	return listed.Data.Sessions
+	return listed.Data
 }
 
 // endRequest returns a request to api to end the session with id, or every
