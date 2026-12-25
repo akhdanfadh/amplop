@@ -358,12 +358,6 @@
       "prBodyNotes": [
         "Held since react-aria 3.54.0, whose End stops a page short of rows a load-more row has just added. The web test \"lists a place newest first and ends where the copied mail ends\" shows whether this release fixes it."
       ]
-    },
-
-    {
-      "matchPackageNames": ["getmeili/meilisearch"],
-      "dependencyDashboardApproval": true,
-      "dependencyDashboardCategory": "Meilisearch: every operator rebuilds the search index"
     }
   ]
 }
