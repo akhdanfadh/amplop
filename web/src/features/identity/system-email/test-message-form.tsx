@@ -112,6 +112,8 @@ export function TestMessageForm({
           <output aria-atomic="true" className="text-sm empty:hidden">
             {result &&
               (failed ? (
+                // Not ErrorLine, a div: an output holds only text and
+                // elements within text (HTML, "The output element").
                 <span className="flex gap-1.5 text-destructive">
                   <CircleAlertIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
                   {testResultMessage(result, result.recipient)}

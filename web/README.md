@@ -380,5 +380,7 @@ const form = useAppForm({
   `request.summary` builds what `RequestError` shows under the button, from a function that words the failure.
 - **Field kinds** are the members of `fieldComponents`.
 - **Several submit buttons**, e.g. "Save and send test" and "Save only", each name an `action`, with `onSubmitMeta` as the default; `Form`'s and `SubmitButton`'s doc comments say how `onSubmit` gets it and which button shows its `working` words.
-- **A new field kind** goes in `src/components/form/fields.tsx` with its first form: render the control through `FieldFrame` for a stacked field, or `RowFrame` for a message editor's row (a React Aria control that holds its own label, as `ChoiceField`'s radio group and `SelectField`'s select do, builds the same parts in its own `Field`); each reads the field from `useFieldContext` and gives the control its id, name, value, lock, `aria-invalid`, and `aria-describedby`, and a function that sets the value; then add it to `fieldComponents`.
+- **A new field kind** goes in `src/components/form/fields.tsx` with its first form: render the control through `FieldFrame` for a stacked field, or `RowFrame` for a message editor's row.
+  A React Aria control that holds its own label, as `ChoiceField`'s radio group and `SelectField`'s select do, draws its label, description, and errors in a `FieldRoot` of its own.
+  Each hands over the control's props (id, name, value, the lock while the form sends, `aria-invalid`, `aria-describedby`) and a function that sets the value; then add it to `fieldComponents`.
   Its browser test joins `src/components/form/app-form.browser.test.tsx`.
