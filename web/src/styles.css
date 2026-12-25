@@ -207,12 +207,8 @@
   --scrim: rgb(0 0 0 / 60%);
 }
 
-/* Tokens derived from others, declared for .dark as well as :root. A
- * custom property's var() resolves where it is declared, so without this
- * an element with the dark class inside a light page would inherit --ring
- * and the rest from the light values. */
-:root,
-.dark {
+/* Tokens derived from others. */
+:root {
   --card-foreground: var(--foreground);
   --popover-foreground: var(--foreground);
   --secondary-foreground: var(--foreground);

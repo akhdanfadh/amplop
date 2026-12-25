@@ -96,11 +96,15 @@ const noColour = "rgba(0, 0, 0, 0)";
  * from. It stays in the page until the test ends.
  */
 function themed(theme: string): HTMLElement {
-  const root = document.createElement("div");
+  // On <html>, as the theme script in src/routes/__root.tsx does.
+  const root = document.documentElement;
+  const was = root.className;
   root.className = theme;
-  document.body.append(root);
-  onTestFinished(() => root.remove());
-  const element = root.appendChild(document.createElement("div"));
+  const element = document.body.appendChild(document.createElement("div"));
+  onTestFinished(() => {
+    element.remove();
+    root.className = was;
+  });
 
   // Each theme's block in `styles.css` sets its color-scheme, so a theme
   // whose class no longer applies is caught here rather than scored with
@@ -237,11 +241,8 @@ describe.each(["light", "dark"])("the %s theme's tokens", (theme) => {
 // The strengths are set once for each theme in styles.css, "How much of a
 // status's colour its tint holds": a dark surface needs more of it to show.
 it.each(tintPairs.map(([, tint]) => tint))("draws %s stronger in the dark theme", (tint) => {
-  // Given
-  const themes = [themed("light"), themed("dark")];
-
-  // When
-  const [light, dark] = themes.map((element) => drawnTint(element, tint).alpha);
+  // Given, When: one theme after the other, since the page has one at a time.
+  const [light, dark] = ["light", "dark"].map((theme) => drawnTint(themed(theme), tint).alpha);
 
   // Then
   expect(dark).toBeGreaterThan(light ?? 1);
