@@ -12,7 +12,6 @@ import { appRouter } from "@/test/app-router";
 import { focusRingCut } from "@/test/focus-ring";
 import { data, fakeServer, held, memberSession, problem, type Server } from "@/test/server";
 
-const noContent = 204;
 const conflict = 409;
 const fault = 500;
 
@@ -229,7 +228,7 @@ describe("Security", () => {
     server.on("GET", "/api/v0/sessions", () => data({ sessions }));
     server.on("DELETE", "/api/v0/sessions/{id}", () => {
       sessions = [firefox];
-      return new Response(null, { status: noContent });
+      return data({ ended: 1 });
     });
     await queryClient.refetchQueries({ queryKey: getListSessionsQueryKey() });
     const signOut = page
