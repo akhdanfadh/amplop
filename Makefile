@@ -159,7 +159,7 @@ web-preview: web-build ## Serve the built files on http://localhost:4173
 
 ##@ Local services
 
-.PHONY: services-start services-stop services-wipe
+.PHONY: services-start services-stop services-wipe services-wipe-search
 
 # The Docker Compose services in compose.yaml.
 
@@ -173,6 +173,19 @@ services-stop: $(ENV_FILE) ## Stop the Docker services, keeping their data
 
 services-wipe: $(ENV_FILE) ## Stop the Docker services, deleting their data
 	$(WITH_ENV) docker compose down -v
+
+# For when meilisearch does not start: an older Meilisearch refuses data a
+# newer one wrote, e.g. after switching to a commit whose compose.yaml
+# names an older version, and a conversion to a newer one can fail. The
+# index is a copy: CONTRIBUTING.md, "Local services", says how it is
+# rebuilt.
+# DESIGN: Not docker compose down -v meilisearch: its reference page does
+# not say what it keeps, and before Compose 5.7.2 it could also delete the
+# volumes of services the named one depends on, of which meilisearch has
+# none today (https://github.com/docker/compose/issues/14448).
+services-wipe-search: $(ENV_FILE) ## Delete only the search index, e.g. when Meilisearch refuses its data
+	$(WITH_ENV) docker compose rm --stop --force meilisearch
+	$(WITH_ENV) docker volume rm "$$(docker compose config --format json | jq -r .volumes.meilisearch.name)"
 
 ##@ Database
 
@@ -259,7 +272,7 @@ lint-shell: ## Shell files' mistakes, with ShellCheck
 # Needs web's packages installed, as lint-web does: it reads them with
 # web's Node and checks the Vitest the installed vite-plus bundles. Needs
 # Docker's CLI too: docker compose config reads the Compose files.
-lint-versions: ## Versions and paths that must agree, e.g. Go in the Dockerfile and go.mod
+lint-versions: ## Versions, paths, and Meilisearch's settings that must agree, e.g. Go in the Dockerfile and go.mod
 	scripts/check-versions.sh
 
 # Needs web's packages installed, for yaml, semver, and npm-package-arg,
@@ -363,13 +376,13 @@ check-web: fresh-web ## Generated code, build, format, and tests
 # repository with tags, scripts/check-fresh.sh with a fake generator,
 # scripts/check-shell.sh with a fake docker, scripts/fuzz-corpus.sh with a
 # fake gh and go, PULL_TEST_BROWSER's lines in this file with a fake
-# uname, docker, and pnpm, and the content folder WITH_ENV gives a stack.
-# They need what lint-versions needs, and Go, git, Node, and jq. One file
-# alone, e.g.
+# uname, docker, and pnpm, services-wipe-search with a fake docker, and the
+# content folder WITH_ENV gives a stack. They need what lint-versions needs,
+# and Go, git, Node, and jq. One file alone, e.g.
 # make check-scripts BATS_FILES=scripts/check-api.bats
 BATS_FILES ?= deploy/upgrade.bats $(wildcard scripts/*.bats)
 
-check-scripts: ## The shell scripts' own tests: the upgrade script, the version, pnpm policy, API, freshness, and shell checks, the fuzz corpus, the browser image's pull, and the content folder
+check-scripts: ## The shell scripts' own tests: the upgrade script, the version, pnpm policy, API, freshness, and shell checks, the fuzz corpus, the browser image's pull, the search index's wipe, and the content folder
 	OASDIFF='$(OASDIFF)' $(BATS) $(BATS_FILES)
 
 # Not in check: it builds the image and starts the whole stack, minutes

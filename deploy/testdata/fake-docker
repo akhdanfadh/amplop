@@ -8,11 +8,8 @@
 # - FAIL, an extended regular expression: a call that matches it fails
 #   before it answers or changes anything, but only while amplop:local is
 #   FAIL_IMAGE when that is set;
-# - VOLUMES, the project's volumes as name=key, one per line;
 # - PREVIOUS, the image amplop:local names before the upgrade, empty for a
-#   first deploy with none; "previous" when unset;
-# - CONFIG, what docker compose config prints; a project named probe when
-#   unset.
+#   first deploy with none; "previous" when unset.
 
 # Drop --project-directory and its value while they are still separate
 # arguments, so a directory with a space in its name goes whole.
@@ -29,13 +26,12 @@ for arg do
 	fi
 	set -- "$@" "$arg"
 done
-for last do :; done
 args="$*"
 image=$(cat "$WORK/image")
 echo "$args" >> "$WORK/all"
 
 case $args in
-"image inspect"* | "volume ls"* | "volume inspect"* | *" config" | *" config --"* | *" logs "*) question=1 ;;
+"image inspect"* | *" config --"* | *" logs "*) question=1 ;;
 *)
 	question=
 	echo "${AMPLOP_IMAGE:+AMPLOP_IMAGE=$AMPLOP_IMAGE }[$image] docker $args" >> "$WORK/calls"
@@ -52,26 +48,6 @@ if [ -n "$question" ]; then
 	case $args in
 	"compose -p probe config --services")
 		printf 'postgres\nmeilisearch\nmigrate\namplop\ncaddy\n'
-		;;
-	"compose -p probe config --volumes")
-		printf 'db\ncontent\nmeilisearch-1.56.1\n'
-		;;
-	"compose -p probe config")
-		if [ -z "${CONFIG+set}" ]; then
-			printf 'name: probe\nservices: {}\n'
-		else
-			printf '%s\n' "$CONFIG"
-		fi
-		;;
-	"volume ls -q --filter label=com.docker.compose.project=probe")
-		printf '%s\n' "${VOLUMES:-}" | sed -n 's/=.*//p'
-		;;
-	"volume inspect --format {{index .Labels \"com.docker.compose.volume\"}} $last")
-		printf '%s\n' "${VOLUMES:-}" | while IFS='=' read -r name key; do
-			if [ "$name" = "$last" ]; then
-				echo "$key"
-			fi
-		done
 		;;
 	"compose -p probe logs --no-color --tail 50 amplop")
 		echo "fake amplop log line"

@@ -358,17 +358,6 @@
       "prBodyNotes": [
         "Held since react-aria 3.54.0, whose End stops a page short of rows a load-more row has just added. The web test \"lists a place newest first and ends where the copied mail ends\" shows whether this release fixes it."
       ]
-    },
-
-    // Meilisearch: each version starts on a new, empty volume named after
-    // it, so every operator rebuilds the search index.
-    {
-      "matchPackageNames": ["getmeili/meilisearch"],
-      "dependencyDashboardApproval": true,
-      "dependencyDashboardCategory": "Meilisearch: every operator rebuilds the search index",
-      "prBodyNotes": [
-        "Each Meilisearch version starts on a new, empty volume: rename the volume in both Compose files, as make lint says."
-      ]
     }
   ]
 }

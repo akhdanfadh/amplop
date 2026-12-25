@@ -1,6 +1,8 @@
 package deployimage
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -24,4 +26,47 @@ func TestRefUnknown(t *testing.T) {
 	_, err := Ref("amplop-unknown")
 
 	require.ErrorContains(t, err, `"amplop-unknown"`)
+}
+
+// Meilisearch's environment is read as the file has it, so a value that
+// names a setting is not filled in.
+func TestEnvironment(t *testing.T) {
+	// When
+	environment, err := Environment("meilisearch")
+
+	// Then
+	require.NoError(t, err)
+	assert.Contains(t, environment["MEILI_MASTER_KEY"], "${AMPLOP_MEILISEARCH_KEY:")
+}
+
+// A service with no environment is an error, not an empty one, which would
+// start a container without the deployment's settings.
+func TestEnvironmentUnknown(t *testing.T) {
+	// When
+	_, err := Environment("amplop-unknown")
+
+	// Then
+	require.ErrorContains(t, err, `"amplop-unknown"`)
+}
+
+// A Compose file that cannot be read or parsed is an error that names the
+// file, not a file without the service.
+func TestReadBroken(t *testing.T) {
+	// Given
+	folder := t.TempDir()
+	notYAML := filepath.Join(folder, "not-yaml.yaml")
+	require.NoError(t, os.WriteFile(notYAML, []byte("services: ["), 0o600))
+
+	for name, path := range map[string]string{
+		"a missing file is refused":         filepath.Join(folder, "missing.yaml"),
+		"a file that is no YAML is refused": notYAML,
+	} {
+		t.Run(name, func(t *testing.T) {
+			// When
+			_, err := read(path, "meilisearch")
+
+			// Then
+			require.ErrorContains(t, err, path)
+		})
+	}
 }

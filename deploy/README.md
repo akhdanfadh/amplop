@@ -290,8 +290,7 @@ and search keeps working while it runs, though it may miss mail until
 it ends. A rebuild runs:
 
 - after every upgrade, from `upgrade.sh`, so the index holds what the new
-  release writes, including after an upgrade that brings a new, empty
-  Meilisearch, or a return to an earlier commit;
+  release writes, including after a return to an earlier commit;
 - every night at 03:00 UTC, from amplop's background work, which tries
   to repair what it could not keep in step, e.g. while Meilisearch was
   down for longer than amplop keeps trying; a night amplop was not
@@ -352,11 +351,11 @@ error if anything fails:
   would not undo it. Fix the cause, then run the rebuild again.
 
 It takes the same arguments as `docker compose`, e.g. `./upgrade.sh
---env-file .env.trial`, but refuses Compose's `--dry-run`: deleting old
-search volumes and switching the image happen outside Compose, so a dry
-run would still do them. It removes every container of the project that
-the Compose files it reads do not define, e.g. the `worker` of an earlier
-`compose.yaml`, so pass it every `-f` file you pass `docker compose`.
+--env-file .env.trial`, but refuses Compose's `--dry-run`: switching the
+image happens outside Compose, so a dry run would still do it. It
+removes every container of the project that the Compose files it reads do
+not define, e.g. the `worker` of an earlier `compose.yaml`, so pass it
+every `-f` file you pass `docker compose`.
 
 `upgrade.bats`, which `make check-scripts` runs as part of `make check`,
 runs the script against a fake `docker` (`testdata/fake-docker`) that
@@ -377,17 +376,29 @@ Avoid two commands that look like shortcuts:
 - `docker compose restart` restarts every service at once, so migrate can
   start before PostgreSQL and fail. Use `docker compose up -d` to restart.
 
-A Meilisearch version cannot open the data another version wrote, so
-each version keeps its index in its own volume, named after it, e.g.
-`amplop-deploy_meilisearch-1.56.1`. When an upgrade brings a new
-Meilisearch, it starts on a new, empty volume, where `upgrade.sh`
-[rebuilds the index](#the-search-index). Once the new Meilisearch is
-healthy, `upgrade.sh` deletes the volumes of other versions: each holds
-a copy of members' mail from an earlier state of the database, which,
-after a restore gave its user IDs to new members, would let one member's
-search count another's old mail until the rebuild ended. Going back to an
-earlier commit therefore starts its Meilisearch on an empty volume too,
-which `upgrade.sh` rebuilds as it does after an upgrade.
+When an upgrade brings a newer Meilisearch, it converts the search index
+once it starts. An older Meilisearch cannot open what a newer one wrote, so
+after going back to a commit with an older one, `meilisearch` keeps
+restarting and `upgrade.sh` stops there. A conversion can also fail:
+Meilisearch then keeps restarting too, or it runs, but the rebuild at the
+script's end does not finish, or search fails or misses mail. In each case
+stop the script if it still runs, delete the search volume, which holds
+only [copies](#the-search-index), and run the script again, which fills a
+new one:
+
+```sh
+docker compose rm --stop --force meilisearch
+docker volume rm amplop-deploy_meilisearch
+./upgrade.sh
+```
+
+Its rebuild may first wait some minutes for an earlier one that is
+between two tries.
+
+An install from before the search volume had this name still has one
+named after a Meilisearch version, e.g.
+`amplop-deploy_meilisearch-1.56.1`. This release does not use it, but it
+holds a copy of members' mail: delete it with `docker volume rm`.
 
 After a migration, the previous release can run on the new schema:
 during an upgrade, and after the rollback above. Every migration must
@@ -490,10 +501,8 @@ does not name are deleted by the daily cleanup.
 the database and the message content. Plain `docker compose down` keeps
 them. Neither deletes [a content folder of your own](#message-content),
 nor the `content` volume whose files you moved there: both hold members'
-mail until you delete them. Nor does either delete the Meilisearch volume
-of an earlier version that `compose.yaml` no longer names, e.g. one an
-interrupted upgrade left; the next `upgrade.sh` deletes it, or `docker
-volume rm` does.
+mail until you delete them. Nor does either delete [a search volume named
+after a version](#upgrades).
 
 ## Message content
 

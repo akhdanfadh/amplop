@@ -73,16 +73,16 @@ services:
       MEILI_ENV: development
       # Meilisearch sends anonymous usage data unless this is set.
       MEILI_NO_ANALYTICS: "true"
+      # Converts the volume's data when the image is newer, as in
+      # deploy/compose.yaml.
+      MEILI_UPGRADE_DB: "true"
 
     # Only this machine can connect: amplop start runs on the host.
     ports:
       - 127.0.0.1:${AMPLOP_MEILISEARCH_PORT:-7700}:7700
 
-    # NOTE: Named after the image's version, as in deploy/compose.yaml: a
-    # Meilisearch version refuses to open data another version wrote, so a
-    # new version starts on a new, empty volume.
     volumes:
-      - meilisearch-1.56.1:/meili_data
+      - meilisearch:/meili_data
 
     # The image has curl. /health answers without the key.
     healthcheck:
@@ -93,4 +93,4 @@ services:
 
 volumes:
   postgres:
-  meilisearch-1.56.1:
+  meilisearch:

@@ -7,11 +7,11 @@
 #
 # NOTE: The images below are pinned by version and digest, like the
 # Dockerfile's base images; the Dockerfile says how they are updated. The
-# Go tests find their images here by service name (postgres, meilisearch):
-# renaming one of those services needs
-# backend/internal/testkit/deployimage's callers changed too. Go's test
-# cache does not see this file, so after changing an image, run the Go
-# tests uncached, as backend/README.md's "Checks" says.
+# Go tests find their images, and meilisearch's environment, here by
+# service name (postgres, meilisearch): renaming one of those services
+# needs backend/internal/testkit/deployimage's callers changed too. Go's
+# test cache does not see this file, so after changing one of these, run
+# the Go tests uncached, as backend/README.md's "Checks" says.
 
 # Not "amplop": the development stack in a checkout named amplop has that
 # name, and sharing it would share its database volume.
@@ -65,14 +65,20 @@ services:
       MEILI_ENV: production
       # Meilisearch sends anonymous usage data unless this is set.
       MEILI_NO_ANALYTICS: "true"
+      # A Meilisearch version refuses data an older one wrote unless this
+      # is set, and then converts it in the background once it starts. An
+      # older version refuses a newer one's data either way: README.md's
+      # "Upgrades" says how to go back.
+      # https://www.meilisearch.com/docs/resources/self_hosting/configuration/reference#dumpless-upgrade
+      # NOTE: Meilisearch warns that a conversion can fail partway and
+      # corrupt the data. amplop accepts that for a copy it can rebuild.
+      # NOTE: Left on, it does nothing while the version stays, which
+      # Meilisearch's docs do not state; v1.56.1 and v1.58.0 do nothing,
+      # and the Go test TestUpgrade starts one version twice.
+      MEILI_UPGRADE_DB: "true"
 
-    # NOTE: The volume is named after the image's version. A Meilisearch
-    # version refuses to open data another version wrote, so an upgrade
-    # starts on a new, empty volume and the index is rebuilt; upgrade.sh
-    # deletes the other versions' volumes. make lint checks the name here
-    # and below against the image.
     volumes:
-      - meilisearch-1.56.1:/meili_data
+      - meilisearch:/meili_data
 
     # The image has curl. /health answers without the key.
     healthcheck:
@@ -240,6 +246,6 @@ networks:
 volumes:
   postgres:
   content:
-  meilisearch-1.56.1:
+  meilisearch:
   caddy-data:
   caddy-config:

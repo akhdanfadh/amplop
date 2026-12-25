@@ -1,10 +1,10 @@
 #!/bin/sh
 # Fails if versions that must move together differ, or two paths that must
-# be one, and prints each problem and how to fix it; never edits files.
-# Renovate moves Go, pnpm, and Playwright in one pull request each, but
-# Vite+ and Meilisearch only in part (.github/renovate.jsonc), and a change
-# by hand can miss a place, so the checks hold each upgrade to all its
-# places:
+# be one, or Meilisearch's settings that must be the same in both Compose
+# files, and prints each problem and how to fix it; never edits files.
+# Renovate moves Go, pnpm, Playwright, and Meilisearch in one pull request
+# each, but Vite+ only in part (.github/renovate.jsonc), and a change by
+# hand can miss a place, so the checks hold each upgrade to all its places:
 # - Go in Dockerfile's golang image and backend/go.mod
 # - pnpm in the devEngines of web's, google-emulator's, and
 #   site/landing's package.json
@@ -12,9 +12,10 @@
 #   catalog
 # - Playwright's packages in web/pnpm-workspace.yaml's catalog and its
 #   image in scripts/compose.playwright.yaml
-# - Meilisearch's image and volume name in both Compose files
+# - Meilisearch's image in both Compose files
 # The one path is the content folder's, in config.go and
-# deploy/compose.yaml.
+# deploy/compose.yaml. Meilisearch's settings are its upgrade option and
+# the volume that holds its data.
 # Runs from any folder. Example:
 #   scripts/check-versions.sh
 set -eu
@@ -187,46 +188,53 @@ if [ "${playwright_tag%%-*}" != "$playwright" ] || [ "$playwright_test" != "$pla
 		"  docker buildx imagetools inspect mcr.microsoft.com/playwright:v$playwright-noble"
 fi
 
-# Meilisearch: a version refuses to open data another version wrote, so
-# each Compose file names the data volume after the image's version, and a
-# new version starts on a new, empty volume (deploy/upgrade.sh deletes the
-# old ones). Both files run the same image, which the Go tests read from
-# deploy/compose.yaml.
-# meili prints the meilisearch service's image, its data volume's name, and
-# that name again if the top-level volumes key has it, else "missing",
-# space-separated, as Compose itself reads the file. Without interpolation
-# Compose needs none of the file's settings.
+# Meilisearch: development runs the image deploy/compose.yaml does, with
+# the same upgrade option. The Go tests read both there, so nothing else
+# checks compose.yaml's. In both files its data is in the volume
+# meilisearch. At another path each new container would start with an empty
+# index, and another volume would start empty once, with nothing said. make
+# services-wipe-search and deploy/README.md also delete the volume by this
+# name.
+# meili FILE prints, with a | between them, the meilisearch service's image
+# in Compose file FILE, its MEILI_UPGRADE_DB, and the volume at /meili_data,
+# where Meilisearch keeps its data, each "missing" if the file has none, as
+# Compose itself reads the file. Without interpolation Compose needs none of
+# the file's settings.
 meili() {
 	config=$(docker compose -f "$1" config --no-interpolate --format json)
-	printf '%s\n' "$config" | "$node" -e '
-			let text = "";
-			process.stdin.on("data", (chunk) => (text += chunk));
-			process.stdin.on("end", () => {
-				const service = JSON.parse(text).services.meilisearch;
-				const data = service.volumes.find((v) => v.target === "/meili_data");
-				const declared = data.source in (JSON.parse(text).volumes ?? {});
-				console.log(service.image, data.source, declared ? data.source : "missing");
-			});'
+	printf '%s' "$config" | "$node" -e '
+		let text = "";
+		process.stdin.on("data", (chunk) => (text += chunk));
+		process.stdin.on("end", () => {
+			const service = JSON.parse(text).services.meilisearch;
+			const data = service.volumes?.find((volume) => volume.target === "/meili_data");
+			const fields = [service.image, service.environment.MEILI_UPGRADE_DB, data?.source];
+			console.log(fields.map((field) => field ?? "missing").join("|"));
+		});'
 }
+# Assigned before they are split, so that a failure stops the script.
 meili_dev=$(meili compose.yaml)
 meili_deploy=$(meili deploy/compose.yaml)
-if [ "${meili_dev%% *}" != "${meili_deploy%% *}" ]; then
-	fail "Meilisearch differs: compose.yaml runs ${meili_dev%% *}, deploy/compose.yaml ${meili_deploy%% *}." \
+IFS='|' read -r dev_image dev_option dev_volume <<EOF
+$meili_dev
+EOF
+IFS='|' read -r deploy_image deploy_option deploy_volume <<EOF
+$meili_deploy
+EOF
+if [ "$dev_image" != "$deploy_image" ]; then
+	fail "Meilisearch differs: compose.yaml runs $dev_image, deploy/compose.yaml $deploy_image." \
 		"Set both to one tag and digest."
 fi
-for place in "compose.yaml $meili_dev" "deploy/compose.yaml $meili_deploy"; do
-	# shellcheck disable=SC2086 # split the fields meili printed
-	set -- $place
-	file=$1 image=$2 volume=$3 declared=$4
-	# getmeili/meilisearch:v1.56.1@sha256:<digest> has version 1.56.1.
-	tag=${image%@*}
-	version=${tag##*:}
-	version=${version#v}
-	if [ "$volume" != "meilisearch-$version" ] || [ "$declared" != "$volume" ]; then
-		fail "Meilisearch's volume in $file is $volume (top-level volumes key: $declared), but its image is $version." \
-			"Rename the volume to meilisearch-$version in both places in $file: the" \
-			"meilisearch service's volumes line and the top-level volumes key. The new" \
-			"name starts a new, empty index, which amplop rebuilds."
+if [ "$dev_option" != "$deploy_option" ]; then
+	fail "Meilisearch's upgrade option differs: MEILI_UPGRADE_DB is $dev_option in compose.yaml, $deploy_option in deploy/compose.yaml." \
+		"Give both files the same line, MEILI_UPGRADE_DB: \"true\": without it, a newer Meilisearch refuses the data an older one wrote."
+fi
+for place in "compose.yaml $dev_volume" "deploy/compose.yaml $deploy_volume"; do
+	if [ "${place#* }" != meilisearch ]; then
+		fail "Meilisearch's volume at /meili_data is ${place#* } in ${place%% *}, not meilisearch." \
+			"Give the meilisearch service there the volume line - meilisearch:/meili_data. At another path" \
+			"the index is lost with the container. Another volume starts empty, and make services-wipe-search" \
+			"and deploy/README.md delete the volume by this name."
 	fi
 done
 
