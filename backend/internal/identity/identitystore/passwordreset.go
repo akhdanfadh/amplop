@@ -60,21 +60,22 @@ func (db *DB) CompletePasswordReset(ctx context.Context, hash [sha256.Size]byte,
 		user = state.User
 		userID := user.ID.Int64()
 
-		// Replace the password, and delete the sessions, the unfinished sign-ins, a
-		// two-factor setup still in progress, and backup codes that wait to be
-		// saved. A confirmed factor stays: a reset must not get around it (OWASP
-		// ASVS 5.0, 6.4.3).
+		// Replace the password, and delete a two-factor setup still in progress,
+		// backup codes that wait to be saved, the links, the unfinished sign-ins,
+		// and the sessions. A confirmed factor stays: a reset must not get around
+		// it (OWASP ASVS 5.0, 6.4.3).
 		if err := queries.UpdateUserPassword(ctx, sqlc.UpdateUserPasswordParams{UserID: userID, PasswordHash: change.PasswordHash.Reveal()}); err != nil {
 			return fmt.Errorf("replace reset password: %w", err)
-		}
-		if err := endSignIns(ctx, tx, user.ID, user.Email); err != nil {
-			return err
 		}
 		if err := endUnfinishedTOTP(ctx, queries, user.ID, change.ChangedAt); err != nil {
 			return err
 		}
 		if _, err := queries.DeleteUserPasswordResetLinks(ctx, userID); err != nil {
 			return fmt.Errorf("delete password reset links: %w", err)
+		}
+		// Last of the member's rows, as endSignIns asks.
+		if err := endSignIns(ctx, tx, user.ID, user.Email); err != nil {
+			return err
 		}
 
 		// No session is needed to complete: whoever holds the link acts, so the

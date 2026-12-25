@@ -110,14 +110,15 @@ func saveMemberChange(ctx context.Context, tx pgx.Tx, actorID, memberID memberid
 	// so do the counts of failed sign-ins and codes: deactivating replaces
 	// no password, so it gives a guesser no new tries. The counts of the
 	// links stay too: the inbox still got them.
-	if err := endSessions(ctx, queries, memberID); err != nil {
-		return fmt.Errorf("end member sign-ins: %w", err)
-	}
 	if err := queries.DeleteUserEmailVerificationLinks(ctx, memberID.Int64()); err != nil {
 		return fmt.Errorf("remove member verification links: %w", err)
 	}
 	if _, err := queries.DeleteUserPasswordResetLinks(ctx, memberID.Int64()); err != nil {
 		return fmt.Errorf("remove member reset links: %w", err)
+	}
+	// Last of the member's rows, as endSessions asks.
+	if err := endSessions(ctx, queries, memberID); err != nil {
+		return fmt.Errorf("end member sign-ins: %w", err)
 	}
 	return nil
 }

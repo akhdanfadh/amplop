@@ -37,16 +37,18 @@ type Storage interface {
 
 	// CompletePasswordReset locks the user of the link with hash, reads the
 	// [CompleteState] for that link, and calls complete. If complete
-	// succeeds, it saves the change's password hash, deletes all the user's
-	// sessions, sign-in challenges, and reset links, a TOTP enrollment still
-	// within its time at the change's time, and backup codes that wait to be
-	// saved, deletes the sign-in attempts counted for the user's email,
+	// succeeds, it saves the change's password hash, deletes a TOTP
+	// enrollment still within its time at the change's time, backup codes that
+	// wait to be saved, the user's reset links, the sign-in attempts counted
+	// for their email, their sign-in challenges, and then all their sessions,
 	// records a password-reset event at the change's time with the user as
 	// target and no actor, and saves the job that tells the user their
-	// password changed then, all in one transaction, and returns the user. A
-	// confirmed factor and its active backup codes stay, and so does an
-	// expired enrollment. It returns [ErrLinkInvalid] when no link has hash.
-	// An error from complete rolls back and is returned unchanged.
+	// password changed then, all in one transaction, and returns the user.
+	// The sessions go last, because they take their connect states along,
+	// which come later in the lock order. A confirmed factor and its active
+	// backup codes stay, and so does an expired enrollment. It returns
+	// [ErrLinkInvalid] when no link has hash. An error from complete rolls
+	// back and is returned unchanged.
 	CompletePasswordReset(ctx context.Context, hash [sha256.Size]byte, complete func(CompleteState) (CompleteChange, error)) (account.User, error)
 
 	// ReadPasswordChangedNotice returns the [NoticeState] of the user with

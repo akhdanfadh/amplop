@@ -76,6 +76,12 @@ func countSignIns(t *testing.T, conn *pgx.Conn) int {
 // would.
 const lockAttempt = "SELECT 1 FROM attempts WHERE id = $1 FOR UPDATE"
 
+// lockAccountSignIns locks the failed sign-ins of the account with ID $1.
+const lockAccountSignIns = "SELECT 1 FROM attempts WHERE limit_name = 'sign-in' AND subject = (SELECT email FROM users WHERE id = $1) FOR UPDATE"
+
+// lockAccountCodes locks the wrong codes of the account with ID $1.
+const lockAccountCodes = "SELECT 1 FROM attempts WHERE limit_name = 'totp' AND subject = $1::bigint::text FOR UPDATE"
+
 // saveCodeAttempt saves a wrong code of user at at and returns its ID.
 func saveCodeAttempt(t *testing.T, conn *pgx.Conn, user int64, at time.Time) int64 {
 	t.Helper()

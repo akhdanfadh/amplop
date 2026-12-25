@@ -212,27 +212,36 @@ func (db *DB) ReadSessionIdentity(ctx context.Context, hash [sha256.Size]byte) (
 }
 
 // endSessions ends every way the member with userID is signed in or
-// signing in, through queries, the caller's transaction: their sessions
-// and their unfinished sign-ins. It keeps the failed sign-in attempts
-// counted against their email; [endSignIns] clears those too.
+// signing in, through queries, the caller's transaction: their unfinished
+// sign-ins and their sessions. It keeps the failed sign-in attempts counted
+// against their email; [endSignIns] clears those too.
+//
+// The caller deletes the member's other rows first: the sessions take their
+// connect states along, which come after a member's own rows in the lock
+// order (internal/infra/postgres).
 func endSessions(ctx context.Context, queries *sqlc.Queries, userID memberid.ID) error {
-	if err := queries.DeleteUserSessions(ctx, userID.Int64()); err != nil {
-		return fmt.Errorf("end sessions: %w", err)
-	}
 	if _, err := queries.DeleteUserSignInChallenges(ctx, userID.Int64()); err != nil {
 		return fmt.Errorf("end sign-in challenges: %w", err)
+	}
+	// Last, for the connect states that go with them.
+	if err := queries.DeleteUserSessions(ctx, userID.Int64()); err != nil {
+		return fmt.Errorf("end sessions: %w", err)
 	}
 	return nil
 }
 
-// endSignIns ends the member's sessions and unfinished sign-ins, as
-// [endSessions] does, and forgets the failed sign-in attempts counted
-// against email, their address as emailaddress.Parse returns it.
+// endSignIns forgets the failed sign-in attempts counted against email, the
+// member's address as emailaddress.Parse returns it, and ends their
+// unfinished sign-ins and sessions, as [endSessions] does. The caller deletes
+// the member's other rows first, as endSessions says.
 func endSignIns(ctx context.Context, tx pgx.Tx, userID memberid.ID, email string) error {
-	if err := endSessions(ctx, sqlc.New(tx), userID); err != nil {
+	// 1. The password those attempts guessed at is replaced, so they no
+	// longer count. Saved emails and throttle keys share emailaddress.Parse's
+	// form. They go before the sessions, as every other row of the member.
+	if err := attemptstore.DeleteBySubject(ctx, tx, attemptstore.SignIn, email); err != nil {
 		return err
 	}
-	// The password those attempts guessed at is replaced, so they no longer
-	// count. Saved emails and throttle keys share emailaddress.Parse's form.
-	return attemptstore.DeleteBySubject(ctx, tx, attemptstore.SignIn, email)
+
+	// 2. End the sessions.
+	return endSessions(ctx, sqlc.New(tx), userID)
 }

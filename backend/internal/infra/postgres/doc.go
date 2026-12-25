@@ -33,8 +33,9 @@
 //     writes users.
 //  5. The member's sessions rows and the rows a member owns (challenges,
 //     two-factor rows, links), in any order, under the member's row. A
-//     session alone may be locked first, by a request that locks nothing
-//     else. The registration links sit here too, after the lock on
+//     delete of sessions goes after the others: it takes connect states,
+//     rank 8. A session alone may be locked first, by a request that locks
+//     nothing else. The registration links sit here too, after the lock on
 //     registration's attempts. The attempts sit here too: a limit's are
 //     deleted under the lock its count takes, a member's failed sign-ins
 //     also by email under the member's row, and a single one by its ID with
@@ -52,8 +53,8 @@
 //
 // DESIGN: A cleanup's batch over amplop's own tables stands outside this
 // order: it takes rows of ranks 5 and 8 with no earlier lock and skips the
-// ones another transaction holds, so it waits for none of them. Deleting a
-// session takes its connect states with it, rank 8, and waits for those.
+// ones another transaction holds, so it waits for none of them, except the
+// connect states that go with a session it deletes.
 //
 // DESIGN: One pair can still deadlock: a statement that deletes several
 // sessions, and a disconnect. Each takes connect states with it, in an
