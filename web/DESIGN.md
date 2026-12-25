@@ -259,6 +259,9 @@ A limit of one feature is in that feature's README.
   WCAG 4.1.3 (Status Messages) is not met for them.
   Nobody checks the app with a screen reader.
   Reopened by a member who uses a screen reader, or by a public claim of WCAG support.
+- After Enter in a field, a screen reader does not say that the form is sending: focus stays in the field, and only the button's words change.
+  The new message window on a phone is the exception: focus moves to Send.
+  Reopened when a member reports it.
 - In Windows' contrast themes, marks made of a fill or a shadow vanish, e.g. the unread bar, the open item's bar and a popover's edge; text and borders stay.
   Nobody has checked the app in one.
   Reopened by a member who uses one.

@@ -123,7 +123,8 @@ export function EditNote(): ReactElement {
  * editor's rows, then failure, why a send failed, which stays in sight
  * while the rows scroll, then a bar with Send, its tooltip naming the
  * shortcut, and after, e.g. Discard. Ctrl+Enter, or Cmd+Enter on a Mac,
- * sends from any of its fields. look "card"
+ * sends from any of its fields but From
+ * (https://github.com/akhdanfadh/amplop/issues/52 adds it). look "card"
  * draws its edge; "window" fills the compose window, which is the edge,
  * its message taking the height left; "full-screen" also leaves Send to
  * the window's top bar (send null), where it stays in sight above a
