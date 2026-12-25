@@ -381,23 +381,15 @@ describe("picking", () => {
       .element(page.getByText("Archived: Subject 3. Find it in All mail."))
       .toBeInTheDocument();
 
-    await userEvent.click(page.getByRole("button", { name: "Show details" }));
+    await userEvent.click(page.getByRole("button", { name: "Details" }));
     await expect.element(page.getByText("Account needs reconnecting")).toBeVisible();
     // One account: the lines name only their subjects.
-    await expect
-      .element(
-        page
-          .getByRole("list", { name: "Account needs reconnecting" })
-          .getByText("Subject 5", { exact: true }),
-      )
-      .toBeVisible();
-    await expect
-      .element(
-        page
-          .getByRole("list", { name: "No longer in Gmail" })
-          .getByText("Subject 4", { exact: true }),
-      )
-      .toBeVisible();
+    expect(
+      page.getByRole("list", { name: "Account needs reconnecting" }).element().textContent,
+    ).toBe("Subject 5");
+    expect(page.getByRole("list", { name: "No longer in Gmail" }).element().textContent).toBe(
+      "Subject 4",
+    );
   });
 
   it("names each conversation's account in the details when they span several", async () => {
@@ -411,11 +403,11 @@ describe("picking", () => {
     await pickBox("Subject 4");
 
     await userEvent.click(bar().getByRole("button", { name: "Archive" }));
-    await userEvent.click(page.getByRole("button", { name: "Show details" }));
+    await userEvent.click(page.getByRole("button", { name: "Details" }));
 
     const lines = page.getByRole("list", { name: "Gmail didn't answer" });
-    await expect.element(lines.getByText("Subject 5 ·\u00a0ana@example.com")).toBeVisible();
-    await expect.element(lines.getByText("Subject 4 ·\u00a0bo@example.com")).toBeVisible();
+    await expect.element(lines.getByText("Subject 5· ana@example.com")).toBeVisible();
+    await expect.element(lines.getByText("Subject 4· bo@example.com")).toBeVisible();
   });
 
   it("closes a failure's toast once a newer action changes each conversation it named", async () => {

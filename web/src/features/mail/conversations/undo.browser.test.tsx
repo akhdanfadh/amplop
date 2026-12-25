@@ -184,7 +184,7 @@ describe("UndoBar", () => {
 
     undo();
     await expect.element(page.getByRole("button", { name: "Undo" })).toBeVisible();
-    countdown().dispatchEvent(new AnimationEvent("animationend", { bubbles: true }));
+    for (const line of countdown().getAnimations()) line.finish();
     await expect.element(page.getByRole("button", { name: "Undo" })).not.toBeInTheDocument();
   });
 

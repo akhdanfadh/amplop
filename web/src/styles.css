@@ -209,8 +209,8 @@
 
 /* Tokens derived from others, declared for .dark as well as :root. A
  * custom property's var() resolves where it is declared, so without this
- * an element with the dark class inside a light page, e.g. a toast, would
- * inherit --ring and the rest from the light values. */
+ * an element with the dark class inside a light page would inherit --ring
+ * and the rest from the light values. */
 :root,
 .dark {
   --card-foreground: var(--foreground);
@@ -237,9 +237,11 @@
 /* While the theme switches (applyTheme in src/lib/theme.ts), nothing fades
  * from the old colours to the new. Durations of zero, not "none": React
  * Aria removes a closing tooltip or menu when its exit animation finishes,
- * and a cancelled one never finishes, which would leave it on screen. A
- * countdown, e.g. the Undo bar's line, is a clock, not a fade: ended at
- * once, it would close its bar. Unlayered, so it wins over utilities. */
+ * and a cancelled one never finishes, which would leave it on screen. The
+ * Undo bar's line (data-countdown) is a clock, not a fade: ended at once,
+ * it would close its bar. A toast's is one too, but keeps its duration in
+ * its style attribute, which wins over this. Unlayered, so it wins over
+ * utilities. */
 [data-theme-switching] *:not([data-countdown]),
 [data-theme-switching] *::before,
 [data-theme-switching] *::after {
@@ -274,8 +276,8 @@
   outline-offset: 2px;
 }
 
-/* The same ring drawn inside the element, for one whose edge meets a
- * surface of the ring's own colour (a toast). */
+/* The same ring drawn inside the element, for one whose own box would cut
+ * it, or whose neighbour is too near, e.g. a toast. */
 @utility focus-ring-inset {
   outline: 2px solid var(--ring);
   outline-offset: -2px;
@@ -417,8 +419,8 @@
   }
 }
 
-/* The Undo bar's 10 s countdown, its only clock (UndoBar). */
-@keyframes undo-drain {
+/* A countdown's line, its only clock (TimeLeft in toast.tsx, UndoBar). */
+@keyframes drain {
   from {
     transform: scaleX(1);
   }

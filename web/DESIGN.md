@@ -92,13 +92,13 @@ A date or time a member reads goes through `src/lib/datetime.ts`, or, in mail, `
 - **Radius:** controls `rounded-lg`, menu items `rounded-md`, menus, cards and the message sheet `rounded-xl`, dialogs `rounded-2xl`, each a step of `--radius` in `src/styles.css`.
   Pills only for status badges, a list row's marks, and recipient chips.
 - **Elevation:** no shadow on page, panes, list, or sheet.
-  A menu or popover takes `shadow-popover` and a hairline, since it shares the card's surface and may open over a card.
+  A menu, a popover, or a toast takes `shadow-popover` and a hairline, since it shares the card's surface and may lie over a card.
   A dialog takes `shadow-dialog` over the page dimmed by `scrim`; the drawer dims it the same way.
 - **Motion:** one easing, `ease-standard`; hover and press take `--default-transition-duration` (`src/styles.css`), menus, tooltips, and a toast's fade in 200 ms, dialogs and sheets 250 ms.
   Animate colour, background, border, opacity, and transform only (`transition-colors`, never `transition-all`).
   Reduced motion turns movement into fades.
   Nothing loops except a spinner while work is actually running.
-- **Focus:** every control shows a ring, `focus-ring`, or `focus-ring-inset` where its own box would cut it, both in `src/styles.css`; what only code focuses follows the base rule there.
+- **Focus:** every control shows a ring, `focus-ring`, or `focus-ring-inset` where that one would be cut or cross a neighbour, both in `src/styles.css`; what only code focuses follows the base rule there.
   One exception: the message editor's text fields, which have no box, show only the caret, and the editor card's border turns `input` while focus is inside it; its chips, buttons, and From keep the ring for the keyboard.
   Every page focuses its heading when it opens, the first load included, so the keyboard starts in the page, not in the sidebar, whose landmark is named.
   A step that continues what the member is typing focuses its one field instead, its instruction as the field's description: the sign-in code, so a code typed at once lands.
@@ -223,6 +223,7 @@ Up to date shows only on the page whose job is that status (Connected accounts);
   "amplop" is lowercase, even at the start of a sentence.
 - Sentence case.
   Buttons are a verb and what it acts on, and the verb carries into the result ("Archive", "Conversation archived").
+  A button that opens and closes details is "Details": "Show details" is false once they are open.
   Gmail's own names win where members know them: "Not spam".
 - Errors say what happened and what to do; no "Sorry", "Oops", or exclamation marks.
 - Full sentences end with a period; labels, buttons, headings, and badges do not.
@@ -265,6 +266,27 @@ A limit of one feature is in that feature's README.
 - In Windows' contrast themes, marks made of a fill or a shadow vanish, e.g. the unread bar, the open item's bar and a popover's edge; text and borders stay.
   Nobody has checked the app in one.
   Reopened by a member who uses one.
+- A toast covers the lower right of the reading pane, or of a docked compose window's text, until it closes.
+  With details open, tall toasts can also cover most of that window's Minimise and Close, and the right half of its fields; Send and Discard stay clear.
+  Reopened by a member who could not read or reach what a toast covered.
+- On a phone, a toast covers most of the compose window's Discard until it closes.
+  Reopened when a member reports it.
+- On a phone, a toast covers most of the member menu's button in the open sidebar until it closes.
+  Reopened when a member reports it.
+- On a phone, a toast can sit behind the on-screen keyboard while a member types.
+  On a simulated Android phone it stands above the keyboard in a reply, and behind it in the compose window until the page is scrolled ([#221](https://github.com/akhdanfadh/amplop/issues/221)).
+- In a narrow window, a toast covers what ends a conversation, Reply or a reply's Discard, and most of a reply's message box, until it closes.
+  At a list's end, toasts cover the last rows and what stands under them, e.g. Try again, until they close.
+  For the keyboard the toasts step aside (`stepAside`), but not for a control taller than they are or than half the window, e.g. the message box.
+  Reopened by a member who could not read what they typed, or reach what a toast covered.
+- Toasts that step aside for the keyboard cover what is at the window's top, e.g. the list's toolbar, until focus moves on, and in a low window many of them do not all fit there: one is cut, and they scroll.
+  They can also stay there after a click into a message that is under them and less tall than they are, or once the control they stepped aside for has gone.
+  Reopened by a member who missed something there.
+- On a touch screen, a toast drops as one below it closes by itself, also under a finger about to press it.
+  Reopened by a member who pressed the wrong thing that way.
+- A toast that fails as it draws closes by itself, and nothing tells the member that a message is missing.
+  One whose code fails as the toast goes, e.g. in an effect's cleanup, still takes the page down.
+  Reopened by a member who missed one that way.
 - Buttons repeated per row, e.g. "Disconnect", share one name for a screen reader, and an address is read in parts, e.g. "ana @example.com".
   Reopened by a member who uses a screen reader.
 - On a signed-out page (`SignedOutPage`) and in sign-in's notice a long address may take one more line than its length needs, because it breaks before the "@", a dot, or a hyphen.

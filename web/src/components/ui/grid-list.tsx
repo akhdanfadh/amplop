@@ -52,11 +52,7 @@ function GridList<T extends object>({
         // app's own either: Check for new mail is one tap in the top bar,
         // and the gesture needs touch handling over the Virtualizer's box
         // that only a real phone can check.
-        // scroll-pb: a focused row stops above a toast (toast.tsx).
-        className={cn(
-          "h-full scroll-pb-(--toast-space) overflow-auto overscroll-y-contain outline-none",
-          className,
-        )}
+        className={cn("h-full overflow-auto overscroll-y-contain outline-none", className)}
         {...props}
       />
     </Virtualizer>
