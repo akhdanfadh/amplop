@@ -10,9 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"amplop/internal/identity/passwordreset"
 	"amplop/internal/infra/postgres/postgrestest"
-	"amplop/internal/util/memberid"
 )
 
 // passwordResetNow is the time password reset's store tests count from.
@@ -122,82 +120,63 @@ func TestPasswordResetAttemptCleanup(t *testing.T) {
 	// Then the two old free attempts go, the held and newer ones stay, and
 	// the held one goes once released.
 	assert.Equal(t, []int{1, 1, 0}, batches)
-	assert.Equal(t, []string{"192.0.2.3/32", "192.0.2.4/32", "192.0.2.5/32"}, passwordResetClients(t, conn))
+	assert.Equal(t, []string{"192.0.2.3/32", "192.0.2.4/32", "192.0.2.5/32"}, resetRequestClients(t, conn))
 	require.NoError(t, tx.Rollback(t.Context()))
 	// The largest limit reaches the clamp to PostgreSQL's 32-bit LIMIT.
 	deleted, err := db.DeleteOldPasswordResetAttempts(t.Context(), passwordResetNow, math.MaxInt)
 	require.NoError(t, err)
 	assert.Equal(t, 1, deleted)
-	assert.Equal(t, []string{"192.0.2.4/32", "192.0.2.5/32"}, passwordResetClients(t, conn))
+	assert.Equal(t, []string{"192.0.2.4/32", "192.0.2.5/32"}, resetRequestClients(t, conn))
 }
 
-// passwordResetClients returns the client prefix of every saved reset
-// attempt, in order.
-func passwordResetClients(t *testing.T, conn *pgx.Conn) []string {
-	t.Helper()
-	rows, err := conn.Query(t.Context(), "SELECT client_prefix FROM password_reset_attempts ORDER BY 1")
-	require.NoError(t, err)
-	clients, err := pgx.CollectRows(rows, pgx.RowTo[string])
-	require.NoError(t, err)
-	return clients
-}
-
-// A request reads only the client's attempts made after since; older ones
-// stay for the cleanup.
+// A request counts only its client's requests still in the window; older
+// ones stay for the cleanup.
 func TestPasswordResetRequestWindow(t *testing.T) {
-	// Given attempts of one client at and after since, and another client's.
+	// Given two requests of one client, one that has just left the window
+	// and one a second newer, and another client's.
 	db, conn := setupStorage(t)
-	since := passwordResetNow.Add(-24 * time.Hour)
-	inside := since.Add(time.Second)
-	for _, attempt := range []struct {
-		client    string
-		createdAt time.Time
-	}{{"192.0.2.1/32", since}, {"192.0.2.1/32", inside}, {"192.0.2.2/32", since.Add(time.Minute)}} {
-		_, err := conn.Exec(t.Context(), "INSERT INTO password_reset_attempts (client_prefix, created_at) VALUES ($1, $2)", attempt.client, attempt.createdAt)
-		require.NoError(t, err)
-	}
+	left := passwordResetNow.Add(-resetRequestWindow)
+	inside := left.Add(time.Second)
+	saveResetRequest(t, conn, "192.0.2.1/32", left)
+	saveResetRequest(t, conn, "192.0.2.1/32", inside)
+	saveResetRequest(t, conn, "192.0.2.2/32", left.Add(time.Minute))
 	refused := errors.New("refused by the test")
 	var seen []time.Time
 
 	// When the client asks again.
-	err := db.RecordPasswordResetRequest(t.Context(), "192.0.2.1/32", "kate@example.org", since, func(times []time.Time) (time.Time, error) {
-		seen = times
-		return time.Time{}, refused
+	err := requestReset(t, db, "192.0.2.1/32", passwordResetNow, func(earlier []time.Time) error {
+		seen = earlier
+		return refused
 	})
 
-	// Then the check sees the one attempt after since, and its refusal saves
-	// nothing.
+	// Then the check sees the client's newer request alone, and its refusal
+	// saves nothing.
 	require.ErrorIs(t, err, refused)
 	assert.Equal(t, []time.Time{inside}, seen)
-	assert.Equal(t, []string{"192.0.2.1/32", "192.0.2.1/32", "192.0.2.2/32"}, passwordResetClients(t, conn))
+	assert.Equal(t, []string{"192.0.2.1/32", "192.0.2.1/32", "192.0.2.2/32"}, resetRequestClients(t, conn))
 }
 
-// A link step reads only the links saved for its account after since, by
-// the time each link was saved and not the time it was asked for; older
+// A link step counts only its account's links still in the window; older
 // ones stay for the cleanup.
 func TestPasswordResetLinkWindow(t *testing.T) {
-	// Given two links of one member, both asked for before since, one saved
-	// at since and one after it.
+	// Given two links of one member, one that has just left the window and
+	// one a second newer.
 	db, conn := setupStorage(t)
 	member := insertResetMember(t, conn)
-	since := passwordResetNow.Add(-24 * time.Hour)
-	inside := since.Add(time.Second)
-	for _, linkedAt := range []time.Time{since, inside} {
-		_, err := conn.Exec(t.Context(), "INSERT INTO password_reset_attempts (client_prefix, user_id, linked_at, created_at) VALUES ('192.0.2.1/32', $1, $2, $3)",
-			member, linkedAt, since.Add(-time.Hour))
-		require.NoError(t, err)
-	}
+	left := passwordResetNow.Add(-resetLinkWindow)
+	inside := left.Add(time.Second)
+	saveResetLink(t, conn, member, left)
+	saveResetLink(t, conn, member, inside)
 	refused := errors.New("refused by the test")
 	var seen []time.Time
 
 	// When a link step runs for the member.
-	err := db.CreatePasswordResetLink(t.Context(), 1, memberid.From(member), since, func(state passwordreset.LinkState) (passwordreset.Link, error) {
-		seen = state.LinksSent
-		return passwordreset.Link{}, refused
+	err := createResetLink(t, db, member, passwordResetNow, func(earlier []time.Time) error {
+		seen = earlier
+		return refused
 	})
 
-	// Then it counts the one link saved after since, and its refusal saves
-	// nothing.
+	// Then it counts the newer link alone, and its refusal saves nothing.
 	require.ErrorIs(t, err, refused)
 	assert.Equal(t, []time.Time{inside}, seen)
 	assert.Empty(t, passwordResetLinkHashes(t, conn))

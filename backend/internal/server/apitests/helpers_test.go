@@ -41,20 +41,16 @@ const changedNoticeWorkflow = "amplop.password-changed-notice"
 const (
 	syncSchedule          = "amplop.sync.minutely"
 	messageBodiesSchedule = "amplop.message-bodies.minutely"
-	resetAttemptsCleanup  = "amplop.cleanup.password-reset-attempts"
-	signInAttemptCleanup  = "amplop.cleanup.sign-in-attempts"
 	sessionCleanup        = "amplop.cleanup.sessions"
 	challengeCleanup      = "amplop.cleanup.sign-in-challenges"
 	waitingCodesCleanup   = "amplop.cleanup.waiting-backup-codes"
 )
 
 // workerSchedules are the crons of every schedule a worker with Gmail
-// saves, by name: six cleanups hourly, the other seven daily at 02:00.
-var workerSchedules = map[string]string{
+// saves, by name: three cleanups and [withAttemptSchedules]'s hourly, the
+// other seven daily at 02:00.
+var workerSchedules = withAttemptSchedules(map[string]string{
 	"amplop.cleanup.registration-links":       "0 0 * * * *",
-	"amplop.cleanup.registration-attempts":    "0 0 * * * *",
-	resetAttemptsCleanup:                      "0 0 * * * *",
-	signInAttemptCleanup:                      "0 0 * * * *",
 	"amplop.cleanup.succeeded-workflow-runs":  "0 0 * * * *",
 	"amplop.cleanup.failed-workflow-runs":     "0 0 * * * *",
 	"amplop.cleanup.email-verification-links": "0 0 2 * * *",
@@ -67,7 +63,7 @@ var workerSchedules = map[string]string{
 	syncSchedule:                              "0 * * * * *",
 	messageBodiesSchedule:                     "0 * * * * *",
 	"amplop.search-rebuild.nightly":           "0 0 3 * * *",
-}
+})
 
 // answer is what a test reads of a server's answer once its body is read
 // and closed.
@@ -556,16 +552,6 @@ func postKeyed(t testing.TB, api *servertest.Copy, client *http.Client, path, ke
 // with subject.
 func draftBody(account int64, subject string) string {
 	return `{"connectedAccountId":` + strconv.FormatInt(account, 10) + `,"to":["blair@example.com"],"cc":[],"bcc":[],"subject":"` + subject + `","body":"Hi Blair"}`
-}
-
-// savedSends returns how many outgoing messages and send attempts the
-// deployment's database holds, for anyone.
-func savedSends(t testing.TB, deployment *servertest.Deployment) (int64, int64) {
-	t.Helper()
-	var messages, attempts int64
-	require.NoError(t, deployment.DB.QueryRow(t.Context(),
-		"SELECT (SELECT count(*) FROM outgoing_messages), (SELECT count(*) FROM send_attempts)").Scan(&messages, &attempts))
-	return messages, attempts
 }
 
 // sentMail is a message in a mailbox's Sent at Gmail, as a mail app reads

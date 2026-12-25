@@ -33,11 +33,7 @@ func TestSessionAttemptCleanup(t *testing.T) {
 	deployment.WaitForJobs(t)
 
 	// Then only the newer one is left.
-	rows, err := deployment.DB.Query(t.Context(), "SELECT coalesce(email, '') FROM sign_in_attempts")
-	require.NoError(t, err)
-	kept, err := pgx.CollectRows(rows, pgx.RowTo[string])
-	require.NoError(t, err)
-	assert.Equal(t, []string{"kept@example.org"}, kept)
+	assert.Equal(t, []signInFailure{{"kept@example.org", otherClient}}, signInFailures(t, deployment))
 }
 
 // The worker's cleanup deletes sessions that ended an hour or more ago, by

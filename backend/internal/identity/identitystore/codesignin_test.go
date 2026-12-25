@@ -87,12 +87,11 @@ func TestCompleteSignInLockOrder(t *testing.T) {
 	require.NoError(t, err)
 	_, err = f.conn.Exec(t.Context(), "INSERT INTO sign_in_challenges (token_hash, user_id, expires_at) VALUES ($1, $2, $3)", challenge[:], f.member, fixtureTime)
 	require.NoError(t, err)
-	var attempt int64
-	require.NoError(t, f.conn.QueryRow(t.Context(), "INSERT INTO totp_attempts (user_id, created_at) VALUES ($1, $2) RETURNING id", f.member, fixtureTime).Scan(&attempt))
+	attempt := saveCodeAttempt(t, f.conn, f.member, fixtureTime)
 	holder, err := f.conn.Begin(t.Context())
 	require.NoError(t, err)
 	defer holder.Rollback(t.Context()) //nolint:errcheck // Only cleans up after a failed test; after Commit it reports the transaction closed.
-	_, err = holder.Exec(t.Context(), "SELECT 1 FROM totp_attempts WHERE id = $1 FOR UPDATE", attempt)
+	_, err = holder.Exec(t.Context(), lockAttempt, attempt)
 	require.NoError(t, err)
 
 	// When their code is accepted.

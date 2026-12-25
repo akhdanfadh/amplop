@@ -44,7 +44,7 @@ func memberSnapshot(t *testing.T, conn *pgx.Conn, userID int64) string {
 		(SELECT jsonb_agg(to_jsonb(t)) FROM users t WHERE id = $1),
 		(SELECT jsonb_agg(to_jsonb(t)) FROM user_totp t WHERE user_id = $1),
 		(SELECT jsonb_agg(to_jsonb(t) ORDER BY id) FROM totp_backup_codes t WHERE user_id = $1),
-		(SELECT jsonb_agg(to_jsonb(t) ORDER BY id) FROM totp_attempts t WHERE user_id = $1),
+		`+accountCodesJSON+`,
 		(SELECT jsonb_agg(to_jsonb(t) ORDER BY token_hash) FROM sessions t WHERE user_id = $1),
 		(SELECT jsonb_agg(to_jsonb(t) ORDER BY token_hash) FROM sign_in_challenges t WHERE user_id = $1),
 		(SELECT jsonb_agg(to_jsonb(t) ORDER BY token_hash) FROM email_verification_links t WHERE user_id = $1),

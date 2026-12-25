@@ -238,15 +238,6 @@ func TestOutgoingMessageSendRepeated(t *testing.T) {
 	assert.Equal(t, int64(2), attempts)
 }
 
-// insertAttempts counts n send attempts of the member with email at at,
-// as if they had sent n messages then.
-func insertAttempts(t *testing.T, deployment *servertest.Deployment, email string, n int, at time.Time) {
-	t.Helper()
-	_, err := deployment.DB.Exec(t.Context(),
-		"INSERT INTO send_attempts (user_id, created_at) SELECT id, $2 FROM users, generate_series(1, $3) WHERE email = $1", email, at, n)
-	require.NoError(t, err)
-}
-
 // At the send limit a send answers 429 send-throttled with how long to
 // wait in Retry-After, while a repeat of a saved request is still answered
 // and another member still sends; once the clock passes that wait, the
@@ -264,7 +255,7 @@ func TestOutgoingMessageSendThrottled(t *testing.T) {
 	require.Equal(t, http.StatusCreated, status, string(raw))
 	first := outgoingOf(t, raw)
 	// With the first, as many as the short window takes, all now.
-	insertAttempts(t, deployment, servertest.MemberEmail, 29, deployment.Clock.Now())
+	saveSendAttempts(t, deployment, servertest.MemberEmail, 29, deployment.Clock.Now())
 
 	refusal := jsonRequest(t, http.MethodPost, api.URL.JoinPath(sendPath).String(), draftBody(account, "Second"))
 	refusal.Header.Set("Idempotency-Key", uuid.New().String())
@@ -299,7 +290,7 @@ func TestOutgoingMessageSendUnusable(t *testing.T) {
 	require.Equal(t, http.StatusCreated, status, string(raw))
 	before := outgoingOf(t, raw)
 	// At the limit, which the refusal comes before.
-	insertAttempts(t, deployment, servertest.MemberEmail, 29, deployment.Clock.Now())
+	saveSendAttempts(t, deployment, servertest.MemberEmail, 29, deployment.Clock.Now())
 	var keyID string
 	require.NoError(t, deployment.DB.QueryRow(t.Context(), "SELECT refresh_token_key_id FROM connected_accounts WHERE id = $1", account).Scan(&keyID))
 	cases := []struct{ name, set, unset string }{

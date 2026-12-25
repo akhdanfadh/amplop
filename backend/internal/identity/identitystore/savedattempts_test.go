@@ -1,0 +1,163 @@
+package identitystore
+
+import (
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/stretchr/testify/require"
+
+	"amplop/internal/identity/passwordreset"
+	"amplop/internal/identity/registration"
+	"amplop/internal/identity/session"
+	"amplop/internal/util/memberid"
+)
+
+// This file alone names where a limit's attempts are saved and what the
+// store takes to count them, so the tests say what is counted and stay as
+// they are when that changes.
+
+// Each limit's longest window, as its feature sets it: an attempt that old
+// no longer counts.
+const (
+	signInWindow       = 15 * time.Minute
+	codeWindow         = 24 * time.Hour
+	registrationWindow = 24 * time.Hour
+	resetRequestWindow = 24 * time.Hour
+	resetLinkWindow    = 24 * time.Hour
+)
+
+// Counts of attempts: those of the account with ID $1, and setup's.
+const (
+	countAccountSignIns = "SELECT count(*) FROM sign_in_attempts WHERE email=(SELECT email FROM users WHERE id=$1)"
+	countAccountCodes   = "SELECT count(*) FROM totp_attempts WHERE user_id=$1"
+	countSetups         = "SELECT count(*) FROM sign_in_attempts WHERE email IS NULL"
+)
+
+// Attempts as JSON, for a snapshot of the account with ID $1: its wrong
+// codes, and its failed sign-ins with setup's.
+const (
+	accountCodesJSON          = "(SELECT jsonb_agg(to_jsonb(t) ORDER BY id) FROM totp_attempts t WHERE user_id = $1)"
+	accountAndSetupSignInJSON = "(SELECT jsonb_agg(to_jsonb(t) ORDER BY id) FROM sign_in_attempts t WHERE email=(SELECT email FROM users WHERE id=$1) OR email IS NULL)"
+)
+
+// saveSignInAttempt saves a failed sign-in for email, nil at setup, from
+// client at at.
+func saveSignInAttempt(t *testing.T, conn *pgx.Conn, email *string, client string, at time.Time) {
+	t.Helper()
+	_, err := conn.Exec(t.Context(), "INSERT INTO sign_in_attempts (email, client_prefix, created_at) VALUES ($1, $2, $3)", email, client, at)
+	require.NoError(t, err)
+}
+
+// reserveSignIn reserves a setup attempt from client at now, if check
+// accepts the times of the client's attempts that still count.
+func reserveSignIn(t *testing.T, db *DB, client string, now time.Time, check func(earlier []time.Time) error) error {
+	t.Helper()
+	attempt := session.Attempt{ClientPrefix: client, CreatedAt: now}
+	_, err := db.ReserveAttempt(t.Context(), attempt, now.Add(-signInWindow), func(attempts []session.Attempt) error {
+		var earlier []time.Time
+		for _, attempt := range attempts {
+			earlier = append(earlier, attempt.CreatedAt)
+		}
+		return check(earlier)
+	})
+	return err
+}
+
+// countSignIns returns how many failed sign-ins are saved, setup's
+// included.
+func countSignIns(t *testing.T, conn *pgx.Conn) int {
+	t.Helper()
+	return rowCount(t, conn, "SELECT count(*) FROM sign_in_attempts")
+}
+
+// lockAttempt locks the code attempt with ID $1, as a statement that changes
+// it would.
+const lockAttempt = "SELECT 1 FROM totp_attempts WHERE id = $1 FOR UPDATE"
+
+// saveCodeAttempt saves a wrong code of user at at and returns its ID.
+func saveCodeAttempt(t *testing.T, conn *pgx.Conn, user int64, at time.Time) int64 {
+	t.Helper()
+	var id int64
+	err := conn.QueryRow(t.Context(), "INSERT INTO totp_attempts (user_id, created_at) VALUES ($1, $2) RETURNING id", user, at).Scan(&id)
+	require.NoError(t, err)
+	return id
+}
+
+// reserveCode reserves a code attempt of user at now, if check accepts the
+// times of their attempts that still count.
+func reserveCode(t *testing.T, db *DB, user int64, now time.Time, check func(earlier []time.Time) error) error {
+	t.Helper()
+	_, err := db.ReserveTOTPAttempt(t.Context(), memberid.From(user), now, now.Add(-codeWindow), check)
+	return err
+}
+
+// saveRegistrationAttempt saves a registration request from client at at.
+func saveRegistrationAttempt(t *testing.T, conn *pgx.Conn, client string, at time.Time) {
+	t.Helper()
+	_, err := conn.Exec(t.Context(), "INSERT INTO registration_attempts (email, client_prefix, outcome, created_at) VALUES ('a@example.org', $1, 'link', $2)", client, at)
+	require.NoError(t, err)
+}
+
+// registrationAttemptClients returns the client prefix of every saved
+// registration attempt.
+func registrationAttemptClients(t *testing.T, conn *pgx.Conn) []string {
+	t.Helper()
+	return queryStrings[string](t, conn, "SELECT client_prefix FROM registration_attempts")
+}
+
+// requestRegistration saves a registration request from client at now that
+// counts toward no email, and returns the clients whose requests it counted.
+func requestRegistration(t *testing.T, db *DB, client string, now time.Time) []string {
+	t.Helper()
+	var seen []string
+	err := db.RequestRegistration(t.Context(), "b@example.org", now.Add(-registrationWindow), func(state registration.RequestState) (registration.RequestChange, error) {
+		for _, attempt := range state.Attempts {
+			seen = append(seen, attempt.ClientPrefix)
+		}
+		return registration.RequestChange{Attempt: registration.Attempt{
+			Email: "b@example.org", ClientPrefix: client, Outcome: registration.OutcomeSkipped, CreatedAt: now,
+		}}, nil
+	})
+	require.NoError(t, err)
+	return seen
+}
+
+// saveResetRequest saves a request for a reset link from client at at.
+func saveResetRequest(t *testing.T, conn *pgx.Conn, client string, at time.Time) {
+	t.Helper()
+	_, err := conn.Exec(t.Context(), "INSERT INTO password_reset_attempts (client_prefix, created_at) VALUES ($1, $2)", client, at)
+	require.NoError(t, err)
+}
+
+// saveResetLink counts a reset link for user at at.
+func saveResetLink(t *testing.T, conn *pgx.Conn, user int64, at time.Time) {
+	t.Helper()
+	_, err := conn.Exec(t.Context(), "INSERT INTO password_reset_attempts (user_id, linked_at, created_at) VALUES ($1, $2, $2)", user, at)
+	require.NoError(t, err)
+}
+
+// resetRequestClients returns the client prefix of every saved request for
+// a reset link, in order.
+func resetRequestClients(t *testing.T, conn *pgx.Conn) []string {
+	t.Helper()
+	return queryStrings[string](t, conn, "SELECT client_prefix FROM password_reset_attempts WHERE client_prefix IS NOT NULL ORDER BY 1")
+}
+
+// requestReset records a request for a reset link from client at now, if
+// check accepts the times of the client's requests that still count.
+func requestReset(t *testing.T, db *DB, client string, now time.Time, check func(earlier []time.Time) error) error {
+	t.Helper()
+	return db.RecordPasswordResetRequest(t.Context(), client, "kate@example.org", now.Add(-resetRequestWindow), func(earlier []time.Time) (time.Time, error) {
+		return now, check(earlier)
+	})
+}
+
+// createResetLink saves a reset link for user at now, if check accepts the
+// times of their links that still count.
+func createResetLink(t *testing.T, db *DB, user int64, now time.Time, check func(earlier []time.Time) error) error {
+	t.Helper()
+	return db.CreatePasswordResetLink(t.Context(), 1, memberid.From(user), now.Add(-resetLinkWindow), func(state passwordreset.LinkState) (passwordreset.Link, error) {
+		return passwordreset.Link{Email: state.Email, CreatedAt: now, ExpiresAt: now.Add(passwordreset.LinkLifetime)}, check(state.LinksSent)
+	})
+}

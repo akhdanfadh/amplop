@@ -57,7 +57,7 @@ func TestTOTPBackupReplacement(t *testing.T) {
 		// the rest of the account is as it was.
 		assert.Equal(t, codeStep(m.deployment.Clock.Now()), savedStep(t, m.deployment, m.id))
 		after := accountRows(t, m.deployment.DB, m.id)
-		for _, table := range []string{"totp_attempts", "totp_backup_codes", "sessions", "users"} {
+		for _, table := range []string{codeAttempts.name, "totp_backup_codes", "sessions", "users"} {
 			assert.Equal(t, before[table], after[table], table)
 		}
 
@@ -103,7 +103,7 @@ func TestTOTPBackupReplacement(t *testing.T) {
 		assertNotLogged(t, m.api, shown.Token)
 		after := accountRows(t, m.deployment.DB, m.id)
 		assert.Equal(t, noRows, after["totp_waiting_backup_codes"])
-		for _, table := range []string{"user_totp", "totp_attempts", "sessions", "users"} {
+		for _, table := range []string{"user_totp", codeAttempts.name, "sessions", "users"} {
 			assert.Equal(t, before[table], after[table], table)
 		}
 
@@ -212,7 +212,7 @@ func TestTOTPBackupReplacementRefused(t *testing.T) {
 
 			// Then the answer says why not, and nothing changed but the count.
 			assertProblem(t, c.problem, got)
-			assertOnlyCounted(t, m.deployment, m.id, before, "totp_attempts", c.counted)
+			assertOnlyCounted(t, m.deployment, m.id, before, codeAttempts, c.counted)
 		})
 	}
 }
@@ -238,7 +238,7 @@ func TestTOTPBackupReplacementRollsBack(t *testing.T) {
 		counts bool
 	}{
 		// The last write deletes the accepted code's attempt.
-		{"replacement, last write refused", replacement, refuseAttemptDelete, false},
+		{"replacement, last write refused", replacement, codeAttempts.refuseDelete(), false},
 		// The commit is refused on another table, which giving back an
 		// attempt afterwards does not write.
 		{"replacement, commit refused", replacement, "CREATE CONSTRAINT TRIGGER refuse_write AFTER INSERT ON totp_waiting_backup_codes DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION refuse_write()", true},
@@ -263,10 +263,10 @@ func TestTOTPBackupReplacementRollsBack(t *testing.T) {
 			// guess.
 			assertProblem(t, unexpectedProblem, got)
 			if c.counts {
-				assert.Zero(t, rowsOf(t, m.deployment, "totp_attempts", m.id))
+				assert.Zero(t, accountAttempts(t, m.deployment, codeAttempts, m.id))
 			}
 			after := accountRows(t, m.deployment.DB, m.id)
-			after["totp_attempts"] = before["totp_attempts"]
+			after[codeAttempts.name] = before[codeAttempts.name]
 			assert.Equal(t, before, after)
 		})
 	}
@@ -297,32 +297,19 @@ func TestTOTPBackupReplacementWaitsForMember(t *testing.T) {
 	assert.Equal(t, changed, accountRows(t, m.deployment.DB, m.id))
 }
 
-// A code attempt removes the account's attempts that no limit counts any
-// more, and no other account's.
-func TestTOTPCodeAttemptsExpire(t *testing.T) {
+// Another account's wrong codes never count toward a member's limits.
+func TestTOTPCodeAttemptsOfOtherAccount(t *testing.T) {
 	t.Parallel()
-	// Given a member and an administrator, each with an attempt that has
-	// just left the longer limit's window (longLimit in identity/totp) and
-	// one still in it.
+	// Given a member, and an administrator whose wrong codes fill the longer
+	// limit (longLimit in identity/totp).
 	m := newTOTPMember(t)
-	admin := adminID(t, m.deployment)
-	left := m.deployment.Clock.Now().Add(-24 * time.Hour)
-	counted := left.Add(time.Second)
-	for _, user := range []int64{m.id, admin} {
-		saveCodeFailures(t, m.deployment, user, 1, left)
-		saveCodeFailures(t, m.deployment, user, 1, counted)
-	}
-	adminBefore := accountRows(t, m.deployment.DB, admin)
+	saveCodeFailures(t, m.deployment, adminID(t, m.deployment), dailyCodeFailures, m.deployment.Clock.Now())
 
-	// When the member sends a wrong code.
-	got := answerOf(t, m.client, totpRequest(t, m.api, replacementPath, "code", wrongCode(t, m.deployment, m.secret)))
+	// When the member sends the right code.
+	got := answerOf(t, m.client, totpRequest(t, m.api, replacementPath, "code", m.code(t)))
 
-	// Then of theirs only the old one is gone, and the new one counts.
-	require.Equal(t, http.StatusUnprocessableEntity, got.status, "body: %s", got.body)
-	assert.Zero(t, codeAttemptsAt(t, m.deployment, m.id, left))
-	assert.Equal(t, 1, codeAttemptsAt(t, m.deployment, m.id, counted))
-	assert.Equal(t, 2, rowsOf(t, m.deployment, "totp_attempts", m.id))
-	assert.Equal(t, adminBefore, accountRows(t, m.deployment.DB, admin))
+	// Then it is taken.
+	assert.Equal(t, http.StatusOK, got.status, "body: %s", got.body)
 }
 
 // The worker's cleanup deletes backup codes that stopped waiting an hour or

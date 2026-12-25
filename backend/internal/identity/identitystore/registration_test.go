@@ -12,7 +12,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"amplop/internal/identity/registration"
 	"amplop/internal/infra/postgres/postgrestest"
 )
 
@@ -116,9 +115,7 @@ func TestRegistrationAttemptCleanup(t *testing.T) {
 	for client, createdAt := range map[string]time.Time{
 		"192.0.2.1/32": requestNow, "192.0.2.2/32": requestNow.Add(-time.Hour), "192.0.2.3/32": requestNow.Add(-2 * time.Hour), "192.0.2.4/32": requestNow.Add(time.Second),
 	} {
-		_, err := conn.Exec(t.Context(), "INSERT INTO registration_attempts (email, client_prefix, outcome, created_at) VALUES ('a@example.org', $1, 'link', $2)",
-			client, createdAt)
-		require.NoError(t, err)
+		saveRegistrationAttempt(t, conn, client, createdAt)
 	}
 	tx, err := conn.Begin(t.Context())
 	require.NoError(t, err)
@@ -149,37 +146,19 @@ func TestRegistrationAttemptCleanup(t *testing.T) {
 	assert.Equal(t, []string{"192.0.2.4/32"}, registrationAttemptClients(t, conn))
 }
 
-// registrationAttemptClients returns the client prefix of every saved
-// registration attempt.
-func registrationAttemptClients(t *testing.T, conn *pgx.Conn) []string {
-	t.Helper()
-	rows, err := conn.Query(t.Context(), "SELECT client_prefix FROM registration_attempts")
-	require.NoError(t, err)
-	clients, err := pgx.CollectRows(rows, pgx.RowTo[string])
-	require.NoError(t, err)
-	return clients
-}
-
-// A request reads only the attempts made after since; older ones stay for
-// the cleanup.
+// A request counts only the attempts still in the window; older ones stay
+// for the cleanup.
 func TestRegistrationRequestWindow(t *testing.T) {
+	// Given a request that has just left the window and one a second newer.
 	db, conn := setupStorage(t)
-	since := requestNow.Add(-24 * time.Hour)
-	for client, createdAt := range map[string]time.Time{"192.0.2.1/32": since, "192.0.2.2/32": since.Add(time.Second)} {
-		_, err := conn.Exec(t.Context(), "INSERT INTO registration_attempts (email, client_prefix, outcome, created_at) VALUES ('a@example.org', $1, 'link', $2)",
-			client, createdAt)
-		require.NoError(t, err)
-	}
-	var seen []string
+	left := requestNow.Add(-registrationWindow)
+	saveRegistrationAttempt(t, conn, "192.0.2.1/32", left)
+	saveRegistrationAttempt(t, conn, "192.0.2.2/32", left.Add(time.Second))
 
-	err := db.RequestRegistration(t.Context(), "b@example.org", since, func(state registration.RequestState) (registration.RequestChange, error) {
-		for _, attempt := range state.Attempts {
-			seen = append(seen, attempt.ClientPrefix)
-		}
-		return registration.RequestChange{Attempt: registration.Attempt{Email: "b@example.org", ClientPrefix: "192.0.2.3/32", Outcome: registration.OutcomeSkipped, CreatedAt: requestNow}}, nil
-	})
+	// When another is made.
+	seen := requestRegistration(t, db, "192.0.2.3/32", requestNow)
 
-	require.NoError(t, err)
+	// Then it counted the newer one alone, and deleted neither.
 	assert.Equal(t, []string{"192.0.2.2/32"}, seen)
 	assert.ElementsMatch(t, []string{"192.0.2.1/32", "192.0.2.2/32", "192.0.2.3/32"}, registrationAttemptClients(t, conn))
 }

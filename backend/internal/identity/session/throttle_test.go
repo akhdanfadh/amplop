@@ -13,38 +13,17 @@ import (
 	"amplop/internal/util/clientprefix"
 )
 
-// Sign-in counts a client by its prefix, so someone with a whole IPv6 /64,
-// which one home connection has, is one client whatever address they use.
-func TestAttemptFor(t *testing.T) {
-	now := time.Date(2026, time.October, 28, 12, 0, 0, 0, time.UTC)
-	email := "member@example.com"
+// An address that is no client's makes no attempt to count.
+func TestAttemptForInvalidAddress(t *testing.T) {
+	// Given no address.
+	var none netip.Addr
 
-	t.Run("two addresses of one /64 are one client", func(t *testing.T) {
-		// Given two addresses of one /64.
-		first, second := netip.MustParseAddr("2001:db8:1:2::1"), netip.MustParseAddr("2001:db8:1:2:ffff::9")
+	// When it tries to sign in.
+	attempt, err := attemptFor(new("member@example.com"), none, time.Date(2026, time.October, 28, 12, 0, 0, 0, time.UTC))
 
-		// When each tries to sign in.
-		one, err := attemptFor(&email, first, now)
-		require.NoError(t, err)
-		other, err := attemptFor(&email, second, now)
-		require.NoError(t, err)
-
-		// Then both count for the same client.
-		assert.Equal(t, Attempt{Email: &email, ClientPrefix: "2001:db8:1:2::/64", CreatedAt: now}, one)
-		assert.Equal(t, one, other)
-	})
-
-	t.Run("an address that is no client's is refused", func(t *testing.T) {
-		// Given no address.
-		var none netip.Addr
-
-		// When it tries to sign in.
-		attempt, err := attemptFor(&email, none, now)
-
-		// Then there is no attempt to count.
-		require.ErrorIs(t, err, clientprefix.ErrInvalid)
-		assert.Zero(t, attempt)
-	})
+	// Then there is no attempt to count.
+	require.ErrorIs(t, err, clientprefix.ErrInvalid)
+	assert.Zero(t, attempt)
 }
 
 // An attempt is given back with a context that outlives its request, so one

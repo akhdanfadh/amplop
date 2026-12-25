@@ -68,14 +68,12 @@ const damageSecrets = "UPDATE user_totp SET secret_ciphertext = 'damaged'"
 const deactivateMember = "UPDATE users SET deactivated_at = created_at WHERE id = $1"
 
 // refuseWrites makes a trigger function that refuses the write it is fired
-// for. refuseAttemptDelete is a trigger that refuses to delete a code attempt
-// with it, and refuseFactorCommit one that refuses the commit of a
+// for, and refuseFactorCommit a trigger that refuses with it the commit of a
 // transaction that deleted an authenticator.
 const (
 	refuseWrites = `CREATE FUNCTION refuse_write() RETURNS trigger LANGUAGE plpgsql AS
 		$$ BEGIN RAISE EXCEPTION 'write refused'; END $$;`
-	refuseAttemptDelete = "CREATE TRIGGER refuse_write BEFORE DELETE ON totp_attempts FOR EACH ROW EXECUTE FUNCTION refuse_write()"
-	refuseFactorCommit  = "CREATE CONSTRAINT TRIGGER refuse_write AFTER DELETE ON user_totp DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION refuse_write()"
+	refuseFactorCommit = "CREATE CONSTRAINT TRIGGER refuse_write AFTER DELETE ON user_totp DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION refuse_write()"
 )
 
 // totpMember is a member and where they are signed in. With two-factor on it
@@ -200,13 +198,13 @@ func assertNotLogged(t *testing.T, api *servertest.Copy, secrets ...string) {
 }
 
 // assertOnlyCounted checks that the account with id is as before, rows
-// [accountRows] returned, but for table, which has counted rows more.
-func assertOnlyCounted(t *testing.T, deployment *servertest.Deployment, id int64, before map[string]string, table string, counted int) {
+// [accountRows] returned, but for attempts, of which it has counted more.
+func assertOnlyCounted(t *testing.T, deployment *servertest.Deployment, id int64, before map[string]string, attempts savedAttempts, counted int) {
 	t.Helper()
 	after := accountRows(t, deployment.DB, id)
-	assert.Equal(t, counted, rowCount(t, after[table])-rowCount(t, before[table]), "attempts counted in %s", table)
+	assert.Equal(t, counted, rowCount(t, after[attempts.name])-rowCount(t, before[attempts.name]), "%s counted", attempts.name)
 	if counted != 0 {
-		after[table] = before[table]
+		after[attempts.name] = before[attempts.name]
 	}
 	assert.Equal(t, before, after)
 }
@@ -217,23 +215,6 @@ func rowCount(t *testing.T, rows string) int {
 	var list []json.RawMessage
 	require.NoError(t, json.Unmarshal([]byte(rows), &list))
 	return len(list)
-}
-
-// saveCodeFailures saves n wrong codes of user at at.
-func saveCodeFailures(t *testing.T, deployment *servertest.Deployment, user int64, n int, at time.Time) {
-	t.Helper()
-	_, err := deployment.DB.Exec(t.Context(), "INSERT INTO totp_attempts (user_id, created_at) SELECT $1, $2 FROM generate_series(1, $3)", user, at, n)
-	require.NoError(t, err)
-}
-
-// codeAttemptsAt returns how many code attempts of user made at at are
-// saved.
-func codeAttemptsAt(t *testing.T, deployment *servertest.Deployment, user int64, at time.Time) int {
-	t.Helper()
-	var count int
-	require.NoError(t, deployment.DB.QueryRow(t.Context(),
-		"SELECT count(*) FROM totp_attempts WHERE user_id = $1 AND created_at = $2", user, at).Scan(&count))
-	return count
 }
 
 // savedStep returns the last step user's authenticator had a code accepted

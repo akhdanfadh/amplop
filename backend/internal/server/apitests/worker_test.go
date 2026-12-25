@@ -357,23 +357,15 @@ func TestWorkerClock(t *testing.T) {
 	}
 
 	cleanup()
-	kept := attempts(t, deployment)
+	kept := countedRequests(t, deployment)
 	deployment.Clock.Advance(25 * time.Hour)
 	cleanup()
 
-	assert.Equal(t, int64(1), kept, "the cleanup deleted a fresh attempt")
-	assert.Equal(t, int64(0), attempts(t, deployment), "the cleanup kept an expired attempt")
+	assert.Len(t, kept, 1, "the cleanup deleted a fresh attempt")
+	assert.Empty(t, countedRequests(t, deployment), "the cleanup kept an expired attempt")
 	schedule, err := dbos.GetSchedule(deployment.Jobs(t), resetAttemptsCleanup)
 	require.NoError(t, err)
 	assert.Equal(t, dbos.ScheduleStatusPaused, schedule.Status)
-}
-
-// attempts counts the saved password reset attempts.
-func attempts(t *testing.T, deployment *servertest.Deployment) int64 {
-	t.Helper()
-	var n int64
-	require.NoError(t, deployment.DB.QueryRow(t.Context(), "SELECT count(*) FROM password_reset_attempts").Scan(&n))
-	return n
 }
 
 // A worker saves each schedule, by its name and cron, read in UTC, and

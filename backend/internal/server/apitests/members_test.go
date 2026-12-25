@@ -248,13 +248,13 @@ func TestMembersReactivate(t *testing.T) {
 		{"INSERT INTO sign_in_challenges (token_hash, user_id, expires_at) VALUES (decode('00', 'hex'), $1, $2)", []any{id, now.Add(5 * time.Minute)}},
 		{"INSERT INTO email_verification_links (token_hash, user_id, email, created_at, expires_at) VALUES (decode('00', 'hex'), $1, $2, $3, $4)", []any{id, servertest.MemberEmail, now, now.Add(24 * time.Hour)}},
 		{"INSERT INTO password_reset_links (token_hash, user_id, email, created_at, expires_at) VALUES (decode('00', 'hex'), $1, $2, $3, $4)", []any{id, servertest.MemberEmail, now, now.Add(time.Hour)}},
-		{"INSERT INTO totp_attempts (user_id, created_at) VALUES ($1, $2)", []any{id, now}},
 		{"INSERT INTO totp_backup_codes (user_id, code_hash) VALUES ($1, 'backup code hash')", []any{id}},
 		{"INSERT INTO totp_waiting_backup_codes (user_id, code_hashes, token_hash, expires_at) VALUES ($1, '{waiting code hash}', sha256('token'), $2)", []any{id, now.Add(15 * time.Minute)}},
 	} {
 		_, err = deployment.DB.Exec(t.Context(), statement.sql, statement.args...)
 		require.NoError(t, err, statement.sql)
 	}
+	saveCodeFailures(t, deployment, id, 1, now)
 	kept := accountRows(t, deployment.DB, id)
 	for table, rows := range kept {
 		if table != "users" && table != "sessions" {
@@ -515,7 +515,6 @@ func saveSignInRows(t *testing.T, deployment *servertest.Deployment) {
 		{"INSERT INTO totp_backup_codes (user_id, code_hash) VALUES ($1, 'backup code hash')", []any{member}},
 		{`INSERT INTO totp_waiting_backup_codes (user_id, code_hashes, token_hash, expires_at)
 			VALUES ($1, '{waiting code hash}', sha256('token'), $2::timestamptz + interval '15 minutes')`, []any{member, now}},
-		{"INSERT INTO totp_attempts (user_id, created_at) VALUES ($1, $2)", []any{member, now}},
 		{`INSERT INTO sign_in_challenges (token_hash, user_id, expires_at)
 			SELECT decode(md5(email), 'hex'), id, $1::timestamptz + interval '5 minutes' FROM users`, []any{now}},
 		{`INSERT INTO email_verification_links (token_hash, user_id, email, created_at, expires_at)
@@ -526,6 +525,7 @@ func saveSignInRows(t *testing.T, deployment *servertest.Deployment) {
 		_, err := deployment.DB.Exec(t.Context(), statement.sql, statement.args...)
 		require.NoError(t, err, statement.sql)
 	}
+	saveCodeFailures(t, deployment, member, 1, now)
 }
 
 // noRows is what [accountRows] returns for a table without a row about the
@@ -534,26 +534,31 @@ const noRows = "[]"
 
 // accountRows returns, as JSON by table, the rows db holds about the
 // account with id in every table its status, its credentials and its
-// sign-ins are kept in.
+// sign-ins are kept in, and its failed sign-ins and wrong codes by the names
+// of [signInAttempts] and [codeAttempts].
 func accountRows(t *testing.T, db postgrestest.Querier, id int64) map[string]string {
 	t.Helper()
 	rows := map[string]string{}
+	read := func(name, table, condition string) {
+		var saved string
+		require.NoError(t, db.QueryRow(t.Context(),
+			"SELECT coalesce(jsonb_agg(to_jsonb(r) ORDER BY to_jsonb(r)), '[]')::text FROM "+table+" r WHERE "+condition, id).Scan(&saved))
+		rows[name] = saved
+	}
 	for table, condition := range map[string]string{
 		"users":                     "id = $1",
 		"user_totp":                 "user_id = $1",
 		"totp_backup_codes":         "user_id = $1",
 		"totp_waiting_backup_codes": "user_id = $1",
-		"totp_attempts":             "user_id = $1",
 		"sessions":                  "user_id = $1",
 		"sign_in_challenges":        "user_id = $1",
-		"sign_in_attempts":          "email = (SELECT email FROM users WHERE id = $1)",
 		"email_verification_links":  "user_id = $1",
 		"password_reset_links":      "user_id = $1",
 	} {
-		var saved string
-		require.NoError(t, db.QueryRow(t.Context(),
-			"SELECT coalesce(jsonb_agg(to_jsonb(r) ORDER BY to_jsonb(r)), '[]')::text FROM "+table+" r WHERE "+condition, id).Scan(&saved))
-		rows[table] = saved
+		read(table, table, condition)
+	}
+	for _, attempts := range []savedAttempts{signInAttempts, codeAttempts} {
+		read(attempts.name, attempts.table, attempts.account)
 	}
 	return rows
 }
