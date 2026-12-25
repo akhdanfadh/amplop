@@ -58,6 +58,11 @@ function Field({
 const input = () => page.getByRole("textbox", { name: "To" });
 const chips = () => page.getByRole("row");
 
+/**
+ * chipWidth returns the one chip's width, in CSS pixels.
+ */
+const chipWidth = () => chips().element().getBoundingClientRect().width;
+
 describe("RecipientInput", () => {
   it("turns an address into a chip on comma, semicolon, Enter, and leaving", async () => {
     const onChange = vi.fn<(value: string[]) => void>();
@@ -177,5 +182,43 @@ describe("RecipientInput", () => {
       .dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true }));
 
     expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("keeps nothing for a form it is no longer in", async () => {
+    // Given
+    const onChange = vi.fn<(value: string[]) => void>();
+    const form = (field: "shown" | "gone") => (
+      // oxlint-disable-next-line react/forbid-elements -- only a form that outlives its field.
+      <form aria-label="Message" onSubmit={(event) => event.preventDefault()}>
+        {field === "shown" && <Field onChange={onChange} />}
+      </form>
+    );
+    const { rerender } = await render(form("shown"));
+    await userEvent.click(input());
+    await userEvent.keyboard("ana@example.com");
+    await rerender(form("gone"));
+    onChange.mockClear();
+
+    // When
+    const element = page.getByRole("form").element();
+    if (element instanceof HTMLFormElement) element.requestSubmit();
+
+    // Then
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("hides a chip's remove button while read-only but keeps its width, so the rows below stay put", async () => {
+    // Given
+    const { rerender } = await render(<Field initial={["ana@example.com"]} />);
+    const editable = chipWidth();
+    await expect.element(page.getByRole("button", { name: /^Remove/ })).toBeVisible();
+
+    // When
+    await rerender(<Field initial={["ana@example.com"]} readOnly />);
+    await expect.element(input()).toHaveAttribute("readonly");
+
+    // Then
+    expect(chipWidth()).toBe(editable);
+    expect(page.getByRole("button", { name: /^Remove/ }).elements()).toEqual([]);
   });
 });

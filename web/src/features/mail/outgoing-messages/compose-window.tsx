@@ -43,11 +43,20 @@ import {
   readErrorMessage,
   replaceText,
 } from "./text";
+import { useVisibleArea } from "./use-visible-area";
 
 /**
  * How long a sent message's status stays before the window closes itself.
  */
 export const closesAfterSentMs = 3_000;
+
+/**
+ * The shortest room above a phone's keyboard, in CSS pixels, the window
+ * fits itself to: its two bars take over half of it, and less leaves
+ * under 3 lines to write in, e.g. on a phone on its side. There it keeps
+ * the whole screen, and the browser scrolls to the caret.
+ */
+const shortestFit = 200;
 
 /**
  * The window's size while docked, where nothing covers the page.
@@ -90,6 +99,9 @@ function OpenWindow({ message }: { message: ComposeMessage }): ReactElement {
   const [size, setSize] = useState<Size>("docked");
   const covering = phone || size === "full";
   const minimised = !phone && size === "minimised";
+  // Above a phone's keyboard, so Send and why a send failed stay in sight.
+  const visibleArea = useVisibleArea();
+  const fitted = phone && visibleArea && visibleArea.height >= shortestFit ? visibleArea : null;
 
   const sectionRef = useRef<HTMLElement>(null);
   const titleId = useId();
@@ -246,6 +258,9 @@ function OpenWindow({ message }: { message: ComposeMessage }): ReactElement {
           onClick={() => setSize("docked")}
         />
       )}
+      {/* Hides the page between the fitted window's end and the keyboard,
+          whose toolbar lets it show through. */}
+      {fitted && <div aria-hidden="true" className="fixed inset-0 z-40 bg-background" />}
       {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- Escape from its fields leaves full screen. */}
       <section
         ref={sectionRef}
@@ -270,10 +285,14 @@ function OpenWindow({ message }: { message: ComposeMessage }): ReactElement {
           if (!event.currentTarget.contains(event.relatedTarget))
             setHolding((h) => ({ ...h, focus: false }));
         }}
+        style={fitted ? { top: fitted.top, height: fitted.height } : undefined}
         className={cn(
           "fixed z-40 flex flex-col overflow-hidden bg-card",
+          // NOTE: duration-250 below, for the entrance, also gives every property
+          // a transition, so without transition-none the window would trail a
+          // phone's keyboard.
           phone
-            ? "inset-0 bg-background"
+            ? "inset-0 bg-background transition-none"
             : size === "full"
               ? "inset-x-0 top-[6vh] mx-auto h-[88vh] w-[min(calc(100%-3rem),60rem)] rounded-2xl border shadow-dialog dark:border-foreground/20"
               : "right-6 bottom-0 rounded-t-xl border border-b-0 shadow-dialog dark:border-foreground/20",

@@ -1,12 +1,11 @@
-import { Fragment, useEffect, useId, useRef, type ReactElement, type ReactNode } from "react";
-import { useSelector } from "@tanstack/react-form";
+import { Fragment, useEffect, useRef, type ReactElement, type ReactNode } from "react";
 import { cn } from "@/lib/cn";
-import { CircleAlertIcon } from "lucide-react";
 import type { ListedAccount } from "@/api/generated/model";
 import { accountDot } from "@/components/account-mark";
+import { ErrorLine } from "@/components/error-line";
 import { PasswordInput } from "@/components/password-input";
 import { RecipientInput, type Typing } from "@/components/recipient-input";
-import { Field, FieldDescription, FieldError, FieldLabel, FieldTitle } from "@/components/ui/field";
+import { Field, FieldDescription, FieldLabel, FieldTitle } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -23,7 +22,7 @@ import {
   InputOTPSeparator,
   InputOTPSlot,
 } from "@/components/ui/input-otp";
-import { useFieldContext, useFormContext } from "./form-context";
+import { FieldRoot, type ControlProps } from "./field-root";
 
 /**
  * What every shared field takes: its label, a description shown before the
@@ -57,18 +56,15 @@ const ignoredByManagers = {
 };
 
 /**
- * The props of the current field's control: they tie it to its label,
- * description, and error, carry its value, and lock it while the form sends.
+ * The box of a control that is no input, e.g. a select's button, while its
+ * form sends, as a read-only input draws its own.
  */
-type ControlProps = {
-  id: string;
-  name: string;
-  value: string;
-  disabled: boolean;
-  "aria-invalid": boolean;
-  "aria-describedby": string | undefined;
-  onBlur: () => void;
-};
+const sendingBoxClass = "bg-muted dark:bg-muted";
+/**
+ * A select while its form sends: disabled, as React Aria's has no read-only
+ * state, and drawn as the read-only fields around it are, not faded.
+ */
+const sendingSelectClass = "data-disabled:opacity-100";
 
 /**
  * TextField is the current field as a one-line text input. autoComplete
@@ -171,13 +167,10 @@ export function PasswordField({
   // one, and password managers are asked to leave it alone.
   const ignored = autoComplete === "off";
   return (
-    <FieldFrame {...text}>
+    <FieldFrame {...text} describedBy={describedBy}>
       {(control, change) => (
         <PasswordInput
           {...control}
-          aria-describedby={
-            [describedBy, control["aria-describedby"]].filter(Boolean).join(" ") || undefined
-          }
           {...(ignored && ignoredByManagers)}
           onChange={(event) => change(event.target.value)}
           label={toggle ?? text.label.toLowerCase()}
@@ -206,60 +199,62 @@ export function ChoiceField({
 }: Omit<FieldProps, "optional" | "labelAction"> & {
   options: readonly { value: string; label: string; description: string }[];
 }): ReactElement {
-  const field = useFieldContext<string>();
-  const form = useFormContext();
-  const sending = useSelector(form.store, (state) => state.isSubmitting);
-  const id = useId();
-  const errors = messages(field.state.meta.errors);
-  const invalid = errors.length > 0;
-  const errorId = `${id}-error`;
-
   return (
     // Not a fieldset: the radio group carries the name, and a fieldset
     // around it would announce it twice.
-    <div className="flex flex-col gap-2">
-      <FieldTitle id={`${id}-label`} className={cn(invalid && "text-destructive")}>
-        {label}
-      </FieldTitle>
-      {description && <FieldDescription id={`${id}-description`}>{description}</FieldDescription>}
-      <RadioGroup
-        name={field.name}
-        value={field.state.value}
-        isDisabled={sending}
-        isInvalid={invalid}
-        aria-labelledby={`${id}-label`}
-        aria-describedby={description ? `${id}-description` : undefined}
-        onChange={(value) => {
-          // React Aria types the value as a string; keep only an offered one.
-          const option = options.find((offered) => offered.value === value);
-          if (option) field.handleChange(option.value);
-        }}
-      >
-        {options.map((option) => (
-          <RadioGroupItem
-            key={option.value}
-            value={option.value}
-            // The line about the option sits in its row, so a press on it
-            // chooses it, but only the label names it.
-            aria-labelledby={`${id}-${option.value}-label`}
-            // Focus lands on a radio, not the group, so each names the error.
-            aria-describedby={[`${id}-${option.value}`, invalid && errorId]
-              .filter(Boolean)
-              .join(" ")}
-            onBlur={field.handleBlur}
-            className="items-start py-1 *:data-[slot=radio-group-indicator]:mt-0.5"
+    <FieldRoot<string> className="flex flex-col gap-2" description={description}>
+      {({
+        control: { id, readOnly: sending, "aria-invalid": invalid, ...control },
+        change,
+        descriptionId,
+        errorId,
+        errors,
+      }) => (
+        <>
+          <FieldTitle id={`${id}-label`} className={cn(invalid && "text-destructive")}>
+            {label}
+          </FieldTitle>
+          {description && <FieldDescription id={descriptionId}>{description}</FieldDescription>}
+          <RadioGroup
+            name={control.name}
+            value={control.value}
+            isReadOnly={sending}
+            isInvalid={invalid}
+            aria-labelledby={`${id}-label`}
+            aria-describedby={description && descriptionId}
+            onChange={(value) => {
+              // React Aria types the value as a string; keep only an offered one.
+              const option = options.find((offered) => offered.value === value);
+              if (option) change(option.value);
+            }}
           >
-            <span className="flex flex-col gap-0.5">
-              <span id={`${id}-${option.value}-label`}>{option.label}</span>
-              <span id={`${id}-${option.value}`} className="text-muted-foreground">
-                {option.description}
-              </span>
-            </span>
-          </RadioGroupItem>
-        ))}
-      </RadioGroup>
-      {invalid && <ErrorLine id={errorId} errors={errors} />}
-    </div>
+            {options.map((option) => (
+              <RadioGroupItem
+                key={option.value}
+                value={option.value}
+                // The line about the option sits in its row, so a press on it
+                // chooses it, but only the label names it.
+                aria-labelledby={`${id}-${option.value}-label`}
+                // Focus lands on a radio, not the group, so each names the error.
+                aria-describedby={[`${id}-${option.value}`, invalid && errorId]
+                  .filter(Boolean)
+                  .join(" ")}
+                onBlur={control.onBlur}
+                className="items-start py-1 *:data-[slot=radio-group-indicator]:mt-0.5"
+              >
+                <span className="flex flex-col gap-0.5">
+                  <span id={`${id}-${option.value}-label`}>{option.label}</span>
+                  <span id={`${id}-${option.value}`} className="text-muted-foreground">
+                    {option.description}
+                  </span>
+                </span>
+              </RadioGroupItem>
+            ))}
+          </RadioGroup>
+          {invalid && <ErrorLine id={errorId} errors={errors} />}
+        </>
+      )}
+    </FieldRoot>
   );
 }
 
@@ -290,74 +285,80 @@ export function SelectField({
   optional,
   options,
 }: Omit<FieldProps, "labelAction"> & { options: readonly SelectOption[] }): ReactElement {
-  const field = useFieldContext<string>();
-  const form = useFormContext();
-  const sending = useSelector(form.store, (state) => state.isSubmitting);
-  const id = useId();
-  const errors = messages(field.state.meta.errors);
-  const invalid = errors.length > 0;
-  const descriptionId = `${id}-description`;
-  const errorId = `${id}-error`;
-  const describedBy = [description && descriptionId, invalid && errorId].filter(Boolean).join(" ");
-
   return (
-    <Field data-invalid={invalid} data-disabled={sending}>
-      <Select
-        name={field.name}
-        className="flex w-full flex-col gap-3"
-        value={field.state.value}
-        onChange={(value) => {
-          // React Aria types the value as a key; keep only an offered one.
-          const option = options.find((offered) => offered.value === value);
-          if (option) field.handleChange(option.value);
-        }}
-        isDisabled={sending}
-        isInvalid={invalid}
-        aria-describedby={describedBy || undefined}
-        onBlur={field.handleBlur}
-      >
-        <FieldLabel>
-          {label}
-          {optional && <span className="font-normal text-muted-foreground">{" (optional)"}</span>}
-        </FieldLabel>
-        {description && <FieldDescription id={descriptionId}>{description}</FieldDescription>}
-        <SelectTrigger className="w-full">
-          <SelectValue className="flex min-w-0 items-center gap-2 truncate">
-            {({ defaultChildren }) => {
-              const chosen = options.find((option) => option.value === field.state.value);
-              if (chosen?.whole === undefined) return defaultChildren;
-              return (
-                <>
-                  {chosen.before}
-                  <span dir="auto" className={optionTextClass}>
-                    {chosen.whole}
-                  </span>
-                </>
-              );
+    <FieldRoot<string> as={Field} description={description}>
+      {({
+        control: { readOnly: sending, "aria-invalid": invalid, ...control },
+        change,
+        descriptionId,
+        errorId,
+        errors,
+      }) => (
+        <>
+          <Select
+            name={control.name}
+            className="flex w-full flex-col gap-3"
+            value={control.value}
+            onChange={(value) => {
+              // React Aria types the value as a key; keep only an offered one.
+              const option = options.find((offered) => offered.value === value);
+              if (option) change(option.value);
             }}
-          </SelectValue>
-        </SelectTrigger>
-        <SelectContent>
-          {options.map((option) => (
-            <SelectItem
-              key={option.value}
-              id={option.value}
-              textValue={option.whole ?? option.label}
-              aria-label={option.whole}
-              // Steps in as the sidebar's tree does, in rem so it grows
-              // with the text.
-              style={option.depth ? { paddingLeft: `${0.5 + option.depth * 0.875}rem` } : undefined}
+            isDisabled={sending}
+            isInvalid={invalid}
+            aria-describedby={control["aria-describedby"]}
+            onBlur={control.onBlur}
+          >
+            <FieldLabel>
+              {label}
+              {optional && (
+                <span className="font-normal text-muted-foreground">{" (optional)"}</span>
+              )}
+            </FieldLabel>
+            {description && <FieldDescription id={descriptionId}>{description}</FieldDescription>}
+            <SelectTrigger
+              className={cn("w-full", sending && [sendingBoxClass, sendingSelectClass])}
             >
-              {option.before}
-              <span dir="auto" className={optionTextClass}>
-                {option.label}
-              </span>
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
-      {invalid && <ErrorLine id={errorId} errors={errors} />}
-    </Field>
+              <SelectValue className="flex min-w-0 items-center gap-2 truncate">
+                {({ defaultChildren }) => {
+                  const chosen = options.find((option) => option.value === control.value);
+                  if (chosen?.whole === undefined) return defaultChildren;
+                  return (
+                    <>
+                      {chosen.before}
+                      <span dir="auto" className={optionTextClass}>
+                        {chosen.whole}
+                      </span>
+                    </>
+                  );
+                }}
+              </SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              {options.map((option) => (
+                <SelectItem
+                  key={option.value}
+                  id={option.value}
+                  textValue={option.whole ?? option.label}
+                  aria-label={option.whole}
+                  // Steps in as the sidebar's tree does, in rem so it grows
+                  // with the text.
+                  style={
+                    option.depth ? { paddingLeft: `${0.5 + option.depth * 0.875}rem` } : undefined
+                  }
+                >
+                  {option.before}
+                  <span dir="auto" className={optionTextClass}>
+                    {option.label}
+                  </span>
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          {invalid && <ErrorLine id={errorId} errors={errors} />}
+        </>
+      )}
+    </FieldRoot>
   );
 }
 
@@ -408,7 +409,10 @@ export function CodeField({
                     index={start + offset}
                     // The input, not a box, says the field is invalid; a box
                     // only takes its colour.
-                    className="group-data-[invalid=true]/field:border-destructive"
+                    className={cn(
+                      "group-data-[invalid=true]/field:border-destructive",
+                      control.readOnly && sendingBoxClass,
+                    )}
                   />
                 ))}
               </InputOTPGroup>
@@ -493,7 +497,7 @@ export function FromField({
           disabledKeys={accounts
             .filter((account) => !account.allowedActions.includes("send"))
             .map((account) => account.id)}
-          isDisabled={control.disabled}
+          isDisabled={control.readOnly}
           isInvalid={control["aria-invalid"]}
           aria-describedby={control["aria-describedby"]}
           onBlur={control.onBlur}
@@ -514,6 +518,7 @@ export function FromField({
               // keep 16 px on phones so Safari doesn't zoom in on focus;
               // a button never zooms.
               "text-sm",
+              control.readOnly && sendingSelectClass,
             )}
           >
             <SelectValue className="min-w-0" />
@@ -624,8 +629,7 @@ export function RecipientsField({
             onBlur={control.onBlur}
             invalid={control["aria-invalid"]}
             describedBy={control["aria-describedby"]}
-            // Read-only, not disabled: the chips keep their one Tab stop.
-            readOnly={control.disabled}
+            readOnly={control.readOnly}
             onTyping={onTyping}
             className={cn("min-h-8 pointer-coarse:min-h-9", narrowValueClass)}
           />
@@ -668,8 +672,10 @@ export function SubjectField({ label }: { label: string }): ReactElement {
  * MessageField is the current field as a message editor's message: a text
  * area without a box of its own, named label for assistive technology.
  * focus "mount" moves focus into it when it appears, e.g. a reply's, whose
- * recipients are already filled in. size "grow" grows it with its text;
- * "fill" fills the height its editor gives it, e.g. the compose window's.
+ * recipients are already filled in. size "grow" grows it with its text up
+ * to most of the window, then scrolls it; "fill" fills the height its editor
+ * gives it, e.g. the compose window's, and scrolls it there; "fill-grow"
+ * fills that height and grows past it, so the editor's rows scroll as one.
  */
 export function MessageField({
   label,
@@ -678,7 +684,7 @@ export function MessageField({
 }: {
   label: string;
   focus?: "mount";
-  size?: "grow" | "fill";
+  size?: "grow" | "fill" | "fill-grow";
 }): ReactElement {
   const ref = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
@@ -686,7 +692,7 @@ export function MessageField({
   }, [focus]);
 
   return (
-    <RowFrame<string> divider="none" height={size === "fill" ? "fill" : "content"}>
+    <RowFrame<string> divider="none" height={size === "grow" ? "content" : size}>
       {(control, change) => (
         <textarea
           {...control}
@@ -694,9 +700,17 @@ export function MessageField({
           aria-label={label}
           onChange={(event) => change(event.target.value)}
           className={cn(
-            "block min-h-44 w-full bg-transparent px-4 py-3 text-message outline-none",
-            // With size grow, it grows with its text up to 60% of the window, then scrolls.
-            size === "grow" ? "field-sizing-content max-h-[60svh] resize-y" : "flex-1 resize-none",
+            // As it reads once sent, but 16 px on phones, as inputs are, so
+            // Safari doesn't zoom in on focus.
+            "block min-h-44 w-full bg-transparent px-4 py-3 text-base outline-none md:text-message",
+            size === "grow" && "field-sizing-content max-h-[60svh] resize-y",
+            size === "fill" && "flex-1 resize-none",
+            // No minimum height, which would keep it past the rows' end below
+            // a short text as a phone's keyboard opens. A browser without
+            // field-sizing keeps it: there the text area could shrink to two
+            // lines.
+            size === "fill-grow" &&
+              "field-sizing-content grow resize-none supports-[field-sizing:content]:min-h-0",
           )}
         />
       )}
@@ -710,7 +724,9 @@ export function MessageField({
  * sets its value, then description and the field's errors under the value.
  * divider "none" leaves out the hairline under the row, e.g. for the
  * message, which the editor's bar edges. height "fill" makes the row take
- * the height its editor has left, e.g. the message in the compose window.
+ * the height its editor has left, e.g. the message in the compose window;
+ * "fill-grow" lets it grow past that, its error staying in sight above the
+ * bar while the editor's rows scroll.
  */
 function RowFrame<T>({
   description,
@@ -720,66 +736,52 @@ function RowFrame<T>({
 }: {
   description?: string;
   divider?: "below" | "none";
-  height?: "content" | "fill";
-  children: (control: RowControlProps<T>, change: (value: T) => void) => ReactNode;
+  height?: "content" | "fill" | "fill-grow";
+  children: (control: ControlProps<T>, change: (value: T) => void) => ReactNode;
 }): ReactElement {
-  const field = useFieldContext<T>();
-  const form = useFormContext();
-  const sending = useSelector(form.store, (state) => state.isSubmitting);
-  const id = useId();
-  const descriptionId = `${id}-description`;
-  const errorId = `${id}-error`;
-  const errors = messages(field.state.meta.errors);
-  const invalid = errors.length > 0;
-  const describedBy = [description && descriptionId, invalid && errorId].filter(Boolean).join(" ");
-
   return (
-    <div
-      data-invalid={invalid}
+    <FieldRoot<T>
+      description={description}
       className={cn(
         "@container",
         divider === "below" && "border-b",
-        height === "fill" && "flex min-h-0 flex-1 flex-col",
+        // No min-h-0: shorter than its text area, the row would let it stick
+        // out over its own error, and a scroll to the row would stop short
+        // of that error. The editor scrolls.
+        height !== "content" && "flex flex-1 flex-col",
       )}
     >
-      {children(
-        {
-          id,
-          name: field.name,
-          value: field.state.value,
-          disabled: sending,
-          "aria-invalid": invalid,
-          "aria-describedby": describedBy || undefined,
-          onBlur: field.handleBlur,
-        },
-        field.handleChange,
+      {({ control, change, descriptionId, errorId, errors }) => (
+        <>
+          {children(control, change)}
+          {description && (
+            // An address in the note, e.g. one that needs reconnecting, breaks
+            // anywhere rather than run past the card.
+            <p
+              id={descriptionId}
+              className={cn(underValueClass, "text-snippet wrap-anywhere text-muted-foreground")}
+            >
+              {description}
+            </p>
+          )}
+          {control["aria-invalid"] && (
+            // An error naming a long value, e.g. an address, breaks anywhere
+            // rather than run past the card.
+            <div
+              className={cn(
+                underValueClass,
+                "min-w-0 wrap-anywhere",
+                height === "fill-grow" && "sticky bottom-0 bg-background",
+              )}
+            >
+              <ErrorLine id={errorId} errors={errors} />
+            </div>
+          )}
+        </>
       )}
-      {description && (
-        // An address in the note, e.g. one that needs reconnecting, breaks
-        // anywhere rather than run past the card.
-        <p
-          id={descriptionId}
-          className={cn(underValueClass, "text-snippet wrap-anywhere text-muted-foreground")}
-        >
-          {description}
-        </p>
-      )}
-      {invalid && (
-        // An error naming a long value, e.g. an address, breaks anywhere
-        // rather than run past the card.
-        <div className={cn(underValueClass, "min-w-0 wrap-anywhere")}>
-          <ErrorLine id={errorId} errors={errors} />
-        </div>
-      )}
-    </div>
+    </FieldRoot>
   );
 }
-
-/**
- * The props of a message editor row's control, as ControlProps with a
- * value of the field's own type.
- */
-type RowControlProps<T> = Omit<ControlProps, "value"> & { value: T };
 
 /**
  * FieldFrame renders the current field's label, description, the control
@@ -790,32 +792,19 @@ type RowControlProps<T> = Omit<ControlProps, "value"> & { value: T };
 function FieldFrame({
   label,
   description,
+  describedBy,
   optional,
   labelAction,
   children,
 }: FieldProps & {
-  children: (control: ControlProps, change: (value: string) => void) => ReactNode;
+  describedBy?: string | undefined;
+  children: (control: ControlProps<string>, change: (value: string) => void) => ReactNode;
 }): ReactElement {
-  const field = useFieldContext<string>();
-  const form = useFormContext();
-  const sending = useSelector(form.store, (state) => state.isSubmitting);
-  const id = useId();
-  const descriptionId = `${id}-description`;
-  const errorId = `${id}-error`;
-  const errors = messages(field.state.meta.errors);
-  const invalid = errors.length > 0;
-  const describedBy = [description && descriptionId, invalid && errorId].filter(Boolean).join(" ");
-  const fieldLabel = (
-    <FieldLabel htmlFor={id}>
-      {label}
-      {optional && <span className="font-normal text-muted-foreground">{" (optional)"}</span>}
-    </FieldLabel>
-  );
-
   return (
-    <Field
-      data-invalid={invalid}
-      data-disabled={sending}
+    <FieldRoot<string>
+      as={Field}
+      description={description}
+      describedBy={describedBy}
       // With an action, a two-column grid puts it at the end of the label's
       // line while it comes after the control in the page, so Tab goes
       // field, then action: typing an email, Tab, then a password reaches
@@ -825,60 +814,33 @@ function FieldFrame({
           "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 [&>:not([data-label-row])]:col-span-2",
       )}
     >
-      {labelAction ? (
-        <div data-label-row className="col-start-1 row-start-1">
-          {fieldLabel}
-        </div>
-      ) : (
-        fieldLabel
-      )}
-      {description && <FieldDescription id={descriptionId}>{description}</FieldDescription>}
-      {children(
-        {
-          id,
-          name: field.name,
-          value: field.state.value,
-          disabled: sending,
-          "aria-invalid": invalid,
-          "aria-describedby": describedBy || undefined,
-          onBlur: field.handleBlur,
-        },
-        field.handleChange,
-      )}
-      {labelAction && (
-        <div data-label-row className="col-start-2 row-start-1 justify-self-end">
-          {labelAction}
-        </div>
-      )}
-      {invalid && <ErrorLine id={errorId} errors={errors} />}
-    </Field>
+      {({ control, change, descriptionId, errorId, errors }) => {
+        const fieldLabel = (
+          <FieldLabel htmlFor={control.id}>
+            {label}
+            {optional && <span className="font-normal text-muted-foreground">{" (optional)"}</span>}
+          </FieldLabel>
+        );
+        return (
+          <>
+            {labelAction ? (
+              <div data-label-row className="col-start-1 row-start-1">
+                {fieldLabel}
+              </div>
+            ) : (
+              fieldLabel
+            )}
+            {description && <FieldDescription id={descriptionId}>{description}</FieldDescription>}
+            {children(control, change)}
+            {labelAction && (
+              <div data-label-row className="col-start-2 row-start-1 justify-self-end">
+                {labelAction}
+              </div>
+            )}
+            {control["aria-invalid"] && <ErrorLine id={errorId} errors={errors} />}
+          </>
+        );
+      }}
+    </FieldRoot>
   );
-}
-
-/**
- * ErrorLine shows a field's errors under its control, with an icon, so the
- * error does not rely on colour alone. id is what the control's
- * aria-describedby names.
- */
-function ErrorLine({ id, errors }: { id: string; errors: { message: string }[] }): ReactElement {
-  return (
-    <div className="flex gap-1.5 text-destructive">
-      <CircleAlertIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-      <FieldError id={id} errors={errors} />
-    </div>
-  );
-}
-
-/**
- * messages returns a field's errors as messages: Zod's issues and the
- * server's refusals carry one; a check returning text gives it whole.
- */
-function messages(errors: readonly unknown[]): { message: string }[] {
-  return errors.flatMap((error) => {
-    if (typeof error === "string") return [{ message: error }];
-    if (typeof error === "object" && error !== null && "message" in error) {
-      if (typeof error.message === "string") return [{ message: error.message }];
-    }
-    return [];
-  });
 }

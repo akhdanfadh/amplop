@@ -57,11 +57,12 @@ export type ComposeHeader = { title: string; send: ReactNode };
  * initial is what the form starts with; note, shown above the rows, e.g.
  * the signed-out banner while the window covers the page. look is the compose
  * window's: "window" puts Send in the bar under the message, "full-screen"
- * in header, the window's top bar, which the form draws first. collapsed
- * hides all but header while the window is minimised, keeping what is
- * typed. onSent receives the saved message, whose send goes on in the
- * background; onDiscard runs on Discard; onLoses receives what closing the
- * window would lose, whenever that changes.
+ * in header, the window's top bar, which the form draws first, and moves
+ * focus to it as the message sends. collapsed hides all but header while
+ * the window is minimised, keeping what is typed. onSent receives the saved
+ * message, whose send goes on in the background; onDiscard runs on Discard;
+ * onLoses receives what closing the window would lose, whenever that
+ * changes.
  */
 export function ComposeForm({
   accounts,
@@ -87,6 +88,7 @@ export function ComposeForm({
   onLoses: (loses: LeaveState | null) => void;
 }): ReactElement {
   const rowsRef = useRef<HTMLDivElement>(null);
+  const sendRef = useRef<HTMLButtonElement>(null);
   const editor = useEditorSend();
   // Both hooks run, as hooks must; edit, fixed for the form's life, picks
   // the one that sends. Send again needs no key: the message is its own.
@@ -101,6 +103,9 @@ export function ComposeForm({
     validationLogic: revalidateLogic(),
     validators: { onDynamic: request.check(ComposeSchema) },
     onSubmit: async ({ value, formApi }) => {
+      // Leaving the field closes a phone's keyboard, so why a send failed
+      // shows with the whole message.
+      if (look === "full-screen") sendRef.current?.focus();
       const sent = edit
         ? await againRequest.send(formApi, value, { id: edit.id, data: editRequest(edit, value) })
         : await createRequest.send(formApi, value, { data: composeRequest(value) });
@@ -137,7 +142,11 @@ export function ComposeForm({
     }
   }, [start]);
 
-  const sendButton = <form.SubmitButton working="Sending...">Send</form.SubmitButton>;
+  const sendButton = (
+    <form.SubmitButton ref={sendRef} working="Sending...">
+      Send
+    </form.SubmitButton>
+  );
   const discard = (
     <TooltipTrigger>
       <Button type="button" variant="ghost" size="icon" aria-label="Discard" onPress={onDiscard}>
@@ -155,7 +164,18 @@ export function ComposeForm({
           send: look === "full-screen" ? sendButton : null,
         })}
         <div ref={rowsRef} hidden={collapsed} className="flex min-h-0 flex-1 flex-col">
-          <EditorCard look={look} send={look === "window" ? sendButton : null} after={discard}>
+          <EditorCard
+            look={look}
+            failure={
+              <SendFailure
+                errors={request.summary(edit ? sendAgainErrorMessage : sendErrorMessage)}
+                requestId={request.reference}
+                error={send.error}
+              />
+            }
+            send={look === "window" ? sendButton : null}
+            after={discard}
+          >
             {note}
             {edit ? (
               <>
@@ -180,15 +200,15 @@ export function ComposeForm({
               </form.AppField>
             )}
             <form.AppField name="body">
-              {(field) => <field.MessageField label="Message" size="fill" />}
+              {(field) => (
+                // Above a phone's keyboard only a few lines fit under the
+                // other rows, so there they scroll away with the message.
+                <field.MessageField
+                  label="Message"
+                  size={look === "full-screen" ? "fill-grow" : "fill"}
+                />
+              )}
             </form.AppField>
-            <div className="px-4 empty:hidden">
-              <SendFailure
-                errors={request.summary(edit ? sendAgainErrorMessage : sendErrorMessage)}
-                requestId={request.reference}
-                error={send.error}
-              />
-            </div>
           </EditorCard>
         </div>
       </form.Form>

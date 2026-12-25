@@ -151,7 +151,7 @@ The URL holds where the member is, never passing state (picked rows, unsent text
   Reopened if a manager fills the member's amplop sign-in into those fields.
 - The form kit shows errors and holds a server's refusal (`useAppForm`, `useFormRequest`).
 - A second submit (`SubmitButton`), e.g. "Save only" beside "Save and send test", comes after the main one.
-  A request failure shows under the button through `RequestError` (a reference only for faults).
+  A request failure shows through `RequestError` (a reference only for faults): under the button, or just above the bar of buttons that ends a dialog or the compose window.
   Success shows as what the save leads to: the settings view again, with its badge and a note under it naming any next step ("Settings saved. Send a test message to check them."), or an outcome screen; no form stays open to say "Saved".
 - A 429 says when to try again as a clock time (`retryAdvice`), and a limit under a minute in words (`syncNotice`).
   Accepted: a wait under a minute reads as the next minute (only machine-speed bursts reach the flood guard, counted per client address), and the text never turns into "You can try again now" (the limits people meet, under-a-minute ones aside, run 10 minutes or more).
@@ -259,6 +259,9 @@ A limit of one feature is in that feature's README.
   WCAG 4.1.3 (Status Messages) is not met for them.
   Nobody checks the app with a screen reader.
   Reopened by a member who uses a screen reader, or by a public claim of WCAG support.
+- After Enter in a field, a screen reader does not say that the form is sending: focus stays in the field, and only the button's words change.
+  The new message window on a phone is the exception: focus moves to Send.
+  Reopened when a member reports it.
 - In Windows' contrast themes, marks made of a fill or a shadow vanish, e.g. the unread bar, the open item's bar and a popover's edge; text and borders stay.
   Nobody has checked the app in one.
   Reopened by a member who uses one.

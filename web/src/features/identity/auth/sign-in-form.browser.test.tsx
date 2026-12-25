@@ -7,6 +7,7 @@ import { data, fakeServer, held, problem } from "@/test/server";
 import { stubRouter } from "@/test/stub-router";
 import { SignInForm } from "./sign-in-form";
 import { waitFor } from "@/test/wait";
+import { repeatEnter } from "@/test/held-key";
 
 const created = 201;
 const unauthorized = 401;
@@ -137,5 +138,28 @@ describe("SignInForm", () => {
 
     await expect.element(page.getByRole("alert")).toBeVisible();
     await expect.element(page.getByText("Crashed")).not.toBeInTheDocument();
+  });
+
+  // Each refusal counts toward the server's limit on failed sign-ins.
+  it.each([
+    ["the password", password],
+    ["the button", () => page.getByRole("button", { name: "Sign in" })],
+  ])("sends once for an Enter held in %s through a refusal", async (_where, control) => {
+    // Given
+    const { answer, server } = await show();
+    answer.send(refused());
+    await userEvent.type(email(), "ana@example.com");
+    await userEvent.type(password(), "a long password");
+    control().element().focus();
+    await userEvent.keyboard("{Enter>}");
+    await expect.element(page.getByRole("alert")).toBeVisible();
+
+    // When
+    await repeatEnter();
+
+    // Then
+    await userEvent.keyboard("{/Enter}");
+    const signIns = server.requests.filter((asked) => asked.method === "POST");
+    expect(signIns).toHaveLength(1);
   });
 });

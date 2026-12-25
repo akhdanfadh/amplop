@@ -19,6 +19,7 @@ import {
   problem,
 } from "@/test/server";
 import { stubRouter } from "@/test/stub-router";
+import { repeatEnter } from "@/test/held-key";
 import { ComposeForm } from "./compose-form";
 import { composeValues, type ComposeValues } from "./compose-schema";
 import type { LeaveState } from "./text";
@@ -221,6 +222,116 @@ describe("ComposeForm", () => {
     expect(post?.headers.get("Idempotency-Key")).toMatch(/^"[0-9a-f-]{36}"$/);
   });
 
+  it("sends an address still being typed when the press on Send moves no focus", async () => {
+    // Given
+    const server = serve();
+    await show(composeValues(message));
+    await userEvent.click(page.getByRole("textbox", { name: "To" }));
+    await userEvent.keyboard("cy@example.com");
+    const send = page.getByRole("button", { name: "Send" }).element();
+
+    // When
+    // By a script, as a tool that works the page for a member may press it.
+    if (send instanceof HTMLElement) send.click();
+
+    // Then
+    await expect.poll(() => posts(server)).toHaveLength(1);
+    expect(posts(server)[0]?.body).toMatchObject({ to: [...message.to, "cy@example.com"] });
+  });
+
+  it("sends once for a Ctrl+Enter held through a failure", async () => {
+    // Given
+    const server = serve([lost]);
+    await show(composeValues(message));
+    await userEvent.click(page.getByRole("textbox", { name: "Message" }));
+    await userEvent.keyboard("{Control>}{Enter>}");
+    await expect.element(page.getByRole("alert")).toBeVisible();
+
+    // When
+    await repeatEnter("Control+Enter");
+
+    // Then
+    await userEvent.keyboard("{/Enter}{/Control}");
+    expect(posts(server)).toHaveLength(1);
+  });
+
+  it("types a new line for each repeat of an Enter held in the message", async () => {
+    // Given
+    serve();
+    await show();
+    const text = page.getByRole("textbox", { name: "Message" });
+    await userEvent.click(text);
+
+    // When
+    await userEvent.keyboard("{Enter>3/}");
+
+    // Then
+    await expect.element(text).toHaveValue("\n\n\n");
+  });
+
+  it("keeps the member's place among the recipients through a failed send", async () => {
+    // Given
+    const to = ["ana@example.com", "bo@example.com", "cy@example.com"];
+    serve([lost]);
+    await show(composeValues({ ...message, to }));
+    await userEvent.click(page.getByRole("textbox", { name: "To" }));
+    await userEvent.keyboard("{Shift>}{Tab}{/Shift}{ArrowLeft}");
+    await expect.element(page.getByRole("row", { name: "bo@example.com" })).toHaveFocus();
+    await userEvent.keyboard("{Control>}{Enter}{/Control}");
+    await expect.element(page.getByRole("alert")).toBeVisible();
+
+    // When
+    await userEvent.keyboard("{Delete}");
+
+    // Then
+    await expect.element(page.getByRole("row", { name: "bo@example.com" })).not.toBeInTheDocument();
+    await expect.element(page.getByRole("row", { name: "cy@example.com" })).toHaveFocus();
+  });
+
+  it("leaves Ctrl+Enter on the failure's link to the browser, and sends nothing", async () => {
+    // Given
+    const server = serve([keyReused]);
+    await show(composeValues(message));
+    await userEvent.click(page.getByRole("button", { name: "Send" }));
+    const link = page.getByRole("link", { name: "Open the Outbox in a new tab" });
+    await expect.element(link).toBeVisible();
+    link.element().focus();
+    const presses: boolean[] = [];
+    link.element().addEventListener("click", (event) => {
+      if (event instanceof MouseEvent) presses.push(event.ctrlKey);
+      // The test's browser opens no tab.
+      event.preventDefault();
+    });
+
+    // When
+    await userEvent.keyboard("{Control>}{Enter}{/Control}");
+
+    // Then
+    expect(presses).toEqual([true]);
+    await expect.element(link).toHaveFocus();
+    await expect.element(page.getByRole("button", { name: "Send" })).toBeVisible();
+    expect(posts(server)).toHaveLength(1);
+  });
+
+  it("moves focus to Send when a press that moved none takes the failure's link away", async () => {
+    // Given
+    serve([keyReused, waiting(held())]);
+    await show(composeValues(message));
+    const send = page.getByRole("button", { name: "Send" });
+    await userEvent.click(send);
+    const link = page.getByRole("link", { name: "Open the Outbox in a new tab" });
+    await expect.element(link).toBeVisible();
+    link.element().focus();
+    const button = send.element();
+
+    // When
+    if (button instanceof HTMLElement) button.click();
+
+    // Then
+    await expect.element(link).not.toBeInTheDocument();
+    await expect.element(page.getByRole("button", { name: "Sending..." })).toHaveFocus();
+  });
+
   it("locks the editor while it sends", async () => {
     // The send waits for an answer that never comes.
     serve([waiting(held())]);
@@ -230,7 +341,9 @@ describe("ComposeForm", () => {
     await userEvent.click(page.getByRole("button", { name: "Send" }));
 
     await expect.element(page.getByRole("button", { name: /Sending/ })).toHaveFocus();
-    await expect.element(page.getByRole("textbox", { name: "Message" })).toBeDisabled();
+    await expect
+      .element(page.getByRole("textbox", { name: "Message" }))
+      .toHaveAttribute("readonly");
     await expect.element(page.getByRole("textbox", { name: "To" })).toHaveAttribute("readonly");
   });
 

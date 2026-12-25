@@ -27,4 +27,17 @@ describe("EditorCard", () => {
 
     expect(order).toEqual(["field", "submit"]);
   });
+
+  it("gives no room to a failure before there is one", async () => {
+    // When
+    const { container } = await render(
+      <EditorCard send={null} failure={null}>
+        <p>Rows</p>
+      </EditorCard>,
+    );
+
+    // Then
+    const rows = page.getByText("Rows").element();
+    expect(container.firstElementChild?.clientHeight).toBe(rows.clientHeight);
+  });
 });

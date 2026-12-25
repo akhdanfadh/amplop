@@ -1,6 +1,6 @@
 import { RouterProvider } from "@tanstack/react-router";
-import { beforeEach, describe, expect, it } from "vite-plus/test";
-import { page, userEvent } from "vite-plus/test/browser/context";
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { page, userEvent, type Locator } from "vite-plus/test/browser/context";
 import { render } from "vitest-browser-react";
 import type {
   ConversationRow,
@@ -13,13 +13,14 @@ import { clearAccountData } from "@/api/account-data";
 import { appRouter } from "@/test/app-router";
 import { fakeClock } from "@/test/clock";
 import { conversation, mailApi, message, outgoingMessage, type MailApi } from "@/test/mail-api";
-import { data, fakeServer, memberSession, problem } from "@/test/server";
+import { data, fakeServer, held, memberSession, problem } from "@/test/server";
 import { ComposeStore } from "./compose-store";
 import { closesAfterSentMs } from "./compose-window";
 import { editNote } from "./text";
 
 const created = 201;
 const notFound = 404;
+const unprocessable = 422;
 const fault = 500;
 
 const studio: ListedAccount = {
@@ -175,6 +176,140 @@ function compose() {
 async function composeInDrawer(): Promise<void> {
   await userEvent.click(page.getByRole("button", { name: "Open sidebar" }));
   await userEvent.click(page.getByRole("button", { name: "Compose" }));
+}
+
+/**
+ * box returns where the one element locator finds is drawn.
+ */
+function box(locator: Locator): DOMRect {
+  return locator.element().getBoundingClientRect();
+}
+
+/**
+ * A message longer than any window shows.
+ */
+const longMessage = "One line of many.\n".repeat(60);
+
+/**
+ * writeLong fills the open compose window with longMessage, from Studio to
+ * Ana, and returns its text field.
+ */
+async function writeLong(): Promise<Locator> {
+  // To before From, which comes up where a phone's Compose was just pressed:
+  // a press on it at once would be the second of a double click
+  // (dropQuickRepeats).
+  await userEvent.type(page.getByRole("textbox", { name: "To" }), "ana@example.com,");
+  await userEvent.click(page.getByRole("button", { name: /From/ }));
+  await userEvent.click(page.getByRole("option", { name: "studio@example.com Studio" }));
+  const text = page.getByRole("textbox", { name: "Message" });
+  await userEvent.fill(text, longMessage);
+  return text;
+}
+
+/**
+ * textLayout returns the space above and below the lines of the text field
+ * text finds, and the height of one line, in CSS pixels.
+ */
+function textLayout(text: Locator): { padding: number; lineHeight: number } {
+  const { paddingTop, lineHeight } = getComputedStyle(text.element());
+  return { padding: Number.parseFloat(paddingTop), lineHeight: Number.parseFloat(lineHeight) };
+}
+
+/**
+ * firstLine returns how far down the window the middle of the first line of
+ * the text field text finds is.
+ */
+function firstLine(text: Locator): number {
+  const { padding, lineHeight } = textLayout(text);
+  return box(text).top + padding + lineHeight / 2;
+}
+
+/**
+ * putCaret moves the caret of the text field text finds to at, scrolling
+ * nothing.
+ */
+function putCaret(text: Locator, at: number): void {
+  const field = text.element();
+  if (field instanceof HTMLTextAreaElement) field.setSelectionRange(at, at);
+}
+
+/**
+ * failSends makes every send fail with a fault that names its request, the
+ * longest reason a send fails for.
+ */
+function failSends(): void {
+  api.server.on("POST", "/api/v0/outgoing-messages", () => {
+    const answer = problem(fault, "/api/v0/problems/internal-error");
+    answer.headers.set("X-Request-ID", "0193c8a0-0000-7000-8000-0000000000dd");
+    return answer;
+  });
+}
+
+/**
+ * shownWhole says whether all of the element locator finds is in the
+ * window, with nothing drawn over its middle.
+ */
+function shownWhole(locator: Locator): boolean {
+  const { top, bottom, left, width, height } = box(locator);
+  if (top < 0 || bottom > innerHeight) return false;
+  const front = document.elementFromPoint(left + width / 2, top + height / 2);
+  return locator.element().contains(front);
+}
+
+/**
+ * surface returns the nearest box around element, or element itself, that
+ * paints a background.
+ */
+function surface(element: Element | null): Element | null {
+  let painted = element;
+  while (painted && getComputedStyle(painted).backgroundColor === "rgba(0, 0, 0, 0)")
+    painted = painted.parentElement;
+  return painted;
+}
+
+/**
+ * pageColor returns the page's own background colour, which lets nothing
+ * show through.
+ */
+function pageColor(): string {
+  return getComputedStyle(document.body).backgroundColor;
+}
+
+/**
+ * drawn waits until the page has drawn a frame, by when the window has
+ * scrolled its rows for a new height, or left them.
+ */
+async function drawn(): Promise<void> {
+  await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+}
+
+/**
+ * phoneKeyboard stands in for the browser's visual viewport, which no
+ * Chromium on a desktop shrinks for a keyboard
+ * (https://drafts.csswg.org/css-viewport/#visualviewport). Call it before
+ * the window opens. shows says what stays in sight, and pans moves that
+ * part down the window, as Safari does to show a field.
+ */
+function phoneKeyboard() {
+  const area = { offsetTop: 0, height: innerHeight, scale: 1 };
+  const viewport = Object.assign(new EventTarget(), area);
+  vi.stubGlobal("visualViewport", viewport);
+  const added = vi.spyOn(viewport, "addEventListener");
+  const removed = vi.spyOn(viewport, "removeEventListener");
+  return {
+    /**
+     * listeners returns how many listeners the page has on it.
+     */
+    listeners: () => added.mock.calls.length - removed.mock.calls.length,
+    shows(next: Partial<typeof area>): void {
+      Object.assign(viewport, next);
+      viewport.dispatchEvent(new Event("resize"));
+    },
+    pans(offsetTop: number): void {
+      viewport.offsetTop = offsetTop;
+      viewport.dispatchEvent(new Event("scroll"));
+    },
+  };
 }
 
 describe("ComposeWindow", () => {
@@ -545,6 +680,157 @@ describe("ComposeWindow", () => {
     await expect.element(page.getByRole("button", { name: "Try again" })).toBeVisible();
   });
 
+  // 1280 by 1024 at 400% zoom leaves a page of 320 by 256 (WCAG 2.2, 1.4.10).
+  it("keeps Send and Discard in the window when a send fails at 400% zoom", async () => {
+    // Given
+    await open();
+    await userEvent.click(compose());
+    await writeLong();
+    failSends();
+    await page.viewport(320, 256);
+
+    // When
+    await userEvent.click(page.getByRole("button", { name: "Send" }));
+
+    // Then
+    await expect.element(page.getByRole("alert")).toMatchTextContent("Sending again is safe");
+    await expect.poll(() => shownWhole(page.getByRole("button", { name: "Send" }))).toBe(true);
+    await expect.poll(() => shownWhole(page.getByRole("button", { name: "Discard" }))).toBe(true);
+  });
+
+  it("keeps a short message in sight as a send fails in a low window after a press below its text", async () => {
+    // Given
+    await page.viewport(900, 380);
+    await open();
+    await userEvent.click(page.getByRole("button", { name: "Open sidebar" }));
+    await userEvent.click(page.getByRole("button", { name: "Compose" }));
+    await userEvent.click(page.getByRole("button", { name: /From/ }));
+    await userEvent.click(page.getByRole("option", { name: "studio@example.com Studio" }));
+    await userEvent.type(page.getByRole("textbox", { name: "To" }), "ana@example.com,");
+    const text = page.getByRole("textbox", { name: "Message" });
+    await userEvent.fill(text, "See you tomorrow at noon.");
+    failSends();
+    text.element().scrollIntoView({ block: "end" });
+    await userEvent.click(text, { position: { x: 60, y: box(text).height - 16 } });
+
+    // When
+    await userEvent.keyboard("{Control>}{Enter}{/Control}");
+
+    // Then
+    await expect.element(page.getByRole("alert")).toBeVisible();
+    await drawn();
+    const title = page.getByRole("button", { name: "Minimise", exact: true });
+    expect(box(text).top).toBeGreaterThan(box(title).bottom);
+  });
+
+  it("shows a refused long message's error above the buttons in a low window", async () => {
+    // Given
+    await open();
+    await userEvent.click(compose());
+    await writeLong();
+    await page.viewport(900, 300);
+    api.server.on("POST", "/api/v0/outgoing-messages", () =>
+      problem(unprocessable, "/api/v0/problems/validation-error", {
+        errors: [{ location: "body.body", message: "Write a shorter message." }],
+      }),
+    );
+
+    // When
+    await userEvent.click(page.getByRole("button", { name: "Send" }));
+
+    // Then
+    const error = page.getByText("Write a shorter message.");
+    await expect.poll(() => shownWhole(error)).toBe(true);
+  });
+
+  it("stays where it is while docked as an on-screen keyboard opens", async () => {
+    // Given
+    const keyboard = phoneKeyboard();
+    await open();
+    await userEvent.click(compose());
+    const window = page.getByRole("region", { name: "New message" });
+    await expect.element(window).toBeVisible();
+    await expect.poll(() => box(window).bottom).toBe(innerHeight);
+
+    // When
+    keyboard.shows({ height: 384 });
+
+    // Then
+    await drawn();
+    expect(box(window).bottom).toBe(innerHeight);
+  });
+
+  it("keeps focus in the field Enter sent it from while docked", async () => {
+    // Given
+    await open();
+    await userEvent.click(compose());
+    await writeLong();
+    failSends();
+    await userEvent.click(page.getByRole("textbox", { name: "Subject" }));
+
+    // When
+    await userEvent.keyboard("{Enter}");
+
+    // Then
+    await expect.element(page.getByRole("alert")).toBeVisible();
+    await expect.element(page.getByRole("textbox", { name: "Subject" })).toHaveFocus();
+  });
+
+  it("keeps the other rows in sight beside a long message while docked", async () => {
+    // Given
+    await open();
+    await userEvent.click(compose());
+    const text = await writeLong();
+    putCaret(text, longMessage.length);
+
+    // When
+    await userEvent.keyboard("The last words.");
+
+    // Then
+    await drawn();
+    expect(shownWhole(page.getByRole("textbox", { name: "Subject" }))).toBe(true);
+  });
+
+  it("leaves its rows where they are while docked as the browser's window gets lower with focus on Send", async () => {
+    // Given
+    await open();
+    await userEvent.click(compose());
+    await writeLong();
+    const from = page.getByRole("button", { name: /From/ });
+    await expect.poll(() => shownWhole(from)).toBe(true);
+    const send = page.getByRole("button", { name: "Send" });
+    send.element().focus();
+
+    // When
+    await page.viewport(1280, 300);
+
+    // Then
+    await expect.poll(() => shownWhole(send)).toBe(true);
+    await drawn();
+    expect(shownWhole(from)).toBe(true);
+  });
+
+  it("lets both the failure and the rows be read at 400% zoom", async () => {
+    // Given
+    await open();
+    await userEvent.click(compose());
+    await writeLong();
+    failSends();
+    await page.viewport(320, 256);
+
+    // When
+    await userEvent.click(page.getByRole("button", { name: "Send" }));
+
+    // Then
+    const reference = page.getByText(/^Request reference/);
+    await expect.element(reference).toBeInTheDocument();
+    reference.element().scrollIntoView({ block: "nearest" });
+    await expect.poll(() => shownWhole(reference)).toBe(true);
+    const subject = page.getByRole("textbox", { name: "Subject" });
+    subject.element().scrollIntoView({ block: "nearest" });
+    await expect.poll(() => shownWhole(subject)).toBe(true);
+  });
+
   describe("on a phone", () => {
     beforeEach(async () => {
       await page.viewport(390, 844);
@@ -595,6 +881,496 @@ describe("ComposeWindow", () => {
       window.getByRole("button", { name: "Discard" }).element().focus();
       await userEvent.tab();
       await expect.element(window.getByRole("button", { name: "Close" })).toHaveFocus();
+    });
+
+    it("keeps why a send failed in sight while a long message scrolls", async () => {
+      // Given
+      await page.viewport(390, 400);
+      await open();
+      await composeInDrawer();
+      const text = await writeLong();
+      failSends();
+      await userEvent.click(page.getByRole("button", { name: "Send" }));
+      const failure = page.getByRole("alert");
+      await expect.element(failure).toMatchTextContent("Sending again is safe");
+      text.element().scrollIntoView({ block: "end" });
+      await expect.poll(() => shownWhole(failure)).toBe(true);
+
+      // When
+      page.getByRole("button", { name: /From/ }).element().scrollIntoView();
+
+      // Then
+      await expect.poll(() => shownWhole(failure)).toBe(true);
+    });
+
+    it("keeps Send and why a send failed above the phone's keyboard", async () => {
+      // Given
+      const keyboard = phoneKeyboard();
+      await open();
+      await composeInDrawer();
+      await writeLong();
+      failSends();
+      keyboard.shows({ height: 384 });
+      keyboard.pans(34);
+      await userEvent.click(page.getByRole("textbox", { name: "Subject" }));
+
+      // When
+      await userEvent.keyboard("{Enter}");
+
+      // Then
+      const failure = page.getByRole("alert");
+      await expect.element(failure).toMatchTextContent("Sending again is safe");
+      await expect.poll(() => box(failure).bottom).toBeLessThanOrEqual(34 + 384);
+      expect(shownWhole(failure)).toBe(true);
+      expect(box(page.getByRole("button", { name: "Send" })).top).toBeGreaterThanOrEqual(34);
+    });
+
+    it("moves focus from the field to Send as it sends, which closes the keyboard", async () => {
+      // Given
+      await open();
+      await composeInDrawer();
+      await writeLong();
+      // An answer that never comes.
+      api.server.on("POST", "/api/v0/outgoing-messages", async () => {
+        await held().promise;
+        return data(saved, created);
+      });
+      await userEvent.click(page.getByRole("textbox", { name: "Subject" }));
+
+      // When
+      await userEvent.keyboard("{Enter}");
+
+      // Then
+      await expect.element(page.getByRole("button", { name: "Sending..." })).toHaveFocus();
+    });
+
+    it("keeps the field being typed in in sight as the keyboard opens", async () => {
+      // Given
+      const keyboard = phoneKeyboard();
+      await open();
+      await composeInDrawer();
+      const subject = page.getByRole("textbox", { name: "Subject" });
+      await userEvent.click(subject);
+
+      // When
+      keyboard.shows({ height: 220 });
+
+      // Then
+      await expect.poll(() => shownWhole(subject)).toBe(true);
+    });
+
+    it("scrolls the other rows away with a long message, never Send", async () => {
+      // Given
+      const keyboard = phoneKeyboard();
+      await open();
+      await composeInDrawer();
+      const text = await writeLong();
+      keyboard.shows({ height: 384 });
+      const window = page.getByRole("dialog", { name: "New message" });
+      await expect.poll(() => box(window).bottom).toBe(384);
+      const subject = page.getByRole("textbox", { name: "Subject" });
+      page.getByRole("button", { name: /From/ }).element().scrollIntoView();
+      await expect.poll(() => shownWhole(subject)).toBe(true);
+      putCaret(text, longMessage.length);
+
+      // When
+      await userEvent.keyboard("The last words.");
+
+      // Then
+      await expect.poll(() => box(subject).bottom).toBeLessThan(0);
+      expect(shownWhole(page.getByRole("button", { name: "Send" }))).toBe(true);
+    });
+
+    it("keeps the line pressed in a long message in sight as the keyboard opens", async () => {
+      // Given
+      const keyboard = phoneKeyboard();
+      await open();
+      await composeInDrawer();
+      const text = await writeLong();
+      const pressed = 600;
+      const down = pressed - box(text).top;
+
+      // When
+      await userEvent.click(text, { position: { x: 100, y: down } });
+      keyboard.shows({ height: 384 });
+
+      // Then
+      const line = () => box(text).top + down;
+      const half = textLayout(text).lineHeight / 2;
+      const discard = page.getByRole("button", { name: /Discard/ });
+      await expect.poll(() => box(discard).bottom).toBeLessThan(384);
+      await expect.poll(() => line() + half).toBeLessThan(box(discard).top);
+      expect(line() - half).toBeGreaterThan(box(page.getByRole("button", { name: "Send" })).bottom);
+    });
+
+    it("keeps a short message in sight when the press lands below its text", async () => {
+      // Given
+      const keyboard = phoneKeyboard();
+      await open();
+      await composeInDrawer();
+      const text = page.getByRole("textbox", { name: "Message" });
+      await userEvent.fill(text, "See you tomorrow at noon.");
+
+      // When
+      await userEvent.click(text, { position: { x: 100, y: 700 - box(text).top } });
+      keyboard.shows({ height: 384 });
+
+      // Then
+      const window = page.getByRole("dialog", { name: "New message" });
+      await expect.poll(() => box(window).bottom).toBe(384);
+      await drawn();
+      expect(shownWhole(page.getByRole("button", { name: /From/ }))).toBe(true);
+      expect(box(text).top).toBeLessThan(box(page.getByRole("button", { name: /Discard/ })).top);
+    });
+
+    it("keeps the line pressed in sight as the keyboard grows", async () => {
+      // Given
+      const keyboard = phoneKeyboard();
+      await open();
+      await composeInDrawer();
+      const text = await writeLong();
+      const down = 600 - box(text).top;
+      await userEvent.click(text, { position: { x: 100, y: down } });
+      keyboard.shows({ height: 384 });
+      const discard = page.getByRole("button", { name: /Discard/ });
+      await expect.poll(() => box(discard).bottom).toBeLessThan(384);
+
+      // When
+      keyboard.shows({ height: 320 });
+
+      // Then
+      // At once, or the keyboard covers the window's end as it grows.
+      await drawn();
+      expect(box(page.getByRole("dialog", { name: "New message" })).bottom).toBe(320);
+      await expect
+        .poll(() => box(text).top + down + textLayout(text).lineHeight / 2)
+        .toBeLessThan(box(discard).top);
+    });
+
+    it("keeps the last line in sight as the keyboard grows when the press lands below it", async () => {
+      // Given
+      const keyboard = phoneKeyboard();
+      await open();
+      await composeInDrawer();
+      const text = page.getByRole("textbox", { name: "Message" });
+      await userEvent.fill(text, "One line of ten.\n".repeat(9) + "The last.");
+      await userEvent.click(text, { position: { x: 100, y: 780 - box(text).top } });
+      const window = page.getByRole("dialog", { name: "New message" });
+      keyboard.shows({ height: 384 });
+      await expect.poll(() => box(window).bottom).toBe(384);
+      await drawn();
+
+      // When
+      keyboard.shows({ height: 320 });
+
+      // Then
+      await expect.poll(() => box(window).bottom).toBe(320);
+      const discard = page.getByRole("button", { name: /Discard/ });
+      await expect.poll(() => box(text).bottom).toBeLessThan(box(discard).top);
+    });
+
+    it("leaves the rows where the member scrolled them as the keyboard grows", async () => {
+      // Given
+      const keyboard = phoneKeyboard();
+      await open();
+      await composeInDrawer();
+      const text = await writeLong();
+      const from = page.getByRole("button", { name: /From/ });
+      // A line near the message's start, which even a shrink counted from the
+      // whole window would reach.
+      from.element().scrollIntoView();
+      await userEvent.click(text, { position: { x: 100, y: 600 - box(text).top } });
+      keyboard.shows({ height: 384 });
+      await expect.poll(() => box(from).bottom).toBeLessThan(0);
+      from.element().scrollIntoView();
+
+      // When
+      keyboard.shows({ height: 320 });
+
+      // Then
+      const window = page.getByRole("dialog", { name: "New message" });
+      await expect.poll(() => box(window).bottom).toBe(320);
+      await drawn();
+      expect(shownWhole(from)).toBe(true);
+    });
+
+    it("keeps the line typed in in sight as the phone turns on its side and back", async () => {
+      // Given
+      const keyboard = phoneKeyboard();
+      await open();
+      await composeInDrawer();
+      const text = await writeLong();
+      page.getByRole("button", { name: /From/ }).element().scrollIntoView();
+      await userEvent.click(text, { position: { x: 100, y: 600 - box(text).top } });
+      keyboard.shows({ height: 384 });
+      putCaret(text, 0);
+      await userEvent.keyboard("First words. ");
+      const send = page.getByRole("button", { name: "Send" });
+      await expect.poll(() => firstLine(text)).toBeGreaterThan(box(send).bottom);
+      const window = page.getByRole("dialog", { name: "New message" });
+      keyboard.shows({ height: 150 });
+      await expect.poll(() => box(window).bottom).toBe(innerHeight);
+      await drawn();
+
+      // When
+      keyboard.shows({ height: 384 });
+
+      // Then
+      await expect.poll(() => box(window).bottom).toBe(384);
+      await drawn();
+      expect(firstLine(text)).toBeGreaterThan(box(send).bottom);
+    });
+
+    it("keeps the line typed in above the error of a message that is too long", async () => {
+      // Given
+      const keyboard = phoneKeyboard();
+      const body = "One line of many.\n".repeat(5600);
+      await open(refusedPage, { sent: { ...refused, body } });
+      await userEvent.click(editAndSend());
+      const text = page.getByRole("textbox", { name: "Message" });
+      await expect.element(text).toBeVisible();
+      await userEvent.click(page.getByRole("button", { name: "Send" }));
+      keyboard.shows({ height: 384 });
+      const error = page.getByText(/^Must be at most/);
+      await expect.poll(() => shownWhole(error)).toBe(true);
+      putCaret(text, body.length);
+
+      // When
+      await userEvent.keyboard("{Backspace}");
+
+      // Then
+      const { padding } = textLayout(text);
+      await expect.poll(() => box(text).bottom).toBeLessThan(innerHeight);
+      expect(box(text).bottom - padding).toBeLessThanOrEqual(box(error).top);
+      // Its own surface, or the lines that scroll behind it show through.
+      const own = surface(error.element());
+      expect(own?.contains(text.element())).toBe(false);
+      expect(own && getComputedStyle(own).backgroundColor).toBe(pageColor());
+    });
+
+    it("keeps the line pressed in sight after the phone was turned and turned back", async () => {
+      // Given
+      const keyboard = phoneKeyboard();
+      await open();
+      await composeInDrawer();
+      const text = await writeLong();
+      const window = page.getByRole("dialog", { name: "New message" });
+      keyboard.shows({ height: 384 });
+      await expect.poll(() => box(window).bottom).toBe(384);
+      await page.viewport(844, 390);
+      keyboard.shows({ height: 150 });
+      await expect.poll(() => box(window).bottom).toBe(390);
+      await page.viewport(390, 844);
+      keyboard.shows({ height: 844 });
+      await expect.poll(() => box(window).bottom).toBe(844);
+      page.getByRole("button", { name: /From/ }).element().scrollIntoView();
+      const down = 600 - box(text).top;
+
+      // When
+      await userEvent.click(text, { position: { x: 100, y: down } });
+      keyboard.shows({ height: 384 });
+
+      // Then
+      const discard = page.getByRole("button", { name: /Discard/ });
+      await expect.poll(() => box(discard).bottom).toBeLessThan(384);
+      await expect.poll(() => box(text).top + down).toBeLessThan(box(discard).top);
+    });
+
+    it("opens Edit and send at the message's start, wherever the one before was pressed", async () => {
+      // Given
+      const keyboard = phoneKeyboard();
+      await open("/mail/inbox", { sent: { ...refused, body: longMessage } });
+      await composeInDrawer();
+      const text = await writeLong();
+      page.getByRole("button", { name: /From/ }).element().scrollIntoView();
+      await userEvent.click(text, { position: { x: 100, y: 700 - box(text).top } });
+      await userEvent.click(page.getByRole("button", { name: "Send" }));
+      await userEvent.click(editAndSend());
+      await expect.element(text).toHaveFocus();
+
+      // When
+      keyboard.shows({ height: 384 });
+
+      // Then
+      const window = page.getByRole("dialog", { name: "Refused" });
+      await expect.poll(() => box(window).bottom).toBe(384);
+      await drawn();
+      expect(box(text).top).toBeGreaterThan(box(page.getByRole("button", { name: "Send" })).bottom);
+    });
+
+    it("keeps the line pressed above the error of a message that is too long", async () => {
+      // Given
+      const keyboard = phoneKeyboard();
+      const body = "One line of many.\n".repeat(5600);
+      await open(refusedPage, { sent: { ...refused, body } });
+      await userEvent.click(editAndSend());
+      const text = page.getByRole("textbox", { name: "Message" });
+      await expect.element(text).toBeVisible();
+      await userEvent.click(page.getByRole("button", { name: "Send" }));
+      const error = page.getByText(/^Must be at most/);
+      await expect.poll(() => shownWhole(error)).toBe(true);
+      const down = 600 - box(text).top;
+
+      // When
+      await userEvent.click(text, { position: { x: 100, y: down } });
+      keyboard.shows({ height: 384 });
+
+      // Then
+      await expect.poll(() => box(error).bottom).toBeLessThan(384);
+      await expect.poll(() => box(text).top + down).toBeLessThan(box(error).top);
+    });
+
+    it("follows the part in sight as the browser moves it to show a field", async () => {
+      // Given
+      const keyboard = phoneKeyboard();
+      await open();
+      await composeInDrawer();
+      const window = page.getByRole("dialog", { name: "New message" });
+      await expect.element(window).toBeVisible();
+      keyboard.shows({ height: 384 });
+      await expect.poll(() => box(window).bottom).toBe(384);
+
+      // When: a fraction of a pixel more, as a zoomed screen gives.
+      keyboard.pans(34.4);
+
+      // Then
+      await expect.poll(() => box(window).top).toBe(34);
+    });
+
+    it("does not follow a member looking round the page zoomed in", async () => {
+      // Given
+      const keyboard = phoneKeyboard();
+      await open();
+      await composeInDrawer();
+      const window = page.getByRole("dialog", { name: "New message" });
+      await expect.element(window).toBeVisible();
+      keyboard.shows({ height: 384 });
+      keyboard.pans(34);
+      await expect.poll(() => box(window).top).toBe(34);
+
+      // When
+      keyboard.shows({ height: 192, scale: 2, offsetTop: 200 });
+
+      // Then
+      await expect.poll(() => box(window).top).toBe(0);
+      expect(box(window).bottom).toBe(384);
+    });
+
+    it("keeps the first line in sight as the phone turns after an edit with no key", async () => {
+      // Given
+      const keyboard = phoneKeyboard();
+      await open();
+      await composeInDrawer();
+      const text = await writeLong();
+      const from = page.getByRole("button", { name: /From/ });
+      from.element().scrollIntoView();
+      await userEvent.click(text, { position: { x: 100, y: 600 - box(text).top } });
+      keyboard.shows({ height: 384 });
+      // As dictation, or a paste from the phone's own menu, edits.
+      await userEvent.fill(text, `First words. ${longMessage}`);
+      from.element().scrollIntoView();
+      const send = page.getByRole("button", { name: "Send" });
+      await expect.poll(() => firstLine(text)).toBeGreaterThan(box(send).bottom);
+      const window = page.getByRole("dialog", { name: "New message" });
+      keyboard.shows({ height: 150 });
+      await expect.poll(() => box(window).bottom).toBe(innerHeight);
+      await drawn();
+
+      // When
+      keyboard.shows({ height: 384 });
+
+      // Then
+      await expect.poll(() => box(window).bottom).toBe(384);
+      await drawn();
+      expect(firstLine(text)).toBeGreaterThan(box(send).bottom);
+    });
+
+    it("hides the page behind it while the keyboard is open", async () => {
+      // Given
+      const keyboard = phoneKeyboard();
+      await open();
+      await composeInDrawer();
+      const window = page.getByRole("dialog", { name: "New message" });
+      await expect.element(window).toBeVisible();
+
+      // When
+      keyboard.shows({ height: 384 });
+
+      // Then
+      await expect.poll(() => box(window).bottom).toBe(384);
+      // The page is inert, which hides it from elementFromPoint: with nothing
+      // over it, the box around both answers.
+      const over = document.elementFromPoint(innerWidth / 2, 600);
+      expect(over?.contains(window.element())).toBe(false);
+      expect(over && getComputedStyle(over).backgroundColor).toBe(pageColor());
+    });
+
+    it.each([
+      ["the keyboard closes", { height: 844 }],
+      ["the height is a rounded fraction short", { height: 842.6 }],
+      ["the member zooms in", { height: 422, scale: 2, offsetTop: 200 }],
+      ["the keyboard leaves too little to write in", { height: 150 }],
+    ])("fills the screen when %s", async (_when, area) => {
+      // Given
+      const keyboard = phoneKeyboard();
+      await open();
+      await composeInDrawer();
+      const window = page.getByRole("dialog", { name: "New message" });
+      await expect.element(window).toBeVisible();
+      keyboard.shows({ height: 384 });
+      await expect.poll(() => box(window).bottom).toBe(384);
+
+      // When
+      keyboard.shows(area);
+
+      // Then
+      await expect.poll(() => box(window).top).toBe(0);
+      await expect.poll(() => box(window).bottom).toBe(innerHeight);
+    });
+
+    it("fills the screen in a browser that does not say what is in sight", async () => {
+      // Given
+      vi.stubGlobal("visualViewport", null);
+      await open();
+
+      // When
+      await composeInDrawer();
+
+      // Then
+      const window = page.getByRole("dialog", { name: "New message" });
+      await expect.poll(() => box(window).top).toBe(0);
+      expect(box(window).bottom).toBe(innerHeight);
+    });
+
+    // Nothing visible says that a closed window still listens.
+    it("follows the keyboard no more once closed", async () => {
+      // Given
+      const keyboard = phoneKeyboard();
+      await open();
+      const before = keyboard.listeners();
+      await composeInDrawer();
+      const window = page.getByRole("dialog", { name: "New message" });
+      await expect.element(window).toBeVisible();
+      expect(keyboard.listeners()).toBeGreaterThan(before);
+
+      // When
+      await userEvent.click(window.getByRole("button", { name: "Close", exact: true }));
+
+      // Then
+      await expect.element(window).not.toBeInTheDocument();
+      expect(keyboard.listeners()).toBe(before);
+    });
+
+    // Safari on iOS enlarges the page for a field with smaller text.
+    it("writes the message in at least 16 px", async () => {
+      // When
+      await open();
+      await composeInDrawer();
+
+      // Then
+      const text = page.getByRole("textbox", { name: "Message" });
+      await expect.element(text).toBeVisible();
+      expect(parseFloat(getComputedStyle(text.element()).fontSize)).toBeGreaterThanOrEqual(16);
     });
 
     // On a phone Compose sits in the drawer, which closes as it opens the
