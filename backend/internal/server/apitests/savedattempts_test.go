@@ -52,6 +52,10 @@ var (
 	// resetLinkAttempts are an account's reset links as they count toward its
 	// limits.
 	resetLinkAttempts = savedAttempts{"counted reset links", "reset-link", "limit_name = 'reset-link' AND subject = $1::bigint::text"}
+	// registrationRequests and resetRequests are visitors' requests, which
+	// belong to no account.
+	registrationRequests = savedAttempts{"registration requests", "registration", "false"}
+	resetRequests        = savedAttempts{"reset requests", "reset-request", "false"}
 	// verificationAttempts are an account's email verification links as they
 	// count toward its limits.
 	verificationAttempts = savedAttempts{"counted verification links", "verification-link", "limit_name = 'verification-link' AND subject = $1::bigint::text"}
@@ -194,6 +198,9 @@ func saveRegistrationAttempts(t *testing.T, deployment *servertest.Deployment, n
 		FROM generate_series(1, $4::int)`, email, client, at, n)
 	require.NoError(t, err)
 }
+
+// loseAttempts takes the table of attempts away, so nothing can be counted.
+const loseAttempts = "ALTER TABLE attempts RENAME TO attempts_gone"
 
 // Statements that save $1 attempts made at $3.
 const (
