@@ -12,8 +12,9 @@ contract, and docs, for people and coding agents alike.
 - Go, at the version `backend/go.mod` names or newer
 - pnpm, which downloads the pinned pnpm and Node.js versions itself
 - Docker, for PostgreSQL, Mailpit, Meilisearch, SeaweedFS, the Google
-  emulator, the Go tests that start their own copies of them, and
-  ShellCheck, which `make lint` runs
+  emulator, the Go tests that start their own copies of them,
+  ShellCheck, which `make lint` runs, and, on Linux, the browser that
+  the web's tests and `make check-app` run in
 - A C compiler, e.g. gcc, for SQLC, which `make generate` and
   `make check` run, and for the query files' check `make lint` runs
 - GNU Make
@@ -126,9 +127,9 @@ rollback, that each rule of `make lint`'s version and pnpm policy checks
 still fails on what it guards against, that its API check picks the
 right release and catches each kind of change, that the check for
 out-of-date generated code fails for each stale path a command writes,
-that its shell check reads every shell file,
-and the weekly run's fuzz corpus download; the `Makefile` says how to
-run one file alone. `make check-app` builds the
+that its shell check reads every shell file, the weekly run's fuzz
+corpus download, and when the web tests' browser image is pulled; the
+`Makefile` says how to run one file alone. `make check-app` builds the
 image, starts it with `deploy/compose.yaml` as a stack of its own, runs
 one background job in it, the search index's rebuild, and walks the
 first administrator's setup, two-factor setup, and every page that
@@ -153,8 +154,7 @@ the dependency updates Renovate would propose
 ([Dependency updates](#dependency-updates)).
 Commands that need `.env` copy it from `.env.example` when it is missing.
 The web app's component tests and `make check-app` run in Playwright's
-Chromium, installed once per machine as `web/README.md`, "Checks and
-tests", says.
+Chromium, set up as `web/README.md`, "Checks and tests", says.
 
 ## Checks on GitHub
 
@@ -268,12 +268,11 @@ its own change: review holds it; and code in Renovate's own packages,
 which runs with a token that can merge to `dev` unreviewed: Renovate's
 waits, its lockfile, and its own pull request hold it.
 
-Not yet true: the checks are not required until the web test that
-fails to load by chance is fixed and twenty runs in a row are green, so
-until then a pull request whose last commit says `[skip ci]` runs no
-checks and shows nothing red; no release workflow exists, so no release
-check runs; and there is no migration linter and no test of two servers
-updating one database at once.
+Not yet true: the checks are not required until twenty runs in a row are
+green, so until then a pull request whose last commit says `[skip ci]`
+runs no checks and shows nothing red; no release workflow exists, so no
+release check runs; and there is no migration linter and no test of two
+servers updating one database at once.
 
 A red result means something is broken. Nothing retries by itself, at
 any level: a retry would hide a test that fails by chance. A test that
@@ -304,7 +303,9 @@ repository's security settings: Renovate reads that list.
 On Sunday (UTC) it opens the week's pull requests. Updates that
 rewrite one lockfile come as one pull request: `actions`
 (`actions.lock`), `Go modules` (`go.sum`), `npm packages` (the pnpm
-lockfiles, and the pnpm their devEngines name), and Go's pair (below).
+lockfiles, and the pnpm their devEngines name). So do two sets that
+must name one version: Go's pair, and Playwright's three, which rewrite
+a lockfile of `npm packages` too (both below).
 Renovate, the Node it runs on, and its pnpm come together, in one pull
 request. Every other update comes alone, e.g. each image and each
 `Makefile` tool. Renovate, GitHub's actions, and the `Makefile`'s tools
@@ -339,9 +340,9 @@ A tick on the Dashboard takes what is listed under:
   wait, e.g. an image or a tool; the tick takes it now. An npm
   package's pull request installs only once its versions are added to
   the project's `minimumReleaseAgeExclude` by hand, as above.
-- Group Size Not Met: Go's pull request until Docker's image of the
-  release exists (below). Leave it: it opens whole by itself, and a tick
-  there opens the `go` line alone.
+- Group Size Not Met: Go's or Playwright's pull request until every part
+  of the release can move (below). Leave it: it opens whole by itself, and
+  a tick there opens only the parts that can, which fails lint.
 - Awaiting Schedule: an ordinary update outside its Sunday window; the
   tick opens it now.
 - Rate-Limited: a pull request held back while 20 are open; the tick,
@@ -368,6 +369,20 @@ Pending Approval: tick it once its release notes and golangci-lint
 allow. If a newer patch lands while one is open, the pull request can
 carry its line a day before its image: lint is red until the next
 day's run.
+
+Playwright moves as three: `playwright` and `@playwright/test` in
+`web/pnpm-workspace.yaml`, and the image in
+`scripts/compose.playwright.yaml`. The image has no wait, so the pull
+request opens on the first Sunday after the two packages have had their 7
+days; until then the Dashboard lists it under Group Size Not Met. If a
+newer release lands while one is open, the image moves first, and lint is
+red until the packages may follow. This pull request and `npm packages`
+both rewrite `web/pnpm-lock.yaml`: after merging one, tick the other under
+Open, so it is rebuilt on top. A security fix for one of the two packages
+does not wait for the rest: it opens alone, and lint is red until the
+other package and the image are moved on its branch by hand, as lint's
+message says. An image built again under the same version waits under
+Pending Approval.
 
 A red pull request is a notice to finish it: push the fix onto its
 branch. Renovate then leaves that branch alone and lists it as edited,
@@ -399,8 +414,9 @@ jobs", and tick "Enable debug logging".
 
 An image's newer versions are found among its tags of the pinned tag's
 shape, e.g. `18.6-trixie`, so an image that stops publishing that shape,
-as when Debian moves on from trixie, gets no update. At each Debian
-release, check the images' tags by hand.
+as when Debian moves on from trixie or Playwright from Ubuntu's noble,
+gets no update. At each Debian or Ubuntu release, check the images' tags
+by hand.
 
 `make renovate` prints what Renovate would propose for a checkout and
 writes its full report to a file it names, nothing else; run it after

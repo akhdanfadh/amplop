@@ -68,8 +68,12 @@
 
   // A fix for a Dependabot alert waits 1 day, not 7: the "fix" can itself
   // be the poisoned release, but a known hole should not stay open a week.
+  // It also opens without the rest of its set (minimumGroupSize below): each
+  // fix has a branch of its own, so a fix for Playwright would wait there
+  // for good. lint is red on it until the rest is moved by hand.
   "vulnerabilityAlerts": {
-    "minimumReleaseAge": "1 day"
+    "minimumReleaseAge": "1 day",
+    "minimumGroupSize": 1
   },
 
   // pnpm installs only versions 7 days old, so a security fix is the one
@@ -90,12 +94,18 @@
 
   "packageRules": [
     // No wait for the images whose registries date no release: ghcr.io's
-    // pnpm starter (held below) and gcr.io's distroless, whose floating
-    // tag moves by digest. Without a date the wait never ends, so without
-    // this they would sit under Pending Status Checks for good.
+    // pnpm starter (held below), gcr.io's distroless, whose floating tag
+    // moves by digest, and Playwright's, whose new versions move with its
+    // two npm packages (below) and so wait for theirs when their pull
+    // request opens. Without a date the wait never ends, so without this
+    // they would sit under Pending Status Checks for good.
     {
       "matchDatasources": ["docker"],
-      "matchPackageNames": ["ghcr.io/pnpm/pnpm", "gcr.io/distroless/**"],
+      "matchPackageNames": [
+        "ghcr.io/pnpm/pnpm",
+        "gcr.io/distroless/**",
+        "mcr.microsoft.com/playwright"
+      ],
       "minimumReleaseAge": null
     },
 
@@ -111,7 +121,9 @@
     // image and each Makefile tool, gets its own, Renovate's default:
     // closing it refuses that version, and one still in its wait is listed
     // on the Dashboard under Pending Status Checks. Majors are left out:
-    // each gets its own.
+    // each gets its own. Playwright's group (below) is the exception: it
+    // rewrites web's lockfile beside "npm packages", so once one of the two
+    // is merged, a tick under Open rebuilds the other on top of it.
     // actions.lock:
     {
       "matchManagers": ["github-actions"],
@@ -235,6 +247,20 @@
       ]
     },
 
+    // Playwright: the image the browser tests run in on Linux and the two
+    // npm packages name one release (make lint checks it), so they move in
+    // one pull request, and only once all three can (minimumGroupSize).
+    // When a newer release lands while one is open, the image, which has
+    // no wait, moves first: lint is red there until the packages have
+    // waited their 7 days and a Sunday's run takes them.
+    {
+      "matchDatasources": ["npm", "docker"],
+      "matchPackageNames": ["playwright", "@playwright/test", "mcr.microsoft.com/playwright"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "Playwright",
+      "minimumGroupSize": 3
+    },
+
     // What waits for a tick: the Dashboard shows each under its reason
     // (dependencyDashboardCategory), and the pull request says how to
     // finish it where Renovate cannot (prBodyNotes). A held npm package
@@ -253,6 +279,21 @@
       "dependencyDashboardCategory": "pnpm starter: any version works, it only fetches the pinned pnpm",
       "prBodyNotes": [
         "This image only starts the Dockerfiles' install: pnpm then switches to the version package.json's devEngines pins, and the build fails if it did not. It has no release date, so it had no 7-day wait."
+      ]
+    },
+
+    // Playwright's image, pushed again under the tag it has: its version
+    // stays, so the group above does not take it, nothing it could wait
+    // with dates it, and lint stays green. A person takes each one, since
+    // the browser in it can reach the localhost of who runs the tests.
+    {
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["mcr.microsoft.com/playwright"],
+      "matchUpdateTypes": ["digest"],
+      "dependencyDashboardApproval": true,
+      "dependencyDashboardCategory": "Playwright's image: rebuilt under the same version",
+      "prBodyNotes": [
+        "This is the same Playwright version, built again. Its registry dates no image, so it had no 7-day wait."
       ]
     },
 

@@ -1,4 +1,5 @@
 import { defineConfig, devices } from "@playwright/test";
+import { connectOptions } from "../src/test/test-browser";
 
 /**
  * The built-app check (scripts/check-app.sh, `make check-app`), which
@@ -6,6 +7,7 @@ import { defineConfig, devices } from "@playwright/test";
  */
 export default defineConfig({
   testDir: ".",
+  globalSetup: "../src/test/test-browser.ts",
   // A retry would hide a check that fails by chance, like any other test.
   retries: 0,
   workers: 1,
@@ -19,6 +21,7 @@ export default defineConfig({
   reporter: "list",
   use: {
     ...devices["Desktop Chrome"],
+    connectOptions,
     baseURL: process.env.CHECK_APP_URL,
     // Caddy serves localhost with a certificate from its own local CA,
     // which no browser trusts. This one browser accepts it.

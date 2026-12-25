@@ -25,7 +25,7 @@ setup() {
 	fi
 	for file in scripts/check-versions.sh \
 		backend/go.mod backend/go.sum \
-		Dockerfile compose.yaml deploy/compose.yaml \
+		Dockerfile compose.yaml deploy/compose.yaml scripts/compose.playwright.yaml \
 		google-emulator/Dockerfile google-emulator/package.json google-emulator/pnpm-lock.yaml \
 		site/landing/package.json site/landing/pnpm-lock.yaml \
 		web/package.json web/pnpm-lock.yaml web/pnpm-workspace.yaml \
@@ -207,6 +207,18 @@ vite_plus_names() {
 	set_catalog @vitest/browser-playwright 0.0.0
 	check
 	failed_with "catalog has @vitest/browser-playwright 0.0.0, but vitest"
+}
+
+@test "Playwright's image differs from the catalog's playwright" {
+	replace scripts/compose.playwright.yaml 'playwright:v[^-]*' 'playwright:v0.0.0'
+	check
+	failed_with "Playwright differs: "
+}
+
+@test "@playwright/test differs from playwright" {
+	set_catalog @playwright/test 0.0.0
+	check
+	failed_with "@playwright/test 0.0.0"
 }
 
 @test "the Compose files run different Meilisearch images" {

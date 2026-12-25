@@ -276,7 +276,8 @@ lint-workflows: ## GitHub Actions workflows: mistakes and security holes, with j
 
 .PHONY: check check-backend check-backend-race check-web check-scripts check-app fresh-backend fresh-web
 
-# Go tests need Docker running.
+# The Go tests need Docker running. On Linux the web's browser tests and
+# check-app's browser do too.
 
 # Fails if regenerating code would change it, e.g. after editing a query
 # without `make generate`, or would change a file its paths miss; puts the
@@ -287,13 +288,16 @@ FRESH := scripts/check-fresh.sh
 # page never fails on its own, since its timer runs on that page, so the
 # run is stopped here instead; -k force-kills the test runner if it does
 # not stop.
-#
-# DEBUG=vite:deps logs what Vite's dependency optimizer does, one line
-# with a warm cache and about ten with a cold one, as on GitHub, so the
-# next time a test file fails to load the log shows whether Vite changed
-# its dependencies mid-run. Remove it once that failure's cause is found
-# and fixed.
-WEB_TESTS := cd web && DEBUG=vite:deps timeout -k 10s 5m pnpm test
+WEB_TESTS := cd web && timeout -k 10s 5m pnpm test
+
+# Pulls the image the browser tests run in on Linux, about 1 GB, when it
+# is missing: before the tests, so a slow line does not use up their 5
+# minutes. Its recipe lines start with -, so a failed pull goes on to the
+# tests, which then say what to do. browserInContainer in
+# web/src/test/test-browser.ts decides where the browser runs; this
+# repeats its condition, and if the two differ, the image is only pulled
+# too early, too late, or for nothing.
+PULL_TEST_BROWSER = $(if $(filter Linux:,$(shell uname -s):$(TEST_BROWSER)),docker compose -f scripts/compose.playwright.yaml pull --policy missing)
 
 # Fresh generated code, then lint, then the tests: stale code makes lint,
 # vet, and the type check fail with confusing errors, and a broken rule
@@ -345,25 +349,28 @@ fresh-web:
 # `pnpm check` is lint-web and this format check together.
 check-web: fresh-web ## Generated code, build, format, and tests
 	cd web && pnpm exec vp fmt --check
+	-$(PULL_TEST_BROWSER)
 	$(WEB_TESTS)
 
 # The shell scripts' own tests: deploy/upgrade.sh against a fake docker,
 # each rule of lint-versions and lint-pnpm-policy on a copy of the files
 # it reads with one value changed, each rule of lint-api in a throwaway
 # repository with tags, scripts/check-fresh.sh with a fake generator,
-# scripts/check-shell.sh with a fake docker, and scripts/fuzz-corpus.sh
-# with a fake gh and go. They need what
-# lint-versions needs, and Go, git, Node, and jq. One file alone, e.g.
+# scripts/check-shell.sh with a fake docker, scripts/fuzz-corpus.sh with a
+# fake gh and go, and PULL_TEST_BROWSER's lines in this file with a fake
+# uname, docker, and pnpm. They need what lint-versions needs, and Go,
+# git, Node, and jq. One file alone, e.g.
 # make check-scripts BATS_FILES=scripts/check-api.bats
 BATS_FILES ?= deploy/upgrade.bats $(wildcard scripts/*.bats)
 
-check-scripts: ## The shell scripts' own tests: the upgrade script, the version, pnpm policy, API, freshness, and shell checks, the fuzz corpus
+check-scripts: ## The shell scripts' own tests: the upgrade script, the version, pnpm policy, API, freshness, and shell checks, the fuzz corpus, the browser image's pull
 	OASDIFF='$(OASDIFF)' $(BATS) $(BATS_FILES)
 
 # Not in check: it builds the image and starts the whole stack, minutes
-# with nothing saved, and needs Playwright's Chromium. It runs
-# check-scripts first, so GitHub's check-app job, which has Docker, Go,
-# and web's packages, covers them too.
+# with nothing saved, and needs Playwright's Chromium: installed on
+# macOS, run in Docker on Linux. It runs check-scripts first, so GitHub's
+# check-app job, which has Docker, Go, and web's packages, covers them
+# too.
 check-app: check-scripts ## The built image in Chromium: setup, then every page that needs no mail
 	scripts/check-app.sh
 
@@ -379,7 +386,8 @@ test-backend: ## Go tests
 test-backend-race: ## Go tests under the race detector
 	$(GO_TEST_RACE)
 
-test-web: ## Web unit and browser tests (browser tests need Playwright's Chromium)
+test-web: ## Web unit and browser tests (browser tests need Playwright's Chromium: installed on macOS, in Docker on Linux)
+	-$(PULL_TEST_BROWSER)
 	$(WEB_TESTS)
 
 ##@ Weekly checks

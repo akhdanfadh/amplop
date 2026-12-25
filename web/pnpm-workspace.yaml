@@ -10,8 +10,10 @@ catalog:
   vitest: 5.1.2
   "@vitest/browser-playwright": 5.1.2
   # The web tests' browser provider and the built-app check (e2e/) drive
-  # the Chromium that `playwright install` fetches for this version, so
-  # both packages move together.
+  # the Chromium that `playwright install` fetches for this version or, on
+  # Linux, the one in Playwright's image of this version, so both packages
+  # and that image (scripts/compose.playwright.yaml) move together; make
+  # lint checks them.
   playwright: 1.66.0
   "@playwright/test": 1.66.0
 overrides:

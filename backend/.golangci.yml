@@ -3,6 +3,8 @@ version: "2"
 run:
   # Test files hold the calls that prove the rules of internal/gorules.
   tests: true
+  # A second run waits for the first instead of failing.
+  allow-serial-runners: true
 
 linters:
   default: none

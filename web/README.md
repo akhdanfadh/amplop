@@ -206,12 +206,26 @@ They run in two Vitest projects, set in `vite.config.ts`; the file names each ta
 
 `e2e/` holds the built-app check, which `make check-app` runs with Playwright Test and `pnpm test` leaves out.
 
-The browser project and `make check-app` need Playwright's Chromium, once per machine and again after a Playwright upgrade.
-From `web`:
+The browser project and `make check-app` need Playwright's Chromium.
+On macOS, install it once per machine, and again after a Playwright upgrade, from `web`:
 
 ```sh
 pnpm exec playwright install chromium
 ```
+
+On Linux, Docker must be running: each run starts Playwright's image, connects to the Chromium in it, and removes the container when it ends (`src/test/test-browser.ts`, which says why).
+The unit project needs Docker there too, for that file's own test.
+The first run downloads the image, about 1 GB; each Playwright upgrade downloads a new one and leaves the old one, 3.65 GB on disk (1.66.0, December 2026), until you remove it with `docker image rm`.
+The first run also leaves a Docker network, `amplop-test-browser_default`, which later runs use again.
+In the container the browser's time zone is UTC, as on GitHub's runner.
+
+To use this machine's own Chromium on Linux, e.g. to watch a test, install it with the command above and set `TEST_BROWSER=local`:
+
+```sh
+TEST_BROWSER=local pnpm exec vp test run src/lib/theme.browser.test.tsx --browser.headless=false
+```
+
+A container that starts or stops on the machine during such a run can fail it.
 
 Run every test, one project, or one file:
 

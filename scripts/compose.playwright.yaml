@@ -1,0 +1,52 @@
+# The browser tests' Chromium on Linux: Playwright's image, which holds the
+# browsers of the Playwright version it is tagged with, and no Playwright.
+# web/src/test/test-browser.ts runs it and sets the variables, and make lint
+# checks that the version is web's playwright. Renovate's Compose manager
+# updates its tag and digest, as it does every image here.
+# Each variable has a default, since reading the file (docker compose config,
+# pull) needs none of them. It names no project, since test-browser.ts does.
+
+services:
+  playwright:
+    image: mcr.microsoft.com/playwright:v1.66.0-noble@sha256:34fd38488e4367bb217f88795119f8f07eb2822ee8684d7f24d3430945319bbe
+    # The server is the installed one, the same files the tests connect
+    # with, so nothing is downloaded. All of node_modules, since pnpm's
+    # packages are links into it. Read-only (:ro), since the user below may
+    # write there on this machine.
+    #
+    # The container ends with its standard input, which the run holds open,
+    # so a killed run leaves none behind.
+    # NOTE: No doc says that Docker closes that input when its command dies;
+    # test-browser.test.ts fails if it stops. $$ is Compose's way to write
+    # one $.
+    command:
+      - sh
+      - -c
+      - >-
+        exec 3<&0; { cat <&3 >/dev/null; kill $$$$; } &
+        exec node /node_modules/playwright/cli.js run-server
+        --port ${TEST_BROWSER_PORT:-1} --host 0.0.0.0 --path ${TEST_BROWSER_PATH:-/}
+    stdin_open: true
+    volumes:
+      - ../web/node_modules:/node_modules:ro
+    ports:
+      - ${TEST_BROWSER_ADDRESS:-127.0.0.1}:${TEST_BROWSER_PORT:-1}:${TEST_BROWSER_PORT:-1}
+    # No network_mode: Compose then makes a network for the project, which
+    # only the browsers of these tests join, and the first run leaves it on
+    # the machine. On a network with other containers, as Docker's default
+    # one, any of them could reach this machine's localhost: the proxy that
+    # exposeNetwork (test-browser.ts) opens in this container listens on
+    # every address, on a random port, and asks for no password.
+    # The kill above ends the server only with a first process before it:
+    # Linux drops the signals a container's first process does not handle
+    # (pid_namespaces(7)).
+    init: true
+    # The user who starts the tests, since only that user may be able to
+    # read node_modules, e.g. when it was installed under umask 077.
+    user: ${TEST_BROWSER_USER:-pwuser}
+    # A page that breaks out of Chromium gains no more than that user has.
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    # Docker's 64 MB of shared memory can run out and crash Chromium.
+    # Playwright's docs share this machine's own instead (--ipc=host).
+    shm_size: 1gb

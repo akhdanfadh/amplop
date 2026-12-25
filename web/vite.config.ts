@@ -7,7 +7,9 @@ import { messageServer } from "./src/test/message-server";
 import { defaultViewport } from "./src/test/viewport";
 import { fakedTimers } from "./src/test/faked-timers";
 import { waitBudgetMs } from "./src/test/wait-budget";
+import { changeAddresses } from "./src/test/address-change";
 import { generated, lint } from "./config/lint";
+import { browserInContainer, connectOptions } from "./src/test/test-browser";
 import { browserTests, testCodeOutOfBuild, tests } from "./config/test-code";
 
 // Go server address for the dev proxy; override when it runs elsewhere.
@@ -46,7 +48,8 @@ export default defineConfig({
 
   // Two test projects: unit tests run in Node; browser tests run in a real
   // Chromium that Playwright drives, so focus, pointer events, and layout
-  // behave as in a browser. web/README.md says how to install that browser.
+  // behave as in a browser. web/README.md, "Checks and tests", says what
+  // that browser needs on each system.
   test: {
     // Before each test, in both projects: a global a test stubbed
     // (vi.stubGlobal), e.g. fetch, is the real one again, and a method a
@@ -79,6 +82,9 @@ export default defineConfig({
         test: {
           name: "browser",
           include: browserTests,
+          // Starts the browser server on Linux (src/test/test-browser.ts).
+          globalSetup: ["src/test/test-browser.ts"],
+          provide: { browserInContainer },
           // A vi.useFakeTimers() with no list of its own fakes only the
           // timers and date fakeClock fakes, so the page's frames stay real
           // and it keeps drawing.
@@ -92,8 +98,9 @@ export default defineConfig({
           browser: {
             enabled: true,
             headless: true,
-            provider: playwright(),
+            provider: playwright({ connectOptions }),
             instances: [{ browser: "chromium" }],
+            commands: { changeAddresses },
             // The size a test file's page opens at; browser-setup.ts sets
             // it again before each test.
             viewport: defaultViewport,

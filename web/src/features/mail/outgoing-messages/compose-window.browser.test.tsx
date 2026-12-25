@@ -173,12 +173,14 @@ function compose() {
 }
 
 /**
- * composeInDrawer opens the sidebar's drawer, as a phone has it, and
- * presses its Compose.
+ * composeInDrawer opens the sidebar's drawer, as a phone has it, presses
+ * its Compose, and returns once the drawer has gone.
  */
 async function composeInDrawer(): Promise<void> {
   await userEvent.click(page.getByRole("button", { name: "Open sidebar" }));
   await userEvent.click(page.getByRole("button", { name: "Compose" }));
+  // It lies over the window until its closing animation ends.
+  await expect.element(page.getByRole("dialog", { name: "Mail" })).not.toBeInTheDocument();
 }
 
 /**
