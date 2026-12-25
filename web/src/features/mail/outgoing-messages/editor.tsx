@@ -254,10 +254,13 @@ export function SendTooltip({ children }: { children: ReactNode }): ReactElement
 /**
  * sendOnShortcut submits the form around the editor on Ctrl+Enter, or
  * Cmd+Enter on a Mac, as Send would, so the form's own handling of a
- * submit applies. Held down, the keys submit once.
+ * submit applies. A link keeps the keys. Held down, they submit once.
  */
 function sendOnShortcut(event: KeyboardEvent<HTMLDivElement>): void {
   if (event.key !== "Enter" || !(event.ctrlKey || event.metaKey)) return;
+  // On a link the same keys open it in a new tab, e.g. a failure's link to
+  // the Outbox, which a member reads before sending again.
+  if (event.target instanceof HTMLAnchorElement) return;
   event.preventDefault();
   if (event.repeat) return;
   event.currentTarget.closest("form")?.requestSubmit();

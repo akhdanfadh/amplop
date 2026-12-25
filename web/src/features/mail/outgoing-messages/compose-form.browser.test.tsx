@@ -288,6 +288,31 @@ describe("ComposeForm", () => {
     await expect.element(page.getByRole("row", { name: "cy@example.com" })).toHaveFocus();
   });
 
+  it("leaves Ctrl+Enter on the failure's link to the browser, and sends nothing", async () => {
+    // Given
+    const server = serve([keyReused]);
+    await show(composeValues(message));
+    await userEvent.click(page.getByRole("button", { name: "Send" }));
+    const link = page.getByRole("link", { name: "Open the Outbox in a new tab" });
+    await expect.element(link).toBeVisible();
+    link.element().focus();
+    const presses: boolean[] = [];
+    link.element().addEventListener("click", (event) => {
+      if (event instanceof MouseEvent) presses.push(event.ctrlKey);
+      // The test's browser opens no tab.
+      event.preventDefault();
+    });
+
+    // When
+    await userEvent.keyboard("{Control>}{Enter}{/Control}");
+
+    // Then
+    expect(presses).toEqual([true]);
+    await expect.element(link).toHaveFocus();
+    await expect.element(page.getByRole("button", { name: "Send" })).toBeVisible();
+    expect(posts(server)).toHaveLength(1);
+  });
+
   it("moves focus to Send when a press that moved none takes the failure's link away", async () => {
     // Given
     serve([keyReused, waiting(held())]);
