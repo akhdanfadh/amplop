@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 import { TOTP } from "otpauth";
 
 const setupToken = process.env.CHECK_APP_SETUP_TOKEN ?? "";
@@ -6,15 +6,17 @@ const email = "admin@example.com";
 const password = "a long password for the check";
 
 /**
- * watchBlocks records, in every page and frame of page, each thing the
+ * watchBlocks records, in every page and frame of context, each thing the
  * browser blocks under the Content-Security-Policy, and every uncaught
  * error. It returns both lists, which fill as the test goes.
  */
-async function watchBlocks(page: Page): Promise<{ blocked: string[]; errors: string[] }> {
+async function watchBlocks(
+  context: BrowserContext,
+): Promise<{ blocked: string[]; errors: string[] }> {
   const blocked: string[] = [];
   const errors: string[] = [];
-  await page.exposeFunction("reportBlocked", (what: string) => blocked.push(what));
-  await page.addInitScript(() => {
+  await context.exposeFunction("reportBlocked", (what: string) => blocked.push(what));
+  await context.addInitScript(() => {
     document.addEventListener("securitypolicyviolation", (event) => {
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- exposeFunction above adds reportBlocked to every page's window, which Window's type cannot know.
       const report = (window as unknown as { reportBlocked: (what: string) => void }).reportBlocked;
@@ -23,7 +25,7 @@ async function watchBlocks(page: Page): Promise<{ blocked: string[]; errors: str
       );
     });
   });
-  page.on("pageerror", (error) => errors.push(error.message));
+  context.on("weberror", (error) => errors.push(error.error().message));
   return { blocked, errors };
 }
 
@@ -51,10 +53,11 @@ async function open(page: Page, path: string, heading: string): Promise<void> {
   await expect(page.getByRole("heading", { level: 1, name: heading, exact: true })).toBeVisible();
 }
 
-test("the first administrator sets up the app and two-factor, every page that needs no mail opens, and the browser blocks nothing", async ({
+test("the first administrator sets up the app and two-factor, every page that needs no mail opens, a sign-out in one tab ends the other, and the browser blocks nothing", async ({
+  context,
   page,
 }) => {
-  const { blocked, errors } = await watchBlocks(page);
+  const { blocked, errors } = await watchBlocks(context);
 
   // Every page leads to setup until it is done. The page carries the
   // policy: without it, nothing would be blocked and the check would pass.
@@ -117,10 +120,26 @@ test("the first administrator sets up the app and two-factor, every page that ne
   await expect(page).toHaveURL(/\/settings\/security$/);
   await expect(page.getByText("Two-factor on")).toBeVisible();
 
-  // Signed out, the visitor's pages. Signing out opens sign-in.
-  await page.getByRole("button", { name: "Sign out of this browser" }).click();
-  await expect(page).toHaveURL(/\/sign-in$/);
-  await expect(page.getByRole("heading", { level: 1, name: "Sign in to amplop" })).toBeVisible();
+  // Signing out in another tab opens sign-in there, and has this one, on
+  // Security, open the start page as a new document, which leads to sign-in
+  // and keeps nothing of Security's address: it takes that address's entry
+  // in the history, so Back does not lead there. The browser fires load for
+  // a new document only, never for a move within the app.
+  const otherTab = await context.newPage();
+  await open(otherTab, "/settings/security", "Security");
+  const entries = await page.evaluate(() => window.history.length);
+  const newDocument = page.waitForEvent("load");
+  await otherTab.getByRole("button", { name: "Sign out of this browser" }).click();
+  await expect(otherTab).toHaveURL(/\/sign-in$/);
+  await newDocument;
+  const signIn = { level: 1, name: "Sign in to amplop" };
+  await expect(otherTab.getByRole("heading", signIn)).toBeVisible();
+  await expect(page.getByRole("heading", signIn)).toBeVisible();
+  await expect(page).toHaveURL(/\/sign-in\?redirect=%2F$/);
+  expect(await page.evaluate(() => window.history.length)).toBe(entries);
+  await otherTab.evaluate(() => undefined);
+
+  // Signed out, the visitor's pages.
   await open(page, "/forgot-password", "Reset your password");
   // A new amplop's registration starts closed; the page says so once it
   // has asked the server.

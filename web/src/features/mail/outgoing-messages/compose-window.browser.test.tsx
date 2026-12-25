@@ -878,7 +878,9 @@ describe("ComposeWindow", () => {
     await userEvent.click(page.getByRole("button", { name: "Send" }));
 
     // Then
-    await expect.element(page.getByRole("alert")).toMatchTextContent("Sending again is safe");
+    await expect
+      .element(page.getByRole("alert"))
+      .toMatchTextContent("Try again: it won't be sent twice.");
     await expect.poll(() => shownWhole(page.getByRole("button", { name: "Send" }))).toBe(true);
     await expect.poll(() => shownWhole(page.getByRole("button", { name: "Discard" }))).toBe(true);
   });
@@ -1049,7 +1051,7 @@ describe("ComposeWindow", () => {
     await userEvent.click(page.getByRole("button", { name: "Send" }));
 
     // Then
-    const reference = page.getByText(/^Request reference/);
+    const reference = page.getByText(/^Code for reporting this problem/);
     await expect.element(reference).toBeInTheDocument();
     reference.element().scrollIntoView({ block: "nearest" });
     await expect.poll(() => shownWhole(reference)).toBe(true);
@@ -1119,7 +1121,7 @@ describe("ComposeWindow", () => {
       failSends();
       await userEvent.click(page.getByRole("button", { name: "Send" }));
       const failure = page.getByRole("alert");
-      await expect.element(failure).toMatchTextContent("Sending again is safe");
+      await expect.element(failure).toMatchTextContent("Try again: it won't be sent twice.");
       text.element().scrollIntoView({ block: "end" });
       await expect.poll(() => shownWhole(failure)).toBe(true);
 
@@ -1146,7 +1148,7 @@ describe("ComposeWindow", () => {
 
       // Then
       const failure = page.getByRole("alert");
-      await expect.element(failure).toMatchTextContent("Sending again is safe");
+      await expect.element(failure).toMatchTextContent("Try again: it won't be sent twice.");
       await expect.poll(() => box(failure).bottom).toBeLessThanOrEqual(34 + 384);
       expect(shownWhole(failure)).toBe(true);
       expect(box(page.getByRole("button", { name: "Send" })).top).toBeGreaterThanOrEqual(34);

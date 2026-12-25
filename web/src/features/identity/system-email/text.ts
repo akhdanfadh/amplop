@@ -9,7 +9,7 @@ type Security = SystemEmailSettings["security"];
 
 export const systemEmailName = "System email";
 export const systemEmailLead =
-  "The mail server amplop sends its own messages through, like sign-in codes. Members' mailboxes are separate.";
+  "The mail server amplop sends its own messages through, like password reset links. Members' Gmail accounts are separate.";
 
 // The settings' section: its title and what it is for.
 
@@ -148,7 +148,7 @@ export const savedNotice = {
  * What a save whose answer was lost says, after the cause. Saving replaces
  * every setting, so saving the same values again is safe.
  */
-export const lostSave = "We couldn't confirm the settings were saved. Save again to make sure.";
+export const lostSave = "The settings might not have been saved. Save them again.";
 
 /**
  * Leaving with changes in the open form loses them.

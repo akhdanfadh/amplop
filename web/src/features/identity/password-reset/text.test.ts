@@ -37,7 +37,7 @@ describe("requestErrorMessage", () => {
 
   it("offers another try when the outcome is unknown", () => {
     expect(requestErrorMessage(new ApiError("network", { method: "POST" }))).toBe(
-      "We couldn't confirm whether your request went through. If no email arrives in a few minutes, try again.",
+      "Can't reach amplop. The email might not have been sent. If nothing arrives in a few minutes, try again.",
     );
   });
 });
@@ -80,10 +80,9 @@ describe("completeErrorMessage", () => {
     expect(completeErrorMessage(err)).toBe("The request contains invalid values.");
   });
 
-  // A reset deletes its link, so a second try reads "not valid".
-  it("says how to tell whether an unknown try changed the password", () => {
+  it("asks for another try when it is unknown whether the password changed", () => {
     expect(completeErrorMessage(new ApiError("network", { method: "POST" }))).toBe(
-      "We couldn't confirm whether your password was changed. Try again. If the link then no longer works, sign in with this new password.",
+      "Can't reach amplop. Your password might not have been changed. Try again.",
     );
   });
 });

@@ -76,7 +76,7 @@ describe("ComposeSchema", () => {
   it("states the subject and body length limits", () => {
     expect(issues({ ...valid, subject: "s".repeat(501), body: "b".repeat(100_001) })).toEqual({
       subject: ["Must be at most 500 characters."],
-      body: ["Must be at most 100000 characters."],
+      body: ["Must be at most 100,000 characters."],
     });
   });
 

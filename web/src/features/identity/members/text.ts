@@ -1,5 +1,5 @@
 import type { Member } from "@/api/generated/model";
-import { uncertainMessage, uncertainOutcome, userMessage } from "@/api/problem";
+import { failureMessage } from "@/api/problem";
 import type { ApiError } from "@/api/transport";
 import { dayDate } from "@/lib/datetime";
 
@@ -99,9 +99,9 @@ export function offeredAction(member: Member): MemberAction | undefined {
  * again.
  */
 export function changeErrorMessage(err: ApiError, action: MemberAction, email: string): string {
-  if (!uncertainOutcome(err)) return `Couldn't ${words[action].verb} ${email}. ${userMessage(err)}`;
-  return uncertainMessage(
+  return failureMessage(
     err,
-    `Couldn't confirm whether ${email} was ${words[action].done}. Trying again is safe.`,
+    `${email} might not have been ${words[action].done}. Try again.`,
+    `Couldn't ${words[action].verb} ${email}.`,
   );
 }

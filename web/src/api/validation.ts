@@ -1,4 +1,5 @@
 import * as z from "zod";
+import { countOf, formatCount } from "@/lib/count";
 
 /**
  * The pattern the contract uses for "not blank", e.g. NewSystemEmailSettings.host.
@@ -60,7 +61,9 @@ export function emailAddress(schema: z.ZodString): z.ZodPipe<z.ZodString, z.ZodS
 }
 
 /**
- * "Enter a whole number from 1 to 10.", or with one limit or none.
+ * "Enter a whole number from 1 to 10.", or with one limit or none. The
+ * limits take no comma, unlike a count: they are values to type, e.g. a
+ * port, 65535.
  */
 function numberRule(schema: z.ZodNumber): string {
   const whole = schema.format !== null && wholeFormats.has(schema.format);
@@ -80,7 +83,7 @@ function numberRule(schema: z.ZodNumber): string {
 function lengthRule(schema: z.ZodString): string {
   const { minLength: min, maxLength: max } = schema;
 
-  if (min !== null && max !== null) return `Must be ${min} to ${characters(max)}.`;
+  if (min !== null && max !== null) return `Must be ${formatCount(min)} to ${characters(max)}.`;
   if (min !== null) return `Must be at least ${characters(min)}.`;
   if (max !== null) return `Must be at most ${characters(max)}.`;
   return "Enter a valid value.";
@@ -91,7 +94,7 @@ function lengthRule(schema: z.ZodString): string {
  * Zod keeps no list limits on the schema, so the refused issue gives it.
  */
 function itemsRule(max: number | bigint): string {
-  return max === 1 ? "Must have at most 1 item." : `Must have at most ${max} items.`;
+  return `Must have at most ${countOf(Number(max), "item", "items")}.`;
 }
 
 /**
@@ -103,8 +106,8 @@ function limit(value: number | null): number | undefined {
 }
 
 /**
- * "1 character", "120 characters".
+ * "1 character", "100,000 characters".
  */
 function characters(count: number): string {
-  return count === 1 ? "1 character" : `${count} characters`;
+  return countOf(count, "character", "characters");
 }

@@ -26,7 +26,7 @@ Two messages need more than they say:
 ## Reading and writing data
 
 - `useQuery` is for GET operations, through the operation's generated hook, e.g. `useGetHealth()`, or its generated query options.
-- A route's guard or loader reads through `cachedRead`: the cached answer, until a write marks it out of date; a loader that reads another way says why, as the conversation route's does.
+- A route's guard or loader reads through `cachedRead`: the cached answer, until a write or a failed read marks it out of date; a loader that reads another way says why, as the conversation route's does.
   A page that cannot draw without a read takes it from its route's loader, made with `cachedLoader`, as its `loaded` prop, and gives its own query `staleTime: loadedFreshMs`, so it does not send the read again as it opens.
   A route with two such reads runs both with `cachedRead` side by side and throws a 401 before any other failure, as `connectedAccountsLoader` does.
 - A write that changes what another read returns marks that read out of date with `invalidateQueries`, and need not read it again itself: the next visit waits for that read.
@@ -35,12 +35,12 @@ Two messages need more than they say:
   An action the member presses goes through `perform`.
   TanStack DB ships agent guides for its installed version in `node_modules/@tanstack/db/skills`.
 - A page never handles a 401 itself: `transport` tells the one session-end rule (`watchSessionEnd`, `README.md` "Routes").
-  A read's 401 is left out of what the page shows; a write the member pressed says why it failed, as any failure does.
+  A read's 401, which `isSessionEnded` tells, is left out of what the page shows; a write the member pressed says why it failed, as any failure does.
 - A page shows a read's failure from `useReadFailure`, never from `read.error`, unless the whole page gives way to "Loading..." or the read already has data; the hook's doc comment says why.
   `ReadError` takes the hook's result as its `failure`; a failure drawn another way has `RetryButton`.
 - `ApiError.status` is the actual HTTP status.
   Its optional `problem` is received data; use `status` for request decisions and preserve missing problems as missing.
-- A feature with its own advice after a write whose outcome is unknown uses the helpers beside `userMessage`, e.g. `uncertainMessage`, instead of repeating their rules.
+- A feature with its own advice after a write whose outcome is unknown words the failure with `failureMessage`, not with an `if` on `uncertainOutcome` of its own.
 - After a form's `send`, code acts on `"done"`, or on `"refused"` for what that refusal means to this form, e.g. an expired link; `"left"` means the form was gone when the answer came, and nothing acts on it.
 
 ## Routes and links
@@ -119,7 +119,7 @@ First, what may be kept ([OWASP](https://cheatsheetseries.owasp.org/cheatsheets/
 - Never a secret: a session, password, code, or key.
   The server keeps the session in an `HttpOnly` cookie, which no script reads.
 - A choice, or an ID that means nothing without the API, in `localStorage` for the browser or `sessionStorage` for one tab.
-- Text the member wrote or received only in `sessionStorage`, cleared in each tab that hears the session end, and shown only once the store knows the signed-in member wrote it.
+- Text the member wrote or received only in `sessionStorage`, cleared in each tab whose member signed out, was replaced, or lost the session with nothing held, and shown only once the store knows the signed-in member wrote it.
   A tab the browser restores later heard nothing, and keeps its `sessionStorage` until it signs in or closes: harmless for IDs, which match no other member's accounts, not for text.
 - A key starts with `amplop-`: every sign-in, sign-out, and ended session removes each such key but the browser's own (`browserKeys`), so a new value is the member's unless it joins that list.
   A value also held in memory, e.g. a collection's rows, empties that copy with `onAccountDataClear`.

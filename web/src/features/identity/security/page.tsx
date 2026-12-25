@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactElement } from "react";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
+import { isSessionEnded } from "@/api/session";
 import {
   useDeleteCurrentSession,
   useGetCurrentSession,
@@ -18,8 +19,6 @@ import { SettingsPage } from "@/components/settings-page";
 import { securityName } from "./text";
 import { TwoFactorSection } from "@/features/identity/totp/security-section";
 import { changeNotice } from "@/features/identity/totp/text";
-
-const unauthorized = 401;
 
 /**
  * Security's lead: what the page holds.
@@ -54,7 +53,7 @@ export function SecurityPage(): ReactElement {
       onMutate: () => client.cancelQueries(),
       onSuccess: finishSignOut,
       onError: (error) => {
-        if (error.status === unauthorized) finishSignOut();
+        if (isSessionEnded(error)) finishSignOut();
       },
     },
   });
@@ -65,7 +64,7 @@ export function SecurityPage(): ReactElement {
   const ready = current.isSuccess && !current.isFetching && !current.isPaused;
 
   function finishSignOut(): void {
-    clearAccountData(client);
+    clearAccountData(client, "signed-out");
     void navigate({ to: "/sign-in", replace: true, ignoreBlocker: true });
   }
 
@@ -79,18 +78,23 @@ export function SecurityPage(): ReactElement {
   }, [handedOver, navigate]);
 
   return (
-    <SettingsPage title={securityName} lead={securityLead} notice={notice}>
+    <SettingsPage
+      title={securityName}
+      lead={securityLead}
+      notice={notice?.text}
+      noticeTone={notice?.tone}
+    >
       {/* Only a first check says so: DESIGN.md has background re-reads
           show nothing, and the text would push the page down and back. */}
       {current.isFetching && !current.data && (
-        <output className="block py-6">Checking your session...</output>
+        <output className="block py-6">Checking if you&apos;re signed in...</output>
       )}
       {/* A failed refresh keeps the sections, whose writes wait for a
           successful read, and says why (DESIGN.md "States"). */}
-      {failure.error && failure.error.status !== unauthorized && (
+      {failure.error && !isSessionEnded(failure.error) && (
         <div className="py-6">
           <ReadError
-            message={`Could not check your session. ${userMessage(failure.error)}`}
+            message={`Couldn't check if you're signed in. ${userMessage(failure.error)}`}
             failure={failure}
           />
         </div>

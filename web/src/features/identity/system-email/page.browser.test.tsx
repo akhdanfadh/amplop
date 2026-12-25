@@ -191,7 +191,7 @@ describe("System email", () => {
     await userEvent.click(button("Save and send test"));
 
     await expect
-      .element(page.getByText(/We couldn't confirm the settings were saved\. Save again/))
+      .element(page.getByText(/The settings might not have been saved\. Save them again\./))
       .toBeVisible();
     await expect.element(field("From name")).toBeEnabled();
     await expect.element(button("Save and send test")).toBeEnabled();
@@ -292,7 +292,9 @@ describe("System email", () => {
       page.getByRole("alertdialog").getByRole("button", { name: "Discard changes" }),
     );
 
-    await expect.element(page.getByText("Your session ended. Sign in to continue.")).toBeVisible();
+    await expect
+      .element(page.getByText("You've been signed out. Sign in to continue."))
+      .toBeVisible();
     expect(router.state.location.pathname).toBe("/sign-in");
     expect(router.state.location.search).toEqual({ redirect: "/settings/system-email" });
     expect(router.state.location.state.sessionEnded).toBe(true);
@@ -312,7 +314,9 @@ describe("System email", () => {
     });
     const router = await open(server);
 
-    await expect.element(page.getByText("Your session ended. Sign in to continue.")).toBeVisible();
+    await expect
+      .element(page.getByText("You've been signed out. Sign in to continue."))
+      .toBeVisible();
     expect(router.state.location.pathname).toBe("/sign-in");
     expect(router.state.location.search).toEqual({ redirect: "/settings/system-email" });
   });
@@ -325,7 +329,9 @@ describe("System email", () => {
     server.session = undefined;
     await userEvent.click(button("Send test message"));
 
-    await expect.element(page.getByText("Your session ended. Sign in to continue.")).toBeVisible();
+    await expect
+      .element(page.getByText("You've been signed out. Sign in to continue."))
+      .toBeVisible();
     expect(router.state.location.pathname).toBe("/sign-in");
     expect(router.state.location.search).toEqual({ redirect: "/settings/system-email" });
   });

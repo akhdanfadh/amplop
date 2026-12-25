@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactElement } from "react";
 import { useNavigate } from "@tanstack/react-router";
+import { isSessionEnded } from "@/api/session";
 import {
   useListAccountProviders,
   useListConnectedAccounts,
@@ -21,8 +22,6 @@ import {
   type PageNotice,
 } from "./text";
 import { SettingsPage } from "@/components/settings-page";
-
-const unauthorized = 401;
 
 /**
  * ConnectedAccountsPage lists the member's Gmail accounts, connects one
@@ -62,7 +61,7 @@ export function ConnectedAccountsPage({
   // A failed refresh of either read, a 401 aside, which the session-end
   // rule answers (watchSessionEnd).
   const refreshFailed = [listFailure.error, providersFailure.error].find(
-    (err) => err && err.status !== unauthorized,
+    (err) => err && !isSessionEnded(err),
   );
   const offered = (providers.data ?? loadedProviders).data.offered.includes("gmail");
 

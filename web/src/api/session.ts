@@ -1,4 +1,4 @@
-import type { QueryClient } from "@tanstack/react-query";
+import { hashKey, type QueryClient } from "@tanstack/react-query";
 import { cachedRead } from "./cached-read";
 import {
   getGetCurrentSessionQueryKey,
@@ -7,7 +7,7 @@ import {
   getListSessionsQueryKey,
   useGetCurrentSession,
 } from "@/api/generated/amplop";
-import type { CurrentSession } from "@/api/generated/model";
+import type { CurrentSession, ResponseCurrentSession } from "@/api/generated/model";
 import { ApiError } from "./transport";
 
 const unauthorized = 401;
@@ -15,13 +15,16 @@ const unauthorized = 401;
 /**
  * A session read this recent counts as fresh: a page that mounts right
  * after its route guard read the session uses that read instead of
- * sending another, which would show "Checking your session" for nothing.
+ * sending another, which would show "Checking if you're signed in..." for
+ * nothing.
  */
 export const sessionFreshMs = 5_000;
 
 /**
- * isSessionEnded reports whether err is a request's 401: on a signed-in
- * page, a session that ended (the root AGENTS.md, "API contract").
+ * isSessionEnded reports whether err is a request's 401: the browser has no
+ * session, on a signed-in page because it ended (the root AGENTS.md, "API
+ * contract"). A sign-in's own 401, e.g. a wrong password, says something
+ * else: tell it by its problem type.
  */
 export function isSessionEnded(err: unknown): boolean {
   return err instanceof ApiError && err.status === unauthorized;
@@ -29,9 +32,10 @@ export function isSessionEnded(err: unknown): boolean {
 
 /**
  * readSession returns the signed-in member's session for a route guard,
- * read through cachedRead: the cached one when a page has read it and no
- * write marked it out of date, else a fresh read. Returns undefined when
- * the browser has no session (a 401), and throws any other failure.
+ * read through cachedRead: the cached one when a page has read it and
+ * nothing marked it out of date, e.g. a write or a later read that failed,
+ * else a fresh read. Returns undefined when the browser has no session (a
+ * 401), and throws any other failure.
  *
  * DESIGN: a cached session can be older than its cookie, e.g. one another
  * tab signed out. The guard lets the page draw; the page's own read then
@@ -42,9 +46,46 @@ export async function readSession(client: QueryClient): Promise<CurrentSession |
     const response = await cachedRead(client, getGetCurrentSessionQueryOptions());
     return response.data;
   } catch (err) {
-    if (err instanceof ApiError && err.status === unauthorized) return undefined;
+    if (isSessionEnded(err)) return undefined;
     throw err;
   }
+}
+
+/**
+ * heldSession returns the session for the guard of the signed-in app while
+ * the app is open: as readSession reads it, else, where that finds none or
+ * fails, the one still cached. It returns undefined when there is neither,
+ * and throws a failure that leaves none.
+ *
+ * DESIGN: the compose window is drawn under this guard, so turning away
+ * drops an unsent message without a question. While the app is open, an
+ * ended session with nothing held is out of the cache before this read
+ * answers (watchSessionEnd runs inside the failing request), so one still
+ * cached is of a page that stays. Asked from outside, e.g. from
+ * /verify-email, it would open the app for a member who is signed out.
+ */
+export async function heldSession(client: QueryClient): Promise<CurrentSession | undefined> {
+  const cached = () =>
+    client.getQueryData<ResponseCurrentSession>(getGetCurrentSessionQueryKey())?.data;
+  try {
+    return (await readSession(client)) ?? cached();
+  } catch (err) {
+    const session = cached();
+    if (session) return session;
+    throw err;
+  }
+}
+
+/**
+ * rereadSession marks what the app read about the session out of date, and
+ * whatever failed to load, e.g. while the member was signed out, so what is
+ * on screen is read again.
+ */
+export function rereadSession(client: QueryClient): Promise<void> {
+  const keys = new Set(sessionKeys.map((key) => hashKey(key)));
+  return client.invalidateQueries({
+    predicate: (query) => query.state.status === "error" || keys.has(query.queryHash),
+  });
 }
 
 /**

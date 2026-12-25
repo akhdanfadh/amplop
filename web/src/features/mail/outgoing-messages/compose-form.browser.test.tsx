@@ -383,7 +383,7 @@ describe("ComposeForm", () => {
     expect(posts(server)).toHaveLength(1);
     await clock.advance(retryDelay(0, new ApiError("http", { status: badGateway })));
     await expect.poll(() => posts(server)).toHaveLength(2);
-    await expect.element(page.getByRole("alert")).toMatchTextContent("Sending again is safe");
+    await expect.element(page.getByRole("alert")).toMatchTextContent("it won't be sent twice");
     await userEvent.click(page.getByRole("button", { name: "Send" }));
 
     await expect.poll(() => sent).toEqual([message]);
@@ -399,7 +399,7 @@ describe("ComposeForm", () => {
     await write();
 
     await userEvent.click(page.getByRole("button", { name: "Send" }));
-    await expect.element(page.getByRole("alert")).toMatchTextContent("Sending again is safe");
+    await expect.element(page.getByRole("alert")).toMatchTextContent("it won't be sent twice");
     await userEvent.type(page.getByRole("textbox", { name: "Subject" }), " today");
     await userEvent.click(page.getByRole("button", { name: "Send" }));
 
@@ -415,7 +415,7 @@ describe("ComposeForm", () => {
     expect(loses.last).toBe(null);
 
     await userEvent.click(page.getByRole("button", { name: "Send" }));
-    await expect.element(page.getByRole("alert")).toMatchTextContent("Sending again is safe");
+    await expect.element(page.getByRole("alert")).toMatchTextContent("it won't be sent twice");
     expect(loses.last).toBe("unconfirmed");
 
     await userEvent.click(page.getByRole("button", { name: "Send" }));

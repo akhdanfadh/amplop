@@ -61,16 +61,15 @@ describe("member change messages", () => {
     );
   });
 
-  it("says trying again is safe when the outcome is unknown", () => {
-    const advice =
-      "Couldn't confirm whether member@example.com was deactivated. Trying again is safe.";
+  it("asks for another try when the outcome is unknown", () => {
+    const advice = "member@example.com might not have been deactivated. Try again.";
     for (const err of [
       new ApiError("network", { method: "POST" }),
       new ApiError("timeout", { method: "POST" }),
       new ApiError("http", { status: httpStatus.internalServerError, method: "POST" }),
       new ApiError("response", { status: httpStatus.ok, method: "POST" }),
     ]) {
-      expect(changeErrorMessage(err, "deactivate", email)).toBe(advice);
+      expect(changeErrorMessage(err, "deactivate", email)).toContain(advice);
     }
     const explained = new ApiError("http", {
       status: httpStatus.internalServerError,

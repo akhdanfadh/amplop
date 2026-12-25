@@ -214,7 +214,7 @@ describe("Members", () => {
     await expect
       .element(dialog().getByRole("alert"))
       .toHaveTextContent(
-        "Something went wrong on our side. Couldn't confirm whether jo@example.com was deactivated. Trying again is safe.",
+        "Something went wrong on our side. jo@example.com might not have been deactivated. Try again.",
       );
 
     await userEvent.keyboard("{Enter}");

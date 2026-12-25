@@ -7,7 +7,6 @@ const sessionNotFound = {
   type: "/api/v0/problems/session-not-found",
   detail: "Session not found.",
 };
-const uncertain = "Could not confirm the sign-out. Check the list before trying again.";
 const at = (time: string) => Date.parse(`2026-10-30T${time}Z`);
 
 describe("session rows", () => {
@@ -55,21 +54,38 @@ describe("session end messages", () => {
     expect(endMessage(endAll)).toBe("Session not found.");
   });
 
-  it("asks for a look at the list when the outcome is unknown", () => {
-    for (const err of [
+  it.each([
+    [
+      "one browser",
+      "Firefox on Linux",
+      "Firefox on Linux might still be signed in. If the one you signed out is still in the list, try again.",
+    ],
+    [
+      "all others",
+      undefined,
+      "Other browsers might still be signed in. If any are still in the list, try again.",
+    ],
+  ])("says what to look for in the list when signing out %s is uncertain", (_, name, uncertain) => {
+    // Given sign-outs whose answers were lost, and one the server explained.
+    const lost = [
       new ApiError("network", { method: "DELETE" }),
       new ApiError("timeout", { method: "DELETE" }),
       new ApiError("http", { status: httpStatus.internalServerError, method: "DELETE" }),
       new ApiError("response", { status: httpStatus.ok, method: "DELETE" }),
-    ]) {
-      expect(endMessage(err)).toBe(uncertain);
-    }
+    ];
     const explained = new ApiError("http", {
       status: httpStatus.internalServerError,
       method: "DELETE",
       problem: { detail: "Sessions are unavailable." },
     });
-    expect(endMessage(explained)).toBe(`Sessions are unavailable. ${uncertain}`);
+
+    // When each is worded.
+    const saidLost = lost.map((err) => endMessage(err, name));
+    const saidExplained = endMessage(explained, name);
+
+    // Then
+    for (const said of saidLost) expect(said).toContain(uncertain);
+    expect(saidExplained).toBe(`Sessions are unavailable. ${uncertain}`);
   });
 
   it("keeps a received rejection's explanation", () => {

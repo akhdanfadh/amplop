@@ -25,9 +25,10 @@ Object.assign(routeTree.options, { shellComponent: AppShell });
  * The client is router.options.context.queryClient; the setup ends its
  * data after the test (endQueryClients).
  *
- * It differs from the app's router in three ways: its history is in
+ * It differs from the app's router in four ways: its history is in
  * memory, the root renders AppShell without the document (the NOTE
- * above), and a failed read is not tried again.
+ * above), a failed read is not tried again, and a tab whose member is
+ * gone opens no start page.
  */
 export async function appRouter(
   address: string,
@@ -41,6 +42,8 @@ export async function appRouter(
   // of a failure would wait out; api/retry.test.ts holds those rules.
   const options = queryClient.getDefaultOptions();
   queryClient.setDefaultOptions({ ...options, queries: { ...options.queries, retry: false } });
+  // The new document would end the test page.
+  router.options.context.openStartPage = () => undefined;
   prepare?.(queryClient);
   await router.load();
   return router;

@@ -1,5 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactElement, type ReactNode } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useCallback, useRef, useState, type ReactElement, type ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import { useLandmark } from "react-aria/useLandmark";
 import { cn } from "@/lib/cn";
@@ -21,7 +20,6 @@ import {
   SidebarTrigger,
   useSidebar,
 } from "@/components/ui/sidebar";
-import { clearTabAccountDataAndReload, onAccountDataClearedElsewhere } from "@/api/account-data";
 import { localStore, sidebarOpenKey } from "@/lib/local-store";
 
 /**
@@ -50,17 +48,6 @@ export function Frame({
   // The member's choice for the full layout, kept for the next visit; the
   // sidebar keeps the rail's and the drawer's itself.
   const [open, setOpen] = useState(() => localStore.getItem(sidebarOpenKey) !== "false");
-  // Another tab signed out, or another member signed in there: this tab's
-  // member data may belong to no one now, so the page loads again, and its
-  // guard reads whose session the browser holds.
-  const client = useQueryClient();
-  useEffect(
-    () =>
-      onAccountDataClearedElsewhere(() =>
-        clearTabAccountDataAndReload(client, () => window.location.reload()),
-      ),
-    [client],
-  );
   const store = useCallback((value: boolean) => {
     setOpen(value);
     localStore.setItem(sidebarOpenKey, String(value));

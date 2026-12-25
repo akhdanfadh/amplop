@@ -16,10 +16,11 @@ describe("session request errors", () => {
     new ApiError("timeout", { method: "POST" }),
     new ApiError("http", { method: "POST", status: httpStatus.internalServerError }),
     new ApiError("response", { method: "POST", status: httpStatus.created }),
-  ])("offers a session check when the outcome is unknown", (err) => {
-    expect(sessionMessage(err, "sign-in")).toContain("Could not confirm sign-in.");
-    expect(sessionMessage(err, "sign-out")).toContain("Could not confirm sign-out.");
-    expect(sessionMessage(err, "sign-in")).not.toContain("saved");
+  ])("says what might be, and the next step, when the outcome is unknown", (err) => {
+    expect(sessionMessage(err, "sign-in")).toContain(
+      "Signing in might not have worked. Check if you're signed in before trying again.",
+    );
+    expect(sessionMessage(err, "sign-out")).toContain("You might still be signed in. Try again.");
   });
 
   it("keeps a received rejection separate from an unknown outcome", () => {
@@ -32,7 +33,7 @@ describe("session request errors", () => {
     expect(sessionMessage(err, "sign-in")).toBe("The email or password is incorrect.");
   });
 
-  it("puts the API's explanation before the session check", () => {
+  it("puts the API's explanation before the next step", () => {
     const err = new ApiError("http", {
       method: "DELETE",
       status: httpStatus.internalServerError,
@@ -40,7 +41,7 @@ describe("session request errors", () => {
     });
 
     expect(sessionMessage(err, "sign-out")).toBe(
-      "Something went wrong on our side. Could not confirm sign-out. Check your session before trying again.",
+      "Something went wrong on our side. You might still be signed in. Try again.",
     );
   });
 
@@ -61,19 +62,36 @@ describe("session request errors", () => {
 });
 
 describe("code step errors", () => {
-  it("ends the challenge on a 401 or 403", () => {
-    for (const status of [httpStatus.unauthorized, httpStatus.forbidden]) {
-      expect(challengeEnded(new ApiError("http", { method: "POST", status }))).toBe(true);
-    }
+  const challengeInvalid = "/api/v0/problems/sign-in-challenge-invalid";
+
+  it.each([
+    ["a challenge no longer valid", httpStatus.unauthorized, challengeInvalid],
+    ["a 403", httpStatus.forbidden, undefined],
+  ])("ends the sign-in attempt on %s", (_, status, type) => {
+    // Given the code step's refusal.
+    const err = new ApiError("http", { method: "POST", status, problem: { type } });
+
+    // When it is asked whether it ends the attempt.
+    const ended = challengeEnded(err);
+
+    // Then only starting again can go on.
+    expect(ended).toBe(true);
   });
 
-  it("keeps the challenge for a rejected code or an unknown outcome", () => {
-    for (const err of [
-      new ApiError("http", { method: "POST", status: httpStatus.unprocessable }),
-      new ApiError("http", { method: "POST", status: httpStatus.internalServerError }),
-      new ApiError("network", { method: "POST" }),
-    ]) {
-      expect(challengeEnded(err)).toBe(false);
-    }
+  it.each([
+    ["a rejected code", new ApiError("http", { method: "POST", status: httpStatus.unprocessable })],
+    ["a 5xx", new ApiError("http", { method: "POST", status: httpStatus.internalServerError })],
+    ["no answer", new ApiError("network", { method: "POST" })],
+    [
+      "a 401 that is not amplop's",
+      new ApiError("http", { method: "POST", status: httpStatus.unauthorized }),
+    ],
+  ])("keeps the sign-in attempt after %s", (_, err) => {
+    // Given err, the code step's failure.
+    // When it is asked whether it ends the attempt.
+    const ended = challengeEnded(err);
+
+    // Then another try may still work.
+    expect(ended).toBe(false);
   });
 });

@@ -18,6 +18,7 @@ import {
 
 const httpStatus = {
   ok: 200,
+  forbidden: 403,
   notFound: 404,
   conflict: 409,
   tooManyRequests: 429,
@@ -132,7 +133,7 @@ describe("start messages", () => {
       problem: { detail: "The database is unavailable." },
     });
     expect(startErrorMessage(explained)).toBe(
-      "The database is unavailable. Could not open Google's page. Try again.",
+      "The database is unavailable. Couldn't open Google's page. Try again.",
     );
   });
 
@@ -143,7 +144,7 @@ describe("start messages", () => {
       new ApiError("http", { status: httpStatus.internalServerError, method: "POST" }),
       new ApiError("response", { status: httpStatus.ok, method: "POST" }),
     ]) {
-      expect(startErrorMessage(err)).toBe("Could not open Google's page. Try again.");
+      expect(startErrorMessage(err)).toContain("Couldn't open Google's page. Try again.");
     }
   });
 });
@@ -192,16 +193,15 @@ describe("disconnect messages", () => {
     );
   });
 
-  it("asks for a look at the list when the outcome is unknown", () => {
-    const advice =
-      "Couldn't confirm whether mail@example.com is disconnected. Check the list before trying again.";
+  it("asks for another try when the outcome is unknown", () => {
+    const advice = "mail@example.com might still be connected. Try again.";
     for (const err of [
       new ApiError("network", { method: "DELETE" }),
       new ApiError("timeout", { method: "DELETE" }),
       new ApiError("http", { status: httpStatus.internalServerError, method: "DELETE" }),
       new ApiError("response", { status: httpStatus.ok, method: "DELETE" }),
     ]) {
-      expect(disconnectFailure(err, email)).toBe(advice);
+      expect(disconnectFailure(err, email)).toContain(advice);
     }
     const explained = new ApiError("http", {
       status: httpStatus.internalServerError,
@@ -263,7 +263,7 @@ describe("syncNotice", () => {
     for (const wait of ["12", "60"])
       expect(syncNotice(throttledAfter(wait), email)).toEqual({
         tone: "neutral",
-        text: `${email} was checked moments ago. Check again in a few seconds.`,
+        text: `You checked ${email} moments ago. Check again in a few seconds.`,
       });
   });
 
@@ -276,11 +276,29 @@ describe("syncNotice", () => {
     }
   });
 
-  it("says the mail still comes when the outcome is unknown", () => {
+  it("names the account before any other refusal's reason", () => {
+    // Given
+    const err = new ApiError("http", {
+      method: "POST",
+      status: httpStatus.forbidden,
+      problem: { detail: "Not allowed." },
+    });
+
+    // When
+    const notice = syncNotice(err, email);
+
+    // Then
+    expect(notice).toEqual({
+      tone: "problem",
+      text: `Couldn't check ${email} for mail. Not allowed.`,
+    });
+  });
+
+  it("asks to try again when the outcome is unknown", () => {
     const lost = new ApiError("network", { method: "POST" });
     expect(syncNotice(lost, email)).toEqual({
-      tone: "neutral",
-      text: `Couldn't tell whether amplop started checking ${email}. Its mail still arrives within a minute.`,
+      tone: "problem",
+      text: `Can't reach amplop. The check for new mail in ${email} might not have started. Try again.`,
     });
   });
 });

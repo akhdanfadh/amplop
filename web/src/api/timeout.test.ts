@@ -216,7 +216,7 @@ describe("request timeouts", () => {
     const error = mutation.getCurrentResult().error;
     if (!error) throw new Error("Expected a failed write");
     expect(userMessage(error)).toBe(
-      "We couldn't confirm whether this was saved. Check before submitting again.",
+      "amplop took too long to answer. This might not have worked. Try again.",
     );
     await expect(result).resolves.toMatchObject({ kind: "timeout", method: "POST" });
 

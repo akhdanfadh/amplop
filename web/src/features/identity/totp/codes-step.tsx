@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState, type ReactElement, type ReactNode } from "react";
 import type { ProblemType } from "@/api/generated/model";
-import { uncertainOutcome, userMessage } from "@/api/problem";
+import { uncertainOutcome } from "@/api/problem";
 import type { ApiError } from "@/api/transport";
 import { LeaveWarning } from "@/components/leave-warning";
 import { RequestError } from "@/components/request-error";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
-import { codesText, downloadingMessage, replaceLeaveText, setupLeaveText } from "./text";
+import { codesText, downloadingMessage, leaveText, savedErrorMessage } from "./text";
 
 const fileName = "amplop-backup-codes.txt";
 
@@ -22,8 +22,10 @@ export const notWaitingType: ProblemType = "/api/v0/problems/backup-codes-not-wa
  * a replacement, it swaps the new codes in for the old. headingLevel keeps
  * the step's heading one below the heading it sits under. saving says the
  * request runs; error is its failure; isDisabled holds the saved button,
- * e.g. while the setup is being canceled. Leaving asks first while
- * leaveWarning holds. children follow the saved button, e.g. Cancel setup.
+ * e.g. while the setup is being canceled. Leaving while the step shows
+ * asks first, and inDoubt says a press of the saved button may have made
+ * the codes active, which the page can't tell. children follow the saved
+ * button, e.g. Cancel setup.
  */
 export function CodesStep({
   codes,
@@ -32,7 +34,7 @@ export function CodesStep({
   saving,
   error,
   isDisabled = false,
-  leaveWarning,
+  inDoubt,
   onSaved,
   children,
 }: {
@@ -42,7 +44,7 @@ export function CodesStep({
   saving: boolean;
   error: ApiError | null;
   isDisabled?: boolean;
-  leaveWarning: boolean;
+  inDoubt: boolean;
   onSaved: () => void;
   children?: ReactNode;
 }): ReactElement {
@@ -81,12 +83,13 @@ export function CodesStep({
   return (
     <div className="flex w-full flex-col items-start gap-4" aria-busy={saving}>
       <LeaveWarning
-        active={leaveWarning}
-        text={kind === "setup" ? setupLeaveText : replaceLeaveText}
+        active
+        text={leaveText(kind, inDoubt)}
         // The codes work only once a signed-in Finish makes them active.
         // Once the session is gone a setup's codes are no use, since the next
         // session starts a new setup, and a replacement's old codes still
-        // work (the API's Finish operations).
+        // work (the API's Finish operations). After a press whose answer was
+        // lost they may be active, but the member has said they saved them.
         onSessionEnd="leave"
       />
       <Heading ref={headingRef} tabIndex={-1} className="font-medium">
@@ -139,7 +142,7 @@ export function CodesStep({
       </Button>
       {error && (
         <RequestError
-          errors={[{ message: userMessage(error) }]}
+          errors={[{ message: savedErrorMessage(error, kind) }]}
           // A reference is for reporting a fault, which a refusal is not.
           requestId={uncertainOutcome(error) ? error.requestId : undefined}
           className="w-full"

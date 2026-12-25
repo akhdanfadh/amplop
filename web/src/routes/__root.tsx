@@ -1,4 +1,4 @@
-import { useCallback, useEffect, type ReactElement, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, type ReactElement, type ReactNode } from "react";
 import type { QueryClient } from "@tanstack/react-query";
 import {
   HeadContent,
@@ -14,8 +14,10 @@ import appCss from "../styles.css?url";
 import pressableCss from "../react-aria-pressable.css?url";
 import inputOtpCss from "../components/ui/input-otp.css?url";
 import { AppShell } from "@/app/app-shell";
+import { RoutePending } from "@/components/route-states";
 import { Toaster } from "@/components/ui/toast";
 import { onAccountDataClear } from "@/api/account-data";
+import { usePresence } from "@/api/other-tabs";
 import type { ComposeStore } from "@/features/mail/outgoing-messages/compose-store";
 import { themeScript } from "@/lib/theme";
 
@@ -71,6 +73,11 @@ type RouterContext = {
    * The compose window's owner, which /compose opens before redirecting.
    */
   compose: ComposeStore;
+  /**
+   * Opens the start page as a new document, in place of the address the tab
+   * has, once its member is gone (startOver).
+   */
+  openStartPage: () => void;
 };
 
 export const Route = createRootRouteWithContext<RouterContext>()({
@@ -125,6 +132,27 @@ function RootDocument({ children }: { children: ReactNode }) {
 }
 
 /**
+ * useCovered hides everything on screen while covered, dialogs and toasts
+ * included, which are drawn outside the page, and gives focus back after.
+ */
+function useCovered(covered: boolean): void {
+  useLayoutEffect(() => {
+    if (!covered) return undefined;
+    const focused = document.activeElement;
+    const html = document.documentElement;
+    // Without transitions (styles.css): a dialog's own would hide it late,
+    // and show it too late to take focus.
+    html.toggleAttribute("data-covered", true);
+    document.body.classList.add("invisible");
+    return () => {
+      document.body.classList.remove("invisible");
+      if (focused instanceof HTMLElement) focused.focus({ preventScroll: true });
+      html.removeAttribute("data-covered");
+    };
+  }, [covered]);
+}
+
+/**
  * Root wraps every page in what the whole app shares: React Aria's words
  * and direction, its links navigating through the router, and the one
  * toast region.
@@ -134,6 +162,14 @@ function Root(): ReactElement {
   // A page the router keeps loaded, e.g. a label's name from its loader,
   // is one member's data too: it ends with theirs.
   useEffect(() => onAccountDataClear(() => router.clearCache()), [router]);
+  // Once this tab's member is gone (watchOtherTabs) no page is drawn, and
+  // only then does the start page open, so no leave warning is left to ask.
+  const presence = usePresence();
+  useEffect(() => {
+    if (presence === "gone") router.options.context.openStartPage();
+  }, [presence, router]);
+  const covered = presence === "asking" || presence === "unreached";
+  useCovered(covered);
   // React Aria components with an href, e.g. a sidebar item, open it in the
   // app instead of loading the page again.
   const navigate = useCallback(
@@ -167,10 +203,28 @@ function Root(): ReactElement {
       <RouterProvider navigate={navigate} useHref={toHref}>
         {/* A column the height of the window, so a page or the pending
             view can fill it. */}
-        <div className="flex min-h-svh flex-col">
-          <Outlet />
-        </div>
+        <div className="flex min-h-svh flex-col">{presence !== "gone" && <Outlet />}</div>
         <Toaster />
+        {/* Over everything: a part that sets its own visibility, e.g. the
+            sidebar's divider, would show through. A layer of its own for
+            useFocusHome: "Loading..." takes focus when nothing has it, and in
+            the page's layer it would take the place of the control that focus
+            goes back to, e.g. once the compose window closes. */}
+        {covered && (
+          <div
+            data-layer=""
+            className="visible fixed inset-0 z-70 flex pending-delay bg-background"
+          >
+            {presence === "asking" ? (
+              <RoutePending />
+            ) : (
+              <p role="alert" className="m-auto max-w-prose p-8 text-center text-muted-foreground">
+                Can&apos;t reach amplop to check who&apos;s signed in. Keep this tab open: it tries
+                again by itself.
+              </p>
+            )}
+          </div>
+        )}
       </RouterProvider>
     </I18nProvider>
   );

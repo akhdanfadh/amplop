@@ -233,7 +233,7 @@ describe("onUnauthorized", () => {
 });
 
 describe("received error facts", () => {
-  it("warns after a generated write loses its response", async () => {
+  it("says a generated write that loses its response might not have worked", async () => {
     vi.stubGlobal("fetch", async () => {
       throw new TypeError("Connection lost");
     });
@@ -244,9 +244,7 @@ describe("received error facts", () => {
 
     if (!(err instanceof ApiError)) throw new Error("Expected an API failure");
     expect(err.method).toBe("POST");
-    expect(userMessage(err)).toBe(
-      "We couldn't confirm whether this was saved. Check before submitting again.",
-    );
+    expect(userMessage(err)).toBe("Can't reach amplop. This might not have worked. Try again.");
   });
 
   it("keeps a generated write's status and reference with an unreadable success", async () => {
@@ -267,9 +265,7 @@ describe("received error facts", () => {
     if (!(err instanceof ApiError)) throw new Error("Expected an API failure");
     expect(err.status).toBe(httpStatus.created);
     expect(err.requestId).toBe("write-reference");
-    expect(userMessage(err)).toBe(
-      "The server reported success, but we couldn't load the result. Check before submitting again.",
-    );
+    expect(userMessage(err)).toBe("This might not have worked. Try again.");
   });
 
   it("keeps actual status separate from the received problem and request ID", async () => {

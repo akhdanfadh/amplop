@@ -86,12 +86,14 @@ type Shown =
  * "I've saved these codes" turns it on. It follows the server's status, so
  * a reload, or another tab, lands on the step the setup is at; only what
  * the server shows after the password is held here. It returns the stage
- * and its content, for the page to place, e.g. in a settings page.
+ * and its content, for the page to place, e.g. in a settings page, and
+ * isOff, whether the status last read is off.
  * onFinished runs once two-factor is on here, after the session cookie it
  * replaced is cleared from the cache; onCanceled once the setup is
- * canceled; onError receives every request's failure, the status reads'
- * included, e.g. for the page to stop on a 401. Pass a stable onError,
- * e.g. from useCallback: a failed read is reported again when it changes.
+ * canceled; onError, where given, receives every request's failure, the
+ * status reads' included, e.g. for the page to stop on a 401. Pass a stable
+ * onError, e.g. from useCallback: a failed read is reported again when it
+ * changes.
  */
 export function useSetupFlow({
   email,
@@ -102,8 +104,8 @@ export function useSetupFlow({
   email: string;
   onFinished: () => void;
   onCanceled: () => void;
-  onError: (err: ApiError) => void;
-}): { stage: SetupStage; content: ReactNode } {
+  onError?: ((err: ApiError) => void) | undefined;
+}): { stage: SetupStage; content: ReactNode; isOff: boolean } {
   const client = useQueryClient();
   const [shown, setShown] = useState<Shown>();
   // While the answer to a cancel here stays lost, when the status then held
@@ -138,14 +140,14 @@ export function useSetupFlow({
   // A read fails as a write does, e.g. with a 401 once the session ended,
   // also when an earlier read's status is still shown.
   useEffect(() => {
-    if (status.error) onError(status.error);
+    if (status.error) onError?.(status.error);
   }, [status.error, onError]);
   // A status that changes to one asking for the password, e.g. the setup
   // expired, makes what this page holds stale: drop it. One that reads off
-  // means the setup is gone, which the password step then says, unless a
-  // cancel here may be what ended it. Only a change counts:
-  // a step's own answer reaches this page a render before the status it
-  // writes. Set while rendering, as React's "Adjusting some state when a
+  // means the setup can't go on here, which the password step then says
+  // (endedNotice), unless a cancel here may be what ended it. Only a change
+  // counts: a step's own answer reaches this page a render before the status
+  // it writes. Set while rendering, as React's "Adjusting some state when a
   // prop changes" does, so no render shows it.
   const canceling = cancel.isPending || lostCancel !== undefined;
   const [seen, setSeen] = useState(status.data);
@@ -176,6 +178,12 @@ export function useSetupFlow({
     if (err.status === conflict || uncertainOutcome(err)) void status.refetch();
   }
 
+  function showCodes(codes: WaitingBackupCodes): void {
+    // An earlier press's failure says nothing about these.
+    finish.reset();
+    setShown({ kind: "codes", codes });
+  }
+
   function cancelSetup(): void {
     if (cancel.isPending) return;
     cancel.mutate(undefined, {
@@ -193,7 +201,9 @@ export function useSetupFlow({
   }
 
   // Canceling throws away a secret the app may already hold, so it asks
-  // first (DESIGN.md "Feedback").
+  // first (DESIGN.md "Feedback"). It must not race a code check or a finish,
+  // which need the setup it ends: while one of them runs, this button waits,
+  // and theirs wait while it runs.
   const cancelButton = (
     <div className="flex flex-col items-start gap-2">
       <AlertDialogTrigger>
@@ -250,7 +260,12 @@ export function useSetupFlow({
         label={showCodesForm}
         lead={waitingLead}
         mutation={reveal}
-        onDone={(result) => setShown({ kind: "codes", codes: result.data })}
+        onDone={(result) => {
+          // Another tab may have started this setup after a Cancel here,
+          // which says nothing about it.
+          cancel.reset();
+          showCodes(result.data);
+        }}
         onRefused={recheck}
       />
     );
@@ -268,6 +283,9 @@ export function useSetupFlow({
         lead={lead}
         mutation={start}
         onDone={(result) => {
+          // An earlier setup's Cancel says nothing about this one, and its
+          // answer, if still on its way, must not close it.
+          cancel.reset();
           setShown({ kind: "secret", enrollment: result.data });
           void showStatus({ status: "pending", backupCodesLeft: 0, backupCodesWaiting: false });
         }}
@@ -283,8 +301,9 @@ export function useSetupFlow({
           working={checkingLabel}
           schema={EnrollmentCodeSchema}
           mutation={check}
+          isDisabled={cancel.isPending}
           onDone={(result) => {
-            setShown({ kind: "codes", codes: result.data });
+            showCodes(result.data);
             void showStatus({ status: "pending", backupCodesLeft: 0, backupCodesWaiting: true });
           }}
           onRefused={recheck}
@@ -301,10 +320,12 @@ export function useSetupFlow({
         codes={shown.codes.backupCodes}
         saving={finish.isPending}
         error={finish.error?.status === unauthorized ? null : finish.error}
-        // Canceling and finishing must not race: one ends the setup the
-        // other needs.
         isDisabled={cancel.isPending}
-        leaveWarning={!finish.isSuccess && !cancel.isSuccess}
+        // In doubt after a refusal too: it may follow a press whose answer
+        // was lost. A status read since the press that still shows this step
+        // ends the doubt, since two-factor is then not on. A press the server
+        // still works on could turn it on later, which no read can tell.
+        inDoubt={finish.isPending || (finish.isError && status.dataUpdatedAt <= finish.submittedAt)}
         onSaved={() => {
           if (finish.isPending || cancel.isPending) return;
           finish.mutate(
@@ -327,7 +348,7 @@ export function useSetupFlow({
       </CodesStep>
     );
 
-  return { stage, content };
+  return { stage, content, isOff: current?.status === "off" };
 }
 
 /**

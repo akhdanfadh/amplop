@@ -1,5 +1,8 @@
 import { totpStatusBackupCodesLeftMax, type TotpStatus } from "@/api/generated/model";
+import { failureMessage, userMessage } from "@/api/problem";
+import type { ApiError } from "@/api/transport";
 import type { LeaveWarningText } from "@/components/leave-warning";
+import type { NoticeTone } from "@/components/settings-page";
 
 /**
  * Two-factor authentication's name: Security's section and its own page.
@@ -85,13 +88,24 @@ export const cardSignOut = {
 };
 
 /**
- * What Security reports after the two-factor page changed something.
+ * What Security reports after the two-factor page changed something, in its
+ * tone. A cancelled setup is neutral: two-factor was off before it, and still
+ * is.
  */
 export const changeNotice = {
-  on: "Two-factor authentication is on. Your other browsers are signed out.",
-  off: "Two-factor authentication is off. Remove the amplop entry from your authenticator app.",
-  canceled: "Setup canceled. Remove the amplop entry from your authenticator app if you added it.",
-} as const;
+  on: {
+    tone: "success",
+    text: "Two-factor authentication is on. Your other browsers are signed out.",
+  },
+  off: {
+    tone: "success",
+    text: "Two-factor authentication is off. Remove the amplop entry from your authenticator app.",
+  },
+  canceled: {
+    tone: "neutral",
+    text: "Setup cancelled. Remove the amplop entry from your authenticator app if you added it.",
+  },
+} satisfies Record<string, { tone: NoticeTone; text: string }>;
 
 /**
  * The password step's words before a setup starts or continues. Naming apps
@@ -114,11 +128,12 @@ export const expiredNotice =
 
 /**
  * What the password step says above its field when the setup this page
- * showed is gone: another browser started or canceled one, or another tab
- * canceled this one.
+ * showed can't go on here: another browser started or canceled one, another
+ * tab canceled this one, or the member signed in again in another tab, since
+ * only the session that started a setup may finish it.
  */
 export const endedNotice =
-  "Two-factor setup was started or canceled in another browser or tab, so this one ended. If that wasn't you, sign out and reset your password.";
+  "This two-factor setup ended because you signed in again, or because one was started or cancelled in another browser or tab. If that wasn't you, sign out and reset your password.";
 
 /**
  * The password step's words under endedNotice, in place of startLead: a
@@ -126,31 +141,47 @@ export const endedNotice =
  */
 export const endedLead = "Enter your password to start again here.";
 
-/**
- * Leaving the backup codes step loses nothing while the setup lasts and
- * this browser stays signed in, but someone may leave thinking two-factor
- * authentication is already on.
- */
-export const setupLeaveText: LeaveWarningText = {
-  title: "Leave before two-factor authentication is on?",
-  description:
-    "It turns on when you confirm you've saved your backup codes. You can come back in this browser within 15 minutes.",
-  stay: "Stay",
-  leave: "Leave anyway",
-  leaveVariant: "default",
-};
+const leaveButtons = { stay: "Stay", leave: "Leave anyway", leaveVariant: "default" } as const;
 
 /**
- * Leaving with new backup codes shown keeps the old ones working, and the
- * new ones never show again: only the answer that made them held them.
+ * leaveText returns what leaving the backup codes step asks, in a setup or
+ * in a replacement (kind). inDoubt says "I've saved these codes" was
+ * pressed and may have worked.
  */
-export const replaceLeaveText: LeaveWarningText = {
-  title: "Leave without activating the new codes?",
-  description: "These codes won't show again. Your old codes keep working.",
-  stay: "Stay",
-  leave: "Leave anyway",
-  leaveVariant: "default",
-};
+export function leaveText(kind: "setup" | "replace", inDoubt: boolean): LeaveWarningText {
+  // Neither text says which state holds: each names what to keep to be
+  // safe in both.
+  if (inDoubt)
+    return kind === "setup"
+      ? {
+          title: "Leave without knowing if two-factor authentication is on?",
+          description:
+            "It might be on already. Keep your backup codes and the amplop entry in your authenticator app.",
+          ...leaveButtons,
+        }
+      : {
+          title: "Leave without knowing if your new codes work?",
+          description:
+            "They might not work yet, so keep both your new and your old codes. The new codes won't show again.",
+          ...leaveButtons,
+        };
+  // Leaving a setup loses nothing while it lasts and this browser stays
+  // signed in, but someone may leave thinking two-factor authentication is
+  // already on.
+  if (kind === "setup")
+    return {
+      title: "Leave before two-factor authentication is on?",
+      description:
+        "It turns on when you confirm you've saved your backup codes. You can come back in this browser within 15 minutes.",
+      ...leaveButtons,
+    };
+  // Only the answer that made the new codes held them.
+  return {
+    title: "Leave without activating the new codes?",
+    description: "These codes won't show again. Any old codes you have left keep working.",
+    ...leaveButtons,
+  };
+}
 
 // A step's buttons: moving on, and what they say while they check.
 
@@ -175,10 +206,10 @@ export const showCodesForm = "Show your backup codes";
  */
 export const cancelText = {
   label: "Cancel setup",
-  working: "Canceling setup...",
+  working: "Cancelling setup...",
   title: "Cancel setup?",
   description:
-    "You'll need to remove the amplop entry from your authenticator app and start again.",
+    "Once it's cancelled, remove the amplop entry from your authenticator app. You can start again at any time.",
   keep: "Keep setting up",
 } as const;
 
@@ -210,7 +241,7 @@ export const codesText = {
   replaceHeading: "Save your new backup codes",
   setupLead:
     "Each code signs you in once if you lose your authenticator. Two-factor authentication turns on when you confirm you've saved them, and your other browsers are signed out.",
-  replaceLead: "Your old codes keep working until you confirm you've saved these.",
+  replaceLead: "Any old codes you have left keep working until you confirm you've saved these.",
   list: "Backup codes",
   copy: "Copy codes",
   copied: "Backup codes copied.",
@@ -221,6 +252,21 @@ export const codesText = {
   turningOn: "Turning on...",
   replacing: "Replacing...",
 } as const;
+
+/**
+ * savedErrorMessage words a failed "I've saved these codes", in a setup or in
+ * a replacement (kind).
+ */
+export function savedErrorMessage(err: ApiError, kind: "setup" | "replace"): string {
+  if (kind === "setup") return userMessage(err);
+  // If the lost try worked, the old codes are dead, and the next try is
+  // refused without saying so (https://github.com/akhdanfadh/amplop/issues/215):
+  // a member who keeps both sets holds the one that works.
+  return failureMessage(
+    err,
+    "Your new codes might not be active yet. Try again, and keep your old codes too.",
+  );
+}
 
 /**
  * downloadingMessage reports the codes handed to the browser to save; it
@@ -240,7 +286,7 @@ export const backupText = {
   about: "Each one signs you in once if you lose your authenticator.",
   replace: "Replace backup codes",
   replaceLead:
-    "Enter a fresh code from your authenticator app; a backup code can't do this. Your old codes keep working until you've saved the new ones.",
+    "Enter a fresh code from your authenticator app; a backup code can't do this. Any old codes you have left keep working until you've saved the new ones.",
   keep: "Keep the current codes",
   replaced: "New backup codes are active. The old ones no longer work.",
 } as const;

@@ -6,7 +6,6 @@ import { getGetSetupStatusQueryKey, getGetCurrentSessionQueryKey } from "@/api/g
 import {
   clearAccountData,
   clearTabAccountData,
-  clearTabAccountDataAndReload,
   onAccountDataClear,
   onAccountDataClearedElsewhere,
 } from "./account-data";
@@ -70,17 +69,17 @@ it("tells this browser's other tabs, and hears theirs", async () => {
       otherTab.addEventListener("message", (event) => resolve(event.data), { once: true });
     });
     clearAccountData(testQueryClient());
-    expect(await told).toBe("ended");
+    expect(await told).toBe("changed");
 
-    const heard = new Promise<void>((resolve) => {
-      const stop = onAccountDataClearedElsewhere(() => {
+    const heard = new Promise((resolve) => {
+      const stop = onAccountDataClearedElsewhere((news) => {
         stop();
-        resolve();
+        resolve(news);
       });
     });
     // oxlint-disable-next-line unicorn/require-post-message-target-origin -- a BroadcastChannel takes no origin.
-    otherTab.postMessage("ended");
-    await heard;
+    otherTab.postMessage("signed-out");
+    expect(await heard).toBe("signed-out");
   } finally {
     otherTab.close();
   }
@@ -115,19 +114,4 @@ it("clears this tab alone for another tab's end, telling no tab back", async () 
     otherTab.close();
     thirdTab.close();
   }
-});
-
-it("clears this tab before reloading it for another tab's end", () => {
-  const client = testQueryClient();
-  client.setQueryData(["account-data"], 1);
-  const seen: string[] = [];
-  const stop = onAccountDataClear(() => seen.push("cleared"));
-
-  // The reload is the page's own; what matters is that clearing comes first,
-  // so a leave warning that cancels the reload keeps nothing.
-  clearTabAccountDataAndReload(client, () => {
-    seen.push(client.getQueryData(["account-data"]) === undefined ? "reload, cleared" : "reload");
-  });
-  stop();
-  expect(seen).toEqual(["cleared", "reload, cleared"]);
 });

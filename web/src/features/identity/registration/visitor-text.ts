@@ -1,10 +1,12 @@
 import type { ProblemType } from "@/api/generated/model";
-import { problemExplanation, uncertainMessage, uncertainOutcome, userMessage } from "@/api/problem";
+import { failureMessage } from "@/api/problem";
 import type { ApiError } from "@/api/transport";
 
 const notFound = 404;
 const conflict = 409;
+const badGateway = 502;
 const closedType: ProblemType = "/api/v0/problems/registration-closed";
+const emailNotSentType: ProblemType = "/api/v0/problems/email-not-sent";
 const linkInvalidType: ProblemType = "/api/v0/problems/registration-link-invalid";
 const accountExistsType: ProblemType = "/api/v0/problems/registration-account-exists";
 
@@ -38,13 +40,13 @@ export function registrationClosed(err: ApiError): boolean {
  * requestErrorMessage words a failed request for a sign-up link.
  */
 export function requestErrorMessage(err: ApiError): string {
-  if (!uncertainOutcome(err)) return userMessage(err);
-  // Go saves a link before sending it, so even a reported failure may deliver
-  // one, and every unexpired link works.
-  const explanation = problemExplanation(err);
-  if (explanation) return `${explanation} If an email still arrives, its link works.`;
-  // Asking again is safe: the limits bound it.
-  return "We couldn't confirm whether the email was sent. If nothing arrives in a few minutes, try again.";
+  // Go saves, sends, and limits these links as it does verification links, so
+  // sendErrorMessage (email-verification/text.ts) says why each advice fits.
+  const advice =
+    err.status === badGateway && err.problem?.type === emailNotSentType
+      ? "If an email still arrives, its link works."
+      : "The email might not have been sent. If nothing arrives in a few minutes, try again.";
+  return failureMessage(err, advice);
 }
 
 /**
@@ -64,10 +66,9 @@ export function completeEnd(err: ApiError): CompleteEnd | undefined {
  * sign-up link.
  */
 export function completeErrorMessage(err: ApiError): string {
-  if (!uncertainOutcome(err)) return userMessage(err);
   // A try after the account was created answers that it exists, so another
   // try is safe and tells.
-  return uncertainMessage(err, "We couldn't confirm whether your account was created. Try again.");
+  return failureMessage(err, "Your account might not have been created. Try again.");
 }
 
 /**

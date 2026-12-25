@@ -1,5 +1,5 @@
 import type { ProblemType } from "@/api/generated/model";
-import { problemExplanation, uncertainMessage, uncertainOutcome, userMessage } from "@/api/problem";
+import { failureMessage, problemExplanation } from "@/api/problem";
 import type { ApiError } from "@/api/transport";
 
 const notFound = 404;
@@ -20,12 +20,11 @@ export const requested = {
  * requestErrorMessage words a failed request for a reset link.
  */
 export function requestErrorMessage(err: ApiError): string {
-  if (!uncertainOutcome(err)) return userMessage(err);
   // Asking again is safe: earlier links keep working, and the limits bound
   // how many arrive.
-  return uncertainMessage(
+  return failureMessage(
     err,
-    "We couldn't confirm whether your request went through. If no email arrives in a few minutes, try again.",
+    "The email might not have been sent. If nothing arrives in a few minutes, try again.",
   );
 }
 
@@ -42,13 +41,9 @@ export function linkInvalid(err: ApiError): boolean {
  * reset link.
  */
 export function completeErrorMessage(err: ApiError): string {
-  if (!uncertainOutcome(err)) return userMessage(err);
-  // A reset deletes every reset link of the account, so the next try reads
-  // "not valid".
-  return uncertainMessage(
-    err,
-    "We couldn't confirm whether your password was changed. Try again. If the link then no longer works, sign in with this new password.",
-  );
+  // A reset deletes every reset link of the account, so after one that worked
+  // the next try is refused, and the page's end says so (endOf).
+  return failureMessage(err, "Your password might not have been changed. Try again.");
 }
 
 /**

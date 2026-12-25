@@ -1,4 +1,5 @@
 import { useRef, useState, type ReactElement } from "react";
+import { isSessionEnded } from "@/api/session";
 import { useGetSystemEmail, type GetSystemEmailQueryResult } from "@/api/generated/amplop";
 import type { CurrentSession } from "@/api/generated/model";
 import { userMessage } from "@/api/problem";
@@ -21,8 +22,6 @@ import {
   testAbout,
   testTitle,
 } from "./text";
-
-const unauthorized = 401;
 
 /**
  * SystemEmailPage is the mail server amplop sends its own messages through:
@@ -63,7 +62,7 @@ export function SystemEmailPage({
     >
       {/* A failed refresh keeps the sections and says why (DESIGN.md
           "States"); a 401 is the session-end rule's. */}
-      {failure.error && failure.error.status !== unauthorized && (
+      {failure.error && !isSessionEnded(failure.error) && (
         <div className="py-6 text-sm">
           <ReadError message={`${readFailed} ${userMessage(failure.error)}`} failure={failure} />
         </div>

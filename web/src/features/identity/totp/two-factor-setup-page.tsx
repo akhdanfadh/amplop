@@ -8,14 +8,12 @@ import { cn } from "@/lib/cn";
 import { smallTargetClass } from "@/components/link-style";
 import { SignedOutPage } from "@/components/signed-out-page";
 import { Button } from "@/components/ui/button";
-import { resetSession } from "@/api/session";
+import { isSessionEnded, resetSession } from "@/api/session";
 import { clearAccountData } from "@/api/account-data";
 import { sessionMessage } from "@/features/identity/auth/session-error";
 import { SetupDoneNotice } from "@/features/identity/setup/done-notice";
 import { useSetupFlow } from "./setup";
 import { adminSetupLead, cardSignOut, changeNotice, setUpName } from "./text";
-
-const unauthorized = 401;
 
 /**
  * TwoFactorSetupPage is the setup's steps in a card, with a way to sign out
@@ -43,7 +41,7 @@ export function TwoFactorSetupPage({ session }: { session: CurrentSession }): Re
   const toSignIn = useCallback(() => {
     if (exit.current === "left") return;
     exit.current = "left";
-    clearAccountData(client);
+    clearAccountData(client, "signed-out");
     void navigate({ to: "/sign-in", replace: true, ignoreBlocker: true });
   }, [client, navigate]);
 
@@ -60,9 +58,11 @@ export function TwoFactorSetupPage({ session }: { session: CurrentSession }): Re
 
   // A 401 from any request here: the session ended, e.g. its 15 minutes
   // ran out or another browser signed it out. The session-end rule opens
-  // sign-in, which returns here; the card goes nowhere else.
+  // sign-in, which returns here; the card goes nowhere else. While a Sign
+  // out waits, that rule leaves the page to it (watchSessionEnd), and so
+  // does the card.
   const onError = useCallback((err: ApiError) => {
-    if (err.status === unauthorized) exit.current = "left";
+    if (isSessionEnded(err) && exit.current !== "signing-out") exit.current = "left";
   }, []);
   // The callbacks sit on the hook, not on mutate(), so they run even if
   // the card has gone when the answer comes.
@@ -74,21 +74,22 @@ export function TwoFactorSetupPage({ session }: { session: CurrentSession }): Re
       },
       onSuccess: toSignIn,
       onError: (error) => {
-        if (error.status === unauthorized) toSignIn();
+        if (isSessionEnded(error)) toSignIn();
         else if (exit.current === "signing-out") exit.current = "staying";
       },
     },
   });
 
-  const { stage, content } = useSetupFlow({
+  const { stage, content, isOff } = useSetupFlow({
     email: session.email,
     onError,
     onFinished: toSecurity,
     onCanceled: () => setCanceled(true),
   });
-  // A setup started after a cancel makes the cancel old news. Set while
-  // rendering, as React's "Adjusting some state when a prop changes" does.
-  if (canceled && stage === "qr") setCanceled(false);
+  // A setup shown after a cancel, started here or in another tab, makes the
+  // cancel old news. Set while rendering, as React's "Adjusting some state
+  // when a prop changes" does.
+  if (canceled && (stage === "qr" || stage === "codes")) setCanceled(false);
 
   // Turned on elsewhere, e.g. in another tab, or by a finish whose answer
   // was lost. The cached session still says it may only set it up, which
@@ -128,14 +129,16 @@ export function TwoFactorSetupPage({ session }: { session: CurrentSession }): Re
               {signOut.isPending ? cardSignOut.working : cardSignOut.label}
             </Button>
           </p>
-          {signOut.error && signOut.error.status !== unauthorized && (
+          {signOut.error && !isSessionEnded(signOut.error) && (
             <p role="alert">{sessionMessage(signOut.error, "sign-out")}</p>
           )}
         </div>
       }
     >
       <SetupDoneNotice />
-      {canceled && stage === "password" && <output>{changeNotice.canceled}</output>}
+      {/* Not while a setup from another tab runs: the authenticator app
+          must keep that one's entry. */}
+      {canceled && isOff && <output>{changeNotice.canceled.text}</output>}
       {content}
     </SignedOutPage>
   );

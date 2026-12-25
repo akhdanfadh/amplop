@@ -2,7 +2,9 @@ import { RouterProvider } from "@tanstack/react-router";
 import { describe, expect, it } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser/context";
 import { render } from "vitest-browser-react";
+import { getGetCurrentSessionQueryKey } from "@/api/generated/amplop";
 import type { EmailVerificationResult } from "@/api/generated/model";
+import { sessionFreshMs } from "@/api/session";
 import { appRouter } from "@/test/app-router";
 import { data, fakeServer, memberSession, problem, type Server } from "@/test/server";
 
@@ -51,6 +53,29 @@ describe("the verify-email page", () => {
     await expect
       .element(page.getByRole("link", { name: "Sign in to ask for a new link" }))
       .toHaveAttribute("href", "/settings/security");
+  });
+
+  it("speak to a visitor once the session read earlier has ended", async () => {
+    // Given a verified member's session, read too long ago to count, whose
+    // cookie another tab signed out since.
+    const router = await appRouter("/verify-email", fakeServer(), (client) =>
+      client.setQueryData(
+        getGetCurrentSessionQueryKey(),
+        { data: memberSession },
+        { updatedAt: Date.now() - sessionFreshMs - 1 },
+      ),
+    );
+
+    // When the page opens.
+    await render(<RouterProvider router={router} />);
+
+    // Then it no longer speaks of that member's address.
+    await expect
+      .element(page.getByRole("link", { name: "Sign in to ask for a new link" }))
+      .toBeVisible();
+    await expect
+      .element(page.getByRole("heading", { name: "Open the link from your email" }))
+      .toBeVisible();
   });
 
   describe("on /verify-email, when the session read fails,", () => {

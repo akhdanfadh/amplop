@@ -4,8 +4,9 @@ import { cn } from "@/lib/cn";
 import { canHoldFocus, useFocusHome } from "@/lib/focus-home";
 
 /**
- * NoticeTone is what a NoticeBox says: a change that worked, something to
- * know that needs no action, or a problem the member can fix.
+ * NoticeTone is what a NoticeBox says: a change now in effect, a problem the
+ * member can fix, or, as neutral, anything else worth knowing, e.g. that a
+ * setup was cancelled.
  */
 export type NoticeTone = "success" | "neutral" | "problem";
 

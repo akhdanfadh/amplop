@@ -8,7 +8,7 @@ import {
   useSaveSystemEmail,
 } from "@/api/generated/amplop";
 import type { SystemEmailSettings } from "@/api/generated/model";
-import { uncertainMessage, uncertainOutcome, userMessage } from "@/api/problem";
+import { failureMessage, uncertainOutcome } from "@/api/problem";
 import type { ApiError } from "@/api/transport";
 import { useAppForm } from "@/components/form/app-form";
 import { useFormContext } from "@/components/form/form-context";
@@ -235,7 +235,7 @@ export function SettingsForm({
  * editable to do it.
  */
 function saveMessage(err: ApiError): string {
-  return uncertainOutcome(err) ? uncertainMessage(err, lostSave) : userMessage(err);
+  return failureMessage(err, lostSave);
 }
 
 /**

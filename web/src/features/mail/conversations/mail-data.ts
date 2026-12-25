@@ -595,9 +595,10 @@ function createMail(client: QueryClient, number: number): MailData {
  * list's newest page, the places' unread counts, and the accounts, whose
  * sync status the sidebar words; it settles when they have.
  *
- * DESIGN: it reads again and marks nothing out of date: only a write does
- * that, and a loader waits for a marked read (cachedRead), so a refresh
- * that marked the accounts would hold up the next visit, or fail it.
+ * DESIGN: it reads again and marks nothing out of date, which only a write
+ * or a read that fails does: a loader waits for a marked read (cachedRead),
+ * so a refresh that marked the accounts would hold up the next visit, or
+ * fail it.
  */
 export async function refreshMail(client: QueryClient): Promise<void> {
   await Promise.all([

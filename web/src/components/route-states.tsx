@@ -17,7 +17,7 @@ import {
 } from "@tanstack/react-router";
 import { cn } from "@/lib/cn";
 import { canHoldFocus } from "@/lib/focus-home";
-import { sentence, userMessage } from "@/api/problem";
+import { userMessage } from "@/api/problem";
 import { ApiError } from "@/api/transport";
 import { ReadError } from "@/components/read-error";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -155,7 +155,7 @@ export function FailedRead({
   return (
     <StatePage title="Couldn't load this page">
       <ReadError
-        message={`${sentence(userMessage(error))} Nothing you saved is lost.`}
+        message={`${userMessage(error)} Nothing you saved is lost.`}
         failure={{ error, retrying: false, retry: onRetry }}
         placement="whole-page"
       />
@@ -222,8 +222,8 @@ export function CrashScreen(): ReactElement {
 /**
  * SignedOut replaces a page that could not load because the session ended
  * while another part of the app, e.g. the compose window, kept work to
- * copy: Try again would fail the same way, so it offers sign-in, which
- * returns here.
+ * copy, or while a Sign out waits for its answer: Try again would fail the
+ * same way, so it offers sign-in, which returns here.
  */
 function SignedOut(): ReactElement {
   return (

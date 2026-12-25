@@ -247,6 +247,15 @@
   animation-delay: 0s;
 }
 
+/* While the page is covered (useCovered in src/routes/__root.tsx), a
+ * transition would hide or show a part of it late. */
+[data-covered] *,
+[data-covered] *::before,
+[data-covered] *::after {
+  transition-duration: 0s;
+  transition-delay: 0s;
+}
+
 /* Reduced motion turns movement into fades: menus, tooltips, dialogs and
  * the compose window keep their fade but neither slide nor zoom.
  * Unlayered, so it wins over the animation utilities, which sit in

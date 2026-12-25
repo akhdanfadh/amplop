@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactElement } from "react";
 import { revalidateLogic } from "@tanstack/react-form";
 import { useQueryClient } from "@tanstack/react-query";
+import { isSessionEnded } from "@/api/session";
 import { useCreateSessionWithCode, useGetCurrentSession } from "@/api/generated/amplop";
 import { uncertainOutcome, userMessage } from "@/api/problem";
 import type { ApiError } from "@/api/transport";
@@ -16,7 +17,6 @@ import { challengeEnded, sessionMessage } from "./session-error";
 import { codeFormats, codePaste, codeSchema, type CodeKind } from "./code-schema";
 
 const codeFields = ["code"] as const;
-const unauthorized = 401;
 
 /**
  * CodeForm finishes a sign-in with the code from the member's authenticator
@@ -50,7 +50,11 @@ export function CodeForm({
     mutation: {
       gcTime: 0,
       // Cookie changes still require cleanup if the page closes mid-request.
-      onSettled: () => clearAccountData(queryClient),
+      onSuccess: () => clearAccountData(queryClient),
+      onError: (err) => {
+        // A refusal changes no session.
+        if (uncertainOutcome(err)) clearAccountData(queryClient);
+      },
     },
   });
   const request = useFormRequest(create, codeFields);
@@ -116,11 +120,11 @@ export function CodeForm({
       return;
     }
     setCheckMessage(
-      result.error?.status === unauthorized
-        ? "You are not signed in. Try the code again, or start sign-in again."
+      isSessionEnded(result.error)
+        ? "You're not signed in. Try the code again, or start sign-in again."
         : result.error
           ? userMessage(result.error)
-          : "Could not check your session. Try again.",
+          : "Couldn't check. Try again.",
     );
   }
 
@@ -179,7 +183,7 @@ export function CodeForm({
               isDisabled={checking}
               onPress={() => void checkSession()}
             >
-              {checking ? "Checking your session..." : "Check session"}
+              {checking ? "Checking..." : "Check if I'm signed in"}
             </Button>
             {/* Always present, so a screen reader announces the message that
                 fills it; empty, it takes no space. */}

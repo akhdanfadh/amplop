@@ -1,5 +1,5 @@
 import type { ListedAccount, OutgoingMessageSummary, ProblemType } from "@/api/generated/model";
-import { uncertainMessage, uncertainOutcome, userMessage } from "@/api/problem";
+import { failureMessage, uncertainOutcome, userMessage } from "@/api/problem";
 import type { ApiError } from "@/api/transport";
 import type { LeaveWarningText } from "@/components/leave-warning";
 import { shortcutModifier } from "@/lib/shortcut";
@@ -254,13 +254,11 @@ export function recipientSummary(
 export function sendErrorMessage(err: ApiError): string {
   if (err.status === unprocessable && err.problem?.type === keyReusedType)
     return "An earlier try may have saved this message before your last edits. Check the Outbox before sending again.";
-  if (uncertainOutcome(err))
-    // The request's Idempotency-Key makes a repeat return what the first saved.
-    return uncertainMessage(
-      err,
-      "We couldn't confirm whether your message was saved. Sending again is safe: it won't be sent twice.",
-    );
-  return userMessage(err);
+  // The request's Idempotency-Key makes a repeat return what the first saved.
+  return failureMessage(
+    err,
+    "Your message might not have been sent. Try again: it won't be sent twice.",
+  );
 }
 
 /**
@@ -271,13 +269,11 @@ export function replyErrorMessage(err: ApiError): string {
     return "The message you're replying to was deleted, so this reply can't be sent. Copy what you typed to keep it.";
   if (keyReused(err))
     return "An earlier try may have saved this reply before your last edits. Check the Outbox before sending again.";
-  if (uncertainOutcome(err))
-    // The request's Idempotency-Key makes a repeat return what the first saved.
-    return uncertainMessage(
-      err,
-      "We couldn't confirm whether your reply was saved. Sending again is safe: it won't be sent twice.",
-    );
-  return userMessage(err);
+  // The request's Idempotency-Key makes a repeat return what the first saved.
+  return failureMessage(
+    err,
+    "Your reply might not have been sent. Try again: it won't be sent twice.",
+  );
 }
 
 /**
@@ -399,12 +395,7 @@ export function dismissErrorMessage(err: ApiError): string {
     return "This message can't be dismissed: its status has changed.";
   if (err.status === notFound && err.problem?.type === messageNotFoundType) return messageGone;
   // A repeat changes nothing, so trying again is safe.
-  if (uncertainOutcome(err))
-    return uncertainMessage(
-      err,
-      "We couldn't confirm whether it was dismissed. Trying again is safe.",
-    );
-  return userMessage(err);
+  return failureMessage(err, "This message might not have been dismissed. Try again.");
 }
 
 /**
@@ -417,13 +408,11 @@ export function sendAgainErrorMessage(err: ApiError): string {
   if (err.status === conflict && err.problem?.type === sentAgainOtherwiseType)
     return "This message was already sent again with other content. Open it in the Outbox to see that copy.";
   if (err.status === notFound && err.problem?.type === messageNotFoundType) return messageGone;
-  if (uncertainOutcome(err))
-    // A repeat returns the copy the first saved.
-    return uncertainMessage(
-      err,
-      "We couldn't confirm whether it was sent again. Trying again is safe: it's sent again at most once.",
-    );
-  return userMessage(err);
+  // A repeat returns the copy the first saved.
+  return failureMessage(
+    err,
+    "This message might not have been sent again. Try again: only one new copy will be sent.",
+  );
 }
 
 /**

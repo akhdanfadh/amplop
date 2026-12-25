@@ -1,6 +1,7 @@
 import { useEffect, useSyncExternalStore } from "react";
 import type { QueryClient } from "@tanstack/react-query";
 import type { AnyRouter, RegisteredRouter, RouteIds } from "@tanstack/react-router";
+import { getDeleteCurrentSessionMutationKey } from "@/api/generated/amplop";
 import { clearAccountData, onAccountDataClear } from "./account-data";
 import { onUnauthorized } from "./transport";
 
@@ -55,8 +56,10 @@ function setEnded(value: boolean): void {
  * data and opens sign-in, which says the session ended and returns to the
  * page afterwards; with work held, the page stays and useKeptSignedOut
  * turns true, for the banner that says to copy it. Once the held work is
- * gone, e.g. discarded, it opens sign-in the same way. It returns the
- * function that stops it.
+ * gone, e.g. discarded, it opens sign-in the same way. While a Sign out
+ * waits for its answer the rule does nothing: the member asked to leave,
+ * and the Sign out leaves the page. Once one fails, the rule holds again
+ * from the next 401. It returns the function that stops it.
  *
  * DESIGN: every request passes through transport, so this one listener
  * sees every 401, from reads, writes, mail's actions, and loaders alike,
@@ -68,11 +71,7 @@ export function watchSessionEnd(client: QueryClient, router: AnyRouter): () => v
   stopWatching?.();
   endNow = () => end(client, router);
   const stop = onUnauthorized(() => {
-    // Only a signed-in page on screen can lose its session: before the
-    // first page draws, e.g. a visitor's first load, a 401 is the guard's
-    // own answer, and the visitor never had a session to lose.
-    const shown = router.state.resolvedLocation;
-    if (shown && needsSession(router, shown.pathname)) end(client, router);
+    if (showsSignedIn(router)) end(client, router);
   });
   const stopThis = () => {
     stop();
@@ -85,9 +84,20 @@ export function watchSessionEnd(client: QueryClient, router: AnyRouter): () => v
 }
 
 /**
+ * showsSignedIn reports whether a signed-in page is on screen. Only such a
+ * page can lose its session: before the first page draws, e.g. a visitor's
+ * first load, a 401 is the guard's own answer, and the visitor never had a
+ * session to lose.
+ */
+export function showsSignedIn(router: AnyRouter): boolean {
+  const shown = router.state.resolvedLocation;
+  return shown !== undefined && needsSession(router, shown.pathname);
+}
+
+/**
  * needsSession reports whether the page at pathname needs a session.
  */
-function needsSession(router: AnyRouter, pathname: string): boolean {
+export function needsSession(router: AnyRouter, pathname: string): boolean {
   return router.matchRoutes(pathname).some((match) => signedInRoutes.has(match.routeId));
 }
 
@@ -95,6 +105,7 @@ function needsSession(router: AnyRouter, pathname: string): boolean {
  * end applies the rule watchSessionEnd describes.
  */
 function end(client: QueryClient, router: AnyRouter): void {
+  if (client.isMutating({ mutationKey: getDeleteCurrentSessionMutationKey() }) > 0) return;
   if (holds.size > 0) {
     setEnded(true);
     return;
@@ -139,9 +150,18 @@ export function useHeldWork(active: boolean): void {
 }
 
 /**
+ * endKeptSignedOut takes a page out of being kept signed out
+ * (keptSignedOut), once its member signed in again, e.g. in another tab.
+ */
+export function endKeptSignedOut(): void {
+  setEnded(false);
+}
+
+/**
  * keptSignedOut reports whether the session ended while the page held
  * work, which keeps the page, its data, and the session it read, e.g. for
- * a guard that must not take that session as current.
+ * sign-in's guard, which must not take that session as current, and for
+ * cachedRead, which answers from what the page read.
  */
 export function keptSignedOut(): boolean {
   return ended;

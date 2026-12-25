@@ -90,7 +90,7 @@ export function SignInPage({ redirect }: { redirect: string | undefined }): Reac
       }
     >
       <SetupDoneNotice />
-      {saysEnded && <p id={noticeId}>Your session ended. Sign in to continue.</p>}
+      {saysEnded && <p id={noticeId}>You&apos;ve been signed out. Sign in to continue.</p>}
       {notice && (
         <p id={noticeId}>
           {/* The address the page before changed, on a line of its own. */}

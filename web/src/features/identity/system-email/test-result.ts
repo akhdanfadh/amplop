@@ -1,6 +1,6 @@
 import type { SystemEmailTestMessageResult } from "@/api/generated/model";
 import type { ApiError } from "@/api/transport";
-import { uncertainMessage, uncertainOutcome, userMessage } from "@/api/problem";
+import { failureMessage } from "@/api/problem";
 
 type Reason = NonNullable<SystemEmailTestMessageResult["reason"]>;
 
@@ -17,7 +17,7 @@ const failures: Record<Reason, string> = {
   timeout: "The mail server stopped responding. Check the host and port, then try again.",
 };
 const failed = "The test message failed. Check the settings and try again.";
-const lostResult = "We couldn't get the test result. Send another test to check the settings.";
+const lostResult = "The test message might not have been sent. Send another one.";
 
 /**
  * testResultMessage words a test result received from Go.
@@ -32,8 +32,7 @@ export function testResultMessage(result: SystemEmailTestMessageResult, recipien
  * testErrorMessage words a failed test request.
  */
 export function testErrorMessage(err: ApiError): string {
-  if (!uncertainOutcome(err)) return userMessage(err);
   // A lost response may hide a sent message, but sending another only sends
   // another test, so no check is needed first.
-  return uncertainMessage(err, lostResult);
+  return failureMessage(err, lostResult);
 }

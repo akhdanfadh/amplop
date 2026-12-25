@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactElement } from "react";
 import { revalidateLogic } from "@tanstack/react-form";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
+import { isSessionEnded } from "@/api/session";
 import { useCreateSession, useGetCurrentSession } from "@/api/generated/amplop";
 import { uncertainOutcome, userMessage } from "@/api/problem";
 import { sessionMessage } from "./session-error";
@@ -14,7 +15,6 @@ import { RequestError } from "@/components/request-error";
 import { Button } from "@/components/ui/button";
 import { FieldGroup } from "@/components/ui/field";
 
-const unauthorized = 401;
 const signInFields = ["email", "password"] as const;
 
 /**
@@ -43,7 +43,11 @@ export function SignInForm({
     mutation: {
       gcTime: 0,
       // The response may change the cookie even after this form unmounts.
-      onSettled: () => clearAccountData(queryClient),
+      onSuccess: () => clearAccountData(queryClient),
+      onError: (err) => {
+        // A refusal changes no session.
+        if (uncertainOutcome(err)) clearAccountData(queryClient);
+      },
     },
   });
   const request = useFormRequest(create, signInFields);
@@ -106,11 +110,11 @@ export function SignInForm({
       return;
     }
     setCheckMessage(
-      result.error?.status === unauthorized
-        ? "You are not signed in. Try signing in again."
+      isSessionEnded(result.error)
+        ? "You're not signed in. Try signing in again."
         : result.error
           ? userMessage(result.error)
-          : "Could not check your session. Try again.",
+          : "Couldn't check. Try again.",
     );
   }
 
@@ -150,7 +154,7 @@ export function SignInForm({
               isDisabled={checking}
               onPress={() => void checkSession()}
             >
-              {checking ? "Checking your session..." : "Check session"}
+              {checking ? "Checking..." : "Check if I'm signed in"}
             </Button>
             {/* Always present, so a screen reader announces the message that
                 fills it; empty, it takes no space. */}

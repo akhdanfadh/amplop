@@ -19,14 +19,16 @@ const writeMethods = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
 // The app's words for a failed request.
 
-const cannotReach = "Can't reach the server. Try again.";
-const timedOut = "The request took too long. Try again.";
-const checkValues = "Check the values and try again.";
-const serverFailed = "Something went wrong on our side. Try again.";
+const cannotReach = "Can't reach amplop.";
+const tookTooLong = "amplop took too long to answer.";
+const checkValues = "Check what you entered and try again.";
+const serverFailed = "Something went wrong on amplop's side. Try again.";
 const failed = "Something went wrong. Try again.";
-const uncertainWrite = "We couldn't confirm whether this was saved. Check before submitting again.";
-const unreadableWrite =
-  "The server reported success, but we couldn't load the result. Check before submitting again.";
+/**
+ * Tells the member to try again, so a write that is not safe to repeat passes
+ * its own advice to failureMessage.
+ */
+const uncertainWrite = "This might not have worked. Try again.";
 const tooMany = "Too many attempts.";
 const tryLater = "Try again later.";
 
@@ -36,9 +38,9 @@ const millisecondsPerMinute = 60_000;
  */
 const longestNamedWait = 6 * 24 * 60 * millisecondsPerMinute;
 /**
- * English, as all of amplop's words; the time is the shared clock's.
+ * British English, as clockTime's.
  */
-const weekday = new Intl.DateTimeFormat("en-US", { weekday: "long" });
+const weekday = new Intl.DateTimeFormat("en-GB", { weekday: "long" });
 
 /**
  * uncertainOutcome reports whether err leaves it unknown whether its write
@@ -61,18 +63,40 @@ export function uncertainOutcome(err: ApiError): boolean {
 
 /**
  * problemExplanation returns the received problem's detail, else its title,
- * trimmed, or undefined when neither has text.
+ * trimmed and ended as a sentence, so what follows it does not run on; or
+ * undefined when neither has text.
  */
 export function problemExplanation(err: ApiError): string | undefined {
-  return err.problem?.detail?.trim() || err.problem?.title?.trim() || undefined;
+  return sentence(err.problem?.detail?.trim() || err.problem?.title?.trim() || undefined);
 }
 
 /**
- * uncertainMessage returns the received problem's explanation, if any,
- * followed by advice on what to check before trying again.
+ * noAnswerCause says why err's request got no answer from amplop: it took
+ * too long, or could not be reached. It returns undefined when a refusal, a
+ * failure of amplop's own, or an unreadable success arrived. A 2xx whose body
+ * was cut off or came too slowly counts as no answer, since a read then has
+ * nothing to show; uncertainMessage leaves that case out for a write.
  */
-export function uncertainMessage(err: ApiError, advice: string): string {
-  return [problemExplanation(err), advice].filter(Boolean).join(" ");
+function noAnswerCause(err: ApiError): string | undefined {
+  const { kind, status } = err;
+  // A 502 comes from a proxy that could not reach Go.
+  if (status === badGateway) return cannotReach;
+  // The status is the answer, even when its body never came.
+  if (status !== undefined && status >= firstClientError) return undefined;
+  if (kind === "timeout") return tookTooLong;
+  return kind === "network" ? cannotReach : undefined;
+}
+
+/**
+ * uncertainMessage returns why the outcome of err's write is unknown, when
+ * that is known, followed by advice, the member's next step: the received
+ * problem's explanation, else why no answer came.
+ */
+function uncertainMessage(err: ApiError, advice: string): string {
+  // After a 2xx amplop did answer, so neither cause is true of it.
+  const cause =
+    problemExplanation(err) ?? (reportedSuccess(err.status) ? undefined : noAnswerCause(err));
+  return cause ? `${cause} ${advice}` : advice;
 }
 
 /**
@@ -83,34 +107,35 @@ function reportedSuccess(status: number | undefined): boolean {
 }
 
 /**
- * userMessage returns safe text for err, warning when repeating a write could
- * duplicate its effect. A 429 also says when to try again.
+ * userMessage returns safe text for err. A write whose outcome is unknown
+ * says it might not have worked and to try again. A 429 also says when to try
+ * again.
  */
 export function userMessage(err: ApiError): string {
   const { status } = err;
 
-  if (uncertainOutcome(err)) {
-    // Preserve reported success: the server said the write happened; only its
-    // result is lost.
-    if (err.kind === "response" || reportedSuccess(status)) return unreadableWrite;
-    return uncertainMessage(err, uncertainWrite);
-  }
+  if (uncertainOutcome(err)) return uncertainMessage(err, uncertainWrite);
   const explanation = problemExplanation(err);
-  if (status === tooManyRequests) return `${sentence(explanation) ?? tooMany} ${retryAdvice(err)}`;
+  if (status === tooManyRequests) return `${explanation ?? tooMany} ${retryAdvice(err)}`;
   if (explanation) return explanation;
 
   if (status === unprocessable) return checkValues;
-  if (err.kind === "timeout" && (status === undefined || status < firstClientError))
-    return timedOut;
-
-  // A 502 comes from a proxy that could not reach Go.
-  if (
-    (err.kind === "network" && (status === undefined || status < firstClientError)) ||
-    status === badGateway
-  )
-    return cannotReach;
+  const cause = noAnswerCause(err);
+  if (cause) return `${cause} Try again.`;
   if (status !== undefined && status >= firstServerError) return serverFailed;
   return failed;
+}
+
+/**
+ * failureMessage words err as userMessage does, but for a write whose
+ * outcome is unknown it says advice, the feature's own words, e.g. "Your
+ * password might not have been changed. Try again.", after the cause
+ * (uncertainMessage). prefix, e.g. "Couldn't open registration.", goes before
+ * a known failure's reason only: an unknown outcome might not have failed.
+ */
+export function failureMessage(err: ApiError, advice: string, prefix?: string): string {
+  if (uncertainOutcome(err)) return uncertainMessage(err, advice);
+  return prefix ? `${prefix} ${userMessage(err)}` : userMessage(err);
 }
 
 /**
@@ -156,9 +181,9 @@ function sameDay(a: Date, b: Date): boolean {
  * sentence returns text ending in a full stop, adding one when it has no
  * final punctuation, e.g. after a problem title; undefined stays undefined.
  */
-export function sentence(text: string): string;
-export function sentence(text: string | undefined): string | undefined;
-export function sentence(text: string | undefined): string | undefined {
+function sentence(text: string): string;
+function sentence(text: string | undefined): string | undefined;
+function sentence(text: string | undefined): string | undefined {
   if (text === undefined || /[.!?]$/.test(text)) return text;
   return `${text}.`;
 }
@@ -168,7 +193,7 @@ export function sentence(text: string | undefined): string | undefined {
 // ===============================================
 
 const bodyPrefix = "body.";
-const rejected = "This value was not accepted.";
+const rejected = "This value wasn't accepted.";
 
 type InputMessage = { message: string };
 export type FormErrors = {

@@ -807,6 +807,22 @@ describe("focus home", () => {
     await expect.element(heading()).toHaveFocus();
   });
 
+  it("takes focus when the button goes while the whole page is hidden for a moment", async () => {
+    // Given a page hidden as useCovered hides it, which takes the button's focus.
+    const { rerender } = await render(<Page />);
+    button().element().focus();
+    onTestFinished(() => document.body.classList.remove("invisible"));
+    document.body.classList.add("invisible");
+    await expect.poll(() => document.activeElement).toBe(document.body);
+    await rerender(<Page gone />);
+
+    // When
+    document.body.classList.remove("invisible");
+
+    // Then
+    await expect.element(heading()).toHaveFocus();
+  });
+
   it("never returns focus to a toast the member left for the page", async () => {
     // Given
     const { rerender } = await render(<Page toast />);

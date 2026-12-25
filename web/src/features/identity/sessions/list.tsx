@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { MonitorIcon } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
+import { isSessionEnded } from "@/api/session";
 import {
   getListSessionsQueryKey,
   useDeleteOtherSessions,
@@ -72,6 +73,8 @@ export function SessionList({
     query: { enabled: !paused && !pending, networkMode: "always" },
   });
   const failure = useReadFailure(list);
+  // An ended session, which the session-end rule answers (watchSessionEnd).
+  const ended = isSessionEnded(failure.error);
   const listed = list.data?.data;
   const sessions = listed?.sessions;
   const full = listed && listed.sessions.length >= listed.maxSessions;
@@ -123,8 +126,11 @@ export function SessionList({
       {endOthers.error && endOthers.error.status !== unauthorized && (
         <p role="alert">{endMessage(endOthers.error)}</p>
       )}
-      {list.isPending && !failure.error && <output>Loading signed-in browsers...</output>}
-      {failure.error && failure.error.status !== unauthorized && (
+      {/* Also after an ended session, whose failure shows nothing here. */}
+      {list.isPending && (!failure.error || ended) && (
+        <output>Loading signed-in browsers...</output>
+      )}
+      {failure.error && !ended && (
         <div className="flex flex-col items-start gap-3" role="alert">
           <p>Could not load signed-in browsers. {userMessage(failure.error)}</p>
           <RetryButton

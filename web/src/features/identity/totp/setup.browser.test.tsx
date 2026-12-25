@@ -7,15 +7,20 @@ import { appRouter } from "@/test/app-router";
 import { focusRingCut } from "@/test/focus-ring";
 import type { TotpStatus } from "@/api/generated/model";
 import { data, held, lose, problem } from "@/test/server";
+import { themeColor } from "@/test/theme-color";
 import {
+  cancelSetup,
   codeField,
   codes,
+  comeBack,
   off,
   offStatus,
   onNotice,
   password,
   passwordField,
   sent,
+  statusRead,
+  statusReads,
   toCodes,
   toQr,
   totpApi,
@@ -26,6 +31,7 @@ import { waitFor } from "@/test/wait";
 // The tests of setting up two-factor authentication on its page under
 // Security, through the app's own routes.
 
+const requestTimeout = 408;
 const conflict = 409;
 const tooManyRequests = 429;
 const notWaitingType = "/api/v0/problems/backup-codes-not-waiting";
@@ -35,7 +41,7 @@ const notPendingType = "/api/v0/problems/totp-not-pending";
  * What the page says above the password field when its setup is gone.
  */
 const endedText =
-  "Two-factor setup was started or canceled in another browser or tab, so this one ended. If that wasn't you, sign out and reset your password.";
+  "This two-factor setup ended because you signed in again, or because one was started or cancelled in another browser or tab. If that wasn't you, sign out and reset your password.";
 const endedNotice = () => page.getByText(endedText, { exact: true });
 
 const backLink = () => page.getByRole("link", { name: "Back to Security" });
@@ -59,43 +65,6 @@ async function open(api: TotpApi, start = "/settings/security/two-factor") {
   const router = await appRouter(start, api.server);
   await render(<RouterProvider router={router} />);
   return router;
-}
-
-/**
- * statusReads returns how many reads of the status api's server got.
- */
-function statusReads(api: TotpApi): number {
-  return sent(api).filter((request) => request === "GET /api/v0/totp").length;
-}
-
-/**
- * statusRead waits until api's server got more status reads than before,
- * and router's page has the answer of each it still waits for. Nothing on
- * the page says that a read changed nothing.
- */
-async function statusRead(
-  api: TotpApi,
-  router: Awaited<ReturnType<typeof open>>,
-  before: number,
-): Promise<void> {
-  await expect.poll(() => statusReads(api)).toBeGreaterThan(before);
-  await expect.poll(() => router.options.context.queryClient.isFetching()).toBe(0);
-}
-
-/**
- * comeBack shows router's page again, as a member returning to its tab
- * does, until it has read the status afresh: a read still under way is not
- * sent a second time.
- */
-async function comeBack(api: TotpApi, router: Awaited<ReturnType<typeof open>>): Promise<void> {
-  const before = statusReads(api);
-  await expect
-    .poll(() => {
-      window.dispatchEvent(new Event("visibilitychange"));
-      return statusReads(api);
-    })
-    .toBeGreaterThan(before);
-  await statusRead(api, router, before);
 }
 
 /**
@@ -183,11 +152,11 @@ describe("two-factor setup", () => {
       .toHaveTextContent(codes.join(""));
 
     await userEvent.click(page.getByRole("button", { name: "I've saved these codes" }));
-    await expect
-      .element(
-        page.getByText("Two-factor authentication is on. Your other browsers are signed out."),
-      )
-      .toBeVisible();
+    const notice = page.getByText(
+      "Two-factor authentication is on. Your other browsers are signed out.",
+    );
+    await expect.element(notice).toBeVisible();
+    expect(getComputedStyle(notice.element()).color).toBe(themeColor("success"));
     await expect.element(page.getByRole("heading", { level: 1, name: "Security" })).toBeVisible();
   });
 
@@ -281,6 +250,50 @@ describe("two-factor setup", () => {
     await expect
       .element(page.getByRole("list", { name: "Backup codes" }))
       .toHaveTextContent(codes.join(""));
+  });
+
+  it("shows no failure under codes shown again after a refused I've saved", async () => {
+    // Given codes that another tab showed again, so saving them here was
+    // refused and the password asked for.
+    const server = off();
+    await open(server);
+    await toQr();
+    await toCodes();
+    server.server.once("POST", "/api/v0/totp/enrollment/finish", () =>
+      problem(conflict, notWaitingType),
+    );
+    await userEvent.click(page.getByRole("button", { name: "I've saved these codes" }));
+    await expect.element(passwordField()).toHaveFocus();
+
+    // When the member has them shown again.
+    await userEvent.fill(passwordField(), password);
+    await userEvent.click(page.getByRole("button", { name: "Continue" }));
+    await expect.element(page.getByRole("list", { name: "Backup codes" })).toBeVisible();
+
+    // Then nothing says these failed: they were not saved yet.
+    expect(page.getByRole("alert").query()).toBeNull();
+  });
+
+  it("shows no failure under a new setup's codes after the last setup's saving was lost", async () => {
+    // Given a setup that expired just before its codes were saved, and that
+    // answer lost.
+    const server = off();
+    server.server.once("POST", "/api/v0/totp/enrollment/finish", () => {
+      server.totp = { ...offStatus, status: "expired" };
+      return lose();
+    });
+    await open(server);
+    await toQr();
+    await toCodes();
+    await userEvent.click(page.getByRole("button", { name: "I've saved these codes" }));
+    await expect.element(page.getByText(/This setup expired after 15 minutes\./)).toBeVisible();
+
+    // When the member sets it up again, up to the codes.
+    await toQr();
+    await toCodes();
+
+    // Then nothing says these failed: they were not saved yet.
+    expect(page.getByRole("alert").query()).toBeNull();
   });
 
   it("says the setup ended when the code is refused after a start in another browser", async () => {
@@ -454,6 +467,76 @@ describe("two-factor setup", () => {
     await expect.element(endedNotice()).toBeVisible();
   });
 
+  it("shows no failure under a setup started after a lost Cancel", async () => {
+    // Given a setup the server canceled, with its answer lost.
+    const server = off();
+    server.server.once("DELETE", "/api/v0/totp/enrollment", async (_, earlier) => {
+      await earlier();
+      return lose();
+    });
+    await open(server);
+    await toQr();
+    await cancelSetup();
+
+    // When the member starts another.
+    await toQr();
+
+    // Then nothing says canceling this one failed.
+    await expect.element(page.getByRole("button", { name: "Cancel setup" })).toBeVisible();
+    expect(page.getByRole("alert").query()).toBeNull();
+  });
+
+  it("shows no failure under the codes of another tab's setup after a lost Cancel", async () => {
+    // Given a setup the server canceled, with its answer lost, and then one
+    // that another tab brought up to its codes.
+    const server = off();
+    server.server.once("DELETE", "/api/v0/totp/enrollment", async (_, earlier) => {
+      await earlier();
+      return lose();
+    });
+    const router = await open(server);
+    await toQr();
+    await cancelSetup();
+    await expect.element(passwordField()).toBeVisible();
+    server.totp = { status: "pending", backupCodesLeft: 0, backupCodesWaiting: true };
+    await comeBack(server, router);
+
+    // When the member has its codes shown here.
+    await userEvent.fill(passwordField(), password);
+    await userEvent.click(page.getByRole("button", { name: "Continue" }));
+    await expect.element(page.getByRole("list", { name: "Backup codes" })).toBeVisible();
+
+    // Then nothing says canceling this setup failed.
+    expect(page.getByRole("alert").query()).toBeNull();
+  });
+
+  it("keeps a new setup's QR code when the last setup's Cancel answers late", async () => {
+    // Given a setup the server canceled, whose answer is still on its way
+    // when the member starts another.
+    const server = off();
+    const answer = held();
+    release = answer.resolve;
+    server.server.once("DELETE", "/api/v0/totp/enrollment", async (_, earlier) => {
+      const canceled = await earlier();
+      await answer.promise;
+      return canceled;
+    });
+    const router = await open(server);
+    await toQr();
+    await cancelSetup();
+    await expect.element(page.getByRole("button", { name: "Cancelling setup..." })).toBeVisible();
+    await comeBack(server, router);
+    await toQr();
+
+    // When the answer comes.
+    answer.resolve();
+    await comeBack(server, router);
+
+    // Then the new setup goes on.
+    await expect.element(page.getByRole("heading", { name: /Scan this QR code/ })).toBeVisible();
+    expect(router.state.location.pathname).toBe("/settings/security/two-factor");
+  });
+
   it("says the setup ended elsewhere after a Cancel offline, once the page is back online", async () => {
     const server = off();
     const router = await open(server);
@@ -520,14 +603,118 @@ describe("two-factor setup", () => {
     await userEvent.click(page.getByRole("button", { name: "Cancel setup" }));
     await userEvent.click(dialog.getByRole("button", { name: "Cancel setup" }));
 
+    const notice = page.getByText(
+      "Setup cancelled. Remove the amplop entry from your authenticator app if you added it.",
+    );
+    await expect.element(notice).toBeVisible();
+    const title = page.getByRole("heading", { level: 1, name: "Security" });
+    await expect.element(title).toBeVisible();
+    // In the page's own text colour, not the green of a change in effect:
+    // two-factor is off, as before.
+    expect(getComputedStyle(notice.element()).color).toBe(getComputedStyle(title.element()).color);
+  });
+
+  it("speaks of no old codes when saving a setup's codes got no answer", async () => {
+    // Given a setup's codes, whose saving never reaches the server.
+    const server = off();
+    server.server.on("POST", "/api/v0/totp/enrollment/finish", () => lose());
+    await open(server);
+    await toQr();
+    await toCodes();
+
+    // When the member says they saved them.
+    await userEvent.click(page.getByRole("button", { name: "I've saved these codes" }));
+
+    // Then the page asks for another try, and no more.
+    await expect
+      .element(page.getByText("Can't reach amplop. This might not have worked. Try again."))
+      .toBeVisible();
+  });
+
+  it("asks before leaving a setup that might be on already, when saving the codes got no answer and the status can't be read", async () => {
+    // Given a setup the server turned on, with the answer and every status
+    // read after it lost.
+    const server = off();
+    server.server.on("POST", "/api/v0/totp/enrollment/finish", async (_, earlier) => {
+      await earlier();
+      server.server.on("GET", "/api/v0/totp", () => lose());
+      return lose();
+    });
+    await open(server);
+    await toQr();
+    await toCodes();
+    await userEvent.click(page.getByRole("button", { name: "I've saved these codes" }));
+    await expect.element(page.getByText(/This might not have worked\./)).toBeVisible();
+
+    // When the member leaves the page.
+    await userEvent.click(backLink());
+
+    // Then the question does not say two-factor is still off.
     await expect
       .element(
-        page.getByText(
-          "Setup canceled. Remove the amplop entry from your authenticator app if you added it.",
-        ),
+        page.getByRole("alertdialog", {
+          name: "Leave without knowing if two-factor authentication is on?",
+        }),
       )
       .toBeVisible();
-    await expect.element(page.getByRole("heading", { level: 1, name: "Security" })).toBeVisible();
+  });
+
+  it("asks before leaving a setup that might be on already, also after a second try was refused", async () => {
+    // Given a setup the server turned on, with the answer and every status
+    // read after it lost, and a second try it refused.
+    const server = off();
+    const saved = page.getByRole("button", { name: "I've saved these codes" });
+    server.server.once("POST", "/api/v0/totp/enrollment/finish", async (_, earlier) => {
+      await earlier();
+      server.server.on("GET", "/api/v0/totp", () => lose());
+      return lose();
+    });
+    await open(server);
+    await toQr();
+    await toCodes();
+    await userEvent.click(saved);
+    await expect.element(page.getByText(/This might not have worked\./)).toBeVisible();
+    server.server.once("POST", "/api/v0/totp/enrollment/finish", () =>
+      problem(requestTimeout, "/api/v0/problems/request-timeout", { detail: "Too slow." }),
+    );
+    await userEvent.click(saved);
+    await expect.element(page.getByText("Too slow.")).toBeVisible();
+
+    // When the member leaves the page.
+    await userEvent.click(backLink());
+
+    // Then the question does not say two-factor is still off.
+    await expect
+      .element(
+        page.getByRole("alertdialog", {
+          name: "Leave without knowing if two-factor authentication is on?",
+        }),
+      )
+      .toBeVisible();
+  });
+
+  it("asks before leaving a setup that is not on, once a status read since the lost saving says so", async () => {
+    // Given codes whose saving never reached the server, and the status read
+    // again since.
+    const server = off();
+    server.server.on("POST", "/api/v0/totp/enrollment/finish", () => lose());
+    const router = await open(server);
+    await toQr();
+    await toCodes();
+    const reads = statusReads(server);
+    await userEvent.click(page.getByRole("button", { name: "I've saved these codes" }));
+    await expect.element(page.getByText(/This might not have worked\./)).toBeVisible();
+    await statusRead(server, router, reads);
+
+    // When the member leaves the page.
+    await userEvent.click(backLink());
+
+    // Then the question says two-factor is not on yet.
+    await expect
+      .element(
+        page.getByRole("alertdialog", { name: "Leave before two-factor authentication is on?" }),
+      )
+      .toBeVisible();
   });
 
   it("reports the change on Security once, not again after Back and Forward", async () => {
@@ -664,10 +851,11 @@ describe("two-factor setup", () => {
 
     await userEvent.click(page.getByRole("button", { name: "I've saved these codes" }));
     await expect.element(page.getByRole("button", { name: /Turning on/ })).toBeVisible();
-    // The finish still runs, so leaving asks; the member leaves anyway.
+    // The finish still runs, so leaving asks, without saying two-factor is
+    // still off; the member leaves anyway.
     await userEvent.click(backLink());
     const dialog = page.getByRole("alertdialog", {
-      name: "Leave before two-factor authentication is on?",
+      name: "Leave without knowing if two-factor authentication is on?",
     });
     await expect.element(dialog).toBeVisible();
     await userEvent.click(dialog.getByRole("button", { name: "Leave anyway" }));

@@ -2,7 +2,7 @@ import type { ReactElement } from "react";
 import { Outlet, createFileRoute, redirect } from "@tanstack/react-router";
 import { getGetSystemEmailQueryOptions } from "@/api/generated/amplop";
 import { cachedRead } from "@/api/cached-read";
-import { readSession } from "@/api/session";
+import { heldSession, readSession } from "@/api/session";
 import { ComposeWindow } from "@/features/mail/outgoing-messages/compose-window";
 import { ComposeProvider, useCompose } from "@/features/mail/outgoing-messages/compose-store";
 
@@ -14,8 +14,9 @@ import { ComposeProvider, useCompose } from "@/features/mail/outgoing-messages/c
  */
 export const Route = createFileRoute("/_app")({
   component: SignedIn,
-  beforeLoad: async ({ context, location }) => {
-    const session = await readSession(context.queryClient);
+  beforeLoad: async ({ cause, context, location }) => {
+    // Only once the app is open can a message be lost by turning away.
+    const session = await (cause === "stay" ? heldSession : readSession)(context.queryClient);
     if (!session)
       throw redirect({ to: "/sign-in", search: { redirect: location.href }, replace: true });
     if (session.totpRequired) throw redirect({ to: "/two-factor-setup", replace: true });

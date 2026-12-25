@@ -1,4 +1,5 @@
 import type { ReactElement } from "react";
+import { isSessionEnded } from "@/api/session";
 import { useListMembers, type ListMembersQueryResult } from "@/api/generated/amplop";
 import type { CurrentSession } from "@/api/generated/model";
 import { userMessage } from "@/api/problem";
@@ -8,8 +9,6 @@ import { loadedFreshMs } from "@/api/cached-read";
 import { MemberTable } from "./table";
 import { accountsAbout, accountsTitle, listReadFailed, membersLead, membersName } from "./text";
 import { SettingsPage, SettingsSection } from "@/components/settings-page";
-
-const unauthorized = 401;
 
 /**
  * MembersPage lists every account on this amplop and deactivates or
@@ -32,7 +31,7 @@ export function MembersPage({
     <SettingsPage title={membersName} lead={membersLead} height="fill">
       {/* A failed refresh keeps the list and says why (DESIGN.md "States");
           a 401 is the session-end rule's. */}
-      {failure.error && failure.error.status !== unauthorized && (
+      {failure.error && !isSessionEnded(failure.error) && (
         <div className="py-6 text-sm">
           <ReadError
             message={`${listReadFailed} ${userMessage(failure.error)}`}

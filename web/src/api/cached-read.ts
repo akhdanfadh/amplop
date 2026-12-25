@@ -1,10 +1,12 @@
 import { onlineManager, type QueryClient, type QueryExecuteOptions } from "@tanstack/react-query";
+import { keptSignedOut } from "./session-end";
 import type { ApiError } from "./transport";
 
 /**
  * cachedRead returns what options read, for a route's guard or loader: the
- * cached answer, unless a write marked it out of date, and then a fresh
- * read, joining one already running. Offline when it starts, it returns
+ * cached answer, unless a write, or a later read that failed, marked it
+ * out of date, and then a fresh read, joining one already running. Offline
+ * when it starts, or on a page kept signed out (keptSignedOut), it returns
  * the cached answer even when marked. It throws the read's failure.
  *
  * DESIGN: guards and loaders read this one way (web/AGENTS.md "Reading
@@ -13,12 +15,13 @@ import type { ApiError } from "./transport";
  * date, which would draw a page from what the member's own write just
  * changed. Offline, though, a marked read would wait for the connection,
  * so the page shows what it has under the offline banner instead of
- * loading until then. Three costs are accepted. A visit after a write
- * waits for one request, so a slow connection can show the loading view.
- * A connection lost during the read waits for its return. A read that
- * began before the write and is still running is joined, and draws its
- * older answer. Each is reopened when a member reports a page that hangs
- * or shows what their own write just changed.
+ * loading until then. Kept signed out, a marked read could only get a 401.
+ * Three costs are accepted. A visit after a write waits for one request, so
+ * a slow connection can show the loading view. A connection lost during the
+ * read waits for its return. A read that began before the write and is still
+ * running is joined, and draws its older answer. Each is reopened when a
+ * member reports a page that hangs or shows what their own write just
+ * changed.
  */
 export function cachedRead<T>(
   client: QueryClient,
@@ -26,7 +29,7 @@ export function cachedRead<T>(
 ): Promise<T> {
   return client.query({
     ...options,
-    staleTime: onlineManager.isOnline() ? Infinity : "static",
+    staleTime: onlineManager.isOnline() && !keptSignedOut() ? Infinity : "static",
   });
 }
 
