@@ -1,7 +1,8 @@
 # The browser tests' Chromium on Linux: Playwright's image, which holds the
 # browsers of the Playwright version it is tagged with, and no Playwright.
-# web/src/test/test-browser.ts runs it and sets the variables. Renovate's
-# Compose manager updates its tag and digest, as it does every image here.
+# web/src/test/test-browser.ts runs it and sets the variables, and make lint
+# checks that the version is web's playwright. Renovate's Compose manager
+# updates its tag and digest, as it does every image here.
 # Each variable has a default, since reading the file (docker compose config,
 # pull) needs none of them. It names no project, since test-browser.ts does.
 

@@ -303,7 +303,9 @@ repository's security settings: Renovate reads that list.
 On Sunday (UTC) it opens the week's pull requests. Updates that
 rewrite one lockfile come as one pull request: `actions`
 (`actions.lock`), `Go modules` (`go.sum`), `npm packages` (the pnpm
-lockfiles, and the pnpm their devEngines name), and Go's pair (below).
+lockfiles, and the pnpm their devEngines name). So do two sets that
+must name one version: Go's pair, and Playwright's three, which rewrite
+a lockfile of `npm packages` too (both below).
 Renovate, the Node it runs on, and its pnpm come together, in one pull
 request. Every other update comes alone, e.g. each image and each
 `Makefile` tool. Renovate, GitHub's actions, and the `Makefile`'s tools
@@ -338,9 +340,9 @@ A tick on the Dashboard takes what is listed under:
   wait, e.g. an image or a tool; the tick takes it now. An npm
   package's pull request installs only once its versions are added to
   the project's `minimumReleaseAgeExclude` by hand, as above.
-- Group Size Not Met: Go's pull request until Docker's image of the
-  release exists (below). Leave it: it opens whole by itself, and a tick
-  there opens the `go` line alone.
+- Group Size Not Met: Go's or Playwright's pull request until every part
+  of the release can move (below). Leave it: it opens whole by itself, and
+  a tick there opens only the parts that can, which fails lint.
 - Awaiting Schedule: an ordinary update outside its Sunday window; the
   tick opens it now.
 - Rate-Limited: a pull request held back while 20 are open; the tick,
@@ -367,6 +369,20 @@ Pending Approval: tick it once its release notes and golangci-lint
 allow. If a newer patch lands while one is open, the pull request can
 carry its line a day before its image: lint is red until the next
 day's run.
+
+Playwright moves as three: `playwright` and `@playwright/test` in
+`web/pnpm-workspace.yaml`, and the image in
+`scripts/compose.playwright.yaml`. The image has no wait, so the pull
+request opens on the first Sunday after the two packages have had their 7
+days; until then the Dashboard lists it under Group Size Not Met. If a
+newer release lands while one is open, the image moves first, and lint is
+red until the packages may follow. This pull request and `npm packages`
+both rewrite `web/pnpm-lock.yaml`: after merging one, tick the other under
+Open, so it is rebuilt on top. A security fix for one of the two packages
+does not wait for the rest: it opens alone, and lint is red until the
+other package and the image are moved on its branch by hand, as lint's
+message says. An image built again under the same version waits under
+Pending Approval.
 
 A red pull request is a notice to finish it: push the fix onto its
 branch. Renovate then leaves that branch alone and lists it as edited,
@@ -398,8 +414,9 @@ jobs", and tick "Enable debug logging".
 
 An image's newer versions are found among its tags of the pinned tag's
 shape, e.g. `18.6-trixie`, so an image that stops publishing that shape,
-as when Debian moves on from trixie, gets no update. At each Debian
-release, check the images' tags by hand.
+as when Debian moves on from trixie or Playwright from Ubuntu's noble,
+gets no update. At each Debian or Ubuntu release, check the images' tags
+by hand.
 
 `make renovate` prints what Renovate would propose for a checkout and
 writes its full report to a file it names, nothing else; run it after

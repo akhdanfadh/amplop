@@ -1,14 +1,16 @@
 #!/bin/sh
 # Fails if versions that must move together differ, and prints each
-# problem and how to fix it; never edits files. Renovate moves Go and
-# pnpm in one pull request each, but Vite+ and Meilisearch only in part
-# (.github/renovate.jsonc), and a change by hand can miss a place, so
-# the checks hold each upgrade to all its places:
+# problem and how to fix it; never edits files. Renovate moves Go, pnpm,
+# and Playwright in one pull request each, but Vite+ and Meilisearch only
+# in part (.github/renovate.jsonc), and a change by hand can miss a
+# place, so the checks hold each upgrade to all its places:
 # - Go in Dockerfile's golang image and backend/go.mod
 # - pnpm in the devEngines of web's, google-emulator's, and
 #   site/landing's package.json
 # - Vite+ and the Vite and Vitest it bundles in web/pnpm-workspace.yaml's
 #   catalog
+# - Playwright's packages in web/pnpm-workspace.yaml's catalog and its
+#   image in scripts/compose.playwright.yaml
 # - Meilisearch's image and volume name in both Compose files
 # Runs from any folder. Example:
 #   scripts/check-versions.sh
@@ -51,7 +53,7 @@ if [ ! -d web/node_modules/yaml ] || ! command -v "$node" > /dev/null; then
 fi
 
 if ! command -v docker > /dev/null; then
-	echo "docker is missing: the Meilisearch check reads the Compose files with docker compose config. Install Docker, or its CLI with the Compose plugin." >&2
+	echo "docker is missing: the Playwright and Meilisearch checks read the Compose files with docker compose config. Install Docker, or its CLI with the Compose plugin." >&2
 	exit 1
 fi
 
@@ -164,6 +166,22 @@ if [ -n "$differs" ]; then
 elif [ "$browser_playwright" != "$vitest_wanted" ]; then
 	fail "web/pnpm-workspace.yaml's catalog has @vitest/browser-playwright $browser_playwright, but vitest $vitest_wanted." \
 		"Set @vitest/browser-playwright in the catalog to $vitest_wanted."
+fi
+
+# Playwright: a version drives only the browsers of its own release, which
+# its image holds, and web's two packages are one release.
+playwright=$(catalog playwright)
+playwright_test=$(catalog @playwright/test)
+# Not with --no-interpolate, as Meilisearch's are read below: docker
+# compose then refuses --images here, since a variable is no port yet.
+playwright_image=$(docker compose -f scripts/compose.playwright.yaml config --images)
+# mcr.microsoft.com/playwright:v1.66.0-noble@sha256:<digest> has version 1.66.0.
+playwright_tag=${playwright_image%@*}
+playwright_tag=${playwright_tag##*:v}
+if [ "${playwright_tag%%-*}" != "$playwright" ] || [ "$playwright_test" != "$playwright" ]; then
+	fail "Playwright differs: web/pnpm-workspace.yaml's catalog has playwright $playwright and @playwright/test $playwright_test, scripts/compose.playwright.yaml's image ${playwright_tag%%-*}." \
+		"Set all three to one version: the two in the catalog, then pnpm install in web/, and the image's tag and digest. This prints the digest:" \
+		"  docker buildx imagetools inspect mcr.microsoft.com/playwright:v$playwright-noble"
 fi
 
 # Meilisearch: a version refuses to open data another version wrote, so
