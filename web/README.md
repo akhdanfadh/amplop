@@ -345,8 +345,8 @@ If a contract change breaks code that uses the client, e.g. a renamed field, `pn
 ## Errors
 
 A failed call throws `ApiError`; its doc comment, `ErrorFacts` and `ApiErrorKind` say what it holds.
-`userMessage` words a failure for the member.
-A write whose outcome is unknown is told apart by `uncertainOutcome` and worded by `uncertainMessage`; their doc comments say when.
+`userMessage` words a failure for the member, and `failureMessage` one whose feature has its own advice for an unknown outcome.
+`uncertainOutcome` says whether a write's outcome is unknown; its doc comment says when it is.
 `src/zod-config.ts` gives every Zod check the app's own words, which `validationMessage` writes.
 
 ## Reading data

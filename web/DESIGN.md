@@ -237,20 +237,43 @@ Up to date shows only on the page whose job is that status (Connected accounts);
 - Errors say what happened and what to do; no "Sorry", "Oops", or exclamation marks.
 - Full sentences end with a period; labels, buttons, headings, and badges do not.
 - No em dashes or curly quotes.
-- Digits, with a comma for thousands ("2,140 messages", `formatCount`).
+- Digits, with a comma for thousands ("2,140 messages", `countOf`, or `formatCount` for the number alone).
 - A form field's placeholder shows a format ("name@example.com"), never instructions; a search or filter box's may name what it searches.
+  A select with nothing chosen says what to choose ("Choose an account"): it holds no typed text, so the words go only once a choice takes their place.
 
-| Use                       | Means                                   | Not              |
-| ------------------------- | --------------------------------------- | ---------------- |
-| member                    | A person who signs in to amplop         | user, customer   |
-| account                   | A connected mailbox (one Gmail address) | mailbox, inbox   |
-| this amplop               | The installation, in admin text         | instance, server |
-| conversation              | One list row, a thread                  | thread           |
-| message                   | One email in a conversation             | mail item        |
-| label                     | A Gmail label                           | tag              |
-| sync                      | Copying mail from the provider          | fetch, import    |
-| Trash, Spam, Archive      | As Gmail names them                     | Bin, Junk        |
-| two-factor authentication | Short: two-factor                       | 2FA, MFA, TOTP   |
+| Use                       | Means                                         | Not              |
+| ------------------------- | --------------------------------------------- | ---------------- |
+| member                    | A person who signs in to amplop               | user, customer   |
+| account                   | A connected mailbox (one Gmail address)       | mailbox, inbox   |
+| this amplop               | The installation, in admin text               | instance, server |
+| conversation              | One list row, a thread                        | thread           |
+| message                   | One email in a conversation                   | mail item        |
+| label                     | A Gmail label                                 | tag              |
+| sync                      | Copying mail from the provider                | fetch, import    |
+| Trash, Spam, Archive      | As Gmail names them                           | Bin, Junk        |
+| two-factor authentication | Short: two-factor                             | 2FA, MFA, TOTP   |
+| signed in, signed out     | Whether a browser is using a member's account | session          |
+
+The server writes a problem's `detail`.
+The app shows it, or words the problem's type itself; it never rewords a `detail`.
+
+Two uses of other words are right: "server" for the operator's own machine or a mail server, and "inbox" for a person's mail outside amplop ("Check your inbox").
+
+One way to say the same thing:
+
+| What               | Form                                                                                                                                    |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------- |
+| Contractions       | Everywhere: "Couldn't", "Can't"                                                                                                         |
+| The subject        | No "we" or "our": no subject, or "amplop" where the sentence needs one                                                                  |
+| An unknown outcome | "Your password might not have been changed.", then the next step (`failureMessage`); "might", never "may", which can read as permission |
+| A list             | "A, B, and C", with the comma before "and" (`names`)                                                                                    |
+| Spelling           | British: "cancelled", "minimise"                                                                                                        |
+| A page             | "in Connected accounts"                                                                                                                 |
+| An ellipsis        | Three plain dots: "Saving..."                                                                                                           |
+
+Words sit in the file that uses them.
+A function that chooses or joins words by its input (a count, a list, a status, an error) lives in the feature's `text.ts` with a unit test, as does a message that two files must show alike; `text.ts` holds nothing else.
+A function that only fills a name into a sentence chooses nothing: write the sentence where it is used.
 
 ## Known limits
 
