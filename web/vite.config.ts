@@ -7,8 +7,9 @@ import { messageServer } from "./src/test/message-server";
 import { defaultViewport } from "./src/test/viewport";
 import { fakedTimers } from "./src/test/faked-timers";
 import { waitBudgetMs } from "./src/test/wait-budget";
+import { changeAddresses } from "./src/test/address-change";
 import { generated, lint } from "./config/lint";
-import { connectOptions } from "./src/test/test-browser";
+import { browserInContainer, connectOptions } from "./src/test/test-browser";
 import { browserTests, testCodeOutOfBuild, tests } from "./config/test-code";
 
 // Go server address for the dev proxy; override when it runs elsewhere.
@@ -83,6 +84,7 @@ export default defineConfig({
           include: browserTests,
           // Starts the browser server on Linux (src/test/test-browser.ts).
           globalSetup: ["src/test/test-browser.ts"],
+          provide: { browserInContainer },
           // A vi.useFakeTimers() with no list of its own fakes only the
           // timers and date fakeClock fakes, so the page's frames stay real
           // and it keeps drawing.
@@ -98,6 +100,7 @@ export default defineConfig({
             headless: true,
             provider: playwright({ connectOptions }),
             instances: [{ browser: "chromium" }],
+            commands: { changeAddresses },
             // The size a test file's page opens at; browser-setup.ts sets
             // it again before each test.
             viewport: defaultViewport,
