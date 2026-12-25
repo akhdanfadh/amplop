@@ -31,14 +31,14 @@ const (
 // Counts of attempts: those of the account with ID $1, and setup's.
 const (
 	countAccountSignIns = "SELECT count(*) FROM attempts WHERE limit_name='sign-in' AND subject=(SELECT email FROM users WHERE id=$1)"
-	countAccountCodes   = "SELECT count(*) FROM totp_attempts WHERE user_id=$1"
+	countAccountCodes   = "SELECT count(*) FROM attempts WHERE limit_name='totp' AND subject=$1::bigint::text"
 	countSetups         = "SELECT count(*) FROM attempts WHERE limit_name='sign-in' AND subject IS NULL"
 )
 
 // Attempts as JSON, for a snapshot of the account with ID $1: its wrong
 // codes, and its failed sign-ins with setup's.
 const (
-	accountCodesJSON          = "(SELECT jsonb_agg(to_jsonb(t) ORDER BY id) FROM totp_attempts t WHERE user_id = $1)"
+	accountCodesJSON          = "(SELECT jsonb_agg(to_jsonb(t) ORDER BY id) FROM attempts t WHERE limit_name = 'totp' AND subject = $1::bigint::text)"
 	accountAndSetupSignInJSON = "(SELECT jsonb_agg(to_jsonb(t) ORDER BY id) FROM attempts t WHERE limit_name='sign-in' AND (subject=(SELECT email FROM users WHERE id=$1) OR subject IS NULL))"
 )
 
@@ -72,15 +72,15 @@ func countSignIns(t *testing.T, conn *pgx.Conn) int {
 	return rowCount(t, conn, "SELECT count(*) FROM attempts WHERE limit_name = 'sign-in'")
 }
 
-// lockAttempt locks the code attempt with ID $1, as a statement that changes
-// it would.
-const lockAttempt = "SELECT 1 FROM totp_attempts WHERE id = $1 FOR UPDATE"
+// lockAttempt locks the attempt with ID $1, as a statement that changes it
+// would.
+const lockAttempt = "SELECT 1 FROM attempts WHERE id = $1 FOR UPDATE"
 
 // saveCodeAttempt saves a wrong code of user at at and returns its ID.
 func saveCodeAttempt(t *testing.T, conn *pgx.Conn, user int64, at time.Time) int64 {
 	t.Helper()
 	var id int64
-	err := conn.QueryRow(t.Context(), "INSERT INTO totp_attempts (user_id, created_at) VALUES ($1, $2) RETURNING id", user, at).Scan(&id)
+	err := conn.QueryRow(t.Context(), "INSERT INTO attempts (limit_name, subject, created_at, expires_at) VALUES ('totp', $1::bigint::text, $2, $3) RETURNING id", user, at, at.Add(codeWindow)).Scan(&id)
 	require.NoError(t, err)
 	return id
 }
@@ -89,7 +89,7 @@ func saveCodeAttempt(t *testing.T, conn *pgx.Conn, user int64, at time.Time) int
 // times of their attempts that still count.
 func reserveCode(t *testing.T, db *DB, user int64, now time.Time, check func(earlier []time.Time) error) error {
 	t.Helper()
-	_, err := db.ReserveTOTPAttempt(t.Context(), memberid.From(user), now, now.Add(-codeWindow), check)
+	_, err := db.ReserveTOTPAttempt(t.Context(), memberid.From(user), attemptlimit.Span{CreatedAt: now, ExpiresAt: now.Add(codeWindow)}, check)
 	return err
 }
 

@@ -15,6 +15,10 @@ import (
 // are counted under, and the schedules that delete them, so the tests say
 // what is counted and stay as they are when that place changes.
 
+// attemptsTable is the table that holds the attempts, for a test that names a
+// table itself.
+const attemptsTable = "attempts"
+
 // The schedules that delete a limit's attempts once no limit counts them.
 const (
 	signInAttemptCleanup       = "amplop.cleanup.attempts"
@@ -42,12 +46,11 @@ const (
 	lockResetClient = "SELECT pg_advisory_xact_lock(hashtextextended('amplop.password-reset:' || $1::text, 0))"
 )
 
-// savedAttempts says where the attempts of one kind are: in table, by the
-// name limit where the table holds other limits' too, and those of the
-// account with ID $1 by the condition account.
+// savedAttempts says which rows of the table attempts are the attempts of
+// one kind: limit names them, and the condition account picks those of the
+// account with ID $1.
 type savedAttempts struct {
 	name    string // what [accountRows] calls them
-	table   string
 	limit   string
 	account string
 }
@@ -55,19 +58,15 @@ type savedAttempts struct {
 var (
 	// signInAttempts are failed sign-ins, and at setup failed claims, which
 	// belong to no account.
-	signInAttempts = savedAttempts{"failed sign-ins", "attempts", "sign-in", "limit_name = 'sign-in' AND subject = (SELECT email FROM users WHERE id = $1)"}
+	signInAttempts = savedAttempts{"failed sign-ins", "sign-in", "limit_name = 'sign-in' AND subject = (SELECT email FROM users WHERE id = $1)"}
 	// codeAttempts are an account's wrong two-factor codes.
-	codeAttempts = savedAttempts{"wrong codes", "totp_attempts", "", "user_id = $1"}
+	codeAttempts = savedAttempts{"wrong codes", "totp", "limit_name = 'totp' AND subject = $1::bigint::text"}
 )
 
 // countAttempts returns how many of attempts are saved.
 func countAttempts(t *testing.T, deployment *servertest.Deployment, attempts savedAttempts) int {
 	t.Helper()
-	query := "SELECT count(*) FROM " + attempts.table
-	if attempts.limit != "" {
-		query += " WHERE limit_name = '" + attempts.limit + "'"
-	}
-	return savedRows(t, deployment, query)
+	return savedRows(t, deployment, "SELECT count(*) FROM attempts WHERE limit_name = '"+attempts.limit+"'")
 }
 
 // accountAttempts returns how many of attempts the account with id has.
@@ -75,29 +74,26 @@ func accountAttempts(t *testing.T, deployment *servertest.Deployment, attempts s
 	t.Helper()
 	var count int
 	require.NoError(t, deployment.DB.QueryRow(t.Context(),
-		"SELECT count(*) FROM "+attempts.table+" WHERE "+attempts.account, id).Scan(&count))
+		"SELECT count(*) FROM attempts WHERE "+attempts.account, id).Scan(&count))
 	return count
 }
 
 // when returns the condition by which a trigger fires for attempts alone,
 // of row, NEW or OLD.
 func (a savedAttempts) when(row string) string {
-	if a.limit == "" {
-		return ""
-	}
 	return " WHEN (" + row + ".limit_name = '" + a.limit + "')"
 }
 
 // refuseDelete returns a trigger that refuses to delete one of attempts,
 // with the function [refuseWrites] makes.
 func (a savedAttempts) refuseDelete() string {
-	return "CREATE TRIGGER refuse_write BEFORE DELETE ON " + a.table + " FOR EACH ROW" + a.when("OLD") + " EXECUTE FUNCTION refuse_write()"
+	return "CREATE TRIGGER refuse_write BEFORE DELETE ON attempts FOR EACH ROW" + a.when("OLD") + " EXECUTE FUNCTION refuse_write()"
 }
 
 // refuseCommit returns a trigger that lets one of attempts be saved and
 // refuses the commit, with the function [refuseWrites] makes.
 func (a savedAttempts) refuseCommit() string {
-	return "CREATE CONSTRAINT TRIGGER refuse_write AFTER INSERT ON " + a.table + " DEFERRABLE INITIALLY DEFERRED FOR EACH ROW" + a.when("NEW") + " EXECUTE FUNCTION refuse_write()"
+	return "CREATE CONSTRAINT TRIGGER refuse_write AFTER INSERT ON attempts DEFERRABLE INITIALLY DEFERRED FOR EACH ROW" + a.when("NEW") + " EXECUTE FUNCTION refuse_write()"
 }
 
 // commitLock is the key of the advisory lock a commit waits for once
@@ -112,14 +108,14 @@ func (a savedAttempts) holdCommit() string {
 	lock := fmt.Sprintf("PERFORM pg_advisory_xact_lock_shared(%d); RETURN NULL;", commitLock)
 	return "CREATE FUNCTION hold_commit() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN " + lock +
 		" EXCEPTION WHEN query_canceled THEN " + lock + " END $$;" +
-		"CREATE CONSTRAINT TRIGGER hold_commit AFTER INSERT ON " + a.table +
+		"CREATE CONSTRAINT TRIGGER hold_commit AFTER INSERT ON attempts" +
 		" DEFERRABLE INITIALLY DEFERRED FOR EACH ROW" + a.when("NEW") + " EXECUTE FUNCTION hold_commit();"
 }
 
 // allowWrites drops the trigger of [savedAttempts.refuseDelete] or
 // [savedAttempts.refuseCommit].
 func (a savedAttempts) allowWrites() string {
-	return "DROP TRIGGER refuse_write ON " + a.table
+	return "DROP TRIGGER refuse_write ON attempts"
 }
 
 // saveSignInFailures saves n failed sign-ins for email from the client with
@@ -149,7 +145,8 @@ func signInFailures(t *testing.T, deployment *servertest.Deployment) []signInFai
 // saveCodeFailures saves n wrong codes of user at at.
 func saveCodeFailures(t *testing.T, deployment *servertest.Deployment, user int64, n int, at time.Time) {
 	t.Helper()
-	_, err := deployment.DB.Exec(t.Context(), "INSERT INTO totp_attempts (user_id, created_at) SELECT $1, $2 FROM generate_series(1, $3)", user, at, n)
+	_, err := deployment.DB.Exec(t.Context(), `INSERT INTO attempts (limit_name, subject, created_at, expires_at)
+		SELECT 'totp', $1::bigint::text, $2::timestamptz, $2::timestamptz + interval '1 day' FROM generate_series(1, $3)`, user, at, n)
 	require.NoError(t, err)
 }
 
@@ -159,7 +156,7 @@ func codeAttemptsAt(t *testing.T, deployment *servertest.Deployment, user int64,
 	t.Helper()
 	var count int
 	require.NoError(t, deployment.DB.QueryRow(t.Context(),
-		"SELECT count(*) FROM totp_attempts WHERE user_id = $1 AND created_at = $2", user, at).Scan(&count))
+		"SELECT count(*) FROM attempts WHERE limit_name = 'totp' AND subject = $1::bigint::text AND created_at = $2", user, at).Scan(&count))
 	return count
 }
 

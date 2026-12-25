@@ -342,6 +342,12 @@ func TestAttemptCommitUnanswered(t *testing.T) {
 			api := deployment.StartCopy(t, servertest.CopyOptions{})
 			return deployment, api, servertest.NewClient(t), signInRequest(t, api, servertest.MemberEmail, servertest.MemberPassword)
 		}},
+		{"two-factor code", codeAttempts, func(t *testing.T) (*servertest.Deployment, *servertest.Copy, *http.Client, *http.Request) {
+			m := newTOTPMember(t)
+			client := servertest.NewClient(t)
+			startCodeSignIn(t, m.api, client, servertest.MemberEmail)
+			return m.deployment, m.api, client, codeRequest(t, m.api, m.code(t))
+		}},
 	} {
 		for _, refused := range []bool{false, true} {
 			name := c.name + " is given back"

@@ -9,6 +9,7 @@ import (
 	"amplop/internal/identity/identitystore/sqlc"
 	"amplop/internal/identity/totp"
 	"amplop/internal/identity/util/passwordhash"
+	"amplop/internal/infra/postgres/attemptstore"
 	"amplop/internal/util/memberid"
 )
 
@@ -51,7 +52,7 @@ func (db *DB) DisableTOTP(ctx context.Context, userID memberid.ID, attemptID int
 		}
 
 		// Clear the attempt, which rolls back with the removal.
-		if err := queries.DeleteUserTOTPAttempt(ctx, sqlc.DeleteUserTOTPAttemptParams{UserID: userID.Int64(), ID: attemptID}); err != nil {
+		if err := attemptstore.Delete(ctx, tx, attemptID); err != nil {
 			return fmt.Errorf("clear TOTP turn-off attempt: %w", err)
 		}
 		return nil

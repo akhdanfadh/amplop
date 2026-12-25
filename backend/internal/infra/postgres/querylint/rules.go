@@ -20,7 +20,6 @@ var tableRules = rules{
 		"user_totp":                 identityQueries + "totp.sql",
 		"totp_waiting_backup_codes": identityQueries + "totp.sql",
 		"totp_backup_codes":         identityQueries + "totp.sql",
-		"totp_attempts":             identityQueries + "totp.sql",
 		"email_verification_links":  identityQueries + "emailverification.sql",
 		"password_reset_links":      identityQueries + "passwordreset.sql",
 		"password_reset_attempts":   identityQueries + "passwordreset.sql",

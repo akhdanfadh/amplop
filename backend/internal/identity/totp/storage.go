@@ -8,6 +8,7 @@ import (
 
 	"amplop/internal/identity/account"
 	"amplop/internal/identity/util/passwordhash"
+	"amplop/internal/util/attemptlimit"
 	"amplop/internal/util/encryption"
 	"amplop/internal/util/memberid"
 )
@@ -36,15 +37,17 @@ type Storage interface {
 	// member returns [account.ErrUserNotFound].
 	DisableTOTP(ctx context.Context, userID memberid.ID, attemptID int64, check func(DisableState) error) error
 
-	// ReserveTOTPAttempt locks the member, removes their attempts made at or
-	// before cutoff, calls check with the times of the rest, then saves an
-	// attempt made at at and returns its ID. A check error rolls back the
-	// writes and saves nothing. A missing member returns
+	// ReserveTOTPAttempt locks the member, calls check with the times of their
+	// attempts that still count when span starts, then saves an attempt for
+	// span and returns its ID. A check error is returned unchanged and saves
+	// nothing, and an attempt whose commit got no answer, e.g. because the
+	// request ended, is given back. A missing member returns
 	// [account.ErrUserNotFound]; a deactivated one still reserves.
-	ReserveTOTPAttempt(ctx context.Context, userID memberid.ID, at, cutoff time.Time, check func(earlier []time.Time) error) (int64, error)
+	ReserveTOTPAttempt(ctx context.Context, userID memberid.ID, span attemptlimit.Span, check func(earlier []time.Time) error) (int64, error)
 
-	// DeleteTOTPAttempt removes an attempt by ID. A missing row is harmless.
-	DeleteTOTPAttempt(ctx context.Context, id int64) error
+	// GiveBackTOTPAttempt deletes the attempt with id, which was no guess, also
+	// when ctx has ended. A missing one is harmless.
+	GiveBackTOTPAttempt(ctx context.Context, id int64) error
 
 	// DeleteExpiredTOTPWaitingCodes deletes up to limit waiting backup-code
 	// sets of any member that expired at or before expiredBy, and returns how

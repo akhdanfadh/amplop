@@ -558,7 +558,7 @@ func accountRows(t *testing.T, db postgrestest.Querier, id int64) map[string]str
 		read(table, table, condition)
 	}
 	for _, attempts := range []savedAttempts{signInAttempts, codeAttempts} {
-		read(attempts.name, attempts.table, attempts.account)
+		read(attempts.name, attemptsTable, attempts.account)
 	}
 	return rows
 }

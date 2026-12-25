@@ -32,13 +32,14 @@ var (
 var (
 	shortLimit = attemptlimit.Limit{Window: 15 * time.Minute, Max: 5}
 	longLimit  = attemptlimit.Limit{Window: 24 * time.Hour, Max: 20}
+
+	// codeLimits are both: what judges an attempt also says how long it
+	// counts, so no limit can miss an attempt that expired too early.
+	codeLimits = []attemptlimit.Limit{shortLimit, longLimit}
 )
 
 // ErrThrottled means recent code attempts have exhausted a member's allowance.
 var ErrThrottled = errors.New("TOTP code attempts throttled")
-
-// releaseTimeout bounds how long [Verifier.release] may take.
-const releaseTimeout = 5 * time.Second
 
 // Verifier compares authenticator and backup codes with what a member has
 // saved, under the member's code limit: a code is compared only through
@@ -69,17 +70,14 @@ func NewVerifier(storage Storage, keys *encryption.Keyring, budget *passwordhash
 // ([Attempt.MatchBackupCode]). One whose code was accepted is deleted by the
 // storage transaction that accepts it ([Attempt.ID]), so the delete rolls
 // back with it. Any other attempt whose request failed is given back here,
-// so only guesses count, but for one whose request ended while the
-// reservation was committing.
+// so only guesses count.
 func (v *Verifier) Reserve(ctx context.Context, userID memberid.ID, verify func(*Attempt) error) error {
 	// 1. Reserve the attempt, if the member's earlier ones leave room,
 	// before any code is compared: a reserved attempt counts until it is
-	// removed, so guesses sent at once cannot pass the limit together. One
-	// whose request ends while the reservation commits stays counted:
-	// storage then returns no ID to give back (#24 tracks giving it back).
+	// removed, so guesses sent at once cannot pass the limit together.
 	now := v.now()
-	id, err := v.storage.ReserveTOTPAttempt(ctx, userID, now, now.Add(-longLimit.Window), func(earlier []time.Time) error {
-		if wait := attemptlimit.Wait(earlier, now, shortLimit, longLimit); wait > 0 {
+	id, err := v.storage.ReserveTOTPAttempt(ctx, userID, attemptlimit.NewSpan(now, codeLimits...), func(earlier []time.Time) error {
+		if wait := attemptlimit.Wait(earlier, now, codeLimits...); wait > 0 {
 			return &attemptlimit.Error{Err: ErrThrottled, Wait: wait}
 		}
 		return nil
@@ -230,18 +228,7 @@ func (v *Verifier) verify(secret, code string, lastStep int64) (int64, error) {
 // report. An attempt that cannot be removed counts until it expires, as a
 // wrong code would, so the failure costs the member one attempt, not safety.
 func (v *Verifier) release(ctx context.Context, id int64) {
-	ctx, cancel := releaseContext(ctx)
-	defer cancel()
-	if err := v.storage.DeleteTOTPAttempt(ctx, id); err != nil {
+	if err := v.storage.GiveBackTOTPAttempt(ctx, id); err != nil {
 		v.logger.WarnContext(ctx, "TOTP attempt not released", "attempt_id", id, "err", err)
 	}
-}
-
-// releaseContext returns a context to remove an attempt with. It keeps the
-// values of ctx, a request's, but not its end, so it is open even when the
-// client has gone. It ends [releaseTimeout] from now, so a stuck database
-// does not hold the request open, or when the function returned with it is
-// called.
-func releaseContext(ctx context.Context) (context.Context, context.CancelFunc) {
-	return context.WithTimeout(context.WithoutCancel(ctx), releaseTimeout)
 }

@@ -137,7 +137,7 @@ func TestSetupFirstSignInFailed(t *testing.T) {
 		next string
 	}{
 		{"session refused", "sessions", "BEFORE", "INSERT", refuse, signInCompleteBody},
-		{"attempt not given back", signInAttempts.table, "BEFORE", "DELETE", refuse, signInCompleteBody},
+		{"attempt not given back", attemptsTable, "BEFORE", "DELETE", refuse, signInCompleteBody},
 		{"two-factor turned on meanwhile", "users", "AFTER", "INSERT", `BEGIN
 			INSERT INTO user_totp (user_id, key_id, secret_ciphertext, confirmed_at, started_at, session_id)
 			VALUES (NEW.id, '1', 'ciphertext', NEW.created_at, NEW.created_at, gen_random_uuid()); RETURN NULL; END`, signInCodeBody},

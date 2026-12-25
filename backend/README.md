@@ -905,13 +905,12 @@ keeps its connection past it: a search, which runs up to
 `searchRunMargin` (`internal/mail/mailapi/search.go`) past its request,
 and the removal of a TOTP or a sign-in attempt, which outlives a cancelled
 request for up to `giveBackTimeout`
-(`internal/infra/postgres/attemptstore/attemptstore.go`) or its own
-`releaseTimeout` (`internal/identity/totp/verifier.go`). So a stop can take as long as
-the deadline, plus the longest of these overruns, plus the lock's release;
-Air and Compose wait for that before they kill (`kill_delay` in
-`backend/.air.toml`, `stop_grace_period` in `deploy/compose.yaml`). When
-DBOS's shutdown leaves work running, the copy keeps the client, the pool,
-and the lock until the process exits.
+(`internal/infra/postgres/attemptstore/attemptstore.go`). So a stop can
+take as long as the deadline, plus the longest of these overruns, plus
+the lock's release; Air and Compose wait for that before they kill
+(`kill_delay` in `backend/.air.toml`, `stop_grace_period` in
+`deploy/compose.yaml`). When DBOS's shutdown leaves work running, the
+copy keeps the client, the pool, and the lock until the process exits.
 The password
 reset link and the password changed notice are [background
 jobs](#background-work) saved with their request, so stopping loses

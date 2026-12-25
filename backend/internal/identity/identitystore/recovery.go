@@ -11,6 +11,7 @@ import (
 	"amplop/internal/identity/identitystore/sqlc"
 	"amplop/internal/identity/recovery"
 	"amplop/internal/infra/postgres"
+	"amplop/internal/infra/postgres/attemptstore"
 	"amplop/internal/util/memberid"
 )
 
@@ -47,7 +48,7 @@ func (db *DB) UpdateRecovery(ctx context.Context, userID memberid.ID, update fun
 		if err := queries.DeleteUserTOTP(ctx, userID.Int64()); err != nil {
 			return fmt.Errorf("remove recovery factor: %w", err)
 		}
-		if err := queries.DeleteUserTOTPAttempts(ctx, userID.Int64()); err != nil {
+		if err := attemptstore.DeleteBySubject(ctx, tx, attemptstore.TOTP, attemptstore.MemberSubject(userID)); err != nil {
 			return fmt.Errorf("clear recovery TOTP attempts: %w", err)
 		}
 		if err := endSignIns(ctx, tx, userID, user.Email); err != nil {
