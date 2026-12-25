@@ -23,20 +23,23 @@ import (
 	"amplop/internal/server/servertest"
 )
 
-// workerSessions counts the sessions of the worker copy named name on the
-// test's database, in each of its pools: amplop's own, named "amplop
-// worker" and the name, and its DBOS client's and DBOS worker's, named the
-// same and a suffix.
-func workerSessions(t *testing.T, deployment *servertest.Deployment, name string) int64 {
+// requireNoWorkerSessions requires that the worker copy named name, which has
+// stopped, holds no session on the test's database, from any of its pools:
+// amplop's own, named "amplop worker" and the name, and its DBOS client's and
+// DBOS worker's, named the same and a suffix. It waits for the last ones to
+// go: a pool closes a connection without waiting for PostgreSQL to end its
+// session, which is listed until then.
+func requireNoWorkerSessions(t *testing.T, deployment *servertest.Deployment, name string) {
 	t.Helper()
 	const query = `
 SELECT count(*) FROM pg_stat_activity
 WHERE datname = current_database()
   AND (application_name = $1 OR starts_with(application_name, $1 || ' '))`
-	var n int64
-	err := deployment.DB.QueryRow(t.Context(), query, "amplop worker "+name).Scan(&n)
-	require.NoError(t, err)
-	return n
+	require.EventuallyWithT(t, func(collect *assert.CollectT) {
+		var sessions int
+		require.NoError(collect, deployment.DB.QueryRow(t.Context(), query, "amplop worker "+name).Scan(&sessions))
+		assert.Zero(collect, sessions)
+	}, time.Minute, 5*time.Millisecond, "the stopped worker still holds sessions")
 }
 
 // noFolder is a path no copy can make its content folder at: a file is on
@@ -292,7 +295,7 @@ func TestWorkerStop(t *testing.T) {
 
 	worker.Stop(t)
 
-	assert.Equal(t, int64(0), workerSessions(t, deployment, "worker"))
+	requireNoWorkerSessions(t, deployment, "worker")
 }
 
 // A crashed worker leaves the job it was running unfinished; a new worker
