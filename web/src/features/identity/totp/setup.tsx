@@ -90,9 +90,10 @@ type Shown =
  * isOff, whether the status last read is off.
  * onFinished runs once two-factor is on here, after the session cookie it
  * replaced is cleared from the cache; onCanceled once the setup is
- * canceled; onError receives every request's failure, the status reads'
- * included, e.g. for the page to stop on a 401. Pass a stable onError,
- * e.g. from useCallback: a failed read is reported again when it changes.
+ * canceled; onError, where given, receives every request's failure, the
+ * status reads' included, e.g. for the page to stop on a 401. Pass a stable
+ * onError, e.g. from useCallback: a failed read is reported again when it
+ * changes.
  */
 export function useSetupFlow({
   email,
@@ -103,7 +104,7 @@ export function useSetupFlow({
   email: string;
   onFinished: () => void;
   onCanceled: () => void;
-  onError: (err: ApiError) => void;
+  onError?: ((err: ApiError) => void) | undefined;
 }): { stage: SetupStage; content: ReactNode; isOff: boolean } {
   const client = useQueryClient();
   const [shown, setShown] = useState<Shown>();
@@ -139,7 +140,7 @@ export function useSetupFlow({
   // A read fails as a write does, e.g. with a 401 once the session ended,
   // also when an earlier read's status is still shown.
   useEffect(() => {
-    if (status.error) onError(status.error);
+    if (status.error) onError?.(status.error);
   }, [status.error, onError]);
   // A status that changes to one asking for the password, e.g. the setup
   // expired, makes what this page holds stale: drop it. One that reads off

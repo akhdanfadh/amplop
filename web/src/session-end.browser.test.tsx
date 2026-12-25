@@ -11,6 +11,7 @@ import type {
   ListedSessions,
   RegistrationSettings,
   TotpStatus,
+  WaitingBackupCodes,
 } from "@/api/generated/model";
 import { refreshNewest } from "@/features/mail/conversations/mail-data";
 import { appRouter } from "@/test/app-router";
@@ -25,6 +26,16 @@ import { adminSession, data, fakeServer, held, lose, memberSession, problem } fr
 let api: MailApi;
 
 const twoFactorOff: TotpStatus = { status: "off", backupCodesLeft: 0, backupCodesWaiting: false };
+const twoFactorOn: TotpStatus = { status: "on", backupCodesLeft: 10, backupCodesWaiting: false };
+
+/**
+ * What replacing the backup codes answers.
+ */
+const newCodes: WaitingBackupCodes = {
+  // Ten, as the contract asks.
+  backupCodes: Array.from({ length: 10 }, (_, n) => `AAAA-BBBB${n}`),
+  token: "replace-token",
+};
 
 /**
  * The session of an administrator who must set up two-factor
@@ -77,17 +88,19 @@ const registration: RegistrationSettings = {
 /**
  * open renders the app at address, width wide, for the member of session,
  * over row and one account, with row's message and its content, and returns
- * its router. The settings pages' reads are answered too.
+ * its router. The settings pages' reads are answered too, two-factor
+ * authentication as twoFactor.
  */
 async function open(
   address: string,
   row: ConversationRow,
-  { width = 1440, session = memberSession } = {},
+  { width = 1440, session = memberSession, twoFactor = twoFactorOff } = {},
 ) {
   await page.viewport(width, 900);
   api = mailApi([row], [listedAccount(1, "ana@example.com")]);
   api.server.session = session;
-  api.server.on("GET", "/api/v0/totp", () => data(twoFactorOff));
+  api.server.on("GET", "/api/v0/totp", () => data(twoFactor));
+  api.server.on("POST", "/api/v0/totp/backup-codes", () => data(newCodes));
   api.server.on("GET", "/api/v0/sessions", () => data(browsers));
   api.server.on("GET", "/api/v0/members", () => data(members));
   api.server.on("GET", "/api/v0/registration/settings", () => data(registration));
@@ -128,6 +141,15 @@ const unsent = () => page.getByRole("textbox", { name: "Subject" });
  * region, so a screen reader announces it (DESIGN.md "Banners").
  */
 const banner = () => page.getByRole("status").getByRole("region", { name: "Signed out" });
+
+/**
+ * enterReplacementCode opens the two-factor page's form for new backup codes
+ * and types the code it asks for.
+ */
+async function enterReplacementCode(): Promise<void> {
+  await userEvent.click(page.getByRole("button", { name: "Replace backup codes" }));
+  await userEvent.keyboard("123456");
+}
 
 const noContent = 204;
 const unauthorized = 401;
@@ -321,6 +343,75 @@ describe("an ended session", () => {
 
   it.each([
     {
+      finder: "the session read",
+      // A backup code was used in another browser since the page opened.
+      before: async (client: QueryClient) => {
+        api.server.on("GET", "/api/v0/totp", () => data({ ...twoFactorOn, backupCodesLeft: 9 }));
+        await client.refetchQueries({ queryKey: getGetTOTPStatusQueryKey() });
+      },
+      findOut: (client: QueryClient) =>
+        client.refetchQueries({ queryKey: getGetCurrentSessionQueryKey() }),
+      shown: () => page.getByText("9 of 10 backup codes left."),
+    },
+    {
+      finder: "a write",
+      before: enterReplacementCode,
+      findOut: () => userEvent.click(page.getByRole("button", { name: "Continue" })),
+      shown: () => page.getByRole("textbox", { name: "Authenticator code" }),
+    },
+    {
+      finder: "saving new backup codes",
+      before: async () => {
+        await enterReplacementCode();
+        await userEvent.click(page.getByRole("button", { name: "Continue" }));
+      },
+      findOut: () => userEvent.click(page.getByRole("button", { name: "I've saved these codes" })),
+      shown: () => page.getByRole("list", { name: "Backup codes" }),
+    },
+  ])(
+    "opens Security beside the unsent message, once $finder finds it and a late answer says two-factor is off",
+    async ({ before, findOut, shown }) => {
+      // Given the page with two-factor on, beside an unsent message, and a
+      // read answered after another tab turned two-factor off, still on its
+      // way when that tab signs out.
+      const router = await openWithUnsent({ twoFactor: twoFactorOn });
+      const client = router.options.context.queryClient;
+      await router.navigate({ to: "/settings/security/two-factor" });
+      const turnOff = page.getByRole("button", { name: "Turn off two-factor authentication" });
+      await expect.element(turnOff).toBeVisible();
+      await before(client);
+      await expect.element(shown()).toBeVisible();
+      const late = held();
+      const asked = held();
+      api.server.once("GET", "/api/v0/totp", async () => {
+        asked.resolve();
+        await late.promise;
+        return data(twoFactorOff);
+      });
+      const read = client.refetchQueries({ queryKey: getGetTOTPStatusQueryKey() });
+      await asked.promise;
+      api.signedOut = true;
+      await findOut(client);
+      await expect.element(banner()).toBeVisible();
+      await expect.element(turnOff).toBeVisible();
+
+      // When that answer arrives.
+      late.resolve();
+      await read;
+
+      // Then Security says so, as it does while signed in, and the message
+      // stays to copy.
+      await expect
+        .element(page.getByText(/^Two-factor authentication is off\. Remove the amplop entry/))
+        .toBeVisible();
+      expect(router.state.location.pathname).toBe("/settings/security");
+      await expect.element(banner()).toBeVisible();
+      await expect.element(unsent()).toHaveValue("Lunch");
+    },
+  );
+
+  it.each([
+    {
       why: "the session's own read found it ended",
       before: async (client: QueryClient) => {
         api.signedOut = true;
@@ -400,6 +491,46 @@ describe("an ended session", () => {
       .element(page.getByRole("heading", { level: 1, name: "Connected accounts" }))
       .toBeVisible();
     await expect.element(account).toBeVisible();
+  });
+
+  it("keeps an unsent message on Security when two-factor turns out off while a Sign out waits, then fails", async () => {
+    // Given a turn-off whose answer is slow, then a Sign out whose answer
+    // is, the page's read of the session refused in between, and then the
+    // turn-off answered.
+    const clock = fakeClock();
+    const router = await openWithUnsent({ twoFactor: twoFactorOn });
+    const client = router.options.context.queryClient;
+    await router.navigate({ to: "/settings/security/two-factor" });
+    const turnOff = page.getByRole("button", { name: "Turn off two-factor authentication" });
+    const off = held();
+    const asked = held();
+    api.server.once("POST", "/api/v0/totp/disable", async () => {
+      asked.resolve();
+      await off.promise;
+      return data(twoFactorOff);
+    });
+    await userEvent.click(turnOff);
+    await userEvent.keyboard("123456");
+    await userEvent.click(turnOff);
+    await asked.promise;
+    const { ended, answered } = holdSignOut(lose);
+    await userEvent.click(page.getByRole("button", { name: "ana@example.com" }));
+    await userEvent.click(page.getByRole("button", { name: "Sign out", exact: true }));
+    await confirm("Sign out", clock);
+    await ended.promise;
+    await client.refetchQueries({ queryKey: getGetCurrentSessionQueryKey() });
+    off.resolve();
+    await expect
+      .element(page.getByText(/^Two-factor authentication is off\. Remove/))
+      .toBeVisible();
+
+    // When the Sign out's answer is lost.
+    answered.resolve();
+
+    // Then the member is on Security, with the message.
+    await expect.element(page.getByText("Couldn't sign out")).toBeVisible();
+    expect(router.state.location.pathname).toBe("/settings/security");
+    await expect.element(unsent()).toHaveValue("Lunch");
   });
 
   it("opens sign-in without the message for a visitor who had no session", async () => {

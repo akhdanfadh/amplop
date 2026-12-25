@@ -1,9 +1,8 @@
-import { useCallback, useEffect, useState, type ReactElement } from "react";
+import { useEffect, useState, type ReactElement } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { ChevronLeftIcon } from "lucide-react";
 import { useGetCurrentSession, useGetTOTPStatus } from "@/api/generated/amplop";
-import type { CurrentSession } from "@/api/generated/model";
-import type { ApiError } from "@/api/transport";
+import type { CurrentSession, TotpStatus } from "@/api/generated/model";
 import { cn } from "@/lib/cn";
 import { lineLinkClass } from "@/components/link-style";
 import { stepEnterClass } from "@/components/step-change";
@@ -13,8 +12,6 @@ import { BackupCodesSection, TurnOffSection, type OpenSection } from "./manage";
 import { TwoFactorBadge } from "./security-section";
 import { useSetupFlow, type SetupStage } from "./setup";
 import { backupText, setUpName, setupLead, twoFactorAbout, twoFactorTitle } from "./text";
-
-const unauthorized = 401;
 
 /**
  * TwoFactorPage is two-factor authentication's own page, under Security:
@@ -39,15 +36,6 @@ export function TwoFactorPage({ session }: { session: CurrentSession }): ReactEl
   // A read that finds it off after that, e.g. a turn-off's own answer, one
   // whose answer was lost, or one from another tab, means it was turned off.
   const turnedOff = shownOn && current !== undefined && !on;
-  // A 401 from any request on this page: the session ended, e.g. from
-  // another browser, after the guard ran, and the session-end rule opens
-  // sign-in; the page then goes nowhere else.
-  const [ended, setEnded] = useState(false);
-  const signedOut =
-    ended || status.error?.status === unauthorized || reader.error?.status === unauthorized;
-  const onError = useCallback((err: ApiError) => {
-    if (err.status === unauthorized) setEnded(true);
-  }, []);
   const back = (
     // Named for where it goes back to: the sidebar has a Security link too.
     <Link
@@ -69,26 +57,25 @@ export function TwoFactorPage({ session }: { session: CurrentSession }): ReactEl
   }
 
   useEffect(() => {
-    if (!turnedOff || signedOut) return;
+    if (!turnedOff) return;
     void navigate({
       to: "/settings/security",
       state: { twoFactorChange: "off" },
       ignoreBlocker: true,
     });
-  }, [turnedOff, signedOut, navigate]);
+  }, [turnedOff, navigate]);
 
   // Security takes over at once; the setup must not flash in between.
   if (turnedOff) return <></>;
   if (on)
     return (
-      <Manage role={role} back={back} onError={onError} onStale={() => void status.refetch()} />
+      <Manage status={current} role={role} back={back} onStale={() => void status.refetch()} />
     );
 
   return (
     <Setup
       email={session.email}
       back={back}
-      onError={onError}
       onFinished={() => backToSecurity("on")}
       onCanceled={() => backToSecurity("canceled")}
     />
@@ -103,17 +90,15 @@ export function TwoFactorPage({ session }: { session: CurrentSession }): ReactEl
 function Setup({
   email,
   back,
-  onError,
   onFinished,
   onCanceled,
 }: {
   email: string;
   back: ReactElement;
-  onError: (err: ApiError) => void;
   onFinished: () => void;
   onCanceled: () => void;
 }): ReactElement {
-  const { stage, content } = useSetupFlow({ email, onFinished, onCanceled, onError });
+  const { stage, content } = useSetupFlow({ email, onFinished, onCanceled });
   // Until the status is read, the page may yet be the one for managing it.
   const reading = stage === "loading" || stage === "error";
   // The first step shown after the read, and whether a later one has come.
@@ -138,26 +123,25 @@ function Setup({
 
 /**
  * Manage is the page while two-factor authentication is on, with one
- * section open at a time. Its notice reports replaced backup codes.
+ * section open at a time. status is the one to show. Its notice reports
+ * replaced backup codes.
  */
 function Manage({
+  status,
   role,
   back,
-  onError,
   onStale,
 }: {
+  status: TotpStatus;
   role: "member" | "admin";
   back: ReactElement;
-  onError: (err: ApiError) => void;
   onStale: () => void;
 }): ReactElement {
-  const status = useGetTOTPStatus({ query: { networkMode: "always" } });
   const [notice, setNotice] = useState("");
   const [open, setOpen] = useState<OpenSection>("none");
   // Turning off is a member's; a role changed to administrator closes its
   // form, so the other section opens again.
   if (role !== "member" && open === "turnOff") setOpen("none");
-  const current = status.data?.data;
 
   function openSection(next: OpenSection): void {
     setOpen(next);
@@ -172,23 +156,14 @@ function Manage({
       back={back}
       notice={notice}
     >
-      {current && (
-        <BackupCodesSection
-          status={current}
-          open={open}
-          onOpen={openSection}
-          onError={onError}
-          onStale={onStale}
-          onReplaced={() => setNotice(backupText.replaced)}
-        />
-      )}
-      <TurnOffSection
-        role={role}
+      <BackupCodesSection
+        status={status}
         open={open}
         onOpen={openSection}
-        onError={onError}
         onStale={onStale}
+        onReplaced={() => setNotice(backupText.replaced)}
       />
+      <TurnOffSection role={role} open={open} onOpen={openSection} onStale={onStale} />
     </SettingsPage>
   );
 }

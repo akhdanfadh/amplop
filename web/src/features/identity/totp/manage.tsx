@@ -59,21 +59,19 @@ type Replacing = "idle" | "code" | "codes";
  * old one still works, until "I've saved these codes". The new codes show
  * only in that answer; leaving them unsaved means making another set.
  * status is the read status, and onStale asks for it again; open says
- * which section is open, onOpen opens or closes this one; onError receives
- * every request's failure; onReplaced reports the new set active.
+ * which section is open, onOpen opens or closes this one; onReplaced reports
+ * the new set active.
  */
 export function BackupCodesSection({
   status,
   open,
   onOpen,
-  onError,
   onStale,
   onReplaced,
 }: {
   status: TotpStatus;
   open: OpenSection;
   onOpen: (open: OpenSection) => void;
-  onError: (err: ApiError) => void;
   onStale: () => void;
   onReplaced: () => void;
 }): ReactElement {
@@ -81,7 +79,7 @@ export function BackupCodesSection({
   const openerRef = useRef<HTMLButtonElement>(null);
   const [replacing, setReplacing] = useState<Replacing>("idle");
   const [codes, setCodes] = useState<WaitingBackupCodes>();
-  const replace = useReplaceTOTPBackupCodes({ mutation: { gcTime: 0, onError } });
+  const replace = useReplaceTOTPBackupCodes({ mutation: { gcTime: 0 } });
   const finish = useFinishTOTPBackupCodeReplacement({
     mutation: {
       gcTime: 0,
@@ -90,10 +88,7 @@ export function BackupCodesSection({
       // again, not written from the answer: by then the status may be newer
       // than it, or another member's.
       onSuccess: () => void client.invalidateQueries({ queryKey: getGetTOTPStatusQueryKey() }),
-      onError: (err) => {
-        onError(err);
-        recheck(err);
-      },
+      onError: recheck,
     },
   });
   // The page says which section is open; this one's step counts only then.
@@ -206,20 +201,18 @@ export function BackupCodesSection({
  * TurnOffSection turns two-factor authentication off with a code, which
  * confirms it: no dialog asks again (DESIGN.md "Feedback"). Once off, the
  * status the answer holds takes the page back to Security. Administrators
- * must keep it on, so they see why instead. open and onOpen are as for
- * [BackupCodesSection]; onError receives the request's failure.
+ * must keep it on, so they see why instead. open, onOpen, and onStale are
+ * as for [BackupCodesSection].
  */
 export function TurnOffSection({
   role,
   open,
   onOpen,
-  onError,
   onStale,
 }: {
   role: CurrentSession["role"];
   open: OpenSection;
   onOpen: (open: OpenSection) => void;
-  onError: (err: ApiError) => void;
   onStale: () => void;
 }): ReactElement {
   const client = useQueryClient();
@@ -243,7 +236,6 @@ export function TurnOffSection({
       {open === "turnOff" ? (
         <TurnOffForm
           onClose={() => onOpen("none")}
-          onError={onError}
           onRefused={(err) => {
             // The role may have changed since this page read the session;
             // the page reads it live.
@@ -270,15 +262,13 @@ export function TurnOffSection({
 /**
  * TurnOffForm asks for an authenticator code, or a backup code, and turns
  * two-factor authentication off with it, putting the answer's status in the
- * cache. onError receives every failure, onRefused one the form shows.
+ * cache. onRefused receives a failure the form shows.
  */
 function TurnOffForm({
   onClose,
-  onError,
   onRefused,
 }: {
   onClose: () => void;
-  onError: (err: ApiError) => void;
   onRefused: (err: ApiError) => void;
 }): ReactElement {
   const client = useQueryClient();
@@ -286,7 +276,7 @@ function TurnOffForm({
   const [kind, setKind] = useState<CodeKind>("authenticator");
   const format = codeFormats[kind];
   const schema = turnOffSchema(kind);
-  const disable = useDisableTOTP({ mutation: { gcTime: 0, onError } });
+  const disable = useDisableTOTP({ mutation: { gcTime: 0 } });
   const request = useFormRequest(disable, codeFields);
   const status = useGetTOTPStatus({ query: { networkMode: "always" } });
   const form = useAppForm({
