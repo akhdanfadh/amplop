@@ -168,6 +168,11 @@ export function BackupCodesSection({
           codes={codes.backupCodes}
           saving={finish.isPending}
           error={finish.error}
+          // In doubt after a refusal too: it may follow a press whose answer
+          // was lost. No status read is used to end it: codes that no longer
+          // wait may be active, or gone, e.g. replaced from another tab, and
+          // while they still wait the careful question is true too.
+          inDoubt={finish.isPending || finish.isError}
           onSaved={() => {
             if (finish.isPending) return;
             finish.mutate(

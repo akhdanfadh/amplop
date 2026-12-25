@@ -1,5 +1,5 @@
 import type { ConnectOutcome, ProblemType } from "@/api/generated/model";
-import { uncertainMessage, uncertainOutcome, userMessage } from "@/api/problem";
+import { failureMessage, userMessage } from "@/api/problem";
 import { retryAfterTime } from "@/api/retry-after";
 import type { ApiError } from "@/api/transport";
 import type { NoticeTone } from "@/components/settings-page";
@@ -74,7 +74,7 @@ export function outcomeNotice(outcome: ConnectOutcome): PageNotice {
 export const connectedAccountsName = "Connected accounts";
 export const pageLead = "The Gmail accounts amplop gets your mail from and sends it with.";
 export const sectionTitle = "Gmail accounts";
-export const sectionAbout = "Each account's mail shows in your inbox, under its name.";
+export const sectionAbout = "Each account's mail shows in the Inbox, under its name.";
 export const listReadFailed = "Couldn't refresh this page, so it may be out of date.";
 export const connectText = "Connect Gmail";
 export const openingGoogleText = "Opening Google...";
@@ -119,9 +119,7 @@ export function startErrorMessage(err: ApiError): string {
     return "That account is no longer connected, so it can't be reconnected.";
   // An unanswered start saves nothing the member must check: at worst an
   // attempt that is never finished and expires.
-  if (uncertainOutcome(err))
-    return uncertainMessage(err, "Could not open Google's page. Try again.");
-  return userMessage(err);
+  return failureMessage(err, "Couldn't open Google's page. Try again.");
 }
 
 /**
@@ -179,14 +177,14 @@ export function alreadyDisconnectedNotice(name: string): PageNotice {
 
 /**
  * disconnectFailure words a failed disconnect of the account named name,
- * shown in the dialog, where pressing again retries. An unknown outcome
- * asks for a look at the list, which is read again after every disconnect.
+ * shown in the dialog, where pressing again retries. A repeat after one that
+ * worked says the account was already disconnected.
  */
 export function disconnectFailure(err: ApiError, name: string): string {
-  if (!uncertainOutcome(err)) return `Couldn't disconnect ${name}. ${userMessage(err)}`;
-  return uncertainMessage(
+  return failureMessage(
     err,
-    `Couldn't confirm whether ${name} is disconnected. Check the list before trying again.`,
+    `${name} might still be connected. Try again.`,
+    `Couldn't disconnect ${name}.`,
   );
 }
 
@@ -271,21 +269,19 @@ export function syncNotice(err: ApiError, name: string): PageNotice {
     if (until !== undefined && until - received <= fewSecondsMs)
       return {
         tone: "neutral",
-        text: `${name} was checked moments ago. Check again in a few seconds.`,
+        text: `You checked ${name} moments ago. Check again in a few seconds.`,
       };
     // Named, as the short wait is: several rows can be checked.
     return { tone: "neutral", text: `${name}: ${userMessage(err)}` };
   }
-  // Not a problem to fix: the every-minute check gets the mail anyway.
-  if (uncertainOutcome(err))
-    return {
-      tone: "neutral",
-      text: uncertainMessage(
-        err,
-        `Couldn't tell whether amplop started checking ${name}. Its mail still arrives within a minute.`,
-      ),
-    };
-  return { tone: "problem", text: `Couldn't check ${name} for mail. ${userMessage(err)}` };
+  return {
+    tone: "problem",
+    text: failureMessage(
+      err,
+      `The check for new mail in ${name} might not have started. Try again.`,
+      `Couldn't check ${name} for mail.`,
+    ),
+  };
 }
 
 // The account name: its pencil's tooltip, and its field.

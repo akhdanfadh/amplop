@@ -1,18 +1,20 @@
+import { failureMessage } from "@/api/problem";
 import type { ApiError } from "@/api/transport";
-import { uncertainMessage, uncertainOutcome, userMessage } from "@/api/problem";
 
 const unauthorized = 401;
 const forbidden = 403;
 
+const unknownOutcomes = {
+  "sign-in": "Signing in might not have worked. Check if you're signed in before trying again.",
+  "sign-out": "You might still be signed in. Try again.",
+};
+
 /**
- * sessionMessage describes authentication failures and how to resolve an unknown outcome.
+ * sessionMessage words a failed sign-in or sign-out, with what to do when its
+ * outcome is unknown.
  */
 export function sessionMessage(err: ApiError, action: "sign-in" | "sign-out"): string {
-  if (!uncertainOutcome(err)) return userMessage(err);
-  return uncertainMessage(
-    err,
-    `Could not confirm ${action}. Check your session before trying again.`,
-  );
+  return failureMessage(err, unknownOutcomes[action]);
 }
 
 /**

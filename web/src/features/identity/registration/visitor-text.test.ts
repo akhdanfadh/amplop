@@ -77,10 +77,35 @@ describe("requestErrorMessage", () => {
     );
   });
 
-  it("offers another try when the outcome is unknown", () => {
-    expect(requestErrorMessage(new ApiError("network", { method: "POST" }))).toBe(
-      "We couldn't confirm whether the email was sent. If nothing arrives in a few minutes, try again.",
+  it.each([
+    ["no answer", new ApiError("network", { method: "POST" })],
+    [
+      "a 502 that a proxy explains",
+      new ApiError("http", {
+        method: "POST",
+        status: 502,
+        problem: { title: "Bad Gateway" },
+      }),
+    ],
+    [
+      "a failure of another status, whatever its problem says",
+      new ApiError("http", {
+        method: "POST",
+        status: 500,
+        problem: { type: "/api/v0/problems/email-not-sent" },
+      }),
+    ],
+  ])("offers another try after %s", (_, err) => {
+    // Given err, a send whose outcome is unknown.
+
+    // When
+    const said = requestErrorMessage(err);
+
+    // Then
+    expect(said).toContain(
+      "The email might not have been sent. If nothing arrives in a few minutes, try again.",
     );
+    expect(said).not.toContain("still arrives");
   });
 });
 
@@ -130,9 +155,9 @@ describe("completeErrorMessage", () => {
   });
 
   // A try after the account was created answers that it exists.
-  it("says how to tell whether an unknown try created the account", () => {
+  it("asks for another try when the account might not have been created", () => {
     expect(completeErrorMessage(new ApiError("network", { method: "POST" }))).toBe(
-      "We couldn't confirm whether your account was created. Try again.",
+      "Can't reach amplop. Your account might not have been created. Try again.",
     );
   });
 });

@@ -16,10 +16,11 @@ describe("session request errors", () => {
     new ApiError("timeout", { method: "POST" }),
     new ApiError("http", { method: "POST", status: httpStatus.internalServerError }),
     new ApiError("response", { method: "POST", status: httpStatus.created }),
-  ])("offers a session check when the outcome is unknown", (err) => {
-    expect(sessionMessage(err, "sign-in")).toContain("Could not confirm sign-in.");
-    expect(sessionMessage(err, "sign-out")).toContain("Could not confirm sign-out.");
-    expect(sessionMessage(err, "sign-in")).not.toContain("saved");
+  ])("says what might be, and the next step, when the outcome is unknown", (err) => {
+    expect(sessionMessage(err, "sign-in")).toContain(
+      "Signing in might not have worked. Check if you're signed in before trying again.",
+    );
+    expect(sessionMessage(err, "sign-out")).toContain("You might still be signed in. Try again.");
   });
 
   it("keeps a received rejection separate from an unknown outcome", () => {
@@ -32,7 +33,7 @@ describe("session request errors", () => {
     expect(sessionMessage(err, "sign-in")).toBe("The email or password is incorrect.");
   });
 
-  it("puts the API's explanation before the session check", () => {
+  it("puts the API's explanation before the next step", () => {
     const err = new ApiError("http", {
       method: "DELETE",
       status: httpStatus.internalServerError,
@@ -40,7 +41,7 @@ describe("session request errors", () => {
     });
 
     expect(sessionMessage(err, "sign-out")).toBe(
-      "Something went wrong on our side. Could not confirm sign-out. Check your session before trying again.",
+      "Something went wrong on our side. You might still be signed in. Try again.",
     );
   });
 

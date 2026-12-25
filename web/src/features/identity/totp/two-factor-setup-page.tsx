@@ -140,7 +140,7 @@ export function TwoFactorSetupPage({ session }: { session: CurrentSession }): Re
       <SetupDoneNotice />
       {/* Not while a setup from another tab runs: the authenticator app
           must keep that one's entry. */}
-      {canceled && isOff && <output>{changeNotice.canceled}</output>}
+      {canceled && isOff && <output>{changeNotice.canceled.text}</output>}
       {content}
     </SignedOutPage>
   );

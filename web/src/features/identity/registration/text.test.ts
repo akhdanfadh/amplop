@@ -67,8 +67,8 @@ describe("saveErrorMessage", () => {
   });
 
   it.each([
-    ["open", "Couldn't confirm whether registration was opened. Trying again is safe."],
-    ["close", "Couldn't confirm whether registration was closed. Trying again is safe."],
+    ["open", "Can't reach amplop. Registration might not have been opened. Try again."],
+    ["close", "Can't reach amplop. Registration might not have been closed. Try again."],
   ] as const)("offers another try when %s is uncertain", (action, message) => {
     expect(saveErrorMessage(new ApiError("network", { method: "PUT" }), action)).toBe(message);
   });
@@ -80,7 +80,7 @@ describe("saveErrorMessage", () => {
       problem: { detail: "Something failed." },
     });
     expect(saveErrorMessage(err, "close")).toBe(
-      "Something failed. Couldn't confirm whether registration was closed. Trying again is safe.",
+      "Something failed. Registration might not have been closed. Try again.",
     );
   });
 });

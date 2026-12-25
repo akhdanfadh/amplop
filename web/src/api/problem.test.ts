@@ -101,6 +101,14 @@ describe("failureMessage", () => {
 
   // One row a branch of the cause, then the facts that take it away.
   it.each([
+    ["no answer came", "network", {}, "Can't reach amplop. "],
+    [
+      "a proxy could not reach amplop",
+      "http",
+      { status: httpStatus.badGateway },
+      "Can't reach amplop. ",
+    ],
+    ["the answer took too long", "timeout", {}, "amplop took too long to answer. "],
     [
       "the server explained its failure",
       "http",
@@ -136,7 +144,7 @@ describe("userMessage", () => {
     (method) => {
       const err = new ApiError("network", { method });
 
-      expect(userMessage(err)).toBe("This might not have worked. Try again.");
+      expect(userMessage(err)).toBe("Can't reach amplop. This might not have worked. Try again.");
     },
   );
 
@@ -157,7 +165,7 @@ describe("userMessage", () => {
     [
       "does not say a write failed when waiting for its answer times out",
       new ApiError("timeout", { method: "POST" }),
-      "This might not have worked. Try again.",
+      "amplop took too long to answer. This might not have worked. Try again.",
     ],
     [
       "keeps a known rejection when reading its explanation times out",

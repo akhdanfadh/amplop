@@ -215,7 +215,9 @@ describe("request timeouts", () => {
     expect(mutation.getCurrentResult()).toMatchObject({ status: "error", isPending: false });
     const error = mutation.getCurrentResult().error;
     if (!error) throw new Error("Expected a failed write");
-    expect(userMessage(error)).toBe("This might not have worked. Try again.");
+    expect(userMessage(error)).toBe(
+      "amplop took too long to answer. This might not have worked. Try again.",
+    );
     await expect(result).resolves.toMatchObject({ kind: "timeout", method: "POST" });
 
     await vi.advanceTimersByTimeAsync(60_000);

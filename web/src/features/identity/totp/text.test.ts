@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
-import { codesLeft } from "./text";
+import { ApiError } from "@/api/transport";
+import { codesLeft, leaveText, savedErrorMessage } from "./text";
 
 describe("codesLeft", () => {
   it.each([
@@ -39,5 +40,71 @@ describe("codesLeft", () => {
     },
   ])("words $name", ({ left, waiting, words }) => {
     expect(codesLeft({ backupCodesLeft: left, backupCodesWaiting: waiting })).toBe(words);
+  });
+});
+
+describe("savedErrorMessage", () => {
+  // Once a replacement took effect, the old codes are dead and the page
+  // cannot tell, so the member must not throw either set away.
+  it.each([
+    [
+      "replace",
+      "Can't reach amplop. Your new codes might not be active yet. Try again, and keep your old codes too.",
+    ],
+    ["setup", "Can't reach amplop. This might not have worked. Try again."],
+  ] as const)("says after a lost answer in a %s which codes to keep, if any", (kind, message) => {
+    // Given an "I've saved these codes" with no answer.
+    const err = new ApiError("network", { method: "POST" });
+
+    // When it is worded.
+    const said = savedErrorMessage(err, kind);
+
+    // Then only a replacement speaks of old codes.
+    expect(said).toBe(message);
+  });
+});
+
+describe("leaveText", () => {
+  // In doubt the page cannot tell which codes work, or whether two-factor
+  // is on, so the words claim neither and name what to keep.
+  it.each([
+    {
+      name: "a setup not confirmed yet is not on",
+      kind: "setup",
+      inDoubt: false,
+      title: "Leave before two-factor authentication is on?",
+      description:
+        "It turns on when you confirm you've saved your backup codes. You can come back in this browser within 15 minutes.",
+    },
+    {
+      name: "a setup in doubt might be on, so its codes and entry stay",
+      kind: "setup",
+      inDoubt: true,
+      title: "Leave without knowing if two-factor authentication is on?",
+      description:
+        "It might be on already. Keep your backup codes and the amplop entry in your authenticator app.",
+    },
+    {
+      name: "a replacement not confirmed yet leaves the old codes working",
+      kind: "replace",
+      inDoubt: false,
+      title: "Leave without activating the new codes?",
+      description: "These codes won't show again. Any old codes you have left keep working.",
+    },
+    {
+      name: "a replacement in doubt keeps both sets",
+      kind: "replace",
+      inDoubt: true,
+      title: "Leave without knowing if your new codes work?",
+      description:
+        "They might not work yet, so keep both your new and your old codes. The new codes won't show again.",
+    },
+  ] as const)("$name", ({ kind, inDoubt, title, description }) => {
+    // Given the backup codes step of kind, in doubt or not.
+    // When the member leaves it.
+    const asked = leaveText(kind, inDoubt);
+
+    // Then the question says no more than the page knows.
+    expect(asked).toMatchObject({ title, description });
   });
 });

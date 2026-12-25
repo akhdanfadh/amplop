@@ -17,7 +17,7 @@ import {
 } from "@tanstack/react-router";
 import { cn } from "@/lib/cn";
 import { canHoldFocus } from "@/lib/focus-home";
-import { sentence, userMessage } from "@/api/problem";
+import { userMessage } from "@/api/problem";
 import { ApiError } from "@/api/transport";
 import { ReadError } from "@/components/read-error";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -155,7 +155,7 @@ export function FailedRead({
   return (
     <StatePage title="Couldn't load this page">
       <ReadError
-        message={`${sentence(userMessage(error))} Nothing you saved is lost.`}
+        message={`${userMessage(error)} Nothing you saved is lost.`}
         failure={{ error, retrying: false, retry: onRetry }}
         placement="whole-page"
       />

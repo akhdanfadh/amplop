@@ -8,7 +8,6 @@ import { appRouter } from "@/test/app-router";
 import { fakeClock } from "@/test/clock";
 import { data, held, memberSession, problem } from "@/test/server";
 import {
-  type TotpApi,
   cancelSetup,
   codeField,
   comeBack,
@@ -22,6 +21,7 @@ import {
   statusReads,
   toCodes,
   toQr,
+  type TotpApi,
 } from "./test/helpers";
 
 // The tests of the setup card, /two-factor-setup, where an administrator
@@ -38,7 +38,7 @@ const fault = 500;
 const setupSession: CurrentSession = { ...memberSession, role: "admin", totpRequired: true };
 
 const signIn = () => page.getByRole("heading", { name: "Sign in to amplop" });
-const canceledNotice = () => page.getByText(/^Setup canceled\./);
+const canceledNotice = () => page.getByText(/^Setup cancelled\./);
 
 /**
  * The status once a tab has set two-factor up to its backup codes.
@@ -116,7 +116,7 @@ describe("two-factor setup card", () => {
     await expect
       .element(
         page.getByText(
-          "Setup canceled. Remove the amplop entry from your authenticator app if you added it.",
+          "Setup cancelled. Remove the amplop entry from your authenticator app if you added it.",
         ),
       )
       .toBeVisible();
@@ -132,8 +132,8 @@ describe("two-factor setup card", () => {
     await userEvent.click(
       page.getByRole("alertdialog").getByRole("button", { name: "Cancel setup" }),
     );
-    await expect.element(page.getByText(/^Setup canceled\./)).toBeVisible();
-    expect(page.getByText(/so this one ended\./).query()).toBeNull();
+    await expect.element(page.getByText(/^Setup cancelled\./)).toBeVisible();
+    expect(page.getByText(/^This two-factor setup ended because/).query()).toBeNull();
     await toQr();
     server.server.once("POST", "/api/v0/totp/enrollment/code", () => {
       server.totp = offStatus;
@@ -144,8 +144,8 @@ describe("two-factor setup card", () => {
     await userEvent.keyboard("123456");
     await userEvent.click(page.getByRole("button", { name: "Continue" }));
 
-    await expect.element(page.getByText(/so this one ended\./)).toBeVisible();
-    expect(page.getByText(/^Setup canceled\./).query()).toBeNull();
+    await expect.element(page.getByText(/^This two-factor setup ended because/)).toBeVisible();
+    expect(page.getByText(/^Setup cancelled\./).query()).toBeNull();
   });
 
   it.each([
@@ -220,7 +220,7 @@ describe("two-factor setup card", () => {
     await comeBack(server, router);
 
     // Then the card says only that.
-    await expect.element(page.getByText(/so this one ended\./)).toBeVisible();
+    await expect.element(page.getByText(/^This two-factor setup ended because/)).toBeVisible();
     expect(canceledNotice().query()).toBeNull();
   });
 
@@ -244,7 +244,7 @@ describe("two-factor setup card", () => {
     await openCard(server);
     await toQr();
     await cancelSetup();
-    await expect.element(page.getByRole("button", { name: "Canceling setup..." })).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Cancelling setup..." })).toBeVisible();
     await userEvent.click(codeField());
     await userEvent.keyboard("123456");
 
@@ -269,7 +269,7 @@ describe("two-factor setup card", () => {
     expect(sent(server)).toContain("DELETE /api/v0/sessions/current");
   });
 
-  it("keeps focus on Sign out when it fails, so Enter tries again", async () => {
+  it("says the member might still be signed in when Sign out fails, and keeps focus, so Enter tries again", async () => {
     const server = off("admin");
     server.server.once("DELETE", "/api/v0/sessions/current", () =>
       problem(fault, "/api/v0/problems/internal-error"),
@@ -279,7 +279,11 @@ describe("two-factor setup card", () => {
     await expect.element(passwordField()).toHaveFocus();
 
     await userEvent.click(signOut);
-    await expect.element(page.getByRole("alert")).toBeVisible();
+    await expect
+      .element(
+        page.getByRole("alert").filter({ hasText: "You might still be signed in. Try again." }),
+      )
+      .toBeVisible();
     await expect.element(signOut).toHaveFocus();
 
     await userEvent.keyboard("{Enter}");

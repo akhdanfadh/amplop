@@ -244,7 +244,7 @@ describe("received error facts", () => {
 
     if (!(err instanceof ApiError)) throw new Error("Expected an API failure");
     expect(err.method).toBe("POST");
-    expect(userMessage(err)).toBe("This might not have worked. Try again.");
+    expect(userMessage(err)).toBe("Can't reach amplop. This might not have worked. Try again.");
   });
 
   it("keeps a generated write's status and reference with an unreadable success", async () => {

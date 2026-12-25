@@ -1,5 +1,5 @@
 import type { ListedSession, ProblemType } from "@/api/generated/model";
-import { uncertainMessage, uncertainOutcome, userMessage } from "@/api/problem";
+import { failureMessage } from "@/api/problem";
 import type { ApiError } from "@/api/transport";
 import { formatCount } from "@/lib/count";
 import { dayAndTime } from "@/lib/datetime";
@@ -44,10 +44,13 @@ export function endMessage(err: ApiError, name?: string): string {
   // Only the API's own 404 says the session is gone; a missing route says nothing.
   if (name && err.status === notFound && err.problem?.type === sessionNotFoundType)
     return `${name} was already signed out.`;
-  if (!uncertainOutcome(err)) return userMessage(err);
-  return uncertainMessage(
+  // The list is read again after every try. Two of its rows can share a name,
+  // so the advice for one tells the member to look for the row they pressed.
+  return failureMessage(
     err,
-    "Could not confirm the sign-out. Check the list before trying again.",
+    name
+      ? `${name} might still be signed in. If the one you signed out is still in the list, try again.`
+      : "Other browsers might still be signed in. If any are still in the list, try again.",
   );
 }
 

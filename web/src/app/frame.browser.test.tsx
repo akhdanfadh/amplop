@@ -8,10 +8,11 @@ import { ComposeProvider, ComposeStore } from "@/features/mail/outgoing-messages
 import { ComposeWindow } from "@/features/mail/outgoing-messages/compose-window";
 import { focusRingCut } from "@/test/focus-ring";
 import { testQueryClient } from "@/test/query-client";
-import { type Server, fakeServer, memberSession } from "@/test/server";
+import { type Server, fakeServer, lose, memberSession } from "@/test/server";
 import { stubRouter } from "@/test/stub-router";
 import { Frame } from "./frame";
 import { LeaveWarning } from "@/components/leave-warning";
+import { Toaster } from "@/components/ui/toast";
 
 const noContent = 204;
 
@@ -160,6 +161,21 @@ describe("Frame", () => {
     await expect.element(page.getByRole("heading", { name: "/sign-in" })).toBeVisible();
     expect(router.state.location.pathname).toBe("/sign-in");
     expect(page.getByRole("alertdialog").query()).toBeNull();
+  });
+
+  it("says after a lost Sign out that the member might still be signed in", async () => {
+    // Given
+    const server = serve();
+    server.on("DELETE", "/api/v0/sessions/current", () => lose());
+    await show({ beside: <Toaster /> });
+
+    // When
+    await signOut();
+
+    // Then
+    await expect
+      .element(page.getByText("Can't reach amplop. You might still be signed in. Try again."))
+      .toBeVisible();
   });
 
   it("asks before signing out while the compose window holds a message", async () => {

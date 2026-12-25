@@ -34,8 +34,8 @@ describe("testErrorMessage", () => {
     ["a server error", new ApiError("http", { method: "POST", status: 500 })],
     ["an unreadable result", new ApiError("response", { method: "POST", status: 200 })],
   ])("offers another test after %s", (_, err) => {
-    expect(testErrorMessage(err)).toBe(
-      "We couldn't get the test result. Send another test to check the settings.",
+    expect(testErrorMessage(err)).toContain(
+      "The test message might not have been sent. Send another one.",
     );
   });
 
@@ -46,7 +46,7 @@ describe("testErrorMessage", () => {
       problem: { detail: "The server is restarting." },
     });
     expect(testErrorMessage(err)).toBe(
-      "The server is restarting. We couldn't get the test result. Send another test to check the settings.",
+      "The server is restarting. The test message might not have been sent. Send another one.",
     );
   });
 

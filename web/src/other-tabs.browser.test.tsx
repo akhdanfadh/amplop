@@ -18,6 +18,13 @@ import type {
 } from "@/api/generated/model";
 import { pendingAfterMs } from "@/components/route-states";
 import { checkingStatus } from "@/features/identity/totp/text";
+import {
+  off,
+  offStatus,
+  passwordField,
+  toCodes,
+  toQr,
+} from "@/features/identity/totp/test/helpers";
 import { appRouter } from "@/test/app-router";
 import { conversation, listedAccount, mailApi, type MailApi } from "@/test/mail-api";
 import {
@@ -1139,6 +1146,25 @@ describe("a page whose session another tab changed", () => {
     await expect.element(banner()).not.toBeInTheDocument();
     await expect.element(unsent()).toHaveValue("Lunch");
     expect(startPageOpens).toEqual([]);
+  });
+
+  it("says that a first two-factor setup ended once the same member signed in again there", async () => {
+    // Given the setup's backup codes, not saved yet.
+    const setup = off();
+    const router = await appRouter("/settings/security/two-factor", setup.server);
+    await render(<RouterProvider router={router} />);
+    await toQr();
+    await toCodes();
+
+    // When amplop reads it as off: the new session did not start it.
+    setup.totp = offStatus;
+    await tell("changed");
+
+    // Then
+    await expect
+      .element(page.getByText(/^This two-factor setup ended because you signed in again/))
+      .toBeVisible();
+    await expect.element(passwordField()).toBeVisible();
   });
 
   it("is gone for another member while an older read still says the first one", async () => {

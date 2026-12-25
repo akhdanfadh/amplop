@@ -217,9 +217,7 @@ describe("registration's visitor pages", () => {
     await open("/register/complete#secret=abc", server);
     await fillCompleteForm("ana@example.com");
     await userEvent.click(page.getByRole("button", { name: "Create account" }));
-    await expect
-      .element(page.getByText(/couldn't confirm whether your account was created/))
-      .toBeVisible();
+    await expect.element(page.getByText(/Your account might not have been created/)).toBeVisible();
 
     await userEvent.click(page.getByRole("button", { name: "Create account" }));
 

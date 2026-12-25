@@ -79,7 +79,12 @@ export function SecurityPage(): ReactElement {
   }, [handedOver, navigate]);
 
   return (
-    <SettingsPage title={securityName} lead={securityLead} notice={notice}>
+    <SettingsPage
+      title={securityName}
+      lead={securityLead}
+      notice={notice?.text}
+      noticeTone={notice?.tone}
+    >
       {/* Only a first check says so: DESIGN.md has background re-reads
           show nothing, and the text would push the page down and back. */}
       {current.isFetching && !current.data && (

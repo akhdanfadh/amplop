@@ -242,9 +242,9 @@ describe("sendErrorMessage", () => {
     );
   });
 
-  it("says sending again is safe after a lost answer", () => {
+  it("says another try won't send it twice after a lost answer", () => {
     expect(sendErrorMessage(new ApiError("network", { method: "POST" }))).toBe(
-      "We couldn't confirm whether your message was saved. Sending again is safe: it won't be sent twice.",
+      "Can't reach amplop. Your message might not have been sent. Try again: it won't be sent twice.",
     );
   });
 
@@ -271,9 +271,9 @@ describe("replyErrorMessage", () => {
     );
   });
 
-  it("says sending again is safe after a lost answer", () => {
+  it("says another try won't send it twice after a lost answer", () => {
     expect(replyErrorMessage(new ApiError("network", { method: "POST" }))).toBe(
-      "We couldn't confirm whether your reply was saved. Sending again is safe: it won't be sent twice.",
+      "Can't reach amplop. Your reply might not have been sent. Try again: it won't be sent twice.",
     );
   });
 });
@@ -287,14 +287,15 @@ describe.each([
     changedType: "/api/v0/problems/not-sendable-again",
     changed: "This message can't be sent again: its status has changed.",
     unconfirmed:
-      "We couldn't confirm whether it was sent again. Trying again is safe: it's sent again at most once.",
+      "amplop took too long to answer. This message might not have been sent again. Try again: only one new copy will be sent.",
   },
   {
     name: "dismissErrorMessage",
     message: dismissErrorMessage,
     changedType: "/api/v0/problems/not-dismissible",
     changed: "This message can't be dismissed: its status has changed.",
-    unconfirmed: "We couldn't confirm whether it was dismissed. Trying again is safe.",
+    unconfirmed:
+      "amplop took too long to answer. This message might not have been dismissed. Try again.",
   },
 ] as const)("$name", ({ message, changedType, changed, unconfirmed }) => {
   it("says the status changed on its own 409", () => {
@@ -308,7 +309,7 @@ describe.each([
     expect(message(problem(404, "/api/v0/problems/not-found"))).toBe("The server's detail.");
   });
 
-  it("says trying again is safe after a lost answer", () => {
+  it("asks for another try after a lost answer", () => {
     expect(message(new ApiError("timeout", { method: "POST" }))).toBe(unconfirmed);
   });
 });

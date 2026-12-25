@@ -191,7 +191,7 @@ describe("System email", () => {
     await userEvent.click(button("Save and send test"));
 
     await expect
-      .element(page.getByText(/We couldn't confirm the settings were saved\. Save again/))
+      .element(page.getByText(/The settings might not have been saved\. Save them again\./))
       .toBeVisible();
     await expect.element(field("From name")).toBeEnabled();
     await expect.element(button("Save and send test")).toBeEnabled();

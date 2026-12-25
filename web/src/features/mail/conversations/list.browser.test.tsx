@@ -12,6 +12,7 @@ import { conversation, listedAccount, mailApi, type MailApi } from "@/test/mail-
 import { pointTo } from "@/test/pointer";
 import { held } from "@/test/server";
 import { doubleTextSize } from "@/test/text-size";
+import { themeColor } from "@/test/theme-color";
 import { checkingEveryMs, currentMail, refreshNewest } from "./mail-data";
 import { repeatUntil, waitFor } from "@/test/wait";
 
@@ -265,7 +266,7 @@ describe("ConversationList", () => {
       .toBeVisible();
     const ring = avatarRing(page.getByRole("row", { name: /Subject 2,/ }).element());
     expect(ring.borderTopWidth).toBe("2px");
-    expect(ring.borderTopColor).toBe(accountColor(3));
+    expect(ring.borderTopColor).toBe(themeColor("account-3"));
     // The other account's ring is another colour.
     expect(
       avatarRing(page.getByRole("row", { name: /Subject 1,/ }).element()).borderTopColor,
@@ -354,7 +355,7 @@ describe("one account's list", () => {
     // The avatar keeps its hairline edge, in no account's colour.
     const ring = avatarRing(row.element());
     expect(ring.borderTopWidth).not.toBe("2px");
-    expect(ring.borderTopColor).not.toBe(accountColor(3));
+    expect(ring.borderTopColor).not.toBe(themeColor("account-3"));
   });
 
   it("names the place when its list is empty, and the account still syncing", async () => {
@@ -492,19 +493,6 @@ function avatarRing(row: Element): CSSStyleDeclaration {
   const avatar = row.querySelector('[data-slot="avatar"]');
   if (!avatar) throw new Error("the row has no avatar");
   return getComputedStyle(avatar, "::after");
-}
-
-/**
- * accountColor returns the colour of the theme's account token n, as the
- * browser computes it (DESIGN.md "Colour").
- */
-function accountColor(n: number): string {
-  const probe = document.createElement("span");
-  probe.style.color = `var(--account-${n})`;
-  document.body.append(probe);
-  const color = getComputedStyle(probe).color;
-  probe.remove();
-  return color;
 }
 
 /**

@@ -144,10 +144,10 @@ export function useSetupFlow({
   }, [status.error, onError]);
   // A status that changes to one asking for the password, e.g. the setup
   // expired, makes what this page holds stale: drop it. One that reads off
-  // means the setup is gone, which the password step then says, unless a
-  // cancel here may be what ended it. Only a change counts:
-  // a step's own answer reaches this page a render before the status it
-  // writes. Set while rendering, as React's "Adjusting some state when a
+  // means the setup can't go on here, which the password step then says
+  // (endedNotice), unless a cancel here may be what ended it. Only a change
+  // counts: a step's own answer reaches this page a render before the status
+  // it writes. Set while rendering, as React's "Adjusting some state when a
   // prop changes" does, so no render shows it.
   const canceling = cancel.isPending || lostCancel !== undefined;
   const [seen, setSeen] = useState(status.data);
@@ -321,6 +321,11 @@ export function useSetupFlow({
         saving={finish.isPending}
         error={finish.error?.status === unauthorized ? null : finish.error}
         isDisabled={cancel.isPending}
+        // In doubt after a refusal too: it may follow a press whose answer
+        // was lost. A status read since the press that still shows this step
+        // ends the doubt, since two-factor is then not on. A press the server
+        // still works on could turn it on later, which no read can tell.
+        inDoubt={finish.isPending || (finish.isError && status.dataUpdatedAt <= finish.submittedAt)}
         onSaved={() => {
           if (finish.isPending || cancel.isPending) return;
           finish.mutate(

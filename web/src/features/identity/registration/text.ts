@@ -1,5 +1,5 @@
 import type { RegistrationSettings } from "@/api/generated/model";
-import { uncertainMessage, uncertainOutcome, userMessage } from "@/api/problem";
+import { failureMessage } from "@/api/problem";
 import type { ApiError } from "@/api/transport";
 
 /**
@@ -127,10 +127,9 @@ export function offeredAction(settings: RegistrationSettings): RegistrationActio
  * again.
  */
 export function saveErrorMessage(err: ApiError, action: RegistrationAction): string {
-  if (!uncertainOutcome(err))
-    return `Couldn't ${words[action].verb} registration. ${userMessage(err)}`;
-  return uncertainMessage(
+  return failureMessage(
     err,
-    `Couldn't confirm whether registration was ${words[action].done}. Trying again is safe.`,
+    `Registration might not have been ${words[action].done}. Try again.`,
+    `Couldn't ${words[action].verb} registration.`,
   );
 }

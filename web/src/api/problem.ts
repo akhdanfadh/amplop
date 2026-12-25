@@ -75,7 +75,7 @@ export function problemExplanation(err: ApiError): string | undefined {
  * too long, or could not be reached. It returns undefined when a refusal, a
  * failure of amplop's own, or an unreadable success arrived. A 2xx whose body
  * was cut off or came too slowly counts as no answer, since a read then has
- * nothing to show.
+ * nothing to show; uncertainMessage leaves that case out for a write.
  */
 function noAnswerCause(err: ApiError): string | undefined {
   const { kind, status } = err;
@@ -88,11 +88,14 @@ function noAnswerCause(err: ApiError): string | undefined {
 }
 
 /**
- * uncertainMessage returns the received problem's explanation, if any,
- * followed by advice, the member's next step.
+ * uncertainMessage returns why the outcome of err's write is unknown, when
+ * that is known, followed by advice, the member's next step: the received
+ * problem's explanation, else why no answer came.
  */
-export function uncertainMessage(err: ApiError, advice: string): string {
-  const cause = problemExplanation(err);
+function uncertainMessage(err: ApiError, advice: string): string {
+  // After a 2xx amplop did answer, so neither cause is true of it.
+  const cause =
+    problemExplanation(err) ?? (reportedSuccess(err.status) ? undefined : noAnswerCause(err));
   return cause ? `${cause} ${advice}` : advice;
 }
 
@@ -178,9 +181,9 @@ function sameDay(a: Date, b: Date): boolean {
  * sentence returns text ending in a full stop, adding one when it has no
  * final punctuation, e.g. after a problem title; undefined stays undefined.
  */
-export function sentence(text: string): string;
-export function sentence(text: string | undefined): string | undefined;
-export function sentence(text: string | undefined): string | undefined {
+function sentence(text: string): string;
+function sentence(text: string | undefined): string | undefined;
+function sentence(text: string | undefined): string | undefined {
   if (text === undefined || /[.!?]$/.test(text)) return text;
   return `${text}.`;
 }

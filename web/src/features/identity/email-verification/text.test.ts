@@ -21,10 +21,33 @@ describe("sendErrorMessage", () => {
     ["no response", new ApiError("network", { method: "POST" })],
     ["a timeout", new ApiError("timeout", { method: "POST" })],
     ["an unreadable result", new ApiError("response", { method: "POST", status: 200 })],
+    [
+      "a 502 that a proxy explains",
+      new ApiError("http", {
+        method: "POST",
+        status: 502,
+        problem: { title: "Bad Gateway" },
+      }),
+    ],
+    [
+      "a failure of another status, whatever its problem says",
+      new ApiError("http", {
+        method: "POST",
+        status: 500,
+        problem: { type: "/api/v0/problems/email-not-sent" },
+      }),
+    ],
   ])("offers another link after %s", (_, err) => {
-    expect(sendErrorMessage(err)).toBe(
-      "We couldn't confirm whether the link was sent. If no email arrives in a few minutes, send another link.",
+    // Given err, a send whose outcome is unknown.
+
+    // When
+    const said = sendErrorMessage(err);
+
+    // Then
+    expect(said).toContain(
+      "The link might not have been sent. If no email arrives in a few minutes, send another.",
     );
+    expect(said).not.toContain("still arrives");
   });
 
   // Go saves the link before sending, so even a failed send may deliver it.
@@ -32,7 +55,10 @@ describe("sendErrorMessage", () => {
     const err = new ApiError("http", {
       method: "POST",
       status: 502,
-      problem: { detail: "The email could not be sent. Try again later." },
+      problem: {
+        type: "/api/v0/problems/email-not-sent",
+        detail: "The email could not be sent. Try again later.",
+      },
     });
     expect(sendErrorMessage(err)).toBe(
       "The email could not be sent. Try again later. If an email still arrives, its link works.",
@@ -103,7 +129,7 @@ describe("redeemErrorMessage", () => {
       problem: { detail: "The server is restarting." },
     });
     expect(redeemErrorMessage(err, false)).toBe(
-      "The server is restarting. We couldn't confirm whether your email address was verified. Try again.",
+      "The server is restarting. Your email address might not have been verified. Try again.",
     );
   });
 
@@ -111,8 +137,8 @@ describe("redeemErrorMessage", () => {
     ["no response", new ApiError("network", { method: "POST" })],
     ["a server error", new ApiError("http", { method: "POST", status: 500 })],
   ])("asks for another try after %s", (_, err) => {
-    expect(redeemErrorMessage(err, false)).toBe(
-      "We couldn't confirm whether your email address was verified. Try again.",
+    expect(redeemErrorMessage(err, false)).toContain(
+      "Your email address might not have been verified. Try again.",
     );
   });
 });

@@ -1,5 +1,5 @@
 import { Fragment, useRef, useState, type ReactElement } from "react";
-import { sentence, userMessage } from "@/api/problem";
+import { userMessage } from "@/api/problem";
 import type { ReadFailure } from "@/api/read-failure";
 import type { ApiError } from "@/api/transport";
 import { ReadError } from "@/components/read-error";
@@ -63,10 +63,7 @@ export function MessageContentView({ content }: { content: MessageContent }): Re
   if (content.status === "pending") return <MessageLoading />;
   if (content.status === "error")
     return (
-      <ReadError
-        message={`${contentFailed} ${sentence(userMessage(content.error))}`}
-        failure={content}
-      />
+      <ReadError message={`${contentFailed} ${userMessage(content.error)}`} failure={content} />
     );
   return (
     <>

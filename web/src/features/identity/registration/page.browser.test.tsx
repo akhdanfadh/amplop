@@ -188,7 +188,7 @@ describe("Registration", () => {
     await expect
       .element(dialog().getByRole("alert"))
       .toHaveTextContent(
-        "Something went wrong on our side. Couldn't confirm whether registration was opened. Trying again is safe.",
+        "Something went wrong on our side. Registration might not have been opened. Try again.",
       );
     await expect.element(button("Open registration").last()).toHaveFocus();
 

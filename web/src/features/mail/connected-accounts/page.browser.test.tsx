@@ -252,8 +252,8 @@ describe("Connected accounts", () => {
     await userEvent.click(inRow("ana@home.example", "Check now"));
 
     await expect
-      .element(page.getByRole("status").filter({ hasText: "checked moments ago" }))
-      .toHaveTextContent("ana@home.example was checked moments ago. Check again in a few seconds.");
+      .element(page.getByRole("status").filter({ hasText: "You checked ana@home.example" }))
+      .toHaveTextContent("You checked ana@home.example moments ago. Check again in a few seconds.");
   });
 
   it("renames in place, then gives focus back to the pencil", async () => {
@@ -562,7 +562,7 @@ describe("Connected accounts", () => {
     await userEvent.click(dialog.getByRole("button", { name: "Disconnect Work" }));
     await expect.element(dialog.getByRole("alert")).toHaveTextContent(
       // A fault may have come after the account went, so it is unknown.
-      "Something went wrong on our side. Couldn't confirm whether Work is disconnected. Check the list before trying again.",
+      "Something went wrong on our side. Work might still be connected. Try again.",
     );
     await userEvent.keyboard("{Enter}");
 

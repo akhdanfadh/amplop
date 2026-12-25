@@ -5,8 +5,8 @@ import { render } from "vitest-browser-react";
 import type { SignInResult } from "@/api/generated/model";
 import { appRouter } from "@/test/app-router";
 import { data, held, lose, memberSession, problem } from "@/test/server";
+import { themeColor } from "@/test/theme-color";
 import {
-  type TotpApi,
   codeField,
   offStatus,
   on,
@@ -14,6 +14,7 @@ import {
   statusRead,
   statusReads,
   totpApi,
+  type TotpApi,
 } from "./test/helpers";
 
 // The tests of the two-factor page under Security while two-factor
@@ -21,6 +22,7 @@ import {
 // through the app's own routes.
 
 const forbidden = 403;
+const requestTimeout = 408;
 const conflict = 409;
 const created = 201;
 const notWaitingType = "/api/v0/problems/backup-codes-not-waiting";
@@ -97,13 +99,11 @@ describe("two-factor management", () => {
     await userEvent.keyboard("123456");
     await userEvent.click(page.getByRole("button", { name: "Turn off two-factor authentication" }));
 
-    await expect
-      .element(
-        page.getByText(
-          "Two-factor authentication is off. Remove the amplop entry from your authenticator app.",
-        ),
-      )
-      .toBeVisible();
+    const notice = page.getByText(
+      "Two-factor authentication is off. Remove the amplop entry from your authenticator app.",
+    );
+    await expect.element(notice).toBeVisible();
+    expect(getComputedStyle(notice.element()).color).toBe(themeColor("success"));
     await expect.element(page.getByRole("heading", { level: 1, name: "Security" })).toBeVisible();
   });
 
@@ -215,6 +215,68 @@ describe("two-factor management", () => {
     await expect.element(page.getByRole("list", { name: "Backup codes" })).not.toBeInTheDocument();
     await expect
       .element(page.getByText(/New codes were made but not saved yet; your old codes still work\./))
+      .toBeVisible();
+  });
+
+  it.each([
+    {
+      name: "their saving is still under way",
+      answer: () => held().promise.then(lose),
+      shows: () => page.getByRole("button", { name: "Replacing..." }),
+    },
+    {
+      name: "the answer to saving them was lost",
+      answer: lose,
+      shows: () => page.getByText(/Try again, and keep your old codes too\./),
+    },
+  ])("asks before leaving new codes that might work already: $name", async ({ answer, shows }) => {
+    // Given new codes the member said they saved, with no answer so far.
+    const server = on();
+    server.server.on("POST", "/api/v0/totp/backup-codes/finish", answer);
+    await open(server);
+    await replaceCodes();
+    await userEvent.click(page.getByRole("button", { name: "I've saved these codes" }));
+    await expect.element(shows()).toBeVisible();
+    await expect.element(page.getByRole("list", { name: "Backup codes" })).toBeVisible();
+
+    // When they leave the page.
+    await userEvent.click(backLink());
+
+    // Then the question does not say the new codes are inactive.
+    await expect
+      .element(
+        page.getByRole("alertdialog", { name: "Leave without knowing if your new codes work?" }),
+      )
+      .toBeVisible();
+  });
+
+  it("asks before leaving new codes that might work already, also after a second try was refused", async () => {
+    // Given new codes the server saved, whose answer was lost, and a second
+    // try it refused, which leaves them on the page.
+    const server = on();
+    const saved = page.getByRole("button", { name: "I've saved these codes" });
+    server.server.once("POST", "/api/v0/totp/backup-codes/finish", async (_, earlier) => {
+      await earlier();
+      return lose();
+    });
+    await open(server);
+    await replaceCodes();
+    await userEvent.click(saved);
+    await expect.element(page.getByText(/Try again, and keep your old codes too\./)).toBeVisible();
+    server.server.once("POST", "/api/v0/totp/backup-codes/finish", () =>
+      problem(requestTimeout, "/api/v0/problems/request-timeout", { detail: "Too slow." }),
+    );
+    await userEvent.click(saved);
+    await expect.element(page.getByText("Too slow.")).toBeVisible();
+
+    // When the member leaves the page.
+    await userEvent.click(backLink());
+
+    // Then the question does not say the new codes are inactive.
+    await expect
+      .element(
+        page.getByRole("alertdialog", { name: "Leave without knowing if your new codes work?" }),
+      )
       .toBeVisible();
   });
 
