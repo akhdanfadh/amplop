@@ -70,6 +70,7 @@ Two messages need more than they say:
   A frame's document gets `dropQuickRepeatsIn`.
 - `AlertDialog` alone also takes no press by pointer while it has just come up, and does so by itself (`Unread`).
   `DESIGN.md`, "Feedback", says which questions go there.
+- A control that can go while it has focus sits in a region with `useFocusHome`.
 - A focus ring uses React Aria's `data-focus-visible` and the `focus-ring` utility from `src/styles.css`, never `:focus-visible` on a React Aria part ([shadcn-ui/ui#11258](https://github.com/shadcn-ui/ui/issues/11258)).
   A text field rings on any focus (`data-focused`), a click included.
 - A control's label and a standard attribute, e.g. `aria-label` on an icon button, name it.

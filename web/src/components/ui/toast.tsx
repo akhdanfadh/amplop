@@ -4,7 +4,6 @@ import {
   useContext,
   useEffect,
   useId,
-  useLayoutEffect,
   useRef,
   useState,
   type ReactElement,
@@ -30,6 +29,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Tooltip, TooltipTrigger } from "@/components/ui/tooltip";
 import { useTabHidden } from "@/hooks/use-tab-hidden";
 import { cn } from "@/lib/cn";
+import { useFocusHome } from "@/lib/focus-home";
 
 // NOTE: React Aria's toast is still alpha, hence UNSTABLE_; its API may
 // change in any upgrade, so recheck this file and its tests after one.
@@ -303,6 +303,8 @@ export function Toaster(): ReactElement {
       <ToastRegionPrimitive
         ref={region}
         queue={queue}
+        // Beside the page, which stays in use (useFocusHome).
+        data-layer=""
         className="group/toasts pointer-events-none fixed right-0 bottom-[calc(var(--undo-space,0px)+var(--toast-lift,0px))] z-60 flex max-h-[min(var(--toast-room,100dvh),calc(100dvh-var(--undo-space,0px)-var(--toast-lift,0px)))] w-full max-w-104 scroll-p-7 flex-col gap-2 overflow-y-auto overscroll-contain rounded-xl p-4 outline-none data-aside:top-0 data-aside:bottom-auto data-focus-visible:focus-ring-inset data-full:pointer-events-auto"
       >
         {({ toast }) => <Card toast={toast} />}
@@ -448,8 +450,19 @@ function Nothing(): null {
 function Card({ toast }: { toast: QueuedToast<Shown> }): ReactElement {
   const { key, content } = toast;
   const close = useCallback(() => queue.close(key), [key]);
+  const card = useRef<HTMLDivElement>(null);
+  // A step that goes hands focus to what its toast still offers: Details
+  // first, where a second Enter opens no page, else the next step, else Close.
+  useFocusHome(
+    card,
+    () =>
+      card.current?.querySelector<HTMLElement>("[aria-expanded]") ??
+      card.current?.querySelector<HTMLElement>("a, button") ??
+      null,
+  );
   return (
     <ToastPrimitive
+      ref={card}
       toast={toast}
       // Its focus ring sits inside: outside, the next toast is too near.
       // Fades in, so one that arrives is seen (DESIGN.md "Motion"); the
@@ -644,41 +657,16 @@ const lowButtonClass =
   "relative -my-0.5 min-h-7 max-w-full shrink justify-start py-0.5 text-left whitespace-normal before:absolute before:-inset-x-px before:-inset-y-0.75 before:-z-1 data-focus-visible:focus-ring-inset pointer-coarse:my-0 pointer-coarse:min-h-6 pointer-coarse:py-px pointer-coarse:before:-inset-y-2.75";
 
 /**
- * passFocus moves focus from step, which is about to go, to what its toast
- * still offers: Details first, where a second Enter opens no page, else the
- * next step, else Close. With the whole toast gone, React Aria moves it.
- */
-function passFocus(step: HTMLElement): void {
-  const toast = step.closest("[role=alertdialog]");
-  // Once React has taken the step out.
-  queueMicrotask(() => {
-    const next =
-      toast?.querySelector<HTMLElement>("[aria-expanded]") ??
-      toast?.querySelector<HTMLElement>("a, button");
-    next?.focus();
-  });
-}
-
-/**
  * Action is one of a toast's steps, a link where it opens a page, drawn
  * alike.
  */
 function Action({ action }: { action: ToastAction }): ReactElement {
   const closeToast = useContext(CloseContext);
   const close = action.stays ? undefined : closeToast;
-  // The one of the two that is drawn.
-  const drawn = useRef<HTMLAnchorElement & HTMLButtonElement>(null);
-  useLayoutEffect(() => {
-    const step = drawn.current;
-    return () => {
-      if (step && step === document.activeElement) passFocus(step);
-    };
-  }, []);
   const [waits, setWaits] = useState(false);
   const step =
     action.href !== undefined ? (
       <Link
-        ref={drawn}
         href={action.href}
         onPress={close}
         className={cn(
@@ -691,7 +679,6 @@ function Action({ action }: { action: ToastAction }): ReactElement {
       </Link>
     ) : (
       <Button
-        ref={drawn}
         variant="ghost"
         size="sm"
         // Starts where the words above do, also while it waits.

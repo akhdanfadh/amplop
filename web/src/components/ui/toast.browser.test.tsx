@@ -1,10 +1,12 @@
-import { createRef, useEffect, useState, type ReactNode } from "react";
+import { createRef, useEffect, useRef, useState, type ReactElement, type ReactNode } from "react";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { cdp, page, userEvent } from "vite-plus/test/browser/context";
 import { render } from "vitest-browser-react";
 import { CircleAlertIcon } from "lucide-react";
 import { RouterProvider } from "react-aria-components";
 import { clearAccountData } from "@/api/account-data";
+import { useFocusHome } from "@/lib/focus-home";
+import { focusMoves } from "@/test/focus-moves";
 import { testQueryClient } from "@/test/query-client";
 import { doubleTextSize } from "@/test/text-size";
 import { withFinger } from "@/test/touch";
@@ -1790,6 +1792,57 @@ describe("a toast's actions", () => {
       .toHaveFocus();
   });
 
+  it("keeps focus in its toast as it goes, what had focus before still in the page", async () => {
+    // Given
+    await render(<Mailbox />);
+    showNotice(() => <Retried />);
+    const again = page.getByRole("button", { name: "Try again" });
+    await expect.element(again).toBeVisible();
+    page.getByRole("button", { name: "Archive" }).element().focus();
+    again.element().focus();
+
+    // When
+    await userEvent.keyboard("{Enter}");
+
+    // Then
+    await expect.element(again).not.toBeInTheDocument();
+    await expect.element(page.getByRole("button", { name: "Close" })).toHaveFocus();
+  });
+
+  it("never takes focus through the page as it goes, though the page changes with it", async () => {
+    // Given
+    function Left(): ReactElement {
+      const [come, setCome] = useState(false);
+      useEffect(() => {
+        const done = () => setCome(true);
+        answer.addEventListener("come", done);
+        return () => answer.removeEventListener("come", done);
+      }, []);
+      return <>{!come && <p>6 left</p>}</>;
+    }
+    await render(
+      <>
+        <Left />
+        <Mailbox />
+      </>,
+    );
+    showNotice(() => <Retried />);
+    const again = page.getByRole("button", { name: "Try again" });
+    await expect.element(again).toBeVisible();
+    const archive = page.getByRole("button", { name: "Archive" });
+    archive.element().focus();
+    again.element().focus();
+    const moves = focusMoves();
+
+    // When
+    answer.dispatchEvent(new Event("come"));
+
+    // Then
+    await expect.element(page.getByText("6 left")).not.toBeInTheDocument();
+    await expect.element(page.getByRole("button", { name: "Close" })).toHaveFocus();
+    expect(moves).not.toContain(archive.element());
+  });
+
   it("takes no focus as it goes where it had none", async () => {
     // Given
     await render(
@@ -2225,6 +2278,31 @@ function Page({ low }: { low: ReactNode }) {
 }
 
 /**
+ * Mailbox is a long page with the toasts and an empty part. Its section holds
+ * Archive, which goes once pressed, and its heading, the section's focus home,
+ * at the window's lower right corner, where the toasts stand.
+ */
+function Mailbox(): ReactElement {
+  const section = useRef<HTMLElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const [archived, setArchived] = useState(false);
+  useFocusHome(section, () => heading.current);
+  return (
+    <>
+      <p>Nothing here</p>
+      <section ref={section}>
+        {!archived && <Button onPress={() => setArchived(true)}>Archive</Button>}
+        <h1 ref={heading} tabIndex={-1} style={{ position: "fixed", right: 24, bottom: 24 }}>
+          Inbox
+        </h1>
+      </section>
+      <div style={{ height: 3000 }} />
+      <Toaster />
+    </>
+  );
+}
+
+/**
  * settled waits until the browser has told the toasts of a new size.
  */
 async function settled(): Promise<void> {
@@ -2239,6 +2317,62 @@ async function settled(): Promise<void> {
 function atTop(): boolean {
   return middleOf(region().element()) < window.innerHeight / 2;
 }
+
+describe("the last toast", () => {
+  it("leaves focus alone as it closes by itself after the member let go of it", async () => {
+    // Given
+    await render(<Mailbox />);
+    page.getByRole("button", { name: "Archive" }).element().focus();
+    showError("Couldn't archive");
+    const close = page.getByRole("button", { name: "Close" });
+    await expect.element(close).toBeVisible();
+    close.element().focus();
+    await userEvent.click(page.getByText("Nothing here"));
+
+    // When
+    closeToasts();
+
+    // Then
+    await expect.element(close).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it.each<[string, () => Promise<void> | void]>([
+    ["Close", () => userEvent.click(page.getByRole("button", { name: "Close" }))],
+    ["its step", () => userEvent.click(page.getByRole("button", { name: "Undo" }))],
+    [
+      "itself",
+      async () => {
+        await userEvent.click(toastNamed("Archived"));
+        closeToasts();
+      },
+    ],
+  ])(
+    "gives focus back to the page, unmoved, closed by %s after a press on nothing",
+    async (_, close) => {
+      // Given
+      await render(<Mailbox />);
+      showNotice(() => (
+        <ToastBody title="Archived" actions={[{ name: "Undo", onPress: () => undefined }]} />
+      ));
+      await expect.element(toastNamed("Archived")).toBeVisible();
+      const button = page.getByRole("button", { name: "Archive" });
+      button.element().focus();
+      await userEvent.click(page.getByText("Nothing here"));
+      await expect.poll(() => document.activeElement).toBe(document.body);
+      window.scrollTo(0, window.innerHeight * 2);
+      const scrolled = window.scrollY;
+
+      // When
+      await close();
+
+      // Then
+      await expect.element(toastNamed("Archived")).not.toBeInTheDocument();
+      await expect.element(button).toHaveFocus();
+      expect(window.scrollY).toBe(scrolled);
+    },
+  );
+});
 
 // WCAG 2.2, 2.4.11: a control the keyboard reaches is not wholly hidden.
 describe("toasts over what the keyboard reaches", () => {
@@ -2258,6 +2392,25 @@ describe("toasts over what the keyboard reaches", () => {
     await expect.element(reply).toHaveFocus();
     await expect.poll(atTop).toBe(true);
     expect(boxOf(region().element()).bottom).toBeLessThanOrEqual(boxOf(reply.element()).top);
+  });
+
+  it("stand at the window's top once focus goes to a heading they would hide, its button gone", async () => {
+    // Given
+    await render(<Mailbox />);
+    showError("Failure", "Check your connection, then try again.");
+    await expect.element(toastNamed("Failure")).toBeVisible();
+    await userEvent.keyboard("{Tab}");
+    await expect.element(page.getByRole("button", { name: "Archive" })).toHaveFocus();
+    expect(atTop()).toBe(false);
+
+    // When
+    await userEvent.keyboard("{Enter}");
+
+    // Then
+    const heading = page.getByRole("heading", { name: "Inbox" });
+    await expect.element(heading).toHaveFocus();
+    await expect.poll(atTop).toBe(true);
+    expect(boxOf(region().element()).bottom).toBeLessThanOrEqual(boxOf(heading.element()).top);
   });
 
   it("take no more of the window at its top than at its bottom", async () => {

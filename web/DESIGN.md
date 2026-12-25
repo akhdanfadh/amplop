@@ -98,8 +98,15 @@ A date or time a member reads goes through `src/lib/datetime.ts`, or, in mail, `
   Animate colour, background, border, opacity, and transform only (`transition-colors`, never `transition-all`).
   Reduced motion turns movement into fades.
   Nothing loops except a spinner while work is actually running.
-- **Focus:** every control shows a ring, `focus-ring`, or `focus-ring-inset` where that one would be cut or cross a neighbour, both in `src/styles.css`; what only code focuses follows the base rule there.
+- **Focus:** every control shows a ring, `focus-ring`, or `focus-ring-inset` where that one would be cut or cross a neighbour, both in `src/styles.css`; what only code focuses, e.g. a heading, shows the same ring when the keyboard put focus there.
   One exception: the message editor's text fields, which have no box, show only the caret, and the editor card's border turns `input` while focus is inside it; its chips, buttons, and From keep the ring for the keyboard.
+  When the control with focus goes, its region's home takes focus (`useFocusHome`).
+  It scrolls into view only if that control was in sight: focus never moves what a member has scrolled on to read.
+  When a menu or a dialog closes, focus goes back to what opened it, or, if that has gone, to the home around it.
+  When the compose window closes, focus goes back to where the member last was in the page, since the docked window never blocks the page.
+  A control that is only disabled for a moment gets focus back once it is enabled.
+  The page does not scroll as a control gets focus back, so an email read beside the compose window stays where it was.
+  Two exceptions scroll the page to where focus goes back: the Undo bar as it goes (`UndoBar`), and the last toast as it closes, unless the pointer was used last, which is React Aria's doing (`Toaster`).
   Every page focuses its heading when it opens, the first load included, so the keyboard starts in the page, not in the sidebar, whose landmark is named.
   A step that continues what the member is typing focuses its one field instead, its instruction as the field's description: the sign-in code, so a code typed at once lands.
   No skip link: a skip button (a `#` link would change the address) is the next step if testing shows a need.
