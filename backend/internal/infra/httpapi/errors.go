@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
+	"github.com/danielgtaylor/huma/v2/adapters/humagin"
 )
 
 // ProblemResponses returns a Problem Details response for each of an
@@ -130,7 +131,7 @@ func errorDetails(errs []error) []*huma.ErrorDetail {
 // An unauthenticated problem also clears the session cookie, a request
 // that timed out, or one [ServiceBusy] answers, gets its cause logged and
 // Retry-After set, and one whose client left is logged as such, not as an
-// unexpected error.
+// unexpected error. The problem is kept for the request's log line.
 func normalizeError(logger *slog.Logger, api huma.API, ctx huma.Context, value any, timeout time.Duration) any {
 	p, ok := value.(*Problem)
 	if !ok {
@@ -142,6 +143,7 @@ func normalizeError(logger *slog.Logger, api huma.API, ctx huma.Context, value a
 		p = requestProblem(raw.Status)
 		p.mapped, p.raw = false, raw
 	}
+	humagin.Unwrap(ctx).Set(answeredKey{}, p)
 	// A session that ended after withAccess checked it, e.g. from another
 	// browser, is cleared like one it refused. Huma sends the headers after
 	// this hook runs.

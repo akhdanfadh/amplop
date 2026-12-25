@@ -3,6 +3,7 @@ package apitests
 import (
 	"crypto/sha256"
 	"encoding/base64"
+	"fmt"
 	"net/http"
 	"testing"
 	"time"
@@ -29,7 +30,8 @@ const otherClient = "192.0.2.1/32"
 // A new email gets a link whose secret only the email holds; an email with
 // an account, active or deactivated, gets a notice; an email that got its
 // messages' worth gets nothing. All get the same answer, and each request
-// is saved with the client's prefix and its outcome.
+// is saved with the client's prefix and its outcome. One log line says what
+// was sent, or skipped, and names the client of a skipped one only.
 func TestRegistrationRequest(t *testing.T) {
 	t.Parallel()
 
@@ -60,6 +62,7 @@ func TestRegistrationRequest(t *testing.T) {
 		hash := sha256.Sum256(raw)
 		assert.Equal(t, []registrationLink{{hash[:], "visitor@example.org", at, at.Add(24 * time.Hour)}}, registrationLinks(t, deployment))
 		assert.Equal(t, []registrationAttempt{{"visitor@example.org", visitorClient, "link", at}}, registrationAttempts(t, deployment))
+		assertRegistrationEmailLine(t, deployment, `"sent: a link"`)
 		assert.NotContains(t, deployment.Logs(), secret)
 	})
 
@@ -98,6 +101,7 @@ func TestRegistrationRequest(t *testing.T) {
 				"If you didn't ask for this, you can ignore this email. Your account has not changed.\r\n", messageText(t, messages[0]))
 			assert.Empty(t, registrationLinks(t, deployment))
 			assert.Equal(t, []registrationAttempt{{servertest.MemberEmail, visitorClient, "notice", at}}, registrationAttempts(t, deployment))
+			assertRegistrationEmailLine(t, deployment, `"sent: a notice, as the address has an account"`)
 		})
 	}
 
@@ -113,17 +117,17 @@ func TestRegistrationRequest(t *testing.T) {
 		outcome string
 		n       int
 		age     time.Duration
-		sends   bool
+		wait    time.Duration // until the email may get one again; 0 when this one sends
 	}{
-		{"3 links in the hour", "visitor@example.org", otherClient, "link", 3, 59 * time.Minute, false},
-		{"3 notices in the hour", "visitor@example.org", otherClient, "notice", 3, 59 * time.Minute, false},
-		{"5 in the day", "visitor@example.org", otherClient, "link", 5, 23 * time.Hour, false},
-		{"3 an hour ago", "visitor@example.org", otherClient, "link", 3, time.Hour, true},
-		{"4 skipped", "visitor@example.org", otherClient, "skipped", 4, time.Minute, true},
-		{"3 links to another email", "other@example.org", otherClient, "link", 3, time.Minute, true},
-		{"2 in the hour", "visitor@example.org", otherClient, "link", 2, 59 * time.Minute, true},
-		{"4 in the day", "visitor@example.org", otherClient, "link", 4, 23 * time.Hour, true},
-		{"9 from this client", "other@example.org", visitorClient, "skipped", 9, 14 * time.Minute, true},
+		{"3 links in the hour", "visitor@example.org", otherClient, "link", 3, 59 * time.Minute, time.Minute},
+		{"3 notices in the hour", "visitor@example.org", otherClient, "notice", 3, 59 * time.Minute, time.Minute},
+		{"5 in the day", "visitor@example.org", otherClient, "link", 5, 23 * time.Hour, time.Hour},
+		{"3 an hour ago", "visitor@example.org", otherClient, "link", 3, time.Hour, 0},
+		{"4 skipped", "visitor@example.org", otherClient, "skipped", 4, time.Minute, 0},
+		{"3 links to another email", "other@example.org", otherClient, "link", 3, time.Minute, 0},
+		{"2 in the hour", "visitor@example.org", otherClient, "link", 2, 59 * time.Minute, 0},
+		{"4 in the day", "visitor@example.org", otherClient, "link", 4, 23 * time.Hour, 0},
+		{"9 from this client", "other@example.org", visitorClient, "skipped", 9, 14 * time.Minute, 0},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -139,17 +143,28 @@ func TestRegistrationRequest(t *testing.T) {
 			assert.JSONEq(t, requestedBody, string(body))
 			attempts := registrationAttempts(t, deployment)
 			require.Len(t, attempts, c.n+1)
-			if c.sends {
+			if c.wait == 0 {
 				assert.Len(t, mailServer.Messages()[before:], 1)
 				assert.Equal(t, "link", attempts[c.n].Outcome)
 				assert.Len(t, registrationLinks(t, deployment), 1)
+				assertRegistrationEmailLine(t, deployment, `"sent: a link"`)
 				return
 			}
 			assert.Empty(t, mailServer.Messages()[before:])
 			assert.Equal(t, "skipped", attempts[c.n].Outcome)
 			assert.Empty(t, registrationLinks(t, deployment))
+			assertRegistrationEmailLine(t, deployment, fmt.Sprintf(`"skipped: the address is over its limits" wait=%s client=%s`, c.wait, visitorClient))
 		})
 	}
+}
+
+// assertRegistrationEmailLine asserts that deployment's logs hold one line
+// about a registration email, and that it says outcome and nothing more.
+func assertRegistrationEmailLine(t *testing.T, deployment *servertest.Deployment, outcome string) {
+	t.Helper()
+	lines := logLines(deployment.Logs(), `msg="registration email"`)
+	require.Len(t, lines, 1)
+	assert.Contains(t, lines[0], `level=INFO msg="registration email" outcome=`+outcome+" request_id=")
 }
 
 // A request registration cannot answer as asked is refused with its
@@ -260,7 +275,6 @@ func TestRegistrationRequestRefused(t *testing.T) {
 			assert.Equal(t, c.retryAfter, got.header.Get("Retry-After"))
 			assert.Equal(t, attempts, registrationAttempts(t, deployment))
 			assert.Empty(t, mailServer.Messages()[before:])
-			assert.NotContains(t, deployment.Logs(), "visitor@example.org", "the log names no email")
 			if c.warning == "" {
 				assert.NotContains(t, deployment.Logs(), everyoneWarning)
 				return
@@ -303,6 +317,7 @@ func TestRegistrationRequestRefused(t *testing.T) {
 			require.Len(t, attempts, 1)
 			assert.Equal(t, c.outcome, attempts[0].Outcome)
 			assert.Len(t, registrationLinks(t, deployment), c.links)
+			assert.Empty(t, logLines(deployment.Logs(), `msg="registration email"`), "the log says a failed email was sent")
 			warning := sendWarning(t, deployment)
 			assert.Contains(t, warning, `purpose="`+c.purpose+`"`)
 			if c.private {

@@ -49,6 +49,9 @@ var (
 	// ErrNoGmail means the Google account has no Gmail, e.g. a Workspace
 	// account whose administrator turned Gmail off.
 	ErrNoGmail = errors.New("the google account has no gmail")
+	// ErrGrantFailed means Google did not answer, refused, or answered with
+	// something amplop cannot use, for a reason the member cannot fix.
+	ErrGrantFailed = errors.New("google gave no usable grant")
 	// ErrStartThrottled means the member has too many unfinished starts.
 	ErrStartThrottled = errors.New("too many unfinished gmail connections")
 	// ErrSessionEnded means the session that started a connect ended before
@@ -56,14 +59,16 @@ var (
 	ErrSessionEnded = errors.New("the session ended before the connect started")
 )
 
-// Answers from Google the member cannot fix, all shown as a failure.
+// errNoSession means a connect was started without a session.
+var errNoSession = errors.New("no session")
+
+// The answers from Google that end the flow with [ErrGrantFailed].
 var (
-	errNoSession      = errors.New("no session")
-	errAuthorization  = errors.New("google refused the authorization request")
-	errNoCode         = errors.New("callback has no code")
-	errNoGrantToken   = errors.New("google sent no refresh token")
-	errProfileMailbox = errors.New("gmail profile is for another mailbox")
-	errGoogleEmail    = errors.New("google sent an email amplop cannot store")
+	errAuthorization  = fmt.Errorf("%w: it refused the authorization request", ErrGrantFailed)
+	errNoCode         = fmt.Errorf("%w: the callback has no code", ErrGrantFailed)
+	errNoGrantToken   = fmt.Errorf("%w: it sent no refresh token", ErrGrantFailed)
+	errProfileMailbox = fmt.Errorf("%w: the gmail profile is for another mailbox", ErrGrantFailed)
+	errGoogleEmail    = fmt.Errorf("%w: it sent an email amplop cannot store", ErrGrantFailed)
 )
 
 // Grant is what Google returns for an authorization code, as the connector
@@ -171,9 +176,10 @@ func (s *Service) Start(ctx context.Context, userID memberid.ID, sessionID uuid.
 // It returns [provider.ErrNotConfigured] without credentials, before it
 // takes the state, [ErrStateInvalid], [ErrCancelled], [ErrGmailNotGranted],
 // [ErrEmailNotVerified], [ErrNoGmail], [ErrAlreadyConnected],
-// [ErrDifferentAccount], or [ErrNotFound] when the reconnected account went
-// in the moment before the save; any other error is a failure the member
-// cannot fix.
+// [ErrDifferentAccount], [ErrNotFound] when the reconnected account went
+// in the moment before the save, or an error wrapping [ErrGrantFailed]; any
+// other error is ctx's own end, or a failure on amplop's side, e.g.
+// storage's.
 //
 // DESIGN: a grant that is not saved is left alone at Google, not revoked.
 // Revoking any token ends the Google account's whole grant to amplop's
@@ -215,7 +221,7 @@ func (s *Service) Finish(ctx context.Context, userID memberid.ID, sessionID uuid
 	// from someone else's browser is useless here.
 	grant, err := connector.Exchange(ctx, callback.Code, state.CodeVerifier)
 	if err != nil {
-		return Account{}, fmt.Errorf("exchange code: %w", err)
+		return Account{}, grantFailure(ctx, "exchange code", err)
 	}
 
 	// 5. Refuse a grant amplop cannot use before spending a Gmail call on it.
@@ -236,6 +242,17 @@ func (s *Service) Finish(ctx context.Context, userID memberid.ID, sessionID uuid
 		return Account{}, errGoogleEmail
 	}
 	return account, err
+}
+
+// grantFailure returns err, which call, e.g. "exchange code", met at Google,
+// as one that wraps [ErrGrantFailed], unless err is the end of ctx, the
+// request's, of which Google is no cause. A call's own timeout, while the
+// request still has time, is Google's.
+func grantFailure(ctx context.Context, call string, err error) error {
+	if ended := ctx.Err(); ended != nil && errors.Is(err, ended) {
+		return fmt.Errorf("%s: %w", call, err)
+	}
+	return fmt.Errorf("%w: %s: %w", ErrGrantFailed, call, err)
 }
 
 // validateGrant returns nil when grant is one amplop can use, and the reason
@@ -275,7 +292,7 @@ func validateMailbox(ctx context.Context, connector Connector, grant Grant) erro
 		return ErrNoGmail
 	}
 	if err != nil {
-		return fmt.Errorf("read gmail profile: %w", err)
+		return grantFailure(ctx, "read gmail profile", err)
 	}
 	return validateProfile(grant.Identity, profile)
 }

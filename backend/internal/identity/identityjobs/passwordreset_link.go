@@ -3,6 +3,7 @@ package identityjobs
 import (
 	"context"
 	"log/slog"
+	"time"
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
 	"github.com/jackc/pgx/v5"
@@ -41,17 +42,23 @@ func registerPasswordResetLink(w *dbosutil.Worker, service *passwordreset.Servic
 // runPasswordResetLink sends the link input's request asked for, if its
 // account may reset, retrying as retries says, and logs to logger, by attempt
 // and user ID and adding no address itself, each failed try that another
-// follows and the outcome. It returns the outcome, or the last try's error
-// once the tries are used up.
+// follows and the outcome, with the wait of an account over its limits. It
+// returns the outcome, or the last try's error once the tries are used up.
 func runPasswordResetLink(ctx dbos.Context, service *passwordreset.Service, input PasswordResetLinkInput, retries dbosutil.Retries, logger *slog.Logger) (passwordreset.Outcome, error) {
 	logger = logger.With("attempt_id", input.AttemptID, "user_id", input.UserID)
 	// One step makes every try, and DBOS retries nothing:
 	// [passwordreset.Service.LinkTry] keeps the link from one try to the
 	// next. The step is not repeat-safe across a worker stop: the next worker
 	// saves and mails a new link; a second working link costs less than none.
+	//
+	// The step's saved result is the outcome alone, as runs an older build
+	// left hold it, so a run that resumes after its step logs no wait.
+	var wait time.Duration
 	outcome, err := dbos.RunAsStep(ctx, func(stepCtx context.Context) (passwordreset.Outcome, error) {
 		try := service.LinkTry(input.AttemptID, memberid.From(input.UserID))
-		return dbosutil.Retry(stepCtx, retries, logger, "password reset link not sent; trying again later", try)
+		result, err := dbosutil.Retry(stepCtx, retries, logger, "password reset link not sent; trying again later", try)
+		wait = result.Wait
+		return result.Outcome, err
 	}, dbos.WithStepName(sendResetLinkStep))
 	if ctx.Err() != nil {
 		// The worker is stopping; the next one resumes at this step.
@@ -65,7 +72,11 @@ func runPasswordResetLink(ctx dbos.Context, service *passwordreset.Service, inpu
 	if outcome.Failed() {
 		level = slog.LevelWarn
 	}
-	logger.Log(ctx, level, "password reset link", "outcome", outcome)
+	attrs := []slog.Attr{slog.Any("outcome", outcome)}
+	if wait > 0 {
+		attrs = append(attrs, slog.Duration("wait", wait))
+	}
+	logger.LogAttrs(ctx, level, "password reset link", attrs...)
 	return outcome, nil
 }
 

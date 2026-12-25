@@ -79,7 +79,7 @@ func listen(ctx context.Context, listener net.Listener, handler http.Handler, lo
 
 	// 1. Serve until ctx is cancelled or serving fails.
 	serveErr := make(chan error, 1)
-	go func() { serveErr <- server.Serve(listener) }()
+	go func() { serveErr <- server.Serve(namelessListener{listener}) }()
 	logger.InfoContext(ctx, "starting HTTP server", "addr", listener.Addr().String())
 
 	select {

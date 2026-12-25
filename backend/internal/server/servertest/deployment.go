@@ -8,6 +8,7 @@ import (
 	"maps"
 	"net/http"
 	"net/url"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -128,8 +129,8 @@ type Deployment struct {
 // if options ask for it. It runs no copy of the server. It fails the test if
 // any of these cannot be set up. When the test ends, after every copy has
 // stopped, it fails the test for each job run that ended in error and
-// that no [Deployment.WaitForJobs] reported, and deletes the search
-// indexes under the prefix.
+// that no [Deployment.WaitForJobs] reported, and for each log line that
+// holds an email address, and deletes the search indexes under the prefix.
 func NewDeployment(t testing.TB, options Options) *Deployment {
 	t.Helper()
 
@@ -173,6 +174,10 @@ func NewDeployment(t testing.TB, options Options) *Deployment {
 	// 3. Report the job runs that failed, once every copy, which a later
 	// cleanup stops, has stopped.
 	t.Cleanup(d.closeJobs)
+	// 4. Report each line that holds an email address, at the same time.
+	t.Cleanup(func() {
+		assert.Empty(t, linesWithAddress(d.Logs()), "the log holds an \"@\", which may be an email address; backend/README.md, \"Logs and request IDs\", says what a line may hold")
+	})
 	d.Client = NewClient(t)
 	return d
 }
@@ -181,6 +186,28 @@ func NewDeployment(t testing.TB, options Options) *Deployment {
 // amplop's text format, one line per record.
 func (d *Deployment) Logs() string {
 	return d.logs.String()
+}
+
+// linesWithAddress returns each line of logs that holds an email address,
+// as it is or encoded for a URL. It passes the two other texts that hold
+// an "@": the mail server's user name, which an administrator saved, on the
+// line of a failed send, and the database's URL, which DBOS logs without its
+// password, in a field of its own or inside an error.
+func linesWithAddress(logs string) []string {
+	var found []string
+	for line := range strings.Lines(logs) {
+		failedSend := strings.Contains(line, ` msg="system email send failed" `)
+		for word := range strings.FieldsSeq(line) {
+			if failedSend && strings.HasPrefix(word, "username=") || strings.Contains(word, "postgres://") {
+				continue
+			}
+			if strings.Contains(word, "@") || strings.Contains(word, "%40") {
+				found = append(found, line)
+				break
+			}
+		}
+	}
+	return found
 }
 
 // newIndexPrefix makes a search index prefix no other test uses, in the

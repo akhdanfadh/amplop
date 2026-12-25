@@ -703,6 +703,9 @@ func TestSearchRunning(t *testing.T) {
 		problem, _ := problemOf(t, third.body)
 		assert.Equal(t, "/api/v0/problems/searches-running", problem)
 		assert.Equal(t, "1", third.header.Get("Retry-After"))
+		// The web sends such a search again by itself, so the line is no
+		// warning.
+		assert.Regexp(t, `level=INFO msg=request method=GET path=`+searchPath+` status=429 .* problem=searches-running `, api.Logs())
 		require.NoError(t, again.err)
 		assert.Equal(t, http.StatusOK, again.status, string(again.body))
 	})

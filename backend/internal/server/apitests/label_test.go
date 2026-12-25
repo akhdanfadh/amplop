@@ -240,6 +240,7 @@ func TestLabels(t *testing.T) {
 			problem, _ := problemOf(t, raw)
 			assert.Equal(t, "/api/v0/problems/account-needs-reconnect", problem)
 			assert.Greater(t, deployment.Gmail.Requests(http.MethodGet, labelsPath), asked, "Gmail refused the token")
+			assert.NotContains(t, api.Logs(), "label change not saved after failing", "only the member can act")
 		})
 
 		// An account known to need reconnecting is refused without asking
@@ -461,6 +462,7 @@ func TestLabels(t *testing.T) {
 		require.Equal(t, http.StatusUnprocessableEntity, taken.status, string(taken.body))
 		_, location := problemOf(t, taken.body)
 		assert.Equal(t, "body.name", location)
+		assert.Contains(t, api.Logs(), `level=WARN msg="label change not saved after failing"`)
 	})
 
 	// A delete that stopped part way leaves what Gmail kept, and asking
@@ -524,5 +526,36 @@ func TestLabels(t *testing.T) {
 		problem, _ := problemOf(t, got.body)
 		assert.Equal(t, "/api/v0/problems/account-needs-reconnect", problem)
 		assert.Equal(t, "needs-reconnect", listAccounts(t, api, member)[0].Status)
+	})
+
+	// A change Gmail refused, of an account disconnected meanwhile, leaves no
+	// labels to save, which is nothing to warn of.
+	t.Run("disconnected after the change failed", func(t *testing.T) {
+		// Given a label of an account of the administrator's own that Gmail
+		// refused to make, the list after it held.
+		admin := deployment.Admin(t)
+		require.Equal(t, "connected", connectAs(t, deployment, api, admin, connect, "blair@example.com"))
+		deployment.WaitForJobs(t)
+		account := listAccounts(t, api, admin)[0].ID
+		before := deployment.Gmail.Hold(t, http.MethodGet, labelsPath)
+		change := deployment.Gmail.Hold(t, http.MethodPost, labelsPath)
+		after := deployment.Gmail.Hold(t, http.MethodGet, labelsPath)
+		logged := len(api.Logs())
+		request := jsonRequest(t, http.MethodPost, api.URL.JoinPath(labelsAPIPath).String(),
+			`{"accountId":`+strconv.FormatInt(account, 10)+`,"name":"Refused","parent":null}`)
+		answered := sendAway(admin, servertest.ExpectStatus(request, http.StatusInternalServerError))
+		before.Release(t)
+		change.Answer(t, http.StatusBadRequest)
+		after.Accepted(t)
+
+		// When the account is disconnected before the list comes.
+		disconnect(t, api, admin, account)
+		after.Release(t)
+		got := <-answered
+
+		// Then the refusal is answered, and no line warns of the labels.
+		require.NoError(t, got.err)
+		assert.Equal(t, http.StatusInternalServerError, got.status, string(got.body))
+		assert.NotContains(t, api.Logs()[logged:], "label change not saved after failing")
 	})
 }

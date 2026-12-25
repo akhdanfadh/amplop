@@ -27,6 +27,13 @@ const (
 	NoticeRefused                     = NoticeOutcome(systememail.OutcomeRecipientRefused)
 )
 
+// Failed reports whether o means a notice could not reach someone who should
+// have had it, e.g. because system email is not configured, as opposed to
+// sending it, or having no one who may get it.
+func (o NoticeOutcome) Failed() bool {
+	return o != NoticeSent && o != NoticeNoRecipient
+}
+
 // noticeRequiresTested is the settings check a notice asks for: untested
 // settings have not shown they work, and a failing send would only be
 // retried until it gives up.

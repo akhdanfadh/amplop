@@ -6,9 +6,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"net"
 	"net/http"
-	"net/url"
 	"slices"
 
 	"golang.org/x/oauth2"
@@ -126,15 +124,9 @@ var errGmailAnswer = errors.New("gmail api: unreadable answer")
 // answer, for the same reason as [redactToken]: an error answer as only its
 // HTTP status and reason codes ([refusalText]), a 401 wrapping
 // [provider.ErrAccessTokenRefused], and an answer that could not be decoded
-// as [errGmailAnswer], since a decoding error can quote it. A transport
-// error keeps its operation and amplop's own request URL, and its cause
-// only when that cannot hold the answer: the context ending, a timeout, or
-// a network failure. The context's own error, which callers compare, is
-// returned as it is, and so is [retry]'s [provider.ErrBusy], already
-// redacted.
-//
-// NOTE: net/http also reports an answer it cannot parse, e.g. a malformed
-// Content-Length or Location, as a [*url.Error] whose cause quotes it.
+// as [errGmailAnswer], since a decoding error can quote it. Any other error
+// is as [redactTransport] leaves it. [retry]'s [provider.ErrBusy], already
+// redacted, is returned as it is.
 func redactGmail(err error) error {
 	if err == nil || errors.Is(err, provider.ErrBusy) {
 		return err
@@ -147,12 +139,9 @@ func redactGmail(err error) error {
 		}
 		return errors.New(refusalText(refused))
 	}
-	if failed, ok := errors.AsType[*url.Error](err); ok {
-		return &url.Error{Op: failed.Op, URL: failed.URL, Err: transportCause(failed.Err)}
-	}
 	// NOTE: when the context has ended, Google's client returns the
 	// context's error in place of the transport's (gensupport's send).
-	return transportCause(err)
+	return redactTransport(err, errGmailAnswer)
 }
 
 // refusalText returns what a log may hold of refused, an error answer from
@@ -164,26 +153,6 @@ func refusalText(refused *googleapi.Error) string {
 		text += " " + item.Reason
 	}
 	return text
-}
-
-// transportCause returns cause, a transport failure or the context's
-// error, when it cannot hold Gmail's answer, [errResponseTooLarge] for an
-// answer past the cap, and [errGmailAnswer] otherwise.
-func transportCause(cause error) error {
-	if errors.Is(cause, context.Canceled) || errors.Is(cause, context.DeadlineExceeded) {
-		return cause
-	}
-	// amplop's own cap, which quotes nothing; a caller compares it.
-	if errors.Is(cause, errResponseTooLarge) {
-		return errResponseTooLarge
-	}
-	if _, ok := errors.AsType[*net.OpError](cause); ok {
-		return cause
-	}
-	if timeout, ok := errors.AsType[net.Error](cause); ok && timeout.Timeout() {
-		return cause
-	}
-	return errGmailAnswer
 }
 
 // maxResponseBytes bounds one Gmail answer but a message's content, amplop's

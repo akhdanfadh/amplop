@@ -374,12 +374,13 @@ not resumed: during an outage a run stays unfinished.
 `check sent` as `CheckRetries` says; `mailjobs.DefaultWaits` holds these
 and the two delays above, each with its reason. The run logs `outgoing
 message` with the `message_id` and the status it ended with, a warning
-unless `sent`; `outgoing message step failed`, a warning with an error
-that holds only Gmail's status and reason code; and `outgoing message
-give up failed`, a warning, for each `give up` round that failed. The
-worker registers the workflow, and listens to `amplop.google-send`, only
-when the Google settings are set, as for account removal: without them a
-waiting message stays queued for a worker that has them.
+unless `sent`, or empty for a message that went with its account;
+`outgoing message step failed`, a warning with an error that holds only
+Gmail's status and reason code; and `outgoing message give up failed`, a
+warning, for each `give up` round that failed. The worker registers the
+workflow, and listens to `amplop.google-send`, only when the Google
+settings are set, as for account removal: without them a waiting message
+stays queued for a worker that has them.
 
 ### Synchronization
 
@@ -874,9 +875,9 @@ forcibly stop handlers or undo completed writes. Returning the context's
 deadline error from a handler, wrapped or not, after the deadline produces a
 503 `service-busy` with `Retry-After`, the deadline in whole seconds, and logs
 the cause as a warning, "request timed out". The request's own log line is a
-warning too, as for every 503; other 5xx lines are errors. A deadline error
-from inside a call while the request still has time stays an unexpected 500. A
-handler that knows such an error as amplop's own time running out, e.g. mail's
+warning too, as for every 5xx but a 500. A deadline error from inside a call
+while the request still has time stays an unexpected 500. A handler that knows
+such an error as amplop's own time running out, e.g. mail's
 `provider.ErrOwnStepOutOfTime`, answers the same 503 with
 `httpapi.ServiceBusy`, logged the same way. A write may have committed before
 the deadline, so the 503 does not say it was not. A client that leaves cancels
@@ -1212,12 +1213,13 @@ with `-a`. The first build needs network access for the npm registry.
 
 `AMPLOP_TRUSTED_PROXIES` controls which peers may supply a forwarded client
 address for sign-in and setup throttling, for the request limit on public
-writes, and for the address saved with each new session. Empty ignores
-forwarded addresses and uses the connection's address; behind a proxy, every
-session then shows the proxy's address, and all clients share one request
-limit, so one busy client can block everyone's sign-in. Trust
-only the proxy's address ranges; trusting all addresses lets a caller forge
-their throttling address and the sign-in address shown in the session list.
+writes, for the address saved with each new session, and for the client a
+[log line](#logs-and-request-ids) names. Empty ignores forwarded addresses and
+uses the connection's address; behind a proxy, every session then shows the
+proxy's address, and all clients share one request limit, so one busy client
+can block everyone's sign-in. Trust only the proxy's address ranges; trusting
+all addresses lets a caller forge their throttling address and the sign-in
+address shown in the session list.
 A proxy that connects to Go from a link-local IPv6 address (`fe80::...`)
 cannot be trusted: such an address is unique only on its own link. A proxy
 given a name such as `server.local` can connect that way. Let the two
@@ -1356,6 +1358,8 @@ everywhere, 404 `connected-account-not-found`, like a missing one.
    access check and checks the session itself, so every outcome, a
    missing session included, is a 303 to the web app's
    `/connected-accounts?outcome=<outcome>`, never a Problem Details body.
+   Only a client that left gets none, when its leaving or a failure of
+   amplop's own ended the flow: its request ends as 499 or 500.
    The session cookie arrives because it is `SameSite=Lax` and Google's
    redirect is a top-level GET, which `withCrossOrigin` lets through.
    Without a Google client, e.g. one removed while a member was at
@@ -1375,11 +1379,12 @@ reconnect included), `cancelled`, `gmail-not-granted`,
 service not enabled", e.g. for a Workspace account without Gmail),
 `already-connected`, `different-account` (a reconnect to another Google
 account), `expired` (a state unknown, used, expired, or from another
-session), and `failed`. A `failed` outcome logs `gmail connect failed`
-with an error holding no code, token, or query string; the request log
-records only the path. The callback operation's tag, `Redirects`, keeps
-it out of the web app's generated client: a call from the page would use
-up a state.
+session), and `failed`. A `failed` outcome logs `gmail connect failed`,
+but for a missing Google client, at the level the same failure has
+elsewhere, with an error holding no code, token, or query string; the
+request log records only the path. The callback operation's tag,
+`Redirects`, keeps it out of the web app's generated client: a call from
+the page would use up a state.
 
 ### Disconnecting
 
@@ -1524,10 +1529,54 @@ The Google client's own logging is off, since at
 ## Logs and request IDs
 
 `amplop start` writes text logs to stderr, one line per request with its method,
-path, status, and duration. Server errors (5xx) log at `ERROR` level,
-except a 503, which is temporary and logs at `WARN`. A handler panic
-returns a 500 Problem Details response and logs `msg=panic` with its stack
-trace; the panic value never reaches the client.
+path, status, and duration, but none for a message part's download cut
+off midway. A request answered with a problem adds the problem's name, and
+the member's ID when the operation needs a session and one was found. One a
+limit refused (429) also says how long to wait and which client it was. A
+500, which amplop has no answer of its own for, logs at `ERROR`; any other
+5xx logs at `WARN`, as a 429 does unless its problem is marked with
+`httpapi.Routine`. A handler panic returns a 500 Problem Details response and
+logs `msg=panic` with its stack trace; the panic value never reaches the
+client.
+
+A line's level says how soon someone who runs amplop should look at it:
+
+- `INFO`: it went as meant, or what stopped it is a member's, a visitor's,
+  or a client's matter, e.g. any 4xx but a limit's, an email skipped since
+  its account is gone or over its limits, an account its member must
+  reconnect, or a limit clients meet in ordinary use.
+- `WARN`: something failed and amplop has an answer for it: it tries again,
+  leaves a part out, or answers with a 502 or a 503. Or a limit refused
+  something, or the setup needs a look. E.g. a mail server that does not
+  answer, unread counts left out of an answer, any other limit's refusal,
+  or a setup token left in the configuration. A background job that
+  failed, or that could not send its email, is a warning whatever its
+  cause.
+- `ERROR`: something failed and amplop has no answer for it, e.g. a 500, a
+  panic, search settings Meilisearch refuses, or a start or a command that
+  failed.
+
+The workflow library chooses the levels of its own lines: at `ERROR` it
+also logs `context canceled` when a copy stops, which needs no action,
+and a step it will try again. net/http's own lines are all at `ERROR`.
+
+A line names things by what amplop gave them: a member by ID, and their
+things by theirs, e.g. a connected account or a message; an operation by
+its method and path; a problem or an outcome by its name. A client is
+named, by the address or prefix the limits count, only where a limit
+refused or skipped something. No line holds what a member or a visitor
+typed, e.g. an email address or a search, nor what a message holds, e.g.
+its subject or its sender, nor a secret. So the request line leaves out
+the query string, and no operation of amplop's takes any of these in its
+path; a path, or a value in one, that amplop does not know is logged as
+sent. The exception is a setting, which a line may hold without its
+secret, e.g. the mail server's user name, often an email address, when a
+send fails, or the database's address at each start. An error is logged
+as it is, so code that hands such text to a library or another server
+keeps it out of the error: of a provider's answer only the status and
+reason codes stay, and of a mail server's reply only its start, without
+the credentials and the recipient's address, and nothing when the message
+carries a secret; of a client's broken connection only the cause stays.
 
 Each response has an `X-Request-ID` header, and that request's log lines
 carry the same value as `request_id`, including warnings services log while

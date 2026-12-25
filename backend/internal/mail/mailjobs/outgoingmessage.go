@@ -135,11 +135,14 @@ func giveUp(ctx dbos.Context, messages *outgoingmessage.Service, id uuid.UUID, c
 	}
 }
 
-// logOutcome logs status, the one message id ended with, to logger, as a
-// warning unless it was sent, and returns it.
+// logOutcome logs status, the one message id ended with, to logger, and
+// returns it: at info for a message that was sent, or that went meanwhile and
+// has no status, and otherwise as a warning, also when it failed for a reason
+// only the member can act on, e.g. an account to reconnect (#175 tracks
+// logging the reason, at a level of its own).
 func logOutcome(ctx context.Context, logger *slog.Logger, id uuid.UUID, status outgoingmessage.Status) outgoingmessage.Status {
 	level := slog.LevelInfo
-	if status != outgoingmessage.StatusSent {
+	if status != outgoingmessage.StatusSent && status != "" {
 		level = slog.LevelWarn
 	}
 	logger.Log(ctx, level, "outgoing message", "message_id", id, "status", status)

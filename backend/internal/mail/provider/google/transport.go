@@ -1,12 +1,15 @@
 package google
 
 import (
+	"bytes"
 	"context"
+	"crypto/tls"
 	"errors"
 	"io"
 	"net"
 	"net/http"
 	"net/netip"
+	"net/url"
 	"syscall"
 	"time"
 )
@@ -92,6 +95,79 @@ func (b *releasingBody) Close() error {
 	err := b.ReadCloser.Close()
 	b.release()
 	return err
+}
+
+// maxTokenAnswer bounds one answer of the token endpoint, as x/oauth2 does
+// when it reads one.
+const maxTokenAnswer = 1 << 20
+
+// wholeTransport sends requests over base and returns each answer with its
+// body read whole, at most [maxTokenAnswer] bytes of it, so that a failure in
+// the middle of an answer is the transport's error, with its cause.
+//
+// NOTE: x/oauth2 keeps only the text of an error it meets while it reads a
+// body, so its caller can neither compare the cause nor tell it from an
+// error that quotes the answer.
+type wholeTransport struct {
+	base http.RoundTripper
+}
+
+// RoundTrip sends req over the base transport and returns its answer, or the
+// error that sending it or reading the answer met.
+func (t wholeTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	res, err := t.base.RoundTrip(req)
+	if err != nil {
+		return nil, err
+	}
+	defer res.Body.Close() //nolint:errcheck // Only read from: a failed close loses nothing.
+	body, err := io.ReadAll(io.LimitReader(res.Body, maxTokenAnswer))
+	if err != nil {
+		return nil, err
+	}
+	res.Body = io.NopCloser(bytes.NewReader(body))
+	return res, nil
+}
+
+// redactTransport returns err, a failed call to Google, without the text of
+// Google's answer. A transport error keeps its operation and amplop's own
+// request URL, and its cause as [transportCause] leaves it, with unusable
+// for one that may quote the answer; any other error is such a cause itself.
+//
+// NOTE: net/http also reports an answer it cannot parse, e.g. a malformed
+// Content-Length or Location, as a [*url.Error] whose cause quotes it.
+func redactTransport(err, unusable error) error {
+	if failed, ok := errors.AsType[*url.Error](err); ok {
+		return &url.Error{Op: failed.Op, URL: failed.URL, Err: transportCause(failed.Err, unusable)}
+	}
+	return transportCause(err, unusable)
+}
+
+// transportCause returns cause, a transport failure or the context's
+// error, when it cannot hold Google's answer: the context's end, which
+// callers compare, a timeout, a network failure, a connection closed too
+// early, or a certificate this machine does not trust. It returns
+// [errResponseTooLarge] for an answer past the cap, and unusable otherwise.
+func transportCause(cause, unusable error) error {
+	if errors.Is(cause, context.Canceled) || errors.Is(cause, context.DeadlineExceeded) {
+		return cause
+	}
+	// amplop's own cap, which quotes nothing; a caller compares it.
+	if errors.Is(cause, errResponseTooLarge) {
+		return errResponseTooLarge
+	}
+	if errors.Is(cause, io.EOF) || errors.Is(cause, io.ErrUnexpectedEOF) {
+		return cause
+	}
+	if _, ok := errors.AsType[*net.OpError](cause); ok {
+		return cause
+	}
+	if _, ok := errors.AsType[*tls.CertificateVerificationError](cause); ok {
+		return cause
+	}
+	if timeout, ok := errors.AsType[net.Error](cause); ok && timeout.Timeout() {
+		return cause
+	}
+	return unusable
 }
 
 // dialLoopback returns an error unless address, the resolved IP and port

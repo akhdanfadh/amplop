@@ -85,6 +85,8 @@ func (v *Verifier) Reserve(ctx context.Context, userID memberid.ID, verify func(
 		return nil
 	})
 	if errors.Is(err, ErrThrottled) {
+		// Sign-in is public, so its request's line names no member: this one
+		// does.
 		v.logger.WarnContext(ctx, "TOTP code attempts throttled", "user_id", userID)
 	}
 	if err != nil {
@@ -231,7 +233,7 @@ func (v *Verifier) release(ctx context.Context, id int64) {
 	ctx, cancel := releaseContext(ctx)
 	defer cancel()
 	if err := v.storage.DeleteTOTPAttempt(ctx, id); err != nil {
-		v.logger.WarnContext(ctx, "TOTP attempt not released", "attempt_id", id, "error", err)
+		v.logger.WarnContext(ctx, "TOTP attempt not released", "attempt_id", id, "err", err)
 	}
 }
 

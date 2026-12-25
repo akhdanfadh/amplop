@@ -2,6 +2,7 @@ package connectedaccount
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 	"uuid"
@@ -33,6 +34,55 @@ func TestValidateGrant(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			assert.Equal(t, tc.want, validateGrant(tc.grant(usable)))
+		})
+	}
+}
+
+// What Google sent and amplop cannot use is a failure of Google's, which the
+// log warns of.
+func TestGrantFailed(t *testing.T) {
+	// Given
+	for name, err := range map[string]error{
+		"no code":          errNoCode,
+		"no refresh token": errNoGrantToken,
+		"another mailbox":  errProfileMailbox,
+		"unusable email":   errGoogleEmail,
+	} {
+		t.Run(name, func(t *testing.T) {
+			// When
+			google := errors.Is(err, ErrGrantFailed)
+
+			// Then
+			assert.True(t, google)
+		})
+	}
+}
+
+// A call to Google that failed is Google's failure, a timeout of the call
+// alone included, but not one that ended with the request. The server's test
+// of the connect flow holds the case of a client that left.
+func TestGrantFailure(t *testing.T) {
+	// Given
+	late, cancel := context.WithDeadline(t.Context(), time.Unix(0, 0))
+	defer cancel()
+	left, leave := context.WithCancel(t.Context())
+	leave()
+	for name, c := range map[string]struct {
+		ctx    context.Context
+		err    error
+		google bool
+	}{
+		"the call out of time":     {t.Context(), context.DeadlineExceeded, true},
+		"the request out of time":  {late, context.DeadlineExceeded, false},
+		"refused, the client left": {left, errors.New("invalid_client"), true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// When
+			err := grantFailure(c.ctx, "exchange code", c.err)
+
+			// Then
+			assert.Equal(t, c.google, errors.Is(err, ErrGrantFailed))
+			assert.ErrorIs(t, err, c.err)
 		})
 	}
 }

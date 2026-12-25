@@ -10,7 +10,9 @@ type Outcome string
 // good.
 const (
 	OutcomeSent                     = Outcome(systememail.OutcomeSent)
-	OutcomeNotEligible      Outcome = "skipped: no account, or one that may not reset or is over its limits"
+	OutcomeNoAccount        Outcome = "skipped: no account has the email"
+	OutcomeUnverified       Outcome = "skipped: the account's email is not verified"
+	OutcomeOverLimits       Outcome = "skipped: the account is over its limits"
 	OutcomeLinkInvalid      Outcome = "skipped: the link stopped working before the next try"
 	OutcomeNoRecipient      Outcome = "skipped: the user is gone or deactivated"
 	OutcomeNotConfigured            = Outcome(systememail.OutcomeNotConfigured)
@@ -22,7 +24,11 @@ const (
 
 // Failed reports whether o means the job could not send what it should
 // have, e.g. because system email is not configured, as opposed to sending
-// it, having no one to send to, or holding a link that no longer works.
+// it, having no one who may get it, or holding a link that no longer works.
 func (o Outcome) Failed() bool {
-	return o != OutcomeSent && o != OutcomeNotEligible && o != OutcomeLinkInvalid && o != OutcomeNoRecipient
+	switch o {
+	case OutcomeSent, OutcomeNoAccount, OutcomeNoRecipient, OutcomeUnverified, OutcomeOverLimits, OutcomeLinkInvalid:
+		return false
+	}
+	return true
 }

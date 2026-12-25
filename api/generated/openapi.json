@@ -3823,7 +3823,7 @@
     },
     "/connected-accounts/google/callback": {
       "get": {
-        "description": "Google sends the browser here after its consent page; clients never call it. It saves the connected account and redirects to the web app's /connected-accounts page, whose outcome parameter is a ConnectOutcome. Every outcome of the connection redirects there, whether the member agreed or cancelled, the state was used or unknown, or the session is missing or ended; a request that is not a page load, or a failure on amplop's side, gets a problem instead. The state works once.",
+        "description": "Google sends the browser here after its consent page; clients never call it. It saves the connected account and redirects to the web app's /connected-accounts page, whose outcome parameter is a ConnectOutcome. Every outcome of the connection redirects there, whether the member agreed or cancelled, the state was used or unknown, the session is missing or ended, or amplop failed; a request that is not a page load gets a problem instead. The state works once.",
         "operationId": "finishGoogleConnect",
         "parameters": [
           {

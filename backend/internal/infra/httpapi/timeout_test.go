@@ -111,8 +111,8 @@ func logLines(t *testing.T, out *bytes.Buffer) []map[string]any {
 
 // A request still waiting when its time runs out answers 503 with a
 // Retry-After of its time in whole seconds, rounded up, and logs a warning,
-// not an unexpected error. The request's own log line stays at error level,
-// like any 5xx, so a database that hangs still shows there.
+// not an unexpected error. The request's own log line is a warning too, as
+// for every 5xx but a 500.
 func TestTimeoutServiceBusy(t *testing.T) {
 	// Over a second, so the header shows the time, not the 1-second minimum.
 	a, out := timeoutAPI(t, 1100*time.Millisecond, func(ctx context.Context) error {

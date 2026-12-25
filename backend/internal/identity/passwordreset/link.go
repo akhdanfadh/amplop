@@ -32,9 +32,18 @@ type LinkState struct {
 	LinksSent []time.Time // when links were saved for the account, within the longest window
 }
 
-// errNotEligible means the account may not get a link now: its email is
-// unverified, or it is over its limits.
-var errNotEligible = errors.New("account may not get a password reset link")
+// The reasons an account gets no link now. errOverLimits comes wrapped in an
+// [*attemptlimit.Error] that says how long to wait.
+var (
+	errUnverified = errors.New("the account's email is not verified")
+	errOverLimits = errors.New("the account is over its password reset link limits")
+)
+
+// LinkResult is how a try of the reset link job ended without an error.
+type LinkResult struct {
+	Outcome Outcome
+	Wait    time.Duration // for [OutcomeOverLimits], until the account may get a link again
+}
 
 // savedLink is a reset link that is saved and whose send no mail server has
 // confirmed.
@@ -48,43 +57,54 @@ type savedLink struct {
 // try, for the request with attemptID and the account with userID, 0 for
 // none. The function saves a link, unless an earlier call of it did, and
 // counts it toward the account's limits, when the account exists, is
-// active, has a verified email, and is under its limits, and returns
-// [OutcomeNotEligible] otherwise. It then mails the link; a later call mails
-// the same link and counts nothing more, or returns [OutcomeLinkInvalid] once
-// the link no longer works. It returns an error only for a failure worth
-// retrying. Call LinkTry once per run of the step; the function is called
-// once per try, never by two callers at once.
+// active, has a verified email, and is under its limits, and otherwise
+// returns the outcome that names which of these failed, e.g.
+// [OutcomeOverLimits]. It then mails the link; a later call mails the same
+// link and counts nothing more, or returns [OutcomeLinkInvalid] once the link
+// no longer works. It returns an error only for a failure worth retrying.
+// Call LinkTry once per run of the step; the function is called once per try,
+// never by two callers at once.
 //
 // DESIGN: the saved link lives in the returned function, not in the job's
 // saved state: a job framework records a step's result, so the secret may
 // not be one.
-func (s *Service) LinkTry(attemptID int64, userID memberid.ID) func(context.Context) (Outcome, error) {
+func (s *Service) LinkTry(attemptID int64, userID memberid.ID) func(context.Context) (LinkResult, error) {
 	var link *savedLink
-	return func(ctx context.Context) (Outcome, error) {
+	return func(ctx context.Context) (LinkResult, error) {
 		if link != nil {
 			// The link may have stopped working since the last try, e.g. used for
 			// a reset, when an unconfirmed send had arrived.
 			err := s.checkLink(ctx, *link)
 			if errors.Is(err, ErrLinkInvalid) {
-				return OutcomeLinkInvalid, nil
+				return LinkResult{Outcome: OutcomeLinkInvalid}, nil
 			}
 			if err != nil {
-				return "", err
+				return LinkResult{}, err
 			}
-			return s.mailLink(ctx, *link)
+			outcome, err := s.mailLink(ctx, *link)
+			return LinkResult{Outcome: outcome}, err
 		}
 
 		saved, err := s.saveLink(ctx, attemptID, userID)
-		// No account, a deactivated one, and one that may not get a link now
-		// end the same way, and send nothing.
-		if errors.Is(err, account.ErrUserNotFound) || errors.Is(err, errNotEligible) {
-			return OutcomeNotEligible, nil
+		// The visitor got the same answer for each; the log and the job's
+		// saved result say which it was.
+		switch {
+		case errors.Is(err, account.ErrUserNotFound) && userID == memberid.ID{}:
+			return LinkResult{Outcome: OutcomeNoAccount}, nil
+		case errors.Is(err, account.ErrUserNotFound):
+			return LinkResult{Outcome: OutcomeNoRecipient}, nil
+		case errors.Is(err, errUnverified):
+			return LinkResult{Outcome: OutcomeUnverified}, nil
+		}
+		if limited, ok := errors.AsType[*attemptlimit.Error](err); ok {
+			return LinkResult{Outcome: OutcomeOverLimits, Wait: limited.Wait}, nil
 		}
 		if err != nil {
-			return "", err
+			return LinkResult{}, err
 		}
 		link = &saved
-		return s.mailLink(ctx, saved)
+		outcome, err := s.mailLink(ctx, saved)
+		return LinkResult{Outcome: outcome}, err
 	}
 }
 
@@ -92,8 +112,9 @@ func (s *Service) LinkTry(attemptID int64, userID memberid.ID) func(context.Cont
 // userID, 0 for none, and counts it toward the account's limits, when the
 // account exists, is active, has a verified email, and is under its limits.
 // Otherwise it saves nothing. It returns storage's error unchanged, such as
-// [account.ErrUserNotFound] for no active account, and errNotEligible for one
-// that may not get a link now.
+// [account.ErrUserNotFound] for no active account, errUnverified for one
+// with an unverified email, and an [*attemptlimit.Error] wrapping
+// errOverLimits for one over its limits.
 func (s *Service) saveLink(ctx context.Context, attemptID int64, userID memberid.ID) (savedLink, error) {
 	secret, hash := randomsecret.New()
 
@@ -102,9 +123,12 @@ func (s *Service) saveLink(ctx context.Context, attemptID int64, userID memberid
 	err := s.storage.CreatePasswordResetLink(ctx, attemptID, userID, since, func(state LinkState) (Link, error) {
 		// Under the account's lock, refuse unless the account may reset and is
 		// under its limits.
+		if !state.Verified {
+			return Link{}, errUnverified
+		}
 		now := s.now()
-		if !state.Verified || attemptlimit.Wait(state.LinksSent, now, linkBurstLimit, linkDailyLimit) > 0 {
-			return Link{}, errNotEligible
+		if wait := attemptlimit.Wait(state.LinksSent, now, linkBurstLimit, linkDailyLimit); wait > 0 {
+			return Link{}, &attemptlimit.Error{Err: errOverLimits, Wait: wait}
 		}
 		email = state.Email
 		return Link{TokenHash: hash, Email: email, CreatedAt: now, ExpiresAt: now.Add(LinkLifetime)}, nil

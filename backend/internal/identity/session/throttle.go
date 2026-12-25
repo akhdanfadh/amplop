@@ -108,7 +108,7 @@ func (s *Service) releaseAttempt(ctx context.Context, id int64) {
 	ctx, cancel := releaseContext(ctx)
 	defer cancel()
 	if err := s.storage.DeleteAttempt(ctx, id); err != nil {
-		s.logger.WarnContext(ctx, "sign-in attempt not released", "attempt_id", id, "error", err)
+		s.logger.WarnContext(ctx, "sign-in attempt not released", "attempt_id", id, "err", err)
 	}
 }
 

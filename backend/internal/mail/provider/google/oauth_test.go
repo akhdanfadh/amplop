@@ -1,10 +1,17 @@
 package google
 
 import (
+	"context"
+	"crypto/tls"
 	"encoding/json"
+	"fmt"
+	"io"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -147,6 +154,168 @@ func TestExchangeRefusalRedacted(t *testing.T) {
 	require.ErrorAs(t, err, &refused)
 	assert.Equal(t, http.StatusBadGateway, refused.status)
 	assert.NotContains(t, err.Error(), "secret page body")
+}
+
+// rawAnswer starts a server that answers every request with the bytes of
+// answer, whatever they are, and closes the connection. It returns a client
+// pointed at it.
+func rawAnswer(t *testing.T, answer string) *Client {
+	t.Helper()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// A connection closed with the request still unread is reset, which
+		// could lose the answer.
+		_, _ = io.Copy(io.Discard, r.Body)
+		conn, _, err := http.NewResponseController(w).Hijack()
+		if err != nil {
+			return
+		}
+		_, _ = conn.Write([]byte(answer))
+		_ = conn.Close()
+	}))
+	t.Cleanup(server.Close)
+	return clientAt(t, server.URL)
+}
+
+// clientAt returns a client pointed at address, a server on this machine.
+func clientAt(t *testing.T, address string) *Client {
+	t.Helper()
+	base, err := url.Parse(address)
+	require.NoError(t, err)
+	return New(Settings{ClientID: testClientID, ClientSecret: sensitive.NewText(testSecret), RedirectURL: testRedirect, BaseURL: base}, microtime.Now)
+}
+
+// tokenCalls are the calls to Google's token and revocation endpoints, whose
+// errors reach the logs.
+var tokenCalls = map[string]func(context.Context, *Client) error{
+	"exchange": func(ctx context.Context, client *Client) error {
+		_, err := client.Exchange(ctx, sensitive.NewText("code-1"), sensitive.NewText("verifier-1"))
+		return err
+	},
+	"refresh": func(ctx context.Context, client *Client) error {
+		_, err := client.Refresh(ctx, sensitive.NewText("refresh-1"))
+		return err
+	},
+	"revoke": func(ctx context.Context, client *Client) error {
+		return client.Revoke(ctx, sensitive.NewText("refresh-1"))
+	},
+}
+
+// An answer that cannot be read fails the call without quoting it, though
+// the errors of net/http and x/oauth2 do.
+func TestTokenAnswerUnusable(t *testing.T) {
+	for name, c := range map[string]struct {
+		answer string
+		// quoted is the part of answer the library's error quotes.
+		quoted string
+		calls  []string
+	}{
+		"malformed header":   {"HTTP/1.1 200 OK\r\nprivate-marker\r\n\r\n", "private-marker", []string{"exchange", "refresh", "revoke"}},
+		"bad content length": {"HTTP/1.1 200 OK\r\nContent-Length: private-marker\r\n\r\n", "private-marker", []string{"exchange", "refresh", "revoke"}},
+		// A revocation's answer is its status alone.
+		"malformed form": {"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\nprivate%-marker", "%-m", []string{"exchange", "refresh"}},
+	} {
+		for _, call := range c.calls {
+			t.Run(name+", "+call, func(t *testing.T) {
+				// Given a server whose answer cannot be read.
+				client := rawAnswer(t, c.answer)
+
+				// When amplop asks it.
+				err := tokenCalls[call](t.Context(), client)
+
+				// Then the error says so, and holds none of the answer.
+				require.ErrorIs(t, err, errTokenAnswer)
+				assert.NotContains(t, err.Error(), c.quoted)
+			})
+		}
+	}
+}
+
+// An answer is read up to a cap, and what follows it is left unread.
+func TestTokenAnswerCapped(t *testing.T) {
+	// Given a token padded with spaces past the cap, on a connection that
+	// closes before the end its header names.
+	body := `{"access_token":"access-2","token_type":"Bearer","expires_in":3600}` + strings.Repeat(" ", maxTokenAnswer)
+	client := rawAnswer(t, fmt.Sprintf("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: %d\r\n\r\n%s", len(body)+1, body))
+
+	// When amplop asks for it.
+	renewal, err := client.Refresh(t.Context(), sensitive.NewText("refresh-1"))
+
+	// Then it has the token, and never met the missing end.
+	require.NoError(t, err)
+	assert.Equal(t, "access-2", renewal.AccessToken.Reveal())
+}
+
+// A failure that is not an answer stays what it is, for the callers that
+// compare it and for the log, also when it comes in the middle of an answer.
+func TestTokenCallFailureKept(t *testing.T) {
+	for call, run := range tokenCalls {
+		t.Run("connection refused, "+call, func(t *testing.T) {
+			// Given a server that is gone.
+			server := httptest.NewServer(http.NotFoundHandler())
+			client := clientAt(t, server.URL)
+			server.Close()
+
+			// When amplop asks it.
+			err := run(t.Context(), client)
+
+			// Then the error is the network's.
+			require.ErrorIs(t, err, syscall.ECONNREFUSED)
+		})
+
+		t.Run("closed without an answer, "+call, func(t *testing.T) {
+			// Given a server that closes the connection.
+			client := rawAnswer(t, "")
+
+			// When amplop asks it.
+			err := run(t.Context(), client)
+
+			// Then the error says that the answer ended.
+			require.ErrorIs(t, err, io.EOF)
+		})
+
+		t.Run("certificate not trusted, "+call, func(t *testing.T) {
+			// Given a server whose certificate this machine does not trust.
+			server := httptest.NewUnstartedServer(http.NotFoundHandler())
+			server.Config.ErrorLog = log.New(io.Discard, "", 0)
+			server.StartTLS()
+			t.Cleanup(server.Close)
+			client := clientAt(t, server.URL)
+
+			// When amplop asks it.
+			err := run(t.Context(), client)
+
+			// Then the error names the certificate's fault.
+			var refused *tls.CertificateVerificationError
+			require.ErrorAs(t, err, &refused)
+		})
+
+		t.Run("cancelled, "+call, func(t *testing.T) {
+			// Given a context its owner cancelled.
+			client := rawAnswer(t, "")
+			ctx, cancel := context.WithCancel(t.Context())
+			cancel()
+
+			// When amplop asks.
+			err := run(ctx, client)
+
+			// Then the error is the context's.
+			require.ErrorIs(t, err, context.Canceled)
+		})
+	}
+
+	// A revocation reads no more of a 200 than its status.
+	for _, call := range []string{"exchange", "refresh"} {
+		t.Run("closed midway, "+call, func(t *testing.T) {
+			// Given a server that closes the connection midway.
+			client := rawAnswer(t, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 100\r\n\r\n{")
+
+			// When amplop asks it.
+			err := tokenCalls[call](t.Context(), client)
+
+			// Then the error says that the answer ended early.
+			require.ErrorIs(t, err, io.ErrUnexpectedEOF)
+		})
+	}
 }
 
 func TestRefresh(t *testing.T) {

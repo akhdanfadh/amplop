@@ -106,8 +106,9 @@ func (c *Client) Refresh(ctx context.Context, refreshToken sensitive.Text) (conn
 
 // Revoke ends refreshToken's grant at Google: the token and every other
 // token of the same Google account issued to amplop's Google project. A token
-// Google no longer knows counts as revoked. It returns an error with only the
-// HTTP status and OAuth error code when Google refuses or fails.
+// Google no longer knows counts as revoked. When Google refuses, it returns
+// an error with only the HTTP status and OAuth error code, and otherwise one
+// that holds nothing of the answer.
 func (c *Client) Revoke(ctx context.Context, refreshToken sensitive.Text) error {
 	// The token goes in the body, as RFC 7009 section 2.1 sends it, so no
 	// error that quotes the URL carries it.
@@ -119,7 +120,7 @@ func (c *Client) Revoke(ctx context.Context, refreshToken sensitive.Text) error 
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	response, err := c.http.Do(request)
 	if err != nil {
-		return err
+		return redactToken(err)
 	}
 	defer response.Body.Close() //nolint:errcheck // Only read from: a failed close loses nothing.
 
@@ -138,18 +139,30 @@ func (c *Client) Revoke(ctx context.Context, refreshToken sensitive.Text) error 
 	return &tokenRefusal{status: response.StatusCode, code: refusal.Error}
 }
 
-// withHTTP returns ctx carrying the client x/oauth2 sends requests with.
+// withHTTP returns ctx carrying the client x/oauth2 sends requests with: c's
+// own, with each answer read whole by [wholeTransport].
 func (c *Client) withHTTP(ctx context.Context) context.Context {
-	return context.WithValue(ctx, oauth2.HTTPClient, c.http)
+	return context.WithValue(ctx, oauth2.HTTPClient, &http.Client{
+		Transport:     wholeTransport{base: c.http.Transport},
+		CheckRedirect: c.http.CheckRedirect,
+	})
 }
 
-// redactToken returns err, from the token endpoint, as only its HTTP status
-// and OAuth error code: x/oauth2 puts a nonstandard response's whole body
-// in its message, which then reaches the logs.
+// errTokenAnswer stands in for an answer from Google's token or revocation
+// endpoint that did not come, or that amplop could not use, e.g. one that
+// could not be read.
+var errTokenAnswer = errors.New("google oauth endpoint: no usable answer")
+
+// redactToken returns err, from the token or revocation endpoint, without
+// the text of Google's answer, which then reaches the logs: a refusal as only
+// its HTTP status and OAuth error code, since x/oauth2 puts a nonstandard
+// response's whole body in its message, and any other error as
+// [redactTransport] leaves it, with [errTokenAnswer] where no usable answer
+// came.
 func redactToken(err error) error {
 	var refused *oauth2.RetrieveError
 	if !errors.As(err, &refused) {
-		return err
+		return redactTransport(err, errTokenAnswer)
 	}
 	status := 0
 	if refused.Response != nil {

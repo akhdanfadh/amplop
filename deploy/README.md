@@ -172,8 +172,8 @@ docker compose logs amplop | grep 'gmail api:'
 Not every limit amplop meets is in the log. One that passes within
 seconds, while amplop tries again, may not be. A message past the
 sending limit logs only the line above. Opening a message or an
-attachment logs only `status=503`, without Google's answer, and
-changing a label may too.
+attachment logs only `status=503` with `problem=mail-provider-busy`,
+without Google's answer, and changing a label may too.
 
 ## Roles
 

@@ -115,10 +115,11 @@ func withRateLimit(limiter *rateLimiter) func(huma.Context, func(huma.Context)) 
 			next(ctx)
 			return
 		}
+		ginCtx := humagin.Unwrap(ctx)
 		// Only a non-TCP listener lacks an address, which Parse refuses. The
 		// request then passes unlimited; operations that need the address
 		// refuse it themselves.
-		client, err := clientprefix.Parse(selectedAddr(ctx))
+		client, err := clientprefix.Parse(selectedAddr(ginCtx))
 		if err != nil {
 			next(ctx)
 			return
@@ -129,7 +130,6 @@ func withRateLimit(limiter *rateLimiter) func(huma.Context, func(huma.Context)) 
 			next(ctx)
 			return
 		}
-		ginCtx := humagin.Unwrap(ctx)
 		ginCtx.Header(RetryAfterHeader, RetryAfterSeconds(wait))
 		writeProblem(ginCtx, tooManyRequestsProblem())
 	}

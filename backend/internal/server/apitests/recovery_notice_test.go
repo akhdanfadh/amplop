@@ -72,7 +72,7 @@ func TestRecoveryNoticeRetried(t *testing.T) {
 		recoveredID, recoveredID, identityjobs.DefaultWaits().NoticeRetries.Attempts+1), "the refused try has no line of amplop's")
 	assert.Contains(t, deployment.Logs(), fmt.Sprintf(`msg="recovery notice" recovered_id=%d user_id=%d outcome=sent`, recoveredID, recoveredID))
 	for _, skipped := range []int64{secondID, thirdID} {
-		assert.Contains(t, deployment.Logs(), fmt.Sprintf(`level=WARN msg="recovery notice" recovered_id=%d user_id=%d outcome="skipped: the account is missing or deactivated"`, recoveredID, skipped))
+		assert.Contains(t, deployment.Logs(), fmt.Sprintf(`level=INFO msg="recovery notice" recovered_id=%d user_id=%d outcome="skipped: the account is missing or deactivated"`, recoveredID, skipped))
 	}
 }
 

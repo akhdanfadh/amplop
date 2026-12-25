@@ -85,6 +85,14 @@ func (i *Index) Prepare(ctx context.Context) error {
 	return nil
 }
 
+// MayPass reports whether err, from [Index.Prepare], may pass by itself:
+// the attempt ran out of time, or Meilisearch did not answer, or answered
+// that it failed ([search.ErrUnavailable]). A settings task that failed may
+// not.
+func MayPass(err error) bool {
+	return errors.Is(err, context.DeadlineExceeded) || errors.Is(err, search.ErrUnavailable)
+}
+
 // errNoPrefix refuses to list members' indexes without an index prefix.
 var errNoPrefix = errors.New("no search index prefix")
 

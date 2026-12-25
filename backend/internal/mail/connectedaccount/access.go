@@ -49,6 +49,17 @@ var ErrRefreshRefused = errors.New("google refused the refresh token")
 // later may succeed.
 var ErrRefreshFailed = errors.New("google failed to refresh the token")
 
+// AccountStopped reports whether err, from [Service.Token] or
+// [Service.AfterRefusal], means that provider work for the account has
+// stopped: the account is gone, its member is deactivated, or only the member
+// can reconnect it. Whoever runs amplop has nothing to do then, so code that
+// logs err as a warning otherwise logs these at info, or not at all.
+// [ErrTokenUnreadable] stops the work too, but whoever runs amplop has to
+// mend it, so it is not one.
+func AccountStopped(err error) bool {
+	return errors.Is(err, ErrNotFound) || errors.Is(err, ErrDeactivated) || errors.Is(err, ErrNeedsReconnect)
+}
+
 // AccessToken is a short-lived token for one account's Gmail, about an
 // hour at Google. It is never stored. It prints and logs as a placeholder,
 // and encoders refuse it, as its [sensitive.Text] does.
@@ -230,7 +241,7 @@ func (s *Service) token(ctx context.Context, connector Connector, accountID int6
 	// 1. Read the account, and stop before Google for one whose provider
 	// work has stopped, dropping any token kept for it.
 	state, err := s.read(ctx, accountID)
-	if errors.Is(err, ErrNotFound) || errors.Is(err, ErrDeactivated) || errors.Is(err, ErrNeedsReconnect) {
+	if AccountStopped(err) {
 		s.forget(accountID)
 	}
 	if err != nil {

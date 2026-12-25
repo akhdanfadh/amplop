@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 
 	"amplop/internal/util/emailaddress"
@@ -107,19 +108,19 @@ func (s *Service) Send(ctx context.Context, outgoing Outgoing) (int64, error) {
 	// no part of a private one's leaves here, in the log or in the error.
 	err = withheld(s.sender.Send(ctx, saved.Server, password, message), outgoing.Private)
 	if failed, ok := errors.AsType[*SendError](err); ok {
-		attrs := []any{"purpose", outgoing.Purpose, "reason", failed.Reason,
-			"host", saved.Host, "port", saved.Port, "security", saved.Security, "username", saved.Username}
+		attrs := []slog.Attr{slog.String("purpose", outgoing.Purpose), slog.Any("reason", failed.Reason),
+			slog.String("host", saved.Host), slog.Int("port", saved.Port), slog.Any("security", saved.Security), slog.String("username", saved.Username)}
 		if failed.Unconfirmed {
-			attrs = append(attrs, "unconfirmed", true)
+			attrs = append(attrs, slog.Bool("unconfirmed", true))
 		}
 		if failed.Code != "" {
-			attrs = append(attrs, "code", failed.Code)
+			attrs = append(attrs, slog.String("code", failed.Code))
 		}
 		// The sender hides the credentials and the recipient's address in a
 		// reply that is kept, which can still name the username, and can be
 		// long, so only its start is kept.
-		attrs = append(attrs, "err", truncate(failed.Err.Error(), maxLoggedReply))
-		s.logger.WarnContext(ctx, "system email send failed", attrs...)
+		attrs = append(attrs, slog.String("err", truncate(failed.Err.Error(), maxLoggedReply)))
+		s.logger.LogAttrs(ctx, slog.LevelWarn, "system email send failed", attrs...)
 	}
 	return saved.Revision, err
 }

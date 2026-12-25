@@ -30,8 +30,9 @@ func currentFrom(ctx context.Context) session.Authenticated {
 
 // Check returns the caller secret's session identifies, and ctx carrying
 // the session for [currentFrom], when it may call an operation of level.
-// It refuses with the unauthenticated problem when no session is left,
-// and with [totpRequiredProblem] or [forbiddenProblem] when it may not.
+// It refuses with the unauthenticated problem when no session is left, and
+// with [totpRequiredProblem] or [forbiddenProblem], beside the caller, when
+// it may not.
 func (c sessionChecker) Check(ctx context.Context, secret sensitive.Text, level access.Level) (httpapi.Caller, context.Context, error) {
 	current, err := c.service.Current(ctx, secret)
 	if errors.Is(err, session.ErrUnauthenticated) {
@@ -42,16 +43,16 @@ func (c sessionChecker) Check(ctx context.Context, secret sensitive.Text, level 
 	}
 
 	identity := current.Identity
-	// An administrator without two-factor authentication may only set it up.
-	if identity.TOTPRequired && level > access.Enrollment {
-		return httpapi.Caller{}, ctx, totpRequiredProblem()
-	}
-	if identity.Access < level {
-		return httpapi.Caller{}, ctx, forbiddenProblem()
-	}
 	caller := httpapi.Caller{
 		MemberID:  identity.User.ID,
 		SessionID: current.Session.ID(),
+	}
+	// An administrator without two-factor authentication may only set it up.
+	if identity.TOTPRequired && level > access.Enrollment {
+		return caller, ctx, totpRequiredProblem()
+	}
+	if identity.Access < level {
+		return caller, ctx, forbiddenProblem()
 	}
 	return caller, context.WithValue(ctx, currentKey{}, current), nil
 }
