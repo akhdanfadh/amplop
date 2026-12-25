@@ -23,7 +23,8 @@ type Caller struct {
 	SessionID uuid.UUID
 }
 
-// callerKey identifies the [Caller] in a request's context.
+// callerKey identifies the [Caller] in the context a handler gets, and in
+// the request's Gin context, where [withRequestLog] reads it.
 type callerKey struct{}
 
 // CallerFrom returns the caller the access check stored in ctx. It panics
@@ -39,7 +40,8 @@ type Checker interface {
 	// that operation's handler runs with: ctx, or one that carries what the
 	// checker's own handlers read. To refuse, it returns a *Problem: the
 	// unauthenticated one when no session is left, or one added with
-	// [API.AddRefusal]. Any other error is a failed check.
+	// [API.AddRefusal], beside the caller it refuses, whom the request's log
+	// line names. Any other error is a failed check.
 	Check(ctx context.Context, secret sensitive.Text, level access.Level) (Caller, context.Context, error)
 }
 
@@ -58,6 +60,11 @@ func withAccess(api huma.API, checker Checker, level access.Level) func(huma.Con
 			return
 		}
 		caller, checked, err := checker.Check(ctx.Context(), secret, level)
+		// The request's log line reads the caller from the Gin context, also
+		// one refused here: the handler's own context ends with the handler.
+		if caller != (Caller{}) {
+			humagin.Unwrap(ctx).Set(callerKey{}, caller)
+		}
 		if refusal, ok := errors.AsType[*Problem](err); ok {
 			refuse(ctx, refusal)
 			return

@@ -1,7 +1,9 @@
 package httpapi
 
 import (
+	"bytes"
 	"context"
+	"log/slog"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -119,10 +121,10 @@ const otherWritePath = "/test/other-writes"
 
 // testAPI returns an API with the test-only write, and a second public
 // write at [otherWritePath], whose rate limit reads a clock the test
-// moves.
-func testAPI() (*API, *testClock) {
+// moves. It logs to logger.
+func testAPI(logger *slog.Logger) (*API, *testClock) {
 	clock := &testClock{now: microtime.Now()}
-	api := newTestWriteAPIWith(discard, &testWrites{}, Options{Now: clock.read})
+	api := newTestWriteAPIWith(logger, &testWrites{}, Options{Now: clock.read})
 	huma.Register(api.Public(), huma.Operation{
 		OperationID:   "createOtherTestWrite",
 		Method:        http.MethodPost,
@@ -152,7 +154,7 @@ func sendEmpty(api *API, path, peer, forwardedFor string) *httptest.ResponseReco
 }
 
 func TestWithRateLimit(t *testing.T) {
-	api, clock := testAPI()
+	api, clock := testAPI(discard)
 	client := limitedClient.String()
 
 	for i := range requestBurst {
@@ -179,7 +181,7 @@ func TestWithRateLimit(t *testing.T) {
 // A request whose client has no address passes unlimited, rather than
 // sharing one count with every other such request.
 func TestRateLimitNoAddress(t *testing.T) {
-	api, _ := testAPI()
+	api, _ := testAPI(discard)
 
 	for i := range requestBurst + 1 {
 		require.Equal(t, http.StatusUnprocessableEntity, sendEmpty(api, testWritePath, "invalid", "").Code, "request %d", i+1)
@@ -190,7 +192,7 @@ func TestRateLimitNoAddress(t *testing.T) {
 // budget like any client.
 func TestRateLimitZonedPeer(t *testing.T) {
 	// Given such a peer that has used up its burst.
-	api, _ := testAPI()
+	api, _ := testAPI(discard)
 	const peer = "[fe80::1%lo0]"
 	for i := range requestBurst {
 		require.Equal(t, http.StatusUnprocessableEntity, sendEmpty(api, testWritePath, peer, "").Code, "request %d", i+1)
@@ -204,10 +206,12 @@ func TestRateLimitZonedPeer(t *testing.T) {
 }
 
 // The client is the address Gin trusts: the forwarded one from a trusted
-// proxy, the connection's own otherwise.
+// proxy, the connection's own otherwise. A refused request's log line names
+// that client, by the prefix it is counted by.
 func TestRateLimitBehindProxy(t *testing.T) {
 	const proxy, stranger = "192.0.2.100", "192.0.2.50"
-	api, _ := testAPI()
+	var out bytes.Buffer
+	api, _ := testAPI(slog.New(slog.NewJSONHandler(&out, nil)))
 	require.NoError(t, api.SetTrustedProxies([]string{proxy + "/32"}))
 
 	// Each client behind the proxy has its own budget.
@@ -229,4 +233,14 @@ func TestRateLimitBehindProxy(t *testing.T) {
 		require.Equal(t, http.StatusUnprocessableEntity, sendEmpty(api, testWritePath, stranger, forwarded).Code, forwarded)
 	}
 	assert.Equal(t, http.StatusTooManyRequests, sendEmpty(api, testWritePath, stranger, "203.0.113.99").Code)
+
+	// The two refusals' lines name the client behind the proxy, and the
+	// peer that forged the header.
+	var refused []any
+	for _, line := range logLines(t, &out) {
+		if line["status"] == float64(http.StatusTooManyRequests) {
+			refused = append(refused, line["client"])
+		}
+	}
+	assert.Equal(t, []any{"2001:db8:1:2::/64", stranger + "/32"}, refused)
 }

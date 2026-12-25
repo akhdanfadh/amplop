@@ -1212,12 +1212,13 @@ with `-a`. The first build needs network access for the npm registry.
 
 `AMPLOP_TRUSTED_PROXIES` controls which peers may supply a forwarded client
 address for sign-in and setup throttling, for the request limit on public
-writes, and for the address saved with each new session. Empty ignores
-forwarded addresses and uses the connection's address; behind a proxy, every
-session then shows the proxy's address, and all clients share one request
-limit, so one busy client can block everyone's sign-in. Trust
-only the proxy's address ranges; trusting all addresses lets a caller forge
-their throttling address and the sign-in address shown in the session list.
+writes, for the address saved with each new session, and for the client a
+[log line](#logs-and-request-ids) names. Empty ignores forwarded addresses and
+uses the connection's address; behind a proxy, every session then shows the
+proxy's address, and all clients share one request limit, so one busy client
+can block everyone's sign-in. Trust only the proxy's address ranges; trusting
+all addresses lets a caller forge their throttling address and the sign-in
+address shown in the session list.
 A proxy that connects to Go from a link-local IPv6 address (`fe80::...`)
 cannot be trusted: such an address is unique only on its own link. A proxy
 given a name such as `server.local` can connect that way. Let the two
@@ -1523,11 +1524,15 @@ The Google client's own logging is off, since at
 
 ## Logs and request IDs
 
-`amplop start` writes text logs to stderr, one line per request with its method,
-path, status, and duration. Server errors (5xx) log at `ERROR` level,
-except a 503, which is temporary and logs at `WARN`. A handler panic
-returns a 500 Problem Details response and logs `msg=panic` with its stack
-trace; the panic value never reaches the client.
+`amplop start` writes text logs to stderr, one line per request with its
+method, path, status, and duration, but none for a message part's download cut
+off midway. A request answered with a problem adds the problem's name, and the
+member's ID when the operation needs a session and one was found. One a limit
+refused (429) also says how long to wait and which client it was, and logs at
+`WARN` unless its problem is marked with `httpapi.Routine`. Server errors
+(5xx) log at `ERROR` level, except a 503, which is temporary and logs at
+`WARN`. A handler panic returns a 500 Problem Details response and logs
+`msg=panic` with its stack trace; the panic value never reaches the client.
 
 Each response has an `X-Request-ID` header, and that request's log lines
 carry the same value as `request_id`, including warnings services log while

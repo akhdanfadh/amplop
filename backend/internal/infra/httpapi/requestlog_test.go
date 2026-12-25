@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"encoding/json"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 
 	"github.com/gin-gonic/gin"
@@ -37,12 +39,13 @@ func TestRequestLog(t *testing.T) {
 	assert.NotContains(t, out.String(), "secret")
 }
 
-// A request's line is a warning for a 503, which is temporary, and an error
-// for any other 5xx.
+// A request's line is a warning for a 503, which is temporary, and for a
+// 429, and an error for any other 5xx.
 func TestRequestLogLevel(t *testing.T) {
 	cases := map[int]string{
 		http.StatusOK:                  "INFO",
 		http.StatusNotFound:            "INFO",
+		http.StatusTooManyRequests:     "WARN",
 		http.StatusInternalServerError: "ERROR",
 		http.StatusBadGateway:          "ERROR",
 		http.StatusServiceUnavailable:  "WARN",
@@ -61,4 +64,24 @@ func TestRequestLogLevel(t *testing.T) {
 			assert.Equal(t, level, entry["level"])
 		})
 	}
+}
+
+// A refusal that names no problem and no wait, of a request without a
+// client address, has a line with the fields of any other request.
+func TestRequestLogBareRefusal(t *testing.T) {
+	// Given a router that answers 429 and nothing more.
+	var out bytes.Buffer
+	router := gin.New()
+	router.Use(withRequestLog(slog.New(slog.NewJSONHandler(&out, nil))))
+	router.GET("/status", func(ctx *gin.Context) { ctx.Status(http.StatusTooManyRequests) })
+	request := httptest.NewRequest(http.MethodGet, "/status", nil)
+	request.RemoteAddr = ""
+
+	// When a request arrives.
+	router.ServeHTTP(httptest.NewRecorder(), request)
+
+	// Then its line holds no field for what the request lacks.
+	var entry map[string]any
+	require.NoError(t, json.Unmarshal(out.Bytes(), &entry), out.String())
+	assert.ElementsMatch(t, []string{"time", "level", "msg", "method", "path", "status", "duration"}, slices.Collect(maps.Keys(entry)))
 }

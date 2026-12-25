@@ -1,12 +1,16 @@
 package apitests
 
 import (
+	"fmt"
 	"net/http"
+	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"amplop/internal/mail/mailsync"
 	"amplop/internal/server/servertest"
 )
 
@@ -62,5 +66,117 @@ func TestCopyLogs(t *testing.T) {
 		}
 		assert.Contains(t, c.Logs(), asked(path))
 		assert.Contains(t, deployment.Logs(), asked(path))
+	}
+}
+
+// aboutToSend is a request a test sends next: to path under api's address,
+// with client, signed in as the member with that ID, or 0 for no one.
+type aboutToSend struct {
+	api    *servertest.Copy
+	client *http.Client
+	path   string
+	member int64
+}
+
+// A request answered with a problem has a line that names it, and the
+// member when the operation needs a session and one was found. One a limit
+// refused is a warning that also says how long to wait and which client it
+// was.
+func TestRefusedRequestLog(t *testing.T) {
+	t.Parallel()
+	const membersPath = "/api/v0/members"
+	cases := map[string]struct {
+		given  func(t *testing.T) aboutToSend
+		method string
+		status int
+		level  string
+		// fields are the line's own after its duration, as a pattern; %d
+		// stands for the member's ID.
+		fields string
+	}{
+		"a session that is gone": {
+			given: func(t *testing.T) aboutToSend {
+				deployment := servertest.NewDeployment(t, servertest.Options{})
+				api := deployment.StartCopy(t, servertest.CopyOptions{})
+				client := servertest.NewClient(t)
+				client.Jar.SetCookies(api.URL, []*http.Cookie{{Name: sessionCookieName, Value: "gone"}})
+				return aboutToSend{api: api, client: client, path: membersPath}
+			},
+			method: http.MethodGet, status: http.StatusUnauthorized,
+			level: "INFO", fields: `problem=unauthenticated`,
+		},
+		"an administrator's operation, asked by a member": {
+			given: func(t *testing.T) aboutToSend {
+				deployment := servertest.NewDeployment(t, servertest.Options{})
+				api := deployment.StartCopy(t, servertest.CopyOptions{})
+				return aboutToSend{api, deployment.Member(t), membersPath, memberID(t, deployment, servertest.MemberEmail)}
+			},
+			method: http.MethodGet, status: http.StatusForbidden,
+			level: "INFO", fields: `problem=forbidden user_id=%d`,
+		},
+		"an administrator without two-factor authentication": {
+			given: func(t *testing.T) aboutToSend {
+				deployment, api, admin := adminWithoutTOTP(t)
+				return aboutToSend{api, admin, membersPath, memberID(t, deployment, firstAdminEmail)}
+			},
+			method: http.MethodGet, status: http.StatusForbidden,
+			level: "INFO", fields: `problem=totp-required user_id=%d`,
+		},
+		"a connected account that is not there": {
+			given: func(t *testing.T) aboutToSend {
+				deployment := servertest.NewDeployment(t, servertest.Options{Gmail: &accountsSeed})
+				api := deployment.StartCopy(t, servertest.CopyOptions{})
+				return aboutToSend{api, deployment.Member(t), connectedAccountsPath + "/1/sync", memberID(t, deployment, servertest.MemberEmail)}
+			},
+			method: http.MethodPost, status: http.StatusNotFound,
+			level: "INFO", fields: `problem=connected-account-not-found user_id=%d`,
+		},
+		"a second sync within the limit's window": {
+			given: func(t *testing.T) aboutToSend {
+				deployment := servertest.NewDeployment(t, servertest.Options{Gmail: &accountsSeed})
+				api := deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.All})
+				member := deployment.Member(t)
+				require.Equal(t, "connected", connectAs(t, deployment, api, member, connectedAccountsPath+"/google", "alex@example.com"))
+				deployment.WaitForJobs(t)
+				account := listAccounts(t, api, member)[0].ID
+				require.Equal(t, http.StatusAccepted, requestSync(t, api, member, account).StatusCode)
+				deployment.WaitForJobs(t)
+				path := connectedAccountsPath + "/" + strconv.FormatInt(account, 10) + "/sync"
+				return aboutToSend{api, member, path, memberID(t, deployment, servertest.MemberEmail)}
+			},
+			method: http.MethodPost, status: http.StatusTooManyRequests,
+			level: "WARN", fields: `problem=sync-throttled user_id=%d wait=` + mailsync.RequestWindow.String() + ` client=127\.0\.0\.1/32`,
+		},
+		"a flood of requests that need no session": {
+			given: func(t *testing.T) aboutToSend {
+				deployment := servertest.NewDeployment(t, servertest.Options{})
+				api := deployment.StartCopy(t, servertest.CopyOptions{})
+				path := flood(t, api)
+				return aboutToSend{api: api, client: servertest.NewClient(t), path: path}
+			},
+			method: http.MethodPost, status: http.StatusTooManyRequests,
+			// The wait is the Retry-After that TestSharedProblems expects.
+			level: "WARN", fields: `problem=too-many-requests wait=1s client=127\.0\.0\.1/32`,
+		},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			// Given a request the server will refuse.
+			ask := c.given(t)
+			body := ""
+			if c.method == http.MethodPost {
+				body = "{}"
+			}
+
+			// When its client sends it.
+			status, answered := sendRequest(t, ask.client, jsonRequest(t, c.method, ask.api.URL.JoinPath(ask.path).String(), body))
+
+			// Then its line says what refused it, and holds nothing more.
+			require.Equal(t, c.status, status, string(answered))
+			line := fmt.Sprintf(`level=%s msg=request method=%s path=%s status=%d duration=\S+ `, c.level, c.method, ask.path, c.status)
+			line += strings.Replace(c.fields, "%d", strconv.FormatInt(ask.member, 10), 1) + ` request_id=\S+\n`
+			assert.Regexp(t, line, ask.api.Logs())
+		})
 	}
 }

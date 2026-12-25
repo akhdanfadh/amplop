@@ -41,6 +41,8 @@ type Problem struct {
 	// which a client rarely receives and which is logged as no failure of
 	// amplop's.
 	clientGone bool
+	// routine marks a problem clients meet in ordinary use, from [Routine].
+	routine bool
 	// mapped marks the entire public response as explicitly selected as safe.
 	mapped bool
 }
@@ -106,9 +108,32 @@ func InvalidEmail(location string) *Problem {
 	return InvalidInput(InputError{Location: location, Message: invalidEmailMessage})
 }
 
-// writeProblem writes an already-safe problem for Gin fallbacks and recovery.
-// These paths bypass Huma's response transformer.
+// Routine returns p marked as one that clients meet in ordinary use and
+// answer by themselves, e.g. by sending the request again, so a 429 with it
+// is logged at info, not as a warning. It changes no other status's level.
+func Routine(p *Problem) *Problem {
+	p.routine = true
+	return p
+}
+
+// answeredKey names the [Problem] a request was answered with in its Gin
+// context, where [withRequestLog] reads it.
+type answeredKey struct{}
+
+// answeredProblem returns the problem ctx's request was answered with, or
+// the zero one for none.
+func answeredProblem(ctx *gin.Context) Problem {
+	if p, ok := ctx.Get(answeredKey{}); ok {
+		return *p.(*Problem)
+	}
+	return Problem{}
+}
+
+// writeProblem writes an already-safe problem for Gin fallbacks and recovery,
+// and keeps it for the request's log line. These paths bypass Huma's response
+// transformer.
 func writeProblem(ctx *gin.Context, p *Problem) {
+	ctx.Set(answeredKey{}, p)
 	body, err := json.Marshal(p)
 	if err != nil {
 		ctx.AbortWithStatus(p.Status)

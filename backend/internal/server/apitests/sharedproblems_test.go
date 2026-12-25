@@ -109,16 +109,8 @@ func TestSharedProblems(t *testing.T) {
 		},
 		"a flood": {
 			client: anyone,
-			// Past the client's limit, which the test's clock never
-			// refills, every request is refused.
 			before: func(t *testing.T, _ *servertest.Deployment, api *servertest.Copy) {
-				client := servertest.NewClient(t)
-				target := api.URL.JoinPath("/api/v0/email-verifications/redeem").String()
-				// The bound fails a limit that never refuses, instead of
-				// looping.
-				for sent := 1; post(t, client, target, `{}`).StatusCode != http.StatusTooManyRequests; sent++ {
-					require.Less(t, sent, 1000, "the limit refused no request")
-				}
+				flood(t, api)
 			},
 			method: http.MethodPost, path: "/api/v0/email-verifications/redeem", body: `{}`,
 			status: http.StatusTooManyRequests, typ: "too-many-requests", retryAfter: "1",
@@ -217,4 +209,19 @@ func TestListedProblemTypes(t *testing.T) {
 
 	assert.Equal(t, []string{"/api/v0/problems/fetch-destination-refused"}, refused)
 	assert.Empty(t, conflict)
+}
+
+// flood sends api one public write again and again until its client's limit
+// refuses one, and returns the write's path. The test's clock never refills
+// that limit, so every later one is refused too.
+func flood(t *testing.T, api *servertest.Copy) string {
+	t.Helper()
+	const path = "/api/v0/email-verifications/redeem"
+	client := servertest.NewClient(t)
+	target := api.URL.JoinPath(path).String()
+	// The bound fails a limit that never refuses, instead of looping.
+	for sent := 1; post(t, client, target, `{}`).StatusCode != http.StatusTooManyRequests; sent++ {
+		require.Less(t, sent, 1000, "the limit refused no request")
+	}
+	return path
 }

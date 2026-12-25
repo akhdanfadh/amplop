@@ -299,7 +299,10 @@ func badRangeProblem() *httpapi.Problem {
 // searchesRunningProblem returns the 429 for a search past
 // [maxRunningSearches]; [searchConversationsProblem] adds its Retry-After.
 func searchesRunningProblem() *httpapi.Problem {
-	return httpapi.NewProblem(http.StatusTooManyRequests, searchesRunningType, "Too many searches", "Too many searches are running for this account. Try again in a moment.")
+	// The web meets it while a member types and sends the search again by
+	// itself, so as a warning it would fill the log with lines that ask
+	// nothing of an operator.
+	return httpapi.Routine(httpapi.NewProblem(http.StatusTooManyRequests, searchesRunningType, "Too many searches", "Too many searches are running for this account. Try again in a moment."))
 }
 
 // searchUnavailableProblem returns the 503 for a search the index did not
