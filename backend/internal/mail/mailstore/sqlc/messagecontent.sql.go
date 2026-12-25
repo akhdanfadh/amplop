@@ -39,7 +39,7 @@ func (q *Queries) GetMemberMessage(ctx context.Context, arg GetMemberMessagePara
 	return i, err
 }
 
-const listAccountsWithDueBodies = `-- name: ListAccountsWithDueBodies :many
+const listAccountsFetchingBodies = `-- name: ListAccountsFetchingBodies :many
 SELECT s.connected_account_id
 FROM sync_states s
 JOIN connected_accounts ca ON ca.id = s.connected_account_id
@@ -47,32 +47,12 @@ JOIN members m ON m.id = ca.user_id
 WHERE s.status = 'complete'
     AND ca.needs_reconnect_since IS NULL
     AND m.active
-    AND EXISTS (
-        SELECT 1
-        FROM messages m
-        WHERE m.connected_account_id = s.connected_account_id
-            AND m.internal_date >= $1
-            AND (m.body_failed_at IS NULL OR m.body_failed_at < $2::timestamptz)
-            AND NOT EXISTS (SELECT 1 FROM message_parts p WHERE p.message_id = m.id)
-            AND NOT EXISTS (
-                SELECT 1
-                FROM message_mailboxes mm
-                JOIN mailboxes b ON b.connected_account_id = mm.connected_account_id AND b.id = mm.mailbox_id
-                WHERE mm.message_id = m.id AND b.role = ANY ($3::text[])))
-ORDER BY s.connected_account_id
 `
 
-type ListAccountsWithDueBodiesParams struct {
-	Since         time.Time
-	FailedSince   time.Time
-	ExcludedRoles []string
-}
-
-// The accounts whose member is active, which need no reconnect, whose full
-// sync is complete, and which have a message ListMessagesNeedingBodies
-// would list: its conditions are repeated here, so change both together.
-func (q *Queries) ListAccountsWithDueBodies(ctx context.Context, arg ListAccountsWithDueBodiesParams) ([]int64, error) {
-	rows, err := q.db.Query(ctx, listAccountsWithDueBodies, arg.Since, arg.FailedSince, arg.ExcludedRoles)
+// The accounts whose member is active, which need no reconnect, and whose
+// full sync is complete: those the background fetch takes bodies for.
+func (q *Queries) ListAccountsFetchingBodies(ctx context.Context) ([]int64, error) {
+	rows, err := q.db.Query(ctx, listAccountsFetchingBodies)
 	if err != nil {
 		return nil, err
 	}
@@ -152,9 +132,9 @@ func (q *Queries) ListMessageParts(ctx context.Context, arg ListMessagePartsPara
 }
 
 const listMessagesNeedingBodies = `-- name: ListMessagesNeedingBodies :many
-SELECT m.id, m.provider_message_id
+SELECT m.connected_account_id, m.id, m.provider_message_id
 FROM messages m
-WHERE m.connected_account_id = $1
+WHERE m.connected_account_id = ANY ($1::bigint[])
     AND m.internal_date >= $2
     AND (m.body_failed_at IS NULL OR m.body_failed_at < $3::timestamptz)
     AND NOT EXISTS (SELECT 1 FROM message_parts p WHERE p.message_id = m.id)
@@ -163,31 +143,34 @@ WHERE m.connected_account_id = $1
         FROM message_mailboxes mm
         JOIN mailboxes b ON b.connected_account_id = mm.connected_account_id AND b.id = mm.mailbox_id
         WHERE mm.message_id = m.id AND b.role = ANY ($4::text[]))
-ORDER BY m.internal_date DESC, m.id
+ORDER BY m.connected_account_id DESC, m.internal_date DESC, m.id
 LIMIT $5
 `
 
 type ListMessagesNeedingBodiesParams struct {
-	ConnectedAccountID int64
-	Since              time.Time
-	FailedSince        time.Time
-	ExcludedRoles      []string
-	MaxMessages        int32
+	ConnectedAccountIds []int64
+	Since               time.Time
+	FailedSince         time.Time
+	ExcludedRoles       []string
+	MaxMessages         int32
 }
 
 type ListMessagesNeedingBodiesRow struct {
-	ID                uuid.UUID
-	ProviderMessageID string
+	ConnectedAccountID int64
+	ID                 uuid.UUID
+	ProviderMessageID  string
 }
 
-// The account's messages whose bodies the background fetch takes next,
-// newest first: without parts, received at or after @since, in no mailbox
-// with one of @excluded_roles, and with no failed fetch at or after
-// @failed_since. amplop's Go code chooses all three.
-// ListAccountsWithDueBodies repeats these conditions.
+// The accounts' messages whose bodies the background fetch takes next, the
+// account with the highest ID first and each account's newest first:
+// without parts, received at or after @since, in no mailbox with one of
+// @excluded_roles, and with no failed fetch at or after @failed_since.
+// amplop's Go code chooses all three. The order is that of
+// messages_account_internal_date_idx read backwards, but for ties, so a
+// pick from an account with many due need not read them all.
 func (q *Queries) ListMessagesNeedingBodies(ctx context.Context, arg ListMessagesNeedingBodiesParams) ([]ListMessagesNeedingBodiesRow, error) {
 	rows, err := q.db.Query(ctx, listMessagesNeedingBodies,
-		arg.ConnectedAccountID,
+		arg.ConnectedAccountIds,
 		arg.Since,
 		arg.FailedSince,
 		arg.ExcludedRoles,
@@ -200,7 +183,7 @@ func (q *Queries) ListMessagesNeedingBodies(ctx context.Context, arg ListMessage
 	var items []ListMessagesNeedingBodiesRow
 	for rows.Next() {
 		var i ListMessagesNeedingBodiesRow
-		if err := rows.Scan(&i.ID, &i.ProviderMessageID); err != nil {
+		if err := rows.Scan(&i.ConnectedAccountID, &i.ID, &i.ProviderMessageID); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

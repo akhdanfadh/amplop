@@ -484,9 +484,9 @@ metadata only), and its fetch has not failed for good within
 
 The workflow `amplop.message-bodies-schedule` runs at the start of every
 minute, in UTC (the schedule `amplop.message-bodies.minutely`), and its
-step `pick due bodies` (`messagecontent.Service.DueAccounts`) makes one
-query for the accounts whose member is active, which need no reconnect,
-whose full sync is `complete`, and which have a message needing its body.
+step `pick due bodies` (`messagecontent.Service.DueAccounts`) lists the
+accounts whose member is active, which need no reconnect, and whose full
+sync is `complete`, and keeps those with a message needing its body.
 For each, it enqueues `amplop.message-bodies`, keeping one already queued
 or running (its deduplication ID, `message-bodies-<account ID>`); its
 output is how many it asked for. Bodies so wait for an account's first
