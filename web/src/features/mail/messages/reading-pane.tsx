@@ -57,11 +57,13 @@ export function ReadingPane({
     if (!bar || !pane) return undefined;
     // Whatever scrolls into view, by focus or by a link, stops below the
     // pinned toolbar (WCAG 2.4.11); once it no longer pins, nothing covers.
+    // The box's padding, not a margin on the text: only that also holds for a
+    // link in an email's frame and for the line being typed.
     // A layout effect: a conversation opened at one of its messages scrolls to
     // it in an effect, and a child's run before its parent's.
     const measure = () => {
       const pinned = getComputedStyle(bar).position === "sticky";
-      pane.style.scrollPaddingTop = pinned ? `${bar.offsetHeight}px` : "";
+      pane.style.setProperty("--toolbar-space", pinned ? `${bar.offsetHeight}px` : "0px");
     };
     measure();
     const observer = new ResizeObserver(measure);
@@ -82,9 +84,20 @@ export function ReadingPane({
   }, []);
 
   return (
-    <div ref={scroller} className="@container h-full overflow-y-auto bg-background">
+    // While focus is in the toolbar, its room is not at the top: Chromium and
+    // WebKit would scroll the text to bring the pinned button below it. It is
+    // at the bottom then, so Page Down still moves by what is in sight, and a
+    // message shown from there has it as a margin (--row-space).
+    <div
+      ref={scroller}
+      className={cn(
+        "@container h-full scroll-pt-(--toolbar-space) overflow-y-auto bg-background",
+        "has-[>[data-toolbar]:focus-within]:scroll-pt-0 has-[>[data-toolbar]:focus-within]:scroll-pb-(--toolbar-space) has-[>[data-toolbar]:focus-within]:[--row-space:var(--toolbar-space)]",
+      )}
+    >
       <div
         ref={toolbar}
+        data-toolbar=""
         data-raised={titleHidden || undefined}
         // One 48 px row (min-h-12). It wraps only when large text leaves no
         // room: the toolbar's buttons never move into More for lack of width

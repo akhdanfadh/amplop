@@ -33,6 +33,14 @@ export function repeatUntil(act: () => Promise<void>, reached: () => void): Prom
 }
 
 /**
+ * twoFrames resolves once the page has drawn two more frames, by when an
+ * IntersectionObserver has told what a scroll put in or out of sight.
+ */
+export function twoFrames(): Promise<void> {
+  return new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())));
+}
+
+/**
  * focusBack presses Shift+Tab until target has focus, e.g. to read its
  * tooltip: focus from the keyboard opens one at once, a hover only after
  * its delay.

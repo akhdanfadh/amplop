@@ -83,6 +83,11 @@ const bodies: Record<string, string> = {
   lateBanner:
     `<img alt="Banner" src="${messagePath}late.svg" style="display:block;height:100px">` +
     `<img alt="Logo" src="${messagePath}never.png" width="40" height="40">`,
+  // Mail taller than any pane, a link on every line, as a newsletter's.
+  links: Array.from(
+    { length: 80 },
+    (_, i) => `<p><a href="https://example.com/${i}">Link ${i}</a></p>`,
+  ).join(""),
   // A body that grows after it is read.
   details:
     '<details><summary>More</summary><div style="height:500px">Hidden</div></details>' +

@@ -207,7 +207,7 @@ function Thread({
     if (focusNext.current === null) return;
     const target = document.getElementById(focusNext.current);
     // A message shown from a link starts at the pane's top, under the
-    // toolbar (the pane's scroll padding), where the reader looks first.
+    // toolbar (ReadingPane keeps its room), where the reader looks first.
     if (scrollNext.current) target?.closest("li")?.scrollIntoView({ block: "start" });
     target?.focus({ preventScroll: scrollNext.current });
     focusNext.current = null;
@@ -295,7 +295,7 @@ function Thread({
         {[
           ...rows.map((row, i) =>
             row.kind === "more" ? (
-              <li key={`more-${row.messages[0].id}`} className="border-b">
+              <li key={`more-${row.messages[0].id}`} className="scroll-mt-(--row-space) border-b">
                 <button
                   type="button"
                   onClick={() => showFolded(row.messages[0])}
@@ -314,7 +314,10 @@ function Thread({
             ) : (
               <li
                 key={row.message.id}
-                className={cn("border-b", flashed === row.message.id && "flash-selection")}
+                className={cn(
+                  "scroll-mt-(--row-space) border-b",
+                  flashed === row.message.id && "flash-selection",
+                )}
                 onAnimationEnd={(event) => {
                   if (event.target === event.currentTarget) setFlashed(null);
                 }}
