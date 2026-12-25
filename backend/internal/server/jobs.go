@@ -96,10 +96,10 @@ func stopJobs(ctx context.Context, runner *dbosutil.Worker) <-chan error {
 // applySearchSettings applies the search index's settings to every
 // member's index in the background, until an attempt succeeds or ctx
 // ends, each attempt bounded by jobs.SearchAttempt. It logs each failed
-// attempt as an error, naming Meilisearch's task and its error code when a
-// task failed, or as a warning when the attempt ran out of time, and tries
-// again jobs.SearchRetry later. It returns a function that ends the
-// attempts and waits for them.
+// attempt and tries again jobs.SearchRetry later: as a warning when the
+// failure may pass by itself ([meilisearch.MayPass]), and otherwise as an
+// error, naming Meilisearch's task and its error code when a task failed. It
+// returns a function that ends the attempts and waits for them.
 //
 // DESIGN: the copy serves and runs jobs without waiting for the settings.
 // Meilisearch processes tasks in the order they were enqueued, and a
@@ -125,9 +125,10 @@ func applySearchSettings(ctx context.Context, index *meilisearch.Index, jobs Job
 			// A reindex can outlast an attempt with nothing wrong, so a
 			// timed-out attempt is a warning; Meilisearch goes on with the
 			// task, and the next attempt sends the settings again and waits
-			// for that task, queued behind it.
+			// for that task, queued behind it. MayPass says which other
+			// failures are warnings.
 			level := slog.LevelError
-			if errors.Is(err, context.DeadlineExceeded) {
+			if meilisearch.MayPass(err) {
 				level = slog.LevelWarn
 			}
 			logger.Log(ctx, level, "search settings not applied; trying again later", "err", err, "retry_in", jobs.SearchRetry)

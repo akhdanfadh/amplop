@@ -239,7 +239,7 @@ func TestStartSearchDown(t *testing.T) {
 
 	// The attempt runs beside the start, so it may fail after the copy
 	// answers.
-	failed := `level=ERROR msg="search settings not applied; trying again later" err="list search indexes: `
+	failed := `msg="search settings not applied; trying again later" err="list search indexes: `
 	require.Eventually(t, func() bool { return strings.Contains(logs.String(), failed) }, 10*time.Second, 10*time.Millisecond)
 }
 

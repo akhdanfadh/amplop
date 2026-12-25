@@ -874,9 +874,9 @@ forcibly stop handlers or undo completed writes. Returning the context's
 deadline error from a handler, wrapped or not, after the deadline produces a
 503 `service-busy` with `Retry-After`, the deadline in whole seconds, and logs
 the cause as a warning, "request timed out". The request's own log line is a
-warning too, as for every 503; other 5xx lines are errors. A deadline error
-from inside a call while the request still has time stays an unexpected 500. A
-handler that knows such an error as amplop's own time running out, e.g. mail's
+warning too, as for every 5xx but a 500. A deadline error from inside a call
+while the request still has time stays an unexpected 500. A handler that knows
+such an error as amplop's own time running out, e.g. mail's
 `provider.ErrOwnStepOutOfTime`, answers the same 503 with
 `httpapi.ServiceBusy`, logged the same way. A write may have committed before
 the deadline, so the 503 does not say it was not. A client that leaves cancels
@@ -1524,15 +1524,16 @@ The Google client's own logging is off, since at
 
 ## Logs and request IDs
 
-`amplop start` writes text logs to stderr, one line per request with its
-method, path, status, and duration, but none for a message part's download cut
-off midway. A request answered with a problem adds the problem's name, and the
-member's ID when the operation needs a session and one was found. One a limit
-refused (429) also says how long to wait and which client it was, and logs at
-`WARN` unless its problem is marked with `httpapi.Routine`. Server errors
-(5xx) log at `ERROR` level, except a 503, which is temporary and logs at
-`WARN`. A handler panic returns a 500 Problem Details response and logs
-`msg=panic` with its stack trace; the panic value never reaches the client.
+`amplop start` writes text logs to stderr, one line per request with its method,
+path, status, and duration, but none for a message part's download cut
+off midway. A request answered with a problem adds the problem's name, and
+the member's ID when the operation needs a session and one was found. One a
+limit refused (429) also says how long to wait and which client it was. A
+500, which amplop has no answer of its own for, logs at `ERROR`; any other
+5xx logs at `WARN`, as a 429 does unless its problem is marked with
+`httpapi.Routine`. A handler panic returns a 500 Problem Details response and
+logs `msg=panic` with its stack trace; the panic value never reaches the
+client.
 
 Each response has an `X-Request-ID` header, and that request's log lines
 carry the same value as `request_id`, including warnings services log while

@@ -13,13 +13,13 @@ import (
 	"amplop/internal/util/microtime"
 )
 
-// withRequestLog logs one line per request after it completes: a warning
-// for a 503 and for a 429 not marked [Routine], an error for any other
-// 5xx, and info otherwise. A request answered with a problem names it, and
-// the member when the operation needs a session and one was found; one a
-// limit refused adds [refusalAttrs]. The path excludes the query string,
-// which may carry secrets. An answer its handler cuts off midway, with
-// [http.ErrAbortHandler], has no line (#46 tracks giving it one).
+// withRequestLog logs one line per request after it completes: an error
+// for a 500, a warning for any other 5xx and for a 429 not marked
+// [Routine], and info otherwise. A request answered with a problem names
+// it, and the member when the operation needs a session and one was found;
+// one a limit refused adds [refusalAttrs]. The path excludes the query
+// string, which may carry secrets. An answer its handler cuts off midway,
+// with [http.ErrAbortHandler], has no line (#46 tracks giving it one).
 func withRequestLog(logger *slog.Logger) gin.HandlerFunc {
 	return func(ctx *gin.Context) {
 		start := microtime.Now()
@@ -31,11 +31,12 @@ func withRequestLog(logger *slog.Logger) gin.HandlerFunc {
 		switch {
 		case status == http.StatusTooManyRequests && !problem.routine:
 			level = slog.LevelWarn
-		// A 503 says the server is busy or down for a while, not broken.
-		case status == http.StatusServiceUnavailable:
-			level = slog.LevelWarn
-		case status >= http.StatusInternalServerError:
+		case status == http.StatusInternalServerError:
 			level = slog.LevelError
+		// amplop chose any other 5xx for a failure it foresaw, e.g. a mail
+		// server that does not answer.
+		case status > http.StatusInternalServerError:
+			level = slog.LevelWarn
 		}
 
 		attrs := []slog.Attr{

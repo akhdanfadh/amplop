@@ -39,15 +39,15 @@ func TestRequestLog(t *testing.T) {
 	assert.NotContains(t, out.String(), "secret")
 }
 
-// A request's line is a warning for a 503, which is temporary, and for a
-// 429, and an error for any other 5xx.
+// A request's line is an error for a 500, which amplop did not foresee, and
+// a warning for a 429 and any other 5xx.
 func TestRequestLogLevel(t *testing.T) {
 	cases := map[int]string{
 		http.StatusOK:                  "INFO",
 		http.StatusNotFound:            "INFO",
 		http.StatusTooManyRequests:     "WARN",
 		http.StatusInternalServerError: "ERROR",
-		http.StatusBadGateway:          "ERROR",
+		http.StatusBadGateway:          "WARN",
 		http.StatusServiceUnavailable:  "WARN",
 	}
 	for status, level := range cases {

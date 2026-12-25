@@ -138,18 +138,19 @@ func inOrder(got string, lines []string) bool {
 
 // A failed attempt to apply the search index's settings is logged as an
 // error and tried again after jobs.SearchRetry, until one succeeds, and
-// none after it. An attempt whose task outlasts jobs.SearchAttempt is
-// logged as a warning and tried again.
+// none after it. An attempt a failing Meilisearch ended, or whose task
+// outlasts jobs.SearchAttempt, is logged as a warning.
 func TestApplySearchSettings(t *testing.T) {
 	const notApplied = `msg="search settings not applied; trying again later"`
 	cases := map[string]struct {
 		failFirst   bool
 		taskStatus  string
 		want        []string
-		wantUpdates int64 // 0: not counted, as a task that never ends is sent again on every attempt
+		wantUpdates int64 // 0: not counted, as a task that does not succeed is sent again on every attempt
 	}{
-		"fails, then succeeds": {true, "succeeded", []string{"level=ERROR " + notApplied, `level=INFO msg="search settings applied"`}, 1},
-		"task outlasts":        {false, "processing", []string{"level=WARN " + notApplied, "level=WARN " + notApplied}, 0},
+		"unavailable, then succeeds": {true, "succeeded", []string{"level=WARN " + notApplied, `level=INFO msg="search settings applied"`}, 1},
+		"task fails":                 {false, "failed", []string{"level=ERROR " + notApplied, "level=ERROR " + notApplied}, 0},
+		"task outlasts":              {false, "processing", []string{"level=WARN " + notApplied, "level=WARN " + notApplied}, 0},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
