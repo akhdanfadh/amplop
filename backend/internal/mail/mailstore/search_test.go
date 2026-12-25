@@ -65,8 +65,9 @@ func TestSyncedMailSearchJobFails(t *testing.T) {
 
 // Saving a message's parts saves its search job, and so does saving them
 // again, as content stored again after the store lost it does; saving the
-// content of a text part the provider sent apart saves one too, while an
-// attachment's, or content a part already named, saves none.
+// content of a text part the provider sent apart saves one too, and so does
+// saving it again under the ID the part names, as a repair does, while an
+// attachment's, or content under an ID the part does not name, saves none.
 func TestMessagePartsSearchJobs(t *testing.T) {
 	s := newMessagePartsTest(t)
 	ids := s.save(t, "m1")
@@ -87,9 +88,12 @@ func TestMessagePartsSearchJobs(t *testing.T) {
 	_, err = s.db.SavePartBlob(t.Context(), s.account, ids[0], html, blob)
 	require.NoError(t, err)
 	body := savedJobs(t, s.conn, indexing)
+	_, err = s.db.SavePartBlob(t.Context(), s.account, ids[0], html, blob)
+	require.NoError(t, err)
+	repaired := savedJobs(t, s.conn, indexing)
 	_, err = s.db.SavePartBlob(t.Context(), s.account, ids[0], html, uuid.New())
 	require.NoError(t, err)
-	again := savedJobs(t, s.conn, indexing)
+	other := savedJobs(t, s.conn, indexing)
 	_, err = s.db.SavePartBlob(t.Context(), s.account, ids[0], []int{1}, uuid.New())
 	require.NoError(t, err)
 	attachment := savedJobs(t, s.conn, indexing)
@@ -98,8 +102,9 @@ func TestMessagePartsSearchJobs(t *testing.T) {
 	assert.False(t, kept, "the parts saved before are kept")
 	assert.Equal(t, parts+1, restored)
 	assert.Equal(t, restored+1, body)
-	assert.Equal(t, body, again, "the part named its blob already")
-	assert.Equal(t, again, attachment)
+	assert.Equal(t, body+1, repaired, "stored again under the ID the part names")
+	assert.Equal(t, repaired, other, "the part names another blob already")
+	assert.Equal(t, other, attachment)
 }
 
 // Disconnecting an account saves the job that removes it from its

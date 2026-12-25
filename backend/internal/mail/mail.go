@@ -3,6 +3,7 @@
 package mail
 
 import (
+	"context"
 	"log/slog"
 	"time"
 
@@ -18,7 +19,7 @@ import (
 	"amplop/internal/mail/mailstore"
 	"amplop/internal/mail/mailsync"
 	"amplop/internal/mail/messagecontent"
-	"amplop/internal/mail/messagecontent/s3"
+	"amplop/internal/mail/messagecontent/folder"
 	"amplop/internal/mail/outgoingmessage"
 	"amplop/internal/mail/provider/google"
 	"amplop/internal/mail/search"
@@ -27,10 +28,11 @@ import (
 )
 
 // Area is the mail area, built: its operations and its jobs, each ready to
-// be mounted.
+// be mounted, and its check for missing content.
 type Area struct {
-	mountAPI  func(api *httpapi.API)
-	mountJobs func(w *dbosutil.Worker, waits mailjobs.Waits) error
+	mountAPI       func(api *httpapi.API)
+	mountJobs      func(w *dbosutil.Worker, waits mailjobs.Waits) error
+	messageContent *messagecontent.Service
 }
 
 // New builds the mail area on the database behind pool, saving its jobs
@@ -42,7 +44,7 @@ type Area struct {
 // index is the search index. gmail is the Google client, built with or
 // without credentials: without them Gmail is not offered. Its services
 // count expiries by now and log to logger.
-func New(pool *pgxpool.Pool, client *dbosutil.Client, keys *encryption.Keyring, gmail *google.Client, content *s3.Store, index *meilisearch.Index, now func() time.Time, logger *slog.Logger) *Area {
+func New(pool *pgxpool.Pool, client *dbosutil.Client, keys *encryption.Keyring, gmail *google.Client, content *folder.Store, index *meilisearch.Index, now func() time.Time, logger *slog.Logger) *Area {
 	jobClient := mailjobs.NewClient(client)
 	db := mailstore.New(pool, jobClient)
 
@@ -61,7 +63,15 @@ func New(pool *pgxpool.Pool, client *dbosutil.Client, keys *encryption.Keyring, 
 		mountJobs: func(w *dbosutil.Worker, waits mailjobs.Waits) error {
 			return mailjobs.Register(w, accounts, syncs, outgoingMessages, messageContent, searches, content, waits, logger)
 		},
+		messageContent: messageContent,
 	}
+}
+
+// ContentMissing reports whether the content store holds nothing while the
+// database names content in it. A store that can't be listed is logged and
+// not reported missing. It returns the database's error, or ctx's.
+func (a *Area) ContentMissing(ctx context.Context) (bool, error) {
+	return a.messageContent.ContentMissing(ctx)
 }
 
 // MountAPI adds mail's operations to api.

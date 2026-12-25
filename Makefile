@@ -15,7 +15,12 @@ OPENAPI := api/generated/openapi.json
 # own shell, so the prefix goes on the same line. The shell reads the file,
 # as backend/README.md does; Make would cut a value at #, e.g. p#ss
 # becomes p.
-WITH_ENV = set -a; . "$(abspath $(ENV_FILE))"; set +a;
+# Message content goes to a folder of its own for each checkout and Compose
+# project, as the project's volumes hold the database that names it: two
+# stacks on one folder would delete each other's files. Set after the file
+# is read, so a project name anywhere in it counts.
+WITH_ENV = set -a; . "$(abspath $(ENV_FILE))"; \
+	: "$${AMPLOP_CONTENT_FOLDER:=$(CURDIR)/.content/$${COMPOSE_PROJECT_NAME:-default}}"; set +a;
 
 # Go tools. Each is built from its own module, with its own dependency
 # versions, by the Go that builds amplop, so no tool's dependencies mix
@@ -160,7 +165,7 @@ web-preview: web-build ## Serve the built files on http://localhost:4173
 
 # --build rebuilds the Google emulator's image when google-emulator/
 # changes; otherwise Docker reuses its cached layers.
-services-start: $(ENV_FILE) ## Start PostgreSQL, Mailpit, Meilisearch, SeaweedFS, and the Google emulator in Docker
+services-start: $(ENV_FILE) ## Start PostgreSQL, Mailpit, Meilisearch, and the Google emulator in Docker
 	$(WITH_ENV) docker compose up -d --wait --build
 
 services-stop: $(ENV_FILE) ## Stop the Docker services, keeping their data
@@ -254,7 +259,7 @@ lint-shell: ## Shell files' mistakes, with ShellCheck
 # Needs web's packages installed, as lint-web does: it reads them with
 # web's Node and checks the Vitest the installed vite-plus bundles. Needs
 # Docker's CLI too: docker compose config reads the Compose files.
-lint-versions: ## Versions that must move together, e.g. Go in the Dockerfile and go.mod
+lint-versions: ## Versions and paths that must agree, e.g. Go in the Dockerfile and go.mod
 	scripts/check-versions.sh
 
 # Needs web's packages installed, for yaml, semver, and npm-package-arg,
@@ -357,13 +362,14 @@ check-web: fresh-web ## Generated code, build, format, and tests
 # it reads with one value changed, each rule of lint-api in a throwaway
 # repository with tags, scripts/check-fresh.sh with a fake generator,
 # scripts/check-shell.sh with a fake docker, scripts/fuzz-corpus.sh with a
-# fake gh and go, and PULL_TEST_BROWSER's lines in this file with a fake
-# uname, docker, and pnpm. They need what lint-versions needs, and Go,
-# git, Node, and jq. One file alone, e.g.
+# fake gh and go, PULL_TEST_BROWSER's lines in this file with a fake
+# uname, docker, and pnpm, and the content folder WITH_ENV gives a stack.
+# They need what lint-versions needs, and Go, git, Node, and jq. One file
+# alone, e.g.
 # make check-scripts BATS_FILES=scripts/check-api.bats
 BATS_FILES ?= deploy/upgrade.bats $(wildcard scripts/*.bats)
 
-check-scripts: ## The shell scripts' own tests: the upgrade script, the version, pnpm policy, API, freshness, and shell checks, the fuzz corpus, the browser image's pull
+check-scripts: ## The shell scripts' own tests: the upgrade script, the version, pnpm policy, API, freshness, and shell checks, the fuzz corpus, the browser image's pull, and the content folder
 	OASDIFF='$(OASDIFF)' $(BATS) $(BATS_FILES)
 
 # Not in check: it builds the image and starts the whole stack, minutes

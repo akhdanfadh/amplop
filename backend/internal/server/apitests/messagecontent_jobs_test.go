@@ -180,7 +180,7 @@ func TestUnusedContentCleanup(t *testing.T) {
 	deployment.WaitForJobs(t)
 	id := messageIDs(t, deployment, account)["m1"]
 	readContent(t, api, member, id)
-	store := contentStore(api)
+	store := contentStore(t, deployment, api)
 	named := messagecontent.Ref{Account: account, ID: blobOf(t, deployment, id, "text", "text/html")}
 	orphan := messagecontent.Ref{Account: account, ID: uuid.New()}
 	require.NoError(t, store.Put(t.Context(), orphan, strings.NewReader("left behind")))

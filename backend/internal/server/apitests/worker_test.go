@@ -6,6 +6,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/mail"
+	"os"
+	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -36,11 +39,9 @@ WHERE datname = current_database()
 	return n
 }
 
-// servicesDown returns settings that point a copy's search index and store
-// at an address where nothing answers.
-func servicesDown() map[string]string {
-	return map[string]string{"AMPLOP_MEILISEARCH_URL": "http://127.0.0.1:1", "AMPLOP_S3_ENDPOINT": "http://127.0.0.1:1"}
-}
+// noFolder is a path no copy can make its content folder at: a file is on
+// the way.
+const noFolder = os.DevNull + "/content"
 
 // A copy that runs jobs, in the role worker or all, under a name another
 // copy holds refuses to start, naming it, before any other step, and
@@ -55,8 +56,8 @@ func TestNameHeld(t *testing.T) {
 			options := servertest.CopyOptions{Role: role}
 			first := deployment.StartCopy(t, options)
 
-			// A store that does not answer, so opening it before the lock
-			// would fail the copy with another error. Sending the search
+			// A content folder that can't be made, so opening it before the
+			// lock would fail the copy with another error. Sending the search
 			// settings fails no start, so a stand-in for the search index
 			// counts what reaches it instead.
 			var searchRequests atomic.Int64
@@ -65,7 +66,7 @@ func TestNameHeld(t *testing.T) {
 				http.NotFound(w, r)
 			}))
 			t.Cleanup(search.Close)
-			settings := map[string]string{"AMPLOP_MEILISEARCH_URL": search.URL, "AMPLOP_S3_ENDPOINT": "http://127.0.0.1:1"}
+			settings := map[string]string{"AMPLOP_MEILISEARCH_URL": search.URL, "AMPLOP_CONTENT_FOLDER": noFolder}
 			second := deployment.LaunchCopy(t, servertest.CopyOptions{Role: role, Settings: settings})
 			err := second.WaitExit(t)
 			deployment.StartCopy(t, servertest.CopyOptions{Role: role, Settings: map[string]string{"AMPLOP_WORKER_NAME": "other"}})
@@ -80,18 +81,75 @@ func TestNameHeld(t *testing.T) {
 	}
 }
 
-// API copies start while the search index and the store are down, send
-// no search settings, and save jobs but run none: two API copies each
-// save a reset link's job, which waits until a worker copy starts, then
-// runs under the worker's name, each link sending one message.
+// everyRole holds each role a copy can run, by amplop's name for it.
+var everyRole = map[string]servertest.Role{"all": servertest.All, "api": servertest.API, "worker": servertest.Worker}
+
+// A copy in any role that can't make its content folder stops at its start,
+// before it answers, with an error that names the setting.
+func TestContentFolderRefused(t *testing.T) {
+	t.Parallel()
+	// Given a deployment.
+	deployment := servertest.NewDeployment(t, servertest.Options{})
+	for name, role := range everyRole {
+		t.Run(name, func(t *testing.T) {
+			// When a copy starts on a path where no folder can be made.
+			refused := deployment.LaunchCopy(t, servertest.CopyOptions{Role: role, Settings: map[string]string{"AMPLOP_CONTENT_FOLDER": noFolder}})
+			err := refused.WaitExit(t)
+
+			// Then it stops, naming the setting.
+			require.ErrorContains(t, err, "AMPLOP_CONTENT_FOLDER: ")
+			assert.NotContains(t, refused.Logs(), `msg="starting HTTP server"`)
+		})
+	}
+}
+
+// A copy that closes a content folder other users could enter says so in its
+// log.
+func TestContentFolderClosed(t *testing.T) {
+	t.Parallel()
+	// Given a content folder that every user can enter, e.g. after a restore
+	// that kept no modes.
+	deployment := servertest.NewDeployment(t, servertest.Options{})
+	dir := t.TempDir()
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, syncedFolder), 0o700))
+	own := filepath.Join(dir, filepath.Dir(syncedFolder))
+	require.NoError(t, os.Chmod(own, 0o755))
+
+	// When a copy starts on it.
+	closed := deployment.StartCopy(t, servertest.CopyOptions{Settings: map[string]string{"AMPLOP_CONTENT_FOLDER": dir}})
+
+	// Then its log says once that it closed the folder.
+	assert.Equal(t, 1, strings.Count(closed.Logs(), `level=WARN msg="content folder was open to other users; closed it" folder=`+own))
+}
+
+// A copy whose content folder is empty stops when it can't ask the database
+// whether content is missing, here for want of the table.
+func TestContentMissingUnknown(t *testing.T) {
+	t.Parallel()
+	// Given a database without the table that names content.
+	deployment := servertest.NewDeployment(t, servertest.Options{})
+	_, err := deployment.DB.Exec(t.Context(), "DROP TABLE message_parts CASCADE")
+	require.NoError(t, err)
+
+	// When a copy starts.
+	err = deployment.LaunchCopy(t, servertest.CopyOptions{Role: servertest.API}).WaitExit(t)
+
+	// Then it stops, saying at which step.
+	require.ErrorContains(t, err, "check for missing message content: ")
+}
+
+// API copies start while the search index is down, send no search settings,
+// and save jobs but run none: two API copies each save a reset link's job,
+// which waits until a worker copy starts, then runs under the worker's
+// name, each link sending one message.
 func TestRolesApart(t *testing.T) {
 	t.Parallel()
 
-	// Given two API copies whose search index and store do not answer,
-	// system email on a mail server of the test's own, and a reset link for
-	// the member asked through each.
+	// Given two API copies whose search index does not answer, system email
+	// on a mail server of the test's own, and a reset link for the member
+	// asked through each.
 	deployment := servertest.NewDeployment(t, servertest.Options{})
-	apiOptions := servertest.CopyOptions{Settings: servicesDown()}
+	apiOptions := servertest.CopyOptions{Settings: map[string]string{"AMPLOP_MEILISEARCH_URL": "http://127.0.0.1:1"}}
 	first := deployment.StartCopy(t, apiOptions)
 	second := deployment.StartCopy(t, apiOptions)
 	mailServer := useMailServer(t, first, deployment.Admin(t))

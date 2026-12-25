@@ -5,7 +5,7 @@ import MailRow from "./ui/MailRow.astro";
 <section class="wrap s" id="built" aria-labelledby="built-title">
   <div class="sh">
     <h2 id="built-title">How it's built</h2>
-    <p>A Go server and a React web app, backed by PostgreSQL, Meilisearch, and an S3-compatible store, run with Docker Compose.</p>
+    <p>A Go server and a React web app, backed by PostgreSQL and Meilisearch, run with Docker Compose.</p>
   </div>
   <div class="flow" id="flow">
     <div class="col">
@@ -28,7 +28,7 @@ import MailRow from "./ui/MailRow.astro";
         <div class="dock">
           <span class="dock-label">Docker Compose</span>
           <ul class="chips">
-            {["Go", "PostgreSQL", "Meilisearch", "S3-compatible store", "Caddy"].map((part) => <li class="chip">{part}</li>)}
+            {["Go", "PostgreSQL", "Meilisearch", "Caddy"].map((part) => <li class="chip">{part}</li>)}
           </ul>
         </div>
       </div>

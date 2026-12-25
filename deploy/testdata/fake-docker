@@ -51,7 +51,7 @@ fi
 if [ -n "$question" ]; then
 	case $args in
 	"compose -p probe config --services")
-		printf 'postgres\nmeilisearch\nseaweedfs\nmigrate\namplop\ncaddy\n'
+		printf 'postgres\nmeilisearch\nmigrate\namplop\ncaddy\n'
 		;;
 	"compose -p probe config --volumes")
 		printf 'db\ncontent\nmeilisearch-1.56.1\n'

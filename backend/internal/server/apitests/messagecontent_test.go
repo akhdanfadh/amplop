@@ -5,7 +5,11 @@ import (
 	"context"
 	"encoding/base64"
 	"io"
+	"log/slog"
 	"net/http"
+	"os"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -16,7 +20,7 @@ import (
 
 	"amplop/internal/infra/postgres/postgrestest"
 	"amplop/internal/mail/messagecontent"
-	"amplop/internal/mail/messagecontent/s3"
+	"amplop/internal/mail/messagecontent/folder"
 	"amplop/internal/mail/provider/google/googleemulator"
 	"amplop/internal/server/servertest"
 	"amplop/internal/util/microtime"
@@ -74,14 +78,75 @@ func load(t testing.TB, api *servertest.Copy, member *http.Client, path, dest st
 	return answer{StatusCode: resp.StatusCode, Header: resp.Header}, string(body)
 }
 
-// contentStore returns the object store api's copies keep content in.
-func contentStore(api *servertest.Copy) *s3.Store {
-	return s3.New(s3.Settings{
-		Endpoint:        api.Config.S3.Endpoint,
-		AccessKeyID:     api.Config.S3.AccessKeyID,
-		SecretAccessKey: api.Config.S3.SecretAccessKey,
-		Bucket:          api.Config.S3.Bucket,
-	})
+// The folders amplop makes in a content folder (messagecontent/folder's
+// package comment): for the files still being written, and for the content
+// it synced.
+const (
+	tmpFolder    = "amplop-content/tmp"
+	syncedFolder = "amplop-content/synced"
+)
+
+// contentStore returns the store on the folder deployment's copies keep
+// content in, dating files by the deployment's clock as they do.
+func contentStore(t testing.TB, deployment *servertest.Deployment, api *servertest.Copy) *folder.Store {
+	t.Helper()
+	store, err := folder.Open(t.Context(), api.Config.ContentFolder, deployment.Clock.Now, slog.New(slog.DiscardHandler))
+	require.NoError(t, err)
+	return store
+}
+
+// startReadOnly starts a copy on a content folder of its own that takes no
+// files any more once the copy runs.
+func startReadOnly(t *testing.T, deployment *servertest.Deployment) *servertest.Copy {
+	t.Helper()
+	dir := t.TempDir()
+	api := deployment.StartCopy(t, servertest.CopyOptions{Settings: map[string]string{"AMPLOP_CONTENT_FOLDER": dir}})
+	for _, name := range []string{tmpFolder, syncedFolder} {
+		require.NoError(t, os.Chmod(filepath.Join(dir, name), 0o500))
+		t.Cleanup(func() { assert.NoError(t, os.Chmod(filepath.Join(dir, name), 0o700)) })
+	}
+	return api
+}
+
+// contentFile returns the path of the file that holds ref's content.
+func contentFile(t testing.TB, api *servertest.Copy, ref messagecontent.Ref) string {
+	t.Helper()
+	files, err := filepath.Glob(filepath.Join(api.Config.ContentFolder, syncedFolder, strconv.FormatInt(ref.Account, 10), "*", ref.ID.String()))
+	require.NoError(t, err)
+	require.Len(t, files, 1)
+	return files[0]
+}
+
+// readFailureWarnings returns how many warnings api logged that content
+// blobID of message id can't be read.
+func readFailureWarnings(api *servertest.Copy, id string, blobID uuid.UUID) int {
+	named := " message_id=" + id + " blob_id=" + blobID.String() + " "
+	n := 0
+	for line := range strings.Lines(api.Logs()) {
+		if strings.Contains(line, `msg="stored message content can't be read"`) && strings.Contains(line, named) {
+			n++
+		}
+	}
+	return n
+}
+
+// spoilContent are the ways content a row names can be gone.
+var spoilContent = map[string]struct {
+	spoil func(t testing.TB, file string) // does it to the content's file
+	warns bool                            // whether each try to read it logs a warning
+}{
+	"lost":    {spoil: func(t testing.TB, file string) { require.NoError(t, os.Remove(file)) }},
+	"emptied": {warns: true, spoil: func(t testing.TB, file string) { require.NoError(t, os.Truncate(file, 0)) }},
+	// The byte is the last of the content's checksum (RFC 1952, section 2.3.1),
+	// so a reader has all of the content before it finds the damage.
+	"damaged at its end": {warns: true, spoil: func(t testing.TB, file string) {
+		content, err := os.ReadFile(file)
+		require.NoError(t, err)
+		content[len(content)-5] ^= 1
+		require.NoError(t, os.WriteFile(file, content, 0o600))
+	}},
+	// Stands for a disk that fails to read the file.
+	"unreadable": {warns: true, spoil: func(t testing.TB, file string) { require.NoError(t, os.Chmod(file, 0)) }},
 }
 
 // blobOf returns the ID that message id's only part of kind and mediaType,
@@ -336,9 +401,9 @@ func TestMessageContent(t *testing.T) {
 
 	// A file is stored before its row names it, so a store that fails
 	// leaves the row naming nothing.
-	t.Run("a file with the store down", func(t *testing.T) {
-		noStore := deployment.StartCopy(t, servertest.CopyOptions{Settings: map[string]string{"AMPLOP_S3_ENDPOINT": "http://127.0.0.1:1"}})
-		request := jsonRequest(t, http.MethodGet, noStore.URL.String()+partURLs["spare.gif"], "")
+	t.Run("a file with a read-only content folder", func(t *testing.T) {
+		readOnly := startReadOnly(t, deployment)
+		request := jsonRequest(t, http.MethodGet, readOnly.URL.String()+partURLs["spare.gif"], "")
 		request.Header.Set("Sec-Fetch-Dest", "empty")
 
 		got, raw := sendRequest(t, member, servertest.ExpectStatus(request, http.StatusInternalServerError))
@@ -367,28 +432,103 @@ func TestMessageContent(t *testing.T) {
 		assert.Equal(t, http.StatusServiceUnavailable, got.status)
 	})
 
-	// Content the store lost, e.g. with a volume, is fetched and stored
-	// again under the ID its row names.
-	t.Run("lost", func(t *testing.T) {
-		store := contentStore(api)
-		refs := []messagecontent.Ref{
-			{Account: account, ID: blobOf(t, deployment, id, "text", "text/html")},
-			{Account: account, ID: blobOf(t, deployment, id, "attachment", "application/pdf")},
-		}
-		require.NoError(t, store.Delete(t.Context(), refs))
+	// Content the store can't give any more is fetched and stored again
+	// under the ID its row names, whichever way a member asks for it.
+	for name, gone := range spoilContent {
+		for opened, c := range map[string]struct {
+			kind, mediaType string
+			open            func(t *testing.T)
+		}{
+			"the view": {"text", "text/html", func(t *testing.T) {
+				assert.Equal(t, content, readContent(t, api, member, id))
+			}},
+			"the body": {"text", "text/html", func(t *testing.T) {
+				got, raw := load(t, api, member, body.URL, "iframe")
+				require.Equal(t, http.StatusOK, got.StatusCode, raw)
+				assert.Contains(t, raw, "<p>Hello</p>")
+			}},
+			"a file": {"attachment", "application/pdf", func(t *testing.T) {
+				got, raw := load(t, api, member, partURLs["report.pdf"], "empty")
+				require.Equal(t, http.StatusOK, got.StatusCode, raw)
+				assert.Equal(t, pdfBytes, raw)
+			}},
+		} {
+			t.Run("content "+name+" behind "+opened, func(t *testing.T) {
+				// Given stored content that is gone, spoiled while no job
+				// runs: indexing the message, which the case before fetched
+				// again, reads its text too, and would log a second warning.
+				deployment.WaitForJobs(t)
+				ref := messagecontent.Ref{Account: account, ID: blobOf(t, deployment, id, c.kind, c.mediaType)}
+				warned := readFailureWarnings(api, id, ref.ID)
+				gone.spoil(t, contentFile(t, api, ref))
 
-		shown, raw := load(t, api, member, body.URL, "iframe")
-		file, pdf := load(t, api, member, partURLs["report.pdf"], "empty")
+				// When a member opens it.
+				c.open(t)
 
-		require.Equal(t, http.StatusOK, shown.StatusCode, raw)
-		assert.Contains(t, raw, "<p>Hello</p>")
-		require.Equal(t, http.StatusOK, file.StatusCode, pdf)
-		assert.Equal(t, pdfBytes, pdf)
-		for _, ref := range refs {
-			restored, err := store.Get(t.Context(), ref)
-			require.NoError(t, err, "stored again under its ID")
-			require.NoError(t, restored.Close())
+				// Then they get it, it is stored whole under its ID, and one
+				// warning names a file that can't be read, none a missing one.
+				restored, err := contentStore(t, deployment, api).Get(t.Context(), ref)
+				require.NoError(t, err)
+				defer restored.Close()
+				_, err = io.Copy(io.Discard, restored)
+				require.NoError(t, err)
+				if gone.warns {
+					warned++
+				}
+				assert.Equal(t, warned, readFailureWarnings(api, id, ref.ID))
+			})
 		}
+	}
+
+	// A copy in any role on an empty folder, e.g. where a disk is not
+	// mounted, says so once at its start.
+	const emptyWarning = `level=WARN msg="the content folder is empty, but the database names content in it; check that its disk is mounted" folder=`
+	for name, role := range everyRole {
+		t.Run("an empty content folder in the role "+name, func(t *testing.T) {
+			// Given a database that names content, an empty folder, and no job
+			// left, which a copy on that folder would run without the content.
+			deployment.WaitForJobs(t)
+			empty := t.TempDir()
+
+			// When a copy starts on that folder.
+			other := deployment.StartCopy(t, servertest.CopyOptions{Role: role, Settings: map[string]string{
+				"AMPLOP_CONTENT_FOLDER": empty, "AMPLOP_WORKER_NAME": "other",
+			}})
+			// Stopped before the next subtest saves a job.
+			other.Stop(t)
+
+			// Then it warns once.
+			assert.Equal(t, 1, strings.Count(other.Logs(), emptyWarning+empty))
+		})
+	}
+
+	// A copy on the folder that holds the content does not say that it is
+	// empty.
+	t.Run("the deployment's content folder", func(t *testing.T) {
+		// Given a database that names content.
+		// When a copy starts on the folder that holds it.
+		same := deployment.StartCopy(t, servertest.CopyOptions{})
+
+		// Then it does not warn, as the first copy did not on a new database.
+		assert.NotContains(t, same.Logs(), emptyWarning)
+		assert.NotContains(t, api.Logs(), emptyWarning, "a new deployment, whose database names no content")
+	})
+
+	// A disk that can't read one account's folder costs that content, not
+	// the start.
+	t.Run("a content folder that can't be listed", func(t *testing.T) {
+		// Given a folder in which one account's can't be read.
+		dir := t.TempDir()
+		require.NoError(t, os.MkdirAll(filepath.Join(dir, syncedFolder), 0o700))
+		require.NoError(t, os.Mkdir(filepath.Join(dir, syncedFolder, "1"), 0))
+
+		// When a copy starts on it.
+		unlisted := deployment.StartCopy(t, servertest.CopyOptions{Settings: map[string]string{"AMPLOP_CONTENT_FOLDER": dir}})
+
+		// Then it runs, and says that the folder can't be listed, not that it
+		// is empty.
+		assert.Equal(t, 1, strings.Count(unlisted.Logs(), `level=WARN msg="stored message content can't be listed"`))
+		assert.NotContains(t, unlisted.Logs(), "the content folder is empty")
 	})
 
 	// Without a Google client, what is stored is read as before, and only
@@ -431,7 +571,7 @@ func TestMessageContent(t *testing.T) {
 		// Far more than the connection's buffers hold while nobody reads.
 		large := bytes.Repeat([]byte(pdfBytes), 2<<20)
 		ref := messagecontent.Ref{Account: account, ID: blobOf(t, deployment, id, "attachment", "application/pdf")}
-		require.NoError(t, contentStore(api).Put(t.Context(), ref, bytes.NewReader(large)))
+		require.NoError(t, contentStore(t, deployment, api).Put(t.Context(), ref, bytes.NewReader(large)))
 		request, err := http.NewRequest(http.MethodGet, short.URL.String()+partURLs["report.pdf"], nil)
 		require.NoError(t, err)
 
@@ -529,7 +669,7 @@ func TestMessageContentLong(t *testing.T) {
 
 		// Lost, then downloaded rather than shown, it is converted again.
 		ref := messagecontent.Ref{Account: account, ID: blobOf(t, deployment, ids["m2"], "text", "text/html")}
-		require.NoError(t, contentStore(api).Delete(t.Context(), []messagecontent.Ref{ref}))
+		require.NoError(t, contentStore(t, deployment, api).Delete(t.Context(), []messagecontent.Ref{ref}))
 		_, file := load(t, api, member, messagePath(ids["m2"], "parts/"+content.Bodies[0].PartID), "empty")
 		assert.Contains(t, file, longLatin1Words)
 	})
@@ -539,7 +679,7 @@ func TestMessageContentLong(t *testing.T) {
 	t.Run("converted by Gmail", func(t *testing.T) {
 		body := readContent(t, api, member, ids["m3"]).Bodies[0]
 		ref := messagecontent.Ref{Account: account, ID: blobOf(t, deployment, ids["m3"], "text", "text/html")}
-		require.NoError(t, contentStore(api).Delete(t.Context(), []messagecontent.Ref{ref}))
+		require.NoError(t, contentStore(t, deployment, api).Delete(t.Context(), []messagecontent.Ref{ref}))
 
 		_, file := load(t, api, member, messagePath(ids["m3"], "parts/"+body.PartID), "empty")
 
@@ -640,10 +780,10 @@ func TestMessageContentRefused(t *testing.T) {
 
 	// Content is stored before the rows that name it, so a store that fails
 	// leaves no row naming content it never got.
-	t.Run("store down", func(t *testing.T) {
-		noStore := deployment.StartCopy(t, servertest.CopyOptions{Settings: map[string]string{"AMPLOP_S3_ENDPOINT": "http://127.0.0.1:1"}})
+	t.Run("read-only content folder", func(t *testing.T) {
+		readOnly := startReadOnly(t, deployment)
 
-		assert.Equal(t, "internal-error", refused(t, noStore, http.StatusInternalServerError))
+		assert.Equal(t, "internal-error", refused(t, readOnly, http.StatusInternalServerError))
 		assert.Zero(t, partRows(t, deployment, id))
 	})
 

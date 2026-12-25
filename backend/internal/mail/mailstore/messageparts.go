@@ -46,7 +46,8 @@ func (db *DB) SaveMessageParts(ctx context.Context, accountID int64, messageID u
 		}
 		if hasParts {
 			// Content stored again under the IDs the parts name, e.g. after
-			// the store lost it: its text may be back for the index.
+			// the store lost it or could not read it: its text may be back
+			// for the index.
 			return db.indexAfter(ctx, tx, accountID, []uuid.UUID{messageID})
 		}
 
@@ -190,6 +191,15 @@ func partFromRow(row sqlc.ListMessagePartsRow) messagecontent.Part {
 	return part
 }
 
+// NamesContent reports whether any part names a blob.
+func (db *DB) NamesContent(ctx context.Context) (bool, error) {
+	named, err := sqlc.New(db.pool).NamesContent(ctx)
+	if err != nil {
+		return false, fmt.Errorf("look for a named blob: %w", err)
+	}
+	return named, nil
+}
+
 // UnusedBlobs returns those of ids that no part names.
 func (db *DB) UnusedBlobs(ctx context.Context, ids []uuid.UUID) ([]uuid.UUID, error) {
 	unused, err := sqlc.New(db.pool).ListUnusedBlobs(ctx, ids)
@@ -229,9 +239,9 @@ func (db *DB) MemberMessage(ctx context.Context, userID memberid.ID, messageID u
 // SavePartBlob names blobID as the content of the part at path of account
 // accountID's message messageID, unless the part names a blob already,
 // which it keeps, and returns the blob ID the part names, in one
-// transaction that first locks the account's sync state. When it names
-// the content of a text part, it saves the job that indexes the message's
-// body with it. It returns
+// transaction that first locks the account's sync state. When the part is
+// a text part and now names blobID, also when it did before, it saves the
+// job that indexes the message's body with it. It returns
 // [messagecontent.ErrMessageNotFound] when the account is gone, and
 // [messagecontent.ErrPartNotFound] when its message has no part there.
 func (db *DB) SavePartBlob(ctx context.Context, accountID int64, messageID uuid.UUID, path []int, blobID uuid.UUID) (uuid.UUID, error) {
@@ -258,10 +268,11 @@ func (db *DB) SavePartBlob(ctx context.Context, accountID int64, messageID uuid.
 		// The update sets one when none was, so the row names one now.
 		named = *row.BlobID
 
-		// 2. Save the job that indexes the text it named, so the job commits
-		// with the row it reads: a text body the provider sent apart from the
-		// message, e.g. Gmail's long HTML, joins the body text the index
-		// holds.
+		// 2. Save the job that indexes the text the part now names by blobID,
+		// so the job commits with the row it reads: a text body the provider
+		// sent apart from the message, e.g. Gmail's long HTML, joins the body
+		// text the index holds. A part that named blobID before gets the job
+		// too, as its content may just have been stored again.
 		if messagecontent.Kind(row.Kind) != messagecontent.KindText || named != blobID {
 			return nil
 		}

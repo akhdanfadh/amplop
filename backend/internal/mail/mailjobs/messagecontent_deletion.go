@@ -40,7 +40,7 @@ type AccountContentDeletionInput struct {
 	AccountID int64
 }
 
-// contentStore deletes stored message content, e.g. s3.Store.
+// contentStore deletes stored message content, e.g. folder.Store.
 type contentStore interface {
 	Delete(ctx context.Context, refs []messagecontent.Ref) error
 	DeleteAccount(ctx context.Context, account int64) error
@@ -100,7 +100,7 @@ func registerAccountContentDeletion(w *dbosutil.Worker, store contentStore, retr
 // retries, it logs to logger and returns the store's error; the sweep deletes
 // the content later, as no part names it any more.
 func runAccountContentDeletion(ctx dbos.Context, store contentStore, input AccountContentDeletionInput, retries dbosutil.Retries, logger *slog.Logger) error {
-	// Deleting is repeat-safe: an empty prefix deletes nothing.
+	// Deleting is repeat-safe: an account with no content left is no error.
 	_, err := dbos.RunAsStep(ctx, func(stepCtx context.Context) (struct{}, error) {
 		return struct{}{}, store.DeleteAccount(stepCtx, input.AccountID)
 	}, append(retries.Options(), dbos.WithStepName(deleteAccountContentStep))...)

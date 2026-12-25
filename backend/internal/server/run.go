@@ -29,7 +29,7 @@ import (
 	"amplop/internal/infra/webapp"
 	"amplop/internal/mail"
 	"amplop/internal/mail/mailapi"
-	"amplop/internal/mail/messagecontent/s3"
+	"amplop/internal/mail/messagecontent/folder"
 	"amplop/internal/mail/provider/google"
 	"amplop/internal/mail/search/meilisearch"
 )
@@ -131,26 +131,27 @@ func Run(ctx context.Context, cfg config.Config, jobs Jobs, now func() time.Time
 	return runCopy(ctx, cfg, jobs, now, logger, listener)
 }
 
-// runCopy runs steps 2 to 4 of a copy's start, after [Run] took step 1,
+// runCopy runs steps 2 to 6 of a copy's start, after [Run] took step 1,
 // the name's lock, then serves as [Run] says. It returns the first error,
 // joined with any error stopping DBOS or its client.
 func runCopy(ctx context.Context, cfg config.Config, jobs Jobs, now func() time.Time, logger *slog.Logger, listener net.Listener) (err error) {
-	// 2. A copy that runs jobs, the index's and the store's main writer,
-	// applies the index's settings in the background and opens the store,
-	// creating its bucket if missing. A copy in the role api asks neither
-	// until a member searches or reads content, so a dead index or store
-	// keeps no one from signing in.
+	// 2. Open the content folder, before anything else starts: an operator
+	// must mend a folder amplop can't write, e.g. another user's, while a
+	// start is what they watch, not when a member opens a message.
+	content, err := folder.Open(ctx, cfg.ContentFolder, now, logger)
+	if err != nil {
+		return fmt.Errorf("AMPLOP_CONTENT_FOLDER: %w", err)
+	}
+
+	// 3. Begin sending the search index's settings, ahead of the jobs that
+	// write to it (step 5). A copy that runs jobs, the index's main writer,
+	// applies them in the background. A copy in the role api does not ask
+	// the index until a member searches. So a dead index keeps no one from
+	// signing in.
 	index := searchIndex(cfg.Search)
-	var content *s3.Store
 	if runsJobs(cfg.Role) {
 		stopSettings := applySearchSettings(ctx, index, jobs, logger)
 		defer stopSettings()
-		content, err = s3.Open(ctx, s3Settings(cfg.S3))
-		if err != nil {
-			return fmt.Errorf("open object store: %w", err)
-		}
-	} else {
-		content = s3.New(s3Settings(cfg.S3))
 	}
 
 	// Open the database, the DBOS client, and both areas. The pool's
@@ -184,7 +185,13 @@ func runCopy(ctx context.Context, cfg config.Config, jobs Jobs, now func() time.
 		googleClient(cfg.Google, mailapi.GoogleCallbackURL(cfg.PublicURL), now),
 		content, index, now, logger)
 
-	// 3. Launch DBOS after step 2 began sending the settings, so they
+	// 4. Look for missing content before step 5 starts the jobs: one may
+	// save content at once, and the folder would no longer look empty.
+	if err := warnContentMissing(ctx, mailArea, cfg.ContentFolder, logger); err != nil {
+		return err
+	}
+
+	// 5. Launch DBOS after step 3 began sending the settings, so they
 	// usually queue before a job's first write: Meilisearch applies tasks
 	// in the order it received them. A write that comes first is safe, as
 	// [meilisearch.Index.Upsert] sends the settings before its documents.
@@ -196,7 +203,7 @@ func runCopy(ctx context.Context, cfg config.Config, jobs Jobs, now func() time.
 		}
 	}
 
-	// 4. Wire the runner's stop before building the handler, so a build
+	// 6. Wire the runner's stop before building the handler, so a build
 	// that fails still stops DBOS. The runner stops while requests drain,
 	// not after them; backend/README.md, "Timeouts and shutdown", gives the
 	// whole stop.
@@ -215,6 +222,24 @@ func runCopy(ctx context.Context, cfg config.Config, jobs Jobs, now func() time.
 
 	// Serve until ctx is cancelled.
 	return listen(serveCtx, listener, answer, logger)
+}
+
+// warnContentMissing logs a warning if dir, the content folder, holds
+// nothing while the database names content: its disk may not be mounted, or
+// the folder was moved. It returns an error if the database can't be asked.
+//
+// DESIGN: it does not stop the start, since a restore without the content
+// looks the same, and what the folder holds can be fetched again
+// (messagecontent.Store's comment).
+func warnContentMissing(ctx context.Context, mailArea *mail.Area, dir string, logger *slog.Logger) error {
+	missing, err := mailArea.ContentMissing(ctx)
+	if err != nil {
+		return fmt.Errorf("check for missing message content: %w", err)
+	}
+	if missing {
+		logger.WarnContext(ctx, "the content folder is empty, but the database names content in it; check that its disk is mounted", "folder", dir)
+	}
+	return nil
 }
 
 // roleHandler returns what a copy in cfg's role answers over HTTP: the API
@@ -295,14 +320,4 @@ func googleClient(settings *config.Google, redirectURL string, now func() time.T
 // searchIndex returns the search index in cfg, without asking it.
 func searchIndex(cfg config.Search) *meilisearch.Index {
 	return meilisearch.New(meilisearch.Settings{URL: cfg.URL, Key: cfg.Key, IndexPrefix: cfg.IndexPrefix})
-}
-
-// s3Settings returns the s3 package's settings for the store in cfg.
-func s3Settings(cfg config.S3) s3.Settings {
-	return s3.Settings{
-		Endpoint:        cfg.Endpoint,
-		AccessKeyID:     cfg.AccessKeyID,
-		SecretAccessKey: cfg.SecretAccessKey,
-		Bucket:          cfg.Bucket,
-	}
 }

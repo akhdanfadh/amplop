@@ -5,7 +5,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -21,7 +20,6 @@ import (
 	"amplop/internal/infra/dbosutil"
 	"amplop/internal/infra/postgres/postgrestest"
 	"amplop/internal/mail"
-	"amplop/internal/mail/messagecontent/s3"
 	"amplop/internal/mail/provider/google"
 	"amplop/internal/mail/search/meilisearch"
 	"amplop/internal/util/microtime"
@@ -72,11 +70,10 @@ func TestMountJobs(t *testing.T) {
 	w, err := dbosutil.NewWorker(databaseSettings(postgrestest.Migrated(t)), "amplop test", "worker", dbosutil.DefaultSettings(), logger)
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, w.Shutdown()) })
-	content := s3.New(s3.Settings{Endpoint: &url.URL{Scheme: "http", Host: "localhost"}})
 	index := meilisearch.New(meilisearch.Settings{URL: "http://localhost"})
 	gmail := google.New(google.Settings{ClientID: "a-client-id", ClientSecret: sensitive.NewText("a-client-secret")}, microtime.Now)
 	identityArea := identity.New(nil, nil, nil, 0, nil, sensitive.Text{}, smtp.NewSender("", microtime.Now), microtime.Now, logger)
-	mailArea := mail.New(nil, nil, nil, gmail, content, index, microtime.Now, logger)
+	mailArea := mail.New(nil, nil, nil, gmail, nil, index, microtime.Now, logger)
 	require.NoError(t, mountJobs(w, identityArea, mailArea, DefaultJobs()))
 
 	// When the worker lists its jobs.

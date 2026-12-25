@@ -128,8 +128,8 @@ what is planned, in order. Each card there is an idea, not a promise.
 ## How it is built
 
 amplop is a Go server and a React web app, which the server serves,
-backed by PostgreSQL, Meilisearch, and an S3-compatible store, and run
-with Docker Compose. The [backend](backend/README.md) and [web
+backed by PostgreSQL and Meilisearch, with message content in a folder,
+and run with Docker Compose. The [backend](backend/README.md) and [web
 app](web/README.md) docs describe each.
 
 ### Notable design decisions

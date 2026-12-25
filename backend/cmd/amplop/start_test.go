@@ -77,11 +77,11 @@ func TestStart(t *testing.T) {
 
 // setStartEnv sets every setting amplop start reads, for a copy with no
 // role set and the worker name name, "" for the default, answering at
-// addr on the database at url, with a stand-in for Meilisearch and the
-// object store.
+// addr on the database at url, with a stand-in for Meilisearch and
+// a content folder of its own.
 func setStartEnv(t *testing.T, addr, url, name string) {
 	t.Helper()
-	outside := searchAndStore(t)
+	search := searchStandIn(t)
 	for variable, value := range map[string]string{
 		"AMPLOP_HTTP_ADDR":            addr,
 		"AMPLOP_ROLE":                 "",
@@ -90,11 +90,9 @@ func setStartEnv(t *testing.T, addr, url, name string) {
 		"AMPLOP_DATABASE_PASSWORD":    postgrestest.Password(),
 		"AMPLOP_PUBLIC_URL":           "https://mail.example.com",
 		"AMPLOP_ENCRYPTION_KEYS":      "1:AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=",
-		"AMPLOP_MEILISEARCH_URL":      outside,
+		"AMPLOP_MEILISEARCH_URL":      search,
 		"AMPLOP_MEILISEARCH_KEY":      "a-test-master-key",
-		"AMPLOP_S3_ENDPOINT":          outside,
-		"AMPLOP_S3_ACCESS_KEY_ID":     "test-key-id",
-		"AMPLOP_S3_SECRET_ACCESS_KEY": "test-secret-access-key",
+		"AMPLOP_CONTENT_FOLDER":       t.TempDir(),
 		"AMPLOP_SETUP_TOKEN":          "",
 		"AMPLOP_TRUSTED_PROXIES":      "",
 		"AMPLOP_GOOGLE_CLIENT_ID":     "",
@@ -107,19 +105,17 @@ func setStartEnv(t *testing.T, addr, url, name string) {
 	}
 }
 
-// searchAndStore starts a stand-in for Meilisearch and the object store
-// that answers what a copy that runs jobs asks at its start, and returns
-// its address: a list holding one index that is not amplop's, and the
-// creation of amplop's bucket. A copy that touched the other index would
-// fail.
-func searchAndStore(t *testing.T) string {
+// searchStandIn starts a stand-in for Meilisearch that answers what a copy
+// that runs jobs asks at its start, a list holding one index that is not
+// amplop's, and returns its address. A copy that touched the other index
+// would fail.
+func searchStandIn(t *testing.T) string {
 	t.Helper()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.Method == http.MethodGet && r.URL.Path == "/indexes":
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = io.WriteString(w, `{"results":[{"uid":"another_app"}],"offset":0,"limit":100,"total":1}`)
-		case r.Method == http.MethodPut && r.URL.Path == "/amplop":
 		default:
 			http.NotFound(w, r)
 		}
@@ -130,7 +126,7 @@ func searchAndStore(t *testing.T) string {
 
 // amplop start names a missing or bad setting before opening a database,
 // for the settings no other TestStart test holds: the database URL, the
-// copy's name, the search index, and the store.
+// copy's name, the search index, and the content folder.
 func TestStartSettings(t *testing.T) {
 	const (
 		url  = "postgres://u@127.0.0.1:1/amplop"
@@ -139,13 +135,13 @@ func TestStartSettings(t *testing.T) {
 		// Nothing listens on port 1, so a copy that went on would fail
 		// there instead.
 		search = "http://127.0.0.1:1"
-		store  = "http://127.0.0.1:1"
 	)
-	cases := map[string]struct{ url, name, site, keys, search, store, want string }{
-		"no database":     {"", "", site, keys, search, store, "AMPLOP_DATABASE_URL"},
-		"bad worker name": {url, "w 1", site, keys, search, store, "AMPLOP_WORKER_NAME"},
-		"no search URL":   {url, "", site, keys, "", store, "AMPLOP_MEILISEARCH_URL"},
-		"no object store": {url, "", site, keys, search, "", "AMPLOP_S3_ENDPOINT"},
+	folder := t.TempDir()
+	cases := map[string]struct{ url, name, site, keys, search, content, want string }{
+		"no database":             {"", "", site, keys, search, folder, "AMPLOP_DATABASE_URL"},
+		"bad worker name":         {url, "w 1", site, keys, search, folder, "AMPLOP_WORKER_NAME"},
+		"no search URL":           {url, "", site, keys, "", folder, "AMPLOP_MEILISEARCH_URL"},
+		"relative content folder": {url, "", site, keys, search, "content", "AMPLOP_CONTENT_FOLDER"},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -157,9 +153,7 @@ func TestStartSettings(t *testing.T) {
 			t.Setenv("AMPLOP_ENCRYPTION_KEYS", c.keys)
 			t.Setenv("AMPLOP_MEILISEARCH_URL", c.search)
 			t.Setenv("AMPLOP_MEILISEARCH_KEY", "a-test-master-key")
-			t.Setenv("AMPLOP_S3_ENDPOINT", c.store)
-			t.Setenv("AMPLOP_S3_ACCESS_KEY_ID", "test-key-id")
-			t.Setenv("AMPLOP_S3_SECRET_ACCESS_KEY", "test-secret-access-key")
+			t.Setenv("AMPLOP_CONTENT_FOLDER", c.content)
 
 			err := run(context.Background(), []string{"start"}, discard)
 
@@ -265,9 +259,7 @@ func TestStartTimeZone(t *testing.T) {
 		"AMPLOP_ENCRYPTION_KEYS=1:AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=",
 		"AMPLOP_MEILISEARCH_URL=http://127.0.0.1:1",
 		"AMPLOP_MEILISEARCH_KEY=a-test-master-key",
-		"AMPLOP_S3_ENDPOINT=http://127.0.0.1:1",
-		"AMPLOP_S3_ACCESS_KEY_ID=test-key-id",
-		"AMPLOP_S3_SECRET_ACCESS_KEY=test-secret-access-key",
+		"AMPLOP_CONTENT_FOLDER=" + t.TempDir(),
 	}
 
 	// When it stops there.

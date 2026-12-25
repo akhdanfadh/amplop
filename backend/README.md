@@ -19,12 +19,10 @@ shortcut for most commands here.
 
 Every role needs PostgreSQL with its migrations applied; see Local
 services in `CONTRIBUTING.md` and Migrations below. From the repository
-root, load `.env` and start the development server:
+root, start the development server with the settings in `.env`:
 
 ```sh
-cd backend
-set -a; . ../.env; set +a
-go run ./cmd/amplop start
+make backend-start
 ```
 
 Or, to rebuild and restart the server whenever a Go file changes, use
@@ -40,8 +38,7 @@ Air. Air passes its shell's environment to `amplop start`;
 `make dev-backend` loads `.env` first. Air stops the running copy with
 SIGINT and starts the rebuilt one once it has exited ([Timeouts and
 shutdown](#timeouts-and-shutdown)). `make dev` runs `make dev-backend`
-beside the web app's Vite, and `make backend-start` runs the copy once,
-without restarts.
+beside the web app's Vite.
 
 In another terminal, check process health:
 
@@ -90,11 +87,12 @@ would otherwise name, and run, one hour's run twice.
 
 A copy that runs jobs takes its [name's
 lock](#which-worker-resumes-what) first, so a refused copy changes
-nothing. It then sends the [search index](#search-index)'s settings,
-opens the [message content store](#message-content-store), creating its
-bucket if missing, and launches DBOS, which resumes the worker's
-unfinished workflows before it takes queued and scheduled ones. It does
-not wait for Meilisearch to apply the settings: `applySearchSettings` in
+nothing. It then opens the [message content
+folder](#message-content-folder), as a copy in the role `api` does, sends
+the [search index](#search-index)'s settings, and launches DBOS, which
+resumes the worker's unfinished workflows before it takes queued and
+scheduled ones. It does not wait for Meilisearch to apply the settings:
+`applySearchSettings` in
 `internal/server/jobs.go` says how it waits for them in the background,
 logs a failure, and tries again.
 
@@ -214,7 +212,7 @@ workflow `amplop.cleanup` with the cleanup's name:
 | `amplop.cleanup.sign-in-challenges` | sign-in challenges that have expired |
 | `amplop.cleanup.waiting-backup-codes` | backup codes that stopped waiting to be saved |
 | `amplop.cleanup.connect-states` | [Gmail connect states](#connecting) that have expired |
-| `amplop.cleanup.unused-message-content` | blobs of the [message content store](#message-content-store) that no message part names and that are too old to belong to a save still under way |
+| `amplop.cleanup.unused-message-content` | blobs of the [message content folder](#message-content-folder) that no message part names and that are too old to belong to a save still under way |
 
 Registration rows, sign-in attempts and reset attempts are deleted most
 often, because their rows hold data about someone who may not be a
@@ -260,7 +258,7 @@ a save that failed between storing content and saving its rows left
 behind, and what a [content deletion](#content-deletion) that gave up
 left. A blob too old to belong to a save still under way is one older
 than `unusedAge` (`internal/mail/messagecontent/unused.go`). Each sweep
-step lists the store from the start, so a large store costs one listing
+step lists the folder from the start, so a large folder costs one listing
 per run. Each run logs `deleted expired rows` with its cleanup's name and
 a count when it deleted any, and records the count as its output.
 
@@ -288,7 +286,7 @@ token to an `account_removals` row, and saves the job, in one transaction,
 so the job's input is only the removal's ID and the token never sits in
 DBOS's tables. The same transaction saves the deletion of the account's
 stored content, a job of its own (see [Content deletion](#content-deletion)),
-so a content store that fails never holds the revocation.
+so a content folder that fails never holds the revocation.
 Google work in the background runs on `amplop.google`;
 members' sends have a queue of their own, so they never wait behind it
 (see [Sending a message](#sending-a-message)).
@@ -326,14 +324,14 @@ the deleted parts named. Saving it only adds a row to DBOS's queue, which
 no worker sees until the transaction commits; a rollback removes it with
 the rest. So the blobs go only once the rows that named them are gone.
 Its one step, `delete content`, deletes them from the
-[message content store](#message-content-store), which takes a blob
+[message content folder](#message-content-folder), which takes a blob
 already gone as deleted; it is retried as `ContentRetries` says
 (`mailjobs.DefaultWaits`). A run that gives up logs `content deletion
 failed` and fails; the daily sweep of unused content then deletes those
 blobs ([Scheduled cleanup](#scheduled-cleanup)).
 
 The workflow `amplop.account-content-deletion`, on the same queue, deletes
-a disconnected account's whole key prefix. A [disconnect](#disconnecting)
+a disconnected account's whole folder. A [disconnect](#disconnecting)
 saves it, with the account's ID, in the transaction that saves the
 [account removal](#account-removal); it is a job of its own so that
 neither waits on the other's service, and so a worker without Google
@@ -484,9 +482,9 @@ metadata only), and its fetch has not failed for good within
 
 The workflow `amplop.message-bodies-schedule` runs at the start of every
 minute, in UTC (the schedule `amplop.message-bodies.minutely`), and its
-step `pick due bodies` (`messagecontent.Service.DueAccounts`) makes one
-query for the accounts whose member is active, which need no reconnect,
-whose full sync is `complete`, and which have a message needing its body.
+step `pick due bodies` (`messagecontent.Service.DueAccounts`) lists the
+accounts whose member is active, which need no reconnect, and whose full
+sync is `complete`, and keeps those with a message needing its body.
 For each, it enqueues `amplop.message-bodies`, keeping one already queued
 or running (its deduplication ID, `message-bodies-<account ID>`); its
 output is how many it asked for. Bodies so wait for an account's first
@@ -542,14 +540,14 @@ PostgreSQL and the stored text hold. The queue runs one of a member's runs
 at a time; a limit changed at runtime lasts only until a worker's next
 start, unlike the other queues' limits.
 
-A step that fails, e.g. while Meilisearch or the content store is down,
-is retried as `SearchRetries` says (`mailjobs.DefaultWaits`) while the
-member's later runs wait behind it. A run that gives up logs
-`search indexing failed`, `search account removal failed`, or
-`search member rebuild failed`, each with the `user_id`, and is not run
-again: what it did not write stays out of date in the index until those
-messages change again or the index is rebuilt. A removed account's
-messages change no more, so only a rebuild removes them.
+A step that fails, e.g. while Meilisearch is down, is retried as
+`SearchRetries` says (`mailjobs.DefaultWaits`) while the member's later
+runs wait behind it. A run that gives up logs `search indexing failed`,
+`search account removal failed`, or `search member rebuild failed`, each
+with the `user_id`, and is not run again: what it did not write stays out
+of date in the index until those messages change again or the index is
+rebuilt. A removed account's messages change no more, so only a rebuild
+removes them.
 
 Every member's index is rebuilt nightly, at the time `searchRebuildCron`
 gives (`internal/mail/mailjobs/search.go`), by the schedule
@@ -635,7 +633,9 @@ interface, and Docker's rules bypass host firewalls such as ufw. Its
 entry point is `amplop` and its default command `start`, so it runs
 `amplop start`; `docker run amplop:local migrate` runs a migration, and
 `docker run -e AMPLOP_ROLE=worker amplop:local` a copy in the role
-`worker`.
+`worker`. Mount the [content folder](#message-content-folder) all copies
+share in each container: without a mount, a copy keeps mail in its
+container's own disk, where no other copy finds it.
 
 The base images are pinned by version and digest; the `Dockerfile` says
 how to update one. Builds cache downloaded Go modules and pnpm packages
@@ -933,9 +933,7 @@ neither; other email is sent inside its request.
 | `AMPLOP_GOOGLE_CLIENT_ID` | empty, Gmail not offered | The Google OAuth client members connect Gmail accounts with, and the worker's [account removal](#account-removal), [send](#sending-a-message), and [sync](#synchronization) jobs use; without it the worker runs none of them and leaves them queued. Set it and the secret together, or neither. |
 | `AMPLOP_GOOGLE_CLIENT_SECRET` | empty, Gmail not offered | That client's secret. Surrounding spaces are removed from both. |
 | `AMPLOP_GOOGLE_BASE_URL` | empty, Google itself | For development and tests only: one server on this machine that answers for Google, e.g. `http://127.0.0.1:4000`; see [Google emulator](#google-emulator). Any other host, or no client, stops startup. |
-| `AMPLOP_S3_ENDPOINT` | none, required | The S3 service that holds message content, e.g. `http://127.0.0.1:8333`; see Message content store below. |
-| `AMPLOP_S3_ACCESS_KEY_ID` | none, required | The key ID amplop signs in to it with. |
-| `AMPLOP_S3_SECRET_ACCESS_KEY` | none, required | The secret for that key ID. |
+| `AMPLOP_CONTENT_FOLDER` | `/var/lib/amplop/content` | The folder that holds message content; see [Message content folder](#message-content-folder). |
 | `AMPLOP_MEILISEARCH_URL` | none, required | Where Meilisearch answers: `http` or `https`, a host, and an optional port, e.g. `http://127.0.0.1:7700`. The API [searches](internal/mail/search/README.md#a-search) it, and a search answers 503 while it is down; a copy that runs jobs applies the [search index](#search-index)'s settings and keeps the index in step. A copy starts without asking it. |
 | `AMPLOP_MEILISEARCH_KEY` | none, required | Meilisearch's master key, which signs every request. |
 | `GIN_MODE` | `debug`; the image sets `release` | Read by Gin itself. Use `release` for a deployed server; `debug` prints routes at startup. |
@@ -976,59 +974,30 @@ each of these names. PostgreSQL keeps only a name's first bytes
 (`NAMEDATALEN`, less one), so long names that share their start may show
 under one name.
 
-### Message content store
+### Message content folder
 
-Message content, such as the text of a message, lives in an S3-compatible
-object store; PostgreSQL keeps what describes it. Every stack runs
-[SeaweedFS](https://github.com/seaweedfs/seaweedfs) for it, one container
-started with `weed mini`. Every role reads the three
-`AMPLOP_S3_*` settings. A copy that runs jobs, which writes most content, creates the
-bucket `amplop` at startup if it is missing, so a wrong address or key
-stops it there, and a store that does not answer stops it within `openTimeout` (`internal/mail/messagecontent/s3/s3.go`).
-A copy in the role `api` starts without contacting the store: the store is a
-cache, so while it is down, only requests that read content fail.
-
-`AMPLOP_S3_ENDPOINT` is the origin alone: `http` or `https`, a host, and an
-optional port. amplop adds the bucket and key to the path (path-style
-addressing). Plain `http` suits a store on a private network, as in the
-Compose files: requests are signed, so the secret never travels, but the
-content does, unencrypted. The keys are taken as they are.
-
-SeaweedFS makes the keys in its own `AWS_ACCESS_KEY_ID` and
-`AWS_SECRET_ACCESS_KEY` its admin identity on every start, and the Compose
-files pass amplop's keys there. To change them, change them in `.env` and
-start SeaweedFS again; the old key stops working and the content stays.
-SeaweedFS's S3 port checks the keys, but its other ports (master, filer,
-volume, and their gRPC ports) let anyone who reaches them read and write,
-so only the S3 port is published, to this machine only, and the deployment
-keeps SeaweedFS on a network of its own with amplop.
-
-The rows that name the content, how it is written and deleted, and how it
-is shown are in
+The text of messages, attachments, and inline images are files in the
+folder `AMPLOP_CONTENT_FOLDER` names; PostgreSQL keeps what describes
+them. The path must be absolute: a relative one would be another folder
+from each place amplop is started in. Make sets it for development, as
+the `Makefile`'s `WITH_ENV` says. How the folder is laid out and written,
+and what makes a file count as saved, is in the comments of
+`internal/mail/messagecontent/folder`; the rows that name the content,
+and when it is fetched again, are in
 [`internal/mail/messagecontent/README.md`](internal/mail/messagecontent/README.md).
-The `s3` package alone builds the object keys,
-`accounts/<account ID>/<blob ID>`, so keys hold no addresses, subjects,
-or file names.
 
-An upload is signed with its content's SHA-256, and SeaweedFS refuses one
-that does not match, so content is never stored corrupted or in part.
-That does not protect against someone who can change the traffic. Over
-plain `http` nothing authenticates downloads, listings, or the store's
-answers, nor headers the signature leaves out, some of which SeaweedFS
-acts on (e.g. `X-Seaweedfs-Extract`, which unpacks a ZIP upload into
-other keys); and nothing encrypts content. The Compose files accept
-that, trusting the host and a network that only amplop and SeaweedFS
-share; anywhere else, use an `https` endpoint.
+Of two servers run by hand on one machine, each with its own database,
+one must set another folder than the default: the self-hosting guide,
+[Message content](../deploy/README.md#message-content), says why one
+folder belongs to one database.
 
-The store's calls fail once a connection delivers no bytes for
-`readTimeout` (`internal/mail/messagecontent/s3/s3.go`), so a store that
-never answers cannot hold a job or a request for good. An upload slower
-than that fails too, since the store sends nothing until the body is in:
-fine on a private network, not for a store far away. The timeout counts
-silence on a connection, not on one request: over HTTP/2, which Go uses
-only with an `https` endpoint, other requests on the connection can keep
-one that stalls alive, so there a call whose answer never comes can hang
-for good.
+A copy in any role opens the folder when it starts (`folder.Open`), and
+stops with an error that names the problem if it cannot create the folder
+or write a file there. `upgrade.sh` can't bring the site back from that:
+the previous release opens the same folder and stops too, until the
+folder is mended. When it belongs to another user, the step for
+`permission denied` in the guide's
+[Message content](../deploy/README.md#message-content) mends it.
 
 ### Public URL
 
@@ -1583,10 +1552,10 @@ deletes each `//nolint` nothing needs.
 
 Database tests start their own throwaway PostgreSQL in Docker
 ([Testcontainers](https://golang.testcontainers.org)), Gmail tests one
-[Google emulator](#google-emulator) container per test program, and the
-`s3` package's tests their own SeaweedFS, so Docker must be running;
-without it they fail. They never touch the Compose services. PostgreSQL,
-Meilisearch, and SeaweedFS run in the images `deploy/compose.yaml` pins.
+[Google emulator](#google-emulator) container per test program, so Docker
+must be running; without it they fail. They never touch the Compose
+services. PostgreSQL and Meilisearch run in the images
+`deploy/compose.yaml` pins.
 [Server tests](#server-tests) says what the server's tests start.
 Go's test cache does not see files outside `backend`, such as
 `deploy/compose.yaml` or `google-emulator/`: after changing one, run
@@ -1932,14 +1901,10 @@ every feature of the area, for `server` to mount.
   technology package is named for its technology. `meilisearch`
   implements `search`'s `Index` the same way. A technology package that
   serves a single feature sits under it:
-  `systememail/smtp`, `search/meilisearch`, `messagecontent/s3`,
-  `messagecontent/folder`.
-- `s3` is the technology package for the
-  [Message content store](#message-content-store): it implements the
-  `Store` interface that `messagecontent` declares, using AWS's Go SDK,
-  whose types never leave the package.
-- `folder` implements the same `Store` as files in a folder of the
-  server's disk.
+  `systememail/smtp`, `search/meilisearch`, `messagecontent/folder`.
+- `folder` keeps the [message content](#message-content-folder): it
+  implements the `Store` interface that `messagecontent` declares on a
+  folder of the server's disk, with Go's standard library alone.
 - A helper that knows no feature, and that both areas or code outside
   them use, sits in `util/`, a package each, named for its rule:
   `emailaddress` (the address rule), `attemptlimit` (the window count),
@@ -2059,13 +2024,13 @@ every feature of the area, for `server` to mount.
   `identity.RecoverAdmin` builds administrator recovery alone, from the
   pool and the job client, and runs `recover-admin` in `identitycli`.
 - `server` runs a copy of amplop in a role. `Run` takes its settings,
-  clock, logger, and listener as values, opens the database and the job
-  client, builds the connectors as the role needs them, builds both
-  areas once, and mounts the role's parts. What differs by role stays
-  here: a copy that runs jobs takes its name's lock, applies the search
-  index's settings, and checks the content bucket at start, then mounts
-  the jobs and runs the worker with the kit settings, waits and retries
-  it is given, `DefaultJobs` in production (`jobs.go`). A copy that
+  clock, logger, and listener as values, opens the content folder, the
+  database, and the job client, builds the connectors, builds both areas
+  once, and mounts the role's parts. What differs by role stays here: a
+  copy that runs jobs takes its name's lock, applies the search index's
+  settings at start, then mounts the jobs and runs the worker with the
+  kit settings, waits, and retries it is given, `DefaultJobs` in
+  production (`jobs.go`). A copy that
   answers the API mounts the operations, loads `webapp`'s build for
   `ServeWebApp`, and serves the API; one in the role `worker` serves
   `httpapi`'s health check alone.
@@ -2076,8 +2041,8 @@ every feature of the area, for `server` to mount.
   handed, for the command and the server tests alike.
 - `config` reads the settings from environment variables, or from any
   lookup a test passes to `config.Parse`. It fills the settings no
-  variable sets with amplop's values, e.g. the content bucket. It holds
-  each secret, e.g. the database password or the setup token, as
+  variable sets with amplop's values, e.g. the search index's prefix. It
+  holds each secret, e.g. the database password or the setup token, as
   `sensitive.Text`.
 - `cmd/amplop` is the command line: it reads the settings, takes the
   port, and calls `server` for `amplop start`, and for `recover-admin`,
@@ -2089,8 +2054,8 @@ every feature of the area, for `server` to mount.
 A package splits into files by concept, named for its noun, as `smtp`
 does with `compose.go`, `signin.go`, and `redaction.go`. Give a part its
 own file when it stands alone and is worth testing on its own, such as
-`s3`'s `contentkey.go` (building and parsing object keys) beside
-`content.go` (the S3 calls).
+`folder`'s `contentpath.go` (building and parsing files' paths) beside
+`content.go` (reading, writing, and deleting the files).
 
 ### HTTP feature files
 

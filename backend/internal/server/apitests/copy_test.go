@@ -62,29 +62,28 @@ func TestLaunchCopy(t *testing.T) {
 	api.WaitReady(t)
 }
 
-// A copy whose run ends by itself, here one that runs jobs, whose object
-// store does not answer, gives the run's error: [servertest.Copy.WaitExit]
-// returns it, [servertest.Deployment.StartCopy] fails the test with it,
-// and a copy that ended so, unwaited for, fails the test when the test
-// ends.
+// A copy whose run ends by itself, here one that can't make its content
+// folder, gives the run's error: [servertest.Copy.WaitExit] returns it,
+// [servertest.Deployment.StartCopy] fails the test with it, and a copy that
+// ended so, unwaited for, fails the test when the test ends.
 func TestCopyExit(t *testing.T) {
 	t.Parallel()
 	deployment := servertest.NewDeployment(t, servertest.Options{})
-	storeDown := servertest.CopyOptions{Role: servertest.All, Settings: map[string]string{"AMPLOP_S3_ENDPOINT": "http://127.0.0.1:1"}}
+	folderRefused := servertest.CopyOptions{Role: servertest.All, Settings: map[string]string{"AMPLOP_CONTENT_FOLDER": noFolder}}
 
-	err := deployment.LaunchCopy(t, storeDown).WaitExit(t)
-	started := record(t, func(t testing.TB) { deployment.StartCopy(t, storeDown) })
+	err := deployment.LaunchCopy(t, folderRefused).WaitExit(t)
+	started := record(t, func(t testing.TB) { deployment.StartCopy(t, folderRefused) })
 	var unwaited *failureRecorder
 	t.Run("unwaited", func(t *testing.T) {
 		unwaited = &failureRecorder{TB: t}
-		left := deployment.LaunchCopy(unwaited, storeDown)
+		left := deployment.LaunchCopy(unwaited, folderRefused)
 		// The run closes its listener as it returns, which fails a request
 		// waiting there.
 		resp, err := http.Get(left.URL.String())
 		if err == nil {
 			resp.Body.Close()
 		}
-		require.Error(t, err, "the copy answered with its object store down")
+		require.Error(t, err, "the copy answered with no content folder")
 	})
 
 	require.Error(t, err)

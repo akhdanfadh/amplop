@@ -1,3 +1,6 @@
 # Local settings, possibly secrets
 .env*
 !.env.example
+
+# Message content of the development stacks (AMPLOP_CONTENT_FOLDER)
+/.content/

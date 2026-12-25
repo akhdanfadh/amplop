@@ -24,7 +24,7 @@ setup() {
 		NODE=$(command -v node)
 	fi
 	for file in scripts/check-versions.sh \
-		backend/go.mod backend/go.sum \
+		backend/go.mod backend/go.sum backend/internal/infra/config/config.go \
 		Dockerfile compose.yaml deploy/compose.yaml scripts/compose.playwright.yaml \
 		google-emulator/Dockerfile google-emulator/package.json google-emulator/pnpm-lock.yaml \
 		site/landing/package.json site/landing/pnpm-lock.yaml \
@@ -250,4 +250,23 @@ vite_plus_names() {
 	ln -s "$NODE" "$BATS_TEST_TMPDIR/bin/node"
 	CHECK_PATH="$BATS_TEST_TMPDIR/bin" check
 	failed_with "docker is missing"
+}
+
+@test "the content volume is mounted elsewhere than amplop's folder" {
+	replace deploy/compose.yaml '- content:.*' '- content:/data'
+	check
+	failed_with "defaultContentFolder is /var/lib/amplop/content, deploy/compose.yaml mounts the content volume at /data"
+}
+
+@test "config.go has no default content folder" {
+	replace backend/internal/infra/config/config.go 'defaultContentFolder = ' 'contentFolderDefault = '
+	check
+	failed_with "defaultContentFolder is missing, deploy/compose.yaml mounts the content volume at /var/lib/amplop/content"
+}
+
+@test "amplop has no content volume" {
+	replace deploy/compose.yaml '- content:.*' '- other:/data'
+	replace deploy/compose.yaml '^  content:$' '  other:'
+	check
+	failed_with "mounts the content volume at nowhere"
 }

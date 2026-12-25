@@ -17,10 +17,6 @@ const (
 	testEncryptionKeys = "1:AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE="
 	testPublicURL      = "https://mail.example.com"
 
-	testS3Endpoint        = "http://seaweedfs:8333"
-	testS3AccessKeyID     = "test-key-id"
-	testS3SecretAccessKey = "test-secret-access-key"
-
 	testDatabaseURL = "postgres://u@db:5432/amplop"
 	testSearchURL   = "http://meilisearch:7700"
 	testSearchKey   = "a-test-master-key"
@@ -54,14 +50,11 @@ func (e env) get(name string) string {
 // sets only the one it checks.
 func validEnv() env {
 	return env{
-		envEncryptionKeys:    testEncryptionKeys,
-		envPublicURL:         testPublicURL,
-		envS3Endpoint:        testS3Endpoint,
-		envS3AccessKeyID:     testS3AccessKeyID,
-		envS3SecretAccessKey: testS3SecretAccessKey,
-		envDatabaseURL:       testDatabaseURL,
-		envSearchURL:         testSearchURL,
-		envSearchKey:         testSearchKey,
+		envEncryptionKeys: testEncryptionKeys,
+		envPublicURL:      testPublicURL,
+		envDatabaseURL:    testDatabaseURL,
+		envSearchURL:      testSearchURL,
+		envSearchKey:      testSearchKey,
 	}
 }
 
@@ -72,6 +65,7 @@ func TestParseDefault(t *testing.T) {
 	assert.Equal(t, "127.0.0.1:8080", cfg.HTTPAddr)
 	assert.Equal(t, RoleAll, cfg.Role)
 	assert.Equal(t, "worker", cfg.WorkerName)
+	assert.Equal(t, "/var/lib/amplop/content", cfg.ContentFolder)
 	assert.Empty(t, cfg.TrustedProxies)
 	assert.Empty(t, cfg.SetupToken.Reveal())
 }
@@ -81,7 +75,6 @@ func TestParseFixed(t *testing.T) {
 	cfg, err := Parse(validEnv().get)
 	require.NoError(t, err)
 
-	assert.Equal(t, "amplop", cfg.S3.Bucket)
 	assert.Equal(t, "messages_", cfg.Search.IndexPrefix)
 }
 
@@ -607,91 +600,30 @@ func TestParseBadSearchIndex(t *testing.T) {
 	}
 }
 
-func TestParseS3(t *testing.T) {
-	cfg, err := Parse(validEnv().get)
-	require.NoError(t, err)
-
-	require.NotNil(t, cfg.S3.Endpoint)
-	assert.Equal(t, testS3Endpoint, cfg.S3.Endpoint.String())
-	assert.Equal(t, testS3AccessKeyID, cfg.S3.AccessKeyID)
-	assert.Equal(t, testS3SecretAccessKey, cfg.S3.SecretAccessKey.Reveal())
-}
-
-func TestParseS3Endpoint(t *testing.T) {
-	cases := map[string]string{
-		"http://seaweedfs:8333":      "http://seaweedfs:8333",
-		"http://127.0.0.1:8333/":     "http://127.0.0.1:8333",
-		" https://s3.example.com ":   "https://s3.example.com",
-		"HTTP://SeaweedFS:8333":      "http://seaweedfs:8333",
-		"http://[::1]:8333":          "http://[::1]:8333",
-		"https://s3.example.com:443": "https://s3.example.com:443",
-	}
-	for value, want := range cases {
-		t.Run(value, func(t *testing.T) {
-			e := validEnv()
-			e[envS3Endpoint] = value
-
-			cfg, err := Parse(e.get)
-			require.NoError(t, err)
-
-			assert.Equal(t, want, cfg.S3.Endpoint.String())
-		})
-	}
-}
-
-func TestParseBadS3Endpoint(t *testing.T) {
-	cases := []struct {
-		value string
-		want  string
-	}{
-		{"", "AMPLOP_S3_ENDPOINT is required"},
-		{"  ", "AMPLOP_S3_ENDPOINT is required"},
-		{"seaweedfs:8333", "AMPLOP_S3_ENDPOINT must be"},
-		{"ftp://seaweedfs:8333", "AMPLOP_S3_ENDPOINT must be"},
-		{"http://", "AMPLOP_S3_ENDPOINT must be"},
-		{"http://seaweedfs:8333/amplop", "AMPLOP_S3_ENDPOINT must be"},
-		{"http://seaweedfs:8333?a=1", "AMPLOP_S3_ENDPOINT must be"},
-		{"http://seaweedfs:8333#top", "AMPLOP_S3_ENDPOINT must be"},
-		{"http://user:secret@seaweedfs:8333", "AMPLOP_S3_ENDPOINT must be"},
-		{"http://seaweedfs:port", "AMPLOP_S3_ENDPOINT must be"},
-		{"http://:8333", "AMPLOP_S3_ENDPOINT must be"},
-		{"http://seaweedfs:", "AMPLOP_S3_ENDPOINT must be"},
-		{"http://seaweedfs:0", "AMPLOP_S3_ENDPOINT must be"},
-		{"http://seaweedfs:65536", "AMPLOP_S3_ENDPOINT must be"},
-	}
-	for _, c := range cases {
-		t.Run(c.value, func(t *testing.T) {
-			e := validEnv()
-			e[envS3Endpoint] = c.value
-
-			_, err := Parse(e.get)
-
-			require.ErrorContains(t, err, c.want)
-			assert.NotContains(t, err.Error(), "secret")
-		})
-	}
-}
-
-// Keys are taken as they are: a space may be part of a generated secret.
-func TestParseS3Keys(t *testing.T) {
+func TestParseContentFolder(t *testing.T) {
+	// Given a folder of the operator's own.
 	e := validEnv()
-	e[envS3SecretAccessKey] = " spaced secret "
+	e[envContentFolder] = "/mnt/mail"
 
+	// When the settings are read.
 	cfg, err := Parse(e.get)
-	require.NoError(t, err)
 
-	assert.Equal(t, " spaced secret ", cfg.S3.SecretAccessKey.Reveal())
+	// Then it is that folder.
+	require.NoError(t, err)
+	assert.Equal(t, "/mnt/mail", cfg.ContentFolder)
 }
 
-func TestParseS3KeysRequired(t *testing.T) {
-	for _, name := range []string{envS3AccessKeyID, envS3SecretAccessKey} {
-		t.Run(name, func(t *testing.T) {
-			e := validEnv()
-			delete(e, name)
+// A relative folder is refused, without its value: it would be another
+// folder from each folder amplop is started in.
+func TestParseRelativeContentFolder(t *testing.T) {
+	// Given a relative folder.
+	e := validEnv()
+	e[envContentFolder] = "data/content"
 
-			_, err := Parse(e.get)
+	// When the settings are read.
+	_, err := Parse(e.get)
 
-			require.EqualError(t, err, name+" is required")
-		})
-	}
+	// Then the error names the setting alone.
+	require.ErrorContains(t, err, "AMPLOP_CONTENT_FOLDER must be an absolute path")
+	assert.NotContains(t, err.Error(), "data/content")
 }

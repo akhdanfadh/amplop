@@ -2,9 +2,11 @@ package mailjobs
 
 import (
 	"context"
-	"errors"
+	"os"
+	"path/filepath"
 	"slices"
-	"sync"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 	"uuid"
@@ -20,45 +22,64 @@ import (
 	"amplop/internal/mail/mailstore"
 	"amplop/internal/mail/mailsync"
 	"amplop/internal/mail/messagecontent"
+	"amplop/internal/mail/messagecontent/folder"
 	"amplop/internal/util/encryption"
 	"amplop/internal/util/memberid"
+	"amplop/internal/util/microtime"
 )
 
-// fakeContent records what it is asked to delete, and answers err.
-type fakeContent struct {
-	err error
+// syncedFolder is where, in a content folder, amplop keeps what it synced
+// (messagecontent/folder's package comment).
+const syncedFolder = "amplop-content/synced"
 
-	mu       sync.Mutex
-	deleted  []messagecontent.Ref
-	accounts []int64
-	calls    int
+// contentFolder is a store on a folder of its own that counts the deletions
+// asked of it, each once it has ended.
+type contentFolder struct {
+	*folder.Store
+	dir   string
+	calls atomic.Int32
 }
 
-func (f *fakeContent) Delete(_ context.Context, refs []messagecontent.Ref) error {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.calls++
-	if f.err == nil {
-		f.deleted = append(f.deleted, refs...)
+func (f *contentFolder) Delete(ctx context.Context, refs []messagecontent.Ref) error {
+	defer f.calls.Add(1)
+	return f.Store.Delete(ctx, refs)
+}
+
+func (f *contentFolder) DeleteAccount(ctx context.Context, account int64) error {
+	defer f.calls.Add(1)
+	return f.Store.DeleteAccount(ctx, account)
+}
+
+// newContentFolder returns a store that holds content for each of refs.
+func newContentFolder(t *testing.T, refs ...messagecontent.Ref) *contentFolder {
+	t.Helper()
+	dir := t.TempDir()
+	store, err := folder.Open(t.Context(), dir, microtime.Now, discard)
+	require.NoError(t, err)
+	for _, ref := range refs {
+		require.NoError(t, store.Put(t.Context(), ref, strings.NewReader("content")))
 	}
-	return f.err
+	return &contentFolder{Store: store, dir: dir}
 }
 
-func (f *fakeContent) DeleteAccount(_ context.Context, account int64) error {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.calls++
-	if f.err == nil {
-		f.accounts = append(f.accounts, account)
+// held returns what the store holds.
+func (f *contentFolder) held(t *testing.T) []messagecontent.Ref {
+	t.Helper()
+	var refs []messagecontent.Ref
+	for ref, err := range f.ListOlder(t.Context(), microtime.Now().Add(time.Hour)) {
+		require.NoError(t, err)
+		refs = append(refs, ref)
 	}
-	return f.err
+	return refs
 }
 
-// state returns the refs and accounts deleted, and how many calls came.
-func (f *fakeContent) state() ([]messagecontent.Ref, []int64, int) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return slices.Clone(f.deleted), slices.Clone(f.accounts), f.calls
+// refuse takes amplop's right to change the folder away until the test
+// ends, as a disk that fails does.
+func (f *contentFolder) refuse(t *testing.T) {
+	t.Helper()
+	stored := filepath.Join(f.dir, syncedFolder)
+	require.NoError(t, os.Chmod(stored, 0))
+	t.Cleanup(func() { assert.NoError(t, os.Chmod(stored, 0o700)) })
 }
 
 // contentWorker launches a worker on url deleting content from store,
@@ -70,61 +91,80 @@ func contentWorker(t *testing.T, url string, store contentStore, jobs Waits) *db
 	return launchWorker(t, url, s, jobs)
 }
 
+// The content a job names is deleted, and no other content of the account.
 func TestContentDeletion(t *testing.T) {
-	store := &fakeContent{}
+	// Given an account's content, one of it not named by the job.
+	gone := []uuid.UUID{uuid.New(), uuid.New()}
+	kept := messagecontent.Ref{Account: 7, ID: uuid.New()}
+	store := newContentFolder(t, messagecontent.Ref{Account: 7, ID: gone[0]}, messagecontent.Ref{Account: 7, ID: gone[1]}, kept)
 	worker := contentWorker(t, postgrestest.Migrated(t), store, DefaultWaits())
-	ids := []uuid.UUID{uuid.New(), uuid.New()}
 
-	handle, err := dbos.Enqueue[int](worker.Context(), contentQueue, contentDeletionWorkflow, ContentDeletionInput{AccountID: 7, BlobIDs: ids})
+	// When the job runs.
+	handle, err := dbos.Enqueue[int](worker.Context(), contentQueue, contentDeletionWorkflow, ContentDeletionInput{AccountID: 7, BlobIDs: gone})
 	require.NoError(t, err)
 	deleted, err := handle.GetResult(dbos.WithHandleTimeout(wait))
 
+	// Then only the other content is left.
 	require.NoError(t, err)
 	assert.Equal(t, 2, deleted)
-	refs, _, _ := store.state()
-	assert.Equal(t, []messagecontent.Ref{{Account: 7, ID: ids[0]}, {Account: 7, ID: ids[1]}}, refs)
+	assert.Equal(t, []messagecontent.Ref{kept}, store.held(t))
+}
+
+// A disconnected account's content is all deleted, and no other account's.
+func TestAccountContentDeletion(t *testing.T) {
+	// Given the content of two accounts.
+	kept := messagecontent.Ref{Account: 90, ID: uuid.New()}
+	store := newContentFolder(t, messagecontent.Ref{Account: 9, ID: uuid.New()}, messagecontent.Ref{Account: 9, ID: uuid.New()}, kept)
+	worker := contentWorker(t, postgrestest.Migrated(t), store, DefaultWaits())
+
+	// When the job for one of them runs.
+	handle, err := dbos.Enqueue[struct{}](worker.Context(), contentQueue, accountContentDeletionWorkflow, AccountContentDeletionInput{AccountID: 9})
+	require.NoError(t, err)
+	_, err = handle.GetResult(dbos.WithHandleTimeout(wait))
+
+	// Then only the other's is left.
+	require.NoError(t, err)
+	assert.Equal(t, []messagecontent.Ref{kept}, store.held(t))
 }
 
 // A store that keeps failing is retried with its policy, and the run
 // fails, leaving the content for the sweep.
 func TestContentDeletionGivesUp(t *testing.T) {
-	jobs := DefaultWaits()
-	jobs.ContentRetries = quick(jobs.ContentRetries)
-	store := &fakeContent{err: errors.New("store down")}
-	worker := contentWorker(t, postgrestest.Migrated(t), store, jobs)
-
-	handle, err := dbos.Enqueue[int](worker.Context(), contentQueue, contentDeletionWorkflow, ContentDeletionInput{AccountID: 7, BlobIDs: []uuid.UUID{uuid.New()}})
-	require.NoError(t, err)
-	_, err = handle.GetResult(dbos.WithHandleTimeout(wait))
-
-	require.ErrorContains(t, err, "store down")
-	_, _, calls := store.state()
-	assert.Equal(t, 6, calls, "the first attempt and 5 retries")
-}
-
-// A disconnected account's content is deleted by prefix; a store that
-// keeps failing is retried with its policy, and the run fails, leaving
-// the content for the sweep.
-func TestAccountContentDeletion(t *testing.T) {
-	jobs := DefaultWaits()
-	jobs.ContentRetries = quick(jobs.ContentRetries)
-	for name, storeErr := range map[string]error{"deleted": nil, "store down": errors.New("store down")} {
+	waits := DefaultWaits()
+	waits.ContentRetries = quick(waits.ContentRetries)
+	ref := messagecontent.Ref{Account: 7, ID: uuid.New()}
+	for name, enqueue := range map[string]func(ctx dbos.Context) (string, error){
+		"messages' content": func(ctx dbos.Context) (string, error) {
+			handle, err := dbos.Enqueue[int](ctx, contentQueue, contentDeletionWorkflow, ContentDeletionInput{AccountID: ref.Account, BlobIDs: []uuid.UUID{ref.ID}})
+			if err != nil {
+				return "", err
+			}
+			return handle.GetWorkflowID(), nil
+		},
+		"an account's content": func(ctx dbos.Context) (string, error) {
+			handle, err := dbos.Enqueue[struct{}](ctx, contentQueue, accountContentDeletionWorkflow, AccountContentDeletionInput{AccountID: ref.Account})
+			if err != nil {
+				return "", err
+			}
+			return handle.GetWorkflowID(), nil
+		},
+	} {
 		t.Run(name, func(t *testing.T) {
-			store := &fakeContent{err: storeErr}
-			worker := contentWorker(t, postgrestest.Migrated(t), store, jobs)
+			// Given a store that refuses to delete.
+			store := newContentFolder(t, ref)
+			store.refuse(t)
+			worker := contentWorker(t, postgrestest.Migrated(t), store, waits)
 
-			handle, err := dbos.Enqueue[struct{}](worker.Context(), contentQueue, accountContentDeletionWorkflow, AccountContentDeletionInput{AccountID: 9})
+			// When the job runs.
+			id, err := enqueue(worker.Context())
+			require.NoError(t, err)
+			handle, err := dbos.RetrieveWorkflow[any](worker.Context(), id)
 			require.NoError(t, err)
 			_, err = handle.GetResult(dbos.WithHandleTimeout(wait))
 
-			_, accounts, calls := store.state()
-			if storeErr != nil {
-				require.ErrorContains(t, err, "store down")
-				assert.Equal(t, 6, calls, "the first attempt and 5 retries")
-				return
-			}
-			require.NoError(t, err)
-			assert.Equal(t, []int64{9}, accounts)
+			// Then it fails with the store's error after its retries.
+			require.ErrorContains(t, err, "permission denied")
+			assert.Equal(t, int32(6), store.calls.Load(), "the first attempt and 5 retries")
 		})
 	}
 }
@@ -132,18 +172,21 @@ func TestAccountContentDeletion(t *testing.T) {
 // A disconnect saves the deletion of the account's content beside its
 // removal, which a worker without Google settings runs.
 func TestClientAccountContent(t *testing.T) {
+	// Given an account with stored content, disconnected.
 	s := newContentStack(t)
-
+	kept := messagecontent.Ref{Account: s.account + 1, ID: uuid.New()}
+	store := newContentFolder(t, append(s.refs(), kept)...)
 	var member int64
 	require.NoError(t, s.conn.QueryRow(t.Context(), "SELECT user_id FROM connected_accounts WHERE id = $1", s.account).Scan(&member))
 	_, err := s.db.DeleteConnectedAccount(t.Context(), memberid.From(member), s.account)
 	require.NoError(t, err)
 
-	store := &fakeContent{}
+	// When a worker runs.
 	contentWorker(t, s.url, store, DefaultWaits())
-	require.Eventually(t, func() bool { _, accounts, _ := store.state(); return len(accounts) == 1 }, wait, 50*time.Millisecond)
-	_, accounts, _ := store.state()
-	assert.Equal(t, []int64{s.account}, accounts)
+
+	// Then the account's content goes, and no other account's.
+	require.Eventually(t, func() bool { return store.calls.Load() == 1 }, wait, 50*time.Millisecond)
+	assert.Equal(t, []messagecontent.Ref{kept}, store.held(t))
 }
 
 // contentStack is a [clientStack] with a connected account holding one
@@ -155,6 +198,15 @@ type contentStack struct {
 	update  func(context.Context, mailsync.Change) error
 	account int64
 	blobs   []uuid.UUID
+}
+
+// refs returns the refs of the account's stored blobs.
+func (s contentStack) refs() []messagecontent.Ref {
+	refs := make([]messagecontent.Ref, len(s.blobs))
+	for i, blob := range s.blobs {
+		refs[i] = messagecontent.Ref{Account: s.account, ID: blob}
+	}
+	return refs
 }
 
 func newContentStack(t *testing.T) contentStack {
@@ -220,24 +272,24 @@ func TestClientContentDeletion(t *testing.T) {
 			}}}))
 			var kept uuid.UUID
 			require.NoError(t, s.conn.QueryRow(t.Context(), "SELECT id FROM messages WHERE provider_message_id = 'kept'").Scan(&kept))
+			keptRef := messagecontent.Ref{Account: s.account, ID: uuid.New()}
 			_, err := s.db.SaveMessageParts(t.Context(), s.account, kept, messagecontent.Part{
-				ID: "0", MediaType: "text/plain", Kind: messagecontent.KindText, BlobID: uuid.New(),
+				ID: "0", MediaType: "text/plain", Kind: messagecontent.KindText, BlobID: keptRef.ID,
 			})
 			require.NoError(t, err)
+			store := newContentFolder(t, append(s.refs(), keptRef)...)
 
 			// When synchronization deletes the first, and a worker runs the
 			// job this write saved.
 			require.NoError(t, s.update(t.Context(), change))
 			queued := contentDeletions(t, s.conn)
-			store := &fakeContent{}
 			contentWorker(t, s.url, store, DefaultWaits())
 			require.Eventually(t, func() bool { return slices.Equal(contentDeletions(t, s.conn), []string{"SUCCESS"}) }, wait, 50*time.Millisecond)
 
 			// Then the job waited for the worker, which deleted the first
 			// message's content alone.
 			assert.Equal(t, []string{"ENQUEUED"}, queued)
-			refs, _, _ := store.state()
-			assert.ElementsMatch(t, []messagecontent.Ref{{Account: s.account, ID: s.blobs[0]}, {Account: s.account, ID: s.blobs[1]}}, refs)
+			assert.Equal(t, []messagecontent.Ref{keptRef}, store.held(t))
 		})
 	}
 }

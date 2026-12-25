@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"log/slog"
-	neturl "net/url"
 	"testing"
 	"time"
 
@@ -19,7 +18,6 @@ import (
 	"amplop/internal/mail/mailstore"
 	"amplop/internal/mail/mailsync"
 	"amplop/internal/mail/messagecontent"
-	"amplop/internal/mail/messagecontent/s3"
 	"amplop/internal/mail/outgoingmessage"
 	"amplop/internal/mail/provider/google"
 	"amplop/internal/mail/search"
@@ -57,11 +55,11 @@ type services struct {
 
 // newServices returns the services [Register] takes on the database at url,
 // built as package mail builds them, with gmail as their Google client,
-// index as the search index, and a content store that nothing here calls.
-// They hold no keyring, so a job that takes an account's token needs
-// accounts of its own, as [newAccountStack] builds. The store the content
-// deletions delete from is a [fakeContent]. It returns the kit's client
-// too, which closes with the pool when the test ends.
+// index as the search index, and no content store, as nothing here reads or
+// saves content. They hold no keyring, so a job that takes an account's
+// token needs accounts of its own, as [newAccountStack] builds. The content
+// deletions delete from a [contentFolder] that holds nothing. It returns
+// the kit's client too, which closes with the pool when the test ends.
 func newServices(t *testing.T, url string, gmail *google.Client, index search.Index) (services, *dbosutil.Client) {
 	t.Helper()
 	kit, err := dbosutil.NewClient(t.Context(), databaseSettings(url), "amplop test", discard)
@@ -75,15 +73,14 @@ func newServices(t *testing.T, url string, gmail *google.Client, index search.In
 	db := mailstore.New(pool, client)
 	accounts := connectedaccount.New(db, nil, gmail, microtime.Now)
 	syncs := mailsync.New(db, accounts, client, gmail, microtime.Now, discard)
-	store := s3.New(s3.Settings{Endpoint: &neturl.URL{Scheme: "http", Host: "localhost"}})
-	messageContent := messagecontent.New(db, accounts, syncs, store, gmail, microtime.Now, discard)
+	messageContent := messagecontent.New(db, accounts, syncs, nil, gmail, microtime.Now, discard)
 	return services{
 		accounts:         accounts,
 		syncs:            syncs,
 		outgoingMessages: outgoingmessage.New(db, accounts, gmail, microtime.Now),
 		messageContent:   messageContent,
 		searches:         search.New(db, messageContent, index),
-		content:          &fakeContent{},
+		content:          newContentFolder(t),
 	}, kit
 }
 

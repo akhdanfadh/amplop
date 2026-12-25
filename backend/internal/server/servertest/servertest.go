@@ -1,7 +1,7 @@
 // Package servertest runs amplop for tests that talk to it over HTTP: real
 // copies, built as [server.Run] builds them, on a PostgreSQL database of
-// the test's own, with real Meilisearch and SeaweedFS. A test sets up a
-// deployment (a database, a clock, and Gmail) with [NewDeployment], and
+// the test's own, with a real Meilisearch. A test sets up a deployment (a
+// database, a clock, a content folder, and Gmail) with [NewDeployment], and
 // starts copies of amplop on it in any role with [Deployment.StartCopy],
 // one or several, each with settings of its own. Every answer its clients
 // receive is checked against the API spec.
@@ -20,7 +20,6 @@ import (
 	"fmt"
 	"log"
 	"log/slog"
-	"net/url"
 	"strings"
 	"sync"
 	"testing"
@@ -29,7 +28,6 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/testcontainers/testcontainers-go"
 	tcmeilisearch "github.com/testcontainers/testcontainers-go/modules/meilisearch"
-	"github.com/testcontainers/testcontainers-go/wait"
 
 	"amplop/internal/infra/postgres"
 	"amplop/internal/infra/postgres/postgrestest"
@@ -44,25 +42,14 @@ import (
 // about three.
 const maxConnections = 1000
 
-// The object store's admin identity. SeaweedFS takes it from these
-// variables when it has no S3 configuration file.
-const (
-	storeAccessKeyID     = "amplop-test"
-	storeSecretAccessKey = "amplop-test-secret"
-)
-
-// seaweedfsArgs are the compose files' command for SeaweedFS.
-var seaweedfsArgs = []string{"mini", "-dir=/data", "-master.telemetry=false", "-vector=false"}
-
-// outsideSystems are the program's Meilisearch and SeaweedFS.
+// outsideSystems is the program's Meilisearch.
 type outsideSystems struct {
 	searchURL string
 	searchKey string
-	store     *url.URL // SeaweedFS's S3 address
 }
 
-// outside returns the program's Meilisearch and SeaweedFS, waiting for
-// [Main] to have started them.
+// outside returns the program's Meilisearch, waiting for [Main] to have
+// started it.
 var outside func() (outsideSystems, error)
 
 // startFraction is where every test clock starts past the whole second.
@@ -87,7 +74,7 @@ var programTime = sync.OnceValue(func() time.Time {
 //
 // It counts time in UTC, as amplop's main does, puts Gin in its test mode,
 // makes the program's test certificate authority the trusted one
-// ([tlstest.TrustCA]), starts Meilisearch and SeaweedFS in the images
+// ([tlstest.TrustCA]), starts Meilisearch in the image
 // deploy/compose.yaml runs while [postgrestest.Main] starts PostgreSQL
 // with room for tests side by side, runs the tests, and stops the
 // containers. It stops the test program if any of them cannot be set up.
@@ -108,14 +95,14 @@ func Main(m *testing.M) {
 	}
 	defer remove()
 
-	// Start Meilisearch and SeaweedFS while PostgreSQL starts.
+	// Start Meilisearch while PostgreSQL starts.
 	started := make(chan struct{})
 	var systems outsideSystems
-	var stops []func()
+	var stop func()
 	var startErr error
 	go func() {
 		defer close(started)
-		systems, stops, startErr = startOutside(context.Background())
+		systems, stop, startErr = startOutside(context.Background())
 	}()
 	outside = sync.OnceValues(func() (outsideSystems, error) {
 		<-started
@@ -123,9 +110,7 @@ func Main(m *testing.M) {
 	})
 	defer func() {
 		<-started
-		for _, stop := range stops {
-			stop()
-		}
+		stop()
 	}()
 
 	postgrestest.Main(m, postgrestest.Options{
@@ -136,64 +121,33 @@ func Main(m *testing.M) {
 	})
 }
 
-// startOutside starts Meilisearch and SeaweedFS and returns where they
-// answer, with functions that stop each started container, also when one
-// fails to start.
-func startOutside(ctx context.Context) (outsideSystems, []func(), error) {
-	var stops []func()
-	stopper := func(name string, c testcontainers.Container) func() {
-		return func() {
-			if err := testcontainers.TerminateContainer(c); err != nil {
-				log.Printf("stop %s: %v", name, err)
-			}
-		}
-	}
-
+// startOutside starts Meilisearch and returns where it answers, with a
+// function that stops the container if one was made, also when it fails to
+// start.
+func startOutside(ctx context.Context) (systems outsideSystems, stop func(), err error) {
+	stop = func() {}
 	image, err := deployimage.Ref("meilisearch")
 	if err != nil {
-		return outsideSystems{}, stops, err
+		return outsideSystems{}, stop, err
 	}
 	key := rand.Text()
 	search, err := tcmeilisearch.Run(ctx, image, tcmeilisearch.WithMasterKey(key))
 	if search != nil {
-		stops = append(stops, stopper("Meilisearch", search))
+		stop = func() {
+			if err := testcontainers.TerminateContainer(search); err != nil {
+				log.Printf("stop Meilisearch: %v", err)
+			}
+		}
 	}
 	if err != nil {
-		return outsideSystems{}, stops, fmt.Errorf("start Meilisearch (is Docker running?): %w", err)
+		return outsideSystems{}, stop, fmt.Errorf("start Meilisearch (is Docker running?): %w", err)
 	}
 	searchURL, err := search.Address(ctx)
 	if err != nil {
-		return outsideSystems{}, stops, fmt.Errorf("Meilisearch address: %w", err)
+		return outsideSystems{}, stop, fmt.Errorf("Meilisearch address: %w", err)
 	}
 
-	image, err = deployimage.Ref("seaweedfs")
-	if err != nil {
-		return outsideSystems{}, stops, err
-	}
-	store, err := testcontainers.Run(ctx, image,
-		testcontainers.WithCmd(seaweedfsArgs...),
-		testcontainers.WithEnv(map[string]string{
-			"AWS_ACCESS_KEY_ID":     storeAccessKeyID,
-			"AWS_SECRET_ACCESS_KEY": storeSecretAccessKey,
-		}),
-		testcontainers.WithExposedPorts("8333/tcp"),
-		testcontainers.WithWaitStrategy(wait.ForHTTP("/healthz").WithPort("8333/tcp")),
-	)
-	if store != nil {
-		stops = append(stops, stopper("SeaweedFS", store))
-	}
-	if err != nil {
-		return outsideSystems{}, stops, fmt.Errorf("start SeaweedFS (is Docker running?): %w", err)
-	}
-	endpoint, err := store.PortEndpoint(ctx, "8333/tcp", "http")
-	if err != nil {
-		return outsideSystems{}, stops, fmt.Errorf("SeaweedFS address: %w", err)
-	}
-	storeURL, err := url.Parse(endpoint)
-	if err != nil {
-		return outsideSystems{}, stops, fmt.Errorf("SeaweedFS address: %w", err)
-	}
-	return outsideSystems{searchURL: searchURL, searchKey: key, store: storeURL}, stops, nil
+	return outsideSystems{searchURL: searchURL, searchKey: key}, stop, nil
 }
 
 // newName returns a name no other test uses, of lowercase letters and

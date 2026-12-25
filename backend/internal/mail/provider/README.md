@@ -4,7 +4,7 @@ A mail provider is a service that keeps a member's mailbox, e.g. Gmail.
 In this folder, a connector is the one package that talks to one mail provider: `google` talks to Gmail and to Google's sign-in.
 Each mail feature that calls a provider declares one exported `Connector` interface in its `connector.go` and holds the connector it is given as `connector`; in a feature's code, `provider` is this folder's package.
 `mail.New` hands the connector to each feature, so the build fails where a connector stops fitting.
-The rest of the backend also calls amplop's packages for its other outside systems connectors; their interfaces are named for what they keep or do, e.g. `messagecontent.Store` for the object store.
+The rest of the backend also calls amplop's packages for its other outside systems connectors; their interfaces are named for what they keep or do, e.g. `messagecontent.Store` for the content folder.
 So in a mail feature `Connector` always means the mail provider's.
 
 ```mermaid

@@ -15,19 +15,17 @@ import (
 
 var discard = slog.New(slog.DiscardHandler)
 
-// testConfig returns valid settings whose database, search index, and
-// object store are on port 1, where nothing answers.
+// testConfig returns valid settings whose database and search index are on
+// port 1, where nothing answers, and whose content folder is new.
 func testConfig(t *testing.T) config.Config {
 	t.Helper()
 	env := map[string]string{
-		"AMPLOP_DATABASE_URL":         "postgres://u@127.0.0.1:1/amplop",
-		"AMPLOP_PUBLIC_URL":           "https://mail.example.com",
-		"AMPLOP_ENCRYPTION_KEYS":      "1:AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=",
-		"AMPLOP_MEILISEARCH_URL":      "http://127.0.0.1:1",
-		"AMPLOP_MEILISEARCH_KEY":      "a-test-master-key",
-		"AMPLOP_S3_ENDPOINT":          "http://127.0.0.1:1",
-		"AMPLOP_S3_ACCESS_KEY_ID":     "test-key-id",
-		"AMPLOP_S3_SECRET_ACCESS_KEY": "test-secret-access-key",
+		"AMPLOP_DATABASE_URL":    "postgres://u@127.0.0.1:1/amplop",
+		"AMPLOP_PUBLIC_URL":      "https://mail.example.com",
+		"AMPLOP_ENCRYPTION_KEYS": "1:AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=",
+		"AMPLOP_MEILISEARCH_URL": "http://127.0.0.1:1",
+		"AMPLOP_MEILISEARCH_KEY": "a-test-master-key",
+		"AMPLOP_CONTENT_FOLDER":  t.TempDir(),
 	}
 	cfg, err := config.Parse(func(name string) string { return env[name] })
 	require.NoError(t, err)

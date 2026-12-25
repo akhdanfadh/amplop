@@ -534,7 +534,7 @@ func TestSearchRebuild(t *testing.T) {
 func TestSearchUnavailable(t *testing.T) {
 	t.Parallel()
 	deployment := servertest.NewDeployment(t, servertest.Options{})
-	api := deployment.StartCopy(t, servertest.CopyOptions{Settings: servicesDown()})
+	api := deployment.StartCopy(t, servertest.CopyOptions{Settings: map[string]string{"AMPLOP_MEILISEARCH_URL": "http://127.0.0.1:1"}})
 
 	got := <-sendAway(deployment.Member(t), jsonRequest(t, http.MethodGet, api.URL.JoinPath(searchPath).String()+"?q=invoice", ""))
 
@@ -782,8 +782,8 @@ func TestSearchRunning(t *testing.T) {
 }
 
 // The background fetch's bodies reach search. The subtests run in order on
-// one deployment, and none opens a message, which would fetch its content
-// again; the last deletes some.
+// one deployment. Opening a message fetches its content again, so the ones
+// that spoil a body come last, and open the message only to mend it.
 func TestSearchBodies(t *testing.T) {
 	t.Parallel()
 	const alex = "alex@example.com"
@@ -836,62 +836,38 @@ func TestSearchBodies(t *testing.T) {
 		assert.Equal(t, "cherryword shown pearword", page.Results[0].Match.Preview)
 	})
 
-	// A body the store lost leaves the message found by the rest of its
-	// words.
-	t.Run("a lost body", func(t *testing.T) {
-		// 1. Delete the HTML while no job runs.
-		id := messageIDs(t, deployment, account)["m1"]
-		ref := messagecontent.Ref{Account: account, ID: blobOf(t, deployment, id, "text", "text/html")}
-		require.NoError(t, contentStore(api).Delete(t.Context(), []messagecontent.Ref{ref}))
+	// A body the store can't give leaves the message found by the rest of
+	// its words, and the other messages by all of theirs; opening the
+	// message brings the body's words back.
+	for name, gone := range spoilContent {
+		t.Run("a body "+name, func(t *testing.T) {
+			// Given a message whose HTML is gone, spoiled while no job runs.
+			id := messageIDs(t, deployment, account)["m1"]
+			ref := messagecontent.Ref{Account: account, ID: blobOf(t, deployment, id, "text", "text/html")}
+			warned := readFailureWarnings(api, id, ref.ID)
+			gone.spoil(t, contentFile(t, api, ref))
 
-		// 2. Index the mail again: the lost word going proves that the
-		// index read the content after 1.
-		_, err := dbos.TriggerSchedule[any](deployment.Jobs(t), searchRebuild)
-		require.NoError(t, err)
-		deployment.WaitForJobs(t)
+			// When the mail is indexed again.
+			_, err := dbos.TriggerSchedule[any](deployment.Jobs(t), searchRebuild)
+			require.NoError(t, err)
+			deployment.WaitForJobs(t)
 
-		assert.Empty(t, found(t, api, member, "q=cherryword"))
-		assert.Equal(t, []string{"Both"}, found(t, api, member, "q=plumword"))
-	})
-}
+			// Then only the lost words are gone, which also proves that the
+			// index read the content after it was spoiled, and one warning
+			// names a file that can't be read, none a missing one.
+			assert.Empty(t, found(t, api, member, "q=cherryword"))
+			assert.Equal(t, []string{"Both"}, found(t, api, member, "q=plumword"))
+			assert.Equal(t, []string{"Long"}, found(t, api, member, "q="+url.QueryEscape(longLatin1Words)))
+			if gone.warns {
+				warned++
+			}
+			assert.Equal(t, warned, readFailureWarnings(api, id, ref.ID))
 
-// A store that fails while search reads a body fails the rebuild, which
-// keeps the words indexed before, rather than indexing the message without
-// them.
-func TestSearchStoreDown(t *testing.T) {
-	t.Parallel()
-	const alex = "alex@example.com"
-	seed := googleemulator.Seed{
-		Users:    []googleemulator.User{{Email: alex, Name: "Alex"}},
-		Messages: []googleemulator.Message{{ID: "m1", Mailbox: alex, From: "blair@example.com", Subject: "Both", Snippet: "x", Body: "plumword"}},
+			// Then, once a member opened the message, they are back, so the
+			// next case starts from a whole message.
+			readContent(t, api, member, id)
+			deployment.WaitForJobs(t)
+			assert.Equal(t, []string{"Both"}, found(t, api, member, "q=cherryword"))
+		})
 	}
-	deployment := servertest.NewDeployment(t, servertest.Options{Gmail: &seed})
-	api := deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.API})
-	// The worker reaches the store through a proxy the test can stop: a
-	// worker whose store is down from its start does not start.
-	var down atomic.Bool
-	forward := httputil.NewSingleHostReverseProxy(api.Config.S3.Endpoint)
-	store := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if down.Load() {
-			w.WriteHeader(http.StatusForbidden)
-			return
-		}
-		forward.ServeHTTP(w, r)
-	}))
-	t.Cleanup(store.Close)
-	deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.Worker, Settings: map[string]string{"AMPLOP_S3_ENDPOINT": store.URL}})
-	member := deployment.Member(t)
-	connectGmail(t, deployment, api, member)
-	deployment.WaitForJobs(t)
-	fire(t, deployment, messageBodiesSchedule)
-	deployment.WaitForJobs(t)
-	require.Equal(t, []string{"Both"}, found(t, api, member, "q=plumword"))
-
-	down.Store(true)
-	_, err := dbos.TriggerSchedule[any](deployment.Jobs(t), searchRebuild)
-	require.NoError(t, err)
-	deployment.WaitForJobs(t, "amplop.search-member-rebuild", "amplop.search-rebuild-schedule")
-	assert.Contains(t, deployment.Logs(), `msg="search member rebuild failed"`)
-
-	assert.Equal(t, []string{"Both"}, found(t, api, member, "q=plumword"))
 }

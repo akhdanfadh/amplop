@@ -1,12 +1,12 @@
 # Self-hosting amplop
 
 This folder runs amplop on one server with Docker Compose: PostgreSQL,
-Meilisearch for search, SeaweedFS for message content, a one-off
-migration, amplop, which also runs its background work, and Caddy for
+Meilisearch for search, a one-off migration, amplop, which also runs its
+background work and keeps message content in a volume, and Caddy for
 HTTPS.
 No amplop image is pulled from a registry: Compose builds it on the server
 from this repository, using pinned base images, and runs it beside pinned
-PostgreSQL, Meilisearch, SeaweedFS, and Caddy images.
+PostgreSQL, Meilisearch, and Caddy images.
 
 Run every command here from this folder, `deploy/`.
 
@@ -44,9 +44,8 @@ Run every command here from this folder, `deploy/`.
    docker compose up -d --build
    ```
 
-   `docker compose ps -a` shows `postgres`, `meilisearch`, `seaweedfs`,
-   and `amplop` as `healthy`, `caddy` running, and `migrate` exited with
-   code 0.
+   `docker compose ps -a` shows `postgres`, `meilisearch`, and `amplop` as
+   `healthy`, `caddy` running, and `migrate` exited with code 0.
 
 4. Open `https://<your domain>/setup`, enter `AMPLOP_SETUP_TOKEN`, and
    create the first administrator. amplop signs you in and asks you to set
@@ -60,9 +59,9 @@ Run every command here from this folder, `deploy/`.
    ```
 
 Logs come from `docker compose logs amplop` (or `caddy`, `postgres`,
-`meilisearch`, `seaweedfs`, `migrate`). Every line amplop
-logs for a request carries its `request_id`, which the browser also
-receives in the `X-Request-ID` header.
+`meilisearch`, `migrate`). Every line amplop logs for a request carries
+its `request_id`, which the browser also receives in the `X-Request-ID`
+header.
 
 ## Connecting Gmail
 
@@ -215,6 +214,10 @@ What you act on there:
   copy. One copy that runs background work without the Google client
   deletes the shared Gmail sync schedule, so scheduled sync stops for
   every member until a copy that has the client starts again.
+- Give every copy, whatever its role, the same content folder. On
+  several machines that is one network mount at
+  `/var/lib/amplop/content` in each container; [Message
+  content](#message-content) says what the mount must do.
 - Give each copy that runs background work its own
   `AMPLOP_WORKER_NAME`, and keep it across restarts. This stack's
   container uses the default, `worker`.
@@ -397,7 +400,8 @@ one, so it must keep working across releases too.
 
 ## Backups
 
-A backup has two parts, kept apart from each other.
+A backup has three parts: the database, the message content, and the
+encryption keys. Keep the keys apart from the other two.
 
 The database: dump it with PostgreSQL's own tool, into a folder outside
 this checkout that only you can read:
@@ -407,6 +411,16 @@ mkdir -p ~/amplop-backups
 (umask 077; docker compose exec -T postgres pg_dump -U amplop --format=custom amplop > ~/amplop-backups/amplop-$(date +%F).dump)
 ```
 
+The [message content](#message-content): copy its files after the dump,
+while amplop runs or not. amplop saves a file before the row that names
+it, so the copy then holds what the dump names, but for mail deleted in
+between. The files are compressed already. The copy is not encrypted:
+whoever has it can read the mail in it, so keep it on an encrypted disk.
+
+```sh
+(umask 077; docker compose cp amplop:/var/lib/amplop/content/amplop-content/synced - > ~/amplop-backups/amplop-content-$(date +%F).tar)
+```
+
 The encryption keys: `AMPLOP_ENCRYPTION_KEYS` from `.env`. They decrypt
 the TOTP secrets, the backup codes shown during a two-factor enrollment,
 the system email password, and connected Gmail accounts' refresh tokens
@@ -414,14 +428,16 @@ stored in the database, so a stolen dump alone reveals none of them, and a
 restore needs every key its rows use. Store them elsewhere, e.g. in a
 password manager, and update that copy when you rotate keys.
 
-To restore, stop amplop and Caddy, load the dump, start amplop without
-Caddy, [rebuild the search index](#the-search-index) from the restored
-database, and only then start the rest. Starting amplop also starts the
-database, the search index and SeaweedFS. Only Caddy reaches amplop
-from outside, so the site stays closed until the last step. With [your
-own proxy](#using-your-own-proxy-instead-of-caddy) it does not: close
-your proxy's route to amplop before the first step, as the comment in
-the steps says.
+To restore, stop amplop and Caddy, load the dump, put the content back,
+start amplop without Caddy, [rebuild the search
+index](#the-search-index) from both, and only then start the rest.
+Starting amplop also starts the database and the search index. Stop it
+first in any case: a running amplop keeps using the content folder it
+opened, even after another took its place. Only Caddy reaches amplop from
+outside, so the site stays closed until the last step. With [your own
+proxy](#using-your-own-proxy-instead-of-caddy) it does not: close your
+proxy's route to amplop before the first step, as the comment in the
+steps says.
 `--single-transaction` makes the restore all or nothing: on any error it
 stops and leaves the database as it was. The dump holds background work
 as it stood when it was taken: work unfinished then runs again after the
@@ -433,6 +449,7 @@ restore, including steps that had finished since.
 # the last line has succeeded.
 docker compose stop caddy amplop
 docker compose exec -T postgres pg_restore -U amplop -d amplop --clean --if-exists --no-owner --single-transaction < ~/amplop-backups/amplop-2026-11-01.dump
+docker compose cp -a - amplop:/var/lib/amplop/content/amplop-content < ~/amplop-backups/amplop-content-2026-11-01.tar
 docker compose up -d --wait amplop
 docker compose exec -T amplop amplop rebuild-search && docker compose up -d
 ```
@@ -444,49 +461,164 @@ until the rebuild has removed it: the last line starts the rest only if
 the rebuild succeeds. If it fails, fix the cause and run that line
 again.
 
-On a new server, run `docker compose up -d --wait postgres` first, which
-creates the empty database, then the steps above from the restore on.
+On a new server, load the dump before amplop first starts: a dump of an
+older release does not load over a newer release's tables. With your own
+proxy, close its route to amplop first here too.
+
+```sh
+docker compose up -d --wait postgres
+docker compose exec -T postgres pg_restore -U amplop -d amplop --clean --if-exists --no-owner --single-transaction < ~/amplop-backups/amplop-2026-11-01.dump
+docker compose up -d --build --wait amplop
+```
+
+The last line brings the database up to this release and makes the
+content folder. amplop then warns that the content folder is empty, which
+is right at this point. Then follow the steps above without the
+`pg_restore` line.
+
 Use the same `AMPLOP_ENCRYPTION_KEYS` as when the dump was made. The
 `caddy-data` volume needs no backup: Caddy requests new certificates if
 it is empty. Nor does Meilisearch's: the rebuild above refills it.
 
-The `seaweedfs` volume needs no backup either: it holds
-[message content](#message-content), a cache of what Gmail has. After a
-restore, or with an empty volume, amplop fetches content that is missing
-again from Gmail when it needs it, and removes content that no message
-refers to any more. Mail Gmail has deleted since cannot be fetched again.
+A restore without the content works too, but loses some of it: amplop
+fetches a message's text and attachments again from Gmail only when a
+member opens them, search misses that text until then, and mail Gmail
+has deleted since cannot be fetched at all. Files the restored database
+does not name are deleted by the daily cleanup.
 
 `docker compose down -v` deletes the volumes, including the only copy of
-the database. Plain `docker compose down` keeps them. Neither deletes the
-Meilisearch volume of an earlier version that `compose.yaml` no longer
-names, e.g. one an interrupted upgrade left; the next `upgrade.sh`
-deletes it, or `docker volume rm` does.
+the database and the message content. Plain `docker compose down` keeps
+them. Neither deletes [a content folder of your own](#message-content),
+nor the `content` volume whose files you moved there: both hold members'
+mail until you delete them. Nor does either delete the Meilisearch volume
+of an earlier version that `compose.yaml` no longer names, e.g. one an
+interrupted upgrade left; the next `upgrade.sh` deletes it, or `docker
+volume rm` does.
 
 ## Message content
 
-The text of messages, and attachments once someone opens them, live in
-SeaweedFS's `seaweedfs` volume. amplop does not encrypt them, so anyone who
-can read the server's disk can read cached mail: encrypt the disk that
-holds Docker's volumes, e.g. with LUKS when installing the server.
+The text of messages, and attachments once someone opens them, are files
+in the `content` volume. amplop does not encrypt them, so anyone who can
+read the server's disk can read this mail: encrypt the disk that holds
+Docker's volumes, or the folder of your own below, e.g. with LUKS when
+installing the server.
 
-SeaweedFS checks `AMPLOP_S3_ACCESS_KEY_ID` and `AMPLOP_S3_SECRET_ACCESS_KEY`
-on its S3 port only; its other ports let anyone who reaches them read and
-write. So it has no published port and shares its network, `content`,
-with `amplop` alone; keep it that way. To change the keys,
-edit `.env` and run `docker compose up -d`: the old keys stop working and
-the content stays. `./upgrade.sh` brings SeaweedFS's newer pinned images
-with amplop's.
+The volume grows with members' mail, and a full disk stops the database
+too, so watch the free space. This shows the space left on the disk that
+holds Docker's volumes:
 
-amplop creates SeaweedFS's bucket each time it starts, and stops with an
-error, which `docker compose logs amplop` shows, if SeaweedFS refuses
-the keys or does not answer; Docker's restart policy then starts it
-again. If SeaweedFS is not healthy when `docker compose up` runs,
-though, amplop is not started at all, and stays stopped until the next
-`docker compose up -d`. While SeaweedFS is down, members cannot open the
-text or attachments of their mail, and new mail's text is neither
-fetched nor added to search; signing in and the mail list keep working.
-If amplop restarts in that time, it cannot start until SeaweedFS is
-back.
+```sh
+docker compose exec postgres df -h /var/lib/postgresql
+```
+
+Each file is compressed with gzip. To read one by hand, copy it out of
+the container and unpack it with `gzip -dc < <file>`.
+
+amplop keeps the files in `amplop-content`, a folder of its own that it
+makes in the volume. Each time it starts, it closes that folder to other
+users of the server, and writes and deletes an empty file in it. If that
+fails, it stops with an error, which `docker compose logs amplop` shows,
+and Docker's restart policy starts it again.
+
+A disk that fills up or fails while amplop runs does not stop amplop
+itself. But the volume shares its disk with the database, which then
+stops, and the site with it. If the files are on a disk of their own, as
+below, signing in and the mail list keep working:
+
+- When that disk is full, members still open what is stored, but nothing
+  new is saved: text that is not stored yet and attachments nobody opened
+  before do not open, and new mail's text is not added to search.
+- When that disk fails, so that nothing on it can be read or saved, no
+  text or attachment opens, and new mail's text is not added to search.
+  Each [rebuild of the search index](#the-search-index), which amplop also
+  runs every night, then takes the text of older mail out of search too.
+  The first rebuild after the disk is mended brings it all back.
+
+A damaged text is fetched again from Gmail when a member opens its
+message, a damaged attachment when a member downloads it. For each file
+it cannot read, the log has a warning,
+`stored message content can't be read`.
+
+To keep the files elsewhere, e.g. on a larger disk, make a folder on it
+that belongs to user and group 65532, which the image runs as, and that
+no other user can write, by its mode or by an access list it inherits:
+
+```sh
+sudo install -d -o 65532 -g 65532 -m 700 /mnt/mail/amplop
+```
+
+Then mount it in place of the volume in `compose.override.yaml`, which
+Compose reads by itself:
+
+```yaml
+services:
+  amplop:
+    volumes:
+      - type: bind
+        source: /mnt/mail/amplop
+        target: /var/lib/amplop/content
+        bind:
+          create_host_path: false
+```
+
+- Use a folder inside the mounted disk, not the mount point itself. With
+  `create_host_path: false`, Docker then refuses to start amplop while the
+  disk is not mounted, where amplop would otherwise fill the server's own
+  disk. Once it is mounted, run `docker compose up -d`.
+- If amplop finds the folder empty while its database names content, it
+  starts and logs a warning, `the content folder is empty`. After a
+  restore without the content that is right. Otherwise stop amplop, and
+  mount the disk or put the folder back.
+- One folder belongs to one database: amplop deletes files its database
+  does not name, so a second amplop on the same folder would lose its
+  content.
+- Leave amplop its own user: run as root, it cannot tell a folder another
+  user put there from its own.
+- An NFS export needs the `sync` option: with `async`, the file server
+  says a file is saved before it is, and amplop cannot tell. Export it to
+  amplop's machines alone, over a private network or with `xprtsec=tls`
+  or `sec=krb5p`
+  ([nfs(5)](https://man7.org/linux/man-pages/man5/nfs.5.html)): by
+  default NFS encrypts nothing, so mail could be read on the way. While a
+  network mount does not answer, whatever amplop reads or writes there
+  waits, and cannot be cancelled. amplop is not tested on SMB shares and
+  may refuse one at start.
+
+To move the files of the `content` volume there, save the file above, then
+run these commands in place of a plain `docker compose up -d`. A running
+amplop would keep saving to the volume, so it stops first. The copy runs
+in the PostgreSQL image, since amplop's has no shell, and keeps the
+files' owner, which `docker compose cp` does not when it copies them from
+a container into a folder of the server:
+
+```sh
+docker compose stop amplop &&
+docker run --rm --user root --volumes-from "$(docker compose ps -aq amplop)" -v /mnt/mail/amplop:/new "$(docker compose config --images postgres)" cp -a /var/lib/amplop/content/amplop-content /new/ &&
+docker compose up -d
+```
+
+If the copy prints an error, e.g. because the new disk is too small,
+amplop stays stopped, as the new folder holds only part of the files. Do
+not start it: mend the cause and run the same commands again, which copy
+every file again.
+
+amplop now deletes mail only in the new folder, so the old volume would
+keep its copy for good. Once the commands have ended without an error and
+amplop runs, delete the volume:
+
+```sh
+docker volume rm amplop-deploy_content
+```
+
+If amplop stops with `permission denied`, the folder belongs to another
+user, e.g. after a restore that did not keep owners. This gives it back,
+with the PostgreSQL image, since amplop's has no shell:
+
+```sh
+docker compose stop amplop
+docker run --rm --user root --volumes-from "$(docker compose ps -aq amplop)" "$(docker compose config --images postgres)" chown -R 65532:65532 /var/lib/amplop/content
+docker compose up -d
+```
 
 ## Administrator recovery
 

@@ -9,6 +9,7 @@ import (
 	"net/netip"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -43,19 +44,18 @@ const (
 	envSearchURL = "AMPLOP_MEILISEARCH_URL"
 	envSearchKey = "AMPLOP_MEILISEARCH_KEY"
 
-	envS3Endpoint        = "AMPLOP_S3_ENDPOINT"
-	envS3AccessKeyID     = "AMPLOP_S3_ACCESS_KEY_ID"
-	envS3SecretAccessKey = "AMPLOP_S3_SECRET_ACCESS_KEY"
+	envContentFolder = "AMPLOP_CONTENT_FOLDER"
+	// defaultContentFolder is where Linux keeps a program's own data
+	// (Filesystem Hierarchy Standard 3.0, section 5.8). A full path: the same
+	// folder wherever amplop is started. The Dockerfile makes it, and
+	// deploy/compose.yaml mounts its volume there.
+	defaultContentFolder = "/var/lib/amplop/content"
 
 	envWorkerName     = "AMPLOP_WORKER_NAME"
 	defaultWorkerName = "worker"
 	// maxWorkerName and [notWorkerNameRune] are amplop's own limits: DBOS
 	// stores any text as an executor ID.
 	maxWorkerName = 64
-
-	// bucket holds all of amplop's message content; a copy that runs jobs
-	// creates it.
-	bucket = "amplop"
 
 	// indexPrefix starts the name of each member's search index, which
 	// ends with the member's user ID, e.g. messages_42.
@@ -84,11 +84,9 @@ var (
 	errPublicURLShape  = errors.New(envPublicURL + " must be only a scheme, a host name or IP address, and an optional port, e.g. https://mail.example.com")
 )
 
-// Errors for an unusable object store endpoint. None includes the value.
-var (
-	errNoS3Endpoint    = errors.New(envS3Endpoint + " is required: the S3 service that holds message content, e.g. http://127.0.0.1:8333")
-	errS3EndpointShape = errors.New(envS3Endpoint + " must be only http or https, a host, and an optional port, e.g. http://seaweedfs:8333")
-)
+// errContentFolderRelative refuses a path that means another folder from
+// each folder amplop is started in: the content would look lost.
+var errContentFolderRelative = errors.New(envContentFolder + " must be an absolute path, e.g. " + defaultContentFolder)
 
 // Errors for unusable Google settings. None includes a value.
 var (
@@ -119,6 +117,7 @@ const (
 
 // Config holds the settings of amplop start.
 type Config struct {
+	ContentFolder  string              // where message content is kept
 	Database       postgres.Settings   // where PostgreSQL is and how to sign in
 	Encryption     *encryption.Keyring // validated keys for stored secrets
 	Google         *Google             // nil: Gmail is not offered
@@ -127,7 +126,6 @@ type Config struct {
 	PublicURL      *url.URL            // where users open amplop: scheme, host, and port only
 	RequestTimeout time.Duration       // each request's time, which httpapi's Options.RequestTimeout takes; no variable sets it
 	Role           Role                // the part of amplop the copy runs
-	S3             S3                  // where message content is kept
 	Search         Search              // where Meilisearch answers
 	SetupToken     sensitive.Text      // empty disables first-admin setup
 	TrustedProxies []string            // CIDRs; empty ignores forwarded client addresses
@@ -152,26 +150,16 @@ type Google struct {
 	BaseURL *url.URL
 }
 
-// S3 names the S3-compatible service that holds message content and the
-// keys amplop signs in with.
-type S3 struct {
-	Endpoint        *url.URL // scheme, host, and port only, e.g. http://seaweedfs:8333
-	AccessKeyID     string
-	SecretAccessKey sensitive.Text
-	Bucket          string // holds all of amplop's content; no variable sets it
-}
-
 // Load reads the settings from the process's environment, as [Parse] does.
 func Load() (Config, error) {
 	return Parse(os.Getenv)
 }
 
 // Parse reads the settings from getenv, which returns a variable's value,
-// e.g. [os.Getenv]. Encryption keys, the public URL, the object store, the
-// database, and the search index are required; optional settings use
-// defaults, and the settings no variable sets take amplop's values. It
-// returns an error naming the first setting that is missing or unusable,
-// without its value.
+// e.g. [os.Getenv]. Encryption keys, the public URL, the database, and the
+// search index are required; optional settings use defaults, and the
+// settings no variable sets take amplop's values. It returns an error
+// naming the first setting that is missing or unusable, without its value.
 func Parse(getenv func(string) string) (Config, error) {
 	addr, err := httpAddr(getenv)
 	if err != nil {
@@ -218,7 +206,7 @@ func Parse(getenv func(string) string) (Config, error) {
 		return Config{}, err
 	}
 
-	cfg.S3, err = s3Settings(getenv)
+	cfg.ContentFolder, err = contentFolder(getenv)
 	if err != nil {
 		return Config{}, err
 	}
@@ -241,50 +229,18 @@ func Parse(getenv func(string) string) (Config, error) {
 	return cfg, nil
 }
 
-// s3Settings reads the S3 service that holds message content from getenv,
-// which has no default. Returns an error naming the setting, without its
-// value, if one is missing or the endpoint is not an origin.
-func s3Settings(getenv func(string) string) (S3, error) {
-	endpoint, err := parseS3Endpoint(getenv(envS3Endpoint))
-	if err != nil {
-		return S3{}, err
+// contentFolder reads the folder that holds message content from getenv, or
+// its default. Returns an error naming the setting, without its value, if
+// the path is relative.
+func contentFolder(getenv func(string) string) (string, error) {
+	folder := getenv(envContentFolder)
+	if folder == "" {
+		return defaultContentFolder, nil
 	}
-	store := S3{
-		Endpoint:    endpoint,
-		AccessKeyID: getenv(envS3AccessKeyID),
-		Bucket:      bucket,
+	if !filepath.IsAbs(folder) {
+		return "", errContentFolderRelative
 	}
-	secret := getenv(envS3SecretAccessKey)
-	// Taken as they are otherwise: a space may belong to the key.
-	if strings.TrimSpace(store.AccessKeyID) == "" {
-		return S3{}, fmt.Errorf("%s is required", envS3AccessKeyID)
-	}
-	if strings.TrimSpace(secret) == "" {
-		return S3{}, fmt.Errorf("%s is required", envS3SecretAccessKey)
-	}
-	store.SecretAccessKey = sensitive.NewText(secret)
-	return store, nil
-}
-
-// parseS3Endpoint returns value as a URL with only an http or https
-// scheme, a host, and an optional port. It returns an error naming
-// AMPLOP_S3_ENDPOINT when value is empty or is not such an origin.
-func parseS3Endpoint(value string) (*url.URL, error) {
-	value = strings.TrimSpace(value)
-	if value == "" {
-		return nil, errNoS3Endpoint
-	}
-	// Plain http is for a store on a private network, as in Compose: SigV4
-	// signs requests without sending the secret, but content travels
-	// unencrypted. The SDK appends the bucket and key to the path
-	// (path-style addressing), so the endpoint must be an origin alone.
-	origin, err := parseOrigin(value, func(scheme string, _ bool) bool {
-		return scheme == "http" || scheme == "https"
-	})
-	if err != nil {
-		return nil, errS3EndpointShape
-	}
-	return origin, nil
+	return folder, nil
 }
 
 // encryptionKeys reads the keys for stored secrets from getenv, which have

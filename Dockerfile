@@ -55,9 +55,19 @@ COPY --from=web /src/web/dist/client/ internal/infra/webapp/dist/
 RUN --mount=type=cache,id=amplop-gomod,target=/go/pkg/mod \
     --mount=type=cache,id=amplop-gobuild,target=/root/.cache/go-build \
     go build -trimpath -ldflags="-s -w" -o /out/amplop ./cmd/amplop
+# The empty content folder the last stage copies: it has no shell to make one.
+RUN mkdir /out/content
 
 FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5
 COPY --from=backend /out/amplop /usr/local/bin/amplop
+# The default content folder, where amplop keeps message content. NOTE:
+# Docker gives a new, empty volume mounted here this folder's owner and
+# mode, without which the volume would be root's and amplop could not write
+# to it. Docker's docs promise only that the files in the folder are
+# copied (https://docs.docker.com/engine/storage/volumes/, "Mounting a
+# volume over existing data"); `make check-app` starts amplop on a new
+# volume, so it fails if that changes.
+COPY --from=backend --chown=65532:65532 --chmod=700 /out/content /var/lib/amplop/content
 # Release mode stops Gin printing its routes at startup. Inside a container,
 # 127.0.0.1 is unreachable from other containers, e.g. the proxy. On
 # 0.0.0.0, containers on the same network reach it, and the host's network

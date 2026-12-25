@@ -57,9 +57,10 @@ type Storage interface {
 	// returns [ErrMessageNotFound] when the account is gone, and
 	// [ErrPartNotFound] when its message has no part there. In one
 	// transaction, it 1. locks the account's sync state, as
-	// [Storage.SaveMessageParts] does; 2. names the blob; 3. when it named
-	// the content of a text part, saves the job that indexes the message's
-	// body for search.
+	// [Storage.SaveMessageParts] does; 2. names the blob; 3. when the part
+	// is a text part and now names blobID, saves the job that indexes the
+	// message's body for search, also when it named blobID before, as its
+	// content may just have been stored again.
 	SavePartBlob(ctx context.Context, accountID int64, messageID uuid.UUID, path []int, blobID uuid.UUID) (uuid.UUID, error)
 	// AccountsWithDueBodies returns, in ID order, the accounts whose member
 	// is active, which need no reconnect, whose full sync is complete, and
@@ -69,6 +70,8 @@ type Storage interface {
 	// MessagesNeedingBodies returns up to limit of account accountID's
 	// messages without parts that filter keeps, newest first.
 	MessagesNeedingBodies(ctx context.Context, accountID int64, filter DueFilter, limit int) ([]Message, error)
+	// NamesContent reports whether any part names a blob.
+	NamesContent(ctx context.Context) (bool, error)
 	// UnusedBlobs returns those of ids that no part names.
 	UnusedBlobs(ctx context.Context, ids []uuid.UUID) ([]uuid.UUID, error)
 }

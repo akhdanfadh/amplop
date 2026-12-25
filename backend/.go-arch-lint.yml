@@ -25,7 +25,6 @@ excludeFiles:
   - internal/gorules/
 
 vendors:
-  aws-sdk:         { in: github.com/aws/aws-sdk-go-v2/** }
   clockwork:       { in: github.com/jonboulle/clockwork }
   css-parse:       { in: [github.com/tdewolff/parse/v2, github.com/tdewolff/parse/v2/**] }
   dbos-sdk:        { in: github.com/dbos-inc/dbos-transact-golang/dbos }
@@ -112,7 +111,6 @@ components:
   folder:              { in: internal/mail/messagecontent/folder }
   google:              { in: internal/mail/provider/google }
   meilisearch:         { in: internal/mail/search/meilisearch }
-  s3:                  { in: internal/mail/messagecontent/s3 }
   smtp:                { in: internal/identity/systememail/smtp }
 
   # Each area's database code, and the queries SQLC generates for it. A
@@ -186,6 +184,7 @@ deps:
     mayDependOn:
       - config
       - dbosutil
+      - folder
       - google
       - httpapi
       - identity
@@ -195,7 +194,6 @@ deps:
       - mailjobs # only Waits and DefaultWaits, for Jobs
       - meilisearch
       - postgres
-      - s3
       - smtp
       - webapp
   # An area's own package imports its own area's packages and the kits and
@@ -216,6 +214,7 @@ deps:
   mail:
     mayDependOn:
       - dbosutil
+      - folder
       - google
       - httpapi
       - mail-rules
@@ -223,7 +222,6 @@ deps:
       - mailjobs
       - mailstore
       - meilisearch
-      - s3
     canUse: [pgx]
   config:
     mayDependOn: [postgres]
@@ -254,9 +252,6 @@ deps:
   meilisearch:
     mayDependOn: [mail-rules]
     canUse: [meilisearch-sdk]
-  s3:
-    mayDependOn: [mail-rules]
-    canUse: [aws-sdk]
   smtp:
     mayDependOn: [identity-rules]
     canUse: [go-message, go-sasl, go-smtp]
@@ -340,7 +335,6 @@ deps:
       - meilisearch
       - postgres
       - postgrestest
-      - s3
       - server
       - smtptest
       - testkit

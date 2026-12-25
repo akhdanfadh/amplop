@@ -1,9 +1,10 @@
 #!/bin/sh
-# Fails if versions that must move together differ, and prints each
-# problem and how to fix it; never edits files. Renovate moves Go, pnpm,
-# and Playwright in one pull request each, but Vite+ and Meilisearch only
-# in part (.github/renovate.jsonc), and a change by hand can miss a
-# place, so the checks hold each upgrade to all its places:
+# Fails if versions that must move together differ, or two paths that must
+# be one, and prints each problem and how to fix it; never edits files.
+# Renovate moves Go, pnpm, and Playwright in one pull request each, but
+# Vite+ and Meilisearch only in part (.github/renovate.jsonc), and a change
+# by hand can miss a place, so the checks hold each upgrade to all its
+# places:
 # - Go in Dockerfile's golang image and backend/go.mod
 # - pnpm in the devEngines of web's, google-emulator's, and
 #   site/landing's package.json
@@ -12,6 +13,8 @@
 # - Playwright's packages in web/pnpm-workspace.yaml's catalog and its
 #   image in scripts/compose.playwright.yaml
 # - Meilisearch's image and volume name in both Compose files
+# The one path is the content folder's, in config.go and
+# deploy/compose.yaml.
 # Runs from any folder. Example:
 #   scripts/check-versions.sh
 set -eu
@@ -53,7 +56,7 @@ if [ ! -d web/node_modules/yaml ] || ! command -v "$node" > /dev/null; then
 fi
 
 if ! command -v docker > /dev/null; then
-	echo "docker is missing: the Playwright and Meilisearch checks read the Compose files with docker compose config. Install Docker, or its CLI with the Compose plugin." >&2
+	echo "docker is missing: the checks read the Compose files with docker compose config. Install Docker, or its CLI with the Compose plugin." >&2
 	exit 1
 fi
 
@@ -226,5 +229,23 @@ for place in "compose.yaml $meili_dev" "deploy/compose.yaml $meili_deploy"; do
 			"name starts a new, empty index, which amplop rebuilds."
 	fi
 done
+
+# The content folder: amplop has a default, and deploy/compose.yaml mounts
+# the content volume there. On another path amplop would start and keep
+# members' mail in the container's own disk, which every upgrade throws
+# away.
+folder=$(sed -n 's|.*defaultContentFolder = "\(.*\)"$|\1|p' backend/internal/infra/config/config.go)
+config=$(docker compose -f deploy/compose.yaml config --no-interpolate --format json)
+mounted=$(printf '%s' "$config" | "$node" -e '
+	let text = "";
+	process.stdin.on("data", (chunk) => (text += chunk));
+	process.stdin.on("end", () => {
+		const volumes = JSON.parse(text).services.amplop.volumes ?? [];
+		console.log(volumes.find((v) => v.source === "content")?.target ?? "nowhere");
+	});')
+if [ "$folder" != "$mounted" ]; then
+	fail "The content folder differs: config.go's defaultContentFolder is ${folder:-missing}, deploy/compose.yaml mounts the content volume at $mounted." \
+		"Set both to one path, and Dockerfile's COPY that makes the folder too."
+fi
 
 exit "$failed"
