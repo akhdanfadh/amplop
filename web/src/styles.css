@@ -419,6 +419,22 @@
   }
 }
 
+/* The compose window's title bar: 40 px, 44 px for a touch screen's
+ * buttons. Minimised, the window is that bar and its top border along the
+ * window's bottom edge, and the toasts stand above it (Toaster), so none
+ * covers Restore or Close. */
+:root {
+  --compose-bar: calc(var(--spacing) * 10);
+}
+@media (pointer: coarse) {
+  :root {
+    --compose-bar: calc(var(--spacing) * 11);
+  }
+}
+:root:has([data-slot="compose-window"][data-size="minimised"]) {
+  --toast-lift: calc(var(--compose-bar) + 1px);
+}
+
 /* A countdown's line, its only clock (TimeLeft in toast.tsx, UndoBar). */
 @keyframes drain {
   from {

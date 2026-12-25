@@ -266,6 +266,9 @@ function OpenWindow({ message }: { message: ComposeMessage }): ReactElement {
         ref={sectionRef}
         {...landmarkProps}
         {...role}
+        // Both for the toasts, which stand above it minimised (styles.css).
+        data-slot="compose-window"
+        data-size={size}
         aria-labelledby={titleId}
         onKeyDown={onKeyDown}
         onPointerEnter={() => setHolding((h) => ({ ...h, pointer: true }))}
@@ -589,8 +592,7 @@ function TitleBar({
 
   const minimised = size === "minimised";
   return (
-    // A touch screen's 44 px buttons fit the strip, which grows to them.
-    <div className="flex h-10 shrink-0 items-center gap-1 bg-muted pr-1 pl-4 pointer-coarse:h-11">
+    <div className="flex h-(--compose-bar) shrink-0 items-center gap-1 bg-muted pr-1 pl-4">
       <button
         type="button"
         data-window-title
