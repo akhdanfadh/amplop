@@ -1,6 +1,7 @@
 import type * as React from "react";
 import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "@/lib/cn";
+import { Spinner } from "@/components/ui/spinner";
 import {
   Button as ButtonPrimitive,
   type ButtonProps as ButtonPrimitiveProps,
@@ -57,21 +58,33 @@ const buttonVariants = cva(
   },
 );
 
-type ButtonProps = Omit<ButtonPrimitiveProps, "className"> &
+type ButtonProps = Omit<ButtonPrimitiveProps, "className" | "children"> &
   React.RefAttributes<HTMLButtonElement> &
   VariantProps<typeof buttonVariants> & {
     className?: string;
+    children?: React.ReactNode;
+    working?: string;
   };
 
 /**
  * Button is React Aria's button: isDisabled takes it out of the tab order,
  * isPending keeps it focusable while it blocks presses and is announced.
+ * Given working, what runs, e.g. "Signing in...", it then says that beside
+ * a spinner, at the width it has at rest.
  *
  * DESIGN: shadcn's LinkButton is left out: a link that looks like a button
  * takes buttonVariants itself, since most are TanStack Router's Link, which
  * LinkButton is not.
  */
-function Button({ className, variant = "default", size = "default", ...props }: ButtonProps) {
+function Button({
+  className,
+  variant = "default",
+  size = "default",
+  working,
+  children,
+  ...props
+}: ButtonProps) {
+  const waits = props.isPending === true;
   return (
     <ButtonPrimitive
       data-slot="button"
@@ -79,7 +92,22 @@ function Button({ className, variant = "default", size = "default", ...props }: 
       data-size={size}
       className={cn(buttonVariants({ variant, size, className }))}
       {...props}
-    />
+    >
+      {working === undefined ? (
+        children
+      ) : (
+        // Both share one cell, as wide as the wider one, so nothing moves as
+        // the words change; the hidden one is out of the accessible name.
+        // Each is a row with the button's own gap, for an icon in children.
+        <span className="grid justify-items-center gap-[inherit] *:col-start-1 *:row-start-1 *:flex *:items-center *:gap-[inherit]">
+          <span className={cn(waits && "invisible")}>{children}</span>
+          <span className={cn(!waits && "invisible")}>
+            <Spinner />
+            {working}
+          </span>
+        </span>
+      )}
+    </ButtonPrimitive>
   );
 }
 
