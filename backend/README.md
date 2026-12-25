@@ -1932,11 +1932,14 @@ every feature of the area, for `server` to mount.
   technology package is named for its technology. `meilisearch`
   implements `search`'s `Index` the same way. A technology package that
   serves a single feature sits under it:
-  `systememail/smtp`, `search/meilisearch`, `messagecontent/s3`.
+  `systememail/smtp`, `search/meilisearch`, `messagecontent/s3`,
+  `messagecontent/folder`.
 - `s3` is the technology package for the
   [Message content store](#message-content-store): it implements the
   `Store` interface that `messagecontent` declares, using AWS's Go SDK,
   whose types never leave the package.
+- `folder` implements the same `Store` as files in a folder of the
+  server's disk.
 - A helper that knows no feature, and that both areas or code outside
   them use, sits in `util/`, a package each, named for its rule:
   `emailaddress` (the address rule), `attemptlimit` (the window count),
@@ -2006,6 +2009,9 @@ every feature of the area, for `server` to mount.
   of amplop saved it, for a test that this build resumes it. It sits
   under the job kit, `infra/dbosutil`, and imports nothing of it, so the
   kit's own tests can use it too.
+- `messagecontenttest` holds the contract of `messagecontent`'s `Store`,
+  which the tests of each package that implements it run. It sits under
+  the feature that declares the interface.
 - `servertest` starts amplop for a test: copies in any role, and
   clients whose answers it checks against the API spec
   ([Server tests](#server-tests)). It sits under `server`, named for the

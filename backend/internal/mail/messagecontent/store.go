@@ -20,6 +20,12 @@ type Ref struct {
 // still name it, e.g. after a lost volume: fetch the content again.
 var ErrNotStored = errors.New("messagecontent: not stored")
 
+// ErrDamaged means the store can tell that what it holds under a [Ref] is
+// damaged, e.g. cut short by a bad restore. It finds accidents, not
+// tampering. An error of the disk itself while reading is not this error.
+// Fetch the content again if its source still has it.
+var ErrDamaged = errors.New("messagecontent: damaged")
+
 // Store keeps content by [Ref]. It is safe for concurrent use.
 //
 // DESIGN: PostgreSQL and the store share no transaction, so a caller puts
@@ -37,7 +43,15 @@ type Store interface {
 	Put(ctx context.Context, ref Ref, content io.ReadSeeker) error
 
 	// Get returns ref's content as a stream, which the caller closes. It
-	// returns [ErrNotStored] when the store holds none.
+	// returns [ErrNotStored] when the store holds none. It, or a read of
+	// the stream, returns [ErrDamaged] when the store can tell that the
+	// content is damaged. A store may learn that only at the end, so what a
+	// caller has read may be wrong, with no error yet, until the stream
+	// gives [io.EOF].
+	//
+	// ctx may end the stream too, or may not: a caller that must outlast ctx
+	// passes one that does not end, and one that must stop with it looks at
+	// ctx itself.
 	Get(ctx context.Context, ref Ref) (io.ReadCloser, error)
 
 	// Delete removes the content of refs; a ref the store lacks is not an error.
@@ -48,6 +62,8 @@ type Store interface {
 
 	// ListOlder yields every stored content last written before cutoff, of
 	// every account, in no set order. A store may keep times to the second
-	// only. The listing stops at the first error, which it yields.
+	// only. The listing stops at the first error, which it yields. A store
+	// may first delete what its own failed writes left, so a caller lists
+	// regularly.
 	ListOlder(ctx context.Context, cutoff time.Time) iter.Seq2[Ref, error]
 }

@@ -3,7 +3,7 @@
 `messagecontent` keeps what a message holds, its text, files and inline images, and shows it safely.
 The bytes, called blobs, sit in an object store, and PostgreSQL's `message_parts` keeps one row for each part of a message, naming its blob.
 Its one `Service` answers a member who opens a message, fetches recent messages' bodies in the background, gives search the stored text, and deletes blobs no row names.
-Four other packages do the rest: `mailstore` implements `Storage` on PostgreSQL, `messagecontent/s3` implements `Store` on the object store, `provider/google` implements `Connector` for Gmail, and `mailjobs` runs the background jobs.
+Five other packages do the rest: `mailstore` implements `Storage` on PostgreSQL, `messagecontent/s3` implements `Store` on the object store, `messagecontent/folder` implements it on a folder, which amplop does not use yet, `provider/google` implements `Connector` for Gmail, and `mailjobs` runs the background jobs.
 Code reaches the store through `Store`, never the S3 SDK.
 The backend README says what an operator sees: [the jobs](../../../README.md#message-bodies) and [the store's settings](../../../README.md#message-content-store).
 
