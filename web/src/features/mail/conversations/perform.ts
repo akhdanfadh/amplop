@@ -7,7 +7,6 @@ import type { Conversation } from "./mail-data";
 import { requestOf, type Action, type ConversationChange } from "./rules";
 import {
   conversationCount,
-  detailItem,
   refusalHeading,
   refusalSentences,
   refusedText,
@@ -455,9 +454,11 @@ function said(
     return [
       {
         heading: refusalHeading[reason],
-        items: held.map((f) =>
-          detailItem(subjectText(f.conversation.subject), mixed ? nameOf(f.conversation) : ""),
-        ),
+        items: held.map((f) => ({
+          key: f.conversation.id,
+          text: subjectText(f.conversation.subject),
+          note: mixed ? nameOf(f.conversation) : undefined,
+        })),
       },
     ];
   });

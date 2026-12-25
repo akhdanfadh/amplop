@@ -3,7 +3,7 @@ import { RouterProvider } from "@tanstack/react-router";
 import { describe, expect, it } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser/context";
 import { cleanup, render } from "vitest-browser-react";
-import { Toaster } from "@/components/ui/toast";
+import { showError, Toaster } from "@/components/ui/toast";
 import { clearAccountData } from "@/api/account-data";
 import { appRouter } from "@/test/app-router";
 import { fakeClock, type Clock } from "@/test/clock";
@@ -92,6 +92,32 @@ async function rounds(clock: Clock, times: number): Promise<void> {
 const one = [listedAccount(1, "ana@example.com")];
 
 describe("ConversationList", () => {
+  it("brings a row the keyboard reaches to its own lower edge, with a toast showing", async () => {
+    // Given
+    const api = mailApi(
+      Array.from({ length: 40 }, (_, n) => conversation(n)),
+      one,
+    );
+    await open(api);
+    await page.viewport(390, 400);
+    const row = grid().getByRole("row").first();
+    await expect.element(row).toBeVisible();
+    showError("Couldn't archive the conversation");
+    await expect.element(page.getByRole("alertdialog")).toBeVisible();
+    const first = row.element();
+    if (first instanceof HTMLElement) first.focus();
+
+    // When
+    await userEvent.keyboard("{ArrowDown}".repeat(8));
+
+    // Then: the page makes no room for toasts; they step aside.
+    await expect.element(page.getByRole("row", { name: /Subject 31,/ })).toHaveFocus();
+    await waitFor(() => {
+      const { bottom } = document.activeElement?.getBoundingClientRect() ?? new DOMRect();
+      expect(bottom).toBeCloseTo(grid().element().getBoundingClientRect().bottom, 0);
+    });
+  });
+
   it("lists a place newest first and ends where the copied mail ends", async () => {
     const api = mailApi(
       Array.from({ length: 70 }, (_, n) => conversation(n)),

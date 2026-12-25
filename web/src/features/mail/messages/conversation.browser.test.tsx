@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { describe, expect, it } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser/context";
+import { render } from "vitest-browser-react";
 import {
   ConversationView,
   type ConversationAccount,
@@ -10,6 +11,7 @@ import type { ListedAccount, MessageContent } from "@/api/generated/model";
 import type { MailAddress } from "@/features/mail/outgoing-messages/reply-defaults";
 import { listedAccount, mailApi } from "@/test/mail-api";
 import { type Server, data } from "@/test/server";
+import { showError, Toaster } from "@/components/ui/toast";
 import { stubRouter } from "@/test/stub-router";
 import { waitFor } from "@/test/wait";
 
@@ -332,6 +334,34 @@ describe("ConversationView", () => {
       })
       // The subject shows in it, and a hairline below it.
       .toBe("true");
+  });
+
+  it("stays where it is as the keyboard reaches what is in sight, with a toast showing", async () => {
+    // Given
+    await show(
+      Array.from({ length: 9 }, (_, i) => message(i + 1, { unread: true })),
+      390,
+    );
+    await render(<Toaster />);
+    showError("Couldn't archive the conversation");
+    await expect.element(page.getByRole("alertdialog")).toBeVisible();
+    await expect.element(page.getByText(/^Body of/).last()).toBeInTheDocument();
+    const pane = document.querySelector("[data-pane]")?.firstElementChild;
+    const low = page.getByRole("button", { name: "Details" }).nth(5).element();
+    if (!pane || !(low instanceof HTMLElement)) throw new Error("no pane");
+    // Just above the pane's lower edge.
+    const over = low.getBoundingClientRect().bottom - pane.getBoundingClientRect().bottom;
+    pane.scrollTop += over + 8;
+    const { scrollTop } = pane;
+    expect(scrollTop, "the pane has scrolled").toBeGreaterThan(0);
+    low.focus({ preventScroll: true });
+
+    // When
+    await userEvent.keyboard("{Shift>}{Tab}{/Shift}{Tab}");
+
+    // Then: the page makes no room for toasts; they step aside.
+    await expect.element(low).toHaveFocus();
+    expect(pane.scrollTop).toBe(scrollTop);
   });
 
   it("keeps a long address whole on its own line in a narrow pane", async () => {

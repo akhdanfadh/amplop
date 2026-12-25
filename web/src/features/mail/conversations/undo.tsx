@@ -15,6 +15,7 @@ import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipTrigger } from "@/components/ui/tooltip";
 import { onAccountDataClear } from "@/api/account-data";
 import { usePageShortcut } from "@/hooks/use-page-shortcut";
+import { useTabHidden } from "@/hooks/use-tab-hidden";
 import { cn } from "@/lib/cn";
 import { shortcutName } from "@/lib/shortcut";
 import { closeName, findItIn, undoBarName, undone, undoName, undoTooltip } from "./text";
@@ -155,7 +156,7 @@ function runUndo(undo: PendingUndo): void {
  * focus inside it goes back to where it came from, else to fallbackFocus,
  * e.g. the list's heading. Screen readers hear it as it appears, and where
  * the conversation went, and that an Undo ran. While it shows, its height
- * is --undo-space, which error toasts stand above.
+ * is --undo-space, which the toasts stand above.
  *
  * DESIGN: the line's animation is the bar's only clock, so what it shows
  * and when the bar closes cannot drift apart; paused, the animation pauses
@@ -317,7 +318,7 @@ function Bar({
         // every other animation at once (styles.css), and with reduced
         // motion: it is the countdown, not decoration.
         data-countdown=""
-        className="pointer-events-none absolute inset-x-0 top-0 h-0.5 origin-left animate-[undo-drain_10s_linear_forwards] bg-primary"
+        className="pointer-events-none absolute inset-x-0 top-0 h-0.5 origin-left animate-[drain_10s_linear_forwards] bg-primary"
         style={{ animationPlayState: paused ? "paused" : "running" }}
         onAnimationEnd={() => closeUndo(undo.key)}
       />
@@ -327,7 +328,7 @@ function Bar({
 
 /**
  * The bar's height from the bottom of the window, as a CSS variable,
- * which the error toasts stand above, so none covers Undo (WCAG 2.4.11).
+ * which the toasts stand above, so none covers Undo (WCAG 2.4.11).
  */
 const undoSpace = "--undo-space";
 
@@ -363,17 +364,4 @@ function useLeaving(pending: PendingUndo | undefined): [PendingUndo | undefined,
   }, [pending]);
   const shown = pending ?? last;
   return [shown, pending === undefined && shown !== undefined];
-}
-
-/**
- * useTabHidden reports whether the page's tab is hidden.
- */
-function useTabHidden(): boolean {
-  return useSyncExternalStore(
-    (changed) => {
-      document.addEventListener("visibilitychange", changed);
-      return () => document.removeEventListener("visibilitychange", changed);
-    },
-    () => document.visibilityState === "hidden",
-  );
 }

@@ -186,15 +186,6 @@ export const refusalHeading = {
 } as const;
 
 /**
- * detailItem returns how a toast's details name one conversation: its
- * subject and, when known, its account.
- */
-export function detailItem(subject: string, account: string): string {
-  // No break after the dot: the account starts its line with it.
-  return account ? `${subject} ·\u00a0${account}` : subject;
-}
-
-/**
  * findItIn returns where the conversation, or count of them, went, e.g.
  * "Trash", which the Undo bar tells screen readers.
  */

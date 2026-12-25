@@ -10,10 +10,13 @@ import type {
   TotpStatus,
 } from "@/api/generated/model";
 import { clearAccountData } from "@/api/account-data";
+import { showError } from "@/components/ui/toast";
 import { appRouter } from "@/test/app-router";
 import { fakeClock } from "@/test/clock";
 import { conversation, mailApi, message, outgoingMessage, type MailApi } from "@/test/mail-api";
 import { data, fakeServer, held, memberSession, problem } from "@/test/server";
+import { withFinger } from "@/test/touch";
+import { waitFor } from "@/test/wait";
 import { ComposeStore } from "./compose-store";
 import { closesAfterSentMs } from "./compose-window";
 import { editNote } from "./text";
@@ -338,6 +341,35 @@ describe("ComposeWindow", () => {
     await userEvent.click(page.getByRole("button", { name: "Restore", exact: true }));
     await expect.element(page.getByRole("textbox", { name: "Subject" })).toHaveValue("Lunch");
     await expect.element(page.getByRole("textbox", { name: "Subject" })).toHaveFocus();
+  });
+
+  // A touch screen's buttons are higher, and the strip with them.
+  it.each(["mouse", "finger"])("keeps its strip clear of a toast, for a %s", async (by) => {
+    // Given
+    if (by === "finger") await withFinger();
+    await open();
+    await userEvent.click(compose());
+    showError("Failure");
+    const toast = page.getByRole("alertdialog", { name: "Failure" });
+    await expect.element(toast).toBeVisible();
+    const overEdge = window.innerHeight - toast.element().getBoundingClientRect().bottom;
+
+    // When
+    await userEvent.click(page.getByRole("button", { name: "Minimise", exact: true }));
+
+    // Then
+    const restore = page.getByRole("button", { name: "Restore", exact: true });
+    await expect.element(restore).toBeVisible();
+    const strip = page.getByRole("region", { name: "New message" }).element();
+    // As far above the strip as above the window's edge without one.
+    await waitFor(() =>
+      expect(
+        strip.getBoundingClientRect().top - toast.element().getBoundingClientRect().bottom,
+      ).toBeCloseTo(overEdge, 0),
+    );
+    const button = restore.element().getBoundingClientRect();
+    expect(button.top).toBeGreaterThanOrEqual(strip.getBoundingClientRect().top);
+    expect(button.bottom).toBeLessThanOrEqual(window.innerHeight);
   });
 
   it("covers the page at full screen, and Escape docks it again without closing", async () => {

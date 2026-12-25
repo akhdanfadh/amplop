@@ -22,13 +22,12 @@ export type Clock = { advance: (ms: number) => Promise<void> };
  *
  * DESIGN: it fakes setTimeout, setInterval, their clear functions, and
  * Date, together, for every caller: code that sets a timer often reads
- * the date too, e.g. React Aria's toast works out the time left from
- * Date, and TanStack Query's staleTime compares dates while its
+ * the date too, e.g. TanStack Query's staleTime compares dates while its
  * refetchInterval is a setInterval and its retry delay a setTimeout. It
- * leaves the frame clock (requestAnimationFrame), performance.now, and
- * microtasks real: React, React Aria's virtualized lists and transitions
- * draw on those, and under Vitest's default set a frame never comes until
- * the test moves the clock.
+ * leaves the frame clock (requestAnimationFrame), CSS animations, e.g. a
+ * toast's countdown, performance.now, and microtasks real: React, React
+ * Aria's virtualized lists and transitions draw on those, and under
+ * Vitest's default set a frame never comes until the test moves the clock.
  *
  * What a test author must know, each checked on Vitest 5.1 by a test
  * that read Date.now() around the call (clock.browser.test.tsx holds
