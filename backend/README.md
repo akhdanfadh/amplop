@@ -1560,6 +1560,10 @@ The workflow library chooses the levels of its own lines: at `ERROR` it
 also logs `context canceled` when a copy stops, which needs no action,
 and a step it will try again. net/http's own lines are all at `ERROR`.
 
+A client is named, by the address or prefix the limits count, only where a
+limit refused or skipped something: a client's broken connection is logged by
+its cause alone.
+
 Each response has an `X-Request-ID` header, and that request's log lines
 carry the same value as `request_id`, including warnings services log while
 serving it, e.g. a failed email send. Quote it when reporting a failed
