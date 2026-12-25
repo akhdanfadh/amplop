@@ -15,6 +15,7 @@ import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipTrigger } from "@/components/ui/tooltip";
 import { onAccountDataClear } from "@/api/account-data";
 import { usePageShortcut } from "@/hooks/use-page-shortcut";
+import { useTabHidden } from "@/hooks/use-tab-hidden";
 import { cn } from "@/lib/cn";
 import { shortcutName } from "@/lib/shortcut";
 import { closeName, findItIn, undoBarName, undone, undoName, undoTooltip } from "./text";
@@ -363,17 +364,4 @@ function useLeaving(pending: PendingUndo | undefined): [PendingUndo | undefined,
   }, [pending]);
   const shown = pending ?? last;
   return [shown, pending === undefined && shown !== undefined];
-}
-
-/**
- * useTabHidden reports whether the page's tab is hidden.
- */
-function useTabHidden(): boolean {
-  return useSyncExternalStore(
-    (changed) => {
-      document.addEventListener("visibilitychange", changed);
-      return () => document.removeEventListener("visibilitychange", changed);
-    },
-    () => document.visibilityState === "hidden",
-  );
 }
