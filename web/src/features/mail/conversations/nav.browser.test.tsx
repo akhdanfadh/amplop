@@ -1,6 +1,6 @@
 import { RouterProvider } from "@tanstack/react-router";
 import { describe, expect, it } from "vite-plus/test";
-import { page } from "vite-plus/test/browser/context";
+import { page, userEvent } from "vite-plus/test/browser/context";
 import { render } from "vitest-browser-react";
 import { getListOutgoingMessagesQueryKey } from "@/api/generated/amplop";
 import type { OutgoingMessageSummary, PlaceCount } from "@/api/generated/model";
@@ -72,6 +72,23 @@ function tooltip() {
 }
 
 describe("MailNav", () => {
+  it("leaves focus on the sidebar's button when the window grows wide over its open drawer, focus on an account", async () => {
+    // Given
+    await open([], [], 390);
+    await userEvent.click(page.getByRole("button", { name: "Open sidebar" }));
+    const drawer = page.getByRole("dialog", { name: "Mail" });
+    const account = drawer.getByRole("link", { name: /ana@example.com/ });
+    await expect.element(account).toBeVisible();
+    account.element().focus();
+
+    // When
+    await page.viewport(1440, defaultViewport.height);
+
+    // Then
+    await expect.element(drawer).not.toBeInTheDocument();
+    await expect.element(nav().getByRole("button", { name: "Collapse sidebar" })).toHaveFocus();
+  });
+
   it("counts the Outbox's messages not sent yet, not one sent again", async () => {
     const messages = [
       message("sent", "0193c8a0-0000-7000-8000-000000000001"),

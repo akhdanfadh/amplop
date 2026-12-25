@@ -1,7 +1,6 @@
 import {
   createContext,
   use,
-  useEffect,
   useId,
   useMemo,
   useRef,
@@ -14,11 +13,13 @@ import * as z from "zod";
 import { useListConnectedAccounts } from "@/api/generated/amplop";
 import type { ListedAccount, OutgoingMessage } from "@/api/generated/model";
 import { userMessage } from "@/api/problem";
+import { useReadFailure, type ReadFailure } from "@/api/read-failure";
 import type { ApiError } from "@/api/transport";
 import { ReadError } from "@/components/read-error";
 import { isSessionEnded } from "@/api/session";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipTrigger } from "@/components/ui/tooltip";
+import { useFocusHome } from "@/lib/focus-home";
 import { useOutgoingMessage } from "./outbox";
 import {
   othersReceived,
@@ -81,17 +82,9 @@ type Sent = { id: string; answered: AnsweredMessage };
 type Reply = {
   accounts: ListedAccount[] | undefined;
   /**
-   * The accounts read's failure, other than a 401.
+   * The accounts read's failure, a 401 left out.
    */
-  readError: ApiError | null;
-  /**
-   * Whether the accounts read is being tried again.
-   */
-  retrying: boolean;
-  /**
-   * Tries the accounts read again.
-   */
-  retry: () => void;
+  accountsFailure: ReadFailure<ApiError>;
   editor: Editor | null;
   sent: Sent | null;
   open: (answered: AnsweredMessage, mode: ReplyMode, initial?: ReplyValues) => void;
@@ -99,11 +92,21 @@ type Reply = {
   setSent: (sent: Sent) => void;
   discard: () => void;
   /**
-   * The bottom's Reply, which takes focus back when the button that opened
-   * the editor is gone.
+   * The bottom's Reply, which takes focus back when the bottom's button that
+   * opened the editor is gone.
    */
   bottomReplyId: string;
+  /**
+   * What takes focus as the editor goes.
+   */
+  home: () => HTMLElement | null;
 };
+
+/**
+ * The last reply's status, which takes focus after Send: a page shows one
+ * conversation, so one.
+ */
+const replyStatusId = "reply-status";
 
 const ReplyContext = createContext<Reply | null>(null);
 
@@ -117,11 +120,11 @@ function useReply(): Reply {
 }
 
 /**
- * useAnsweredId returns the ID of the message the open editor answers, or
- * null, so the conversation keeps that message unfolded.
+ * useAnswered returns the message the open editor answers, or null, so the
+ * conversation keeps that message unfolded, and its place once it has gone.
  */
-export function useAnsweredId(): string | null {
-  return use(ReplyContext)?.editor?.answered.id ?? null;
+export function useAnswered(): AnsweredMessage | null {
+  return use(ReplyContext)?.editor?.answered ?? null;
 }
 
 /**
@@ -143,33 +146,12 @@ export function ReplyProvider({ children }: { children: ReactNode }): ReactEleme
   // Which Reply button opened the editor, by its message, mode, and place
   // (a header or the bottom), which takes focus back on Discard.
   const opener = useRef<Opener | null>(null);
-  const returnFocus = useRef(false);
   const [editor, setEditor] = useState<Editor | null>(null);
   const [sent, setSent] = useState<Sent | null>(null);
+  const { error, retrying, retry } = useReadFailure(read);
   // An ended session, which the session-end rule answers (watchSessionEnd).
-  const expired = isSessionEnded(read.error);
-  useEffect(() => {
-    if (!returnFocus.current || editor) return;
-    returnFocus.current = false;
-    // The Reply buttons hid while the editor was open, so the one that
-    // opened it is found again; its message may have folded meanwhile, and
-    // a header draws its buttons twice, one hidden by the pane's width. The
-    // bottom's Reply stays.
-    const pressed = opener.current;
-    const again = pressed
-      ? [...document.querySelectorAll<HTMLElement>("[data-reply-for]")].find(
-          (button) =>
-            button.dataset.replyFor === pressed.messageId &&
-            button.dataset.replyMode === pressed.mode &&
-            button.dataset.replyPlace === pressed.place &&
-            button.offsetParent !== null,
-        )
-      : undefined;
-    (again ?? document.getElementById(bottomReplyId))?.focus();
-  }, [editor, bottomReplyId]);
+  const expired = isSessionEnded(error);
 
-  // The fields used, not the read itself, a new object each render.
-  const { error: readError, isFetching: retrying, refetch } = read;
   const value = useMemo<Reply>(() => {
     // open shows the editor in mode answering answered, starting with
     // initial, or with the defaults for that message; with refused, it
@@ -213,26 +195,44 @@ export function ReplyProvider({ children }: { children: ReactNode }): ReactEleme
       );
     }
 
+    // home returns the Reply that opened the editor, found again as those
+    // hid while it was open; its message may have folded meanwhile. Where no
+    // Reply is remembered, after Send or when Edit and send opened the
+    // editor, it is the reply's status; else the bottom's Reply, e.g. when a
+    // newer message took the pressed one's place. Null when it was a
+    // header's and has gone: the row the editor was in then gives its own,
+    // where the bottom's Reply may be far away.
+    function home(): HTMLElement | null {
+      const pressed = opener.current;
+      const again = [...document.querySelectorAll<HTMLElement>("[data-reply-for]")].find(
+        (button) =>
+          button.dataset.replyFor === pressed?.messageId &&
+          button.dataset.replyMode === pressed?.mode &&
+          button.dataset.replyPlace === pressed?.place,
+      );
+      if (!again && pressed?.place === "header") return null;
+      const status = pressed ? null : document.getElementById(replyStatusId);
+      return again ?? status ?? document.getElementById(bottomReplyId);
+    }
+
     return {
       accounts,
-      readError: expired ? null : readError,
-      retrying,
-      retry: () => void refetch(),
+      accountsFailure: { error: expired ? null : error, retrying, retry },
       editor,
       sent,
       open,
       edit,
       setSent: (next) => {
+        // The status takes focus now, not the button the editor came from.
+        opener.current = null;
         setSent(next);
         setEditor(null);
       },
-      discard: () => {
-        returnFocus.current = true;
-        setEditor(null);
-      },
+      discard: () => setEditor(null),
       bottomReplyId,
+      home,
     };
-  }, [accounts, expired, readError, retrying, refetch, editor, sent, bottomReplyId]);
+  }, [accounts, expired, error, retrying, retry, editor, sent, bottomReplyId]);
   return <ReplyContext value={value}>{children}</ReplyContext>;
 }
 
@@ -320,30 +320,30 @@ export function ReplyEditorSlot({ messageId: id }: { messageId: string }): React
   const reply = useReply();
   const { editor } = reply;
   if (!editor || editor.answered.id !== id) return null;
-  return (
-    <div className="px-2 pb-3">
-      <EditorForm reply={reply} editor={editor} />
-    </div>
-  );
+  return <EditorForm reply={reply} editor={editor} />;
 }
 
 /**
  * EditorForm is the open editor's form.
  */
 function EditorForm({ reply, editor }: { reply: Reply; editor: Editor }): ReactElement | null {
+  const box = useRef<HTMLDivElement>(null);
+  useFocusHome(box, reply.home);
   if (!reply.accounts) return null;
   return (
-    <ReplyEditor
-      key={editor.serial}
-      answeredId={editor.answered.id}
-      mode={editor.mode}
-      accounts={reply.accounts}
-      receiving={reply.accounts.find((account) => account.id === editor.answered.accountId)}
-      initial={editor.initial}
-      edit={editor.edit}
-      onSent={(sent) => reply.setSent({ id: sent.id, answered: editor.answered })}
-      onDiscard={reply.discard}
-    />
+    <div ref={box} className="px-2 pb-3">
+      <ReplyEditor
+        key={editor.serial}
+        answeredId={editor.answered.id}
+        mode={editor.mode}
+        accounts={reply.accounts}
+        receiving={reply.accounts.find((account) => account.id === editor.answered.accountId)}
+        initial={editor.initial}
+        edit={editor.edit}
+        onSent={(sent) => reply.setSent({ id: sent.id, answered: editor.answered })}
+        onDiscard={reply.discard}
+      />
+    </div>
   );
 }
 
@@ -355,27 +355,32 @@ function EditorForm({ reply, editor }: { reply: Reply; editor: Editor }): ReactE
  */
 export function ConversationReply({ message }: { message: AnsweredMessage }): ReactElement {
   const reply = useReply();
-  const { accounts, editor, sent } = reply;
+  const { accounts, accountsFailure, editor, sent } = reply;
+  const box = useRef<HTMLDivElement>(null);
+  // Not reply.home: a control here has nothing to do with the Reply that last
+  // opened the editor, which may be far up.
+  useFocusHome(
+    box,
+    () => document.getElementById(replyStatusId) ?? document.getElementById(reply.bottomReplyId),
+  );
 
   // Anything else, e.g. ../ segments, would reach another path of the API.
   if (!messageId.safeParse(message.id).success)
     return <p className="text-sm text-muted-foreground">{notAnswerable}</p>;
 
   if (!accounts) {
-    if (reply.readError)
+    if (accountsFailure.error)
       return (
         <ReadError
-          message={`${accountsUnreadable} ${userMessage(reply.readError)}`}
-          error={reply.readError}
-          retrying={reply.retrying}
-          onRetry={reply.retry}
+          message={`${accountsUnreadable} ${userMessage(accountsFailure.error)}`}
+          failure={accountsFailure}
         />
       );
     return <output className="text-sm text-muted-foreground">Loading...</output>;
   }
 
   return (
-    <div className="flex flex-col gap-4">
+    <div ref={box} className="flex flex-col gap-4">
       {sent && !editor && (
         <ReplyStatus
           key={sent.id}
@@ -428,23 +433,17 @@ function ReplyStatus({
   onEdit: (reply: OutgoingMessage) => void;
   onSentAgain: (copy: OutgoingMessage) => void;
 }): ReactElement {
-  const ref = useRef<HTMLElement>(null);
   const read = useOutgoingMessage(id);
   const accounts = useListConnectedAccounts();
   const reply = read.message;
   const gone = read.error?.status === notFound;
 
-  useEffect(() => {
-    // The editor that held focus is gone; its status takes it.
-    ref.current?.focus();
-  }, []);
-
   return (
     <section
-      ref={ref}
+      id={replyStatusId}
       tabIndex={-1}
       aria-label="Your reply"
-      className="flex flex-col rounded-lg border bg-card outline-none"
+      className="flex flex-col rounded-lg border bg-card"
     >
       {reply && !gone && (
         // The compose window's summary, in the card the Outbox's pane draws
@@ -468,9 +467,7 @@ function ReplyStatus({
                 ? `${replyStatusStale} ${userMessage(read.error)}`
                 : readErrorMessage(read.error)
             }
-            error={read.error}
-            retrying={read.retrying}
-            onRetry={read.retry}
+            failure={read}
           />
         </div>
       )}

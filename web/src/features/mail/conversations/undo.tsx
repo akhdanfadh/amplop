@@ -1,7 +1,6 @@
 import {
   useEffect,
   useId,
-  useLayoutEffect,
   useRef,
   useState,
   useSyncExternalStore,
@@ -17,6 +16,7 @@ import { onAccountDataClear } from "@/api/account-data";
 import { usePageShortcut } from "@/hooks/use-page-shortcut";
 import { useTabHidden } from "@/hooks/use-tab-hidden";
 import { cn } from "@/lib/cn";
+import { useFocusHome } from "@/lib/focus-home";
 import { shortcutName } from "@/lib/shortcut";
 import { closeName, findItIn, undoBarName, undone, undoName, undoTooltip } from "./text";
 
@@ -153,34 +153,22 @@ function runUndo(undo: PendingUndo): void {
  * reaches it from the list; F6 reaches it as a landmark, and Ctrl or Cmd+Z
  * runs its Undo (usePageShortcut).
  * As it closes, by Undo, Close, its countdown, or its action's refusal,
- * focus inside it goes back to where it came from, else to fallbackFocus,
- * e.g. the list's heading. Screen readers hear it as it appears, and where
- * the conversation went, and that an Undo ran. While it shows, its height
- * is --undo-space, which the toasts stand above.
+ * focus inside it goes back to where it came from. Screen readers hear it
+ * as it appears, and where the conversation went, and that an Undo ran.
+ * While it shows, its height is --undo-space, which the toasts stand above.
  *
  * DESIGN: the line's animation is the bar's only clock, so what it shows
  * and when the bar closes cannot drift apart; paused, the animation pauses
  * too.
  */
-export function UndoBar({
-  fallbackFocus,
-}: {
-  fallbackFocus: RefObject<HTMLElement | null>;
-}): ReactElement {
+export function UndoBar(): ReactElement {
   const { pending, said } = useSyncExternalStore(subscribe, () => state);
   const [shown, leaving] = useLeaving(pending);
   const hidden = useTabHidden();
   const bar = useRef<HTMLDivElement>(null);
-  // Where focus was before it entered the bar.
+  // Where focus was before it entered the bar, and goes back to.
   const cameFrom = useRef<HTMLElement | null>(null);
-
-  // Before the closing bar's buttons go, while it fades, so focus never
-  // drops to the page.
-  useLayoutEffect(() => {
-    if (pending || !bar.current?.contains(document.activeElement)) return;
-    const back = cameFrom.current?.isConnected ? cameFrom.current : fallbackFocus.current;
-    back?.focus();
-  }, [pending, fallbackFocus]);
+  useFocusHome(bar, () => cameFrom.current);
 
   usePageShortcut(undoLetter, () => pending && runUndo(pending), {
     enabled: pending !== undefined,
@@ -252,6 +240,8 @@ function Bar({
       {...landmarkProps}
       ref={ref}
       data-slot="undo-bar"
+      // As it fades, so focus leaves at once and a second Enter runs nothing.
+      inert={leaving}
       onPointerEnter={() => setPointer(true)}
       onPointerLeave={() => setPointer(false)}
       onFocus={(event: FocusEvent<HTMLElement>) => {

@@ -18,7 +18,6 @@ import { userMessage } from "@/api/problem";
 import { useAppForm } from "@/components/form/app-form";
 import type { SelectOption } from "@/components/form/fields";
 import { useFormRequest } from "@/components/form/request";
-import { FocusFallback } from "@/components/confirm-dialog";
 import { RequestError } from "@/components/request-error";
 import { Button } from "@/components/ui/button";
 import { accountDot, accountName } from "@/components/account-mark";
@@ -87,19 +86,15 @@ export type LabelStart = { accountId: number; name: string; parent: string | nul
  * picker's Move to, which moves the conversation once the label is made.
  * onDone gets the label saved, once the member's labels have been read
  * again, so every list shows it. While it sends, Escape and Cancel wait: a
- * sent change can't be called back. fallbackFocus is where focus goes once
- * it has closed, when what opened it went, e.g. a label's ⋮ the label's
- * move took away.
+ * sent change can't be called back.
  */
 export function LabelDialog({
   isOpen,
   onOpenChange,
-  fallbackFocus,
   ...form
 }: {
   isOpen: boolean;
   onOpenChange: (isOpen: boolean) => void;
-  fallbackFocus?: () => HTMLElement | null;
   labels: readonly Label[];
   accountIds: readonly number[];
   start?: LabelStart;
@@ -110,7 +105,6 @@ export function LabelDialog({
   const [sending, setSending] = useState(false);
   return (
     <Dialog isOpen={isOpen} onOpenChange={onOpenChange} isKeyboardDismissDisabled={sending}>
-      <FocusFallback target={fallbackFocus} />
       {/* Mounted while open, so each opening starts from its own values. */}
       <LabelForm {...form} onSending={setSending} onClose={() => onOpenChange(false)} />
     </Dialog>

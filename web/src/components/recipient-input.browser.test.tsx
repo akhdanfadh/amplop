@@ -123,6 +123,26 @@ describe("RecipientInput", () => {
     expect(onChange).toHaveBeenLastCalledWith([]);
   });
 
+  it.each([
+    {
+      by: "its button",
+      remove: () => userEvent.click(page.getByRole("button", { name: "Remove ana@example.com" })),
+    },
+    { by: "Backspace on it", remove: () => userEvent.keyboard("{Backspace}") },
+  ])("takes focus once its only chip is removed by $by", async ({ remove }) => {
+    // Given
+    await render(<Field initial={["ana@example.com"]} />);
+    chips().element().focus();
+    await expect.element(chips()).toHaveFocus();
+
+    // When
+    await remove();
+
+    // Then
+    await expect.element(chips()).not.toBeInTheDocument();
+    await expect.element(input()).toHaveFocus();
+  });
+
   // DESIGN.md "Colour never alone": the red text is not the only mark.
   it("marks an address that isn't one with an icon that says so", async () => {
     await render(<Field initial={["ana@example.com", "bo@"]} />);

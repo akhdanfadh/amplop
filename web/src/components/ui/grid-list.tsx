@@ -1,4 +1,11 @@
-import { useMemo } from "react";
+import {
+  createContext,
+  useContext,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  type ComponentProps,
+} from "react";
 import { cn } from "@/lib/cn";
 import {
   GridList as AriaGridList,
@@ -8,17 +15,29 @@ import {
   GridListLoadMoreItem as AriaGridListLoadMoreItem,
   ListLayout,
   Virtualizer,
+  type GridListItemRenderProps,
   type GridListItemProps as AriaGridListItemProps,
+  type Key,
   type GridListLoadMoreItemProps,
   type GridListProps as AriaGridListProps,
 } from "react-aria-components";
+
+/**
+ * AskedRow is a list's askedRow and onAskedRow, for its rows.
+ */
+const AskedRow = createContext<{ row?: Key; onMoved?: () => void }>({});
 
 /**
  * GridList is the message list: React Aria's GridList inside its
  * Virtualizer, so only the rows on screen are drawn, each rowSize pixels
  * tall, in its own scrolling box; a section's heading, if the list has
  * sections, is headingSize pixels tall. Rows navigate through their href.
- * Props go to React Aria's GridList.
+ * askedRow is the row the list's keyboard moves to, drawn or not, e.g. the
+ * one that took an archived row's place; onAskedRow runs once it has. The
+ * row then takes focus, unless a control outside the list has it: the list
+ * takes focus by itself when nothing has it, or only an element with
+ * tabIndex -1 does, e.g. the place's heading. A control keeps focus, and the
+ * row gets it when the list next does. Props go to React Aria's GridList.
  *
  * DESIGN: type-to-find is off: a row's text is a whole conversation, and
  * letter keys are left for app keyboard shortcuts. Selection toggles, so a
@@ -28,11 +47,15 @@ import {
 function GridList<T extends object>({
   rowSize,
   headingSize,
+  askedRow,
+  onAskedRow,
   className,
   ...props
 }: Omit<AriaGridListProps<T>, "className" | "disallowTypeAhead" | "selectionBehavior"> & {
   rowSize: number;
   headingSize?: number;
+  askedRow?: Key;
+  onAskedRow?: () => void;
   className?: string;
 }) {
   // One object while the sizes stay: a new one has the Virtualizer lay the
@@ -41,21 +64,42 @@ function GridList<T extends object>({
     () => ({ rowSize, loaderSize: rowSize, headingSize }),
     [rowSize, headingSize],
   );
+  const grid = useRef<HTMLDivElement>(null);
+  const asked = useMemo(
+    () => ({
+      row: askedRow,
+      onMoved: () => {
+        onAskedRow?.();
+        // A list whose rows came late, e.g. on a slow connection, takes focus
+        // from what stood in for it, which only code focuses, e.g. the
+        // place's heading, or from the page's body, whose tabIndex is -1 too;
+        // a control the member went to meanwhile keeps it. Every row drawn
+        // runs this, and after the first one focus is in the list.
+        const active = document.activeElement;
+        if (!(active instanceof HTMLElement) || grid.current?.contains(active)) return;
+        if (active.tabIndex === -1) grid.current?.focus();
+      },
+    }),
+    [askedRow, onAskedRow],
+  );
   return (
-    <Virtualizer layout={ListLayout} layoutOptions={layoutOptions}>
-      <AriaGridList
-        data-slot="grid-list"
-        disallowTypeAhead
-        selectionBehavior="toggle"
-        // contain: scrolling past the end never moves the page, nor starts
-        // a phone browser's own pull-to-refresh. No pull-to-refresh of the
-        // app's own either: Check for new mail is one tap in the top bar,
-        // and the gesture needs touch handling over the Virtualizer's box
-        // that only a real phone can check.
-        className={cn("h-full overflow-auto overscroll-y-contain outline-none", className)}
-        {...props}
-      />
-    </Virtualizer>
+    <AskedRow value={asked}>
+      <Virtualizer layout={ListLayout} layoutOptions={layoutOptions}>
+        <AriaGridList
+          ref={grid}
+          data-slot="grid-list"
+          disallowTypeAhead
+          selectionBehavior="toggle"
+          // contain: scrolling past the end never moves the page, nor starts
+          // a phone browser's own pull-to-refresh. No pull-to-refresh of the
+          // app's own either: Check for new mail is one tap in the top bar,
+          // and the gesture needs touch handling over the Virtualizer's box
+          // that only a real phone can check.
+          className={cn("h-full overflow-auto overscroll-y-contain outline-none", className)}
+          {...props}
+        />
+      </Virtualizer>
+    </AskedRow>
   );
 }
 
@@ -80,7 +124,9 @@ function GridListItem<T extends object>({
   return (
     <AriaGridListItem
       data-slot="grid-list-item"
-      render={(domProps) => <div {...domProps} aria-current={current ? "page" : undefined} />}
+      render={(domProps, { state }) => (
+        <Row {...domProps} current={current} selection={state.selectionManager} />
+      )}
       className={cn(
         "relative flex cursor-default items-stretch transition-colors outline-none select-none aria-[current=page]:bg-selection data-focus-visible:focus-ring-inset data-hovered:not-aria-[current=page]:bg-accent",
         className,
@@ -88,6 +134,31 @@ function GridListItem<T extends object>({
       {...props}
     />
   );
+}
+
+/**
+ * Row is a GridListItem's own div. Any row drawn moves the list's keyboard
+ * to askedRow: a list hidden while a conversation shows, as on a phone,
+ * takes focus before its rows are drawn again.
+ *
+ * NOTE: that a list keeps a focused key set while it has no focus is from
+ * React Aria's source; its docs do not say it.
+ */
+function Row({
+  current,
+  selection,
+  ...props
+}: ComponentProps<"div"> & {
+  current: boolean;
+  selection: GridListItemRenderProps["state"]["selectionManager"];
+}) {
+  const { row, onMoved } = useContext(AskedRow);
+  useLayoutEffect(() => {
+    if (row === undefined) return;
+    selection.setFocusedKey(row);
+    onMoved?.();
+  }, [selection, row, onMoved]);
+  return <div {...props} aria-current={current ? "page" : undefined} />;
 }
 
 /**

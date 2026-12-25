@@ -313,7 +313,6 @@ export function stillSyncing(account: string | undefined): string {
 
 export const listFailed = "Couldn't load these conversations.";
 export const olderFailedText = "Couldn't load older conversations.";
-export const tryAgain = "Try again";
 export function refreshFailed(since: string): string {
   return `Couldn't refresh. amplop isn't answering; showing mail from ${since}.`;
 }

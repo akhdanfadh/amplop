@@ -18,6 +18,7 @@ import { FixedRow } from "@/components/form/fields";
 import { inlineLinkButtonClass } from "@/components/link-style";
 import { accountDot } from "@/components/account-mark";
 import { cn } from "@/lib/cn";
+import { useFocusHome } from "@/lib/focus-home";
 import {
   ComposeSchema,
   composeFields,
@@ -261,11 +262,11 @@ export function EditedFrom({
  * the message out of the window; 2 lines name the conversation.
  */
 function FixedSubject({ subject }: { subject: string }): ReactElement {
+  const field = useRef<HTMLSpanElement>(null);
   const text = useRef<HTMLSpanElement>(null);
   const [all, setAll] = useState(false);
   const [cut, setCut] = useState(false);
-  // Set by Show all, so focus moves only after the member asked.
-  const revealed = useRef(false);
+  useFocusHome(field, () => text.current);
 
   useLayoutEffect(() => {
     const element = text.current;
@@ -278,20 +279,10 @@ function FixedSubject({ subject }: { subject: string }): ReactElement {
     observer.observe(element);
     return () => observer.disconnect();
   }, [all]);
-  useEffect(() => {
-    if (!all || !revealed.current) return;
-    revealed.current = false;
-    // The button that had focus is gone.
-    text.current?.focus();
-  }, [all]);
 
   return (
-    <span className="min-w-0">
-      <span
-        ref={text}
-        tabIndex={-1}
-        className={cn("rounded-sm outline-none focus-visible:focus-ring", !all && "line-clamp-2")}
-      >
+    <span ref={field} className="min-w-0">
+      <span ref={text} tabIndex={-1} className={all ? undefined : "line-clamp-2"}>
         {subject}
       </span>
       {!all && cut && (
@@ -299,10 +290,7 @@ function FixedSubject({ subject }: { subject: string }): ReactElement {
           variant="link"
           size="sm"
           className={inlineLinkButtonClass}
-          onPress={() => {
-            revealed.current = true;
-            setAll(true);
-          }}
+          onPress={() => setAll(true)}
         >
           {showAllSubject}
         </Button>

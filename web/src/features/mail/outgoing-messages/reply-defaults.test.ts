@@ -26,6 +26,7 @@ function address(addr: string, name = "") {
  */
 const received: AnsweredMessage = {
   id: "019a0000-0000-7000-8000-000000000001",
+  date: "2026-11-13T08:00:00Z",
   accountId: studio.id,
   from: [address("ana@example.com", "Ana")],
   to: [address("studio@example.com", "Studio"), address("ben@example.com")],

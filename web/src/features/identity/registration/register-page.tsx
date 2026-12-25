@@ -2,6 +2,8 @@ import { useState, type ReactElement } from "react";
 import { Link } from "@tanstack/react-router";
 import { useGetRegistration } from "@/api/generated/amplop";
 import { userMessage } from "@/api/problem";
+import { useReadFailure } from "@/api/read-failure";
+import { RetryButton } from "@/components/retry-button";
 import { RequestError } from "@/components/request-error";
 import { textLinkClass } from "@/components/link-style";
 import { SignedOutPage } from "@/components/signed-out-page";
@@ -22,7 +24,7 @@ export function RegisterPage(): ReactElement {
   // Offline still asks, so the page never waits without saying why.
   const availability = useGetRegistration({ query: { networkMode: "always" } });
   const open = availability.data?.data.open;
-  const failed = availability.isError && !availability.data;
+  const failure = useReadFailure(availability);
   const [shown, setShown] = useState<Shown>({ step: "form", email: "", shown: "first" });
   const signIn = (
     <p className="text-center text-sm text-muted-foreground">
@@ -33,7 +35,7 @@ export function RegisterPage(): ReactElement {
     </p>
   );
 
-  if (failed)
+  if (failure.error && !availability.data)
     return (
       <SignedOutPage
         title="Couldn't check registration"
@@ -43,10 +45,10 @@ export function RegisterPage(): ReactElement {
       >
         {/* The way on, so primary; the error and its reference follow, as
             under a form's button. */}
-        <Button onPress={() => void availability.refetch()}>Try again</Button>
+        <RetryButton variant="default" retrying={failure.retrying} onRetry={failure.retry} />
         <RequestError
-          errors={[{ message: userMessage(availability.error) }]}
-          requestId={availability.error.requestId}
+          errors={[{ message: userMessage(failure.error) }]}
+          requestId={failure.error.requestId}
         />
       </SignedOutPage>
     );

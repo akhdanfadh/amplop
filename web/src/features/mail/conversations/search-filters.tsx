@@ -289,8 +289,7 @@ function FromEditor({
   const id = useId();
   // The popover opens to type in.
   useEffect(() => {
-    const frame = requestAnimationFrame(() => document.getElementById(`${id}-field`)?.focus());
-    return () => cancelAnimationFrame(frame);
+    document.getElementById(`${id}-field`)?.focus();
   }, [id]);
   return (
     <div className="flex flex-col gap-2 p-2">

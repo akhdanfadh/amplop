@@ -16,6 +16,7 @@ import {
   type ErrorComponentProps,
 } from "@tanstack/react-router";
 import { cn } from "@/lib/cn";
+import { canHoldFocus } from "@/lib/focus-home";
 import { sentence, userMessage } from "@/api/problem";
 import { ApiError } from "@/api/transport";
 import { ReadError } from "@/components/read-error";
@@ -118,25 +119,23 @@ export function RoutePending({ moment }: { moment?: "first-load" | "later" }): R
   // stays put, and the first load has nothing to keep.
   useEffect(() => {
     if (firstLoad) return;
-    const active = document.activeElement;
-    if (!active || active === document.body || !active.checkVisibility()) {
-      statusRef.current?.focus();
-    }
+    if (!canHoldFocus(document.activeElement)) statusRef.current?.focus();
   }, [firstLoad]);
 
   return (
-    <output
-      ref={statusRef}
-      tabIndex={-1}
-      className={cn(
-        "flex flex-1 items-center justify-center gap-2 p-8 text-muted-foreground",
-        firstLoad && "pending-delay",
-      )}
-      style={hiddenMs === undefined ? undefined : { animationDelay: `${hiddenMs}ms` }}
-    >
-      <Spinner />
-      Loading...
-    </output>
+    <div className="flex flex-1 items-center justify-center p-8 text-muted-foreground">
+      {/* No larger than its words: a ring round the whole page would lie
+          off the screen. */}
+      <output
+        ref={statusRef}
+        tabIndex={-1}
+        className={cn("flex items-center gap-2", firstLoad && "pending-delay")}
+        style={hiddenMs === undefined ? undefined : { animationDelay: `${hiddenMs}ms` }}
+      >
+        <Spinner />
+        Loading...
+      </output>
+    </div>
   );
 }
 
@@ -157,9 +156,7 @@ export function FailedRead({
     <StatePage title="Couldn't load this page">
       <ReadError
         message={`${sentence(userMessage(error))} Nothing you saved is lost.`}
-        error={error}
-        retrying={false}
-        onRetry={onRetry}
+        failure={{ error, retrying: false, retry: onRetry }}
         placement="whole-page"
       />
     </StatePage>

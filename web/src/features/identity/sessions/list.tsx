@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { MonitorIcon } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
@@ -9,6 +9,7 @@ import {
 } from "@/api/generated/amplop";
 import type { ListedSession } from "@/api/generated/model";
 import { userMessage } from "@/api/problem";
+import { useReadFailure } from "@/api/read-failure";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -20,6 +21,7 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { StatusBadge } from "@/components/status-badge";
+import { RetryButton } from "@/components/retry-button";
 import { SettingsSection } from "@/components/settings-page";
 import { Button } from "@/components/ui/button";
 import {
@@ -58,8 +60,6 @@ export function SessionList({
   children?: ReactNode;
 }) {
   const client = useQueryClient();
-  const headingRef = useRef<HTMLHeadingElement>(null);
-  const restoreFocus = useRef(false);
   const [endedName, setEndedName] = useState("");
   const [confirming, setConfirming] = useState(false);
   const end = useDeleteSession({ mutation: { onMutate: prepareWrite, onSettled: finishWrite } });
@@ -70,6 +70,7 @@ export function SessionList({
   const list = useListSessions({
     query: { enabled: !paused && !pending, networkMode: "always" },
   });
+  const failure = useReadFailure(list);
   const sessions = list.data?.data.sessions;
   const others = sessions?.filter((session) => !session.current).length ?? 0;
   const notice = end.isSuccess
@@ -78,16 +79,8 @@ export function SessionList({
       ? endedOthersMessage(endOthers.data.data.ended)
       : "";
 
-  useEffect(() => {
-    // An ended row or the end-all button can leave the page with nothing focused.
-    if (!restoreFocus.current || pending || list.isFetching) return;
-    restoreFocus.current = false;
-    if (document.activeElement === document.body) headingRef.current?.focus();
-  }, [pending, list.isFetching]);
-
   async function prepareWrite(): Promise<void> {
     onWritingChange(true);
-    restoreFocus.current = true;
     await client.cancelQueries({ queryKey: getListSessionsQueryKey(), exact: true });
   }
 
@@ -118,7 +111,7 @@ export function SessionList({
   }
 
   return (
-    <SettingsSection title={sessionsTitle} about={sessionsAbout} headingRef={headingRef}>
+    <SettingsSection title={sessionsTitle} about={sessionsAbout}>
       {/* Stay mounted so screen readers announce changed text. */}
       <output className={notice ? undefined : "sr-only"}>{notice}</output>
       {end.error && end.error.status !== unauthorized && (
@@ -127,19 +120,16 @@ export function SessionList({
       {endOthers.error && endOthers.error.status !== unauthorized && (
         <p role="alert">{endMessage(endOthers.error)}</p>
       )}
-      {list.isPending && <output>Loading signed-in browsers...</output>}
-      {list.error && list.error.status !== unauthorized && (
+      {list.isPending && !failure.error && <output>Loading signed-in browsers...</output>}
+      {failure.error && failure.error.status !== unauthorized && (
         <div className="flex flex-col items-start gap-3" role="alert">
-          <p>Could not load signed-in browsers. {userMessage(list.error)}</p>
-          <Button
-            type="button"
-            variant="outline"
+          <p>Could not load signed-in browsers. {userMessage(failure.error)}</p>
+          <RetryButton
             className={buttonClass}
-            isDisabled={locked || pending || list.isFetching}
-            onPress={() => void list.refetch()}
-          >
-            Try again
-          </Button>
+            isDisabled={locked || pending}
+            retrying={failure.retrying}
+            onRetry={failure.retry}
+          />
         </div>
       )}
       {sessions && (

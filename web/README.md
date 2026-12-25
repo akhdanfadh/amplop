@@ -70,7 +70,7 @@ src/
     identity/   accounts, sign-in, two-factor, registration, system email
     mail/       connected accounts and the mail in them
   hooks/        React hooks no one feature owns
-  lib/          plain functions that use no React, e.g. dates, recipients, the theme
+  lib/          what any folder may import, and draws nothing, e.g. dates, the theme, where lost focus goes
   routes/       one file per route: its address, guard, loader and tab title
   test/         the test kit: the fake server, the fake clock, the two routers
   router.tsx    the app's router and what every page gets from it

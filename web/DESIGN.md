@@ -98,8 +98,15 @@ A date or time a member reads goes through `src/lib/datetime.ts`, or, in mail, `
   Animate colour, background, border, opacity, and transform only (`transition-colors`, never `transition-all`).
   Reduced motion turns movement into fades.
   Nothing loops except a spinner while work is actually running.
-- **Focus:** every control shows a ring, `focus-ring`, or `focus-ring-inset` where that one would be cut or cross a neighbour, both in `src/styles.css`; what only code focuses follows the base rule there.
+- **Focus:** every control shows a ring, `focus-ring`, or `focus-ring-inset` where that one would be cut or cross a neighbour, both in `src/styles.css`; what only code focuses, e.g. a heading, shows the same ring when the keyboard put focus there.
   One exception: the message editor's text fields, which have no box, show only the caret, and the editor card's border turns `input` while focus is inside it; its chips, buttons, and From keep the ring for the keyboard.
+  When the control with focus goes, its region's home takes focus (`useFocusHome`).
+  It scrolls into view only if that control was in sight: focus never moves what a member has scrolled on to read.
+  When a menu or a dialog closes, focus goes back to what opened it, or, if that has gone, to the home around it.
+  When the compose window closes, focus goes back to where the member last was in the page, since the docked window never blocks the page.
+  A control that is only disabled for a moment gets focus back once it is enabled.
+  The page does not scroll as a control gets focus back, so an email read beside the compose window stays where it was.
+  Two exceptions scroll the page to where focus goes back: the Undo bar as it goes (`UndoBar`), and the last toast as it closes, unless the pointer was used last, which is React Aria's doing (`Toaster`).
   Every page focuses its heading when it opens, the first load included, so the keyboard starts in the page, not in the sidebar, whose landmark is named.
   A step that continues what the member is typing focuses its one field instead, its instruction as the field's description: the sign-in code, so a code typed at once lands.
   No skip link: a skip button (a `#` link would change the address) is the next step if testing shows a need.
@@ -199,6 +206,7 @@ When a signed-out page's form gives way to a result, e.g. "Check your email", "T
   Background re-reads show nothing.
 - **Empty:** words only, the cause and one next step: "Connect your first account" with Connect Gmail, or, with no Google client, "Gmail can't be connected yet" with a next step for whoever reads it (a member asks their administrator; an administrator adds the client); "Nothing in Inbox", also under an account filter, whose header already names the account; "Nothing in Projects", a label by its own name, its parents in the header; "Studio is still syncing. Its mail appears here as it is copied."; "No spam"; "Trash is empty".
 - **Failure:** what failed, that nothing was lost, Try again, a reference for faults.
+  In a page the failure stays until Try again is answered, its button saying "Trying again..."; only a whole page that failed gives way to "Loading...".
   A failed refresh keeps what the page shows and says why, e.g. a line above a mail list ("Couldn't refresh. amplop isn't answering; showing mail from 10:42.").
   A failed older page keeps the rows shown and stops loading, with "Couldn't load older conversations." and Try again under the list.
 

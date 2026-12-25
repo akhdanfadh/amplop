@@ -3,9 +3,11 @@ import { describe, expect, it } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser/context";
 import { cleanup, render } from "vitest-browser-react";
 import { clearAccountData } from "@/api/account-data";
+import { getListConnectedAccountsQueryKey } from "@/api/generated/amplop";
 import type { ListedAccount, PlaceCount } from "@/api/generated/model";
 import { appRouter } from "@/test/app-router";
 import { conversation, listedAccount, mailApi, type MailApi } from "@/test/mail-api";
+import { held } from "@/test/server";
 import { focusBack } from "@/test/wait";
 
 const work = "11111111-1111-4111-8111-111111111111";
@@ -162,6 +164,56 @@ describe("the sidebar's accounts", () => {
     await userEvent.click(retry);
 
     await expect.element(nav().getByRole("link", { name: /^Personal/ })).toBeInTheDocument();
+  });
+
+  it("keeps the accounts when a later read of them fails", async () => {
+    // Given
+    const router = await open("/mail/inbox");
+    const personal = nav().getByRole("link", { name: "Personal 3", exact: true });
+    await expect.element(personal).toBeVisible();
+    api.failAccounts = 500;
+
+    // When
+    const { queryClient } = router.options.context;
+    await queryClient.refetchQueries({ queryKey: getListConnectedAccountsQueryKey() });
+
+    // Then
+    expect(queryClient.getQueryState(getListConnectedAccountsQueryKey())?.status).toBe("error");
+    // The sidebar is drawn again with the failure by the time a place opens.
+    const starred = nav().getByRole("link", { name: "Starred" });
+    await userEvent.click(starred);
+    await expect.element(starred).toHaveAttribute("aria-current", "page");
+    await expect.element(personal).toBeVisible();
+    expect(nav().getByRole("alert").query()).toBeNull();
+  });
+
+  it("keeps focus on the rail's icon while it reads them again, and says so", async () => {
+    // Given
+    await open("/mail/inbox", 1100, (fake) => {
+      fake.failAccounts = 500;
+    });
+    const retry = nav().getByRole("button", { name: "Try again" });
+    await expect.element(retry).toBeVisible();
+    const read = held();
+    api.server.on("GET", "/api/v0/connected-accounts", async (_, earlier) => {
+      await read.promise;
+      return earlier();
+    });
+
+    // When
+    retry.element().focus();
+    await userEvent.keyboard("{Enter}");
+
+    // Then
+    const waiting = nav().getByRole("button", { name: "Trying again..." });
+    await expect.element(waiting).toHaveFocus();
+    // The press closed the tooltip; the keyboard's return opens it.
+    await userEvent.tab();
+    await focusBack(waiting);
+    await expect
+      .element(page.getByRole("tooltip"))
+      .toHaveTextContent("Couldn't load your accounts. Trying again...");
+    read.resolve();
   });
 
   it("filters every view to the chosen account, and All accounts ends it", async () => {

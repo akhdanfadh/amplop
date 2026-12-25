@@ -2,6 +2,7 @@ import { RouterProvider } from "@tanstack/react-router";
 import { describe, expect, it } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser/context";
 import { render } from "vitest-browser-react";
+import { getGetTOTPStatusQueryKey } from "@/api/generated/amplop";
 import type { ConversationRow, ListedSessions, TotpStatus } from "@/api/generated/model";
 import { refreshNewest } from "@/features/mail/conversations/mail-data";
 import { appRouter } from "@/test/app-router";
@@ -190,6 +191,32 @@ describe("an ended session", () => {
 
     await expect.element(page.getByText("Your session ended. Sign in to continue.")).toBeVisible();
     expect(router.state.location.search).toEqual({ redirect: "/settings/security" });
+  });
+
+  it("keeps Security with the compose window's message, and says no two-factor check failed", async () => {
+    // Given
+    const clock = fakeClock();
+    const router = await open("/compose", conversation(1));
+    api.server.on("GET", "/api/v0/totp", () => data(twoFactorOff));
+    api.server.on("GET", "/api/v0/sessions", () => data(browsers));
+    await userEvent.type(page.getByRole("textbox", { name: "Subject" }), "Lunch");
+    await router.navigate({ to: "/settings/security" });
+    const state = page.getByText("Off. Signing in needs only your password.");
+    await expect.element(state).toBeVisible();
+
+    // When
+    api.signedOut = true;
+    await router.options.context.queryClient.refetchQueries({
+      queryKey: getGetTOTPStatusQueryKey(),
+    });
+
+    // Then
+    await expect.element(banner()).toBeVisible();
+    // The page would say so as it draws the failed read, which a second of
+    // the clock is well past.
+    await clock.advance(1000);
+    await expect.element(state).toBeVisible();
+    expect(page.getByText(/Could not check two-factor authentication\./).query()).toBeNull();
   });
 
   it("opens sign-in from the Outbox, which says why and returns there", async () => {

@@ -7,6 +7,7 @@ import { clearAccountData } from "@/api/account-data";
 import { shortcutModifier } from "@/lib/shortcut";
 import { appRouter } from "@/test/app-router";
 import { fakeClock } from "@/test/clock";
+import { held } from "@/test/server";
 import { conversation, listedAccount, mailApi, message, type MailApi } from "@/test/mail-api";
 import { shortcutHeld } from "@/test/shortcut";
 
@@ -60,6 +61,25 @@ async function openFromList(rows: ConversationRow[], index: number, width = 1440
   await userEvent.keyboard("{Enter}");
   await expect.element(toolbar()).toBeVisible();
   return router;
+}
+
+/**
+ * openBeforeItsList opens Subject n of 12 by its address, the Inbox's list
+ * held back until the returned release.
+ */
+async function openBeforeItsList(n: number) {
+  await page.viewport(1440, 900);
+  const rows = Array.from({ length: 12 }, (_, i) => conversation(12 - i));
+  api = mailApi(rows, [listedAccount(1, "ana@example.com")]);
+  const { promise: released, resolve: release } = held();
+  api.server.on("GET", "/api/v0/conversations", async (_, earlier) => {
+    await released;
+    return earlier();
+  });
+  const router = await appRouter(`/mail/inbox/${conversation(n).id}`, api.server);
+  await render(<RouterProvider router={router} />);
+  await expect.element(toolbar()).toBeVisible();
+  return { release };
 }
 
 /**
@@ -494,6 +514,253 @@ describe("the reading pane's actions", () => {
     // Then
     await expect.element(next).toHaveFocus();
     await expect.element(next).toBeInViewport({ ratio: 1 });
+  });
+
+  it.each([
+    { action: "Archive", width: 390, count: 4, at: 1, focused: /Subject 2,/ },
+    { action: "Archive", width: 390, count: 45, at: 40, focused: /Subject 4,/ },
+    { action: "Archive", width: 1440, count: 45, at: 40, focused: /Subject 4,/ },
+    { action: "Archive", width: 390, count: 4, at: 3, focused: /Subject 2,/ },
+    { action: "Mark unread", width: 390, count: 4, at: 1, focused: /Subject 3,/ },
+    { action: "Mark unread", width: 1440, count: 45, at: 40, focused: /Subject 5,/ },
+  ])(
+    "opened by its address at $width px, row $at of $count: $action focuses $focused",
+    async ({ action, width, count, at, focused }) => {
+      // Given
+      const rows = Array.from({ length: count }, (_, i) => conversation(count - i));
+      await open(rows, at, "inbox", undefined, width);
+      const row = list().getByRole("row", { name: focused });
+
+      // When
+      toolbar().getByRole("button", { name: action }).element().focus();
+      await userEvent.keyboard("{Enter}");
+
+      // Then
+      await expect.element(row).toHaveFocus();
+      await expect.element(row).toBeInViewport({ ratio: 1 });
+    },
+  );
+
+  it.each([
+    { action: "Archive", width: 390 },
+    { action: "Mark unread", width: 390 },
+    { action: "Archive", width: 1440 },
+  ])(
+    "opened by its address, past the rows loaded, at $width px: $action focuses the last row loaded",
+    async ({ action, width }) => {
+      // Given
+      const rows = Array.from({ length: 120 }, (_, i) => conversation(120 - i));
+      await open(rows, 60, "inbox", undefined, width);
+
+      // When
+      toolbar().getByRole("button", { name: action }).element().focus();
+      await userEvent.keyboard("{Enter}");
+
+      // Then
+      await expect.element(list().getByRole("row", { name: /Subject 71,/ })).toHaveFocus();
+    },
+  );
+
+  it.each([
+    { action: "Archive", focused: /Subject 6,/ },
+    { action: "Mark unread", focused: /Subject 7,/ },
+  ])("$action while the list still loads focuses its row once it is there", async (row) => {
+    // Given
+    const { release } = await openBeforeItsList(7);
+
+    // When
+    toolbar().getByRole("button", { name: row.action }).element().focus();
+    await userEvent.keyboard("{Enter}");
+    await expect.element(page.getByRole("heading", { name: "Inbox" })).toHaveFocus();
+    release();
+
+    // Then
+    await expect.element(list().getByRole("row", { name: row.focused })).toHaveFocus();
+  });
+
+  it("gives focus to a late list's row once, not to the list between", async () => {
+    // Given
+    const { release } = await openBeforeItsList(7);
+    await pressArchive();
+    await expect.element(page.getByRole("heading", { name: "Inbox" })).toHaveFocus();
+    const row = list().getByRole("row", { name: /Subject 6,/ });
+    // What focus leaves: a screen reader reads a row again when it comes back.
+    const left: (EventTarget | null)[] = [];
+    const note = (event: FocusEvent) => left.push(event.target);
+    document.addEventListener("focusout", note);
+
+    // When
+    release();
+
+    // Then
+    await expect.element(row).toHaveFocus();
+    await expect.element(row).toHaveAttribute("tabindex", "0");
+    document.removeEventListener("focusout", note);
+    expect(left).not.toContain(row.element());
+  });
+
+  it("focuses a late list's row when nothing has focus", async () => {
+    // Given
+    const { release } = await openBeforeItsList(7);
+    await pressArchive();
+    const heading = page.getByRole("heading", { name: "Inbox" });
+    await expect.element(heading).toHaveFocus();
+    heading.element().blur();
+
+    // When
+    release();
+
+    // Then
+    await expect.element(list().getByRole("row", { name: /Subject 6,/ })).toHaveFocus();
+  });
+
+  it("leaves focus where the member went while the list was loading", async () => {
+    // Given
+    const { release } = await openBeforeItsList(7);
+    await pressArchive();
+    const search = page.getByRole("searchbox");
+    search.element().focus();
+
+    // When
+    release();
+
+    // Then
+    // The list's Tab stop: its keyboard has moved to the row asked for.
+    await expect
+      .element(list().getByRole("row", { name: /Subject 6,/ }))
+      .toHaveAttribute("tabindex", "0");
+    await expect.element(search).toHaveFocus();
+  });
+
+  it("focuses the row under an archived one that a later page brought", async () => {
+    // Given
+    const rows = Array.from({ length: 120 }, (_, i) => conversation(120 - i));
+    await open(rows, 60);
+    const box = list().element();
+    const firstPage = box.scrollHeight;
+    await expect
+      .poll(() => {
+        box.scrollTop = box.scrollHeight;
+        return box.scrollHeight;
+      })
+      .toBeGreaterThan(firstPage);
+
+    // When
+    await pressArchive();
+
+    // Then
+    await expect.element(list().getByRole("row", { name: /Subject 59,/ })).toHaveFocus();
+  });
+
+  it("focuses the row where a conversation not in the list would sit, after Mark unread", async () => {
+    // Given
+    const rows = Array.from({ length: 12 }, (_, i) => conversation(12 - i));
+    rows[4] = { ...rows[4], inbox: false };
+    await open(rows, 4);
+
+    // When
+    toolbar().getByRole("button", { name: "Mark unread" }).element().focus();
+    await userEvent.keyboard("{Enter}");
+
+    // Then
+    await expect.element(list().getByRole("row", { name: /Subject 7,/ })).toHaveFocus();
+  });
+
+  it("focuses the row under an archived one that Forward opened, wherever the keyboard was", async () => {
+    // Given
+    const rows = Array.from({ length: 12 }, (_, i) => conversation(12 - i));
+    const router = await openFromList(rows, 2);
+    router.history.back();
+    await expect.element(list().getByRole("row", { name: /Subject 10,/ })).toHaveFocus();
+    await userEvent.keyboard("{ArrowDown}{ArrowDown}{ArrowDown}");
+    await expect.element(list().getByRole("row", { name: /Subject 7,/ })).toHaveFocus();
+    router.history.forward();
+    await expect.element(toolbar()).toBeVisible();
+
+    // When
+    await pressArchive();
+
+    // Then
+    await expect.element(list().getByRole("row", { name: /Subject 9,/ })).toHaveFocus();
+  });
+
+  it("focuses the row under the archived one, though the keyboard had moved down the list", async () => {
+    // Given
+    const rows = Array.from({ length: 12 }, (_, i) => conversation(12 - i));
+    await openFromList(rows, 2);
+    list()
+      .getByRole("row", { name: /Subject 10,/ })
+      .element()
+      .focus();
+    await userEvent.keyboard("{ArrowDown}{ArrowDown}{ArrowDown}");
+    await expect.element(list().getByRole("row", { name: /Subject 7,/ })).toHaveFocus();
+
+    // When
+    await pressArchive();
+
+    // Then
+    await expect.element(list().getByRole("row", { name: /Subject 9,/ })).toHaveFocus();
+  });
+
+  it("reports spam from More: back to the list, the next row focused", async () => {
+    // Given
+    const rows = [conversation(3), conversation(2), conversation(1)];
+    await openFromList(rows, 1);
+    toolbar().getByRole("button", { name: "More actions" }).element().focus();
+    await userEvent.keyboard("{Enter}");
+    const reportSpam = page.getByRole("menuitem", { name: "Report spam" });
+    await expect.element(reportSpam).toBeVisible();
+    reportSpam.element().focus();
+
+    // When
+    await userEvent.keyboard("{Enter}");
+
+    // Then
+    await expect.element(list().getByRole("row", { name: /Subject 1,/ })).toHaveFocus();
+  });
+
+  it("focuses the conversation's row on Back to list, on a phone", async () => {
+    // Given
+    await openFromList([conversation(3), conversation(2), conversation(1)], 1, 390);
+
+    // When
+    page.getByRole("button", { name: "Back to list" }).element().focus();
+    await userEvent.keyboard("{Enter}");
+
+    // Then
+    await expect.element(list().getByRole("row", { name: /Subject 2,/ })).toHaveFocus();
+  });
+
+  it("focuses the first row on Back to list from a conversation opened by its address, on a phone", async () => {
+    // Given
+    await open([conversation(3), conversation(2), conversation(1)], 1, "inbox", undefined, 390);
+
+    // When
+    page.getByRole("button", { name: "Back to list" }).element().focus();
+    await userEvent.keyboard("{Enter}");
+
+    // Then
+    await expect.element(list().getByRole("row", { name: /Subject 3,/ })).toHaveFocus();
+  });
+
+  it("focuses the conversation's title when Close takes the Undo bar away, on a phone", async () => {
+    // Given
+    await open([conversation(1)], 0, "all", undefined, 390);
+    const title = page.getByRole("heading", { name: "Subject 1", level: 2 });
+    await userEvent.click(
+      page.getByRole("grid", { name: "Labels" }).getByRole("button", { name: /Inbox/ }),
+    );
+    const close = bar().getByRole("button", { name: "Close" });
+    await expect.element(close).toBeVisible();
+    // Focus comes to the bar from nowhere, e.g. after a tap on the page.
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    close.element().focus();
+
+    // When
+    await userEvent.keyboard("{Enter}");
+
+    // Then
+    await expect.element(title).toHaveFocus();
   });
 
   it("focuses the conversation marked unread, still in its list", async () => {

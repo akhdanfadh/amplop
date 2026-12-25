@@ -1,6 +1,15 @@
-import { useEffect, useId, useRef, useState, type ReactElement, type ReactNode } from "react";
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactElement,
+  type ReactNode,
+} from "react";
 import { Toolbar } from "react-aria-components";
 import { cn } from "@/lib/cn";
+import { useFocusHome } from "@/lib/focus-home";
 
 /**
  * ReadingPane is what the reading pane shows: a toolbar pinned to the top,
@@ -36,6 +45,14 @@ export function ReadingPane({
   const scroller = useRef<HTMLDivElement>(null);
   const toolbar = useRef<HTMLDivElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
+  useFocusHome(scroller, () => heading.current);
+  // The toolbar is pinned, so its own button is in sight where the title may be
+  // far up. The last is More, which opens a menu: a press meant for the button
+  // that went runs no other action.
+  useFocusHome(toolbar, () => {
+    const buttons = toolbar.current?.querySelectorAll("button") ?? [];
+    return [...buttons].at(-1) ?? null;
+  });
   const [titleHidden, setTitleHidden] = useState(false);
 
   useEffect(() => {
@@ -43,16 +60,22 @@ export function ReadingPane({
     heading.current?.focus({ preventScroll: true });
   }, []);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const bar = toolbar.current;
     const pane = scroller.current;
     if (!bar || !pane) return undefined;
     // Whatever scrolls into view, by focus or by a link, stops below the
     // pinned toolbar (WCAG 2.4.11); once it no longer pins, nothing covers.
-    const observer = new ResizeObserver(() => {
+    // The box's padding, not a margin on the text: only that also holds for a
+    // link in an email's frame and for the line being typed.
+    // A layout effect: a conversation opened at one of its messages scrolls to
+    // it in an effect, and a child's run before its parent's.
+    const measure = () => {
       const pinned = getComputedStyle(bar).position === "sticky";
-      pane.style.scrollPaddingTop = pinned ? `${bar.offsetHeight}px` : "";
-    });
+      pane.style.setProperty("--toolbar-space", pinned ? `${bar.offsetHeight}px` : "0px");
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
     observer.observe(bar);
     return () => observer.disconnect();
   }, []);
@@ -70,9 +93,20 @@ export function ReadingPane({
   }, []);
 
   return (
-    <div ref={scroller} className="@container h-full overflow-y-auto bg-background">
+    // While focus is in the toolbar, its room is not at the top: Chromium and
+    // WebKit would scroll the text to bring the pinned button below it. It is
+    // at the bottom then, so Page Down still moves by what is in sight, and a
+    // message shown from there has it as a margin (--row-space).
+    <div
+      ref={scroller}
+      className={cn(
+        "@container h-full scroll-pt-(--toolbar-space) overflow-y-auto bg-background",
+        "has-[>[data-toolbar]:focus-within]:scroll-pt-0 has-[>[data-toolbar]:focus-within]:scroll-pb-(--toolbar-space) has-[>[data-toolbar]:focus-within]:[--row-space:var(--toolbar-space)]",
+      )}
+    >
       <div
         ref={toolbar}
+        data-toolbar=""
         data-raised={titleHidden || undefined}
         // One 48 px row (min-h-12). It wraps only when large text leaves no
         // room: the toolbar's buttons never move into More for lack of width
@@ -118,7 +152,7 @@ export function ReadingPane({
             id={`${id}-title`}
             tabIndex={-1}
             dir="auto"
-            className="text-subject font-semibold wrap-break-word outline-none"
+            className="text-subject font-semibold wrap-break-word"
           >
             {title}
           </h2>

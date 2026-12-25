@@ -1,4 +1,4 @@
-import { useRef, type ReactElement } from "react";
+import type { ReactElement } from "react";
 import { Button as AriaButton, Tag, TagGroup, TagList } from "react-aria-components";
 import { linkOptions } from "@tanstack/react-router";
 import { XIcon } from "lucide-react";
@@ -46,25 +46,13 @@ export function LabelChips({
   const own = labels.filter(
     (l) => l.accountId === conversation.accountId && conversation.labelIds.includes(l.place),
   );
-  const group = useRef<HTMLDivElement>(null);
   if (!conversation.inbox && own.length === 0) return null;
-  const chips = own.length + (conversation.inbox ? 1 : 0);
   return (
     <TagGroup
-      ref={group}
       aria-label={marksName}
       onRemove={
         removable
           ? (keys) => {
-              // React Aria moves focus to a chip beside the one removed; with
-              // none left, the group goes, and focus with it to the page.
-              const article = group.current?.closest("article");
-              if (keys.size >= chips) {
-                requestAnimationFrame(() => {
-                  if (document.activeElement !== document.body) return;
-                  article?.querySelector<HTMLElement>("h2[tabindex]")?.focus();
-                });
-              }
               for (const key of keys) {
                 if (key === inboxKey) onArchive();
                 const label = own.find((l) => l.place === key);

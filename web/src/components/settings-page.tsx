@@ -1,6 +1,7 @@
-import { useId, useLayoutEffect, useRef, type ReactElement, type ReactNode, type Ref } from "react";
+import { useId, useLayoutEffect, useRef, type ReactElement, type ReactNode } from "react";
 import { CircleAlertIcon, CircleCheckIcon, InfoIcon } from "lucide-react";
 import { cn } from "@/lib/cn";
+import { canHoldFocus, useFocusHome } from "@/lib/focus-home";
 
 /**
  * NoticeTone is what a page's notice reports: a change that worked, news
@@ -51,7 +52,10 @@ export function SettingsPage({
   height?: "content" | "fill";
   children: ReactNode;
 }): ReactElement {
+  const page = useRef<HTMLElement>(null);
   const titleRef = useRef<HTMLHeadingElement>(null);
+  // A control outside every section can go, e.g. a failed reread's Try again.
+  useFocusHome(page, () => titleRef.current);
 
   // A screen reader starts from the title. A layout effect runs before the
   // content's own effects, so content may move focus on afterwards, e.g. to
@@ -64,6 +68,7 @@ export function SettingsPage({
     // A container, so a section lays itself out by the page's width, not
     // the window's: the settings sidebar takes part of a wide window.
     <main
+      ref={page}
       className={cn(
         "@container mx-auto w-full max-w-180 px-4 pt-6 pb-12 wrap-anywhere sm:px-6 sm:pt-8",
         // Shrinks to the frame's height; below its last section's floor the
@@ -73,7 +78,7 @@ export function SettingsPage({
     >
       {back}
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <h1 ref={titleRef} tabIndex={-1} className="text-2xl font-semibold outline-none">
+        <h1 ref={titleRef} tabIndex={-1} className="text-2xl font-semibold">
           {title}
         </h1>
         {aside}
@@ -124,27 +129,32 @@ function NoticeBox({ tone, children }: { tone: NoticeTone; children: string }): 
  * over the controls so they get the whole width, e.g. for a step with a QR
  * code; below 512 px of page every section stacks. layout "fill" stacks too
  * and takes the height a SettingsPage of height "fill" leaves, for controls
- * that scroll inside it. headingRef reaches the heading, e.g. to give it
- * focus when the control that had it goes away.
+ * that scroll inside it. home returns what takes focus when a control of
+ * the section goes, e.g. the button that opened a form; else, or while that
+ * can't take focus, its heading does.
  */
 export function SettingsSection({
   title,
   about,
   aside,
   layout = "columns",
-  headingRef,
+  home,
   children,
 }: {
   title: string;
   about: string;
   aside?: ReactNode;
   layout?: "columns" | "stacked" | "fill";
-  headingRef?: Ref<HTMLHeadingElement>;
+  home?: () => HTMLElement | null;
   children: ReactNode;
 }): ReactElement {
   const id = useId();
+  const section = useRef<HTMLElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  useFocusHome(section, () => [home?.(), heading.current].find(canHoldFocus) ?? null);
   return (
     <section
+      ref={section}
       aria-labelledby={id}
       className={cn(
         "grid gap-4 py-6",
@@ -154,7 +164,7 @@ export function SettingsSection({
     >
       <div className="flex flex-col gap-1">
         <div className="flex flex-wrap items-center gap-2">
-          <h2 id={id} ref={headingRef} tabIndex={-1} className="font-semibold outline-none">
+          <h2 id={id} ref={heading} tabIndex={-1} className="font-semibold">
             {title}
           </h2>
           {aside}

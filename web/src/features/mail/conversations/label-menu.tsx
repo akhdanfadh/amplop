@@ -164,21 +164,6 @@ export function LabelPicker({
   // its form keeps its values as it fades.
   const [making, setMaking] = useState<Making | null>(null);
   const [makingOpen, setMakingOpen] = useState(false);
-  // close closes the picker, focus back on More's button or left where
-  // what the member chose puts it, e.g. a moved row's list.
-  const close = (focus: FocusAfter) => {
-    onClose();
-    if (focus === "left") return;
-    // NOTE: React Aria hands focus back to what had it as the picker
-    // opened, More's item, gone with its menu, so focus would fall to the
-    // page: it goes to More's button instead, once the picker is gone,
-    // unless something, e.g. a press outside, put it somewhere.
-    requestAnimationFrame(() => {
-      const trigger = triggerRef.current;
-      const lost = document.activeElement === null || document.activeElement === document.body;
-      if (lost && trigger?.isConnected) trigger.focus();
-    });
-  };
   return (
     <>
       <Popover
@@ -186,7 +171,7 @@ export function LabelPicker({
         isOpen={picker !== null}
         shouldCloseOnInteractOutside={closesOnOutsidePress}
         onOpenChange={(open) => {
-          if (!open) close("back");
+          if (!open) onClose();
         }}
         placement="bottom end"
         offset={4}
@@ -208,7 +193,7 @@ export function LabelPicker({
               </Heading>
               <PickerBody
                 picker={picker}
-                onClose={close}
+                onClose={onClose}
                 onMake={(next) => {
                   setMaking(next);
                   setMakingOpen(true);
@@ -246,16 +231,10 @@ type Making = {
 };
 
 /**
- * FocusAfter is where focus goes as a picker closes: back to More's
- * button, or left where what the member chose puts it.
- */
-type FocusAfter = "back" | "left";
-
-/**
  * PickerBody is an open picker's list, of LabelPicker's props, closing it
- * with onClose, which says where focus goes. Mounted while it is open, it
- * keeps the labels and Labels' ticks as they were as it opened, so a
- * label read meanwhile changes nothing the member ticked.
+ * with onClose. Mounted while it is open, it keeps the labels and Labels'
+ * ticks as they were as it opened, so a label read meanwhile changes
+ * nothing the member ticked.
  */
 function PickerBody({
   picker,
@@ -270,7 +249,7 @@ function PickerBody({
   onAct,
 }: {
   picker: Picker;
-  onClose: (focus: FocusAfter) => void;
+  onClose: () => void;
   onMake: (making: Making) => void;
   conversations: readonly Conversation[];
   list: Place;
@@ -324,8 +303,7 @@ function PickerBody({
       add: [label.place],
       remove: [list],
     };
-    // The row leaves the list, whose own focus moves on, as Archive's.
-    onClose("left");
+    onClose();
     onAct({ changes: [change], words: moveWords(label.path) }, targets);
   };
 
@@ -359,8 +337,7 @@ function PickerBody({
       added.push(...add.map((l) => l.path));
       removed.push(...remove.map((l) => l.path));
     }
-    // The conversation stays: focus goes back where it came from.
-    onClose("back");
+    onClose();
     if (changes.length === 0) return;
     const ids = new Set(changes.flatMap((c) => c.ids));
     onAct(

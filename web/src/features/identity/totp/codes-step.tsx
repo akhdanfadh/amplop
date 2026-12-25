@@ -89,7 +89,7 @@ export function CodesStep({
         // work (the API's Finish operations).
         onSessionEnd="leave"
       />
-      <Heading ref={headingRef} tabIndex={-1} className="font-medium outline-none">
+      <Heading ref={headingRef} tabIndex={-1} className="font-medium">
         {kind === "setup" ? codesText.setupHeading : codesText.replaceHeading}
       </Heading>
       {/* A replacement sits under the section that already says what a code

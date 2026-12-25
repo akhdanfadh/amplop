@@ -1,9 +1,10 @@
+import { useRef, type ReactElement } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser/context";
-import type { ReactElement } from "react";
 import { render } from "vitest-browser-react";
 import { ApiError } from "@/api/transport";
 import { usePageShortcut } from "@/hooks/use-page-shortcut";
+import { useFocusHome } from "@/lib/focus-home";
 import { bodySandbox, messagePath } from "@/test/message-server";
 import { Attachments, type Attachment } from "./attachments";
 import { HtmlBody } from "./html-body";
@@ -21,6 +22,28 @@ function loaded(content: Partial<Extract<MessageContent, { status: "success" }>>
  */
 function frames(): HTMLIFrameElement[] {
   return [...document.querySelectorAll("iframe")];
+}
+
+/**
+ * Reader is a page with a button, an empty part, and a section, its heading its
+ * home, which shows an HTML body while open.
+ */
+function Reader({ open }: { open: boolean }): ReactElement {
+  const section = useRef<HTMLElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  useFocusHome(section, () => heading.current);
+  return (
+    <>
+      <button type="button">Elsewhere</button>
+      <p>Nothing here</p>
+      <section ref={section}>
+        <h2 ref={heading} tabIndex={-1}>
+          Lunch
+        </h2>
+        {open && <HtmlBody url={`${messagePath}fluid`} title="Message" />}
+      </section>
+    </>
+  );
 }
 
 describe("MessageContentView", () => {
@@ -103,14 +126,14 @@ describe("MessageContentView", () => {
   });
 
   it("says when content failed to load, and tries again", async () => {
-    const onRetry = vi.fn<() => void>();
+    const retry = vi.fn<() => void>();
     await render(
       <MessageContentView
         content={{
           status: "error",
           error: new ApiError("http", { method: "GET", status: 502 }),
           retrying: false,
-          onRetry,
+          retry,
         }}
       />,
     );
@@ -119,7 +142,7 @@ describe("MessageContentView", () => {
       .element(page.getByRole("alert").getByText(/^Could not load this message\./))
       .toBeVisible();
     await userEvent.click(page.getByRole("button", { name: "Try again" }));
-    expect(onRetry).toHaveBeenCalledOnce();
+    expect(retry).toHaveBeenCalledOnce();
   });
 
   it("fits a phone's width without scrolling the page sideways", async () => {
@@ -351,6 +374,24 @@ describe("HtmlBody", () => {
     await expect.element(page.getByRole("alert")).not.toBeInTheDocument();
   });
 
+  it("keeps focus on Try again while the body loads again, and says so", async () => {
+    // Given
+    await render(
+      <HtmlBody
+        url={`${messagePath}flaky-stall?key=${crypto.randomUUID()}`}
+        title="Message body"
+      />,
+    );
+    const retry = page.getByRole("button", { name: "Try again" });
+    await expect.element(retry).toBeVisible();
+
+    // When
+    await userEvent.click(retry);
+
+    // Then
+    await expect.element(page.getByRole("button", { name: "Trying again..." })).toHaveFocus();
+  });
+
   it("keeps focus on Try again when the body fails again", async () => {
     await render(<HtmlBody url={`${messagePath}error`} title="Message body" />);
     const retry = page.getByRole("button", { name: "Try again" });
@@ -361,6 +402,43 @@ describe("HtmlBody", () => {
     await expect.element(page.getByRole("alert")).toBeVisible();
     await expect.element(page.getByRole("button", { name: "Try again" })).toHaveFocus();
   });
+
+  it("gives focus to its region's home when it goes with focus in it, wherever focus was before", async () => {
+    // Given
+    const { rerender } = await render(<Reader open />);
+    const frame = page.getByTitle("Message");
+    // The body is shown once the frame, first 0 px tall, is as tall as it.
+    await expect.poll(() => frame.element().clientHeight).toBeGreaterThan(0);
+    page.getByRole("button", { name: "Elsewhere" }).element().focus();
+    await userEvent.click(frame);
+    await expect.poll(() => document.activeElement).toBe(frame.element());
+
+    // When
+    await rerender(<Reader open={false} />);
+
+    // Then
+    await expect.element(page.getByRole("heading", { name: "Lunch" })).toHaveFocus();
+  });
+
+  it.each(["left", "right", "middle"] as const)(
+    "leaves focus alone when it goes after the member left it by a press of the %s button on nothing",
+    async (mouseButton) => {
+      // Given
+      const { rerender } = await render(<Reader open />);
+      const frame = page.getByTitle("Message");
+      await expect.poll(() => frame.element().clientHeight).toBeGreaterThan(0);
+      await userEvent.click(frame);
+      await expect.poll(() => document.activeElement).toBe(frame.element());
+      await userEvent.click(page.getByText("Nothing here"), { button: mouseButton });
+
+      // When
+      await rerender(<Reader open={false} />);
+
+      // Then
+      await expect.element(frame).not.toBeInTheDocument();
+      expect(document.activeElement).toBe(document.body);
+    },
+  );
 
   // A change to the frame's or the fake server's sandbox fails here by
   // name, rather than as a body that never shows.

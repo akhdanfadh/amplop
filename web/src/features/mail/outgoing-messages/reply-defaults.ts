@@ -11,9 +11,10 @@ import type {
 export type MailAddress = MailAddressOutput;
 
 /**
- * AnsweredMessage is what a reply needs of the message it answers: its ID,
- * the account that holds it, its senders and recipients, and whether that
- * account sent it (it is in the account's Sent mail).
+ * AnsweredMessage is what a reply needs of the message it answers: its ID
+ * and date, which keep its place in the conversation, the account that holds
+ * it, its senders and recipients, and whether that account sent it (it is in
+ * the account's Sent mail).
  *
  * DESIGN: it is Get Conversation's message plus its conversation's account,
  * so the conversation view passes a message in as it is, with the
@@ -21,7 +22,7 @@ export type MailAddress = MailAddressOutput;
  */
 export type AnsweredMessage = Pick<
   ConversationMessageOutput,
-  "id" | "from" | "to" | "cc" | "replyTo" | "sent"
+  "id" | "date" | "from" | "to" | "cc" | "replyTo" | "sent"
 > & { accountId: number };
 
 /**

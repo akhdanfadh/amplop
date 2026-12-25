@@ -6,6 +6,7 @@ import { getGetCurrentSessionQueryKey } from "@/api/generated/amplop";
 import type { CurrentSession } from "@/api/generated/model";
 import { ComposeProvider, ComposeStore } from "@/features/mail/outgoing-messages/compose-store";
 import { ComposeWindow } from "@/features/mail/outgoing-messages/compose-window";
+import { focusRingCut } from "@/test/focus-ring";
 import { testQueryClient } from "@/test/query-client";
 import { type Server, fakeServer, memberSession } from "@/test/server";
 import { stubRouter } from "@/test/stub-router";
@@ -191,7 +192,7 @@ describe("Frame", () => {
       .toMatchTextContent("check the Outbox");
   });
 
-  it("lets F6 move between the page and the compose window", async () => {
+  it("lets F6 move between the page and the compose window, whose ring is whole", async () => {
     serve();
     const compose = new ComposeStore();
     await show({
@@ -211,7 +212,9 @@ describe("Frame", () => {
     await userEvent.click(page.getByRole("button", { name: "Archive" }));
 
     await userEvent.keyboard("{F6}");
-    await expect.poll(() => window.element().contains(document.activeElement)).toBe(true);
+    await expect.element(window).toHaveFocus();
+    // Read again until the window has risen into place.
+    await expect.poll(() => focusRingCut(window.element())).toBeUndefined();
     await userEvent.keyboard("{F6}");
     await expect.element(page.getByRole("button", { name: "Archive" })).toHaveFocus();
   });

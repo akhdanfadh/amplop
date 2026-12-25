@@ -406,12 +406,22 @@
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
   }
-  /* What only code focuses (tabindex -1), e.g. a page heading after
-   * navigation, is not a control: no ring. One the keyboard should see,
-   * e.g. a landmark F6 reaches or a message a link shows, sets
-   * focus-visible:focus-ring-inset, a utility, which wins over this. */
-  [tabindex="-1"]:focus:where(h1, h2, h3, h4, main, section, div, p, output) {
-    outline: none;
+  /* What only code focuses (tabindex -1), e.g. a page's heading or the
+   * result that replaced a pressed button, shows where the keyboard is as a
+   * control does, its corners rounded by the theme's smallest radius. The
+   * scroll margin is the ring's reach: focus scrolls an element only just
+   * into view, which would cut the ring at the scrolling box's edge. A
+   * utility wins over this: an element's own radius, the
+   * focus-visible:focus-ring-inset of one whose box would cut the ring, and
+   * the outline-none of React Aria's own parts with tabindex -1, whose ring
+   * is data-focus-visible's.
+   *
+   * A page's heading, focused as the page opens, shows its ring on the first
+   * load too, before the member has pressed a key
+   * (https://github.com/akhdanfadh/amplop/issues/49 tracks a first load
+   * without it). */
+  [tabindex="-1"]:focus-visible {
+    @apply scroll-m-1 rounded-sm focus-ring;
   }
 }
 

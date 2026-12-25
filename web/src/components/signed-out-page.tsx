@@ -65,7 +65,7 @@ export function SignedOutPage({
           <h1
             ref={titleRef}
             tabIndex={-1}
-            className="text-2xl/8 font-semibold text-balance outline-none"
+            className="text-2xl/8 font-semibold text-balance"
             aria-describedby={describedBy}
           >
             {title}

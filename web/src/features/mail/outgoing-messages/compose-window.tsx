@@ -7,8 +7,8 @@ import {
   type KeyboardEvent,
   type ReactElement,
   type ReactNode,
-  type RefObject,
 } from "react";
+import { flushSync } from "react-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link, useBlocker, useRouter, useRouterState } from "@tanstack/react-router";
 import { FocusScope } from "react-aria/FocusScope";
@@ -17,6 +17,7 @@ import { Maximize2Icon, Minimize2Icon, MinusIcon, XIcon } from "lucide-react";
 import { getGetOutgoingMessageQueryKey, useListConnectedAccounts } from "@/api/generated/amplop";
 import type { ListedAccount } from "@/api/generated/model";
 import { userMessage } from "@/api/problem";
+import { useReadFailure, type ReadFailure } from "@/api/read-failure";
 import type { ApiError } from "@/api/transport";
 import { textLinkClass } from "@/components/link-style";
 import { ReadError } from "@/components/read-error";
@@ -28,6 +29,7 @@ import { useHeldWork } from "@/api/session-end";
 import { SessionEndedBanner } from "@/components/session-ended-banner";
 import { useLayout } from "@/hooks/use-layout";
 import { cn } from "@/lib/cn";
+import { canHoldFocus, useFocusHome } from "@/lib/focus-home";
 import { ComposeForm } from "./compose-form";
 import { composeValues } from "./compose-schema";
 import { useCompose, type ComposeMessage } from "./compose-store";
@@ -76,12 +78,6 @@ export function ComposeWindow(): ReactElement | null {
 }
 
 /**
- * How the window's close moves focus: back to what opened the window, or
- * nowhere, e.g. when it closes itself while focus is on the page.
- */
-type CloseFocus = "focus-opener" | "leave-focus";
-
-/**
  * OpenWindow is one window, holding message: its layout, size, history
  * entry on a phone, focus, and the questions before something is lost.
  * What it holds, the editor or the sent message's status, is
@@ -109,20 +105,14 @@ function OpenWindow({ message }: { message: ComposeMessage }): ReactElement {
   const lastFocus = useRef<HTMLElement | null>(null);
   const [asking, setAsking] = useState(false);
 
-  // close's choice, for the history step it waits on (finish).
-  const closeFocus = useRef<CloseFocus>("focus-opener");
-  // finish closes the window and moves focus as closeFocus says: to what
-  // opened it, or the page's heading when that is gone.
-  const finish = useCallback(() => {
-    const opener = state.opener;
-    store.close();
-    if (closeFocus.current === "leave-focus") return;
-    // After the page is no longer inert behind the window.
-    requestAnimationFrame(() => {
-      if (opener?.isConnected && !opener.closest("[inert]")) opener.focus();
-      else document.querySelector<HTMLElement>("main h1, h1")?.focus();
-    });
-  }, [state.opener, store]);
+  // As a control in the window goes: the strip's title once minimised, else
+  // the first field, or the sent message's status. Once the window itself has
+  // gone it has no home, so focus goes back to where the member last was in
+  // the page: the window is a layer of its own, by data-layer below.
+  useFocusHome(sectionRef, () => {
+    const section = sectionRef.current;
+    return section ? homeIn(section, null) : null;
+  });
 
   // On a phone the window is a history entry of its own, so Back closes it.
   const pushed = useRef(false);
@@ -147,8 +137,8 @@ function OpenWindow({ message }: { message: ComposeMessage }): ReactElement {
     if (entry === message.window) arrived.current = true;
     // Leaving the entry, by Back, a link, or Close, closes the window; the
     // blocker below asks first when that would lose something.
-    else if (arrived.current) finish();
-  }, [phone, entry, message.window, finish]);
+    else if (arrived.current) store.close();
+  }, [phone, entry, message.window, store]);
 
   const loses = state.loses;
   // A message being written is kept when the session ends, to copy.
@@ -182,24 +172,20 @@ function OpenWindow({ message }: { message: ComposeMessage }): ReactElement {
   }
   useEffect(() => {
     if (shown === firstShown) return;
-    requestAnimationFrame(() => focusInside(sectionRef.current, lastFocus.current));
+    if (sectionRef.current) homeIn(sectionRef.current, lastFocus.current)?.focus();
   }, [shown, firstShown]);
 
-  // close closes the window, moving focus as moveFocus says; on a phone it
-  // steps back out of the window's history entry, which then finishes.
-  const close = useCallback(
-    (moveFocus: CloseFocus) => {
-      closeFocus.current = moveFocus;
-      if (!arrived.current) {
-        finish();
-        return;
-      }
-      closing.current = true;
-      // Back to the same address: no page's leave warning has to ask.
-      router.history.back({ ignoreBlocker: true });
-    },
-    [finish, router],
-  );
+  // close closes the window; on a phone it steps back out of the window's
+  // history entry, which then closes it.
+  const close = useCallback(() => {
+    if (!arrived.current) {
+      store.close();
+      return;
+    }
+    closing.current = true;
+    // Back to the same address: no page's leave warning has to ask.
+    router.history.back({ ignoreBlocker: true });
+  }, [store, router]);
 
   // The pointer on the window or focus on one of its controls holds a sent
   // message's window open, as the Undo bar does.
@@ -208,19 +194,14 @@ function OpenWindow({ message }: { message: ComposeMessage }): ReactElement {
   const { landmarkProps } = useLandmark({ role: "region", "aria-labelledby": titleId }, sectionRef);
   const role = covering ? { role: "dialog", "aria-modal": true } : {};
 
-  function minimise(): void {
-    setSize("minimised");
-    // Focus goes to the strip's title, whose press restores the window.
-    requestAnimationFrame(() =>
-      sectionRef.current?.querySelector<HTMLElement>("[data-window-title]")?.focus(),
-    );
-  }
-  function restore(): void {
-    setSize("docked");
-    requestAnimationFrame(() => focusInside(sectionRef.current, lastFocus.current));
+  function resize(next: Size): void {
+    // What takes focus must be drawn first (react.dev, "Flushing state
+    // updates synchronously with flushSync").
+    flushSync(() => setSize(next));
+    if (sectionRef.current) homeIn(sectionRef.current, lastFocus.current)?.focus();
   }
   function askToClose(): void {
-    if (loses === null) close("focus-opener");
+    if (loses === null) close();
     else setAsking(true);
   }
   function onKeyDown(event: KeyboardEvent<HTMLElement>): void {
@@ -239,8 +220,8 @@ function OpenWindow({ message }: { message: ComposeMessage }): ReactElement {
       look={phone ? "full-screen" : "window"}
       size={size}
       sizes={sizes}
-      onMinimise={minimise}
-      onRestore={restore}
+      onMinimise={() => resize("minimised")}
+      onRestore={() => resize("docked")}
       onFull={() => setSize(size === "full" ? "docked" : "full")}
       onClose={askToClose}
       send={send}
@@ -264,6 +245,7 @@ function OpenWindow({ message }: { message: ComposeMessage }): ReactElement {
       {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- Escape from its fields leaves full screen. */}
       <section
         ref={sectionRef}
+        data-layer=""
         {...landmarkProps}
         {...role}
         // Both for the toasts, which stand above it minimised (styles.css).
@@ -290,7 +272,11 @@ function OpenWindow({ message }: { message: ComposeMessage }): ReactElement {
         }}
         style={fitted ? { top: fitted.top, height: fitted.height } : undefined}
         className={cn(
-          "fixed z-40 flex flex-col overflow-hidden bg-card",
+          // F6 focuses the window itself; docked, it ends at the screen's
+          // edge, which cuts a ring drawn outside it, and its bottom corners
+          // are square, where the base rule for what code focuses
+          // (styles.css) would round them (rounded-b-none).
+          "fixed z-40 flex flex-col overflow-hidden bg-card focus-visible:focus-ring-inset",
           // NOTE: duration-250 below, for the entrance, also gives every property
           // a transition, so without transition-none the window would trail a
           // phone's keyboard.
@@ -298,7 +284,7 @@ function OpenWindow({ message }: { message: ComposeMessage }): ReactElement {
             ? "inset-0 bg-background transition-none"
             : size === "full"
               ? "inset-x-0 top-[6vh] mx-auto h-[88vh] w-[min(calc(100%-3rem),60rem)] rounded-2xl border shadow-dialog dark:border-foreground/20"
-              : "right-6 bottom-0 rounded-t-xl border border-b-0 shadow-dialog dark:border-foreground/20",
+              : "right-6 bottom-0 rounded-t-xl rounded-b-none border border-b-0 shadow-dialog dark:border-foreground/20",
           // Its edge, not each field's ring, marks the editor in use, as the
           // reply's card does: a text field's caret shows where typing goes.
           !phone && "transition-colors focus-within:border-input dark:focus-within:border-input",
@@ -319,7 +305,6 @@ function OpenWindow({ message }: { message: ComposeMessage }): ReactElement {
             look={phone ? "full-screen" : "window"}
             size={size}
             holding={holding.pointer || holding.focus}
-            section={sectionRef}
             header={header}
             onSent={() => setSize((current) => (current === "full" ? "docked" : current))}
             onDiscard={askToClose}
@@ -333,7 +318,7 @@ function OpenWindow({ message }: { message: ComposeMessage }): ReactElement {
         onStay={() => setAsking(false)}
         onLeave={() => {
           setAsking(false);
-          close("focus-opener");
+          close();
         }}
       />
       <ChoiceDialog
@@ -372,16 +357,15 @@ type HeaderParts = {
  * MessageContent is what the window holds for message: the editor, then
  * the sent message's status, which closes the window 3 s after Gmail
  * takes it unless holding; or, until the accounts load or when none can
- * send, where things stand. look and size are the window's; section is its
- * element; header draws its top bar. onSent runs once the message is
- * saved, onDiscard on Discard, onClose to close the window.
+ * send, where things stand. look and size are the window's; header draws
+ * its top bar. onSent runs once the message is saved, onDiscard on Discard,
+ * onClose to close the window.
  */
 function MessageContent({
   message,
   look,
   size,
   holding,
-  section,
   header,
   onSent,
   onDiscard,
@@ -391,23 +375,23 @@ function MessageContent({
   look: "window" | "full-screen";
   size: Size;
   holding: boolean;
-  section: RefObject<HTMLElement | null>;
   header: (parts: HeaderParts) => ReactNode;
   onSent: () => void;
   onDiscard: () => void;
-  onClose: (moveFocus: CloseFocus) => void;
+  onClose: () => void;
 }): ReactElement {
   const client = useQueryClient();
   const { store, state } = useCompose();
   const minimised = look === "window" && size === "minimised";
   const [sentId, setSentId] = useState<string | null>(null);
   const accounts = useListConnectedAccounts();
+  const accountsFailure = useReadFailure(accounts);
   const list = accounts.data?.data.accounts;
   const sent = useOutgoingMessage(sentId ?? "", { enabled: sentId !== null });
   const sentMessage = sent.message;
   // The session ended before the accounts were read: nothing to show, and
   // the session-end rule opens sign-in.
-  const accountsEnded = isSessionEnded(accounts.error);
+  const accountsEnded = isSessionEnded(accountsFailure.error);
   const senders = list?.filter((account) => account.allowedActions.includes("send")) ?? [];
   // Once shown, the editor stays, whatever a later read of the accounts
   // says, so typed text is never dropped; its From then marks an account
@@ -423,21 +407,9 @@ function MessageContent({
   const done = sentMessage?.status === "sent";
   useEffect(() => {
     if (!done || holding) return undefined;
-    const timer = setTimeout(() => {
-      const inside = section.current?.contains(document.activeElement) ?? false;
-      onClose(inside ? "focus-opener" : "leave-focus");
-    }, closesAfterSentMs);
+    const timer = setTimeout(onClose, closesAfterSentMs);
     return () => clearTimeout(timer);
-  }, [done, holding, onClose, section]);
-
-  // The editor that held focus is gone after Send; its status takes it.
-  const statusShown = sentMessage !== undefined;
-  useEffect(() => {
-    if (!statusShown) return;
-    const active = document.activeElement;
-    if (active !== document.body && !section.current?.contains(active)) return;
-    section.current?.querySelector<HTMLElement>('[aria-label="Status"]')?.focus();
-  }, [statusShown, section]);
+  }, [done, holding, onClose]);
 
   // Where the frame's signed-out banner is hidden, under the window
   // covering the page. The store's covering, which the frame's banner
@@ -477,9 +449,7 @@ function MessageContent({
                     ? `${messageStatusStale} ${userMessage(sent.error)}`
                     : readErrorMessage(sent.error)
                 }
-                error={sent.error}
-                retrying={sent.retrying}
-                onRetry={sent.retry}
+                failure={sent}
               />
             </div>
           )}
@@ -518,12 +488,7 @@ function MessageContent({
       {signedOut}
       {!(accountsEnded && !list) && (
         <div hidden={minimised} className="p-4">
-          <WindowState
-            accounts={list}
-            error={accounts.error}
-            retrying={accounts.isFetching}
-            onRetry={() => void accounts.refetch()}
-          />
+          <WindowState accounts={list} failure={accountsFailure} />
         </div>
       )}
     </>
@@ -531,17 +496,16 @@ function MessageContent({
 }
 
 /**
- * focusInside moves focus to last, the field that had it, when it is
- * still in section, else to the section's first field.
+ * homeIn returns what takes focus in section: last, the field that had it,
+ * while it shows, else the section's first field, else its status; or,
+ * minimised, its title, which restores it.
  */
-function focusInside(section: HTMLElement | null, last: HTMLElement | null): void {
-  if (last?.isConnected && section?.contains(last)) {
-    last.focus();
-    return;
-  }
-  section
-    ?.querySelector<HTMLElement>('[data-slot="select-trigger"], input, textarea, [tabindex="-1"]')
-    ?.focus();
+function homeIn(section: HTMLElement, last: HTMLElement | null): HTMLElement | null {
+  if (canHoldFocus(last)) return last;
+  const fields = section.querySelectorAll<HTMLElement>(
+    '[data-slot="select-trigger"], input, textarea, [tabindex="-1"]',
+  );
+  return [...fields].find(canHoldFocus) ?? section.querySelector("[data-window-title]");
 }
 
 /**
@@ -652,26 +616,20 @@ function WindowButton({
 
 /**
  * WindowState is what the window shows instead of the editor: accounts
- * loading, failing to load, or none able to send. onRetry reads them again.
+ * loading, failing to load, or none able to send. failure is their read's.
  */
 function WindowState({
   accounts,
-  error,
-  retrying,
-  onRetry,
+  failure,
 }: {
   accounts: ListedAccount[] | undefined;
-  error: ApiError | null;
-  retrying: boolean;
-  onRetry: () => void;
+  failure: ReadFailure<ApiError>;
 }): ReactElement {
-  if (!accounts && error)
+  if (!accounts && failure.error)
     return (
       <ReadError
-        message={`${composeAccountsUnreadable} ${userMessage(error)}`}
-        error={error}
-        retrying={retrying}
-        onRetry={onRetry}
+        message={`${composeAccountsUnreadable} ${userMessage(failure.error)}`}
+        failure={failure}
       />
     );
   if (!accounts) return <output>Loading...</output>;

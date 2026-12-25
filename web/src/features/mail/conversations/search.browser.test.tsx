@@ -491,6 +491,79 @@ describe("search", () => {
     await expect.element(results().getByRole("row", { name: /Your invoice/ })).toHaveFocus();
   });
 
+  it.each([
+    { action: "Delete", of: "Invoice 2", focused: /Invoice 3,/ },
+    { action: "Delete", of: "Invoice 4", focused: /Invoice 3,/ },
+    { action: "Mark unread", of: "Invoice 2", focused: /Invoice 2,/ },
+    { action: "Mark unread", of: "Lunch 5", focused: /Invoice 1,/ },
+  ])("focuses $focused after $action of $of, opened by its address", async (tried) => {
+    // Given
+    const mail = ["Invoice 1", "Invoice 2", "Invoice 3", "Invoice 4", "Lunch 5"].map((subject, i) =>
+      conversation(i + 1, { subject }),
+    );
+    const opened = mail.find((row) => row.subject === tried.of);
+    await openOver(`/mail/search/${opened?.id}?q=invoice`, mail);
+    await expect.element(results().getByRole("row", { name: /Invoice 1,/ })).toBeVisible();
+    const button = page
+      .getByRole("toolbar", { name: "Conversation actions" })
+      .getByRole("button", { name: tried.action });
+    await expect.element(button).toBeVisible();
+
+    // When
+    button.element().focus();
+    await userEvent.keyboard("{Enter}");
+
+    // Then
+    await expect.element(results().getByRole("row", { name: tried.focused })).toHaveFocus();
+  });
+
+  it("gives focus to the words that nothing matches when an action leaves no result", async () => {
+    // Given
+    await open("/mail/search?q=lunch");
+    await pickResult(/Lunch on Friday/);
+
+    // When
+    pickedBar().getByRole("button", { name: "Delete" }).element().focus();
+    await userEvent.keyboard("{Enter}");
+
+    // Then
+    await expect.element(results()).not.toBeInTheDocument();
+    await expect.element(page.getByRole("heading", { name: /^Nothing matches/ })).toHaveFocus();
+  });
+
+  it("does so on a phone too, from the open conversation", async () => {
+    // Given
+    await page.viewport(390, 800);
+    const lunch = conversation(1, { subject: "Lunch" });
+    await openOver(`/mail/search/${lunch.id}?q=lunch`, [lunch]);
+    const button = page
+      .getByRole("toolbar", { name: "Conversation actions" })
+      .getByRole("button", { name: "Delete" });
+    await expect.element(button).toBeVisible();
+
+    // When
+    button.element().focus();
+    await userEvent.keyboard("{Enter}");
+
+    // Then
+    await expect.element(page.getByRole("heading", { name: /^Nothing matches/ })).toHaveFocus();
+  });
+
+  it("gives focus to the search box when Clear filters leaves nothing to search for", async () => {
+    // Given
+    await openOver("/mail/search?has=attachment", []);
+    const clear = page.getByRole("button", { name: "Clear filters" });
+    await expect.element(clear).toBeVisible();
+
+    // When
+    clear.element().focus();
+    await userEvent.keyboard("{Enter}");
+
+    // Then
+    await expect.element(clear).not.toBeInTheDocument();
+    await expect.element(box()).toHaveFocus();
+  });
+
   it("opens a result from its text while picking, as a place's list does", async () => {
     const router = await open("/mail/search?q=invoice");
     await pickResult(/Invoice from Shop/);
@@ -755,6 +828,21 @@ describe("search", () => {
     expect(phrase.element().getBoundingClientRect().width).toBeLessThanOrEqual(390);
     await userEvent.hover(phrase);
     await expect.element(page.getByRole("tooltip")).toHaveTextContent(address);
+  });
+
+  it("gives focus back to the phone's search button when the box closes unused", async () => {
+    // Given
+    await open("/mail/inbox", 390);
+    const opener = page.getByRole("button", { name: "Search", exact: true });
+    await userEvent.click(opener);
+    await expect.element(box()).toHaveFocus();
+
+    // When
+    page.getByRole("button", { name: "Close search" }).element().focus();
+    await userEvent.keyboard("{Enter}");
+
+    // Then
+    await expect.element(opener).toHaveFocus();
   });
 
   it("opens from the phone's top bar and gives focus back on leaving", async () => {

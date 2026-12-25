@@ -1,12 +1,10 @@
 import {
   useEffect,
   useMemo,
-  useRef,
   useState,
   type FocusEvent,
   type ReactElement,
   type ReactNode,
-  type RefObject,
 } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { linkOptions, useRouter } from "@tanstack/react-router";
@@ -15,9 +13,11 @@ import { Collection, Button as AriaButton } from "react-aria-components";
 import { useListConnectedAccounts } from "@/api/generated/amplop";
 import { isSessionEnded } from "@/api/session";
 import type { ListedAccountOutput } from "@/api/generated/model/listedAccount.zod";
+import { useReadFailure } from "@/api/read-failure";
 import { ApiError } from "@/api/transport";
 import { accountName } from "@/components/account-mark";
 import { ReadError } from "@/components/read-error";
+import { RetryButton } from "@/components/retry-button";
 import { Button } from "@/components/ui/button";
 import { Empty, EmptyContent, EmptyDescription, EmptyTitle } from "@/components/ui/empty";
 import { GridList, GridListEnd, GridListLoadMore } from "@/components/ui/grid-list";
@@ -25,7 +25,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { offeredIn, useAct } from "./act";
 import { holdFound, mailData, toConversation, type Conversation } from "./mail-data";
 import { useToday } from "./dates";
-import { takeRowFocus, useRowFocusRequest } from "./focus-request";
+import { nextResult, useAskedRow } from "./focus-request";
 import { Placeholder, rowAccount, syncing } from "./list";
 import { useRestIntent, useRowSize } from "./list-state";
 import { perform } from "./perform";
@@ -66,16 +66,10 @@ import {
   searchThemToo,
   spamTrashLeftOut,
   stillCopying,
-  tryAgain,
   wordsTooLong,
 } from "./text";
 
 const unavailable = 503;
-
-/**
- * How many frames a row to focus has to appear in, about half a second.
- */
-const maxFocusFrames = 30;
 
 /**
  * SearchResults is a search's results in place of a list: the filters as a
@@ -83,9 +77,8 @@ const maxFocusFrames = 30;
  * relevant first, each shown through its best-matching message with the
  * matched words marked, 50 at a time as the member scrolls. filters and
  * account are the search; onChange changes them; openId is the conversation
- * the reading pane shows; focusKey names the list for the reading pane's
- * focus requests; heading takes focus when an action leaves no row to
- * focus. Results pick as a place's list's rows do (usePickingGrid), picking
+ * the reading pane shows; focusKey names the list for its focus requests.
+ * Results pick as a place's list's rows do (usePickingGrid), picking
  * holding the picks; while any is picked, bar, the picking bar, takes the
  * sentence's place (none on a phone, where it is in the top bar), so the
  * filters can't change the results mid-pick. onRows hears the results shown
@@ -97,7 +90,6 @@ export function SearchResults({
   onChange,
   openId,
   focusKey,
-  heading,
   picking,
   bar,
   onRows,
@@ -107,7 +99,6 @@ export function SearchResults({
   onChange: (change: FilterChange) => void;
   openId: string | undefined;
   focusKey: string;
-  heading: RefObject<HTMLElement | null>;
   picking: Picking;
   bar: ReactNode;
   onRows: (rows: readonly Conversation[], complete: boolean) => void;
@@ -182,6 +173,12 @@ export function SearchResults({
   }, [found, live.data, loading, places, account, conversations]);
 
   const { size: rowSize, probe } = useRowSize();
+  // As a place's list does, but by the search's order, not by date.
+  const asked = useAskedRow({
+    key: focusKey,
+    loaded: true,
+    rowFor: (request) => nextResult(ids, new Set(rows.map((row) => row.id)), request),
+  });
   const now = useToday();
   const [openStore] = useState(() => createOpenStore(openId));
   useEffect(() => openStore.set(openId), [openStore, openId]);
@@ -195,8 +192,6 @@ export function SearchResults({
     const row = rows.find((r) => r.id === id);
     if (row) void router.preloadRoute(href(row));
   });
-  const listBox = useRef<HTMLDivElement>(null);
-  useFocusRequest({ focusKey, openId, order: ids, rows, rowSize, listBox, heading });
   // A row's action runs as a place's list runs it (ConversationList).
   const { act: rowAction } = useAct(
     { client, conversations, placeCounts },
@@ -227,7 +222,8 @@ export function SearchResults({
   // result away doesn't keep the bar in the sentence's place.
   const picked = rows.some((row) => picking.ids.has(row.id));
 
-  const error = search.error instanceof ApiError ? search.error : undefined;
+  const failure = useReadFailure(search);
+  const error = failure.error instanceof ApiError ? failure.error : null;
   // An ended session, which the session-end rule answers: the results
   // shown stay, to copy from while a reply is kept.
   const expired = isSessionEnded(error);
@@ -294,15 +290,10 @@ export function SearchResults({
         <EmptyDescription>{searchPrompt}</EmptyDescription>
       </Empty>
     );
-  } else if (search.isError && !search.data && !expired) {
+  } else if (failure.error && !search.data && !expired) {
     body = (
       <div className="p-4">
-        <ReadError
-          message={failureText(error)}
-          error={error}
-          retrying={search.isFetching}
-          onRetry={() => void search.refetch()}
-        />
+        <ReadError message={failureText(error)} failure={{ ...failure, error }} />
       </div>
     );
   } else if (!search.data) {
@@ -311,7 +302,9 @@ export function SearchResults({
     body = (
       <Empty className="px-4">
         {/* The words as typed, which can hold a long unbroken word. */}
-        <EmptyTitle className="wrap-anywhere">{noMatches(words(filters.q))}</EmptyTitle>
+        <EmptyTitle tabIndex={-1} className="wrap-anywhere">
+          {noMatches(words(filters.q))}
+        </EmptyTitle>
         {copying.length > 0 && (
           <EmptyDescription>{stillCopying(copying.map(accountName))}</EmptyDescription>
         )}
@@ -347,7 +340,6 @@ export function SearchResults({
     const olderFailed = search.isFetchNextPageError;
     body = (
       <div
-        ref={listBox}
         className="flex min-h-0 flex-1 flex-col"
         onFocus={onFocus}
         onBlur={readAhead.leave}
@@ -362,6 +354,7 @@ export function SearchResults({
         <RowLabelsContext value={rowLabels}>
           <PickingContext value={pickingGrid.picks}>
             <GridList
+              {...asked}
               aria-label={resultsName}
               rowSize={rowSize}
               className="min-h-0 flex-1"
@@ -407,9 +400,11 @@ export function SearchResults({
         {olderFailed && (
           <div role="alert" className="flex items-center gap-3 border-t px-4 py-2 text-sm">
             <p className="flex-1">{olderResultsFailed}</p>
-            <Button variant="outline" size="sm" onPress={() => void search.fetchNextPage()}>
-              {tryAgain}
-            </Button>
+            <RetryButton
+              size="sm"
+              retrying={failure.retrying}
+              onRetry={() => void search.fetchNextPage()}
+            />
           </div>
         )}
       </div>
@@ -428,67 +423,8 @@ export function SearchResults({
  * failureText says why a search failed: the server busy, no connection,
  * or another failure.
  */
-function failureText(error: ApiError | undefined): string {
+function failureText(error: ApiError | null): string {
   if (error?.status === unavailable) return searchBusy;
   if (error?.kind === "network") return searchOffline;
   return searchFailed;
-}
-
-/**
- * useFocusRequest carries out the reading pane's or a row's request to
- * focus a row after an action took its conversation out of the results,
- * or kept it, e.g. Mark unread: that row while it stays, else the one after it in
- * order, the search's, which still holds a row an action took out, else
- * the one before; with none left, heading. Rows on screen only are drawn,
- * so the row scrolls into view first.
- */
-function useFocusRequest({
-  focusKey,
-  openId,
-  order,
-  rows,
-  rowSize,
-  listBox,
-  heading,
-}: {
-  focusKey: string;
-  openId: string | undefined;
-  order: readonly string[];
-  rows: readonly { id: string }[];
-  rowSize: number;
-  listBox: RefObject<HTMLDivElement | null>;
-  heading: RefObject<HTMLElement | null>;
-}): void {
-  const request = useRowFocusRequest(focusKey);
-  useEffect(() => {
-    if (!request || (openId !== undefined && !request.now)) return;
-    takeRowFocus(focusKey);
-    const shown = new Set(rows.map((row) => row.id));
-    const at = order.indexOf(request.id);
-    const after = at === -1 ? undefined : order.slice(at + 1).find((other) => shown.has(other));
-    let before: string | undefined;
-    for (let n = at - 1; n >= 0 && before === undefined; n--) {
-      if (shown.has(order[n])) before = order[n];
-    }
-    const id = (request.stays && shown.has(request.id) ? request.id : undefined) ?? after ?? before;
-    const index = id === undefined ? -1 : rows.findIndex((row) => row.id === id);
-    const grid = listBox.current?.querySelector<HTMLElement>("[role=grid]");
-    if (index === -1 || !grid) {
-      requestAnimationFrame(() => heading.current?.focus());
-      return;
-    }
-    const top = index * rowSize;
-    if (top < grid.scrollTop || top + rowSize > grid.scrollTop + grid.clientHeight) {
-      grid.scrollTop = Math.max(0, top - (grid.clientHeight - rowSize) / 2);
-    }
-    let frames = 0;
-    const focus = () => {
-      const target = grid.querySelector<HTMLElement>(
-        `[data-conversation="${CSS.escape(rows[index].id)}"]`,
-      );
-      if (target) target.focus();
-      else if (grid.isConnected && ++frames < maxFocusFrames) requestAnimationFrame(focus);
-    };
-    requestAnimationFrame(focus);
-  }, [request, openId, focusKey, order, rows, rowSize, listBox, heading]);
 }

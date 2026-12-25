@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState, type ReactElement } from "react";
-import { flushSync } from "react-dom";
 import { PencilIcon, TriangleAlertIcon } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
@@ -20,6 +19,7 @@ import type { ApiError } from "@/api/transport";
 import { accountDot, accountName } from "@/components/account-mark";
 import { Address } from "@/components/address";
 import { ConfirmDialog, type Failure } from "@/components/confirm-dialog";
+import { tryAgainText } from "@/components/retry-button";
 import { StatusBadge } from "@/components/status-badge";
 import { Button } from "@/components/ui/button";
 import { Empty, EmptyContent, EmptyDescription, EmptyTitle } from "@/components/ui/empty";
@@ -28,6 +28,7 @@ import { Tooltip, TooltipTrigger } from "@/components/ui/tooltip";
 import { isSessionEnded } from "@/api/session";
 import { SettingsSection } from "@/components/settings-page";
 import { cn } from "@/lib/cn";
+import { useFocusHome } from "@/lib/focus-home";
 import { NameForm } from "./name-form";
 import { checkLanded, syncNowRefresh, syncView, type SyncView } from "./sync";
 import {
@@ -59,7 +60,6 @@ import {
   startErrorMessage,
   syncNotice,
   syncWaitingText,
-  tryAgainText,
   upToDateAsOfText,
   upToDateText,
   type PageNotice,
@@ -92,7 +92,6 @@ export function AccountList({
   onSyncStarted: () => void;
 }): ReactElement {
   const client = useQueryClient();
-  const headingRef = useRef<HTMLHeadingElement>(null);
   // The account the dialog asks about, kept while it closes so its words
   // stay.
   const [confirming, setConfirming] = useState<ListedAccount>();
@@ -260,7 +259,7 @@ export function AccountList({
       title={sectionTitle}
       about={sectionAbout}
       layout="stacked"
-      headingRef={headingRef}
+      home={() => (focusAfter.current ? document.getElementById(focusAfter.current) : null)}
     >
       {accounts.length === 0 ? (
         <Empty className="p-0">
@@ -316,9 +315,6 @@ export function AccountList({
         pending={disconnect.isPending}
         failure={failure}
         onConfirm={confirmDisconnect}
-        fallbackFocus={() =>
-          (focusAfter.current && document.getElementById(focusAfter.current)) || headingRef.current
-        }
       />
     </SettingsSection>
   );
@@ -355,9 +351,10 @@ function AccountRow({
 }): ReactElement {
   const client = useQueryClient();
   const [editing, setEditing] = useState(false);
-  // Whether Check now has focus, so focus has a place when it goes, e.g. as
-  // a full sync starts.
-  const syncFocused = useRef(false);
+  // The name's form as it closes, and Check now as a full sync starts, leave
+  // focus to the pencil.
+  const row = useRef<HTMLLIElement>(null);
+  useFocusHome(row, () => document.getElementById(renameId(account.id)));
   const sync = useSyncConnectedAccount({
     mutation: {
       gcTime: 0,
@@ -389,24 +386,6 @@ function AccountRow({
 
   useEffect(() => () => window.clearTimeout(timer.current), []);
 
-  useEffect(() => {
-    // Check now went while it had focus, e.g. as a full sync started, and
-    // focus fell to the page.
-    if (syncFocused.current && !showSync && document.activeElement === document.body) {
-      syncFocused.current = false;
-      document.getElementById(renameId(account.id))?.focus();
-    }
-  }, [showSync, account.id]);
-
-  // closeName closes the name form and gives focus to the pencil, which
-  // comes back in its place.
-  function closeName(): void {
-    // The pencil must be in the page before it can take focus (react.dev,
-    // "Flushing state updates synchronously with flushSync").
-    flushSync(() => setEditing(false));
-    document.getElementById(renameId(account.id))?.focus();
-  }
-
   function check(): void {
     if (checking) return;
     onAction();
@@ -433,7 +412,7 @@ function AccountRow({
   }
 
   return (
-    <li className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3 py-5">
+    <li ref={row} className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3 py-5">
       <div className="flex min-w-0 flex-1 basis-64 flex-col gap-1">
         {editing && allowed.includes("rename") ? (
           <div className="flex flex-col gap-3">
@@ -445,7 +424,7 @@ function AccountRow({
                 <Address email={account.email} />
               </span>
             </p>
-            <NameForm account={account} onClose={closeName} />
+            <NameForm account={account} onClose={() => setEditing(false)} />
           </div>
         ) : (
           <NameLine
@@ -470,8 +449,6 @@ function AccountRow({
             className={buttonClass}
             isDisabled={locked}
             isPending={checking}
-            onFocus={() => (syncFocused.current = true)}
-            onBlur={() => (syncFocused.current = false)}
             onPress={check}
           >
             {/* Both labels share one cell, so the button keeps the wider

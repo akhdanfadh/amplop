@@ -2,14 +2,19 @@ import { testQueryClient } from "@/test/query-client";
 import { expect, it } from "vite-plus/test";
 import { renderHook } from "vitest-browser-react";
 import { clearAccountData } from "@/api/account-data";
-import { requestRowFocus, useRowFocusRequest } from "./focus-request";
+import { requestRowFocus, useAskedRow } from "./focus-request";
 
 it("ends an open request with the member's session", async () => {
-  const { result } = await renderHook(() => useRowFocusRequest("inbox "));
+  // Given
+  const { result } = await renderHook(() =>
+    useAskedRow({ key: "inbox ", loaded: true, rowFor: ({ id }) => id }),
+  );
   requestRowFocus("inbox ", { id: "b", dateMs: 2, stays: false });
-  await expect.poll(() => result.current?.id).toBe("b");
+  await expect.poll(() => result.current.askedRow).toBe("b");
 
+  // When
   clearAccountData(testQueryClient());
 
-  await expect.poll(() => result.current).toBeUndefined();
+  // Then
+  await expect.poll(() => result.current.askedRow).toBeUndefined();
 });

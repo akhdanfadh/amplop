@@ -3,6 +3,7 @@ import { Collection } from "react-aria-components";
 import { useListConnectedAccounts } from "@/api/generated/amplop";
 import type { ListedAccount } from "@/api/generated/model";
 import { userMessage } from "@/api/problem";
+import { useReadFailure } from "@/api/read-failure";
 import { useTopBarSlot } from "@/components/top-bar-slot";
 import { ReadError } from "@/components/read-error";
 import { Empty, EmptyDescription, EmptyTitle } from "@/components/ui/empty";
@@ -20,6 +21,7 @@ import { MailPanes } from "@/features/mail/conversations/panes";
 import { createOpenStore, headingHeight } from "@/features/mail/conversations/row";
 import { useFocusOnOpen } from "@/hooks/use-focus-on-open";
 import { useLayout } from "@/hooks/use-layout";
+import { useFocusHome } from "@/lib/focus-home";
 import { useOutbox } from "./outbox";
 import { OutboxRow } from "./row";
 import {
@@ -52,11 +54,18 @@ export function OutboxPage({
   pane: "list" | "reader";
   reader: ReactNode;
 }): ReactElement {
+  const page = useRef<HTMLDivElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
+  // As PlacePage's: the list; with none, the heading.
+  // The open message's subject is its own pane's (ReadingPane).
+  useFocusHome(
+    page,
+    () => page.current?.querySelector<HTMLElement>("[role=grid]") ?? headingRef.current,
+  );
   const { inBar, placed, put } = useTopBarSlot();
   // The page focuses its heading when it opens (DESIGN.md "Focus"); what
   // the reading pane shows takes focus itself.
-  useFocusOnOpen(headingRef, pane === "list" && placed ? "outbox" : null);
+  useFocusOnOpen(headingRef, placed ? "outbox" : null, { unless: pane === "reader" });
   // On a phone the open message has its own bar, so the heading leaves the
   // top bar to the logo.
   const hidden = useLayout() === "phone" && pane === "reader";
@@ -72,7 +81,7 @@ export function OutboxPage({
   );
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <div ref={page} className="flex min-h-0 flex-1 flex-col">
       <MailPanes
         pane={pane}
         list={
@@ -105,6 +114,7 @@ export function OutboxPage({
  */
 function OutboxList({ openId }: { openId: string | undefined }): ReactElement {
   const list = useOutbox();
+  const failure = useReadFailure(list);
   const accounts = useListConnectedAccounts();
   const now = useToday();
   const { size: rowSize, probe } = useRowSize();
@@ -122,28 +132,18 @@ function OutboxList({ openId }: { openId: string | undefined }): ReactElement {
   const keptSignedOut = useKeptSignedOut();
 
   const messages = list.data?.data.messages;
-  if (!messages && list.error)
+  if (!messages && failure.error)
     return (
       <div className="p-4">
-        <ReadError
-          message={`${outboxFailed} ${userMessage(list.error)}`}
-          error={list.error}
-          retrying={list.isFetching}
-          onRetry={() => void list.refetch()}
-        />
+        <ReadError message={`${outboxFailed} ${userMessage(failure.error)}`} failure={failure} />
       </div>
     );
   if (!messages) return <Placeholder />;
   // A failed reread keeps what was read, even an empty list, saying it may
   // be out of date.
-  const stale = list.error && !keptSignedOut && (
+  const stale = failure.error && !keptSignedOut && (
     <div className="border-b p-4">
-      <ReadError
-        message={`${outboxStale} ${userMessage(list.error)}`}
-        error={list.error}
-        retrying={list.isFetching}
-        onRetry={() => void list.refetch()}
-      />
+      <ReadError message={`${outboxStale} ${userMessage(failure.error)}`} failure={failure} />
     </div>
   );
   if (messages.length === 0)

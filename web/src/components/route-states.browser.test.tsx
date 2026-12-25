@@ -13,6 +13,7 @@ import {
 import { z } from "zod";
 import { ApiError } from "@/api/transport";
 import { fakeClock } from "@/test/clock";
+import { focusRingCut } from "@/test/focus-ring";
 import { NotFound, RouteError, RoutePending, StateRegion, pendingAfterMs } from "./route-states";
 
 /**
@@ -96,7 +97,7 @@ describe("RouteError", () => {
     expect(document.title).not.toContain("Couldn't load");
   });
 
-  it("gives focus to the loading view while Try again runs the checks", async () => {
+  it("gives focus, its ring whole, to the loading view while Try again runs the checks", async () => {
     const clock = fakeClock();
     const busy = new ApiError("http", { method: "GET", status: 503, requestId: "req-2" });
     let calls = 0;
@@ -137,6 +138,7 @@ describe("RouteError", () => {
     await userEvent.keyboard("{Enter}");
     // The error view is hidden, not gone, while the checks run.
     await expect.element(page.getByRole("status")).toHaveFocus();
+    expect(focusRingCut(page.getByRole("status").element())).toBeUndefined();
     finish?.();
     await clock.advance(pendingAtLeastMs);
     await expect.element(page.getByRole("heading", { name: "Inbox" })).toBeVisible();

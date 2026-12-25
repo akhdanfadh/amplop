@@ -4,8 +4,8 @@ import { useEffect, useEffectEvent, type RefObject } from "react";
  * useFocusOnOpen focuses target, e.g. a page's heading, each time opened
  * changes to something other than null: what was opened, e.g. a mail place.
  * null leaves focus alone, e.g. while something inside takes it itself;
- * so does unless, as drawn when opened changes, e.g. while a list is asked
- * to focus a row, without focusing target once it is false again.
+ * so does unless, as drawn when opened changes, e.g. while the reading
+ * pane shows, without focusing target once it is false again.
  *
  * DESIGN: a page opened from a drawer draws while the closing drawer still
  * keeps the rest of the window inert, where nothing takes focus, so this

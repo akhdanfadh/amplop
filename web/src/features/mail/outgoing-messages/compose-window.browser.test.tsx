@@ -13,7 +13,10 @@ import { clearAccountData } from "@/api/account-data";
 import { showError } from "@/components/ui/toast";
 import { appRouter } from "@/test/app-router";
 import { fakeClock } from "@/test/clock";
+import { focusMoves } from "@/test/focus-moves";
+import { focusRingCut } from "@/test/focus-ring";
 import { conversation, mailApi, message, outgoingMessage, type MailApi } from "@/test/mail-api";
+import { tap } from "@/test/press";
 import { data, fakeServer, held, memberSession, problem } from "@/test/server";
 import { withFinger } from "@/test/touch";
 import { waitFor } from "@/test/wait";
@@ -188,6 +191,46 @@ async function composeInDrawer(): Promise<void> {
  */
 function box(locator: Locator): DOMRect {
   return locator.element().getBoundingClientRect();
+}
+
+/**
+ * Place is a point of the page, in its pixels.
+ */
+type Place = { x: number; y: number };
+
+/**
+ * barEnd returns a place in the empty end of the bar that holds the compose
+ * window's Send.
+ */
+function barEnd(): Place {
+  const bar = page.getByRole("button", { name: "Send" }).element().parentElement;
+  if (!bar) throw new Error("no bar around Send");
+  const { right, top } = bar.getBoundingClientRect();
+  return { x: right - 5, y: top + 5 };
+}
+
+/**
+ * besideWindow returns a place in the empty Inbox: left of the docked compose
+ * window and, at full screen, below it.
+ */
+function besideWindow(): Place {
+  return { x: innerWidth / 2, y: innerHeight - 10 };
+}
+
+/**
+ * pressPage presses whatever is at start and lets go at end. A press that ends
+ * where it starts is as short as a tap, over before React Aria gives a covering
+ * window its focus back.
+ */
+async function pressPage(start: Place, end: Place): Promise<void> {
+  const root = document.documentElement;
+  if (start.x === end.x && start.y === end.y)
+    return userEvent.click(root, { position: start, force: true });
+  return userEvent.dragAndDrop(root, root, {
+    sourcePosition: start,
+    targetPosition: end,
+    force: true,
+  });
 }
 
 /**
@@ -446,6 +489,90 @@ describe("ComposeWindow", () => {
     await expect.element(compose()).toHaveFocus();
   });
 
+  it("gives focus to the page's heading when closed with nothing that opened it", async () => {
+    // Given
+    await open("/compose");
+    const window = page.getByRole("region", { name: "New message" });
+    await expect.element(window.getByRole("button", { name: /From/ })).toHaveFocus();
+
+    // When
+    window.getByRole("button", { name: "Close", exact: true }).element().focus();
+    await userEvent.keyboard("{Enter}");
+
+    // Then
+    await expect.element(window).not.toBeInTheDocument();
+    await expect.element(page.getByRole("heading", { name: "Inbox", level: 1 })).toHaveFocus();
+  });
+
+  it.each([
+    { where: "beside an open conversation on a phone", address: "/mail/inbox/c1", width: 390 },
+    { where: "over a search's results", address: "/mail/search?q=Subject", width: 900 },
+  ])("gives focus to the drawer's button when Compose was in it, $where", async (at) => {
+    // Given
+    await page.viewport(at.width, 800);
+    const row = conversation(1);
+    await open(at.address.replace("c1", row.id), { conversation: row });
+    await userEvent.click(page.getByRole("button", { name: "Open sidebar" }));
+    const composeButton = page.getByRole("button", { name: "Compose" });
+    await expect.element(composeButton).toBeVisible();
+    composeButton.element().focus();
+    await userEvent.keyboard("{Enter}");
+    const from = page.getByRole("button", { name: /From/ });
+    await expect.element(from).toHaveFocus();
+
+    // When
+    page.getByRole("button", { name: "Close", exact: true }).element().focus();
+    await userEvent.keyboard("{Enter}");
+
+    // Then
+    await expect.element(from).not.toBeInTheDocument();
+    await expect.element(page.getByRole("button", { name: "Open sidebar" })).toHaveFocus();
+  });
+
+  it("gives focus back to the row the member went to while it was docked", async () => {
+    // Given
+    const row = conversation(1);
+    await open("/mail/inbox", { conversation: row });
+    await userEvent.click(compose());
+    const window = page.getByRole("region", { name: "New message" });
+    await expect.element(window.getByRole("button", { name: /From/ })).toHaveFocus();
+    const listed = page.getByRole("row", { name: new RegExp(row.subject) });
+    listed.element().focus();
+    await expect.element(listed).toHaveFocus();
+
+    // When
+    window.getByRole("button", { name: "Close", exact: true }).element().focus();
+    await userEvent.keyboard("{Enter}");
+
+    // Then
+    await expect.element(window).not.toBeInTheDocument();
+    await expect.element(listed).toHaveFocus();
+  });
+
+  it.each([
+    { press: "on an empty part of it", look: "region", start: barEnd, end: barEnd },
+    { press: "on the page beside it", look: "region", start: besideWindow, end: besideWindow },
+    { press: "from it to the page", look: "region", start: barEnd, end: besideWindow },
+    { press: "on the dimmed page", look: "dialog", start: besideWindow, end: besideWindow },
+  ] as const)("gives focus back to Compose when closed after a press $press", async (at) => {
+    // Given
+    await open();
+    await userEvent.click(compose());
+    const from = page.getByRole("button", { name: /From/ });
+    await expect.element(from).toHaveFocus();
+    if (at.look === "dialog")
+      await userEvent.click(page.getByRole("button", { name: "Full screen", exact: true }));
+    await expect.element(page.getByRole(at.look, { name: "New message" })).toBeVisible();
+    await pressPage(at.start(), at.end());
+
+    // When
+    await userEvent.click(page.getByRole("button", { name: "Close", exact: true }));
+
+    // Then
+    await expect.element(from).not.toBeInTheDocument();
+    await expect.element(compose()).toHaveFocus();
+  });
+
   it("closes an empty window at once", async () => {
     await open();
     await userEvent.click(compose());
@@ -461,6 +588,7 @@ describe("ComposeWindow", () => {
 
     await userEvent.click(compose());
     await expect.element(page.getByRole("textbox", { name: "Subject" })).toHaveValue("Lunch");
+    await expect.element(page.getByRole("textbox", { name: "Subject" })).toHaveFocus();
   });
 
   it("closes when the member's data is cleared, e.g. on sign-out", async () => {
@@ -532,6 +660,28 @@ describe("ComposeWindow", () => {
     await clock.advance(closesAfterSentMs);
     await expect.element(page.getByRole("region", { name: "Lunch" })).not.toBeInTheDocument();
     await expect.element(compose()).toHaveFocus();
+  });
+
+  it("gives focus, its ring whole, to the status when Send is pressed by keyboard", async () => {
+    // Given
+    // Still sending, so the window stays open.
+    await open("/mail/inbox", { sent: { ...saved, status: "sending", sentAt: null } });
+    await userEvent.click(compose());
+    await userEvent.click(page.getByRole("button", { name: /From/ }));
+    await userEvent.click(page.getByRole("option", { name: "studio@example.com Studio" }));
+    await userEvent.type(page.getByRole("textbox", { name: "To" }), "ana@example.com,");
+    await userEvent.type(page.getByRole("textbox", { name: "Message" }), "Noon works.");
+    await userEvent.keyboard("{Tab}");
+    await expect.element(page.getByRole("button", { name: "Send" })).toHaveFocus();
+
+    // When
+    await userEvent.keyboard("{Enter}");
+
+    // Then
+    const status = page.getByRole("region", { name: "Status" });
+    await expect.element(status).toHaveFocus();
+    // Read again until the window has risen into place.
+    await expect.poll(() => focusRingCut(status.element())).toBeUndefined();
   });
 
   it("opens from a status's Edit and send with that message's content, from its account", async () => {
@@ -810,6 +960,48 @@ describe("ComposeWindow", () => {
     await expect.element(page.getByRole("textbox", { name: "Subject" })).toHaveFocus();
   });
 
+  it.each([
+    { where: "the message", field: () => page.getByRole("textbox", { name: "Message" }) },
+    { where: "a recipient", field: () => page.getByRole("row", { name: "ana@example.com" }) },
+  ])("moves focus nowhere from $where as a send from it fails", async ({ field }) => {
+    // Given
+    await open();
+    await userEvent.click(compose());
+    await writeLong();
+    failSends();
+    await userEvent.click(field());
+    await expect.element(field()).toHaveFocus();
+    const moves = focusMoves();
+
+    // When
+    await userEvent.keyboard("{Control>}{Enter}{/Control}");
+
+    // Then
+    await expect.element(page.getByRole("alert")).toBeVisible();
+    await expect.element(field()).toHaveFocus();
+    expect(moves).toEqual([]);
+  });
+
+  it("keeps focus on Send, not back on From, when a send pressed from From fails", async () => {
+    // Given
+    await open();
+    await userEvent.click(compose());
+    await writeLong();
+    failSends();
+    page.getByRole("button", { name: /From/ }).element().focus();
+    const send = page.getByRole("button", { name: "Send" }).element();
+    const moves = focusMoves();
+
+    // When
+    // By a script, as a tool that works the page for a member may press it.
+    if (send instanceof HTMLElement) send.click();
+
+    // Then
+    await expect.element(page.getByRole("alert")).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Send" })).toHaveFocus();
+    expect(moves).toEqual([send]);
+  });
+
   it("keeps the other rows in sight beside a long message while docked", async () => {
     // Given
     await open();
@@ -976,6 +1168,29 @@ describe("ComposeWindow", () => {
 
       // Then
       await expect.element(page.getByRole("button", { name: "Sending..." })).toHaveFocus();
+    });
+
+    it("gives focus from Send to the status once the message is saved", async () => {
+      // Given
+      // Still sending, so the window stays open.
+      const sending: OutgoingMessage = { ...saved, status: "sending", sentAt: null };
+      await open("/mail/inbox", { sent: sending });
+      await composeInDrawer();
+      await writeLong();
+      const answer = held();
+      api.server.on("POST", "/api/v0/outgoing-messages", async () => {
+        await answer.promise;
+        return data(sending, created);
+      });
+      await userEvent.click(page.getByRole("textbox", { name: "Subject" }));
+      await userEvent.keyboard("{Enter}");
+      await expect.element(page.getByRole("button", { name: "Sending..." })).toHaveFocus();
+
+      // When
+      answer.resolve();
+
+      // Then
+      await expect.element(page.getByRole("region", { name: "Status" })).toHaveFocus();
     });
 
     it("keeps the field being typed in in sight as the keyboard opens", async () => {
@@ -1415,6 +1630,28 @@ describe("ComposeWindow", () => {
       await expect.poll(() => router.history.location.state.composeWindow).toBeDefined();
 
       router.history.back();
+      await expect.element(editAndSend()).toHaveFocus();
+    });
+
+    it("gives focus back to what opened it when it closes by itself after a tap on an empty part of it", async () => {
+      // Given
+      const clock = fakeClock();
+      const copy = { ...saved, id: "019a0000-0000-7000-8000-0000000000dd" };
+      await open(refusedPage, { sent: refused, again: copy });
+      await userEvent.click(editAndSend());
+      await userEvent.click(page.getByRole("button", { name: "Send" }));
+      const window = page.getByRole("dialog", { name: copy.subject });
+      const status = window.getByRole("region", { name: "Status" });
+      await expect.element(status).toMatchTextContent("Sent to");
+      await expect.element(status).toHaveFocus();
+      await tap(window.element());
+      expect(document.activeElement).toBe(document.body);
+
+      // When
+      await clock.advance(closesAfterSentMs);
+
+      // Then
+      await expect.element(window).not.toBeInTheDocument();
       await expect.element(editAndSend()).toHaveFocus();
     });
 

@@ -1,13 +1,15 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { describe, expect, it } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser/context";
 import type { ListedAccount, OutgoingMessage } from "@/api/generated/model";
 import { retryDelay } from "@/api/retry";
 import { ApiError } from "@/api/transport";
+import { useFocusHome } from "@/lib/focus-home";
 import { shortcutModifier } from "@/lib/shortcut";
 import { fakeClock } from "@/test/clock";
+import { focusMoves } from "@/test/focus-moves";
 import { listedAccount, mailApi } from "@/test/mail-api";
-import { type Asked, type Handler, type Server, data, problem } from "@/test/server";
+import { type Asked, type Handler, type Server, data, held, problem } from "@/test/server";
 import { stubRouter } from "@/test/stub-router";
 import { ConversationReply, ReplyEditorSlot, ReplyProvider } from "./reply";
 import { sendPollMs } from "./poll";
@@ -16,6 +18,7 @@ import { editNote } from "./text";
 
 const created = 201;
 const notFound = 404;
+const fault = 500;
 const badGateway = 502;
 
 const studio: ListedAccount = listedAccount(7, "studio@example.com", 1);
@@ -26,6 +29,7 @@ const personal: ListedAccount = listedAccount(8, "me@example.org", 1);
  */
 const answered: AnsweredMessage = {
   id: "019a0000-0000-7000-8000-000000000001",
+  date: "2026-11-13T08:00:00Z",
   accountId: studio.id,
   from: [{ name: "Ana", address: "ana@example.com" }],
   to: [
@@ -77,16 +81,17 @@ function saved(
  * read answers with accounts; Reply to Message, at any answered message,
  * answers with reply; each read of the Outbox, which gives the saved
  * message's status, lists its next status in statuses, the last one
- * repeating, or answers a 503 once failReadsFrom reads have passed; Send
- * Message Again answers with again, by default the message as last
- * listed; and a read of the message itself answers with the status the
- * Outbox last listed.
+ * repeating, or answers a 503 once failReadsFrom reads have passed, to
+ * failReads reads, by default to all; Send Message Again answers with
+ * again, by default the message as last listed; and a read of the message
+ * itself answers with the status the Outbox last listed.
  */
 function serve({
   accounts = [studio, personal],
   reply = () => data(saved("waiting"), created),
   statuses = [saved("waiting")],
   failReadsFrom = Infinity,
+  failReads = Infinity,
   again,
 }: {
   again?: Handler;
@@ -94,6 +99,7 @@ function serve({
   reply?: Handler;
   statuses?: OutgoingMessage[];
   failReadsFrom?: number;
+  failReads?: number;
 } = {}): Server {
   const { server } = mailApi([], accounts);
   let reads = 0;
@@ -104,7 +110,8 @@ function serve({
   server.on("GET", "/api/v0/outgoing-messages", () => {
     const status = statuses[Math.min(reads, statuses.length - 1)];
     reads++;
-    if (reads > failReadsFrom) return problem(503, "/api/v0/problems/service-busy");
+    if (reads > failReadsFrom && reads <= failReadsFrom + failReads)
+      return problem(503, "/api/v0/problems/service-busy");
     return data({ messages: [status] });
   });
   server.on("GET", "/api/v0/outgoing-messages/{id}", () => data(lastListed()));
@@ -146,13 +153,19 @@ const newer: AnsweredMessage = {
  * Conversation renders the reply part of a conversation whose last message
  * starts as message, with a button that makes newer the last message, as
  * a sync would. Each message has the place below it where the editor
- * answering it shows, as the conversation view gives it.
+ * answering it shows, as the conversation view gives it, and the title is
+ * the page's focus home, as the reading pane's is.
  */
 function Conversation({ message }: { message: AnsweredMessage }) {
   const [last, setLast] = useState(message);
+  const pane = useRef<HTMLDivElement>(null);
+  const title = useRef<HTMLHeadingElement>(null);
+  useFocusHome(pane, () => title.current);
   return (
-    <>
-      <h1>Lunch</h1>
+    <div ref={pane}>
+      <h1 ref={title} tabIndex={-1}>
+        Lunch
+      </h1>
       <ReplyProvider>
         <ReplyEditorSlot messageId={message.id} />
         <ReplyEditorSlot messageId={newer.id} />
@@ -161,7 +174,7 @@ function Conversation({ message }: { message: AnsweredMessage }) {
       <button type="button" onClick={() => setLast(newer)}>
         Newer message arrives
       </button>
-    </>
+    </div>
   );
 }
 
@@ -182,6 +195,31 @@ describe("ConversationReply", () => {
 
     await expect.element(page.getByRole("button", { name: "Reply", exact: true })).toBeVisible();
     await expect.element(page.getByRole("button", { name: "Reply all" })).not.toBeInTheDocument();
+  });
+
+  it("keeps focus on Try again while the accounts are read again", async () => {
+    // Given
+    const server = serve();
+    server.on("GET", "/api/v0/connected-accounts", () =>
+      problem(500, "/api/v0/problems/internal-error"),
+    );
+    await show();
+    const retry = page.getByRole("button", { name: "Try again" });
+    await expect.element(retry).toBeVisible();
+    const read = held();
+    server.on("GET", "/api/v0/connected-accounts", async () => {
+      await read.promise;
+      return data({ accounts: [studio, personal], syncStopped: false });
+    });
+
+    // When
+    retry.element().focus();
+    await userEvent.keyboard("{Enter}");
+
+    // Then
+    await expect.element(page.getByRole("button", { name: "Trying again..." })).toHaveFocus();
+    read.resolve();
+    await expect.element(page.getByRole("button", { name: "Reply", exact: true })).toBeVisible();
   });
 
   it("opens from the receiving account, to the sender, with focus in the message", async () => {
@@ -508,6 +546,117 @@ describe("ConversationReply", () => {
     expect(again()[0].headers.has("Idempotency-Key")).toBe(false);
   });
 
+  it("returns focus to the refused reply's status after Edit and send, then Discard", async () => {
+    // Given
+    serve({
+      reply: () => data(saved("failed", "refused"), created),
+      statuses: [saved("failed", "refused")],
+    });
+    await show();
+    await userEvent.click(page.getByRole("button", { name: "Reply", exact: true }));
+    await userEvent.keyboard("Noon works.");
+    await userEvent.click(page.getByRole("button", { name: "Send" }));
+    const edit = page.getByRole("button", { name: "Edit and send" });
+    await expect.element(edit).toBeVisible();
+    edit.element().focus();
+    await userEvent.keyboard("{Enter}");
+    await expect.element(page.getByRole("form", { name: "Reply" })).toBeVisible();
+
+    // When
+    page.getByRole("button", { name: "Discard" }).element().focus();
+    await userEvent.keyboard("{Enter}");
+
+    // Then
+    await expect.element(page.getByRole("form")).not.toBeInTheDocument();
+    await expect.element(page.getByRole("region", { name: "Your reply" })).toHaveFocus();
+  });
+
+  it("returns focus to Reply after Discard while an earlier reply's status shows", async () => {
+    // Given
+    serve();
+    await show();
+    const reply = page.getByRole("button", { name: "Reply", exact: true });
+    await userEvent.click(reply);
+    await userEvent.keyboard("Noon works.");
+    await userEvent.click(page.getByRole("button", { name: "Send" }));
+    await expect.element(page.getByRole("region", { name: "Your reply" })).toBeVisible();
+    reply.element().focus();
+    await userEvent.keyboard("{Enter}");
+    await expect.element(page.getByRole("form", { name: "Reply" })).toBeVisible();
+
+    // When
+    page.getByRole("button", { name: "Discard" }).element().focus();
+    await userEvent.keyboard("{Enter}");
+
+    // Then
+    await expect.element(page.getByRole("form")).not.toBeInTheDocument();
+    await expect.element(reply).toHaveFocus();
+  });
+
+  it("returns focus to Reply after Discard, though a newer message came meanwhile", async () => {
+    // Given
+    serve();
+    await show();
+    const reply = page.getByRole("button", { name: "Reply", exact: true });
+    await userEvent.click(reply);
+    await userEvent.keyboard("Noon works.");
+    await userEvent.click(page.getByRole("button", { name: "Send" }));
+    await expect.element(page.getByRole("region", { name: "Your reply" })).toBeVisible();
+    await userEvent.click(reply);
+    await expect.element(page.getByRole("form", { name: "Reply" })).toBeVisible();
+    await userEvent.click(page.getByRole("button", { name: "Newer message arrives" }));
+
+    // When
+    page.getByRole("button", { name: "Discard" }).element().focus();
+    await userEvent.keyboard("{Enter}");
+
+    // Then
+    await expect.element(page.getByRole("form")).not.toBeInTheDocument();
+    await expect.element(reply).toHaveFocus();
+  });
+
+  it.each([
+    { where: "the message", field: () => page.getByRole("textbox", { name: "Message" }) },
+    { where: "a recipient", field: () => page.getByRole("row", { name: "ana@example.com" }) },
+  ])("moves focus nowhere from $where as a send from it fails", async ({ field }) => {
+    // Given
+    serve({ reply: () => problem(fault, "/api/v0/problems/internal-error") });
+    await show();
+    await userEvent.click(page.getByRole("button", { name: "Reply", exact: true }));
+    await userEvent.keyboard("Noon works.");
+    await userEvent.click(field());
+    await expect.element(field()).toHaveFocus();
+    const moves = focusMoves();
+
+    // When
+    await userEvent.keyboard("{Control>}{Enter}{/Control}");
+
+    // Then
+    await expect.element(page.getByRole("alert")).toBeVisible();
+    await expect.element(field()).toHaveFocus();
+    expect(moves).toEqual([]);
+  });
+
+  it("keeps focus on Send, not back on From, when a send pressed from From fails", async () => {
+    // Given
+    serve({ reply: () => problem(fault, "/api/v0/problems/internal-error") });
+    await show();
+    await userEvent.click(page.getByRole("button", { name: "Reply", exact: true }));
+    await userEvent.keyboard("Noon works.");
+    page.getByRole("button", { name: /From/ }).element().focus();
+    const send = page.getByRole("button", { name: "Send" }).element();
+    const moves = focusMoves();
+
+    // When
+    // By a script, as a tool that works the page for a member may press it.
+    if (send instanceof HTMLElement) send.click();
+
+    // Then
+    await expect.element(page.getByRole("alert")).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Send" })).toHaveFocus();
+    expect(moves).toEqual([send]);
+  });
+
   it("moves focus to the reply's status when Send takes the editor away", async () => {
     // Given
     serve();
@@ -641,6 +790,29 @@ describe("ConversationReply", () => {
     await clock.advance(sendPollMs);
     await expect.element(status.getByRole("button", { name: "Try again" })).toBeVisible();
     await expect.element(status).toMatchTextContent("may be out of date");
+  });
+
+  it("gives focus to the reply's status once Try again has read it", async () => {
+    // Given
+    const clock = fakeClock();
+    const server = serve({ statuses: [saved("sending")], failReadsFrom: 1, failReads: 1 });
+    const { client } = await show();
+    await userEvent.click(page.getByRole("button", { name: "Reply", exact: true }));
+    await userEvent.keyboard("Noon works.{Control>}{Enter}{/Control}");
+    const status = page.getByRole("region", { name: "Your reply" });
+    await expect.poll(() => outboxReads(server)).toBe(1);
+    await expect.poll(() => client.isFetching()).toBe(0);
+    await clock.advance(sendPollMs);
+    const retry = status.getByRole("button", { name: "Try again" });
+    await expect.element(retry).toBeVisible();
+
+    // When
+    retry.element().focus();
+    await userEvent.keyboard("{Enter}");
+
+    // Then
+    await expect.element(retry).not.toBeInTheDocument();
+    await expect.element(status).toHaveFocus();
   });
 
   it("answers the message it opened on, though a newer one arrives", async () => {

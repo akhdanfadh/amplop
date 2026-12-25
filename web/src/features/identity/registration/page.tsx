@@ -4,6 +4,7 @@ import {
   type GetRegistrationSettingsQueryResult,
 } from "@/api/generated/amplop";
 import { userMessage } from "@/api/problem";
+import { useReadFailure } from "@/api/read-failure";
 import { ReadError } from "@/components/read-error";
 import { loadedFreshMs } from "@/api/cached-read";
 import { RegistrationBadge, RegistrationSection } from "./section";
@@ -22,6 +23,7 @@ export function RegistrationPage({
   loaded: GetRegistrationSettingsQueryResult;
 }): ReactElement {
   const read = useGetRegistrationSettings({ query: { staleTime: loadedFreshMs } });
+  const failure = useReadFailure(read);
   const settings = (read.data ?? loaded).data;
 
   return (
@@ -32,14 +34,9 @@ export function RegistrationPage({
     >
       {/* A failed refresh keeps the section and says why (DESIGN.md
           "States"); a 401 is the session-end rule's. */}
-      {read.error && read.error.status !== unauthorized && (
+      {failure.error && failure.error.status !== unauthorized && (
         <div className="py-6 text-sm">
-          <ReadError
-            message={`${readFailed} ${userMessage(read.error)}`}
-            error={read.error}
-            retrying={read.isFetching}
-            onRetry={() => void read.refetch()}
-          />
+          <ReadError message={`${readFailed} ${userMessage(failure.error)}`} failure={failure} />
         </div>
       )}
       <RegistrationSection settings={settings} />

@@ -2,9 +2,12 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser/context";
 import { useRef, type ReactElement } from "react";
 import { render } from "vitest-browser-react";
+import { HtmlBody } from "@/features/mail/messages/html-body";
+import { useFocusHome } from "@/lib/focus-home";
 import { shortcutModifier } from "@/lib/shortcut";
 import { applyTheme } from "@/lib/theme";
 import { fakeClock } from "@/test/clock";
+import { messagePath } from "@/test/message-server";
 import { pointAway, pointTo } from "@/test/pointer";
 import { closeUndo, sayUndone, showUndo, UndoBar } from "./undo";
 
@@ -27,17 +30,19 @@ afterEach(() => {
 });
 
 /**
- * Bar is the Undo bar under a heading, its focus to fall back on.
+ * Bar is the Undo bar in a page whose heading takes focus when the bar goes.
  */
 function Bar(): ReactElement {
+  const place = useRef<HTMLDivElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
+  useFocusHome(place, () => heading.current);
   return (
-    <>
+    <div ref={place}>
       <h1 ref={heading} tabIndex={-1}>
         Inbox
       </h1>
-      <UndoBar fallbackFocus={heading} />
-    </>
+      <UndoBar />
+    </div>
   );
 }
 
@@ -138,6 +143,74 @@ describe("UndoBar", () => {
     } finally {
       row.remove();
     }
+  });
+
+  it("hands focus on from Close before the bar has faded out", async () => {
+    // Given
+    await render(<Bar />);
+    undo();
+    const close = page.getByRole("button", { name: "Close" });
+    await expect.element(close).toBeVisible();
+    close.element().focus();
+    const fading = new Promise<boolean>((resolve) => {
+      page
+        .getByRole("heading", { name: "Inbox" })
+        .element()
+        .addEventListener("focus", () =>
+          resolve(document.querySelector("[data-slot=undo-bar]") !== null),
+        );
+    });
+
+    // When
+    await userEvent.keyboard("{Enter}");
+
+    // Then
+    expect(await fading).toBe(true);
+  });
+
+  it("runs Undo with Ctrl+Z pressed in an email, where focus stays", async () => {
+    // Given
+    const onUndo = vi.fn<() => void>();
+    await render(
+      <>
+        <Bar />
+        <HtmlBody url={`${messagePath}fluid`} title="Message body" />
+      </>,
+    );
+    const body = page.getByTitle("Message body");
+    await expect.element(body).toBeVisible();
+    undo(onUndo);
+    const button = page.getByRole("button", { name: "Undo" });
+    await expect.element(button).toBeVisible();
+    // From the bar, so its going could take focus along.
+    button.element().focus();
+    await userEvent.click(body);
+    await expect.element(body).toHaveFocus();
+
+    // When
+    await userEvent.keyboard("{ControlOrMeta>}z{/ControlOrMeta}");
+
+    // Then
+    await expect.element(button).not.toBeInTheDocument();
+    expect(onUndo).toHaveBeenCalledOnce();
+    await expect.element(body).toHaveFocus();
+  });
+
+  it("runs once when Enter is pressed twice on Undo", async () => {
+    // Given
+    const onUndo = vi.fn<() => void>();
+    await render(<Bar />);
+    undo(onUndo);
+    const button = page.getByRole("button", { name: "Undo" });
+    await expect.element(button).toBeVisible();
+    button.element().focus();
+
+    // When
+    await userEvent.keyboard("{Enter}{Enter}");
+
+    // Then
+    await expect.element(page.getByRole("heading", { name: "Inbox" })).toHaveFocus();
+    expect(onUndo).toHaveBeenCalledTimes(1);
   });
 
   it("keeps its height as --undo-space while it shows, for toasts to stand above", async () => {

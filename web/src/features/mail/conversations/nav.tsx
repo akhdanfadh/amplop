@@ -9,6 +9,7 @@ import {
 } from "react";
 import { linkOptions, useLocation, useMatch } from "@tanstack/react-router";
 import { cn } from "@/lib/cn";
+import { useFocusHome } from "@/lib/focus-home";
 import { formatCount } from "@/lib/count";
 import { Disclosure, DisclosurePanel } from "react-aria-components";
 import {
@@ -28,6 +29,8 @@ import {
 } from "lucide-react";
 import { useListConnectedAccounts } from "@/api/generated/amplop";
 import type { ListedAccount } from "@/api/generated/model";
+import { useReadFailure, type ReadFailure } from "@/api/read-failure";
+import { RetryButton, tryAgainText, tryingAgainText } from "@/components/retry-button";
 import { accountDot, accountName } from "@/components/account-mark";
 import { NavItem, within } from "@/components/nav-item";
 import type { Tone } from "@/components/status-badge";
@@ -47,7 +50,6 @@ import {
 } from "@/components/ui/sidebar";
 import { Tooltip, TooltipTrigger } from "@/components/ui/tooltip";
 import { refreshInterval } from "@/features/mail/connected-accounts/sync";
-import { tryAgainText } from "@/features/mail/connected-accounts/text";
 import { isViewPlace, viewPlaces, type AppHref, type ViewPlace } from "./places";
 import { accountDetail, accountStatus } from "./account-status";
 import { accountFold, labelFold, setUnfolded, unfold, useUnfolded, type FoldKey } from "./folds";
@@ -111,18 +113,13 @@ export function MailNav(): ReactElement {
       refetchInterval: (query) => refreshInterval(query.state.data?.data, Date.now(), 0),
     },
   });
+  const accountsFailure = useReadFailure(accounts);
   const listed = accounts.data?.data.accounts ?? [];
   const labels = useMemo(() => labelsOf(counts), [counts]);
   // What the member asked to do to their labels, whose dialog shows while
   // tasking; kept while it closes, so it keeps its words as it fades.
   const [task, setTask] = useState<LabelTask | null>(null);
   const [tasking, setTasking] = useState(false);
-  // accountRow returns accountId's row, where focus goes once the row that
-  // opened a label's dialog went, e.g. with the label it deleted or moved.
-  const accountRow = (accountId: number | undefined) =>
-    accountId === undefined
-      ? null
-      : (box.current?.querySelector<HTMLElement>(`[data-account-row="${accountId}"]`) ?? null);
   const startTask = (ask: LabelAsk | "new") => {
     const label = ask === "new" ? undefined : labels.find((l) => l.place === ask.place);
     if (ask === "new") setTask({ kind: "new" });
@@ -181,11 +178,8 @@ export function MailNav(): ReactElement {
         </SidebarMenu>
       </SidebarGroup>
       <AccountsGroup
-        accounts={listed}
-        // A failed first read says so; a failed later one keeps the list.
-        failed={!accounts.data && accounts.isError}
-        retrying={accounts.isFetching}
-        onRetry={() => void accounts.refetch()}
+        accounts={accounts.data?.data.accounts}
+        failure={accountsFailure}
         counts={counts}
         place={open?.params.place}
         filter={filter}
@@ -211,7 +205,6 @@ export function MailNav(): ReactElement {
             : undefined
         }
         editing={task?.kind === "edit" ? task.label : undefined}
-        fallbackFocus={() => accountRow(task?.kind === "new" ? undefined : task?.label.accountId)}
         onDone={(label) => unfold(foldsTo(label, labels))}
       />
       <DeleteLabelDialog
@@ -219,7 +212,6 @@ export function MailNav(): ReactElement {
         label={task?.kind === "delete" ? task.label : undefined}
         labels={labels}
         onClose={() => setTasking(false)}
-        fallbackFocus={() => accountRow(task?.kind === "delete" ? task.label.accountId : undefined)}
       />
     </div>
   );
@@ -295,17 +287,15 @@ const toneText: Record<Tone, string> = {
  * place, if any, and filter its account filter; pathname is the address.
  * Choosing an account keeps the open view, or a label of that account; a
  * label of another becomes the Inbox, as does All accounts on a label,
- * which opens only in its own account. failed says the accounts could not
- * be read, which it says with Try again, onRetry, pending while retrying;
- * the rail says it with one icon, which tries again. New label follows the
+ * which opens only in its own account. While accounts are not read, it says
+ * the read's failure, if any, with Try again, and the rail says it with one
+ * icon, which tries again. New label follows the
  * accounts while any account's labels can change, and each such account's
  * labels have a menu; both ask for what the member chose through onTask.
  */
 function AccountsGroup({
   accounts,
-  failed,
-  retrying,
-  onRetry,
+  failure,
   counts,
   place,
   filter,
@@ -313,10 +303,8 @@ function AccountsGroup({
   onPress,
   onTask,
 }: {
-  accounts: readonly ListedAccount[];
-  failed: boolean;
-  retrying: boolean;
-  onRetry: () => void;
+  accounts: readonly ListedAccount[] | undefined;
+  failure: ReadFailure<unknown>;
   counts: readonly PlaceCount[];
   place: string | undefined;
   filter: number | undefined;
@@ -324,7 +312,7 @@ function AccountsGroup({
   onPress: () => void;
   onTask: (ask: LabelAsk | "new") => void;
 }): ReactElement | null {
-  if (failed) {
+  if (!accounts && failure.error) {
     return (
       <SidebarGroup>
         <SidebarGroupLabel>{accountsName}</SidebarGroupLabel>
@@ -333,22 +321,19 @@ function AccountsGroup({
           <p role="alert" className="group-data-[collapsible=icon]:hidden">
             {accountsUnreadable}
           </p>
-          <Button
-            variant="outline"
+          <RetryButton
             size="sm"
             className="group-data-[collapsible=icon]:hidden"
-            isPending={retrying}
-            onPress={onRetry}
-          >
-            {tryAgainText}
-          </Button>
+            retrying={failure.retrying}
+            onRetry={failure.retry}
+          />
           <SidebarMenu className="hidden group-data-[collapsible=icon]:flex">
             <SidebarMenuItem>
               <SidebarMenuButton
-                tooltip={`${accountsUnreadable} ${tryAgainText}.`}
-                aria-label={tryAgainText}
-                isPending={retrying}
-                onPress={onRetry}
+                tooltip={`${accountsUnreadable} ${failure.retrying ? tryingAgainText : `${tryAgainText}.`}`}
+                aria-label={failure.retrying ? tryingAgainText : tryAgainText}
+                isPending={failure.retrying}
+                onPress={failure.retry}
                 className="text-destructive"
               >
                 <CircleAlertIcon aria-hidden="true" />
@@ -359,7 +344,7 @@ function AccountsGroup({
       </SidebarGroup>
     );
   }
-  if (accounts.length === 0) return null;
+  if (!accounts?.length) return null;
   // What the place becomes under accountId's filter, or every account's.
   const placeFor = (accountId: number | undefined): string => {
     if (place === undefined) return "inbox";
@@ -455,14 +440,16 @@ function AccountItem({
   );
   const detail = accountDetail(name, nameCut, status);
   const StatusIcon = status?.icon;
+  // A label's row can go, e.g. with the label it deleted or moved, and with
+  // it the button that opened the dialog: the account's row takes focus.
+  const itemRef = useRef<HTMLLIElement>(null);
+  useFocusHome(itemRef, () => itemRef.current?.querySelector<HTMLElement>("a") ?? null);
   const row = (
     <SidebarMenuButton
       href={href}
       isActive={isActive}
       // A filter of the page, not a page: the place's own item is that.
       current="true"
-      // Where focus goes once a label's delete took the row that had it.
-      data-account-row={account.id}
       tooltip={said.join(", ")}
       detail={detail || undefined}
       onPress={onPress}
@@ -514,7 +501,7 @@ function AccountItem({
   );
 
   return (
-    <SidebarMenuItem>
+    <SidebarMenuItem ref={itemRef}>
       {labels.length === 0 ? (
         row
       ) : (

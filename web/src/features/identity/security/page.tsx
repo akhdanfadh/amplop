@@ -7,6 +7,7 @@ import {
   useGetTOTPStatus,
 } from "@/api/generated/amplop";
 import { userMessage } from "@/api/problem";
+import { useReadFailure } from "@/api/read-failure";
 import { ReadError } from "@/components/read-error";
 import { Button } from "@/components/ui/button";
 import { clearAccountData } from "@/api/account-data";
@@ -60,6 +61,7 @@ export function SecurityPage(): ReactElement {
   const current = useGetCurrentSession({
     query: { enabled: !signOut.isPending, networkMode: "always" },
   });
+  const failure = useReadFailure(current);
   const ready = current.isSuccess && !current.isFetching && !current.isPaused;
 
   function finishSignOut(): void {
@@ -85,13 +87,11 @@ export function SecurityPage(): ReactElement {
       )}
       {/* A failed refresh keeps the sections, whose writes wait for a
           successful read, and says why (DESIGN.md "States"). */}
-      {current.error && current.error.status !== unauthorized && (
+      {failure.error && failure.error.status !== unauthorized && (
         <div className="py-6">
           <ReadError
-            message={`Could not check your session. ${userMessage(current.error)}`}
-            error={current.error}
-            retrying={current.isFetching}
-            onRetry={() => void current.refetch()}
+            message={`Could not check your session. ${userMessage(failure.error)}`}
+            failure={failure}
           />
         </div>
       )}

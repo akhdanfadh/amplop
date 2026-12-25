@@ -36,6 +36,8 @@ Two messages need more than they say:
   TanStack DB ships agent guides for its installed version in `node_modules/@tanstack/db/skills`.
 - A page never handles a 401 itself: `transport` tells the one session-end rule (`watchSessionEnd`, `README.md` "Routes").
   A read's 401 is left out of what the page shows; a write the member pressed says why it failed, as any failure does.
+- A page shows a read's failure from `useReadFailure`, never from `read.error`, unless the whole page gives way to "Loading..." or the read already has data; the hook's doc comment says why.
+  `ReadError` takes the hook's result as its `failure`; a failure drawn another way has `RetryButton`.
 - `ApiError.status` is the actual HTTP status.
   Its optional `problem` is received data; use `status` for request decisions and preserve missing problems as missing.
 - A feature with its own advice after a write whose outcome is unknown uses the helpers beside `userMessage`, e.g. `uncertainMessage`, instead of repeating their rules.
@@ -70,6 +72,7 @@ Two messages need more than they say:
   A frame's document gets `dropQuickRepeatsIn`.
 - `AlertDialog` alone also takes no press by pointer while it has just come up, and does so by itself (`Unread`).
   `DESIGN.md`, "Feedback", says which questions go there.
+- A control that can go while it has focus sits in a region with `useFocusHome`.
 - A focus ring uses React Aria's `data-focus-visible` and the `focus-ring` utility from `src/styles.css`, never `:focus-visible` on a React Aria part ([shadcn-ui/ui#11258](https://github.com/shadcn-ui/ui/issues/11258)).
   A text field rings on any focus (`data-focused`), a click included.
 - A control's label and a standard attribute, e.g. `aria-label` on an icon button, name it.

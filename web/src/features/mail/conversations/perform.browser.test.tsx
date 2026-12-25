@@ -197,7 +197,7 @@ describe("perform", () => {
     const rows = Array.from({ length: 26 }, (_, n) => conversation(n + 1));
     const api = mailApi(rows, [listedAccount(1, "ana@example.com")]);
     const { mail } = await openInbox(api, -1);
-    await render(<UndoBar fallbackFocus={{ current: null }} />);
+    await render(<UndoBar />);
     const shown = rows.map(toConversation);
     await perform({ mail, conversations: shown, act: "archive", from: "picked" });
     // The Undo's first request fails, and its second waits.

@@ -451,6 +451,25 @@ describe("ConversationView", () => {
       .toHaveFocus();
   });
 
+  it.each([
+    { where: "in its header", last: false },
+    { where: "at the conversation's end", last: true },
+  ])("returns focus after Discard to the newest message's Reply $where", async ({ last }) => {
+    // Given
+    await show([message(1, { unread: true }), message(2)]);
+    const newest = page.getByRole("article", { name: /^Ana Lima, / }).last();
+    const reply = (last ? page : newest).getByRole("button", { name: "Reply", exact: true }).last();
+    await expect.element(reply).toBeVisible();
+    reply.element().focus();
+    await userEvent.keyboard("{Enter}");
+
+    // When
+    await userEvent.click(page.getByRole("button", { name: "Discard" }));
+
+    // Then
+    await expect.element(reply).toHaveFocus();
+  });
+
   it("marks a folded message known to have attachments", async () => {
     await show([message(1, { attachments: true }), message(2), message(3)]);
 

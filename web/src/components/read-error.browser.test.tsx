@@ -9,9 +9,11 @@ describe("ReadError", () => {
     await render(
       <ReadError
         message="Couldn't load the outbox."
-        error={new ApiError("network", { method: "GET" })}
-        retrying={false}
-        onRetry={() => {}}
+        failure={{
+          error: new ApiError("network", { method: "GET" }),
+          retrying: false,
+          retry: () => {},
+        }}
       />,
     );
     await expect

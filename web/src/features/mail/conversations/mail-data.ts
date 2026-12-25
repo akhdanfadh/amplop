@@ -537,10 +537,10 @@ function createPlaceCounts(client: QueryClient, id: string) {
 export type PlaceCounts = ReturnType<typeof createPlaceCounts>;
 
 /**
- * MailData is one member's mail on a client: conversations, which a failed
- * list replaces (restartMail); placeCounts, which the sidebar shows;
- * stop, which ends their refresh; and checking, which reads them often for
- * checkingForMs, as a Check for new mail starts.
+ * MailData is one member's mail on a client: conversations; placeCounts,
+ * which the sidebar shows; stop, which ends their refresh; and checking,
+ * which reads them often for checkingForMs, as a Check for new mail
+ * starts.
  */
 export type MailData = {
   conversations: Conversations;
@@ -652,24 +652,6 @@ export function mailData(client: QueryClient): MailData {
     mailByClient.set(client, data);
   }
   return data;
-}
-
-let restarted = 0;
-
-/**
- * restartMail replaces client's conversations collection with an empty
- * one and drops its loads, e.g. after a list's first page failed, which
- * leaves the collection failed too. The lists on the old one end; the
- * places stay.
- */
-export function restartMail(client: QueryClient): void {
-  const data = mailByClient.get(client);
-  client.removeQueries({ queryKey: conversationsKey });
-  if (!data) return;
-  const failed = data.conversations;
-  restarted++;
-  data.conversations = createConversations(client, `conversations-restart-${restarted}`);
-  void failed.cleanup({ dependents: true });
 }
 
 /**

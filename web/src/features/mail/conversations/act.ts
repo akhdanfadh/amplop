@@ -37,11 +37,12 @@ export function offeredIn(places: readonly Place[]): Place {
  *
  * On the open conversation, from the pane or its row, an action that takes
  * it out of list, as the guess shows it, goes back to the list at once,
- * where the row that took its place takes focus, or the row itself after
- * Mark unread; a refusal then says why on the list. One the provider no
- * longer has goes back too, its row gone, while the address is still the
- * one it was run at. On another row, an action that takes it out of list
- * gives focus to the row that takes its place, the pane staying as it is.
+ * whose keyboard goes on from the row that took its place, or from the row
+ * itself after Mark unread; a refusal then says why on the list. One the
+ * provider no longer has goes back too, its row gone, while the address is
+ * still the one it was run at. On another row, an action that takes it out
+ * of list gives focus to the row that takes its place, the pane staying as
+ * it is.
  */
 export function useAct(
   mail: ActionMail | undefined,
@@ -87,7 +88,6 @@ export function useAct(
       id: row.id,
       dateMs: row.dateMs,
       stays: staysInList(row, performed, places, account),
-      now: !open,
     });
     if (!open) return;
     goBack();
