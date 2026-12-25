@@ -42,7 +42,6 @@ var tableRules = rules{
 		"conversation_mailboxes": mailQueries + "conversation.sql",
 		"outgoing_messages":      mailQueries + "outgoingmessage.sql",
 		"outgoing_message_keys":  mailQueries + "outgoingmessage.sql",
-		"send_attempts":          mailQueries + "outgoingmessage.sql",
 
 		"attempts":     kitQueries + "attempts.sql",
 		"audit_events": kitQueries + "auditevents.sql",

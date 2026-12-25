@@ -468,6 +468,13 @@ func TestAttemptCleanup(t *testing.T) {
 			mailServer := useMailServer(t, api, deployment.Admin(t))
 			return deployment, func() { sendResetLink(t, deployment, api, mailServer) }
 		}},
+		{"a sent message", 24 * time.Hour, func(t *testing.T, deployment *servertest.Deployment) int {
+			_, attempts := savedSends(t, deployment)
+			return int(attempts)
+		}, func(t *testing.T) (*servertest.Deployment, func()) {
+			deployment, send := sends(t)
+			return deployment, func() { require.Equal(t, http.StatusCreated, send(0).status) }
+		}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()

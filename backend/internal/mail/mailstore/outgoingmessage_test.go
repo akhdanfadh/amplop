@@ -78,7 +78,7 @@ func (o outgoingMessagesTest) saveAs(t *testing.T, userID int64, request outgoin
 	t.Helper()
 	attempt := o.attemptOf(userID)
 	saved, _, err := o.db.InsertOutgoingMessage(t.Context(), attempt, request, func(state outgoingmessage.CreateState) (outgoingmessage.NewMessage, error) {
-		return testMessage(state.Sender.Email, testContent(), attempt.At), nil
+		return testMessage(state.Sender.Email, testContent(), attempt.CreatedAt), nil
 	})
 	require.NoError(t, err)
 	return saved
@@ -261,7 +261,7 @@ func TestOutgoingMessageJobFails(t *testing.T) {
 	attempt := o.attempt()
 
 	_, _, err := o.db.InsertOutgoingMessage(t.Context(), attempt, outgoingmessage.Request{AccountID: o.account, Key: uuid.New()}, func(state outgoingmessage.CreateState) (outgoingmessage.NewMessage, error) {
-		return testMessage(state.Sender.Email, testContent(), attempt.At), nil
+		return testMessage(state.Sender.Email, testContent(), attempt.CreatedAt), nil
 	})
 
 	require.ErrorContains(t, err, "job refused")
@@ -539,7 +539,7 @@ func (o outgoingMessagesTest) holdSend(t *testing.T, key uuid.UUID) func() error
 	return postgrestest.HoldInCallback(t, o.conn, func(pause func() error) error {
 		request := outgoingmessage.Request{AccountID: o.account, Key: key}
 		_, _, err := o.db.InsertOutgoingMessage(t.Context(), attempt, request, func(state outgoingmessage.CreateState) (outgoingmessage.NewMessage, error) {
-			return testMessage(state.Sender.Email, testContent(), attempt.At), pause()
+			return testMessage(state.Sender.Email, testContent(), attempt.CreatedAt), pause()
 		})
 		return err
 	})
@@ -567,7 +567,7 @@ func (o outgoingMessagesTest) startSend(t *testing.T, key uuid.UUID, why string)
 		request := outgoingmessage.Request{AccountID: o.account, Key: key}
 		message, _, err := o.db.InsertOutgoingMessage(t.Context(), attempt, request, func(state outgoingmessage.CreateState) (outgoingmessage.NewMessage, error) {
 			started.attempts, started.built = state.Attempts, true
-			return testMessage(state.Sender.Email, testContent(), attempt.At), nil
+			return testMessage(state.Sender.Email, testContent(), attempt.CreatedAt), nil
 		})
 		started.message = message
 		return err
@@ -714,9 +714,9 @@ func TestOutgoingMessageAttempts(t *testing.T) {
 func TestOutgoingAttemptTimes(t *testing.T) {
 	o := newOutgoingMessagesTest(t)
 	attempt := o.attempt()
-	recent := attempt.At.Add(-time.Hour)
+	recent := attempt.CreatedAt.Add(-time.Hour)
 	o.saveSendAttempt(t, o.member, recent)
-	o.saveSendAttempt(t, o.member, attempt.At.Add(-sendWindow))
+	o.saveSendAttempt(t, o.member, attempt.CreatedAt.Add(-sendWindow))
 	o.saveSendAttempt(t, o.otherMember, recent)
 	var got []time.Time
 	stop := errors.New("stop")
@@ -763,7 +763,7 @@ func (o outgoingMessagesTest) sendAgain(t *testing.T, original uuid.UUID) (outgo
 	built := false
 	copied, repeated, err := o.db.InsertOutgoingMessageCopy(t.Context(), attempt, original, func(state outgoingmessage.CopyState) (outgoingmessage.NewMessage, error) {
 		built = true
-		return testMessage(state.Sender.Email, state.Original.Content, attempt.At), nil
+		return testMessage(state.Sender.Email, state.Original.Content, attempt.CreatedAt), nil
 	})
 	require.NoError(t, err)
 	return copied, built, repeated
@@ -803,7 +803,7 @@ func (o outgoingMessagesTest) holdCopy(t *testing.T, original uuid.UUID) func() 
 	attempt := o.attempt()
 	return postgrestest.HoldInCallback(t, o.conn, func(pause func() error) error {
 		_, _, err := o.db.InsertOutgoingMessageCopy(t.Context(), attempt, original, func(state outgoingmessage.CopyState) (outgoingmessage.NewMessage, error) {
-			return testMessage(state.Sender.Email, state.Original.Content, attempt.At), pause()
+			return testMessage(state.Sender.Email, state.Original.Content, attempt.CreatedAt), pause()
 		})
 		return err
 	})
@@ -822,7 +822,7 @@ func TestOutgoingMessageCopyWaits(t *testing.T) {
 	second := postgrestest.Blocked(t, o.conn, func() (err error) {
 		returned, repeated, err = o.db.InsertOutgoingMessageCopy(t.Context(), attempt, original.ID, func(state outgoingmessage.CopyState) (outgoingmessage.NewMessage, error) {
 			built = true
-			return testMessage(state.Sender.Email, state.Original.Content, attempt.At), nil
+			return testMessage(state.Sender.Email, state.Original.Content, attempt.CreatedAt), nil
 		})
 		return err
 	}, "the second Send again waits for the first")
@@ -1107,7 +1107,7 @@ func (o outgoingMessagesTest) saveReply(t *testing.T, answeredID, key uuid.UUID)
 	var answered *outgoingmessage.Answered
 	saved, _, err := o.db.InsertOutgoingMessage(t.Context(), attempt, outgoingmessage.Request{AccountID: o.account, Key: key, AnsweredID: &answeredID}, func(state outgoingmessage.CreateState) (outgoingmessage.NewMessage, error) {
 		answered = state.Answered
-		next := testMessage(state.Sender.Email, testContent(), attempt.At)
+		next := testMessage(state.Sender.Email, testContent(), attempt.CreatedAt)
 		next.Threading = replyThreading
 		next.ProviderThreadID = state.Answered.ProviderThreadID
 		return next, nil

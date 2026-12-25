@@ -76,6 +76,10 @@ var Actions = []Action{ActionSendAgain, ActionDismiss}
 var (
 	shortSendLimit = attemptlimit.Limit{Window: 15 * time.Minute, Max: 30}
 	longSendLimit  = attemptlimit.Limit{Window: 24 * time.Hour, Max: 200}
+
+	// sendLimits are both: what judges an attempt also says how long it
+	// counts, so no limit can miss an attempt that expired too early.
+	sendLimits = []attemptlimit.Limit{shortSendLimit, longSendLimit}
 )
 
 // SendLimits returns the member's send limit: its short window and its
@@ -343,7 +347,7 @@ func (s *Service) create(ctx context.Context, memberID memberid.ID, request Requ
 		if err := s.checkSender(memberID, state.Sender); err != nil {
 			return NewMessage{}, err
 		}
-		next, err := newMessage(state.Sender, state.Attempts, attempt.At, content)
+		next, err := newMessage(state.Sender, state.Attempts, attempt.CreatedAt, content)
 		if err != nil || state.Answered == nil {
 			return next, err
 		}
@@ -425,7 +429,7 @@ func (s *Service) SendAgain(ctx context.Context, memberID memberid.ID, messageID
 		}
 		// The account's address now, which a send that failed
 		// sender-changed has saved.
-		next, err := newMessage(state.Sender, state.Attempts, attempt.At, content)
+		next, err := newMessage(state.Sender, state.Attempts, attempt.CreatedAt, content)
 		if err != nil {
 			return NewMessage{}, err
 		}
@@ -530,8 +534,7 @@ func (s *Service) withAllAllowedActions(ctx context.Context, memberID memberid.I
 
 // attempt returns memberID's attempt to send now.
 func (s *Service) attempt(memberID memberid.ID) Attempt {
-	now := s.now().UTC()
-	return Attempt{MemberID: memberID, At: now, Since: now.Add(-longSendLimit.Window)}
+	return Attempt{MemberID: memberID, Span: attemptlimit.NewSpan(s.now().UTC(), sendLimits...)}
 }
 
 // checkSender returns [connectedaccount.ErrNeedsReconnect] when Google
@@ -553,7 +556,7 @@ func (s *Service) checkSender(memberID memberid.ID, sender Sender) error {
 // or an [*attemptlimit.Error] wrapping [ErrThrottled] when the member's
 // attempts leave no room at now.
 func newMessage(sender Sender, attempts []time.Time, now time.Time, content Content) (NewMessage, error) {
-	if wait := attemptlimit.Wait(attempts, now, shortSendLimit, longSendLimit); wait > 0 {
+	if wait := attemptlimit.Wait(attempts, now, sendLimits...); wait > 0 {
 		return NewMessage{}, &attemptlimit.Error{Err: ErrThrottled, Wait: wait}
 	}
 	messageID, err := newMessageID(sender.Email)

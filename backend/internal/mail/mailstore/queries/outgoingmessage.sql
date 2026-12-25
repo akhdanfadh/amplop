@@ -43,17 +43,6 @@ FROM messages m
 JOIN connected_accounts ca ON ca.id = m.connected_account_id
 WHERE m.id = @id AND ca.user_id = @user_id;
 
--- name: ListSendAttemptTimes :many
-SELECT created_at FROM send_attempts
-WHERE user_id = @user_id AND created_at > @since;
-
--- name: InsertSendAttempt :exec
-INSERT INTO send_attempts (user_id, created_at) VALUES (@user_id, @created_at);
-
--- name: DeleteOldSendAttempts :exec
--- The member's attempts no window counts any more.
-DELETE FROM send_attempts WHERE user_id = @user_id AND created_at <= @since;
-
 -- name: InsertOutgoingMessage :one
 INSERT INTO outgoing_messages (connected_account_id, from_address,
     to_addresses, cc_addresses, bcc_addresses, subject, body, amplop_message_id,

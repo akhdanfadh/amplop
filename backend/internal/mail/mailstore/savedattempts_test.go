@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/mail/outgoingmessage"
+	"amplop/internal/util/attemptlimit"
 	"amplop/internal/util/memberid"
 	"amplop/internal/util/microtime"
 )
@@ -21,13 +22,13 @@ const sendWindow = 24 * time.Hour
 // attemptOf returns userID's attempt to send now.
 func (o outgoingMessagesTest) attemptOf(userID int64) outgoingmessage.Attempt {
 	now := microtime.Now().UTC()
-	return outgoingmessage.Attempt{MemberID: memberid.From(userID), At: now, Since: now.Add(-sendWindow)}
+	return outgoingmessage.Attempt{MemberID: memberid.From(userID), Span: attemptlimit.Span{CreatedAt: now, ExpiresAt: now.Add(sendWindow)}}
 }
 
 // saveSendAttempt saves an attempt to send that userID made at at.
 func (o outgoingMessagesTest) saveSendAttempt(t *testing.T, userID int64, at time.Time) {
 	t.Helper()
-	_, err := o.conn.Exec(t.Context(), "INSERT INTO send_attempts (user_id, created_at) VALUES ($1, $2)", userID, at)
+	_, err := o.conn.Exec(t.Context(), "INSERT INTO attempts (limit_name, subject, created_at, expires_at) VALUES ('send', $1::bigint::text, $2, $3)", userID, at, at.Add(sendWindow))
 	require.NoError(t, err)
 }
 
@@ -35,6 +36,6 @@ func (o outgoingMessagesTest) saveSendAttempt(t *testing.T, userID int64, at tim
 func (o outgoingMessagesTest) countSendAttempts(t *testing.T) int64 {
 	t.Helper()
 	var count int64
-	require.NoError(t, o.conn.QueryRow(t.Context(), "SELECT count(*) FROM send_attempts").Scan(&count))
+	require.NoError(t, o.conn.QueryRow(t.Context(), "SELECT count(*) FROM attempts WHERE limit_name = 'send'").Scan(&count))
 	return count
 }

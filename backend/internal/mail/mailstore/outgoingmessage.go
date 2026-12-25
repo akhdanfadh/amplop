@@ -11,6 +11,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"amplop/internal/infra/postgres/attemptstore"
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/mailstore/sqlc"
 	"amplop/internal/mail/outgoingmessage"
@@ -71,9 +72,9 @@ func (db *DB) InsertOutgoingMessage(ctx context.Context, attempt outgoingmessage
 		if err != nil {
 			return fmt.Errorf("lock sending account: %w", err)
 		}
-		attempts, err := queries.ListSendAttemptTimes(ctx, sqlc.ListSendAttemptTimesParams{UserID: attempt.MemberID.Int64(), Since: attempt.Since})
+		attempts, err := attemptstore.ListBySubject(ctx, tx, attemptstore.Sending, attemptstore.MemberSubject(attempt.MemberID), attempt.CreatedAt)
 		if err != nil {
-			return fmt.Errorf("list send attempts: %w", err)
+			return err
 		}
 
 		// 4. Read the answered message, and let build decide.
@@ -96,7 +97,7 @@ func (db *DB) InsertOutgoingMessage(ctx context.Context, attempt outgoingmessage
 		if err != nil {
 			return err
 		}
-		if err := countSendAttempt(ctx, queries, attempt); err != nil {
+		if err := countSendAttempt(ctx, tx, attempt); err != nil {
 			return err
 		}
 		err = queries.InsertOutgoingMessageKey(ctx, sqlc.InsertOutgoingMessageKeyParams{
@@ -170,9 +171,9 @@ func (db *DB) InsertOutgoingMessageCopy(ctx context.Context, attempt outgoingmes
 		if err != nil {
 			return err
 		}
-		attempts, err := queries.ListSendAttemptTimes(ctx, sqlc.ListSendAttemptTimesParams{UserID: attempt.MemberID.Int64(), Since: attempt.Since})
+		attempts, err := attemptstore.ListBySubject(ctx, tx, attemptstore.Sending, attemptstore.MemberSubject(attempt.MemberID), attempt.CreatedAt)
 		if err != nil {
-			return fmt.Errorf("list send attempts: %w", err)
+			return err
 		}
 
 		// 4. Let build decide.
@@ -183,7 +184,7 @@ func (db *DB) InsertOutgoingMessageCopy(ctx context.Context, attempt outgoingmes
 		}
 
 		// 5. Save the copy and link the original to it, both message rows,
-		// before the attempt and the job, the lock order's later ranks
+		// before the job, the lock order's last rank
 		// (internal/infra/postgres). No request named the copy, so it has
 		// no key.
 		saved, err = insertOutgoingMessage(ctx, queries, row.ConnectedAccountID, next)
@@ -194,7 +195,7 @@ func (db *DB) InsertOutgoingMessageCopy(ctx context.Context, attempt outgoingmes
 		if err != nil {
 			return fmt.Errorf("link message to its copy: %w", err)
 		}
-		if err := countSendAttempt(ctx, queries, attempt); err != nil {
+		if err := countSendAttempt(ctx, tx, attempt); err != nil {
 			return err
 		}
 		return db.enqueueOutgoingMessage(ctx, tx, saved.ID)
@@ -271,16 +272,11 @@ func insertOutgoingMessage(ctx context.Context, queries *sqlc.Queries, accountID
 	}, nil
 }
 
-// countSendAttempt saves attempt, and deletes the member's attempts no
-// window counts.
-func countSendAttempt(ctx context.Context, queries *sqlc.Queries, attempt outgoingmessage.Attempt) error {
-	if err := queries.InsertSendAttempt(ctx, sqlc.InsertSendAttemptParams{UserID: attempt.MemberID.Int64(), CreatedAt: attempt.At}); err != nil {
-		return fmt.Errorf("insert send attempt: %w", err)
-	}
-	if err := queries.DeleteOldSendAttempts(ctx, sqlc.DeleteOldSendAttemptsParams{UserID: attempt.MemberID.Int64(), Since: attempt.Since}); err != nil {
-		return fmt.Errorf("delete old send attempts: %w", err)
-	}
-	return nil
+// countSendAttempt saves attempt, so the member's send limit counts it.
+func countSendAttempt(ctx context.Context, tx pgx.Tx, attempt outgoingmessage.Attempt) error {
+	subject := attemptstore.MemberSubject(attempt.MemberID)
+	_, err := attemptstore.Insert(ctx, tx, attemptstore.Sending, attemptstore.Attempt{Subject: &subject, Span: attempt.Span})
+	return err
 }
 
 // enqueueOutgoingMessage saves the job that sends message messageID in tx,

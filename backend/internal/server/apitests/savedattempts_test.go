@@ -247,7 +247,8 @@ func countedLinks(t *testing.T, deployment *servertest.Deployment) []countedLink
 func saveSendAttempts(t *testing.T, deployment *servertest.Deployment, email string, n int, at time.Time) {
 	t.Helper()
 	_, err := deployment.DB.Exec(t.Context(),
-		"INSERT INTO send_attempts (user_id, created_at) SELECT id, $2 FROM users, generate_series(1, $3) WHERE email = $1", email, at, n)
+		`INSERT INTO attempts (limit_name, subject, created_at, expires_at)
+		SELECT 'send', id::text, $2::timestamptz, $2::timestamptz + interval '1 day' FROM users, generate_series(1, $3) WHERE email = $1`, email, at, n)
 	require.NoError(t, err)
 }
 
@@ -257,6 +258,6 @@ func savedSends(t testing.TB, deployment *servertest.Deployment) (int64, int64) 
 	t.Helper()
 	var messages, attempts int64
 	require.NoError(t, deployment.DB.QueryRow(t.Context(),
-		"SELECT (SELECT count(*) FROM outgoing_messages), (SELECT count(*) FROM send_attempts)").Scan(&messages, &attempts))
+		"SELECT (SELECT count(*) FROM outgoing_messages), (SELECT count(*) FROM attempts WHERE limit_name = 'send')").Scan(&messages, &attempts))
 	return messages, attempts
 }

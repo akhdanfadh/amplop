@@ -5,6 +5,7 @@ import (
 	"time"
 	"uuid"
 
+	"amplop/internal/util/attemptlimit"
 	"amplop/internal/util/encryption"
 	"amplop/internal/util/memberid"
 )
@@ -22,11 +23,11 @@ type Storage interface {
 	//     [connectedaccount.ErrNotFound];
 	//  4. reads the member's synchronized message request.AnsweredID, when
 	//     set, or returns [ErrAnsweredNotFound], and calls build with it, the
-	//     account, and the member's attempts after attempt.Since;
-	//  5. saves the message build returns as waiting, an attempt at
-	//     attempt.At, deleting the member's attempts at or before
-	//     attempt.Since, request, and last the job that sends the message, so
-	//     no message waits without a job.
+	//     account, and the member's attempts that still count when attempt
+	//     was made;
+	//  5. saves the message build returns as waiting, attempt, request, and
+	//     last the job that sends the message, so no message waits without a
+	//     job.
 	//
 	// It returns the message and, when request.Key had saved it before, the
 	// request that saved it; nil for a new message. An error from build rolls
@@ -41,8 +42,8 @@ type Storage interface {
 	//     calling build;
 	//  4. reads the message's account, keeping it from being disconnected,
 	//     or returns [ErrNotFound] when it is gone;
-	//  5. calls build with both and the member's attempts after
-	//     attempt.Since;
+	//  5. calls build with both and the member's attempts that still count
+	//     when attempt was made;
 	//  6. saves the copy build returns as waiting, the original's link to
 	//     it, an attempt as [Storage.InsertOutgoingMessage] does but no key,
 	//     and last the job that sends the copy.
@@ -136,21 +137,18 @@ type Request struct {
 	AnsweredID *uuid.UUID
 }
 
-// Attempt is a member's request to send, which the send limit counts.
+// Attempt is a member's request to send, which the send limit counts from
+// when the member asked.
 type Attempt struct {
 	MemberID memberid.ID
-	// At is when the member asked.
-	At time.Time
-	// Since is where the limit's longest window starts: earlier attempts no
-	// longer count.
-	Since time.Time
+	attemptlimit.Span
 }
 
 // CreateState is what storage reads, under the member's lock, for a new
 // message.
 type CreateState struct {
 	Sender Sender
-	// Attempts are the times of the member's attempts after [Attempt.Since].
+	// Attempts are the times of the member's attempts that still count.
 	Attempts []time.Time
 	// Answered is the message a reply answers; nil for a new message.
 	Answered *Answered
@@ -163,7 +161,7 @@ type CopyState struct {
 	Original Message
 	// Sender is the original's account as it is now.
 	Sender Sender
-	// Attempts are the times of the member's attempts after [Attempt.Since].
+	// Attempts are the times of the member's attempts that still count.
 	Attempts []time.Time
 }
 
