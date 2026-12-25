@@ -189,8 +189,8 @@ if [ "${playwright_tag%%-*}" != "$playwright" ] || [ "$playwright_test" != "$pla
 fi
 
 # Meilisearch: development runs the image deploy/compose.yaml does, with
-# the same upgrade option. The Go tests read only deploy/compose.yaml, so
-# nothing else checks compose.yaml's. In both files its data is in the volume
+# the same upgrade option. The Go tests read both there, so nothing else
+# checks compose.yaml's. In both files its data is in the volume
 # meilisearch. At another path each new container would start with an empty
 # index, and another volume would start empty once, with nothing said. make
 # services-wipe-search and deploy/README.md also delete the volume by this

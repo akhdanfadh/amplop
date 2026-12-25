@@ -1555,7 +1555,8 @@ Database tests start their own throwaway PostgreSQL in Docker
 [Google emulator](#google-emulator) container per test program, so Docker
 must be running; without it they fail. They never touch the Compose
 services. PostgreSQL and Meilisearch run in the images
-`deploy/compose.yaml` pins.
+`deploy/compose.yaml` pins; `TestUpgrade` also starts an older
+Meilisearch.
 [Server tests](#server-tests) says what the server's tests start.
 Go's test cache does not see files outside `backend`, such as
 `deploy/compose.yaml` or `google-emulator/`: after changing one, run
@@ -1982,7 +1983,8 @@ every feature of the area, for `server` to mount.
   ([Server tests](#server-tests)). It sits under `server`, named for the
   package it tests with `test` added. `server/apitests` holds the tests
   that use it.
-- `deployimage` reads the images tests start from `deploy/compose.yaml`.
+- `deployimage` reads from `deploy/compose.yaml` the images tests start,
+  and the environment `TestUpgrade` gives Meilisearch.
 - `deployimage` and `tlstest` serve several packages' tests and know no
   feature, so they sit in `internal/testkit/`.
 - A test kit that plays the other side of one package sits under it:

@@ -1,9 +1,9 @@
 // Package deployimage reads the images deploy/compose.yaml runs, so tests
-// start the PostgreSQL and Meilisearch that a deployment does.
+// start the PostgreSQL and Meilisearch that a deployment does, and the
+// environment it gives a service, for a test that needs that too.
 //
-// DESIGN: The tests take their images from deploy/compose.yaml rather than
-// from a copy written in Go, which would drift when the Compose file's
-// images are updated.
+// DESIGN: Both come from deploy/compose.yaml rather than from a copy written
+// in Go, which would drift when the Compose file changes.
 package deployimage
 
 import (
@@ -16,28 +16,55 @@ import (
 )
 
 // Ref returns the image reference deploy/compose.yaml gives the service
-// named service, e.g. Ref("postgres"). It returns an error if the file
-// cannot be read or parsed, or names no image for service.
-func Ref(service string) (string, error) {
-	data, err := os.ReadFile(composeFile())
+// serviceName, e.g. Ref("postgres"). It returns an error if the file cannot
+// be read or parsed, or names no image for the service.
+func Ref(serviceName string) (string, error) {
+	service, err := read(composeFile(), serviceName)
 	if err != nil {
 		return "", err
 	}
+	if service.Image == "" {
+		return "", fmt.Errorf("deploy/compose.yaml names no image for %q", serviceName)
+	}
+	return service.Image, nil
+}
 
+// Environment returns the environment variables deploy/compose.yaml gives
+// the service serviceName, as written there: a value that names a setting,
+// e.g. ${AMPLOP_MEILISEARCH_KEY:?...}, is not filled in. It returns an error
+// if the file cannot be read or parsed, or gives the service no environment.
+func Environment(serviceName string) (map[string]string, error) {
+	service, err := read(composeFile(), serviceName)
+	if err != nil {
+		return nil, err
+	}
+	if len(service.Environment) == 0 {
+		return nil, fmt.Errorf("deploy/compose.yaml gives %q no environment", serviceName)
+	}
+	return service.Environment, nil
+}
+
+// composeService is what the tests read of a service in a Compose file.
+type composeService struct {
+	Image       string            `yaml:"image"`
+	Environment map[string]string `yaml:"environment"`
+}
+
+// read returns the service serviceName of the Compose file at path, empty if
+// the file has none. It returns an error if the file cannot be read or
+// parsed.
+func read(path, serviceName string) (composeService, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return composeService{}, err
+	}
 	var compose struct {
-		Services map[string]struct {
-			Image string `yaml:"image"`
-		} `yaml:"services"`
+		Services map[string]composeService `yaml:"services"`
 	}
 	if err := yaml.Unmarshal(data, &compose); err != nil {
-		return "", fmt.Errorf("read deploy/compose.yaml: %w", err)
+		return composeService{}, fmt.Errorf("read %s: %w", path, err)
 	}
-
-	image := compose.Services[service].Image
-	if image == "" {
-		return "", fmt.Errorf("deploy/compose.yaml names no image for %q", service)
-	}
-	return image, nil
+	return compose.Services[serviceName], nil
 }
 
 // composeFile returns deploy/compose.yaml's path.
