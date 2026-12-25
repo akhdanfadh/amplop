@@ -73,7 +73,7 @@ func (s *Service) CompleteSignIn(ctx context.Context, challenge, code sensitive.
 	var fresh issued
 	err = s.verifier.Reserve(ctx, userID, func(attempt *totp.Attempt) error {
 		outcome := ErrInvalidChallenge
-		err := s.storage.CompleteSignIn(ctx, userID, hash, func(state CodeSignInState) (CodeSignInChange, error) {
+		ended, err := s.storage.CompleteSignIn(ctx, userID, hash, func(state CodeSignInState) (CodeSignInChange, error) {
 			// 2. Under the member's lock, refuse a challenge that cannot complete
 			// before verifying anything. An expired one is refused before anything
 			// else is told, and its row stays: its member's next password step or
@@ -123,6 +123,7 @@ func (s *Service) CompleteSignIn(ctx context.Context, challenge, code sensitive.
 		if err != nil {
 			return err
 		}
+		s.logCapReached(ctx, userID, ended)
 		return outcome
 	})
 	if err != nil {

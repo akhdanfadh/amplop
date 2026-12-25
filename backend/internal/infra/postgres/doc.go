@@ -4,15 +4,18 @@
 //
 // DESIGN: Every transaction that writes runs at READ COMMITTED and closes
 // each gap between a read and the write that depends on it with a lock.
-// One read stays open, because every order gives a result the two requests
+// Two reads stay open, because every order gives a result the two requests
 // give one after the other: the kept session when a member ends the others
-// (identitystore's DeleteUserOtherSessions). The six read-only transactions
-// that fill a page (the conversation list, its count of newer ones, the
-// place counts, one conversation, the labels, and the found messages) run
-// at REPEATABLE READ, so a page's reads share one snapshot. Locks are taken
-// in the order below, so that no two transactions each wait for a lock the
-// other holds, but for one pair, named after the list. A transaction may
-// skip ranks and never goes back up:
+// (identitystore's DeleteUserOtherSessions), and the sessions a sign-in
+// ends at the cap (identitystore's DeleteUserSurplusSessions), where one
+// that is used meanwhile ends as if the sign-in had come first. The six
+// read-only transactions that fill a page (the conversation list, its
+// count of newer ones, the place counts, one conversation, the labels, and
+// the found messages) run at REPEATABLE READ, so a page's reads share one
+// snapshot. Locks are taken in the order below, so that no two
+// transactions each wait for a lock the other holds, but for one pair,
+// named after the list. A transaction may skip ranks and never goes back
+// up:
 //
 //  1. An advisory lock, for a count over rows that may not exist yet: a
 //     client's sign-in attempts, a client's password-reset requests, a

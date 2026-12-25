@@ -32,10 +32,24 @@ ORDER BY created_at DESC, id DESC;
 -- name: DeleteUserSessions :exec
 DELETE FROM sessions WHERE user_id = @user_id;
 
--- name: DeleteUserExpiredSessions :exec
--- Go supplies both limits, so the expiry rule stays in one place.
-DELETE FROM sessions
-WHERE user_id = @user_id AND (expires_at <= @expires_by OR last_used_at <= @last_used_by);
+-- name: DeleteUserSurplusSessions :one
+-- Keeps the member's @keep most recently used live sessions, and returns
+-- how many live ones it deleted. It counts them as they were when it chose
+-- them: an expired one that a request uses while this waits for its row is
+-- deleted as expired, so it is not counted as live. Go supplies the number
+-- and both limits, so the rules stay in one place. The expired ones go in
+-- the same statement: a statement of their own would hold their connect
+-- states while this one waits for a session, which goes back up the lock
+-- order.
+WITH deleted AS (
+    DELETE FROM sessions WHERE sessions.user_id = @user_id AND sessions.token_hash NOT IN (
+        SELECT kept.token_hash FROM sessions kept
+        WHERE kept.user_id = @user_id AND kept.expires_at > @expires_by AND kept.last_used_at > @last_used_by
+        ORDER BY kept.last_used_at DESC, kept.created_at DESC, kept.id DESC
+        LIMIT @keep)
+    RETURNING sessions.token_hash)
+SELECT count(*) FROM deleted JOIN sessions chosen ON chosen.token_hash = deleted.token_hash
+WHERE chosen.expires_at > @expires_by AND chosen.last_used_at > @last_used_by;
 
 -- name: DeleteExpiredSessionBatch :execrows
 -- The cleanup job deletes every member's expired sessions, a batch at a

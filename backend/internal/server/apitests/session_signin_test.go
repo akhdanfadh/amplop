@@ -265,6 +265,83 @@ func TestSessionSignInWithCode(t *testing.T) {
 	}
 }
 
+// A member keeps at most [session.MaxSessions]: a sign-in beyond that ends
+// the session used longest ago, not the one signed in to first, and says
+// so in one log line. Expired sessions take no place.
+func TestSessionSignInAtCap(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name string
+		// live is how many live sessions the member has before the sign-in.
+		live     int
+		withCode bool
+		ended    int
+	}{
+		{"a password with room for one ends none", session.MaxSessions - 1, false, 0},
+		{"a password at the cap ends one", session.MaxSessions, false, 1},
+		{"a code at the cap ends one", session.MaxSessions, true, 1},
+		{"a password above the cap ends all beyond it", session.MaxSessions + 5, false, 6},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			// Given a member with c.live live sessions and two expired ones:
+			// the first they signed in to is in use, and one signed in to later
+			// was used longest ago. An administrator's session is newer than most.
+			deployment := servertest.NewDeployment(t, servertest.Options{})
+			api := deployment.StartCopy(t, servertest.CopyOptions{RequestTimeout: enrollmentTime})
+			member := memberID(t, deployment, servertest.MemberEmail)
+			first := deployment.Member(t)
+			var secret string
+			if c.withCode {
+				secret, _ = enrollTOTP(t, deployment, api, first, servertest.MemberPassword)
+			}
+			signIn := func() *http.Client {
+				if !c.withCode {
+					client, _ := signInAs(t, api, servertest.MemberEmail, "")
+					return client
+				}
+				client := servertest.NewClient(t)
+				startCodeSignIn(t, api, client, servertest.MemberEmail)
+				status, body := sendRequest(t, client, codeRequest(t, api, deployment.AuthenticatorCode(t, secret)))
+				require.Equal(t, http.StatusCreated, status, "body: %s", body)
+				return client
+			}
+			deployment.Clock.Advance(time.Hour)
+			unused := signIn()
+			deployment.Clock.Advance(time.Hour)
+			saveSessions(t, deployment, member, c.live-2)
+			deployment.Clock.Advance(time.Hour)
+			admin := adminID(t, deployment)
+			saveSessions(t, deployment, admin, 1)
+			adminSessions := rowsOf(t, deployment, "sessions", admin)
+			status, body := sendRequest(t, first, currentRequest(t, api, http.MethodGet))
+			require.Equal(t, http.StatusOK, status, "body: %s", body)
+			saveExpiredSessions(t, deployment, member)
+
+			// When they sign in from another browser.
+			added := signIn()
+
+			// Then they hold at most the cap, the session used longest ago ended
+			// first, and no one else's did.
+			assert.Equal(t, c.live+1-c.ended, rowsOf(t, deployment, "sessions", member))
+			assert.Equal(t, adminSessions, rowsOf(t, deployment, "sessions", admin))
+			for _, client := range []*http.Client{first, added} {
+				status, body := sendRequest(t, client, currentRequest(t, api, http.MethodGet))
+				assert.Equal(t, http.StatusOK, status, "body: %s", body)
+			}
+			line := `level=INFO msg="session cap reached" user_id=` + strconv.FormatInt(member, 10) + ` ended=` + strconv.Itoa(c.ended) + ` `
+			if c.ended == 0 {
+				status, body := sendRequest(t, unused, currentRequest(t, api, http.MethodGet))
+				assert.Equal(t, http.StatusOK, status, "body: %s", body)
+				assert.NotContains(t, deployment.Logs(), "session cap reached")
+				return
+			}
+			assertSessionRefused(t, answerOf(t, unused, currentRequest(t, api, http.MethodGet)))
+			assert.Len(t, logLines(deployment.Logs(), line), 1)
+		})
+	}
+}
+
 // A code step that is refused signs no one in. A wrong code can be tried
 // again on the same challenge, up to a limit; a challenge that can never
 // complete is cleared from the browser, which starts again with the
@@ -538,18 +615,20 @@ func TestSessionSignInWithCodeWaitsForMember(t *testing.T) {
 	assert.Equal(t, sessions, countRows(t, deployment, "sessions"))
 }
 
-// A code step that fails at its last write, or only at its commit, uses
-// nothing up: the same code on the same challenge then signs in. The code
-// was right, so it counts as no guess.
+// A code step that fails at any write from clearing its attempt on, or only
+// at its commit, uses nothing up: the same code on the same challenge then
+// signs in. The code was right, so it counts as no guess.
 func TestSessionSignInWithCodeRollsBack(t *testing.T) {
 	t.Parallel()
 	const refuse = `CREATE FUNCTION refuse_write() RETURNS trigger LANGUAGE plpgsql AS
 		$$ BEGIN RAISE EXCEPTION 'write refused'; END $$;`
-	// The last write gives back the code's attempt. The commit is refused on
-	// another table, which giving back the attempt afterwards does not write.
+	// In the order the code step writes. All but the first are refused on
+	// another table than the attempt's, so it can be given back afterwards.
 	triggers := map[string]struct{ table, sql string }{
-		"last write refused": {"totp_attempts", "CREATE TRIGGER refuse_write BEFORE DELETE ON totp_attempts FOR EACH ROW EXECUTE FUNCTION refuse_write()"},
-		"commit refused":     {"sessions", "CREATE CONSTRAINT TRIGGER refuse_write AFTER INSERT ON sessions DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION refuse_write()"},
+		"attempt not given back": {"totp_attempts", "CREATE TRIGGER refuse_write BEFORE DELETE ON totp_attempts FOR EACH ROW EXECUTE FUNCTION refuse_write()"},
+		"sessions not deleted":   {"sessions", "CREATE TRIGGER refuse_write BEFORE DELETE ON sessions FOR EACH ROW EXECUTE FUNCTION refuse_write()"},
+		"session not saved":      {"sessions", "CREATE TRIGGER refuse_write BEFORE INSERT ON sessions FOR EACH ROW EXECUTE FUNCTION refuse_write()"},
+		"commit refused":         {"sessions", "CREATE CONSTRAINT TRIGGER refuse_write AFTER INSERT ON sessions DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION refuse_write()"},
 	}
 	codes := map[string]func(t *testing.T, deployment *servertest.Deployment, secret string, backupCodes []string) string{
 		"authenticator code": func(t *testing.T, deployment *servertest.Deployment, secret string, _ []string) string {
@@ -564,8 +643,8 @@ func TestSessionSignInWithCodeRollsBack(t *testing.T) {
 		for kind, code := range codes {
 			t.Run(failure+", "+kind, func(t *testing.T) {
 				t.Parallel()
-				// Given a member who proved the password, and a database that
-				// refuses the code step's end.
+				// Given a member with expired sessions who proved the password,
+				// and a database that refuses the code step's end.
 				deployment := servertest.NewDeployment(t, servertest.Options{})
 				api := deployment.StartCopy(t, servertest.CopyOptions{RequestTimeout: enrollmentTime})
 				member := memberID(t, deployment, servertest.MemberEmail)
@@ -574,6 +653,7 @@ func TestSessionSignInWithCodeRollsBack(t *testing.T) {
 				client := servertest.NewClient(t)
 				startCodeSignIn(t, api, client, servertest.MemberEmail)
 				right := code(t, deployment, secret, backupCodes)
+				saveExpiredSessions(t, deployment, member)
 				sessions := countRows(t, deployment, "sessions")
 				_, err := deployment.DB.Exec(t.Context(), refuse+trigger.sql)
 				require.NoError(t, err)
@@ -586,8 +666,8 @@ func TestSessionSignInWithCodeRollsBack(t *testing.T) {
 				assert.NotContains(t, string(got.body), "write refused")
 				assert.Empty(t, got.header.Values("Set-Cookie"))
 				assert.Equal(t, sessions, countRows(t, deployment, "sessions"))
-				// The other trigger refuses to give the attempt back at all, so
-				// there the count shows nothing.
+				// The trigger on the attempts refuses to give the attempt back at
+				// all, so there the count shows nothing.
 				if trigger.table == "sessions" {
 					assert.Zero(t, countRows(t, deployment, "totp_attempts"))
 				}
@@ -1312,6 +1392,16 @@ func assertChallengeRefused(t *testing.T, got awayAnswer, status int, problem st
 	assert.Equal(t, problem, typ)
 	assertClearsCookie(t, got.header, challengeCookieName)
 	assert.Len(t, got.header.Values("Set-Cookie"), 1)
+}
+
+// saveSessions saves n live sessions of user, signed in to and last used
+// now. Real sign-ins would each hash a password.
+func saveSessions(t testing.TB, deployment *servertest.Deployment, user int64, n int) {
+	t.Helper()
+	now := deployment.Clock.Now()
+	_, err := deployment.DB.Exec(t.Context(), `INSERT INTO sessions (token_hash, user_id, created_at, last_used_at, expires_at)
+		SELECT sha256(('live' || $1::bigint || '-' || n)::bytea), $1, $2, $2, $3 FROM generate_series(1, $4) n`, user, now, now.AddDate(0, 0, 30), n)
+	require.NoError(t, err)
 }
 
 // saveFactor saves a confirmed authenticator for user at at, whose made-up

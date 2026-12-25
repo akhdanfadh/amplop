@@ -182,12 +182,13 @@ func TestUpdateRecoveryWaitsForSignIn(t *testing.T) {
 		issued := f.state
 		issued.TokenHash = sha256.Sum256([]byte("issued"))
 		finish := postgrestest.HoldInCallback(t, f.db.pool, func(pause func() error) error {
-			return db.StartSignIn(t.Context(), f.user, func(session.SignInState) (session.SignInChange, error) {
+			_, err := db.StartSignIn(t.Context(), f.user, func(session.SignInState) (session.SignInChange, error) {
 				if err := pause(); err != nil {
 					return session.SignInChange{}, err
 				}
 				return session.SignInChange{Step: session.SignInStepComplete, Session: issued, Expiry: session.Expiry{ExpiresBy: f.now, LastUsedBy: f.now}, Cutoff: f.now}, nil
 			})
+			return err
 		})
 
 		recovered := postgrestest.Blocked(t, f.db.pool, func() error {
@@ -215,10 +216,11 @@ func TestUpdateRecoveryWaitsForSignIn(t *testing.T) {
 		stop := errors.New("sign-in stopped by the test")
 		var seen string
 		signedIn := postgrestest.Blocked(t, f.db.pool, func() error {
-			return db.StartSignIn(t.Context(), f.user, func(state session.SignInState) (session.SignInChange, error) {
+			_, err := db.StartSignIn(t.Context(), f.user, func(state session.SignInState) (session.SignInChange, error) {
 				seen = state.PasswordHash.Reveal()
 				return session.SignInChange{}, stop
 			})
+			return err
 		}, "the sign-in did not wait for the recovery")
 
 		require.NoError(t, finish())
