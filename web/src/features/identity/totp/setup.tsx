@@ -321,7 +321,6 @@ export function useSetupFlow({
         saving={finish.isPending}
         error={finish.error?.status === unauthorized ? null : finish.error}
         isDisabled={cancel.isPending}
-        leaveWarning={!finish.isSuccess && !cancel.isSuccess}
         onSaved={() => {
           if (finish.isPending || cancel.isPending) return;
           finish.mutate(

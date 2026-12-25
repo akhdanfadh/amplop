@@ -168,7 +168,6 @@ export function BackupCodesSection({
           codes={codes.backupCodes}
           saving={finish.isPending}
           error={finish.error}
-          leaveWarning={!finish.isSuccess}
           onSaved={() => {
             if (finish.isPending) return;
             finish.mutate(

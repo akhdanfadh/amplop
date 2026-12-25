@@ -22,8 +22,8 @@ export const notWaitingType: ProblemType = "/api/v0/problems/backup-codes-not-wa
  * a replacement, it swaps the new codes in for the old. headingLevel keeps
  * the step's heading one below the heading it sits under. saving says the
  * request runs; error is its failure; isDisabled holds the saved button,
- * e.g. while the setup is being canceled. Leaving asks first while
- * leaveWarning holds. children follow the saved button, e.g. Cancel setup.
+ * e.g. while the setup is being canceled. Leaving while the step shows
+ * asks first. children follow the saved button, e.g. Cancel setup.
  */
 export function CodesStep({
   codes,
@@ -32,7 +32,6 @@ export function CodesStep({
   saving,
   error,
   isDisabled = false,
-  leaveWarning,
   onSaved,
   children,
 }: {
@@ -42,7 +41,6 @@ export function CodesStep({
   saving: boolean;
   error: ApiError | null;
   isDisabled?: boolean;
-  leaveWarning: boolean;
   onSaved: () => void;
   children?: ReactNode;
 }): ReactElement {
@@ -81,7 +79,7 @@ export function CodesStep({
   return (
     <div className="flex w-full flex-col items-start gap-4" aria-busy={saving}>
       <LeaveWarning
-        active={leaveWarning}
+        active
         text={kind === "setup" ? setupLeaveText : replaceLeaveText}
         // The codes work only once a signed-in Finish makes them active.
         // Once the session is gone a setup's codes are no use, since the next
