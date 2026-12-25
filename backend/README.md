@@ -1358,6 +1358,8 @@ everywhere, 404 `connected-account-not-found`, like a missing one.
    access check and checks the session itself, so every outcome, a
    missing session included, is a 303 to the web app's
    `/connected-accounts?outcome=<outcome>`, never a Problem Details body.
+   Only a client that left gets none, when its leaving or a failure of
+   amplop's own ended the flow: its request ends as 499 or 500.
    The session cookie arrives because it is `SameSite=Lax` and Google's
    redirect is a top-level GET, which `withCrossOrigin` lets through.
    Without a Google client, e.g. one removed while a member was at
@@ -1377,11 +1379,12 @@ reconnect included), `cancelled`, `gmail-not-granted`,
 service not enabled", e.g. for a Workspace account without Gmail),
 `already-connected`, `different-account` (a reconnect to another Google
 account), `expired` (a state unknown, used, expired, or from another
-session), and `failed`. A `failed` outcome logs `gmail connect failed`
-with an error holding no code, token, or query string; the request log
-records only the path. The callback operation's tag, `Redirects`, keeps
-it out of the web app's generated client: a call from the page would use
-up a state.
+session), and `failed`. A `failed` outcome logs `gmail connect failed`,
+but for a missing Google client, at the level the same failure has
+elsewhere, with an error holding no code, token, or query string; the
+request log records only the path. The callback operation's tag,
+`Redirects`, keeps it out of the web app's generated client: a call from
+the page would use up a state.
 
 ### Disconnecting
 
@@ -1535,6 +1538,27 @@ limit refused (429) also says how long to wait and which client it was. A
 `httpapi.Routine`. A handler panic returns a 500 Problem Details response and
 logs `msg=panic` with its stack trace; the panic value never reaches the
 client.
+
+A line's level says how soon someone who runs amplop should look at it:
+
+- `INFO`: it went as meant, or what stopped it is a member's, a visitor's,
+  or a client's matter, e.g. any 4xx but a limit's, an email skipped since
+  its account is gone or over its limits, an account its member must
+  reconnect, or a limit clients meet in ordinary use.
+- `WARN`: something failed and amplop has an answer for it: it tries again,
+  leaves a part out, or answers with a 502 or a 503. Or a limit refused
+  something, or the setup needs a look. E.g. a mail server that does not
+  answer, unread counts left out of an answer, any other limit's refusal,
+  or a setup token left in the configuration. A background job that
+  failed, or that could not send its email, is a warning whatever its
+  cause.
+- `ERROR`: something failed and amplop has no answer for it, e.g. a 500, a
+  panic, search settings Meilisearch refuses, or a start or a command that
+  failed.
+
+The workflow library chooses the levels of its own lines: at `ERROR` it
+also logs `context canceled` when a copy stops, which needs no action,
+and a step it will try again. net/http's own lines are all at `ERROR`.
 
 Each response has an `X-Request-ID` header, and that request's log lines
 carry the same value as `request_id`, including warnings services log while

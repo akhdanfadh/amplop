@@ -1,11 +1,13 @@
 package apitests
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/url"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -126,9 +128,116 @@ func TestConnectedAccountConnect(t *testing.T) {
 		outcome := finishConnect(t, api, member, back)
 
 		assert.Equal(t, "failed", outcome)
-		assert.Contains(t, deployment.Logs(), "gmail connect failed")
+		assert.Contains(t, deployment.Logs(), `level=WARN msg="gmail connect failed"`)
 		assert.NotContains(t, deployment.Logs(), state)
 		assert.NotContains(t, deployment.Logs(), "server_error")
+	})
+
+	// Google failing is a warning: amplop has an answer for it, and nothing
+	// of its own is broken.
+	t.Run("google fails", func(t *testing.T) {
+		for _, c := range []struct{ name, method, path string }{
+			{"at the code exchange", http.MethodPost, tokenPath},
+			{"at the mailbox's profile", http.MethodGet, profilePath},
+		} {
+			t.Run(c.name, func(t *testing.T) {
+				// Given a connection whose call waits for Google's answer.
+				_, consent := startConnect(t, api, member, connect)
+				callback := callbackRequest(t, api, deployment.Gmail.Consent(t, consent, "blair@example.com"))
+				held := deployment.Gmail.Hold(t, c.method, c.path)
+				before := len(api.Logs())
+				answered := sendAway(member, callback)
+
+				// When Google fails.
+				held.Answer(t, http.StatusBadGateway)
+				got := <-answered
+
+				// Then the member lands on the page, and the log warns.
+				require.NoError(t, got.err)
+				assert.Equal(t, "/connected-accounts?outcome=failed", got.header.Get("Location"))
+				assert.Contains(t, api.Logs()[before:], `level=WARN msg="gmail connect failed"`)
+			})
+		}
+	})
+
+	// A failure of amplop's own is an error in the log, as its 500 would be in
+	// any other request, though the member still lands on the page.
+	t.Run("not saved", func(t *testing.T) {
+		// Given a connection whose profile read waits for Gmail's answer.
+		_, consent := startConnect(t, api, member, connect)
+		callback := callbackRequest(t, api, deployment.Gmail.Consent(t, consent, "blair@example.com"))
+		held := deployment.Gmail.Hold(t, http.MethodGet, profilePath)
+		before := len(api.Logs())
+		answered := sendAway(member, callback)
+		held.Accepted(t)
+
+		// When the database cannot save the account.
+		_, err := deployment.DB.Exec(t.Context(), "ALTER TABLE connected_accounts RENAME COLUMN refresh_token_ciphertext TO gone")
+		require.NoError(t, err)
+		t.Cleanup(func() {
+			_, err := deployment.DB.Exec(context.Background(), "ALTER TABLE connected_accounts RENAME COLUMN gone TO refresh_token_ciphertext")
+			assert.NoError(t, err)
+		})
+		held.Release(t)
+		got := <-answered
+
+		// Then
+		require.NoError(t, got.err)
+		assert.Equal(t, "/connected-accounts?outcome=failed", got.header.Get("Location"))
+		assert.Contains(t, api.Logs()[before:], `level=ERROR msg="gmail connect failed"`)
+	})
+
+	// A session amplop cannot check is a failure of its own too, not a
+	// connection that expired.
+	t.Run("session not checked", func(t *testing.T) {
+		// Given a connection Google sent back, and a database that cannot
+		// read sessions.
+		_, consent := startConnect(t, api, member, connect)
+		back := deployment.Gmail.Consent(t, consent, "blair@example.com")
+		_, err := deployment.DB.Exec(t.Context(), "ALTER TABLE sessions RENAME TO gone")
+		require.NoError(t, err)
+		t.Cleanup(func() {
+			_, err := deployment.DB.Exec(context.Background(), "ALTER TABLE gone RENAME TO sessions")
+			assert.NoError(t, err)
+		})
+		before := len(api.Logs())
+
+		// When the browser follows the redirect.
+		outcome := finishConnect(t, api, member, back)
+
+		// Then
+		assert.Equal(t, "failed", outcome)
+		assert.Contains(t, api.Logs()[before:], `level=ERROR msg="gmail connect failed"`)
+	})
+
+	// A member who closes the tab while Google is asked ends the flow, which
+	// is no failure to warn of.
+	t.Run("client left", func(t *testing.T) {
+		for _, c := range []struct{ name, method, path string }{
+			{"at the code exchange", http.MethodPost, tokenPath},
+			{"at the mailbox's profile", http.MethodGet, profilePath},
+		} {
+			t.Run(c.name, func(t *testing.T) {
+				// Given a connection whose call waits for Google's answer.
+				_, consent := startConnect(t, api, member, connect)
+				callback := callbackRequest(t, api, deployment.Gmail.Consent(t, consent, "blair@example.com"))
+				held := deployment.Gmail.Hold(t, c.method, c.path)
+				ctx, leave := context.WithCancel(t.Context())
+				before := len(api.Logs())
+				answered := sendAway(member, callback.WithContext(ctx))
+				held.Accepted(t)
+
+				// When the client leaves.
+				leave()
+
+				// Then its request ends as one a client left, and no line warns.
+				require.ErrorIs(t, (<-answered).err, context.Canceled)
+				require.Eventually(t, func() bool { return strings.Contains(api.Logs()[before:], "status=499") },
+					10*time.Second, 20*time.Millisecond, "the request did not end as a client that left")
+				assert.Contains(t, api.Logs()[before:], `level=INFO msg="client closed request"`)
+				assert.NotContains(t, api.Logs()[before:], "gmail connect failed")
+			})
+		}
 	})
 
 	// A state works once: the redirect followed again finds it used.

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"maps"
 	"net/http"
 	"net/url"
@@ -168,7 +169,7 @@ func registerFinishGoogleConnect(api *httpapi.API, handler connectedAccountHandl
 		Tags:        []string{httpapi.TagRedirects},
 		Description: "Google sends the browser here after its consent page; clients never call it. " +
 			"It saves the connected account and redirects to the web app's /connected-accounts page, whose outcome parameter is a " +
-			connectOutcomeSchemaName + ". Every outcome of the connection redirects there, whether the member agreed or cancelled, the state was used or unknown, or the session is missing or ended; a request that is not a page load, or a failure on amplop's side, gets a problem instead. The state works once.",
+			connectOutcomeSchemaName + ". Every outcome of the connection redirects there, whether the member agreed or cancelled, the state was used or unknown, the session is missing or ended, or amplop failed; a request that is not a page load gets a problem instead. The state works once.",
 		// Public to the access check: a refused session must still end on
 		// the landing route, not on a Problem Details body. The handler
 		// checks the session, and the state is bound to it.
@@ -199,21 +200,30 @@ func registerFinishGoogleConnect(api *httpapi.API, handler connectedAccountHandl
 const connectOutcomeSchemaName = "ConnectOutcome"
 
 func (h connectedAccountHandler) handleFinishGoogleConnect(ctx context.Context, in *googleCallbackInput) (*landing, error) {
-	outcome := h.finish(ctx, in)
+	outcome, err := h.finish(ctx, in)
+	if err != nil {
+		level, logged := connectFailureLevel(ctx, err)
+		if !logged {
+			return nil, err
+		}
+		h.logger.Log(ctx, level, "gmail connect failed", "err", err)
+	}
 	// A relative reference: the browser resolves it against amplop's own
 	// address, whatever the request's Host header says.
 	location := connectLandingPath + "?" + url.Values{outcomeParam: {string(outcome)}}.Encode()
 	return &landing{Location: location}, nil
 }
 
-// finish ends the flow in's state started and returns its outcome. It logs
-// failures the member cannot fix, never the code, state, or query string.
-func (h connectedAccountHandler) finish(ctx context.Context, in *googleCallbackInput) connectOutcome {
+// finish ends the flow in's state started and returns its outcome, with the
+// error behind an [outcomeFailed] to log, which holds no code, state, or
+// query string. The error is nil when nothing failed, e.g. without a Google
+// client.
+func (h connectedAccountHandler) finish(ctx context.Context, in *googleCallbackInput) (connectOutcome, error) {
 	// Without a Google client the flow never runs, so the state is not
 	// used: it still expires in minutes, bound to its session and PKCE
 	// verifier. Asked before the session, and no failure to log.
 	if !h.accounts.Offers(provider.Gmail) {
-		return outcomeFailed
+		return outcomeFailed, nil
 	}
 
 	// 1. Identify the session. Without one, or when the check fails, the
@@ -229,7 +239,6 @@ func (h connectedAccountHandler) finish(ctx context.Context, in *googleCallbackI
 			userID, sessionID = caller.MemberID, caller.SessionID
 		case err != nil:
 			// No session to finish with; the state is still taken below.
-			h.logger.ErrorContext(ctx, "gmail connect failed", "err", err)
 			sessionErr = err
 		}
 	}
@@ -238,16 +247,34 @@ func (h connectedAccountHandler) finish(ctx context.Context, in *googleCallbackI
 	callback := connectedaccount.Callback{State: sensitive.NewText(in.State), Code: sensitive.NewText(in.Code), Error: in.Error}
 	_, err := h.accounts.Finish(ctx, userID, sessionID, callback)
 	if sessionErr != nil {
-		return outcomeFailed
+		return outcomeFailed, sessionErr
 	}
 	if err == nil {
-		return outcomeConnected
+		return outcomeConnected, nil
 	}
-	outcome := callbackOutcome(err)
-	if outcome == outcomeFailed {
-		h.logger.WarnContext(ctx, "gmail connect failed", "err", err)
+	if outcome := callbackOutcome(err); outcome != outcomeFailed {
+		return outcome, nil
 	}
-	return outcome
+	return outcomeFailed, err
+}
+
+// connectFailureLevel returns the level to log err at, a failure that ended
+// a connection as [outcomeFailed]: the one the same failure has in another
+// request, whose status says it, where this one always redirects. It returns
+// false for an error to return instead: one of amplop's own side after the
+// client left, when no one follows the redirect. The kit then tells the
+// client's leaving alone from a failure it must log.
+func connectFailureLevel(ctx context.Context, err error) (slog.Level, bool) {
+	switch {
+	// The member disconnected the account while reconnecting it.
+	case errors.Is(err, connectedaccount.ErrNotFound):
+		return slog.LevelInfo, true
+	case errors.Is(err, connectedaccount.ErrGrantFailed),
+		errors.Is(err, context.DeadlineExceeded) && errors.Is(ctx.Err(), context.DeadlineExceeded):
+		return slog.LevelWarn, true
+	default:
+		return slog.LevelError, !errors.Is(ctx.Err(), context.Canceled)
+	}
 }
 
 // callbackOutcome returns the outcome of a flow [connectedaccount.Service.Finish]
