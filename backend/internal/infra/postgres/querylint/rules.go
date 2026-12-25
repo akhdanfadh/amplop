@@ -16,18 +16,14 @@ var tableRules = rules{
 	owners: map[string]string{
 		"users":                     identityQueries + "account.sql",
 		"sessions":                  identityQueries + "session.sql",
-		"sign_in_attempts":          identityQueries + "session.sql",
 		"sign_in_challenges":        identityQueries + "session.sql",
 		"user_totp":                 identityQueries + "totp.sql",
 		"totp_waiting_backup_codes": identityQueries + "totp.sql",
 		"totp_backup_codes":         identityQueries + "totp.sql",
-		"totp_attempts":             identityQueries + "totp.sql",
 		"email_verification_links":  identityQueries + "emailverification.sql",
 		"password_reset_links":      identityQueries + "passwordreset.sql",
-		"password_reset_attempts":   identityQueries + "passwordreset.sql",
 		"registration":              identityQueries + "registration.sql",
 		"registration_links":        identityQueries + "registration.sql",
-		"registration_attempts":     identityQueries + "registration.sql",
 		"system_email":              identityQueries + "systememail.sql",
 		// What mail may know of a member, over users.
 		"members": identityQueries,
@@ -46,8 +42,8 @@ var tableRules = rules{
 		"conversation_mailboxes": mailQueries + "conversation.sql",
 		"outgoing_messages":      mailQueries + "outgoingmessage.sql",
 		"outgoing_message_keys":  mailQueries + "outgoingmessage.sql",
-		"send_attempts":          mailQueries + "outgoingmessage.sql",
 
+		"attempts":     kitQueries + "attempts.sql",
 		"audit_events": kitQueries + "auditevents.sql",
 	},
 

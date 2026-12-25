@@ -137,7 +137,7 @@ func TestSetupFirstSignInFailed(t *testing.T) {
 		next string
 	}{
 		{"session refused", "sessions", "BEFORE", "INSERT", refuse, signInCompleteBody},
-		{"attempt not given back", "sign_in_attempts", "BEFORE", "DELETE", refuse, signInCompleteBody},
+		{"attempt not given back", attemptsTable, "BEFORE", "DELETE", refuse, signInCompleteBody},
 		{"two-factor turned on meanwhile", "users", "AFTER", "INSERT", `BEGIN
 			INSERT INTO user_totp (user_id, key_id, secret_ciphertext, confirmed_at, started_at, session_id)
 			VALUES (NEW.id, '1', 'ciphertext', NEW.created_at, NEW.created_at, gen_random_uuid()); RETURN NULL; END`, signInCodeBody},
@@ -220,7 +220,7 @@ func TestSetupRefused(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			api := copies[c.deployment][c.withToken]
 			users := countRows(t, c.deployment, "users")
-			attempts := countRows(t, c.deployment, "sign_in_attempts")
+			attempts := countAttempts(t, c.deployment, signInAttempts)
 
 			status, body, cookies := postSetup(t, api, c.token, c.email, setupPassword)
 
@@ -242,7 +242,7 @@ func TestSetupRefused(t *testing.T) {
 				// The web app marks the field the location names.
 				require.Len(t, problem.Errors, 1)
 				assert.Equal(t, "body.email", problem.Errors[0].Location)
-				assert.Equal(t, attempts, countRows(t, c.deployment, "sign_in_attempts"), "a refused email reserves no attempt")
+				assert.Equal(t, attempts, countAttempts(t, c.deployment, signInAttempts), "a refused email reserves no attempt")
 			}
 		})
 	}
@@ -259,15 +259,15 @@ func TestSetupThrottled(t *testing.T) {
 
 	status, body, _ := postSetup(t, api, setupToken, setupEmail, "too short")
 	require.Equal(t, http.StatusUnprocessableEntity, status, "body: %s", body)
-	assert.Empty(t, setupAttempts(t, deployment), "a body the contract refuses")
+	assert.Empty(t, signInFailures(t, deployment), "a body the contract refuses")
 
 	status, body, _ = postSetup(t, api, "a-wrong-setup-token-of-32-characters", setupEmail, setupPassword)
 	require.Equal(t, http.StatusForbidden, status, "body: %s", body)
-	assert.Equal(t, []string{"127.0.0.1/32"}, setupAttempts(t, deployment), "a wrong token")
+	assert.Equal(t, []signInFailure{{Client: visitorClient}}, signInFailures(t, deployment), "a wrong token")
 
 	status, body, _ = postSetup(t, api, setupToken, setupEmail, setupPassword)
 	require.Equal(t, http.StatusCreated, status, "body: %s", body)
-	assert.Equal(t, []string{"127.0.0.1/32"}, setupAttempts(t, deployment), "a success keeps the earlier failure")
+	assert.Equal(t, []signInFailure{{Client: visitorClient}}, signInFailures(t, deployment), "a success keeps the earlier failure")
 
 	full := servertest.NewDeployment(t, servertest.Options{Empty: true})
 	fullAPI := full.StartCopy(t, withSetupToken)
@@ -275,9 +275,7 @@ func TestSetupThrottled(t *testing.T) {
 	// time; real requests would meet the kit's per-client request limit
 	// first.
 	const clientLimit = 50
-	_, err := full.DB.Exec(t.Context(), `INSERT INTO sign_in_attempts (email, client_prefix, created_at)
-		SELECT NULL, '127.0.0.1/32', $1 FROM generate_series(1, $2)`, full.Clock.Now(), clientLimit)
-	require.NoError(t, err)
+	saveSignInFailures(t, full, "", visitorClient, clientLimit, full.Clock.Now())
 
 	resp, err := servertest.NewClient(t).Do(setupRequest(t, fullAPI, setupToken, setupEmail, setupPassword))
 	require.NoError(t, err)
@@ -357,23 +355,6 @@ func setupStatus(t *testing.T, deployment *servertest.Deployment, api *servertes
 	var answer struct{ Data struct{ Status string } }
 	getJSON(t, deployment.Client, api.URL.JoinPath("/api/v0/setup").String(), http.StatusOK, &answer)
 	return answer.Data.Status
-}
-
-// setupAttempts returns the client prefix of each setup attempt saved,
-// oldest first.
-func setupAttempts(t *testing.T, deployment *servertest.Deployment) []string {
-	t.Helper()
-	rows, err := deployment.DB.Query(t.Context(), "SELECT client_prefix FROM sign_in_attempts WHERE email IS NULL ORDER BY id")
-	require.NoError(t, err)
-	defer rows.Close()
-	prefixes := []string{}
-	for rows.Next() {
-		var prefix string
-		require.NoError(t, rows.Scan(&prefix))
-		prefixes = append(prefixes, prefix)
-	}
-	require.NoError(t, rows.Err())
-	return prefixes
 }
 
 // insertUser saves an account with email and role by SQL, as an operator

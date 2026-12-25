@@ -11,6 +11,7 @@ import (
 	"amplop/internal/identity/identitystore/sqlc"
 	"amplop/internal/identity/recovery"
 	"amplop/internal/infra/postgres"
+	"amplop/internal/infra/postgres/attemptstore"
 	"amplop/internal/util/memberid"
 )
 
@@ -47,16 +48,17 @@ func (db *DB) UpdateRecovery(ctx context.Context, userID memberid.ID, update fun
 		if err := queries.DeleteUserTOTP(ctx, userID.Int64()); err != nil {
 			return fmt.Errorf("remove recovery factor: %w", err)
 		}
-		if err := queries.DeleteUserTOTPAttempts(ctx, userID.Int64()); err != nil {
+		if err := attemptstore.DeleteBySubject(ctx, tx, attemptstore.TOTP, attemptstore.MemberSubject(userID)); err != nil {
 			return fmt.Errorf("clear recovery TOTP attempts: %w", err)
-		}
-		if err := endSignIns(ctx, queries, userID, user.Email); err != nil {
-			return fmt.Errorf("end recovery sign-ins: %w", err)
 		}
 		// A link sent before recovery could otherwise set a password the
 		// operator did not choose, before the administrator enrolls TOTP.
 		if _, err := queries.DeleteUserPasswordResetLinks(ctx, userID.Int64()); err != nil {
 			return fmt.Errorf("delete recovery reset links: %w", err)
+		}
+		// Last of the member's rows, as endSignIns asks.
+		if err := endSignIns(ctx, tx, userID, user.Email); err != nil {
+			return fmt.Errorf("end recovery sign-ins: %w", err)
 		}
 
 		// The notice reports the event's time.

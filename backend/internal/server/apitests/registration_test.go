@@ -45,20 +45,10 @@ const (
 // registration links.
 const registrationLinkCleanup = "amplop.cleanup.registration-links"
 
-// registrationAttemptCleanup is the worker's schedule that deletes old
-// registration attempts.
-const registrationAttemptCleanup = "amplop.cleanup.registration-attempts"
-
-// Statements a test runs in a transaction of its own to hold what
-// registration's writes wait for.
-const (
-	// lockRegistrationAttempts takes the advisory lock every registration
-	// request shares.
-	lockRegistrationAttempts = "SELECT pg_advisory_xact_lock(hashtextextended('amplop.registration-attempt', 0))"
-	// lockRegistrationRow takes the registration row, which completions
-	// lock and a save's write waits for.
-	lockRegistrationRow = "SELECT open FROM registration FOR UPDATE"
-)
+// lockRegistrationRow is a statement a test runs in a transaction of its own
+// to hold the registration row, which completions lock and a save's write
+// waits for.
+const lockRegistrationRow = "SELECT open FROM registration FOR UPDATE"
 
 // adminRegistration is registration as an administrator reads it.
 type adminRegistration struct {
@@ -231,37 +221,6 @@ func registrationLinks(t *testing.T, deployment *servertest.Deployment) []regist
 	return links
 }
 
-// registrationAttempt is a saved registration request.
-type registrationAttempt struct {
-	Email        string
-	ClientPrefix string
-	Outcome      string
-	CreatedAt    time.Time
-}
-
-// registrationAttempts returns the saved registration requests, oldest
-// first.
-func registrationAttempts(t *testing.T, deployment *servertest.Deployment) []registrationAttempt {
-	t.Helper()
-	rows, err := deployment.DB.Query(t.Context(), "SELECT email, client_prefix, outcome, created_at FROM registration_attempts ORDER BY id")
-	require.NoError(t, err)
-	attempts, err := pgx.CollectRows(rows, pgx.RowToStructByPos[registrationAttempt])
-	require.NoError(t, err)
-	for i := range attempts {
-		attempts[i].CreatedAt = attempts[i].CreatedAt.UTC()
-	}
-	return attempts
-}
-
-// saveAttempts saves n registration requests for email from client with
-// outcome, made at at.
-func saveAttempts(t *testing.T, deployment *servertest.Deployment, n int, email, client, outcome string, at time.Time) {
-	t.Helper()
-	_, err := deployment.DB.Exec(t.Context(), `INSERT INTO registration_attempts (email, client_prefix, outcome, created_at)
-		SELECT $1, $2, $3, $4 FROM generate_series(1, $5::int)`, email, client, outcome, at, n)
-	require.NoError(t, err)
-}
-
 // The worker's cleanup deletes links that expired an hour or more ago,
 // through more than one batch, and keeps the rest.
 func TestRegistrationLinkCleanup(t *testing.T) {
@@ -286,23 +245,4 @@ func TestRegistrationLinkCleanup(t *testing.T) {
 	links := registrationLinks(t, deployment)
 	require.Len(t, links, 2)
 	assert.Equal(t, [][]byte{{1}, {2}}, [][]byte{links[0].TokenHash, links[1].TokenHash})
-}
-
-// The worker's cleanup deletes attempts no limit has counted for an hour
-// or more, through more than one batch, and keeps the rest.
-func TestRegistrationAttemptCleanup(t *testing.T) {
-	t.Parallel()
-	deployment := servertest.NewDeployment(t, servertest.Options{})
-	deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.All})
-	now := deployment.Clock.Now()
-	// More old attempts than one batch deletes.
-	saveAttempts(t, deployment, 1001, "old@example.org", otherClient, "link", now.Add(-25*time.Hour))
-	kept := now.Add(-25*time.Hour + time.Minute)
-	saveAttempts(t, deployment, 1, "kept@example.org", otherClient, "link", kept)
-
-	_, err := dbos.TriggerSchedule[any](deployment.Jobs(t), registrationAttemptCleanup)
-	require.NoError(t, err)
-	deployment.WaitForJobs(t)
-
-	assert.Equal(t, []registrationAttempt{{"kept@example.org", otherClient, "link", kept}}, registrationAttempts(t, deployment))
 }

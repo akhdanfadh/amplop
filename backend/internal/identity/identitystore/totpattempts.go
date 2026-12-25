@@ -2,63 +2,42 @@ package identitystore
 
 import (
 	"context"
-	"fmt"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 
 	"amplop/internal/identity/identitystore/sqlc"
+	"amplop/internal/infra/postgres/attemptstore"
+	"amplop/internal/util/attemptlimit"
 	"amplop/internal/util/memberid"
 )
 
-// ReserveTOTPAttempt saves a code attempt userID makes at the time at, in one
-// transaction, if check accepts the times of their attempts made after
-// cutoff, and returns its ID. It returns [account.ErrUserNotFound] when the
-// member does not exist. An error from check is returned unchanged and saves
-// nothing. Code verification happens after this transaction ends.
-func (db *DB) ReserveTOTPAttempt(ctx context.Context, userID memberid.ID, at, cutoff time.Time, check func(earlier []time.Time) error) (int64, error) {
-	var id int64
-	err := pgx.BeginTxFunc(ctx, db.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
-		queries := sqlc.New(tx)
-
-		// 1. Lock the member. The lock covers the count and the insert. A
-		// deactivated member still reserves an attempt, so the code step
-		// reaches CompleteSignIn, which deletes their challenge, if it is still
-		// in time, and says the account is deactivated.
-		if _, err := lockUser(ctx, queries, userID); err != nil {
-			return err
-		}
-
-		// 2. Delete attempts older than the window, then read the rest.
-		if err := queries.DeleteOldTOTPAttempts(ctx, sqlc.DeleteOldTOTPAttemptsParams{UserID: userID.Int64(), Cutoff: cutoff}); err != nil {
-			return fmt.Errorf("delete old TOTP attempts: %w", err)
-		}
-		earlier, err := queries.ListTOTPAttempts(ctx, userID.Int64())
+// ReserveTOTPAttempt implements [totp.Storage.ReserveTOTPAttempt].
+func (db *DB) ReserveTOTPAttempt(ctx context.Context, userID memberid.ID, span attemptlimit.Span, check func(earlier []time.Time) error) (int64, error) {
+	// The member's row is the lock over the count and the insert. A
+	// deactivated member still reserves an attempt, so the code step reaches
+	// CompleteSignIn, which deletes their challenge, if it is still in time,
+	// and says the account is deactivated.
+	lock := func(ctx context.Context, tx pgx.Tx) error {
+		_, err := lockUser(ctx, sqlc.New(tx), userID)
+		return err
+	}
+	subject := attemptstore.MemberSubject(userID)
+	return attemptstore.Reserve(ctx, db.pool, lock, func(ctx context.Context, tx pgx.Tx) (int64, error) {
+		earlier, err := attemptstore.ListBySubject(ctx, tx, attemptstore.TOTP, subject, span.CreatedAt)
 		if err != nil {
-			return fmt.Errorf("read TOTP attempts: %w", err)
+			return 0, err
 		}
 
 		if err := check(earlier); err != nil {
-			return err
+			return 0, err
 		}
 
-		id, err = queries.InsertTOTPAttempt(ctx, sqlc.InsertTOTPAttemptParams{UserID: userID.Int64(), CreatedAt: at})
-		if err != nil {
-			return fmt.Errorf("reserve TOTP attempt: %w", err)
-		}
-		return nil
+		return attemptstore.Insert(ctx, tx, attemptstore.TOTP, attemptstore.Attempt{Subject: &subject, Span: span})
 	})
-	if err != nil {
-		return 0, err
-	}
-	return id, nil
 }
 
-// DeleteTOTPAttempt removes one reservation by ID, to give it back; absence is
-// harmless.
-func (db *DB) DeleteTOTPAttempt(ctx context.Context, id int64) error {
-	if err := sqlc.New(db.pool).DeleteTOTPAttempt(ctx, id); err != nil {
-		return fmt.Errorf("delete TOTP attempt: %w", err)
-	}
-	return nil
+// GiveBackTOTPAttempt implements [totp.Storage.GiveBackTOTPAttempt].
+func (db *DB) GiveBackTOTPAttempt(ctx context.Context, id int64) error {
+	return attemptstore.GiveBack(ctx, db.pool, id)
 }

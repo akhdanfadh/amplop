@@ -152,13 +152,15 @@ func TestEmailVerificationRequest(t *testing.T) {
 
 	// Another account's links, a full 15 minutes' worth, leave room for
 	// this account's second request: each account counts its own.
-	_, err = deployment.DB.Exec(t.Context(), `INSERT INTO email_verification_links (token_hash, user_id, email, created_at, expires_at)
-		SELECT sha256(n::text::bytea), $1, $2, $3, $3::timestamptz + interval '1 day'
-		FROM generate_series(1, 3) AS n`, memberID(t, deployment, servertest.MemberEmail), servertest.MemberEmail, at)
+	member := deployment.Member(t)
+	_, err = deployment.DB.Exec(t.Context(), "UPDATE users SET email_verified_at = NULL WHERE email = $1", servertest.MemberEmail)
 	require.NoError(t, err)
+	for range 3 {
+		requestLink(t, api, member)
+	}
 	requestLink(t, api, admin)
-	require.Len(t, mailServer.Messages(), 2)
-	assert.NotEqual(t, secret, linkSecret(t, mailServer.Messages()[1], verifyEmailPath))
+	require.Len(t, mailServer.Messages(), 5)
+	assert.NotEqual(t, secret, linkSecret(t, mailServer.Messages()[4], verifyEmailPath))
 	assert.Len(t, savedLinks(t, deployment), 5)
 }
 
@@ -291,30 +293,6 @@ func TestEmailVerificationRequestRefused(t *testing.T) {
 		status, body := sendRequest(t, admin, verificationRequest(t, api))
 		assert.Equal(t, http.StatusBadGateway, status, "body: %s", body)
 		assert.Len(t, savedLinks(t, deployment), 4)
-	})
-
-	// Ten links in a day refuse an eleventh until the oldest is a day old,
-	// though no three fall in 15 minutes.
-	t.Run("ten in a day", func(t *testing.T) {
-		t.Parallel()
-		deployment := servertest.NewDeployment(t, servertest.Options{})
-		api := deployment.StartCopy(t, servertest.CopyOptions{})
-		admin := deployment.Admin(t)
-		mailServer := useMailServer(t, api, admin)
-		// Ten links, two hours apart, the oldest 20 hours old.
-		_, err := deployment.DB.Exec(t.Context(), `INSERT INTO email_verification_links (token_hash, user_id, email, created_at, expires_at)
-			SELECT sha256(n::text::bytea), $1, $2, $3::timestamptz - n * interval '2 hours', $3::timestamptz - n * interval '2 hours' + interval '1 day'
-			FROM generate_series(1, 10) AS n`, adminID(t, deployment), servertest.AdminEmail, deployment.Clock.Now())
-		require.NoError(t, err)
-
-		got := answerOf(t, admin, verificationRequest(t, api))
-
-		require.Equal(t, http.StatusTooManyRequests, got.status, "body: %s", got.body)
-		typ, _ := problemOf(t, got.body)
-		assert.Equal(t, verificationLimitType, typ)
-		assert.Equal(t, "14400", got.header.Get("Retry-After"))
-		assert.Len(t, savedLinks(t, deployment), 10)
-		assert.Empty(t, mailServer.Messages())
 	})
 }
 
@@ -591,8 +569,9 @@ func TestEmailVerificationRollsBack(t *testing.T) {
 		})
 	}
 
-	// A request's one write saves the link. Its commit refused, no email
-	// goes: the email is sent only once the link is saved for good.
+	// A request saves the link and its count. Its commit refused, neither
+	// stays, and no email goes: the email is sent only once the link is saved
+	// for good.
 	t.Run("request: commit refused", func(t *testing.T) {
 		t.Parallel()
 		deployment := servertest.NewDeployment(t, servertest.Options{})
@@ -607,8 +586,46 @@ func TestEmailVerificationRollsBack(t *testing.T) {
 		require.Equal(t, http.StatusInternalServerError, status, "body: %s", body)
 		assert.NotContains(t, string(body), "write refused")
 		assert.Empty(t, savedLinks(t, deployment))
+		assert.Zero(t, countAttempts(t, deployment, verificationAttempts))
 		assert.Empty(t, mailServer.Messages())
 	})
+}
+
+// A deactivation deletes a member's verification links and not their count,
+// so being deactivated and reactivated gives no one more links to send.
+func TestEmailVerificationCountOutlivesLinks(t *testing.T) {
+	t.Parallel()
+	// Given an unverified member with as many links as 15 minutes allow
+	// (emailverification's MaxBurstLinks).
+	deployment := servertest.NewDeployment(t, servertest.Options{})
+	api := deployment.StartCopy(t, servertest.CopyOptions{})
+	admin, id := deployment.Admin(t), memberID(t, deployment, servertest.MemberEmail)
+	useMailServer(t, api, admin)
+	_, err := deployment.DB.Exec(t.Context(), "UPDATE users SET email_verified_at = NULL WHERE id = $1", id)
+	require.NoError(t, err)
+	member := servertest.NewClient(t)
+	status, body := postSignIn(t, api, member, servertest.MemberEmail, servertest.MemberPassword)
+	require.Equal(t, http.StatusCreated, status, "body: %s", body)
+	for range 3 {
+		requestLink(t, api, member)
+	}
+
+	// When they are deactivated, reactivated, and signed in again, and ask
+	// for another.
+	for _, action := range []string{"deactivate", "reactivate"} {
+		status, body = changeMember(t, api, admin, id, action)
+		require.Equal(t, http.StatusOK, status, "body: %s", body)
+	}
+	require.Empty(t, savedLinks(t, deployment))
+	status, body = postSignIn(t, api, member, servertest.MemberEmail, servertest.MemberPassword)
+	require.Equal(t, http.StatusCreated, status, "body: %s", body)
+	got := answerOf(t, member, verificationRequest(t, api))
+
+	// Then the links they had still count.
+	require.Equal(t, http.StatusTooManyRequests, got.status, "body: %s", got.body)
+	typ, _ := problemOf(t, got.body)
+	assert.Equal(t, verificationLimitType, typ)
+	assert.Empty(t, savedLinks(t, deployment))
 }
 
 // The worker's cleanup deletes links that expired an hour or more ago,

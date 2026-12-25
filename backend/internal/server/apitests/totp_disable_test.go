@@ -73,9 +73,6 @@ func TestTOTPDisableRefused(t *testing.T) {
 		invalidProofProblem = `{"type":"/api/v0/problems/invalid-totp-proof","status":422,"title":"Invalid second-factor proof","detail":"Enter a current authenticator code or an unused backup code.",
 			"errors":[{"location":"body.code","message":"Enter a current authenticator code or an unused backup code."}]}`
 	)
-	// The insert goes through, and its commit is refused.
-	const refuseAttemptCommit = "CREATE CONSTRAINT TRIGGER refuse_write AFTER INSERT ON totp_attempts DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION refuse_write()"
-
 	for _, c := range []struct {
 		name string
 		// member returns the account that asks.
@@ -121,7 +118,8 @@ func TestTOTPDisableRefused(t *testing.T) {
 		// No code is taken without a saved attempt, or guesses would go
 		// uncounted while saving one fails.
 		{"an attempt that cannot be saved", newTOTPMember, func(t *testing.T, m totpMember) string {
-			_, err := m.deployment.DB.Exec(t.Context(), refuseWrites+refuseAttemptCommit)
+			// The attempt is written, and its commit refused.
+			_, err := m.deployment.DB.Exec(t.Context(), refuseWrites+codeAttempts.refuseCommit())
 			require.NoError(t, err)
 			return m.code(t)
 		}, unexpectedProblem, 0},
@@ -142,7 +140,7 @@ func TestTOTPDisableRefused(t *testing.T) {
 
 			// Then the answer says why not, and nothing changed but the count.
 			assertProblem(t, c.problem, got)
-			assertOnlyCounted(t, m.deployment, m.id, before, "totp_attempts", c.counted)
+			assertOnlyCounted(t, m.deployment, m.id, before, codeAttempts, c.counted)
 		})
 	}
 
@@ -166,7 +164,7 @@ func TestTOTPDisableRefused(t *testing.T) {
 		// Given a member with nothing to turn off, and a database that refuses
 		// to delete a code attempt.
 		m := newMember(t)
-		_, err := m.deployment.DB.Exec(t.Context(), refuseWrites+refuseAttemptDelete)
+		_, err := m.deployment.DB.Exec(t.Context(), refuseWrites+codeAttempts.refuseDelete())
 		require.NoError(t, err)
 
 		// When they turn two-factor off.
@@ -196,7 +194,7 @@ func TestTOTPDisableRollsBack(t *testing.T) {
 		counts bool
 	}{
 		// The last write deletes the accepted code's attempt.
-		{"last write refused", "authenticator code", refuseAttemptDelete, false},
+		{"last write refused", "authenticator code", codeAttempts.refuseDelete(), false},
 		// The commit is refused on another table, which giving back an
 		// attempt afterwards does not write.
 		{"commit refused, authenticator code", "authenticator code", refuseFactorCommit, true},
@@ -219,10 +217,10 @@ func TestTOTPDisableRollsBack(t *testing.T) {
 			// guess.
 			assertProblem(t, unexpectedProblem, got)
 			if c.counts {
-				assert.Zero(t, rowsOf(t, m.deployment, "totp_attempts", m.id))
+				assert.Zero(t, accountAttempts(t, m.deployment, codeAttempts, m.id))
 			}
 			after := accountRows(t, m.deployment.DB, m.id)
-			after["totp_attempts"] = before["totp_attempts"]
+			after[codeAttempts.name] = before[codeAttempts.name]
 			assert.Equal(t, before, after)
 		})
 	}
@@ -270,7 +268,7 @@ func TestTOTPDisableClientLeft(t *testing.T) {
 	sent := postgrestest.Blocked(t, m.deployment.DB,
 		sendInto(&got, m.client, totpRequest(t, m.api, disablePath, "code", m.code(t)).WithContext(request)),
 		"the turn-off did not wait for the factor")
-	require.Equal(t, 1, rowsOf(t, m.deployment, "totp_attempts", m.id))
+	require.Equal(t, 1, accountAttempts(t, m.deployment, codeAttempts, m.id))
 
 	// When its client leaves.
 	leave()

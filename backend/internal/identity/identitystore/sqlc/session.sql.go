@@ -63,54 +63,12 @@ func (q *Queries) DeleteExpiredSignInChallengeBatch(ctx context.Context, arg Del
 	return result.RowsAffected(), nil
 }
 
-const deleteOldSignInAttemptBatch = `-- name: DeleteOldSignInAttemptBatch :execrows
-DELETE FROM sign_in_attempts WHERE id IN (
-    SELECT old.id FROM sign_in_attempts old
-    WHERE old.created_at <= $1
-    LIMIT $2
-    FOR UPDATE SKIP LOCKED)
-`
-
-type DeleteOldSignInAttemptBatchParams struct {
-	Since     time.Time
-	BatchSize int32
-}
-
-// The cleanup job deletes attempts no limit counts, a batch at a time.
-// Rows another transaction holds are left for a later batch instead of
-// waited for.
-func (q *Queries) DeleteOldSignInAttemptBatch(ctx context.Context, arg DeleteOldSignInAttemptBatchParams) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteOldSignInAttemptBatch, arg.Since, arg.BatchSize)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
 const deleteSession = `-- name: DeleteSession :exec
 DELETE FROM sessions WHERE token_hash = $1
 `
 
 func (q *Queries) DeleteSession(ctx context.Context, tokenHash []byte) error {
 	_, err := q.db.Exec(ctx, deleteSession, tokenHash)
-	return err
-}
-
-const deleteSignInAttempt = `-- name: DeleteSignInAttempt :exec
-DELETE FROM sign_in_attempts WHERE id = $1
-`
-
-func (q *Queries) DeleteSignInAttempt(ctx context.Context, id int64) error {
-	_, err := q.db.Exec(ctx, deleteSignInAttempt, id)
-	return err
-}
-
-const deleteSignInAttemptsByEmail = `-- name: DeleteSignInAttemptsByEmail :exec
-DELETE FROM sign_in_attempts WHERE email = $1
-`
-
-func (q *Queries) DeleteSignInAttemptsByEmail(ctx context.Context, email *string) error {
-	_, err := q.db.Exec(ctx, deleteSignInAttemptsByEmail, email)
 	return err
 }
 
@@ -306,25 +264,6 @@ func (q *Queries) InsertSession(ctx context.Context, arg InsertSessionParams) er
 	return err
 }
 
-const insertSignInAttempt = `-- name: InsertSignInAttempt :one
-INSERT INTO sign_in_attempts (email, client_prefix, created_at)
-VALUES ($1, $2, $3)
-RETURNING id
-`
-
-type InsertSignInAttemptParams struct {
-	Email        *string
-	ClientPrefix string
-	CreatedAt    time.Time
-}
-
-func (q *Queries) InsertSignInAttempt(ctx context.Context, arg InsertSignInAttemptParams) (int64, error) {
-	row := q.db.QueryRow(ctx, insertSignInAttempt, arg.Email, arg.ClientPrefix, arg.CreatedAt)
-	var id int64
-	err := row.Scan(&id)
-	return id, err
-}
-
 const insertSignInChallenge = `-- name: InsertSignInChallenge :exec
 INSERT INTO sign_in_challenges (token_hash, user_id, expires_at)
 VALUES ($1, $2, $3)
@@ -338,54 +277,6 @@ type InsertSignInChallengeParams struct {
 
 func (q *Queries) InsertSignInChallenge(ctx context.Context, arg InsertSignInChallengeParams) error {
 	_, err := q.db.Exec(ctx, insertSignInChallenge, arg.TokenHash, arg.UserID, arg.ExpiresAt)
-	return err
-}
-
-const listSignInAttempts = `-- name: ListSignInAttempts :many
-SELECT email, client_prefix, created_at FROM sign_in_attempts
-WHERE client_prefix = $1 AND created_at > $2
-`
-
-type ListSignInAttemptsParams struct {
-	ClientPrefix string
-	Since        time.Time
-}
-
-type ListSignInAttemptsRow struct {
-	Email        *string
-	ClientPrefix string
-	CreatedAt    time.Time
-}
-
-// The client's attempts within the window; the cleanup deletes older ones.
-func (q *Queries) ListSignInAttempts(ctx context.Context, arg ListSignInAttemptsParams) ([]ListSignInAttemptsRow, error) {
-	rows, err := q.db.Query(ctx, listSignInAttempts, arg.ClientPrefix, arg.Since)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListSignInAttemptsRow
-	for rows.Next() {
-		var i ListSignInAttemptsRow
-		if err := rows.Scan(&i.Email, &i.ClientPrefix, &i.CreatedAt); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const lockAttemptClient = `-- name: LockAttemptClient :exec
-SELECT pg_advisory_xact_lock(hashtextextended('amplop.sign-in:' || $1::text, 0))
-`
-
-// LockAttemptClient takes a transaction-scoped advisory lock for one client.
-// It also covers the first attempt, when there is no row to lock yet.
-func (q *Queries) LockAttemptClient(ctx context.Context, clientPrefix string) error {
-	_, err := q.db.Exec(ctx, lockAttemptClient, clientPrefix)
 	return err
 }
 

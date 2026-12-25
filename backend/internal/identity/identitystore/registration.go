@@ -14,6 +14,7 @@ import (
 	"amplop/internal/identity/identitystore/sqlc"
 	"amplop/internal/identity/registration"
 	"amplop/internal/infra/postgres"
+	"amplop/internal/infra/postgres/attemptstore"
 	"amplop/internal/util/memberid"
 )
 
@@ -52,8 +53,8 @@ func (db *DB) UpdateRegistration(ctx context.Context, actorID memberid.ID, updat
 		// lock order has it. A close deletes what requests save, so it must
 		// wait for those in progress; an open takes it too, since the action
 		// is known only once the state is read.
-		if err := queries.LockRegistrationAttempts(ctx); err != nil {
-			return fmt.Errorf("lock registration attempts: %w", err)
+		if err := attemptstore.LockLimit(ctx, tx, attemptstore.Registration); err != nil {
+			return err
 		}
 
 		// 2. Read the state and the system email settings. The lock makes
@@ -100,8 +101,8 @@ func (db *DB) UpdateRegistration(ctx context.Context, actorID memberid.ID, updat
 
 		// On a close, delete every attempt and link. The lock taken first means no
 		// request in progress saves one after this.
-		if err := queries.DeleteAllRegistrationAttempts(ctx); err != nil {
-			return fmt.Errorf("delete registration attempts: %w", err)
+		if err := attemptstore.DeleteByLimit(ctx, tx, attemptstore.Registration); err != nil {
+			return err
 		}
 		if err := queries.DeleteAllRegistrationLinks(ctx); err != nil {
 			return fmt.Errorf("delete registration links: %w", err)
@@ -115,13 +116,13 @@ func (db *DB) UpdateRegistration(ctx context.Context, actorID memberid.ID, updat
 }
 
 // RequestRegistration implements [registration.Storage.RequestRegistration].
-func (db *DB) RequestRegistration(ctx context.Context, email string, since time.Time, create func(registration.RequestState) (registration.RequestChange, error)) error {
+func (db *DB) RequestRegistration(ctx context.Context, email string, now time.Time, create func(registration.RequestState) (registration.RequestChange, error)) error {
 	return pgx.BeginTxFunc(ctx, db.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
 		queries := sqlc.New(tx)
 
 		// 1. Lock the attempts, the lock every registration request shares.
-		if err := queries.LockRegistrationAttempts(ctx); err != nil {
-			return fmt.Errorf("lock registration attempts: %w", err)
+		if err := attemptstore.LockLimit(ctx, tx, attemptstore.Registration); err != nil {
+			return err
 		}
 
 		// 2. Read the state, the email's account, and the attempts. The state
@@ -135,18 +136,14 @@ func (db *DB) RequestRegistration(ctx context.Context, email string, since time.
 		if err != nil {
 			return fmt.Errorf("read user email: %w", err)
 		}
-		rows, err := queries.ListRegistrationAttempts(ctx, since)
+		rows, err := attemptstore.ListByLimit(ctx, tx, attemptstore.Registration, now)
 		if err != nil {
-			return fmt.Errorf("read registration attempts: %w", err)
+			return err
 		}
 		var attempts []registration.Attempt
 		for _, row := range rows {
-			attempts = append(attempts, registration.Attempt{
-				Email:        row.Email,
-				ClientPrefix: row.ClientPrefix,
-				Outcome:      registration.Outcome(row.Outcome),
-				CreatedAt:    row.CreatedAt,
-			})
+			// The table's check gives every registration attempt a client.
+			attempts = append(attempts, registration.Attempt{Email: row.Subject, ClientPrefix: *row.Client, Span: row.Span})
 		}
 
 		change, err := create(registration.RequestState{
@@ -159,10 +156,10 @@ func (db *DB) RequestRegistration(ctx context.Context, email string, since time.
 		}
 
 		attempt := change.Attempt
-		if err := queries.InsertRegistrationAttempt(ctx, sqlc.InsertRegistrationAttemptParams{
-			Email: attempt.Email, ClientPrefix: attempt.ClientPrefix, Outcome: string(attempt.Outcome), CreatedAt: attempt.CreatedAt,
+		if _, err := attemptstore.Insert(ctx, tx, attemptstore.Registration, attemptstore.Attempt{
+			Subject: attempt.Email, Client: &attempt.ClientPrefix, Span: attempt.Span,
 		}); err != nil {
-			return fmt.Errorf("insert registration attempt: %w", err)
+			return err
 		}
 		if change.Link == nil {
 			return nil
@@ -263,17 +260,6 @@ func (db *DB) DeleteExpiredRegistrationLinks(ctx context.Context, expiredBy time
 	})
 	if err != nil {
 		return 0, fmt.Errorf("delete expired registration links: %w", err)
-	}
-	return int(deleted), nil
-}
-
-// DeleteOldRegistrationAttempts implements [registration.Storage.DeleteOldRegistrationAttempts].
-func (db *DB) DeleteOldRegistrationAttempts(ctx context.Context, since time.Time, limit int) (int, error) {
-	deleted, err := sqlc.New(db.pool).DeleteOldRegistrationAttemptBatch(ctx, sqlc.DeleteOldRegistrationAttemptBatchParams{
-		Since: since, BatchSize: int32(min(limit, math.MaxInt32)),
-	})
-	if err != nil {
-		return 0, fmt.Errorf("delete old registration attempts: %w", err)
 	}
 	return int(deleted), nil
 }

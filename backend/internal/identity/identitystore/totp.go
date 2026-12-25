@@ -12,6 +12,7 @@ import (
 	"amplop/internal/identity/identitystore/sqlc"
 	"amplop/internal/identity/totp"
 	"amplop/internal/identity/util/passwordhash"
+	"amplop/internal/infra/postgres/attemptstore"
 	"amplop/internal/util/encryption"
 	"amplop/internal/util/memberid"
 )
@@ -198,13 +199,12 @@ func (db *DB) UpdateTOTP(ctx context.Context, userID memberid.ID, update func(to
 		// Clear the attempts here, so they roll back with the change and nothing
 		// fails after codes are revealed.
 		if next.ClearAttempts {
-			if err := queries.DeleteUserTOTPAttempts(ctx, userID.Int64()); err != nil {
+			if err := attemptstore.DeleteBySubject(ctx, tx, attemptstore.TOTP, attemptstore.MemberSubject(userID)); err != nil {
 				return fmt.Errorf("clear TOTP attempts: %w", err)
 			}
 		}
 		if next.AttemptID != 0 {
-			err := queries.DeleteUserTOTPAttempt(ctx, sqlc.DeleteUserTOTPAttemptParams{UserID: userID.Int64(), ID: next.AttemptID})
-			if err != nil {
+			if err := attemptstore.Delete(ctx, tx, next.AttemptID); err != nil {
 				return fmt.Errorf("clear TOTP attempt: %w", err)
 			}
 		}

@@ -67,30 +67,6 @@ func (q *Queries) InsertEmailVerificationLink(ctx context.Context, arg InsertEma
 	return err
 }
 
-const listEmailVerificationLinkTimes = `-- name: ListEmailVerificationLinkTimes :many
-SELECT created_at FROM email_verification_links WHERE user_id = $1
-`
-
-func (q *Queries) ListEmailVerificationLinkTimes(ctx context.Context, userID int64) ([]time.Time, error) {
-	rows, err := q.db.Query(ctx, listEmailVerificationLinkTimes, userID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []time.Time
-	for rows.Next() {
-		var created_at time.Time
-		if err := rows.Scan(&created_at); err != nil {
-			return nil, err
-		}
-		items = append(items, created_at)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const readEmailVerificationLink = `-- name: ReadEmailVerificationLink :one
 SELECT user_id, email, created_at, expires_at FROM email_verification_links
 WHERE token_hash = $1

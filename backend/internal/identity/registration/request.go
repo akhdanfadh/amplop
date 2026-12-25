@@ -39,10 +39,6 @@ var (
 	instanceLimit   = attemptlimit.Limit{Window: InstanceWindow, Max: MaxInstanceRequests}
 )
 
-// attemptRetention is the longest window, so an older attempt counts
-// toward no limit.
-const attemptRetention = max(BurstWindow, DailyWindow, ClientWindow, InstanceWindow)
-
 const (
 	linkPurpose   = "registration link"
 	linkSubject   = "Create your amplop account"
@@ -71,10 +67,9 @@ const (
 
 // Attempt is one accepted registration request, counted toward the limits.
 type Attempt struct {
-	Email        string
-	ClientPrefix string // the client, as [clientprefix.Parse] counts it
-	Outcome      Outcome
-	CreatedAt    time.Time
+	Email        *string // the email it counts toward; nil for a skipped request
+	ClientPrefix string  // the client, as [clientprefix.Parse] counts it
+	attemptlimit.Span
 }
 
 // Link is a saved registration link without its secret.
@@ -90,13 +85,14 @@ type Link struct {
 type RequestState struct {
 	Registration  Record
 	AccountExists bool      // an account has the requested email
-	Attempts      []Attempt // every attempt in the longest window, from every client
+	Attempts      []Attempt // every attempt that still counts, from every client
 }
 
-// RequestChange is the attempt to record and the link to save, nil unless
-// the attempt's outcome is [OutcomeLink].
+// RequestChange is the attempt to record, what to send, and the link to
+// save, nil unless the outcome is [OutcomeLink].
 type RequestChange struct {
 	Attempt Attempt
+	Outcome Outcome
 	Link    *Link
 }
 
@@ -149,8 +145,7 @@ func (s *Service) Request(ctx context.Context, email string, client netip.Addr) 
 	secret, hash := randomsecret.New()
 	var change RequestChange
 	var everyoneWait, emailWait time.Duration
-	since := s.now().Add(-attemptRetention)
-	err = s.storage.RequestRegistration(ctx, email, since, func(state RequestState) (RequestChange, error) {
+	err = s.storage.RequestRegistration(ctx, email, s.now(), func(state RequestState) (RequestChange, error) {
 		// Read under the lock, so a request that waited counts from now.
 		now := s.now()
 		// An administrator may have closed it while this request waited.
@@ -164,9 +159,7 @@ func (s *Service) Request(ctx context.Context, email string, client netip.Addr) 
 			if attempt.ClientPrefix == clientPrefix {
 				fromClient = append(fromClient, attempt.CreatedAt)
 			}
-			// Skipped requests sent nothing. Counting them would let anyone keep an
-			// email locked out for as long as they kept asking.
-			if attempt.Email == email && attempt.Outcome != OutcomeSkipped {
+			if attempt.Email != nil && *attempt.Email == email {
 				toEmail = append(toEmail, attempt.CreatedAt)
 			}
 		}
@@ -178,16 +171,24 @@ func (s *Service) Request(ctx context.Context, email string, client netip.Addr) 
 		}
 
 		change = RequestChange{
-			Attempt: Attempt{Email: email, ClientPrefix: clientPrefix, Outcome: OutcomeLink, CreatedAt: now},
+			Attempt: Attempt{
+				Email: &email, ClientPrefix: clientPrefix,
+				Span: attemptlimit.NewSpan(now, emailShortLimit, emailLongLimit, clientLimit, instanceLimit),
+			},
+			Outcome: OutcomeLink,
 		}
 		emailWait = attemptlimit.Wait(toEmail, now, emailShortLimit, emailLongLimit)
 		switch {
 		case emailWait > 0:
-			change.Attempt.Outcome = OutcomeSkipped
+			// A skipped request sent nothing, so it counts toward no email.
+			// Counting it would let anyone keep an email locked out for as long
+			// as they kept asking.
+			change.Attempt = Attempt{ClientPrefix: clientPrefix, Span: attemptlimit.NewSpan(now, clientLimit, instanceLimit)}
+			change.Outcome = OutcomeSkipped
 		// A deactivated account gets the notice too: the answer must not
 		// depend on the account's state.
 		case state.AccountExists:
-			change.Attempt.Outcome = OutcomeNotice
+			change.Outcome = OutcomeNotice
 		default:
 			change.Link = &Link{TokenHash: hash, Email: email, CreatedAt: now, ExpiresAt: now.Add(LinkLifetime)}
 		}
@@ -203,16 +204,16 @@ func (s *Service) Request(ctx context.Context, email string, client netip.Addr) 
 		return err
 	}
 
-	// 4. Send what the attempt recorded, after it commits. Settings saved
+	// 4. Send what step 3 decided, after its attempt commits. Settings saved
 	// since the lock above still carry it: the visitor asked for this mail,
 	// so it is not sent with Outgoing.RequireTested, and refusing now would
 	// leave a link saved and counted but never sent.
 	//
 	// Each that succeeds gets the visitor the same answer; the log, which
-	// names no address, and the saved attempt say which it was.
+	// names no address, says which it was.
 	var outgoing systememail.Outgoing
 	var sent string
-	switch change.Attempt.Outcome {
+	switch change.Outcome {
 	case OutcomeSkipped:
 		s.logger.InfoContext(ctx, "registration email", "outcome", "skipped: the address is over its limits", "wait", emailWait, "client", clientPrefix)
 		return nil

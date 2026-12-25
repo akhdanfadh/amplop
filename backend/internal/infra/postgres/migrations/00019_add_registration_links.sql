@@ -12,22 +12,9 @@ CREATE TABLE registration_links (
 
 CREATE INDEX registration_links_expires_at_idx ON registration_links (expires_at);
 
--- Accepted registration requests, counted toward the attempt limits and kept
--- for the longest window.
-CREATE TABLE registration_attempts (
-    id          bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    email       text NOT NULL CHECK (email = lower(email COLLATE "C")),
-    client_addr text NOT NULL,
-    outcome     text NOT NULL CHECK (outcome IN ('link', 'notice', 'skipped')),
-    created_at  timestamptz NOT NULL
-);
-
-CREATE INDEX registration_attempts_created_at_idx ON registration_attempts (created_at);
-
 -- The cleanup job finds expired verification links by this index.
 CREATE INDEX email_verification_links_expires_at_idx ON email_verification_links (expires_at);
 
 -- +goose Down
 DROP INDEX email_verification_links_expires_at_idx;
-DROP TABLE registration_attempts;
 DROP TABLE registration_links;

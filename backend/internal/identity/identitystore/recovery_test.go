@@ -95,15 +95,18 @@ func newRecovery(t *testing.T) *recoveryAccounts {
 	_, err := f.conn.Exec(t.Context(), `
  INSERT INTO sign_in_challenges (user_id, token_hash, expires_at)
  SELECT id, decode(md5(email), 'hex'), now() + interval '5 minutes' FROM users;
- INSERT INTO sign_in_attempts (email, client_prefix, created_at) VALUES
- ('admin@example.com', '127.0.0.1', now()),
- ('admin@example.com', '127.0.0.2', now()),
- ('other@example.com', '127.0.0.1', now()),
- (NULL, '127.0.0.1', now());
- INSERT INTO totp_attempts (user_id, created_at) SELECT id, now() FROM users WHERE role='member';
  INSERT INTO password_reset_links (token_hash, user_id, email, created_at, expires_at)
  SELECT decode(md5(email), 'hex'), id, email, now(), now() + interval '1 hour' FROM users;`)
 	require.NoError(t, err)
+	for _, attempt := range []struct {
+		email  *string
+		client string
+	}{
+		{new("admin@example.com"), "127.0.0.1"}, {new("admin@example.com"), "127.0.0.2"}, {new("other@example.com"), "127.0.0.1"}, {nil, "127.0.0.1"},
+	} {
+		saveSignInAttempt(t, f.conn, attempt.email, attempt.client, fixtureTime)
+	}
+	saveCodeAttempt(t, f.conn, f.otherUser.Int64(), fixtureTime)
 	return f
 }
 
@@ -118,9 +121,9 @@ func recoverySnapshot(t *testing.T, conn *pgx.Conn, userID int64) string {
  (SELECT jsonb_agg(to_jsonb(t) ORDER BY id) FROM totp_backup_codes t WHERE user_id=$1),
  (SELECT jsonb_agg(to_jsonb(t) ORDER BY token_hash) FROM sessions t WHERE user_id=$1),
  (SELECT jsonb_agg(to_jsonb(t) ORDER BY token_hash) FROM sign_in_challenges t WHERE user_id=$1),
- (SELECT jsonb_agg(to_jsonb(t) ORDER BY id) FROM totp_attempts t WHERE user_id=$1),
+ `+accountCodesJSON+`,
  (SELECT jsonb_agg(to_jsonb(t) ORDER BY token_hash) FROM password_reset_links t WHERE user_id=$1),
- (SELECT jsonb_agg(to_jsonb(t) ORDER BY id) FROM sign_in_attempts t WHERE email=(SELECT email FROM users WHERE id=$1) OR email IS NULL),
+ `+accountAndSetupSignInJSON+`,
  (SELECT jsonb_agg(to_jsonb(t) ORDER BY id) FROM audit_events t WHERE target_user_id=$1)
  )::text`, userID).Scan(&snapshot)
 	require.NoError(t, err)
@@ -236,32 +239,30 @@ func TestUpdateRecoveryWaitsForSignIn(t *testing.T) {
 func TestUpdateRecoveryClears(t *testing.T) {
 	f := newRecovery(t)
 	db := recoveryStorage(t, f)
-	_, err := f.conn.Exec(t.Context(), "INSERT INTO totp_attempts (user_id, created_at) VALUES ($1, now())", f.user.Int64())
-	require.NoError(t, err)
+	saveCodeAttempt(t, f.conn, f.user.Int64(), fixtureTime)
 	cleared := []string{
 		"SELECT count(*) FROM sessions WHERE user_id=$1",
 		"SELECT count(*) FROM sign_in_challenges WHERE user_id=$1",
-		"SELECT count(*) FROM sign_in_attempts WHERE email=(SELECT email FROM users WHERE id=$1)",
+		countAccountSignIns,
 		"SELECT count(*) FROM user_totp WHERE user_id=$1",
 		"SELECT count(*) FROM totp_backup_codes WHERE user_id=$1",
-		"SELECT count(*) FROM totp_attempts WHERE user_id=$1",
+		countAccountCodes,
 		"SELECT count(*) FROM password_reset_links WHERE user_id=$1",
 	}
 	for _, query := range cleared {
 		require.Positive(t, rowCount(t, f.conn, query, f.user.Int64()), "the fixture holds rows: %s", query)
 	}
 	foreign := recoverySnapshot(t, f.conn, f.otherUser.Int64())
-	const countSetupAttempts = "SELECT count(*) FROM sign_in_attempts WHERE email IS NULL"
-	setupAttempts := rowCount(t, f.conn, countSetupAttempts)
+	setupAttempts := rowCount(t, f.conn, countSetups)
 	require.Positive(t, setupAttempts)
 
-	err = db.UpdateRecovery(t.Context(), f.user, f.recoveryChange)
+	err := db.UpdateRecovery(t.Context(), f.user, f.recoveryChange)
 
 	require.NoError(t, err)
 	for _, query := range cleared {
 		assert.Zero(t, rowCount(t, f.conn, query, f.user.Int64()), query)
 	}
 	assert.Equal(t, foreign, recoverySnapshot(t, f.conn, f.otherUser.Int64()))
-	assert.Equal(t, setupAttempts, rowCount(t, f.conn, countSetupAttempts))
+	assert.Equal(t, setupAttempts, rowCount(t, f.conn, countSetups))
 	assert.Equal(t, 1, savedNotices(t, f.conn), "the notice is saved with the recovery")
 }

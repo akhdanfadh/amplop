@@ -65,12 +65,6 @@ func (o outgoingMessagesTest) attempt() outgoingmessage.Attempt {
 	return o.attemptOf(o.member)
 }
 
-// attemptOf returns userID's attempt to send now.
-func (o outgoingMessagesTest) attemptOf(userID int64) outgoingmessage.Attempt {
-	now := microtime.Now().UTC()
-	return outgoingmessage.Attempt{MemberID: memberid.From(userID), At: now, Since: now.Add(-24 * time.Hour)}
-}
-
 // save saves [testContent] as the member's message from their account,
 // under a new key, through storage, and returns it.
 func (o outgoingMessagesTest) save(t *testing.T) outgoingmessage.Message {
@@ -84,7 +78,7 @@ func (o outgoingMessagesTest) saveAs(t *testing.T, userID int64, request outgoin
 	t.Helper()
 	attempt := o.attemptOf(userID)
 	saved, _, err := o.db.InsertOutgoingMessage(t.Context(), attempt, request, func(state outgoingmessage.CreateState) (outgoingmessage.NewMessage, error) {
-		return testMessage(state.Sender.Email, testContent(), attempt.At), nil
+		return testMessage(state.Sender.Email, testContent(), attempt.CreatedAt), nil
 	})
 	require.NoError(t, err)
 	return saved
@@ -95,14 +89,6 @@ func (o outgoingMessagesTest) countOutgoingMessages(t *testing.T) int64 {
 	t.Helper()
 	var count int64
 	require.NoError(t, o.conn.QueryRow(t.Context(), "SELECT count(*) FROM outgoing_messages").Scan(&count))
-	return count
-}
-
-// countSendAttempts returns how many send attempts are kept for anyone.
-func (o outgoingMessagesTest) countSendAttempts(t *testing.T) int64 {
-	t.Helper()
-	var count int64
-	require.NoError(t, o.conn.QueryRow(t.Context(), "SELECT count(*) FROM send_attempts").Scan(&count))
 	return count
 }
 
@@ -275,7 +261,7 @@ func TestOutgoingMessageJobFails(t *testing.T) {
 	attempt := o.attempt()
 
 	_, _, err := o.db.InsertOutgoingMessage(t.Context(), attempt, outgoingmessage.Request{AccountID: o.account, Key: uuid.New()}, func(state outgoingmessage.CreateState) (outgoingmessage.NewMessage, error) {
-		return testMessage(state.Sender.Email, testContent(), attempt.At), nil
+		return testMessage(state.Sender.Email, testContent(), attempt.CreatedAt), nil
 	})
 
 	require.ErrorContains(t, err, "job refused")
@@ -553,7 +539,7 @@ func (o outgoingMessagesTest) holdSend(t *testing.T, key uuid.UUID) func() error
 	return postgrestest.HoldInCallback(t, o.conn, func(pause func() error) error {
 		request := outgoingmessage.Request{AccountID: o.account, Key: key}
 		_, _, err := o.db.InsertOutgoingMessage(t.Context(), attempt, request, func(state outgoingmessage.CreateState) (outgoingmessage.NewMessage, error) {
-			return testMessage(state.Sender.Email, testContent(), attempt.At), pause()
+			return testMessage(state.Sender.Email, testContent(), attempt.CreatedAt), pause()
 		})
 		return err
 	})
@@ -581,7 +567,7 @@ func (o outgoingMessagesTest) startSend(t *testing.T, key uuid.UUID, why string)
 		request := outgoingmessage.Request{AccountID: o.account, Key: key}
 		message, _, err := o.db.InsertOutgoingMessage(t.Context(), attempt, request, func(state outgoingmessage.CreateState) (outgoingmessage.NewMessage, error) {
 			started.attempts, started.built = state.Attempts, true
-			return testMessage(state.Sender.Email, testContent(), attempt.At), nil
+			return testMessage(state.Sender.Email, testContent(), attempt.CreatedAt), nil
 		})
 		started.message = message
 		return err
@@ -711,45 +697,37 @@ func TestOutgoingMessageKeyExists(t *testing.T) {
 	assert.False(t, called)
 }
 
-// The member's attempts are counted across their accounts, kept when an
-// account is disconnected, and those no window counts are deleted.
+// A disconnect of the account a message was sent from does not start the
+// member's send count over.
 func TestOutgoingMessageAttempts(t *testing.T) {
 	o := newOutgoingMessagesTest(t)
-	old := microtime.Now().Add(-25 * time.Hour)
-	_, err := o.conn.Exec(t.Context(), "INSERT INTO send_attempts (user_id, created_at) VALUES ($1, $2), ($3, $2)", o.member, old, o.otherMember)
-	require.NoError(t, err)
 	o.save(t)
 
-	_, err = o.db.DeleteConnectedAccount(t.Context(), memberid.From(o.member), o.account)
-	require.NoError(t, err)
+	_, err := o.db.DeleteConnectedAccount(t.Context(), memberid.From(o.member), o.account)
 
-	var mine, others int64
-	require.NoError(t, o.conn.QueryRow(t.Context(),
-		"SELECT count(*) FILTER (WHERE user_id = $1), count(*) FILTER (WHERE user_id = $2) FROM send_attempts",
-		o.member, o.otherMember).Scan(&mine, &others))
-	assert.Equal(t, int64(1), mine, "the old attempt deleted, the new one kept after the disconnect")
-	assert.Equal(t, int64(1), others, "another member's old attempt waits for their own send")
+	require.NoError(t, err)
+	assert.Equal(t, int64(1), o.countSendAttempts(t))
 }
 
-// Build gets the member's attempts in the window, and not another member's.
+// Build gets the member's attempts still in the window, and not another
+// member's.
 func TestOutgoingAttemptTimes(t *testing.T) {
 	o := newOutgoingMessagesTest(t)
 	attempt := o.attempt()
-	recent := attempt.At.Add(-time.Hour)
-	_, err := o.conn.Exec(t.Context(),
-		"INSERT INTO send_attempts (user_id, created_at) VALUES ($1, $2), ($1, $3), ($4, $2)",
-		o.member, recent, attempt.Since, o.otherMember)
-	require.NoError(t, err)
+	recent := attempt.CreatedAt.Add(-time.Hour)
+	o.saveSendAttempt(t, o.member, recent)
+	o.saveSendAttempt(t, o.member, attempt.CreatedAt.Add(-sendWindow))
+	o.saveSendAttempt(t, o.otherMember, recent)
 	var got []time.Time
 	stop := errors.New("stop")
 
-	_, _, err = o.db.InsertOutgoingMessage(t.Context(), attempt, outgoingmessage.Request{AccountID: o.account, Key: uuid.New()}, func(state outgoingmessage.CreateState) (outgoingmessage.NewMessage, error) {
+	_, _, err := o.db.InsertOutgoingMessage(t.Context(), attempt, outgoingmessage.Request{AccountID: o.account, Key: uuid.New()}, func(state outgoingmessage.CreateState) (outgoingmessage.NewMessage, error) {
 		got = state.Attempts
 		return outgoingmessage.NewMessage{}, stop
 	})
 
 	require.ErrorIs(t, err, stop)
-	require.Len(t, got, 1, "the one at Since no longer counts")
+	require.Len(t, got, 1, "the one that left the window no longer counts")
 	assert.True(t, recent.Equal(got[0]))
 }
 
@@ -785,7 +763,7 @@ func (o outgoingMessagesTest) sendAgain(t *testing.T, original uuid.UUID) (outgo
 	built := false
 	copied, repeated, err := o.db.InsertOutgoingMessageCopy(t.Context(), attempt, original, func(state outgoingmessage.CopyState) (outgoingmessage.NewMessage, error) {
 		built = true
-		return testMessage(state.Sender.Email, state.Original.Content, attempt.At), nil
+		return testMessage(state.Sender.Email, state.Original.Content, attempt.CreatedAt), nil
 	})
 	require.NoError(t, err)
 	return copied, built, repeated
@@ -825,7 +803,7 @@ func (o outgoingMessagesTest) holdCopy(t *testing.T, original uuid.UUID) func() 
 	attempt := o.attempt()
 	return postgrestest.HoldInCallback(t, o.conn, func(pause func() error) error {
 		_, _, err := o.db.InsertOutgoingMessageCopy(t.Context(), attempt, original, func(state outgoingmessage.CopyState) (outgoingmessage.NewMessage, error) {
-			return testMessage(state.Sender.Email, state.Original.Content, attempt.At), pause()
+			return testMessage(state.Sender.Email, state.Original.Content, attempt.CreatedAt), pause()
 		})
 		return err
 	})
@@ -844,7 +822,7 @@ func TestOutgoingMessageCopyWaits(t *testing.T) {
 	second := postgrestest.Blocked(t, o.conn, func() (err error) {
 		returned, repeated, err = o.db.InsertOutgoingMessageCopy(t.Context(), attempt, original.ID, func(state outgoingmessage.CopyState) (outgoingmessage.NewMessage, error) {
 			built = true
-			return testMessage(state.Sender.Email, state.Original.Content, attempt.At), nil
+			return testMessage(state.Sender.Email, state.Original.Content, attempt.CreatedAt), nil
 		})
 		return err
 	}, "the second Send again waits for the first")
@@ -1129,7 +1107,7 @@ func (o outgoingMessagesTest) saveReply(t *testing.T, answeredID, key uuid.UUID)
 	var answered *outgoingmessage.Answered
 	saved, _, err := o.db.InsertOutgoingMessage(t.Context(), attempt, outgoingmessage.Request{AccountID: o.account, Key: key, AnsweredID: &answeredID}, func(state outgoingmessage.CreateState) (outgoingmessage.NewMessage, error) {
 		answered = state.Answered
-		next := testMessage(state.Sender.Email, testContent(), attempt.At)
+		next := testMessage(state.Sender.Email, testContent(), attempt.CreatedAt)
 		next.Threading = replyThreading
 		next.ProviderThreadID = state.Answered.ProviderThreadID
 		return next, nil

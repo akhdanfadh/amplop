@@ -84,27 +84,11 @@ func (s *linkServer) secrets(t *testing.T) []string {
 	return secrets
 }
 
-// accountLinkCount returns how many links count toward the member's limits.
-func accountLinkCount(t *testing.T, deployment *servertest.Deployment) int {
+// loggedAccount returns the attribute by which the link job's lines name the
+// member the link is for.
+func loggedAccount(t *testing.T, deployment *servertest.Deployment) string {
 	t.Helper()
-	return savedRows(t, deployment, "SELECT count(linked_at) FROM password_reset_attempts WHERE user_id IS NOT NULL")
-}
-
-// clientRequestCount returns how many requests count toward a client's
-// limit.
-func clientRequestCount(t *testing.T, deployment *servertest.Deployment) int {
-	t.Helper()
-	return savedRows(t, deployment, "SELECT count(client_prefix) FROM password_reset_attempts")
-}
-
-// requestIDs returns the attributes by which the link job's lines name the
-// one request made, the only saved attempt with a client, and the account
-// with the ID user, 0 for none.
-func requestIDs(t *testing.T, deployment *servertest.Deployment, user int64) string {
-	t.Helper()
-	var attempt int64
-	require.NoError(t, deployment.DB.QueryRow(t.Context(), "SELECT min(id) FROM password_reset_attempts WHERE client_prefix IS NOT NULL").Scan(&attempt))
-	return fmt.Sprintf("attempt_id=%d user_id=%d", attempt, user)
+	return fmt.Sprintf("user_id=%d", memberID(t, deployment, servertest.MemberEmail))
 }
 
 // logLines returns the lines of logs that hold substr.
@@ -167,9 +151,9 @@ func requireMemberID(t *testing.T, deployment *servertest.Deployment, want int64
 
 // A link the mail server refuses for now is sent again until it is taken,
 // the same link each time, so the request counts once for the account and
-// once for its client. Each refused try is logged with the request and the
-// member, and the log holds neither the server's reply, which can quote the
-// message, nor the link.
+// once for its client. Each refused try is logged with the member, and the
+// log holds neither the server's reply, which can quote the message, nor the
+// link.
 func TestPasswordResetLinkRetried(t *testing.T) {
 	t.Parallel()
 
@@ -195,15 +179,15 @@ func TestPasswordResetLinkRetried(t *testing.T) {
 	require.Len(t, secrets, 3)
 	assert.Equal(t, []string{secrets[0], secrets[0], secrets[0]}, secrets, "a retry mailed another link")
 	assert.Len(t, resetLinkRows(t, deployment), 1)
-	assert.Equal(t, 1, accountLinkCount(t, deployment))
-	assert.Equal(t, 1, clientRequestCount(t, deployment))
+	assert.Len(t, countedLinks(t, deployment), 1)
+	assert.Len(t, countedRequests(t, deployment), 1)
 	assert.Equal(t, dbos.WorkflowStatusSuccess, runStatus(t, deployment, resetLinkWorkflow).Status)
 	refused := logLines(deployment.Logs(), `msg="password reset link not sent; trying again later"`)
 	require.Len(t, refused, 2)
 	for _, line := range refused {
-		assert.Contains(t, line, requestIDs(t, deployment, memberID(t, deployment, servertest.MemberEmail)))
+		assert.Contains(t, line, loggedAccount(t, deployment))
 	}
-	assert.Contains(t, deployment.Logs(), `level=INFO msg="password reset link" `+requestIDs(t, deployment, memberID(t, deployment, servertest.MemberEmail))+` outcome=sent`)
+	assert.Contains(t, deployment.Logs(), `level=INFO msg="password reset link" `+loggedAccount(t, deployment)+` outcome=sent`)
 	assert.NotContains(t, deployment.Logs(), "try again later")
 	for _, secret := range secrets {
 		assert.NotContains(t, deployment.Logs(), secret)
@@ -214,10 +198,10 @@ func TestPasswordResetLinkRetried(t *testing.T) {
 }
 
 // A link that retrying cannot send, or whose sign-in the mail server
-// refuses, ends its job after one try, with a warning that names the
-// request, the member and the reason. One that no account may get is no
-// problem, so its line is no warning; it names which reason it was, and the
-// wait of an account over its limits.
+// refuses, ends its job after one try, with a warning that names the member
+// and the reason. One that no account may get is no problem, so its line is
+// no warning; it names which reason it was, and the wait of an account over
+// its limits.
 func TestPasswordResetLinkOutcomes(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
@@ -336,7 +320,7 @@ func TestPasswordResetLinkOutcomes(t *testing.T) {
 			assert.Equal(t, dbos.WorkflowStatusSuccess, runStatus(t, deployment, resetLinkWorkflow).Status)
 			lines := logLines(deployment.Logs(), `msg="password reset link"`)
 			require.Len(t, lines, 1)
-			assert.Contains(t, lines[0], fmt.Sprintf("level=%s msg=\"password reset link\" %s outcome=%s\n", c.level, requestIDs(t, deployment, user), c.outcome))
+			assert.Contains(t, lines[0], fmt.Sprintf("level=%s msg=\"password reset link\" user_id=%d outcome=%s\n", c.level, user, c.outcome))
 			assert.Len(t, logLines(deployment.Logs(), `msg="system email send failed"`), c.sends)
 		})
 	}
@@ -360,9 +344,9 @@ func refuseSignIn(reply string) func(*testing.T, *servertest.Deployment, *server
 
 // A link whose every send goes unanswered is tried as often as the job's
 // retries say, each time with the one link, which counts once. The job then
-// ends in error, readable in DBOS's tables, and the log names the request,
-// the member and where the send failed, with no line of a library's beside
-// amplop's own.
+// ends in error, readable in DBOS's tables, and the log names the member
+// and where the send failed, with no line of a library's beside amplop's
+// own.
 func TestPasswordResetLinkGivesUp(t *testing.T) {
 	t.Parallel()
 
@@ -388,7 +372,7 @@ func TestPasswordResetLinkGivesUp(t *testing.T) {
 		assert.Equal(t, secrets[0], secret, "a retry mailed another link")
 	}
 	assert.Len(t, resetLinkRows(t, deployment), 1)
-	assert.Equal(t, 1, accountLinkCount(t, deployment))
+	assert.Len(t, countedLinks(t, deployment), 1)
 	run := failedRun(t, deployment, resetLinkWorkflow)
 	steps, err := dbos.GetWorkflowSteps(deployment.Jobs(t), run.ID)
 	require.NoError(t, err)
@@ -397,7 +381,7 @@ func TestPasswordResetLinkGivesUp(t *testing.T) {
 	assertPortableErrors(t, steps[0].Error, run.Error)
 	failures := logLines(logs, `level=WARN msg="password reset link failed"`)
 	require.Len(t, failures, 1)
-	assert.Contains(t, failures[0], requestIDs(t, deployment, memberID(t, deployment, servertest.MemberEmail)))
+	assert.Contains(t, failures[0], loggedAccount(t, deployment))
 	assert.Contains(t, failures[0], "failed at connect, unconfirmed")
 	assertOwnProblemLines(t, logs, "system email send failed", "password reset link not sent; trying again later", "password reset link failed")
 }
@@ -482,7 +466,7 @@ func TestPasswordResetLinkInvalidMeanwhile(t *testing.T) {
 			assert.Equal(t, 1, links, "a link that no longer works was mailed")
 			assert.Equal(t, dbos.WorkflowStatusSuccess, runStatus(t, deployment, resetLinkWorkflow).Status)
 			assert.Len(t, logLines(deployment.Logs(), `msg="password reset link not sent; trying again later"`), 1)
-			assert.Contains(t, deployment.Logs(), `level=INFO msg="password reset link" `+requestIDs(t, deployment, memberID(t, deployment, servertest.MemberEmail))+
+			assert.Contains(t, deployment.Logs(), `level=INFO msg="password reset link" `+loggedAccount(t, deployment)+
 				` outcome="skipped: the link stopped working before the next try"`)
 		})
 	}
@@ -547,8 +531,8 @@ func TestPasswordResetLinkStopped(t *testing.T) {
 	require.Len(t, secrets, 2)
 	assert.NotEqual(t, secrets[0], secrets[1], "the new worker mailed the stopped worker's link")
 	assert.Len(t, resetLinkRows(t, deployment), 2)
-	assert.Equal(t, 2, accountLinkCount(t, deployment))
-	assert.Equal(t, 1, clientRequestCount(t, deployment))
+	assert.Len(t, countedLinks(t, deployment), 2)
+	assert.Len(t, countedRequests(t, deployment), 1)
 	assert.Contains(t, next.Logs(), "outcome=sent")
 	assert.NotContains(t, worker.Logs(), "password reset link failed")
 }
@@ -562,20 +546,16 @@ func TestPasswordResetLinkOlderBuild(t *testing.T) {
 	t.Run("queued", func(t *testing.T) {
 		t.Parallel()
 
-		// Given the attempt row a request saved, and its job as an older
+		// Given the job a request saved, with the attempt's ID, as an older
 		// build queued it and never took it.
 		deployment := servertest.NewDeployment(t, servertest.Options{})
 		api := deployment.StartCopy(t, servertest.CopyOptions{})
 		mailServer := useMailServer(t, api, deployment.Admin(t))
 		requireMemberID(t, deployment, 2)
-		var attempt int64
-		require.NoError(t, deployment.DB.QueryRow(t.Context(),
-			"INSERT INTO password_reset_attempts (client_prefix, created_at) VALUES ($1, $2) RETURNING id",
-			otherClient, deployment.Clock.Now().Add(-time.Minute)).Scan(&attempt))
 		dbosutiltest.LeaveOlderRun(t, api.Config.Database, dbosutiltest.OlderRun{
 			Queue:    "amplop.email",
 			Workflow: "amplop.password-reset-link",
-			Input:    map[string]any{"AttemptID": attempt, "UserID": 2},
+			Input:    map[string]any{"AttemptID": 41, "UserID": 2},
 			Portable: true,
 		})
 
@@ -586,20 +566,15 @@ func TestPasswordResetLinkOlderBuild(t *testing.T) {
 		// version no longer matches what the older build saved.
 		deployment.WaitForJobs(t)
 
-		// Then the member gets a link that works, and the request's own
-		// attempt row counts it.
+		// Then the member gets a link that works and counts for them.
 		assert.Equal(t, dbos.WorkflowStatusSuccess, runStatus(t, deployment, "amplop.password-reset-link").Status)
 		require.Len(t, mailServer.Messages(), 1, "no link was mailed: the saved input's UserID no longer reads back")
 		assert.Equal(t, servertest.MemberEmail, mailServer.Messages()[0].To, "the link went to another account than the saved input names")
 		links := resetLinkRows(t, deployment)
 		require.Len(t, links, 1)
-		ids, attempts := resetAttemptRows(t, deployment)
-		require.Equal(t, []int64{attempt}, ids, "the link was counted on a row of its own: the saved input's AttemptID no longer reads back")
-		member := int64(2)
-		assert.Equal(t, &member, attempts[0].UserID, "the request's attempt row does not name the account")
-		assert.Equal(t, &links[0].CreatedAt, attempts[0].LinkedAt, "the request's attempt row does not hold the link's time")
-		assert.Contains(t, deployment.Logs(), fmt.Sprintf(`level=INFO msg="password reset link" attempt_id=%d user_id=2 outcome=sent`, attempt),
-			"the job's line does not hold the saved input's IDs and a sent outcome")
+		assert.Equal(t, []countedLink{{2, links[0].CreatedAt}}, countedLinks(t, deployment))
+		assert.Contains(t, deployment.Logs(), `level=INFO msg="password reset link" user_id=2 outcome=sent`,
+			"the job's line does not hold the saved input's account and a sent outcome")
 		status, body := sendRequest(t, deployment.Client, resetCompletion(t, api, linkSecret(t, mailServer.Messages()[0], resetPasswordPath), servertest.MemberEmail, chosenPassword))
 		assert.Equal(t, http.StatusOK, status, "the mailed link does not work: %s", body)
 		deployment.WaitForJobs(t)
@@ -656,12 +631,12 @@ func TestPasswordResetLinkOlderBuild(t *testing.T) {
 			deployment.WaitForJobs(t)
 
 			// Then the run ends in success, mails nothing, and logs the
-			// input's IDs and the recorded outcome.
+			// input's account and the recorded outcome.
 			assert.Equal(t, dbos.WorkflowStatusSuccess, runStatus(t, deployment, "amplop.password-reset-link").Status,
 				"this build cannot end the run: the step's name or its result's form changed")
 			assert.Empty(t, mailServer.Messages(), "a recorded send was sent again")
-			assert.Contains(t, deployment.Logs(), `level=INFO msg="password reset link" attempt_id=41 user_id=2 `+c.outcome,
-				"the job's line does not hold the saved input's IDs, or the recorded outcome no longer reads as this build's")
+			assert.Contains(t, deployment.Logs(), `level=INFO msg="password reset link" user_id=2 `+c.outcome,
+				"the job's line does not hold the saved input's account, or the recorded outcome no longer reads as this build's")
 		})
 	}
 }

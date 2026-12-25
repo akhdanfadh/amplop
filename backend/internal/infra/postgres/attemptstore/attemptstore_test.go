@@ -1,0 +1,389 @@
+package attemptstore
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"amplop/internal/infra/postgres/postgrestest"
+	"amplop/internal/util/attemptlimit"
+)
+
+// now is the time these tests count from.
+var now = time.Date(2026, time.December, 25, 12, 0, 0, 0, time.UTC)
+
+// The table saves an attempt only at a limit it knows and with the keys that
+// limit counts by: one without them would count for nobody, and the limit
+// would never refuse.
+func TestAttemptChecks(t *testing.T) {
+	pool := migratedPool(t)
+	const checkViolation = "23514" // PostgreSQL's error code for a failed CHECK
+	span := attemptlimit.Span{CreatedAt: now, ExpiresAt: now.Add(time.Minute)}
+	subject, client := new("member@example.com"), new("192.0.2.1/32")
+	// insert saves attempt at limit and rolls it back.
+	insert := func(t *testing.T, limit Limit, attempt Attempt) error {
+		t.Helper()
+		tx, err := pool.Begin(t.Context())
+		require.NoError(t, err)
+		defer tx.Rollback(t.Context()) //nolint:errcheck // Nothing here is kept, and a failed insert has already ended the transaction.
+		_, err = Insert(t.Context(), tx, limit, attempt)
+		return err
+	}
+
+	// The keys an attempt has: both, the client's, the subject's, or none.
+	type keys struct{ both, client, subject, none bool }
+	for limit, saved := range map[Limit]keys{
+		SignIn:           {both: true, client: true},
+		Registration:     {both: true, client: true},
+		ResetRequest:     {client: true},
+		TOTP:             {subject: true},
+		Sending:          {subject: true},
+		ResetLink:        {subject: true},
+		VerificationLink: {subject: true},
+		"sing-in":        {},
+	} {
+		for _, c := range []struct {
+			name    string
+			attempt Attempt
+			saved   bool
+		}{
+			{"a subject and a client", Attempt{Subject: subject, Client: client, Span: span}, saved.both},
+			{"a client alone", Attempt{Client: client, Span: span}, saved.client},
+			{"a subject alone", Attempt{Subject: subject, Span: span}, saved.subject},
+			{"no key", Attempt{Span: span}, saved.none},
+		} {
+			t.Run(string(limit)+" with "+c.name, func(t *testing.T) {
+				// When the attempt is saved.
+				err := insert(t, limit, c.attempt)
+
+				// Then the table takes it, or its check refuses it.
+				if c.saved {
+					require.NoError(t, err)
+					return
+				}
+				var pgErr *pgconn.PgError
+				require.ErrorAs(t, err, &pgErr)
+				assert.Equal(t, checkViolation, pgErr.Code)
+			})
+		}
+	}
+
+	for name, attempt := range map[string]Attempt{
+		"a subject with an uppercase letter": {Subject: new("Member@example.com"), Client: client, Span: span},
+		// It would count for no time at all, which a span of no limit has.
+		"an attempt that ends as it starts": {Client: client, Span: attemptlimit.NewSpan(now)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// When the attempt is saved.
+			err := insert(t, SignIn, attempt)
+
+			// Then the table's check refuses it.
+			var pgErr *pgconn.PgError
+			require.ErrorAs(t, err, &pgErr)
+			assert.Equal(t, checkViolation, pgErr.Code)
+		})
+	}
+}
+
+// Limits share the table and not their counts: a member's or a client's
+// attempts are listed and deleted at the one limit asked for, however many
+// other limits hold the same key. A listed attempt is whole, as it was saved.
+func TestLimitsApart(t *testing.T) {
+	// Given a member's attempts at two limits that count members, and a
+	// client's at two that count clients.
+	pool := migratedPool(t)
+	member, client := "42", "192.0.2.1/32"
+	tx, err := pool.Begin(t.Context())
+	require.NoError(t, err)
+	defer tx.Rollback(t.Context()) //nolint:errcheck // The test reads everything inside the transaction and keeps nothing.
+	span := attemptlimit.Span{CreatedAt: now, ExpiresAt: now.Add(time.Minute)}
+	for _, limit := range []Limit{TOTP, Sending} {
+		_, err := Insert(t.Context(), tx, limit, Attempt{Subject: &member, Span: span})
+		require.NoError(t, err)
+	}
+	for _, limit := range []Limit{Registration, ResetRequest} {
+		_, err := Insert(t.Context(), tx, limit, Attempt{Client: &client, Span: span})
+		require.NoError(t, err)
+	}
+	// counted returns how many attempts each limit counts.
+	counted := func() map[Limit]int {
+		counts := map[Limit]int{}
+		for _, limit := range []Limit{TOTP, Sending} {
+			times, err := ListBySubject(t.Context(), tx, limit, member, now)
+			require.NoError(t, err)
+			counts[limit] = len(times)
+		}
+		for _, limit := range []Limit{Registration, ResetRequest} {
+			ofClient, err := ListByClient(t.Context(), tx, limit, client, now)
+			require.NoError(t, err)
+			ofAll, err := ListByLimit(t.Context(), tx, limit, now)
+			require.NoError(t, err)
+			assert.Equal(t, ofClient, ofAll)
+			for _, listed := range ofClient {
+				listed.CreatedAt, listed.ExpiresAt = listed.CreatedAt.UTC(), listed.ExpiresAt.UTC()
+				assert.Equal(t, Attempt{Client: &client, Span: span}, listed)
+			}
+			counts[limit] = len(ofClient)
+		}
+		return counts
+	}
+	require.Equal(t, map[Limit]int{TOTP: 1, Sending: 1, Registration: 1, ResetRequest: 1}, counted())
+
+	// When the member's are deleted at one limit, and all of another.
+	require.NoError(t, DeleteBySubject(t.Context(), tx, TOTP, member))
+	err = DeleteByLimit(t.Context(), tx, Registration)
+
+	// Then the other limits still count theirs.
+	require.NoError(t, err)
+	assert.Equal(t, map[Limit]int{TOTP: 0, Sending: 1, Registration: 0, ResetRequest: 1}, counted())
+}
+
+// saveAttempts saves n sign-in attempts of client that expire at expiresAt.
+func saveAttempts(t *testing.T, db postgrestest.Querier, client string, n int, expiresAt time.Time) {
+	t.Helper()
+	// The query returns a row, so a Querier can run the insert.
+	var saved int
+	require.NoError(t, db.QueryRow(t.Context(), `WITH saved AS (
+			INSERT INTO attempts (limit_name, client, created_at, expires_at)
+			SELECT 'sign-in', $1, $2::timestamptz - interval '15 minutes', $2 FROM generate_series(1, $3) RETURNING id)
+		SELECT count(*) FROM saved`, client, expiresAt, n).Scan(&saved))
+	require.Equal(t, n, saved)
+}
+
+// An attempt is deleted an hour after it stopped counting, a batch at a
+// time, and one another transaction holds is left for a later run instead of
+// waited for.
+func TestDeleteExpired(t *testing.T) {
+	// Given one attempt more than a batch that expired an hour ago, one held
+	// by another transaction, one that expired a second later, and one that
+	// still counts.
+	pool := migratedPool(t)
+	due := now.Add(-cleanupGrace)
+	saveAttempts(t, pool, "expired", cleanupBatch+1, due)
+	saveAttempts(t, pool, "held", 1, due)
+	saveAttempts(t, pool, "within the hour", 1, due.Add(time.Second))
+	saveAttempts(t, pool, "counted", 1, now.Add(time.Second))
+	holder, err := pool.Begin(t.Context())
+	require.NoError(t, err)
+	defer holder.Rollback(t.Context()) //nolint:errcheck // Only cleans up after a failed test; after the test's own rollback it reports the transaction closed.
+	_, err = holder.Exec(t.Context(), "SELECT 1 FROM attempts WHERE client = 'held' FOR UPDATE")
+	require.NoError(t, err)
+
+	// When the cleanup runs until it says no more may remain.
+	type batch struct {
+		deleted int
+		more    bool
+	}
+	run := func() batch {
+		var got batch
+		err := postgrestest.NotBlocked(t, pool, func() (err error) {
+			got.deleted, got.more, err = DeleteExpired(t.Context(), pool, now)
+			return err
+		}, "the cleanup waited for the held attempt")
+		require.NoError(t, err)
+		return got
+	}
+	batches := []batch{run(), run()}
+
+	// Then only the free ones that expired an hour ago are gone, and the
+	// held one goes once released.
+	left := func() []string {
+		rows, err := pool.Query(t.Context(), "SELECT client FROM attempts ORDER BY client")
+		require.NoError(t, err)
+		clients, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		require.NoError(t, err)
+		return clients
+	}
+	assert.Equal(t, []batch{{cleanupBatch, true}, {1, false}}, batches)
+	assert.Equal(t, []string{"counted", "held", "within the hour"}, left())
+	require.NoError(t, holder.Rollback(t.Context()))
+	assert.Equal(t, batch{1, false}, run())
+	assert.Equal(t, []string{"counted", "within the hour"}, left())
+}
+
+// An attempt is given back with a context that outlives its request, so one
+// whose client has gone is still given back, but ends after
+// [giveBackTimeout], so a stuck database holds no request open.
+func TestGiveBackContext(t *testing.T) {
+	// The clock of a synctest bubble is fake, so nothing waits.
+	synctest.Test(t, func(t *testing.T) {
+		// Given a request that has already ended.
+		type key struct{}
+		request, end := context.WithCancel(context.WithValue(t.Context(), key{}, "the request's value"))
+		end()
+
+		// When its attempt is to be given back.
+		giveBack, cancel := giveBackContext(request)
+		defer cancel()
+
+		// Then the context is open, with the request's values, until the
+		// bound.
+		require.NoError(t, giveBack.Err())
+		assert.Equal(t, "the request's value", giveBack.Value(key{}))
+		time.Sleep(giveBackTimeout - time.Nanosecond)
+		synctest.Wait()
+		require.NoError(t, giveBack.Err())
+		time.Sleep(time.Nanosecond)
+		synctest.Wait()
+		assert.ErrorIs(t, giveBack.Err(), context.DeadlineExceeded)
+	})
+}
+
+// A refused attempt was never saved, so Reserve returns the refusal as it is
+// and starts no give-back, which could hold the request 5 seconds longer. A
+// lock that cannot be taken refuses the same way.
+func TestReserveRefused(t *testing.T) {
+	pool := migratedPool(t)
+	refusal := errors.New("refused by the test")
+	for _, c := range []struct {
+		name    string
+		lock    error // what the lock returns
+		reserve error // what the reservation returns
+		counts  int   // how often the reservation is asked
+	}{
+		{"by the count", nil, refusal, 1},
+		{"by the lock", refusal, nil, 0},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			// Given a limit that refuses at c's step.
+			locks, counts := 0, 0
+			lock := func(context.Context, pgx.Tx) error {
+				locks++
+				return c.lock
+			}
+			reserve := func(context.Context, pgx.Tx) (int64, error) {
+				counts++
+				return 0, c.reserve
+			}
+
+			// When an attempt is reserved.
+			id, err := Reserve(t.Context(), pool, lock, reserve)
+
+			// Then the refusal comes back unchanged, after the one transaction.
+			assert.Zero(t, id)
+			assert.Same(t, refusal, err)
+			assert.Equal(t, 1, locks)
+			assert.Equal(t, c.counts, counts)
+		})
+	}
+}
+
+// An attempt whose commit failed is deleted only under its lock. Without the
+// lock, PostgreSQL may still be committing it, and the delete would miss it:
+// the error then says which attempt may stay.
+func TestReserveGiveBackUnlocked(t *testing.T) {
+	// Given a database that refuses the commit of an attempt, and a lock that
+	// can be taken for the reservation and not again.
+	pool := migratedPool(t)
+	_, err := pool.Exec(t.Context(), `CREATE FUNCTION refuse_write() RETURNS trigger LANGUAGE plpgsql AS
+			$$ BEGIN RAISE EXCEPTION 'commit refused'; END $$;
+		CREATE CONSTRAINT TRIGGER refuse_write AFTER INSERT ON attempts DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION refuse_write()`)
+	require.NoError(t, err)
+	locked := errors.New("locked by the test")
+	locks := 0
+	lock := func(context.Context, pgx.Tx) error {
+		locks++
+		if locks == 1 {
+			return nil
+		}
+		return locked
+	}
+	var saved int64
+
+	// When an attempt is reserved.
+	id, err := Reserve(t.Context(), pool, lock, func(ctx context.Context, tx pgx.Tx) (int64, error) {
+		var err error
+		saved, err = Insert(ctx, tx, SignIn, Attempt{Client: new("192.0.2.1/32"), Span: attemptlimit.Span{CreatedAt: now, ExpiresAt: now.Add(time.Minute)}})
+		return saved, err
+	})
+
+	// Then the error holds both failures, and names the attempt.
+	assert.Zero(t, id)
+	require.ErrorContains(t, err, "commit refused")
+	require.ErrorIs(t, err, locked)
+	require.ErrorContains(t, err, fmt.Sprintf("give back attempt %d: ", saved))
+	assert.Equal(t, 2, locks)
+}
+
+// A statement that fails says which limit's attempts, or which attempt, it
+// was about, and keeps its cause, so the one line that logs a request's error
+// names both.
+func TestErrorsNameWhatFailed(t *testing.T) {
+	// Given a transaction that has ended, on which every statement fails, and
+	// the context of a request that has.
+	pool := migratedPool(t)
+	tx, err := pool.Begin(t.Context())
+	require.NoError(t, err)
+	require.NoError(t, tx.Rollback(t.Context()))
+	ended, end := context.WithCancel(t.Context())
+	end()
+
+	for _, c := range []struct {
+		name  string
+		call  func() error
+		cause error
+		want  string // what the error starts with
+	}{
+		{"LockClient", func() error { return LockClient(t.Context(), tx, SignIn, "192.0.2.1/32") }, pgx.ErrTxClosed, "lock sign-in attempts: "},
+		{"LockLimit", func() error { return LockLimit(t.Context(), tx, Registration) }, pgx.ErrTxClosed, "lock registration attempts: "},
+		{"ListBySubject", func() error {
+			_, err := ListBySubject(t.Context(), tx, TOTP, "42", now)
+			return err
+		}, pgx.ErrTxClosed, "list totp attempts: "},
+		{"ListByClient", func() error {
+			_, err := ListByClient(t.Context(), tx, ResetRequest, "192.0.2.1/32", now)
+			return err
+		}, pgx.ErrTxClosed, "list reset-request attempts: "},
+		{"ListByLimit", func() error {
+			_, err := ListByLimit(t.Context(), tx, Registration, now)
+			return err
+		}, pgx.ErrTxClosed, "list registration attempts: "},
+		{"Insert", func() error {
+			_, err := Insert(t.Context(), tx, Sending, Attempt{Subject: new("42"), Span: attemptlimit.Span{CreatedAt: now, ExpiresAt: now.Add(time.Minute)}})
+			return err
+		}, pgx.ErrTxClosed, "insert send attempt: "},
+		{"Delete", func() error { return Delete(t.Context(), tx, 7) }, pgx.ErrTxClosed, "delete attempt 7: "},
+		{"DeleteBySubject", func() error { return DeleteBySubject(t.Context(), tx, ResetLink, "42") }, pgx.ErrTxClosed, "delete reset-link attempts: "},
+		{"DeleteByLimit", func() error { return DeleteByLimit(t.Context(), tx, VerificationLink) }, pgx.ErrTxClosed, "delete verification-link attempts: "},
+		{"DeleteExpired", func() error {
+			_, _, err := DeleteExpired(ended, pool, now)
+			return err
+		}, context.Canceled, "delete expired attempts: "},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			// When its statement fails.
+			err := c.call()
+
+			// Then the error names what failed, and keeps why.
+			require.ErrorIs(t, err, c.cause)
+			assert.Truef(t, strings.HasPrefix(err.Error(), c.want), "%q does not start with %q", err, c.want)
+		})
+	}
+
+	// A give-back goes on once its request has ended, so only the database
+	// can fail it.
+	t.Run("GiveBack", func(t *testing.T) {
+		// Given a database that has lost the table.
+		_, err := pool.Exec(t.Context(), "ALTER TABLE attempts RENAME TO attempts_gone")
+		require.NoError(t, err)
+
+		// When an attempt is given back.
+		err = GiveBack(t.Context(), pool, 7)
+
+		// Then the error names the attempt, and keeps PostgreSQL's.
+		const undefinedTable = "42P01" // PostgreSQL's error code for a table that does not exist
+		var pgErr *pgconn.PgError
+		require.ErrorAs(t, err, &pgErr)
+		assert.Equal(t, undefinedTable, pgErr.Code)
+		assert.Truef(t, strings.HasPrefix(err.Error(), "give back attempt 7: "), "%q does not name the attempt", err)
+	})
+}

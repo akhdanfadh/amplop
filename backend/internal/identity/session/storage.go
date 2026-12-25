@@ -68,19 +68,17 @@ type Storage interface {
 	// holds, and returns how many it deleted.
 	DeleteExpiredChallenges(ctx context.Context, expiredBy time.Time, limit int) (int, error)
 
-	// ReserveAttempt saves an attempt and returns its ID if check accepts the
-	// client's attempts created after since. A check error saves nothing.
+	// ReserveAttempt saves attempt and returns its ID if check accepts the
+	// client's attempts that still count when attempt was made. A check error
+	// is returned unchanged and saves nothing, and an attempt whose commit
+	// got no answer, e.g. because the request ended, is given back.
 	// Reservations for one client wait for each other, across every copy of
 	// the API, so attempts sent at once cannot pass a limit together.
-	ReserveAttempt(ctx context.Context, attempt Attempt, since time.Time, check func([]Attempt) error) (int64, error)
+	ReserveAttempt(ctx context.Context, attempt Attempt, check func([]Attempt) error) (int64, error)
 
-	// DeleteAttempt removes an attempt by ID. A missing ID is harmless.
-	DeleteAttempt(ctx context.Context, id int64) error
-
-	// DeleteOldSignInAttempts deletes up to limit attempts created at or
-	// before since, skipping attempts another transaction holds, and returns
-	// how many it deleted.
-	DeleteOldSignInAttempts(ctx context.Context, since time.Time, limit int) (int, error)
+	// GiveBackAttempt deletes the attempt with id, which was no failure, also
+	// when ctx has ended. A missing ID is harmless.
+	GiveBackAttempt(ctx context.Context, id int64) error
 
 	// ChallengeUser returns the user the sign-in challenge with hash belongs
 	// to, without granting them anything, or [ErrNotFound].

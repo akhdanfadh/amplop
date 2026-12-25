@@ -52,8 +52,7 @@ type Record struct {
 }
 
 // Service opens and closes registration, answers visitors' requests by
-// email, creates members from the emailed links, and deletes expired links
-// and old attempts.
+// email, creates members from the emailed links, and deletes expired links.
 type Service struct {
 	storage   Storage
 	mail      *systememail.Service

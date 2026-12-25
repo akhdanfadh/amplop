@@ -2,11 +2,9 @@ package totp
 
 import (
 	"bytes"
-	"context"
 	"encoding/base64"
 	"slices"
 	"testing"
-	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -205,7 +203,7 @@ func TestCodeLimits(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			// When one more attempt is asked for
-			wait := attemptlimit.Wait(c.earlier, now, shortLimit, longLimit)
+			wait := attemptlimit.Wait(c.earlier, now, codeLimits...)
 
 			// Then it waits until both limits have room
 			assert.Equal(t, c.want, wait)
@@ -251,32 +249,4 @@ func TestAttemptVerifyMismatch(t *testing.T) {
 			assert.Equal(t, c.mismatched, attempt.mismatched)
 		})
 	}
-}
-
-// An attempt is given back with a context that outlives its request, so one
-// whose client has gone is still given back, but ends after
-// [releaseTimeout], so a stuck database holds no request open.
-func TestReleaseContext(t *testing.T) {
-	// The clock of a synctest bubble is fake, so nothing waits.
-	synctest.Test(t, func(t *testing.T) {
-		// Given a request that has already ended.
-		type key struct{}
-		request, end := context.WithCancel(context.WithValue(t.Context(), key{}, "the request's value"))
-		end()
-
-		// When its attempt is to be given back.
-		release, cancel := releaseContext(request)
-		defer cancel()
-
-		// Then the context is open, with the request's values, until the
-		// bound.
-		require.NoError(t, release.Err())
-		assert.Equal(t, "the request's value", release.Value(key{}))
-		time.Sleep(releaseTimeout - time.Nanosecond)
-		synctest.Wait()
-		require.NoError(t, release.Err())
-		time.Sleep(time.Nanosecond)
-		synctest.Wait()
-		assert.ErrorIs(t, release.Err(), context.DeadlineExceeded)
-	})
 }

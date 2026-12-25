@@ -5,18 +5,21 @@ import (
 	"crypto/sha256"
 	"time"
 
+	"amplop/internal/util/attemptlimit"
 	"amplop/internal/util/memberid"
 )
 
 // Storage keeps verification links and the accounts' verified state.
 type Storage interface {
 	// RequestEmailVerification locks the account of the member with
-	// memberID, reads its [RequestState], and calls create. If create
-	// succeeds, it saves the link create returns for that account, in the
-	// same transaction. A missing or deactivated account returns
-	// account.ErrUserNotFound. An error from create rolls back and is
-	// returned unchanged.
-	RequestEmailVerification(ctx context.Context, memberID memberid.ID, create func(RequestState) (Link, error)) error
+	// memberID, reads its [RequestState] with the times of its links that
+	// still count at now, and calls create. If create succeeds, it saves the
+	// link create returns for that account and counts it for the span create
+	// returns, in the same transaction. The count outlives the link: deleting
+	// an account's links, e.g. at a deactivation, does not start its count
+	// over. A missing or deactivated account returns account.ErrUserNotFound.
+	// An error from create rolls back and is returned unchanged.
+	RequestEmailVerification(ctx context.Context, memberID memberid.ID, now time.Time, create func(RequestState) (Link, attemptlimit.Span, error)) error
 
 	// RedeemEmailVerification finds the link with hash, locks its user, reads
 	// their [RedeemState], and calls redeem. If redeem succeeds and

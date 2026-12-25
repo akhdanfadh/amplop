@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -81,7 +82,7 @@ func TestTOTPEnrollmentFinish(t *testing.T) {
 
 			// And guesses at the password still count, and the unfinished
 			// sign-in stays.
-			assert.Equal(t, 1, countRows(t, deployment, "sign_in_attempts"))
+			assert.Equal(t, 1, countAttempts(t, deployment, signInAttempts))
 			assert.Equal(t, 1, rowsOf(t, deployment, "sign_in_challenges", account))
 
 			// And the log holds nothing that was sent or shown.
@@ -283,10 +284,8 @@ func TestTOTPEnrollmentStartPassword(t *testing.T) {
 			// Then the password decides, and a wrong one counts as a failed
 			// sign-in for that email from that client.
 			require.Equal(t, c.status, got.status, "body: %s", got.body)
-			var failures int
-			require.NoError(t, deployment.DB.QueryRow(t.Context(),
-				"SELECT count(*) FROM sign_in_attempts WHERE email = $1 AND client_prefix = $2", servertest.MemberEmail, visitorClient).Scan(&failures))
-			assert.Equal(t, c.failures+c.counted, failures)
+			want := slices.Repeat([]signInFailure{{servertest.MemberEmail, visitorClient}}, c.failures+c.counted)
+			assert.Equal(t, want, signInFailures(t, deployment))
 			if c.problem == "" {
 				return
 			}
@@ -381,7 +380,7 @@ func TestTOTPEnrollmentStart(t *testing.T) {
 		// Then it is a new authenticator, whose code is not checked yet, and
 		// the wrong code no longer counts.
 		assert.NotEqual(t, first.Secret, second.Secret)
-		assert.Zero(t, rowsOf(t, deployment, "totp_attempts", member))
+		assert.Zero(t, accountAttempts(t, deployment, codeAttempts, member))
 		assert.Zero(t, rowsOf(t, deployment, "totp_waiting_backup_codes", member))
 		assertTOTPStatus(t, api, client, totpStatusBody("pending", 0, false))
 		checkEnrollmentCode(t, deployment, api, client, second.Secret)
@@ -457,7 +456,7 @@ func TestTOTPEnrollmentStartRefused(t *testing.T) {
 
 			// Then the answer says why not, and nothing changed.
 			assertProblem(t, c.problem, got)
-			assertOnlyCounted(t, deployment, member, before, "sign_in_attempts", c.counted)
+			assertOnlyCounted(t, deployment, member, before, signInAttempts, c.counted)
 		})
 	}
 }
@@ -502,7 +501,7 @@ func TestTOTPEnrollmentCode(t *testing.T) {
 	// for whoever sent it.
 	assert.Equal(t, codeStep(deployment.Clock.Now()), savedStep(t, deployment, member))
 	assert.Equal(t, 2, codeAttemptsAt(t, deployment, member, startedAt))
-	assert.Equal(t, 2, rowsOf(t, deployment, "totp_attempts", member))
+	assert.Equal(t, 2, accountAttempts(t, deployment, codeAttempts, member))
 	assert.Equal(t, adminBefore, accountRows(t, deployment.DB, admin))
 
 	// And two-factor is not on yet, so a sign-in needs no code.
@@ -588,7 +587,7 @@ func TestTOTPEnrollmentCodeRefused(t *testing.T) {
 
 			// Then the answer says why not, and nothing changed but the count.
 			assertProblem(t, c.problem, got)
-			assertOnlyCounted(t, deployment, member, before, "totp_attempts", c.counted)
+			assertOnlyCounted(t, deployment, member, before, codeAttempts, c.counted)
 		})
 	}
 }
@@ -662,7 +661,7 @@ func TestTOTPEnrollmentShowWaitingRefused(t *testing.T) {
 
 			// Then the answer says why not, and nothing changed.
 			assertProblem(t, c.problem, got)
-			assertOnlyCounted(t, deployment, member, before, "sign_in_attempts", c.counted)
+			assertOnlyCounted(t, deployment, member, before, signInAttempts, c.counted)
 		})
 	}
 }
@@ -700,7 +699,7 @@ func TestTOTPEnrollmentCancel(t *testing.T) {
 			require.Equal(t, http.StatusOK, got.status, "body: %s", got.body)
 			assert.JSONEq(t, totpStatusBody("off", 0, false), string(got.body))
 			assert.Empty(t, got.header.Values("Set-Cookie"))
-			assertOnlyCounted(t, deployment, account, want, "totp_attempts", 1)
+			assertOnlyCounted(t, deployment, account, want, codeAttempts, 1)
 			status, body := sendRequest(t, client, cancelRequest(t, api))
 			assert.Equal(t, http.StatusOK, status, "body: %s", body)
 			assert.JSONEq(t, totpStatusBody("off", 0, false), string(body))
@@ -819,7 +818,7 @@ func TestTOTPEnrollmentRollsBack(t *testing.T) {
 		counts bool
 	}{
 		// The last write deletes the accepted code's attempt.
-		{"last write refused", refuseAttemptDelete, false},
+		{"last write refused", codeAttempts.refuseDelete(), false},
 		// The commit is refused on another table, which giving back an
 		// attempt afterwards does not write.
 		{"commit refused", "CREATE CONSTRAINT TRIGGER refuse_write AFTER INSERT ON totp_waiting_backup_codes DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION refuse_write()", true},
@@ -851,7 +850,7 @@ func TestTOTPEnrollmentRollsBack(t *testing.T) {
 				assert.Zero(t, codeAttemptsAt(t, deployment, member, deployment.Clock.Now()))
 			}
 			after := accountRows(t, deployment.DB, member)
-			after["totp_attempts"] = before["totp_attempts"]
+			after[codeAttempts.name] = before[codeAttempts.name]
 			assert.Equal(t, before, after)
 		})
 	}

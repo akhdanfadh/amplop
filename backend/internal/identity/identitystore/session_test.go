@@ -1,6 +1,7 @@
 package identitystore
 
 import (
+	"context"
 	"crypto/sha256"
 	"testing"
 	"time"
@@ -11,8 +12,13 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"amplop/internal/identity/account"
 	"amplop/internal/identity/identitystore/sqlc"
+	"amplop/internal/identity/members"
+	"amplop/internal/identity/passwordreset"
+	"amplop/internal/identity/recovery"
 	"amplop/internal/identity/session"
+	"amplop/internal/identity/util/passwordhash"
 	"amplop/internal/infra/postgres"
 	"amplop/internal/infra/postgres/postgrestest"
 	"amplop/internal/util/memberid"
@@ -321,4 +327,93 @@ func TestSessionIDsMigration(t *testing.T) {
 	require.NoError(t, conn.QueryRow(t.Context(), `SELECT count(*) FROM information_schema.columns
 		WHERE table_name = 'sessions' AND column_name = 'id'`).Scan(&columns))
 	assert.Zero(t, columns)
+}
+
+// A password reset, a recovery, and a deactivation delete a member's sessions
+// after every other row of theirs. A session takes its connect states along,
+// which come after a member's own rows in the lock order
+// (internal/infra/postgres), so a transaction that still waits for one of
+// those rows must hold no connect state yet.
+func TestSessionsDeletedLast(t *testing.T) {
+	const (
+		lockChallenge        = "SELECT 1 FROM sign_in_challenges WHERE user_id = $1 FOR UPDATE"
+		lockFactor           = "SELECT 1 FROM user_totp WHERE user_id = $1 FOR UPDATE"
+		lockWaitingCodes     = "SELECT 1 FROM totp_waiting_backup_codes WHERE user_id = $1 FOR UPDATE"
+		lockResetLinks       = "SELECT 1 FROM password_reset_links WHERE user_id = $1 FOR UPDATE"
+		lockVerificationLink = "SELECT 1 FROM email_verification_links WHERE user_id = $1 FOR UPDATE"
+	)
+	link := sha256.Sum256([]byte("the member's reset link"))
+	connecting := sessionOf("another user's").TokenHash // [newRecovery] saved this session of the member
+	for _, c := range []struct {
+		name string
+		// end runs the transaction on the member.
+		end func(ctx context.Context, db *DB, admin, member memberid.ID) error
+		// rows are the statements that lock the rows it deletes, by name.
+		rows map[string]string
+	}{
+		{"password reset", func(ctx context.Context, db *DB, _, _ memberid.ID) error {
+			_, err := db.CompletePasswordReset(ctx, link, func(passwordreset.CompleteState) (passwordreset.CompleteChange, error) {
+				return passwordreset.CompleteChange{PasswordHash: passwordhash.From(setupTestHash), ChangedAt: fixtureTime}, nil
+			})
+			return err
+		}, map[string]string{
+			"failed sign-ins": lockAccountSignIns, "unfinished sign-in": lockChallenge,
+			"waiting backup codes": lockWaitingCodes, "reset links": lockResetLinks,
+		}},
+		{"recovery", func(ctx context.Context, db *DB, _, member memberid.ID) error {
+			return db.UpdateRecovery(ctx, member, func(account.User) (recovery.Change, error) {
+				return recovery.Change{PasswordHash: passwordhash.From(setupTestHash), At: fixtureTime}, nil
+			})
+		}, map[string]string{
+			"factor": lockFactor, "wrong codes": lockAccountCodes,
+			"failed sign-ins": lockAccountSignIns, "unfinished sign-in": lockChallenge, "reset links": lockResetLinks,
+		}},
+		{"deactivation", func(ctx context.Context, db *DB, admin, member memberid.ID) error {
+			_, err := db.UpdateMember(ctx, admin, member, func(members.State) (members.Change, error) {
+				return members.Change{Action: members.ActionDeactivate, At: fixtureTime}, nil
+			})
+			return err
+		}, map[string]string{
+			"unfinished sign-in": lockChallenge, "verification link": lockVerificationLink, "reset links": lockResetLinks,
+		}},
+	} {
+		for row, lock := range c.rows {
+			t.Run(c.name+" waits for "+row, func(t *testing.T) {
+				// Given a member with a row of each kind and a session that holds a
+				// connect state, and a transaction that holds one of those rows.
+				f := newRecovery(t)
+				db, member := recoveryStorage(t, f), f.otherUser.Int64()
+				for _, statement := range []struct {
+					sql  string
+					args []any
+				}{
+					{"INSERT INTO password_reset_links (token_hash, user_id, email, created_at, expires_at) VALUES ($1, $2, 'other@example.com', $3, $3)", []any{link[:], member, fixtureTime}},
+					{"INSERT INTO email_verification_links (token_hash, user_id, email, created_at, expires_at) VALUES ('\\x01', $1, 'other@example.com', $2, $2)", []any{member, fixtureTime}},
+					{"INSERT INTO totp_waiting_backup_codes (user_id, code_hashes, token_hash, expires_at) VALUES ($1, '{waiting code hash}', sha256('token'), $2)", []any{member, fixtureTime}},
+					{insertConnectState, []any{member, connecting[:]}},
+				} {
+					_, err := f.conn.Exec(t.Context(), statement.sql, statement.args...)
+					require.NoError(t, err, statement.sql)
+				}
+				holder, err := f.conn.Begin(t.Context())
+				require.NoError(t, err)
+				defer holder.Rollback(t.Context()) //nolint:errcheck // Only cleans up after a failed test; after Commit it reports the transaction closed.
+				held, err := holder.Exec(t.Context(), lock, member)
+				require.NoError(t, err)
+				require.Positive(t, held.RowsAffected(), "there is no such row to wait for")
+
+				// When the member's sign-ins are ended.
+				ended := postgrestest.Blocked(t, f.db.pool, func() error { return c.end(t.Context(), db, f.user, f.otherUser) },
+					"the transaction did not wait for the held row")
+
+				// Then the connect state is still free while it waits.
+				states, err := holder.Exec(t.Context(), "SELECT 1 FROM connect_states FOR UPDATE NOWAIT")
+				require.NoError(t, err)
+				require.Equal(t, int64(1), states.RowsAffected())
+				require.NoError(t, holder.Commit(t.Context()))
+				require.NoError(t, postgrestest.Receive(t, ended, "the transaction did not end"))
+				assert.Zero(t, memberRowCount(t, f.conn, "sessions", member))
+			})
+		}
+	}
 }

@@ -9,7 +9,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/infra/postgres/postgrestest"
-	"amplop/internal/util/memberid"
 )
 
 // Code attempts reserved at once count one after the other, so together
@@ -20,8 +19,7 @@ func TestReserveTOTPAttemptParallel(t *testing.T) {
 	f := newMemberAccounts(t)
 	full := errors.New("limit reached")
 	reserve := func(check func(earlier []time.Time) error) error {
-		_, err := f.db.ReserveTOTPAttempt(t.Context(), memberid.From(f.member), fixtureTime, fixtureTime.Add(-time.Hour), check)
-		return err
+		return reserveCode(t, f.db, f.member, fixtureTime, check)
 	}
 	finish := postgrestest.HoldInCallback(t, f.conn, func(pause func() error) error {
 		return reserve(func([]time.Time) error { return pause() })
@@ -41,7 +39,5 @@ func TestReserveTOTPAttemptParallel(t *testing.T) {
 
 	// Then it counts the first and is refused.
 	require.ErrorIs(t, postgrestest.Receive(t, second, "the second reservation did not end"), full)
-	var saved int
-	require.NoError(t, f.conn.QueryRow(t.Context(), "SELECT count(*) FROM totp_attempts WHERE user_id = $1", f.member).Scan(&saved))
-	assert.Equal(t, 1, saved)
+	assert.Equal(t, 1, rowCount(t, f.conn, countAccountCodes, f.member))
 }

@@ -8,7 +8,6 @@
 -- changing nothing.
 UPDATE users SET email = lower(email COLLATE "C");
 UPDATE email_verification_links SET address = lower(address COLLATE "C");
-UPDATE sign_in_attempts SET email = lower(email COLLATE "C");
 UPDATE system_email SET from_address = lower(from_address COLLATE "C");
 
 DROP INDEX users_email_lower_idx;

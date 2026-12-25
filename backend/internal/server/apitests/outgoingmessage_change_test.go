@@ -160,7 +160,7 @@ func TestOutgoingMessageSendAgainRefused(t *testing.T) {
 		missingStatus, missing := sendAgain(t, member, uuid.New(), "")
 		noRecipientsStatus, noRecipients := sendAgain(t, member, id, `{"to":[],"cc":[],"bcc":[],"subject":"Hi","body":"Hi"}`)
 		subjectStatus, subject := sendAgain(t, member, id, `{"to":["blair@example.com"],"cc":[],"bcc":[],"subject":"Hi\u0007","body":"Hi"}`)
-		insertAttempts(t, deployment, servertest.MemberEmail, 30, deployment.Clock.Now())
+		saveSendAttempts(t, deployment, servertest.MemberEmail, 30, deployment.Clock.Now())
 		limitedStatus, limited := sendAgain(t, member, id, "")
 
 		assert.Equal(t, http.StatusNotFound, theirStatus, string(theirs))
@@ -177,7 +177,7 @@ func TestOutgoingMessageSendAgainRefused(t *testing.T) {
 		assert.Equal(t, "body.subject", location)
 		require.Equal(t, http.StatusTooManyRequests, limitedStatus, string(limited))
 		problem, _ := problemOf(t, limited)
-		assert.Equal(t, "/api/v0/problems/send-throttled", problem)
+		assert.Equal(t, sendThrottledType, problem)
 	})
 }
 

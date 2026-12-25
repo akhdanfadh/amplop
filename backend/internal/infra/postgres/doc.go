@@ -18,9 +18,10 @@
 // up:
 //
 //  1. An advisory lock, for a count over rows that may not exist yet: a
-//     client's sign-in attempts, a client's password-reset requests, a
-//     registration request or a save of the registration state, the next
-//     colour among a member's accounts.
+//     client's sign-in attempts, a client's password-reset requests, every
+//     registration request or a save of the registration state
+//     (attemptstore.LockClient, attemptstore.LockLimit), the next colour
+//     among a member's accounts.
 //  2. The registration row, or the system_email row or its table lock. No
 //     transaction takes both.
 //  3. The table lock on users, for the first administrator. Every write
@@ -31,25 +32,29 @@
 //     audit event that identitystore's UpdateMember records, before it
 //     writes users.
 //  5. The member's sessions rows and the rows a member owns (challenges,
-//     two-factor rows, links, two-factor and password-reset attempts), in
-//     any order, under the member's row. A session alone may be locked
-//     first, by a request that locks nothing else. The registration links
-//     and attempts sit here too, after the registration-attempt lock.
-//     Sign-in attempts sit here too: a member's are deleted by email under
-//     the member's row, and a single one by its ID with no other lock.
+//     two-factor rows, links), in any order, under the member's row. A
+//     delete of sessions goes after the others: it takes connect states,
+//     rank 8. A session alone may be locked first, by a request that locks
+//     nothing else. The registration links sit here too, after the lock on
+//     registration's attempts. The attempts sit here too: a limit's are
+//     deleted under the lock its count takes, a member's failed sign-ins
+//     also by email under the member's row, and a single one by its ID with
+//     no other lock, or, when the commit that saved it got no answer, under
+//     the lock it was counted under. Saving one waits for no one, so it
+//     needs no rank.
 //  6. The connected_accounts row.
 //  7. The account's sync_states row, or its outgoing_messages rows. No
 //     transaction takes both, except a disconnect, whose cascade deletes
 //     both after the account.
 //  8. The mail rows under them; a connect state, which goes with its
-//     session or its account; and a member's send attempts and
-//     idempotency keys, written under the member's lock.
+//     session or its account; and a member's idempotency keys, written
+//     under the member's lock.
 //  9. The job library's rows, after every amplop lock.
 //
 // DESIGN: A cleanup's batch over amplop's own tables stands outside this
 // order: it takes rows of ranks 5 and 8 with no earlier lock and skips the
-// ones another transaction holds, so it waits for none of them. Deleting a
-// session takes its connect states with it, rank 8, and waits for those.
+// ones another transaction holds, so it waits for none of them, except the
+// connect states that go with a session it deletes.
 //
 // DESIGN: One pair can still deadlock: a statement that deletes several
 // sessions, and a disconnect. Each takes connect states with it, in an
@@ -66,7 +71,7 @@
 // this order: no transaction holds it, and it is taken with
 // pg_try_advisory_lock, which never waits, so it joins no deadlock. It
 // shares rank 1's key space, the 64-bit hash of a text; every amplop lock's
-// text starts with amplop. and its purpose, e.g. amplop.sign-in: or
+// text starts with amplop. and its purpose, e.g. amplop.attempts: or
 // amplop.worker-name:, so two purposes never lock the same text.
 //
 // DESIGN: SERIALIZABLE was tried and not taken. A sync write and a

@@ -19,6 +19,7 @@ import (
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/mailstore"
 	"amplop/internal/mail/outgoingmessage"
+	"amplop/internal/util/attemptlimit"
 	"amplop/internal/util/encryption"
 	"amplop/internal/util/memberid"
 	"amplop/internal/util/microtime"
@@ -403,7 +404,7 @@ func countSends(t *testing.T, conn *pgx.Conn) int {
 // clientAttempt returns member's attempt to send now.
 func clientAttempt(member int64) outgoingmessage.Attempt {
 	now := microtime.Now().UTC()
-	return outgoingmessage.Attempt{MemberID: memberid.From(member), At: now, Since: now.Add(-24 * time.Hour)}
+	return outgoingmessage.Attempt{MemberID: memberid.From(member), Span: attemptlimit.Span{CreatedAt: now, ExpiresAt: now.Add(24 * time.Hour)}}
 }
 
 // clientMessage returns a message from sender, as build returns one.

@@ -38,8 +38,7 @@ type Link struct {
 }
 
 // Service answers requests for reset links, sends the links, completes
-// resets, tells users their password changed, and deletes expired links
-// and old attempts.
+// resets, tells users their password changed, and deletes expired links.
 type Service struct {
 	storage   Storage
 	mail      *systememail.Service

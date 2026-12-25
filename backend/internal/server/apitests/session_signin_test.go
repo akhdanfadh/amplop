@@ -89,7 +89,7 @@ func TestSessionSignIn(t *testing.T) {
 	assert.Equal(t, 1+expiredSessions, rowsOf(t, deployment, "sessions", admin))
 
 	// And the failed sign-in still counts, and this one does not.
-	assert.Equal(t, 1, countRows(t, deployment, "sign_in_attempts"))
+	assert.Equal(t, 1, countAttempts(t, deployment, signInAttempts))
 }
 
 // An administrator without a confirmed authenticator is signed in only to
@@ -249,7 +249,7 @@ func TestSessionSignInWithCode(t *testing.T) {
 			assert.Equal(t, live+1, rowsOf(t, deployment, "sessions", member), "the expired sessions are gone")
 
 			// And the mistyped code still counts, and this one does not.
-			assert.Equal(t, 1, countRows(t, deployment, "totp_attempts"))
+			assert.Equal(t, 1, countAttempts(t, deployment, codeAttempts))
 
 			// And the code is used up, and no other.
 			assert.Equal(t, c.backupsLeft(len(backupCodes)), rowsOf(t, deployment, "totp_backup_codes", member))
@@ -391,7 +391,7 @@ func TestSessionSignInWithCodeRefused(t *testing.T) {
 			assert.NotContains(t, string(got.body), code)
 			assert.Empty(t, got.header.Values("Set-Cookie"))
 			assert.Equal(t, 1, countRows(t, deployment, "sign_in_challenges"))
-			assert.Equal(t, 1, countRows(t, deployment, "totp_attempts"))
+			assert.Equal(t, 1, countAttempts(t, deployment, codeAttempts))
 			assert.Equal(t, sessions, countRows(t, deployment, "sessions"))
 		})
 	}
@@ -446,7 +446,7 @@ func TestSessionSignInWithCodeRefused(t *testing.T) {
 			// Then the sign-in starts again, and no code was checked.
 			assertChallengeRefused(t, got, http.StatusUnauthorized, challengeInvalidType)
 			assert.Equal(t, c.left, countRows(t, deployment, "sign_in_challenges"))
-			assert.Zero(t, countRows(t, deployment, "totp_attempts"))
+			assert.Zero(t, countAttempts(t, deployment, codeAttempts))
 			assert.Equal(t, sessions, countRows(t, deployment, "sessions"))
 		})
 	}
@@ -535,7 +535,7 @@ func TestSessionSignInWithCodeRefused(t *testing.T) {
 		// Then the sign-in starts again, and no code was checked.
 		assertChallengeRefused(t, got, http.StatusUnauthorized, challengeInvalidType)
 		assert.Zero(t, countRows(t, deployment, "sign_in_challenges"))
-		assert.Zero(t, countRows(t, deployment, "totp_attempts"))
+		assert.Zero(t, countAttempts(t, deployment, codeAttempts))
 	})
 
 	t.Run("an authenticator secret that cannot be read", func(t *testing.T) {
@@ -558,7 +558,7 @@ func TestSessionSignInWithCodeRefused(t *testing.T) {
 		// Then it is amplop's fault, not a guess, and a backup code, which
 		// needs no secret, still signs in.
 		require.Equal(t, http.StatusInternalServerError, got.status, "body: %s", got.body)
-		assert.Zero(t, countRows(t, deployment, "totp_attempts"))
+		assert.Zero(t, countAttempts(t, deployment, codeAttempts))
 		status, body := sendRequest(t, client, codeRequest(t, api, backupCodes[0]))
 		assert.Equal(t, http.StatusCreated, status, "body: %s", body)
 	})
@@ -581,7 +581,7 @@ func TestSessionSignInWithCodeRefused(t *testing.T) {
 			assert.Equal(t, validationType, typ)
 			assert.NotContains(t, string(body), "123456")
 			assert.Equal(t, 1, countRows(t, deployment, "sign_in_challenges"))
-			assert.Zero(t, countRows(t, deployment, "totp_attempts"))
+			assert.Zero(t, countAttempts(t, deployment, codeAttempts))
 		})
 	}
 }
@@ -611,7 +611,7 @@ func TestSessionSignInWithCodeWaitsForMember(t *testing.T) {
 
 	// Then the sign-in starts again.
 	assertChallengeRefused(t, got, http.StatusUnauthorized, challengeInvalidType)
-	assert.Zero(t, countRows(t, deployment, "totp_attempts"))
+	assert.Zero(t, countAttempts(t, deployment, codeAttempts))
 	assert.Equal(t, sessions, countRows(t, deployment, "sessions"))
 }
 
@@ -620,15 +620,20 @@ func TestSessionSignInWithCodeWaitsForMember(t *testing.T) {
 // signs in. The code was right, so it counts as no guess.
 func TestSessionSignInWithCodeRollsBack(t *testing.T) {
 	t.Parallel()
-	const refuse = `CREATE FUNCTION refuse_write() RETURNS trigger LANGUAGE plpgsql AS
-		$$ BEGIN RAISE EXCEPTION 'write refused'; END $$;`
+	const allowSessions = "DROP TRIGGER refuse_write ON sessions"
 	// In the order the code step writes. All but the first are refused on
 	// another table than the attempt's, so it can be given back afterwards.
-	triggers := map[string]struct{ table, sql string }{
-		"attempt not given back": {"totp_attempts", "CREATE TRIGGER refuse_write BEFORE DELETE ON totp_attempts FOR EACH ROW EXECUTE FUNCTION refuse_write()"},
-		"sessions not deleted":   {"sessions", "CREATE TRIGGER refuse_write BEFORE DELETE ON sessions FOR EACH ROW EXECUTE FUNCTION refuse_write()"},
-		"session not saved":      {"sessions", "CREATE TRIGGER refuse_write BEFORE INSERT ON sessions FOR EACH ROW EXECUTE FUNCTION refuse_write()"},
-		"commit refused":         {"sessions", "CREATE CONSTRAINT TRIGGER refuse_write AFTER INSERT ON sessions DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION refuse_write()"},
+	triggers := map[string]struct {
+		refuse, allow string
+		// counts is whether the count of attempts shows anything: a trigger
+		// that refuses to give the attempt back keeps it whatever amplop
+		// does.
+		counts bool
+	}{
+		"attempt not given back": {codeAttempts.refuseDelete(), codeAttempts.allowWrites(), false},
+		"sessions not deleted":   {"CREATE TRIGGER refuse_write BEFORE DELETE ON sessions FOR EACH ROW EXECUTE FUNCTION refuse_write()", allowSessions, true},
+		"session not saved":      {"CREATE TRIGGER refuse_write BEFORE INSERT ON sessions FOR EACH ROW EXECUTE FUNCTION refuse_write()", allowSessions, true},
+		"commit refused":         {"CREATE CONSTRAINT TRIGGER refuse_write AFTER INSERT ON sessions DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION refuse_write()", allowSessions, true},
 	}
 	codes := map[string]func(t *testing.T, deployment *servertest.Deployment, secret string, backupCodes []string) string{
 		"authenticator code": func(t *testing.T, deployment *servertest.Deployment, secret string, _ []string) string {
@@ -655,7 +660,7 @@ func TestSessionSignInWithCodeRollsBack(t *testing.T) {
 				right := code(t, deployment, secret, backupCodes)
 				saveExpiredSessions(t, deployment, member)
 				sessions := countRows(t, deployment, "sessions")
-				_, err := deployment.DB.Exec(t.Context(), refuse+trigger.sql)
+				_, err := deployment.DB.Exec(t.Context(), refuseWrites+trigger.refuse)
 				require.NoError(t, err)
 
 				// When they send the right code.
@@ -666,15 +671,13 @@ func TestSessionSignInWithCodeRollsBack(t *testing.T) {
 				assert.NotContains(t, string(got.body), "write refused")
 				assert.Empty(t, got.header.Values("Set-Cookie"))
 				assert.Equal(t, sessions, countRows(t, deployment, "sessions"))
-				// The trigger on the attempts refuses to give the attempt back at
-				// all, so there the count shows nothing.
-				if trigger.table == "sessions" {
-					assert.Zero(t, countRows(t, deployment, "totp_attempts"))
+				if trigger.counts {
+					assert.Zero(t, countAttempts(t, deployment, codeAttempts))
 				}
 				assert.Equal(t, len(backupCodes), rowsOf(t, deployment, "totp_backup_codes", member))
 
 				// And the same code signs in once the database lets it.
-				_, err = deployment.DB.Exec(t.Context(), "DROP TRIGGER refuse_write ON "+trigger.table)
+				_, err = deployment.DB.Exec(t.Context(), trigger.allow)
 				require.NoError(t, err)
 				status, body := sendRequest(t, client, codeRequest(t, api, right))
 				assert.Equal(t, http.StatusCreated, status, "body: %s", body)
@@ -685,8 +688,8 @@ func TestSessionSignInWithCodeRollsBack(t *testing.T) {
 
 // Failed sign-ins are limited for one email from one client, and for one
 // client whatever the email, setup's attempts included. A sign-in over a
-// limit is refused before its password is checked, for as long as the
-// answer says.
+// limit is refused before its password is checked. [TestAttemptLimits] holds
+// for how long.
 func TestSessionSignInThrottled(t *testing.T) {
 	t.Parallel()
 	// The failures one client may have in all: session's clientLimit.
@@ -710,7 +713,7 @@ func TestSessionSignInThrottled(t *testing.T) {
 		typ, _ := problemOf(t, got.body)
 		assert.Equal(t, signInThrottledType, typ)
 		assert.Empty(t, got.header.Values("Set-Cookie"))
-		assert.Equal(t, pairFailures, countRows(t, deployment, "sign_in_attempts"))
+		assert.Equal(t, pairFailures, countAttempts(t, deployment, signInAttempts))
 		status, body := postSignIn(t, api, client, servertest.AdminEmail, servertest.AdminPassword)
 		assert.Equal(t, http.StatusCreated, status, "body: %s", body)
 	})
@@ -769,31 +772,6 @@ func TestSessionSignInThrottled(t *testing.T) {
 		// Then the limit answers.
 		assert.Equal(t, http.StatusTooManyRequests, status, "body: %s", body)
 	})
-
-	t.Run("until the wait is over", func(t *testing.T) {
-		t.Parallel()
-		// Given failures a minute apart, up to the limit.
-		deployment := servertest.NewDeployment(t, servertest.Options{})
-		api := deployment.StartCopy(t, servertest.CopyOptions{})
-		client := servertest.NewClient(t)
-		for range pairFailures {
-			saveSignInFailures(t, deployment, servertest.MemberEmail, visitorClient, 1, deployment.Clock.Now())
-			deployment.Clock.Advance(time.Minute)
-		}
-
-		// When the member signs in.
-		got := answerOf(t, client, signInRequest(t, api, servertest.MemberEmail, servertest.MemberPassword))
-
-		// Then the wait it names is exact: a second before its end they are
-		// still refused, and at its end they sign in.
-		require.Equal(t, http.StatusTooManyRequests, got.status, "body: %s", got.body)
-		deployment.Clock.Advance(retryAfter(t, got.header) - time.Second)
-		status, body := postSignIn(t, api, client, servertest.MemberEmail, servertest.MemberPassword)
-		assert.Equal(t, http.StatusTooManyRequests, status, "body: %s", body)
-		deployment.Clock.Advance(time.Second)
-		status, body = postSignIn(t, api, client, servertest.MemberEmail, servertest.MemberPassword)
-		assert.Equal(t, http.StatusCreated, status, "body: %s", body)
-	})
 }
 
 // Only someone who knows a deactivated member's password learns that the
@@ -838,7 +816,7 @@ func TestSessionSignInDeactivated(t *testing.T) {
 			assert.Empty(t, right.header.Values("Set-Cookie"))
 			assert.Zero(t, rowsOf(t, deployment, "sessions", member))
 			assert.Zero(t, countRows(t, deployment, "sign_in_challenges"))
-			assert.Equal(t, 1, countRows(t, deployment, "sign_in_attempts"))
+			assert.Equal(t, 1, countAttempts(t, deployment, signInAttempts))
 
 			// And a reactivated member signs in as before.
 			status, body = changeMember(t, api, admin, member, "reactivate")
@@ -909,7 +887,7 @@ func TestSessionSignInWaitsForMember(t *testing.T) {
 			// Then the change decides, and there is no session.
 			require.Equal(t, c.status, got.status, "body: %s", got.body)
 			assert.Equal(t, sessions, countRows(t, deployment, "sessions"))
-			assert.Zero(t, countRows(t, deployment, "sign_in_attempts"))
+			assert.Zero(t, countAttempts(t, deployment, signInAttempts))
 			if c.problem == "" {
 				assert.JSONEq(t, signInCodeBody, string(got.body))
 				return
@@ -961,7 +939,7 @@ func TestSessionSignInWithCodeDeactivated(t *testing.T) {
 			// Then the answer is c's, and no code was checked.
 			assertChallengeRefused(t, got, c.status, c.problem)
 			assert.Equal(t, c.left, countRows(t, deployment, "sign_in_challenges"))
-			assert.Zero(t, countRows(t, deployment, "totp_attempts"))
+			assert.Zero(t, countAttempts(t, deployment, codeAttempts))
 			assert.Equal(t, sessions, countRows(t, deployment, "sessions"))
 		})
 	}
@@ -1138,7 +1116,7 @@ func TestSessionSignInInvalidEmail(t *testing.T) {
 	assert.Equal(t, []struct{ Location, Message string }{
 		{"body.email", "Enter an email address, like name@example.com."},
 	}, problem.Errors)
-	assert.Zero(t, countRows(t, deployment, "sign_in_attempts"), "a refused email reserves no attempt")
+	assert.Zero(t, countAttempts(t, deployment, signInAttempts), "a refused email reserves no attempt")
 }
 
 // A sign-in checks its password in the memory the copy's settings give it:
@@ -1207,7 +1185,7 @@ func TestSessionSignInUnchecked(t *testing.T) {
 
 		// Then nothing counted against them.
 		assert.Equal(t, http.StatusCreated, status, "body: %s", body)
-		assert.Zero(t, countRows(t, deployment, "sign_in_attempts"))
+		assert.Zero(t, countAttempts(t, deployment, signInAttempts))
 	})
 
 	t.Run("a request that ended before the check", func(t *testing.T) {
@@ -1223,7 +1201,7 @@ func TestSessionSignInUnchecked(t *testing.T) {
 		sent := postgrestest.Blocked(t, deployment.DB,
 			sendInto(&got, servertest.NewClient(t), signInRequest(t, api, servertest.MemberEmail, servertest.MemberPassword).WithContext(request)),
 			"the sign-in did not wait for the accounts")
-		require.Equal(t, 1, countRows(t, deployment, "sign_in_attempts"))
+		require.Equal(t, 1, countAttempts(t, deployment, signInAttempts))
 
 		// When its client leaves.
 		leave()
@@ -1231,7 +1209,7 @@ func TestSessionSignInUnchecked(t *testing.T) {
 
 		// Then the attempt is given back though the request has ended.
 		waitForSignIns(t, api, 1)
-		assert.Zero(t, countRows(t, deployment, "sign_in_attempts"))
+		assert.Zero(t, countAttempts(t, deployment, signInAttempts))
 	})
 
 	t.Run("a right password whose client left meanwhile", func(t *testing.T) {
@@ -1267,7 +1245,7 @@ func TestSessionSignInUnchecked(t *testing.T) {
 		// Then the attempt is gone once the server is done with both
 		// sign-ins: the password was right.
 		waitForSignIns(t, api, 2)
-		assert.Zero(t, countRows(t, deployment, "sign_in_attempts"))
+		assert.Zero(t, countAttempts(t, deployment, signInAttempts))
 	})
 
 	t.Run("an attempt that cannot be given back", func(t *testing.T) {
@@ -1278,10 +1256,7 @@ func TestSessionSignInUnchecked(t *testing.T) {
 		api := deployment.StartCopy(t, servertest.CopyOptions{})
 		_, err := deployment.DB.Exec(t.Context(), damageHash, servertest.MemberEmail)
 		require.NoError(t, err)
-		_, err = deployment.DB.Exec(t.Context(), `
-			CREATE FUNCTION refuse_write() RETURNS trigger LANGUAGE plpgsql AS
-			$$ BEGIN RAISE EXCEPTION 'write refused'; END $$;
-			CREATE TRIGGER refuse_write BEFORE DELETE ON sign_in_attempts FOR EACH ROW EXECUTE FUNCTION refuse_write();`)
+		_, err = deployment.DB.Exec(t.Context(), refuseWrites+signInAttempts.refuseDelete())
 		require.NoError(t, err)
 
 		// When they sign in.
@@ -1293,7 +1268,7 @@ func TestSessionSignInUnchecked(t *testing.T) {
 		require.Equal(t, http.StatusInternalServerError, status, "body: %s", body)
 		assert.Contains(t, deployment.Logs(), `level=WARN msg="sign-in attempt not released"`)
 		assert.Contains(t, deployment.Logs(), `err="invalid password hash"`)
-		assert.Equal(t, 1, countRows(t, deployment, "sign_in_attempts"))
+		assert.Equal(t, 1, countAttempts(t, deployment, signInAttempts))
 	})
 }
 
@@ -1410,15 +1385,5 @@ func saveFactor(t *testing.T, deployment *servertest.Deployment, user int64, at 
 	t.Helper()
 	_, err := deployment.DB.Exec(t.Context(),
 		"INSERT INTO user_totp (user_id, key_id, secret_ciphertext, confirmed_at, started_at, session_id) VALUES ($1, '1', 'ciphertext', $2, $2, gen_random_uuid())", user, at)
-	require.NoError(t, err)
-}
-
-// saveSignInFailures saves n failed sign-ins for email from the client with
-// prefix client at at, or n failed setups for an empty email. Real requests
-// would meet the kit's limit on requests first.
-func saveSignInFailures(t *testing.T, deployment *servertest.Deployment, email, client string, n int, at time.Time) {
-	t.Helper()
-	_, err := deployment.DB.Exec(t.Context(), `INSERT INTO sign_in_attempts (email, client_prefix, created_at)
-		SELECT nullif($1, ''), $2, $3 FROM generate_series(1, $4)`, email, client, at, n)
 	require.NoError(t, err)
 }

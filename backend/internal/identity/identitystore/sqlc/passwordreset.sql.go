@@ -33,30 +33,6 @@ func (q *Queries) DeleteExpiredPasswordResetLinkBatch(ctx context.Context, arg D
 	return result.RowsAffected(), nil
 }
 
-const deleteOldPasswordResetAttemptBatch = `-- name: DeleteOldPasswordResetAttemptBatch :execrows
-DELETE FROM password_reset_attempts WHERE id IN (
-    SELECT old.id FROM password_reset_attempts old
-    WHERE old.created_at <= $1 AND (old.linked_at IS NULL OR old.linked_at <= $1)
-    LIMIT $2
-    FOR UPDATE SKIP LOCKED)
-`
-
-type DeleteOldPasswordResetAttemptBatchParams struct {
-	Since     time.Time
-	BatchSize int32
-}
-
-// The cleanup job deletes attempts no limit counts, a batch at a time: a
-// row counts toward a limit until both its times are at or before since.
-// Rows a request holds are left for a later batch instead of waited for.
-func (q *Queries) DeleteOldPasswordResetAttemptBatch(ctx context.Context, arg DeleteOldPasswordResetAttemptBatchParams) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteOldPasswordResetAttemptBatch, arg.Since, arg.BatchSize)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
 const deleteUserPasswordResetLinks = `-- name: DeleteUserPasswordResetLinks :execrows
 DELETE FROM password_reset_links WHERE user_id = $1
 `
@@ -67,24 +43,6 @@ func (q *Queries) DeleteUserPasswordResetLinks(ctx context.Context, userID int64
 		return 0, err
 	}
 	return result.RowsAffected(), nil
-}
-
-const insertPasswordResetAttempt = `-- name: InsertPasswordResetAttempt :one
-INSERT INTO password_reset_attempts (client_prefix, created_at)
-VALUES ($1, $2)
-RETURNING id
-`
-
-type InsertPasswordResetAttemptParams struct {
-	ClientPrefix *string
-	CreatedAt    time.Time
-}
-
-func (q *Queries) InsertPasswordResetAttempt(ctx context.Context, arg InsertPasswordResetAttemptParams) (int64, error) {
-	row := q.db.QueryRow(ctx, insertPasswordResetAttempt, arg.ClientPrefix, arg.CreatedAt)
-	var id int64
-	err := row.Scan(&id)
-	return id, err
 }
 
 const insertPasswordResetLink = `-- name: InsertPasswordResetLink :exec
@@ -109,118 +67,6 @@ func (q *Queries) InsertPasswordResetLink(ctx context.Context, arg InsertPasswor
 		arg.ExpiresAt,
 	)
 	return err
-}
-
-const insertPasswordResetLinkAttempt = `-- name: InsertPasswordResetLinkAttempt :exec
-INSERT INTO password_reset_attempts (user_id, linked_at, created_at)
-VALUES ($1, $2, $2)
-`
-
-type InsertPasswordResetLinkAttemptParams struct {
-	UserID   *int64
-	LinkedAt *time.Time
-}
-
-// Counts one more link for the account, with no client.
-func (q *Queries) InsertPasswordResetLinkAttempt(ctx context.Context, arg InsertPasswordResetLinkAttemptParams) error {
-	_, err := q.db.Exec(ctx, insertPasswordResetLinkAttempt, arg.UserID, arg.LinkedAt)
-	return err
-}
-
-const listPasswordResetClientAttempts = `-- name: ListPasswordResetClientAttempts :many
-SELECT created_at FROM password_reset_attempts
-WHERE client_prefix = $1 AND created_at > $2
-`
-
-type ListPasswordResetClientAttemptsParams struct {
-	ClientPrefix *string
-	Since        time.Time
-}
-
-// The client's requests within the longest window; the cleanup deletes
-// older ones.
-func (q *Queries) ListPasswordResetClientAttempts(ctx context.Context, arg ListPasswordResetClientAttemptsParams) ([]time.Time, error) {
-	rows, err := q.db.Query(ctx, listPasswordResetClientAttempts, arg.ClientPrefix, arg.Since)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []time.Time
-	for rows.Next() {
-		var created_at time.Time
-		if err := rows.Scan(&created_at); err != nil {
-			return nil, err
-		}
-		items = append(items, created_at)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listPasswordResetUserAttempts = `-- name: ListPasswordResetUserAttempts :many
-SELECT linked_at::timestamptz FROM password_reset_attempts
-WHERE user_id = $1 AND linked_at > $2
-`
-
-type ListPasswordResetUserAttemptsParams struct {
-	UserID *int64
-	Since  *time.Time
-}
-
-// The times links were saved for the user, within the longest window.
-func (q *Queries) ListPasswordResetUserAttempts(ctx context.Context, arg ListPasswordResetUserAttemptsParams) ([]time.Time, error) {
-	rows, err := q.db.Query(ctx, listPasswordResetUserAttempts, arg.UserID, arg.Since)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []time.Time
-	for rows.Next() {
-		var linked_at time.Time
-		if err := rows.Scan(&linked_at); err != nil {
-			return nil, err
-		}
-		items = append(items, linked_at)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const lockPasswordResetClient = `-- name: LockPasswordResetClient :exec
-SELECT pg_advisory_xact_lock(hashtextextended('amplop.password-reset:' || $1::text, 0))
-`
-
-// Serializes one client's requests, so the client limit counts every one.
-// It also covers the first request, when there is no row to lock yet.
-func (q *Queries) LockPasswordResetClient(ctx context.Context, clientPrefix string) error {
-	_, err := q.db.Exec(ctx, lockPasswordResetClient, clientPrefix)
-	return err
-}
-
-const markPasswordResetAttemptLink = `-- name: MarkPasswordResetAttemptLink :execrows
-UPDATE password_reset_attempts SET user_id = $1, linked_at = $2
-WHERE id = $3 AND linked_at IS NULL
-`
-
-type MarkPasswordResetAttemptLinkParams struct {
-	UserID   *int64
-	LinkedAt *time.Time
-	ID       int64
-}
-
-// Marks the request's attempt with its first link. A later link for it, or
-// one whose attempt the cleanup already deleted, matches no row and gets
-// its own with InsertPasswordResetLinkAttempt.
-func (q *Queries) MarkPasswordResetAttemptLink(ctx context.Context, arg MarkPasswordResetAttemptLinkParams) (int64, error) {
-	result, err := q.db.Exec(ctx, markPasswordResetAttemptLink, arg.UserID, arg.LinkedAt, arg.ID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
 }
 
 const readPasswordChangedNotice = `-- name: ReadPasswordChangedNotice :one

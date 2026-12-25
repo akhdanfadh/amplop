@@ -5,15 +5,10 @@ import (
 	"amplop/internal/infra/dbosutil"
 )
 
-// addRegistrationCleanup adds the cleanups of expired registration links
-// and old registration attempts with service. It returns DBOS's error
-// saving a schedule.
+// addRegistrationCleanup adds the cleanup of expired registration links
+// with service. It returns DBOS's error saving the schedule.
 func addRegistrationCleanup(w *dbosutil.Worker, service *registration.Service) error {
 	// Hourly: a link's row may hold the address of someone who is not a
 	// member.
-	if err := w.AddCleanup("registration-links", service.DeleteExpiredLinks, dbosutil.Hourly); err != nil {
-		return err
-	}
-	// Hourly: an attempt's row holds a visitor's email and address prefix.
-	return w.AddCleanup("registration-attempts", service.DeleteOldAttempts, dbosutil.Hourly)
+	return w.AddCleanup("registration-links", service.DeleteExpiredLinks, dbosutil.Hourly)
 }

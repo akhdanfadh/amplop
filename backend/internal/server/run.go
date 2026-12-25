@@ -26,6 +26,7 @@ import (
 	"amplop/internal/infra/dbosutil"
 	"amplop/internal/infra/httpapi"
 	"amplop/internal/infra/postgres"
+	"amplop/internal/infra/postgres/attemptstore"
 	"amplop/internal/infra/webapp"
 	"amplop/internal/mail"
 	"amplop/internal/mail/mailapi"
@@ -197,7 +198,10 @@ func runCopy(ctx context.Context, cfg config.Config, jobs Jobs, now func() time.
 	// [meilisearch.Index.Upsert] sends the settings before its documents.
 	var runner *dbosutil.Worker
 	if runsJobs(cfg.Role) {
-		runner, err = startJobs(cfg, jobs, identityArea, mailArea, logger)
+		attempts := func(ctx context.Context) (int, bool, error) {
+			return attemptstore.DeleteExpired(ctx, pool, now())
+		}
+		runner, err = startJobs(cfg, jobs, identityArea, mailArea, attempts, logger)
 		if err != nil {
 			return err
 		}

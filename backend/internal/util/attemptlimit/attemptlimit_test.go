@@ -59,3 +59,14 @@ func TestWaitFits(t *testing.T) {
 func TestWaitNoLimits(t *testing.T) {
 	assert.Zero(t, Wait(ago(time.Second), now))
 }
+
+// An attempt counts until the longest limit it was made under stops counting
+// it: a shorter span would switch that limit off.
+func TestNewSpan(t *testing.T) {
+	short := Limit{Window: 15 * time.Minute, Max: 5}
+	long := Limit{Window: 24 * time.Hour, Max: 20}
+
+	assert.Equal(t, Span{CreatedAt: now, ExpiresAt: now.Add(15 * time.Minute)}, NewSpan(now, short))
+	assert.Equal(t, Span{CreatedAt: now, ExpiresAt: now.Add(24 * time.Hour)}, NewSpan(now, short, long))
+	assert.Equal(t, Span{CreatedAt: now, ExpiresAt: now.Add(24 * time.Hour)}, NewSpan(now, long, short))
+}

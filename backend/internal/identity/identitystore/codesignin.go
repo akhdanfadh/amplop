@@ -11,6 +11,7 @@ import (
 	"amplop/internal/identity/identitystore/sqlc"
 	"amplop/internal/identity/session"
 	"amplop/internal/identity/util/passwordhash"
+	"amplop/internal/infra/postgres/attemptstore"
 	"amplop/internal/util/memberid"
 )
 
@@ -103,7 +104,7 @@ func (db *DB) CompleteSignIn(ctx context.Context, userID memberid.ID, hash [sha2
 		// 4. Clear the attempt, which rolls back with the sign-in. It goes
 		// before the session is saved: that may delete connect states, which
 		// come after a member's own rows in the lock order.
-		if err := queries.DeleteUserTOTPAttempt(ctx, sqlc.DeleteUserTOTPAttemptParams{UserID: userID.Int64(), ID: next.AttemptID}); err != nil {
+		if err := attemptstore.Delete(ctx, tx, next.AttemptID); err != nil {
 			return fmt.Errorf("clear code sign-in attempt: %w", err)
 		}
 

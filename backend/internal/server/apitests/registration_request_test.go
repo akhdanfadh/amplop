@@ -30,8 +30,9 @@ const otherClient = "192.0.2.1/32"
 // A new email gets a link whose secret only the email holds; an email with
 // an account, active or deactivated, gets a notice; an email that got its
 // messages' worth gets nothing. All get the same answer, and each request
-// is saved with the client's prefix and its outcome. One log line says what
-// was sent, or skipped, and names the client of a skipped one only.
+// is saved with the client's prefix, and the email if it got a message. One
+// log line says what was sent, or skipped, and names the client of a skipped
+// one only.
 func TestRegistrationRequest(t *testing.T) {
 	t.Parallel()
 
@@ -61,7 +62,7 @@ func TestRegistrationRequest(t *testing.T) {
 		require.NoError(t, err)
 		hash := sha256.Sum256(raw)
 		assert.Equal(t, []registrationLink{{hash[:], "visitor@example.org", at, at.Add(24 * time.Hour)}}, registrationLinks(t, deployment))
-		assert.Equal(t, []registrationAttempt{{"visitor@example.org", visitorClient, "link", at}}, registrationAttempts(t, deployment))
+		assert.Equal(t, []registrationAttempt{{"visitor@example.org", visitorClient, at}}, registrationAttempts(t, deployment))
 		assertRegistrationEmailLine(t, deployment, `"sent: a link"`)
 		assert.NotContains(t, deployment.Logs(), secret)
 	})
@@ -100,7 +101,7 @@ func TestRegistrationRequest(t *testing.T) {
 				servertest.PublicURL+"/sign-in\r\n\r\n"+
 				"If you didn't ask for this, you can ignore this email. Your account has not changed.\r\n", messageText(t, messages[0]))
 			assert.Empty(t, registrationLinks(t, deployment))
-			assert.Equal(t, []registrationAttempt{{servertest.MemberEmail, visitorClient, "notice", at}}, registrationAttempts(t, deployment))
+			assert.Equal(t, []registrationAttempt{{servertest.MemberEmail, visitorClient, at}}, registrationAttempts(t, deployment))
 			assertRegistrationEmailLine(t, deployment, `"sent: a notice, as the address has an account"`)
 		})
 	}
@@ -108,26 +109,21 @@ func TestRegistrationRequest(t *testing.T) {
 	// An email's limit counts the links and notices it got: past it the
 	// email gets nothing, and the same answer. Skipped requests count toward
 	// no email's limit, or asking could keep an email locked out, and other
-	// emails' messages count toward none either. One under each limit
-	// still sends.
+	// emails' messages count toward none either. A client one under its own
+	// limit still gets a link sent.
 	for _, c := range []struct {
-		name    string
-		email   string // whose attempts are saved
-		client  string
-		outcome string
-		n       int
-		age     time.Duration
-		wait    time.Duration // until the email may get one again; 0 when this one sends
+		name   string
+		email  string // whose attempts are saved, "" for skipped requests
+		client string
+		n      int
+		age    time.Duration
+		wait   time.Duration // until the email may get one again; 0 when this one sends
 	}{
-		{"3 links in the hour", "visitor@example.org", otherClient, "link", 3, 59 * time.Minute, time.Minute},
-		{"3 notices in the hour", "visitor@example.org", otherClient, "notice", 3, 59 * time.Minute, time.Minute},
-		{"5 in the day", "visitor@example.org", otherClient, "link", 5, 23 * time.Hour, time.Hour},
-		{"3 an hour ago", "visitor@example.org", otherClient, "link", 3, time.Hour, 0},
-		{"4 skipped", "visitor@example.org", otherClient, "skipped", 4, time.Minute, 0},
-		{"3 links to another email", "other@example.org", otherClient, "link", 3, time.Minute, 0},
-		{"2 in the hour", "visitor@example.org", otherClient, "link", 2, 59 * time.Minute, 0},
-		{"4 in the day", "visitor@example.org", otherClient, "link", 4, 23 * time.Hour, 0},
-		{"9 from this client", "other@example.org", visitorClient, "skipped", 9, 14 * time.Minute, 0},
+		{"3 links in the hour", "visitor@example.org", otherClient, 3, 59 * time.Minute, time.Minute},
+		{"5 in the day", "visitor@example.org", otherClient, 5, 23 * time.Hour, time.Hour},
+		{"4 skipped", "", otherClient, 4, time.Minute, 0},
+		{"3 links to another email", "other@example.org", otherClient, 3, time.Minute, 0},
+		{"9 from this client", "", visitorClient, 9, 14 * time.Minute, 0},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -135,7 +131,7 @@ func TestRegistrationRequest(t *testing.T) {
 			api := deployment.StartCopy(t, servertest.CopyOptions{})
 			mailServer := openRegistration(t, api, deployment.Admin(t))
 			before := len(mailServer.Messages())
-			saveAttempts(t, deployment, c.n, c.email, c.client, c.outcome, deployment.Clock.Now().Add(-c.age))
+			saveRegistrationAttempts(t, deployment, c.n, c.email, c.client, deployment.Clock.Now().Add(-c.age))
 
 			status, body := sendRequest(t, deployment.Client, linkRequest(t, api, "visitor@example.org"))
 
@@ -145,13 +141,13 @@ func TestRegistrationRequest(t *testing.T) {
 			require.Len(t, attempts, c.n+1)
 			if c.wait == 0 {
 				assert.Len(t, mailServer.Messages()[before:], 1)
-				assert.Equal(t, "link", attempts[c.n].Outcome)
+				assert.Equal(t, "visitor@example.org", attempts[c.n].Email)
 				assert.Len(t, registrationLinks(t, deployment), 1)
 				assertRegistrationEmailLine(t, deployment, `"sent: a link"`)
 				return
 			}
 			assert.Empty(t, mailServer.Messages()[before:])
-			assert.Equal(t, "skipped", attempts[c.n].Outcome)
+			assert.Empty(t, attempts[c.n].Email, "a skipped request counts toward no email")
 			assert.Empty(t, registrationLinks(t, deployment))
 			assertRegistrationEmailLine(t, deployment, fmt.Sprintf(`"skipped: the address is over its limits" wait=%s client=%s`, c.wait, visitorClient))
 		})
@@ -192,7 +188,7 @@ func TestRegistrationRequestRefused(t *testing.T) {
 				openRegistration(t, api, admin)
 				pauseRegistration(t, api, admin)
 			}
-			saveAttempts(t, deployment, 10, "other@example.org", visitorClient, "link", deployment.Clock.Now().Add(-time.Minute))
+			saveRegistrationAttempts(t, deployment, 10, "other@example.org", visitorClient, deployment.Clock.Now().Add(-time.Minute))
 			takeLocks(t, deployment, lockRegistrationAttempts)
 
 			status, body := sendRequest(t, deployment.Client, linkRequest(t, api, "visitor@example.org"))
@@ -235,7 +231,7 @@ func TestRegistrationRequestRefused(t *testing.T) {
 			name: "10 from this client in 15 minutes",
 			save: func(t *testing.T, deployment *servertest.Deployment, at time.Time) {
 				t.Helper()
-				saveAttempts(t, deployment, 10, "other@example.org", visitorClient, "skipped", at.Add(-5*time.Minute))
+				saveRegistrationAttempts(t, deployment, 10, "", visitorClient, at.Add(-5*time.Minute))
 			},
 			retryAfter: "600",
 		},
@@ -243,7 +239,7 @@ func TestRegistrationRequestRefused(t *testing.T) {
 			name: "50 from everyone in the hour",
 			save: func(t *testing.T, deployment *servertest.Deployment, at time.Time) {
 				t.Helper()
-				saveAttempts(t, deployment, 50, "other@example.org", otherClient, "skipped", at.Add(-20*time.Minute))
+				saveRegistrationAttempts(t, deployment, 50, "", otherClient, at.Add(-20*time.Minute))
 			},
 			retryAfter: "2400",
 			warning:    everyoneWarning + " wait=40m0s",
@@ -252,8 +248,8 @@ func TestRegistrationRequestRefused(t *testing.T) {
 			name: "this client and the email both full",
 			save: func(t *testing.T, deployment *servertest.Deployment, at time.Time) {
 				t.Helper()
-				saveAttempts(t, deployment, 3, "visitor@example.org", otherClient, "link", at.Add(-time.Minute))
-				saveAttempts(t, deployment, 10, "other@example.org", visitorClient, "link", at.Add(-time.Minute))
+				saveRegistrationAttempts(t, deployment, 3, "visitor@example.org", otherClient, at.Add(-time.Minute))
+				saveRegistrationAttempts(t, deployment, 10, "other@example.org", visitorClient, at.Add(-time.Minute))
 			},
 			retryAfter: "840",
 		},
@@ -288,12 +284,12 @@ func TestRegistrationRequestRefused(t *testing.T) {
 	// quote the message, is logged only for the notice: the link's message
 	// holds a secret.
 	for _, c := range []struct {
-		name, email, outcome, purpose string
-		links                         int
-		private                       bool
+		name, email, purpose string
+		links                int
+		private              bool
 	}{
-		{"link not sent", "visitor@example.org", "link", "registration link", 1, true},
-		{"notice not sent", servertest.MemberEmail, "notice", "registration notice", 0, false},
+		{"link not sent", "visitor@example.org", "registration link", 1, true},
+		{"notice not sent", servertest.MemberEmail, "registration notice", 0, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -315,7 +311,7 @@ func TestRegistrationRequestRefused(t *testing.T) {
 			assert.NotContains(t, string(body), "550", "the mail server's reply stays out of the answer")
 			attempts := registrationAttempts(t, deployment)
 			require.Len(t, attempts, 1)
-			assert.Equal(t, c.outcome, attempts[0].Outcome)
+			assert.Equal(t, c.email, attempts[0].Email)
 			assert.Len(t, registrationLinks(t, deployment), c.links)
 			assert.Empty(t, logLines(deployment.Logs(), `msg="registration email"`), "the log says a failed email was sent")
 			warning := sendWarning(t, deployment)
@@ -404,7 +400,7 @@ func TestRegistrationRequestWaits(t *testing.T) {
 		require.NoError(t, postgrestest.Receive(t, sent, "the request did not end"))
 
 		require.Equal(t, http.StatusOK, got.status, "body: %s", got.body)
-		assert.Equal(t, []registrationAttempt{{"visitor@example.org", visitorClient, "link", at}}, registrationAttempts(t, deployment))
+		assert.Equal(t, []registrationAttempt{{"visitor@example.org", visitorClient, at}}, registrationAttempts(t, deployment))
 	})
 
 	t.Run("closed meanwhile", func(t *testing.T) {
@@ -439,7 +435,7 @@ func TestRegistrationRequestWaits(t *testing.T) {
 		api := deployment.StartCopy(t, servertest.CopyOptions{})
 		mailServer := openRegistration(t, api, deployment.Admin(t))
 		before := len(mailServer.Messages())
-		saveAttempts(t, deployment, 49, "other@example.org", otherClient, "skipped", deployment.Clock.Now().Add(-10*time.Minute))
+		saveRegistrationAttempts(t, deployment, 49, "", otherClient, deployment.Clock.Now().Add(-10*time.Minute))
 		holder := takeLocks(t, deployment, lockRegistrationAttempts)
 		requests := []*http.Request{linkRequest(t, api, "visitor@example.org"), linkRequest(t, api, "kate@example.org")}
 
