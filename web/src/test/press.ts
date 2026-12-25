@@ -17,15 +17,27 @@ function placeOf(element: Element): { x: number; y: number } {
 }
 
 /**
- * tap taps the middle of element with a finger, whose press gives focus later
- * than a mouse's
- * (https://chromedevtools.github.io/devtools-protocol/tot/Input/#method-synthesizeTapGesture).
+ * tap taps the middle of element, which must be in the window, with a finger,
+ * whose press gives focus later than a mouse's: with the click, after the
+ * finger is up. It returns once the page hears that click
+ * (https://chromedevtools.github.io/devtools-protocol/tot/Input/#method-dispatchTouchEvent).
  */
 export async function tap(element: Element): Promise<void> {
-  await cdp().send("Input.synthesizeTapGesture", {
-    ...placeOf(element),
-    gestureSourceType: "touch",
+  const clicked = new Promise<void>((resolve) => {
+    const heard = (event: Event) => {
+      // React Aria clicks a button itself when no click follows the touch.
+      if (!event.isTrusted) return;
+      window.removeEventListener("click", heard, true);
+      resolve();
+    };
+    window.addEventListener("click", heard, true);
   });
+  // NOTE: not Input.synthesizeTapGesture: after it, Chromium on Linux sends the
+  // page no click, unlike after a finger's tap.
+  const touchPoints = [placeOf(element)];
+  await cdp().send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints });
+  await cdp().send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await clicked;
 }
 
 /**
