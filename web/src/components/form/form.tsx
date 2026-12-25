@@ -21,12 +21,14 @@ const SubmitAction = createContext<string | undefined>(undefined);
 
 /**
  * Form is the current form's `<form>` element, named label for screen
- * readers. It submits through TanStack Form and ignores a submit while one
- * is sending. A submit started from a field moves focus to the submit
- * button; after each submit, focus moves to the first invalid field. A
- * submit that throws shows the app's crash screen. A form with several
- * submit buttons passes the pressed one's action to onSubmit as its meta,
- * { action }: Enter in a field presses the first.
+ * readers. It submits through TanStack Form and ignores a submit while
+ * one is sending. Focus stays in a text field or a choice through a
+ * submit, e.g. where Enter sent it, and from anything else moves to the
+ * button pressed, if one was; after each submit, it moves to the first
+ * invalid field, if any, which also scrolls into the window. A submit that
+ * throws shows the app's crash screen. A form with several submit buttons
+ * passes the pressed one's action to onSubmit as its meta, { action }:
+ * Enter in a field presses the first.
  */
 export function Form({
   label,
@@ -74,7 +76,12 @@ export function Form({
         const pressed = submitter instanceof HTMLElement ? submitter : null;
         const name = pressed?.dataset.action;
         setAction(name);
-        focusSubmitButton(event.currentTarget, pressed);
+        // Enter submits from an input, and a text area keeps focus too, so
+        // with focus elsewhere this is a press that moved none, e.g. a
+        // script's click(). Focus follows it, as after any press: the submit
+        // disables other buttons, a select's too, and takes a failure's link
+        // away, which would drop focus to the page.
+        if (!document.activeElement?.matches("input, textarea")) pressed?.focus();
         form.handleSubmit(name === undefined ? undefined : { action: name }).then(
           () => setFinished((count) => count + 1),
           (error: unknown) => setCrash({ error }),
@@ -87,42 +94,40 @@ export function Form({
 }
 
 /**
- * focusSubmitButton moves focus to pressed, or form's first submit button,
- * when it is on another control in form, e.g. a field where Enter
- * submitted it.
- */
-function focusSubmitButton(form: HTMLFormElement, pressed: HTMLElement | null): void {
-  const button = pressed ?? form.querySelector<HTMLElement>('[type="submit"]');
-  const focused = document.activeElement;
-  // The submit locks the fields, which would drop focus to the page. The
-  // pending button keeps it and tells a screen reader that it is working.
-  if (button && focused !== button && form.contains(focused)) button.focus();
-}
-
-/**
  * focusFirstInvalid moves focus to form's first invalid field, which reads
- * its error with it. Without one, focus stays where the submit left it.
+ * its error with it, and scrolls the whole field, label to error, into the
+ * window. Without one, it does nothing.
  */
 function focusFirstInvalid(form: HTMLFormElement): void {
   const invalid = form.querySelector<HTMLElement>(
     '[aria-invalid="true"], [data-slot="select"][data-invalid]',
   );
+  if (!invalid) return;
+
+  focusTarget(invalid)?.focus();
+  // Focus scrolls nothing when the field has it already, e.g. where Enter
+  // sent the form, and otherwise may show the control without its label or
+  // its error. React Aria marks the control itself with data-invalid too,
+  // so the field's frame is looked for around it.
+  invalid.parentElement?.closest('[data-invalid="true"]')?.scrollIntoView({ block: "nearest" });
+}
+
+/**
+ * focusTarget returns the element that takes focus for invalid, the one an
+ * invalid field is marked on.
+ */
+function focusTarget(invalid: HTMLElement): HTMLElement | null {
   // React Aria marks an invalid select on its box, not on the button that
   // takes focus.
-  if (invalid?.dataset.slot === "select") {
-    invalid.querySelector<HTMLElement>('[data-slot="select-trigger"]')?.focus();
-    return;
-  }
-  if (invalid?.getAttribute("role") !== "radiogroup") {
-    invalid?.focus();
-    return;
-  }
+  if (invalid.dataset.slot === "select")
+    return invalid.querySelector<HTMLElement>('[data-slot="select-trigger"]');
+  if (invalid.getAttribute("role") !== "radiogroup") return invalid;
   // A radio group is invalid as a whole, but takes no focus itself: its
   // checked radio does, as Tab would reach it, else its first.
-  const radio =
+  return (
     invalid.querySelector<HTMLElement>('input[type="radio"]:checked') ??
-    invalid.querySelector<HTMLElement>('input[type="radio"]');
-  radio?.focus();
+    invalid.querySelector<HTMLElement>('input[type="radio"]')
+  );
 }
 
 /**

@@ -193,7 +193,7 @@ export function ChoiceField({
     // around it would announce it twice.
     <FieldRoot<string> className="flex flex-col gap-2" description={description}>
       {({
-        control: { id, disabled: sending, "aria-invalid": invalid, ...control },
+        control: { id, readOnly: sending, "aria-invalid": invalid, ...control },
         change,
         descriptionId,
         errorId,
@@ -207,7 +207,7 @@ export function ChoiceField({
           <RadioGroup
             name={control.name}
             value={control.value}
-            isDisabled={sending}
+            isReadOnly={sending}
             isInvalid={invalid}
             aria-labelledby={`${id}-label`}
             aria-describedby={description && descriptionId}
@@ -277,7 +277,7 @@ export function SelectField({
   return (
     <FieldRoot<string> as={Field} description={description}>
       {({
-        control: { disabled: sending, "aria-invalid": invalid, ...control },
+        control: { readOnly: sending, "aria-invalid": invalid, ...control },
         change,
         descriptionId,
         errorId,
@@ -481,7 +481,7 @@ export function FromField({
           disabledKeys={accounts
             .filter((account) => !account.allowedActions.includes("send"))
             .map((account) => account.id)}
-          isDisabled={control.disabled}
+          isDisabled={control.readOnly}
           isInvalid={control["aria-invalid"]}
           aria-describedby={control["aria-describedby"]}
           onBlur={control.onBlur}
@@ -612,8 +612,7 @@ export function RecipientsField({
             onBlur={control.onBlur}
             invalid={control["aria-invalid"]}
             describedBy={control["aria-describedby"]}
-            // Read-only, not disabled: the chips keep their one Tab stop.
-            readOnly={control.disabled}
+            readOnly={control.readOnly}
             onTyping={onTyping}
             className={cn("min-h-8 pointer-coarse:min-h-9", narrowValueClass)}
           />

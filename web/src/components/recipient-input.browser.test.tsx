@@ -178,4 +178,27 @@ describe("RecipientInput", () => {
 
     expect(onChange).not.toHaveBeenCalled();
   });
+
+  it("keeps nothing for a form it is no longer in", async () => {
+    // Given
+    const onChange = vi.fn<(value: string[]) => void>();
+    const form = (field: "shown" | "gone") => (
+      // oxlint-disable-next-line react/forbid-elements -- only a form that outlives its field.
+      <form aria-label="Message" onSubmit={(event) => event.preventDefault()}>
+        {field === "shown" && <Field onChange={onChange} />}
+      </form>
+    );
+    const { rerender } = await render(form("shown"));
+    await userEvent.click(input());
+    await userEvent.keyboard("ana@example.com");
+    await rerender(form("gone"));
+    onChange.mockClear();
+
+    // When
+    const element = page.getByRole("form").element();
+    if (element instanceof HTMLFormElement) element.requestSubmit();
+
+    // Then
+    expect(onChange).not.toHaveBeenCalled();
+  });
 });

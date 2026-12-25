@@ -5,7 +5,7 @@ import { QueryClientProvider, useMutation } from "@tanstack/react-query";
 import { testQueryClient } from "@/test/query-client";
 import * as z from "zod";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { page, userEvent } from "vite-plus/test/browser/context";
+import { page, userEvent, type Locator } from "vite-plus/test/browser/context";
 import { render } from "vitest-browser-react";
 import { CatchBoundary } from "@tanstack/react-router";
 import type { ListedAccount } from "@/api/generated/model";
@@ -139,13 +139,49 @@ const password = () => page.getByLabelText("Password (optional)", { exact: true 
 const submit = () => page.getByRole("button", { name: /Send/ });
 
 /**
- * formElement returns the rendered `<form>`, to submit it as Enter in a
- * field does.
+ * inWindow says whether the elements with these words are whole inside the
+ * window, with room to its edges: more than a pixel, as a scroll may stop at
+ * part of one.
  */
-function formElement(): HTMLFormElement {
-  const element = page.getByRole("form", { name: "Test" }).element();
+function inWindow(...words: string[]): boolean {
+  return words.every((text) => {
+    const box = page.getByText(text, { exact: true }).element().getBoundingClientRect();
+    return box.top > 1 && innerHeight - box.bottom > 1;
+  });
+}
+
+/**
+ * formElement returns the rendered `<form>` named name.
+ */
+function formElement(name: string): HTMLFormElement {
+  const element = page.getByRole("form", { name }).element();
   if (!(element instanceof HTMLFormElement)) throw new Error("No form rendered.");
   return element;
+}
+
+/**
+ * submitForm submits the form named name as Enter in a field does, past any
+ * guard of its button, with focus left where it is.
+ */
+function submitForm(name: string): void {
+  formElement(name).requestSubmit();
+}
+
+/**
+ * padForm gives the form named name a window's height of space above and
+ * below, as a long page has, to scroll in.
+ */
+function padForm(name: string): void {
+  formElement(name).style.paddingBlock = "100vh";
+}
+
+/**
+ * scrollPast scrolls the fields of the form named name out of the window,
+ * into the space below them.
+ */
+function scrollPast(name: string): void {
+  padForm(name);
+  scrollTo(0, document.documentElement.scrollHeight);
 }
 
 describe("shared form fields", () => {
@@ -193,29 +229,104 @@ describe("shared form fields", () => {
 
     await userEvent.click(submit());
     await expect.element(submit()).toHaveTextContent("Sending...");
-    await expect.element(email()).toBeDisabled();
+    await expect.element(email()).toHaveAttribute("readonly");
     // A submit that reaches the form itself, which the pending button's
     // own guard never sees.
-    formElement().requestSubmit();
+    submitForm("Test");
     request.resolve();
 
     await expect.element(submit()).toHaveTextContent("Send");
     expect(send).toHaveBeenCalledTimes(1);
   });
 
-  it("keep focus on the pending button when Enter submits from a field", async () => {
+  it("keep focus in the field Enter submitted from, to type on in after a failure", async () => {
+    // Given
     const request = pending();
     await show(() => request.promise);
-    await userEvent.type(email(), "ana@example.com");
-    await userEvent.type(password(), "secret");
-
+    await fill();
     await userEvent.keyboard("{Enter}");
     await expect.element(submit()).toHaveTextContent("Sending...");
-    await expect.element(submit()).toHaveFocus();
     request.reject(new ApiError("network", { method: "POST" }));
-
     await expect.element(submit()).toHaveTextContent("Send");
-    await expect.element(submit()).toHaveFocus();
+
+    // When
+    await userEvent.keyboard("s");
+
+    // Then
+    await expect.element(password()).toHaveValue("secrets");
+  });
+
+  it("let the password be shown while sending", async () => {
+    // Given
+    await show(() => new Promise<void>(() => {}));
+    await fill();
+    await userEvent.keyboard("{Enter}");
+    await expect.element(submit()).toHaveTextContent("Sending...");
+
+    // When
+    await userEvent.click(page.getByRole("button", { name: "Show password" }));
+
+    // Then
+    await expect.element(password()).toHaveAttribute("type", "text");
+  });
+
+  // DESIGN.md "Spacing": page edges are 16 px on a phone and 24 px
+  // on a desktop.
+  it.each([
+    { width: 390, room: 16 },
+    { width: 1280, room: 24 },
+  ])(
+    "show why a request failed $room px above the window's end, though Enter came from a field far above, $width px wide",
+    async ({ width, room }) => {
+      // Given
+      await page.viewport(width, 200);
+      await show(() => Promise.reject(new ApiError("network", { method: "POST" })));
+      await fill();
+      padForm("Test");
+      email().element().scrollIntoView({ block: "start" });
+
+      // When
+      await userEvent.type(email(), "{Enter}");
+
+      // Then
+      const failure = page.getByRole("alert");
+      await expect.element(failure).toHaveTextContent("The request failed.");
+      // Within a pixel, as a scroll may stop at part of one.
+      await expect
+        .poll(() => Math.abs(innerHeight - failure.element().getBoundingClientRect().bottom - room))
+        .toBeLessThan(1);
+    },
+  );
+
+  it("leave the page where it is when why a request failed shows in the window", async () => {
+    // Given
+    await show(() => Promise.reject(new ApiError("network", { method: "POST" })));
+    await fill();
+    padForm("Test");
+    submit().element().scrollIntoView({ block: "center" });
+    const before = scrollY;
+
+    // When
+    submitForm("Test");
+
+    // Then
+    await expect.element(page.getByRole("alert")).toHaveTextContent("The request failed.");
+    expect(scrollY).toBe(before);
+  });
+
+  it("take no paste into a code while sending", async () => {
+    // Given
+    await render(<CodeTestForm send={() => new Promise<void>(() => {})} />);
+    await userEvent.type(code(), "123456{Enter}");
+    await expect.element(page.getByRole("button", { name: "Checking..." })).toBeVisible();
+
+    // When
+    pasteCode("987654");
+
+    // Then
+    await expect.element(code()).toHaveAttribute("readonly");
+    await expect.element(code()).toHaveValue("123456");
+    await expect.element(page.getByRole("form")).toMatchTextContent("123456");
   });
 
   it("keep a shown password from capitals and spelling fixes", async () => {
@@ -261,6 +372,78 @@ describe("a server refusal", () => {
 
     await expect.element(email()).toHaveFocus();
     await expect.element(page.getByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("scrolls its field in, though focus was there already and a failure had scrolled it out", async () => {
+    // Given
+    await page.viewport(390, 200);
+    const send = vi
+      .fn<Send>()
+      .mockRejectedValueOnce(new ApiError("network", { method: "POST" }))
+      .mockRejectedValueOnce(refusal(message));
+    await show(send);
+    await fill();
+    padForm("Test");
+    await userEvent.type(email(), "{Enter}");
+    await expect.element(page.getByText("The request failed.")).toBeInTheDocument();
+    await expect.poll(() => inWindow("Email address")).toBe(false);
+
+    // When
+    await userEvent.keyboard("{Enter}");
+
+    // Then
+    await expect.element(page.getByText(message)).toBeInTheDocument();
+    await expect.poll(() => inWindow("Email address", message)).toBe(true);
+    await expect.element(email()).toHaveFocus();
+  });
+
+  it("scrolls its field in rather than the message that came with it", async () => {
+    // Given
+    await page.viewport(390, 200);
+    const both = new ApiError("http", {
+      method: "POST",
+      status: unprocessable,
+      problem: {
+        status: unprocessable,
+        title: "Invalid input",
+        errors: [
+          { location: "body.email", message },
+          { location: "body.secret", message: "Enter a valid value." },
+        ],
+      },
+    });
+    await show(() => Promise.reject(both));
+    await fill();
+    await userEvent.click(email());
+    scrollPast("Test");
+    expect(inWindow("Email address")).toBe(false);
+
+    // When
+    await userEvent.keyboard("{Enter}");
+
+    // Then
+    await expect.element(page.getByRole("alert")).toBeInTheDocument();
+    await expect.poll(() => inWindow("Email address", message)).toBe(true);
+    await expect.element(email()).toHaveFocus();
+  });
+
+  it("leaves the page where it is when its whole field is in the window", async () => {
+    // Given
+    await show(() => Promise.reject(refusal(message)));
+    await fill();
+    padForm("Test");
+    formElement("Test").scrollIntoView({ block: "start" });
+    scrollBy(0, innerHeight / 4);
+    const before = scrollY;
+    expect(inWindow("Email address")).toBe(true);
+
+    // When
+    submitForm("Test");
+
+    // Then
+    // The form moves focus to the field, then brings it into the window.
+    await expect.element(email()).toHaveFocus();
+    expect(scrollY).toBe(before);
   });
 
   it("stays when the member leaves the field or edits another", async () => {
@@ -331,19 +514,47 @@ describe("a form request", () => {
 
     expect(onDone).not.toHaveBeenCalled();
   });
+
+  it("lets another form's failure scroll in while it is refused", async () => {
+    // Given
+    await page.viewport(390, 200);
+    await render(
+      <QueryClientProvider client={testQueryClient()}>
+        <ServerTestForm send={async () => {}} />
+        <TestForm
+          send={() => Promise.reject(new ApiError("network", { method: "POST" }))}
+          onDone={() => {}}
+        />
+      </QueryClientProvider>,
+    );
+    submitForm("Server test");
+    await expect.element(host()).toHaveAttribute("aria-invalid", "true");
+    await fill();
+    padForm("Test");
+    email().element().scrollIntoView({ block: "end" });
+
+    // When
+    await userEvent.type(email(), "{Enter}");
+
+    // Then
+    await expect.element(page.getByRole("alert")).toHaveTextContent("The request failed.");
+    await expect.poll(() => inWindow("The request failed.")).toBe(true);
+    await expect.element(host()).toHaveAttribute("aria-invalid", "true");
+  });
 });
 
 const CodeSchema = z.object({ code: z.string().length(6, { error: "Enter all 6 digits." }) });
 
 /**
  * CodeTestForm is a form with one code field, six digits, with an action
- * beside its label.
+ * beside its label, sending with send.
  */
-function CodeTestForm() {
+function CodeTestForm({ send }: { send?: () => Promise<void> }) {
   const form = useAppForm({
     defaultValues: { code: "" },
     validationLogic: revalidateLogic(),
     validators: { onDynamic: CodeSchema },
+    onSubmit: send,
   });
 
   return (
@@ -369,6 +580,17 @@ function CodeTestForm() {
 }
 
 const code = () => page.getByRole("textbox", { name: "Authenticator code" });
+
+/**
+ * pasteCode pastes text into the code field.
+ */
+function pasteCode(text: string): void {
+  const data = new DataTransfer();
+  data.setData("text/plain", text);
+  code()
+    .element()
+    .dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true }));
+}
 
 /**
  * top returns where element's box starts, in CSS pixels from the viewport.
@@ -399,13 +621,9 @@ describe("a code field", () => {
 
   it("takes a pasted code through paste, e.g. without its spaces", async () => {
     await render(<CodeTestForm />);
-    const input = code().element();
-    if (!(input instanceof HTMLInputElement)) throw new Error("No code input rendered.");
-    input.focus();
+    await userEvent.click(code());
 
-    const data = new DataTransfer();
-    data.setData("text/plain", "123 456");
-    input.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true }));
+    pasteCode("123 456");
 
     await expect.element(code()).toHaveValue("123456");
   });
@@ -605,7 +823,9 @@ describe("the text, choice, and password kinds", () => {
     const working = page.getByRole("button", { name: "Saving..." });
     await expect.element(working).toHaveAttribute("data-action", "save");
     await expect.element(saveAndTest()).toBeDisabled();
-    await expect.element(page.getByRole("radio", { name: "TLS" })).toBeDisabled();
+    await expect
+      .element(page.getByRole("radiogroup", { name: "Security" }))
+      .toHaveAttribute("aria-readonly", "true");
     request.resolve();
 
     await expect.element(saveAndTest()).toBeEnabled();
@@ -627,6 +847,7 @@ describe("the text, choice, and password kinds", () => {
 const MessageSchema = z.object({
   connectedAccountId: z.int().min(1, { error: "Choose an account." }),
   to: z.array(z.string()).min(1, { error: "Add a recipient." }),
+  subject: z.string(),
   body: z.string(),
 });
 type MessageValues = z.infer<typeof MessageSchema>;
@@ -640,7 +861,7 @@ function MessageTestForm({ send }: { send: (value: MessageValues) => Promise<voi
   const mutation = useMutation<void, ApiError, MessageValues>({ mutationFn: send, gcTime: 0 });
   const request = useFormRequest(mutation, ["connectedAccountId", "to", "body"]);
   const form = useAppForm({
-    defaultValues: { connectedAccountId: 0, to: [] as string[], body: "" },
+    defaultValues: { connectedAccountId: 0, to: [] as string[], subject: "", body: "" },
     validationLogic: revalidateLogic(),
     validators: { onDynamic: request.check(MessageSchema) },
     onSubmit: async ({ value, formApi }) => {
@@ -663,6 +884,9 @@ function MessageTestForm({ send }: { send: (value: MessageValues) => Promise<voi
               isAddress={(value) => addressRule.safeParse(value).success}
             />
           )}
+        </form.AppField>
+        <form.AppField name="subject">
+          {(field) => <field.SubjectField label="Subject" />}
         </form.AppField>
         <form.AppField name="body">
           {(field) => <field.MessageField label="Message" focus="mount" />}
@@ -707,9 +931,16 @@ describe("message editor rows", () => {
 
     await expect.element(page.getByRole("button", { name: /From/ })).toBeDisabled();
     await expect.element(page.getByRole("textbox", { name: "To" })).toHaveAttribute("readonly");
-    await expect.element(page.getByRole("textbox", { name: "Message" })).toBeDisabled();
+    await expect
+      .element(page.getByRole("textbox", { name: "Subject" }))
+      .toHaveAttribute("readonly");
+    await expect
+      .element(page.getByRole("textbox", { name: "Message" }))
+      .toHaveAttribute("readonly");
     request.resolve();
-    await expect.element(page.getByRole("textbox", { name: "Message" })).toBeEnabled();
+    await expect
+      .element(page.getByRole("textbox", { name: "Message" }))
+      .not.toHaveAttribute("readonly");
   });
 
   it("show long values whole: an account in the open list and a row's error", async () => {
@@ -733,11 +964,19 @@ describe("message editor rows", () => {
 
 /**
  * FolderForm is a form with one select field, Folder, over options that
- * nest, sending what was chosen to send.
+ * nest, sending what was chosen to send. refused, when given, is why every
+ * choice is refused.
  */
-function FolderForm({ send }: { send: (folder: string) => void }) {
+function FolderForm({
+  send,
+  refused,
+}: {
+  send: (folder: string) => void | Promise<void>;
+  refused?: string;
+}) {
   const form = useAppForm({
     defaultValues: { folder: "top" },
+    validators: { onSubmit: () => (refused ? { fields: { folder: refused } } : undefined) },
     onSubmit: ({ value }) => send(value.folder),
   });
   return (
@@ -778,5 +1017,89 @@ describe("the select kind", () => {
     await userEvent.click(page.getByRole("button", { name: "Save" }));
 
     expect(send).toHaveBeenCalledWith("home");
+  });
+
+  it("scrolls in whole, label to error, when it is refused", async () => {
+    // Given
+    await page.viewport(390, 300);
+    const refused = "Choose another folder.";
+    await render(<FolderForm send={() => {}} refused={refused} />);
+    padForm("Folder test");
+    // Its button in the window, so focus alone scrolls nothing.
+    page
+      .getByRole("button", { name: /Folder/ })
+      .element()
+      .scrollIntoView({ block: "start" });
+    expect(inWindow("Folder (optional)")).toBe(false);
+
+    // When
+    submitForm("Folder test");
+
+    // Then
+    await expect.element(page.getByText(refused)).toBeInTheDocument();
+    await expect.poll(() => inWindow("Folder (optional)", refused)).toBe(true);
+    await expect.element(page.getByRole("button", { name: /Folder/ })).toHaveFocus();
+  });
+});
+
+/**
+ * pressOnly presses button and moves no focus to it, as a script does and
+ * an assistive tool may; a mouse and a finger do move it.
+ */
+function pressOnly(button: Locator): void {
+  const element = button.element();
+  if (element instanceof HTMLElement) element.click();
+}
+
+describe("a field while its form sends", () => {
+  it("moves focus to the pressed button when the press moved none from a select", async () => {
+    // Given
+    await render(<FolderForm send={() => new Promise<void>(() => {})} />);
+    const folder = page.getByRole("button", { name: /Folder/ });
+    folder.element().focus();
+    await expect.element(folder).toHaveFocus();
+
+    // When
+    pressOnly(page.getByRole("button", { name: "Save" }));
+
+    // Then
+    await expect.element(folder).toBeDisabled();
+    await expect.element(page.getByRole("button", { name: "Saving..." })).toHaveFocus();
+  });
+
+  it("moves focus to the pressed button when the press moved none from another button", async () => {
+    // Given
+    await render(<ServerTestForm send={() => new Promise<void>(() => {})} />);
+    await userEvent.type(host(), "smtp.example.com");
+    saveOnly().element().focus();
+    await expect.element(saveOnly()).toHaveFocus();
+
+    // When
+    pressOnly(saveAndTest());
+
+    // Then
+    await expect.element(saveOnly()).toBeDisabled();
+    await expect.element(page.getByRole("button", { name: "Saving..." })).toHaveFocus();
+  });
+
+  it("keeps focus in the message when a press on the button moved none", async () => {
+    // Given
+    await render(
+      <QueryClientProvider client={testQueryClient()}>
+        <MessageTestForm send={() => new Promise<void>(() => {})} />
+      </QueryClientProvider>,
+    );
+    await userEvent.click(page.getByRole("button", { name: /From/ }));
+    await userEvent.click(page.getByRole("option", { name: "studio@example.com" }));
+    await userEvent.type(page.getByRole("textbox", { name: "To" }), "ana@example.com,");
+    const text = page.getByRole("textbox", { name: "Message" });
+    await userEvent.click(text);
+
+    // When
+    pressOnly(page.getByRole("button", { name: "Send" }));
+
+    // Then
+    await expect.element(page.getByRole("button", { name: "Sending..." })).toBeVisible();
+    await expect.element(text).toHaveFocus();
   });
 });

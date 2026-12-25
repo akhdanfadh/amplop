@@ -7,13 +7,14 @@ import { useFieldContext, useFormContext } from "./form-context";
 /**
  * The props of the current field's control: they tie it to its label,
  * description, and errors, carry its value, and lock it while the form
- * sends.
+ * sends. A control that is no text input takes readOnly as its own lock,
+ * e.g. React Aria's isReadOnly.
  */
 export type ControlProps<T> = {
   id: string;
   name: string;
   value: T;
-  disabled: boolean;
+  readOnly: boolean;
   "aria-invalid": boolean;
   "aria-describedby": string | undefined;
   onBlur: () => void;
@@ -28,7 +29,7 @@ type FieldParts<T> = {
    */
   control: ControlProps<T>;
   /**
-   * change sets the field's value.
+   * change sets the field's value. It does nothing while the form sends.
    */
   change: (value: T) => void;
   /**
@@ -54,7 +55,13 @@ type FieldParts<T> = {
  * className its own classes.
  *
  * DESIGN: the only way to a control's props, so no field can leave out what
- * marks it as refused or sending.
+ * the form needs of it: the mark and the room Form scrolls a refused field
+ * in by.
+ *
+ * DESIGN: change refuses while the form sends, so the lock holds whatever
+ * a control lets through: a script that sets an input's value and sends
+ * `input`, as an extension fills a field, reaches a read-only one, and
+ * input-otp writes a paste into its value itself.
  */
 export function FieldRoot<T>({
   as: Root = "div",
@@ -82,18 +89,20 @@ export function FieldRoot<T>({
     .join(" ");
 
   return (
-    <Root data-invalid={invalid} data-disabled={sending} className={cn(className)}>
+    <Root data-invalid={invalid} data-disabled={sending} className={cn(className, "scroll-room")}>
       {children({
         control: {
           id,
           name: field.name,
           value: field.state.value,
-          disabled: sending,
+          readOnly: sending,
           "aria-invalid": invalid,
           "aria-describedby": described || undefined,
           onBlur: field.handleBlur,
         },
-        change: field.handleChange,
+        change: (value) => {
+          if (!form.state.isSubmitting) field.handleChange(value);
+        },
         descriptionId,
         errorId,
         errors,

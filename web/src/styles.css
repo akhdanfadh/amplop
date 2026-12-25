@@ -322,6 +322,20 @@
   }
 }
 
+/* What a form scrolls to after a submit, a refused field or a failed
+ * request's message, stops this far from the edge of its scrolling box:
+ * the page's edge spacing (DESIGN.md "Spacing"), wider from the width
+ * where a page's own edges are. Flush with the edge it looks cut off. It
+ * is a margin on what is shown, not a padding on the box, because the
+ * reply pane, the compose window, and the dialogs each scroll in a box of
+ * their own. */
+@utility scroll-room {
+  scroll-margin-block: 1rem;
+  @variant sm {
+    scroll-margin-block: 1.5rem;
+  }
+}
+
 @keyframes scroll-fade-top {
   from {
     --scroll-fade-top: 0px;

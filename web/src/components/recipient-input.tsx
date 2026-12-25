@@ -1,4 +1,11 @@
-import { useState, type KeyboardEvent, type ReactElement } from "react";
+import {
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactElement,
+} from "react";
 import { Button as AriaButton, Tag, TagGroup, TagList } from "react-aria-components";
 import { CircleAlertIcon, XIcon } from "lucide-react";
 import { cn } from "@/lib/cn";
@@ -29,9 +36,9 @@ const separatorKeys = new Set([",", ";"]);
  * onChange receives the next one; onBlur runs when focus leaves the input,
  * after its text became chips. invalid marks the field; describedBy names
  * its description and error. readOnly locks it, e.g. while sending: no
- * typing, paste, or removal changes the list. A send shortcut, Ctrl+Enter
- * or Cmd+Enter, first keeps typed text as chips, so it is part of what is
- * sent. onTyping reports whether the input holds text not yet a chip
+ * typing, paste, or removal changes the list. A submit of the form around
+ * it, however it starts, first keeps typed text as chips, so it is part of
+ * what is sent. onTyping reports whether the input holds text not yet a chip
  * ("typing") or none ("idle"); a form counts typing as an edit, e.g.
  * before discarding.
  *
@@ -66,6 +73,7 @@ export function RecipientInput({
   className?: string;
 }): ReactElement {
   const [text, setText] = useState("");
+  const inputRef = useRef<HTMLInputElement>(null);
   const keys = chipKeys(value);
 
   // type sets the input's text and reports whether any is left unkept.
@@ -82,13 +90,19 @@ export function RecipientInput({
     if (added.length > 0) onChange([...value, ...added]);
   }
 
+  const keepTyped = useEffectEvent(() => keep(text));
+  useEffect(() => {
+    // Not left to blur: a press on Send need not move focus, e.g. a script's.
+    // A listener on the form itself runs before its onSubmit, which React
+    // calls from the page's root
+    // (https://legacy.reactjs.org/blog/2020/10/20/react-v17.html#changes-to-event-delegation).
+    const form = inputRef.current?.form;
+    const onSubmit = () => keepTyped();
+    form?.addEventListener("submit", onSubmit);
+    return () => form?.removeEventListener("submit", onSubmit);
+  }, []);
+
   function handleKeyDown(event: KeyboardEvent<HTMLInputElement>): void {
-    // A shortcut, e.g. Ctrl+Enter to send, keeps what was typed first, so
-    // it is part of what the shortcut acts on.
-    if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
-      keep(text);
-      return;
-    }
     if (separatorKeys.has(event.key) || (event.key === "Enter" && text.trim() !== "")) {
       event.preventDefault();
       keep(text);
@@ -105,10 +119,12 @@ export function RecipientInput({
       {value.length > 0 && (
         <TagGroup
           aria-label={label}
+          // Refused here, not with disabledKeys: React Aria forgets which
+          // chip has focus once it is disabled, so after a failed send
+          // Delete would drop focus to the page.
           onRemove={(removed) => {
             if (!readOnly) onChange(value.filter((_, index) => !removed.has(keys[index])));
           }}
-          disabledKeys={readOnly ? keys : undefined}
           className="contents"
         >
           <TagList className="contents">
@@ -118,12 +134,14 @@ export function RecipientInput({
                 id={keys[index]}
                 address={address}
                 valid={isAddress(address)}
+                readOnly={readOnly}
               />
             ))}
           </TagList>
         </TagGroup>
       )}
       <input
+        ref={inputRef}
         id={id}
         type="text"
         inputMode="email"
@@ -169,15 +187,18 @@ function chipKeys(value: string[]): string[] {
 
 /**
  * Chip is one address in a RecipientInput, marked when valid is false.
+ * readOnly hides its remove button.
  */
 function Chip({
   id,
   address,
   valid,
+  readOnly,
 }: {
   id: string;
   address: string;
   valid: boolean;
+  readOnly: boolean;
 }): ReactElement {
   return (
     <Tag
@@ -204,7 +225,10 @@ function Chip({
         excludeFromTabOrder
         // A 44 px touch target around the small button (DESIGN.md
         // "Control height"), as the sidebar's actions have.
-        className="relative grid size-6 shrink-0 place-items-center rounded-full transition-colors outline-none after:absolute after:-inset-1.5 hover:bg-accent data-focus-visible:focus-ring pointer-coarse:size-8 pointer-fine:after:hidden data-disabled:hidden"
+        className={cn(
+          "relative grid size-6 shrink-0 place-items-center rounded-full transition-colors outline-none after:absolute after:-inset-1.5 hover:bg-accent data-focus-visible:focus-ring pointer-coarse:size-8 pointer-fine:after:hidden",
+          readOnly && "hidden",
+        )}
       >
         <XIcon className="size-3.5" aria-hidden="true" />
       </AriaButton>

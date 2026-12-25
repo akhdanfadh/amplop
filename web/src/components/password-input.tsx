@@ -25,7 +25,6 @@ export function PasswordInput({
           size="icon-sm"
           aria-label={`${visible ? "Hide" : "Show"} ${label}`}
           aria-controls={props.id}
-          isDisabled={props.disabled}
           onPress={() => setVisible((previous) => !previous)}
         >
           <Icon aria-hidden="true" data-icon="inline-end" />

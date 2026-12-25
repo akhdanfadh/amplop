@@ -133,9 +133,7 @@ export function EditorCard({
   return (
     // Its outline, not each field's ring, marks the editor in use: a text
     // field's caret already shows where typing goes (DESIGN.md "Focus").
-    // A React handler, so it runs after the field's own, e.g. a recipient
-    // row keeping its typed text as chips, which React runs first as the
-    // key bubbles.
+    // A React handler, so it runs after the field's own.
     // oxlint-disable-next-line jsx-a11y/no-static-element-interactions -- keys from the fields bubble here; the fields are the controls.
     <div
       onKeyDown={sendOnShortcut}
