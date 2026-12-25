@@ -7,6 +7,7 @@ import type {
   TotpStatus,
   WaitingBackupCodes,
 } from "@/api/generated/model";
+import type { appRouter } from "@/test/app-router";
 import { data, fakeServer, memberSession, problem, type Server } from "@/test/server";
 
 // What the tests of two-factor authentication's pages share: a fake server
@@ -196,6 +197,11 @@ export function sent(api: TotpApi): string[] {
   return api.server.requests.map((asked) => `${asked.method} ${asked.url.pathname}`);
 }
 
+/**
+ * The router a page was opened with.
+ */
+type Router = Awaited<ReturnType<typeof appRouter>>;
+
 export const passwordField = () => page.getByLabelText("Password", { exact: true });
 export const codeField = () => page.getByRole("textbox", { name: "Authenticator code" });
 
@@ -233,4 +239,37 @@ export async function toCodes(): Promise<void> {
     .element(page.getByRole("heading", { level: 2, name: "Save your backup codes" }))
     .toHaveFocus();
   endStepEntrance();
+}
+
+/**
+ * statusReads returns how many reads of the status api's server got.
+ */
+export function statusReads(api: TotpApi): number {
+  return sent(api).filter((request) => request === "GET /api/v0/totp").length;
+}
+
+/**
+ * statusRead waits until api's server got more status reads than before,
+ * and router's page has the answer of each it still waits for. Nothing on
+ * the page says that a read changed nothing.
+ */
+export async function statusRead(api: TotpApi, router: Router, before: number): Promise<void> {
+  await expect.poll(() => statusReads(api)).toBeGreaterThan(before);
+  await expect.poll(() => router.options.context.queryClient.isFetching()).toBe(0);
+}
+
+/**
+ * comeBack shows router's page again, as a member returning to its tab
+ * does, until it has read the status afresh: a read still under way is not
+ * sent a second time.
+ */
+export async function comeBack(api: TotpApi, router: Router): Promise<void> {
+  const before = statusReads(api);
+  await expect
+    .poll(() => {
+      window.dispatchEvent(new Event("visibilitychange"));
+      return statusReads(api);
+    })
+    .toBeGreaterThan(before);
+  await statusRead(api, router, before);
 }

@@ -8,18 +8,21 @@ import { focusRingCut } from "@/test/focus-ring";
 import type { TotpStatus } from "@/api/generated/model";
 import { data, held, lose, problem } from "@/test/server";
 import {
+  type TotpApi,
   codeField,
   codes,
+  comeBack,
   off,
   offStatus,
   onNotice,
   password,
   passwordField,
   sent,
+  statusRead,
+  statusReads,
   toCodes,
   toQr,
   totpApi,
-  type TotpApi,
 } from "./test/helpers";
 import { waitFor } from "@/test/wait";
 
@@ -59,43 +62,6 @@ async function open(api: TotpApi, start = "/settings/security/two-factor") {
   const router = await appRouter(start, api.server);
   await render(<RouterProvider router={router} />);
   return router;
-}
-
-/**
- * statusReads returns how many reads of the status api's server got.
- */
-function statusReads(api: TotpApi): number {
-  return sent(api).filter((request) => request === "GET /api/v0/totp").length;
-}
-
-/**
- * statusRead waits until api's server got more status reads than before,
- * and router's page has the answer of each it still waits for. Nothing on
- * the page says that a read changed nothing.
- */
-async function statusRead(
-  api: TotpApi,
-  router: Awaited<ReturnType<typeof open>>,
-  before: number,
-): Promise<void> {
-  await expect.poll(() => statusReads(api)).toBeGreaterThan(before);
-  await expect.poll(() => router.options.context.queryClient.isFetching()).toBe(0);
-}
-
-/**
- * comeBack shows router's page again, as a member returning to its tab
- * does, until it has read the status afresh: a read still under way is not
- * sent a second time.
- */
-async function comeBack(api: TotpApi, router: Awaited<ReturnType<typeof open>>): Promise<void> {
-  const before = statusReads(api);
-  await expect
-    .poll(() => {
-      window.dispatchEvent(new Event("visibilitychange"));
-      return statusReads(api);
-    })
-    .toBeGreaterThan(before);
-  await statusRead(api, router, before);
 }
 
 /**

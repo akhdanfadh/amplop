@@ -2,9 +2,19 @@ import { RouterProvider } from "@tanstack/react-router";
 import { describe, expect, it } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser/context";
 import { render } from "vitest-browser-react";
+import type { SignInResult } from "@/api/generated/model";
 import { appRouter } from "@/test/app-router";
-import { lose, problem } from "@/test/server";
-import { codeField, on, totpApi, type TotpApi } from "./test/helpers";
+import { data, held, lose, memberSession, problem } from "@/test/server";
+import {
+  type TotpApi,
+  codeField,
+  offStatus,
+  on,
+  sent,
+  statusRead,
+  statusReads,
+  totpApi,
+} from "./test/helpers";
 
 // The tests of the two-factor page under Security while two-factor
 // authentication is on: replacing the backup codes and turning it off,
@@ -12,6 +22,7 @@ import { codeField, on, totpApi, type TotpApi } from "./test/helpers";
 
 const forbidden = 403;
 const conflict = 409;
+const created = 201;
 const notWaitingType = "/api/v0/problems/backup-codes-not-waiting";
 
 const backLink = () => page.getByRole("link", { name: "Back to Security" });
@@ -25,6 +36,51 @@ async function open(api: TotpApi) {
   await render(<RouterProvider router={router} />);
   return router;
 }
+
+/**
+ * replaceCodes enters a fresh code under Replace backup codes, until the
+ * new codes show.
+ */
+async function replaceCodes(): Promise<void> {
+  await userEvent.click(page.getByRole("button", { name: "Replace backup codes" }));
+  await expect.element(codeField()).toHaveFocus();
+  await userEvent.keyboard("123456");
+  await userEvent.click(page.getByRole("button", { name: "Continue" }));
+  await expect.element(page.getByRole("list", { name: "Backup codes" })).toBeVisible();
+}
+
+/**
+ * leaveWhileSaving presses "I've saved these codes" and leaves for Security
+ * before the answer, which the test's server must still hold.
+ */
+async function leaveWhileSaving(): Promise<void> {
+  await userEvent.click(page.getByRole("button", { name: "I've saved these codes" }));
+  await expect.element(page.getByRole("button", { name: "Replacing..." })).toBeVisible();
+  await userEvent.click(backLink());
+  await userEvent.click(
+    page.getByRole("alertdialog").getByRole("button", { name: "Leave anyway" }),
+  );
+  await expect.element(page.getByRole("heading", { level: 1, name: "Security" })).toBeVisible();
+}
+
+/**
+ * answerSavingLate has api's server save new codes at once, and hold its
+ * answer until the returned function is called.
+ */
+function answerSavingLate(api: TotpApi): () => void {
+  const answer = held();
+  api.server.once("POST", "/api/v0/totp/backup-codes/finish", async (_, earlier) => {
+    const saved = await earlier();
+    await answer.promise;
+    return saved;
+  });
+  return answer.resolve;
+}
+
+/**
+ * isOff returns what Security says while two-factor authentication is off.
+ */
+const isOff = () => page.getByText("Off. Signing in needs only your password.");
 
 describe("two-factor management", () => {
   it("turns off with a code on the page, after the red button opens the field", async () => {
@@ -160,6 +216,135 @@ describe("two-factor management", () => {
     await expect
       .element(page.getByText(/New codes were made but not saved yet; your old codes still work\./))
       .toBeVisible();
+  });
+
+  it("says on Security that the new codes count, when their saving lands after leaving and its answer is lost", async () => {
+    // Given new codes, whose saving is still under way as the member leaves.
+    const server = totpApi({ status: "on", backupCodesLeft: 3, backupCodesWaiting: false });
+    const saving = held();
+    server.server.on("POST", "/api/v0/totp/backup-codes/finish", async (_, earlier) => {
+      await saving.promise;
+      await earlier();
+      return lose();
+    });
+    await open(server);
+    await replaceCodes();
+    await leaveWhileSaving();
+    await expect.element(page.getByText(/New codes were made but not saved yet/)).toBeVisible();
+
+    // When the server saves them, and its answer never arrives.
+    saving.resolve();
+
+    // Then Security counts the new codes, with none waiting.
+    await expect.element(page.getByText("10 of 10 backup codes left.")).toBeVisible();
+  });
+
+  it("says on Security that the new codes count, though a status read from before their saving answers after it", async () => {
+    // Given new codes, whose saving is still under way as the member leaves,
+    // and Security's status read, answered from before it but still on its way.
+    const server = totpApi({ status: "on", backupCodesLeft: 3, backupCodesWaiting: false });
+    const saving = held();
+    server.server.on("POST", "/api/v0/totp/backup-codes/finish", async (_, earlier) => {
+      await saving.promise;
+      return earlier();
+    });
+    const router = await open(server);
+    await replaceCodes();
+    const before = server.totp;
+    const late = held();
+    server.server.once("GET", "/api/v0/totp", async () => {
+      await late.promise;
+      return data(before);
+    });
+    const opened = sent(server).length;
+    await leaveWhileSaving();
+    await expect.poll(() => sent(server).slice(opened)).toContain("GET /api/v0/totp");
+
+    // When the server saves them, and that read's answer comes only then.
+    saving.resolve();
+    await expect.element(page.getByText("10 of 10 backup codes left.")).toBeVisible();
+    late.resolve();
+    await expect.poll(() => router.options.context.queryClient.isFetching()).toBe(0);
+
+    // Then Security still counts the new codes, with none waiting.
+    await expect.element(page.getByText("10 of 10 backup codes left.")).toBeVisible();
+  });
+
+  it("counts the new codes at once, before the status is read again", async () => {
+    // Given new codes, and a server that no longer answers a status read.
+    const server = totpApi({ status: "on", backupCodesLeft: 3, backupCodesWaiting: false });
+    await open(server);
+    await replaceCodes();
+    server.server.on("GET", "/api/v0/totp", async (_, earlier) => {
+      await held().promise;
+      return earlier();
+    });
+
+    // When the member says they saved them.
+    await userEvent.click(page.getByRole("button", { name: "I've saved these codes" }));
+
+    // Then the page counts them, with none waiting.
+    await expect.element(page.getByText("10 of 10 backup codes left.")).toBeVisible();
+  });
+
+  it("keeps two-factor off on Security when the answer to saving new codes comes after it was turned off", async () => {
+    // Given new codes the server saved, whose answer is still on its way as
+    // the member leaves, then turns two-factor off.
+    const server = on();
+    const answer = answerSavingLate(server);
+    const router = await open(server);
+    await replaceCodes();
+    await leaveWhileSaving();
+    await userEvent.click(page.getByRole("link", { name: "Manage two-factor authentication" }));
+    await userEvent.click(page.getByRole("button", { name: "Turn off two-factor authentication" }));
+    await expect.element(codeField()).toHaveFocus();
+    await userEvent.keyboard("123456");
+    await userEvent.click(page.getByRole("button", { name: "Turn off two-factor authentication" }));
+    await expect.element(isOff()).toBeVisible();
+    const reads = statusReads(server);
+
+    // When the answer comes: Security reads the status again.
+    answer();
+    await statusRead(server, router, reads);
+
+    // Then it still says what the server has.
+    await expect.element(isOff()).toBeVisible();
+    expect(page.getByText("Two-factor on").query()).toBeNull();
+  });
+
+  it("shows another member their own status when the answer to saving the last member's codes comes late", async () => {
+    // Given new codes the server saved, whose answer is still on its way as
+    // the member leaves and signs out, and another one, without two-factor,
+    // signs in to Security.
+    const server = on();
+    const answer = answerSavingLate(server);
+    const router = await open(server);
+    await replaceCodes();
+    await leaveWhileSaving();
+    const ben = { ...memberSession, email: "ben@example.com" };
+    server.server.on("POST", "/api/v0/sessions", () => {
+      server.server.session = ben;
+      server.server.on("GET", "/api/v0/sessions/current", () => data(ben));
+      server.totp = offStatus;
+      const result: SignInResult = { step: "complete" };
+      return data(result, created);
+    });
+    await userEvent.click(page.getByRole("button", { name: "Sign out of this browser" }));
+    await expect.element(page.getByRole("heading", { name: "Sign in to amplop" })).toBeVisible();
+    await router.navigate({ to: "/sign-in", search: { redirect: "/settings/security" } });
+    await userEvent.type(page.getByRole("textbox", { name: "Email address" }), ben.email);
+    await userEvent.type(page.getByLabelText("Password", { exact: true }), "a long password");
+    await userEvent.click(page.getByRole("button", { name: "Sign in" }));
+    await expect.element(isOff()).toBeVisible();
+    const reads = statusReads(server);
+
+    // When the answer comes: Security reads the status again.
+    answer();
+    await statusRead(server, router, reads);
+
+    // Then it still speaks of the member who signed in.
+    await expect.element(isOff()).toBeVisible();
+    expect(page.getByText("Two-factor on").query()).toBeNull();
   });
 
   it("opens sign-in when a write finds the session ended", async () => {

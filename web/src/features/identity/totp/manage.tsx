@@ -82,7 +82,20 @@ export function BackupCodesSection({
   const [replacing, setReplacing] = useState<Replacing>("idle");
   const [codes, setCodes] = useState<WaitingBackupCodes>();
   const replace = useReplaceTOTPBackupCodes({ mutation: { gcTime: 0, onError } });
-  const finish = useFinishTOTPBackupCodeReplacement({ mutation: { gcTime: 0, onError } });
+  const finish = useFinishTOTPBackupCodeReplacement({
+    mutation: {
+      gcTime: 0,
+      // Here, not on mutate(): the member may leave while it runs, and the
+      // status they then see must not still speak of codes that wait. Read
+      // again, not written from the answer: by then the status may be newer
+      // than it, or another member's.
+      onSuccess: () => void client.invalidateQueries({ queryKey: getGetTOTPStatusQueryKey() }),
+      onError: (err) => {
+        onError(err);
+        recheck(err);
+      },
+    },
+  });
   // The page says which section is open; this one's step counts only then.
   const step = open === "backup" ? replacing : "idle";
 
@@ -165,6 +178,8 @@ export function BackupCodesSection({
               { data: { token: codes.token } },
               {
                 onSuccess: (result) => {
+                  // Before that read answers, or the section would show the
+                  // old count until then.
                   client.setQueryData<ResponseTotpStatus>(getGetTOTPStatusQueryKey(), result);
                   close();
                   onReplaced();
@@ -175,7 +190,6 @@ export function BackupCodesSection({
                     setCodes(undefined);
                     go("idle");
                   }
-                  recheck(err);
                 },
               },
             );
