@@ -74,25 +74,6 @@ AMPLOP_IMAGE=amplop:candidate [previous] docker compose -p probe run --rm migrat
 EOF
 }
 
-# A volume an override adds, e.g. for dumps, is not a version's; a version
-# whose name starts the current one's, 1.5 of 1.56.1, is another version.
-@test "only other Meilisearch versions' volumes are deleted" {
-	VOLUMES='probe_db=db
-probe_meilisearch-1.55.0=meilisearch-1.55.0
-probe_meilisearch-1.5=meilisearch-1.5
-probe_meilisearch-1.56.1=meilisearch-1.56.1
-probe_meilisearch-dumps=meilisearch-dumps' run sh "$SCRIPT" -p probe
-	[ "$status" -eq 0 ]
-	calls_are <<EOF
-$before_switch
-[previous] docker volume rm probe_meilisearch-1.55.0
-[previous] docker volume rm probe_meilisearch-1.5
-[previous] docker tag amplop:candidate amplop:local
-[amplop:candidate] docker compose -p probe up -d --wait --remove-orphans
-[amplop:candidate] docker compose -p probe exec -T amplop amplop rebuild-search
-EOF
-}
-
 @test "a failed switch brings back the previous image" {
 	FAIL='--remove-orphans$' FAIL_IMAGE=amplop:candidate run sh "$SCRIPT" -p probe
 	[ "$status" -eq 1 ]
@@ -164,26 +145,6 @@ $before_switch
 [previous] docker tag amplop:candidate amplop:local
 [amplop:candidate] docker compose -p probe up -d --wait --remove-orphans
 [amplop:candidate] docker compose -p probe exec -T amplop amplop rebuild-search
-EOF
-}
-
-# The old volume holds members' mail from an earlier database, which the
-# switch must not serve beside.
-@test "a failed volume removal stops before the switch" {
-	VOLUMES='probe_meilisearch-1.55.0=meilisearch-1.55.0
-probe_meilisearch-1.56.1=meilisearch-1.56.1' FAIL='volume rm' run sh "$SCRIPT" -p probe
-	[ "$status" -eq 1 ]
-	calls_are <<EOF
-$before_switch
-[previous] docker volume rm probe_meilisearch-1.55.0
-EOF
-}
-
-@test "a configuration that names no project stops before cleanup" {
-	CONFIG='services: {}' VOLUMES='probe_meilisearch-1.55.0=meilisearch-1.55.0' run sh "$SCRIPT" -p probe
-	[ "$status" -eq 1 ]
-	calls_are <<EOF
-$before_switch
 EOF
 }
 

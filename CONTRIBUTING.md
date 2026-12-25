@@ -18,7 +18,8 @@ contract, and docs, for people and coding agents alike.
 - A C compiler, e.g. gcc, for SQLC, which `make generate` and
   `make check` run, and for the query files' check `make lint` runs
 - GNU Make
-- [jq](https://jqlang.org), for a test `make check` runs
+- [jq](https://jqlang.org), for a test `make check` runs and for
+  `make services-wipe-search`
 
 ## Quick start
 
@@ -128,16 +129,18 @@ still fails on what it guards against, that its API check picks the
 right release and catches each kind of change, that the check for
 out-of-date generated code fails for each stale path a command writes,
 that its shell check reads every shell file, the weekly run's fuzz
-corpus download, when the web tests' browser image is pulled, and that
-Make gives each stack a content folder of its own; the `Makefile` says
-how to run one file alone. `make check-app` builds the image, starts it
+corpus download, when the web tests' browser image is pulled, that
+`make services-wipe-search` deletes only the search index's volume, and
+that Make gives each stack a content folder of its own; the `Makefile`
+says how to run one file alone. `make check-app` builds the image, starts it
 with `deploy/compose.yaml` as a stack of its own, runs one background job
 in it, the search index's rebuild, and walks the first administrator's
 setup, two-factor setup, and every page that needs no mail in Chromium,
 failing on anything the browser blocks;
 `make check` leaves it out, since it takes minutes. `make lint` runs the
-linters alone, checks that versions and paths which must match do, e.g.
-Go's in the Dockerfile and `backend/go.mod`, checks that no pnpm project
+linters alone, checks that versions, paths, and Meilisearch's settings
+which must match do, e.g. Go's version in the Dockerfile and
+`backend/go.mod`, checks that no pnpm project
 weakens pnpm's 7-day wait or trust policy, compares the API with the last
 release's, checks the GitHub workflows (`make lint-workflows`), checks
 which query file may write or name which table, checks that every
@@ -503,11 +506,13 @@ index is rebuilt from PostgreSQL and stored message text rather than
 kept, so losing its volume costs nothing but the rebuild: with the
 worker running, `go -C backend run ./cmd/amplop rebuild-search` rebuilds
 it, and the worker does so itself every night ([Search
-index](backend/README.md#search-index)). Each Meilisearch version gets a new volume,
-since a version refuses to open another's data, so after
-`compose.yaml` moves to a new version the old volume stays behind;
-`docker volume ls` lists it, e.g. `amplop_meilisearch-1.56.1`, and
-`docker volume rm` deletes it.
+index](backend/README.md#search-index)). If `meilisearch` does not start,
+e.g. after you switch commits, it may refuse the data in its volume:
+`make services-wipe-search` deletes only the index, and the `Makefile`
+says when it is needed; then run `make services-start` and rebuild. A
+volume named after a version, e.g. `amplop_meilisearch-1.56.1`, is from
+before the volume had one name: the index starts empty on the new one, so
+rebuild it, and delete the old one with `docker volume rm`.
 
 ### Gmail fixtures
 

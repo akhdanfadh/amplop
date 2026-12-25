@@ -227,17 +227,18 @@ vite_plus_names() {
 	failed_with "Meilisearch differs: compose.yaml runs"
 }
 
-@test "Meilisearch's volume is not named after its version" {
-	replace compose.yaml '- meilisearch-[^:]*:/meili_data' '- meilisearch-0.0.0:/meili_data'
-	replace compose.yaml '^  meilisearch-[^:]*:$' '  meilisearch-0.0.0:'
+@test "the Compose files give Meilisearch different upgrade options" {
+	replace compose.yaml 'MEILI_UPGRADE_DB: "true"' 'MEILI_OTHER: "true"'
 	check
-	failed_with "Meilisearch's volume in compose.yaml is meilisearch-0.0.0 (top-level volumes key: meilisearch-0.0.0)"
+	failed_with "MEILI_UPGRADE_DB is missing in compose.yaml, true in deploy/compose.yaml"
 }
 
-@test "Meilisearch's volume is missing from the top-level volumes key" {
-	replace compose.yaml '^  meilisearch-[^:]*:$' '  meilisearch-0.0.0:'
+@test "Meilisearch's data is outside its volume" {
+	replace compose.yaml 'meilisearch:/meili_data' 'postgres:/meili_data'
+	replace deploy/compose.yaml 'meilisearch:/meili_data' 'meilisearch:/data'
 	check
-	failed_with "(top-level volumes key: missing)"
+	failed_with "Meilisearch's volume at /meili_data is postgres in compose.yaml, not meilisearch"
+	failed_with "Meilisearch's volume at /meili_data is missing in deploy/compose.yaml, not meilisearch"
 }
 
 # A PATH with the other commands the script runs, and without docker.

@@ -360,15 +360,10 @@
       ]
     },
 
-    // Meilisearch: each version starts on a new, empty volume named after
-    // it, so every operator rebuilds the search index.
     {
       "matchPackageNames": ["getmeili/meilisearch"],
       "dependencyDashboardApproval": true,
-      "dependencyDashboardCategory": "Meilisearch: every operator rebuilds the search index",
-      "prBodyNotes": [
-        "Each Meilisearch version starts on a new, empty volume: rename the volume in both Compose files, as make lint says."
-      ]
+      "dependencyDashboardCategory": "Meilisearch: every operator rebuilds the search index"
     }
   ]
 }
