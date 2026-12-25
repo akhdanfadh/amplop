@@ -26,6 +26,7 @@ const personal: ListedAccount = listedAccount(8, "me@example.org", 1);
  */
 const answered: AnsweredMessage = {
   id: "019a0000-0000-7000-8000-000000000001",
+  date: "2026-11-13T08:00:00Z",
   accountId: studio.id,
   from: [{ name: "Ana", address: "ana@example.com" }],
   to: [

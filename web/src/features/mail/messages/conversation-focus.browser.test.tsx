@@ -2,9 +2,10 @@ import { RouterProvider } from "@tanstack/react-router";
 import { describe, expect, it } from "vite-plus/test";
 import { page, userEvent, type Locator } from "vite-plus/test/browser/context";
 import { render } from "vitest-browser-react";
+import { getGetConversationQueryKey } from "@/api/generated/amplop";
 import type { MessageContent } from "@/api/generated/model";
 import { appRouter } from "@/test/app-router";
-import { conversation, listedAccount, mailApi, message } from "@/test/mail-api";
+import { conversation, listedAccount, mailApi, message, outgoingMessage } from "@/test/mail-api";
 import { messagePath } from "@/test/message-server";
 import { data } from "@/test/server";
 import { twoFrames } from "@/test/wait";
@@ -42,13 +43,20 @@ function text(lines: number): MessageContent {
 
 /**
  * open renders the app at a conversation of count messages, message n from
- * "Sender n", taller than the pane. Every message is unread, so open, and they
- * are an hour apart. startAt is the message the address names. The window is
- * width wide. It returns the app's router.
+ * "Sender n", taller than the pane. Every message is unread, so open. They are
+ * an hour apart, or of one date once sameDate. startAt is the message the
+ * address names. The window is width wide.
+ *
+ * It returns the fake API, the app's router, and remove, which deletes messages
+ * on another device.
  */
 async function open(
   count: number,
-  { startAt, width = 1280 }: { startAt?: number; width?: number } = {},
+  {
+    sameDate = false,
+    startAt,
+    width = 1280,
+  }: { sameDate?: boolean; startAt?: number; width?: number } = {},
 ) {
   await page.viewport(width, 700);
   const api = mailApi([row], [studio]);
@@ -56,7 +64,7 @@ async function open(
     message(row, {
       id: id(n),
       from: [{ name: `Sender ${n}`, address: `sender${n}@example.com` }],
-      date: new Date(Date.UTC(2026, 10, 1, n)).toISOString(),
+      date: new Date(Date.UTC(2026, 10, 1, sameDate ? 0 : n)).toISOString(),
       unread: true,
     });
   api.messages[row.id] = Array.from({ length: count }, (_, i) => nth(i + 1));
@@ -69,7 +77,16 @@ async function open(
   // Every message's content has come, so nothing moves by itself.
   await expect.element(page.getByText("Loading message...").first()).not.toBeInTheDocument();
   await expect.poll(() => client.isFetching()).toBe(0);
-  return router;
+
+  return {
+    api,
+    router,
+    remove: async (...gone: number[]) => {
+      const ids = new Set(gone.map(id));
+      api.messages[row.id] = api.messages[row.id].filter((one) => !ids.has(one.id));
+      await client.refetchQueries({ queryKey: getGetConversationQueryKey(row.id), exact: true });
+    },
+  };
 }
 
 /**
@@ -89,6 +106,8 @@ const foldOf = (n: number) =>
  */
 const newestReply = () => page.getByRole("button", { name: "Reply", exact: true }).last();
 
+const button = (name: string) => page.getByRole("button", { name, exact: true });
+const deletedLine = () => page.getByText("The message you're answering was deleted.");
 const field = () => page.getByRole("textbox", { name: "Message" });
 const topOf = (one: Locator) => one.element().getBoundingClientRect().top;
 
@@ -119,6 +138,17 @@ function pane(): Element {
 const below = () => bar().getBoundingClientRect().bottom;
 
 /**
+ * expectInPlace expects the words that the answered message was deleted, with
+ * the editor under them, where that message was: in sight, above message next.
+ */
+async function expectInPlace(next: number): Promise<void> {
+  await expect.element(deletedLine()).toBeInViewport();
+  await expect.element(field()).toBeInViewport();
+  expect(topOf(field())).toBeGreaterThan(topOf(deletedLine()));
+  expect(topOf(nthMessage(next))).toBeGreaterThan(topOf(field()));
+}
+
+/**
  * press scrolls one to the middle of the pane and presses it by keyboard.
  */
 async function press(one: Locator): Promise<void> {
@@ -135,6 +165,74 @@ async function scrollBy(pixels: number): Promise<void> {
   pane().scrollBy({ top: pixels });
   await twoFrames();
 }
+
+describe("a reply to a message deleted on another device", () => {
+  it.each([
+    { dates: "their own dates", sameDate: false },
+    { dates: "one date", sameDate: true },
+  ])("stays in its place while it is typed, among messages of $dates", async ({ sameDate }) => {
+    // Given
+    const { remove } = await open(25, { sameDate });
+    await press(replyOf(5));
+    await expect.element(field()).toHaveFocus();
+    await userEvent.keyboard("Noon ");
+
+    // When
+    await remove(5);
+    await expect.element(deletedLine()).toBeInTheDocument();
+    await userEvent.keyboard("works.");
+
+    // Then
+    await expect.element(field()).toHaveFocus();
+    await expect.element(field()).toHaveValue("Noon works.");
+    await expectInPlace(6);
+  });
+
+  it("stays after the others when that message was the last", async () => {
+    // Given
+    const { remove } = await open(5);
+    await press(replyOf(5));
+    await expect.element(field()).toHaveFocus();
+
+    // When
+    await remove(5);
+
+    // Then
+    await expect.element(deletedLine()).toBeInViewport();
+    expect(topOf(deletedLine())).toBeGreaterThan(topOf(nthMessage(4)));
+    expect(topOf(field())).toBeGreaterThan(topOf(deletedLine()));
+  });
+
+  it("opens in its place from Edit and send, though another was answered since", async () => {
+    // Given
+    const { api, remove } = await open(12);
+    const refused = outgoingMessage({
+      connectedAccountId: studio.id,
+      from: studio.email,
+      status: "failed",
+      failure: "refused",
+      allowedActions: ["send-again", "dismiss"],
+    });
+    api.server.on("POST", "/api/v0/messages/{id}/replies", () => data(refused, 201));
+    api.server.on("GET", "/api/v0/outgoing-messages", () => data({ messages: [refused] }));
+    api.server.on("GET", "/api/v0/outgoing-messages/{id}", () => data(refused));
+    await press(replyOf(5));
+    await userEvent.keyboard("Noon works.{Control>}{Enter}{/Control}");
+    await expect.element(button("Edit and send")).toBeVisible();
+    await press(replyOf(7));
+    await press(button("Discard"));
+    await expect.element(replyOf(7)).toHaveFocus();
+    await remove(5);
+    await expect.element(nthMessage(5)).not.toBeInTheDocument();
+
+    // When
+    await press(button("Edit and send"));
+
+    // Then
+    await expect.element(field()).toHaveFocus();
+    await expectInPlace(6);
+  });
+});
 
 describe("the reading pane's pinned toolbar", () => {
   it("leaves the text in place as focus goes into it", async () => {
@@ -171,7 +269,7 @@ describe("the reading pane's pinned toolbar", () => {
 
   it("covers no message the address names, opened there or gone to with focus in it", async () => {
     // Given
-    const router = await open(25, { startAt: 18 });
+    const { router } = await open(25, { startAt: 18 });
 
     // Then
     expect(topOf(nthMessage(18))).toBeGreaterThanOrEqual(below());

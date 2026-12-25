@@ -16,7 +16,7 @@ import {
   MessageReplyActions,
   ReplyEditorSlot,
   ReplyProvider,
-  useAnsweredId,
+  useAnswered,
 } from "@/features/mail/outgoing-messages/reply";
 import type { AnsweredMessage } from "@/features/mail/outgoing-messages/reply-defaults";
 import { listDate, useToday } from "@/features/mail/conversations/dates";
@@ -160,7 +160,8 @@ function Thread({
   const id = useId();
   // The message the open editor answers keeps its row out of "N more
   // messages", so the editor below it stays in sight, folded or not.
-  const answeredId = useAnsweredId();
+  const answeredMessage = useAnswered();
+  const answeredId = answeredMessage?.id ?? null;
   const newest = messages.at(-1);
   // The message to start at, e.g. the one a search matched, if it is here.
   const [start, setStart] = useState(() =>
@@ -226,12 +227,16 @@ function Thread({
   // Open, touched, or answered: each keeps its own row.
   const shown = new Set([...open, ...touched]);
   if (answeredId) shown.add(answeredId);
+  const byId = new Map(messages.map((message) => [message.id, message]));
   // A message being answered that sync has since removed, e.g. deleted
   // elsewhere: its row stays, under the same key, so the editor below it
-  // and its text stay until the member sends or discards.
-  const answeredGone =
-    answeredId !== null && !messages.some((message) => message.id === answeredId);
-  const byId = new Map(messages.map((message) => [message.id, message]));
+  // and its text stay where they are until the member sends or discards.
+  // The editor remembers the message it answers, so its place is known however
+  // long ago it went: by date, then ID, the server's order.
+  const listed: readonly ThreadMessage[] =
+    answeredMessage && !byId.has(answeredMessage.id)
+      ? withGone(messages, { ...answeredMessage, unread: false, gone: true })
+      : messages;
 
   const rowId = (messageId: string) => `${id}-row-${messageId}`;
   const foldId = (messageId: string) => `${id}-fold-${messageId}`;
@@ -251,7 +256,7 @@ function Thread({
       return next;
     });
   }
-  function showFolded(first: ConversationMessage): void {
+  function showFolded(first: { id: string }): void {
     focusNext.current = rowId(first.id);
     setFolding("all");
   }
@@ -281,7 +286,7 @@ function Thread({
       onShow: () => showMessage(parent.id),
     };
   }
-  const rows = foldRows(messages, shown, folding);
+  const rows = foldRows(listed, shown, folding);
   // messageAbove returns the ID of the message on the row above row i, if
   // that row is one message, not "N more messages".
   function messageAbove(i: number): string | undefined {
@@ -292,73 +297,67 @@ function Thread({
   return (
     <>
       <ol className="-mx-2 flex flex-col border-t">
-        {[
-          ...rows.map((row, i) =>
-            row.kind === "more" ? (
-              <li key={`more-${row.messages[0].id}`} className="scroll-mt-(--row-space) border-b">
-                <button
-                  type="button"
-                  onClick={() => showFolded(row.messages[0])}
-                  className="flex w-full items-center gap-3 p-2 text-sm text-muted-foreground outline-none hover:bg-accent focus-visible:focus-ring-inset"
-                >
-                  {/* The circle repeats the count the words say. */}
-                  <span
-                    aria-hidden="true"
-                    className="flex size-9 shrink-0 items-center justify-center rounded-full border text-xs font-semibold text-foreground tabular-nums"
-                  >
-                    {row.messages.length.toLocaleString("en")}
-                  </span>
-                  {moreMessages(row.messages.length)}
-                </button>
-              </li>
-            ) : (
-              <li
-                key={row.message.id}
-                className={cn(
-                  "scroll-mt-(--row-space) border-b",
-                  flashed === row.message.id && "flash-selection",
-                )}
-                onAnimationEnd={(event) => {
-                  if (event.target === event.currentTarget) setFlashed(null);
-                }}
+        {rows.map((row, i) =>
+          row.kind === "more" ? (
+            <li key={`more-${row.messages[0].id}`} className="scroll-mt-(--row-space) border-b">
+              <button
+                type="button"
+                onClick={() => showFolded(row.messages[0])}
+                className="flex w-full items-center gap-3 p-2 text-sm text-muted-foreground outline-none hover:bg-accent focus-visible:focus-ring-inset"
               >
-                {open.has(row.message.id) ? (
-                  <LoadedMessage
-                    message={row.message}
-                    account={account}
-                    fold={{ id: foldId(row.message.id), onFold: () => foldMessage(row.message.id) }}
-                    id={articleId(row.message.id)}
-                    answers={answersLine(row.message, messageAbove(i))}
-                    actions={
-                      <>
-                        <MessageReplyActions message={answered(row.message, account)} />
-                        {messageActions?.(row.message)}
-                      </>
-                    }
-                    today={today}
-                  />
-                ) : (
-                  <FoldedMessage
-                    message={row.message}
-                    account={account}
-                    id={rowId(row.message.id)}
-                    onOpen={() => openMessage(row.message.id)}
-                    today={today}
-                  />
-                )}
-                <ReplyEditorSlot messageId={row.message.id} />
-              </li>
-            ),
-          ),
-          // In the same list as the rows, under the answered message's
-          // key, so React keeps the editor in it rather than remounting it.
-          answeredGone && (
-            <li key={answeredId} className="border-b">
-              <p className="px-2 py-3 text-sm text-muted-foreground">{answeredDeleted}</p>
-              <ReplyEditorSlot messageId={answeredId} />
+                {/* The circle repeats the count the words say. */}
+                <span
+                  aria-hidden="true"
+                  className="flex size-9 shrink-0 items-center justify-center rounded-full border text-xs font-semibold text-foreground tabular-nums"
+                >
+                  {row.messages.length.toLocaleString("en")}
+                </span>
+                {moreMessages(row.messages.length)}
+              </button>
+            </li>
+          ) : (
+            <li
+              // The answered message's row keeps its key once the message has
+              // gone, so React keeps the editor in it rather than remounting it.
+              key={row.message.id}
+              className={cn(
+                "scroll-mt-(--row-space) border-b",
+                flashed === row.message.id && "flash-selection",
+              )}
+              onAnimationEnd={(event) => {
+                if (event.target === event.currentTarget) setFlashed(null);
+              }}
+            >
+              {"gone" in row.message ? (
+                <p className="px-2 py-3 text-sm text-muted-foreground">{answeredDeleted}</p>
+              ) : open.has(row.message.id) ? (
+                <LoadedMessage
+                  message={row.message}
+                  account={account}
+                  fold={{ id: foldId(row.message.id), onFold: () => foldMessage(row.message.id) }}
+                  id={articleId(row.message.id)}
+                  answers={answersLine(row.message, messageAbove(i))}
+                  actions={
+                    <>
+                      <MessageReplyActions message={answered(row.message, account)} />
+                      {messageActions?.(row.message)}
+                    </>
+                  }
+                  today={today}
+                />
+              ) : (
+                <FoldedMessage
+                  message={row.message}
+                  account={account}
+                  id={rowId(row.message.id)}
+                  onOpen={() => openMessage(row.message.id)}
+                  today={today}
+                />
+              )}
+              <ReplyEditorSlot messageId={row.message.id} />
             </li>
           ),
-        ]}
+        )}
       </ol>
       {newest && (
         <div className="mt-4">
@@ -375,6 +374,7 @@ function Thread({
 function answered(message: ConversationMessage, account: ConversationAccount): AnsweredMessage {
   return {
     id: message.id,
+    date: message.date,
     accountId: account.id,
     from: message.from,
     to: message.to,
@@ -453,4 +453,25 @@ function LoadedMessage({
 }): ReactElement {
   const content = useMessageContent(message.id);
   return <OpenMessage head={message} content={content} {...props} />;
+}
+
+/**
+ * ThreadMessage is a message of the thread, or the answered one once it has
+ * gone, e.g. deleted on another device: its place among the others.
+ */
+type ThreadMessage = ConversationMessage | GoneMessage;
+type GoneMessage = { id: string; date: string; unread: false; gone: true };
+
+/**
+ * withGone returns messages with gone in its place among them: by date, then
+ * ID, the order Get Conversation gives.
+ */
+function withGone(messages: readonly ConversationMessage[], gone: GoneMessage): ThreadMessage[] {
+  const isAfter = ({ id, date }: ConversationMessage) => {
+    const later = Date.parse(date) - Date.parse(gone.date);
+    return later > 0 || (later === 0 && id > gone.id);
+  };
+  const next = messages.findIndex(isAfter);
+  const at = next === -1 ? messages.length : next;
+  return [...messages.slice(0, at), gone, ...messages.slice(at)];
 }

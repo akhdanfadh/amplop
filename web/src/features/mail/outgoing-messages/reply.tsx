@@ -117,11 +117,11 @@ function useReply(): Reply {
 }
 
 /**
- * useAnsweredId returns the ID of the message the open editor answers, or
- * null, so the conversation keeps that message unfolded.
+ * useAnswered returns the message the open editor answers, or null, so the
+ * conversation keeps that message unfolded, and its place once it has gone.
  */
-export function useAnsweredId(): string | null {
-  return use(ReplyContext)?.editor?.answered.id ?? null;
+export function useAnswered(): AnsweredMessage | null {
+  return use(ReplyContext)?.editor?.answered ?? null;
 }
 
 /**
