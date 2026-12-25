@@ -292,7 +292,10 @@ func (s *Service) write(ctx context.Context, userID memberid.ID, accountID int64
 		saveErr = connectedaccount.ErrNotFound
 	}
 	if changeErr != nil {
-		if saveErr != nil {
+		// Nothing to warn of when the account went meanwhile, or when the list
+		// met the same refused token as the change, whose error says so.
+		sameRefusal := connectedaccount.AccountStopped(changeErr) && errors.Is(saveErr, provider.ErrAccessTokenRefused)
+		if saveErr != nil && !connectedaccount.AccountStopped(saveErr) && !sameRefusal {
 			s.logger.WarnContext(ctx, "label change not saved after failing", "account_id", accountID, "err", saveErr)
 		}
 		return nil, changeErr

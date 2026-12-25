@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -40,6 +41,30 @@ func TestTokenReason(t *testing.T) {
 
 			assert.Equal(t, c.want, reason)
 			assert.Equal(t, c.refused, refused)
+		})
+	}
+}
+
+// An account gone, or whose member must reconnect it, asks nothing of the
+// operator, so the line is info; a token no key opens and a failed refresh
+// are warnings.
+func TestStopLevel(t *testing.T) {
+	for name, c := range map[string]struct {
+		err  error
+		want slog.Level
+	}{
+		"account gone":        {connectedaccount.ErrNotFound, slog.LevelInfo},
+		"account deactivated": {connectedaccount.ErrDeactivated, slog.LevelInfo},
+		"grant ended":         {connectedaccount.ErrNeedsReconnect, slog.LevelInfo},
+		"token unreadable":    {connectedaccount.ErrTokenUnreadable, slog.LevelWarn},
+		"refresh failed":      {connectedaccount.ErrRefreshFailed, slog.LevelWarn},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// When
+			level := stopLevel(c.err)
+
+			// Then
+			assert.Equal(t, c.want, level)
 		})
 	}
 }

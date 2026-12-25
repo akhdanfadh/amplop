@@ -484,6 +484,7 @@ func TestConversationChange(t *testing.T) {
 			`msg="conversation account state not asked" account_id=`+strconv.FormatInt(accounts[0].ID, 10)+` err="provider budget spent: `,
 			"the skip was not logged, or Gmail's refusal came after the budget: the log then has no \"provider refused the access token\"")
 		assert.NotContains(t, short.Logs(), provider.ErrOwnStepOutOfTime.Error(), "the log blames amplop for Gmail's wait")
+		assert.Contains(t, short.Logs(), provider.ErrAccessTokenRefused.Error(), "the refusal has no line")
 	})
 
 	// Asking for the account's state after a refused access token stays
@@ -504,6 +505,7 @@ func TestConversationChange(t *testing.T) {
 			t.Run(c.name, func(t *testing.T) {
 				// Given an action whose call is held at Gmail.
 				held := deployment.Gmail.Hold(t, c.method, c.path)
+				before := len(short.Logs())
 				answered := appliedAway(t, short, member, "star", plans, slow)
 				held.Accepted(t)
 
@@ -514,8 +516,11 @@ func TestConversationChange(t *testing.T) {
 				got := <-answered
 				token.Release(t)
 
-				// Then the action answers what changed and what did not.
+				// Then the action answers what changed and what did not, and
+				// the log names Gmail's refusal beside the endpoint's silence.
 				applied := appliedOf(t, got)
+				assert.Contains(t, short.Logs()[before:], provider.ErrAccessTokenRefused.Error())
+				assert.Contains(t, short.Logs()[before:], `level=WARN msg="conversation action stopped"`)
 				assert.Equal(t, c.changed, idsOf(applied.Conversations))
 				var reasons []string
 				for _, r := range applied.Refused {
@@ -607,6 +612,37 @@ func TestConversationChange(t *testing.T) {
 		assert.False(t, partly.Conversations[0].Starred)
 	})
 
+	// A change amplop cannot write fails the action, and the log still says
+	// that Gmail refused the access token of another conversation.
+	t.Run("change not written after a refused token", func(t *testing.T) {
+		// Given an action on two conversations, the first one's call held at
+		// Gmail.
+		held := deployment.Gmail.Hold(t, http.MethodPost, "/gmail/v1/users/me/threads/t5/modify")
+		request := jsonRequest(t, http.MethodPost, api.URL.JoinPath(conversationActionsPath).String(),
+			actionBody(t, "read", []uuid.UUID{inbox["Slow"].ID, inbox["Plans"].ID}))
+		before := len(api.Logs())
+		answered := sendAway(member, servertest.ExpectStatus(request, http.StatusInternalServerError))
+		held.Accepted(t)
+
+		// When Gmail refuses its access token, and the database cannot write
+		// the change Gmail made to the second.
+		_, err := deployment.DB.Exec(t.Context(), "ALTER TABLE sync_states RENAME COLUMN position TO gone")
+		require.NoError(t, err)
+		t.Cleanup(func() {
+			_, err := deployment.DB.Exec(context.Background(), "ALTER TABLE sync_states RENAME COLUMN gone TO position")
+			assert.NoError(t, err)
+		})
+		held.Answer(t, http.StatusUnauthorized)
+		got := <-answered
+
+		// Then the action fails as an unexpected error, and the refusal has
+		// its line.
+		require.NoError(t, got.err)
+		require.Equal(t, http.StatusInternalServerError, got.status, string(got.body))
+		assert.Contains(t, api.Logs()[before:], `level=WARN msg="conversation action failed at provider"`)
+		assert.Contains(t, api.Logs()[before:], provider.ErrAccessTokenRefused.Error())
+	})
+
 	// When Gmail refuses the access token and amplop cannot read the
 	// account to say why, the action fails, rather than refusing the
 	// conversation for a reason nobody checked. What Gmail changed by then
@@ -623,6 +659,7 @@ func TestConversationChange(t *testing.T) {
 				// Given an action on two conversations, with a call for the
 				// first held at Gmail.
 				held := deployment.Gmail.Hold(t, c.method, c.path)
+				before := len(api.Logs())
 				request := jsonRequest(t, http.MethodPost, api.URL.JoinPath(conversationActionsPath).String(),
 					actionBody(t, "read", []uuid.UUID{inbox["Slow"].ID, inbox["Plans"].ID}))
 				answered := sendAway(member, servertest.ExpectStatus(request, http.StatusInternalServerError))
@@ -639,12 +676,14 @@ func TestConversationChange(t *testing.T) {
 				held.Answer(t, http.StatusUnauthorized)
 				got := <-answered
 
-				// Then the action fails as an unexpected error, and amplop
-				// shows the second conversation as Gmail has it.
+				// Then the action fails as an unexpected error, the refusal
+				// has its line, and amplop shows the second conversation as
+				// Gmail has it.
 				require.NoError(t, got.err)
 				require.Equal(t, http.StatusInternalServerError, got.status, string(got.body))
 				problem, _ := problemOf(t, got.body)
 				assert.Equal(t, "/api/v0/problems/internal-error", problem)
+				assert.Contains(t, api.Logs()[before:], `level=WARN msg="conversation action failed at provider"`)
 				assert.Equal(t, c.plansUnread, conversationsIn(t, api, member, "inbox")["Plans"].Unread)
 			})
 		}
@@ -690,6 +729,7 @@ func TestConversationChange(t *testing.T) {
 	t.Run("access removed", func(t *testing.T) {
 		deployment.Gmail.Revoke(t, storedRefreshToken(t, deployment, api, blairAccount))
 		asked := deployment.Gmail.Requests(http.MethodGet, profilePath)
+		before := len(api.Logs())
 
 		refused := applyAction(t, api, member, "archive", inbox["Blair's"].ID)
 
@@ -697,7 +737,8 @@ func TestConversationChange(t *testing.T) {
 		require.Len(t, refused.Refused, 1)
 		assert.Equal(t, "needs-reconnect", refused.Refused[0].Reason)
 		assert.Equal(t, asked+1, deployment.Gmail.Requests(http.MethodGet, profilePath), "Gmail refused the token")
-		assert.Contains(t, api.Logs(), `msg="conversation action stopped"`)
+		assert.Contains(t, api.Logs()[before:], `level=INFO msg="conversation action stopped"`)
+		assert.NotContains(t, api.Logs()[before:], "conversation action failed at provider", "only the member can act")
 	})
 
 	// Each conversation the action cannot change is refused with its reason,
@@ -711,6 +752,7 @@ func TestConversationChange(t *testing.T) {
 		ids := []uuid.UUID{unknown, inbox["Gone"].ID, inbox["Fails"].ID, inbox["Blair's"].ID}
 		held := deployment.Gmail.Hold(t, http.MethodPost, "/gmail/v1/users/me/threads/t4/modify")
 		asked := deployment.Gmail.Requests(http.MethodGet, profilePath)
+		before := len(api.Logs())
 
 		answered := appliedAway(t, api, member, "archive", ids...)
 		held.Answer(t, http.StatusBadRequest)
@@ -729,6 +771,7 @@ func TestConversationChange(t *testing.T) {
 			ids[3].String() + " needs-reconnect",
 		}, reasons)
 		assert.Equal(t, asked+1, deployment.Gmail.Requests(http.MethodGet, profilePath), "Gmail asked for alex's account alone")
+		assert.Contains(t, api.Logs()[before:], `level=INFO msg="conversation action stopped"`, "only the member can act")
 		require.NotNil(t, alone.Places)
 		assert.Empty(t, *alone.Places)
 	})
@@ -743,6 +786,7 @@ func TestConversationChange(t *testing.T) {
 		heldTrashed := deployment.Gmail.Hold(t, http.MethodPost, "/gmail/v1/users/me/threads/t8/modify")
 		heldOther := deployment.Gmail.Hold(t, http.MethodPost, "/gmail/v1/users/me/threads/t2/modify")
 		heldSlow := deployment.Gmail.Hold(t, http.MethodPost, "/gmail/v1/users/me/threads/t5/modify")
+		before := len(api.Logs())
 		answered := appliedAway(t, api, member, "archive", trashed, other, slow)
 		heldTrashed.Accepted(t)
 		heldOther.Accepted(t)
@@ -757,13 +801,15 @@ func TestConversationChange(t *testing.T) {
 		applied := appliedOf(t, <-answered)
 
 		// Then the first is archived, and the two are refused for the
-		// account's state.
+		// account's state, which one line says for both.
 		assert.Equal(t, []uuid.UUID{trashed}, idsOf(applied.Conversations))
 		var reasons []string
 		for _, r := range applied.Refused {
 			reasons = append(reasons, r.ID.String()+" "+r.Reason)
 		}
 		assert.Equal(t, []string{other.String() + " needs-reconnect", slow.String() + " needs-reconnect"}, reasons)
+		assert.Equal(t, 1, strings.Count(api.Logs()[before:], `level=INFO msg="conversation action stopped"`))
+		assert.NotContains(t, api.Logs()[before:], "conversation action failed at provider")
 		listed := conversationsIn(t, api, member, "inbox")
 		assert.NotContains(t, listed, "Trashed")
 		assert.Contains(t, listed, "Other")

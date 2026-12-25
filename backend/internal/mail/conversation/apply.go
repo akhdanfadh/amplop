@@ -3,6 +3,7 @@ package conversation
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"slices"
 	"uuid"
 
@@ -194,7 +195,7 @@ func (s *Service) applyAccount(ctx, budget context.Context, call threadCall, out
 	// refuses every thread.
 	token, err := s.accounts.Token(budget, outcome.accountID)
 	if reason, ok := tokenReason(err); ok {
-		s.logger.WarnContext(ctx, "conversation action stopped", "account_id", outcome.accountID, "err", err)
+		s.logger.Log(ctx, stopLevel(err), "conversation action stopped", "account_id", outcome.accountID, "err", err)
 		refuseAll(reason)
 		return nil
 	}
@@ -206,7 +207,6 @@ func (s *Service) applyAccount(ctx, budget context.Context, call threadCall, out
 	// unversioned updates are written at.
 	version, err := s.connector.Version(budget, token)
 	if err != nil {
-		s.logger.WarnContext(ctx, "conversation action failed at provider", "account_id", outcome.accountID, "err", err)
 		reason, err := s.failedReason(budget, outcome.accountID, err)
 		if err != nil {
 			return err
@@ -228,9 +228,13 @@ func (s *Service) applyAccount(ctx, budget context.Context, call threadCall, out
 				s.logger.WarnContext(ctx, "conversation change partly applied at provider",
 					"account_id", outcome.accountID, "conversation_id", thread.ID, "err", err)
 			case resultFailed:
-				s.logger.WarnContext(ctx, "conversation action failed at provider",
-					"account_id", outcome.accountID, "conversation_id", thread.ID, "err", err)
 				threads[i].err = err
+				// A refused token is logged below: one line for the account
+				// says so, or that the account stopped.
+				if !refusedToken(err) {
+					s.logger.WarnContext(ctx, "conversation action failed at provider",
+						"account_id", outcome.accountID, "conversation_id", thread.ID, "err", err)
+				}
 			}
 			threads[i].id = thread.ID
 			threads[i].updates, threads[i].reason = result.written(changed)
@@ -240,9 +244,17 @@ func (s *Service) applyAccount(ctx, budget context.Context, call threadCall, out
 	// No call returns an error: threads holds each one's.
 	_ = group.Wait()
 
+	// first is a thread that failed on a refused token, if any. Whichever way
+	// the action ends from here, one line for the account names the refusal,
+	// or the account's state when that is why provider work for it stopped.
+	first := slices.IndexFunc(threads, func(t threadOutcome) bool { return refusedToken(t.err) })
+
 	// 4. Write every changed thread's messages at once, with ctx: the
 	// provider has them now, whether or not the budget has run out.
 	if err := s.writeChanged(ctx, token, version, threads, outcome); err != nil {
+		if first >= 0 {
+			s.logProviderFailure(ctx, outcome.accountID, threads[first].err)
+		}
 		return err
 	}
 
@@ -254,11 +266,11 @@ func (s *Service) applyAccount(ctx, budget context.Context, call threadCall, out
 	// reason stays failed, and the log says that it was not asked. It does
 	// not say which of the two was slow: that takes a look at the budget
 	// before the write too, for a rare state that loses nothing saved.
-	first := slices.IndexFunc(threads, func(t threadOutcome) bool { return refusedToken(t.err) })
 	if first < 0 {
 		return nil
 	}
 	if budget.Err() != nil {
+		s.logProviderFailure(ctx, outcome.accountID, threads[first].err)
 		s.logger.WarnContext(ctx, "conversation account state not asked", "account_id", outcome.accountID, "err", context.Cause(budget))
 		return nil
 	}
@@ -395,6 +407,16 @@ func tokenReason(err error) (Reason, bool) {
 	}
 }
 
+// stopLevel returns the level to log err at, a token failure [tokenReason]
+// has a reason for: info when whoever runs amplop has nothing to do, as a
+// sync that ends for the same is logged, and a warning otherwise.
+func stopLevel(err error) slog.Level {
+	if connectedaccount.AccountStopped(err) {
+		return slog.LevelInfo
+	}
+	return slog.LevelWarn
+}
+
 // refusedToken reports whether err says the provider refused the access
 // token.
 func refusedToken(err error) bool {
@@ -404,23 +426,34 @@ func refusedToken(err error) bool {
 // failedReason returns why threads of account accountID are refused after
 // a provider call for them failed with err: [ReasonFailed], or, when the
 // provider refused the token and hands out no other, the account's state
-// as [tokenReason] names it, logging the error that says so. It returns an
-// error when asking for that state failed in a way that fails the whole
-// action, e.g. storage's.
+// as [tokenReason] names it. It logs err, unless the account's state
+// explains it ([connectedaccount.AccountStopped]), and the error that gave
+// the state. It returns an error when asking for that state failed in a way
+// that fails the whole action, e.g. storage's.
 func (s *Service) failedReason(ctx context.Context, accountID int64, err error) (Reason, error) {
 	if !refusedToken(err) {
+		s.logProviderFailure(ctx, accountID, err)
 		return ReasonFailed, nil
 	}
 	after := s.accounts.AfterRefusal(ctx, accountID, err)
+	if !connectedaccount.AccountStopped(after) {
+		s.logProviderFailure(ctx, accountID, err)
+	}
+	if reason, ok := tokenReason(after); ok {
+		s.logger.Log(ctx, stopLevel(after), "conversation action stopped", "account_id", accountID, "err", after)
+		return reason, nil
+	}
 	// The provider handed out a new token: the account is as it was.
 	if refusedToken(after) {
 		return ReasonFailed, nil
 	}
-	if reason, ok := tokenReason(after); ok {
-		s.logger.WarnContext(ctx, "conversation action stopped", "account_id", accountID, "err", after)
-		return reason, nil
-	}
 	return "", after
+}
+
+// logProviderFailure logs err, a provider call for account accountID that
+// failed, as a warning.
+func (s *Service) logProviderFailure(ctx context.Context, accountID int64, err error) {
+	s.logger.WarnContext(ctx, "conversation action failed at provider", "account_id", accountID, "err", err)
 }
 
 // uniqueIDs returns ids without repeats, in their first order.
