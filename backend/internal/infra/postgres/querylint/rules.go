@@ -25,7 +25,6 @@ var tableRules = rules{
 		"password_reset_attempts":   identityQueries + "passwordreset.sql",
 		"registration":              identityQueries + "registration.sql",
 		"registration_links":        identityQueries + "registration.sql",
-		"registration_attempts":     identityQueries + "registration.sql",
 		"system_email":              identityQueries + "systememail.sql",
 		// What mail may know of a member, over users.
 		"members": identityQueries,

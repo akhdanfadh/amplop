@@ -21,15 +21,14 @@ const attemptsTable = "attempts"
 
 // The schedules that delete a limit's attempts once no limit counts them.
 const (
-	signInAttemptCleanup       = "amplop.cleanup.attempts"
-	registrationAttemptCleanup = "amplop.cleanup.registration-attempts"
-	resetAttemptsCleanup       = "amplop.cleanup.password-reset-attempts"
+	attemptCleanup       = "amplop.cleanup.attempts"
+	resetAttemptsCleanup = "amplop.cleanup.password-reset-attempts"
 )
 
 // withAttemptSchedules adds the crons of the schedules above to schedules,
 // by name, and returns it.
 func withAttemptSchedules(schedules map[string]string) map[string]string {
-	for _, name := range []string{signInAttemptCleanup, registrationAttemptCleanup, resetAttemptsCleanup} {
+	for _, name := range []string{attemptCleanup, resetAttemptsCleanup} {
 		schedules[name] = "0 0 * * * *"
 	}
 	return schedules
@@ -40,7 +39,7 @@ func withAttemptSchedules(schedules map[string]string) map[string]string {
 const (
 	// lockRegistrationAttempts takes the lock every registration request
 	// shares.
-	lockRegistrationAttempts = "SELECT pg_advisory_xact_lock(hashtextextended('amplop.registration-attempt', 0))"
+	lockRegistrationAttempts = "SELECT pg_advisory_xact_lock(hashtextextended('amplop.attempts:registration', 0))"
 	// lockResetClient takes the lock that keeps the requests for a reset
 	// link of the client $1 one after another.
 	lockResetClient = "SELECT pg_advisory_xact_lock(hashtextextended('amplop.password-reset:' || $1::text, 0))"
@@ -174,7 +173,7 @@ type registrationAttempt struct {
 func registrationAttempts(t *testing.T, deployment *servertest.Deployment) []registrationAttempt {
 	t.Helper()
 	rows, err := deployment.DB.Query(t.Context(),
-		"SELECT CASE WHEN outcome = 'skipped' THEN '' ELSE email END, client_prefix, created_at FROM registration_attempts ORDER BY id")
+		"SELECT coalesce(subject, ''), client, created_at FROM attempts WHERE limit_name = 'registration' ORDER BY id")
 	require.NoError(t, err)
 	attempts, err := pgx.CollectRows(rows, pgx.RowToStructByPos[registrationAttempt])
 	require.NoError(t, err)
@@ -188,8 +187,9 @@ func registrationAttempts(t *testing.T, deployment *servertest.Deployment) []reg
 // at at, that count toward email, or toward none when it is empty.
 func saveRegistrationAttempts(t *testing.T, deployment *servertest.Deployment, n int, email, client string, at time.Time) {
 	t.Helper()
-	_, err := deployment.DB.Exec(t.Context(), `INSERT INTO registration_attempts (email, client_prefix, outcome, created_at)
-		SELECT coalesce(nullif($1, ''), 'skipped@example.org'), $2, CASE $1 WHEN '' THEN 'skipped' ELSE 'link' END, $3
+	_, err := deployment.DB.Exec(t.Context(), `INSERT INTO attempts (limit_name, subject, client, created_at, expires_at)
+		SELECT 'registration', nullif($1, ''), $2, $3::timestamptz,
+			$3::timestamptz + CASE $1 WHEN '' THEN interval '1 hour' ELSE interval '1 day' END
 		FROM generate_series(1, $4::int)`, email, client, at, n)
 	require.NoError(t, err)
 }

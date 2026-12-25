@@ -246,22 +246,3 @@ func TestRegistrationLinkCleanup(t *testing.T) {
 	require.Len(t, links, 2)
 	assert.Equal(t, [][]byte{{1}, {2}}, [][]byte{links[0].TokenHash, links[1].TokenHash})
 }
-
-// The worker's cleanup deletes attempts no limit has counted for an hour
-// or more, through more than one batch, and keeps the rest.
-func TestRegistrationAttemptCleanup(t *testing.T) {
-	t.Parallel()
-	deployment := servertest.NewDeployment(t, servertest.Options{})
-	deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.All})
-	now := deployment.Clock.Now()
-	// More old attempts than one batch deletes.
-	saveRegistrationAttempts(t, deployment, 1001, "old@example.org", otherClient, now.Add(-25*time.Hour))
-	kept := now.Add(-25*time.Hour + time.Minute)
-	saveRegistrationAttempts(t, deployment, 1, "kept@example.org", otherClient, kept)
-
-	_, err := dbos.TriggerSchedule[any](deployment.Jobs(t), registrationAttemptCleanup)
-	require.NoError(t, err)
-	deployment.WaitForJobs(t)
-
-	assert.Equal(t, []registrationAttempt{{"kept@example.org", otherClient, kept}}, registrationAttempts(t, deployment))
-}

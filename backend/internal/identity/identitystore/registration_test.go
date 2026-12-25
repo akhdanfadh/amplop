@@ -50,8 +50,6 @@ func TestRegistrationLinkChecks(t *testing.T) {
 	conn := migratedConn(t)
 	for _, c := range []struct{ name, sql string }{
 		{"uppercase link email", "INSERT INTO registration_links (token_hash, email, created_at, expires_at) VALUES ('\\x01', 'A@example.org', now(), now())"},
-		{"uppercase attempt email", "INSERT INTO registration_attempts (email, client_prefix, outcome, created_at) VALUES ('A@example.org', '192.0.2.1', 'link', now())"},
-		{"unknown outcome", "INSERT INTO registration_attempts (email, client_prefix, outcome, created_at) VALUES ('a@example.org', '192.0.2.1', 'sent', now())"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			_, err := conn.Exec(t.Context(), c.sql)
@@ -103,47 +101,6 @@ func TestRegistrationLinkCleanup(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, 1, deleted)
 	assert.ElementsMatch(t, []string{"04"}, slices.Collect(maps.Keys(registrationLinkHashes(t, conn))))
-}
-
-// The cleanup deletes attempts made at or before the cutoff, at most limit
-// at a time, and leaves an attempt another transaction holds for a later
-// call.
-func TestRegistrationAttemptCleanup(t *testing.T) {
-	// Given attempts made at, before, and after the cutoff, one of them
-	// held by another transaction.
-	db, conn := setupStorage(t)
-	for client, createdAt := range map[string]time.Time{
-		"192.0.2.1/32": requestNow, "192.0.2.2/32": requestNow.Add(-time.Hour), "192.0.2.3/32": requestNow.Add(-2 * time.Hour), "192.0.2.4/32": requestNow.Add(time.Second),
-	} {
-		saveRegistrationAttempt(t, conn, client, createdAt)
-	}
-	tx, err := conn.Begin(t.Context())
-	require.NoError(t, err)
-	_, err = tx.Exec(t.Context(), `SELECT 1 FROM registration_attempts WHERE client_prefix = '192.0.2.3/32' FOR UPDATE`)
-	require.NoError(t, err)
-
-	// When the cleanup runs one attempt at a time, until it deletes none.
-	var batches []int
-	for range 3 {
-		var deleted int
-		err := postgrestest.NotBlocked(t, db.pool, func() (err error) {
-			deleted, err = db.DeleteOldRegistrationAttempts(t.Context(), requestNow, 1)
-			return err
-		}, "the cleanup waited for the held attempt")
-		require.NoError(t, err)
-		batches = append(batches, deleted)
-	}
-
-	// Then the two old free attempts go, the held and newer ones stay, and
-	// the held one goes once released.
-	assert.Equal(t, []int{1, 1, 0}, batches)
-	assert.ElementsMatch(t, []string{"192.0.2.3/32", "192.0.2.4/32"}, registrationAttemptClients(t, conn))
-	require.NoError(t, tx.Rollback(t.Context()))
-	// The largest limit reaches the clamp to PostgreSQL's 32-bit LIMIT.
-	deleted, err := db.DeleteOldRegistrationAttempts(t.Context(), requestNow, math.MaxInt)
-	require.NoError(t, err)
-	assert.Equal(t, 1, deleted)
-	assert.Equal(t, []string{"192.0.2.4/32"}, registrationAttemptClients(t, conn))
 }
 
 // A request counts only the attempts still in the window; older ones stay

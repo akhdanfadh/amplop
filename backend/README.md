@@ -201,7 +201,6 @@ workflow `amplop.cleanup` with the cleanup's name:
 | Schedule | Deletes |
 |---|---|
 | `amplop.cleanup.registration-links` | registration links that have expired |
-| `amplop.cleanup.registration-attempts` | registration attempts that no limit counts any more |
 | `amplop.cleanup.attempts` | attempts that no limit counts any more |
 | `amplop.cleanup.password-reset-attempts` | password reset attempts that no limit counts any more |
 | `amplop.cleanup.succeeded-workflow-runs` | runs that succeeded, as [Inspecting workflows](#inspecting-workflows) describes |
@@ -217,8 +216,8 @@ workflow `amplop.cleanup` with the cleanup's name:
 Registration links and attempts are deleted most often, because a row can
 hold data about someone who may not be a member: an email address, or the
 address prefix of whoever asked. An attempt's row says when no limit
-counts it any more (`expires_at`); in `registration` and `passwordreset`,
-`attemptRetention` does. Runs go as often, for
+counts it any more (`expires_at`); in `passwordreset`, `attemptRetention`
+does. Runs go as often, for
 their number. The other rows hold no one else's data and wait longer.
 When each cleanup runs is the cron its schedule was saved with, read in
 UTC:

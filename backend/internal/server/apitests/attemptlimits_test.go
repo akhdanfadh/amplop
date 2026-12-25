@@ -9,6 +9,7 @@ import (
 	"time"
 	"uuid"
 
+	"github.com/dbos-inc/dbos-transact-golang/dbos"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -409,4 +410,108 @@ func TestAttemptCommitUnanswered(t *testing.T) {
 			})
 		}
 	}
+}
+
+// Attempts can hold the email and the address of someone who is no member,
+// so the worker's cleanup deletes one an hour after the last limit stopped
+// counting it, and not before.
+func TestAttemptCleanup(t *testing.T) {
+	t.Parallel()
+	of := func(attempts savedAttempts) func(*testing.T, *servertest.Deployment) int {
+		return func(t *testing.T, deployment *servertest.Deployment) int {
+			return countAttempts(t, deployment, attempts)
+		}
+	}
+	for _, c := range []struct {
+		name   string
+		window time.Duration // the longest that counts the attempt
+		count  func(t *testing.T, deployment *servertest.Deployment) int
+		// start returns the deployment and what makes one attempt on it.
+		start func(t *testing.T) (*servertest.Deployment, func())
+	}{
+		{"a wrong password", 15 * time.Minute, of(signInAttempts), func(t *testing.T) (*servertest.Deployment, func()) {
+			deployment := servertest.NewDeployment(t, servertest.Options{})
+			api := deployment.StartCopy(t, servertest.CopyOptions{})
+			return deployment, func() {
+				status, body := postSignIn(t, api, deployment.Client, "nobody@example.org", "a wrong password")
+				require.Equal(t, http.StatusUnauthorized, status, "body: %s", body)
+			}
+		}},
+		{"a wrong code", 24 * time.Hour, of(codeAttempts), func(t *testing.T) (*servertest.Deployment, func()) {
+			deployment, attempt := wrongCodes(t)
+			return deployment, func() { require.Equal(t, http.StatusUnprocessableEntity, attempt(0).status) }
+		}},
+		{"a registration request", 24 * time.Hour, countMailedRegistrations, func(t *testing.T) (*servertest.Deployment, func()) {
+			deployment, ask := registrations(t)
+			return deployment, ask
+		}},
+		// Only the limits on the client and on everyone count it.
+		{"a skipped registration request", time.Hour, countSkippedRegistrations, func(t *testing.T) (*servertest.Deployment, func()) {
+			deployment, ask := registrations(t)
+			for range 3 { // registration's MaxBurstEmails
+				ask()
+			}
+			return deployment, ask
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			// Given an attempt, and a worker.
+			deployment, attempt := c.start(t)
+			before := c.count(t, deployment)
+			attempt()
+			require.Equal(t, before+1, c.count(t, deployment))
+			deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.Worker})
+			deployment.WaitForJobs(t)
+			cleanup := func() {
+				_, err := dbos.TriggerSchedule[any](deployment.Jobs(t), attemptCleanup)
+				require.NoError(t, err)
+				deployment.WaitForJobs(t)
+			}
+
+			// When the cleanup's schedule fires a second before the hour is
+			// over, and when it is.
+			deployment.Clock.Advance(c.window + time.Hour - time.Second)
+			cleanup()
+			kept := c.count(t, deployment)
+			deployment.Clock.Advance(time.Second)
+			cleanup()
+
+			// Then only the second deletes the attempt.
+			assert.Equal(t, before+1, kept)
+			assert.Equal(t, before, c.count(t, deployment))
+		})
+	}
+}
+
+// registrations returns a deployment with registration open, and what asks
+// once for a link to one email.
+func registrations(t *testing.T) (*servertest.Deployment, func()) {
+	deployment := servertest.NewDeployment(t, servertest.Options{})
+	api := deployment.StartCopy(t, servertest.CopyOptions{})
+	openRegistration(t, api, deployment.Admin(t))
+	return deployment, func() {
+		status, body := sendRequest(t, deployment.Client, linkRequest(t, api, "visitor@example.org"))
+		require.Equal(t, http.StatusOK, status, "body: %s", body)
+	}
+}
+
+// countSkippedRegistrations returns how many registration requests are saved
+// that sent nothing, since their email was at its limit.
+func countSkippedRegistrations(t *testing.T, deployment *servertest.Deployment) int {
+	t.Helper()
+	count := 0
+	for _, attempt := range registrationAttempts(t, deployment) {
+		if attempt.Email == "" {
+			count++
+		}
+	}
+	return count
+}
+
+// countMailedRegistrations returns how many registration requests are saved
+// that sent a link or a notice.
+func countMailedRegistrations(t *testing.T, deployment *servertest.Deployment) int {
+	t.Helper()
+	return len(registrationAttempts(t, deployment)) - countSkippedRegistrations(t, deployment)
 }

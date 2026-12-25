@@ -96,7 +96,7 @@ func reserveCode(t *testing.T, db *DB, user int64, now time.Time, check func(ear
 // saveRegistrationAttempt saves a registration request from client at at.
 func saveRegistrationAttempt(t *testing.T, conn *pgx.Conn, client string, at time.Time) {
 	t.Helper()
-	_, err := conn.Exec(t.Context(), "INSERT INTO registration_attempts (email, client_prefix, outcome, created_at) VALUES ('a@example.org', $1, 'link', $2)", client, at)
+	_, err := conn.Exec(t.Context(), "INSERT INTO attempts (limit_name, subject, client, created_at, expires_at) VALUES ('registration', 'a@example.org', $1, $2, $3)", client, at, at.Add(registrationWindow))
 	require.NoError(t, err)
 }
 
@@ -104,7 +104,7 @@ func saveRegistrationAttempt(t *testing.T, conn *pgx.Conn, client string, at tim
 // registration attempt.
 func registrationAttemptClients(t *testing.T, conn *pgx.Conn) []string {
 	t.Helper()
-	return queryStrings[string](t, conn, "SELECT client_prefix FROM registration_attempts")
+	return queryStrings[string](t, conn, "SELECT client FROM attempts WHERE limit_name = 'registration'")
 }
 
 // requestRegistration saves a registration request from client at now that
@@ -112,13 +112,13 @@ func registrationAttemptClients(t *testing.T, conn *pgx.Conn) []string {
 func requestRegistration(t *testing.T, db *DB, client string, now time.Time) []string {
 	t.Helper()
 	var seen []string
-	err := db.RequestRegistration(t.Context(), "b@example.org", now.Add(-registrationWindow), func(state registration.RequestState) (registration.RequestChange, error) {
+	err := db.RequestRegistration(t.Context(), "b@example.org", now, func(state registration.RequestState) (registration.RequestChange, error) {
 		for _, attempt := range state.Attempts {
 			seen = append(seen, attempt.ClientPrefix)
 		}
 		return registration.RequestChange{Attempt: registration.Attempt{
-			Email: "b@example.org", ClientPrefix: client, Outcome: registration.OutcomeSkipped, CreatedAt: now,
-		}}, nil
+			ClientPrefix: client, Span: attemptlimit.Span{CreatedAt: now, ExpiresAt: now.Add(time.Hour)},
+		}, Outcome: registration.OutcomeSkipped}, nil
 	})
 	require.NoError(t, err)
 	return seen

@@ -10,15 +10,6 @@ import (
 	"time"
 )
 
-const deleteAllRegistrationAttempts = `-- name: DeleteAllRegistrationAttempts :exec
-DELETE FROM registration_attempts
-`
-
-func (q *Queries) DeleteAllRegistrationAttempts(ctx context.Context) error {
-	_, err := q.db.Exec(ctx, deleteAllRegistrationAttempts)
-	return err
-}
-
 const deleteAllRegistrationLinks = `-- name: DeleteAllRegistrationLinks :exec
 DELETE FROM registration_links
 `
@@ -51,52 +42,6 @@ func (q *Queries) DeleteExpiredRegistrationLinkBatch(ctx context.Context, arg De
 	return result.RowsAffected(), nil
 }
 
-const deleteOldRegistrationAttemptBatch = `-- name: DeleteOldRegistrationAttemptBatch :execrows
-DELETE FROM registration_attempts WHERE id IN (
-    SELECT old.id FROM registration_attempts old
-    WHERE old.created_at <= $1
-    LIMIT $2
-    FOR UPDATE SKIP LOCKED)
-`
-
-type DeleteOldRegistrationAttemptBatchParams struct {
-	Since     time.Time
-	BatchSize int32
-}
-
-// The cleanup job deletes attempts no limit counts, a batch at a time.
-// Rows another transaction holds are left for a later batch instead of
-// waited for.
-func (q *Queries) DeleteOldRegistrationAttemptBatch(ctx context.Context, arg DeleteOldRegistrationAttemptBatchParams) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteOldRegistrationAttemptBatch, arg.Since, arg.BatchSize)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
-const insertRegistrationAttempt = `-- name: InsertRegistrationAttempt :exec
-INSERT INTO registration_attempts (email, client_prefix, outcome, created_at)
-VALUES ($1, $2, $3, $4)
-`
-
-type InsertRegistrationAttemptParams struct {
-	Email        string
-	ClientPrefix string
-	Outcome      string
-	CreatedAt    time.Time
-}
-
-func (q *Queries) InsertRegistrationAttempt(ctx context.Context, arg InsertRegistrationAttemptParams) error {
-	_, err := q.db.Exec(ctx, insertRegistrationAttempt,
-		arg.Email,
-		arg.ClientPrefix,
-		arg.Outcome,
-		arg.CreatedAt,
-	)
-	return err
-}
-
 const insertRegistrationLink = `-- name: InsertRegistrationLink :exec
 INSERT INTO registration_links (token_hash, email, created_at, expires_at)
 VALUES ($1, $2, $3, $4)
@@ -119,44 +64,6 @@ func (q *Queries) InsertRegistrationLink(ctx context.Context, arg InsertRegistra
 	return err
 }
 
-const listRegistrationAttempts = `-- name: ListRegistrationAttempts :many
-SELECT email, client_prefix, outcome, created_at FROM registration_attempts
-WHERE created_at > $1
-`
-
-type ListRegistrationAttemptsRow struct {
-	Email        string
-	ClientPrefix string
-	Outcome      string
-	CreatedAt    time.Time
-}
-
-// The attempts within the longest window; the cleanup deletes older ones.
-func (q *Queries) ListRegistrationAttempts(ctx context.Context, since time.Time) ([]ListRegistrationAttemptsRow, error) {
-	rows, err := q.db.Query(ctx, listRegistrationAttempts, since)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListRegistrationAttemptsRow
-	for rows.Next() {
-		var i ListRegistrationAttemptsRow
-		if err := rows.Scan(
-			&i.Email,
-			&i.ClientPrefix,
-			&i.Outcome,
-			&i.CreatedAt,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const lockRegistration = `-- name: LockRegistration :one
 SELECT open FROM registration FOR UPDATE
 `
@@ -167,17 +74,6 @@ func (q *Queries) LockRegistration(ctx context.Context) (bool, error) {
 	var open bool
 	err := row.Scan(&open)
 	return open, err
-}
-
-const lockRegistrationAttempts = `-- name: LockRegistrationAttempts :exec
-SELECT pg_advisory_xact_lock(hashtextextended('amplop.registration-attempt', 0))
-`
-
-// Serialize every registration request and every save of the state: the
-// instance limit counts every request, and a close deletes what requests save.
-func (q *Queries) LockRegistrationAttempts(ctx context.Context) error {
-	_, err := q.db.Exec(ctx, lockRegistrationAttempts)
-	return err
 }
 
 const readRegistration = `-- name: ReadRegistration :one
