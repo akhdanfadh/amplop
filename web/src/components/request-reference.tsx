@@ -9,7 +9,7 @@ export function RequestReference({ id }: { id: string | undefined }): ReactEleme
   if (!id) return null;
   return (
     <p className="text-sm text-muted-foreground">
-      Request reference: <code className="break-all">{id}</code>
+      Code for reporting this problem: <code className="break-all">{id}</code>
     </p>
   );
 }

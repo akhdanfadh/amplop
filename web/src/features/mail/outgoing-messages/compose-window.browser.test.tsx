@@ -1049,7 +1049,7 @@ describe("ComposeWindow", () => {
     await userEvent.click(page.getByRole("button", { name: "Send" }));
 
     // Then
-    const reference = page.getByText(/^Request reference/);
+    const reference = page.getByText(/^Code for reporting this problem/);
     await expect.element(reference).toBeInTheDocument();
     reference.element().scrollIntoView({ block: "nearest" });
     await expect.poll(() => shownWhole(reference)).toBe(true);

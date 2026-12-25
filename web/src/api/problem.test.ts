@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vite-plus/test";
 import {
+  failureMessage,
   formErrors,
   formSummary,
   problemExplanation,
-  uncertainMessage,
   uncertainOutcome,
   userMessage,
 } from "./problem";
@@ -65,10 +65,10 @@ describe("problemExplanation", () => {
     expect(problemExplanation(err)).toBe("Choose another name.");
   });
 
-  it("falls back to the title", () => {
+  it("falls back to the title, ended as a sentence", () => {
     const err = new ApiError("http", { problem: { title: "Conflict", detail: "  " } });
 
-    expect(problemExplanation(err)).toBe("Conflict");
+    expect(problemExplanation(err)).toBe("Conflict.");
   });
 
   it("is undefined without a problem or any text in it", () => {
@@ -77,30 +77,68 @@ describe("problemExplanation", () => {
   });
 });
 
-describe("uncertainMessage", () => {
-  it("puts the explanation before the advice", () => {
-    const err = new ApiError("http", { problem: { detail: "The service is restarting." } });
+describe("failureMessage", () => {
+  const advice = "Your password might not have been changed. Try again.";
+  const prefix = "Couldn't change your password.";
 
-    expect(uncertainMessage(err, "Check before trying again.")).toBe(
-      "The service is restarting. Check before trying again.",
-    );
+  it.each([
+    ["without a prefix", undefined, "The link has expired."],
+    ["after its prefix", prefix, "Couldn't change your password. The link has expired."],
+  ])("says why a refused write failed, %s, without the advice", (_, before, message) => {
+    // Given a write the server refused.
+    const err = new ApiError("http", {
+      method: "POST",
+      status: httpStatus.conflict,
+      problem: { detail: "The link has expired." },
+    });
+
+    // When it is worded.
+    const said = failureMessage(err, advice, before);
+
+    // Then the reason is the server's.
+    expect(said).toBe(message);
   });
 
-  it("gives only the advice without an explanation", () => {
-    expect(uncertainMessage(new ApiError("network"), "Check before trying again.")).toBe(
-      "Check before trying again.",
-    );
+  // One row a branch of the cause, then the facts that take it away.
+  it.each([
+    [
+      "the server explained its failure",
+      "http",
+      { status: httpStatus.unavailable, problem: { detail: "The service is restarting." } },
+      "The service is restarting. ",
+    ],
+    [
+      "the server explained its 502",
+      "http",
+      { status: httpStatus.badGateway, problem: { detail: "The email could not be sent." } },
+      "The email could not be sent. ",
+    ],
+    ["the server failed unexplained", "http", { status: httpStatus.internalServerError }, ""],
+    ["a failure's body never came", "timeout", { status: httpStatus.internalServerError }, ""],
+    ["a success was unreadable", "response", { status: httpStatus.created }, ""],
+    ["a success was cut off", "network", { status: httpStatus.created }, ""],
+    ["a success's body took too long", "timeout", { status: httpStatus.created }, ""],
+  ] as const)("gives the advice, without the prefix, when %s", (_, kind, facts, cause) => {
+    // Given a write whose outcome is unknown.
+    const err = new ApiError(kind, { method: "POST", ...facts });
+
+    // When it is worded.
+    const said = failureMessage(err, advice, prefix);
+
+    // Then a known cause comes first, and nothing says the write failed.
+    expect(said).toBe(`${cause}${advice}`);
   });
 });
 
 describe("userMessage", () => {
-  it.each(["POST", "PUT", "PATCH", "DELETE"])("warns when a %s outcome is unknown", (method) => {
-    const err = new ApiError("network", { method });
+  it.each(["POST", "PUT", "PATCH", "DELETE"])(
+    "asks for another try when a %s outcome is unknown",
+    (method) => {
+      const err = new ApiError("network", { method });
 
-    expect(userMessage(err)).toBe(
-      "We couldn't confirm whether this was saved. Check before submitting again.",
-    );
-  });
+      expect(userMessage(err)).toBe("This might not have worked. Try again.");
+    },
+  );
 
   it.each([
     httpStatus.internalServerError,
@@ -110,46 +148,21 @@ describe("userMessage", () => {
   ])("does not assume a write rolled back after HTTP %s", (status) => {
     const err = new ApiError("http", { method: "POST", status });
 
-    expect(userMessage(err)).toBe(
-      "We couldn't confirm whether this was saved. Check before submitting again.",
-    );
+    expect(userMessage(err)).toContain("This might not have worked. Try again.");
   });
 
-  // What a failed write says, by how much of its answer arrived.
+  // What a failed write says, by how much of its answer arrived. The other
+  // causes of an unknown outcome are failureMessage's rows, above.
   it.each([
     [
-      "keeps the write warning when waiting for confirmation times out",
+      "does not say a write failed when waiting for its answer times out",
       new ApiError("timeout", { method: "POST" }),
-      "We couldn't confirm whether this was saved. Check before submitting again.",
-    ],
-    [
-      "preserves reported write success after a body-read timeout",
-      new ApiError("timeout", { method: "POST", status: httpStatus.created }),
-      "The server reported success, but we couldn't load the result. Check before submitting again.",
+      "This might not have worked. Try again.",
     ],
     [
       "keeps a known rejection when reading its explanation times out",
       new ApiError("timeout", { method: "POST", status: httpStatus.unprocessable }),
-      "Check the values and try again.",
-    ],
-    [
-      "distinguishes a reported write success from an unreadable result",
-      new ApiError("response", { method: "POST", status: httpStatus.created }),
-      "The server reported success, but we couldn't load the result. Check before submitting again.",
-    ],
-    [
-      "keeps a successful write's status when its body is interrupted",
-      new ApiError("network", { method: "POST", status: httpStatus.created }),
-      "The server reported success, but we couldn't load the result. Check before submitting again.",
-    ],
-    [
-      "preserves safe server text alongside the uncertain write warning",
-      new ApiError("http", {
-        method: "POST",
-        status: httpStatus.unavailable,
-        problem: { detail: "The service is restarting." },
-      }),
-      "The service is restarting. We couldn't confirm whether this was saved. Check before submitting again.",
+      "Check what you entered and try again.",
     ],
     [
       "keeps a known write rejection's explanation",
@@ -163,7 +176,7 @@ describe("userMessage", () => {
     [
       "keeps a write rejection when its body is interrupted",
       new ApiError("network", { method: "POST", status: httpStatus.unprocessable }),
-      "Check the values and try again.",
+      "Check what you entered and try again.",
     ],
   ])("%s", (_, err, message) => {
     expect(userMessage(err)).toBe(message);
@@ -174,7 +187,7 @@ describe("userMessage", () => {
     [
       "a write",
       "POST",
-      "The server is busy and could not finish the request in time. We couldn't confirm whether this was saved. Check before submitting again.",
+      "The server is busy and could not finish the request in time. This might not have worked. Try again.",
     ],
   ])("words Go's service-busy 503 for %s", (_, method, message) => {
     // A write may have committed before its request ran out of time.
@@ -193,30 +206,36 @@ describe("userMessage", () => {
   });
 
   it.each([
+    ["no response", new ApiError("network", { method: "GET" }), "Can't reach amplop. Try again."],
     [
-      "no response",
-      new ApiError("network", { method: "GET" }),
-      "Can't reach the server. Try again.",
+      "a read cut off after its 200",
+      new ApiError("network", { method: "GET", status: 200 }),
+      "Can't reach amplop. Try again.",
+    ],
+    [
+      "a read whose 200 came with a body that took too long",
+      new ApiError("timeout", { method: "GET", status: 200 }),
+      "amplop took too long to answer. Try again.",
     ],
     [
       "the proxy's 502",
       new ApiError("http", { method: "GET", status: 502 }),
-      "Can't reach the server. Try again.",
+      "Can't reach amplop. Try again.",
     ],
     [
       "rejected values",
       new ApiError("http", { method: "GET", status: 422 }),
-      "Check the values and try again.",
+      "Check what you entered and try again.",
     ],
     [
       "a server failure",
       new ApiError("http", { method: "GET", status: 500 }),
-      "Something went wrong on our side. Try again.",
+      "Something went wrong on amplop's side. Try again.",
     ],
     [
       "a timeout behind a proxy",
       new ApiError("http", { method: "GET", status: 504 }),
-      "Something went wrong on our side. Try again.",
+      "Something went wrong on amplop's side. Try again.",
     ],
     [
       "a contract mismatch",
@@ -240,12 +259,12 @@ describe("userMessage", () => {
     [
       "actual server status despite a different problem status",
       new ApiError("http", { method: "GET", status: 503, problem: { status: 422 } }),
-      "Something went wrong on our side. Try again.",
+      "Something went wrong on amplop's side. Try again.",
     ],
     [
       "a read that timed out, without calling it an unreachable server",
       new ApiError("timeout", { method: "GET" }),
-      "The request took too long. Try again.",
+      "amplop took too long to answer. Try again.",
     ],
     [
       "the safe detail in place of the title",
@@ -254,12 +273,12 @@ describe("userMessage", () => {
         status: 404,
         problem: { title: "Not Found", detail: "route not found" },
       }),
-      "route not found",
+      "route not found.",
     ],
     [
       "the title alone without a detail",
       new ApiError("http", { method: "GET", status: 502, problem: { title: "Bad Gateway" } }),
-      "Bad Gateway",
+      "Bad Gateway.",
     ],
     [
       "a blank received explanation in local words",
@@ -268,7 +287,7 @@ describe("userMessage", () => {
         status: 422,
         problem: { title: " ", detail: "\t" },
       }),
-      "Check the values and try again.",
+      "Check what you entered and try again.",
     ],
   ])("words %s for the user", (_case, err, message) => {
     expect(userMessage(err)).toBe(message);
@@ -297,7 +316,7 @@ function clock(day: number, hour: number, minute: number): string {
  * weekdayOf words a day of November 2026 as a weekday, in English.
  */
 function weekdayOf(date: number): string {
-  return new Intl.DateTimeFormat("en-US", { weekday: "long" }).format(new Date(2026, 10, date));
+  return new Intl.DateTimeFormat("en-GB", { weekday: "long" }).format(new Date(2026, 10, date));
 }
 
 describe("throttled requests", () => {
@@ -457,7 +476,7 @@ describe("formErrors", () => {
     ]);
 
     expect(formErrors(err, ["note"])).toEqual({
-      fields: { note: [{ message: "This value was not accepted." }] },
+      fields: { note: [{ message: "This value wasn't accepted." }] },
       unmatched: [{ message: "Correct the submitted input." }],
     });
   });
@@ -485,7 +504,7 @@ describe("formErrors", () => {
 });
 
 describe("formSummary", () => {
-  const message = "Check the values and try again.";
+  const message = "Check what you entered and try again.";
 
   it("is empty when every input error shows on a field", () => {
     const err = unprocessable([

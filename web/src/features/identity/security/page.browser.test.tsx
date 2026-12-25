@@ -358,7 +358,7 @@ describe("Security", () => {
     await userEvent.click(page.getByRole("button", { name: "Send verification link" }));
 
     // Then
-    await expect.element(page.getByText("Request reference: req-7")).toBeVisible();
+    await expect.element(page.getByText("Code for reporting this problem: req-7")).toBeVisible();
   });
 
   it("says that the account has all the browsers it can have, until one is signed out", async () => {

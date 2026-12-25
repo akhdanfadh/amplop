@@ -139,7 +139,9 @@ describe("ConfirmDialog", () => {
     await expect
       .element(dialog().getByRole("alert"))
       .toHaveTextContent("Couldn't close registration.");
-    await expect.element(dialog().getByText("Request reference: req-7")).toBeVisible();
+    await expect
+      .element(dialog().getByText("Code for reporting this problem: req-7"))
+      .toBeVisible();
     // The dialog stays, with focus still on the button that failed.
     await expect
       .element(dialog().getByRole("button", { name: "Close registration" }))
