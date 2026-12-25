@@ -19,20 +19,9 @@ import (
 // table itself.
 const attemptsTable = "attempts"
 
-// The schedules that delete a limit's attempts once no limit counts them.
-const (
-	attemptCleanup       = "amplop.cleanup.attempts"
-	resetAttemptsCleanup = "amplop.cleanup.password-reset-attempts"
-)
-
-// withAttemptSchedules adds the crons of the schedules above to schedules,
-// by name, and returns it.
-func withAttemptSchedules(schedules map[string]string) map[string]string {
-	for _, name := range []string{attemptCleanup, resetAttemptsCleanup} {
-		schedules[name] = "0 0 * * * *"
-	}
-	return schedules
-}
+// attemptCleanup is the schedule that deletes attempts once no limit counts
+// them.
+const attemptCleanup = "amplop.cleanup.attempts"
 
 // Statements a test runs in a transaction of its own to hold the lock a
 // limit's count waits for.
@@ -42,7 +31,7 @@ const (
 	lockRegistrationAttempts = "SELECT pg_advisory_xact_lock(hashtextextended('amplop.attempts:registration', 0))"
 	// lockResetClient takes the lock that keeps the requests for a reset
 	// link of the client $1 one after another.
-	lockResetClient = "SELECT pg_advisory_xact_lock(hashtextextended('amplop.password-reset:' || $1::text, 0))"
+	lockResetClient = "SELECT pg_advisory_xact_lock(hashtextextended('amplop.attempts:reset-request:' || $1::text, 0))"
 )
 
 // savedAttempts says which rows of the table attempts are the attempts of
@@ -60,6 +49,9 @@ var (
 	signInAttempts = savedAttempts{"failed sign-ins", "sign-in", "limit_name = 'sign-in' AND subject = (SELECT email FROM users WHERE id = $1)"}
 	// codeAttempts are an account's wrong two-factor codes.
 	codeAttempts = savedAttempts{"wrong codes", "totp", "limit_name = 'totp' AND subject = $1::bigint::text"}
+	// resetLinkAttempts are an account's reset links as they count toward its
+	// limits.
+	resetLinkAttempts = savedAttempts{"counted reset links", "reset-link", "limit_name = 'reset-link' AND subject = $1::bigint::text"}
 )
 
 // countAttempts returns how many of attempts are saved.
@@ -87,6 +79,12 @@ func (a savedAttempts) when(row string) string {
 // with the function [refuseWrites] makes.
 func (a savedAttempts) refuseDelete() string {
 	return "CREATE TRIGGER refuse_write BEFORE DELETE ON attempts FOR EACH ROW" + a.when("OLD") + " EXECUTE FUNCTION refuse_write()"
+}
+
+// refuseSave returns a trigger that refuses to save one of attempts, with the
+// function [refuseWrites] makes.
+func (a savedAttempts) refuseSave() string {
+	return "CREATE TRIGGER refuse_write BEFORE INSERT ON attempts FOR EACH ROW" + a.when("NEW") + " EXECUTE FUNCTION refuse_write()"
 }
 
 // refuseCommit returns a trigger that lets one of attempts be saved and
@@ -197,9 +195,11 @@ func saveRegistrationAttempts(t *testing.T, deployment *servertest.Deployment, n
 // Statements that save $1 attempts made at $3.
 const (
 	// saveClientAttempts saves requests for a reset link from the client $2.
-	saveClientAttempts = "INSERT INTO password_reset_attempts (client_prefix, created_at) SELECT $2, $3 FROM generate_series(1, $1)"
+	saveClientAttempts = `INSERT INTO attempts (limit_name, client, created_at, expires_at)
+		SELECT 'reset-request', $2, $3::timestamptz, $3::timestamptz + interval '15 minutes' FROM generate_series(1, $1)`
 	// saveLinkAttempts saves reset links counted for the account $2.
-	saveLinkAttempts = "INSERT INTO password_reset_attempts (user_id, linked_at, created_at) SELECT $2, $3, $3 FROM generate_series(1, $1)"
+	saveLinkAttempts = `INSERT INTO attempts (limit_name, subject, created_at, expires_at)
+		SELECT 'reset-link', $2::bigint::text, $3::timestamptz, $3::timestamptz + interval '1 day' FROM generate_series(1, $1)`
 )
 
 // countedRequest is a request for a reset link as it counts for its client.
@@ -212,7 +212,7 @@ type countedRequest struct {
 // oldest first.
 func countedRequests(t *testing.T, deployment *servertest.Deployment) []countedRequest {
 	t.Helper()
-	rows, err := deployment.DB.Query(t.Context(), "SELECT client_prefix, created_at FROM password_reset_attempts WHERE client_prefix IS NOT NULL ORDER BY id")
+	rows, err := deployment.DB.Query(t.Context(), "SELECT client, created_at FROM attempts WHERE limit_name = 'reset-request' ORDER BY id")
 	require.NoError(t, err)
 	requests, err := pgx.CollectRows(rows, pgx.RowToStructByPos[countedRequest])
 	require.NoError(t, err)
@@ -232,7 +232,7 @@ type countedLink struct {
 // first.
 func countedLinks(t *testing.T, deployment *servertest.Deployment) []countedLink {
 	t.Helper()
-	rows, err := deployment.DB.Query(t.Context(), "SELECT user_id, linked_at FROM password_reset_attempts WHERE user_id IS NOT NULL ORDER BY linked_at, id")
+	rows, err := deployment.DB.Query(t.Context(), "SELECT subject::bigint, created_at FROM attempts WHERE limit_name = 'reset-link' ORDER BY created_at, id")
 	require.NoError(t, err)
 	links, err := pgx.CollectRows(rows, pgx.RowToStructByPos[countedLink])
 	require.NoError(t, err)
@@ -241,24 +241,6 @@ func countedLinks(t *testing.T, deployment *servertest.Deployment) []countedLink
 	}
 	return links
 }
-
-// resetRequestIDs returns the ID of each saved request for a reset link,
-// oldest first.
-func resetRequestIDs(t *testing.T, deployment *servertest.Deployment) []int64 {
-	t.Helper()
-	rows, err := deployment.DB.Query(t.Context(), "SELECT id FROM password_reset_attempts WHERE client_prefix IS NOT NULL ORDER BY id")
-	require.NoError(t, err)
-	ids, err := pgx.CollectRows(rows, pgx.RowTo[int64])
-	require.NoError(t, err)
-	return ids
-}
-
-// Triggers that refuse to count a reset link, at its write and at the
-// commit, with the function public.refuse_write.
-const (
-	refuseLinkAttempt = "CREATE TRIGGER refuse_write BEFORE UPDATE ON password_reset_attempts FOR EACH ROW EXECUTE FUNCTION public.refuse_write()"
-	refuseLinkCommit  = "CREATE CONSTRAINT TRIGGER refuse_write AFTER UPDATE ON password_reset_attempts DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.refuse_write()"
-)
 
 // saveSendAttempts saves n send attempts of the member with email at at, as
 // if they had sent n messages then.

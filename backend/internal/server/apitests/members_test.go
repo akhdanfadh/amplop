@@ -248,6 +248,7 @@ func TestMembersReactivate(t *testing.T) {
 		{"INSERT INTO sign_in_challenges (token_hash, user_id, expires_at) VALUES (decode('00', 'hex'), $1, $2)", []any{id, now.Add(5 * time.Minute)}},
 		{"INSERT INTO email_verification_links (token_hash, user_id, email, created_at, expires_at) VALUES (decode('00', 'hex'), $1, $2, $3, $4)", []any{id, servertest.MemberEmail, now, now.Add(24 * time.Hour)}},
 		{"INSERT INTO password_reset_links (token_hash, user_id, email, created_at, expires_at) VALUES (decode('00', 'hex'), $1, $2, $3, $4)", []any{id, servertest.MemberEmail, now, now.Add(time.Hour)}},
+		{saveLinkAttempts, []any{1, id, now}},
 		{"INSERT INTO totp_backup_codes (user_id, code_hash) VALUES ($1, 'backup code hash')", []any{id}},
 		{"INSERT INTO totp_waiting_backup_codes (user_id, code_hashes, token_hash, expires_at) VALUES ($1, '{waiting code hash}', sha256('token'), $2)", []any{id, now.Add(15 * time.Minute)}},
 	} {
@@ -501,9 +502,9 @@ func changeMember(t *testing.T, api *servertest.Copy, client *http.Client, id in
 
 // saveSignInRows saves, at the deployment's time, what no request of these
 // tests makes: for the template's member a confirmed authenticator with a
-// backup code, a new set of codes that waits to be saved, and an attempt at
-// a code, and for every account an unfinished sign-in, an email verification
-// link, and a password reset link.
+// backup code, a new set of codes that waits to be saved, an attempt at a
+// code, and a reset link that counts, and for every account an unfinished
+// sign-in, an email verification link, and a password reset link.
 func saveSignInRows(t *testing.T, deployment *servertest.Deployment) {
 	t.Helper()
 	now, member := deployment.Clock.Now(), memberID(t, deployment, servertest.MemberEmail)
@@ -515,6 +516,7 @@ func saveSignInRows(t *testing.T, deployment *servertest.Deployment) {
 		{"INSERT INTO totp_backup_codes (user_id, code_hash) VALUES ($1, 'backup code hash')", []any{member}},
 		{`INSERT INTO totp_waiting_backup_codes (user_id, code_hashes, token_hash, expires_at)
 			VALUES ($1, '{waiting code hash}', sha256('token'), $2::timestamptz + interval '15 minutes')`, []any{member, now}},
+		{saveLinkAttempts, []any{1, member, now}},
 		{`INSERT INTO sign_in_challenges (token_hash, user_id, expires_at)
 			SELECT decode(md5(email), 'hex'), id, $1::timestamptz + interval '5 minutes' FROM users`, []any{now}},
 		{`INSERT INTO email_verification_links (token_hash, user_id, email, created_at, expires_at)
@@ -534,8 +536,8 @@ const noRows = "[]"
 
 // accountRows returns, as JSON by table, the rows db holds about the
 // account with id in every table its status, its credentials and its
-// sign-ins are kept in, and its failed sign-ins and wrong codes by the names
-// of [signInAttempts] and [codeAttempts].
+// sign-ins are kept in, and by their names its attempts of each kind that
+// belongs to an account, e.g. [codeAttempts].
 func accountRows(t *testing.T, db postgrestest.Querier, id int64) map[string]string {
 	t.Helper()
 	rows := map[string]string{}
@@ -557,7 +559,7 @@ func accountRows(t *testing.T, db postgrestest.Querier, id int64) map[string]str
 	} {
 		read(table, table, condition)
 	}
-	for _, attempts := range []savedAttempts{signInAttempts, codeAttempts} {
+	for _, attempts := range []savedAttempts{signInAttempts, codeAttempts, resetLinkAttempts} {
 		read(attempts.name, attemptsTable, attempts.account)
 	}
 	return rows

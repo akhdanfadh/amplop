@@ -14,6 +14,8 @@ import (
 	"amplop/internal/identity/identitystore/sqlc"
 	"amplop/internal/identity/passwordreset"
 	"amplop/internal/infra/postgres"
+	"amplop/internal/infra/postgres/attemptstore"
+	"amplop/internal/util/attemptlimit"
 	"amplop/internal/util/memberid"
 )
 
@@ -124,30 +126,33 @@ func readPasswordReset(ctx context.Context, queries *sqlc.Queries, hash [sha256.
 }
 
 // RecordPasswordResetRequest implements [passwordreset.Storage.RecordPasswordResetRequest].
-func (db *DB) RecordPasswordResetRequest(ctx context.Context, client, email string, since time.Time, check func([]time.Time) (time.Time, error)) error {
+func (db *DB) RecordPasswordResetRequest(ctx context.Context, client, email string, now time.Time, check func([]time.Time) (attemptlimit.Span, error)) error {
 	return pgx.BeginTxFunc(ctx, db.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
 		queries := sqlc.New(tx)
 
 		// 1. Lock the client. The lock covers the count and the insert, so
 		// the client limit counts every request, even the client's first.
-		if err := queries.LockPasswordResetClient(ctx, client); err != nil {
-			return fmt.Errorf("lock password reset client: %w", err)
+		if err := attemptstore.LockClient(ctx, tx, attemptstore.ResetRequest, client); err != nil {
+			return err
 		}
 
-		// 2. Read the client's attempts within the window.
-		times, err := queries.ListPasswordResetClientAttempts(ctx, sqlc.ListPasswordResetClientAttemptsParams{ClientPrefix: &client, Since: since})
+		// 2. Read the client's requests that still count.
+		rows, err := attemptstore.ListByClient(ctx, tx, attemptstore.ResetRequest, client, now)
 		if err != nil {
-			return fmt.Errorf("read password reset attempts: %w", err)
+			return err
+		}
+		times := make([]time.Time, 0, len(rows))
+		for _, row := range rows {
+			times = append(times, row.CreatedAt)
 		}
 
-		createdAt, err := check(times)
+		span, err := check(times)
 		if err != nil {
 			return err
 		}
 
-		attemptID, err := queries.InsertPasswordResetAttempt(ctx, sqlc.InsertPasswordResetAttemptParams{ClientPrefix: &client, CreatedAt: createdAt})
-		if err != nil {
-			return fmt.Errorf("insert password reset attempt: %w", err)
+		if _, err := attemptstore.Insert(ctx, tx, attemptstore.ResetRequest, attemptstore.Attempt{Client: &client, Span: span}); err != nil {
+			return err
 		}
 
 		// Find the account's ID, 0 for none, and save the job in this transaction,
@@ -157,7 +162,7 @@ func (db *DB) RecordPasswordResetRequest(ctx context.Context, client, email stri
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return fmt.Errorf("read password reset account: %w", err)
 		}
-		if err := db.jobs.EnqueuePasswordResetLink(ctx, tx, attemptID, memberid.From(userID)); err != nil {
+		if err := db.jobs.EnqueuePasswordResetLink(ctx, tx, memberid.From(userID)); err != nil {
 			return fmt.Errorf("save password reset link job: %w", err)
 		}
 		return nil
@@ -165,7 +170,7 @@ func (db *DB) RecordPasswordResetRequest(ctx context.Context, client, email stri
 }
 
 // CreatePasswordResetLink implements [passwordreset.Storage.CreatePasswordResetLink].
-func (db *DB) CreatePasswordResetLink(ctx context.Context, attemptID int64, userID memberid.ID, since time.Time, create func(passwordreset.LinkState) (passwordreset.Link, error)) error {
+func (db *DB) CreatePasswordResetLink(ctx context.Context, userID memberid.ID, now time.Time, create func(passwordreset.LinkState) (passwordreset.Link, attemptlimit.Span, error)) error {
 	return pgx.BeginTxFunc(ctx, db.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
 		queries := sqlc.New(tx)
 
@@ -183,12 +188,13 @@ func (db *DB) CreatePasswordResetLink(ctx context.Context, attemptID int64, user
 		if err != nil {
 			return fmt.Errorf("read email verified: %w", err)
 		}
-		linksSent, err := queries.ListPasswordResetUserAttempts(ctx, sqlc.ListPasswordResetUserAttemptsParams{UserID: &id, Since: &since})
+		subject := attemptstore.MemberSubject(userID)
+		linksSent, err := attemptstore.ListBySubject(ctx, tx, attemptstore.ResetLink, subject, now)
 		if err != nil {
-			return fmt.Errorf("read password reset links sent: %w", err)
+			return err
 		}
 
-		link, err := create(passwordreset.LinkState{Email: user.Email, Verified: verified, LinksSent: linksSent})
+		link, span, err := create(passwordreset.LinkState{Email: user.Email, Verified: verified, LinksSent: linksSent})
 		if err != nil {
 			return err
 		}
@@ -199,25 +205,10 @@ func (db *DB) CreatePasswordResetLink(ctx context.Context, attemptID int64, user
 			return fmt.Errorf("insert password reset link: %w", err)
 		}
 
-		// Count the link for the account: mark the request's attempt with the
-		// account and the link's time, or, for a later link for it or an attempt
-		// the cleanup deleted, save a row of its own, so every link counts. The
-		// account limits count that time, which can be well after the request's
-		// when this waited for the lock.
-		marked, err := queries.MarkPasswordResetAttemptLink(ctx, sqlc.MarkPasswordResetAttemptLinkParams{
-			ID: attemptID, UserID: &id, LinkedAt: &link.CreatedAt,
-		})
-		if err != nil {
-			return fmt.Errorf("mark password reset attempt: %w", err)
-		}
-		if marked == 0 {
-			if err := queries.InsertPasswordResetLinkAttempt(ctx, sqlc.InsertPasswordResetLinkAttemptParams{
-				UserID: &id, LinkedAt: &link.CreatedAt,
-			}); err != nil {
-				return fmt.Errorf("count password reset link: %w", err)
-			}
-		}
-		return nil
+		// Count the link for the account, from when it was saved, which can be
+		// well after its request when this waited for the lock.
+		_, err = attemptstore.Insert(ctx, tx, attemptstore.ResetLink, attemptstore.Attempt{Subject: &subject, Span: span})
+		return err
 	})
 }
 
@@ -228,17 +219,6 @@ func (db *DB) DeleteExpiredPasswordResetLinks(ctx context.Context, expiredBy tim
 	})
 	if err != nil {
 		return 0, fmt.Errorf("delete expired password reset links: %w", err)
-	}
-	return int(deleted), nil
-}
-
-// DeleteOldPasswordResetAttempts implements [passwordreset.Storage.DeleteOldPasswordResetAttempts].
-func (db *DB) DeleteOldPasswordResetAttempts(ctx context.Context, since time.Time, limit int) (int, error) {
-	deleted, err := sqlc.New(db.pool).DeleteOldPasswordResetAttemptBatch(ctx, sqlc.DeleteOldPasswordResetAttemptBatchParams{
-		Since: since, BatchSize: int32(min(limit, math.MaxInt32)),
-	})
-	if err != nil {
-		return 0, fmt.Errorf("delete old password reset attempts: %w", err)
 	}
 	return int(deleted), nil
 }

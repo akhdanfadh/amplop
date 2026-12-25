@@ -213,11 +213,9 @@ func TestPasswordResetRequest(t *testing.T) {
 		assert.Equal(t, []countedLink{{member, sentAt}}, countedLinks(t, deployment))
 
 		// The saved jobs hold IDs alone, 0 for no account, and no email.
-		ids := resetRequestIDs(t, deployment)
-		require.Len(t, ids, 4)
 		var want []string
-		for i, user := range []int64{member, 0, admin, deactivated} {
-			want = append(want, portableInput(t, map[string]any{"AttemptID": ids[i], "UserID": user}))
+		for _, user := range []int64{member, 0, admin, deactivated} {
+			want = append(want, portableInput(t, map[string]any{"UserID": user}))
 		}
 		assert.ElementsMatch(t, want, savedInputs(t, deployment, resetLinkWorkflow))
 	})
@@ -832,8 +830,8 @@ func TestPasswordResetRollsBack(t *testing.T) {
 
 	// A link's last write counts it for the account.
 	for _, c := range []struct{ name, trigger string }{
-		{"link not counted", refuseLinkAttempt},
-		{"commit refused", refuseLinkCommit},
+		{"link not counted", resetLinkAttempts.refuseSave()},
+		{"commit refused", resetLinkAttempts.refuseCommit()},
 	} {
 		t.Run("link: "+c.name, func(t *testing.T) {
 			t.Parallel()
@@ -858,72 +856,32 @@ func TestPasswordResetRollsBack(t *testing.T) {
 	}
 }
 
-// The worker's cleanups delete rows an hour past their use, through more
-// than one batch, and keep the rest.
-func TestPasswordResetCleanup(t *testing.T) {
+// The worker's cleanup deletes links an hour past their use, through more
+// than one batch, and keeps the rest.
+func TestPasswordResetLinkCleanup(t *testing.T) {
 	t.Parallel()
 
-	t.Run("links", func(t *testing.T) {
-		t.Parallel()
+	// Given more links that expired an hour ago than one batch deletes,
+	// one that expired 59 minutes ago, and a live one.
+	deployment := servertest.NewDeployment(t, servertest.Options{})
+	deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.All})
+	member, now := memberID(t, deployment, servertest.MemberEmail), deployment.Clock.Now()
+	_, err := deployment.DB.Exec(t.Context(), `INSERT INTO password_reset_links (token_hash, user_id, email, created_at, expires_at)
+		SELECT sha256(n::text::bytea), $1, $2, $3::timestamptz - interval '2 hours', $3::timestamptz - interval '1 hour'
+		FROM generate_series(1, 1001) AS n`, member, servertest.MemberEmail, now)
+	require.NoError(t, err)
+	_, err = deployment.DB.Exec(t.Context(), `INSERT INTO password_reset_links (token_hash, user_id, email, created_at, expires_at)
+		VALUES ('\x01', $1, $2, $3::timestamptz - interval '119 minutes', $3::timestamptz - interval '59 minutes'),
+			('\x02', $1, $2, $3, $3::timestamptz + interval '1 hour')`, member, servertest.MemberEmail, now)
+	require.NoError(t, err)
 
-		// Given more links that expired an hour ago than one batch deletes,
-		// one that expired 59 minutes ago, and a live one.
-		deployment := servertest.NewDeployment(t, servertest.Options{})
-		deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.All})
-		member, now := memberID(t, deployment, servertest.MemberEmail), deployment.Clock.Now()
-		_, err := deployment.DB.Exec(t.Context(), `INSERT INTO password_reset_links (token_hash, user_id, email, created_at, expires_at)
-			SELECT sha256(n::text::bytea), $1, $2, $3::timestamptz - interval '2 hours', $3::timestamptz - interval '1 hour'
-			FROM generate_series(1, 1001) AS n`, member, servertest.MemberEmail, now)
-		require.NoError(t, err)
-		_, err = deployment.DB.Exec(t.Context(), `INSERT INTO password_reset_links (token_hash, user_id, email, created_at, expires_at)
-			VALUES ('\x01', $1, $2, $3::timestamptz - interval '119 minutes', $3::timestamptz - interval '59 minutes'),
-				('\x02', $1, $2, $3, $3::timestamptz + interval '1 hour')`, member, servertest.MemberEmail, now)
-		require.NoError(t, err)
+	// When the links' cleanup runs.
+	_, err = dbos.TriggerSchedule[any](deployment.Jobs(t), resetLinksCleanup)
+	require.NoError(t, err)
+	deployment.WaitForJobs(t)
 
-		// When the links' cleanup runs.
-		_, err = dbos.TriggerSchedule[any](deployment.Jobs(t), resetLinksCleanup)
-		require.NoError(t, err)
-		deployment.WaitForJobs(t)
-
-		// Then the last two are left.
-		links := resetLinkRows(t, deployment)
-		require.Len(t, links, 2)
-		assert.Equal(t, [][]byte{{1}, {2}}, [][]byte{links[0].TokenHash, links[1].TokenHash})
-	})
-
-	// Requests and links are kept for a day and an hour.
-	t.Run("attempts", func(t *testing.T) {
-		t.Parallel()
-
-		// Given more requests a day and an hour old than one batch deletes, a
-		// link as old, and one of each a minute younger.
-		deployment := servertest.NewDeployment(t, servertest.Options{})
-		deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.All})
-		member := memberID(t, deployment, servertest.MemberEmail)
-		old := deployment.Clock.Now().Add(-25 * time.Hour)
-		later := old.Add(time.Minute)
-		for _, saved := range []struct {
-			statement string
-			n         int
-			of        any
-			at        time.Time
-		}{
-			{saveClientAttempts, 1000, visitorClient, old},
-			{saveLinkAttempts, 1, member, old},
-			{saveClientAttempts, 1, visitorClient, later},
-			{saveLinkAttempts, 1, member, later},
-		} {
-			_, err := deployment.DB.Exec(t.Context(), saved.statement, saved.n, saved.of, saved.at)
-			require.NoError(t, err)
-		}
-
-		// When the attempts' cleanup runs.
-		_, err := dbos.TriggerSchedule[any](deployment.Jobs(t), resetAttemptsCleanup)
-		require.NoError(t, err)
-		deployment.WaitForJobs(t)
-
-		// Then the younger two are left.
-		assert.Equal(t, []countedRequest{{visitorClient, later}}, countedRequests(t, deployment))
-		assert.Equal(t, []countedLink{{member, later}}, countedLinks(t, deployment))
-	})
+	// Then the last two are left.
+	links := resetLinkRows(t, deployment)
+	require.Len(t, links, 2)
+	assert.Equal(t, [][]byte{{1}, {2}}, [][]byte{links[0].TokenHash, links[1].TokenHash})
 }

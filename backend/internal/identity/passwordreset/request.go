@@ -26,11 +26,11 @@ var (
 	linkBurstLimit = attemptlimit.Limit{Window: BurstWindow, Max: MaxBurstLinks}
 	linkDailyLimit = attemptlimit.Limit{Window: DailyWindow, Max: MaxDailyLinks}
 	clientLimit    = attemptlimit.Limit{Window: ClientWindow, Max: MaxClientRequests}
-)
 
-// attemptRetention is the longest window, so dropping older attempts loses
-// no count.
-const attemptRetention = max(BurstWindow, DailyWindow, ClientWindow)
+	// linkLimits are both link limits: what judges a link also says how long
+	// it counts, so no limit can miss a link that expired too early.
+	linkLimits = []attemptlimit.Limit{linkBurstLimit, linkDailyLimit}
+)
 
 var (
 	// ErrThrottled means the client has asked for too many reset links
@@ -67,13 +67,12 @@ func (s *Service) Request(ctx context.Context, email string, client netip.Addr) 
 
 	// Under the client's lock, check its limit, record the attempt, and save the
 	// job that sends its link.
-	since := s.now().Add(-attemptRetention)
-	return s.storage.RecordPasswordResetRequest(ctx, prefix.String(), email, since, func(times []time.Time) (time.Time, error) {
+	return s.storage.RecordPasswordResetRequest(ctx, prefix.String(), email, s.now(), func(times []time.Time) (attemptlimit.Span, error) {
 		// Read under the lock, so a request that waited counts from now.
 		now := s.now()
 		if wait := attemptlimit.Wait(times, now, clientLimit); wait > 0 {
-			return time.Time{}, &attemptlimit.Error{Err: ErrThrottled, Wait: wait}
+			return attemptlimit.Span{}, &attemptlimit.Error{Err: ErrThrottled, Wait: wait}
 		}
-		return now, nil
+		return attemptlimit.NewSpan(now, clientLimit), nil
 	})
 }

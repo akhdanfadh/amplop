@@ -340,34 +340,6 @@ func TestWorkerCrashAndResume(t *testing.T) {
 	assert.Equal(t, deployment.Clock.Now().Truncate(time.Second), date.UTC())
 }
 
-// A copy's jobs count by the test's clock: the password reset attempts'
-// cleanup, fired by the test while its schedule stays paused, deletes a
-// reset request's attempt only once the clock has moved past the time
-// attempts are kept.
-func TestWorkerClock(t *testing.T) {
-	t.Parallel()
-	deployment := servertest.NewDeployment(t, servertest.Options{})
-	api := deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.All})
-	askResetLink(t, deployment, api, "kate@example.org")
-	deployment.WaitForJobs(t)
-	cleanup := func() {
-		_, err := dbos.TriggerSchedule[any](deployment.Jobs(t), resetAttemptsCleanup)
-		require.NoError(t, err)
-		deployment.WaitForJobs(t)
-	}
-
-	cleanup()
-	kept := countedRequests(t, deployment)
-	deployment.Clock.Advance(25 * time.Hour)
-	cleanup()
-
-	assert.Len(t, kept, 1, "the cleanup deleted a fresh attempt")
-	assert.Empty(t, countedRequests(t, deployment), "the cleanup kept an expired attempt")
-	schedule, err := dbos.GetSchedule(deployment.Jobs(t), resetAttemptsCleanup)
-	require.NoError(t, err)
-	assert.Equal(t, dbos.ScheduleStatusPaused, schedule.Status)
-}
-
 // A worker saves each schedule, by its name and cron, read in UTC, and
 // every one stays paused, so none fires during a test on its own, also
 // once a second worker starts on the saved schedules.

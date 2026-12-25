@@ -47,9 +47,9 @@ const (
 )
 
 // workerSchedules are the crons of every schedule a worker with Gmail
-// saves, by name: three cleanups and [withAttemptSchedules]'s hourly, the
-// other seven daily at 02:00.
-var workerSchedules = withAttemptSchedules(map[string]string{
+// saves, by name: four cleanups hourly, the other seven daily at 02:00.
+var workerSchedules = map[string]string{
+	attemptCleanup:                            "0 0 * * * *",
 	"amplop.cleanup.registration-links":       "0 0 * * * *",
 	"amplop.cleanup.succeeded-workflow-runs":  "0 0 * * * *",
 	"amplop.cleanup.failed-workflow-runs":     "0 0 * * * *",
@@ -63,7 +63,7 @@ var workerSchedules = withAttemptSchedules(map[string]string{
 	syncSchedule:                              "0 * * * * *",
 	messageBodiesSchedule:                     "0 * * * * *",
 	"amplop.search-rebuild.nightly":           "0 0 3 * * *",
-})
+}
 
 // answer is what a test reads of a server's answer once its body is read
 // and closed.

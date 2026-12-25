@@ -43,7 +43,7 @@ sequenceDiagram
 - [`request.go`](request.go), [`link.go`](link.go), [`complete.go`](complete.go), [`notice.go`](notice.go) and [`cleanup.go`](cleanup.go): the rules of each step; [`outcome.go`](outcome.go): how a job ends.
 - [`identityapi/passwordreset.go`](../identityapi/passwordreset.go): the two operations.
 - [`identitystore/passwordreset.go`](../identitystore/passwordreset.go): what each transaction locks and changes.
-- [`identityjobs/passwordreset_link.go`](../identityjobs/passwordreset_link.go) and [`identityjobs/passwordreset_changednotice.go`](../identityjobs/passwordreset_changednotice.go): the two workflows; [`identityjobs/waits.go`](../identityjobs/waits.go): their retries; [`identityjobs/passwordreset.go`](../identityjobs/passwordreset.go): the cleanups' schedules.
+- [`identityjobs/passwordreset_link.go`](../identityjobs/passwordreset_link.go) and [`identityjobs/passwordreset_changednotice.go`](../identityjobs/passwordreset_changednotice.go): the two workflows; [`identityjobs/waits.go`](../identityjobs/waits.go): their retries; [`identityjobs/passwordreset.go`](../identityjobs/passwordreset.go): the links' cleanup.
 
 ## Decisions
 
@@ -65,7 +65,10 @@ The rejected choices:
 - The link job stopping only at a permanent refusal: a mail provider that throttles sign-ins answers with a temporary one.
 - No retries in the link job: a restart of the mail server would lose the link, and the member is never told that a send failed.
 
-An email without an account is neither kept nor logged: the attempt's row holds the client, and the account once it got a link, and the job's input and log lines hold IDs.
+An email without an account is neither kept nor logged: a request's attempt holds the client, and a link's attempt holds the account, and the job's input and log lines hold only the account's ID.
+No row or log line names both.
+While a request's attempt is kept, someone who can read the database can still match it with the job saved in the same transaction; after that, nothing saved tells who asked.
+The member's own limits are what protects their inbox.
 A saved link's row holds its account's own address, until the link is deleted.
 
 Three writers delete an account's reset links, each in its own transaction: a completed reset, a deactivation ([`identitystore/members.go`](../identitystore/members.go)) and `amplop recover-admin` ([`identitystore/recovery.go`](../identitystore/recovery.go)).

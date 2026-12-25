@@ -453,6 +453,21 @@ func TestAttemptCleanup(t *testing.T) {
 			}
 			return deployment, ask
 		}},
+		{"a request for a reset link", 15 * time.Minute, func(t *testing.T, deployment *servertest.Deployment) int {
+			return len(countedRequests(t, deployment))
+		}, func(t *testing.T) (*servertest.Deployment, func()) {
+			deployment := servertest.NewDeployment(t, servertest.Options{})
+			api := deployment.StartCopy(t, servertest.CopyOptions{})
+			return deployment, func() { askResetLink(t, deployment, api, "nobody@example.org") }
+		}},
+		{"a reset link", 24 * time.Hour, func(t *testing.T, deployment *servertest.Deployment) int {
+			return len(countedLinks(t, deployment))
+		}, func(t *testing.T) (*servertest.Deployment, func()) {
+			deployment := servertest.NewDeployment(t, servertest.Options{})
+			api := deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.All})
+			mailServer := useMailServer(t, api, deployment.Admin(t))
+			return deployment, func() { sendResetLink(t, deployment, api, mailServer) }
+		}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -461,7 +476,7 @@ func TestAttemptCleanup(t *testing.T) {
 			before := c.count(t, deployment)
 			attempt()
 			require.Equal(t, before+1, c.count(t, deployment))
-			deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.Worker})
+			deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.Worker, Settings: map[string]string{"AMPLOP_WORKER_NAME": "cleaner"}})
 			deployment.WaitForJobs(t)
 			cleanup := func() {
 				_, err := dbos.TriggerSchedule[any](deployment.Jobs(t), attemptCleanup)

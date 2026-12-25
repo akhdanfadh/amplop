@@ -22,7 +22,6 @@ var tableRules = rules{
 		"totp_backup_codes":         identityQueries + "totp.sql",
 		"email_verification_links":  identityQueries + "emailverification.sql",
 		"password_reset_links":      identityQueries + "passwordreset.sql",
-		"password_reset_attempts":   identityQueries + "passwordreset.sql",
 		"registration":              identityQueries + "registration.sql",
 		"registration_links":        identityQueries + "registration.sql",
 		"system_email":              identityQueries + "systememail.sql",

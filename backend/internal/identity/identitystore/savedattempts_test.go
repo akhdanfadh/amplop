@@ -24,7 +24,7 @@ const (
 	signInWindow       = 15 * time.Minute
 	codeWindow         = 24 * time.Hour
 	registrationWindow = 24 * time.Hour
-	resetRequestWindow = 24 * time.Hour
+	resetRequestWindow = 15 * time.Minute
 	resetLinkWindow    = 24 * time.Hour
 )
 
@@ -127,14 +127,14 @@ func requestRegistration(t *testing.T, db *DB, client string, now time.Time) []s
 // saveResetRequest saves a request for a reset link from client at at.
 func saveResetRequest(t *testing.T, conn *pgx.Conn, client string, at time.Time) {
 	t.Helper()
-	_, err := conn.Exec(t.Context(), "INSERT INTO password_reset_attempts (client_prefix, created_at) VALUES ($1, $2)", client, at)
+	_, err := conn.Exec(t.Context(), "INSERT INTO attempts (limit_name, client, created_at, expires_at) VALUES ('reset-request', $1, $2, $3)", client, at, at.Add(resetRequestWindow))
 	require.NoError(t, err)
 }
 
 // saveResetLink counts a reset link for user at at.
 func saveResetLink(t *testing.T, conn *pgx.Conn, user int64, at time.Time) {
 	t.Helper()
-	_, err := conn.Exec(t.Context(), "INSERT INTO password_reset_attempts (user_id, linked_at, created_at) VALUES ($1, $2, $2)", user, at)
+	_, err := conn.Exec(t.Context(), "INSERT INTO attempts (limit_name, subject, created_at, expires_at) VALUES ('reset-link', $1::bigint::text, $2, $3)", user, at, at.Add(resetLinkWindow))
 	require.NoError(t, err)
 }
 
@@ -142,15 +142,15 @@ func saveResetLink(t *testing.T, conn *pgx.Conn, user int64, at time.Time) {
 // a reset link, in order.
 func resetRequestClients(t *testing.T, conn *pgx.Conn) []string {
 	t.Helper()
-	return queryStrings[string](t, conn, "SELECT client_prefix FROM password_reset_attempts WHERE client_prefix IS NOT NULL ORDER BY 1")
+	return queryStrings[string](t, conn, "SELECT client FROM attempts WHERE limit_name = 'reset-request' ORDER BY 1")
 }
 
 // requestReset records a request for a reset link from client at now, if
 // check accepts the times of the client's requests that still count.
 func requestReset(t *testing.T, db *DB, client string, now time.Time, check func(earlier []time.Time) error) error {
 	t.Helper()
-	return db.RecordPasswordResetRequest(t.Context(), client, "kate@example.org", now.Add(-resetRequestWindow), func(earlier []time.Time) (time.Time, error) {
-		return now, check(earlier)
+	return db.RecordPasswordResetRequest(t.Context(), client, "kate@example.org", now, func(earlier []time.Time) (attemptlimit.Span, error) {
+		return attemptlimit.Span{CreatedAt: now, ExpiresAt: now.Add(resetRequestWindow)}, check(earlier)
 	})
 }
 
@@ -158,7 +158,8 @@ func requestReset(t *testing.T, db *DB, client string, now time.Time, check func
 // times of their links that still count.
 func createResetLink(t *testing.T, db *DB, user int64, now time.Time, check func(earlier []time.Time) error) error {
 	t.Helper()
-	return db.CreatePasswordResetLink(t.Context(), 1, memberid.From(user), now.Add(-resetLinkWindow), func(state passwordreset.LinkState) (passwordreset.Link, error) {
-		return passwordreset.Link{Email: state.Email, CreatedAt: now, ExpiresAt: now.Add(passwordreset.LinkLifetime)}, check(state.LinksSent)
+	return db.CreatePasswordResetLink(t.Context(), memberid.From(user), now, func(state passwordreset.LinkState) (passwordreset.Link, attemptlimit.Span, error) {
+		link := passwordreset.Link{Email: state.Email, CreatedAt: now, ExpiresAt: now.Add(passwordreset.LinkLifetime)}
+		return link, attemptlimit.Span{CreatedAt: now, ExpiresAt: now.Add(resetLinkWindow)}, check(state.LinksSent)
 	})
 }

@@ -80,55 +80,6 @@ func passwordResetLinkHashes(t *testing.T, conn *pgx.Conn) []string {
 	return hashes
 }
 
-// The cleanup deletes attempts whose request and link are both at or before
-// the cutoff, at most limit at a time, and leaves an attempt another
-// transaction holds for a later call.
-func TestPasswordResetAttemptCleanup(t *testing.T) {
-	// Given attempts made or linked at, before, and after the cutoff, one of
-	// them held by another transaction.
-	db, conn := setupStorage(t)
-	member := insertResetMember(t, conn)
-	old, after := passwordResetNow.Add(-time.Hour), passwordResetNow.Add(time.Second)
-	for client, times := range map[string]struct{ created, linked *time.Time }{
-		"192.0.2.1/32": {created: &passwordResetNow},
-		"192.0.2.2/32": {created: &old, linked: &passwordResetNow},
-		"192.0.2.3/32": {created: &old},
-		"192.0.2.4/32": {created: &after},
-		"192.0.2.5/32": {created: &old, linked: &after},
-	} {
-		_, err := conn.Exec(t.Context(), `INSERT INTO password_reset_attempts (client_prefix, user_id, linked_at, created_at)
-			VALUES ($1, CASE WHEN $3::timestamptz IS NOT NULL THEN $2::bigint END, $3, $4)`, client, member, times.linked, times.created)
-		require.NoError(t, err)
-	}
-	tx, err := conn.Begin(t.Context())
-	require.NoError(t, err)
-	_, err = tx.Exec(t.Context(), `SELECT 1 FROM password_reset_attempts WHERE client_prefix = '192.0.2.3/32' FOR UPDATE`)
-	require.NoError(t, err)
-
-	// When the cleanup runs one attempt at a time, until it deletes none.
-	var batches []int
-	for range 3 {
-		var deleted int
-		err := postgrestest.NotBlocked(t, db.pool, func() (err error) {
-			deleted, err = db.DeleteOldPasswordResetAttempts(t.Context(), passwordResetNow, 1)
-			return err
-		}, "the cleanup waited for the held attempt")
-		require.NoError(t, err)
-		batches = append(batches, deleted)
-	}
-
-	// Then the two old free attempts go, the held and newer ones stay, and
-	// the held one goes once released.
-	assert.Equal(t, []int{1, 1, 0}, batches)
-	assert.Equal(t, []string{"192.0.2.3/32", "192.0.2.4/32", "192.0.2.5/32"}, resetRequestClients(t, conn))
-	require.NoError(t, tx.Rollback(t.Context()))
-	// The largest limit reaches the clamp to PostgreSQL's 32-bit LIMIT.
-	deleted, err := db.DeleteOldPasswordResetAttempts(t.Context(), passwordResetNow, math.MaxInt)
-	require.NoError(t, err)
-	assert.Equal(t, 1, deleted)
-	assert.Equal(t, []string{"192.0.2.4/32", "192.0.2.5/32"}, resetRequestClients(t, conn))
-}
-
 // A request counts only its client's requests still in the window; older
 // ones stay for the cleanup.
 func TestPasswordResetRequestWindow(t *testing.T) {

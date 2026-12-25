@@ -202,7 +202,6 @@ workflow `amplop.cleanup` with the cleanup's name:
 |---|---|
 | `amplop.cleanup.registration-links` | registration links that have expired |
 | `amplop.cleanup.attempts` | attempts that no limit counts any more |
-| `amplop.cleanup.password-reset-attempts` | password reset attempts that no limit counts any more |
 | `amplop.cleanup.succeeded-workflow-runs` | runs that succeeded, as [Inspecting workflows](#inspecting-workflows) describes |
 | `amplop.cleanup.failed-workflow-runs` | runs that failed, likewise |
 | `amplop.cleanup.email-verification-links` | email verification links that have expired |
@@ -216,9 +215,8 @@ workflow `amplop.cleanup` with the cleanup's name:
 Registration links and attempts are deleted most often, because a row can
 hold data about someone who may not be a member: an email address, or the
 address prefix of whoever asked. An attempt's row says when no limit
-counts it any more (`expires_at`); in `passwordreset`, `attemptRetention`
-does. Runs go as often, for
-their number. The other rows hold no one else's data and wait longer.
+counts it any more (`expires_at`). Runs go as often, for their number.
+The other rows hold no one else's data and wait longer.
 When each cleanup runs is the cron its schedule was saved with, read in
 UTC:
 
@@ -2185,9 +2183,9 @@ resumes at the first step without one. The rules every job follows:
   whose name differs from the one it recorded at that position.
 - A workflow name DBOS has recorded stays registered when its job is
   retired, as `dbosutil.Worker.AddCleanup`'s comment explains. A retired
-  schedule is removed by name with `Worker.RemoveSchedule` at every start,
-  never as "every schedule this worker does not know": during an upgrade
-  an older worker would delete a newer one's.
+  schedule is, once released, removed by name with `Worker.RemoveSchedule`
+  at every start, never as "every schedule this worker does not know":
+  during an upgrade an older worker would delete a newer one's.
 - Inputs and outputs are saved as JSON in the database and kept with the
   run. Give a workflow IDs, and facts that are not personal data and
   will not change, e.g. when the recovery happened; let its steps read
@@ -2202,7 +2200,7 @@ resumes at the first step without one. The rules every job follows:
   check that what it kept still holds, as `LinkTry` does.
 
 To add work to the [scheduled cleanup](#scheduled-cleanup), e.g. expired
-rows of a new table, as password reset's links and attempts were added:
+rows of a new table, as password reset's links were added:
 
 1. The feature: a method on the feature's `Service` that deletes one
    batch and returns how many and whether more may remain, as
@@ -2219,7 +2217,7 @@ rows of a new table, as password reset's links and attempts were added:
 4. The area's own package, e.g. `internal/identity/identity.go`: pass
    the feature's service where `New` calls the jobs package's `Register`.
    Test its run in a [server test](#server-tests) that fires the
-   schedule, as `TestWorkerClock` does.
+   schedule, as `TestAttemptCleanup` does.
 
 For a new scheduled job, follow the sync schedule in
 `internal/mail/mailjobs/mailsync.go`: register the workflow under a fixed
