@@ -54,9 +54,9 @@ export const Route = createFileRoute("/_app/_mail/mail/$place")({
   validateSearch: mailSearch,
   loaderDeps: ({ search }) => ({ account: search.account }),
   // A label the member doesn't have is gone (LabelGone); one they have opens
-  // in its account. A read already cached serves unless a write marked it
-  // out of date (cachedRead); the page reads again as it mounts. A failure,
-  // an ended session's 401 included, goes to the route's error view.
+  // in its account. A read already cached serves unless it is marked out of
+  // date (cachedRead); the page reads again as it mounts. A failure, an
+  // ended session's 401 included, goes to the route's error view.
   loader: async ({ context: { queryClient }, params: { place }, deps: { account }, location }) => {
     const search = place === searchPlace;
     const view = isViewPlace(place);

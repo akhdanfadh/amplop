@@ -92,7 +92,7 @@ Two walks through the code, by file and name.
 ### A settings form: saving System email
 
 1. **The address.** `/settings/system-email` is `src/routes/_app/settings/_admin/system-email.tsx`.
-   Two layout routes guard it first: `src/routes/_app.tsx` reads the session with `readSession`, and `src/routes/_app/settings/_admin.tsx` throws `notFound()` for a member.
+   Two layout routes guard it first: `src/routes/_app.tsx` reads the session with `readSession`, or `heldSession` once the app is open, and `src/routes/_app/settings/_admin.tsx` throws `notFound()` for a member.
 2. **The data.** In the route file, `systemEmailLoader` is `cachedLoader` over `getGetSystemEmailQueryOptions`, so the page draws with the settings read.
    The route hands the answer to the page as `loaded`.
 3. **The page.** `SystemEmailPage`, in `src/features/identity/system-email/page.tsx`, reads the same query with `useGetSystemEmail`, so a later save shows in place.
@@ -129,7 +129,7 @@ Each file in `src/routes` is one route.
 That file is committed so type checking works on a fresh clone.
 
 Pages sit under layout routes, whose names start with `_` and add nothing to the address.
-Each guard runs in `beforeLoad`, before anything draws; `_app`'s reads the session through `readSession`, and the guards under it use what it read.
+Each guard runs in `beforeLoad`, before anything draws; `_app`'s reads the session through `readSession`, or `heldSession` once the app is open, and the guards under it use what it read.
 
 | Layout route           | Pages                                       | Guard                                                                                                                                                 |
 | ---------------------- | ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |

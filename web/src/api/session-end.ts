@@ -145,7 +145,8 @@ export function useHeldWork(active: boolean): void {
 /**
  * keptSignedOut reports whether the session ended while the page held
  * work, which keeps the page, its data, and the session it read, e.g. for
- * a guard that must not take that session as current.
+ * sign-in's guard, which must not take that session as current, and for
+ * cachedRead, which answers from what the page read.
  */
 export function keptSignedOut(): boolean {
   return ended;

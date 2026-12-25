@@ -26,7 +26,7 @@ Two messages need more than they say:
 ## Reading and writing data
 
 - `useQuery` is for GET operations, through the operation's generated hook, e.g. `useGetHealth()`, or its generated query options.
-- A route's guard or loader reads through `cachedRead`: the cached answer, until a write marks it out of date; a loader that reads another way says why, as the conversation route's does.
+- A route's guard or loader reads through `cachedRead`: the cached answer, until a write or a failed read marks it out of date; a loader that reads another way says why, as the conversation route's does.
   A page that cannot draw without a read takes it from its route's loader, made with `cachedLoader`, as its `loaded` prop, and gives its own query `staleTime: loadedFreshMs`, so it does not send the read again as it opens.
   A route with two such reads runs both with `cachedRead` side by side and throws a 401 before any other failure, as `connectedAccountsLoader` does.
 - A write that changes what another read returns marks that read out of date with `invalidateQueries`, and need not read it again itself: the next visit waits for that read.

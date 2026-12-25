@@ -7,7 +7,7 @@ import {
   getListSessionsQueryKey,
   useGetCurrentSession,
 } from "@/api/generated/amplop";
-import type { CurrentSession } from "@/api/generated/model";
+import type { CurrentSession, ResponseCurrentSession } from "@/api/generated/model";
 import { ApiError } from "./transport";
 
 const unauthorized = 401;
@@ -29,9 +29,10 @@ export function isSessionEnded(err: unknown): boolean {
 
 /**
  * readSession returns the signed-in member's session for a route guard,
- * read through cachedRead: the cached one when a page has read it and no
- * write marked it out of date, else a fresh read. Returns undefined when
- * the browser has no session (a 401), and throws any other failure.
+ * read through cachedRead: the cached one when a page has read it and
+ * nothing marked it out of date, e.g. a write or a later read that failed,
+ * else a fresh read. Returns undefined when the browser has no session (a
+ * 401), and throws any other failure.
  *
  * DESIGN: a cached session can be older than its cookie, e.g. one another
  * tab signed out. The guard lets the page draw; the page's own read then
@@ -43,6 +44,31 @@ export async function readSession(client: QueryClient): Promise<CurrentSession |
     return response.data;
   } catch (err) {
     if (err instanceof ApiError && err.status === unauthorized) return undefined;
+    throw err;
+  }
+}
+
+/**
+ * heldSession returns the session for the guard of the signed-in app while
+ * the app is open: as readSession reads it, else, where that finds none or
+ * fails, the one still cached. It returns undefined when there is neither,
+ * and throws a failure that leaves none.
+ *
+ * DESIGN: the compose window is drawn under this guard, so turning away
+ * drops an unsent message without a question. While the app is open, an
+ * ended session with nothing held is out of the cache before this read
+ * answers (watchSessionEnd runs inside the failing request), so one still
+ * cached is of a page that stays. Asked from outside, e.g. from
+ * /verify-email, it would open the app for a member who is signed out.
+ */
+export async function heldSession(client: QueryClient): Promise<CurrentSession | undefined> {
+  const cached = () =>
+    client.getQueryData<ResponseCurrentSession>(getGetCurrentSessionQueryKey())?.data;
+  try {
+    return (await readSession(client)) ?? cached();
+  } catch (err) {
+    const session = cached();
+    if (session) return session;
     throw err;
   }
 }

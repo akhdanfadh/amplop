@@ -3,7 +3,7 @@ import { RouterProvider, type AnyRouter } from "@tanstack/react-router";
 import { describe, expect, it } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser/context";
 import { render } from "vitest-browser-react";
-import { getGetTOTPStatusQueryKey } from "@/api/generated/amplop";
+import { getGetCurrentSessionQueryKey, getGetTOTPStatusQueryKey } from "@/api/generated/amplop";
 import type {
   ConversationRow,
   CurrentSession,
@@ -318,6 +318,89 @@ describe("an ended session", () => {
       await expect.element(content.getByText(shown, { exact: true })).toBeVisible();
     },
   );
+
+  it.each([
+    {
+      why: "the session's own read found it ended",
+      before: async (client: QueryClient) => {
+        api.signedOut = true;
+        await client.refetchQueries({ queryKey: getGetCurrentSessionQueryKey() });
+        await expect.element(banner()).toBeVisible();
+      },
+    },
+    {
+      // A write marked the session out of date, so the guard reads it.
+      why: "only the page's guard finds it ended",
+      before: async (client: QueryClient) => {
+        await client.invalidateQueries({
+          queryKey: getGetCurrentSessionQueryKey(),
+          refetchType: "none",
+        });
+        api.signedOut = true;
+      },
+    },
+  ])("keeps an unsent message when the member opens another page and $why", async ({ before }) => {
+    // Given Security beside the message, the accounts already read.
+    const router = await openWithUnsent();
+    await router.navigate({ to: "/settings/connected-accounts" });
+    await router.navigate({ to: "/settings/security" });
+    await expect.element(page.getByText("This browser", { exact: true })).toBeVisible();
+    await before(router.options.context.queryClient);
+
+    // When the member opens the accounts.
+    await userEvent.click(page.getByRole("link", { name: "Connected accounts" }));
+
+    // Then they open under the banner, beside the message.
+    await expect
+      .element(page.getByRole("heading", { level: 1, name: "Connected accounts" }))
+      .toBeVisible();
+    await expect.element(banner()).toBeVisible();
+    await expect.element(unsent()).toHaveValue("Lunch");
+  });
+
+  it("keeps an unsent message when the member opens another page and amplop can't be reached", async () => {
+    // Given Security beside the message, its last read of the session lost.
+    const router = await openWithUnsent();
+    await router.navigate({ to: "/settings/connected-accounts" });
+    await router.navigate({ to: "/settings/security" });
+    await expect.element(page.getByText("This browser", { exact: true })).toBeVisible();
+    api.server.on("GET", "/api/v0/sessions/current", () => lose());
+    await router.options.context.queryClient.refetchQueries({
+      queryKey: getGetCurrentSessionQueryKey(),
+    });
+
+    // When the member opens the accounts, and that read is lost too.
+    await userEvent.click(page.getByRole("link", { name: "Connected accounts" }));
+
+    // Then they open, beside the message.
+    await expect
+      .element(page.getByRole("heading", { level: 1, name: "Connected accounts" }))
+      .toBeVisible();
+    await expect.element(unsent()).toHaveValue("Lunch");
+  });
+
+  it("opens a page the tab already read from memory, also once its own read failed", async () => {
+    // Given the accounts, kept, their last read a 401.
+    const router = await openWithUnsent();
+    await router.navigate({ to: "/settings/security" });
+    await router.navigate({ to: "/settings/connected-accounts" });
+    const account = page.getByRole("main").getByText("ana@example.com", { exact: true });
+    await expect.element(account).toBeVisible();
+    api.signedOut = true;
+    await router.options.context.queryClient.refetchQueries({ type: "active" });
+    await expect.element(banner()).toBeVisible();
+
+    // When the member leaves them and comes back.
+    await userEvent.click(page.getByRole("link", { name: "Security" }));
+    await expect.element(page.getByRole("heading", { level: 1, name: "Security" })).toBeVisible();
+    await userEvent.click(page.getByRole("link", { name: "Connected accounts" }));
+
+    // Then they show what the tab read.
+    await expect
+      .element(page.getByRole("heading", { level: 1, name: "Connected accounts" }))
+      .toBeVisible();
+    await expect.element(account).toBeVisible();
+  });
 
   it("opens sign-in without the message for a visitor who had no session", async () => {
     // The guard's own session read gets the 401, before any page draws.
