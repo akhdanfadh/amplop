@@ -17,6 +17,7 @@ import type { ListedAccountOutput } from "@/api/generated/model/listedAccount.zo
 import { ApiError } from "@/api/transport";
 import { accountName } from "@/components/account-mark";
 import { ReadError } from "@/components/read-error";
+import { RetryButton } from "@/components/retry-button";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Empty, EmptyContent, EmptyDescription, EmptyTitle } from "@/components/ui/empty";
 import { GridList, GridListEnd, GridListLoadMore } from "@/components/ui/grid-list";
@@ -24,13 +25,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import { useKeptSignedOut } from "@/api/session-end";
 import { cn } from "@/lib/cn";
-import {
-  WholePlaceRefused,
-  mailData,
-  refreshNewest,
-  restartMail,
-  type Conversation,
-} from "./mail-data";
+import { WholePlaceRefused, mailData, refreshNewest, type Conversation } from "./mail-data";
 import { useAct } from "./act";
 import { useToday } from "./dates";
 import { listKey, nextRow, useAskedRow } from "./focus-request";
@@ -51,7 +46,6 @@ import {
   newConversations,
   noAccountsText,
   olderFailedText,
-  tryAgain,
   noAccountsTitle,
   refreshFailed,
   stillSyncing,
@@ -80,8 +74,7 @@ const placeholderRows = 10;
  * waits behind "N new conversations" while the member is scrolled down.
  * openId is the conversation the reading pane shows; placeName names the
  * place in an empty list's words. picking holds the picked rows; onRows
- * hears the rows shown and whether the list has reached its end. onRetry
- * starts the list again after a page failed.
+ * hears the rows shown and whether the list has reached its end.
  */
 export function ConversationList({
   place,
@@ -90,7 +83,6 @@ export function ConversationList({
   openId,
   picking,
   onRows,
-  onRetry,
 }: {
   place: Place;
   placeName: string;
@@ -98,7 +90,6 @@ export function ConversationList({
   openId: string | undefined;
   picking: Picking;
   onRows: (rows: readonly Conversation[], complete: boolean) => void;
-  onRetry: () => void;
 }): ReactElement {
   const client = useQueryClient();
   const router = useRouter();
@@ -121,8 +112,7 @@ export function ConversationList({
   );
 
   // One live query per list, with its own key; the collection's ID tells one
-  // member's lists, or a list started again (restartMail), from the ones
-  // before.
+  // member's lists from the ones before.
   const list = useLiveInfiniteQuery(
     (q) =>
       q
@@ -222,19 +212,39 @@ export function ConversationList({
   });
 
   const error = firstError(list.health);
-  // A load for older rows failed, e.g. the place's next page; the rows
-  // already shown stay.
-  const olderFailed = list.health?.error != null && list.data.length > 0;
   // A page kept signed out to copy from (watchSessionEnd): its banner says
   // why nothing loads; amplop is answering, and Try again could only empty
   // the rows kept to copy from.
   const keptSignedOut = useKeptSignedOut();
-  const refreshing = list.isSyncError && !olderFailed && !keptSignedOut;
 
-  const retry = () => {
-    restartMail(client);
-    onRetry();
+  // The page that Try again reads, the list's first or an older one: a
+  // first page's rows come just before this clears, and must not show the
+  // older page's failure.
+  const [retrying, setRetrying] = useState<"first" | "older">();
+  // The failure, the rows, and the member's place in them stay until the
+  // new read answers (reload).
+  //
+  // NOTE: an older page needs the reload first. After a page failed, the
+  // next fetchNextPage asks for the whole place, which amplop refuses
+  // (WholePlaceRefused); a reload reads the rows shown again, and then
+  // fetchNextPage asks for the next page alone. It can go once
+  // https://github.com/TanStack/db/issues/2165 is fixed, or with TanStack
+  // DB's paging (https://github.com/akhdanfadh/amplop/issues/3).
+  const retry = async () => {
+    const failed = list.data.length > 0 ? "older" : "first";
+    setRetrying(failed);
+    try {
+      await list.collection?.reload();
+      if (failed === "older") await list.fetchNextPage();
+    } catch {
+      // The list's health holds the new failure, as it held the last.
+    }
+    setRetrying(undefined);
   };
+  // A load for older rows failed, e.g. the place's next page; the rows
+  // already shown stay.
+  const olderFailed = list.data.length > 0 && (retrying === "older" || list.health?.error != null);
+  const refreshing = list.isSyncError && !olderFailed && !keptSignedOut;
   // A list that could not read its rows in order, e.g. as TanStack DB asked
   // for the whole place, which amplop refuses, says so, never that the place
   // is empty; so does one whose first page met an ended session on a page
@@ -246,9 +256,11 @@ export function ConversationList({
       <div className="p-4">
         <ReadError
           message={listFailed}
-          error={error instanceof ApiError ? error : undefined}
-          retrying={false}
-          onRetry={retry}
+          failure={{
+            error: error instanceof ApiError ? error : null,
+            retrying: retrying !== undefined,
+            retry: () => void retry(),
+          }}
         />
       </div>
     );
@@ -386,9 +398,7 @@ export function ConversationList({
       {olderFailed && !keptSignedOut && (
         <div role="alert" className="flex items-center gap-3 border-t px-4 py-2 text-sm">
           <p className="flex-1">{olderFailedText}</p>
-          <Button variant="outline" size="sm" onPress={retry}>
-            {tryAgain}
-          </Button>
+          <RetryButton size="sm" retrying={retrying !== undefined} onRetry={() => void retry()} />
         </div>
       )}
     </div>

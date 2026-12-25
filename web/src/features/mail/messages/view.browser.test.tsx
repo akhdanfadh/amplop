@@ -126,14 +126,14 @@ describe("MessageContentView", () => {
   });
 
   it("says when content failed to load, and tries again", async () => {
-    const onRetry = vi.fn<() => void>();
+    const retry = vi.fn<() => void>();
     await render(
       <MessageContentView
         content={{
           status: "error",
           error: new ApiError("http", { method: "GET", status: 502 }),
           retrying: false,
-          onRetry,
+          retry,
         }}
       />,
     );
@@ -142,7 +142,7 @@ describe("MessageContentView", () => {
       .element(page.getByRole("alert").getByText(/^Could not load this message\./))
       .toBeVisible();
     await userEvent.click(page.getByRole("button", { name: "Try again" }));
-    expect(onRetry).toHaveBeenCalledOnce();
+    expect(retry).toHaveBeenCalledOnce();
   });
 
   it("fits a phone's width without scrolling the page sideways", async () => {
@@ -372,6 +372,24 @@ describe("HtmlBody", () => {
     // The button went away; focus goes to the body that replaced it.
     await expect.element(page.getByTitle("Message body")).toHaveFocus();
     await expect.element(page.getByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("keeps focus on Try again while the body loads again, and says so", async () => {
+    // Given
+    await render(
+      <HtmlBody
+        url={`${messagePath}flaky-stall?key=${crypto.randomUUID()}`}
+        title="Message body"
+      />,
+    );
+    const retry = page.getByRole("button", { name: "Try again" });
+    await expect.element(retry).toBeVisible();
+
+    // When
+    await userEvent.click(retry);
+
+    // Then
+    await expect.element(page.getByRole("button", { name: "Trying again..." })).toHaveFocus();
   });
 
   it("keeps focus on Try again when the body fails again", async () => {

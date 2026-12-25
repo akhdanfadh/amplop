@@ -107,7 +107,8 @@ const bodies: Record<string, string> = {
  * - late.svg: the banner, held back until release-late is asked for;
  * - error: a JSON problem refused a frame, as every API error is;
  * - flaky?key=...: error the first time for each key, then fluid;
- * - stall: a body that starts and never ends.
+ * - stall: a body that starts and never ends;
+ * - flaky-stall?key=...: error the first time for each key, then stall.
  * Anything after a body's name and a "?" is ignored, so tests can give one
  * body two URLs.
  */
@@ -122,9 +123,10 @@ export function messageServer(): Plugin {
       server.middlewares.use(messagePath, (req, res) => {
         const url = new URL(req.url ?? "", "http://test");
         let name = url.pathname.replace(/^\//, "");
-        if (name === "flaky") {
+        if (name === "flaky" || name === "flaky-stall") {
           const key = url.searchParams.get("key") ?? "";
-          name = flakyKeys.has(key) ? "fluid" : "error";
+          const later = name === "flaky" ? "fluid" : "stall";
+          name = flakyKeys.has(key) ? later : "error";
           flakyKeys.add(key);
         }
         if (name === "image.png") {

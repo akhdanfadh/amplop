@@ -13,9 +13,11 @@ import { Collection, Button as AriaButton } from "react-aria-components";
 import { useListConnectedAccounts } from "@/api/generated/amplop";
 import { isSessionEnded } from "@/api/session";
 import type { ListedAccountOutput } from "@/api/generated/model/listedAccount.zod";
+import { useReadFailure } from "@/api/read-failure";
 import { ApiError } from "@/api/transport";
 import { accountName } from "@/components/account-mark";
 import { ReadError } from "@/components/read-error";
+import { RetryButton } from "@/components/retry-button";
 import { Button } from "@/components/ui/button";
 import { Empty, EmptyContent, EmptyDescription, EmptyTitle } from "@/components/ui/empty";
 import { GridList, GridListEnd, GridListLoadMore } from "@/components/ui/grid-list";
@@ -64,7 +66,6 @@ import {
   searchThemToo,
   spamTrashLeftOut,
   stillCopying,
-  tryAgain,
   wordsTooLong,
 } from "./text";
 
@@ -221,7 +222,8 @@ export function SearchResults({
   // result away doesn't keep the bar in the sentence's place.
   const picked = rows.some((row) => picking.ids.has(row.id));
 
-  const error = search.error instanceof ApiError ? search.error : undefined;
+  const failure = useReadFailure(search);
+  const error = failure.error instanceof ApiError ? failure.error : null;
   // An ended session, which the session-end rule answers: the results
   // shown stay, to copy from while a reply is kept.
   const expired = isSessionEnded(error);
@@ -288,15 +290,10 @@ export function SearchResults({
         <EmptyDescription>{searchPrompt}</EmptyDescription>
       </Empty>
     );
-  } else if (search.isError && !search.data && !expired) {
+  } else if (failure.error && !search.data && !expired) {
     body = (
       <div className="p-4">
-        <ReadError
-          message={failureText(error)}
-          error={error}
-          retrying={search.isFetching}
-          onRetry={() => void search.refetch()}
-        />
+        <ReadError message={failureText(error)} failure={{ ...failure, error }} />
       </div>
     );
   } else if (!search.data) {
@@ -403,9 +400,11 @@ export function SearchResults({
         {olderFailed && (
           <div role="alert" className="flex items-center gap-3 border-t px-4 py-2 text-sm">
             <p className="flex-1">{olderResultsFailed}</p>
-            <Button variant="outline" size="sm" onPress={() => void search.fetchNextPage()}>
-              {tryAgain}
-            </Button>
+            <RetryButton
+              size="sm"
+              retrying={failure.retrying}
+              onRetry={() => void search.fetchNextPage()}
+            />
           </div>
         )}
       </div>
@@ -424,7 +423,7 @@ export function SearchResults({
  * failureText says why a search failed: the server busy, no connection,
  * or another failure.
  */
-function failureText(error: ApiError | undefined): string {
+function failureText(error: ApiError | null): string {
   if (error?.status === unavailable) return searchBusy;
   if (error?.kind === "network") return searchOffline;
   return searchFailed;

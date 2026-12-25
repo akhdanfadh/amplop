@@ -206,6 +206,7 @@ When a signed-out page's form gives way to a result, e.g. "Check your email", "T
   Background re-reads show nothing.
 - **Empty:** words only, the cause and one next step: "Connect your first account" with Connect Gmail, or, with no Google client, "Gmail can't be connected yet" with a next step for whoever reads it (a member asks their administrator; an administrator adds the client); "Nothing in Inbox", also under an account filter, whose header already names the account; "Nothing in Projects", a label by its own name, its parents in the header; "Studio is still syncing. Its mail appears here as it is copied."; "No spam"; "Trash is empty".
 - **Failure:** what failed, that nothing was lost, Try again, a reference for faults.
+  In a page the failure stays until Try again is answered, its button saying "Trying again..."; only a whole page that failed gives way to "Loading...".
   A failed refresh keeps what the page shows and says why, e.g. a line above a mail list ("Couldn't refresh. amplop isn't answering; showing mail from 10:42.").
   A failed older page keeps the rows shown and stops loading, with "Couldn't load older conversations." and Try again under the list.
 

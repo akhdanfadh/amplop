@@ -9,7 +9,7 @@ import { shortcutModifier } from "@/lib/shortcut";
 import { fakeClock } from "@/test/clock";
 import { focusMoves } from "@/test/focus-moves";
 import { listedAccount, mailApi } from "@/test/mail-api";
-import { type Asked, type Handler, type Server, data, problem } from "@/test/server";
+import { type Asked, type Handler, type Server, data, held, problem } from "@/test/server";
 import { stubRouter } from "@/test/stub-router";
 import { ConversationReply, ReplyEditorSlot, ReplyProvider } from "./reply";
 import { sendPollMs } from "./poll";
@@ -195,6 +195,31 @@ describe("ConversationReply", () => {
 
     await expect.element(page.getByRole("button", { name: "Reply", exact: true })).toBeVisible();
     await expect.element(page.getByRole("button", { name: "Reply all" })).not.toBeInTheDocument();
+  });
+
+  it("keeps focus on Try again while the accounts are read again", async () => {
+    // Given
+    const server = serve();
+    server.on("GET", "/api/v0/connected-accounts", () =>
+      problem(500, "/api/v0/problems/internal-error"),
+    );
+    await show();
+    const retry = page.getByRole("button", { name: "Try again" });
+    await expect.element(retry).toBeVisible();
+    const read = held();
+    server.on("GET", "/api/v0/connected-accounts", async () => {
+      await read.promise;
+      return data({ accounts: [studio, personal], syncStopped: false });
+    });
+
+    // When
+    retry.element().focus();
+    await userEvent.keyboard("{Enter}");
+
+    // Then
+    await expect.element(page.getByRole("button", { name: "Trying again..." })).toHaveFocus();
+    read.resolve();
+    await expect.element(page.getByRole("button", { name: "Reply", exact: true })).toBeVisible();
   });
 
   it("opens from the receiving account, to the sender, with focus in the message", async () => {

@@ -19,6 +19,7 @@ import type { ApiError } from "@/api/transport";
 import { accountDot, accountName } from "@/components/account-mark";
 import { Address } from "@/components/address";
 import { ConfirmDialog, type Failure } from "@/components/confirm-dialog";
+import { tryAgainText } from "@/components/retry-button";
 import { StatusBadge } from "@/components/status-badge";
 import { Button } from "@/components/ui/button";
 import { Empty, EmptyContent, EmptyDescription, EmptyTitle } from "@/components/ui/empty";
@@ -59,7 +60,6 @@ import {
   startErrorMessage,
   syncNotice,
   syncWaitingText,
-  tryAgainText,
   upToDateAsOfText,
   upToDateText,
   type PageNotice,

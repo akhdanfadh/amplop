@@ -82,12 +82,7 @@ export function OutgoingReader({ id, valid }: { id: string; valid: boolean }): R
           {!valid ? (
             <p role="alert">{messageGone}</p>
           ) : read.error ? (
-            <ReadError
-              message={readErrorMessage(read.error)}
-              error={read.error}
-              retrying={read.retrying}
-              onRetry={read.retry}
-            />
+            <ReadError message={readErrorMessage(read.error)} failure={read} />
           ) : (
             <output className="flex pending-delay items-center gap-2 py-2 text-sm text-muted-foreground">
               <Spinner />
@@ -123,9 +118,7 @@ export function OutgoingReader({ id, valid }: { id: string; valid: boolean }): R
           {read.error && (
             <ReadError
               message={`${messageStatusStale} ${userMessage(read.error)}`}
-              error={read.error}
-              retrying={read.retrying}
-              onRetry={read.retry}
+              failure={read}
             />
           )}
           <MessageStatus

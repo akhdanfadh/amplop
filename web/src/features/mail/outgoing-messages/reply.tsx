@@ -13,6 +13,7 @@ import * as z from "zod";
 import { useListConnectedAccounts } from "@/api/generated/amplop";
 import type { ListedAccount, OutgoingMessage } from "@/api/generated/model";
 import { userMessage } from "@/api/problem";
+import { useReadFailure, type ReadFailure } from "@/api/read-failure";
 import type { ApiError } from "@/api/transport";
 import { ReadError } from "@/components/read-error";
 import { isSessionEnded } from "@/api/session";
@@ -81,17 +82,9 @@ type Sent = { id: string; answered: AnsweredMessage };
 type Reply = {
   accounts: ListedAccount[] | undefined;
   /**
-   * The accounts read's failure, other than a 401.
+   * The accounts read's failure, a 401 left out.
    */
-  readError: ApiError | null;
-  /**
-   * Whether the accounts read is being tried again.
-   */
-  retrying: boolean;
-  /**
-   * Tries the accounts read again.
-   */
-  retry: () => void;
+  accountsFailure: ReadFailure<ApiError>;
   editor: Editor | null;
   sent: Sent | null;
   open: (answered: AnsweredMessage, mode: ReplyMode, initial?: ReplyValues) => void;
@@ -155,11 +148,10 @@ export function ReplyProvider({ children }: { children: ReactNode }): ReactEleme
   const opener = useRef<Opener | null>(null);
   const [editor, setEditor] = useState<Editor | null>(null);
   const [sent, setSent] = useState<Sent | null>(null);
+  const { error, retrying, retry } = useReadFailure(read);
   // An ended session, which the session-end rule answers (watchSessionEnd).
-  const expired = isSessionEnded(read.error);
+  const expired = isSessionEnded(error);
 
-  // The fields used, not the read itself, a new object each render.
-  const { error: readError, isFetching: retrying, refetch } = read;
   const value = useMemo<Reply>(() => {
     // open shows the editor in mode answering answered, starting with
     // initial, or with the defaults for that message; with refused, it
@@ -225,9 +217,7 @@ export function ReplyProvider({ children }: { children: ReactNode }): ReactEleme
 
     return {
       accounts,
-      readError: expired ? null : readError,
-      retrying,
-      retry: () => void refetch(),
+      accountsFailure: { error: expired ? null : error, retrying, retry },
       editor,
       sent,
       open,
@@ -242,7 +232,7 @@ export function ReplyProvider({ children }: { children: ReactNode }): ReactEleme
       bottomReplyId,
       home,
     };
-  }, [accounts, expired, readError, retrying, refetch, editor, sent, bottomReplyId]);
+  }, [accounts, expired, error, retrying, retry, editor, sent, bottomReplyId]);
   return <ReplyContext value={value}>{children}</ReplyContext>;
 }
 
@@ -365,7 +355,7 @@ function EditorForm({ reply, editor }: { reply: Reply; editor: Editor }): ReactE
  */
 export function ConversationReply({ message }: { message: AnsweredMessage }): ReactElement {
   const reply = useReply();
-  const { accounts, editor, sent } = reply;
+  const { accounts, accountsFailure, editor, sent } = reply;
   const box = useRef<HTMLDivElement>(null);
   // Not reply.home: a control here has nothing to do with the Reply that last
   // opened the editor, which may be far up.
@@ -379,13 +369,11 @@ export function ConversationReply({ message }: { message: AnsweredMessage }): Re
     return <p className="text-sm text-muted-foreground">{notAnswerable}</p>;
 
   if (!accounts) {
-    if (reply.readError)
+    if (accountsFailure.error)
       return (
         <ReadError
-          message={`${accountsUnreadable} ${userMessage(reply.readError)}`}
-          error={reply.readError}
-          retrying={reply.retrying}
-          onRetry={reply.retry}
+          message={`${accountsUnreadable} ${userMessage(accountsFailure.error)}`}
+          failure={accountsFailure}
         />
       );
     return <output className="text-sm text-muted-foreground">Loading...</output>;
@@ -479,9 +467,7 @@ function ReplyStatus({
                 ? `${replyStatusStale} ${userMessage(read.error)}`
                 : readErrorMessage(read.error)
             }
-            error={read.error}
-            retrying={read.retrying}
-            onRetry={read.retry}
+            failure={read}
           />
         </div>
       )}

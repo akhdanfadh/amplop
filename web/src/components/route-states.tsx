@@ -156,9 +156,7 @@ export function FailedRead({
     <StatePage title="Couldn't load this page">
       <ReadError
         message={`${sentence(userMessage(error))} Nothing you saved is lost.`}
-        error={error}
-        retrying={false}
-        onRetry={onRetry}
+        failure={{ error, retrying: false, retry: onRetry }}
         placement="whole-page"
       />
     </StatePage>

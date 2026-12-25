@@ -9,6 +9,7 @@ import {
 } from "@/api/generated/amplop";
 import type { ListedSession } from "@/api/generated/model";
 import { userMessage } from "@/api/problem";
+import { useReadFailure } from "@/api/read-failure";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -20,6 +21,7 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { StatusBadge } from "@/components/status-badge";
+import { RetryButton } from "@/components/retry-button";
 import { SettingsSection } from "@/components/settings-page";
 import { Button } from "@/components/ui/button";
 import {
@@ -68,6 +70,7 @@ export function SessionList({
   const list = useListSessions({
     query: { enabled: !paused && !pending, networkMode: "always" },
   });
+  const failure = useReadFailure(list);
   const sessions = list.data?.data.sessions;
   const others = sessions?.filter((session) => !session.current).length ?? 0;
   const notice = end.isSuccess
@@ -117,20 +120,16 @@ export function SessionList({
       {endOthers.error && endOthers.error.status !== unauthorized && (
         <p role="alert">{endMessage(endOthers.error)}</p>
       )}
-      {list.isPending && <output>Loading signed-in browsers...</output>}
-      {list.error && list.error.status !== unauthorized && (
+      {list.isPending && !failure.error && <output>Loading signed-in browsers...</output>}
+      {failure.error && failure.error.status !== unauthorized && (
         <div className="flex flex-col items-start gap-3" role="alert">
-          <p>Could not load signed-in browsers. {userMessage(list.error)}</p>
-          <Button
-            type="button"
-            variant="outline"
+          <p>Could not load signed-in browsers. {userMessage(failure.error)}</p>
+          <RetryButton
             className={buttonClass}
             isDisabled={locked || pending}
-            isPending={list.isFetching}
-            onPress={() => void list.refetch()}
-          >
-            {list.isFetching ? "Trying again..." : "Try again"}
-          </Button>
+            retrying={failure.retrying}
+            onRetry={failure.retry}
+          />
         </div>
       )}
       {sessions && (

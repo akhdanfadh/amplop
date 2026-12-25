@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { eq, useLiveQuery } from "@tanstack/react-db";
 import { ArrowLeftIcon } from "lucide-react";
 import { getGetConversationQueryOptions, useListConnectedAccounts } from "@/api/generated/amplop";
+import { useReadFailure } from "@/api/read-failure";
 import { accountName } from "@/components/account-mark";
 import { ReadError } from "@/components/read-error";
 import { NotFound } from "@/components/route-states";
@@ -66,7 +67,9 @@ export function Reader({
     ...getGetConversationQueryOptions(conversationId),
     refetchOnWindowFocus: false,
   });
-  const expired = isSessionEnded(read.error);
+  const accountsFailure = useReadFailure(accounts);
+  const readFailure = useReadFailure(read);
+  const expired = isSessionEnded(readFailure.error);
   const detail = read.data?.data;
   const mail = currentMail(client);
   const labels = useLabelsIn(mail);
@@ -102,25 +105,15 @@ export function Reader({
   };
   // What shows in the messages' place, or the whole pane's without a frame.
   const status =
-    accounts.isError && !account ? (
-      <ReadError
-        message={accountsUnreadable}
-        error={accounts.error}
-        retrying={accounts.isFetching}
-        onRetry={() => void accounts.refetch()}
-      />
-    ) : read.error && !expired ? (
-      <ReadError
-        message={messagesFailed}
-        error={read.error}
-        retrying={read.isFetching}
-        onRetry={() => void read.refetch()}
-      />
+    accountsFailure.error && !account ? (
+      <ReadError message={accountsUnreadable} failure={accountsFailure} />
+    ) : readFailure.error && !expired ? (
+      <ReadError message={messagesFailed} failure={readFailure} />
     ) : (
       <Loading />
     );
 
-  if (read.error?.status === notFoundStatus && !detail) return <NotFound />;
+  if (readFailure.error?.status === notFoundStatus && !detail) return <NotFound />;
   // The view needs the conversation and its account: from the list's row
   // at once, or with the messages.
   // A phone's gutter is 16 px, a wider pane's 24 (DESIGN.md "Spacing").

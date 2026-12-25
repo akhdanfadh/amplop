@@ -17,6 +17,7 @@ import type {
   WaitingBackupCodes,
 } from "@/api/generated/model";
 import { uncertainOutcome, userMessage } from "@/api/problem";
+import { useReadFailure } from "@/api/read-failure";
 import type { ApiError } from "@/api/transport";
 import { lineLinkClass } from "@/components/link-style";
 import { ReadError } from "@/components/read-error";
@@ -132,7 +133,8 @@ export function useSetupFlow({
   const status = useGetTOTPStatus({
     query: { enabled: !finish.isPending, networkMode: "always" },
   });
-  const stage = setupStage(status.data?.data, status.error, shown);
+  const failure = useReadFailure(status);
+  const stage = setupStage(status.data?.data, failure.error, shown);
   // A read fails as a write does, e.g. with a 401 once the session ended,
   // also when an earlier read's status is still shown.
   useEffect(() => {
@@ -237,14 +239,9 @@ export function useSetupFlow({
     lead = endedLead;
   }
   if (stage === "loading") content = <output>{checkingStatus}</output>;
-  if (stage === "error" && status.error)
+  if (stage === "error" && failure.error)
     content = (
-      <ReadError
-        message={`${statusReadFailed} ${userMessage(status.error)}`}
-        error={status.error}
-        retrying={status.isFetching}
-        onRetry={() => void status.refetch()}
-      />
+      <ReadError message={`${statusReadFailed} ${userMessage(failure.error)}`} failure={failure} />
     );
   if (stage === "password" && current?.backupCodesWaiting)
     content = (

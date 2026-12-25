@@ -3,6 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { ShieldCheckIcon } from "lucide-react";
 import { useGetTOTPStatus } from "@/api/generated/amplop";
 import { userMessage } from "@/api/problem";
+import { useReadFailure } from "@/api/read-failure";
 import { cn } from "@/lib/cn";
 import { ReadError } from "@/components/read-error";
 import { StatusBadge } from "@/components/status-badge";
@@ -41,10 +42,11 @@ export function TwoFactorBadge(): ReactElement {
  */
 export function TwoFactorSection(): ReactElement {
   const status = useGetTOTPStatus({ query: { networkMode: "always" } });
+  const failure = useReadFailure(status);
   const current = status.data?.data;
   const on = current?.status === "on";
   // An ended session, which the session-end rule answers (watchSessionEnd).
-  const ended = isSessionEnded(status.error);
+  const ended = isSessionEnded(failure.error);
 
   return (
     <SettingsSection
@@ -53,14 +55,12 @@ export function TwoFactorSection(): ReactElement {
       aside={on ? <TwoFactorBadge /> : undefined}
     >
       {/* Only a first read says so: background re-reads show nothing. */}
-      {!current && status.isFetching && <output>{checkingStatus}</output>}
+      {!current && status.isFetching && !failure.error && <output>{checkingStatus}</output>}
       {/* A failed refresh keeps the last state shown and says it may be old. */}
-      {status.error && !ended && (
+      {failure.error && !ended && (
         <ReadError
-          message={`${statusReadFailed} ${userMessage(status.error)}`}
-          error={status.error}
-          retrying={status.isFetching}
-          onRetry={() => void status.refetch()}
+          message={`${statusReadFailed} ${userMessage(failure.error)}`}
+          failure={failure}
         />
       )}
       {current && on && (

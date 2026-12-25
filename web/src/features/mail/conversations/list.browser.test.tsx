@@ -844,7 +844,11 @@ describe("the list's failures", () => {
     api.failOlder = undefined;
     await userEvent.click(page.getByRole("button", { name: "Try again" }));
     await expect.element(failed).not.toBeInTheDocument();
-    await expect.element(page.getByRole("row", { name: /Subject 299,/ })).toBeVisible();
+    // The member's place in the list stays, and the older rows follow it.
+    await expect.element(page.getByRole("row", { name: /Subject 250,/ })).toBeVisible();
+    await toLastRowUntil(() =>
+      expect(page.getByRole("row", { name: /Subject 200,/ }).query()).not.toBeNull(),
+    );
   });
 
   it("keeps its rows when a refresh finds the session ended", async () => {

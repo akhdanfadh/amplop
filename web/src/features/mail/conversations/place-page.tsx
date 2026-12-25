@@ -74,8 +74,6 @@ export function PlacePage({
   const openSearchRef = useRef<HTMLButtonElement>(null);
   // Whether the search box has focus.
   const [boxFocused, setBoxFocused] = useState(false);
-  // Try again on a list whose first page failed starts it anew.
-  const [attempt, setAttempt] = useState(0);
   const { inBar, placed, put } = useTopBarSlot();
   const searching = search !== undefined;
   // Where the top bar has the box, it shows once its button is pressed,
@@ -314,16 +312,15 @@ export function PlacePage({
                     />
                   ))}
                 <ConversationList
-                  // A new place, account, or attempt is a new list: its own
-                  // scroll position, "N new" count, and first load.
-                  key={`${place} ${account?.id ?? ""} ${attempt}`}
+                  // A new place or account is a new list: its own scroll
+                  // position, "N new" count, and first load.
+                  key={`${place} ${account?.id ?? ""}`}
                   place={place}
                   placeName={ownName}
                   account={account?.id}
                   openId={openId}
                   picking={picking}
                   onRows={onRows}
-                  onRetry={() => setAttempt((n) => n + 1)}
                 />
               </>
             )}

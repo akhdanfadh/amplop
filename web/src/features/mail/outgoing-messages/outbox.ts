@@ -10,6 +10,7 @@ import type {
   OutgoingMessage,
   OutgoingMessageSummary,
 } from "@/api/generated/model";
+import { useReadFailure } from "@/api/read-failure";
 import type { ApiError } from "@/api/transport";
 import { pollWhile, sendPollMs } from "./poll";
 import { inProgress } from "./text";
@@ -89,6 +90,8 @@ export function useOutgoingMessage(
       refetchInterval: pollWhile(sendPollMs, (data) => unlisted && inProgress(data.data.status)),
     },
   });
+  const readFailure = useReadFailure(read);
+  const listFailure = useReadFailure(listed);
   const { refetch } = read;
   // The ID the list last held, so leaving it rereads that message only.
   const listedId = useRef<string | null>(null);
@@ -104,16 +107,13 @@ export function useOutgoingMessage(
   }, [id, fromList, unlisted, client, refetch]);
   const content = read.data?.data;
   const message = content && fromList ? { ...content, ...fromList } : content;
-  const error = read.error ?? listed.error;
   return {
     message,
-    error,
-    // Read only with an error to retry: reading isFetching would render
-    // every status reader again at each poll of the list.
-    retrying: error !== null && (read.isFetching || listed.isFetching),
+    error: readFailure.error ?? listFailure.error,
+    retrying: readFailure.retrying || listFailure.retrying,
     retry: () => {
-      if (read.error) void read.refetch();
-      if (listed.error) void listed.refetch();
+      if (readFailure.error) readFailure.retry();
+      if (listFailure.error) listFailure.retry();
     },
   };
 }

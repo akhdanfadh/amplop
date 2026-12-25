@@ -525,6 +525,33 @@ describe("Connected accounts", () => {
     ).toHaveLength(3);
   });
 
+  it.each([
+    { read: "the accounts", path: listPath },
+    { read: "the providers", path: `${listPath}/providers` },
+  ] as const)("keeps focus on Try again while it reads $read again", async ({ path }) => {
+    // Given
+    const { server } = api([home]);
+    const { client } = await open(server);
+    server.on("GET", path, serverFault);
+    await client.refetchQueries();
+    const retry = page.getByRole("button", { name: "Try again" });
+    await expect.element(retry).toBeVisible();
+    const read = held();
+    server.on("GET", path, async (_, earlier) => {
+      await read.promise;
+      return earlier();
+    });
+
+    // When
+    retry.element().focus();
+    await userEvent.keyboard("{Enter}");
+
+    // Then
+    await expect.element(page.getByRole("button", { name: "Trying again..." })).toHaveFocus();
+    read.resolve();
+    await expect.element(retry).toHaveFocus();
+  });
+
   it("shows a failed disconnect in its dialog, where pressing again retries", async () => {
     const { server } = api([work]);
     server.once("DELETE", "/api/v0/connected-accounts/{id}", serverFault);

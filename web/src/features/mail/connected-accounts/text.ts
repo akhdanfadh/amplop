@@ -214,7 +214,6 @@ export const checkedAtText = "Up to date, checked at";
  */
 export const upToDateAsOfText = "Your mail here is up to date as of";
 export const checkNowText = "Check now";
-export const tryAgainText = "Try again";
 export const checkingText = "Checking...";
 
 /**

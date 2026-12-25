@@ -1,4 +1,5 @@
 import { useGetMessageContent } from "@/api/generated/amplop";
+import { useReadFailure } from "@/api/read-failure";
 import type { MessageContentOutput } from "@/api/generated/model/messageContent.zod";
 import type { Attachment } from "./attachments";
 import type { MessageBody, MessageContent } from "./view";
@@ -19,14 +20,9 @@ export function useMessageContent(id: string): MessageContent {
   // request, and for content not stored yet, a call to the provider. A
   // deleted message leaves through the conversation's own data.
   const read = useGetMessageContent(id, { query: { staleTime: Infinity } });
+  const { error, retrying, retry } = useReadFailure(read);
   if (read.data) return toContent(read.data.data);
-  if (read.error)
-    return {
-      status: "error",
-      error: read.error,
-      retrying: read.isFetching,
-      onRetry: () => void read.refetch(),
-    };
+  if (error) return { status: "error", error, retrying, retry };
   return { status: "pending" };
 }
 

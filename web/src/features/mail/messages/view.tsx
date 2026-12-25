@@ -1,5 +1,6 @@
 import { Fragment, useRef, useState, type ReactElement } from "react";
 import { sentence, userMessage } from "@/api/problem";
+import type { ReadFailure } from "@/api/read-failure";
 import type { ApiError } from "@/api/transport";
 import { ReadError } from "@/components/read-error";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -43,7 +44,7 @@ export type RemoteContent = "none" | "blocked";
  */
 export type MessageContent =
   | { status: "pending" }
-  | { status: "error"; error: ApiError; retrying: boolean; onRetry: () => void }
+  | ({ status: "error"; error: ApiError } & ReadFailure<ApiError>)
   | {
       status: "success";
       bodies: MessageBody[];
@@ -64,9 +65,7 @@ export function MessageContentView({ content }: { content: MessageContent }): Re
     return (
       <ReadError
         message={`${contentFailed} ${sentence(userMessage(content.error))}`}
-        error={content.error}
-        retrying={content.retrying}
-        onRetry={content.onRetry}
+        failure={content}
       />
     );
   return (

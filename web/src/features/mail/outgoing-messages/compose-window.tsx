@@ -17,6 +17,7 @@ import { Maximize2Icon, Minimize2Icon, MinusIcon, XIcon } from "lucide-react";
 import { getGetOutgoingMessageQueryKey, useListConnectedAccounts } from "@/api/generated/amplop";
 import type { ListedAccount } from "@/api/generated/model";
 import { userMessage } from "@/api/problem";
+import { useReadFailure, type ReadFailure } from "@/api/read-failure";
 import type { ApiError } from "@/api/transport";
 import { textLinkClass } from "@/components/link-style";
 import { ReadError } from "@/components/read-error";
@@ -384,12 +385,13 @@ function MessageContent({
   const minimised = look === "window" && size === "minimised";
   const [sentId, setSentId] = useState<string | null>(null);
   const accounts = useListConnectedAccounts();
+  const accountsFailure = useReadFailure(accounts);
   const list = accounts.data?.data.accounts;
   const sent = useOutgoingMessage(sentId ?? "", { enabled: sentId !== null });
   const sentMessage = sent.message;
   // The session ended before the accounts were read: nothing to show, and
   // the session-end rule opens sign-in.
-  const accountsEnded = isSessionEnded(accounts.error);
+  const accountsEnded = isSessionEnded(accountsFailure.error);
   const senders = list?.filter((account) => account.allowedActions.includes("send")) ?? [];
   // Once shown, the editor stays, whatever a later read of the accounts
   // says, so typed text is never dropped; its From then marks an account
@@ -447,9 +449,7 @@ function MessageContent({
                     ? `${messageStatusStale} ${userMessage(sent.error)}`
                     : readErrorMessage(sent.error)
                 }
-                error={sent.error}
-                retrying={sent.retrying}
-                onRetry={sent.retry}
+                failure={sent}
               />
             </div>
           )}
@@ -488,12 +488,7 @@ function MessageContent({
       {signedOut}
       {!(accountsEnded && !list) && (
         <div hidden={minimised} className="p-4">
-          <WindowState
-            accounts={list}
-            error={accounts.error}
-            retrying={accounts.isFetching}
-            onRetry={() => void accounts.refetch()}
-          />
+          <WindowState accounts={list} failure={accountsFailure} />
         </div>
       )}
     </>
@@ -621,26 +616,20 @@ function WindowButton({
 
 /**
  * WindowState is what the window shows instead of the editor: accounts
- * loading, failing to load, or none able to send. onRetry reads them again.
+ * loading, failing to load, or none able to send. failure is their read's.
  */
 function WindowState({
   accounts,
-  error,
-  retrying,
-  onRetry,
+  failure,
 }: {
   accounts: ListedAccount[] | undefined;
-  error: ApiError | null;
-  retrying: boolean;
-  onRetry: () => void;
+  failure: ReadFailure<ApiError>;
 }): ReactElement {
-  if (!accounts && error)
+  if (!accounts && failure.error)
     return (
       <ReadError
-        message={`${composeAccountsUnreadable} ${userMessage(error)}`}
-        error={error}
-        retrying={retrying}
-        onRetry={onRetry}
+        message={`${composeAccountsUnreadable} ${userMessage(failure.error)}`}
+        failure={failure}
       />
     );
   if (!accounts) return <output>Loading...</output>;

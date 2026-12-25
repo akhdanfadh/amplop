@@ -2,6 +2,7 @@ import { useRef, useState, type ReactElement } from "react";
 import { useGetSystemEmail, type GetSystemEmailQueryResult } from "@/api/generated/amplop";
 import type { CurrentSession } from "@/api/generated/model";
 import { userMessage } from "@/api/problem";
+import { useReadFailure } from "@/api/read-failure";
 import { ReadError } from "@/components/read-error";
 import { Button } from "@/components/ui/button";
 import { loadedFreshMs } from "@/api/cached-read";
@@ -41,6 +42,7 @@ export function SystemEmailPage({
   loaded: GetSystemEmailQueryResult;
 }): ReactElement {
   const systemEmail = useGetSystemEmail({ query: { staleTime: loadedFreshMs } });
+  const failure = useReadFailure(systemEmail);
   const settings = (systemEmail.data ?? loaded).data.settings;
   // Nothing saved yet opens the form, with no summary to go back to.
   const [editing, setEditing] = useState(!settings);
@@ -61,14 +63,9 @@ export function SystemEmailPage({
     >
       {/* A failed refresh keeps the sections and says why (DESIGN.md
           "States"); a 401 is the session-end rule's. */}
-      {systemEmail.error && systemEmail.error.status !== unauthorized && (
+      {failure.error && failure.error.status !== unauthorized && (
         <div className="py-6 text-sm">
-          <ReadError
-            message={`${readFailed} ${userMessage(systemEmail.error)}`}
-            error={systemEmail.error}
-            retrying={systemEmail.isFetching}
-            onRetry={() => void systemEmail.refetch()}
-          />
+          <ReadError message={`${readFailed} ${userMessage(failure.error)}`} failure={failure} />
         </div>
       )}
       <SettingsSection title={mailServerTitle} about={mailServerAbout} home={() => editRef.current}>

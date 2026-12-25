@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactElement } from "react";
-import { Button } from "@/components/ui/button";
+import { RetryButton } from "@/components/retry-button";
 import { useFocusHome } from "@/lib/focus-home";
 import { watch, type FrameState } from "./frame";
 import { MessageLoading } from "./loading";
@@ -12,7 +12,6 @@ import { bodyFailed } from "./text";
  */
 export function HtmlBody({ url, title }: { url: string; title: string }): ReactElement {
   const frame = useRef<HTMLIFrameElement>(null);
-  const retryButton = useRef<HTMLButtonElement>(null);
   const [state, setState] = useState<FrameState>("loading");
   // A retry mounts a new frame, which loads the URL again.
   const [attempt, setAttempt] = useState(0);
@@ -25,7 +24,9 @@ export function HtmlBody({ url, title }: { url: string; title: string }): ReactE
     return watch(current, setState);
   }, [attempt]);
 
-  useFocusHome(box, () => (state === "failed" ? retryButton.current : frame.current));
+  useFocusHome(box, () => frame.current);
+  // The failure stays, its Try again waiting, until the new frame answers.
+  const retrying = state === "loading" && attempt > 0;
 
   function retry(): void {
     setState("loading");
@@ -34,13 +35,11 @@ export function HtmlBody({ url, title }: { url: string; title: string }): ReactE
 
   return (
     <div ref={box} className="flex flex-col gap-3">
-      {state === "loading" && <MessageLoading />}
-      {state === "failed" && (
+      {state === "loading" && !retrying && <MessageLoading />}
+      {(state === "failed" || retrying) && (
         <div className="flex flex-col items-start gap-3" role="alert">
           <p>{bodyFailed}</p>
-          <Button ref={retryButton} type="button" variant="outline" onPress={retry}>
-            Try again
-          </Button>
+          <RetryButton retrying={retrying} onRetry={retry} />
         </div>
       )}
       <iframe

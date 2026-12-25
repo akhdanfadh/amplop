@@ -9,6 +9,7 @@ import {
 import { loadedFreshMs } from "@/api/cached-read";
 import type { ConnectOutcome, CurrentSession } from "@/api/generated/model";
 import { userMessage } from "@/api/problem";
+import { useReadFailure } from "@/api/read-failure";
 import { ReadError } from "@/components/read-error";
 import { AccountList } from "./list";
 import { refreshInterval, syncNowRefresh } from "./sync";
@@ -56,9 +57,11 @@ export function ConnectedAccountsPage({
   });
   const providers = useListAccountProviders({ query: { staleTime: loadedFreshMs } });
   const accounts = (list.data ?? loadedList).data.accounts;
+  const listFailure = useReadFailure(list);
+  const providersFailure = useReadFailure(providers);
   // A failed refresh of either read, a 401 aside, which the session-end
   // rule answers (watchSessionEnd).
-  const refreshFailed = [list.error, providers.error].find(
+  const refreshFailed = [listFailure.error, providersFailure.error].find(
     (err) => err && err.status !== unauthorized,
   );
   const offered = (providers.data ?? loadedProviders).data.offered.includes("gmail");
@@ -87,11 +90,13 @@ export function ConnectedAccountsPage({
         <div className="py-6 text-sm">
           <ReadError
             message={`${listReadFailed} ${userMessage(refreshFailed)}`}
-            error={refreshFailed}
-            retrying={list.isFetching || providers.isFetching}
-            onRetry={() => {
-              if (list.error) void list.refetch();
-              if (providers.error) void providers.refetch();
+            failure={{
+              error: refreshFailed,
+              retrying: listFailure.retrying || providersFailure.retrying,
+              retry: () => {
+                if (listFailure.error) listFailure.retry();
+                if (providersFailure.error) providersFailure.retry();
+              },
             }}
           />
         </div>

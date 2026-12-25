@@ -2,6 +2,7 @@ import type { ReactElement } from "react";
 import { useListMembers, type ListMembersQueryResult } from "@/api/generated/amplop";
 import type { CurrentSession } from "@/api/generated/model";
 import { userMessage } from "@/api/problem";
+import { useReadFailure } from "@/api/read-failure";
 import { ReadError } from "@/components/read-error";
 import { loadedFreshMs } from "@/api/cached-read";
 import { MemberTable } from "./table";
@@ -24,19 +25,18 @@ export function MembersPage({
   loaded: ListMembersQueryResult;
 }): ReactElement {
   const list = useListMembers({ query: { staleTime: loadedFreshMs } });
+  const failure = useReadFailure(list);
   const members = (list.data ?? loaded).data.members;
 
   return (
     <SettingsPage title={membersName} lead={membersLead} height="fill">
       {/* A failed refresh keeps the list and says why (DESIGN.md "States");
           a 401 is the session-end rule's. */}
-      {list.error && list.error.status !== unauthorized && (
+      {failure.error && failure.error.status !== unauthorized && (
         <div className="py-6 text-sm">
           <ReadError
-            message={`${listReadFailed} ${userMessage(list.error)}`}
-            error={list.error}
-            retrying={list.isFetching}
-            onRetry={() => void list.refetch()}
+            message={`${listReadFailed} ${userMessage(failure.error)}`}
+            failure={failure}
           />
         </div>
       )}
