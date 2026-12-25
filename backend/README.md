@@ -540,14 +540,14 @@ PostgreSQL and the stored text hold. The queue runs one of a member's runs
 at a time; a limit changed at runtime lasts only until a worker's next
 start, unlike the other queues' limits.
 
-A step that fails, e.g. while Meilisearch is down or a stored text can't
-be read, is retried as `SearchRetries` says (`mailjobs.DefaultWaits`) while the
-member's later runs wait behind it. A run that gives up logs
-`search indexing failed`, `search account removal failed`, or
-`search member rebuild failed`, each with the `user_id`, and is not run
-again: what it did not write stays out of date in the index until those
-messages change again or the index is rebuilt. A removed account's
-messages change no more, so only a rebuild removes them.
+A step that fails, e.g. while Meilisearch is down, is retried as
+`SearchRetries` says (`mailjobs.DefaultWaits`) while the member's later
+runs wait behind it. A run that gives up logs `search indexing failed`,
+`search account removal failed`, or `search member rebuild failed`, each
+with the `user_id`, and is not run again: what it did not write stays out
+of date in the index until those messages change again or the index is
+rebuilt. A removed account's messages change no more, so only a rebuild
+removes them.
 
 Every member's index is rebuilt nightly, at the time `searchRebuildCron`
 gives (`internal/mail/mailjobs/search.go`), by the schedule

@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -105,6 +106,47 @@ func startReadOnly(t *testing.T, deployment *servertest.Deployment) *servertest.
 		t.Cleanup(func() { assert.NoError(t, os.Chmod(filepath.Join(dir, name), 0o700)) })
 	}
 	return api
+}
+
+// contentFile returns the path of the file that holds ref's content.
+func contentFile(t testing.TB, api *servertest.Copy, ref messagecontent.Ref) string {
+	t.Helper()
+	files, err := filepath.Glob(filepath.Join(api.Config.ContentFolder, syncedFolder, strconv.FormatInt(ref.Account, 10), "*", ref.ID.String()))
+	require.NoError(t, err)
+	require.Len(t, files, 1)
+	return files[0]
+}
+
+// readFailureWarnings returns how many warnings api logged that content
+// blobID of message id can't be read.
+func readFailureWarnings(api *servertest.Copy, id string, blobID uuid.UUID) int {
+	named := " message_id=" + id + " blob_id=" + blobID.String() + " "
+	n := 0
+	for line := range strings.Lines(api.Logs()) {
+		if strings.Contains(line, `msg="stored message content can't be read"`) && strings.Contains(line, named) {
+			n++
+		}
+	}
+	return n
+}
+
+// spoilContent are the ways content a row names can be gone.
+var spoilContent = map[string]struct {
+	spoil func(t testing.TB, file string) // does it to the content's file
+	warns bool                            // whether each try to read it logs a warning
+}{
+	"lost":    {spoil: func(t testing.TB, file string) { require.NoError(t, os.Remove(file)) }},
+	"emptied": {warns: true, spoil: func(t testing.TB, file string) { require.NoError(t, os.Truncate(file, 0)) }},
+	// The byte is the last of the content's checksum (RFC 1952, section 2.3.1),
+	// so a reader has all of the content before it finds the damage.
+	"damaged at its end": {warns: true, spoil: func(t testing.TB, file string) {
+		content, err := os.ReadFile(file)
+		require.NoError(t, err)
+		content[len(content)-5] ^= 1
+		require.NoError(t, os.WriteFile(file, content, 0o600))
+	}},
+	// Stands for a disk that fails to read the file.
+	"unreadable": {warns: true, spoil: func(t testing.TB, file string) { require.NoError(t, os.Chmod(file, 0)) }},
 }
 
 // blobOf returns the ID that message id's only part of kind and mediaType,
@@ -390,29 +432,53 @@ func TestMessageContent(t *testing.T) {
 		assert.Equal(t, http.StatusServiceUnavailable, got.status)
 	})
 
-	// Content the store lost, e.g. with its disk, is fetched and stored
-	// again under the ID its row names.
-	t.Run("lost", func(t *testing.T) {
-		store := contentStore(t, deployment, api)
-		refs := []messagecontent.Ref{
-			{Account: account, ID: blobOf(t, deployment, id, "text", "text/html")},
-			{Account: account, ID: blobOf(t, deployment, id, "attachment", "application/pdf")},
-		}
-		require.NoError(t, store.Delete(t.Context(), refs))
+	// Content the store can't give any more is fetched and stored again
+	// under the ID its row names, whichever way a member asks for it.
+	for name, gone := range spoilContent {
+		for opened, c := range map[string]struct {
+			kind, mediaType string
+			open            func(t *testing.T)
+		}{
+			"the view": {"text", "text/html", func(t *testing.T) {
+				assert.Equal(t, content, readContent(t, api, member, id))
+			}},
+			"the body": {"text", "text/html", func(t *testing.T) {
+				got, raw := load(t, api, member, body.URL, "iframe")
+				require.Equal(t, http.StatusOK, got.StatusCode, raw)
+				assert.Contains(t, raw, "<p>Hello</p>")
+			}},
+			"a file": {"attachment", "application/pdf", func(t *testing.T) {
+				got, raw := load(t, api, member, partURLs["report.pdf"], "empty")
+				require.Equal(t, http.StatusOK, got.StatusCode, raw)
+				assert.Equal(t, pdfBytes, raw)
+			}},
+		} {
+			t.Run("content "+name+" behind "+opened, func(t *testing.T) {
+				// Given stored content that is gone, spoiled while no job
+				// runs: indexing the message, which the case before fetched
+				// again, reads its text too, and would log a second warning.
+				deployment.WaitForJobs(t)
+				ref := messagecontent.Ref{Account: account, ID: blobOf(t, deployment, id, c.kind, c.mediaType)}
+				warned := readFailureWarnings(api, id, ref.ID)
+				gone.spoil(t, contentFile(t, api, ref))
 
-		shown, raw := load(t, api, member, body.URL, "iframe")
-		file, pdf := load(t, api, member, partURLs["report.pdf"], "empty")
+				// When a member opens it.
+				c.open(t)
 
-		require.Equal(t, http.StatusOK, shown.StatusCode, raw)
-		assert.Contains(t, raw, "<p>Hello</p>")
-		require.Equal(t, http.StatusOK, file.StatusCode, pdf)
-		assert.Equal(t, pdfBytes, pdf)
-		for _, ref := range refs {
-			restored, err := store.Get(t.Context(), ref)
-			require.NoError(t, err, "stored again under its ID")
-			require.NoError(t, restored.Close())
+				// Then they get it, it is stored whole under its ID, and one
+				// warning names a file that can't be read, none a missing one.
+				restored, err := contentStore(t, deployment, api).Get(t.Context(), ref)
+				require.NoError(t, err)
+				defer restored.Close()
+				_, err = io.Copy(io.Discard, restored)
+				require.NoError(t, err)
+				if gone.warns {
+					warned++
+				}
+				assert.Equal(t, warned, readFailureWarnings(api, id, ref.ID))
+			})
 		}
-	})
+	}
 
 	// A copy in any role on an empty folder, e.g. where a disk is not
 	// mounted, says so once at its start.

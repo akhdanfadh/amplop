@@ -530,6 +530,14 @@ below, signing in and the mail list keep working:
   before do not open, and new mail's text is not added to search.
 - When that disk fails, so that nothing on it can be read or saved, no
   text or attachment opens, and new mail's text is not added to search.
+  Each [rebuild of the search index](#the-search-index), which amplop also
+  runs every night, then takes the text of older mail out of search too.
+  The first rebuild after the disk is mended brings it all back.
+
+A damaged text is fetched again from Gmail when a member opens its
+message, a damaged attachment when a member downloads it. For each file
+it cannot read, the log has a warning,
+`stored message content can't be read`.
 
 To keep the files elsewhere, e.g. on a larger disk, make a folder on it
 that belongs to user and group 65532, which the image runs as, and that

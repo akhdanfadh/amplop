@@ -11,9 +11,9 @@ import (
 // fetchMessage fetches message's content from its provider and saves it,
 // whatever its date, mailbox, or earlier failure, as when a member opens
 // it. A message whose parts are saved keeps them, and its text is stored
-// again under the IDs they name, which restores text the store lost. It
-// returns [provider.ErrNotConfigured] when Gmail is not offered,
-// [ErrMessageNotFound], an access error from
+// again under the IDs they name, which restores text the store lost or
+// can't read. It returns [provider.ErrNotConfigured] when Gmail is not
+// offered, [ErrMessageNotFound], an access error from
 // [connectedaccount.Service.Token], a [Connector]'s errors,
 // [provider.ErrBusy] when the provider took too long,
 // [provider.ErrOwnStepOutOfTime] when the provider budget ran out in a
@@ -106,7 +106,7 @@ func separateTexts(root Part, texts []Text) []Part {
 // its provider, stores it, and returns the part naming it: a text part's
 // content converted to UTF-8 as [DecodeFrom] does, any other's as the
 // provider gives it. A part stored before is stored again under its ID,
-// which restores content the store lost. It returns
+// which restores content the store lost or can't read. It returns
 // [provider.ErrNotConfigured] when Gmail is not offered,
 // [ErrMessageNotFound], [ErrPartNotFound] when the message's parts went
 // meanwhile, an access error, a [Connector]'s errors, or a store's or

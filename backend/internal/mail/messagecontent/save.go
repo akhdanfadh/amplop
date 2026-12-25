@@ -19,7 +19,7 @@ const saveLimit = time.Hour
 // its content. Parts without a [Text], e.g. attachments, are saved
 // unstored. A message whose parts are saved already keeps them, and its
 // content is stored again under the IDs they name, which restores content
-// the store lost. It gives up after [saveLimit]. It returns
+// the store lost or can't read. It gives up after [saveLimit]. It returns
 // [ErrMessageNotFound] when the account has no such message, and the
 // store's or storage's error.
 //

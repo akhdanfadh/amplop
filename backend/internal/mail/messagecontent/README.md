@@ -23,7 +23,7 @@ sequenceDiagram
     S->>D: MemberMessage, only among the member's own accounts
     S->>D: MessageParts
     S->>O: Get each body
-    alt a row or a blob is missing
+    alt a row is missing, or a blob is missing or unreadable
         Note over S: refused here when Gmail is not configured
         S->>P: Message, and PartContent for each text sent apart, within the provider budget
         S->>O: Put each text
@@ -32,7 +32,7 @@ sequenceDiagram
         S->>O: Get each body
     end
     S-->>H: what to show, and the files to offer
-    Note over H,D: a file or an inline image, on its first download
+    Note over H,D: a file or an inline image, on its first download, or when its blob can't be read
     H->>S: Part
     S->>P: PartContent
     S->>O: Put
@@ -61,6 +61,12 @@ That read is why both saves lock the account's sync state, as every sync write d
 Without the lock, rows that commit while the delete runs go with the message unread, and no job would delete their blobs.
 
 `DeleteUnusedContent` is the backstop: it deletes blobs that no row names, e.g. after a save that failed between the two.
+
+## Content that can't be read
+
+A file can be lost, damaged, or refused by the disk, and all three are repaired the same way, because the provider still has the content.
+Opening the message, or downloading the part, fetches it and stores it again under the ID its row names, which replaces the bad file; `SaveMessageParts`, and `SavePartBlob` for a text part, then save the job that indexes the message, so search finds the words again.
+Indexing itself never fetches: it leaves the part out and goes on, so one bad file does not hold up a member's search.
 
 ## Two names for a part
 
@@ -92,4 +98,8 @@ It takes no provider budget (`provider.WithBudget`), which would only shorten th
 Blobs a failed save left stay until the sweep finds them.
 Until then nothing names them, and no member can open them.
 
-Content the folder lost, e.g. with its disk, comes back message by message as members open their mail, not all at once, and search misses those words until then.
+Content whose file is lost, damaged, or unreadable comes back message by message as members open their mail, not all at once, and search misses those words until then.
+A disk that can't be read at all for a time is another case: each rebuild of the index meanwhile takes the words of all stored text out of search, and the first rebuild after the disk is mended brings them back, with no message opened.
+
+A bad text that no view shows, e.g. the plain alternative of an HTML message, is fetched again only when a shown body of the message is too.
+Until then each indexing leaves it out, and logs it again unless the file is missing.

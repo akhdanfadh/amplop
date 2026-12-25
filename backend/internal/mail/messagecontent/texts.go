@@ -3,7 +3,6 @@ package messagecontent
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"slices"
 	"uuid"
@@ -11,7 +10,7 @@ import (
 
 // TextLimits bounds what [Service.Texts] reads of one message.
 type TextLimits struct {
-	Parts int // the most text parts it opens, one the store lost included
+	Parts int // the most text parts it opens, one it can't read included
 	Bytes int // the most bytes it reads, over all of them
 }
 
@@ -40,12 +39,14 @@ type MessageTexts struct {
 // and the last part read may be cut short. It also returns whether a view
 // offers a download, from the whole part tree, whatever the limits leave.
 // It returns none when the message has no parts stored, and leaves out a
-// part whose content the store lacks. It never fetches from the provider.
+// part whose content the store lacks or can't read. It never fetches from
+// the provider.
 func (s *Service) Texts(ctx context.Context, accountID int64, messageID uuid.UUID, limits TextLimits) (MessageTexts, error) {
 	root, ok, err := s.storage.MessageParts(ctx, accountID, messageID)
 	if err != nil || !ok {
 		return MessageTexts{}, err
 	}
+	message := Message{ID: messageID, AccountID: accountID}
 	display := Choose(root)
 	hidden := hiddenTexts(root, display.Bodies)
 	texts := MessageTexts{HasAttachment: display.HasAttachment()}
@@ -57,11 +58,11 @@ func (s *Service) Texts(ctx context.Context, accountID int64, messageID uuid.UUI
 		if most == 0 {
 			break
 		}
-		content, err := s.get(ctx, accountID, part, most)
+		content, err := s.text(ctx, message, part, most)
 		read = append(read, len(content))
-		// Content a row names but the store lost, e.g. with a volume: the
-		// message is still found by the rest.
-		if errors.Is(err, ErrNotStored) {
+		// Content a row names but the store can't give, e.g. after a lost
+		// volume: the message is still found by the rest.
+		if errors.Is(err, errNoContent) {
 			continue
 		}
 		if err != nil {
@@ -96,7 +97,7 @@ func hiddenTexts(root Part, shown []Part) []Part {
 }
 
 // next returns the most bytes the next part may give once the parts before
-// it gave read, each its length, 0 for one the store lost. It returns 0
+// it gave read, each its length, 0 for one it can't read. It returns 0
 // when either limit is spent.
 func (l TextLimits) next(read []int) int {
 	// A sender can send hundreds of empty parts, each one more request to
@@ -111,17 +112,22 @@ func (l TextLimits) next(read []int) int {
 	return max(left, 0)
 }
 
-// get returns at most limit bytes of the stored content of part, of
-// account accountID's message, or [ErrNotStored] when it has none.
-func (s *Service) get(ctx context.Context, accountID int64, part Part, limit int) ([]byte, error) {
-	stream, err := s.open(ctx, accountID, part)
+// text returns at most limit bytes of the stored content of part, of
+// message, or errNoContent.
+//
+// DESIGN: unlike open, it reads no further than limit, as a text comes from
+// any sender and may be far longer. So damage in a longer text can go
+// unnoticed until a member opens the message, as [Store.Get] says, and
+// what was read is used.
+func (s *Service) text(ctx context.Context, message Message, part Part, limit int) ([]byte, error) {
+	stream, err := s.store.Get(ctx, Ref{Account: message.AccountID, ID: part.BlobID})
 	if err != nil {
-		return nil, err
+		return nil, s.readFailure(ctx, message, part, err)
 	}
 	defer stream.Close() //nolint:errcheck // Only read from: a failed close loses nothing.
 	content, err := io.ReadAll(io.LimitReader(stream, int64(limit)))
 	if err != nil {
-		return nil, fmt.Errorf("read part %q: %w", part.ID, err)
+		return nil, s.readFailure(ctx, message, part, err)
 	}
 	return content, nil
 }
