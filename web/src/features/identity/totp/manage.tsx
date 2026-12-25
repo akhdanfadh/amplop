@@ -116,6 +116,8 @@ export function BackupCodesSection({
   }
 
   function showCodes(next: WaitingBackupCodes): void {
+    // An earlier set's failure says nothing about these.
+    finish.reset();
     setCodes(next);
     go("codes");
     client.setQueryData<ResponseTotpStatus>(getGetTOTPStatusQueryKey(), {

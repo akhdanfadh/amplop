@@ -249,6 +249,50 @@ describe("two-factor setup", () => {
       .toHaveTextContent(codes.join(""));
   });
 
+  it("shows no failure under codes shown again after a refused I've saved", async () => {
+    // Given codes that another tab showed again, so saving them here was
+    // refused and the password asked for.
+    const server = off();
+    await open(server);
+    await toQr();
+    await toCodes();
+    server.server.once("POST", "/api/v0/totp/enrollment/finish", () =>
+      problem(conflict, notWaitingType),
+    );
+    await userEvent.click(page.getByRole("button", { name: "I've saved these codes" }));
+    await expect.element(passwordField()).toHaveFocus();
+
+    // When the member has them shown again.
+    await userEvent.fill(passwordField(), password);
+    await userEvent.click(page.getByRole("button", { name: "Continue" }));
+    await expect.element(page.getByRole("list", { name: "Backup codes" })).toBeVisible();
+
+    // Then nothing says these failed: they were not saved yet.
+    expect(page.getByRole("alert").query()).toBeNull();
+  });
+
+  it("shows no failure under a new setup's codes after the last setup's saving was lost", async () => {
+    // Given a setup that expired just before its codes were saved, and that
+    // answer lost.
+    const server = off();
+    server.server.once("POST", "/api/v0/totp/enrollment/finish", () => {
+      server.totp = { ...offStatus, status: "expired" };
+      return lose();
+    });
+    await open(server);
+    await toQr();
+    await toCodes();
+    await userEvent.click(page.getByRole("button", { name: "I've saved these codes" }));
+    await expect.element(page.getByText(/This setup expired after 15 minutes\./)).toBeVisible();
+
+    // When the member sets it up again, up to the codes.
+    await toQr();
+    await toCodes();
+
+    // Then nothing says these failed: they were not saved yet.
+    expect(page.getByRole("alert").query()).toBeNull();
+  });
+
   it("says the setup ended when the code is refused after a start in another browser", async () => {
     const server = off();
     await open(server);

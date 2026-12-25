@@ -218,6 +218,24 @@ describe("two-factor management", () => {
       .toBeVisible();
   });
 
+  it("shows no failure under new codes made after the last ones were refused", async () => {
+    // Given codes whose saving was refused, since another tab made newer ones.
+    const server = on();
+    server.server.once("POST", "/api/v0/totp/backup-codes/finish", () =>
+      problem(conflict, notWaitingType),
+    );
+    await open(server);
+    await replaceCodes();
+    await userEvent.click(page.getByRole("button", { name: "I've saved these codes" }));
+    await expect.element(page.getByRole("list", { name: "Backup codes" })).not.toBeInTheDocument();
+
+    // When the member makes new codes again.
+    await replaceCodes();
+
+    // Then nothing says these failed: they were not saved yet.
+    expect(page.getByRole("alert").query()).toBeNull();
+  });
+
   it("says on Security that the new codes count, when their saving lands after leaving and its answer is lost", async () => {
     // Given new codes, whose saving is still under way as the member leaves.
     const server = totpApi({ status: "on", backupCodesLeft: 3, backupCodesWaiting: false });

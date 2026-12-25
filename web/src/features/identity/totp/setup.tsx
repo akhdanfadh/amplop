@@ -176,6 +176,12 @@ export function useSetupFlow({
     if (err.status === conflict || uncertainOutcome(err)) void status.refetch();
   }
 
+  function showCodes(codes: WaitingBackupCodes): void {
+    // An earlier press's failure says nothing about these.
+    finish.reset();
+    setShown({ kind: "codes", codes });
+  }
+
   function cancelSetup(): void {
     if (cancel.isPending) return;
     cancel.mutate(undefined, {
@@ -250,7 +256,7 @@ export function useSetupFlow({
         label={showCodesForm}
         lead={waitingLead}
         mutation={reveal}
-        onDone={(result) => setShown({ kind: "codes", codes: result.data })}
+        onDone={(result) => showCodes(result.data)}
         onRefused={recheck}
       />
     );
@@ -284,7 +290,7 @@ export function useSetupFlow({
           schema={EnrollmentCodeSchema}
           mutation={check}
           onDone={(result) => {
-            setShown({ kind: "codes", codes: result.data });
+            showCodes(result.data);
             void showStatus({ status: "pending", backupCodesLeft: 0, backupCodesWaiting: true });
           }}
           onRefused={recheck}
