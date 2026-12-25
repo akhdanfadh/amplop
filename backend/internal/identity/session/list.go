@@ -52,5 +52,10 @@ func describeUserAgent(userAgent string) (browser, os string) {
 		return "", ""
 	}
 	agent := useragent.NewParser().Parse(userAgent)
-	return agent.Browser().String(), agent.OS().String()
+	browser, os = agent.Browser().String(), agent.OS().String()
+	if agent.IsMacOS() {
+		// The library writes "MacOS", Apple "macOS".
+		os = "macOS"
+	}
+	return browser, os
 }
