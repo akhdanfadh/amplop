@@ -13,7 +13,7 @@ import { clearAccountData } from "@/api/account-data";
 import { appRouter } from "@/test/app-router";
 import { fakeClock } from "@/test/clock";
 import { conversation, mailApi, message, outgoingMessage, type MailApi } from "@/test/mail-api";
-import { data, fakeServer, memberSession, problem } from "@/test/server";
+import { data, fakeServer, held, memberSession, problem } from "@/test/server";
 import { ComposeStore } from "./compose-store";
 import { closesAfterSentMs } from "./compose-window";
 import { editNote } from "./text";
@@ -760,6 +760,22 @@ describe("ComposeWindow", () => {
     expect(box(window).bottom).toBe(innerHeight);
   });
 
+  it("keeps focus in the field Enter sent it from while docked", async () => {
+    // Given
+    await open();
+    await userEvent.click(compose());
+    await writeLong();
+    failSends();
+    await userEvent.click(page.getByRole("textbox", { name: "Subject" }));
+
+    // When
+    await userEvent.keyboard("{Enter}");
+
+    // Then
+    await expect.element(page.getByRole("alert")).toBeVisible();
+    await expect.element(page.getByRole("textbox", { name: "Subject" })).toHaveFocus();
+  });
+
   it("keeps the other rows in sight beside a long message while docked", async () => {
     // Given
     await open();
@@ -907,6 +923,25 @@ describe("ComposeWindow", () => {
       await expect.poll(() => box(failure).bottom).toBeLessThanOrEqual(34 + 384);
       expect(shownWhole(failure)).toBe(true);
       expect(box(page.getByRole("button", { name: "Send" })).top).toBeGreaterThanOrEqual(34);
+    });
+
+    it("moves focus from the field to Send as it sends, which closes the keyboard", async () => {
+      // Given
+      await open();
+      await composeInDrawer();
+      await writeLong();
+      // An answer that never comes.
+      api.server.on("POST", "/api/v0/outgoing-messages", async () => {
+        await held().promise;
+        return data(saved, created);
+      });
+      await userEvent.click(page.getByRole("textbox", { name: "Subject" }));
+
+      // When
+      await userEvent.keyboard("{Enter}");
+
+      // Then
+      await expect.element(page.getByRole("button", { name: "Sending..." })).toHaveFocus();
     });
 
     it("keeps the field being typed in in sight as the keyboard opens", async () => {

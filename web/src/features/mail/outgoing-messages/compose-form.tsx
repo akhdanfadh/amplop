@@ -57,11 +57,12 @@ export type ComposeHeader = { title: string; send: ReactNode };
  * initial is what the form starts with; note, shown above the rows, e.g.
  * the signed-out banner while the window covers the page. look is the compose
  * window's: "window" puts Send in the bar under the message, "full-screen"
- * in header, the window's top bar, which the form draws first. collapsed
- * hides all but header while the window is minimised, keeping what is
- * typed. onSent receives the saved message, whose send goes on in the
- * background; onDiscard runs on Discard; onLoses receives what closing the
- * window would lose, whenever that changes.
+ * in header, the window's top bar, which the form draws first, and moves
+ * focus to it as the message sends. collapsed hides all but header while
+ * the window is minimised, keeping what is typed. onSent receives the saved
+ * message, whose send goes on in the background; onDiscard runs on Discard;
+ * onLoses receives what closing the window would lose, whenever that
+ * changes.
  */
 export function ComposeForm({
   accounts,
@@ -87,6 +88,7 @@ export function ComposeForm({
   onLoses: (loses: LeaveState | null) => void;
 }): ReactElement {
   const rowsRef = useRef<HTMLDivElement>(null);
+  const sendRef = useRef<HTMLButtonElement>(null);
   const editor = useEditorSend();
   // Both hooks run, as hooks must; edit, fixed for the form's life, picks
   // the one that sends. Send again needs no key: the message is its own.
@@ -101,6 +103,9 @@ export function ComposeForm({
     validationLogic: revalidateLogic(),
     validators: { onDynamic: request.check(ComposeSchema) },
     onSubmit: async ({ value, formApi }) => {
+      // Leaving the field closes a phone's keyboard, so why a send failed
+      // shows with the whole message.
+      if (look === "full-screen") sendRef.current?.focus();
       const sent = edit
         ? await againRequest.send(formApi, value, { id: edit.id, data: editRequest(edit, value) })
         : await createRequest.send(formApi, value, { data: composeRequest(value) });
@@ -137,7 +142,11 @@ export function ComposeForm({
     }
   }, [start]);
 
-  const sendButton = <form.SubmitButton working="Sending...">Send</form.SubmitButton>;
+  const sendButton = (
+    <form.SubmitButton ref={sendRef} working="Sending...">
+      Send
+    </form.SubmitButton>
+  );
   const discard = (
     <TooltipTrigger>
       <Button type="button" variant="ghost" size="icon" aria-label="Discard" onPress={onDiscard}>

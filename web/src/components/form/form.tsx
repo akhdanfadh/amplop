@@ -6,6 +6,7 @@ import {
   useState,
   type ReactElement,
   type ReactNode,
+  type Ref,
 } from "react";
 import { useSelector } from "@tanstack/react-form";
 import { cn } from "@/lib/cn";
@@ -24,11 +25,12 @@ const SubmitAction = createContext<string | undefined>(undefined);
  * readers. It submits through TanStack Form and ignores a submit while
  * one is sending. Focus stays in a text field or a choice through a
  * submit, e.g. where Enter sent it, and from anything else moves to the
- * button pressed, if one was; after each submit, it moves to the first
- * invalid field, if any, which also scrolls into the window. A submit that
- * throws shows the app's crash screen. A form with several submit buttons
- * passes the pressed one's action to onSubmit as its meta, { action }:
- * Enter in a field presses the first.
+ * button pressed, if one was, unless the form's own onSubmit moves it;
+ * after each submit, it moves to the first invalid field, if any, which
+ * also scrolls into the window. A submit that throws shows the app's crash
+ * screen. A form with several submit buttons passes the pressed one's
+ * action to onSubmit as its meta, { action }: Enter in a field presses the
+ * first.
  */
 export function Form({
   label,
@@ -138,6 +140,7 @@ function focusTarget(invalid: HTMLElement): HTMLElement | null {
  * something, e.g. turning off two-factor authentication, and "outline" a
  * second submit beside the main one. action names this button's submit
  * in a form with several, e.g. "test"; while one sends, the others wait.
+ * ref is its button, for a form that moves focus there.
  */
 export function SubmitButton({
   children,
@@ -145,12 +148,14 @@ export function SubmitButton({
   isDisabled,
   variant = "default",
   action,
+  ref,
 }: {
   children: ReactNode;
   working: string;
   isDisabled?: boolean;
   variant?: "default" | "destructive" | "outline";
   action?: string;
+  ref?: Ref<HTMLButtonElement>;
 }): ReactElement {
   const form = useFormContext();
   const submitting = useSelector(form.store, (state) => state.isSubmitting);
@@ -161,6 +166,7 @@ export function SubmitButton({
     // Pending, unlike disabled, keeps focus on the button and tells a screen
     // reader that it is working, while presses do nothing.
     <Button
+      ref={ref}
       type="submit"
       variant={variant}
       className="whitespace-normal"
