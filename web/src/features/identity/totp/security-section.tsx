@@ -54,8 +54,11 @@ export function TwoFactorSection(): ReactElement {
       about={twoFactorAbout}
       aside={on ? <TwoFactorBadge /> : undefined}
     >
-      {/* Only a first read says so: background re-reads show nothing. */}
-      {!current && status.isFetching && !failure.error && <output>{checkingStatus}</output>}
+      {/* Only a first read says so, or one after an ended session, whose
+          failure shows nothing here: background re-reads show nothing. */}
+      {!current && status.isFetching && (!failure.error || ended) && (
+        <output>{checkingStatus}</output>
+      )}
       {/* A failed refresh keeps the last state shown and says it may be old. */}
       {failure.error && !ended && (
         <ReadError

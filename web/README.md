@@ -157,21 +157,33 @@ These give it:
 - Work is held (`useHeldWork`) by an active `LeaveWarning` whose `onSessionEnd` is `"stay"`, or by a compose window that would lose its message; `SessionEndedBanner` then says why the page stayed.
 - While work is held, or a Sign out waits, a loader's 401 shows `RouteError`'s signed-out view.
 
-`src/session-end.browser.test.tsx` tests the rule.
+The browser's tabs share one session, so a tab tells the others when it signs out, when a sign-in or a password reset worked or might have, and when it ends with nothing held (`clearAccountData`).
+After a sign-out a signed-in page there is gone, and the tab opens the start page in place of its address (`startOver`).
+After anything else it is covered until the server says who is signed in: the same member gets it back, for another member it is gone, and with nobody signed in the rule above applies (`watchOtherTabs`).
+A tab's own read of the session that names another member does the same, for news that never came.
+A page anyone may open stays with what it reads itself; what else the tab holds of the first member goes once they sign out there, sign-in's way back to their page included, or once a read of the session names another member.
+
+`src/session-end.browser.test.tsx` tests the rule, and `src/other-tabs.browser.test.tsx` what the other tabs do; `e2e/app.spec.ts` signs out with two real tabs open.
 `AGENTS.md` "Reading and writing data" says what a page does with a 401.
 
 Accepted, and what would reopen each:
 
-- Sign-in does not say the session ended after a reload, or when another tab's sign-out reloads this one.
-  Every 401 has the same problem type, so a reloaded page cannot tell an ended session from a first visit.
+- Sign-in does not say the session ended when its tab loads anew, e.g. on a reload, or after another tab's sign-out.
+  Every 401 has the same problem type, so a new document cannot tell an ended session from a first visit.
   Reopened when the server gives an ended session its own problem type.
 - While a page is kept signed out, pages the tab already read still open from memory, under the banner.
   A revocation stops new data, not what this tab holds, and closing the tab ends it: every signed-in answer is `no-store`, so nothing stays on disk.
   Reopened by a promise that revoking a session hides what its tab holds.
-- A tab that ends with nothing held tells the browser's other tabs (`clearAccountData`), and each tab showing a signed-in page clears what it holds and reloads, which closes a compose message open in another tab.
-  Reopened when the server saves a compose message as a draft.
 - A tab that keeps its page tells no other tab, and each finds out from its own next read.
   Reopened by a report of a tab that acted on a session another tab had already seen end.
+- In a tab whose member is gone, Back and the browser's history can still show the older addresses, e.g. a search's words.
+  No page can clear them ([MDN, `Window.history`](https://developer.mozilla.org/en-US/docs/Web/API/Window/history)).
+  Reopened when browsers let a page do so.
+- After a session that ended by itself, sign-in opens the address the tab had for whoever signs in there, so that the member gets their place back, until a member signs out in another tab.
+  A sign-in already sent by then, and Back to an older sign-in, still open it.
+  Reopened by a report of someone who landed on what another member did.
+- Typed text goes without a question once another tab signs out, or signs in as another member: no answer to a question could keep it.
+  Reopened when the server saves a message as a draft.
 - The rule runs inside the failing request, before its caller.
   That is harmless while sign-in's navigation supersedes the failed load.
   Reopened by a caller that must act on a 401 before the rule does.

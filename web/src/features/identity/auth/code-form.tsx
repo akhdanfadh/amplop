@@ -50,7 +50,11 @@ export function CodeForm({
     mutation: {
       gcTime: 0,
       // Cookie changes still require cleanup if the page closes mid-request.
-      onSettled: () => clearAccountData(queryClient),
+      onSuccess: () => clearAccountData(queryClient),
+      onError: (err) => {
+        // A refusal changes no session.
+        if (uncertainOutcome(err)) clearAccountData(queryClient);
+      },
     },
   });
   const request = useFormRequest(create, codeFields);

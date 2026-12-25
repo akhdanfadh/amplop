@@ -65,7 +65,7 @@ export function SecurityPage(): ReactElement {
   const ready = current.isSuccess && !current.isFetching && !current.isPaused;
 
   function finishSignOut(): void {
-    clearAccountData(client);
+    clearAccountData(client, "signed-out");
     void navigate({ to: "/sign-in", replace: true, ignoreBlocker: true });
   }
 

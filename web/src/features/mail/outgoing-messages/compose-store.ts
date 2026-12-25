@@ -11,9 +11,9 @@ import type { LeaveState } from "./text";
  * member's edits.
  *
  * DESIGN: window is a UUID, unique beyond this page load: a phone's
- * history entry keeps it through a reload, e.g. when another tab signs a
- * member out, and a counter starting again at 1 would let a new window
- * take an old entry's id, so Back from it would not close it.
+ * history entry keeps it through a reload, and a counter starting again at
+ * 1 would let a new window take an old entry's id, so Back from it would
+ * not close it.
  */
 export type ComposeMessage = { id: number; window: string; edit?: OutgoingMessage };
 

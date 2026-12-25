@@ -71,11 +71,7 @@ export function watchSessionEnd(client: QueryClient, router: AnyRouter): () => v
   stopWatching?.();
   endNow = () => end(client, router);
   const stop = onUnauthorized(() => {
-    // Only a signed-in page on screen can lose its session: before the
-    // first page draws, e.g. a visitor's first load, a 401 is the guard's
-    // own answer, and the visitor never had a session to lose.
-    const shown = router.state.resolvedLocation;
-    if (shown && needsSession(router, shown.pathname)) end(client, router);
+    if (showsSignedIn(router)) end(client, router);
   });
   const stopThis = () => {
     stop();
@@ -88,9 +84,20 @@ export function watchSessionEnd(client: QueryClient, router: AnyRouter): () => v
 }
 
 /**
+ * showsSignedIn reports whether a signed-in page is on screen. Only such a
+ * page can lose its session: before the first page draws, e.g. a visitor's
+ * first load, a 401 is the guard's own answer, and the visitor never had a
+ * session to lose.
+ */
+export function showsSignedIn(router: AnyRouter): boolean {
+  const shown = router.state.resolvedLocation;
+  return shown !== undefined && needsSession(router, shown.pathname);
+}
+
+/**
  * needsSession reports whether the page at pathname needs a session.
  */
-function needsSession(router: AnyRouter, pathname: string): boolean {
+export function needsSession(router: AnyRouter, pathname: string): boolean {
   return router.matchRoutes(pathname).some((match) => signedInRoutes.has(match.routeId));
 }
 
@@ -140,6 +147,14 @@ export function useHeldWork(active: boolean): void {
       });
     };
   }, [active]);
+}
+
+/**
+ * endKeptSignedOut takes a page out of being kept signed out
+ * (keptSignedOut), once its member signed in again, e.g. in another tab.
+ */
+export function endKeptSignedOut(): void {
+  setEnded(false);
 }
 
 /**

@@ -43,7 +43,7 @@ export function TwoFactorSetupPage({ session }: { session: CurrentSession }): Re
   const toSignIn = useCallback(() => {
     if (exit.current === "left") return;
     exit.current = "left";
-    clearAccountData(client);
+    clearAccountData(client, "signed-out");
     void navigate({ to: "/sign-in", replace: true, ignoreBlocker: true });
   }, [client, navigate]);
 

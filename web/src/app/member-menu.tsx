@@ -76,7 +76,7 @@ export function MemberMenu(): ReactElement {
   });
 
   function finishSignOut(): void {
-    clearAccountData(client);
+    clearAccountData(client, "signed-out");
     // Sign out leaves without the page's leave warning: the session is
     // gone, and a page that stayed would show a signed-out member's work.
     void navigate({ to: "/sign-in", replace: true, ignoreBlocker: true });

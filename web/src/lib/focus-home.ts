@@ -135,9 +135,10 @@ export function canHoldFocus(element: Element | null | undefined): element is HT
  * it. Where none can, focus goes back to where it was before it entered the
  * control's layer, e.g. to what opened a dialog; if that has gone too, to the
  * regions around it, and so on. The page is a layer, and so is what React Aria
- * draws over it, e.g. a menu or a dialog. A part a member goes to and comes back
- * from while the page stays in use is one too, e.g. the toasts: it needs the
- * attribute data-layer.
+ * draws over it, e.g. a menu or a dialog. Any other part that focus goes to and
+ * comes back from is one too: what lies beside the page while it stays in use,
+ * e.g. the toasts, or hides it for a moment (useCovered). It needs the attribute
+ * data-layer.
  *
  * home is also asked once region has gone, if the control went with it: its
  * refs are null then, and anything else it reads is the last render's.
@@ -231,7 +232,8 @@ function layerOf(within: readonly Element[]): Element | undefined {
  * it was there; one that has gone tells as it last was. What React Aria draws
  * does, unless it is told otherwise (https://react-aria.adobe.com/Popover,
  * isNonModal). What has data-layer does only while it is aria-modal, e.g. the
- * compose window on a phone.
+ * compose window on a phone. What hides the page for a moment (useCovered)
+ * counts as not covering it: it gives focus back itself.
  */
 function covers(layer: Element | undefined): boolean {
   return layer?.matches(":not([data-layer]), [aria-modal='true']") ?? false;
@@ -285,8 +287,8 @@ function noteLetGo(): void {
 /**
  * settle gives focus a place once the control that had it has gone and nothing
  * else took it, and notes when the member let go of it instead. While there is
- * no place, e.g. as a closing menu still keeps the page inert, or it is
- * disabled, each change of the page asks again.
+ * no place, e.g. as a closing menu still keeps the page inert, or it is hidden
+ * or disabled, each change of the page asks again.
  */
 function settle(): void {
   const focused = document.activeElement;
@@ -310,6 +312,10 @@ function settle(): void {
   const place = placeForFocus();
   if (!place) return;
   const { element, preventScroll } = place;
+  // Hidden by visibility, e.g. with the whole page (useCovered): nothing can take
+  // focus. The browser took it from the control, so the member did not let go
+  // of it, and its home takes focus if it goes meanwhile.
+  if (!element.checkVisibility({ visibilityProperty: true })) return;
   if (isOnlyDisabled(element)) {
     waiting = element;
     return;
@@ -318,8 +324,9 @@ function settle(): void {
   // The control is still there and was not disabled: the member let go of it,
   // e.g. by a press on an empty part of the page or by a phone keyboard's Done.
   // One that was inert or hidden for a moment, while no home could take focus
-  // either, looks the same here: it gets none back, and its home takes none once
-  // it goes. What covers a page of the app takes focus itself.
+  // either, looks the same once it is back: it gets none back, and its home takes
+  // none once it goes. So what covers a page of the app takes focus itself, e.g.
+  // a dialog, or gives it back as it goes (useCovered).
   if (element === held[0]?.control && element !== waiting) {
     noteLetGo();
     return;

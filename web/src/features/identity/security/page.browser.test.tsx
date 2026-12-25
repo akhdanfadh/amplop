@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser/context";
 import { render } from "vitest-browser-react";
 import { RouterProvider } from "@tanstack/react-router";
@@ -7,7 +7,13 @@ import {
   getGetTOTPStatusQueryKey,
   getListSessionsQueryKey,
 } from "@/api/generated/amplop";
-import type { ListedSessions, SentEmailVerification, TotpStatus } from "@/api/generated/model";
+import type {
+  ListedSession,
+  ListedSessions,
+  SentEmailVerification,
+  TotpStatus,
+} from "@/api/generated/model";
+import { checkingStatus } from "@/features/identity/totp/text";
 import { appRouter } from "@/test/app-router";
 import { focusRingCut } from "@/test/focus-ring";
 import { data, fakeServer, held, memberSession, problem, type Server } from "@/test/server";
@@ -30,6 +36,19 @@ const browsers: ListedSessions = {
       current: true,
     },
   ],
+};
+
+/**
+ * The member's other browser.
+ */
+const chrome: ListedSession = {
+  id: "0193c8a0-0000-7000-8000-000000000002",
+  browser: "Chrome",
+  os: "macOS",
+  signedInAt: "2026-11-01T10:00:00Z",
+  signedInFrom: "203.0.113.7",
+  lastActiveAt: "2026-11-01T10:00:00Z",
+  current: false,
 };
 
 const sentTo: SentEmailVerification = { address: "ana@example.com" };
@@ -108,15 +127,9 @@ describe("Security", () => {
     await expect.element(page.getByText(/Firefox on Linux/)).toBeVisible();
 
     // A second browser signed in meanwhile, so the list shows it was read again.
-    const [firefox] = browsers.sessions;
-    const chrome = {
-      ...firefox,
-      id: "0193c8a0-0000-7000-8000-000000000002",
-      browser: "Chrome",
-      os: "macOS",
-      current: false,
-    };
-    server.on("GET", "/api/v0/sessions", () => data({ ...browsers, sessions: [firefox, chrome] }));
+    server.on("GET", "/api/v0/sessions", () =>
+      data({ ...browsers, sessions: [...browsers.sessions, chrome] }),
+    );
     await userEvent.click(failure.getByRole("button", { name: "Try again" }));
 
     await expect
@@ -130,6 +143,51 @@ describe("Security", () => {
     await expect.element(page.getByText(/Firefox on Linux/)).toBeVisible();
     await expect.element(failure).not.toBeInTheDocument();
   });
+
+  // DESIGN.md "States": background re-reads show nothing.
+  it.each([
+    {
+      section: "two-factor authentication",
+      path: "/api/v0/totp",
+      queryKey: getGetTOTPStatusQueryKey(),
+      answer: { status: "on", backupCodesLeft: 7, backupCodesWaiting: false },
+      shown: "7 of 10 backup codes left.",
+      words: checkingStatus,
+    },
+    {
+      section: "the signed-in browsers",
+      path: "/api/v0/sessions",
+      queryKey: getListSessionsQueryKey(),
+      answer: { ...browsers, sessions: [...browsers.sessions, chrome] },
+      shown: "Chrome on macOS",
+      words: "Loading signed-in browsers...",
+    },
+  ] as const)(
+    "does not say that it reads $section again",
+    async ({ path, queryKey, answer, shown, words }) => {
+      // Given both sections, and another answer from now on.
+      const { server, queryClient } = await openSecurity();
+      await expect
+        .element(page.getByText("Off. Signing in needs only your password."))
+        .toBeVisible();
+      server.on("GET", path, () => data(answer));
+      // Every text put in the page, also one gone again before it is painted.
+      const drawn: string[] = [];
+      const recorder = new MutationObserver((changes) => {
+        for (const { addedNodes } of changes)
+          for (const node of addedNodes) drawn.push(node.textContent ?? "");
+      });
+      recorder.observe(document.body, { childList: true, subtree: true });
+      onTestFinished(() => recorder.disconnect());
+
+      // When
+      await queryClient.refetchQueries({ queryKey });
+
+      // Then
+      await expect.poll(() => drawn.join("\n")).toContain(shown);
+      expect(drawn.join("\n")).not.toContain(words);
+    },
+  );
 
   it("keeps focus on the browsers' Try again while it reads, and says so", async () => {
     // Given
@@ -220,13 +278,6 @@ describe("Security", () => {
     // Given
     const { server, queryClient } = await openSecurity();
     const [firefox] = browsers.sessions;
-    const chrome = {
-      ...firefox,
-      id: "0193c8a0-0000-7000-8000-000000000002",
-      browser: "Chrome",
-      os: "macOS",
-      current: false,
-    };
     let sessions = [firefox, chrome];
     server.on("GET", "/api/v0/sessions", () => data({ ...browsers, sessions }));
     server.on("DELETE", "/api/v0/sessions/{id}", () => {
@@ -313,14 +364,7 @@ describe("Security", () => {
   it("says that the account has all the browsers it can have, until one is signed out", async () => {
     // Given an account with as many signed-in browsers as the server lets it have.
     const { server, queryClient } = await openSecurity();
-    const other = {
-      ...browsers.sessions[0],
-      id: "0193c8a0-0000-7000-8000-000000000002",
-      browser: "Chrome",
-      os: "macOS",
-      current: false,
-    };
-    let sessions = [...browsers.sessions, other];
+    let sessions = [...browsers.sessions, chrome];
     server.on("GET", "/api/v0/sessions", () => data({ sessions, maxSessions: 2 }));
     server.on("DELETE", "/api/v0/sessions/{id}", () => {
       sessions = browsers.sessions;

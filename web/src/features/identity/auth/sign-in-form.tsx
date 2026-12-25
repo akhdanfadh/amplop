@@ -43,7 +43,11 @@ export function SignInForm({
     mutation: {
       gcTime: 0,
       // The response may change the cookie even after this form unmounts.
-      onSettled: () => clearAccountData(queryClient),
+      onSuccess: () => clearAccountData(queryClient),
+      onError: (err) => {
+        // A refusal changes no session.
+        if (uncertainOutcome(err)) clearAccountData(queryClient);
+      },
     },
   });
   const request = useFormRequest(create, signInFields);

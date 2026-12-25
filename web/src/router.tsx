@@ -6,6 +6,7 @@ import { getGetCurrentSessionQueryKey } from "@/api/generated/amplop";
 import { retryOptions } from "@/api/retry";
 import { NotFound, RouteError, RoutePending, pendingAfterMs } from "@/components/route-states";
 import { sessionFreshMs } from "@/api/session";
+import { watchOtherTabs } from "@/api/other-tabs";
 import { watchSessionEnd } from "@/api/session-end";
 import { ComposeStore } from "@/features/mail/outgoing-messages/compose-store";
 import { captureLinkSecret } from "@/lib/link-secret";
@@ -30,8 +31,8 @@ export function getRouter(): ReturnType<typeof buildRouter> {
 
 /**
  * buildRouter returns the app's router with its query cache, compose
- * store, and session-end rule, on history, e.g. a test's memory history;
- * without one the router makes the browser's.
+ * store, and its rules for an ended session and for other tabs, on history,
+ * e.g. a test's memory history; without one the router makes the browser's.
  */
 export function buildRouter(history?: RouterHistory) {
   const queryClient = new QueryClient({
@@ -44,7 +45,11 @@ export function buildRouter(history?: RouterHistory) {
   const router = createRouter({
     routeTree,
     history,
-    context: { queryClient, compose: new ComposeStore() },
+    context: {
+      queryClient,
+      compose: new ComposeStore(),
+      openStartPage: () => window.location.replace("/"),
+    },
     defaultPendingMs: pendingAfterMs,
     // NOTE: on the first load TanStack shows a pending page's view at once,
     // without defaultPendingMs, and holds it defaultPendingMinMs from then
@@ -73,6 +78,8 @@ export function buildRouter(history?: RouterHistory) {
 
   // One rule for every 401 a signed-in page gets, for the app's life.
   watchSessionEnd(queryClient, router);
+  // And one for what the browser's other tabs do to the session.
+  watchOtherTabs(queryClient, router);
 
   // After the first load, a slow page keeps its view at least 500 ms.
   const unsubscribe = router.subscribe("onResolved", () => {

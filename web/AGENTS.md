@@ -119,7 +119,7 @@ First, what may be kept ([OWASP](https://cheatsheetseries.owasp.org/cheatsheets/
 - Never a secret: a session, password, code, or key.
   The server keeps the session in an `HttpOnly` cookie, which no script reads.
 - A choice, or an ID that means nothing without the API, in `localStorage` for the browser or `sessionStorage` for one tab.
-- Text the member wrote or received only in `sessionStorage`, cleared in each tab that hears the session end, and shown only once the store knows the signed-in member wrote it.
+- Text the member wrote or received only in `sessionStorage`, cleared in each tab whose member signed out, was replaced, or lost the session with nothing held, and shown only once the store knows the signed-in member wrote it.
   A tab the browser restores later heard nothing, and keeps its `sessionStorage` until it signs in or closes: harmless for IDs, which match no other member's accounts, not for text.
 - A key starts with `amplop-`: every sign-in, sign-out, and ended session removes each such key but the browser's own (`browserKeys`), so a new value is the member's unless it joins that list.
   A value also held in memory, e.g. a collection's rows, empties that copy with `onAccountDataClear`.

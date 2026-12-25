@@ -1,4 +1,4 @@
-import type { QueryClient } from "@tanstack/react-query";
+import { hashKey, type QueryClient } from "@tanstack/react-query";
 import { cachedRead } from "./cached-read";
 import {
   getGetCurrentSessionQueryKey,
@@ -71,6 +71,18 @@ export async function heldSession(client: QueryClient): Promise<CurrentSession |
     if (session) return session;
     throw err;
   }
+}
+
+/**
+ * rereadSession marks what the app read about the session out of date, and
+ * whatever failed to load, e.g. while the member was signed out, so what is
+ * on screen is read again.
+ */
+export function rereadSession(client: QueryClient): Promise<void> {
+  const keys = new Set(sessionKeys.map((key) => hashKey(key)));
+  return client.invalidateQueries({
+    predicate: (query) => query.state.status === "error" || keys.has(query.queryHash),
+  });
 }
 
 /**
