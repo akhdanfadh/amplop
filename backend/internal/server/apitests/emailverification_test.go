@@ -569,8 +569,9 @@ func TestEmailVerificationRollsBack(t *testing.T) {
 		})
 	}
 
-	// A request's one write saves the link. Its commit refused, no email
-	// goes: the email is sent only once the link is saved for good.
+	// A request saves the link and its count. Its commit refused, neither
+	// stays, and no email goes: the email is sent only once the link is saved
+	// for good.
 	t.Run("request: commit refused", func(t *testing.T) {
 		t.Parallel()
 		deployment := servertest.NewDeployment(t, servertest.Options{})
@@ -585,8 +586,46 @@ func TestEmailVerificationRollsBack(t *testing.T) {
 		require.Equal(t, http.StatusInternalServerError, status, "body: %s", body)
 		assert.NotContains(t, string(body), "write refused")
 		assert.Empty(t, savedLinks(t, deployment))
+		assert.Zero(t, countAttempts(t, deployment, verificationAttempts))
 		assert.Empty(t, mailServer.Messages())
 	})
+}
+
+// A deactivation deletes a member's verification links and not their count,
+// so being deactivated and reactivated gives no one more links to send.
+func TestEmailVerificationCountOutlivesLinks(t *testing.T) {
+	t.Parallel()
+	// Given an unverified member with as many links as 15 minutes allow
+	// (emailverification's MaxBurstLinks).
+	deployment := servertest.NewDeployment(t, servertest.Options{})
+	api := deployment.StartCopy(t, servertest.CopyOptions{})
+	admin, id := deployment.Admin(t), memberID(t, deployment, servertest.MemberEmail)
+	useMailServer(t, api, admin)
+	_, err := deployment.DB.Exec(t.Context(), "UPDATE users SET email_verified_at = NULL WHERE id = $1", id)
+	require.NoError(t, err)
+	member := servertest.NewClient(t)
+	status, body := postSignIn(t, api, member, servertest.MemberEmail, servertest.MemberPassword)
+	require.Equal(t, http.StatusCreated, status, "body: %s", body)
+	for range 3 {
+		requestLink(t, api, member)
+	}
+
+	// When they are deactivated, reactivated, and signed in again, and ask
+	// for another.
+	for _, action := range []string{"deactivate", "reactivate"} {
+		status, body = changeMember(t, api, admin, id, action)
+		require.Equal(t, http.StatusOK, status, "body: %s", body)
+	}
+	require.Empty(t, savedLinks(t, deployment))
+	status, body = postSignIn(t, api, member, servertest.MemberEmail, servertest.MemberPassword)
+	require.Equal(t, http.StatusCreated, status, "body: %s", body)
+	got := answerOf(t, member, verificationRequest(t, api))
+
+	// Then the links they had still count.
+	require.Equal(t, http.StatusTooManyRequests, got.status, "body: %s", got.body)
+	typ, _ := problemOf(t, got.body)
+	assert.Equal(t, verificationLimitType, typ)
+	assert.Empty(t, savedLinks(t, deployment))
 }
 
 // The worker's cleanup deletes links that expired an hour or more ago,

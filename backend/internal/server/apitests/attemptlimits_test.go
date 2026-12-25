@@ -468,6 +468,13 @@ func TestAttemptCleanup(t *testing.T) {
 			mailServer := useMailServer(t, api, deployment.Admin(t))
 			return deployment, func() { sendResetLink(t, deployment, api, mailServer) }
 		}},
+		{"a verification link", 24 * time.Hour, of(verificationAttempts), func(t *testing.T) (*servertest.Deployment, func()) {
+			deployment := servertest.NewDeployment(t, servertest.Options{})
+			api := deployment.StartCopy(t, servertest.CopyOptions{})
+			admin := deployment.Admin(t)
+			useMailServer(t, api, admin)
+			return deployment, func() { requestLink(t, api, admin) }
+		}},
 		{"a sent message", 24 * time.Hour, func(t *testing.T, deployment *servertest.Deployment) int {
 			_, attempts := savedSends(t, deployment)
 			return int(attempts)

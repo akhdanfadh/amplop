@@ -1,11 +1,13 @@
 // Package attemptlimit decides when one more attempt fits sliding-window
 // limits, such as 5 per 15 minutes and 20 per 24 hours.
 //
-// DESIGN: each throttle keeps its own key, storage, and lock in its feature
-// and passes the times it counted here, so every throttle counts a window's
-// edge the same way and can say how long to wait. It counts under its lock
-// and saves only an attempt that fits, so attempts made at once cannot pass
-// a limit together.
+// DESIGN: each limit keeps its key and its numbers in its feature, is
+// counted under a lock its store takes, and passes the times it counted here,
+// so every limit counts a window's edge the same way and can say how long to
+// wait. It counts under its lock and saves only an attempt that fits, so
+// attempts made at once cannot pass a limit together. Most save their
+// attempts with the database kit's attemptstore; Gmail connection starts and
+// manual sync count rows of their own.
 package attemptlimit
 
 import (

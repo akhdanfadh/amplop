@@ -14,9 +14,7 @@ import (
 )
 
 // The limits on the links sent to one account, amplop's own choice: enough
-// for a lost or slow email, too few to flood an inbox. A link counts while
-// it is saved, so whatever deletes an account's links starts its count
-// over.
+// for a lost or slow email, too few to flood an inbox.
 const (
 	MaxBurstLinks = 3 // links in any BurstWindow
 	BurstWindow   = 15 * time.Minute
@@ -29,6 +27,10 @@ const (
 var (
 	shortLimit = attemptlimit.Limit{Window: BurstWindow, Max: MaxBurstLinks}
 	longLimit  = attemptlimit.Limit{Window: DailyWindow, Max: MaxDailyLinks}
+
+	// linkLimits are both: what judges a link also says how long it counts,
+	// so no limit can miss a link that expired too early.
+	linkLimits = []attemptlimit.Limit{shortLimit, longLimit}
 )
 
 const (
@@ -46,10 +48,10 @@ var (
 // RequestState is what [Storage.RequestEmailVerification] reads under the
 // user's lock.
 type RequestState struct {
-	Email          string
-	Verified       bool
-	SystemEmail    *systememail.Record // nil: no settings are saved
-	LinksCreatedAt []time.Time         // creation times of the user's saved links
+	Email       string
+	Verified    bool
+	SystemEmail *systememail.Record // nil: no settings are saved
+	LinksSent   []time.Time         // when the links that still count were saved for the account
 }
 
 // Request saves a verification link for memberID's current address and emails
@@ -64,23 +66,23 @@ func (s *Service) Request(ctx context.Context, memberID memberid.ID) (string, er
 	// the send fails after the server accepted it.
 	secret, hash := randomsecret.New()
 	var link Link
-	err := s.storage.RequestEmailVerification(ctx, memberID, func(state RequestState) (Link, error) {
+	err := s.storage.RequestEmailVerification(ctx, memberID, s.now(), func(state RequestState) (Link, attemptlimit.Span, error) {
 		// Read under the user's lock, so a request that waited counts from now.
 		now := s.now()
-		wait := attemptlimit.Wait(state.LinksCreatedAt, now, shortLimit, longLimit)
+		wait := attemptlimit.Wait(state.LinksSent, now, linkLimits...)
 		switch {
 		case state.Verified:
-			return Link{}, ErrAlreadyVerified
+			return Link{}, attemptlimit.Span{}, ErrAlreadyVerified
 		case wait > 0:
-			return Link{}, &attemptlimit.Error{Err: ErrThrottled, Wait: wait}
+			return Link{}, attemptlimit.Span{}, &attemptlimit.Error{Err: ErrThrottled, Wait: wait}
 		}
 		// The settings are checked before the link is saved: a link no send
 		// can follow would only use up the account's limits.
 		if _, err := systememail.CheckSettings(state.SystemEmail, false); err != nil {
-			return Link{}, err
+			return Link{}, attemptlimit.Span{}, err
 		}
 		link = Link{TokenHash: hash, Email: state.Email, CreatedAt: now, ExpiresAt: now.Add(LinkLifetime)}
-		return link, nil
+		return link, attemptlimit.NewSpan(now, linkLimits...), nil
 	})
 	if err != nil {
 		return "", err

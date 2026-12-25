@@ -52,6 +52,9 @@ var (
 	// resetLinkAttempts are an account's reset links as they count toward its
 	// limits.
 	resetLinkAttempts = savedAttempts{"counted reset links", "reset-link", "limit_name = 'reset-link' AND subject = $1::bigint::text"}
+	// verificationAttempts are an account's email verification links as they
+	// count toward its limits.
+	verificationAttempts = savedAttempts{"counted verification links", "verification-link", "limit_name = 'verification-link' AND subject = $1::bigint::text"}
 )
 
 // countAttempts returns how many of attempts are saved.
@@ -200,6 +203,10 @@ const (
 	// saveLinkAttempts saves reset links counted for the account $2.
 	saveLinkAttempts = `INSERT INTO attempts (limit_name, subject, created_at, expires_at)
 		SELECT 'reset-link', $2::bigint::text, $3::timestamptz, $3::timestamptz + interval '1 day' FROM generate_series(1, $1)`
+	// saveVerificationAttempts saves verification links counted for the
+	// account $2.
+	saveVerificationAttempts = `INSERT INTO attempts (limit_name, subject, created_at, expires_at)
+		SELECT 'verification-link', $2::bigint::text, $3::timestamptz, $3::timestamptz + interval '1 day' FROM generate_series(1, $1)`
 )
 
 // countedRequest is a request for a reset link as it counts for its client.

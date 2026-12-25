@@ -14,11 +14,13 @@ import (
 	"amplop/internal/identity/emailverification"
 	"amplop/internal/identity/identitystore/sqlc"
 	"amplop/internal/infra/postgres"
+	"amplop/internal/infra/postgres/attemptstore"
+	"amplop/internal/util/attemptlimit"
 	"amplop/internal/util/memberid"
 )
 
 // RequestEmailVerification implements [emailverification.Storage.RequestEmailVerification].
-func (db *DB) RequestEmailVerification(ctx context.Context, memberID memberid.ID, create func(emailverification.RequestState) (emailverification.Link, error)) error {
+func (db *DB) RequestEmailVerification(ctx context.Context, memberID memberid.ID, now time.Time, create func(emailverification.RequestState) (emailverification.Link, attemptlimit.Span, error)) error {
 	return pgx.BeginTxFunc(ctx, db.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
 		queries := sqlc.New(tx)
 
@@ -35,20 +37,21 @@ func (db *DB) RequestEmailVerification(ctx context.Context, memberID memberid.ID
 		if err != nil {
 			return fmt.Errorf("read email verified: %w", err)
 		}
-		createdAt, err := queries.ListEmailVerificationLinkTimes(ctx, memberID.Int64())
+		subject := attemptstore.MemberSubject(memberID)
+		linksSent, err := attemptstore.ListBySubject(ctx, tx, attemptstore.VerificationLink, subject, now)
 		if err != nil {
-			return fmt.Errorf("read email verification link times: %w", err)
+			return err
 		}
 		settings, err := readSystemEmail(ctx, queries)
 		if err != nil {
 			return err
 		}
 
-		link, err := create(emailverification.RequestState{
-			Email:          user.Email,
-			Verified:       verified,
-			SystemEmail:    settings,
-			LinksCreatedAt: createdAt,
+		link, span, err := create(emailverification.RequestState{
+			Email:       user.Email,
+			Verified:    verified,
+			SystemEmail: settings,
+			LinksSent:   linksSent,
 		})
 		if err != nil {
 			return err
@@ -62,7 +65,8 @@ func (db *DB) RequestEmailVerification(ctx context.Context, memberID memberid.ID
 		}); err != nil {
 			return fmt.Errorf("insert email verification link: %w", err)
 		}
-		return nil
+		_, err = attemptstore.Insert(ctx, tx, attemptstore.VerificationLink, attemptstore.Attempt{Subject: &subject, Span: span})
+		return err
 	})
 }
 
