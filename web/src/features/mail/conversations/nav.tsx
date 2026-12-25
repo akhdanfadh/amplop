@@ -9,6 +9,7 @@ import {
 } from "react";
 import { linkOptions, useLocation, useMatch } from "@tanstack/react-router";
 import { cn } from "@/lib/cn";
+import { useFocusHome } from "@/lib/focus-home";
 import { formatCount } from "@/lib/count";
 import { Disclosure, DisclosurePanel } from "react-aria-components";
 import {
@@ -117,12 +118,6 @@ export function MailNav(): ReactElement {
   // tasking; kept while it closes, so it keeps its words as it fades.
   const [task, setTask] = useState<LabelTask | null>(null);
   const [tasking, setTasking] = useState(false);
-  // accountRow returns accountId's row, where focus goes once the row that
-  // opened a label's dialog went, e.g. with the label it deleted or moved.
-  const accountRow = (accountId: number | undefined) =>
-    accountId === undefined
-      ? null
-      : (box.current?.querySelector<HTMLElement>(`[data-account-row="${accountId}"]`) ?? null);
   const startTask = (ask: LabelAsk | "new") => {
     const label = ask === "new" ? undefined : labels.find((l) => l.place === ask.place);
     if (ask === "new") setTask({ kind: "new" });
@@ -211,7 +206,6 @@ export function MailNav(): ReactElement {
             : undefined
         }
         editing={task?.kind === "edit" ? task.label : undefined}
-        fallbackFocus={() => accountRow(task?.kind === "new" ? undefined : task?.label.accountId)}
         onDone={(label) => unfold(foldsTo(label, labels))}
       />
       <DeleteLabelDialog
@@ -219,7 +213,6 @@ export function MailNav(): ReactElement {
         label={task?.kind === "delete" ? task.label : undefined}
         labels={labels}
         onClose={() => setTasking(false)}
-        fallbackFocus={() => accountRow(task?.kind === "delete" ? task.label.accountId : undefined)}
       />
     </div>
   );
@@ -455,14 +448,16 @@ function AccountItem({
   );
   const detail = accountDetail(name, nameCut, status);
   const StatusIcon = status?.icon;
+  // A label's row can go, e.g. with the label it deleted or moved, and with
+  // it the button that opened the dialog: the account's row takes focus.
+  const itemRef = useRef<HTMLLIElement>(null);
+  useFocusHome(itemRef, () => itemRef.current?.querySelector<HTMLElement>("a") ?? null);
   const row = (
     <SidebarMenuButton
       href={href}
       isActive={isActive}
       // A filter of the page, not a page: the place's own item is that.
       current="true"
-      // Where focus goes once a label's delete took the row that had it.
-      data-account-row={account.id}
       tooltip={said.join(", ")}
       detail={detail || undefined}
       onPress={onPress}
@@ -514,7 +509,7 @@ function AccountItem({
   );
 
   return (
-    <SidebarMenuItem>
+    <SidebarMenuItem ref={itemRef}>
       {labels.length === 0 ? (
         row
       ) : (

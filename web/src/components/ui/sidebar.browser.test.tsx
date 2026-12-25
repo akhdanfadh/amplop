@@ -102,6 +102,26 @@ function TopBar() {
 }
 
 /**
+ * PickingFrame is a sidebar named Mail beside a page with a part drawn only on
+ * a phone. The page's own bar comes before the drawer's button, and hides it
+ * while alone, as mail's picking bar does.
+ */
+function PickingFrame({ alone }: { alone: boolean }) {
+  return (
+    <SidebarProvider open onOpenChange={() => {}}>
+      <Sidebar label="Mail">
+        <SidebarHeader />
+      </Sidebar>
+      <SidebarInset>
+        <Button>Stop picking</Button>
+        <SidebarTrigger className={alone ? "hidden" : ""} />
+        <PhoneOnly />
+      </SidebarInset>
+    </SidebarProvider>
+  );
+}
+
+/**
  * PhoneOnly is a part of the page drawn only on a phone, as one pane of
  * mail's two is.
  */
@@ -111,7 +131,7 @@ function PhoneOnly() {
 
 /**
  * TopBarFrame is a sidebar named Mail whose drawer the top bar opens, beside
- * a button in the page and a part drawn only on a phone.
+ * a button in the page.
  */
 function TopBarFrame() {
   const [open, setOpen] = useState(true);
@@ -138,7 +158,6 @@ function TopBarFrame() {
       <SidebarInset>
         <TopBar />
         <Button>Elsewhere</Button>
-        <PhoneOnly />
       </SidebarInset>
     </SidebarProvider>
   );
@@ -791,14 +810,6 @@ describe("Sidebar", () => {
       to: [1100, 800],
       takes: () => sidebarButton("Expand sidebar"),
     },
-    {
-      // The drawer is in the same place at both widths; the page changes.
-      part: "a focused part of the page",
-      from: [390, 844],
-      focused: () => page.getByRole("button", { name: "Phone only" }),
-      to: [900, 800],
-      takes: () => page.getByRole("button", { name: "Open sidebar" }),
-    },
   ])(
     "gives focus to the sidebar's button when a resize takes away $part",
     async ({ from, focused, to, takes }) => {
@@ -811,6 +822,22 @@ describe("Sidebar", () => {
       await expect.element(takes()).toHaveFocus();
     },
   );
+
+  it.each([
+    { bar: "hides the drawer's, to the first one shown", alone: true, takes: "Stop picking" },
+    { bar: "comes before the drawer's, to the drawer's", alone: false, takes: "Open sidebar" },
+  ])("gives focus, where a page's own button $bar", async ({ alone, takes }) => {
+    // Given
+    await page.viewport(390, 800);
+    await render(<PickingFrame alone={alone} />);
+    page.getByRole("button", { name: "Phone only" }).element().focus();
+
+    // When
+    await page.viewport(900, 800);
+
+    // Then
+    await expect.element(page.getByRole("button", { name: takes })).toHaveFocus();
+  });
 
   it("leaves focus in the page where it is when the layout changes", async () => {
     await page.viewport(1440, 900);

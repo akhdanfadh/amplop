@@ -227,6 +227,23 @@ describe("a sidebar label's Delete", () => {
     await expect.element(page.getByText("Clients deleted.", { exact: true })).toBeInTheDocument();
   });
 
+  it("gives focus to its account's row once the label's own row has gone", async () => {
+    // Given
+    await open("/mail/inbox");
+    await userEvent.click(nav().getByRole("button", { name: "Labels of Work" }));
+    await labelAction("Hiring", "Delete label…");
+    const dialog = page.getByRole("alertdialog", { name: "Delete Hiring?" });
+    await expect.element(dialog).toBeVisible();
+
+    // When
+    await userEvent.click(dialog.getByRole("button", { name: "Delete Hiring" }));
+
+    // Then
+    await expect.element(dialog).not.toBeInTheDocument();
+    await expect.element(nav().getByRole("link", { name: "Hiring" })).not.toBeInTheDocument();
+    await expect.element(nav().getByRole("link", { name: /^Work/ })).toHaveFocus();
+  });
+
   it("leaves the open label once a delete that then failed took it", async () => {
     const router = await open(`/mail/${acme}?account=1`);
     api.deleteOnly = 1;

@@ -534,6 +534,47 @@ describe("picking", () => {
     await expect.element(row("Subject 4")).toHaveFocus();
   });
 
+  it("reports the picked rows as spam from More, focus going to the next row", async () => {
+    // Given
+    await open([conversation(5), conversation(4), conversation(3)]);
+    row("Subject 5").element().focus();
+    await userEvent.keyboard(" ");
+    await expect.element(count(1)).toBeVisible();
+    bar().getByRole("button", { name: "More actions" }).element().focus();
+    await userEvent.keyboard("{Enter}");
+    const reportSpam = page.getByRole("menuitem", { name: "Report spam" });
+    await expect.element(reportSpam).toBeVisible();
+    reportSpam.element().focus();
+
+    // When
+    await userEvent.keyboard("{Enter}");
+
+    // Then
+    await expect.element(bar()).not.toBeInTheDocument();
+    await expect.element(row("Subject 4")).toHaveFocus();
+  });
+
+  it("gives focus back to the list when Back stops picking under More's open menu", async () => {
+    // Given
+    const router = await open([conversation(5), conversation(4)]);
+    row("Subject 4").element().focus();
+    await userEvent.keyboard(" ");
+    await expect.poll(() => router.history.location.state.picking).toBeDefined();
+    await settled(router);
+    bar().getByRole("button", { name: "More actions" }).element().focus();
+    await userEvent.keyboard("{Enter}");
+    await expect.element(page.getByRole("menu")).toBeVisible();
+
+    // When
+    router.history.back();
+
+    // Then
+    await expect.element(bar()).not.toBeInTheDocument();
+    await expect.element(page.getByRole("menu")).not.toBeInTheDocument();
+    await expect.element(row("Subject 4")).toHaveFocus();
+    await settled(router);
+  });
+
   it("gives focus back to the list when the bar's checkbox unpicks every row", async () => {
     await open([conversation(5), conversation(4)]);
     row("Subject 5").element().focus();
@@ -572,6 +613,21 @@ describe("picking", () => {
     await expect.poll(() => router.state.location.pathname).toBe("/mail/inbox");
     await expect.element(row("Subject 3")).toHaveFocus();
     await expect.element(count(1)).toBeVisible();
+  });
+
+  it("keeps focus on the picked row when a narrower window moves the bar to the top bar", async () => {
+    // Given
+    await open([conversation(5), conversation(4)]);
+    row("Subject 4").element().focus();
+    await userEvent.keyboard(" ");
+    await expect.element(count(1)).toBeVisible();
+
+    // When
+    await page.viewport(900, 900);
+
+    // Then
+    await expect.poll(() => bar().element().closest("header")).not.toBeNull();
+    await expect.element(row("Subject 4")).toHaveFocus();
   });
 
   it("is the top bar on a phone, after an arrow that stops picking", async () => {

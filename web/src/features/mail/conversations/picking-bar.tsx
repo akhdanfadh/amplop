@@ -1,5 +1,4 @@
 import {
-  useEffect,
   useMemo,
   useRef,
   useState,
@@ -17,6 +16,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { DropdownMenu, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Tooltip, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/cn";
+import { useFocusHome } from "@/lib/focus-home";
 import { mailData, type Conversation } from "./mail-data";
 import { offeredIn } from "./act";
 import { requestRowFocus } from "./focus-request";
@@ -53,9 +53,10 @@ import { actionWords } from "./words";
  * any. An action goes to the picked rows it changes, of accounts that take
  * actions (changersOf), the others keeping their pick; rows it takes out of
  * the list stay picked until it is answered, so a refused one comes back
- * picked, and focus goes to the list's next row (focusKey's) when none is
- * left. heading keeps the place's name for screen readers, headingRef the
- * page's focus target.
+ * picked, and once none is left the bar goes and focus goes to what list
+ * returns: the list, on its next row (focusKey's), or what stands in for a
+ * list that has none, e.g. the place's heading. heading keeps the place's
+ * name for screen readers, headingRef the page's focus target.
  */
 export function PickingBar({
   places,
@@ -63,6 +64,7 @@ export function PickingBar({
   account,
   name,
   headingRef,
+  list,
   picked,
   loaded,
   complete,
@@ -74,6 +76,7 @@ export function PickingBar({
   account: number | undefined;
   name: string;
   headingRef: RefObject<HTMLHeadingElement | null>;
+  list: () => HTMLElement | null;
   picked: readonly Conversation[];
   loaded: readonly Conversation[];
   complete: boolean;
@@ -102,20 +105,11 @@ export function PickingBar({
   // No More while it would open empty: no picked row's account takes
   // actions.
   const offersMore = pickersFor(own, place).length > 0 || more.length > 0;
-  // Whether focus was last on one of the actions, and the pick-all box,
-  // which takes it when none is left, e.g. after Archive took the picked
-  // rows of accounts that take actions and left only others: a focused
-  // button that goes leaves focus on the page. The browser tells no one
-  // as the button goes, so this is noted as focus moves.
-  const onAction = useRef(false);
-  const pickAllBox = useRef<HTMLSpanElement>(null);
-  const offersNothing = buttons.length === 0 && !offersMore;
-  useEffect(() => {
-    if (!offersNothing || !onAction.current) return;
-    onAction.current = false;
-    if (document.activeElement !== document.body) return;
-    pickAllBox.current?.querySelector("input")?.focus();
-  }, [offersNothing]);
+  // The actions can all go while the bar stays, e.g. after Archive took the
+  // picked rows of accounts that take actions: the pick-all box takes focus.
+  // Once the bar itself goes, the list does.
+  const bar = useRef<HTMLDivElement>(null);
+  useFocusHome(bar, () => bar.current?.querySelector<HTMLElement>("input") ?? list());
 
   const run = (action: Action) => act(action, targetsOf(picked, action, place, changers));
   // act runs performed on targets, the picked rows it changes.
@@ -146,7 +140,6 @@ export function PickingBar({
         id: first.id,
         dateMs: first.dateMs,
         stays: false,
-        now: true,
       });
     }
   };
@@ -169,6 +162,7 @@ export function PickingBar({
           as its contents, so the bar lays out as before. */}
       {/* oxlint-disable-next-line jsx-a11y/no-static-element-interactions -- only hears Escape; the bar's controls are what act. */}
       <div
+        ref={bar}
         className="contents"
         // In the bubble phase, after a showing tooltip, which takes the
         // first Escape on the document and stops it, at every width:
@@ -205,7 +199,7 @@ export function PickingBar({
           )}
           {/* Over the rows' avatars beside the list, so its box sits on
             their checkboxes' line. */}
-          <span ref={pickAllBox} className={cn("flex shrink-0 justify-center", !inTopBar && "w-9")}>
+          <span className={cn("flex shrink-0 justify-center", !inTopBar && "w-9")}>
             <TooltipTrigger>
               <Checkbox
                 // As its tooltip says, so a voice command by what it shows
@@ -236,15 +230,7 @@ export function PickingBar({
             Never wider than the bar: where they do not fit beside the
             count, the actions take a row of their own and wrap in it, at
             its end, so none runs off the screen. */}
-          <span
-            className="ml-auto flex max-w-full shrink-0 flex-wrap items-center justify-end"
-            onFocus={() => {
-              onAction.current = true;
-            }}
-            onBlur={() => {
-              onAction.current = false;
-            }}
-          >
+          <span className="ml-auto flex max-w-full shrink-0 flex-wrap items-center justify-end">
             {buttons.map(({ slot, action }) => {
               const { label, icon: Icon } = actionWords[action];
               return (

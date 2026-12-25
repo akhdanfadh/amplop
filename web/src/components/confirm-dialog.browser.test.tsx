@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser/context";
 import { render } from "vitest-browser-react";
+import { useFocusHome } from "@/lib/focus-home";
 import { held } from "@/test/server";
 import { ConfirmDialog, type Failure } from "./confirm-dialog";
 
@@ -42,7 +43,9 @@ function Change({
   const [pending, setPending] = useState(false);
   const [failure, setFailure] = useState<Failure>();
   const [saved, setSaved] = useState(false);
-  const linkRef = useRef<HTMLAnchorElement>(null);
+  const box = useRef<HTMLDivElement>(null);
+  const link = useRef<HTMLAnchorElement>(null);
+  useFocusHome(box, () => link.current);
 
   function confirm(): void {
     setPending(true);
@@ -61,13 +64,13 @@ function Change({
   }
 
   return (
-    <>
+    <div ref={box}>
       {!(saved && opener === "goes") && (
         <button type="button" onClick={() => setOpen(true)}>
           Close registration
         </button>
       )}
-      <a ref={linkRef} href="#system-email">
+      <a ref={link} href="#system-email">
         Go to System email
       </a>
       <ConfirmDialog
@@ -80,9 +83,8 @@ function Change({
         pending={pending}
         failure={failure}
         onConfirm={confirm}
-        fallbackFocus={() => linkRef.current}
       />
-    </>
+    </div>
   );
 }
 
@@ -164,7 +166,7 @@ describe("ConfirmDialog", () => {
     expect(save).toHaveBeenCalledTimes(1);
   });
 
-  it("gives focus to the fallback when the change took its button away", async () => {
+  it("gives focus to its section's home when the change took its button away", async () => {
     await render(<Change save={() => Promise.resolve()} opener="goes" />);
 
     await userEvent.click(opener());

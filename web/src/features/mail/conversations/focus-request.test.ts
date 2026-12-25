@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { nextRow } from "./focus-request";
+import { nextResult, nextRow } from "./focus-request";
 
 describe("nextRow", () => {
   const rows = [
@@ -27,5 +27,18 @@ describe("nextRow", () => {
     expect(nextRow(rows, { id: "b", dateMs: 2, stays: true })).toBe(1);
     // Gone after all, e.g. by a list's refresh: the one in its place.
     expect(nextRow([rows[0], rows[2]], { id: "b", dateMs: 2, stays: true })).toBe(1);
+  });
+});
+
+describe("nextResult", () => {
+  it("is the first result for a conversation that stays but the search doesn't hold", () => {
+    // Given
+    const request = { id: "z", dateMs: 1, stays: true };
+
+    // When
+    const next = nextResult(["c", "a"], new Set(["c", "a"]), request);
+
+    // Then
+    expect(next).toBe("c");
   });
 });

@@ -16,6 +16,7 @@ import { Separator } from "@/components/ui/separator";
 import { Sheet, SheetTitle } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tooltip, TooltipTrigger } from "@/components/ui/tooltip";
+import { canHoldFocus, useFocusHome } from "@/lib/focus-home";
 import { shortcutName } from "@/lib/shortcut";
 
 /**
@@ -172,58 +173,19 @@ function SidebarProvider({
     setDrawerOpen(false);
   }
 
-  // The part of the sidebar, or of the page beside it, that last had focus,
-  // the drawer's included: React passes focus events up through portals.
-  const lastFocused = React.useRef<Element | null>(null);
-
-  // A layout change can take away the focused part, e.g. the drawer, a top
-  // bar's button past 1024 px, the logo the rail hides, or a part of
-  // the page that draws differently at the new width. Focus would fall to
-  // the page, which a screen reader does not announce, and Tab would go on
-  // from where the part was: for the drawer, drawn at the page's end, that
-  // is the browser's own controls. It goes to the sidebar's button shown
-  // now instead. Focus still on screen, e.g. in the page, stays.
-  // NOTE: not a layout effect: a closed drawer's modal keeps the rest of
-  // the page inert, where nothing takes focus, until its own effects clean
-  // up (React Aria's useModalOverlay).
-  React.useEffect(() => {
-    const last = lastFocused.current;
-    if (!last || (last.isConnected && last.checkVisibility())) return;
-    const active = document.activeElement;
-    // A hidden part can keep focus for a moment before the browser lets go.
-    const kept =
-      active &&
-      active !== document.body &&
-      active.checkVisibility() &&
-      !active.closest(drawerSelector);
-    if (kept) return;
-    const triggers = wrapperRef.current?.querySelectorAll<HTMLElement>(triggerSelector) ?? [];
-    Array.from(triggers)
-      .find((trigger) => trigger.checkVisibility())
-      ?.focus();
-  }, [layout]);
-
   const open = layout === "full" && fullOpen;
 
-  // Set by collapse when focus was in the sidebar, for the layout effect
-  // below.
-  const keepFocus = React.useRef(false);
-  const collapse = React.useCallback(() => {
-    keepFocus.current = containerRef.current?.contains(document.activeElement) ?? false;
-    onOpenChange(false);
-  }, [onOpenChange]);
-
-  // Focus on a part the rail hides, e.g. the logo, would fall to the
-  // page, and Tab would start again from its top; it goes to the sidebar's
-  // own button instead.
-  React.useLayoutEffect(() => {
-    if (open || !keepFocus.current) return;
-    keepFocus.current = false;
-    const container = containerRef.current;
-    const active = document.activeElement;
-    if (active && container?.contains(active) && active.checkVisibility()) return;
-    container?.querySelector<HTMLElement>(triggerSelector)?.focus();
-  }, [open]);
+  // A part of the sidebar can go with focus in it, e.g. the logo as the rail
+  // hides it, or a part of the page beside it as the window's layout
+  // changes: the sidebar's button takes focus, or, where a page's own bar has
+  // taken its place, the first button that shows.
+  useFocusHome(wrapperRef, () => {
+    const wrapper = wrapperRef.current;
+    if (!wrapper) return null;
+    const own = wrapper.querySelectorAll<HTMLElement>(triggerSelector);
+    const all = wrapper.querySelectorAll<HTMLElement>("button");
+    return [...own, ...all].find(canHoldFocus) ?? null;
+  });
 
   const toggleSidebar = React.useCallback(() => {
     if (hasDrawer) setDrawerOpen((value) => !value);
@@ -235,10 +197,7 @@ function SidebarProvider({
   usePageShortcut(
     shortcutLetter,
     () => {
-      if (otherOverlayOpen()) return;
-      if (hasDrawer) setDrawerOpen((value) => !value);
-      else if (fullOpen) collapse();
-      else onOpenChange(true);
+      if (!otherOverlayOpen()) toggleSidebar();
     },
     // A plain text field has no use for the key, and Firefox would open its
     // bookmarks. An editor that makes text bold with it takes it first.
@@ -269,9 +228,6 @@ function SidebarProvider({
     <SidebarContext.Provider value={contextValue}>
       <div
         ref={wrapperRef}
-        onFocus={(event) => {
-          lastFocused.current = event.target;
-        }}
         data-slot="sidebar-wrapper"
         className={cn(
           "group/sidebar-wrapper flex min-h-svh w-full [--sidebar-width-icon:3.5rem] [--sidebar-width:15rem] pointer-coarse:[--sidebar-width-icon:4.25rem]",

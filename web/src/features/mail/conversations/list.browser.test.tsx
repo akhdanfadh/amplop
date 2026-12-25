@@ -610,7 +610,7 @@ describe("a hovered row's actions", () => {
     await expect.element(page.getByRole("row", { name: /Subject 1,/ })).toHaveFocus();
   });
 
-  it("take the open row back to the list after Mark unread, focus staying on it", async () => {
+  it("take the open row back to the list after Mark unread, focus staying on the button", async () => {
     const api = mailApi([conversation(1), conversation(2)], one);
     const { router } = await open(api, `/mail/inbox/${conversation(2).id}`);
     const row = page.getByRole("row", { name: /Subject 2,/ });
@@ -619,7 +619,8 @@ describe("a hovered row's actions", () => {
     await userEvent.click(row.getByRole("button", { name: "Mark unread" }));
     await expect.poll(() => router.state.location.pathname).toBe("/mail/inbox");
     expect(api.actions).toEqual([{ action: "unread", ids: [conversation(2).id] }]);
-    await expect.element(page.getByRole("row", { name: /Subject 2,/ })).toHaveFocus();
+    // Read, the row now offers the other action from the same button.
+    await expect.element(row.getByRole("button", { name: "Mark read" })).toHaveFocus();
   });
 
   it("know a row opened after the list drew it as the open one", async () => {
@@ -992,6 +993,28 @@ describe("the list's order and refreshes", () => {
     button.element().focus();
     await userEvent.keyboard("{Enter}");
     await expect.element(page.getByRole("row", { name: /Subject 100,/ })).toHaveFocus();
+  });
+
+  it("leaves focus on the heading when new mail comes to a list an action emptied", async () => {
+    // Given
+    const api = mailApi([conversation(1)], one);
+    const { client } = await open(api, `/mail/inbox/${conversation(1).id}`);
+    const archive = page
+      .getByRole("toolbar", { name: "Conversation actions" })
+      .getByRole("button", { name: "Archive" });
+    await expect.element(archive).toBeVisible();
+    archive.element().focus();
+    await userEvent.keyboard("{Enter}");
+    const heading = page.getByRole("heading", { level: 1, name: "Inbox" });
+    await expect.element(heading).toHaveFocus();
+    api.conversations.push(conversation(2));
+
+    // When
+    await refreshNewest(client);
+
+    // Then
+    await expect.element(page.getByRole("row", { name: /Subject 2,/ })).toBeVisible();
+    await expect.element(heading).toHaveFocus();
   });
 
   it("marks the star without a button, and shows no actions, on an account that takes none", async () => {

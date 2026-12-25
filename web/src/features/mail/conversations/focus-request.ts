@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from "react";
+import { useCallback, useEffect, useSyncExternalStore } from "react";
 import { onAccountDataClear } from "@/api/account-data";
 import type { Place } from "./places";
 
@@ -6,12 +6,9 @@ import type { Place } from "./places";
  * FocusRequest is a row an action took out of view, e.g. one in the
  * reading pane that sent the member back to its list: the list focuses
  * that row itself when it stays, e.g. after Mark unread, else the row
- * that took its place, by where this one sat in the list's order. The
- * list waits for the reading pane to close, unless now asks it to focus
- * at once, e.g. after the picking bar's action took every picked row
- * away while a conversation stays open beside the list.
+ * that took its place, by where this one sat in the list's order.
  */
-export type FocusRequest = { id: string; dateMs: number; stays: boolean; now?: boolean };
+export type FocusRequest = { id: string; dateMs: number; stays: boolean };
 
 /**
  * The open request, by its list's key.
@@ -50,14 +47,14 @@ export function requestRowFocus(key: string, row: FocusRequest): void {
 /**
  * takeRowFocus ends key's request, once its list has carried it out.
  */
-export function takeRowFocus(key: string): void {
+function takeRowFocus(key: string): void {
   if (requests.delete(key)) emit();
 }
 
 /**
  * useRowFocusRequest returns the open request for key's list, if any.
  */
-export function useRowFocusRequest(key: string): FocusRequest | undefined {
+function useRowFocusRequest(key: string): FocusRequest | undefined {
   return useSyncExternalStore(
     (changed) => {
       listeners.add(changed);
@@ -65,6 +62,31 @@ export function useRowFocusRequest(key: string): FocusRequest | undefined {
     },
     () => requests.get(key),
   );
+}
+
+/**
+ * useAskedRow returns the row key's list is asked to focus, by its ID, as
+ * GridList takes it: what rowFor finds for the open request, once the
+ * list's rows have loaded. A request that no row answers ends.
+ */
+export function useAskedRow({
+  key,
+  loaded,
+  rowFor,
+}: {
+  key: string;
+  loaded: boolean;
+  rowFor: (request: FocusRequest) => string | undefined;
+}): { askedRow: string | undefined; onAskedRow: () => void } {
+  const open = useRowFocusRequest(key);
+  const request = loaded ? open : undefined;
+  const askedRow = request && rowFor(request);
+  const onAskedRow = useCallback(() => takeRowFocus(key), [key]);
+  const unanswered = request !== undefined && askedRow === undefined;
+  useEffect(() => {
+    if (unanswered) onAskedRow();
+  }, [unanswered, onAskedRow]);
+  return { askedRow, onAskedRow };
 }
 
 /**
@@ -89,4 +111,24 @@ export function nextRow(
   let above = rows.length - 1;
   if (rows[above]?.id === request.id) above--;
   return above >= 0 ? above : undefined;
+}
+
+/**
+ * nextResult is nextRow for a search, whose results have an order of their
+ * own: the ID of the result request asks to focus: its own while it stays
+ * among shown; else the one after it in order, which still holds a result
+ * an action took out, else the one before; undefined with none left. For a
+ * conversation the search doesn't hold, it is the first result.
+ */
+export function nextResult(
+  order: readonly string[],
+  shown: ReadonlySet<string>,
+  request: FocusRequest,
+): string | undefined {
+  if (request.stays && shown.has(request.id)) return request.id;
+  const at = order.indexOf(request.id);
+  const after = order.slice(at + 1).find((id) => shown.has(id));
+  if (after !== undefined) return after;
+  for (let n = at - 1; n >= 0; n--) if (shown.has(order[n])) return order[n];
+  return undefined;
 }

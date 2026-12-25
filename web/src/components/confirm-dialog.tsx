@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactElement, type ReactNode } from "react";
+import type { ReactElement, ReactNode } from "react";
 import { cn } from "@/lib/cn";
 import { RequestError } from "@/components/request-error";
 import { Spinner } from "@/components/ui/spinner";
@@ -26,9 +26,7 @@ export type Failure = { message: string; requestId?: string };
  * of what else the change takes. onConfirm starts the change; the caller closes
  * the dialog through onOpenChange once it is saved, or passes failure, shown
  * inside, where pressing again retries. While pending, Cancel and Escape
- * wait. fallbackFocus returns where focus goes when the dialog has closed and
- * the button that opened it went away with the change, e.g. Close on a
- * paused registration.
+ * wait.
  */
 export function ConfirmDialog({
   isOpen,
@@ -41,7 +39,6 @@ export function ConfirmDialog({
   pending,
   failure,
   onConfirm,
-  fallbackFocus,
   children,
 }: {
   isOpen: boolean;
@@ -54,7 +51,6 @@ export function ConfirmDialog({
   pending: boolean;
   failure: Failure | undefined;
   onConfirm: () => void;
-  fallbackFocus?: () => HTMLElement | null;
   children?: ReactNode;
 }): ReactElement {
   return (
@@ -68,7 +64,6 @@ export function ConfirmDialog({
         onOpenChange(open);
       }}
     >
-      <FocusFallback target={fallbackFocus} />
       <AlertDialogHeader>
         <AlertDialogTitle className="wrap-anywhere">{title}</AlertDialogTitle>
         {/* It can name what it acts on, e.g. a label, which wraps. */}
@@ -109,37 +104,4 @@ export function ConfirmDialog({
       </AlertDialogFooter>
     </AlertDialog>
   );
-}
-
-/**
- * FocusFallback focuses what target returns once the dialog it sits in has
- * gone, when focus went with it: React Aria returns focus to the element
- * that had it before the dialog opened, and to nothing when that element
- * was removed meanwhile (FocusScope, restoreFocus).
- */
-export function FocusFallback({ target }: { target?: () => HTMLElement | null }): null {
-  const latest = useRef(target);
-
-  useEffect(() => {
-    latest.current = target;
-  });
-
-  useEffect(
-    () => () => {
-      // NOTE: React Aria restores focus in a layout effect's cleanup and one
-      // animation frame after it (react-aria FocusScope, useRestoreFocus),
-      // which its docs do not promise; two frames later its outcome is
-      // settled.
-      requestAnimationFrame(() =>
-        requestAnimationFrame(() => {
-          const active = document.activeElement;
-          if (active && active !== document.body) return;
-          latest.current?.()?.focus();
-        }),
-      );
-    },
-    [],
-  );
-
-  return null;
 }

@@ -105,20 +105,17 @@ const insideShown = 5;
  * opens in its place, the conversation closed. Screen readers hear that it
  * went. A delete that failed part way says so, the labels left listed, and
  * pressing again finishes it; one already gone counts as done.
- * fallbackFocus is where focus goes once the row that opened it has gone.
  */
 export function DeleteLabelDialog({
   isOpen,
   label,
   labels,
   onClose,
-  fallbackFocus,
 }: {
   isOpen: boolean;
   label: Label | undefined;
   labels: readonly Label[];
   onClose: () => void;
-  fallbackFocus: () => HTMLElement | null;
 }): ReactElement {
   const client = useQueryClient();
   const router = useRouter();
@@ -219,7 +216,6 @@ export function DeleteLabelDialog({
         setAsked([label.place, ...inside.map((l) => l.place)]);
         remove.mutate({ id: label.place }, { onSuccess: () => close(true) });
       }}
-      fallbackFocus={fallbackFocus}
     >
       {label && inside.length > 0 && <InsideList parent={label} inside={inside} />}
     </ConfirmDialog>

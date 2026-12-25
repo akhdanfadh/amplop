@@ -6,6 +6,7 @@ import type { ConversationRow, PlaceCount } from "@/api/generated/model";
 import { appRouter } from "@/test/app-router";
 import { contrast, markContrast } from "@/test/contrast";
 import { conversation, listedAccount, mailApi, type MailApi } from "@/test/mail-api";
+import { tap } from "@/test/press";
 import { doubleTextSize } from "@/test/text-size";
 
 // Labels' ids, as List Places gives them.
@@ -178,6 +179,27 @@ describe("Move to after the session ended", () => {
 });
 
 describe("Labels", () => {
+  it("gives focus back to More when a tap outside closes it", async () => {
+    // Given
+    const row = conversation(1, { accountId: 1 });
+    await open([row], `/mail/inbox/${row.id}`);
+    const button = toolbar().getByRole("button", { name: "More actions" });
+    await expect.element(button).toBeVisible();
+    await tap(button.element());
+    const item = page.getByRole("menuitem", { name: "Labels…" });
+    await expect.element(item).toBeVisible();
+    await tap(item.element());
+    const picker = page.getByRole("dialog", { name: "Labels" });
+    await expect.poll(() => picker.element().contains(document.activeElement)).toBe(true);
+
+    // When
+    await tap(page.getByRole("navigation", { name: "Mail" }).element());
+
+    // Then
+    await expect.element(picker).not.toBeInTheDocument();
+    await expect.element(button).toHaveFocus();
+  });
+
   it("sends the ticked and unticked labels together on Apply, and keeps the conversation", async () => {
     const row = conversation(1, { accountId: 1, labelIds: [clients] });
     const router = await open([row], `/mail/inbox/${row.id}`);
@@ -400,6 +422,21 @@ describe("label chips", () => {
       .element(page.getByText("Removed from Clients/Acme", { exact: true }))
       .toBeVisible();
     await expect.element(chip).not.toBeInTheDocument();
+  });
+
+  it("gives focus to the conversation's title when the last chip goes", async () => {
+    // Given
+    const row = conversation(1, { accountId: 1, inbox: false, labelIds: [hiring] });
+    await open([row], `/mail/all/${row.id}`);
+    const chips = page.getByRole("grid", { name: "Labels" });
+    chips.getByRole("row", { name: "Hiring" }).getByRole("button").element().focus();
+
+    // When
+    await userEvent.keyboard("{Enter}");
+
+    // Then
+    await expect.element(chips).not.toBeInTheDocument();
+    await expect.element(page.getByRole("heading", { name: "Subject 1", level: 2 })).toHaveFocus();
   });
 
   it("archives from the Inbox's chip, as Archive does", async () => {

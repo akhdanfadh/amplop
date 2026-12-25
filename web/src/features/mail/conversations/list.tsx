@@ -1,11 +1,9 @@
 import {
   useEffect,
   useMemo,
-  useRef,
   useState,
   type FocusEvent,
   type ReactElement,
-  type RefObject,
   type UIEvent,
 } from "react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -35,7 +33,7 @@ import {
 } from "./mail-data";
 import { useAct } from "./act";
 import { useToday } from "./dates";
-import { listKey, nextRow, takeRowFocus, useRowFocusRequest } from "./focus-request";
+import { listKey, nextRow, useAskedRow } from "./focus-request";
 import { useKeepPlace, useRestIntent, useRowSize } from "./list-state";
 import { usePickingGrid, type Picking } from "./picking";
 import { RowLabelsContext, rowLabelsOf, useLabels } from "./labels";
@@ -72,11 +70,6 @@ const pageSize = 50;
 const newCountEveryMs = 30_000;
 
 /**
- * How many frames a row to focus has to appear in, about half a second.
- */
-const maxFocusFrames = 30;
-
-/**
  * Placeholder rows while the first page loads: about a window's worth.
  */
 const placeholderRows = 10;
@@ -86,17 +79,15 @@ const placeholderRows = 10;
  * when given: newest first, 50 at a time as the member scrolls; new mail
  * waits behind "N new conversations" while the member is scrolled down.
  * openId is the conversation the reading pane shows; placeName names the
- * place in an empty list's words; heading is the place's heading, which
- * takes focus when an action leaves no row to focus. picking holds the
- * picked rows; onRows hears the rows shown and whether the list has reached
- * its end. onRetry starts the list again after a page failed.
+ * place in an empty list's words. picking holds the picked rows; onRows
+ * hears the rows shown and whether the list has reached its end. onRetry
+ * starts the list again after a page failed.
  */
 export function ConversationList({
   place,
   placeName,
   account,
   openId,
-  heading,
   picking,
   onRows,
   onRetry,
@@ -105,7 +96,6 @@ export function ConversationList({
   placeName: string;
   account: number | undefined;
   openId: string | undefined;
-  heading: RefObject<HTMLElement | null>;
   picking: Picking;
   onRows: (rows: readonly Conversation[], complete: boolean) => void;
   onRetry: () => void;
@@ -164,15 +154,20 @@ export function ConversationList({
   const { size: rowSize, probe } = useRowSize();
   const keepPlace = useKeepPlace(rows, rowSize);
 
-  // An action in the reading pane that sent the member back to this list asks
-  // it, once the pane has closed, to focus the row that took its
-  // conversation's place, or that row itself while it stays; the picking
-  // bar's action that took every picked row away asks it at once, as the bar
-  // goes: scrolled into view first, as only the rows on screen are drawn.
-  // With no row left, the heading takes it, as focus would fall to the page.
-  const listBox = useRef<HTMLDivElement>(null);
+  // An action that takes a row away, or sends the member back to this list,
+  // asks it to focus the row that took its conversation's place, or that row
+  // itself while it stays. Not while the first page loads, which would leave
+  // no row to focus.
   const focusKey = listKey(place, account);
-  const focusRequest = useRowFocusRequest(focusKey);
+  const asked = useAskedRow({
+    key: focusKey,
+    loaded: !list.isLoading && !list.isIdle,
+    rowFor: (request) => {
+      const index = nextRow(rows, request);
+      return index === undefined ? undefined : rows[index].id;
+    },
+  });
+
   // A row's action runs as the reading pane's toolbar runs it, the open
   // row's too.
   const { act: rowAction } = useAct(
@@ -185,33 +180,6 @@ export function ConversationList({
     },
     openId,
   );
-
-  // Not while the first page loads, which would leave no row to focus.
-  const drawn = !list.isLoading && !list.isIdle;
-  useEffect(() => {
-    if (!focusRequest || (openId !== undefined && !focusRequest.now) || !drawn) return;
-    takeRowFocus(focusKey);
-    const index = nextRow(rows, focusRequest);
-    const grid = listBox.current?.querySelector<HTMLElement>("[role=grid]");
-    if (index === undefined || !grid) {
-      requestAnimationFrame(() => heading.current?.focus());
-      return;
-    }
-    const top = index * rowSize;
-    if (top < grid.scrollTop || top + rowSize > grid.scrollTop + grid.clientHeight) {
-      grid.scrollTop = Math.max(0, top - (grid.clientHeight - rowSize) / 2);
-    }
-    const id = rows[index].id;
-    // A list hidden behind the pane, as on a phone, draws its rows only
-    // once it shows again, a frame or more later.
-    let frames = 0;
-    const focus = () => {
-      const target = grid.querySelector<HTMLElement>(`[data-conversation="${CSS.escape(id)}"]`);
-      if (target) target.focus();
-      else if (grid.isConnected && ++frames < maxFocusFrames) requestAnimationFrame(focus);
-    };
-    requestAnimationFrame(focus);
-  }, [focusRequest, openId, drawn, focusKey, rows, rowSize, heading]);
 
   // Scrolled down, the newest row shown holds the list; back at the top
   // with nothing waiting, it is live again.
@@ -228,8 +196,8 @@ export function ConversationList({
   );
   const waiting = anchor === null ? 0 : Math.max(hidden, newCount.data?.data.count ?? 0);
   // How many times the member has shown new conversations: each time,
-  // the list is drawn anew, at its top, with its newest row focused, since
-  // the button is gone and focus would fall to the page.
+  // the list is drawn anew, at its top, so focus, which the pressed button
+  // leaves to the list as it goes, lands on its newest row.
   const [shown, setShown] = useState(0);
   // 1. Read the newest page first: the count can be ahead of the list.
   // 2. Show every row, in a list drawn anew.
@@ -327,7 +295,6 @@ export function ConversationList({
 
   return (
     <div
-      ref={listBox}
       className="flex min-h-0 flex-1 flex-col"
       onFocus={onFocus}
       onBlur={readAhead.leave}
@@ -367,8 +334,7 @@ export function ConversationList({
               key={shown}
               aria-label={listName}
               rowSize={rowSize}
-              // oxlint-disable-next-line jsx-a11y/no-autofocus -- only once the member pressed "N new", never as the page loads: the button they pressed is gone.
-              autoFocus={shown > 0 ? "first" : undefined}
+              {...asked}
               {...pickingGrid.gridProps}
               onScroll={onScroll}
               className="min-h-0 flex-1"
