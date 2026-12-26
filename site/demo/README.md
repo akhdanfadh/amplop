@@ -68,8 +68,10 @@ while `web/` moves on. This folder holds only what the demo adds:
   per API area answers its operations from the state in `store.ts`, which
   `seed.ts` fills at page load. Answers are typed with the app's generated
   client types, so `build.sh`'s type check fails on an answer that no
-  longer fits the contract. A request with no fake answer gets a 404
-  problem and a `[demo]` warning in the console.
+  longer fits the contract. The search has a test, `src/search.test.ts`,
+  which `build.sh` runs before it builds, so a red test stops a deploy. A
+  request with no fake answer gets a 404 problem and a `[demo]` warning in
+  the console.
 - `files/` holds the made-up images and PDFs the messages carry, and the
   images their HTML loads from the web, all made for the demo. A
   message's HTML names those as `https://<host>.example/<file>`;
@@ -152,7 +154,9 @@ To try it with the landing page, as it deploys, see "Run it locally" in
    minisearch@<version>`. Then save the patch from `.build` with
    `git add -A && git diff --cached > ../app.patch`.
 3. When the type check fails, the contract changed: update the fake's
-   answers in `src/` to match.
+   answers in `src/` to match. When a test fails, the description
+   of Search Conversations at the new commit says which is wrong, the
+   fake or the test; where it is silent, amplop's own search does.
 4. Click through the demo in [the trial](../README.md#run-it-locally),
    with the browser console open. A `[demo] no fake answer for` warning
    names an operation the app now calls that the fake does not answer

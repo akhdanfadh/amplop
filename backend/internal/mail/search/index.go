@@ -67,7 +67,11 @@ type Scope struct {
 // returns, so a conversation whose words are in one message and whose file
 // is in another is not found, as in Gmail.
 type Query struct {
-	Text     string  // the member's words; empty matches every message
+	// Text is the member's words; empty matches every message. A word of
+	// [OneTypoWordSize] letters or more also matches one typo away, and one
+	// of [TwoTyposWordSize] or more two, but not a number that stands alone
+	// or a word between quotes.
+	Text     string
 	Accounts []int64 // connected accounts to search; empty: all of the owner's
 	// Scopes keeps messages in any of them; empty: every message.
 	Scopes []Scope
@@ -122,6 +126,14 @@ type Span struct {
 // MaxTotal is the most matches a search counts or pages through. Meilisearch's
 // default; its docs warn that a higher limit slows every search.
 const MaxTotal = 1000
+
+// The shortest words, as typed, that still match with one typo and with
+// two. Meilisearch's defaults. The description of Search Conversations
+// states them, and the demo's search (site/demo/src/search.ts) copies them.
+const (
+	OneTypoWordSize  = 5
+	TwoTyposWordSize = 9
+)
 
 // Errors for a search the index refuses before running it.
 var (

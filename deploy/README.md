@@ -20,6 +20,9 @@ Run every command here from this folder, `deploy/`.
 - A domain, e.g. `amplop.example.com`, whose DNS points at the server.
 - Ports 80 and 443 open on TCP, and 443 on UDP for HTTP/3. Caddy gets
   its certificate through them.
+- Memory for the search index, which needs its most while it adds mail,
+  and more as mailboxes grow. [When memory runs
+  short](#when-memory-runs-short) says how to notice too little.
 
 ## First run
 
@@ -273,6 +276,14 @@ cannot reach it. Apart from its health check, it answers only requests
 with a valid key: `AMPLOP_MEILISEARCH_KEY`, its master key, or a key made
 from it. Meilisearch's anonymous usage reports are turned off.
 
+It is a service of its own because the full-text search of PostgreSQL,
+which amplop already runs, cannot do two things search needs: mark a word
+that matched despite a typo, in the text around it, and find Chinese and
+Japanese by part of the text. The price is memory, disk space, and a
+second copy of the mail to keep in step.
+[#27](https://github.com/akhdanfadh/amplop/issues/27) has the
+measurements, and the alternatives inside PostgreSQL.
+
 amplop needs the index's address and key but not Meilisearch itself to
 start. It sends the index's settings each time it starts, without
 waiting for them, and while Meilisearch does not accept them,
@@ -313,6 +324,57 @@ then goes on in the background. Running it again is safe, and queues
 another rebuild.
 Members' indexes are rebuilt one after another, and a member's new mail
 reaches search once their own rebuild ends.
+
+### When memory runs short
+
+Meilisearch needs its most memory while it adds mail to the index, new
+mail as well as a rebuild, and the larger the mailbox, the more. If it
+runs out, Linux kills it, Docker starts it again, and it takes up the same
+mail and is killed again, until it has enough:
+
+- `docker compose ps -a` shows `meilisearch` as `Restarting (137)`, or as
+  up for only a few seconds, each time you look;
+- `docker compose logs meilisearch` gives no reason;
+- search is unavailable, or answers now and then without new mail.
+
+If the server itself is out of memory, Linux picks which process to kill,
+and it can belong to another service, e.g. the database. The kernel's log
+names each one it killed:
+
+```sh
+sudo journalctl -k -b all | grep -i 'out of memory'
+```
+
+Give the server more memory, or raise the limit you set below and run
+`docker compose up -d`. Meilisearch then finishes by itself. Mail amplop
+gave up on meanwhile reaches search with the next
+[rebuild](#the-search-index), at night or when you run it. Run it only
+once `meilisearch` stays up: before that, the command waits a long time
+and then fails.
+
+This stack sets no limit, as the right one depends on your members'
+mailboxes. To keep Meilisearch from taking memory the rest of the server
+needs, set one in `compose.override.yaml`, which Compose and `upgrade.sh`
+read by themselves, and run `docker compose up -d`:
+
+```yaml
+services:
+  meilisearch:
+    mem_limit: 2g
+```
+
+`2g` is an example. With Meilisearch 1.56.1 by itself on a machine with 4
+cores, and a mailbox of about 100,000 messages, adding 1,000 more took up
+to about 890 MB under a limit and about 1,150 MB without one (November
+2026): a limit of `1g` was enough, and `768m` was not. Filling an empty
+index, as after its volume is deleted, took up to about 960 MB under a
+limit of `1200m`, which was enough (December 2026). More cores need more:
+with 8 or 16, filling an index was killed under `1200m` and finished
+under `2g`.
+
+A limit works by killing Meilisearch, so one that is too low causes the
+restarts above. Meilisearch's own `MEILI_MAX_INDEXING_MEMORY` is no
+replacement: it can use more than that.
 
 ## Upgrades
 

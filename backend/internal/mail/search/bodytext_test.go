@@ -289,28 +289,28 @@ func TestBodyTextControls(t *testing.T) {
 func TestBodyTextCap(t *testing.T) {
 	// 9 bytes, which do not divide the cap, so it falls inside a word.
 	word := "invoices "
-	long := strings.Repeat(word, maxBodyText/len(word)+10)
+	long := strings.Repeat(word, MaxBodyText/len(word)+10)
 	// One word with no space to cut at, made of 3-byte characters so the
 	// cap falls inside one.
-	unbroken := strings.Repeat("€", maxBodyText)
-	exact := strings.Repeat("a", maxBodyText)
+	unbroken := strings.Repeat("€", MaxBodyText)
+	exact := strings.Repeat("a", MaxBodyText)
 	// A word that ends exactly at the cap, with more after it.
-	edge := strings.Repeat("y", maxBodyText-len(" ending")) + " ending" + " more"
+	edge := strings.Repeat("y", MaxBodyText-len(" ending")) + " ending" + " more"
 
 	cut := BodyText([]TextPart{{FormatPlain, long}})
 	split := BodyText([]TextPart{{FormatPlain, unbroken}})
 	whole := BodyText([]TextPart{{FormatPlain, exact}})
 	kept := BodyText([]TextPart{{FormatPlain, edge}})
 
-	assert.LessOrEqual(t, len(cut), maxBodyText)
+	assert.LessOrEqual(t, len(cut), MaxBodyText)
 	assert.True(t, strings.HasSuffix(cut, " invoices"), "ends on a whole word")
-	assert.Greater(t, len(cut), maxBodyText-len(word))
-	assert.LessOrEqual(t, len(split), maxBodyText)
+	assert.Greater(t, len(cut), MaxBodyText-len(word))
+	assert.LessOrEqual(t, len(split), MaxBodyText)
 	assert.True(t, utf8.ValidString(split))
-	assert.Greater(t, len(split), maxBodyText-utf8.UTFMax)
+	assert.Greater(t, len(split), MaxBodyText-utf8.UTFMax)
 	assert.Equal(t, exact, whole)
 	assert.True(t, strings.HasSuffix(kept, " ending"), "keeps a word that ends at the cap")
-	assert.Len(t, kept, maxBodyText)
+	assert.Len(t, kept, MaxBodyText)
 }
 
 // Bytes that are not UTF-8 become spaces rather than reaching the index.

@@ -55,6 +55,8 @@ services:
 
   # The search index. It holds copies of PostgreSQL's data and can be
   # rebuilt from it, so its volume needs no backup.
+  # No memory limit, on purpose: README.md's "When memory runs short" says
+  # why, and how an operator sets one.
   meilisearch:
     image: getmeili/meilisearch:v1.56.1@sha256:b7ba431bf6f9b26cc86132798f3640964147a699cf23f026b74c6c05dbb1d60d
     restart: unless-stopped

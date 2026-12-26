@@ -1266,7 +1266,17 @@ export const getSearchConversationsUrl = (params?: SearchConversationsParams,) =
 }
 
 /**
- * Finds the signed-in account's conversations in any of the places given, across its connected accounts or one of them, with a message whose subject, sender, recipients, or body text match q, most relevant first, and that passes every filter given: from, since, before, and has. Without q, every message the filters keep matches, newest first. Each conversation appears once, through its best-matching message, or without q its newest. A place holds the conversations List Conversations lists there, found through their messages in neither Spam, Trash, nor drafts; spam and trash through any message but a draft. A message whose body is not stored yet is found by its headers. has=attachment finds only messages whose content amplop has fetched: most mail of the last 90 days outside Spam and Trash, a while after it arrives, and any message opened. The search index catches up with new mail within moments, so a message synchronized a moment ago may not be found yet. The signed-in account may have 2 searches running at once.
+ * Finds the signed-in account's conversations in any of the places given, across its connected accounts or one of them, with a message whose subject, sender, To or Cc recipients, or body text match q, most relevant first, and that passes every filter given: from, since, before, and has. Without q, every message the filters keep matches, newest first. Each conversation appears once, through its best-matching message, or without q its newest. A place holds the conversations List Conversations lists there, found through their messages in neither Spam, Trash, nor drafts; spam and trash through any message but a draft. A message whose body is not stored yet is found by its headers. has=attachment finds only messages whose content amplop has fetched: most mail of the last 90 days outside Spam and Trash, a while after it arrives, and any message opened. The search index catches up with new mail within moments, so a message synchronized a moment ago may not be found yet. The signed-in account may have 2 searches running at once.
+ *
+ * A search does not find:
+ *
+ * - An attachment by its name or the text in it.
+ * - A misspelled word of fewer than 5 letters, as typed. One of 5 to 8 letters may be one typo away and a longer one two: a letter missing, added, changed, or swapped with its neighbour. A wrong first letter counts as two, so only a word of 9 letters or more forgives it. Between quotes, no typo is forgiven.
+ * - Another form of a word, unless it starts with the last word typed or is a typo away: "running" does not find "run".
+ * - In most languages, a word by its middle or end: "voice" does not find "invoice".
+ * - Often, a word or an amount typed without a symbol that touches it in the message, since many symbols count as letters: "12.50" does not find "$12.50", nor "acme shop" "Acme® shop".
+ * - Some Japanese and Thai text, which has no spaces between words: a message can be missed though it holds exactly what was typed. In Thai most are, when what was typed is not a whole word.
+ * - A message's text past its first 64 KiB. Large images embedded in its HTML, or a comma, full stop, or similar mark after nearly every word, can cut it off sooner. Such a message is found by its start, or by its subject and addresses.
  * @summary Search Conversations
  */
 export const searchConversations = async (params?: SearchConversationsParams, options?: Parameters<typeof transport>[1]): Promise<ResponseConversationSearchPage> => {
@@ -1316,7 +1326,17 @@ export type SearchConversationsQueryError = ErrorType<UnauthenticatedResponse | 
 
 
 /**
- * Finds the signed-in account's conversations in any of the places given, across its connected accounts or one of them, with a message whose subject, sender, recipients, or body text match q, most relevant first, and that passes every filter given: from, since, before, and has. Without q, every message the filters keep matches, newest first. Each conversation appears once, through its best-matching message, or without q its newest. A place holds the conversations List Conversations lists there, found through their messages in neither Spam, Trash, nor drafts; spam and trash through any message but a draft. A message whose body is not stored yet is found by its headers. has=attachment finds only messages whose content amplop has fetched: most mail of the last 90 days outside Spam and Trash, a while after it arrives, and any message opened. The search index catches up with new mail within moments, so a message synchronized a moment ago may not be found yet. The signed-in account may have 2 searches running at once.
+ * Finds the signed-in account's conversations in any of the places given, across its connected accounts or one of them, with a message whose subject, sender, To or Cc recipients, or body text match q, most relevant first, and that passes every filter given: from, since, before, and has. Without q, every message the filters keep matches, newest first. Each conversation appears once, through its best-matching message, or without q its newest. A place holds the conversations List Conversations lists there, found through their messages in neither Spam, Trash, nor drafts; spam and trash through any message but a draft. A message whose body is not stored yet is found by its headers. has=attachment finds only messages whose content amplop has fetched: most mail of the last 90 days outside Spam and Trash, a while after it arrives, and any message opened. The search index catches up with new mail within moments, so a message synchronized a moment ago may not be found yet. The signed-in account may have 2 searches running at once.
+ *
+ * A search does not find:
+ *
+ * - An attachment by its name or the text in it.
+ * - A misspelled word of fewer than 5 letters, as typed. One of 5 to 8 letters may be one typo away and a longer one two: a letter missing, added, changed, or swapped with its neighbour. A wrong first letter counts as two, so only a word of 9 letters or more forgives it. Between quotes, no typo is forgiven.
+ * - Another form of a word, unless it starts with the last word typed or is a typo away: "running" does not find "run".
+ * - In most languages, a word by its middle or end: "voice" does not find "invoice".
+ * - Often, a word or an amount typed without a symbol that touches it in the message, since many symbols count as letters: "12.50" does not find "$12.50", nor "acme shop" "Acme® shop".
+ * - Some Japanese and Thai text, which has no spaces between words: a message can be missed though it holds exactly what was typed. In Thai most are, when what was typed is not a whole word.
+ * - A message's text past its first 64 KiB. Large images embedded in its HTML, or a comma, full stop, or similar mark after nearly every word, can cut it off sooner. Such a message is found by its start, or by its subject and addresses.
  * @summary Search Conversations
  */
 export function useSearchConversations<TData = Awaited<ReturnType<typeof searchConversations>>, TError = ErrorType<UnauthenticatedResponse | Problem | ValidationErrorResponse | InternalErrorResponse>>(
@@ -1330,7 +1350,17 @@ export function useSearchConversations<TData = Awaited<ReturnType<typeof searchC
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof searchConversations>>, TError> }
 /**
- * Finds the signed-in account's conversations in any of the places given, across its connected accounts or one of them, with a message whose subject, sender, recipients, or body text match q, most relevant first, and that passes every filter given: from, since, before, and has. Without q, every message the filters keep matches, newest first. Each conversation appears once, through its best-matching message, or without q its newest. A place holds the conversations List Conversations lists there, found through their messages in neither Spam, Trash, nor drafts; spam and trash through any message but a draft. A message whose body is not stored yet is found by its headers. has=attachment finds only messages whose content amplop has fetched: most mail of the last 90 days outside Spam and Trash, a while after it arrives, and any message opened. The search index catches up with new mail within moments, so a message synchronized a moment ago may not be found yet. The signed-in account may have 2 searches running at once.
+ * Finds the signed-in account's conversations in any of the places given, across its connected accounts or one of them, with a message whose subject, sender, To or Cc recipients, or body text match q, most relevant first, and that passes every filter given: from, since, before, and has. Without q, every message the filters keep matches, newest first. Each conversation appears once, through its best-matching message, or without q its newest. A place holds the conversations List Conversations lists there, found through their messages in neither Spam, Trash, nor drafts; spam and trash through any message but a draft. A message whose body is not stored yet is found by its headers. has=attachment finds only messages whose content amplop has fetched: most mail of the last 90 days outside Spam and Trash, a while after it arrives, and any message opened. The search index catches up with new mail within moments, so a message synchronized a moment ago may not be found yet. The signed-in account may have 2 searches running at once.
+ *
+ * A search does not find:
+ *
+ * - An attachment by its name or the text in it.
+ * - A misspelled word of fewer than 5 letters, as typed. One of 5 to 8 letters may be one typo away and a longer one two: a letter missing, added, changed, or swapped with its neighbour. A wrong first letter counts as two, so only a word of 9 letters or more forgives it. Between quotes, no typo is forgiven.
+ * - Another form of a word, unless it starts with the last word typed or is a typo away: "running" does not find "run".
+ * - In most languages, a word by its middle or end: "voice" does not find "invoice".
+ * - Often, a word or an amount typed without a symbol that touches it in the message, since many symbols count as letters: "12.50" does not find "$12.50", nor "acme shop" "Acme® shop".
+ * - Some Japanese and Thai text, which has no spaces between words: a message can be missed though it holds exactly what was typed. In Thai most are, when what was typed is not a whole word.
+ * - A message's text past its first 64 KiB. Large images embedded in its HTML, or a comma, full stop, or similar mark after nearly every word, can cut it off sooner. Such a message is found by its start, or by its subject and addresses.
  * @summary Search Conversations
  */
 export function useSearchConversations<TData = Awaited<ReturnType<typeof searchConversations>>, TError = ErrorType<UnauthenticatedResponse | Problem | ValidationErrorResponse | InternalErrorResponse>>(
@@ -1344,7 +1374,17 @@ export function useSearchConversations<TData = Awaited<ReturnType<typeof searchC
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof searchConversations>>, TError> }
 /**
- * Finds the signed-in account's conversations in any of the places given, across its connected accounts or one of them, with a message whose subject, sender, recipients, or body text match q, most relevant first, and that passes every filter given: from, since, before, and has. Without q, every message the filters keep matches, newest first. Each conversation appears once, through its best-matching message, or without q its newest. A place holds the conversations List Conversations lists there, found through their messages in neither Spam, Trash, nor drafts; spam and trash through any message but a draft. A message whose body is not stored yet is found by its headers. has=attachment finds only messages whose content amplop has fetched: most mail of the last 90 days outside Spam and Trash, a while after it arrives, and any message opened. The search index catches up with new mail within moments, so a message synchronized a moment ago may not be found yet. The signed-in account may have 2 searches running at once.
+ * Finds the signed-in account's conversations in any of the places given, across its connected accounts or one of them, with a message whose subject, sender, To or Cc recipients, or body text match q, most relevant first, and that passes every filter given: from, since, before, and has. Without q, every message the filters keep matches, newest first. Each conversation appears once, through its best-matching message, or without q its newest. A place holds the conversations List Conversations lists there, found through their messages in neither Spam, Trash, nor drafts; spam and trash through any message but a draft. A message whose body is not stored yet is found by its headers. has=attachment finds only messages whose content amplop has fetched: most mail of the last 90 days outside Spam and Trash, a while after it arrives, and any message opened. The search index catches up with new mail within moments, so a message synchronized a moment ago may not be found yet. The signed-in account may have 2 searches running at once.
+ *
+ * A search does not find:
+ *
+ * - An attachment by its name or the text in it.
+ * - A misspelled word of fewer than 5 letters, as typed. One of 5 to 8 letters may be one typo away and a longer one two: a letter missing, added, changed, or swapped with its neighbour. A wrong first letter counts as two, so only a word of 9 letters or more forgives it. Between quotes, no typo is forgiven.
+ * - Another form of a word, unless it starts with the last word typed or is a typo away: "running" does not find "run".
+ * - In most languages, a word by its middle or end: "voice" does not find "invoice".
+ * - Often, a word or an amount typed without a symbol that touches it in the message, since many symbols count as letters: "12.50" does not find "$12.50", nor "acme shop" "Acme® shop".
+ * - Some Japanese and Thai text, which has no spaces between words: a message can be missed though it holds exactly what was typed. In Thai most are, when what was typed is not a whole word.
+ * - A message's text past its first 64 KiB. Large images embedded in its HTML, or a comma, full stop, or similar mark after nearly every word, can cut it off sooner. Such a message is found by its start, or by its subject and addresses.
  * @summary Search Conversations
  */
 export function useSearchConversations<TData = Awaited<ReturnType<typeof searchConversations>>, TError = ErrorType<UnauthenticatedResponse | Problem | ValidationErrorResponse | InternalErrorResponse>>(
@@ -1352,7 +1392,17 @@ export function useSearchConversations<TData = Awaited<ReturnType<typeof searchC
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof searchConversations>>, TError> }
 /**
- * Finds the signed-in account's conversations in any of the places given, across its connected accounts or one of them, with a message whose subject, sender, recipients, or body text match q, most relevant first, and that passes every filter given: from, since, before, and has. Without q, every message the filters keep matches, newest first. Each conversation appears once, through its best-matching message, or without q its newest. A place holds the conversations List Conversations lists there, found through their messages in neither Spam, Trash, nor drafts; spam and trash through any message but a draft. A message whose body is not stored yet is found by its headers. has=attachment finds only messages whose content amplop has fetched: most mail of the last 90 days outside Spam and Trash, a while after it arrives, and any message opened. The search index catches up with new mail within moments, so a message synchronized a moment ago may not be found yet. The signed-in account may have 2 searches running at once.
+ * Finds the signed-in account's conversations in any of the places given, across its connected accounts or one of them, with a message whose subject, sender, To or Cc recipients, or body text match q, most relevant first, and that passes every filter given: from, since, before, and has. Without q, every message the filters keep matches, newest first. Each conversation appears once, through its best-matching message, or without q its newest. A place holds the conversations List Conversations lists there, found through their messages in neither Spam, Trash, nor drafts; spam and trash through any message but a draft. A message whose body is not stored yet is found by its headers. has=attachment finds only messages whose content amplop has fetched: most mail of the last 90 days outside Spam and Trash, a while after it arrives, and any message opened. The search index catches up with new mail within moments, so a message synchronized a moment ago may not be found yet. The signed-in account may have 2 searches running at once.
+ *
+ * A search does not find:
+ *
+ * - An attachment by its name or the text in it.
+ * - A misspelled word of fewer than 5 letters, as typed. One of 5 to 8 letters may be one typo away and a longer one two: a letter missing, added, changed, or swapped with its neighbour. A wrong first letter counts as two, so only a word of 9 letters or more forgives it. Between quotes, no typo is forgiven.
+ * - Another form of a word, unless it starts with the last word typed or is a typo away: "running" does not find "run".
+ * - In most languages, a word by its middle or end: "voice" does not find "invoice".
+ * - Often, a word or an amount typed without a symbol that touches it in the message, since many symbols count as letters: "12.50" does not find "$12.50", nor "acme shop" "Acme® shop".
+ * - Some Japanese and Thai text, which has no spaces between words: a message can be missed though it holds exactly what was typed. In Thai most are, when what was typed is not a whole word.
+ * - A message's text past its first 64 KiB. Large images embedded in its HTML, or a comma, full stop, or similar mark after nearly every word, can cut it off sooner. Such a message is found by its start, or by its subject and addresses.
  * @summary Search Conversations
  */
 export function useSearchConversations<TData = Awaited<ReturnType<typeof searchConversations>>, TError = ErrorType<UnauthenticatedResponse | Problem | ValidationErrorResponse | InternalErrorResponse>>(

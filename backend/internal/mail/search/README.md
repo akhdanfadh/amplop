@@ -82,6 +82,7 @@ Until the first release, a change or a removal goes in one release, with a rebui
 
 ## Choices rejected
 
+- Search inside PostgreSQL, with no second service: see [The search index](../../../../deploy/README.md#the-search-index).
 - One index for all members, told apart by a filter alone: see `Index` in `meilisearch/meilisearch.go`.
 - Meilisearch's own list of match positions, instead of marks in the text: see `Search` in `meilisearch/search.go`.
 - Filters typed into the words, e.g. `from:`: each is a parameter of its own that the client builds, so no text a member types is read as one.

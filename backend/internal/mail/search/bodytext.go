@@ -10,7 +10,10 @@ import (
 	"golang.org/x/net/html/atom"
 )
 
-// maxBodyText is the most bytes of body text a document holds.
+// MaxBodyText is the most bytes of text [BodyText] returns, so the most in
+// each of a document's two texts. The description of Search Conversations
+// states it, and says in words what can cut a text sooner: Meilisearch's
+// own limit, below, and maxInput.
 //
 // DESIGN: Meilisearch indexes at most 65,535 word positions of a field and
 // drops the rest without a word; a word takes one, a hard separator such
@@ -22,7 +25,7 @@ import (
 // positions here would mean copying Meilisearch's tokenizer. Few messages
 // have this much text; past it, a newsletter or a long thread is found by
 // its start.
-const maxBodyText = 64 << 10
+const MaxBodyText = 64 << 10
 
 // TextFormat is the media type of a text part.
 type TextFormat int
@@ -47,7 +50,7 @@ type TextPart struct {
 // comes from any sender; text that prints nothing, e.g. megabytes of
 // whitespace, adds no text to stop at. Gmail clips a message whose HTML
 // passes 102 KB, so senders of bulk mail keep under it, and 1 MiB is about
-// ten times that: far more than [maxBodyText] of text in any ordinary
+// ten times that: far more than [MaxBodyText] of text in any ordinary
 // message. What it misses is text after a megabyte of markup, e.g. images
 // embedded as data URIs; such a message is still found by its headers.
 const maxInput = 1 << 20
@@ -146,7 +149,7 @@ func elements(list ...atom.Atom) map[atom.Atom]bool {
 // DESIGN: the caller groups the parts, e.g. the ones a view shows and the
 // rest, each group becoming a field of its own.
 func BodyText(parts []TextPart) string {
-	text := normalizer{limit: maxBodyText}
+	text := normalizer{limit: MaxBodyText}
 	count, budget := 0, maxInput
 	for _, part := range parts {
 		if text.full() || count == maxParts || budget == 0 {
@@ -170,7 +173,7 @@ func BodyText(parts []TextPart) string {
 		text.add(read(content))
 	}
 	// A copy, so the result keeps none of the builder's spare capacity.
-	return strings.Clone(cut(text.out.String(), maxBodyText))
+	return strings.Clone(cut(text.out.String(), MaxBodyText))
 }
 
 // htmlText returns the text of an HTML document that a reader sees, with
