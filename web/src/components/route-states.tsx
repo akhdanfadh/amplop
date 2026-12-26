@@ -82,17 +82,17 @@ export function StatePage({
 }
 
 /**
- * pendingAfterMs is how long a page's checks run before its pending view
- * shows (DESIGN.md "States").
+ * firstLoadHiddenMs is how long the first load's loading view stays hidden,
+ * from the page's start (DESIGN.md "States").
  */
-export const pendingAfterMs = 300;
+export const firstLoadHiddenMs = 300;
 
 /**
  * RoutePending is shown while a page waits for what it needs before it
- * can draw, e.g. the session check. The router shows it after 300 ms, or
- * at once after Try again. moment says which load it is part of: the
- * app's "first-load", the setup check's included, or a "later" one; the
- * router's own says by default.
+ * can draw, e.g. the session check. The router shows it after its
+ * defaultPendingMs, or at once after Try again. moment says which load it is
+ * part of: the app's "first-load", the setup check's included, or a "later"
+ * one; the router's own says by default.
  */
 export function RoutePending({ moment }: { moment?: "first-load" | "later" }): ReactElement {
   const routerFirstLoad = useRouterState({
@@ -108,7 +108,7 @@ export function RoutePending({ moment }: { moment?: "first-load" | "later" }): R
   // prerendered page is read.
   const [hiddenMs] = useState(() =>
     moment === undefined && routerFirstLoad
-      ? Math.max(0, pendingAfterMs - performance.now())
+      ? Math.max(0, firstLoadHiddenMs - performance.now())
       : undefined,
   );
   const statusRef = useRef<HTMLOutputElement>(null);

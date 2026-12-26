@@ -14,7 +14,7 @@ import { z } from "zod";
 import { ApiError } from "@/api/transport";
 import { fakeClock } from "@/test/clock";
 import { focusRingCut } from "@/test/focus-ring";
-import { NotFound, RouteError, RoutePending, StateRegion, pendingAfterMs } from "./route-states";
+import { NotFound, RouteError, RoutePending, StateRegion, firstLoadHiddenMs } from "./route-states";
 
 /**
  * app returns a router with one page at /, whose checks run beforeLoad and
@@ -268,8 +268,8 @@ describe("RoutePending", () => {
       // and after.
       const [hide] = loading.element().getAnimations();
       const delay = Number(hide?.effect?.getTiming().delay);
-      expect(delay).toBeLessThanOrEqual(Math.max(0, pendingAfterMs - before));
-      expect(delay).toBeGreaterThanOrEqual(Math.max(0, pendingAfterMs - after));
+      expect(delay).toBeLessThanOrEqual(Math.max(0, firstLoadHiddenMs - before));
+      expect(delay).toBeGreaterThanOrEqual(Math.max(0, firstLoadHiddenMs - after));
       expect(document.activeElement).not.toBe(loading.element());
     },
   );

@@ -203,7 +203,8 @@ When a signed-out page's form gives way to a result, e.g. "Check your email", "T
 
 ### States
 
-- **Loading:** a slow load shows the router's pending view (`pendingAfterMs`, `pendingAtLeastMs`), and a list its own placeholder rows.
+- **Loading:** a slow load keeps the page before it, then shows the router's pending view (`pendingAfterMs`, `pendingAtLeastMs`); the first load, with no page before it, shows that sooner (`firstLoadHiddenMs`).
+  A list shows its own placeholder rows.
   Background re-reads show nothing.
 - **Empty:** words only, the cause and one next step: "Connect your first account" with Connect Gmail, or, with no Google client, "Gmail can't be connected yet" with a next step for whoever reads it (a member asks their administrator; an administrator adds the client); "Nothing in Inbox", also under an account filter, whose header already names the account; "Nothing in Projects", a label by its own name, its parents in the header; "Studio is still syncing. Its mail appears here as it is copied."; "No spam"; "Trash is empty".
 - **Failure:** what failed, that nothing was lost, Try again, a reference for faults.
@@ -292,6 +293,9 @@ A limit of one feature is in that feature's README.
   WCAG 4.1.3 (Status Messages) is not met for them.
   Nobody checks the app with a screen reader.
   Reopened by a member who uses a screen reader, or by a public claim of WCAG support.
+- A load that ends just after "Loading..." came up keeps it there for the rest of `pendingAtLeastMs`, longer than the load needed.
+  On a phone, a place picked in the drawer that loads slowly leaves the page before it on the screen for up to `pendingAfterMs`, with no sign that the tap counted.
+  Reopened by a member who took either for a page that hangs.
 - After Enter in a field, a screen reader does not say that the form is sending: focus stays in the field, and only the button's words change.
   The new message window on a phone is the exception: focus moves to Send.
   Reopened when a member reports it.

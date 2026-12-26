@@ -28,7 +28,7 @@ describe("getRouter", () => {
     const fetchSpy = vi.spyOn(globalThis, "fetch");
     const router = getRouter();
     expect(router.options).toMatchObject({
-      defaultPendingMs: 300,
+      defaultPendingMs: 1000,
       defaultPendingMinMs: 0,
       defaultPendingComponent: RoutePending,
       defaultErrorComponent: RouteError,

@@ -383,9 +383,9 @@
   }
 }
 
-/* Hidden for the router's pending delay (src/router.tsx), 300 ms, then
- * shown: for a loading view the router does not time, e.g. the setup
- * check's in the prerendered shell, so a quick check shows nothing. */
+/* Hidden for 300 ms, then shown: for a loading view the router does not
+ * time, e.g. the setup check's in the prerendered shell, so a quick check
+ * shows nothing. */
 @utility pending-delay {
   opacity: 0;
   animation: pending-delay-show 0s 300ms forwards;

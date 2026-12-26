@@ -16,7 +16,7 @@ import type {
   TotpStatus,
   WaitingBackupCodes,
 } from "@/api/generated/model";
-import { pendingAfterMs } from "@/components/route-states";
+import { firstLoadHiddenMs } from "@/components/route-states";
 import { checkingStatus } from "@/features/identity/totp/text";
 import {
   off,
@@ -357,7 +357,7 @@ describe("a page whose session another tab changed", () => {
     await tell("changed");
 
     // Then the cover lies on top there, in the page's own colour, and shows
-    // after the 300 ms of every loading view (pendingAfterMs).
+    // after as long as a first load's "Loading..." (firstLoadHiddenMs).
     const loading = page.getByText("Loading...");
     await expect.element(loading).toBeVisible();
     // Around the loading view, which is around its words.
@@ -368,7 +368,7 @@ describe("a page whose session another tab changed", () => {
     );
     expect(cover?.contains(top)).toBe(true);
     expect(colorBehind(cover)).toBe(colorBehind(document.body));
-    expect(cover?.getAnimations()[0]?.effect?.getTiming().delay).toBe(pendingAfterMs);
+    expect(cover?.getAnimations()[0]?.effect?.getTiming().delay).toBe(firstLoadHiddenMs);
   });
 
   it("comes back scrolled as it was", async () => {
