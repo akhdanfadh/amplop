@@ -117,12 +117,12 @@ export function SecurityPage(): ReactElement {
             <Button
               type="button"
               variant="outline"
-              className="whitespace-normal"
               isDisabled={!ready || ending || sending}
               isPending={signOut.isPending}
+              working="Signing out..."
               onPress={() => signOut.mutate()}
             >
-              {signOut.isPending ? "Signing out..." : "Sign out of this browser"}
+              Sign out of this browser
             </Button>
             {signOut.error && <p role="alert">{sessionMessage(signOut.error, "sign-out")}</p>}
           </SessionList>

@@ -397,6 +397,7 @@ describe("a page whose session another tab changed", () => {
       place: "on the two-factor setup card",
       address: "/two-factor-setup",
       session: setupSession,
+      name: "Not now? Sign out",
     },
   ])("hears of a Sign out $place", async ({ address, session, menu, name = "Sign out" }) => {
     // Given another tab.

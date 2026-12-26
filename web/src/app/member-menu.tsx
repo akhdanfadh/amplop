@@ -89,6 +89,7 @@ export function MemberMenu(): ReactElement {
             // Names the member on the rail, where only the initial shows.
             aria-label={rail ? `Member menu, ${email}` : undefined}
             isPending={signOut.isPending}
+            working={null}
             // The initial keeps its place open or as a rail: centred on the
             // rail, like the icons above it.
             className="h-10 w-full justify-start gap-2 border-0 py-0 pr-2 pl-0.5 text-left group-data-[collapsible=icon]:w-8 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:p-0 pointer-coarse:h-11 pointer-coarse:pl-2 pointer-coarse:group-data-[collapsible=icon]:w-11"

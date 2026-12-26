@@ -4,8 +4,6 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useDeleteCurrentSession } from "@/api/generated/amplop";
 import type { CurrentSession } from "@/api/generated/model";
 import type { ApiError } from "@/api/transport";
-import { cn } from "@/lib/cn";
-import { smallTargetClass } from "@/components/link-style";
 import { SignedOutPage } from "@/components/signed-out-page";
 import { Button } from "@/components/ui/button";
 import { isSessionEnded, resetSession } from "@/api/session";
@@ -115,20 +113,26 @@ export function TwoFactorSetupPage({ session }: { session: CurrentSession }): Re
       step={stage}
       after={
         <div className="flex flex-col items-center gap-2 text-center text-sm text-muted-foreground">
-          <p>
-            {cardSignOut.question}{" "}
-            <Button
-              type="button"
-              variant="link"
-              className={cn(smallTargetClass, "p-0 font-normal")}
-              // Pending, not disabled: it keeps focus, so a failed sign-out
-              // can be tried again with Enter.
-              isPending={signOut.isPending}
-              onPress={() => signOut.mutate()}
-            >
-              {signOut.isPending ? cardSignOut.working : cardSignOut.label}
-            </Button>
-          </p>
+          {/* The question is part of the button, which keeps room for its
+              waiting words: beside it, that room would be a hole in the line. */}
+          <Button
+            type="button"
+            variant="link"
+            // 24 px for a mouse, the least WCAG 2.2 allows (2.5.8); a finger
+            // gets the 44 px of any link on a line of its own.
+            className="min-h-6 p-0 font-normal no-underline"
+            // Pending, not disabled: it keeps focus, so a failed sign-out
+            // can be tried again with Enter.
+            isPending={signOut.isPending}
+            working={cardSignOut.working}
+            onPress={() => signOut.mutate()}
+          >
+            {/* One element, or the button's gap would replace the space. */}
+            <span>
+              <span className="text-muted-foreground">{cardSignOut.question}</span>{" "}
+              <span className="underline group-hover/button:decoration-2">{cardSignOut.label}</span>
+            </span>
+          </Button>
           {signOut.error && !isSessionEnded(signOut.error) && (
             <p role="alert">{sessionMessage(signOut.error, "sign-out")}</p>
           )}

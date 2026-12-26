@@ -211,9 +211,10 @@ export function useSetupFlow({
           type="button"
           variant="outline"
           isPending={cancel.isPending}
+          working={cancelText.working}
           isDisabled={finish.isPending || check.isPending}
         >
-          {cancel.isPending ? cancelText.working : cancelText.label}
+          {cancelText.label}
         </Button>
         <AlertDialog>
           <AlertDialogHeader>

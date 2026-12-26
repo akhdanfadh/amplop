@@ -667,7 +667,7 @@ describe("an ended session", () => {
       address: "/two-factor-setup",
       session: setupSession,
       menu: undefined,
-      signOut: "Sign out",
+      signOut: "Not now? Sign out",
     },
   ])(
     "is not what a Sign out $place says, even when the session was already gone",
@@ -711,7 +711,7 @@ describe("an ended session", () => {
       address: "/two-factor-setup",
       session: setupSession,
       menu: undefined,
-      signOut: "Sign out",
+      signOut: "Not now? Sign out",
       ask: askWithPassword,
     },
   ])(
@@ -744,7 +744,7 @@ describe("an ended session", () => {
     // session meanwhile, and then the Sign out's answer lost.
     const router = await open("/two-factor-setup", conversation(1), { session: setupSession });
     const { ended, answered } = holdSignOut(lose);
-    const signOut = page.getByRole("button", { name: "Sign out", exact: true });
+    const signOut = page.getByRole("button", { name: "Not now? Sign out", exact: true });
     await userEvent.click(signOut);
     await ended.promise;
     await askWithPassword();

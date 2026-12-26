@@ -1,7 +1,5 @@
 import type { ReactElement, ReactNode } from "react";
-import { cn } from "@/lib/cn";
 import { RequestError } from "@/components/request-error";
-import { Spinner } from "@/components/ui/spinner";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -83,23 +81,14 @@ export function ConfirmDialog({
           closes="by-caller"
           variant={tone}
           // Its label can name what it acts on, e.g. a long account name,
-          // which wraps rather than leave the dialog: a button keeps its
-          // width and one line by default.
-          className="min-w-0 shrink wrap-anywhere whitespace-normal"
+          // which breaks rather than leave the dialog: a button keeps its
+          // width by default.
+          className="min-w-0 shrink wrap-anywhere"
           isPending={pending}
+          working={working}
           onPress={onConfirm}
         >
-          {/* Both labels share one cell, so the button keeps the wider
-              one's width and nothing moves under the pointer; the hidden
-              one is out of the accessible name. */}
-          <span className="grid *:col-start-1 *:row-start-1">
-            <span className={cn(pending && "invisible")}>{action}</span>
-            {/* Turns while the request runs, as a sending form's button does. */}
-            <span className={cn("flex items-center gap-1.5", !pending && "invisible")}>
-              <Spinner />
-              {working}
-            </span>
-          </span>
+          {action}
         </AlertDialogAction>
       </AlertDialogFooter>
     </AlertDialog>

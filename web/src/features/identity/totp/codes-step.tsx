@@ -5,7 +5,6 @@ import type { ApiError } from "@/api/transport";
 import { LeaveWarning } from "@/components/leave-warning";
 import { RequestError } from "@/components/request-error";
 import { Button } from "@/components/ui/button";
-import { Spinner } from "@/components/ui/spinner";
 import { codesText, downloadingMessage, leaveText, savedErrorMessage } from "./text";
 
 const fileName = "amplop-backup-codes.txt";
@@ -126,19 +125,12 @@ export function CodesStep({
       </div>
       <Button
         type="button"
-        className="whitespace-normal"
         isPending={saving}
+        working={kind === "setup" ? codesText.turningOn : codesText.replacing}
         isDisabled={isDisabled}
         onPress={onSaved}
       >
-        {saving ? (
-          <>
-            <Spinner />
-            {kind === "setup" ? codesText.turningOn : codesText.replacing}
-          </>
-        ) : (
-          codesText.saved
-        )}
+        {codesText.saved}
       </Button>
       {error && (
         <RequestError

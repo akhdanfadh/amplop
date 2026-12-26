@@ -18,6 +18,7 @@ import { focusRingCut } from "@/test/focus-ring";
 import { conversation, mailApi, message, outgoingMessage, type MailApi } from "@/test/mail-api";
 import { tap } from "@/test/press";
 import { data, fakeServer, held, memberSession, problem } from "@/test/server";
+import { doubleTextSize } from "@/test/text-size";
 import { withFinger } from "@/test/touch";
 import { waitFor } from "@/test/wait";
 import { ComposeStore } from "./compose-store";
@@ -1128,6 +1129,27 @@ describe("ComposeWindow", () => {
       await userEvent.click(page.getByRole("alertdialog").getByRole("button", { name: "Discard" }));
       await expect.element(page.getByRole("dialog", { name: "Lunch" })).not.toBeInTheDocument();
       await expect.element(page.getByRole("heading", { name: "Starred" })).toBeVisible();
+    });
+
+    it("keeps Send in the narrowest window with large text", async () => {
+      // Given
+      await open();
+      await composeInDrawer();
+      const send = page
+        .getByRole("dialog", { name: "New message" })
+        .getByRole("button", { name: "Send" });
+      await expect.element(send).toBeVisible();
+
+      // When
+      await page.viewport(320, 800);
+      doubleTextSize();
+
+      // Then
+      await waitFor(() => expect(box(send).right).toBeLessThanOrEqual(320));
+      // Inside its bar, whose lower border would cross it.
+      const bar = send.element().parentElement;
+      if (!bar) throw new Error("no bar");
+      expect(box(send).bottom).toBeLessThanOrEqual(bar.getBoundingClientRect().bottom);
     });
 
     it("keeps Tab going round its own controls", async () => {

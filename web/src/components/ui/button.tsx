@@ -58,20 +58,29 @@ const buttonVariants = cva(
   },
 );
 
-type ButtonProps = Omit<ButtonPrimitiveProps, "className" | "children"> &
+/**
+ * Waiting is how a button waits: isPending comes with working, what runs,
+ * or null on one with no words of its own to change, e.g. an icon button.
+ * paused is for while what runs has stopped for now, e.g. a read that waits
+ * for the connection: says is said instead, and fits says where, in the
+ * button's own box, for one in a row, or in a box as wide as the words, for
+ * one with nothing beside it.
+ */
+export type Waiting =
+  | { isPending?: undefined; working?: undefined; paused?: undefined }
+  | { isPending: boolean | undefined; working: null; paused?: undefined }
+  | {
+      isPending: boolean | undefined;
+      working: string;
+      paused?: { says: string; fits: "button" | "words" } | undefined;
+    };
+
+type ButtonProps = Omit<ButtonPrimitiveProps, "className" | "children" | "isPending"> &
   React.RefAttributes<HTMLButtonElement> &
   VariantProps<typeof buttonVariants> & {
     className?: string;
     children?: React.ReactNode;
-    working?: string | null;
-    /**
-     * paused is for while what runs has stopped for now, e.g. a read that
-     * waits for the connection: says is said instead, and fits says where, in
-     * the button's own box, for one in a row, or in a box as wide as the
-     * words, for one with nothing beside it.
-     */
-    paused?: { says: string; fits: "button" | "words" } | undefined;
-  };
+  } & Waiting;
 
 /**
  * Button is React Aria's button: isDisabled takes it out of the tab order,

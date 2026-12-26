@@ -85,7 +85,8 @@ type SidebarContextProps = SidebarState & {
 
 /**
  * An item opens a page, as a link that can be the current page, or acts,
- * as a button.
+ * as a button. Its isPending asks for no words, unlike Button's: on the rail
+ * an item shows only its icon, so the caller changes its name and tooltip.
  */
 type SidebarButtonProps =
   | (Omit<LinkProps, "className" | "ref"> & {

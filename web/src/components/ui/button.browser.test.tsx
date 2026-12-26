@@ -73,7 +73,7 @@ describe("Button", () => {
     const button = page.getByRole("button", { name: "Send again" });
     await userEvent.keyboard("{Tab}");
     await rerender(
-      <Button isPending onPress={onPress}>
+      <Button isPending working={null} onPress={onPress}>
         Send again
       </Button>,
     );
@@ -129,6 +129,23 @@ describe("Button", () => {
     const spinner = button.element().querySelector("svg");
     if (!spinner) throw new Error("no spinner");
     expect(spinner.getAnimations()).toHaveLength(0);
+  });
+
+  it("waits only with words for what runs, or with null for none", () => {
+    // When
+    const buttons = [
+      <Button key="words" isPending working="Sending...">
+        Send
+      </Button>,
+      <Button key="none" isPending working={null} aria-label="Check for new mail" />,
+      // @ts-expect-error -- no words to wait with.
+      <Button key="forgotten" isPending>
+        Send
+      </Button>,
+    ];
+
+    // Then: the types refuse the last one.
+    expect(buttons).toHaveLength(3);
   });
 
   it("says plainly that what runs is paused, as large as at rest", async () => {
@@ -326,7 +343,7 @@ describe("Button", () => {
           <PlusIcon />
           Check now
         </Button>
-        <Button working="Wait...">
+        <Button isPending={false} working="Wait...">
           <PlusIcon />
           Check now
         </Button>

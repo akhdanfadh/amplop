@@ -684,7 +684,7 @@ function Action({ action }: { action: ToastAction }): ReactElement {
         // Starts where the words above do, also while it waits.
         className={cn(lowButtonClass, "text-primary *:justify-items-start")}
         isPending={waits}
-        working={action.working}
+        working={action.working ?? null}
         onPress={() => {
           const done = action.onPress();
           if (done) {
