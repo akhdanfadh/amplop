@@ -80,11 +80,15 @@ fi
 "${pnpm[@]}" exec msw init public --no-save
 
 # 8. Type-check, so a fake answer that no longer fits the contract's
-# generated types fails the build; then build.
+# generated types fails the build.
 "${pnpm[@]}" exec tsc --noEmit -p .
+
+# 9. Run the fake's own tests, in Node and without the app's, so a search
+# that finds something else than they say fails the build too; then build.
+"${pnpm[@]}" exec vp test run --project unit src/demo
 "${pnpm[@]}" run build
 
-# 9. Lay out the Worker's assets. The Worker sees whole paths, so the
+# 10. Lay out the Worker's assets. The Worker sees whole paths, so the
 # app goes under demo/. Its shell is the root index.html, which
 # not_found_handling serves for every path no file has. Its inline
 # scripts change with each build, so the policy's hashes come last.
@@ -93,7 +97,7 @@ mv "$out/demo/_shell.html" "$out/index.html"
 cp "$here/_headers" "$out/_headers"
 node "$here/csp.mjs" "$out/index.html" "$out/_headers"
 
-# 10. Link the install beside src/, so an editor resolves the fake's
+# 11. Link the install beside src/, so an editor resolves the fake's
 # packages as Node does; tsconfig.json adds the app's @/ alias. Nothing
 # in the build reads it.
 ln -sfn .build/web/node_modules "$here/node_modules"

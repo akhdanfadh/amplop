@@ -33,28 +33,51 @@ const mostWords = 10;
 // How much body text a match's preview shows around it.
 const previewChars = 160;
 
+// The shortest words that may have one typo and two: copies of amplop's own
+// (OneTypoWordSize and TwoTyposWordSize in the backend).
+
+const oneTypoWordSize = 5;
+const twoTyposWordSize = 9;
+
+// How much a word found by two swapped letters counts beside the word as
+// typed: MiniSearch's default weight for other typos (weights.fuzzy).
+const swapWeight = 0.45;
+
 type Doc = { id: string; subject: string; from: string; to: string; body: string };
 
 // Query is q read as the contract describes it: words that must match,
 // "quoted words" that must match as a phrase, and -words to leave out.
 type Query = { words: string[]; phrases: string[]; without: string[] };
 
-// Words as MiniSearch splits them, by letters and digits.
-const wordPattern = /[\p{L}\p{N}]+/gu;
+// A word, in the mail and in q alike: letters, digits, and the marks on
+// them, e.g. Thai vowels, and a currency sign that touches them, as amplop's
+// search has it: "$100" is one word, which "100" does not find.
+const wordPattern = /[\p{L}\p{M}\p{N}\p{Sc}]+/gu;
+
+// fold returns text lowercased and without accents, as amplop's search
+// compares words: "cafe" finds "Café". Its range holds the accents of
+// Latin, Greek, and Cyrillic letters; every mark, \p{M}, would also take
+// some Thai vowels and the marks that tell Japanese "ga" from "ka".
+const fold = (text: string) =>
+  text
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .normalize("NFC")
+    .toLowerCase();
 
 // parseQuery reads q into its words, phrases, and words to leave out,
-// lowercased and split as the index splits them.
+// folded and split as the index splits them.
 function parseQuery(q: string): Query {
   const query: Query = { words: [], phrases: [], without: [] };
   for (const [, phrase, word] of q.matchAll(/"([^"]*)"?|(\S+)/g)) {
     if (phrase !== undefined) {
-      const words = phrase.toLowerCase().match(wordPattern) ?? [];
+      const words = fold(phrase).match(wordPattern) ?? [];
       if (words.length > 0) query.phrases.push(words.join(" "));
       query.words.push(...words);
     } else if (word.startsWith("-") && word.length > 1) {
-      query.without.push(...(word.slice(1).toLowerCase().match(wordPattern) ?? []));
+      query.without.push(...(fold(word.slice(1)).match(wordPattern) ?? []));
     } else {
-      query.words.push(...(word.toLowerCase().match(wordPattern) ?? []));
+      query.words.push(...(fold(word).match(wordPattern) ?? []));
     }
   }
   query.words = query.words.slice(0, mostWords);
@@ -83,6 +106,8 @@ function index(): { search: MiniSearch<Doc>; byId: Map<string, Message> } {
   const search = new MiniSearch<Doc>({
     fields: ["subject", "from", "to", "body"],
     storeFields: [],
+    tokenize: (text) => text.match(wordPattern) ?? [],
+    processTerm: fold,
     searchOptions: { boost: { subject: 2, from: 1.5 } },
   });
   const byId = new Map<string, Message>();
@@ -96,11 +121,32 @@ function index(): { search: MiniSearch<Doc>; byId: Map<string, Message> } {
 }
 
 // tolerance returns how many typos a query word may have: none for a
-// number, which matches only exactly, one or two for a longer word.
+// number, which matches only exactly, one or two for a longer word. Unlike
+// in amplop's own search, a wrong first letter counts as one, a word that
+// may have two forgives no typo beside two swapped letters, and the last
+// word matches as the start of a longer one only as typed or, in a word
+// that may have one typo, with two letters swapped.
 function tolerance(term: string): number | false {
-  if (/^\p{N}+$/u.test(term)) return false;
-  if (term.length >= 6) return 2;
-  return term.length >= 3 ? 1 : false;
+  // NOTE: Meilisearch takes "$4471829" for a number too, but "€4471829" for
+  // a word, which its docs do not say (v1.56.1, tried).
+  if (/^[$\p{N}]+$/u.test(term)) return false;
+  if (term.length >= twoTyposWordSize) return 2;
+  return term.length >= oneTypoWordSize ? 1 : false;
+}
+
+// swapsOf returns term with each two neighbouring letters swapped, but for
+// the first letter, if it may have one typo: amplop's search counts a swap
+// as one typo, MiniSearch as two, which a word that may have two holds
+// anyway.
+function swapsOf(term: string): string[] {
+  if (tolerance(term) !== 1) return [];
+  const swaps: string[] = [];
+  for (let n = 1; n < term.length - 1; n++) {
+    // Two equal letters swapped are term itself, which would count twice.
+    if (term[n] === term[n + 1]) continue;
+    swaps.push(term.slice(0, n) + term[n + 1] + term[n] + term.slice(n + 2));
+  }
+  return swaps;
 }
 
 // matchesOf returns where terms, whole words as the index holds them,
@@ -108,7 +154,7 @@ function tolerance(term: string): number | false {
 function matchesOf(text: string, terms: string[]): TextMatch[] {
   const found: TextMatch[] = [];
   for (const word of text.matchAll(wordPattern)) {
-    if (terms.includes(word[0].toLowerCase())) {
+    if (terms.includes(fold(word[0]))) {
       found.push({ start: word.index, length: word[0].length });
     }
   }
@@ -167,11 +213,17 @@ export const searchHandlers = [
     // Each message found, best first, with the indexed words it matched.
     let hits: { message: Message; terms: string[] }[];
     if (query.words.length > 0) {
-      const results: SearchResult[] = search.search(query.words.join(" "), {
+      const results: SearchResult[] = search.search({
         combineWith: "AND",
-        fuzzy: (term) => tolerance(term),
-        // The last word also matches as the start of a longer one.
-        prefix: (_term, i, terms) => i === terms.length - 1,
+        queries: query.words.map((word, n) => ({
+          combineWith: "OR",
+          // The last word also matches as the start of a longer one.
+          prefix: n === query.words.length - 1,
+          queries: [
+            { queries: [word], fuzzy: tolerance(word) },
+            { queries: swapsOf(word), boostTerm: () => swapWeight },
+          ],
+        })),
       });
       hits = results.map((r) => ({ message: byId.get(String(r.id))!, terms: r.terms }));
     } else {
@@ -183,7 +235,7 @@ export const searchHandlers = [
     hits = hits.filter(({ message }) => {
       if (!keeps(message, url)) return false;
       const { subject, from, to, body } = docOf(message);
-      const words = [subject, from, to, body].join(" ").toLowerCase();
+      const words = fold([subject, from, to, body].join(" "));
       const spaced = (words.match(wordPattern) ?? []).join(" ");
       if (query.phrases.some((phrase) => !` ${spaced} `.includes(` ${phrase} `))) return false;
       return !query.without.some((w) => ` ${spaced} `.includes(` ${w} `));
