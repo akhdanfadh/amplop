@@ -86,9 +86,7 @@ export function Frame({
       <Sidebar label={label}>
         <SidebarHeader className="flex-row items-center gap-2">
           <SidebarTrigger />
-          <Link to="/" className={cn(logoLinkClass, "group-data-[collapsible=icon]:hidden")}>
-            <Logo className="h-5" />
-          </Link>
+          <SidebarLogo />
         </SidebarHeader>
         <SidebarContent>{nav}</SidebarContent>
         <SidebarFooter>
@@ -116,6 +114,23 @@ export function Frame({
         </div>
       </SidebarInset>
     </SidebarProvider>
+  );
+}
+
+/**
+ * SidebarLogo is the logo in the sidebar's header, absent on the rail. In the
+ * drawer it closes that too, as the nav's links do.
+ */
+function SidebarLogo(): ReactElement {
+  const { dismiss } = useSidebar();
+  return (
+    <Link
+      to="/"
+      onClick={dismiss}
+      className={cn(logoLinkClass, "group-data-[collapsible=icon]:hidden")}
+    >
+      <Logo className="h-5" />
+    </Link>
   );
 }
 
