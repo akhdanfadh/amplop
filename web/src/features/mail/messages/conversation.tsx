@@ -59,12 +59,12 @@ export type ConversationAccount = MessageAccount & { id: number };
  * line, and the middle of a long thread folds into "N more messages". Each
  * open message offers Reply, which opens the conversation's one reply
  * editor right below it; after the last message, Reply answers the newest,
- * and a sent reply shows its status. The view takes focus when it opens, so
- * a screen reader starts at its subject. It scrolls itself, so give it a
- * height, and a key per conversation, so the next starts afresh.
+ * and a sent reply shows its status. It scrolls itself, so give it a height,
+ * and a key per conversation, so the next starts afresh.
  *
- * messages is undefined until they are read; placeholder shows in their
- * place meanwhile, e.g. that they are loading or could not be read.
+ * messages is undefined until they are read, and account until the member's
+ * accounts are; placeholder shows in the messages' place meanwhile, e.g. that
+ * they are loading or could not be read.
  *
  * The slots hold what other features build: back, the way back to the
  * list at the toolbar's start, where one pane shows at a time; actions,
@@ -82,7 +82,7 @@ export function ConversationView(props: ConversationProps): ReactElement {
 
 type ConversationProps = {
   subject: string;
-  account: ConversationAccount;
+  account: ConversationAccount | undefined;
   messages: readonly ConversationMessage[] | undefined;
   placeholder?: ReactNode;
   back?: ReactNode;
@@ -111,22 +111,24 @@ function Conversation({
     <ReadingPane
       title={subjectText(subject)}
       byline={
-        <>
-          <AccountMark color={account.color} name={account.name} />
-          {messages && (
-            <>
-              <span aria-hidden="true">·</span>
-              <span className="shrink-0">{messageTotal(messages.length)}</span>
-            </>
-          )}
-        </>
+        account && (
+          <>
+            <AccountMark color={account.color} name={account.name} />
+            {messages && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span className="shrink-0">{messageTotal(messages.length)}</span>
+              </>
+            )}
+          </>
+        )
       }
       marks={marks}
       back={back}
       actions={actions}
       actionsLabel={conversationActions}
     >
-      {messages ? (
+      {messages && account ? (
         <Thread
           account={account}
           messages={messages}

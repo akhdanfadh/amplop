@@ -154,7 +154,7 @@ describe("the sidebar's accounts", () => {
     // them.
     const retry = nav().getByRole("button", { name: "Try again" });
     await expect.element(retry).toBeVisible();
-    // Back from the page's heading, which has focus.
+    // Back from the page, which has focus.
     await focusBack(retry);
     await expect
       .element(page.getByRole("tooltip"))

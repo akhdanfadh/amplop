@@ -167,7 +167,7 @@ describe("MailNav", () => {
     const account = nav().getByRole("link", { name: /^ana@example\.com/ });
     await expect.element(account).toBeVisible();
 
-    // Back from the page's heading, which has focus: the last link first.
+    // Back from the page, which has focus: the last link first.
     await focusBack(account);
     await expect.element(tooltip()).toHaveTextContent("ana@example.com, 5 unread");
     await focusBack(nav().getByRole("link", { name: /^Outbox/ }));

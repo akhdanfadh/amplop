@@ -20,12 +20,6 @@ type TopBarSlot = {
    */
   inBar: boolean;
   /**
-   * Whether the page's heading can be drawn now. In a top bar it waits
-   * for the bar's box, which the frame has after its first draw, so the
-   * heading is drawn once, in its place, and focused there.
-   */
-  placed: boolean;
-  /**
    * put draws content in the top bar's box, or nothing until the box
    * exists or where the frame has no top bar.
    */
@@ -43,7 +37,6 @@ export function useTopBarSlot(): TopBarSlot {
   const inBar = slot?.shown ?? false;
   return {
     inBar,
-    placed: !inBar || box !== null,
     put: (content) => (box ? createPortal(content, box) : null),
   };
 }

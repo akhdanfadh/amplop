@@ -4,7 +4,9 @@ import { useLandmark } from "react-aria/useLandmark";
 import { cn } from "@/lib/cn";
 import { Logo } from "@/components/logo";
 import { MemberMenu } from "./member-menu";
+import { useArrival } from "./use-arrival";
 import { OfflineBanner } from "@/components/offline-banner";
+import { arriveIn, canHoldFocus, homeOf, useFocusHome } from "@/lib/focus-home";
 import { ProvideTopBarSlot } from "@/components/top-bar-slot";
 import { SessionEndedBanner } from "@/components/session-ended-banner";
 import { SyncStopped } from "@/features/mail/connected-accounts/sync-stopped";
@@ -58,18 +60,33 @@ export function Frame({
   const covering = useCompose().state.covering;
   // The page is a landmark React Aria knows, so F6 goes from it to the
   // compose window, the Undo bar, or a toast, and back: React Aria moves
-  // only between landmarks it knows.
+  // only between landmarks it knows. It goes back to what last had focus in
+  // the page, and calls focus, below, where nothing had it or what did has
+  // gone. Behind the full-screen compose window that does nothing: a wait for
+  // the page would take focus out of the window once that leaves full screen.
   const pageRef = useRef<HTMLDivElement>(null);
-  const { landmarkProps } = useLandmark({ role: "region", "aria-label": `${label} page` }, pageRef);
+  // NOTE: React Aria forgets what last had focus when focus is another
+  // function (react-aria, useLandmark), which its docs do not say.
+  const focus = useCallback(() => {
+    if (canHoldFocus(pageRef.current)) arriveIn(pageRef.current);
+  }, []);
+  const { landmarkProps } = useLandmark(
+    { role: "region", "aria-label": `${label} page`, focus },
+    pageRef,
+  );
+  // A page's outermost element is its region; one without a home, the box.
+  useFocusHome(pageRef, () => {
+    const page = pageRef.current;
+    return (page?.firstElementChild && homeOf(page.firstElementChild)) ?? page;
+  });
+  useArrival(pageRef);
 
   return (
     <SidebarProvider open={open} onOpenChange={store}>
       <Sidebar label={label}>
         <SidebarHeader className="flex-row items-center gap-2">
           <SidebarTrigger />
-          <Link to="/" className={cn(logoLinkClass, "group-data-[collapsible=icon]:hidden")}>
-            <Logo className="h-5" />
-          </Link>
+          <SidebarLogo />
         </SidebarHeader>
         <SidebarContent>{nav}</SidebarContent>
         <SidebarFooter>
@@ -90,12 +107,30 @@ export function Frame({
         <div
           ref={pageRef}
           {...landmarkProps}
+          data-slot="page"
           className="relative flex min-h-0 flex-1 flex-col overflow-auto outline-none focus-visible:focus-ring-inset"
         >
           <ProvideTopBarSlot box={slot}>{children}</ProvideTopBarSlot>
         </div>
       </SidebarInset>
     </SidebarProvider>
+  );
+}
+
+/**
+ * SidebarLogo is the logo in the sidebar's header, absent on the rail. In the
+ * drawer it closes that too, as the nav's links do.
+ */
+function SidebarLogo(): ReactElement {
+  const { dismiss } = useSidebar();
+  return (
+    <Link
+      to="/"
+      onClick={dismiss}
+      className={cn(logoLinkClass, "group-data-[collapsible=icon]:hidden")}
+    >
+      <Logo className="h-5" />
+    </Link>
   );
 }
 

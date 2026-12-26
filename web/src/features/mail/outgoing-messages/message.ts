@@ -1,4 +1,4 @@
-import type { OutgoingMessage } from "@/api/generated/model";
+import type { OutgoingMessage, OutgoingMessageSummary } from "@/api/generated/model";
 import type { OpenMessageHead } from "@/features/mail/messages/open-message";
 import type { MessageContent } from "@/features/mail/messages/view";
 import type { MailAddress } from "./reply-defaults";
@@ -8,7 +8,7 @@ import type { MailAddress } from "./reply-defaults";
  * from its account's address, sent, and dated when Gmail accepted it, or
  * else when it was saved.
  */
-export function messageHead(message: OutgoingMessage): OpenMessageHead {
+export function messageHead(message: OutgoingMessageSummary): OpenMessageHead {
   return {
     from: addresses([message.from]),
     replyTo: [],

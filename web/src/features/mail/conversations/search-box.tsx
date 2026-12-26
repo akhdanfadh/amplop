@@ -29,9 +29,8 @@ export const searchAfterMs = 200;
 /**
  * SearchBox is the "Search mail" box: value is its text, placeholder the
  * places it searches. Typing calls onChange; Enter, onEnter; Escape and its
- * clear button, onLeave; focus coming and going, onFocusChange. A spinner
- * shows while a search runs. It holds words only: every filter is in the
- * sentence under it (SearchSentence).
+ * clear button, onLeave. A spinner shows while a search runs. It holds words
+ * only: every filter is in the sentence under it (SearchSentence).
  */
 export function SearchBox({
   inputRef,
@@ -40,7 +39,6 @@ export function SearchBox({
   onChange,
   onEnter,
   onLeave,
-  onFocusChange,
   className,
 }: {
   inputRef: RefObject<HTMLInputElement | null>;
@@ -49,7 +47,6 @@ export function SearchBox({
   onChange: (value: string) => void;
   onEnter: () => void;
   onLeave: () => void;
-  onFocusChange?: (focused: boolean) => void;
   className?: string;
 }): ReactElement {
   const running = useIsFetching({ queryKey: searchResultsKey }) > 0;
@@ -78,8 +75,6 @@ export function SearchBox({
         value={value}
         onChange={(event) => onChange(event.target.value)}
         onKeyDown={onKeyDown}
-        onFocus={() => onFocusChange?.(true)}
-        onBlur={() => onFocusChange?.(false)}
         // The browser's own clear button would clear without leaving the
         // search; the box has its own.
         className="[&::-webkit-search-cancel-button]:appearance-none"

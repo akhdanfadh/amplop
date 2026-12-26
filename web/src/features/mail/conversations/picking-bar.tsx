@@ -56,7 +56,8 @@ import { actionWords } from "./words";
  * picked, and once none is left the bar goes and focus goes to what list
  * returns: the list, on its next row (focusKey's), or what stands in for a
  * list that has none, e.g. the place's heading. heading keeps the place's
- * name for screen readers, headingRef the page's focus target.
+ * name for screen readers, headingRef the page's heading, which takes focus
+ * where no list can.
  */
 export function PickingBar({
   places,

@@ -1,3 +1,32 @@
+import { vi } from "vite-plus/test";
+
+/**
+ * ringUnlessTold makes the browser draw a ring round all that code focuses
+ * unless focus()'s focusVisible is false, as Safari does after a click, where
+ * Chromium draws none.
+ */
+export function ringUnlessTold(): void {
+  const known = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "focus")!;
+  vi.spyOn(HTMLElement.prototype, "focus").mockImplementation(function (
+    this: HTMLElement,
+    options?: FocusOptions,
+  ) {
+    const focusVisible = options?.focusVisible ?? true;
+    Reflect.apply(known.value, this, [{ ...options, focusVisible }]);
+  });
+}
+
+/**
+ * ringAlways makes the browser one that does not know focus()'s focusVisible,
+ * as Chrome before 145 and Safari before 18.4.
+ */
+export function ringAlways(): void {
+  const known = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "focus")!;
+  vi.spyOn(HTMLElement.prototype, "focus").mockImplementation(function (this: HTMLElement) {
+    Reflect.apply(known.value, this, []);
+  });
+}
+
 /**
  * focusRingCut returns what cuts the focus ring element shows, "the window"
  * or the opening tag of a box around it that cuts what overflows; "no ring"

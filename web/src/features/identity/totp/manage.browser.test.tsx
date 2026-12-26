@@ -104,7 +104,7 @@ describe("two-factor management", () => {
     );
     await expect.element(notice).toBeVisible();
     expect(getComputedStyle(notice.element()).color).toBe(themeColor("success"));
-    await expect.element(page.getByRole("heading", { level: 1, name: "Security" })).toBeVisible();
+    await expect.element(page.getByRole("heading", { level: 1, name: "Security" })).toHaveFocus();
   });
 
   it("reports a turn-off whose answer was lost once a status read finds it off", async () => {

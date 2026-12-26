@@ -17,7 +17,9 @@ const sentAgainOtherwiseType: ProblemType = "/api/v0/problems/sent-again-otherwi
 const notDismissibleType: ProblemType = "/api/v0/problems/not-dismissible";
 const messageNotFoundType: ProblemType = "/api/v0/problems/outgoing-message-not-found";
 const answeredNotFoundType: ProblemType = "/api/v0/problems/message-not-found";
-export const messageGone = "This message isn't in your Outbox. It may have been removed.";
+export const messageGoneTitle = "This message isn't in your Outbox";
+export const messageGoneBody = "It may have been removed.";
+export const messageGone = `${messageGoneTitle}. ${messageGoneBody}`;
 
 /**
  * The badge of a message sent again as a copy.
@@ -668,7 +670,3 @@ export const outboxStale = "Could not reload your messages, so the list may be o
  * The account line of an open outgoing message's details.
  */
 export const sentFrom = "Sent from";
-/**
- * What a message's reading pane says while it loads.
- */
-export const messageLoading = "Loading message...";

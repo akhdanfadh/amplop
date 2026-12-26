@@ -207,9 +207,10 @@ function Root(): ReactElement {
         <Toaster />
         {/* Over everything: a part that sets its own visibility, e.g. the
             sidebar's divider, would show through. A layer of its own for
-            useFocusHome: "Loading..." takes focus when nothing has it, and in
-            the page's layer it would take the place of the control that focus
-            goes back to, e.g. once the compose window closes. */}
+            useFocusHome: "Loading..." takes focus when nothing has it, once the
+            member has pressed something, and in the page's layer it would take
+            the place of the control that focus goes back to, e.g. once the
+            compose window closes. */}
         {covered && (
           <div
             data-layer=""

@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState, type ReactElement, type ReactNode } from "react";
 import { cn } from "@/lib/cn";
 import { Address } from "@/components/address";
+import { arriveAt } from "@/lib/focus-home";
 import { stepEnterClass } from "@/components/step-change";
 import { Card, CardContent, CardDescription, CardHeader } from "@/components/ui/card";
 
@@ -50,7 +51,7 @@ export function SignedOutPage({
   // own effects, so content may move focus on afterwards, e.g. to the field
   // of a form shown again.
   useLayoutEffect(() => {
-    titleRef.current?.focus();
+    arriveAt(titleRef.current);
   }, [step]);
 
   return (

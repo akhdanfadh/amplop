@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { describe, expect, it } from "vite-plus/test";
-import { page, userEvent } from "vite-plus/test/browser/context";
+import { page, userEvent, type Locator } from "vite-plus/test/browser/context";
 import { onlineManager } from "@tanstack/react-query";
 import { getGetCurrentSessionQueryKey } from "@/api/generated/amplop";
 import type { CurrentSession } from "@/api/generated/model";
@@ -90,6 +90,14 @@ async function signOut(): Promise<void> {
   await userEvent.click(page.getByRole("button", { name: "Sign out" }));
 }
 
+/**
+ * pressEnter presses link by keyboard.
+ */
+async function pressEnter(link: Locator): Promise<void> {
+  link.element().focus();
+  await userEvent.keyboard("{Enter}");
+}
+
 describe("Frame", () => {
   it("opens the drawer with its button where the top bar's was, so nothing jumps", async () => {
     serve();
@@ -125,6 +133,30 @@ describe("Frame", () => {
       // oxlint-disable-next-line eslint/no-await-in-loop -- one window at a time.
       await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
     }
+  });
+
+  it.each([
+    ["by mouse, from another page", "/sign-in", (logo: Locator) => userEvent.click(logo)],
+    ["by key, from another page", "/sign-in", pressEnter],
+    ["by mouse, on the page it opens", "/", (logo: Locator) => userEvent.click(logo)],
+    ["by key, on the page it opens", "/", pressEnter],
+  ])("closes the drawer as its logo is pressed %s", async (_, from, press) => {
+    // Given
+    await page.viewport(390, 800);
+    serve();
+    const router = await show({ inbox: <h1>Inbox</h1> });
+    await router.navigate({ href: from });
+    await userEvent.click(page.getByRole("button", { name: "Open sidebar" }));
+    const drawer = page.getByRole("dialog", { name: "Mail" });
+    const logo = drawer.getByRole("link", { name: "amplop" });
+    await expect.element(logo).toBeVisible();
+
+    // When
+    await press(logo);
+
+    // Then
+    await expect.element(page.getByRole("heading", { name: "Inbox" })).toBeVisible();
+    await expect.element(drawer).not.toBeInTheDocument();
   });
 
   it("names the member in a tooltip on the rail, whose button opens the member menu", async () => {

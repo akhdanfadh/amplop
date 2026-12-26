@@ -149,7 +149,7 @@ export function SessionList({
         </p>
       )}
       {sessions && (
-        <ul className="flex w-full flex-col divide-y" aria-busy={list.isFetching}>
+        <ul className="flex w-full flex-col divide-y">
           {sessions.map((session) => (
             <SessionRow
               key={session.id}

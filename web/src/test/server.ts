@@ -4,6 +4,7 @@ import type {
   CurrentSession,
   ProblemType,
   RegistrationAvailability,
+  ResponseRegistrationSettings,
   SystemEmailSettings,
 } from "@/api/generated/model";
 // Only its type: the contract's paths and methods, so a route for a path
@@ -28,6 +29,11 @@ export type Path = `/api/v0${keyof Paths}`;
 export type Method<P extends Path> = P extends `/api/v0${infer K extends keyof Paths}`
   ? Uppercase<keyof Paths[K] & string>
   : never;
+
+/**
+ * ReadPath is each path the contract reads with GET.
+ */
+type ReadPath = { [P in Path]: "GET" extends Method<P> ? P : never }[Path];
 
 /**
  * VisitorOperation is each operation the contract lets a visitor call,
@@ -88,6 +94,16 @@ export const testedSystemEmail: SystemEmailSettings = {
   fromAddress: "amplop@example.com",
   fromName: "amplop",
   testedAt: "2026-11-12T09:38:00Z",
+};
+
+/**
+ * Registration as an administrator reads it, closed, with system email that
+ * passed its test, so it can be opened.
+ */
+export const registrationClosed: ResponseRegistrationSettings["data"] = {
+  allowedActions: ["open", "close"],
+  status: "closed",
+  systemEmailTested: true,
 };
 
 /**
@@ -320,6 +336,20 @@ export function held(): { promise: Promise<void>; resolve: () => void } {
     settle.resolve = resolve;
   });
   return { promise, resolve: () => settle.resolve?.() };
+}
+
+/**
+ * holdReads keeps the answer to each read of one of paths from server until the
+ * test calls resolve; server then answers as before.
+ */
+export function holdReads(server: Server, ...paths: ReadPath[]): { resolve: () => void } {
+  const answers = held();
+  for (const path of paths)
+    server.on("GET", path, async (_, earlier) => {
+      await answers.promise;
+      return earlier();
+    });
+  return answers;
 }
 
 /**

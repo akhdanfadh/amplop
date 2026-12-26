@@ -580,6 +580,25 @@ describe("the reading pane's pinned toolbar", () => {
     expect(topOf(nthMessage(9))).toBeGreaterThanOrEqual(below());
   });
 
+  it("covers no message the address names where the messages were read before, its title focused", async () => {
+    // Given
+    const { router } = await open(25);
+    await router.navigate({ to: "/mail/$place", params: { place: "inbox" } });
+    await expect.element(title()).not.toBeInTheDocument();
+
+    // When
+    await router.navigate({
+      to: "/mail/$place/$conversationId",
+      params: { place: "inbox", conversationId: row.id },
+      search: { message: id(18) },
+    });
+
+    // Then
+    await expect.element(title()).toHaveFocus();
+    await expect.element(foldOf(18)).toBeInViewport();
+    expect(topOf(nthMessage(18))).toBeGreaterThanOrEqual(below());
+  });
+
   it("leaves no room for itself above a message the address names where it is not pinned", async () => {
     // Given
     // Under 20em the toolbar scrolls away with the text.

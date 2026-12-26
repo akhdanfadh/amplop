@@ -1,12 +1,13 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { createLiveQueryCollection } from "@tanstack/react-db";
+import { useState } from "react";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser/context";
 import type { ConversationMessage, ConversationRow, PlaceCount } from "@/api/generated/model";
 import { fakeClock, type Clock } from "@/test/clock";
 import { conversation, listedAccount, mailApi, message, type MailApi } from "@/test/mail-api";
 import { testQueryClient } from "@/test/query-client";
-import { data, held, problem } from "@/test/server";
+import { data, held, holdReads, problem } from "@/test/server";
 import { stubRouter } from "@/test/stub-router";
 import { runAction } from "./actions";
 import { mailData, placeKey, refreshNewest } from "./mail-data";
@@ -32,10 +33,37 @@ afterEach(() => {
 });
 
 /**
- * app renders the reading pane for id on api, opened from an open Inbox
- * list holding its row or from a link.
+ * Pane is the reading pane for the conversation id, with a button that opens
+ * another in its place.
  */
-async function app(api: MailApi, id: string, opened: "from-list" | "from-link" = "from-link") {
+function Pane({ id, another }: { id: string; another: string | undefined }) {
+  const [open, setOpen] = useState(id);
+  return (
+    <>
+      {another && <button onClick={() => setOpen(another)}>Another</button>}
+      <Reader
+        conversationId={open}
+        list={{
+          places: ["inbox"],
+          account: undefined,
+          key: "inbox ",
+          back: { to: "/mail/$place", params: { place: "inbox" } },
+        }}
+      />
+    </>
+  );
+}
+
+/**
+ * app renders the reading pane for id on api, opened from an open Inbox
+ * list holding its row or from a link; another is what Pane opens next.
+ */
+async function app(
+  api: MailApi,
+  id: string,
+  opened: "from-list" | "from-link" = "from-link",
+  another?: string,
+) {
   api.server.install();
   const client = testQueryClient();
   current = client;
@@ -55,18 +83,7 @@ async function app(api: MailApi, id: string, opened: "from-list" | "from-link" =
     list.subscribeChanges(() => {});
     await list.preload();
   }
-  await stubRouter(
-    <Reader
-      conversationId={id}
-      list={{
-        places: ["inbox"],
-        account: undefined,
-        key: "inbox ",
-        back: { to: "/mail/$place", params: { place: "inbox" } },
-      }}
-    />,
-    { client },
-  );
+  await stubRouter(<Pane id={id} another={another} />, { client });
 }
 
 /**
@@ -107,6 +124,49 @@ function withMessage(api: MailApi, row: ConversationRow): () => number {
  */
 function withProviderUrl(api: MailApi, row: ConversationRow, providerUrl: string): void {
   answer(api, row.id, () => data({ conversation: row, messages: [onlyMessage(row)], providerUrl }));
+}
+
+const first = conversation(1);
+const second = conversation(2);
+
+/**
+ * openHeld shows first in the pane, from a list that holds listed, with a
+ * button that opens second, neither one's messages read until read resolves.
+ */
+async function openHeld(listed: ConversationRow[]) {
+  const api = mailApi(listed, [listedAccount(1, "ana@example.com")]);
+  api.server.on("GET", "/api/v0/conversations/{id}", ({ params }) => {
+    const row = params.id === first.id ? first : second;
+    return data({ conversation: row, messages: [onlyMessage(row)], providerUrl: null });
+  });
+  const read = holdReads(api.server, "/api/v0/conversations/{id}");
+  await app(api, first.id, "from-list", second.id);
+  await expect.element(page.getByRole("heading", { level: 2, name: first.subject })).toBeVisible();
+  return read;
+}
+
+/**
+ * openAnother presses the button that opens second.
+ */
+const openAnother = () => userEvent.click(page.getByRole("button", { name: "Another" }));
+
+/**
+ * openSecond shows first in the pane, then second, both in the list. archive
+ * takes second out of the Inbox, as another device does.
+ */
+async function openSecond() {
+  const row = { ...second };
+  const read = await openHeld([first, row]);
+  await openAnother();
+  const title = page.getByRole("heading", { level: 2, name: row.subject });
+  await expect.element(title).toHaveFocus();
+  const actions = page.getByRole("toolbar", { name: "Conversation actions" });
+  await expect.element(actions).toBeVisible();
+  const archive = () => {
+    row.inbox = false;
+    void refreshNewest(current!);
+  };
+  return { title, read, archive };
 }
 
 describe("Reader", () => {
@@ -200,14 +260,87 @@ describe("Reader", () => {
     expect(page.getByRole("heading", { name: "Page not found" }).elements()).toHaveLength(0);
   });
 
-  it("says when the accounts can't be read, with Try again", async () => {
+  it("keeps the subject, focused, when the accounts can't be read, and after Try again reads them", async () => {
+    // Given
     const row = conversation(1);
     const api = mailApi([row], [listedAccount(1, "ana@example.com")]);
+    api.messages[row.id] = [message(row)];
     api.failAccounts = 500;
     await app(api, row.id, "from-list");
-
     await expect.element(page.getByText("Couldn't load your accounts.")).toBeVisible();
-    await expect.element(page.getByRole("button", { name: "Try again" })).toBeVisible();
+    const title = page.getByRole("heading", { level: 2, name: row.subject });
+    await expect.element(title).toHaveFocus();
+    api.failAccounts = undefined;
+
+    // When
+    page.getByRole("button", { name: "Try again" }).element().focus();
+    await userEvent.keyboard("{Enter}");
+
+    // Then
+    await expect.element(page.getByText("<bo@example.com>")).toBeVisible();
+    await expect.element(title).toHaveFocus();
+  });
+
+  it("keeps the subject, focused, and Back when its row goes before the messages are read", async () => {
+    // Given: the second conversation the pane shows.
+    await page.viewport(390, 800);
+    const { title, read, archive } = await openSecond();
+
+    // When: the list's refresh waits for the held read too.
+    archive();
+
+    // Then
+    const actions = page.getByRole("toolbar", { name: "Conversation actions" });
+    await expect.element(actions).not.toBeInTheDocument();
+    await expect.element(title).toHaveFocus();
+    await expect.element(page.getByText("Loading messages...")).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Back to list" })).toBeVisible();
+    read.resolve();
+  });
+
+  it("keeps the subject, focused, as the messages come after its row went", async () => {
+    // Given
+    const { title, read, archive } = await openSecond();
+    archive();
+    const actions = page.getByRole("toolbar", { name: "Conversation actions" });
+    await expect.element(actions).not.toBeInTheDocument();
+    const shown = title.element();
+
+    // When
+    read.resolve();
+
+    // Then
+    await expect.element(page.getByText("<bo@example.com>")).toBeVisible();
+    expect(document.activeElement).toBe(shown);
+  });
+
+  it("drops the subject once another conversation opens in its place", async () => {
+    // Given
+    const read = await openHeld([first]);
+    const title = page.getByRole("heading", { level: 2 });
+
+    // When
+    await openAnother();
+
+    // Then
+    await expect.element(page.getByText("Loading messages...")).toBeVisible();
+    await expect.element(title).not.toBeInTheDocument();
+    read.resolve();
+  });
+
+  it("shows the subject, focused, once a conversation no list holds is read", async () => {
+    // Given
+    const read = await openHeld([first]);
+    const title = page.getByRole("heading", { level: 2 });
+    await openAnother();
+    await expect.element(title).not.toBeInTheDocument();
+
+    // When
+    read.resolve();
+
+    // Then
+    await expect.element(title).toHaveTextContent(second.subject);
+    await expect.element(title).toHaveFocus();
   });
 });
 

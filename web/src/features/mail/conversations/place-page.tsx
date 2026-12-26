@@ -13,20 +13,19 @@ import { AccountMark, accountName } from "@/components/account-mark";
 import { useTopBarSlot } from "@/components/top-bar-slot";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipTrigger } from "@/components/ui/tooltip";
-import { useFocusOnOpen } from "@/hooks/use-focus-on-open";
 import { useLayout } from "@/hooks/use-layout";
 import { canHoldFocus, useFocusHome } from "@/lib/focus-home";
 import { CheckMail } from "./check-mail";
 import { listKey } from "./focus-request";
 import type { Conversation } from "./mail-data";
 import { ConversationList } from "./list";
-import { MailPanes } from "./panes";
+import { MailPanes, paneTitles } from "./panes";
 import { usePicking } from "./picking";
 import { PickingBar } from "./picking-bar";
 import { UndoBar } from "./undo";
 import { isViewPlace, searchPlace, type Place } from "./places";
 import { labelPath, usePlaceCounts } from "./place-counts";
-import { searchPlaces, type FilterChange, type SearchFilters } from "./search";
+import { searches, searchPlaces, type FilterChange, type SearchFilters } from "./search";
 import { SearchBox, useSearchBox } from "./search-box";
 import { SearchResults } from "./search-results";
 import { closeSearch, openSearch, placeName, searchPlaceholder } from "./text";
@@ -72,9 +71,7 @@ export function PlacePage({
   const headingRef = useRef<HTMLHeadingElement>(null);
   const boxRef = useRef<HTMLInputElement>(null);
   const openSearchRef = useRef<HTMLButtonElement>(null);
-  // Whether the search box has focus.
-  const [boxFocused, setBoxFocused] = useState(false);
-  const { inBar, placed, put } = useTopBarSlot();
+  const { inBar, put } = useTopBarSlot();
   const searching = search !== undefined;
   // Where the top bar has the box, it shows once its button is pressed,
   // and for a search's results.
@@ -129,8 +126,9 @@ export function PlacePage({
   // A control of the page goes, e.g. Archive in the reading pane as the pane
   // closes, or the picking bar's: the list takes focus, on the row it was
   // last on or the one that took its place (React Aria's grid); with no row,
-  // the place's heading, or a search's words that nothing matches; with the
-  // list hidden on a phone, the conversation's.
+  // the place's heading, or a search's words that nothing matches, or its
+  // heading, e.g. while it loads; with the list hidden on a phone, the
+  // conversation's.
   // NOTE: React Aria's list moves its focused row when that row goes, also
   // without focus, and a row drawn later takes focus as it mounts; its docs
   // say neither.
@@ -139,10 +137,13 @@ export function PlacePage({
   // toList returns which of these takes focus now; null, when none can.
   const toList = () => {
     const grid = mainRef.current?.querySelector<HTMLElement>("[role=grid]");
-    const titles = pageRef.current?.querySelectorAll<HTMLElement>("h2[tabindex]") ?? [];
-    // A search's own heading is not on screen, and its box comes last: on a
-    // phone, focus in it opens the keyboard, which covers the Undo bar.
-    const homes = searching ? [...titles, boxRef.current] : [headingRef.current, ...titles];
+    const titles = pageRef.current?.querySelectorAll<HTMLElement>(paneTitles) ?? [];
+    // A search's heading is not on screen: its sentence shows the ring for it
+    // (SearchSentence). The box takes focus only where the page asks for words
+    // (DESIGN.md "Focus").
+    const homes = search
+      ? [...titles, searches(search) ? headingRef.current : boxRef.current]
+      : [headingRef.current, ...titles];
     return [grid, ...homes].find(canHoldFocus) ?? null;
   };
   useFocusHome(pageRef, toList);
@@ -150,22 +151,6 @@ export function PlacePage({
   // box and back, each taking focus from the other.
   const barRef = useRef<HTMLDivElement>(null);
   useFocusHome(barRef, () => boxRef.current ?? openSearchRef.current);
-  // Each page focuses its heading when it opens (DESIGN.md "Focus"), but not
-  // while picking, whose bar hides the heading: the row picked last keeps
-  // focus, e.g. as a narrower window moves the bar to the top bar.
-  useFocusOnOpen(
-    headingRef,
-    placed ? `${searching ? searchPlace : place} ${account?.id ?? ""}` : null,
-    { unless: pane === "reader" || boxFocused || anyPicked },
-  );
-  // Closing a search opens its place, whose heading has just taken focus:
-  // the search button takes it back.
-  const closedSearch = useRef(false);
-  useEffect(() => {
-    if (searching || !closedSearch.current) return;
-    closedSearch.current = false;
-    openSearchRef.current?.focus();
-  }, [searching]);
   // On a phone the open conversation has its own bar, so the place's
   // header leaves the top bar to the logo.
   const phone = useLayout() === "phone";
@@ -182,7 +167,6 @@ export function PlacePage({
       onChange={box.onChange}
       onEnter={box.onEnter}
       onLeave={box.onLeave}
-      onFocusChange={setBoxFocused}
     />
   );
   // The picking bar, in the list header's place, or the top bar's.
@@ -211,7 +195,6 @@ export function PlacePage({
       box={searchBox(true)}
       onClose={() => {
         if (searching) {
-          closedSearch.current = true;
           box.onLeave();
         } else {
           setBarOpen(false);

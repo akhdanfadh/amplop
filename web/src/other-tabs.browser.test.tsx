@@ -16,7 +16,7 @@ import type {
   TotpStatus,
   WaitingBackupCodes,
 } from "@/api/generated/model";
-import { pendingAfterMs } from "@/components/route-states";
+import { firstLoadHiddenMs } from "@/components/route-states";
 import { checkingStatus } from "@/features/identity/totp/text";
 import {
   off,
@@ -26,7 +26,7 @@ import {
   toQr,
 } from "@/features/identity/totp/test/helpers";
 import { appRouter } from "@/test/app-router";
-import { conversation, listedAccount, mailApi, type MailApi } from "@/test/mail-api";
+import { conversation, listedAccount, mailApi, message, type MailApi } from "@/test/mail-api";
 import {
   adminSession,
   data,
@@ -35,9 +35,11 @@ import {
   lose,
   memberSession,
   problem,
+  registrationClosed,
   type Handler,
 } from "@/test/server";
 import { fakeClock } from "@/test/clock";
+import { twoFrames } from "@/test/wait";
 
 // The tests of what a signed-in page does once another tab of the browser
 // changed the session they share (watchOtherTabs), through the app's own
@@ -193,6 +195,118 @@ async function openPublicAfterMail() {
     .element(page.getByRole("heading", { name: "Your email address is verified" }))
     .toBeVisible();
   return router;
+}
+
+const sidebarLink = (name: string) => page.getByRole("link", { name, exact: true });
+/**
+ * coveredTitle finds the title of the page called name also under the cover.
+ */
+const coveredTitle = (name: string) =>
+  page.getByRole("heading", { level: 1, name, includeHidden: true });
+
+const isPageShown = () => document.body.checkVisibility({ visibilityProperty: true });
+
+/**
+ * coverPage covers the page, as another tab's news does until the server has
+ * answered whose session it is, which has taken focus from the page. It
+ * returns a function that lets the server name the member of session and
+ * returns once the page shows again.
+ */
+async function coverPage(session = memberSession): Promise<() => Promise<void>> {
+  const answered = held();
+  api.server.on("GET", "/api/v0/sessions/current", async () => {
+    await answered.promise;
+    return data(session);
+  });
+  await tell("changed");
+  await expect.poll(isPageShown).toBe(false);
+  await twoFrames();
+  return async () => {
+    answered.resolve();
+    await expect.poll(isPageShown).toBe(true);
+    await twoFrames();
+  };
+}
+
+const conversationAddress = `/mail/inbox/${conversation(1).id}`;
+
+/**
+ * messageId returns the ID of the nth message of a long conversation.
+ */
+const messageId = (n: number) => `00000000-0000-4000-8000-0000000009${String(n).padStart(2, "0")}`;
+
+/**
+ * goToRow puts focus on the row of that conversation in the Inbox.
+ */
+async function goToRow(): Promise<void> {
+  const row = page.getByRole("row", { name: /Subject 1/ });
+  await expect.element(row).toBeVisible();
+  row.element().focus();
+}
+
+/**
+ * goNowhere takes focus from Security, so the cover's "Loading..." takes it.
+ */
+async function goNowhere(): Promise<void> {
+  await expect.element(coveredTitle("Security")).toHaveFocus();
+  if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+}
+
+/**
+ * openUnderCover opens address and runs start there, then covers the page and
+ * opens the conversation at conversationAddress under the cover, or at the
+ * message whose ID is at. It returns the router, the conversation's
+ * title, and a function that uncovers the page again.
+ */
+async function openUnderCover(address: string, start: () => Promise<void>, at?: string) {
+  // Focus starts elsewhere before any press.
+  await userEvent.keyboard("{ArrowDown}");
+  const router = await open(address);
+  await start();
+  const uncover = await coverPage();
+  await router.navigate({ to: conversationAddress, search: { message: at } });
+  const title = page.getByRole("heading", { level: 2, name: "Subject 1", includeHidden: true });
+  await expect.element(title).toBeInTheDocument();
+  return { router, title, uncover };
+}
+
+/**
+ * openSecurity opens the settings on Security as an administrator, whose
+ * sidebar has Members and Registration too, and returns the router.
+ */
+async function openSecurity() {
+  const router = await open("/settings/security", adminSession);
+  await expect.element(coveredTitle("Security")).toBeVisible();
+  return router;
+}
+
+/**
+ * pickUnderCover runs pick, which opens Registration, by keyboard in the
+ * settings' sidebar by default, and meanwhile while that page still loads.
+ * Then it covers the page and lets Registration come under the cover. It
+ * returns a function that uncovers the page again.
+ */
+async function pickUnderCover({
+  pick = async () => {
+    sidebarLink("Registration").element().focus();
+    await userEvent.keyboard("{Enter}");
+  },
+  meanwhile = () => undefined,
+}: {
+  pick?: () => void | Promise<void>;
+  meanwhile?: () => void;
+} = {}): Promise<() => Promise<void>> {
+  const read = held();
+  api.server.on("GET", "/api/v0/registration/settings", async () => {
+    await read.promise;
+    return data(registrationClosed);
+  });
+  await pick();
+  meanwhile();
+  const uncover = await coverPage(adminSession);
+  read.resolve();
+  await expect.element(coveredTitle("Registration")).toBeInTheDocument();
+  return uncover;
 }
 
 describe("a page whose session another tab changed", () => {
@@ -357,7 +471,7 @@ describe("a page whose session another tab changed", () => {
     await tell("changed");
 
     // Then the cover lies on top there, in the page's own colour, and shows
-    // after the 300 ms of every loading view (pendingAfterMs).
+    // after as long as a first load's "Loading..." (firstLoadHiddenMs).
     const loading = page.getByText("Loading...");
     await expect.element(loading).toBeVisible();
     // Around the loading view, which is around its words.
@@ -368,7 +482,7 @@ describe("a page whose session another tab changed", () => {
     );
     expect(cover?.contains(top)).toBe(true);
     expect(colorBehind(cover)).toBe(colorBehind(document.body));
-    expect(cover?.getAnimations()[0]?.effect?.getTiming().delay).toBe(pendingAfterMs);
+    expect(cover?.getAnimations()[0]?.effect?.getTiming().delay).toBe(firstLoadHiddenMs);
   });
 
   it("comes back scrolled as it was", async () => {
@@ -1238,6 +1352,173 @@ describe("a page whose session another tab changed", () => {
     // Then
     await expect.element(page.getByText("Subject 1")).toBeVisible();
     expect(startPageOpens).toEqual([]);
+  });
+});
+
+describe("a page that comes under the cover", () => {
+  it("has focus once uncovered when the sidebar opened it", async () => {
+    // Given
+    await openSecurity();
+    const uncover = await pickUnderCover();
+
+    // When
+    await uncover();
+
+    // Then
+    await expect.element(coveredTitle("Registration")).toHaveFocus();
+  });
+
+  it("has the arrow keys on a list whose rows came under it", async () => {
+    // Given
+    await open("/settings/security");
+    await expect.element(coveredTitle("Security")).toBeVisible();
+    const rows = held();
+    api.server.once("GET", "/api/v0/conversations", async (_, earlier) => {
+      await rows.promise;
+      return earlier();
+    });
+    await userEvent.click(page.getByRole("link", { name: "Back to mail" }));
+    await expect.element(coveredTitle("Inbox")).toHaveFocus();
+    const uncover = await coverPage();
+    rows.resolve();
+    const row = page.getByRole("row", { name: /Subject 1/, includeHidden: true });
+    await expect.element(row).toBeInTheDocument();
+
+    // When
+    await uncover();
+
+    // Then
+    await expect.element(row).toHaveFocus();
+  });
+
+  it("leaves focus on a control the member went to while it loaded", async () => {
+    // Given
+    await openSecurity();
+    const uncover = await pickUnderCover({
+      meanwhile: () => sidebarLink("Members").element().focus(),
+    });
+
+    // When
+    await uncover();
+
+    // Then
+    await expect.element(sidebarLink("Members")).toHaveFocus();
+  });
+
+  it("leaves the caret in a message the member went on writing while it loaded", async () => {
+    // Given
+    const router = await open("/compose", adminSession);
+    await userEvent.type(unsent(), "Lunch");
+    await router.navigate({ to: "/settings/security" });
+    await expect.element(coveredTitle("Security")).toBeVisible();
+    const uncover = await pickUnderCover({ meanwhile: () => unsent().element().focus() });
+
+    // When
+    await uncover();
+
+    // Then
+    await expect.element(unsent()).toHaveFocus();
+  });
+
+  it("starts at a conversation's title once uncovered when it opened from its row", async () => {
+    // Given
+    const { title, uncover } = await openUnderCover("/mail/inbox", goToRow);
+
+    // When
+    await uncover();
+
+    // Then
+    await expect.element(title).toHaveFocus();
+  });
+
+  it("starts at a conversation's title once uncovered, not on the list it came with", async () => {
+    // Given
+    const { title, uncover } = await openUnderCover("/settings/security", goNowhere);
+
+    // When
+    await uncover();
+
+    // Then
+    await expect.element(page.getByRole("row", { name: /Subject 1/ })).toBeVisible();
+    await expect.element(title).toHaveFocus();
+  });
+
+  it("starts at a conversation's title once uncovered, scrolled to the message it opened at", async () => {
+    // Given
+    api.messages[conversation(1).id] = Array.from({ length: 30 }, (_, i) =>
+      message(conversation(1), {
+        id: messageId(i),
+        from: [{ name: `Sender ${i}`, address: `sender${i}@example.com` }],
+        unread: true,
+      }),
+    );
+    const { title, uncover } = await openUnderCover("/mail/inbox", goToRow, messageId(20));
+    const opened = page.getByRole("article", { name: /^Sender 20, /, includeHidden: true });
+    await expect.element(opened).toBeInTheDocument();
+
+    // When
+    await uncover();
+
+    // Then
+    await expect.element(title).toHaveFocus();
+    await expect.element(opened).toBeInViewport();
+  });
+
+  it("starts at the title of a page that opened after a conversation under it", async () => {
+    // Given
+    const { router, uncover } = await openUnderCover("/settings/security", goNowhere);
+    await router.navigate({ to: "/settings/connected-accounts" });
+    await expect.element(coveredTitle("Connected accounts")).toBeInTheDocument();
+
+    // When
+    await uncover();
+
+    // Then
+    await expect.element(coveredTitle("Connected accounts")).toHaveFocus();
+  });
+
+  it("leaves focus where it was when the member pressed a key after a conversation opened under it", async () => {
+    // Given
+    const { uncover } = await openUnderCover("/mail/inbox", goToRow);
+    await userEvent.keyboard("{ArrowUp}");
+
+    // When
+    await uncover();
+
+    // Then
+    await expect.element(page.getByRole("row", { name: /Subject 1/ })).toHaveFocus();
+  });
+
+  it("leaves the caret in a message being written as a conversation opens under it", async () => {
+    // Given
+    const { uncover } = await openUnderCover("/compose", async () => {
+      await userEvent.type(unsent(), "Lunch");
+    });
+
+    // When
+    await uncover();
+
+    // Then
+    await expect.element(unsent()).toHaveFocus();
+  });
+
+  it("leaves focus in the sidebar on Back", async () => {
+    // Given
+    const router = await openSecurity();
+    api.server.on("GET", "/api/v0/registration/settings", () => data(registrationClosed));
+    sidebarLink("Registration").element().focus();
+    await userEvent.keyboard("{Enter}");
+    await expect.element(coveredTitle("Registration")).toHaveFocus();
+    sidebarLink("Registration").element().focus();
+    const uncover = await coverPage(adminSession);
+    router.history.back();
+    await expect.element(coveredTitle("Security")).toBeInTheDocument();
+
+    // When
+    await uncover();
+
+    // Then
+    await expect.element(sidebarLink("Registration")).toHaveFocus();
   });
 });
 

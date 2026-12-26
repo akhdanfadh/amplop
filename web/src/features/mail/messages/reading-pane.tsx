@@ -9,16 +9,16 @@ import {
 } from "react";
 import { Toolbar } from "react-aria-components";
 import { cn } from "@/lib/cn";
-import { useFocusHome } from "@/lib/focus-home";
+import { arriveAt, useFocusHome } from "@/lib/focus-home";
 
 /**
  * ReadingPane is what the reading pane shows: a toolbar pinned to the top,
  * which shows title once the title has scrolled away; then an article
  * headed by title, with byline under it, e.g. the account, and marks, where
  * the item is, e.g. a conversation's labels; then children. It takes focus
- * when it opens, on its title, so a screen reader starts there. It scrolls
- * itself, so give it a height, and a key per item, so the next starts
- * afresh.
+ * when it opens, on its title, so a screen reader starts there, unless the
+ * member is in a text field or beside the page (arriveAt). It scrolls itself,
+ * so give it a height, and a key per item, so the next starts afresh.
  *
  * The toolbar's slots hold what the page builds: back, the way back to
  * the list at its start, where one pane shows at a time; actions, the
@@ -56,8 +56,9 @@ export function ReadingPane({
   const [titleHidden, setTitleHidden] = useState(false);
 
   useEffect(() => {
-    // The view opens scrolled to its top, so focus moves the eye nowhere.
-    heading.current?.focus({ preventScroll: true });
+    // Without a scroll: what opens at one of its messages, e.g. the one a
+    // search matched, has scrolled to it by now, in a child's effect.
+    arriveAt(heading.current, { preventScroll: true });
   }, []);
 
   useLayoutEffect(() => {

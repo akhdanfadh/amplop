@@ -383,9 +383,9 @@
   }
 }
 
-/* Hidden for the router's pending delay (src/router.tsx), 300 ms, then
- * shown: for a loading view the router does not time, e.g. the setup
- * check's in the prerendered shell, so a quick check shows nothing. */
+/* Hidden for 300 ms, then shown: for a loading view the router does not
+ * time, e.g. the setup check's in the prerendered shell, so a quick check
+ * shows nothing. */
 @utility pending-delay {
   opacity: 0;
   animation: pending-delay-show 0s 300ms forwards;
@@ -425,10 +425,8 @@
    * the outline-none of React Aria's own parts with tabindex -1, whose ring
    * is data-focus-visible's.
    *
-   * A page's heading, focused as the page opens, shows its ring on the first
-   * load too, before the member has pressed a key
-   * (https://github.com/akhdanfadh/amplop/issues/49 tracks a first load
-   * without it). */
+   * What takes focus as a page opens shows its ring only after a key
+   * (giveFocus). */
   [tabindex="-1"]:focus-visible {
     @apply scroll-m-1 rounded-sm focus-ring;
   }

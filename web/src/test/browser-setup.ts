@@ -55,12 +55,16 @@ afterEach(async () => {
   // 1. Unmount what the test rendered, first: a mounted list would read
   // again as its member's data ends.
   await cleanup();
-  // 2. End the member's data and cancel the reads still running, while
+  // 2. Forget which controls had focus (focus-home): the next test's page is
+  // a new one. After 1, as a press on nothing forgets only what has gone.
+  // detail: with 0, React Aria takes it for a screen reader's press.
+  document.body.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
+  // 3. End the member's data and cancel the reads still running, while
   // the fake server still stands in for fetch.
   await endQueryClients();
   // A toast of a test that made no query client.
   closeToasts();
-  // 3. Back online only now: a client still holding a paused request
+  // 4. Back online only now: a client still holding a paused request
   // would send it.
   onlineManager.setOnline(true);
   // Last: whatever the test kept that is not the member's, e.g. a theme.

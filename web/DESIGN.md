@@ -98,16 +98,20 @@ A date or time a member reads goes through `src/lib/datetime.ts`, or, in mail, `
   Animate colour, background, border, opacity, and transform only (`transition-colors`, never `transition-all`).
   Reduced motion turns movement into fades.
   Nothing loops except a spinner while work is actually running.
-- **Focus:** every control shows a ring, `focus-ring`, or `focus-ring-inset` where that one would be cut or cross a neighbour, both in `src/styles.css`; what only code focuses, e.g. a heading, shows the same ring when the keyboard put focus there.
+- **Focus:** every control shows a ring, `focus-ring`, or `focus-ring-inset` where that one would be cut or cross a neighbour, both in `src/styles.css`; what only code focuses, e.g. a heading, shows the same ring when the keyboard put focus there, and as a page opens only after a key.
   One exception: the message editor's text fields, which have no box, show only the caret, and the editor card's border turns `input` while focus is inside it; its chips, buttons, and From keep the ring for the keyboard.
   When the control with focus goes, its region's home takes focus (`useFocusHome`).
   It scrolls into view only if that control was in sight: focus never moves what a member has scrolled on to read.
-  When a menu or a dialog closes, focus goes back to what opened it, or, if that has gone, to the home around it.
-  When the compose window closes, focus goes back to where the member last was in the page, since the docked window never blocks the page.
+  When a menu or a dialog closes, focus goes back to what opened it, or, if that has gone, to the home around it, else to the page's home, without a scroll.
+  When the compose window closes, focus goes back to where the member last was in the page, since the docked window never blocks the page, or to the page's home if nothing there had focus.
   A control that is only disabled for a moment gets focus back once it is enabled.
   The page does not scroll as a control gets focus back, so an email read beside the compose window stays where it was.
   Two exceptions scroll the page to where focus goes back: the Undo bar as it goes (`UndoBar`), and the last toast as it closes, unless the pointer was used last, which is React Aria's doing (`Toaster`).
-  Every page focuses its heading when it opens, the first load included, so the keyboard starts in the page, not in the sidebar, whose landmark is named.
+  A page picked in the sidebar or a menu takes the keyboard to its home: mail to its list, a settings page to its title (`useArrival`).
+  Code focuses a text field only where typing is the next step, since on a phone that opens the keyboard over the page.
+  A signed-out page, an error, and an open conversation or Outbox message take it to their title.
+  The first load starts in the page too, with no ring: the next Tab goes to the page's first control.
+  F6 into a page goes back to what last had focus there, or to the page's home when nothing did or it has gone.
   A step that continues what the member is typing focuses its one field instead, its instruction as the field's description: the sign-in code, so a code typed at once lands.
   No skip link: a skip button (a `#` link would change the address) is the next step if testing shows a need.
 - **Cursor:** the hand only over links, which take the member somewhere else; buttons, list rows, and every other control keep the arrow, as in desktop apps (Tailwind 4's default for buttons).
@@ -194,7 +198,7 @@ When a signed-out page's form gives way to a result, e.g. "Check your email", "T
 - **Banners** for conditions that last (`Banner`) sit at the top of the content of every signed-in page, stacked as `Frame` orders them: an ended session while the page keeps work to copy, offline, syncing stopped on this amplop, then each setup step the member owes.
   Each banner follows one fact from the server and none waits for another: what a step can't do yet, e.g. a verification link while nothing is saved, the server refuses and says why.
   A banner stays on every page until its step is done; on the page where it is done it keeps its sentence and drops its link, which would lead to itself.
-  The setup banners sit in a "Setup reminders" landmark: they come before the heading a page focuses, so a screen reader finds them there.
+  The setup banners sit in a "Setup reminders" landmark: they come before where the keyboard starts, so a screen reader finds them there.
   For the same reason signed out, offline, and syncing stopped are each a landmark of their own ("Signed out", "Offline", "Mail sync stopped") while they show, and announced when they appear on an open page.
   The system email step reflects the last test, not whether mail sent since arrives: the server records only tests.
   Ends when the server records failed sends and the step follows them.
@@ -203,7 +207,8 @@ When a signed-out page's form gives way to a result, e.g. "Check your email", "T
 
 ### States
 
-- **Loading:** a slow load shows the router's pending view (`pendingAfterMs`, `pendingAtLeastMs`), and a list its own placeholder rows.
+- **Loading:** a slow load keeps the page before it, then shows the router's pending view (`pendingAfterMs`, `pendingAtLeastMs`); the first load, with no page before it, shows that sooner (`firstLoadHiddenMs`).
+  A list shows its own placeholder rows.
   Background re-reads show nothing.
 - **Empty:** words only, the cause and one next step: "Connect your first account" with Connect Gmail, or, with no Google client, "Gmail can't be connected yet" with a next step for whoever reads it (a member asks their administrator; an administrator adds the client); "Nothing in Inbox", also under an account filter, whose header already names the account; "Nothing in Projects", a label by its own name, its parents in the header; "Studio is still syncing. Its mail appears here as it is copied."; "No spam"; "Trash is empty".
 - **Failure:** what failed, that nothing was lost, Try again, a reference for faults.
@@ -292,6 +297,11 @@ A limit of one feature is in that feature's README.
   WCAG 4.1.3 (Status Messages) is not met for them.
   Nobody checks the app with a screen reader.
   Reopened by a member who uses a screen reader, or by a public claim of WCAG support.
+- A load that ends just after "Loading..." came up keeps it there for the rest of `pendingAtLeastMs`, longer than the load needed.
+  On a phone, a place picked in the drawer that loads slowly leaves the page before it on the screen for up to `pendingAfterMs`, with no sign that the tap counted.
+  Reopened by a member who took either for a page that hangs.
+- In Chrome before 145 and Safari before 18.4, the first load starts at the top of the document, not in the page: those browsers would draw a ring there before any key (`arriveAt`).
+  Reopened by a member of such a browser who has to Tab through the sidebar.
 - After Enter in a field, a screen reader does not say that the form is sending: focus stays in the field, and only the button's words change.
   The new message window on a phone is the exception: focus moves to Send.
   Reopened when a member reports it.

@@ -431,6 +431,8 @@ function MessageContent({
         <div hidden={minimised} className="min-h-0 overflow-y-auto">
           {sentMessage && (
             <MessageStatus
+              // The copy starts afresh: no failure of the message before it.
+              key={sentMessage.id}
               look="window"
               message={sentMessage}
               accounts={list}

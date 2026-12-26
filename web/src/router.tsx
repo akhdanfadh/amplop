@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createRouter, type RouterHistory } from "@tanstack/react-router";
 import { getGetCurrentSessionQueryKey } from "@/api/generated/amplop";
 import { retryOptions } from "@/api/retry";
-import { NotFound, RouteError, RoutePending, pendingAfterMs } from "@/components/route-states";
+import { NotFound, RouteError, RoutePending } from "@/components/route-states";
 import { sessionFreshMs } from "@/api/session";
 import { watchOtherTabs } from "@/api/other-tabs";
 import { watchSessionEnd } from "@/api/session-end";
@@ -12,11 +12,13 @@ import { ComposeStore } from "@/features/mail/outgoing-messages/compose-store";
 import { captureLinkSecret } from "@/lib/link-secret";
 import { routeTree } from "./routeTree.gen";
 
-/**
- * A quick load shows nothing; a slow one shows the pending view after
- * pendingAfterMs and keeps it at least 500 ms, so it never flashes. The
- * first load's delay is RoutePending's own.
- */
+// A load of up to 1 s keeps the page on screen; a slower one shows the pending
+// view, and keeps it at least 500 ms, so it never flashes. The first load's
+// delay is RoutePending's own. Both are the router's defaults, written here
+// since buildRouter sets the least time to 0 for the first load, and has to put
+// it back after.
+
+const pendingAfterMs = 1000;
 const pendingAtLeastMs = 500;
 
 /**
