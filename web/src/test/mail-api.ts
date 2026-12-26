@@ -537,16 +537,7 @@ function inPlace(conversations: ConversationRow[], search: URLSearchParams): Con
   const account = search.get("account");
   return conversations.filter(
     (c) =>
-      (account === null || c.accountId === Number(account)) &&
-      (place === "inbox"
-        ? c.inbox
-        : place === "spam"
-          ? c.spam
-          : place === "trash"
-            ? c.trash
-            : place === "all"
-              ? c.allMail
-              : c.labelIds.includes(place ?? "")),
+      (account === null || c.accountId === Number(account)) && viewsOf(c).includes(place ?? ""),
   );
 }
 
