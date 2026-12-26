@@ -190,6 +190,34 @@ describe("search", () => {
     await expect.element(results().getByRole("row", { name: /invoice/i })).toHaveLength(2);
   });
 
+  it.each([
+    ["opens the results", "/mail/inbox", "invoice"],
+    ["searches again", "/mail/search?q=in", "voice"],
+  ])("leaves focus on what the member left the box for before it %s", async (_, address, typed) => {
+    // Given
+    const clock = fakeClock();
+    const router = await open(address);
+    await expect.element(page.getByRole("row").first()).toBeVisible();
+    await userEvent.click(box());
+    await userEvent.keyboard(`{End}${typed}{Shift>}{Tab}{/Shift}`);
+    const next = document.activeElement;
+    expect(next?.closest("[data-slot=page]")).toBeNull();
+
+    // When
+    await rested(clock);
+
+    // Then
+    await expect
+      .element(
+        results()
+          .getByRole("row", { name: /invoice/i })
+          .first(),
+      )
+      .toBeVisible();
+    expect(router.state.location.search).toEqual({ q: "invoice" });
+    expect(document.activeElement).toBe(next);
+  });
+
   it("keeps the box focused, with its words, as more of them search again", async () => {
     // Given
     const clock = fakeClock();

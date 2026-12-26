@@ -13,9 +13,9 @@ import {
   Popover,
 } from "react-aria-components";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
-import { page, userEvent } from "vite-plus/test/browser/context";
+import { page, userEvent, type Locator } from "vite-plus/test/browser/context";
 import { render } from "vitest-browser-react";
-import { focusRingCut } from "@/test/focus-ring";
+import { focusRingCut, ringUnlessTold } from "@/test/focus-ring";
 import { rightPress, tap } from "@/test/press";
 import { twoFrames } from "@/test/wait";
 import { useFocusHome } from "./focus-home";
@@ -125,6 +125,19 @@ function Page({
       {floating && createPortal(<BesidePage name="Window" />, document.body)}
       {toast && createPortal(<BesidePage name="Toast" />, document.body)}
       {menu && createPortal(<button type="button">Label</button>, document.body)}
+    </main>
+  );
+}
+
+/**
+ * Field is a page whose text field, above a tall space, is disabled while
+ * waiting.
+ */
+function Field({ waiting = false }: { waiting?: boolean }): ReactElement {
+  return (
+    <main>
+      <input aria-label="Name" disabled={waiting} />
+      <div style={{ height: "300vh" }} />
     </main>
   );
 }
@@ -293,6 +306,36 @@ function Narrow(): ReactElement {
 }
 
 /**
+ * Still is a link called name that opens nothing here.
+ */
+function Still({ name }: { name: string }): ReactElement {
+  return (
+    <a href="#open" onClick={(event) => event.preventDefault()}>
+      {name}
+    </a>
+  );
+}
+
+/**
+ * Links is a page and a window beside it, each with a link. The window holds a
+ * field, Subject, too.
+ */
+function Links(): ReactElement {
+  return (
+    <main>
+      <Still name="In the page" />
+      {createPortal(
+        <div data-layer="" style={{ position: "fixed", inset: "auto 1rem 1rem auto" }}>
+          <input aria-label="Subject" />
+          <Still name="In the window" />
+        </div>,
+        document.body,
+      )}
+    </main>
+  );
+}
+
+/**
  * chooseByTap taps More and then the item called name.
  */
 async function chooseByTap(name: string): Promise<void> {
@@ -301,6 +344,13 @@ async function chooseByTap(name: string): Promise<void> {
   await expect.element(item).toBeVisible();
   await tap(item.element());
   await expect.element(item).not.toBeInTheDocument();
+}
+
+/**
+ * clickByCode clicks link without giving it focus, as Safari does.
+ */
+function clickByCode(link: Locator): void {
+  link.element().dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
 }
 
 /**
@@ -407,6 +457,73 @@ const end = () => page.getByText("The end").element();
 async function scrollTo(element: Element): Promise<void> {
   element.scrollIntoView({ block: "center" });
   await twoFrames();
+}
+
+/**
+ * HomeOf is a section whose home is the element in it with data-home, beside a
+ * button that goes once pressed.
+ */
+function HomeOf({ children }: { children: ReactElement }): ReactElement {
+  const section = useRef<HTMLElement>(null);
+  const [pressed, setPressed] = useState(false);
+  useFocusHome(section, () => section.current?.querySelector<HTMLElement>("[data-home]") ?? null);
+  return (
+    <section ref={section}>
+      {children}
+      {!pressed && <Button onPress={() => setPressed(true)}>Check now</Button>}
+    </section>
+  );
+}
+
+/**
+ * Loads is a section whose home is its heading, and its first account once
+ * loaded, beside a button that goes once pressed. gone hides it or makes it
+ * inert.
+ */
+function Loads({
+  loaded = false,
+  gone,
+}: {
+  loaded?: boolean;
+  gone?: "hidden" | "inert" | undefined;
+}): ReactElement {
+  const section = useRef<HTMLElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const first = useRef<HTMLButtonElement>(null);
+  const [pressed, setPressed] = useState(false);
+  useFocusHome(section, () => first.current ?? heading.current);
+  return (
+    <section ref={section} hidden={gone === "hidden"} inert={gone === "inert"}>
+      <h2 ref={heading} tabIndex={-1}>
+        Accounts
+      </h2>
+      {loaded ? (
+        <button ref={first} type="button">
+          First
+        </button>
+      ) : (
+        <p aria-busy>Loading...</p>
+      )}
+      {!pressed && <Button onPress={() => setPressed(true)}>Check now</Button>}
+    </section>
+  );
+}
+
+/**
+ * Around is Loads, gone or not, in a box whose home is its button Next.
+ */
+function Around({ gone }: { gone?: "hidden" | "inert" }): ReactElement {
+  const box = useRef<HTMLDivElement>(null);
+  const next = useRef<HTMLButtonElement>(null);
+  useFocusHome(box, () => next.current);
+  return (
+    <div ref={box}>
+      <Loads gone={gone} />
+      <button ref={next} type="button">
+        Next
+      </button>
+    </div>
+  );
 }
 
 const button = () => page.getByRole("button", { name: "Check now" });
@@ -1049,23 +1166,30 @@ describe("a home far from the control", () => {
 });
 
 describe("a control disabled for a moment", () => {
-  it("gets focus back once enabled, the page where the member scrolled it", async () => {
-    // Given
-    const { rerender } = await render(<Page />);
-    button().element().focus();
-    window.scrollTo(0, window.innerHeight * 2);
-    const scrolled = window.scrollY;
-    await rerender(<Page waiting />);
-    await expect.element(button()).toBeDisabled();
-    await expect.poll(() => document.activeElement).toBe(document.body);
+  it.each([
+    ["a button", Page, button],
+    ["a text field", Field, () => page.getByRole("textbox", { name: "Name" })],
+  ])(
+    "gets focus back once enabled, the page where the member scrolled it: %s",
+    async (_, Shown, control) => {
+      // Given
+      const { rerender } = await render(<Shown />);
+      await userEvent.click(control());
+      window.scrollTo(0, window.innerHeight * 2);
+      const scrolled = window.scrollY;
+      expect(scrolled).toBeGreaterThan(0);
+      await rerender(<Shown waiting />);
+      await expect.element(control()).toBeDisabled();
+      await expect.poll(() => document.activeElement).toBe(document.body);
 
-    // When
-    await rerender(<Page />);
+      // When
+      await rerender(<Shown />);
 
-    // Then
-    await expect.element(button()).toHaveFocus();
-    expect(window.scrollY).toBe(scrolled);
-  });
+      // Then
+      await expect.element(control()).toHaveFocus();
+      expect(window.scrollY).toBe(scrolled);
+    },
+  );
 
   it("gives focus to its home when it then goes", async () => {
     // Given
@@ -1196,4 +1320,136 @@ describe("a control disabled for a moment", () => {
     await twoFrames();
     expect(document.activeElement).toBe(document.body);
   });
+});
+
+describe("a clicked link that the browser gives no focus", () => {
+  it("has focus beside the page, without a ring, though the member was typing", async () => {
+    // Given
+    await render(<Links />);
+    await userEvent.type(page.getByLabelText("Subject"), "Q4");
+    const link = page.getByRole("link", { name: "In the window" });
+
+    // When
+    clickByCode(link);
+
+    // Then
+    await expect.element(link).toHaveFocus();
+    expect(focusRingCut(link.element())).toBe("no ring");
+  });
+
+  it("has focus in the page too", async () => {
+    // Given
+    await render(<Links />);
+    await userEvent.type(page.getByLabelText("Subject"), "Q4");
+    const link = page.getByRole("link", { name: "In the page" });
+
+    // When
+    clickByCode(link);
+
+    // Then
+    await expect.element(link).toHaveFocus();
+  });
+
+  it("has focus without a scroll, though half out of sight", async () => {
+    // Given
+    await render(
+      <div data-testid="scroller" className="h-20 overflow-auto">
+        <p className="h-15">Above</p>
+        <a href="/elsewhere" className="block h-20" onClick={(event) => event.preventDefault()}>
+          Elsewhere
+        </a>
+      </div>,
+    );
+    const link = page.getByRole("link", { name: "Elsewhere" });
+
+    // When
+    clickByCode(link);
+
+    // Then
+    await expect.element(link).toHaveFocus();
+    expect(page.getByTestId("scroller").element().scrollTop).toBe(0);
+  });
+});
+
+describe("a home in a browser that rings unless told", () => {
+  it.each([
+    [
+      "a heading",
+      <h2 key="home" data-home="" tabIndex={-1}>
+        Accounts
+      </h2>,
+    ],
+    ["a checkbox", <input key="home" data-home="" type="checkbox" aria-label="Home" />],
+    ["a radio button", <input key="home" data-home="" type="radio" aria-label="Home" />],
+  ])("takes focus with no ring after a click: %s", async (_, home) => {
+    // Given
+    ringUnlessTold();
+    await render(<HomeOf>{home}</HomeOf>);
+
+    // When
+    await userEvent.click(button());
+
+    // Then
+    await expect.element(button()).not.toBeInTheDocument();
+    const element = document.querySelector("[data-home]");
+    expect(document.activeElement).toBe(element);
+    expect(element?.matches(":focus-visible")).toBe(false);
+  });
+
+  // Told not to, every browser would hide that a field has focus.
+  it.each([
+    ["an input", <input key="home" data-home="" aria-label="Home" />],
+    ["a text area", <textarea key="home" data-home="" aria-label="Home" />],
+    ["one edited in place", <div key="home" data-home="" contentEditable />],
+  ])("shows after a click too that a text field has focus: %s", async (_, home) => {
+    // Given
+    ringUnlessTold();
+    await render(<HomeOf>{home}</HomeOf>);
+
+    // When
+    await userEvent.click(button());
+
+    // Then
+    await expect.element(button()).not.toBeInTheDocument();
+    const element = document.querySelector("[data-home]");
+    expect(document.activeElement).toBe(element);
+    expect(element?.matches(":focus-visible")).toBe(true);
+  });
+
+  it.each([
+    ["no ring after a click", () => userEvent.click(button()), false],
+    ["a ring after a key", () => userEvent.keyboard("{Tab}{Enter}"), true],
+  ])("takes focus from the one that stood in for it with %s", async (_, press, ring) => {
+    // Given
+    ringUnlessTold();
+    const { rerender } = await render(<Loads />);
+    await press();
+    await expect.element(heading()).toHaveFocus();
+
+    // When
+    await rerender(<Loads loaded />);
+
+    // Then
+    const first = page.getByRole("button", { name: "First" });
+    await expect.element(first).toHaveFocus();
+    expect(first.element().matches(":focus-visible")).toBe(ring);
+  });
+});
+
+describe("a home that stands in for what still loads", () => {
+  it.each(["hidden", "inert"] as const)(
+    "gives focus to the home around it as its section is %s",
+    async (gone) => {
+      // Given
+      const { rerender } = await render(<Around />);
+      await userEvent.click(button());
+      await expect.element(heading()).toHaveFocus();
+
+      // When
+      await rerender(<Around gone={gone} />);
+
+      // Then: at once, not only as the browser draws and takes focus itself.
+      expect(document.activeElement).toBe(page.getByRole("button", { name: "Next" }).element());
+    },
+  );
 });

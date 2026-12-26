@@ -1,3 +1,4 @@
+import { startTransition, useRef, useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser/context";
 import { render } from "vitest-browser-react";
@@ -14,6 +15,7 @@ import { z } from "zod";
 import { ApiError } from "@/api/transport";
 import { fakeClock } from "@/test/clock";
 import { focusRingCut } from "@/test/focus-ring";
+import { useFocusHome } from "@/lib/focus-home";
 import { NotFound, RouteError, RoutePending, StateRegion, firstLoadHiddenMs } from "./route-states";
 
 /**
@@ -53,6 +55,71 @@ function Pane() {
       <StateRegion value="pane">
         <NotFound />
       </StateRegion>
+    </>
+  );
+}
+
+/**
+ * RowAndPane is a page whose one row opens a pane beside it, on a state.
+ */
+function RowAndPane() {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button onClick={() => setOpen(true)}>Row</button>
+      {open && (
+        <StateRegion value="pane">
+          <NotFound />
+        </StateRegion>
+      )}
+    </>
+  );
+}
+
+/**
+ * LoadingInBox is a page's box whose one control gives way to the loading
+ * view, in a transition, as React then runs effects only after the change.
+ */
+function LoadingInBox() {
+  const box = useRef<HTMLDivElement>(null);
+  const [loading, setLoading] = useState(false);
+  useFocusHome(box);
+  return (
+    <div ref={box} data-slot="page">
+      {loading ? (
+        <RoutePending moment="later" />
+      ) : (
+        <button onClick={() => startTransition(() => setLoading(true))}>Open</button>
+      )}
+    </div>
+  );
+}
+
+/**
+ * BesideAndPane is a page with a part open beside it, whose button and link
+ * each open a pane on a state.
+ */
+function BesideAndPane() {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <div data-layer="">
+        <button onClick={() => setOpen(true)}>Write</button>
+        <a
+          href="/"
+          onClick={(event) => {
+            event.preventDefault();
+            setOpen(true);
+          }}
+        >
+          Open
+        </a>
+      </div>
+      {open && (
+        <StateRegion value="pane">
+          <NotFound />
+        </StateRegion>
+      )}
     </>
   );
 }
@@ -251,6 +318,17 @@ function agedPage(ms: number): void {
 }
 
 describe("RoutePending", () => {
+  it("takes the focus of the control that went, not the page's box around it", async () => {
+    // Given
+    await render(<RouterProvider router={app(() => {}, LoadingInBox)} />);
+
+    // When
+    await userEvent.click(page.getByRole("button", { name: "Open" }));
+
+    // Then
+    await expect.element(page.getByRole("status")).toHaveFocus();
+  });
+
   // On a new page the view shows 300 ms after the page's start; on one
   // over 300 ms old it shows at once, as after a setup check that took
   // over 300 ms.
@@ -297,6 +375,34 @@ describe("NotFound", () => {
     await expect.element(page.getByRole("region", { name: "Page not found" })).toBeInTheDocument();
     expect(document.querySelectorAll("main")).toHaveLength(1);
     expect(document.querySelectorAll("h1")).toHaveLength(1);
+  });
+
+  it.each([
+    ["leaves focus on a button of what is open beside the page, in a pane", "Write", false],
+    ["takes focus in a pane from a link beside the page, which opened it", "Open", true],
+  ])("%s", async (_, name, taken) => {
+    // Given
+    await render(<RouterProvider router={app(() => {}, BesideAndPane)} />);
+    const control = page.getByText(name, { exact: true });
+
+    // When
+    await userEvent.click(control);
+
+    // Then
+    const title = page.getByRole("heading", { name: "Page not found" });
+    await expect.element(title).toBeVisible();
+    await expect.element(taken ? title : control).toHaveFocus();
+  });
+
+  it("takes focus in a pane from the row that opened it", async () => {
+    // Given
+    await render(<RouterProvider router={app(() => {}, RowAndPane)} />);
+
+    // When
+    await userEvent.click(page.getByRole("button", { name: "Row" }));
+
+    // Then
+    await expect.element(page.getByRole("heading", { name: "Page not found" })).toHaveFocus();
   });
 
   it("names the page and links to the start", async () => {

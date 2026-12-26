@@ -86,7 +86,12 @@ function Phrase({ children: text }: { children: string }): ReactElement {
 /**
  * SearchSentence is a search's filters as one sentence, each part a menu
  * that changes it, through onChange: "Searching all mail in every
- * account, from anyone, any time, with or without attachments."
+ * account, from anyone, any time, with or without attachments." It shows the
+ * focus ring for the search's heading, which is not on screen.
+ *
+ * DESIGN: the sentence takes no focus itself. It would at each press on its
+ * plain text: the next key would ring it, and in Chromium Tab would go back to
+ * its first menu.
  */
 export function SearchSentence({
   filters,
@@ -109,7 +114,7 @@ export function SearchSentence({
       : anyTime;
 
   return (
-    <p className="text-sm/7 text-muted-foreground">
+    <p className="rounded-sm text-sm/7 text-muted-foreground in-[h1:focus-visible~*]:focus-ring">
       {searchingWord}{" "}
       <DropdownMenuTrigger>
         <Phrase>{placesPhrase(places.map((place) => placeLabel(place, labels)))}</Phrase>

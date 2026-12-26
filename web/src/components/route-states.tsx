@@ -3,6 +3,7 @@ import {
   use,
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
   type ReactElement,
@@ -16,7 +17,14 @@ import {
   type ErrorComponentProps,
 } from "@tanstack/react-router";
 import { cn } from "@/lib/cn";
-import { canHoldFocus } from "@/lib/focus-home";
+import {
+  arriveAt,
+  canHoldFocus,
+  giveFocus,
+  nothingHasFocus,
+  untouched,
+  useFocusHome,
+} from "@/lib/focus-home";
 import { userMessage } from "@/api/problem";
 import { ApiError } from "@/api/transport";
 import { ReadError } from "@/components/read-error";
@@ -35,7 +43,7 @@ export const StateRegion = createContext<"page" | "pane">("page");
 
 /**
  * StatePage is the body of a state that replaces a page, or a pane in one:
- * title as the tab's title and as a heading that takes focus, then
+ * title as the tab's title and as a heading, where its keyboard starts, then
  * children, e.g. a feature's own not found, such as a label gone.
  */
 export function StatePage({
@@ -48,10 +56,16 @@ export function StatePage({
   const region = use(StateRegion);
   const headingId = useId();
   const headingRef = useRef<HTMLHeadingElement>(null);
-  // A screen reader starts reading at the heading.
+  const stateRef = useRef<HTMLElement>(null);
+  useFocusHome(stateRef, () => headingRef.current);
+  // A screen reader starts reading at the heading. In place of a page in a
+  // frame the frame decides (useArrival): a control the member went to while
+  // the page loaded keeps focus. A pane's row was opened to be read, so its
+  // title takes focus from any control but those arriveAt leaves alone.
   useEffect(() => {
-    headingRef.current?.focus();
-  }, []);
+    if (region === "page" && !nothingHasFocus()) return;
+    arriveAt(headingRef.current);
+  }, [region]);
 
   const className =
     "mx-auto flex w-full max-w-lg flex-col gap-4 px-4 py-8 wrap-anywhere sm:px-6 sm:py-12";
@@ -64,7 +78,7 @@ export function StatePage({
   // A page has one main landmark and one h1, which a pane's page holds.
   if (region === "pane") {
     return (
-      <section className={className} aria-labelledby={headingId}>
+      <section ref={stateRef} className={className} aria-labelledby={headingId}>
         <title>{`${title} - amplop`}</title>
         <h2 {...heading}>{title}</h2>
         {children}
@@ -72,7 +86,7 @@ export function StatePage({
     );
   }
   return (
-    <main className={className}>
+    <main ref={stateRef} className={className}>
       {/* React puts it in the head, and takes it out when the state ends. */}
       <title>{`${title} - amplop`}</title>
       <h1 {...heading}>{title}</h1>
@@ -112,14 +126,17 @@ export function RoutePending({ moment }: { moment?: "first-load" | "later" }): R
       : undefined,
   );
   const statusRef = useRef<HTMLOutputElement>(null);
-  // After Try again the page that held focus is hidden (React keeps it,
-  // with display: none, until the new one is ready) or gone, and focus
-  // would fall to the document; the status takes it, so a screen reader
-  // hears it and Tab goes on from here. Focus on anything still shown
-  // stays put, and the first load has nothing to keep.
-  useEffect(() => {
-    if (firstLoad) return;
-    if (!canHoldFocus(document.activeElement)) statusRef.current?.focus();
+  // The control that held focus went with its page, e.g. Try again: React
+  // hides that page (display: none) until the new one is ready. The status
+  // takes focus, so a screen reader hears it and Tab goes on from here, also
+  // where no frame is around it to take it. Focus on anything still shown stays
+  // put, and the first load has nothing to keep. Before any press the page's
+  // box takes focus instead (arriveIn): from here it would go to the page's
+  // title, with a ring. A layout effect comes before the page's box takes what
+  // was lost (useFocusHome).
+  useLayoutEffect(() => {
+    if (firstLoad || untouched()) return;
+    if (statusRef.current && !canHoldFocus(document.activeElement)) giveFocus(statusRef.current);
   }, [firstLoad]);
 
   return (

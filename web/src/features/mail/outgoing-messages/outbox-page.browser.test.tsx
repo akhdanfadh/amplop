@@ -264,7 +264,7 @@ describe("OutboxPage", () => {
     serve();
     await show();
 
-    await expect.element(page.getByRole("heading", { name: "Outbox", level: 1 })).toHaveFocus();
+    await expect.element(page.getByRole("heading", { name: "Outbox", level: 1 })).toBeVisible();
     const list = page.getByRole("grid", { name: "Messages sent from amplop" });
     // Recipients by mail's rules for names: several by their address's name.
     await expect
@@ -455,8 +455,7 @@ describe("OutboxPage", () => {
         list.getByRole("rowgroup", { name: "Not sent yet" }).getByRole("row", { name: /Lunch/ }),
       )
       .toBeVisible();
-    await userEvent.tab();
-    await expect.element(list.getByRole("row", { name: /Lunch/ })).toHaveFocus();
+    list.getByRole("row", { name: /Lunch/ }).element().focus();
     const client = router.options.context.queryClient;
     // poll moves the clock one send poll on, to the Outbox's read number
     // read, and waits for its answer: the next poll would otherwise join

@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, type ReactElement, type ReactNode } from "react";
+import { useId, useRef, type ReactElement, type ReactNode } from "react";
 import { CircleAlertIcon, CircleCheckIcon, InfoIcon } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { canHoldFocus, useFocusHome } from "@/lib/focus-home";
@@ -31,8 +31,9 @@ const noticeLooks = {
  * alert, then the sections, divided by hairlines with no card around them,
  * capped at 720 px. height "fill" keeps the page to the window and gives
  * its last section, laid out "fill", the height left, e.g. for a table that
- * scrolls inside it. The title takes focus when the page opens, so a screen
- * reader starts there.
+ * scrolls inside it. The title is the page's home (useFocusHome): the frame
+ * starts the keyboard there as the page opens (useArrival), unless content
+ * takes focus itself, e.g. the field of a step shown with the page.
  */
 export function SettingsPage({
   title,
@@ -57,13 +58,6 @@ export function SettingsPage({
   const titleRef = useRef<HTMLHeadingElement>(null);
   // A control outside every section can go, e.g. a failed reread's Try again.
   useFocusHome(page, () => titleRef.current);
-
-  // A screen reader starts from the title. A layout effect runs before the
-  // content's own effects, so content may move focus on afterwards, e.g. to
-  // the field of a step shown with the page.
-  useLayoutEffect(() => {
-    titleRef.current?.focus();
-  }, []);
 
   return (
     // A container, so a section lays itself out by the page's width, not

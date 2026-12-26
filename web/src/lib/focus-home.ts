@@ -1,5 +1,16 @@
 import { useLayoutEffect, useRef, type RefObject } from "react";
 
+// Where focus goes when the member didn't move it there. One watcher, at the
+// end of this file, serves three cases:
+//
+// - a control that has focus goes: to the home around it (useFocusHome)
+// - a page opens in the frame: to the page's home (arriveIn, by useArrival)
+// - a title or a field opens, e.g. an error's or a conversation's title: to it
+//   (arriveAt)
+//
+// All three give it with giveFocus, which says whether a ring shows and asks
+// nothing else.
+
 /**
  * Held is a control that took focus, with the elements it sat in then, itself
  * first: a control that has gone no longer tells. layer is the one of them
@@ -14,6 +25,23 @@ type Held = {
 };
 
 type Home = () => HTMLElement | null;
+
+/**
+ * Scrolling says whether what takes focus stays where it is, also out of sight.
+ */
+type Scrolling = Pick<FocusOptions, "preventScroll">;
+
+/**
+ * The box a frame's pages open in (Frame).
+ */
+export const pageSelector = "[data-slot=page]";
+
+/**
+ * What has focus of its own beside the page (useFocusHome): what stays open
+ * there, e.g. the compose window or a toast, and what hides the page for a
+ * moment (useCovered).
+ */
+const besideSelector = "[data-layer]";
 
 /**
  * Each region's home. A region that has gone keeps its own while a control
@@ -108,6 +136,29 @@ let waiting: HTMLElement | null = null;
 let letGo = false;
 
 /**
+ * The region whose home takes focus once it can (arriveIn).
+ */
+let arriving: HTMLElement | undefined;
+
+/**
+ * The title that takes focus once the page shows again (arriveAt).
+ */
+let opened: { title: HTMLElement; options: Scrolling | undefined } | undefined;
+
+/**
+ * The region whose home took focus, as a page opened or a control went, and
+ * that home, while another can still take its place, e.g. a list whose rows
+ * are loading.
+ */
+let standingIn: { region: Element; home: HTMLElement } | undefined;
+
+/**
+ * What the member last pressed: undefined on a page nobody has pressed
+ * anything on.
+ */
+let pressed: "key" | "pointer" | undefined;
+
+/**
  * canHoldFocus reports whether element can have focus: it is in the page,
  * shown, not disabled, and not inert. The page's body, where focus falls when
  * its control goes, does not count. It does not tell whether element takes
@@ -125,6 +176,96 @@ export function canHoldFocus(element: Element | null | undefined): element is HT
 }
 
 /**
+ * isPageHidden reports whether the whole page is hidden by visibility, dialogs
+ * and toasts included (useCovered). Nothing in it can take focus then, and the
+ * browser has taken it from what had it, which gets it back after.
+ */
+function isPageHidden(): boolean {
+  return !document.body.checkVisibility({ visibilityProperty: true });
+}
+
+/**
+ * focusHolder returns the control that has focus, or, while the page is hidden,
+ * the one that gets it back; null while there is none.
+ */
+export function focusHolder(): HTMLElement | null {
+  // The cover's own "Loading..." may have focus meanwhile, and is not hidden.
+  const holder = isPageHidden()
+    ? held.find(({ control }) => !control.checkVisibility({ visibilityProperty: true }))?.control
+    : document.activeElement;
+  return canHoldFocus(holder) ? holder : null;
+}
+
+/**
+ * nothingHasFocus reports whether no control has focus: what had it has gone,
+ * or only the page's box has it, where a page starts before any press
+ * (arriveIn).
+ */
+export function nothingHasFocus(): boolean {
+  return focusHolder()?.matches(pageSelector) ?? true;
+}
+
+/**
+ * isBesidePage reports whether focus is on a control of what stays open beside
+ * the page (besideSelector), e.g. in a message being written. A link does not
+ * count: the member asked for the page it opened.
+ */
+function isBesidePage(): boolean {
+  const holder = focusHolder();
+  return holder?.closest(besideSelector) != null && !holder.matches("a[href]");
+}
+
+/**
+ * isTextField reports whether the member types in element: an input that is no
+ * checkbox or radio button, a text area, or text edited in place, e.g. a part of
+ * a date.
+ */
+function isTextField(element: HTMLElement): boolean {
+  return (
+    element.isContentEditable ||
+    element.matches("input:not([type=checkbox], [type=radio]), textarea")
+  );
+}
+
+/**
+ * isInTextField reports whether focus is in a field the member types in, e.g.
+ * the search box.
+ */
+function isInTextField(): boolean {
+  const holder = focusHolder();
+  return holder !== null && isTextField(holder);
+}
+
+/**
+ * untouched reports whether the member has pressed nothing yet, so that code
+ * gives focus to nothing that would draw a ring.
+ */
+export function untouched(): boolean {
+  return pressed === undefined;
+}
+
+/**
+ * giveFocus focuses element now, whatever has focus, with a ring only where the
+ * member's last press was a key. Before any press the browser says whether one
+ * shows, unless opening: what opens then has none. A text field always shows
+ * that it has focus.
+ *
+ * It is for what takes the place of a control that went, as RoutePending does.
+ * What opens calls arriveAt, which leaves alone a member who types meanwhile.
+ */
+export function giveFocus(
+  element: HTMLElement,
+  { preventScroll, opening = false }: Scrolling & { opening?: boolean } = {},
+): void {
+  // Left to itself, Safari draws a ring after a click too, and every browser
+  // shows a text field's focus.
+  const leftToBrowser = isTextField(element) || (untouched() && !opening);
+  element.focus(
+    leftToBrowser ? { preventScroll } : { preventScroll, focusVisible: pressed === "key" },
+  );
+}
+
+/**
  * useFocusHome gives focus to what home returns, region itself by default,
  * when the control holding focus inside region goes: it is removed, hidden,
  * or made inert. What home returns must take focus: a heading or a box, region
@@ -134,11 +275,11 @@ export function canHoldFocus(element: Element | null | undefined): element is HT
  * Of regions inside each other, the innermost whose home can hold focus takes
  * it. Where none can, focus goes back to where it was before it entered the
  * control's layer, e.g. to what opened a dialog; if that has gone too, to the
- * regions around it, and so on. The page is a layer, and so is what React Aria
- * draws over it, e.g. a menu or a dialog. Any other part that focus goes to and
- * comes back from is one too: what lies beside the page while it stays in use,
- * e.g. the toasts, or hides it for a moment (useCovered). It needs the attribute
- * data-layer.
+ * regions around it, and so on, and last to the open page's home, without a
+ * scroll. The page is a layer, and so is what React Aria draws over it, e.g. a
+ * menu or a dialog. Any other part that focus goes to and comes back from is one
+ * too: what lies beside the page while it stays in use, e.g. the toasts, or
+ * hides it for a moment (useCovered). It needs the attribute data-layer.
  *
  * home is also asked once region has gone, if the control went with it: its
  * refs are null then, and anything else it reads is the last render's.
@@ -165,6 +306,152 @@ export function useFocusHome(
 }
 
 /**
+ * homeOf returns region's home, or null while it has none that can hold
+ * focus.
+ */
+export function homeOf(region: Element): HTMLElement | null {
+  const home = homes.get(region)?.();
+  return canHoldFocus(home) ? home : null;
+}
+
+/**
+ * arriveAt gives focus to title, of what opened, e.g. an error or a
+ * conversation, or to the field where typing is the next step, e.g. a code's. A
+ * title has no ring before any press, where the browser would draw one. A
+ * browser that would draw it all the same keeps its own start then, the top of
+ * the document.
+ *
+ * A title can come late. It leaves alone a member who went on beside the page,
+ * e.g. to a message being written, or in a text field. One that comes while the
+ * whole page is hidden waits until it shows; the member's next press ends the
+ * wait.
+ */
+export function arriveAt(title: HTMLElement | null, options?: Scrolling): void {
+  if (untouched() && !readsFocusVisible()) return;
+  if (!title || isBesidePage() || isInTextField()) return;
+  if (isPageHidden()) {
+    opened = { title, options };
+    return;
+  }
+  giveFocus(title, { ...options, opening: true });
+}
+
+/**
+ * readsFocusVisible reports whether the browser knows focus()'s
+ * focusVisible: Chrome does from 145, Safari from 18.4
+ * (https://developer.mozilla.org/en-US/docs/Web/API/HTMLElement/focus#browser_compatibility).
+ */
+function readsFocusVisible(): boolean {
+  let reads = false;
+  document.createElement("i").focus({
+    get focusVisible() {
+      reads = true;
+      return false;
+    },
+  });
+  return reads;
+}
+
+/**
+ * arriveIn gives focus to the home of region, a page's box, as a page opens in
+ * it or F6 goes to it: at once, or as soon as it can take it, since a page
+ * opened from the sidebar's drawer or a menu is inert until that has closed,
+ * and one that comes while the whole page is hidden waits until it shows. The
+ * member's next press ends the wait. Before any press region itself takes it,
+ * without a ring: React Aria's list would draw one. A browser that would draw
+ * one round region too keeps its own start, as in arriveAt.
+ */
+export function arriveIn(region: HTMLElement): void {
+  if (untouched() && !readsFocusVisible()) return;
+  arriving = region;
+  arrive();
+}
+
+/**
+ * arrive gives focus to what waits for it, once that can take it: the title
+ * arriveAt was asked for, or the home arriveIn was, and then the next home while
+ * one stands in. Each change of the page asks again.
+ */
+function arrive(): void {
+  if (!opened && !arriving && !standingIn) return;
+  // Not asked of every change of the page: it has the browser work out styles on
+  // the spot, which would keep an overlay's closing animation from ending as the
+  // theme switches (applyTheme).
+  if (isPageHidden()) return;
+
+  if (opened) {
+    const { title, options } = opened;
+    opened = undefined;
+    // It takes the turn of the page it is in, as when nothing hides that. If it
+    // has gone since, settle finds the open page's home.
+    arriving = undefined;
+    arriveAt(title, options);
+    return;
+  }
+
+  if (arriving) {
+    const region = arriving;
+    const home = homeOf(region);
+    if (!home) return;
+    arriving = undefined;
+
+    // 1. Focus the region, also on the way to its home.
+    // NOTE: React Aria's list takes focus on its last row when it comes from
+    // an element after the list, as a drawer or a menu is drawn (react-aria,
+    // useSelectableCollection), which its docs do not say.
+    focusBox(region);
+    if (untouched()) return;
+    // 2. Focus its home, from before it.
+    giveFocus(home);
+    standInFor(region, home);
+    return;
+  }
+
+  if (!standingIn) return;
+  const { region, home: was } = standingIn;
+  if (document.activeElement !== was) {
+    standingIn = undefined;
+    return;
+  }
+  const home = homeOf(region);
+  if (!home) return;
+  // This does nothing while home still has focus.
+  giveFocus(home);
+  standInFor(region, home);
+}
+
+/**
+ * focusBox focuses box, the page's, which can take focus only while it has
+ * it. One that always could would take it at every press on plain text in the
+ * page: the next key would draw a ring round the whole page, and Tab would
+ * start from its top.
+ */
+function focusBox(box: HTMLElement): void {
+  box.tabIndex = -1;
+  giveFocus(box, { opening: true });
+  // Adding the same listener again does nothing.
+  box.addEventListener("focusout", leaveBox);
+}
+
+/**
+ * leaveBox takes from the page's box that it can take focus, once it lost it.
+ */
+function leaveBox({ currentTarget: box }: FocusEvent): void {
+  // The browser's window lost focus, not the box: the member comes back to it.
+  if (!(box instanceof HTMLElement) || document.activeElement === box) return;
+  box.removeAttribute("tabindex");
+}
+
+/**
+ * standInFor notes that home, region's, took focus: for good, or, while
+ * something in region is loading, until the next home comes. So mail that
+ * comes to an empty place later takes no focus.
+ */
+function standInFor(region: Element, home: HTMLElement): void {
+  standingIn = region.querySelector("[aria-busy=true]") ? { region, home } : undefined;
+}
+
+/**
  * holdFocus notes that control took focus. The page hears no focusin as focus
  * goes into a frame: only the window of the frame's own document gets an event,
  * focus (https://html.spec.whatwg.org/multipage/interaction.html#focus-update-steps).
@@ -172,16 +459,24 @@ export function useFocusHome(
  * holdFocus with the frame.
  */
 export function holdFocus(control: HTMLElement): void {
+  // What waited to be enabled has focus now, or the member went elsewhere.
+  waiting = null;
+  letGo = false;
+  sight?.disconnect();
+  // The page's box has focus where a page starts before any press, or on the
+  // way to its home: it is no control to come back to. What was held before it
+  // goes too, or settle would give focus to a home as the member leaves the box.
+  if (control.matches(pageSelector)) {
+    held = [];
+    return;
+  }
+
   const within = around(control);
   const layer = layerOf(within);
   const shown = shownBy(control);
   held = [{ control, shown, within, layer }, ...heldBefore(layer)];
-  // What waited to be enabled has focus now, or the member went elsewhere.
-  waiting = null;
-  letGo = false;
   outOfSight.delete(shown);
   wentAt.delete(shown);
-  sight?.disconnect();
   for (const one of held) sight?.observe(one.shown);
 }
 
@@ -258,21 +553,29 @@ function isOnlyDisabled(control: HTMLElement | null): boolean {
 
 /**
  * placeForFocus returns what takes focus: the latest control held, unless it
- * has gone, else the innermost home around it that can hold focus, else the
- * same for the control held before it, and so on; null while there is none. It
- * may be a control that is still disabled. preventScroll says whether the page
- * stays where it is.
+ * has gone, else the innermost home around it that can hold focus, with its
+ * region, else the same for the control held before it, and so on, and last the
+ * open page's home; null while there is none. It may be a control that is still
+ * disabled. preventScroll says whether the page stays where it is.
  */
-function placeForFocus(): { element: HTMLElement; preventScroll: boolean } | null {
+function placeForFocus(): {
+  element: HTMLElement;
+  region?: Element;
+  preventScroll: boolean;
+} | null {
   for (const { control, shown, within } of held) {
     if (canHoldFocus(control) || isOnlyDisabled(control))
       return { element: control, preventScroll: true };
     for (const element of within) {
-      const home = homes.get(element)?.();
-      if (canHoldFocus(home)) return { element: home, preventScroll: hasReadOn(shown) };
+      const home = homeOf(element);
+      if (home) return { element: home, region: element, preventScroll: hasReadOn(shown) };
     }
   }
-  return null;
+  // Nothing in the page had focus, e.g. as its address opened the compose
+  // window. The member closed that and went nowhere, so the page does not scroll.
+  const page = document.querySelector(pageSelector);
+  const home = page && homeOf(page);
+  return home ? { element: home, region: page, preventScroll: true } : null;
 }
 
 /**
@@ -298,6 +601,10 @@ function settle(): void {
     return;
   }
 
+  // No control has gone: nothing has had focus yet, or the member left the
+  // page's box, e.g. by a press on plain text.
+  if (held.length === 0) return;
+
   if (letGo) {
     const closed = held.findIndex(({ layer }) => !layer?.isConnected && covers(layer));
     // Nothing that covered the page has gone: at most the control itself, or what
@@ -311,11 +618,10 @@ function settle(): void {
 
   const place = placeForFocus();
   if (!place) return;
-  const { element, preventScroll } = place;
-  // Hidden by visibility, e.g. with the whole page (useCovered): nothing can take
-  // focus. The browser took it from the control, so the member did not let go
-  // of it, and its home takes focus if it goes meanwhile.
-  if (!element.checkVisibility({ visibilityProperty: true })) return;
+  const { element, region, preventScroll } = place;
+  // The browser took focus from the control, so the member did not let go of
+  // it, and its home takes focus if it goes meanwhile.
+  if (isPageHidden()) return;
   if (isOnlyDisabled(element)) {
     waiting = element;
     return;
@@ -331,7 +637,23 @@ function settle(): void {
     noteLetGo();
     return;
   }
-  element.focus({ preventScroll });
+  // A page without a home yet, e.g. while it loads.
+  if (element.matches(pageSelector)) {
+    arriveIn(element);
+    return;
+  }
+  giveFocus(element, { preventScroll });
+  if (region) standInFor(region, element);
+}
+
+/**
+ * notePress notes the member's press, which ends the wait for a page or a title
+ * that cannot take focus yet.
+ */
+function notePress(by: "key" | "pointer"): void {
+  pressed = by;
+  arriving = undefined;
+  opened = undefined;
 }
 
 // The build renders the page's shell without a browser.
@@ -376,11 +698,49 @@ if (typeof document !== "undefined") {
       true,
     );
   }
+  document.addEventListener(
+    "keydown",
+    ({ ctrlKey, metaKey, altKey, key }) => {
+      // These are no move in the page: a shortcut, or how a member comes back to
+      // the browser's tab. Close to React Aria's own record, which counts Option
+      // on a Mac (react-aria, useFocusVisible).
+      if (!ctrlKey && !metaKey && !altKey && key !== "Shift") notePress("key");
+    },
+    true,
+  );
+  // Safari gives a clicked link no focus: what it sits in keeps it, or nothing
+  // has it. The link then has it before the router acts on the click, as in other
+  // browsers, so whether the member went on since can be told (isBesidePage,
+  // useArrival).
+  document.addEventListener(
+    "click",
+    ({ target }) => {
+      if (!(target instanceof Element)) return;
+      const link = target.closest<HTMLElement>("a[href]");
+      link?.focus({ preventScroll: true, focusVisible: false });
+    },
+    true,
+  );
+  document.addEventListener(
+    "pointerdown",
+    () => {
+      notePress("pointer");
+      // NOTE: at a press on plain text in it Chromium leaves focus on the page's
+      // box, so the next Tab would start from its top, not from the press.
+      // Firefox and WebKit start from the press.
+      const active = document.activeElement;
+      if (active instanceof HTMLElement && active.matches(pageSelector)) active.blur();
+    },
+    true,
+  );
   // Every way a control can go, whoever drew it: removed, hidden, inert. One
   // that only a media or container query hides changes nothing in the page: the
   // browser then takes focus from it, and its focusout asks settle
   // (https://html.spec.whatwg.org/multipage/webappapis.html#update-the-rendering).
-  new MutationObserver(settle).observe(document, {
+  new MutationObserver(() => {
+    arrive();
+    settle();
+  }).observe(document, {
     subtree: true,
     childList: true,
     attributes: true,

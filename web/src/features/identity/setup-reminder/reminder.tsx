@@ -58,7 +58,7 @@ export function SetupReminder(): ReactElement | null {
   if (owed.length === 0) return null;
 
   return (
-    // Before the page's heading, which takes focus, and outside its main: a
+    // Before where the page's keyboard starts, and outside its main: a
     // landmark lets a screen reader find them.
     <section aria-label={remindersLabel} className="flex shrink-0 flex-col">
       {owed.map((step) => (

@@ -408,11 +408,12 @@ export function ConversationList({
 /**
  * Placeholder stands for a list whose first page is loading: rows shaped
  * like real ones, shown only after 300 ms so a quick load shows nothing
- * (pending-delay).
+ * (pending-delay). Busy, so focus goes on to the rows when they come
+ * (standInFor).
  */
 export function Placeholder(): ReactElement {
   return (
-    <div className="flex min-h-0 flex-1 pending-delay flex-col overflow-hidden">
+    <div aria-busy="true" className="flex min-h-0 flex-1 pending-delay flex-col overflow-hidden">
       {Array.from({ length: placeholderRows }, (_, index) => (
         <div key={index} aria-hidden="true" className="flex h-19 shrink-0 gap-3 border-b px-4 py-2">
           <Skeleton className="size-9 rounded-full" />

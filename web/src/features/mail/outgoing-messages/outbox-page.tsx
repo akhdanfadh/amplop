@@ -19,7 +19,6 @@ import { Placeholder } from "@/features/mail/conversations/list";
 import { useRowSize } from "@/features/mail/conversations/list-state";
 import { MailPanes } from "@/features/mail/conversations/panes";
 import { createOpenStore, headingHeight } from "@/features/mail/conversations/row";
-import { useFocusOnOpen } from "@/hooks/use-focus-on-open";
 import { useLayout } from "@/hooks/use-layout";
 import { useFocusHome } from "@/lib/focus-home";
 import { useOutbox } from "./outbox";
@@ -62,10 +61,7 @@ export function OutboxPage({
     page,
     () => page.current?.querySelector<HTMLElement>("[role=grid]") ?? headingRef.current,
   );
-  const { inBar, placed, put } = useTopBarSlot();
-  // The page focuses its heading when it opens (DESIGN.md "Focus"); what
-  // the reading pane shows takes focus itself.
-  useFocusOnOpen(headingRef, placed ? "outbox" : null, { unless: pane === "reader" });
+  const { inBar, put } = useTopBarSlot();
   // On a phone the open message has its own bar, so the heading leaves the
   // top bar to the logo.
   const hidden = useLayout() === "phone" && pane === "reader";
@@ -108,9 +104,9 @@ export function OutboxPage({
  * lists them, each opening in the reading pane. An empty section is left
  * out. openId is the message the pane shows.
  *
- * DESIGN: the list has no aria-busy: it is read again every 2 s while a
- * message is being sent, and marking each read busy would make screen
- * readers hold back or restart it.
+ * DESIGN: a reread sets no aria-busy, only the first load's placeholder: the
+ * list is read again every 2 s while a message is being sent, and marking
+ * each read busy would make screen readers hold back or restart it.
  */
 function OutboxList({ openId }: { openId: string | undefined }): ReactElement {
   const list = useOutbox();

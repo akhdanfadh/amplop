@@ -49,6 +49,10 @@ Two messages need more than they say:
   A route that refuses a name in its path throws `notFound()` before the page draws, from `params.parse`, `beforeLoad` or `loader`: thrown while the page draws, it is a crash.
 - A React Aria link to a page of the app takes its `href` from TanStack Router's `linkOptions`, e.g. `href={linkOptions({ to: "/mail/outbox/$id", params: { id } })}`; `AppHref` in `src/routes/__root.tsx` says why.
 - A page that a new kind of emailed link opens reads the link's secret with `useLinkSecret(path)`, given its own path from a `path.ts` beside it, as `verifyEmailPath` is, and the server writes the secret after `#secret=`: `captureLinkSecret` then takes it out of the address before anything is sent.
+- A page in a frame registers its outermost element with `useFocusHome`: its home is where the keyboard starts when the page opens.
+  Without one the whole page box takes focus.
+  What stands for rows that are still loading has `aria-busy`, so focus goes on to them when they come; `aria-busy` anywhere else in the page keeps that wait open too.
+- What opens inside a page later than the press that asked for it, e.g. a step once its answer came, takes focus on its title or its one field with `arriveAt`, never `focus()`, so it leaves alone a member who types elsewhere meanwhile.
 
 ## Components and styling
 
