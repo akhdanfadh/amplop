@@ -275,6 +275,11 @@ export function newConversations(count: number): string {
   return count === 1 ? "1 new conversation" : `${formatCount(count)} new conversations`;
 }
 
+/**
+ * What that button says while it reads them.
+ */
+export const showingNew = "Showing new conversations...";
+
 // The empty list's words (DESIGN.md "States").
 
 export const noAccountsTitle = "Connect your first account";
