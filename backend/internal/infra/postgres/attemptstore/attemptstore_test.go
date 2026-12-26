@@ -17,6 +17,7 @@ import (
 
 	"amplop/internal/infra/postgres/postgrestest"
 	"amplop/internal/util/attemptlimit"
+	"amplop/internal/util/microtime"
 )
 
 // now is the time these tests count from.
@@ -318,6 +319,60 @@ func TestGiveBackContext(t *testing.T) {
 		synctest.Wait()
 		assert.ErrorIs(t, giveBack.Err(), context.DeadlineExceeded)
 	})
+}
+
+// statementDeadlines records when the context of each statement a connection
+// sends ends, the zero time for never. pgx calls it as a statement starts,
+// with the context the statement runs under (pgx.QueryTracer).
+type statementDeadlines struct{ ends []time.Time }
+
+func (d *statementDeadlines) TraceQueryStart(ctx context.Context, _ *pgx.Conn, _ pgx.TraceQueryStartData) context.Context {
+	end, _ := ctx.Deadline()
+	d.ends = append(d.ends, end)
+	return ctx
+}
+
+func (*statementDeadlines) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndData) {}
+
+// Each way to give an attempt back sends every statement with a deadline, at
+// most [giveBackTimeout] after the call. The request's own end does not stop
+// them, so without a deadline a stuck database would hold the request open.
+func TestGiveBackDeadline(t *testing.T) {
+	config := migratedPool(t).Config()
+	config.AfterConnect = nil // It sends statements of its own.
+	for _, c := range []struct {
+		name       string
+		call       func(ctx context.Context, pool *pgxpool.Pool) error
+		statements int
+	}{
+		{"after a check", func(ctx context.Context, pool *pgxpool.Pool) error { return GiveBack(ctx, pool, 7) }, 1},
+		// The transaction's begin and commit, the lock, and the delete.
+		{"after a commit with no answer", func(ctx context.Context, pool *pgxpool.Pool) error {
+			return giveBackUnanswered(ctx, pool, func(ctx context.Context, tx pgx.Tx) error { return LockLimit(ctx, tx, SignIn) }, 7)
+		}, 4},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			// Given a request with no deadline.
+			sent := &statementDeadlines{}
+			traced := config.Copy()
+			traced.ConnConfig.Tracer = sent
+			pool, err := pgxpool.NewWithConfig(t.Context(), traced)
+			require.NoError(t, err)
+			t.Cleanup(pool.Close)
+
+			// When its attempt is given back.
+			err = c.call(t.Context(), pool)
+			returned := microtime.Now()
+
+			// Then no statement could have run longer than the bound.
+			require.NoError(t, err)
+			require.Len(t, sent.ends, c.statements)
+			for _, end := range sent.ends {
+				require.False(t, end.IsZero(), "a statement has no deadline")
+				assert.False(t, end.After(returned.Add(giveBackTimeout)), "a statement could run until %s", end)
+			}
+		})
+	}
 }
 
 // A refused attempt was never saved, so Reserve returns the refusal as it is
