@@ -74,6 +74,7 @@ export function RegisterPage(): ReactElement {
         after={signIn}
       >
         <p>{requested.body}</p>
+        <p>{requested.limit}</p>
         <Button
           variant="outline"
           className="whitespace-normal"

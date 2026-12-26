@@ -33,6 +33,9 @@ const (
 // client: session's pairLimit.
 const pairFailures = 5
 
+// otherClient is a prefix no server test's client is counted by.
+const otherClient = "192.0.2.1/32"
+
 // The bodies of a sign-in that is done, and of one that asks for a code.
 const (
 	signInCompleteBody = `{"data":{"step":"complete"}}`

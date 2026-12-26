@@ -142,8 +142,8 @@ func (db *DB) RequestRegistration(ctx context.Context, email string, now time.Ti
 		}
 		var attempts []registration.Attempt
 		for _, row := range rows {
-			// The table's check gives every registration attempt a client.
-			attempts = append(attempts, registration.Attempt{Email: row.Subject, ClientPrefix: *row.Client, Span: row.Span})
+			// The table's check gives every registration attempt an email.
+			attempts = append(attempts, registration.Attempt{Email: *row.Subject, Span: row.Span})
 		}
 
 		change, err := create(registration.RequestState{
@@ -155,9 +155,11 @@ func (db *DB) RequestRegistration(ctx context.Context, email string, now time.Ti
 			return err
 		}
 
-		attempt := change.Attempt
+		if change.Attempt == nil {
+			return nil
+		}
 		if _, err := attemptstore.Insert(ctx, tx, attemptstore.Registration, attemptstore.Attempt{
-			Subject: attempt.Email, Client: &attempt.ClientPrefix, Span: attempt.Span,
+			Subject: &change.Attempt.Email, Span: change.Attempt.Span,
 		}); err != nil {
 			return err
 		}

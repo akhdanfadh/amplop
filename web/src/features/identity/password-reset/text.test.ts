@@ -20,6 +20,8 @@ describe("requested", () => {
     expect(requested).toEqual({
       lead: "If this is the verified address of an active account, a reset link is on its way.",
       body: "It can take a few minutes to arrive and expires in 1 hour. If nothing arrives, check your spam folder.",
+      limit:
+        "amplop sends only a few links a day to one address. If you've asked several times today, try again tomorrow or ask your administrator.",
     });
   });
 });

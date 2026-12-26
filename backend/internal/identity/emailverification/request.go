@@ -14,7 +14,8 @@ import (
 )
 
 // The limits on the links sent to one account, amplop's own choice: enough
-// for a lost or slow email, too few to flood an inbox.
+// for a lost or slow email, too few to flood an inbox. Only the member, signed
+// in, can use them up.
 const (
 	MaxBurstLinks = 3 // links in any BurstWindow
 	BurstWindow   = 15 * time.Minute

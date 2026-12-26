@@ -19,6 +19,7 @@ import (
 	"amplop/internal/infra/httpapi"
 	"amplop/internal/mail/search"
 	"amplop/internal/server/servertest"
+	"amplop/internal/testkit/deployguide"
 )
 
 // Every success answer with a JSON body is an object whose one property,
@@ -74,6 +75,65 @@ func TestContractNoStore(t *testing.T) {
 		}
 	}
 	assert.NotZero(t, responses, "the contract has no response: the test reads it wrongly")
+}
+
+// Every refusal for too many requests that the contract shows has a row in
+// the operator's guide, with the words the person reads, and the guide has no
+// row for another. An operation must show one, but the flood guard's is
+// enough: a second one it leaves out is not seen here.
+func TestContractDeployGuide(t *testing.T) {
+	spec := servertest.Spec(t)
+
+	details := map[string]string{} // by problem type
+	add := func(example any) {
+		if problem, ok := example.(map[string]any); ok {
+			problemType, detail := problem["type"].(string), problem["detail"].(string)
+			if earlier, ok := details[problemType]; ok {
+				assert.Equal(t, earlier, detail, "two operations word %s differently, and the guide has one row for it", problemType)
+			}
+			details[problemType] = detail
+		}
+	}
+	for _, item := range spec.Paths.Map() {
+		for _, op := range item.Operations() {
+			response := op.Responses.Value("429")
+			if response == nil {
+				continue
+			}
+			for _, media := range response.Value.Content {
+				assert.True(t, media.Example != nil || len(media.Examples) > 0, "%s answers 429 and shows no example", op.OperationID)
+				add(media.Example)
+				for _, example := range media.Examples {
+					add(example.Value.Value)
+				}
+			}
+		}
+	}
+
+	// What the web app shows of the problems it does not answer with their
+	// own words. The code that decides it is in web/src/features/mail: for a
+	// search, retry in useSearchResults (conversations/search.ts); for a sync,
+	// syncNotice (connected-accounts/text.ts) and checkRefusal
+	// (conversations/text.ts).
+	webShows := map[string]string{
+		httpapi.ProblemPrefix + "searches-running": "usually nothing: the web app tries again by itself",
+		httpapi.ProblemPrefix + "sync-throttled":   "in Connected accounts, that the account was checked moments ago; in the inbox nothing, as a check is running",
+	}
+	require.NotEmpty(t, details, "the contract has no 429: the test reads it wrongly")
+	var inGuide []string // the problem types the guide has a row for
+	for _, row := range deployguide.Rows(t) {
+		if name, ok := strings.CutPrefix(row.InLog, "problem="); ok {
+			inGuide = append(inGuide, httpapi.ProblemPrefix+name)
+		}
+	}
+	assert.ElementsMatch(t, slices.Collect(maps.Keys(details)), inGuide, "the contract's refusals, and the guide's rows")
+	for problemType, detail := range details {
+		if shown, ok := webShows[problemType]; ok {
+			detail = shown
+		}
+		row := deployguide.Limit(t, "problem="+strings.TrimPrefix(problemType, httpapi.ProblemPrefix))
+		assert.Equal(t, detail, row.PersonSees, problemType)
+	}
 }
 
 // Every allowedActions names its values, so a client can draw one control

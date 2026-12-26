@@ -902,9 +902,11 @@ still running after the drain keeps the pool open until its deadline
 (`requestTimeout`, `internal/infra/httpapi/timeout.go`), and some work
 keeps its connection past it: a search, which runs up to
 `searchRunMargin` (`internal/mail/mailapi/search.go`) past its request,
-and the removal of a TOTP or a sign-in attempt, which outlives a cancelled
+the removal of a TOTP or a sign-in attempt, which outlives a cancelled
 request for up to `giveBackTimeout`
-(`internal/infra/postgres/attemptstore/attemptstore.go`). So a stop can
+(`internal/infra/postgres/attemptstore/attemptstore.go`), and the count of
+the clients guessing at one account, which outlives it for up to
+`guessingTimeout` (`internal/identity/session/guessing.go`). So a stop can
 take as long as the deadline, plus the longest of these overruns, plus
 the lock's release; Air and Compose wait for that before they kill
 (`kill_delay` in `backend/.air.toml`, `stop_grace_period` in
@@ -959,9 +961,10 @@ into `AMPLOP_DATABASE_URL` and `AMPLOP_DATABASE_PASSWORD`.
 In PostgreSQL's `pg_stat_activity`, a copy's own connections show as
 `amplop` and its role, then, for a copy that runs jobs, its
 `AMPLOP_WORKER_NAME`, e.g. `amplop api` or `amplop all worker`;
-`migrate`'s and `recover-admin`'s show as `amplop migrate` and
-`amplop recover-admin`. A copy's DBOS client's connections show as the
-copy's own name and `dbos client`, e.g. `amplop api dbos client` or
+`migrate`'s, `recover-admin`'s, and `clear-limits`'s show as
+`amplop migrate`, `amplop recover-admin`, and `amplop clear-limits`. A
+copy's DBOS client's connections show as the copy's own name and
+`dbos client`, e.g. `amplop api dbos client` or
 `amplop all worker dbos client`, and its DBOS worker's, in a copy that
 runs jobs, as the same and `dbos worker`, e.g.
 `amplop all worker dbos worker`; `recover-admin`'s and
@@ -1545,11 +1548,11 @@ A line's level says how soon someone who runs amplop should look at it:
   reconnect, or a limit clients meet in ordinary use.
 - `WARN`: something failed and amplop has an answer for it: it tries again,
   leaves a part out, or answers with a 502 or a 503. Or a limit refused
-  something, or the setup needs a look. E.g. a mail server that does not
-  answer, unread counts left out of an answer, any other limit's refusal,
-  or a setup token left in the configuration. A background job that
-  failed, or that could not send its email, is a warning whatever its
-  cause.
+  something, someone seems to be guessing a member's password, or the
+  setup needs a look. E.g. a mail server that does not answer, unread
+  counts left out of an answer, any other limit's refusal, or a setup
+  token left in the configuration. A background job that failed, or that
+  could not send its email, is a warning whatever its cause.
 - `ERROR`: something failed and amplop has no answer for it, e.g. a 500, a
   panic, search settings Meilisearch refuses, or a start or a command that
   failed.
@@ -1607,8 +1610,10 @@ services. PostgreSQL and Meilisearch run in the images
 Meilisearch.
 [Server tests](#server-tests) says what the server's tests start.
 Go's test cache does not see files outside `backend`, such as
-`deploy/compose.yaml` or `google-emulator/`: after changing one, run
-`go test -count=1 ./...` so cached results are not reused.
+`deploy/compose.yaml`, `deploy/README.md`, whose table of limits the tests
+read with `internal/testkit/deployguide`, or `google-emulator/`: after
+changing one, run `go test -count=1 ./...` so cached results are not
+reused.
 `make test-backend-race` runs the Go tests under Go's race detector;
 `make check` does not.
 
@@ -2030,8 +2035,10 @@ every feature of the area, for `server` to mount.
   that use it.
 - `deployimage` reads from `deploy/compose.yaml` the images tests start,
   and the environment `TestUpgrade` gives Meilisearch.
-- `deployimage` and `tlstest` serve several packages' tests and know no
-  feature, so they sit in `internal/testkit/`.
+- `deployguide` reads the table of limits in `deploy/README.md`, whose
+  numbers each limit's test holds to its constants.
+- `deployguide`, `deployimage`, and `tlstest` serve several packages' tests
+  and know no feature, so they sit in `internal/testkit/`.
 - A test kit that plays the other side of one package sits under it:
   `systememail/smtp/smtptest` plays the mail server `smtp` talks to, and
   `provider/google/googleemulator` Google.
@@ -2085,16 +2092,18 @@ every feature of the area, for `server` to mount.
   never connect, for `amplop export-openapi` and the server tests' spec.
   `RecoverAdmin` opens the database and the job client for
   `recover-admin` and runs identity's recovery on the console it is
-  handed, for the command and the server tests alike.
+  handed, for the command and the server tests alike. `ClearLimits`
+  empties the table of attempts for `clear-limits` and records that in the
+  audit log.
 - `config` reads the settings from environment variables, or from any
   lookup a test passes to `config.Parse`. It fills the settings no
   variable sets with amplop's values, e.g. the search index's prefix. It
   holds each secret, e.g. the database password or the setup token, as
   `sensitive.Text`.
 - `cmd/amplop` is the command line: it reads the settings, takes the
-  port, and calls `server` for `amplop start`, and for `recover-admin`,
-  where it keeps only the terminal's echo; the other commands live
-  there.
+  port, and calls `server` for `amplop start`, for `clear-limits`, and
+  for `recover-admin`, where it keeps only the terminal's echo; the
+  other commands live there.
 
 ### Files and sections
 
@@ -2149,6 +2158,53 @@ To add a feature, e.g. `account`:
 6. Regenerate `api/generated/openapi.json`.
 
 Each step can be its own commit.
+
+### Adding a limit
+
+A limit refuses or skips a request because there were too many like it.
+amplop has one only where it protects one of three things: a secret from
+being guessed; someone or something outside amplop, e.g. a stranger's
+inbox, the operator's mail account, or a member's account at their mail
+provider; or the server from one cheap script. That a member might do a lot
+of something is no reason when it affects only that member and their
+provider already limits it. An idea for a limit goes in an issue with the
+event that would justify it, and is built after that event. A limit whose
+reason is gone is removed.
+
+Two counts are no limit in this sense: the cap on a member's sessions,
+which refuses nobody, though the guide's table has it, and the wrong codes
+that end one unfinished sign-in ([`identity`'s
+README](internal/identity/README.md#decisions-across-features)).
+
+Every limit has:
+
+1. A comment on its constant that says what it protects and where its
+   number comes from.
+2. In the same comment, who can use it up for someone else, and why that is
+   acceptable.
+3. Its count where it holds:
+   - Attempts over a period go in the `attempts` table through
+     `attemptstore`, and `attemptlimit` decides. The count then holds across
+     copies of the server, `amplop clear-limits` clears it, and the cleanup
+     deletes it.
+   - Rows the feature saves anyway are counted where they are, when they
+     stop counting within minutes, e.g. unfinished Gmail connections.
+     `clear-limits` leaves these.
+   - A count stays in memory only when it guards one copy's own work, e.g.
+     running searches. It then clears itself within seconds.
+
+   A limit `clear-limits` leaves is named in the last lines it prints.
+4. A refusal with status 429, a problem type of its own, and `Retry-After`,
+   which `httpapi.RetryAfter` adds. The request's log line then names it
+   with no more code. One that clients meet in ordinary use, e.g. running
+   searches, is marked `httpapi.Routine`.
+5. If it skips silently instead, because a refusal would tell a stranger
+   something: a log line of its own, and a sentence everyone sees on the
+   page that asked.
+6. A row in the table in `deploy/README.md`, "Limits", and a
+   `TestDeployGuide` beside the constant that holds the row's numbers to
+   it. When it counts in `attempts`, the row starts with the words that
+   `clearedLimits` in `server` prints for it.
 
 ## Adding a background job
 

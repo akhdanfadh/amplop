@@ -13,6 +13,15 @@ import (
 
 // The limits, amplop's own choice. The link limits keep one inbox from
 // being flooded; the client limit slows one visitor.
+//
+// Anyone who types a member's address can use up its link limits: no more
+// links go there for the rest of the window. Each link works for
+// [LinkLifetime], so the member can be without one for most of a day. That is
+// accepted because without the limit anyone could flood the inbox. The
+// password still works, and amplop clear-limits frees the limit.
+//
+// One person can use up the client limit for everyone behind the same
+// address, who can ask from another network.
 const (
 	MaxBurstLinks     = 3 // links to one account in any BurstWindow
 	BurstWindow       = time.Hour

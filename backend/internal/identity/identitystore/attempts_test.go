@@ -86,3 +86,21 @@ func TestReserveAttemptWindow(t *testing.T) {
 	assert.Equal(t, []time.Time{newer}, seen)
 	assert.Equal(t, 4, countSignIns(t, conn))
 }
+
+// A count of the clients guessing at one email that cannot read the account
+// says so, so the one line that logs it names what failed. It reads the
+// account whatever it counted, or an answer's time would tell whether others
+// guess at that email.
+func TestReadGuessingFails(t *testing.T) {
+	// Given a new database, so the email has no account and no attempts, that
+	// has lost the accounts.
+	db, conn := setupStorage(t)
+	_, err := conn.Exec(t.Context(), "ALTER TABLE users RENAME TO users_gone")
+	require.NoError(t, err)
+
+	// When the guesses at an email are read.
+	_, err = db.ReadGuessing(t.Context(), "kate@example.org", fixtureTime, 1)
+
+	// Then the error names the read.
+	require.ErrorContains(t, err, "read user ID: ")
+}

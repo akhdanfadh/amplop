@@ -183,7 +183,7 @@ deps:
     canUse: [term]
   server:
     mayDependOn:
-      - attemptstore # only DeleteExpired, for the cleanup
+      - attemptstore # only DeleteExpired, for the cleanup, and DeleteAll, for clear-limits
       - config
       - dbosutil
       - folder
@@ -310,7 +310,7 @@ deps:
   # The database kit's table of attempts, in a package of its own: its
   # importers above are the only ones that may touch them.
   attemptstore:
-    mayDependOn: [postgres-sqlc]
+    mayDependOn: [postgres, postgres-sqlc]
     canUse: [pgx]
   postgres-sqlc:
     canUse: [pgx]

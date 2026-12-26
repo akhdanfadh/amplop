@@ -171,6 +171,7 @@ linters:
         - blob_id
         - cleanup
         - client
+        - clients
         - code
         - conversation_id
         - deleted

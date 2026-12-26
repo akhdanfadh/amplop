@@ -23,12 +23,18 @@ var (
 	errClock  = errors.New("TOTP clock is before the Unix epoch")
 )
 
-// The limits on a member's code attempts. Authenticator, backup and already
-// used codes share them, over sign-in, the enrollment's code check, the
-// replacement of backup codes and the turn-off. Product policy: OWASP
-// recommends strict limits without prescribing values.
+// The limits on a member's code attempts, which keep a code from being
+// guessed. Authenticator, backup and already used codes share them, over
+// sign-in, the enrollment's code check, the replacement of backup codes and
+// the turn-off. Product policy: OWASP recommends strict limits without
+// prescribing values.
 // https://cheatsheetseries.owasp.org/cheatsheets/Multifactor_Authentication_Cheat_Sheet.html#one-time-password-otp-handling-and-storage
 // https://cheatsheetseries.owasp.org/cheatsheets/Authentication_Cheat_Sheet.html#login-throttling
+//
+// Only someone who has the member's password, or one of their signed-in
+// browsers, can use them up for the member, for up to a day. The code is then
+// what still keeps that person from signing in, or from turning two-factor
+// authentication off, so refusing the member too is the safer answer.
 var (
 	shortLimit = attemptlimit.Limit{Window: 15 * time.Minute, Max: 5}
 	longLimit  = attemptlimit.Limit{Window: 24 * time.Hour, Max: 20}

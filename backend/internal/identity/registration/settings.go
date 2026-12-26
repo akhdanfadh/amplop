@@ -68,10 +68,10 @@ func (s *Service) Open(ctx context.Context, actorID memberid.ID) (Settings, erro
 // closed it, and returns the settings. Closing registration already closed
 // succeeds and saves and records nothing.
 //
-// DESIGN: Closing deletes every registration attempt and link, so no email or
-// client address is kept while registration stays closed. The cost: a link
-// sent before a close stops working, even after registration reopens, and
-// reopening starts the limits from zero.
+// DESIGN: Closing deletes every registration attempt and link, so no email is
+// kept while registration stays closed. The cost: a link sent before a close
+// stops working, even after registration reopens, and reopening starts the
+// limits from zero.
 func (s *Service) Close(ctx context.Context, actorID memberid.ID) (Settings, error) {
 	saved, err := s.storage.UpdateRegistration(ctx, actorID, func(current Record) (Change, error) {
 		if !current.Open {

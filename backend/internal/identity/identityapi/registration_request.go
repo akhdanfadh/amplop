@@ -58,12 +58,11 @@ func registerRequestRegistrationLink(api *httpapi.API, handler registrationHandl
 		Tags:        []string{tagRegistration},
 		Description: fmt.Sprintf("An email without an account gets a link that expires in %s; an email with an account gets a notice instead. "+
 			"An email that got %d messages in %s or %d in %s gets nothing. While sending works, the response is the same in every case. "+
-			"One client may ask %d times in %s, and everyone together %d times in %s.",
+			"At most %d such messages are sent in %s, to everyone together.",
 			duration.Words(registration.LinkLifetime),
 			registration.MaxBurstEmails, duration.Words(registration.BurstWindow),
 			registration.MaxDailyEmails, duration.Words(registration.DailyWindow),
-			registration.MaxClientRequests, duration.Words(registration.ClientWindow),
-			registration.MaxInstanceRequests, duration.Words(registration.InstanceWindow)),
+			registration.MaxInstanceEmails, duration.Words(registration.InstanceWindow)),
 		Responses: requestRegistrationLinkResponses(api),
 	}, handler.handleRequestRegistrationLink)
 }
@@ -89,7 +88,7 @@ func requestRegistrationLinkResponses(api *httpapi.API) map[string]*huma.Respons
 	}
 
 	throttled := responses[strconv.Itoa(http.StatusTooManyRequests)]
-	throttled.Description = "This client, or everyone together, asked for too many registration emails recently."
+	throttled.Description = "Everyone together asked for too many registration emails recently."
 	throttled.Content[httpapi.ProblemContentType].Example = requestRegistrationLinkProblem(registration.ErrThrottled)
 
 	badGateway := responses[strconv.Itoa(http.StatusBadGateway)]

@@ -65,8 +65,7 @@ type Service struct {
 // New returns a [Service] that keeps its state in storage, emails through
 // mail, takes the memory to hash a password from budget, starts each link
 // with publicURL, dates changes and counts limits by now, and logs through
-// logger what each accepted request sent, and a request the limit on everyone
-// refuses.
+// logger what each accepted request sent.
 func New(storage Storage, mail *systememail.Service, budget *passwordhash.Budget, publicURL *url.URL, now func() time.Time, logger *slog.Logger) *Service {
 	return &Service{storage: storage, mail: mail, budget: budget, publicURL: publicURL, now: now, logger: logger}
 }

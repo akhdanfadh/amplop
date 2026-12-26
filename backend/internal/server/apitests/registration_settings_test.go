@@ -62,7 +62,7 @@ func TestRegistrationSettings(t *testing.T) {
 	status, body = sendRequest(t, admin, testMessageRequest(t, api, servertest.AdminEmail))
 	require.Equal(t, http.StatusOK, status, "body: %s", body)
 	assert.Equal(t, adminRegistration{Status: "closed", SystemEmailTested: true, AllowedActions: []string{"open", "close"}}, readRegistration(t, api, admin))
-	saveRegistrationAttempts(t, deployment, 1, "other@example.org", otherClient, deployment.Clock.Now())
+	saveRegistrationAttempts(t, deployment, 1, "other@example.org", deployment.Clock.Now())
 	deployment.Clock.Advance(time.Minute)
 	openedAt := deployment.Clock.Now()
 	status, body = sendRequest(t, admin, settingsSave(t, api, openBody))

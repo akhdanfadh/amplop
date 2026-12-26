@@ -17,7 +17,9 @@ import (
 const (
 	// A flood guard, not a rule people meet: over any 15 minutes it allows
 	// more requests (20 + 900) than any per-client limit in the database,
-	// so only machine-speed bursts reach it first.
+	// so only machine-speed bursts reach it first. One script can use it up
+	// for everyone behind the same address, who are refused only while it
+	// runs and about a second after.
 	requestBurst = 20
 	requestRate  = rate.Limit(1) // tokens per second
 

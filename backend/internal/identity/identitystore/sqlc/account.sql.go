@@ -160,6 +160,20 @@ func (q *Queries) ReadUserEmailVerified(ctx context.Context, userID int64) (bool
 	return verified, err
 }
 
+const readUserID = `-- name: ReadUserID :one
+SELECT id FROM users WHERE email = $1
+`
+
+// The ID of the account with the email, if any. A password reset request and
+// a wrong password run it for every address, so an answer takes the same work
+// either way.
+func (q *Queries) ReadUserID(ctx context.Context, email string) (int64, error) {
+	row := q.db.QueryRow(ctx, readUserID, email)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
+}
+
 const readUserPasswordHash = `-- name: ReadUserPasswordHash :one
 SELECT password_hash FROM users WHERE id = $1
 `

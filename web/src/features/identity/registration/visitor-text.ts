@@ -20,11 +20,13 @@ export type CompleteEnd = "link-invalid" | "account-exists" | "closed";
  * requested answers every accepted request for a sign-up link: a lead under
  * "Check your email" and the address, and what to expect. The API answers
  * the same whether the address has an account, got a notice, or got nothing
- * because it asked too often, so this says no more.
+ * because it asked too often, so limit tells everyone about that last case.
  */
 export const requested = {
   lead: "Look for a message at this address.",
   body: "A sign-up link expires in 24 hours. If nothing arrives in a few minutes, check your spam folder.",
+  limit:
+    "amplop sends only a few messages a day to one address. If you've asked several times today, try again tomorrow or ask an administrator.",
 };
 
 /**

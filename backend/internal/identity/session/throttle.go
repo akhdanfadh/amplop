@@ -10,13 +10,23 @@ import (
 	"amplop/internal/util/clientprefix"
 )
 
+// attemptWindow is the period both limits on wrong passwords count. They keep
+// a password and the setup token from being guessed; the numbers are amplop's
+// own choice, as OWASP's Authentication Cheat Sheet gives none.
+// https://cheatsheetseries.owasp.org/cheatsheets/Authentication_Cheat_Sheet.html#login-throttling
 const attemptWindow = 15 * time.Minute
 
 var (
-	// pairLimit counts one email from one client.
+	// pairLimit counts one email from one client. Only someone behind the
+	// same address can use it up for a member, who can still sign in from
+	// another network. Many clients guessing at one account are logged
+	// instead of refused ([Service.warnGuessing] says why).
 	pairLimit = attemptlimit.Limit{Window: attemptWindow, Max: 5}
 	// clientLimit counts every email, and setup, from one client: an IPv4
-	// address or an IPv6 /64, as [clientprefix.Parse] counts it.
+	// address or an IPv6 /64, as [clientprefix.Parse] counts it. One person
+	// can use it up for everyone behind the same address, e.g. an office,
+	// until the window passes. Without it, one client could try a common
+	// password on every email.
 	clientLimit = attemptlimit.Limit{Window: attemptWindow, Max: 50}
 )
 
