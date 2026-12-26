@@ -683,10 +683,109 @@ If the command says success is unconfirmed, after an interrupt or a
 database error, check the [audit log](#audit-log) for its
 `admin-recovered` event before running it again.
 
+## Limits
+
+amplop refuses a request, answers it but sends no email, or signs out the
+browser used longest ago, once there were too many of its kind. The
+limits keep passwords and codes from being guessed, other people's
+inboxes and your mail account from being flooded, and one script from
+slowing amplop for everyone.
+
+A *client* in this table is one IPv4 address, or one IPv6 network, which
+is what a home usually gets. People behind one address, e.g. in one
+office, are one client.
+
+| Limit | At most | What the person sees | In the log | `clear-limits` |
+|---|---|---|---|---|
+| Wrong passwords and setup tokens | 5 in 15 minutes for one email address from one client, 50 in 15 minutes from one client | Too many failed attempts. | `problem=sign-in-throttled` | clears it |
+| Wrong authenticator and backup codes | 5 in 15 minutes, 20 in 24 hours for one member | Too many failed code attempts. | `problem=totp-throttled` | clears it |
+| Registration emails, to everyone together | 50 in 1 hour | Too many registration requests were made recently. | `problem=registration-throttled` | clears it |
+| Registration emails, to one address | 3 in 1 hour, 5 in 24 hours | "Check your email", as always, but no email comes | `outcome="skipped: the address is over its limits"` | clears it |
+| Password reset requests | 10 in 15 minutes from one client | Too many password reset requests were made recently. | `problem=password-reset-throttled` | clears it |
+| Password reset links, to one member | 3 in 1 hour, 5 in 24 hours | "Check your email", as always, but no email comes | `outcome="skipped: the account is over its limits"` | clears it |
+| Email verification links | 3 in 15 minutes, 10 in 24 hours to one member | Too many verification links were sent recently. | `problem=email-verification-throttled` | clears it |
+| Messages sent | 30 in 15 minutes, 200 in 24 hours by one member | Too many messages were sent recently. | `problem=send-throttled` | clears it |
+| Gmail connections left unfinished | 5 in 10 minutes by one member | Too many Gmail connections were started recently. | `problem=connect-throttled` | leaves it |
+| Syncing by hand | 1 in 15 seconds for one connected account | in Connected accounts, that the account was checked moments ago; in the inbox nothing, as a check is running | `problem=sync-throttled` | leaves it |
+| Searches running at once | 2 at once by one member | usually nothing: the web app tries again by itself | `problem=searches-running` | leaves it |
+| Bursts of requests without a session | 20 at once, then 1 a second, from one client for each action, e.g. signing in | Too many requests in a short time. | `problem=too-many-requests` | leaves it |
+| Signed-in browsers | 100 for one member | nothing: signing in still works, and the browser used longest ago is signed out | `msg="session cap reached"` | leaves it |
+
+The limits on searches and on bursts count in each copy of amplop by
+itself. The address of each signed-in browser is in the member's settings,
+under Signed-in browsers.
+
+To each sentence that starts with "Too many", the web app adds when to try
+again. In the log, each refusal is the request's own line, with how long to
+wait, the client, and the member's ID if someone was signed in:
+
+```
+level=WARN msg=request method=POST path=/api/v0/sessions status=429 duration=2.1ms problem=sign-in-throttled wait=14m20s client=203.0.113.7/32 request_id=0b0e0c52-7f0e-4a0f-9d0c-2f6f0f6c9a11
+```
+
+To find every refusal:
+
+```sh
+docker compose logs amplop | grep status=429
+```
+
+**Someone says no email came?** Each of these lines has its `outcome`,
+which says whether amplop sent it or why not, or, for a send that failed,
+its error:
+
+```sh
+docker compose logs amplop | grep -E 'registration email|password reset link|system email send failed'
+```
+
+**Everyone is refused at once?** Check the proxy setting first. When the
+lines of different people show the same `client`, amplop sees your proxy
+in place of each visitor, so they all share one count.
+`AMPLOP_TRUSTED_PROXIES` must name the proxy: see [Using your own proxy
+instead of Caddy](#using-your-own-proxy-instead-of-caddy). If only
+registration refuses, its limit for everyone together is full.
+
+To let people try again without waiting, clear the counts:
+
+```sh
+docker compose exec amplop amplop clear-limits
+```
+
+It prints how many attempts each limit had counted. A 0 means that limit
+was refusing nobody. Any other number adds up everyone's attempts, so a
+high one does not mean that someone was refused; the log says who was.
+
+It clears the counts for everyone, someone who is guessing passwords
+included, so read the log first. It ends nothing else: links in emails
+keep working, and members stay signed in. The limits it leaves clear
+themselves within minutes, except the one on signed-in browsers, which is
+always there. The [audit log](#audit-log) records that it ran, as
+`limits-cleared`. If someone is still refused, run it again. With amplop
+stopped, run `docker compose run --rm amplop clear-limits`.
+
+**Guessing one member's password.** amplop does not lock an account after
+wrong passwords: a stranger could then keep a member out of their mail by
+typing wrong ones. So someone with many addresses gets the table's tries
+from each of them. Long passwords and two-factor authentication stand
+against that. Administrators must have two-factor authentication; ask your
+members to turn it on too. When many clients give wrong passwords for one
+account in a short time, the log says so, about once a day for each
+account, and nobody is refused. Each copy of amplop warns by itself, and a
+restart forgets.
+
+```
+level=WARN msg="wrong passwords for one account from many clients" user_id=7 clients=14 request_id=5f0c1f0e-3b7a-4c52-8a39-7d2f4e1b9c60
+```
+
+Ask that member to turn on two-factor authentication. This shows who it is:
+
+```sh
+docker compose exec -T postgres psql -U amplop amplop -c 'SELECT email FROM users WHERE id = 7;'
+```
+
 ## Audit log
 
 amplop records some changes to accounts and instance settings, and each
-run of `clear-limits`, in the `audit_events` table, e.g. a
+run of [`clear-limits`](#limits), in the `audit_events` table, e.g. a
 member's deactivation or a save of the system email settings. Not every
 change is recorded. An event says what happened and who was involved,
 never the values saved or any credential.
@@ -765,9 +864,9 @@ link by email.
 Anyone who can reach your domain can join, and each member adds storage
 and sync work to the server. If only some people should join, close
 registration again once they have, or keep amplop behind a VPN. amplop
-limits the registration emails it sends each hour, links and notices for
-all visitors together, so strangers cannot make it send unlimited mail
-through your mail account.
+[limits](#limits) the registration emails it sends each hour, links and
+notices for all visitors together, so strangers cannot make it send
+unlimited mail through your mail account.
 
 ### Firewalls
 

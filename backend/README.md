@@ -1608,8 +1608,10 @@ services. PostgreSQL and Meilisearch run in the images
 Meilisearch.
 [Server tests](#server-tests) says what the server's tests start.
 Go's test cache does not see files outside `backend`, such as
-`deploy/compose.yaml` or `google-emulator/`: after changing one, run
-`go test -count=1 ./...` so cached results are not reused.
+`deploy/compose.yaml`, `deploy/README.md`, whose table of limits the tests
+read with `internal/testkit/deployguide`, or `google-emulator/`: after
+changing one, run `go test -count=1 ./...` so cached results are not
+reused.
 `make test-backend-race` runs the Go tests under Go's race detector;
 `make check` does not.
 
@@ -2031,8 +2033,10 @@ every feature of the area, for `server` to mount.
   that use it.
 - `deployimage` reads from `deploy/compose.yaml` the images tests start,
   and the environment `TestUpgrade` gives Meilisearch.
-- `deployimage` and `tlstest` serve several packages' tests and know no
-  feature, so they sit in `internal/testkit/`.
+- `deployguide` reads the table of limits in `deploy/README.md`, whose
+  numbers each limit's test holds to its constants.
+- `deployguide`, `deployimage`, and `tlstest` serve several packages' tests
+  and know no feature, so they sit in `internal/testkit/`.
 - A test kit that plays the other side of one package sits under it:
   `systememail/smtp/smtptest` plays the mail server `smtp` talks to, and
   `provider/google/googleemulator` Google.
@@ -2152,6 +2156,53 @@ To add a feature, e.g. `account`:
 6. Regenerate `api/generated/openapi.json`.
 
 Each step can be its own commit.
+
+### Adding a limit
+
+A limit refuses or skips a request because there were too many like it.
+amplop has one only where it protects one of three things: a secret from
+being guessed; someone or something outside amplop, e.g. a stranger's
+inbox, the operator's mail account, or a member's account at their mail
+provider; or the server from one cheap script. That a member might do a lot
+of something is no reason when it affects only that member and their
+provider already limits it. An idea for a limit goes in an issue with the
+event that would justify it, and is built after that event. A limit whose
+reason is gone is removed.
+
+Two counts are no limit in this sense: the cap on a member's sessions,
+which refuses nobody, though the guide's table has it, and the wrong codes
+that end one unfinished sign-in ([`identity`'s
+README](internal/identity/README.md#decisions-across-features)).
+
+Every limit has:
+
+1. A comment on its constant that says what it protects and where its
+   number comes from.
+2. In the same comment, who can use it up for someone else, and why that is
+   acceptable.
+3. Its count where it holds:
+   - Attempts over a period go in the `attempts` table through
+     `attemptstore`, and `attemptlimit` decides. The count then holds across
+     copies of the server, `amplop clear-limits` clears it, and the cleanup
+     deletes it.
+   - Rows the feature saves anyway are counted where they are, when they
+     stop counting within minutes, e.g. unfinished Gmail connections.
+     `clear-limits` leaves these.
+   - A count stays in memory only when it guards one copy's own work, e.g.
+     running searches. It then clears itself within seconds.
+
+   A limit `clear-limits` leaves is named in the last lines it prints.
+4. A refusal with status 429, a problem type of its own, and `Retry-After`,
+   which `httpapi.RetryAfter` adds. The request's log line then names it
+   with no more code. One that clients meet in ordinary use, e.g. running
+   searches, is marked `httpapi.Routine`.
+5. If it skips silently instead, because a refusal would tell a stranger
+   something: a log line of its own, and a sentence everyone sees on the
+   page that asked.
+6. A row in the table in `deploy/README.md`, "Limits", and a
+   `TestDeployGuide` beside the constant that holds the row's numbers to
+   it. When it counts in `attempts`, the row starts with the words that
+   `clearedLimits` in `server` prints for it.
 
 ## Adding a background job
 

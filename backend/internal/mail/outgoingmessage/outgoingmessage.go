@@ -72,7 +72,8 @@ var Actions = []Action{ActionSendAgain, ActionDismiss}
 // account, even all from one account, so one member's loop is stopped
 // before Gmail blocks the account for up to a day, in Gmail itself too. It
 // is no guarantee: Gmail counts the account's mail from every client, and
-// several members may connect one Google account.
+// several members may connect one Google account. Only the member can use
+// their limit up.
 var (
 	shortSendLimit = attemptlimit.Limit{Window: 15 * time.Minute, Max: 30}
 	longSendLimit  = attemptlimit.Limit{Window: 24 * time.Hour, Max: 200}

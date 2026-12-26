@@ -27,7 +27,7 @@ const MaxUnfinishedStarts = 5
 // startLimit bounds a member's unfinished starts: a finished flow deletes
 // its state, so only abandoned ones count, and each counts until it
 // expires. amplop's choice, so one member cannot fill the table between
-// cleanups.
+// cleanups. Only the member can use it up.
 var startLimit = attemptlimit.Limit{Window: StateLifetime, Max: MaxUnfinishedStarts}
 
 // errorAccessDenied is the error Google's redirect carries when the member

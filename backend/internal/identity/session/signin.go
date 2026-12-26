@@ -189,12 +189,17 @@ func (s *Service) signedIn(state SignInState, device Device) (SignedIn, State) {
 	return SignedIn{Step: SignInStepComplete, Secret: issued.secret, ExpiresAt: issued.state.ExpiresAt}, issued.state
 }
 
+// capReachedMessage is the log line of a sign-in that ended sessions to keep
+// [MaxSessions]. The deploy guide's table of limits tells an operator to look
+// for it.
+const capReachedMessage = "session cap reached"
+
 // logCapReached logs that a sign-in of userID ended live sessions to keep
 // [MaxSessions], if it ended any: nothing else tells an operator why a
 // member was signed out.
 func (s *Service) logCapReached(ctx context.Context, userID memberid.ID, ended int) {
 	if ended > 0 {
-		s.logger.InfoContext(ctx, "session cap reached", "user_id", userID, "ended", ended)
+		s.logger.InfoContext(ctx, capReachedMessage, "user_id", userID, "ended", ended)
 	}
 }
 

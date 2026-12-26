@@ -26,6 +26,7 @@ const (
 )
 
 // requestLimit allows one request to sync an account per [RequestWindow].
+// Only the account's member can use it up.
 var requestLimit = attemptlimit.Limit{Window: RequestWindow, Max: 1}
 
 // ErrRequestThrottled means the account's sync was requested moments ago.

@@ -5,6 +5,7 @@ import (
 	"io"
 	"regexp"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/jackc/pgx/v5"
@@ -14,6 +15,7 @@ import (
 	"amplop/internal/infra/postgres"
 	"amplop/internal/infra/postgres/attemptstore"
 	"amplop/internal/infra/postgres/postgrestest"
+	"amplop/internal/testkit/deployguide"
 	"amplop/internal/util/microtime"
 )
 
@@ -39,6 +41,44 @@ func TestClearedLimits(t *testing.T) {
 	// Then
 	require.NotEmpty(t, want)
 	assert.ElementsMatch(t, slices.Compact(slices.Sorted(slices.Values(want))), got)
+}
+
+// The operator's guide names each limit in the words the command prints, and
+// says which ones it leaves.
+func TestDeployGuide(t *testing.T) {
+	// Given what the log shows of each limit, which finds its rows.
+	inLog := map[attemptstore.Limit][]string{
+		attemptstore.SignIn:           {"problem=sign-in-throttled"},
+		attemptstore.TOTP:             {"problem=totp-throttled"},
+		attemptstore.Registration:     {"problem=registration-throttled", `outcome="skipped: the address is over its limits"`},
+		attemptstore.ResetRequest:     {"problem=password-reset-throttled"},
+		attemptstore.ResetLink:        {`outcome="skipped: the account is over its limits"`},
+		attemptstore.VerificationLink: {"problem=email-verification-throttled"},
+		attemptstore.Sending:          {"problem=send-throttled"},
+	}
+	left := []string{"problem=connect-throttled", "problem=sync-throttled", "problem=searches-running", "problem=too-many-requests", `msg="session cap reached"`}
+
+	for _, cleared := range clearedLimits {
+		require.NotEmpty(t, inLog[cleared.limit], cleared.limit)
+		for _, line := range inLog[cleared.limit] {
+			// When the row of a limit the command clears is read.
+			row := deployguide.Limit(t, line)
+
+			// Then it has the printed words, and says that it is cleared. Two
+			// limits on one count say after a comma what tells them apart.
+			counts, _, _ := strings.Cut(row.Limit, ",")
+			assert.Equal(t, cleared.counts, counts)
+			assert.Equal(t, "clears it", row.ClearLimits, line)
+		}
+	}
+
+	for _, line := range left {
+		// When the row of a limit it leaves is read.
+		row := deployguide.Limit(t, line)
+
+		// Then it says so.
+		assert.Equal(t, "leaves it", row.ClearLimits, line)
+	}
 }
 
 // failingWriter is an output that takes nothing, e.g. a closed pipe.

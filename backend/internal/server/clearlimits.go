@@ -12,7 +12,8 @@ import (
 )
 
 // clearedLimits are the limits amplop clear-limits clears, in the order it
-// prints them, each with what it counts.
+// prints them, each with what it counts, in the words of the deploy guide's
+// table of limits.
 var clearedLimits = []struct {
 	limit  attemptstore.Limit
 	counts string

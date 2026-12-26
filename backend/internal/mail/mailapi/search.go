@@ -50,6 +50,7 @@ const searchUnavailableRetry = 15 * time.Second
 // member typed past still runs while the next starts, until it ends. A
 // member past it, e.g. a script, takes no more of the index's time from
 // other members; [conversationSearchInput.Limit] says what a search costs.
+// Only the member's own searches count toward it.
 const maxRunningSearches = 2
 
 // runningSearchRetry is the Retry-After of a search refused for

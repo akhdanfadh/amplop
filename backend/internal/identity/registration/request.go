@@ -48,6 +48,9 @@ const (
 	linkSubject   = "Create your amplop account"
 	noticePurpose = "registration notice"
 	noticeSubject = "Your email address already has an amplop account"
+
+	// skippedLogText is what the log says of a skipped request.
+	skippedLogText = "skipped: the address is over its limits"
 )
 
 var (
@@ -207,7 +210,7 @@ func (s *Service) Request(ctx context.Context, email string, client netip.Addr) 
 	var sent string
 	switch change.Outcome {
 	case OutcomeSkipped:
-		s.logger.InfoContext(ctx, "registration email", "outcome", "skipped: the address is over its limits", "wait", emailWait, "client", clientPrefix)
+		s.logger.InfoContext(ctx, "registration email", "outcome", skippedLogText, "wait", emailWait, "client", clientPrefix)
 		return nil
 	case OutcomeNotice:
 		outgoing = systememail.Outgoing{Purpose: noticePurpose, To: email, Subject: noticeSubject, Body: s.noticeBody()}
