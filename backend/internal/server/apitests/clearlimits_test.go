@@ -55,8 +55,8 @@ func TestClearLimits(t *testing.T) {
 	now := deployment.Clock.Now()
 	saveSignInFailures(t, deployment, servertest.MemberEmail, visitorClient, pairFailures, now)
 	saveCodeFailures(t, deployment, id, dailyCodeFailures, now)
-	saveRegistrationAttempts(t, deployment, 50, "other@example.org", "198.51.100.1/32", now) // registration's MaxInstanceRequests
-	_, err = deployment.DB.Exec(t.Context(), saveClientAttempts, 10, visitorClient, now)     // passwordreset's MaxClientRequests
+	saveRegistrationAttempts(t, deployment, 50, "other@example.org", now)                // registration's MaxInstanceEmails
+	_, err = deployment.DB.Exec(t.Context(), saveClientAttempts, 10, visitorClient, now) // passwordreset's MaxClientRequests
 	require.NoError(t, err)
 	_, err = deployment.DB.Exec(t.Context(), saveLinkAttempts, 5, id, now) // passwordreset's MaxDailyLinks
 	require.NoError(t, err)

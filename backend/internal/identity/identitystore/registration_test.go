@@ -102,20 +102,3 @@ func TestRegistrationLinkCleanup(t *testing.T) {
 	assert.Equal(t, 1, deleted)
 	assert.ElementsMatch(t, []string{"04"}, slices.Collect(maps.Keys(registrationLinkHashes(t, conn))))
 }
-
-// A request counts only the attempts still in the window; older ones stay
-// for the cleanup.
-func TestRegistrationRequestWindow(t *testing.T) {
-	// Given a request that has just left the window and one a second newer.
-	db, conn := setupStorage(t)
-	left := requestNow.Add(-registrationWindow)
-	saveRegistrationAttempt(t, conn, "192.0.2.1/32", left)
-	saveRegistrationAttempt(t, conn, "192.0.2.2/32", left.Add(time.Second))
-
-	// When another is made.
-	seen := requestRegistration(t, db, "192.0.2.3/32", requestNow)
-
-	// Then it counted the newer one alone, and deleted neither.
-	assert.Equal(t, []string{"192.0.2.2/32"}, seen)
-	assert.ElementsMatch(t, []string{"192.0.2.1/32", "192.0.2.2/32", "192.0.2.3/32"}, registrationAttemptClients(t, conn))
-}

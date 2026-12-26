@@ -33,7 +33,7 @@ const (
 	SignIn           Limit = "sign-in"           // a client; the typed email, or none at setup
 	TOTP             Limit = "totp"              // a member
 	Sending          Limit = "send"              // a member
-	Registration     Limit = "registration"      // a client; the email mailed, or none for a skipped request
+	Registration     Limit = "registration"      // the email mailed
 	ResetRequest     Limit = "reset-request"     // a client
 	ResetLink        Limit = "reset-link"        // a member
 	VerificationLink Limit = "verification-link" // a member

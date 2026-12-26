@@ -8,7 +8,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/identity/passwordreset"
-	"amplop/internal/identity/registration"
 	"amplop/internal/identity/session"
 	"amplop/internal/util/attemptlimit"
 	"amplop/internal/util/memberid"
@@ -23,7 +22,6 @@ import (
 const (
 	signInWindow       = 15 * time.Minute
 	codeWindow         = 24 * time.Hour
-	registrationWindow = 24 * time.Hour
 	resetRequestWindow = 15 * time.Minute
 	resetLinkWindow    = 24 * time.Hour
 )
@@ -97,37 +95,6 @@ func reserveCode(t *testing.T, db *DB, user int64, now time.Time, check func(ear
 	t.Helper()
 	_, err := db.ReserveTOTPAttempt(t.Context(), memberid.From(user), attemptlimit.Span{CreatedAt: now, ExpiresAt: now.Add(codeWindow)}, check)
 	return err
-}
-
-// saveRegistrationAttempt saves a registration request from client at at.
-func saveRegistrationAttempt(t *testing.T, conn *pgx.Conn, client string, at time.Time) {
-	t.Helper()
-	_, err := conn.Exec(t.Context(), "INSERT INTO attempts (limit_name, subject, client, created_at, expires_at) VALUES ('registration', 'a@example.org', $1, $2, $3)", client, at, at.Add(registrationWindow))
-	require.NoError(t, err)
-}
-
-// registrationAttemptClients returns the client prefix of every saved
-// registration attempt.
-func registrationAttemptClients(t *testing.T, conn *pgx.Conn) []string {
-	t.Helper()
-	return queryStrings[string](t, conn, "SELECT client FROM attempts WHERE limit_name = 'registration'")
-}
-
-// requestRegistration saves a registration request from client at now that
-// counts toward no email, and returns the clients whose requests it counted.
-func requestRegistration(t *testing.T, db *DB, client string, now time.Time) []string {
-	t.Helper()
-	var seen []string
-	err := db.RequestRegistration(t.Context(), "b@example.org", now, func(state registration.RequestState) (registration.RequestChange, error) {
-		for _, attempt := range state.Attempts {
-			seen = append(seen, attempt.ClientPrefix)
-		}
-		return registration.RequestChange{Attempt: registration.Attempt{
-			ClientPrefix: client, Span: attemptlimit.Span{CreatedAt: now, ExpiresAt: now.Add(time.Hour)},
-		}, Outcome: registration.OutcomeSkipped}, nil
-	})
-	require.NoError(t, err)
-	return seen
 }
 
 // saveResetRequest saves a request for a reset link from client at at.

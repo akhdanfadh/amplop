@@ -3237,7 +3237,7 @@ export const getRequestRegistrationLinkUrl = () => {
 }
 
 /**
- * An email without an account gets a link that expires in 24 hours; an email with an account gets a notice instead. An email that got 3 messages in 1 hour or 5 in 24 hours gets nothing. While sending works, the response is the same in every case. One client may ask 10 times in 15 minutes, and everyone together 50 times in 1 hour.
+ * An email without an account gets a link that expires in 24 hours; an email with an account gets a notice instead. An email that got 3 messages in 1 hour or 5 in 24 hours gets nothing. While sending works, the response is the same in every case. At most 50 such messages are sent in 1 hour, to everyone together.
  * @summary Send Registration Link
  */
 export const requestRegistrationLink = async (newRegistrationRequest: NewRegistrationRequest, options?: Parameters<typeof transport>[1]): Promise<ResponseRegistrationRequestResult> => {
@@ -3291,7 +3291,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type RequestRegistrationLinkMutationVariables = {data: NewRegistrationRequest}
 
     /**
- * An email without an account gets a link that expires in 24 hours; an email with an account gets a notice instead. An email that got 3 messages in 1 hour or 5 in 24 hours gets nothing. While sending works, the response is the same in every case. One client may ask 10 times in 15 minutes, and everyone together 50 times in 1 hour.
+ * An email without an account gets a link that expires in 24 hours; an email with an account gets a notice instead. An email that got 3 messages in 1 hour or 5 in 24 hours gets nothing. While sending works, the response is the same in every case. At most 50 such messages are sent in 1 hour, to everyone together.
  * @summary Send Registration Link
  */
 export const useRequestRegistrationLink = <TError = ErrorType<InvalidRequestResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | InternalErrorResponse | ServiceBusyResponse>,

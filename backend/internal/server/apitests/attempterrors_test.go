@@ -45,7 +45,7 @@ func TestAttemptsUnavailable(t *testing.T) {
 	}
 	registrationClose := func(t *testing.T) attemptRequest {
 		r := registration(t)
-		saveRegistrationAttempts(t, r.deployment, 1, "visitor@example.org", otherClient, r.deployment.Clock.Now())
+		saveRegistrationAttempts(t, r.deployment, 1, "visitor@example.org", r.deployment.Clock.Now())
 		return attemptRequest{r.deployment, r.api, r.deployment.Admin(t), settingsSave(t, r.api, closeBody)}
 	}
 	reset := func(t *testing.T) attemptRequest {

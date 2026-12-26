@@ -27,8 +27,8 @@ type Storage interface {
 	// RequestRegistration serializes every registration request, reads the
 	// [RequestState] for email with the attempts that still count at now, and
 	// calls create. If create succeeds, it records the attempt and saves
-	// the link, both in one transaction. An error from create rolls back
-	// and is returned unchanged.
+	// its link, if there are any, both in one transaction. An error from
+	// create rolls back and is returned unchanged.
 	RequestRegistration(ctx context.Context, email string, now time.Time, create func(RequestState) (RequestChange, error)) error
 
 	// ReadCompletion returns the [CompleteState] for the link with hash and

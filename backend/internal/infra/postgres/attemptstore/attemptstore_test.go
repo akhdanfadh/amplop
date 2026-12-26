@@ -44,8 +44,8 @@ func TestAttemptChecks(t *testing.T) {
 	type keys struct{ both, client, subject, none bool }
 	for limit, saved := range map[Limit]keys{
 		SignIn:           {both: true, client: true},
-		Registration:     {both: true, client: true},
 		ResetRequest:     {client: true},
+		Registration:     {subject: true},
 		TOTP:             {subject: true},
 		Sending:          {subject: true},
 		ResetLink:        {subject: true},
@@ -111,7 +111,7 @@ func TestLimitsApart(t *testing.T) {
 		_, err := Insert(t.Context(), tx, limit, Attempt{Subject: &member, Span: span})
 		require.NoError(t, err)
 	}
-	for _, limit := range []Limit{Registration, ResetRequest} {
+	for _, limit := range []Limit{SignIn, ResetRequest} {
 		_, err := Insert(t.Context(), tx, limit, Attempt{Client: &client, Span: span})
 		require.NoError(t, err)
 	}
@@ -123,7 +123,7 @@ func TestLimitsApart(t *testing.T) {
 			require.NoError(t, err)
 			counts[limit] = len(times)
 		}
-		for _, limit := range []Limit{Registration, ResetRequest} {
+		for _, limit := range []Limit{SignIn, ResetRequest} {
 			ofClient, err := ListByClient(t.Context(), tx, limit, client, now)
 			require.NoError(t, err)
 			ofAll, err := ListByLimit(t.Context(), tx, limit, now)
@@ -137,15 +137,15 @@ func TestLimitsApart(t *testing.T) {
 		}
 		return counts
 	}
-	require.Equal(t, map[Limit]int{TOTP: 1, Sending: 1, Registration: 1, ResetRequest: 1}, counted())
+	require.Equal(t, map[Limit]int{TOTP: 1, Sending: 1, SignIn: 1, ResetRequest: 1}, counted())
 
 	// When the member's are deleted at one limit, and all of another.
 	require.NoError(t, DeleteBySubject(t.Context(), tx, TOTP, member))
-	err = DeleteByLimit(t.Context(), tx, Registration)
+	err = DeleteByLimit(t.Context(), tx, SignIn)
 
 	// Then the other limits still count theirs.
 	require.NoError(t, err)
-	assert.Equal(t, map[Limit]int{TOTP: 0, Sending: 1, Registration: 0, ResetRequest: 1}, counted())
+	assert.Equal(t, map[Limit]int{TOTP: 0, Sending: 1, SignIn: 0, ResetRequest: 1}, counted())
 }
 
 // saveAttempts saves n sign-in attempts of client that expire at expiresAt.

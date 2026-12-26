@@ -164,13 +164,11 @@ func codeAttemptsAt(t *testing.T, deployment *servertest.Deployment, user int64,
 	return count
 }
 
-// registrationAttempt is a saved registration request.
+// registrationAttempt is a saved registration request: the email it was sent
+// a message to, and when.
 type registrationAttempt struct {
-	// Email is the email the request counts toward, empty for one that was
-	// skipped, which counts toward none.
-	Email        string
-	ClientPrefix string
-	CreatedAt    time.Time
+	Email     string
+	CreatedAt time.Time
 }
 
 // registrationAttempts returns the saved registration requests, oldest
@@ -178,7 +176,7 @@ type registrationAttempt struct {
 func registrationAttempts(t *testing.T, deployment *servertest.Deployment) []registrationAttempt {
 	t.Helper()
 	rows, err := deployment.DB.Query(t.Context(),
-		"SELECT coalesce(subject, ''), client, created_at FROM attempts WHERE limit_name = 'registration' ORDER BY id")
+		"SELECT subject, created_at FROM attempts WHERE limit_name = 'registration' ORDER BY id")
 	require.NoError(t, err)
 	attempts, err := pgx.CollectRows(rows, pgx.RowToStructByPos[registrationAttempt])
 	require.NoError(t, err)
@@ -188,14 +186,12 @@ func registrationAttempts(t *testing.T, deployment *servertest.Deployment) []reg
 	return attempts
 }
 
-// saveRegistrationAttempts saves n registration requests from client, made
-// at at, that count toward email, or toward none when it is empty.
-func saveRegistrationAttempts(t *testing.T, deployment *servertest.Deployment, n int, email, client string, at time.Time) {
+// saveRegistrationAttempts saves n registration requests made at at, each of
+// which sent email a message.
+func saveRegistrationAttempts(t *testing.T, deployment *servertest.Deployment, n int, email string, at time.Time) {
 	t.Helper()
-	_, err := deployment.DB.Exec(t.Context(), `INSERT INTO attempts (limit_name, subject, client, created_at, expires_at)
-		SELECT 'registration', nullif($1, ''), $2, $3::timestamptz,
-			$3::timestamptz + CASE $1 WHEN '' THEN interval '1 hour' ELSE interval '1 day' END
-		FROM generate_series(1, $4::int)`, email, client, at, n)
+	_, err := deployment.DB.Exec(t.Context(), `INSERT INTO attempts (limit_name, subject, created_at, expires_at)
+		SELECT 'registration', $1, $2::timestamptz, $2::timestamptz + interval '1 day' FROM generate_series(1, $3::int)`, email, at, n)
 	require.NoError(t, err)
 }
 

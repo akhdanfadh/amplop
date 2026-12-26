@@ -76,23 +76,13 @@ func TestAttemptLimits(t *testing.T) {
 		}},
 		{"two-factor codes", codeFailures, 15 * time.Minute, time.Minute, http.StatusUnprocessableEntity, codeThrottledType, wrongCodes},
 		{"two-factor codes in a day", dailyCodeFailures, 24 * time.Hour, 4 * time.Minute, http.StatusUnprocessableEntity, codeThrottledType, wrongCodes},
-		// registration's MaxClientRequests.
-		{"registration, one client", 10, 15 * time.Minute, time.Minute, http.StatusOK, registrationThrottledType, func(t *testing.T) (*servertest.Deployment, func(int) awayAnswer) {
+		// registration's MaxInstanceEmails, which one visitor may use up.
+		{"registration, everyone together", 50, time.Hour, time.Second, http.StatusOK, registrationThrottledType, func(t *testing.T) (*servertest.Deployment, func(int) awayAnswer) {
 			deployment := servertest.NewDeployment(t, servertest.Options{})
 			api := deployment.StartCopy(t, servertest.CopyOptions{})
 			openRegistration(t, api, deployment.Admin(t))
 			return deployment, func(i int) awayAnswer {
 				return answerOf(t, deployment.Client, linkRequest(t, api, fmt.Sprintf("visitor%d@example.org", i)))
-			}
-		}},
-		// registration's MaxInstanceRequests. The email's own limit skips all
-		// but the first requests, which count here all the same.
-		{"registration, everyone", 50, time.Hour, time.Second, http.StatusOK, registrationThrottledType, func(t *testing.T) (*servertest.Deployment, func(int) awayAnswer) {
-			deployment := servertest.NewDeployment(t, servertest.Options{})
-			api := deployment.StartCopy(t, behindProxy)
-			openRegistration(t, api, deployment.Admin(t))
-			return deployment, func(i int) awayAnswer {
-				return answerOf(t, deployment.Client, from(fmt.Sprintf("192.0.2.%d", 1+i), linkRequest(t, api, "visitor@example.org")))
 			}
 		}},
 		// passwordreset's MaxClientRequests.
@@ -253,21 +243,14 @@ func TestLimitsCountIPv6Prefix(t *testing.T) {
 		max     int // the attempts one client may make
 		served  int
 		refused string
-		// start prepares api for request, which returns attempt i.
-		start   func(t *testing.T, deployment *servertest.Deployment, api *servertest.Copy)
+		// request returns attempt i.
 		request func(t *testing.T, api *servertest.Copy, i int) *http.Request
 	}{
-		{"sign-in", pairFailures, http.StatusUnauthorized, signInThrottledType, nil, func(t *testing.T, api *servertest.Copy, _ int) *http.Request {
+		{"sign-in", pairFailures, http.StatusUnauthorized, signInThrottledType, func(t *testing.T, api *servertest.Copy, _ int) *http.Request {
 			return signInRequest(t, api, servertest.MemberEmail, "a wrong password")
 		}},
-		// registration's MaxClientRequests.
-		{"registration", 10, http.StatusOK, registrationThrottledType, func(t *testing.T, deployment *servertest.Deployment, api *servertest.Copy) {
-			openRegistration(t, api, deployment.Admin(t))
-		}, func(t *testing.T, api *servertest.Copy, i int) *http.Request {
-			return linkRequest(t, api, fmt.Sprintf("visitor%d@example.org", i))
-		}},
 		// passwordreset's MaxClientRequests.
-		{"password reset", 10, http.StatusAccepted, resetThrottledType, nil, func(t *testing.T, api *servertest.Copy, i int) *http.Request {
+		{"password reset", 10, http.StatusAccepted, resetThrottledType, func(t *testing.T, api *servertest.Copy, i int) *http.Request {
 			return resetRequest(t, api, fmt.Sprintf("visitor%d@example.org", i))
 		}},
 	} {
@@ -277,9 +260,6 @@ func TestLimitsCountIPv6Prefix(t *testing.T) {
 			// of one /64 in turn.
 			deployment := servertest.NewDeployment(t, servertest.Options{})
 			api := deployment.StartCopy(t, behindProxy)
-			if c.start != nil {
-				c.start(t, deployment, api)
-			}
 			for i := range c.max {
 				addr := []string{first, second}[i%2]
 				got := answerOf(t, deployment.Client, from(addr, c.request(t, api, i)))
@@ -441,16 +421,8 @@ func TestAttemptCleanup(t *testing.T) {
 			deployment, attempt := wrongCodes(t)
 			return deployment, func() { require.Equal(t, http.StatusUnprocessableEntity, attempt(0).status) }
 		}},
-		{"a registration request", 24 * time.Hour, countMailedRegistrations, func(t *testing.T) (*servertest.Deployment, func()) {
+		{"a registration request", 24 * time.Hour, of(registrationRequests), func(t *testing.T) (*servertest.Deployment, func()) {
 			deployment, ask := registrations(t)
-			return deployment, ask
-		}},
-		// Only the limits on the client and on everyone count it.
-		{"a skipped registration request", time.Hour, countSkippedRegistrations, func(t *testing.T) (*servertest.Deployment, func()) {
-			deployment, ask := registrations(t)
-			for range 3 { // registration's MaxBurstEmails
-				ask()
-			}
 			return deployment, ask
 		}},
 		{"a request for a reset link", 15 * time.Minute, func(t *testing.T, deployment *servertest.Deployment) int {
@@ -523,24 +495,4 @@ func registrations(t *testing.T) (*servertest.Deployment, func()) {
 		status, body := sendRequest(t, deployment.Client, linkRequest(t, api, "visitor@example.org"))
 		require.Equal(t, http.StatusOK, status, "body: %s", body)
 	}
-}
-
-// countSkippedRegistrations returns how many registration requests are saved
-// that sent nothing, since their email was at its limit.
-func countSkippedRegistrations(t *testing.T, deployment *servertest.Deployment) int {
-	t.Helper()
-	count := 0
-	for _, attempt := range registrationAttempts(t, deployment) {
-		if attempt.Email == "" {
-			count++
-		}
-	}
-	return count
-}
-
-// countMailedRegistrations returns how many registration requests are saved
-// that sent a link or a notice.
-func countMailedRegistrations(t *testing.T, deployment *servertest.Deployment) int {
-	t.Helper()
-	return len(registrationAttempts(t, deployment)) - countSkippedRegistrations(t, deployment)
 }
