@@ -47,6 +47,55 @@ func TestSearchText(t *testing.T) {
 	}
 }
 
+// A search misses what the description of Search Conversations says of
+// single words. The length of the word typed, not of the one in the mail,
+// decides how many typos it forgives ([search.OneTypoWordSize],
+// [search.TwoTyposWordSize]), a wrong first letter counting as two, and
+// between quotes it forgives none. A word finds no shorter form of itself
+// that is further away than that, and no longer word it is the end of. Many
+// symbols, e.g. $, count as a letter of the word or the amount they touch.
+func TestSearchMisses(t *testing.T) {
+	// Given
+	index := newIndex(t)
+	hotel := message("hotel")
+	saturday := message("saturday")
+	apartment := message("apartment")
+	run := message("run")
+	invoice := message("invoice")
+	total := message("total $12.50")
+	brand := message("Acme® shop")
+	require.NoError(t, index.Upsert(t.Context(), owner, documentsOf(hotel, saturday, apartment, run, invoice, total, brand)))
+
+	cases := map[string]struct {
+		text string
+		want []uuid.UUID
+	}{
+		"4 letters, one missing of 5, finds nothing":                          {"hotl", []uuid.UUID{}},
+		"5 letters, one changed, finds the word":                              {"hotal", []uuid.UUID{hotel.ID}},
+		"5 letters, two swapped, finds the word":                              {"hoetl", []uuid.UUID{hotel.ID}},
+		"6 letters, one of them added, finds the word":                        {"hottel", []uuid.UUID{hotel.ID}},
+		"8 letters, two typos from a word of 9, finds nothing":                {"apertmnt", []uuid.UUID{}},
+		"8 letters, the first one wrong, finds nothing":                       {"caturday", []uuid.UUID{}},
+		"9 letters, two typos, finds the word":                                {"apertmant", []uuid.UUID{apartment.ID}},
+		"9 letters, the first one wrong, finds the word":                      {"opartment", []uuid.UUID{apartment.ID}},
+		"5 letters, one typo, in quotes, finds nothing":                       {`"hotal"`, []uuid.UUID{}},
+		"a longer form, four letters away, finds nothing of the shorter word": {"running", []uuid.UUID{}},
+		"the end of a longer word finds nothing":                              {"voice", []uuid.UUID{}},
+		"an amount without its currency sign finds nothing":                   {"12.50", []uuid.UUID{}},
+		"4 letters without the symbol after them find nothing":                {"acme shop", []uuid.UUID{}},
+	}
+	for name, test := range cases {
+		t.Run(name, func(t *testing.T) {
+			// When
+			result, err := index.Search(t.Context(), owner, search.Query{Text: test.text, Page: 1, PageSize: 10})
+
+			// Then
+			require.NoError(t, err)
+			assert.Equal(t, test.want, ids(result))
+		})
+	}
+}
+
 // A word only in a message's hidden text finds it, but ranks below the same
 // word in text a view shows, whichever was indexed first.
 func TestSearchAltText(t *testing.T) {

@@ -39,19 +39,13 @@ func indexSettings() meili.Settings {
 		// not a misspelling.
 		TypoTolerance: &meili.TypoTolerance{
 			Enabled:             true,
-			MinWordSizeForTypos: meili.MinWordSizeForTypos{OneTypo: oneTypoWordSize, TwoTypos: twoTyposWordSize},
+			MinWordSizeForTypos: meili.MinWordSizeForTypos{OneTypo: search.OneTypoWordSize, TwoTypos: search.TwoTyposWordSize},
 			DisableOnWords:      []string{},
 			DisableOnAttributes: []string{},
 			DisableOnNumbers:    true,
 		},
 	}
 }
-
-// Meilisearch's default shortest words that may hold one typo and two.
-const (
-	oneTypoWordSize  = 5
-	twoTyposWordSize = 9
-)
 
 // Prepare applies the settings to every member's index and waits until
 // Meilisearch has applied them. An index a member gets later receives them

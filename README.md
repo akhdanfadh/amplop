@@ -100,6 +100,15 @@ backups, and using your own proxy instead of Caddy.
 - Connecting an account copies only its recent mail; older mail does not
   appear in amplop's lists or search.
   [Synchronization](backend/README.md#synchronization) says how far back.
+- Search does not look inside attachments or at their names, forgives no
+  typo in a short word and a wrong first letter only in a long one, does
+  not know other forms of a word or find one by its middle or end, can
+  miss a word or an amount typed without a symbol that touches it, e.g.
+  a currency sign, finds the text of a very long message only by its
+  start, and misses some Japanese and much Thai text. The description of
+  Search Conversations in the [API contract](api/generated/openapi.json)
+  gives the rules, as does every installation's [API
+  reference](#documentation).
 - Google restricts the scopes that read Gmail. Each installation uses its
   own Google OAuth client, so members see Google's "Google hasn't verified
   this app" warning when they connect, and Google caps how many accounts

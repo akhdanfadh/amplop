@@ -68,7 +68,7 @@ const hasAttachment = "attachment"
 type conversationSearchInput struct {
 	// 200 characters is amplop's choice: only a query's first 10 words
 	// count, and no 10 words of mail need more.
-	Q       string `query:"q" pattern:"\\S" maxLength:"200" doc:"The words to find, as the member typed them. A word a typo or two away matches, but a number only exactly; the last word also matches as the start of a longer word; \"quoted words\" match as a phrase; -word leaves out what has it. Every word must match; only the first 10 count. Left out, every message the other parameters keep matches, newest first."`
+	Q       string `query:"q" pattern:"\\S" maxLength:"200" doc:"The words to find, as the member typed them. A word long enough, as the operation's description says, also matches a typo or two away, but a number that stands alone only exactly; the last word also matches as the start of a longer word; \"quoted words\" match as a phrase; -word leaves out what has it. Every word must match; only the first 10 count. Left out, every message the other parameters keep matches, newest first."`
 	Account int64  `query:"account" minimum:"1" doc:"A connected account's id, to search only its mail; every account's when left out."`
 	// 20 places is amplop's choice: every view and more labels than a
 	// member ticks, while each place adds a clause the index checks for
@@ -192,7 +192,7 @@ func registerSearchConversations(api *httpapi.API, handler searchHandler) {
 		Summary:     "Search Conversations",
 		Tags:        []string{tagConversations},
 		Description: "Finds the signed-in account's conversations in any of the places given, across its connected accounts or one of them, " +
-			"with a message whose subject, sender, recipients, or body text match q, most relevant first, and that passes every filter given: from, since, before, and has. " +
+			"with a message whose subject, sender, To or Cc recipients, or body text match q, most relevant first, and that passes every filter given: from, since, before, and has. " +
 			"Without q, every message the filters keep matches, newest first. " +
 			"Each conversation appears once, through its best-matching message, or without q its newest. " +
 			"A place holds the conversations List Conversations lists there, found through their messages in neither Spam, Trash, nor drafts; " +
@@ -200,9 +200,35 @@ func registerSearchConversations(api *httpapi.API, handler searchHandler) {
 			"has=attachment finds only messages whose content amplop has fetched: most mail of the last " + duration.Words(mailsync.Window) +
 			" outside Spam and Trash, a while after it arrives, and any message opened. " +
 			"The search index catches up with new mail within moments, so a message synchronized a moment ago may not be found yet. " +
-			fmt.Sprintf("The signed-in account may have %d searches running at once.", maxRunningSearches),
+			fmt.Sprintf("The signed-in account may have %d searches running at once.", maxRunningSearches) +
+			"\n\nA search does not find:\n\n" + searchMisses(),
 		Responses: responses,
 	}, handler.handleSearchConversations)
+}
+
+// searchMisses returns what a search does not find, as a Markdown list.
+// The root README's Limitations names these in words, without numbers or the
+// rule on quotes: change it when a gap comes or goes.
+func searchMisses() string {
+	return "- An attachment by its name or the text in it.\n" +
+		fmt.Sprintf("- A misspelled word of fewer than %d letters, as typed. One of %d to %d letters may be one typo away and a longer one two: "+
+			"a letter missing, added, changed, or swapped with its neighbour. "+
+			"A wrong first letter counts as two, so only a word of %d letters or more forgives it. Between quotes, no typo is forgiven.\n",
+			search.OneTypoWordSize, search.OneTypoWordSize, search.TwoTyposWordSize-1, search.TwoTyposWordSize) +
+		"- Another form of a word, unless it starts with the last word typed or is a typo away: \"running\" does not find \"run\".\n" +
+		"- In most languages, a word by its middle or end: \"voice\" does not find \"invoice\".\n" +
+		"- Often, a word or an amount typed without a symbol that touches it in the message, since many symbols count as letters: " +
+		"\"12.50\" does not find \"$12.50\", nor \"acme shop\" \"Acme® shop\".\n" +
+		// NOTE: Measured, not a rule Meilisearch states: on v1.56.1, 28
+		// November 2026, with 2,000 Tatoeba sentences per language among
+		// 26,000 messages, the first 50 results held 0.72 of the messages
+		// with a typed Japanese dictionary word and 0.68 with any other run
+		// of letters, and 0.58 and 0.08 for Thai.
+		"- Some Japanese and Thai text, which has no spaces between words: a message can be missed though it holds exactly what was typed. " +
+		"In Thai most are, when what was typed is not a whole word.\n" +
+		fmt.Sprintf("- A message's text past its first %d KiB. Large images embedded in its HTML, "+
+			"or a comma, full stop, or similar mark after nearly every word, can cut it off sooner. "+
+			"Such a message is found by its start, or by its subject and addresses.", search.MaxBodyText>>10)
 }
 
 func (h searchHandler) handleSearchConversations(ctx context.Context, in *conversationSearchInput) (*httpapi.Output[conversationSearchPage], error) {
