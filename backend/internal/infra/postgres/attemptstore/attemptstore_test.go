@@ -214,6 +214,34 @@ func TestDeleteExpired(t *testing.T) {
 	assert.Equal(t, []string{"counted", "within the hour"}, savedClients(t, pool))
 }
 
+// A count of clients reads no more attempts than it is told to, however many
+// there are.
+func TestCountClientsAtMost(t *testing.T) {
+	// Given attempts at one email from four clients, one each.
+	pool := migratedPool(t)
+	email := "member@example.com"
+	require.NoError(t, pgx.BeginFunc(t.Context(), pool, func(tx pgx.Tx) error {
+		for i := range 4 {
+			client := fmt.Sprintf("192.0.2.%d/32", i)
+			if _, err := Insert(t.Context(), tx, SignIn, Attempt{Subject: &email, Client: &client, Span: attemptlimit.Span{CreatedAt: now, ExpiresAt: now.Add(time.Minute)}}); err != nil {
+				return err
+			}
+		}
+		return nil
+	}))
+
+	for atMost, want := range map[int32]int64{3: 3, 4: 4, 5: 4} {
+		t.Run(fmt.Sprintf("at most %d", atMost), func(t *testing.T) {
+			// When
+			clients, err := CountClients(t.Context(), pool, SignIn, email, now, atMost)
+
+			// Then
+			require.NoError(t, err)
+			assert.Equal(t, want, clients)
+		})
+	}
+}
+
 // Deleting every attempt leaves the one another transaction is deleting,
 // without waiting for it, and records one audit event.
 func TestDeleteAll(t *testing.T) {
@@ -408,6 +436,10 @@ func TestErrorsNameWhatFailed(t *testing.T) {
 		{"Delete", func() error { return Delete(t.Context(), tx, 7) }, pgx.ErrTxClosed, "delete attempt 7: "},
 		{"DeleteBySubject", func() error { return DeleteBySubject(t.Context(), tx, ResetLink, "42") }, pgx.ErrTxClosed, "delete reset-link attempts: "},
 		{"DeleteByLimit", func() error { return DeleteByLimit(t.Context(), tx, VerificationLink) }, pgx.ErrTxClosed, "delete verification-link attempts: "},
+		{"CountClients", func() error {
+			_, err := CountClients(ended, pool, SignIn, "member@example.com", now, 1)
+			return err
+		}, context.Canceled, "count clients of sign-in attempts: "},
 		{"DeleteExpired", func() error {
 			_, _, err := DeleteExpired(ended, pool, now)
 			return err

@@ -29,6 +29,12 @@ DELETE FROM attempts WHERE limit_name = @limit_name AND subject = @subject::text
 -- name: DeleteLimitAttempts :exec
 DELETE FROM attempts WHERE limit_name = @limit_name;
 
+-- name: CountAttemptClients :one
+SELECT count(DISTINCT counted.client) FROM (
+    SELECT attempts.client FROM attempts
+    WHERE attempts.limit_name = @limit_name AND attempts.subject = @subject::text AND attempts.expires_at > @now
+    LIMIT @at_most) counted;
+
 -- name: DeleteAttempts :many
 -- Every attempt but those another transaction is deleting, whether it still
 -- counts or not. The answer has, for each limit, how many still counted.

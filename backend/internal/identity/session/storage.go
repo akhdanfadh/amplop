@@ -80,6 +80,13 @@ type Storage interface {
 	// when ctx has ended. A missing ID is harmless.
 	GiveBackAttempt(ctx context.Context, id int64) error
 
+	// ReadGuessing returns how many clients have an attempt at email that
+	// still counts at now, one whose password is still being checked
+	// included, and the account with email. It reads at most atMost of the
+	// attempts, so the number can be too low when more count. It does the
+	// same reads whether or not there is an account.
+	ReadGuessing(ctx context.Context, email string, now time.Time, atMost int32) (Guessing, error)
+
 	// ChallengeUser returns the user the sign-in challenge with hash belongs
 	// to, without granting them anything, or [ErrNotFound].
 	ChallengeUser(ctx context.Context, hash [sha256.Size]byte) (memberid.ID, error)

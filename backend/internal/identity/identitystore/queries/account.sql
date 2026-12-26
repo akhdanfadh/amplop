@@ -45,3 +45,9 @@ UPDATE users SET deactivated_at = @deactivated_at WHERE id = @user_id;
 
 -- name: UpdateUserPassword :exec
 UPDATE users SET password_hash = @password_hash WHERE id = @user_id;
+
+-- name: ReadUserID :one
+-- The ID of the account with the email, if any. A password reset request and
+-- a wrong password run it for every address, so an answer takes the same work
+-- either way.
+SELECT id FROM users WHERE email = @email;

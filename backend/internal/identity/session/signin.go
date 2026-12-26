@@ -157,11 +157,13 @@ func (s *Service) authenticate(ctx context.Context, email string, password sensi
 
 	// 2. Check the password. A wrong one keeps the attempt, so it counts.
 	credentials, err := s.accounts.Authenticate(ctx, email, password)
+	if errors.Is(err, account.ErrInvalidCredentials) {
+		s.warnGuessing(ctx, email)
+		return account.Credentials{}, err
+	}
+	// Anything but a wrong password checked none, so it was no guess.
 	if err != nil {
-		// Anything but a wrong password checked none, so it was no guess.
-		if !errors.Is(err, account.ErrInvalidCredentials) {
-			s.releaseAttempt(ctx, id)
-		}
+		s.releaseAttempt(ctx, id)
 		return account.Credentials{}, err
 	}
 

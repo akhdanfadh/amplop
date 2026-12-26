@@ -10,6 +10,32 @@ import (
 	"time"
 )
 
+const countAttemptClients = `-- name: CountAttemptClients :one
+SELECT count(DISTINCT counted.client) FROM (
+    SELECT attempts.client FROM attempts
+    WHERE attempts.limit_name = $1 AND attempts.subject = $2::text AND attempts.expires_at > $3
+    LIMIT $4) counted
+`
+
+type CountAttemptClientsParams struct {
+	LimitName string
+	Subject   string
+	Now       time.Time
+	AtMost    int32
+}
+
+func (q *Queries) CountAttemptClients(ctx context.Context, arg CountAttemptClientsParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countAttemptClients,
+		arg.LimitName,
+		arg.Subject,
+		arg.Now,
+		arg.AtMost,
+	)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const deleteAttempt = `-- name: DeleteAttempt :exec
 DELETE FROM attempts WHERE id = $1
 `

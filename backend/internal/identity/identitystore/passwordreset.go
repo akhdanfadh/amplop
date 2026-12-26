@@ -159,7 +159,7 @@ func (db *DB) RecordPasswordResetRequest(ctx context.Context, client, email stri
 		// Find the account's ID, 0 for none, and save the job in this transaction,
 		// so it commits or rolls back with the attempt. Every request does both, so
 		// the answer takes the same work either way.
-		userID, err := queries.ReadPasswordResetUserID(ctx, email)
+		userID, err := queries.ReadUserID(ctx, email)
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return fmt.Errorf("read password reset account: %w", err)
 		}

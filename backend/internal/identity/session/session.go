@@ -10,6 +10,7 @@ import (
 
 	"amplop/internal/identity/account"
 	"amplop/internal/identity/totp"
+	"amplop/internal/util/memberid"
 	"amplop/internal/util/randomsecret"
 	"amplop/internal/util/sensitive"
 )
@@ -55,15 +56,20 @@ type Service struct {
 	verifier *totp.Verifier
 	now      func() time.Time
 	logger   *slog.Logger
+
+	guessWarnings guessWarnings
 }
 
 // New returns a [Service] that keeps sessions, sign-in challenges, and
 // sign-in attempts in storage, checks passwords with accounts and sign-in
 // codes with verifier, dates what it saves by now, and logs to logger an
-// attempt it could not give back and the sessions a sign-in ended at the
-// cap.
+// attempt it could not give back, an account many clients guess at, and the
+// sessions a sign-in ended at the cap.
 func New(storage Storage, accounts *account.Service, verifier *totp.Verifier, now func() time.Time, logger *slog.Logger) *Service {
-	return &Service{storage: storage, accounts: accounts, verifier: verifier, now: now, logger: logger}
+	return &Service{
+		storage: storage, accounts: accounts, verifier: verifier, now: now, logger: logger,
+		guessWarnings: guessWarnings{warned: map[memberid.ID]time.Time{}},
+	}
 }
 
 // State is the session data saved by storage, without the cookie secret.

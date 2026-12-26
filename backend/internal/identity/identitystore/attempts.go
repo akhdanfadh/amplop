@@ -2,11 +2,16 @@ package identitystore
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
+	"amplop/internal/identity/identitystore/sqlc"
 	"amplop/internal/identity/session"
 	"amplop/internal/infra/postgres/attemptstore"
+	"amplop/internal/util/memberid"
 )
 
 // ReserveAttempt implements [session.Storage.ReserveAttempt].
@@ -40,4 +45,17 @@ func (db *DB) ReserveAttempt(ctx context.Context, attempt session.Attempt, check
 // GiveBackAttempt implements [session.Storage.GiveBackAttempt].
 func (db *DB) GiveBackAttempt(ctx context.Context, id int64) error {
 	return attemptstore.GiveBack(ctx, db.pool, id)
+}
+
+// ReadGuessing implements [session.Storage.ReadGuessing].
+func (db *DB) ReadGuessing(ctx context.Context, email string, now time.Time, atMost int32) (session.Guessing, error) {
+	clients, err := attemptstore.CountClients(ctx, db.pool, attemptstore.SignIn, email, now, atMost)
+	if err != nil {
+		return session.Guessing{}, err
+	}
+	userID, err := sqlc.New(db.pool).ReadUserID(ctx, email)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return session.Guessing{}, fmt.Errorf("read user ID: %w", err)
+	}
+	return session.Guessing{Clients: clients, UserID: memberid.From(userID)}, nil
 }

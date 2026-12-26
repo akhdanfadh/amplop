@@ -26,8 +26,3 @@ DELETE FROM password_reset_links WHERE token_hash IN (
 -- The notice reads the address when it runs, which can be long after the
 -- reset.
 SELECT email, (deactivated_at IS NULL)::boolean AS active FROM users WHERE id = @id;
-
--- name: ReadPasswordResetUserID :one
--- The ID of the account with the email, if any. A request runs it for
--- every address, so its answer takes the same work either way.
-SELECT id FROM users WHERE email = @email;

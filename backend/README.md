@@ -900,9 +900,11 @@ still running after the drain keeps the pool open until its deadline
 (`requestTimeout`, `internal/infra/httpapi/timeout.go`), and some work
 keeps its connection past it: a search, which runs up to
 `searchRunMargin` (`internal/mail/mailapi/search.go`) past its request,
-and the removal of a TOTP or a sign-in attempt, which outlives a cancelled
+the removal of a TOTP or a sign-in attempt, which outlives a cancelled
 request for up to `giveBackTimeout`
-(`internal/infra/postgres/attemptstore/attemptstore.go`). So a stop can
+(`internal/infra/postgres/attemptstore/attemptstore.go`), and the count of
+the clients guessing at one account, which outlives it for up to
+`guessingTimeout` (`internal/identity/session/guessing.go`). So a stop can
 take as long as the deadline, plus the longest of these overruns, plus
 the lock's release; Air and Compose wait for that before they kill
 (`kill_delay` in `backend/.air.toml`, `stop_grace_period` in
@@ -1544,11 +1546,11 @@ A line's level says how soon someone who runs amplop should look at it:
   reconnect, or a limit clients meet in ordinary use.
 - `WARN`: something failed and amplop has an answer for it: it tries again,
   leaves a part out, or answers with a 502 or a 503. Or a limit refused
-  something, or the setup needs a look. E.g. a mail server that does not
-  answer, unread counts left out of an answer, any other limit's refusal,
-  or a setup token left in the configuration. A background job that
-  failed, or that could not send its email, is a warning whatever its
-  cause.
+  something, someone seems to be guessing a member's password, or the
+  setup needs a look. E.g. a mail server that does not answer, unread
+  counts left out of an answer, any other limit's refusal, or a setup
+  token left in the configuration. A background job that failed, or that
+  could not send its email, is a warning whatever its cause.
 - `ERROR`: something failed and amplop has no answer for it, e.g. a 500, a
   panic, search settings Meilisearch refuses, or a start or a command that
   failed.

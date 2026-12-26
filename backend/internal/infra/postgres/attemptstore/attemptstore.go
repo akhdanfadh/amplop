@@ -144,6 +144,19 @@ func ListByLimit(ctx context.Context, tx pgx.Tx, limit Limit, now time.Time) ([]
 	return attempts, nil
 }
 
+// CountClients returns how many clients made subject's attempts at limit that
+// still count at now. It reads at most atMost of them, in no order, so when
+// more count, the number can be too low.
+func CountClients(ctx context.Context, pool *pgxpool.Pool, limit Limit, subject string, now time.Time, atMost int32) (int64, error) {
+	clients, err := sqlc.New(pool).CountAttemptClients(ctx, sqlc.CountAttemptClientsParams{
+		LimitName: string(limit), Subject: subject, Now: now, AtMost: atMost,
+	})
+	if err != nil {
+		return 0, fmt.Errorf("count clients of %s attempts: %w", limit, err)
+	}
+	return clients, nil
+}
+
 // Insert saves attempt at limit and returns its ID, which is never 0. The
 // table refuses an attempt without a key its limit counts by.
 func Insert(ctx context.Context, tx pgx.Tx, limit Limit, attempt Attempt) (int64, error) {
