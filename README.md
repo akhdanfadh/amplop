@@ -163,6 +163,10 @@ Each links to the section that holds the details.
 - amplop treats every message as untrusted: it sanitizes its HTML and shows
   it in a sandboxed frame with a strict Content-Security-Policy. See
   [Message content](backend/internal/mail/messagecontent/README.md#a-strangers-html).
+- Search is a service of its own, Meilisearch, since PostgreSQL's
+  full-text search cannot mark a typo match or find Chinese and Japanese
+  by part of the text. See [The search
+  index](deploy/README.md#the-search-index).
 - The search index can be rebuilt from PostgreSQL and the stored message
   text, so losing it costs only time. See [Search
   index](backend/README.md#search-index).
