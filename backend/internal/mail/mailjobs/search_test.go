@@ -569,14 +569,14 @@ func TestSearchRebuildRun(t *testing.T) {
 	assert.Equal(t, []indexCall{{Method: "Delete", Owner: member, IDs: leftovers}}, index.calls("Delete"))
 	assert.ElementsMatch(t, []indexCall{{Method: "DeleteOwner", Owner: 8}, {Method: "DeleteOwner", Owner: 9}}, index.calls("DeleteOwner"))
 	// And its own run listed the owners first, then recorded DBOS's steps
-	// alone: one for each owner's run it queued, then one for each result it
-	// read.
+	// alone: for each owner the run it queued and the result it read, before
+	// the next.
 	rebuilds, err := dbos.ListWorkflows(worker.Context(), dbos.WithFilterName(searchRebuildWorkflow))
 	require.NoError(t, err)
 	require.Len(t, rebuilds, 1)
 	steps, err := dbos.GetWorkflowSteps(worker.Context(), rebuilds[0].ID)
 	require.NoError(t, err)
-	require.Len(t, steps, 1+3+3)
+	require.Len(t, steps, 1+3*2)
 	names := make([]string, len(steps))
 	for n, step := range steps {
 		require.Equal(t, n, step.StepID)
@@ -584,9 +584,9 @@ func TestSearchRebuildRun(t *testing.T) {
 	}
 	// DBOS documents no names for its own steps, so only which are alike
 	// counts.
-	enqueue, result := names[1], names[4]
+	enqueue, result := names[1], names[2]
 	assert.NotEqual(t, enqueue, result)
-	assert.Equal(t, []string{"list owners", enqueue, enqueue, enqueue, result, result, result}, names)
+	assert.Equal(t, []string{"list owners", enqueue, result, enqueue, result, enqueue, result}, names)
 }
 
 // A rebuild reads a mailbox from storage 100 messages at a time
@@ -820,36 +820,17 @@ func TestSearchScheduleNotSaved(t *testing.T) {
 }
 
 // A member whose rebuild keeps failing fails the rebuild, naming them, but
-// only once the other members' rebuilds have ended: 9 is held until 8 has
-// failed, then fails too, so the error names both only if the rebuild
-// waited for 9. The log names them too.
+// only once the other members' rebuilds have ended: 9 comes after 8 and fails
+// too, so the error names both only if the rebuild went on past 8. The log
+// names them too.
 func TestSearchRebuildFails(t *testing.T) {
-	// Given the indexes of three owners, two of which refuse writes, one
-	// only once it is released.
+	// Given the indexes of three owners, two of which refuse writes.
 	url := postgrestest.Migrated(t)
-	release := make(chan struct{})
-	index := &scriptedIndex{
-		owners: []int64{7, 8, 9},
-		refuse: map[int64]bool{8: true, 9: true},
-		hold:   map[int64]chan struct{}{9: release},
-	}
+	index := &scriptedIndex{owners: []int64{7, 8, 9}, refuse: map[int64]bool{8: true, 9: true}}
 	worker, logs := loggedWorker(t, url, index)
-	client := newRebuildClient(t, url)
 
-	// When a rebuild runs, and the held one goes on once 8's has failed.
-	done := make(chan error, 1)
-	go func() {
-		_, err := client.RebuildSearch(t.Context(), wait)
-		done <- err
-	}()
-	require.EventuallyWithT(t, func(c *assert.CollectT) {
-		failed, err := dbos.ListWorkflows(worker.Context(), dbos.WithFilterName(searchMemberRebuildWorkflow), dbos.WithFilterStatus(dbos.WorkflowStatusError))
-		require.NoError(c, err)
-		require.Len(c, failed, 1)
-		assert.Equal(c, searchPartition(memberid.From(8)), failed[0].QueuePartitionKey)
-	}, wait, 20*time.Millisecond, "8's rebuild fails")
-	close(release)
-	err := postgrestest.Receive(t, done)
+	// When a rebuild runs.
+	_, err := newRebuildClient(t, url).RebuildSearch(t.Context(), wait)
 	require.NoError(t, worker.Shutdown())
 
 	// Then the error and the log name both, each tried as the policy says.

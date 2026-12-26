@@ -307,9 +307,12 @@ The command asks amplop's background work to rebuild every member's
 index, waits until it has, and prints what it did. It exits with an
 error naming the members whose rebuild failed, and
 `docker compose logs amplop` shows why. It also exits with an error when
-the rebuild outlasts the command's wait; the rebuild then goes on in the
-background. Running it again is safe, and queues another rebuild. A
-member's new mail reaches search once their own rebuild ends.
+the rebuild outlasts the command's wait, e.g. because Meilisearch answers
+but applies nothing, and each member's rebuild keeps trying; the rebuild
+then goes on in the background. Running it again is safe, and queues
+another rebuild.
+Members' indexes are rebuilt one after another, and a member's new mail
+reaches search once their own rebuild ends.
 
 ## Upgrades
 
