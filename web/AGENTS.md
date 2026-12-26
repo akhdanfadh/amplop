@@ -38,6 +38,7 @@ Two messages need more than they say:
   A read's 401, which `isSessionEnded` tells, is left out of what the page shows; a write the member pressed says why it failed, as any failure does.
 - A page shows a read's failure from `useReadFailure`, never from `read.error`, unless the whole page gives way to "Loading..." or the read already has data; the hook's doc comment says why.
   `ReadError` takes the hook's result as its `failure`; a failure drawn another way has `RetryButton`.
+  Two reads under one Try again join their failures with `joinFailures`.
 - `ApiError.status` is the actual HTTP status.
   Its optional `problem` is received data; use `status` for request decisions and preserve missing problems as missing.
 - A feature with its own advice after a write whose outcome is unknown words the failure with `failureMessage`, not with an `if` on `uncertainOutcome` of its own.

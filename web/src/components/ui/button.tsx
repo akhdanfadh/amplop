@@ -63,14 +63,22 @@ type ButtonProps = Omit<ButtonPrimitiveProps, "className" | "children"> &
   VariantProps<typeof buttonVariants> & {
     className?: string;
     children?: React.ReactNode;
-    working?: string;
+    working?: string | null;
+    /**
+     * paused is for while what runs has stopped for now, e.g. a read that
+     * waits for the connection: says is said instead, and fits says where, in
+     * the button's own box, for one in a row, or in a box as wide as the
+     * words, for one with nothing beside it.
+     */
+    paused?: { says: string; fits: "button" | "words" } | undefined;
   };
 
 /**
  * Button is React Aria's button: isDisabled takes it out of the tab order,
  * isPending keeps it focusable while it blocks presses and is announced.
  * Given working, what runs, e.g. "Signing in...", it then says that beside
- * a spinner, at the width it has at rest.
+ * a spinner, at the width it has at rest. Given paused too, its words stand
+ * there as plain text, since nothing runs and a press does nothing.
  *
  * DESIGN: shadcn's LinkButton is left out: a link that looks like a button
  * takes buttonVariants itself, since most are TanStack Router's Link, which
@@ -80,31 +88,65 @@ function Button({
   className,
   variant = "default",
   size = "default",
-  working,
+  working = null,
+  paused,
   children,
   ...props
 }: ButtonProps) {
   const waits = props.isPending === true;
+  const isPaused = waits && paused !== undefined;
   return (
     <ButtonPrimitive
       data-slot="button"
       data-variant={variant}
       data-size={size}
-      className={cn(buttonVariants({ variant, size, className }))}
+      className={cn(
+        buttonVariants({ variant, size }),
+        // What it says while it waits can be longer, so it wraps where a line
+        // has no room for it.
+        working !== null && "max-w-full whitespace-normal",
+        isPaused &&
+          "relative border-transparent bg-transparent text-muted-foreground hover:bg-transparent data-pending:cursor-default",
+        // The same padding at both sizes, so the words stand as far inside.
+        // Never a shorter one: the hidden words could then fit one line
+        // fewer, and the box would shrink.
+        isPaused && paused.fits === "words" && "-mx-1.5 px-3",
+        className,
+      )}
       {...props}
     >
-      {working === undefined ? (
+      {working === null ? (
         children
       ) : (
-        // Both share one cell, as wide as the wider one, so nothing moves as
-        // the words change; the hidden one is out of the accessible name.
+        // The words at rest and what runs share one cell, as wide as the
+        // wider, so nothing moves as they change; what is hidden is out of
+        // the accessible name.
         // Each is a row with the button's own gap, for an icon in children.
         <span className="grid justify-items-center gap-[inherit] *:col-start-1 *:row-start-1 *:flex *:items-center *:gap-[inherit]">
           <span className={cn(waits && "invisible")}>{children}</span>
-          <span className={cn(!waits && "invisible")}>
-            <Spinner />
-            {working}
+          {/* The spinner stands above the words only where their longest word
+              has no room beside it, and would leave the button's box. So the
+              words ask for that word's width (basis), not for a line of all
+              of them, and then take the room there is (grow). Where the page
+              breaks any word (wrap-anywhere), a letter counts as the longest
+              word, so the spinner stays beside them. */}
+          <span className={cn("flex-wrap justify-center", (!waits || isPaused) && "invisible")}>
+            {/* Unseen, it also stands still, with reduced motion too. */}
+            <Spinner className={cn((!waits || isPaused) && "animate-none!")} />
+            <span className="grow basis-[min-content]">{working}</span>
           </span>
+          {/* Two lines of it make no row taller: it is laid over the button's
+              box, or has no height of its own. */}
+          {isPaused && (
+            <span
+              className={cn(
+                "pl-1.5 text-left font-normal",
+                paused.fits === "words" ? "-mr-1.5 -ml-3 h-0 self-center" : "absolute inset-0",
+              )}
+            >
+              {paused.says}
+            </span>
+          )}
         </span>
       )}
     </ButtonPrimitive>

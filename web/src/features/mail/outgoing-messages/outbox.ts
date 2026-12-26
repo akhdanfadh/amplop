@@ -10,7 +10,7 @@ import type {
   OutgoingMessage,
   OutgoingMessageSummary,
 } from "@/api/generated/model";
-import { useReadFailure, type ReadFailure } from "@/api/read-failure";
+import { joinFailures, useReadFailure, type ReadFailure } from "@/api/read-failure";
 import type { ApiError } from "@/api/transport";
 import { pollWhile, sendPollMs } from "./poll";
 import { inProgress } from "./text";
@@ -42,21 +42,17 @@ export function useOutbox<T = ResponseOutgoingMessages>({
  * OutgoingMessageRead is one message as a page shows it. summary is all of it
  * but its text, from the list at once where that holds it. message is
  * undefined until its content loads, and contentFailure is that read's
- * failure. listFailure is the failure of the list that gives its status, and
- * error is either. retry reads both again where they failed, and retrying is
- * true while either reads. listPending is true until the list has loaded or
- * failed, so it may still hold the message.
+ * failure. listFailure is the failure of the list that gives its status. Its
+ * own failure is the two joined (joinFailures). listPending is true until the
+ * list has loaded or failed, so it may still hold the message.
  */
 export type OutgoingMessageRead = {
   summary: OutgoingMessageSummary | undefined;
   message: OutgoingMessage | undefined;
   contentFailure: ReadFailure<ApiError>;
   listFailure: ReadFailure<ApiError>;
-  error: ApiError | null;
-  retrying: boolean;
-  retry: () => void;
   listPending: boolean;
-};
+} & ReadFailure<ApiError>;
 
 /**
  * useOutgoingMessage reads message id: its content once, from Get Outgoing
@@ -119,12 +115,7 @@ export function useOutgoingMessage(
     message,
     contentFailure,
     listFailure,
-    error: contentFailure.error ?? listFailure.error,
-    retrying: contentFailure.retrying || listFailure.retrying,
-    retry: () => {
-      if (contentFailure.error) contentFailure.retry();
-      if (listFailure.error) listFailure.retry();
-    },
+    ...joinFailures(contentFailure, listFailure),
     listPending: listed.isPending && !listFailure.error,
   };
 }

@@ -1,9 +1,10 @@
-import { describe, expect, it, vi } from "vite-plus/test";
-import { page, userEvent } from "vite-plus/test/browser/context";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
+import { cdp, page, userEvent } from "vite-plus/test/browser/context";
 import { render } from "vitest-browser-react";
 import { PlusIcon } from "lucide-react";
 import { Button } from "./button";
 import { Popover, PopoverTrigger } from "./popover";
+import { boxOfWords } from "@/test/box-of-words";
 import { waitFor } from "@/test/wait";
 
 /**
@@ -20,13 +21,14 @@ function looksOf(element: Element) {
  * Waiting is a button whose words are longer while it waits, and one whose
  * words are shorter.
  */
-function Waiting({ isPending = false }: { isPending?: boolean }) {
+function Waiting({ isPending = false, paused }: { isPending?: boolean; paused?: string }) {
+  const fitted = paused === undefined ? undefined : { says: paused, fits: "button" as const };
   return (
     <>
-      <Button isPending={isPending} working="Trying again...">
+      <Button isPending={isPending} paused={fitted} working="Trying again...">
         Try again
       </Button>
-      <Button isPending={isPending} working="Signing out...">
+      <Button isPending={isPending} paused={fitted} working="Signing out...">
         Sign out of this browser
       </Button>
     </>
@@ -39,17 +41,6 @@ function Waiting({ isPending = false }: { isPending?: boolean }) {
 function buttonWidths(): number[] {
   const buttons = page.getByRole("button").elements();
   return buttons.map((button) => button.getBoundingClientRect().width);
-}
-
-/**
- * boxOfWords returns the box of the text alone, without what stands beside
- * it in the same element.
- */
-function boxOfWords(text: string): DOMRect {
-  const words = page.getByText(text, { exact: true }).element();
-  const range = document.createRange();
-  range.selectNodeContents(words.lastChild ?? words);
-  return range.getBoundingClientRect();
 }
 
 /**
@@ -99,6 +90,7 @@ describe("Button", () => {
     const spinner = page.getByRole("button").first().element().querySelector("svg");
     if (!spinner) throw new Error("no spinner");
     await expect.element(spinner).not.toBeVisible();
+    expect(spinner.getAnimations()).toHaveLength(0);
     const atRest = buttonWidths();
 
     // When
@@ -109,10 +101,199 @@ describe("Button", () => {
     await expect.element(page.getByRole("button", { name: "Signing out..." })).toBeVisible();
     await expect.element(spinner).toBeVisible();
     expect(buttonWidths()).toEqual(atRest);
+    // On one line, as there is room for one.
+    const { lineHeight, columnGap } = getComputedStyle(page.getByRole("button").first().element());
+    expect(boxOfWords("Trying again...").height).toBeLessThanOrEqual(Number.parseFloat(lineHeight));
     // The button's own gap, as between an icon and its words.
-    const { columnGap } = getComputedStyle(page.getByRole("button").first().element());
     const apart = boxOfWords("Trying again...").left - sidesOf(spinner).right;
     expect(apart).toBeCloseTo(Number.parseFloat(columnGap), 0);
+  });
+
+  it("keeps its hidden spinner still with reduced motion too", async () => {
+    // Given
+    const session = cdp();
+    onTestFinished(async () => {
+      await session.send("Emulation.setEmulatedMedia", { features: [] });
+    });
+    await session.send("Emulation.setEmulatedMedia", {
+      features: [{ name: "prefers-reduced-motion", value: "reduce" }],
+    });
+    expect(matchMedia("(prefers-reduced-motion: reduce)").matches).toBe(true);
+
+    // When
+    await render(<Waiting />);
+
+    // Then
+    const button = page.getByRole("button", { name: "Try again" });
+    await expect.element(button).toBeVisible();
+    const spinner = button.element().querySelector("svg");
+    if (!spinner) throw new Error("no spinner");
+    expect(spinner.getAnimations()).toHaveLength(0);
+  });
+
+  it("says plainly that what runs is paused, as large as at rest", async () => {
+    // Given
+    const { rerender } = await render(<Waiting isPending />);
+    const trying = page.getByRole("button", { name: "Trying again..." });
+    await expect.element(trying).toBeVisible();
+    const spinner = trying.element().querySelector("svg");
+    if (!spinner) throw new Error("no spinner");
+    expect(spinner.getAnimations()).toHaveLength(1);
+    const running = trying.element().getBoundingClientRect();
+
+    // When
+    await rerender(<Waiting isPending paused="Tries again when you're back online." />);
+
+    // Then
+    await expect.element(spinner).not.toBeVisible();
+    expect(spinner.getAnimations()).toHaveLength(0);
+    const paused = page.getByRole("button", { name: "Tries again when you're back online." });
+    await expect.element(paused.first()).toBeVisible();
+    await expect.element(trying).not.toBeInTheDocument();
+    const box = paused.first().element().getBoundingClientRect();
+    expect(box.width).toBe(running.width);
+    expect(box.height).toBe(running.height);
+    // Its words, on two lines here that start level, stand in the middle of
+    // its height.
+    const said = paused
+      .first()
+      .getByText(/^Tries/)
+      .element();
+    const range = document.createRange();
+    range.selectNodeContents(said);
+    const lines = [...range.getClientRects()].map((line) => line.left);
+    expect(lines).toHaveLength(2);
+    expect(lines[1]).toBe(lines[0]);
+    const words = said.getBoundingClientRect();
+    expect(words.left).toBeGreaterThanOrEqual(box.left);
+    expect(words.right).toBeLessThanOrEqual(box.right);
+    expect((words.top + words.bottom) / 2).toBeCloseTo((box.top + box.bottom) / 2, 0);
+  });
+
+  it("says nothing of a pause at rest", async () => {
+    // When
+    await render(<Waiting paused="Tries again when you're back online." />);
+
+    // Then
+    await expect.element(page.getByRole("button", { name: "Try again" })).toBeVisible();
+  });
+
+  it("looks like muted text, not like a button, while what runs is paused", async () => {
+    // Given
+    await render(
+      <>
+        <p className="text-sm text-muted-foreground">Nothing was lost.</p>
+        <Button
+          variant="outline"
+          isPending
+          paused={{ says: "Tries again when you're back online.", fits: "button" }}
+          working="Trying again..."
+        >
+          Try again
+        </Button>
+      </>,
+    );
+    const button = page.getByRole("button");
+    await expect.element(button).toBeVisible();
+
+    // When: under the pointer an outlined button takes a fill.
+    await userEvent.hover(button);
+    await expect.poll(() => button.element().matches(":hover")).toBe(true);
+
+    // Then
+    const clear = "rgba(0, 0, 0, 0)";
+    expect(looksOf(button.element()).backgroundColor).toBe(clear);
+    const { borderColor, cursor } = getComputedStyle(button.element());
+    expect(borderColor).toBe(clear);
+    expect(cursor).toBe("default");
+    const [text, words] = ["Nothing was lost.", "Tries again when you're back online."].map(
+      (said) => {
+        const { color, fontWeight } = getComputedStyle(page.getByText(said).element());
+        return { color, fontWeight };
+      },
+    );
+    expect(words).toEqual(text);
+  });
+
+  it("wraps what it says while pending rather than leave a narrow row", async () => {
+    // Given
+    const says = "Signing out of other browsers...";
+
+    // When
+    const { container } = await render(
+      <div className="flex" style={{ width: "8rem" }}>
+        <Button isPending working={says}>
+          Sign out
+        </Button>
+      </div>,
+    );
+
+    // Then
+    const button = page.getByRole("button", { name: says });
+    await expect.element(button).toBeVisible();
+    const right = container.firstElementChild?.getBoundingClientRect().right ?? 0;
+    expect(button.element().getBoundingClientRect().right).toBeLessThanOrEqual(right);
+    expect(boxOfWords(says).right).toBeLessThanOrEqual(right);
+  });
+
+  it("puts the spinner above a word that has no room beside it", async () => {
+    // Given: a box that fits the word in the button's padding, and no spinner.
+    const says = "Dismissing...";
+    const { rerender } = await render(<Button>{says}</Button>);
+    const button = page.getByRole("button", { name: says });
+    await expect.element(button).toBeVisible();
+    const { width } = button.element().getBoundingClientRect();
+
+    // When
+    await rerender(
+      <div className="flex" style={{ width }}>
+        <Button isPending working={says}>
+          Dismiss
+        </Button>
+      </div>,
+    );
+
+    // Then
+    const spinner = button.element().querySelector("svg");
+    if (!spinner) throw new Error("no spinner");
+    await expect.element(spinner).toBeVisible();
+    const { left, right } = button.element().getBoundingClientRect();
+    const { paddingLeft } = getComputedStyle(button.element());
+    const word = boxOfWords(says);
+    expect(word.left - left).toBeGreaterThanOrEqual(Number.parseFloat(paddingLeft));
+    expect(right - word.right).toBeGreaterThanOrEqual(Number.parseFloat(paddingLeft));
+    expect(middleOf(spinner.getBoundingClientRect())).toBeCloseTo((left + right) / 2, 0);
+    // Its row stands above, though it turns.
+    const turning = spinner.getBoundingClientRect();
+    expect((turning.top + turning.bottom) / 2 + spinner.clientHeight / 2).toBeLessThanOrEqual(
+      word.top,
+    );
+  });
+
+  it("keeps the spinner beside words that wrap there", async () => {
+    // Given
+    const says = "Sending verification link...";
+
+    // When
+    await render(
+      <div className="flex" style={{ width: "10rem" }}>
+        <Button isPending working={says}>
+          Send
+        </Button>
+      </div>,
+    );
+
+    // Then
+    const button = page.getByRole("button", { name: says }).element();
+    const spinner = button.querySelector("svg");
+    if (!spinner) throw new Error("no spinner");
+    await expect.element(spinner).toBeVisible();
+    const words = boxOfWords(says);
+    // More than one line of them.
+    expect(words.height).toBeGreaterThan(Number.parseFloat(getComputedStyle(button).lineHeight));
+    expect(sidesOf(spinner).right).toBeLessThanOrEqual(words.left);
+    const { top, bottom } = spinner.getBoundingClientRect();
+    expect((top + bottom) / 2).toBeCloseTo((words.top + words.bottom) / 2, 0);
   });
 
   it("centres its words where what it says while pending is longer", async () => {

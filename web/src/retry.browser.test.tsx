@@ -7,7 +7,8 @@ import type { MessageContent } from "@/api/generated/model";
 import { appRouter } from "@/test/app-router";
 import { conversation, listedAccount, mailApi, message, outgoingMessage } from "@/test/mail-api";
 import { data, held, problem, type Path } from "@/test/server";
-import { repeatUntil } from "@/test/wait";
+import { doubleTextSize } from "@/test/text-size";
+import { repeatUntil, waitFor } from "@/test/wait";
 
 const lunch = conversation(1);
 const conversationPath = `/mail/inbox/${lunch.id}`;
@@ -25,6 +26,7 @@ const text: MessageContent = {
     },
   ],
 };
+const waits = "Tries again when you're back online.";
 const sent = outgoingMessage({ status: "sent", outstanding: false });
 
 /**
@@ -37,6 +39,16 @@ const retries = (name = "Try again") => page.getByRole("button", { name, exact: 
  * list can fail too.
  */
 const retry = (name?: string) => retries(name).last();
+
+/**
+ * spinner returns the spinner of the last Try again, seen or not.
+ */
+function spinner(): SVGElement {
+  const drawn = retry("Trying again...").element().querySelector("svg");
+  if (!drawn) throw new Error("no spinner");
+  return drawn;
+}
+
 const subject = () => page.getByRole("heading", { level: 2, name: lunch.subject });
 
 /**
@@ -191,6 +203,7 @@ describe("Try again on a first read that failed", () => {
 
     // Then
     await expect.element(retry("Trying again...")).toHaveFocus();
+    await expect.element(spinner()).toBeVisible();
     // The failure stands alone: only a first load says that it loads.
     expect(page.getByText(/^(Loading|Checking)\b/).elements()).toHaveLength(0);
     read.resolve();
@@ -210,19 +223,41 @@ describe("Try again on a first read that failed", () => {
     await expect.element(retry()).not.toBeInTheDocument();
   });
 
-  it("says so while it waits for the connection", async () => {
+  // The list of a place knows by itself that it waits, any other read by
+  // useReadFailure.
+  it.each([places[0], places[2]])(
+    "in $place says when it tries again while it waits for the connection",
+    async (one) => {
+      // Given
+      const answer = await open(one);
+      answer({ works: true });
+      onlineManager.setOnline(false);
+
+      // When
+      await userEvent.keyboard("{Enter}");
+
+      // Then
+      await expect.element(retry(waits)).toHaveFocus();
+      onlineManager.setOnline(true);
+      await expect.element(one.home()).toHaveFocus();
+    },
+  );
+
+  it("says when it tries again where a refresh nobody asked for waits", async () => {
     // Given
-    const answer = await open(places[2]);
+    const accounts = places.find(({ place }) => place === "the sidebar's accounts");
+    if (!accounts) throw new Error("no such place");
+    const answer = await open(accounts);
     answer({ works: true });
     onlineManager.setOnline(false);
 
-    // When
-    await userEvent.keyboard("{Enter}");
+    // When: TanStack Query reads again as the tab comes back to the front.
+    document.dispatchEvent(new Event("visibilitychange"));
 
     // Then
-    await expect.element(retry("Trying again...")).toHaveFocus();
+    await expect.element(retry(waits)).toHaveFocus();
     onlineManager.setOnline(true);
-    await expect.element(places[2].home()).toHaveFocus();
+    await expect.element(accounts.home()).toHaveFocus();
   });
 
   it("never says that older conversations failed", async () => {
@@ -334,25 +369,43 @@ describe("Try again on older conversations that failed", () => {
 
     // Then
     await expect.element(retry("Trying again...")).toHaveFocus();
+    await expect.element(spinner()).toBeVisible();
     await expect.element(last).toHaveAttribute("aria-rowindex", "50");
     read.resolve();
     await expect.element(retry("Trying again...")).not.toBeInTheDocument();
     await gridHoldsFocus();
   });
 
-  it.each(lists)("in $list says so while it waits for the connection", async (one) => {
+  it.each(lists)(
+    "in $list says when it tries again while it waits for the connection",
+    async (one) => {
+      // Given
+      await openOlder(one);
+      onlineManager.setOnline(false);
+
+      // When
+      await userEvent.keyboard("{Enter}");
+
+      // Then
+      await expect.element(retry(waits)).toHaveFocus();
+      onlineManager.setOnline(true);
+      await expect.element(retry(waits)).not.toBeInTheDocument();
+      await gridHoldsFocus();
+    },
+  );
+
+  it.each(lists)("in $list keeps Try again in a narrow window with large text", async (one) => {
     // Given
     await openOlder(one);
-    onlineManager.setOnline(false);
 
     // When
-    await userEvent.keyboard("{Enter}");
+    await page.viewport(320, 800);
+    doubleTextSize();
 
     // Then
-    await expect.element(retry("Trying again...")).toHaveFocus();
-    onlineManager.setOnline(true);
-    await expect.element(retry("Trying again...")).not.toBeInTheDocument();
-    await gridHoldsFocus();
+    await waitFor(() =>
+      expect(retry().element().getBoundingClientRect().right).toBeLessThanOrEqual(320),
+    );
   });
 
   it("in a list works when an archive could not bring the next row", async () => {

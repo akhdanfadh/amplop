@@ -40,7 +40,7 @@ export function HtmlBody({ url, title }: { url: string; title: string }): ReactE
       {(state === "failed" || retrying) && (
         <div className="flex flex-col items-start gap-3" role="alert">
           <p>{bodyFailed}</p>
-          <RetryButton retrying={retrying} onRetry={retry} />
+          <RetryButton retrying={retrying && "running"} onRetry={retry} />
         </div>
       )}
       <iframe

@@ -16,6 +16,7 @@ import { useCountNewConversations, useListConnectedAccounts } from "@/api/genera
 import type { ListedAccountOutput } from "@/api/generated/model/listedAccount.zod";
 import { ApiError } from "@/api/transport";
 import { accountName } from "@/components/account-mark";
+import { useOnline } from "@/hooks/use-online";
 import { ReadError } from "@/components/read-error";
 import { RetryButton } from "@/components/retry-button";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -221,6 +222,11 @@ export function ConversationList({
   // first page's rows come just before this clears, and must not show the
   // older page's failure.
   const [retrying, setRetrying] = useState<"first" | "older">();
+  // NOTE: TanStack DB doesn't tell React as its read starts to wait, so the
+  // list asks the connection, not useReadFailure. A read already sent as the
+  // connection drops is then said to wait until it fails.
+  const online = useOnline();
+  const retryState = retrying !== undefined && (online ? "running" : "paused");
   // The failure, the rows, and the member's place in them stay until the
   // new read answers (reload).
   //
@@ -258,7 +264,7 @@ export function ConversationList({
           message={listFailed}
           failure={{
             error: error instanceof ApiError ? error : null,
-            retrying: retrying !== undefined,
+            retrying: retryState,
             retry: () => void retry(),
           }}
         />
@@ -396,9 +402,9 @@ export function ConversationList({
         </RowLabelsContext>
       </div>
       {olderFailed && !keptSignedOut && (
-        <div role="alert" className="flex items-center gap-3 border-t px-4 py-2 text-sm">
+        <div role="alert" className="flex flex-wrap items-center gap-3 border-t px-4 py-2 text-sm">
           <p className="flex-1">{olderFailedText}</p>
-          <RetryButton size="sm" retrying={retrying !== undefined} onRetry={() => void retry()} />
+          <RetryButton size="sm" retrying={retryState} onRetry={() => void retry()} />
         </div>
       )}
     </div>
