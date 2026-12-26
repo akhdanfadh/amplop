@@ -29,6 +29,7 @@ const inInbox = conversation(2);
 const archived = conversation(1, { inbox: false });
 
 const saved = outgoingMessage();
+const deck = outgoingMessage({ subject: "Q4 deck" });
 
 // What Security, the settings' first page, reads.
 
@@ -1048,6 +1049,36 @@ describe("F6 into a page", () => {
     // Then
     await expect.element(search).toHaveFocus();
   });
+
+  it.each([
+    ["the message", () => data(deck), deck.subject],
+    [
+      "that it is gone",
+      () => problem(404, "/api/v0/problems/outgoing-message-not-found"),
+      "This message isn't in your Outbox",
+    ],
+  ])("starts at the title of a reading pane on a phone: %s", async (_, answer, title) => {
+    // Given
+    const { router, server } = await open(390);
+    // Its row is in the list, which the open message hides.
+    server.on("GET", "/api/v0/outgoing-messages", () => data({ messages: [deck] }));
+    server.on("GET", "/api/v0/outgoing-messages/{id}", answer);
+    // The notice has focus before the title shows, so nothing in the page has
+    // had it for F6 to return to.
+    showError("Couldn't archive");
+    await expect.element(page.getByText("Couldn't archive")).toBeVisible();
+    await userEvent.keyboard("{F6}");
+    expect(document.activeElement?.textContent).toContain("Couldn't archive");
+    await router.navigate({ to: "/mail/outbox/$id", params: { id: deck.id } });
+    const heading = page.getByRole("heading", { name: title });
+    await expect.element(heading).toBeVisible();
+
+    // When
+    await userEvent.keyboard("{F6}");
+
+    // Then
+    await expect.element(heading).toHaveFocus();
+  });
 });
 
 describe("F6 into a page whose list still loads beside an open conversation", () => {
@@ -1084,6 +1115,28 @@ describe("F6 into a page whose list still loads beside an open conversation", ()
     // Then
     await expect.element(home()).toHaveFocus();
     rows.resolve();
+  });
+});
+
+describe("F6 into the Outbox while it has no rows beside an open message", () => {
+  it("starts at the page's heading", async () => {
+    // Given
+    const { router, server } = await open(1440);
+    await openCompose();
+    // Mail opens anew, while focus stays in the window.
+    await router.navigate({ to: "/settings/security" });
+    await expect.element(placeTitle("Security")).toBeVisible();
+    server.on("GET", "/api/v0/outgoing-messages", () => data({ messages: [] }));
+    server.on("GET", "/api/v0/outgoing-messages/{id}", () => data(deck));
+    await router.navigate({ to: "/mail/outbox/$id", params: { id: deck.id } });
+    await expect.element(page.getByRole("heading", { name: deck.subject })).toBeVisible();
+    expect(hasFocus("Mail")).toBe(false);
+
+    // When
+    await userEvent.keyboard("{F6}");
+
+    // Then
+    await expect.element(placeTitle("Outbox")).toHaveFocus();
   });
 });
 
@@ -1203,10 +1256,34 @@ const framePages: Record<FileRouteTypes["to"], string | null> = {
   "/settings/system-email": "/settings/system-email",
 };
 
+/**
+ * What each page of mail and Security reads once it is open. Every other page
+ * of settings opens only once it has read.
+ */
+const pageReads = [
+  "/api/v0/conversations",
+  "/api/v0/conversations/{id}",
+  "/api/v0/outgoing-messages",
+  "/api/v0/outgoing-messages/{id}",
+  "/api/v0/sessions",
+  "/api/v0/totp",
+] as const;
+
 describe("a page in a frame", () => {
-  it.each(Object.values(framePages).filter((address) => address !== null))(
-    "names the home its keyboard starts at: %s",
-    async (address) => {
+  it.each(
+    Object.values(framePages).flatMap((address) => {
+      if (address === null) return [];
+      const cases = [1440, 390].map((width) => ({ address, width, reads: "answered" }));
+      if (address.startsWith("/mail") || address === "/settings/security")
+        for (const reads of ["open", "failed"]) cases.push({ address, width: 390, reads });
+      // A message the list hasn't brought has no title until it is read.
+      return cases.filter(
+        (one) => !(one.address === framePages["/mail/outbox/$id"] && one.reads === "open"),
+      );
+    }),
+  )(
+    "names the home its keyboard starts at: $address, $width px wide, its reads $reads",
+    async ({ address, width, reads }) => {
       // Given
       const { router, server } = await open(1440);
       server.session = adminSession;
@@ -1215,6 +1292,14 @@ describe("a page in a frame", () => {
       server.on("GET", "/api/v0/outgoing-messages", () => data({ messages: [saved] }));
       server.on("GET", "/api/v0/outgoing-messages/{id}", () => data(saved));
       await router.options.context.queryClient.invalidateQueries();
+      const waiting = held();
+      if (reads !== "answered")
+        for (const path of pageReads)
+          server.on("GET", path, async () => {
+            if (reads === "open") await waiting.promise;
+            return problem(500, "/api/v0/problems/internal-error");
+          });
+      await page.viewport(width, 900);
       const { activeElement } = document;
       if (activeElement instanceof HTMLElement) activeElement.blur();
 
@@ -1229,6 +1314,7 @@ describe("a page in a frame", () => {
           message: "The page names no home: call useFocusHome on its outermost element.",
         })
         .not.toBe(box.element());
+      waiting.resolve();
     },
   );
 });

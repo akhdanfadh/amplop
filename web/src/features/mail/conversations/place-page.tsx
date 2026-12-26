@@ -19,7 +19,7 @@ import { CheckMail } from "./check-mail";
 import { listKey } from "./focus-request";
 import type { Conversation } from "./mail-data";
 import { ConversationList } from "./list";
-import { MailPanes } from "./panes";
+import { MailPanes, paneTitles } from "./panes";
 import { usePicking } from "./picking";
 import { PickingBar } from "./picking-bar";
 import { UndoBar } from "./undo";
@@ -137,7 +137,7 @@ export function PlacePage({
   // toList returns which of these takes focus now; null, when none can.
   const toList = () => {
     const grid = mainRef.current?.querySelector<HTMLElement>("[role=grid]");
-    const titles = pageRef.current?.querySelectorAll<HTMLElement>("h2[tabindex]") ?? [];
+    const titles = pageRef.current?.querySelectorAll<HTMLElement>(paneTitles) ?? [];
     // A search's heading is not on screen: its sentence shows the ring for it
     // (SearchSentence). The box takes focus only where the page asks for words
     // (DESIGN.md "Focus").

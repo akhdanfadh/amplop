@@ -109,7 +109,7 @@ A date or time a member reads goes through `src/lib/datetime.ts`, or, in mail, `
   Two exceptions scroll the page to where focus goes back: the Undo bar as it goes (`UndoBar`), and the last toast as it closes, unless the pointer was used last, which is React Aria's doing (`Toaster`).
   A page picked in the sidebar or a menu takes the keyboard to its home: mail to its list, a settings page to its title (`useArrival`).
   Code focuses a text field only where typing is the next step, since on a phone that opens the keyboard over the page.
-  A signed-out page, an error, and an open conversation take it to their title.
+  A signed-out page, an error, and an open conversation or Outbox message take it to their title.
   The first load starts in the page too, with no ring: the next Tab goes to the page's first control.
   F6 into a page goes back to what last had focus there, or to the page's home when nothing did or it has gone.
   A step that continues what the member is typing focuses its one field instead, its instruction as the field's description: the sign-in code, so a code typed at once lands.

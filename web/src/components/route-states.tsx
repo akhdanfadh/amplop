@@ -106,9 +106,14 @@ export const firstLoadHiddenMs = 300;
  * can draw, e.g. the session check. The router shows it after its
  * defaultPendingMs, or at once after Try again. moment says which load it is
  * part of: the app's "first-load", the setup check's included, or a "later"
- * one; the router's own says by default.
+ * one; the router's own says by default. A "pane" that loads by itself, which
+ * nothing has timed, hides it for its first 300 ms.
  */
-export function RoutePending({ moment }: { moment?: "first-load" | "later" }): ReactElement {
+export function RoutePending({
+  moment,
+}: {
+  moment?: "first-load" | "later" | "pane";
+}): ReactElement {
   const routerFirstLoad = useRouterState({
     select: (state) => state.resolvedLocation === undefined,
   });
@@ -146,7 +151,10 @@ export function RoutePending({ moment }: { moment?: "first-load" | "later" }): R
       <output
         ref={statusRef}
         tabIndex={-1}
-        className={cn("flex items-center gap-2", firstLoad && "pending-delay")}
+        className={cn(
+          "flex items-center gap-2",
+          (firstLoad || moment === "pane") && "pending-delay",
+        )}
         style={hiddenMs === undefined ? undefined : { animationDelay: `${hiddenMs}ms` }}
       >
         <Spinner />

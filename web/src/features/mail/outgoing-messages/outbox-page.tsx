@@ -17,10 +17,10 @@ import { useKeptSignedOut } from "@/api/session-end";
 import { useToday } from "@/features/mail/conversations/dates";
 import { Placeholder } from "@/features/mail/conversations/list";
 import { useRowSize } from "@/features/mail/conversations/list-state";
-import { MailPanes } from "@/features/mail/conversations/panes";
+import { MailPanes, paneTitles } from "@/features/mail/conversations/panes";
 import { createOpenStore, headingHeight } from "@/features/mail/conversations/row";
 import { useLayout } from "@/hooks/use-layout";
-import { useFocusHome } from "@/lib/focus-home";
+import { canHoldFocus, useFocusHome } from "@/lib/focus-home";
 import { useOutbox } from "./outbox";
 import { OutboxRow } from "./row";
 import {
@@ -55,12 +55,13 @@ export function OutboxPage({
 }): ReactElement {
   const page = useRef<HTMLDivElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
-  // As PlacePage's: the list; with none, the heading.
-  // The open message's subject is its own pane's (ReadingPane).
-  useFocusHome(
-    page,
-    () => page.current?.querySelector<HTMLElement>("[role=grid]") ?? headingRef.current,
-  );
+  // As PlacePage's: the list; with none, the heading; with the list hidden on
+  // a phone, the reading pane's title.
+  useFocusHome(page, () => {
+    const grid = page.current?.querySelector<HTMLElement>("[role=grid]");
+    const titles = page.current?.querySelectorAll<HTMLElement>(paneTitles) ?? [];
+    return [grid, headingRef.current, ...titles].find(canHoldFocus) ?? null;
+  });
   const { inBar, put } = useTopBarSlot();
   // On a phone the open message has its own bar, so the heading leaves the
   // top bar to the logo.

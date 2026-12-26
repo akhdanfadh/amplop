@@ -7,7 +7,7 @@ import {
   useDismissOutgoingMessage,
   useSendMessageAgain,
 } from "@/api/generated/amplop";
-import type { ListedAccount, OutgoingMessage } from "@/api/generated/model";
+import type { ListedAccount, OutgoingMessage, OutgoingMessageSummary } from "@/api/generated/model";
 import { RequestError } from "@/components/request-error";
 import {
   AlertDialog,
@@ -24,7 +24,6 @@ import { stepEnterClass } from "@/components/step-change";
 import { formatReceived } from "@/features/mail/messages/text";
 import { cn } from "@/lib/cn";
 import { useFocusHome } from "@/lib/focus-home";
-import { useCompose } from "./compose-store";
 import { MessageStatusMark } from "./status-badge";
 import {
   dismissErrorMessage,
@@ -49,9 +48,9 @@ const statusLink = cn(lineLinkClass, "text-sm");
  * accounts (undefined until they load): send it again, edit it into a new
  * message, reconnect its account, or open the copy it was sent again as;
  * and, while the API allows it, dismiss it. onSentAgain receives the copy a
- * Send again saved. onEdit, when given, runs on Edit and send instead of
- * opening the compose window with message's content, e.g. so a reply is
- * edited into a new reply. look "window" is the compose window's summary
+ * Send again saved. onEdit runs on Edit and send, e.g. opens the compose
+ * window with message's text; undefined, the button is disabled, while that
+ * text loads or can't be read. look "window" is the compose window's summary
  * after Send: a mark, one line, and the sending account in its colour, with
  * the actions in a bar when there are any, and Open in Outbox; "pane" is
  * that summary in a card, for the Outbox's reading pane, which leaves out
@@ -64,14 +63,13 @@ export function MessageStatus({
   onEdit,
   look,
 }: {
-  message: OutgoingMessage;
+  message: OutgoingMessageSummary;
   accounts: ListedAccount[] | undefined;
   onSentAgain: (copy: OutgoingMessage) => void;
-  onEdit?: () => void;
+  onEdit: (() => void) | undefined;
   look: "window" | "pane";
 }): ReactElement {
   const client = useQueryClient();
-  const compose = useCompose().store;
   const sectionRef = useRef<HTMLElement>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
   // The status the pane opened on, which shows in place: the member opens
@@ -115,7 +113,16 @@ export function MessageStatus({
 
   function sendAgain(): void {
     if (again.isPending) return;
-    again.mutate({ id: message.id }, { onSuccess: (result) => onSentAgain(result.data) });
+    again.mutate(
+      { id: message.id },
+      {
+        onSuccess: ({ data: copy }) => {
+          // The answer is the copy, so it shows at once wherever it opens.
+          client.setQueryData(getGetOutgoingMessageQueryKey(copy.id), { data: copy });
+          onSentAgain(copy);
+        },
+      },
+    );
   }
 
   const outboxLink = look === "window";
@@ -141,7 +148,8 @@ export function MessageStatus({
         <Button
           type="button"
           className={buttonClass}
-          onPress={onEdit ?? (() => compose.open(message))}
+          isDisabled={onEdit === undefined}
+          onPress={onEdit}
         >
           Edit and send
         </Button>

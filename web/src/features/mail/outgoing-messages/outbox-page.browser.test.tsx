@@ -3,17 +3,22 @@ import { RouterProvider } from "@tanstack/react-router";
 import { describe, expect, it } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser/context";
 import { cleanup, render } from "vitest-browser-react";
-import { getListOutgoingMessagesQueryKey } from "@/api/generated/amplop";
+import {
+  getGetOutgoingMessageQueryKey,
+  getListOutgoingMessagesQueryKey,
+} from "@/api/generated/amplop";
 import type { ListedAccount, OutgoingMessage } from "@/api/generated/model";
 import { retryDelay } from "@/api/retry";
 import { ApiError } from "@/api/transport";
 import { appRouter } from "@/test/app-router";
 import { type Clock, fakeClock } from "@/test/clock";
+import { focusMoves } from "@/test/focus-moves";
 import { mailApi, outgoingMessage } from "@/test/mail-api";
-import { data, problem, type Server } from "@/test/server";
+import { data, held, problem, type Server } from "@/test/server";
 import { doubleTextSize } from "@/test/text-size";
 import { sendPollMs } from "./poll";
-import { noMessageOpen } from "./text";
+import { messageFailedTitle } from "./reader";
+import { messageGoneTitle, messageStatusStale, noMessageOpen } from "./text";
 
 const ok = 200;
 const created = 201;
@@ -89,7 +94,8 @@ const tried: OutgoingMessage = {
 // Send Message Again saves for the message again names; and whether
 // Dismiss Outgoing Message dismisses the message dismiss names, or is
 // refused because it changed meanwhile, or dismisses it but loses the
-// answer, or answers only once hold settles.
+// answer, or answers only once hold settles. A test sets list or one to
+// answer the reads of the list, or of one message, in place of the above.
 
 type OutboxApi = {
   lists: OutgoingMessage[][];
@@ -100,7 +106,10 @@ type OutboxApi = {
   again?: { id: string; copy: OutgoingMessage };
   dismiss?: OutboxDismiss;
   busy: number;
+  list?: Answer;
+  one?: Answer;
 };
+type Answer = () => Response | Promise<Response>;
 type OutboxDismiss = { id: string; refused?: boolean; lost?: boolean; hold?: Promise<void> };
 let api: OutboxApi;
 
@@ -171,6 +180,7 @@ function dismissed(message: OutgoingMessage): OutgoingMessage {
 function withOutbox(server: Server): Server {
   server.on("GET", "/api/v0/outgoing-messages", () => {
     const read = api.reads++;
+    if (api.list) return api.list();
     if (api.outbox !== ok && read >= api.failFrom) return internalProblem(api.outbox);
     return data({ messages: api.lists[Math.min(read, api.lists.length - 1)] });
   });
@@ -207,6 +217,7 @@ function withOutbox(server: Server): Server {
     return data(one);
   });
   server.on("GET", "/api/v0/outgoing-messages/{id}", ({ params }) => {
+    if (api.one) return api.one();
     const known = [...api.lists.flat(), ...(api.again ? [api.again.copy] : [])];
     const one = known.find((message) => message.id === params.id);
     return one ? data(one) : internalProblem(notFound);
@@ -232,6 +243,44 @@ function internalProblem(status: number): Response {
 }
 
 /**
+ * whenOpen returns an answer that waits until open runs.
+ */
+function whenOpen(answer: Answer): { answer: Answer; open: () => void } {
+  const gate = held();
+  return {
+    answer: async () => {
+      await gate.promise;
+      return answer();
+    },
+    open: gate.resolve,
+  };
+}
+
+/**
+ * gone answers that the Outbox has no such message.
+ */
+function gone(): Response {
+  return problem(notFound, "/api/v0/problems/outgoing-message-not-found");
+}
+
+/**
+ * enterRow opens the row of the message with subject by keyboard.
+ */
+async function enterRow(subject: string): Promise<void> {
+  const row = page.getByRole("row", { name: new RegExp(subject) });
+  await expect.element(row).toBeVisible();
+  row.element().focus();
+  await userEvent.keyboard("{Enter}");
+}
+
+/**
+ * titled returns the title of the reading pane that says name.
+ */
+function titled(name: string) {
+  return page.getByRole("heading", { name });
+}
+
+/**
  * show renders the app at path, an Outbox address, through its real routes,
  * at the window's width. It returns the router.
  */
@@ -240,6 +289,30 @@ async function show(path = "/mail/outbox", width = 1280) {
   const router = await appRouter(path, withOutbox(mailApi([], api.accounts).server));
   await render(<RouterProvider router={router} />);
   return router;
+}
+
+/**
+ * openFailed opens the page of refused in a window width wide, when neither its
+ * own read nor the list can bring it. The list's next read answers once list
+ * opens, and tryAgain presses the reading pane's Try again by keyboard.
+ */
+async function openFailed(width: number) {
+  serve({ outbox: internalError });
+  api.one = () => internalProblem(internalError);
+  await show(`/mail/outbox/${refused.id}`, width);
+  await expect.element(titled(messageFailedTitle)).toHaveFocus();
+  const list = whenOpen(() => data({ messages: [refused] }));
+  api.list = list.answer;
+  const tryAgain = async () => {
+    // On a phone the state is the page's main, else a region beside the list.
+    const state =
+      width < 780
+        ? page.getByRole("main").last()
+        : page.getByRole("region", { name: messageFailedTitle });
+    state.getByRole("button", { name: "Try again" }).element().focus();
+    await userEvent.keyboard("{Enter}");
+  };
+  return { list, tryAgain };
 }
 
 describe("OutboxPage", () => {
@@ -774,6 +847,416 @@ describe("OutboxPage", () => {
     await expect.element(page.getByRole("row", { name: /Q4 deck/ })).toHaveFocus();
   });
 
+  describe.each([390, 1280])("a message open at %i px", (width) => {
+    it("has its title and focus at once", async () => {
+      // Given
+      serve();
+      const text = whenOpen(() => data(refused));
+      api.one = text.answer;
+      const router = await show("/mail/outbox", width);
+      // The code of the message's page, which the router would show its own
+      // "Loading..." for.
+      await router.loadRouteChunk(router.routesById["/_app/_mail/mail/outbox/$id"]);
+      const row = page.getByRole("row", { name: /Q4 deck/ });
+      await expect.element(row).toBeVisible();
+      row.element().focus();
+      const focused = focusMoves();
+
+      // When
+      await userEvent.keyboard("{Enter}");
+
+      // Then
+      const title = titled("Q4 deck");
+      await expect.element(title).toHaveFocus();
+      await expect.element(page.getByText("Loading message...")).toBeInTheDocument();
+      await expect.element(page.getByRole("button", { name: "Edit and send" })).toBeDisabled();
+      expect(focused).toEqual([title.element()]);
+      text.open();
+    });
+
+    it("keeps its title and focus as its text comes", async () => {
+      // Given
+      serve();
+      const text = whenOpen(() => data(refused));
+      api.one = text.answer;
+      await show("/mail/outbox", width);
+      await enterRow("Q4 deck");
+      await expect.element(titled("Q4 deck")).toHaveFocus();
+      const focused = focusMoves();
+
+      // When
+      text.open();
+
+      // Then
+      await expect.element(page.getByRole("button", { name: "Edit and send" })).toBeEnabled();
+      await expect.element(page.getByText("The numbers changed.")).toBeVisible();
+      await expect.element(titled("Q4 deck")).toHaveFocus();
+      expect(focused).toEqual([]);
+    });
+
+    it("keeps its title when its text can't be read, focused again once Try again has read it", async () => {
+      // Given
+      serve();
+      api.one = () => internalProblem(internalError);
+      await show("/mail/outbox", width);
+      await enterRow("Q4 deck");
+      const again = page.getByRole("button", { name: "Try again" });
+      await expect.element(again).toBeVisible();
+      await expect.element(titled("Q4 deck")).toHaveFocus();
+      api.one = undefined;
+
+      // When
+      again.element().focus();
+      await userEvent.keyboard("{Enter}");
+
+      // Then
+      await expect.element(page.getByText("The numbers changed.")).toBeVisible();
+      await expect.element(titled("Q4 deck")).toHaveFocus();
+    });
+
+    it("says that Try again reads its text", async () => {
+      // Given
+      serve();
+      api.one = () => internalProblem(internalError);
+      await show("/mail/outbox", width);
+      await enterRow("Q4 deck");
+      const again = page.getByRole("button", { name: "Try again" });
+      await expect.element(again).toBeVisible();
+      const text = whenOpen(() => data(refused));
+      api.one = text.answer;
+
+      // When
+      again.element().focus();
+      await userEvent.keyboard("{Enter}");
+
+      // Then
+      await expect.element(page.getByRole("button", { name: "Trying again..." })).toHaveFocus();
+      text.open();
+    });
+
+    it("gives way to a focused title that says it is gone", async () => {
+      // Given
+      serve();
+      const text = whenOpen(gone);
+      api.one = text.answer;
+      await show("/mail/outbox", width);
+      await enterRow("Q4 deck");
+      await expect.element(titled("Q4 deck")).toHaveFocus();
+
+      // When
+      text.open();
+
+      // Then
+      await expect.element(titled(messageGoneTitle)).toHaveFocus();
+    });
+
+    it("says under a focused title why it can't be read when the list doesn't hold it", async () => {
+      // Given
+      serve({ messages: [] });
+      api.one = () => internalProblem(internalError);
+      await show(`/mail/outbox/${refused.id}`, width);
+      await expect.element(titled(messageFailedTitle)).toHaveFocus();
+      api.one = () => data(refused);
+
+      // When
+      page.getByRole("button", { name: "Try again" }).element().focus();
+      await userEvent.keyboard("{Enter}");
+
+      // Then
+      await expect.element(titled("Q4 deck")).toHaveFocus();
+    });
+
+    it("only loads while its own read can still bring it, though the list can't be read", async () => {
+      // Given
+      serve({ outbox: internalError });
+      const text = whenOpen(() => data(refused));
+      api.one = text.answer;
+
+      // When
+      await show(`/mail/outbox/${refused.id}`, width);
+
+      // Then
+      await expect.element(page.getByText(/^Could not load your messages\./)).toBeInTheDocument();
+      await expect.element(page.getByText("Loading...", { exact: true })).toBeInTheDocument();
+      await expect.element(titled(messageFailedTitle)).not.toBeInTheDocument();
+      text.open();
+    });
+
+    it("has its title and focus once its own read brings it, though the list can't be read", async () => {
+      // Given
+      serve({ outbox: internalError });
+      const text = whenOpen(() => data(refused));
+      api.one = text.answer;
+      await show(`/mail/outbox/${refused.id}`, width);
+      await expect.element(page.getByText(/^Could not load your messages\./)).toBeInTheDocument();
+
+      // When
+      text.open();
+
+      // Then
+      await expect.element(titled("Q4 deck")).toHaveFocus();
+    });
+
+    it("only loads while the list can still bring it, though its own read failed", async () => {
+      // Given
+      serve();
+      const list = whenOpen(() => data({ messages: [refused] }));
+      api.list = list.answer;
+      api.one = () => internalProblem(internalError);
+
+      // When
+      const router = await show(`/mail/outbox/${refused.id}`, width);
+
+      // Then
+      const { queryClient } = router.options.context;
+      const own = getGetOutgoingMessageQueryKey(refused.id);
+      await expect.poll(() => queryClient.getQueryState(own)?.status).toBe("error");
+      await expect.element(page.getByText("Loading...", { exact: true })).toBeInTheDocument();
+      await expect.element(titled(messageFailedTitle)).not.toBeInTheDocument();
+      list.open();
+    });
+
+    it("has its title and focus once the list brings it, though its own read failed", async () => {
+      // Given
+      serve();
+      const list = whenOpen(() => data({ messages: [refused] }));
+      api.list = list.answer;
+      api.one = () => internalProblem(internalError);
+      await show(`/mail/outbox/${refused.id}`, width);
+      await expect.element(page.getByText("Loading...", { exact: true })).toBeInTheDocument();
+
+      // When
+      list.open();
+
+      // Then
+      await expect.element(titled("Q4 deck")).toHaveFocus();
+    });
+
+    it("says that Try again reads it and the list again", async () => {
+      // Given
+      const { list, tryAgain } = await openFailed(width);
+
+      // When
+      await tryAgain();
+
+      // Then
+      await expect
+        .element(page.getByRole("button", { name: "Trying again..." }).last())
+        .toHaveFocus();
+      list.open();
+    });
+
+    it("comes from the list that Try again reads again", async () => {
+      // Given
+      const { list, tryAgain } = await openFailed(width);
+      await tryAgain();
+      await expect
+        .element(page.getByRole("button", { name: "Trying again..." }).last())
+        .toHaveFocus();
+
+      // When
+      list.open();
+
+      // Then
+      await expect.element(titled("Q4 deck")).toHaveFocus();
+    });
+
+    it("gives way to a focused title that says it is gone also once its text was read", async () => {
+      // Given
+      serve();
+      const router = await show("/mail/outbox", width);
+      await enterRow("Q4 deck");
+      await expect.element(page.getByText("The numbers changed.")).toBeVisible();
+      api.one = gone;
+      api.list = () => data({ messages: [] });
+
+      // When
+      await router.options.context.queryClient.invalidateQueries({
+        queryKey: getListOutgoingMessagesQueryKey(),
+      });
+
+      // Then
+      await expect.element(titled(messageGoneTitle)).toHaveFocus();
+    });
+
+    it("gives focus to Loading... as the list drops it before its text comes", async () => {
+      // Given
+      serve();
+      const text = whenOpen(() => data(refused));
+      api.one = text.answer;
+      const router = await show("/mail/outbox", width);
+      await enterRow("Q4 deck");
+      await expect.element(titled("Q4 deck")).toHaveFocus();
+      api.list = () => data({ messages: [] });
+
+      // When
+      await router.options.context.queryClient.invalidateQueries({
+        queryKey: getListOutgoingMessagesQueryKey(),
+      });
+
+      // Then
+      await expect.element(page.getByText("Loading...", { exact: true })).toHaveFocus();
+      text.open();
+    });
+
+    it("has focus again once its text comes after the list dropped it", async () => {
+      // Given
+      serve();
+      const text = whenOpen(() => data(refused));
+      api.one = text.answer;
+      const router = await show("/mail/outbox", width);
+      await enterRow("Q4 deck");
+      await expect.element(titled("Q4 deck")).toHaveFocus();
+      api.list = () => data({ messages: [] });
+      await router.options.context.queryClient.invalidateQueries({
+        queryKey: getListOutgoingMessagesQueryKey(),
+      });
+      await expect.element(page.getByText("Loading...", { exact: true })).toHaveFocus();
+
+      // When
+      text.open();
+
+      // Then
+      await expect.element(titled("Q4 deck")).toHaveFocus();
+    });
+
+    it("gives focus to the title of the copy Send again saved, before any read of it", async () => {
+      // Given
+      const copy: OutgoingMessage = {
+        ...sent,
+        id: "019a0000-0000-7000-8000-0000000000a6",
+        subject: "Q4 deck",
+      };
+      const gaveUp: OutgoingMessage = { ...refused, failure: "gave-up" };
+      serve({ messages: [gaveUp], again: { id: gaveUp.id, copy } });
+      await show("/mail/outbox", width);
+      await enterRow("Q4 deck");
+      const again = page.getByRole("button", { name: "Send again" });
+      await expect.element(again).toBeVisible();
+      const never = whenOpen(gone).answer;
+      api.list = never;
+      api.one = never;
+
+      // When
+      again.element().focus();
+      await userEvent.keyboard("{Enter}");
+
+      // Then
+      await expect.element(page.getByText("Sent to ana@example.com")).toBeVisible();
+      await expect.element(titled("Q4 deck")).toHaveFocus();
+    });
+  });
+
+  it("offers Send again and Dismiss before the message's text is there", async () => {
+    // Given
+    const gaveUp: OutgoingMessage = {
+      ...refused,
+      failure: "gave-up",
+      allowedActions: ["send-again", "dismiss"],
+    };
+    serve({ messages: [gaveUp] });
+    api.one = whenOpen(gone).answer;
+    await show();
+
+    // When
+    await enterRow("Q4 deck");
+
+    // Then
+    await expect.element(page.getByText("Loading message...")).toBeInTheDocument();
+    await expect.element(page.getByRole("button", { name: "Send again" })).toBeEnabled();
+    await expect.element(page.getByRole("button", { name: "Dismiss" })).toBeEnabled();
+  });
+
+  it("hides Loading... at first for a message the list doesn't hold", async () => {
+    // Given
+    serve({ messages: [] });
+    let reads = 0;
+    const text = whenOpen(() => data(refused));
+    api.one = () => {
+      reads++;
+      return text.answer();
+    };
+
+    // When
+    await show(`/mail/outbox/${refused.id}`);
+
+    // Then
+    await expect.poll(() => reads).toBe(1);
+    const loading = page.getByText("Loading...", { exact: true });
+    await expect.element(loading).toBeInTheDocument();
+    const [hide] = loading.element().getAnimations();
+    expect(Number(hide?.effect?.getTiming().delay)).toBeGreaterThan(0);
+  });
+
+  it("offers the Outbox for an address that is no message's", async () => {
+    // Given
+    serve();
+    await show("/mail/outbox/not-a-message", 390);
+
+    // When
+    await userEvent.click(page.getByRole("link", { name: "Open Outbox" }));
+
+    // Then
+    await expect.element(page.getByRole("row", { name: /Q4 deck/ })).toBeVisible();
+  });
+
+  it("says a message's status may be old once its own reread fails", async () => {
+    // Given: a message the list doesn't hold, so its own read is polled.
+    const clock = fakeClock();
+    serve({ messages: [] });
+    api.one = () => data({ ...refused, status: "sending", failure: null });
+    await show(`/mail/outbox/${refused.id}`);
+    await expect.element(titled("Q4 deck")).toBeVisible();
+    await clock.advance(0);
+
+    // When
+    api.one = () => internalProblem(internalError);
+    await clock.advance(sendPollMs);
+
+    // Then
+    await expect.element(page.getByText(new RegExp(messageStatusStale))).toBeVisible();
+  });
+
+  it("says a message's status may be old once the list's reread fails, its text unread too", async () => {
+    // Given
+    const clock = fakeClock();
+    serve({ messages: [{ ...refused, status: "sending", failure: null }] });
+    api.one = () => internalProblem(internalError);
+    await show();
+    await enterRow("Q4 deck");
+    await expect.element(page.getByText(/Could not load this message/)).toBeVisible();
+    await expect.element(page.getByText(new RegExp(messageStatusStale))).not.toBeInTheDocument();
+
+    // When
+    api.list = () => internalProblem(internalError);
+    await clock.advance(sendPollMs);
+
+    // Then
+    await expect.element(page.getByText(new RegExp(messageStatusStale))).toBeVisible();
+    await expect.element(page.getByText(/Could not load this message/)).toBeVisible();
+  });
+
+  it.each([
+    ["the message comes", () => data(refused), "Q4 deck"],
+    ["the message is found gone", gone, messageGoneTitle],
+  ])("leaves the caret in a message being written as %s", async (_, answer, title) => {
+    // Given
+    serve({ messages: [] });
+    const text = whenOpen(answer);
+    api.one = text.answer;
+    await show(`/mail/outbox/${refused.id}`);
+    await userEvent.click(page.getByRole("button", { name: "Compose" }));
+    const subject = page.getByRole("textbox", { name: "Subject" });
+    await userEvent.click(subject);
+
+    // When
+    text.open();
+
+    // Then
+    await expect.element(titled(title)).toBeVisible();
+    await expect.element(subject).toHaveFocus();
+  });
+
   describe("on a phone", () => {
     it("opens a message in place of the list, and Back returns to it", async () => {
       serve();
@@ -789,14 +1272,23 @@ describe("OutboxPage", () => {
       expect(router.history.canGoBack()).toBe(false);
     });
 
-    it("keeps Back for a message that can't be read", async () => {
-      serve();
-      // No message has this ID, so its read answers 404.
-      const router = await show("/mail/outbox/019a0000-0000-7000-8000-0000000000ff", 390);
+    it("keeps Back while a message loads, and once it can't be read", async () => {
+      // Given
+      serve({ messages: [sent] });
+      const text = whenOpen(() => internalProblem(internalError));
+      api.one = text.answer;
+      const router = await show(`/mail/outbox/${refused.id}`, 390);
+      const back = page.getByRole("button", { name: "Back to list" });
+      await expect.element(page.getByText("Loading...", { exact: true })).toBeInTheDocument();
+      await expect.element(back).toBeVisible();
+      text.open();
+      await expect.element(titled(messageFailedTitle)).toBeVisible();
 
-      await expect.element(page.getByText(/^Could not load this message\./)).toBeVisible();
-      await userEvent.click(page.getByRole("button", { name: "Back to list" }));
-      await expect.element(page.getByRole("row", { name: /Q4 deck/ })).toBeVisible();
+      // When
+      await userEvent.click(back);
+
+      // Then
+      await expect.element(page.getByRole("row", { name: /Lunch/ })).toBeVisible();
       expect(router.state.location.pathname).toBe("/mail/outbox");
     });
 
@@ -804,7 +1296,7 @@ describe("OutboxPage", () => {
       serve();
       await show("/mail/outbox/not-a-message", 390);
 
-      await expect.element(page.getByRole("alert")).toMatchTextContent(/isn't in your Outbox/);
+      await expect.element(titled(messageGoneTitle)).toBeVisible();
       await userEvent.click(page.getByRole("button", { name: "Back to list" }));
       await expect.element(page.getByRole("row", { name: /Q4 deck/ })).toBeVisible();
     });

@@ -849,6 +849,36 @@ describe("ComposeWindow", () => {
     await expect.element(window.getByText("Sent to ana@example.com")).toBeVisible();
   });
 
+  it("says nothing of the first message's failed Dismiss once Send again has saved its copy", async () => {
+    // Given
+    const failed: OutgoingMessage = { ...refused, failure: "gave-up", subject: "Lunch" };
+    const copy: OutgoingMessage = {
+      ...saved,
+      id: "019a0000-0000-7000-8000-0000000000dd",
+      status: "waiting",
+      sentAt: null,
+    };
+    await open("/mail/inbox", { sent: failed, again: copy });
+    api.server.on("POST", "/api/v0/outgoing-messages/{id}/dismiss", () =>
+      problem(fault, "/api/v0/problems/internal-error"),
+    );
+    await userEvent.click(compose());
+    await userEvent.click(page.getByRole("button", { name: /From/ }));
+    await userEvent.click(page.getByRole("option", { name: "studio@example.com Studio" }));
+    await userEvent.type(page.getByRole("textbox", { name: "To" }), "ana@example.com,");
+    await userEvent.click(page.getByRole("button", { name: "Send" }));
+    const window = page.getByRole("region", { name: "Lunch" });
+    await userEvent.click(window.getByRole("button", { name: "Dismiss" }));
+    await expect.element(window.getByRole("alert")).toBeVisible();
+
+    // When
+    await userEvent.click(window.getByRole("button", { name: "Send again" }));
+
+    // Then
+    await expect.element(window.getByText(/^Sending to/)).toBeVisible();
+    await expect.element(window.getByRole("alert")).not.toBeInTheDocument();
+  });
+
   it("keeps the status, saying it may be out of date, when a reread fails", async () => {
     await open("/mail/inbox", {
       sent: { ...saved, status: "sending", sentAt: null },

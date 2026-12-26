@@ -1,4 +1,11 @@
-import { useEffect, useMemo, useRef, useSyncExternalStore, type ReactElement } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactElement,
+} from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { eq, useLiveQuery } from "@tanstack/react-db";
 import { ArrowLeftIcon } from "lucide-react";
@@ -86,7 +93,12 @@ export function Reader({
             .findOne()
         : undefined,
   });
-  const conversation = row ?? detail?.conversation;
+  // Its row can go before the messages are read, e.g. deleted on another
+  // device: the title, and focus on it, stay until the read says so.
+  const known = row ?? detail?.conversation;
+  const [last, setLast] = useState(known);
+  if (known && known !== last) setLast(known);
+  const conversation = known ?? (last?.id === conversationId ? last : undefined);
   const accountList = accounts.data?.data.accounts;
   const account = accountList?.find((a) => a.id === conversation?.accountId);
   const changers = useMemo(() => changersOf(accountList), [accountList]);
@@ -103,7 +115,7 @@ export function Reader({
   const onAction = (performed: Performed) => {
     if (row) act(row, performed);
   };
-  // What shows in the messages' place, or the whole pane's without a frame.
+  // What shows in the messages' place, or the whole pane's without a title.
   const status =
     accountsFailure.error && !account ? (
       <ReadError message={accountsUnreadable} failure={accountsFailure} />
@@ -114,10 +126,10 @@ export function Reader({
     );
 
   if (readFailure.error?.status === notFoundStatus && !detail) return <NotFound />;
-  // The view needs the conversation and its account: from the list's row
-  // at once, or with the messages.
+  // The view needs the conversation: from the list's row at once, or with the
+  // messages.
   // A phone's gutter is 16 px, a wider pane's 24 (DESIGN.md "Spacing").
-  if (!conversation || !account) return <div className={phone ? "p-4" : "p-6"}>{status}</div>;
+  if (!conversation) return <div className={phone ? "p-4" : "p-6"}>{status}</div>;
 
   return (
     <>
@@ -126,12 +138,14 @@ export function Reader({
         // A new conversation starts afresh: folds, the reply editor, focus.
         key={conversationId}
         subject={conversation.subject}
-        account={{
-          id: account.id,
-          name: accountName(account),
-          email: account.email,
-          color: account.color,
-        }}
+        account={
+          account && {
+            id: account.id,
+            name: accountName(account),
+            email: account.email,
+            color: account.color,
+          }
+        }
         messages={detail?.messages}
         placeholder={status}
         startAt={startAt}
