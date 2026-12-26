@@ -38,6 +38,7 @@ Two messages need more than they say:
   A read's 401, which `isSessionEnded` tells, is left out of what the page shows; a write the member pressed says why it failed, as any failure does.
 - A page shows a read's failure from `useReadFailure`, never from `read.error`, unless the whole page gives way to "Loading..." or the read already has data; the hook's doc comment says why.
   `ReadError` takes the hook's result as its `failure`; a failure drawn another way has `RetryButton`.
+  Two reads under one Try again join their failures with `joinFailures`.
 - `ApiError.status` is the actual HTTP status.
   Its optional `problem` is received data; use `status` for request decisions and preserve missing problems as missing.
 - A feature with its own advice after a write whose outcome is unknown words the failure with `failureMessage`, not with an `if` on `uncertainOutcome` of its own.
@@ -66,7 +67,8 @@ Two messages need more than they say:
   Where a confirmation closes at once, the button that opened it gets `isPending`, so focus has a place when the dialog closes.
   A mail action shows its result at once and needs none.
   The pending label says what is running, e.g. "Disconnecting...": React Aria announces the label, not a busy state ([Button, Pending](https://react-aria.adobe.com/Button#pending)).
-  Pass it as `Button`'s `working`; an icon button has no words to change and goes without.
+  `Button` draws it from `working`, beside a spinner, at the width it has at rest: draw neither by hand.
+  A button with no words of its own to change, e.g. an icon button or the member button, takes `working={null}`.
   Other buttons the write blocks get `isDisabled`.
 - No control guards itself against a double click or a double tap: `dropQuickRepeats` drops the second press for every control that acts on a click.
   `src/lib/quick-repeat.ts` has it, and what the exceptions below use.

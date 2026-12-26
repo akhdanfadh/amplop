@@ -10,7 +10,7 @@ import {
 import { loadedFreshMs } from "@/api/cached-read";
 import type { ConnectOutcome, CurrentSession } from "@/api/generated/model";
 import { userMessage } from "@/api/problem";
-import { useReadFailure } from "@/api/read-failure";
+import { joinFailures, useReadFailure } from "@/api/read-failure";
 import { ReadError } from "@/components/read-error";
 import { AccountList } from "./list";
 import { refreshInterval, syncNowRefresh } from "./sync";
@@ -89,14 +89,7 @@ export function ConnectedAccountsPage({
         <div className="py-6 text-sm">
           <ReadError
             message={`${listReadFailed} ${userMessage(refreshFailed)}`}
-            failure={{
-              error: refreshFailed,
-              retrying: listFailure.retrying || providersFailure.retrying,
-              retry: () => {
-                if (listFailure.error) listFailure.retry();
-                if (providersFailure.error) providersFailure.retry();
-              },
-            }}
+            failure={{ ...joinFailures(listFailure, providersFailure), error: refreshFailed }}
           />
         </div>
       )}

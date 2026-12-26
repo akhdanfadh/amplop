@@ -234,14 +234,14 @@ describe("shared form fields", () => {
     await userEvent.type(password(), "secret");
 
     await userEvent.click(submit());
-    await expect.element(submit()).toHaveTextContent("Sending...");
+    await expect.element(submit()).toHaveAccessibleName("Sending...");
     await expect.element(email()).toHaveAttribute("readonly");
     // A submit that reaches the form itself, which the pending button's
     // own guard never sees.
     submitForm("Test");
     request.resolve();
 
-    await expect.element(submit()).toHaveTextContent("Send");
+    await expect.element(submit()).toHaveAccessibleName("Send");
     expect(send).toHaveBeenCalledTimes(1);
   });
 
@@ -251,9 +251,9 @@ describe("shared form fields", () => {
     await show(() => request.promise);
     await fill();
     await userEvent.keyboard("{Enter}");
-    await expect.element(submit()).toHaveTextContent("Sending...");
+    await expect.element(submit()).toHaveAccessibleName("Sending...");
     request.reject(new ApiError("network", { method: "POST" }));
-    await expect.element(submit()).toHaveTextContent("Send");
+    await expect.element(submit()).toHaveAccessibleName("Send");
 
     // When
     await userEvent.keyboard("s");
@@ -267,7 +267,7 @@ describe("shared form fields", () => {
     await show(() => new Promise<void>(() => {}));
     await fill();
     await userEvent.keyboard("{Enter}");
-    await expect.element(submit()).toHaveTextContent("Sending...");
+    await expect.element(submit()).toHaveAccessibleName("Sending...");
 
     // When
     await userEvent.click(page.getByRole("button", { name: "Show password" }));

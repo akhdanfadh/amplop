@@ -11,7 +11,6 @@ import {
 import { useSelector } from "@tanstack/react-form";
 import { cn } from "@/lib/cn";
 import { Button } from "@/components/ui/button";
-import { Spinner } from "@/components/ui/spinner";
 import { useFormContext } from "./form-context";
 
 /**
@@ -178,20 +177,12 @@ export function SubmitButton({
       ref={ref}
       type="submit"
       variant={variant}
-      className="whitespace-normal"
       isPending={sending}
+      working={working}
       isDisabled={isDisabled || (submitting && !sending)}
       data-action={action}
     >
-      {sending ? (
-        <>
-          {/* Turns while the request runs; the words say what runs. */}
-          <Spinner />
-          {working}
-        </>
-      ) : (
-        children
-      )}
+      {children}
     </Button>
   );
 }

@@ -3,7 +3,7 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "@/lib/cn";
 import { Group, type GroupProps } from "react-aria-components";
 
-import { Button } from "@/components/ui/button";
+import { Button, type Waiting } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 
@@ -80,7 +80,7 @@ function InputGroupButton({
   variant = "ghost",
   size = "sm",
   ...props
-}: Omit<React.ComponentProps<typeof Button>, "size" | "type"> &
+}: Omit<React.ComponentProps<typeof Button>, "size" | "type" | keyof Waiting> &
   VariantProps<typeof inputGroupButtonVariants> & {
     type?: "button" | "submit" | "reset";
   }) {

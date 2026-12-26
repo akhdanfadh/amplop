@@ -1,19 +1,14 @@
-import { useSyncExternalStore, type ReactElement } from "react";
-import { onlineManager } from "@tanstack/react-query";
+import type { ReactElement } from "react";
 import { WifiOffIcon } from "lucide-react";
 import { Banner } from "@/components/banner";
+import { useOnline } from "@/hooks/use-online";
 
 /**
  * OfflineBanner says, while the browser reports no connection, that amplop
- * can't reach its server, and nothing otherwise. It reads the connection
- * as TanStack Query does, which pauses reads until it returns.
+ * can't reach its server, and nothing otherwise.
  */
 export function OfflineBanner(): ReactElement {
-  const online = useSyncExternalStore(
-    (onChange) => onlineManager.subscribe(onChange),
-    () => onlineManager.isOnline(),
-    () => true,
-  );
+  const online = useOnline();
 
   return (
     // Stays mounted, so a screen reader announces the text as it appears.

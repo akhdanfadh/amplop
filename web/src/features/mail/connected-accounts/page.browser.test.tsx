@@ -12,7 +12,7 @@ import type {
 } from "@/api/generated/model";
 import { appRouter } from "@/test/app-router";
 import { fakeClock } from "@/test/clock";
-import { listedAccount } from "@/test/mail-api";
+import { listedAccount, mailApi } from "@/test/mail-api";
 import {
   adminSession,
   data,
@@ -102,12 +102,17 @@ const serverFault = () =>
   });
 
 /**
- * refuse answers with status: an ended session's 401, or else a fault.
+ * refuse answers with status, an ended session's 401 or else a fault, and
+ * with reference as the request's, when given.
  */
-const refuse = (status: number) =>
-  status === unauthorized
-    ? problem(unauthorized, "/api/v0/problems/unauthenticated")
-    : serverFault();
+function refuse(status: number, reference?: string): Response {
+  const answer =
+    status === unauthorized
+      ? problem(unauthorized, "/api/v0/problems/unauthenticated")
+      : serverFault();
+  if (reference) answer.headers.set("X-Request-ID", reference);
+  return answer;
+}
 
 /**
  * sent lists requests as e.g. "GET /api/v0/connected-accounts".
@@ -392,6 +397,27 @@ describe("Connected accounts", () => {
       .element(page.getByRole("alert").getByText(/^Couldn't refresh this page/))
       .toBeVisible();
     await expect.element(inRow("ana@home.example", "Check now")).toBeVisible();
+  });
+
+  it("gives the failed refresh's reference, not the ended session's, on a page kept signed out", async () => {
+    // Given an unsent message, which keeps the page once the session ends.
+    const { server } = mailApi([], [home]);
+    const { router, client } = await open(server, "/compose", false);
+    await userEvent.type(page.getByRole("textbox", { name: "Subject" }), "Lunch");
+    await router.navigate({ to: "/settings/connected-accounts" });
+    await expect.element(inRow("ana@home.example", "Check now")).toBeVisible();
+    server.on("GET", listPath, () => refuse(unauthorized, "ended-reference"));
+    server.on("GET", `${listPath}/providers`, () => refuse(fault, "fault-reference"));
+
+    // When
+    void client.refetchQueries();
+
+    // Then
+    const failure = page.getByRole("alert").filter({ hasText: "Couldn't refresh this page" });
+    await expect.element(failure).toBeVisible();
+    await expect.element(failure.getByText("fault-reference")).toBeVisible();
+    await expect.element(page.getByRole("region", { name: "Signed out" })).toBeVisible();
+    expect(page.getByText("ended-reference").query()).toBeNull();
   });
 
   it.each([

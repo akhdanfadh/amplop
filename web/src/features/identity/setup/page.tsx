@@ -38,11 +38,11 @@ export function SetupPage(): ReactElement {
           Keep it for the next step.
         </p>
         <Button
-          className="whitespace-normal"
           isPending={status.isFetching}
+          working="Checking setup status..."
           onPress={() => void status.refetch()}
         >
-          {status.isFetching ? "Checking setup status..." : "Check setup status"}
+          Check setup status
         </Button>
         {recheckFailed}
       </SignedOutPage>

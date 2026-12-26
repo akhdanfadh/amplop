@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactElement } from "react";
 import { RetryButton } from "@/components/retry-button";
+import { cn } from "@/lib/cn";
 import { useFocusHome } from "@/lib/focus-home";
 import { watch, type FrameState } from "./frame";
 import { MessageLoading } from "./loading";
@@ -34,12 +35,12 @@ export function HtmlBody({ url, title }: { url: string; title: string }): ReactE
   }
 
   return (
-    <div ref={box} className="flex flex-col gap-3">
+    <div ref={box} className="relative flex flex-col gap-3">
       {state === "loading" && !retrying && <MessageLoading />}
       {(state === "failed" || retrying) && (
         <div className="flex flex-col items-start gap-3" role="alert">
           <p>{bodyFailed}</p>
-          <RetryButton retrying={retrying} onRetry={retry} />
+          <RetryButton retrying={retrying && "running"} onRetry={retry} />
         </div>
       )}
       <iframe
@@ -57,10 +58,13 @@ export function HtmlBody({ url, title }: { url: string; title: string }): ReactE
         // a body could remove its own sandbox.
         sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"
         referrerPolicy="no-referrer"
-        // Mail is written for a white page, whatever the app's theme.
-        className={
-          state === "failed" ? "hidden" : "block h-0 w-full rounded-xl bg-sheet scheme-light"
-        }
+        className={cn(
+          // Mail is written for a white page, whatever the app's theme.
+          state === "failed" ? "hidden" : "block h-0 w-full rounded-xl bg-sheet scheme-light",
+          // Out of the column, whose gap would move what is below, but not
+          // hidden: the body is measured at the frame's width.
+          retrying && "absolute top-0",
+        )}
       />
     </div>
   );

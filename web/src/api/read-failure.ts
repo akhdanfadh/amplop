@@ -1,12 +1,18 @@
 import { useCallback, useState } from "react";
-import type { UseQueryResult } from "@tanstack/react-query";
+import type { FetchStatus, UseQueryResult } from "@tanstack/react-query";
+
+/**
+ * Retrying says whether a failed read is tried again: false while it is
+ * not, "running" while the new read runs, and "paused" while it waits for
+ * the connection or, in a hidden tab, for the tab to show, which nobody sees.
+ */
+export type Retrying = false | "running" | "paused";
 
 /**
  * ReadFailure is a read's failure as a page shows it: error, null while
- * there is none; retry, which reads again; and retrying, true while a new
- * read runs or waits for the connection.
+ * there is none; retry, which reads again; and retrying, how that goes.
  */
-export type ReadFailure<E> = { error: E | null; retrying: boolean; retry: () => void };
+export type ReadFailure<E> = { error: E | null; retrying: Retrying; retry: () => void };
 
 /**
  * useReadFailure returns read's failure, kept until a new read answers, so
@@ -37,7 +43,29 @@ export function useReadFailure<E>(
     // fetchStatus is read only beside an error: TanStack Query renders a
     // page again as each field it reads changes, so every page without one
     // would render at each poll, e.g. the Outbox's.
-    retrying: error !== null && read.fetchStatus !== "idle",
+    retrying: error !== null && retryingOf(read.fetchStatus),
     retry,
   };
+}
+
+/**
+ * joinFailures returns the failure of two reads that one Try again runs:
+ * first's error, or else second's, and a retry that reads again each that
+ * failed. It runs while either does, also while the other waits.
+ */
+export function joinFailures<E>(first: ReadFailure<E>, second: ReadFailure<E>): ReadFailure<E> {
+  const both = new Set([first.retrying, second.retrying]);
+  return {
+    error: first.error ?? second.error,
+    retrying: both.has("running") ? "running" : both.has("paused") && "paused",
+    retry: () => {
+      if (first.error) first.retry();
+      if (second.error) second.retry();
+    },
+  };
+}
+
+function retryingOf(fetchStatus: FetchStatus): Retrying {
+  if (fetchStatus === "idle") return false;
+  return fetchStatus === "paused" ? "paused" : "running";
 }

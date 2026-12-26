@@ -30,7 +30,7 @@ import {
 import { useListConnectedAccounts } from "@/api/generated/amplop";
 import type { ListedAccount } from "@/api/generated/model";
 import { useReadFailure, type ReadFailure } from "@/api/read-failure";
-import { RetryButton, tryAgainText, tryingAgainText } from "@/components/retry-button";
+import { RetryButton, retryText } from "@/components/retry-button";
 import { accountDot, accountName } from "@/components/account-mark";
 import { NavItem, within } from "@/components/nav-item";
 import type { Tone } from "@/components/status-badge";
@@ -313,6 +313,7 @@ function AccountsGroup({
   onTask: (ask: LabelAsk | "new") => void;
 }): ReactElement | null {
   if (!accounts && failure.error) {
+    const retryName = retryText(failure.retrying);
     return (
       <SidebarGroup>
         <SidebarGroupLabel>{accountsName}</SidebarGroupLabel>
@@ -323,6 +324,7 @@ function AccountsGroup({
           </p>
           <RetryButton
             size="sm"
+            ownLine
             className="group-data-[collapsible=icon]:hidden"
             retrying={failure.retrying}
             onRetry={failure.retry}
@@ -330,9 +332,9 @@ function AccountsGroup({
           <SidebarMenu className="hidden group-data-[collapsible=icon]:flex">
             <SidebarMenuItem>
               <SidebarMenuButton
-                tooltip={`${accountsUnreadable} ${failure.retrying ? tryingAgainText : `${tryAgainText}.`}`}
-                aria-label={failure.retrying ? tryingAgainText : tryAgainText}
-                isPending={failure.retrying}
+                tooltip={`${accountsUnreadable} ${retryName}${failure.retrying ? "" : "."}`}
+                aria-label={retryName}
+                isPending={failure.retrying !== false}
                 onPress={failure.retry}
                 className="text-destructive"
               >

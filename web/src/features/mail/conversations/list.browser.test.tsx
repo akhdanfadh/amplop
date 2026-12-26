@@ -1,7 +1,7 @@
 import { onlineManager } from "@tanstack/react-query";
 import { RouterProvider } from "@tanstack/react-router";
 import { describe, expect, it } from "vite-plus/test";
-import { page, userEvent } from "vite-plus/test/browser/context";
+import { page, userEvent, type Locator } from "vite-plus/test/browser/context";
 import { cleanup, render } from "vitest-browser-react";
 import { showError, Toaster } from "@/components/ui/toast";
 import { clearAccountData } from "@/api/account-data";
@@ -10,7 +10,7 @@ import { fakeClock, type Clock } from "@/test/clock";
 import { middleOf } from "@/test/double-click";
 import { conversation, listedAccount, mailApi, type MailApi } from "@/test/mail-api";
 import { pointTo } from "@/test/pointer";
-import { held } from "@/test/server";
+import { held, problem } from "@/test/server";
 import { doubleTextSize } from "@/test/text-size";
 import { themeColor } from "@/test/theme-color";
 import { checkingEveryMs, currentMail, refreshNewest } from "./mail-data";
@@ -59,6 +59,13 @@ function askedNewCount(api: MailApi): boolean {
 }
 
 /**
+ * boxOf returns the box of the one element locator finds.
+ */
+function boxOf(locator: Locator): DOMRect {
+  return locator.element().getBoundingClientRect();
+}
+
+/**
  * anchored waits until the list has asked how many conversations are
  * newer (askedNewCount).
  *
@@ -91,6 +98,25 @@ async function rounds(clock: Clock, times: number): Promise<void> {
 }
 
 const one = [listedAccount(1, "ana@example.com")];
+
+/**
+ * openWithNew opens an Inbox of 60 conversations, scrolls down in it, and
+ * lets one more come, and returns the button that offers it.
+ */
+async function openWithNew() {
+  const api = mailApi(
+    Array.from({ length: 60 }, (_, n) => conversation(n)),
+    one,
+  );
+  const { client } = await open(api);
+  await expect.element(page.getByRole("row", { name: /Subject 59,/ })).toBeVisible();
+  await toLastRowUntil(() => expect(askedNewCount(api)).toBe(true));
+  api.conversations.push(conversation(100));
+  await refreshNewest(client);
+  const button = page.getByRole("button", { name: "1 new conversation" });
+  await expect.element(button).toBeVisible();
+  return { api, client, button };
+}
 
 describe("ConversationList", () => {
   it("brings a row the keyboard reaches to its own lower edge, with a toast showing", async () => {
@@ -970,21 +996,97 @@ describe("the list's order and refreshes", () => {
     expect(atTop()).toBe(shown);
   });
 
-  it("puts focus on the newest row once the new conversations show", async () => {
-    const api = mailApi(
-      Array.from({ length: 60 }, (_, n) => conversation(n)),
-      one,
-    );
-    const { client } = await open(api);
-    await expect.element(page.getByRole("row", { name: /Subject 59,/ })).toBeVisible();
-    await toLastRowUntil(() => expect(askedNewCount(api)).toBe(true));
-    api.conversations.push(conversation(100));
-    await refreshNewest(client);
-    const button = page.getByRole("button", { name: "1 new conversation" });
-    await expect.element(button).toBeVisible();
+  it("says it shows the new conversations while it reads them, then puts focus on the newest row", async () => {
+    // Given
+    const { api, button } = await openWithNew();
+    const read = held();
+    api.server.on("GET", "/api/v0/conversations", async (_, earlier) => {
+      await read.promise;
+      return earlier();
+    });
     button.element().focus();
+
+    // When
     await userEvent.keyboard("{Enter}");
+
+    // Then
+    const showing = page.getByRole("button", { name: "Showing new conversations..." });
+    await expect.element(showing).toHaveFocus();
+    expect(page.getByRole("row", { name: /Subject 100,/ }).query()).toBeNull();
+    read.resolve();
     await expect.element(page.getByRole("row", { name: /Subject 100,/ })).toHaveFocus();
+    await expect.element(showing).not.toBeInTheDocument();
+  });
+
+  it("offers new conversations again after a read for them failed", async () => {
+    // Given
+    const { api, button } = await openWithNew();
+    const read = held();
+    api.server.on("GET", "/api/v0/conversations", async () => {
+      await read.promise;
+      return problem(serverError);
+    });
+    await userEvent.click(button);
+    const showing = page.getByRole("button", { name: "Showing new conversations..." });
+    await expect.element(showing).toBeVisible();
+
+    // When
+    read.resolve();
+
+    // Then: the list shows what it had read, and counts the next one.
+    await expect.element(page.getByRole("row", { name: /Subject 100,/ })).toBeVisible();
+    await expect.element(showing).not.toBeInTheDocument();
+    api.conversations.push(conversation(101));
+    await toLastRowUntil(() => expect(button.query()).not.toBeNull());
+  });
+
+  it("shows the new conversations it has at once while offline", async () => {
+    // Given
+    const { button } = await openWithNew();
+    onlineManager.setOnline(false);
+
+    // When
+    await userEvent.click(button);
+
+    // Then
+    await expect.element(page.getByRole("row", { name: /Subject 100,/ })).toBeVisible();
+    await expect.element(button).not.toBeInTheDocument();
+  });
+
+  it("keeps its new conversations button inside the list in the narrowest window with large text", async () => {
+    // Given
+    await page.viewport(320, 800);
+    doubleTextSize();
+    const { api, button } = await openWithNew();
+    const read = held();
+    api.server.on("GET", "/api/v0/conversations", async (_, earlier) => {
+      await read.promise;
+      return earlier();
+    });
+
+    // With room at both sides for its focus ring: 2 px, 2 px away
+    // (focus-ring in src/styles.css).
+    const ring = 4;
+    await waitFor(() => {
+      const list = boxOf(grid());
+      expect(list.width).toBeLessThanOrEqual(320);
+      expect(boxOf(button).left - list.left).toBeGreaterThanOrEqual(ring);
+      expect(list.right - boxOf(button).right).toBeGreaterThanOrEqual(ring);
+      // The button lies over the rows.
+      expect(boxOf(button).top).toBeGreaterThan(list.top);
+    });
+    const [list, atRest] = [boxOf(grid()), boxOf(button)];
+
+    // When
+    await userEvent.click(button);
+
+    // Then
+    const showing = page.getByRole("button", { name: "Showing new conversations..." });
+    await expect.element(showing).toBeVisible();
+    expect(boxOf(grid()).top).toBeCloseTo(list.top, 0);
+    expect(boxOf(showing).width).toBeCloseTo(atRest.width, 0);
+    expect(boxOf(showing).height).toBeCloseTo(atRest.height, 0);
+    read.resolve();
   });
 
   it("leaves focus on the heading when new mail comes to a list an action emptied", async () => {

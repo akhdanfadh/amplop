@@ -212,7 +212,7 @@ When a signed-out page's form gives way to a result, e.g. "Check your email", "T
   Background re-reads show nothing.
 - **Empty:** words only, the cause and one next step: "Connect your first account" with Connect Gmail, or, with no Google client, "Gmail can't be connected yet" with a next step for whoever reads it (a member asks their administrator; an administrator adds the client); "Nothing in Inbox", also under an account filter, whose header already names the account; "Nothing in Projects", a label by its own name, its parents in the header; "Studio is still syncing. Its mail appears here as it is copied."; "No spam"; "Trash is empty".
 - **Failure:** what failed, that nothing was lost, Try again, a reference for faults.
-  In a page the failure stays until Try again is answered, its button saying "Trying again..."; only a whole page that failed gives way to "Loading...".
+  In a page the failure stays until Try again is answered, its button saying "Trying again...", or, while the read waits for the connection, "Tries again when you're back online." as plain text in the button's place; only a whole page that failed gives way to "Loading...".
   A failed refresh keeps what the page shows and says why, e.g. a line above a mail list ("Couldn't refresh. amplop isn't answering; showing mail from 10:42.").
   A failed older page keeps the rows shown and stops loading, with "Couldn't load older conversations." and Try again under the list.
 
@@ -305,6 +305,11 @@ A limit of one feature is in that feature's README.
 - After Enter in a field, a screen reader does not say that the form is sending: focus stays in the field, and only the button's words change.
   The new message window on a phone is the exception: focus moves to Send.
   Reopened when a member reports it.
+- A button that says what runs is at rest at least as wide as those words, e.g. "Try again" for "Trying again...", so nothing moves on the press.
+  With large text in a narrow window it can also be taller than its words need.
+  Reopened when a member reports it.
+- A spinner that turns for longer than 5 seconds beside other content can't be paused, which WCAG 2.2.2 (Pause, Stop, Hide) asks for.
+  Reopened by a member it disturbs, or by a public claim of WCAG support.
 - In Windows' contrast themes, marks made of a fill or a shadow vanish, e.g. the unread bar, the open item's bar and a popover's edge; text and borders stay.
   Nobody has checked the app in one.
   Reopened by a member who uses one.

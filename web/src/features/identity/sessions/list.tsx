@@ -38,7 +38,6 @@ import {
 } from "./text";
 
 const unauthorized = 401;
-const buttonClass = "whitespace-normal";
 
 /**
  * SessionList is Security's signed-in browsers section: each browser with a
@@ -134,7 +133,6 @@ export function SessionList({
         <div className="flex flex-col items-start gap-3" role="alert">
           <p>Could not load signed-in browsers. {userMessage(failure.error)}</p>
           <RetryButton
-            className={buttonClass}
             isDisabled={locked || pending}
             retrying={failure.retrying}
             onRetry={failure.retry}
@@ -168,15 +166,13 @@ export function SessionList({
           <Button
             type="button"
             variant="outline"
-            className={buttonClass}
             // Pending, not disabled: focus comes back here when the dialog
             // closes, and stays while the write runs.
             isDisabled={locked || (pending && !endOthers.isPending)}
             isPending={endOthers.isPending}
+            working="Signing out of other browsers..."
           >
-            {endOthers.isPending
-              ? "Signing out of other browsers..."
-              : "Sign out of all other browsers"}
+            Sign out of all other browsers
           </Button>
           <AlertDialog>
             <AlertDialogHeader>
@@ -216,9 +212,12 @@ function SessionRow({
   const detailsId = `session-${session.id}`;
 
   return (
-    // A grid, so the button keeps its side however the name wraps.
-    <li className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 py-3 first:pt-0">
-      <div className="flex min-w-0 flex-col gap-1">
+    // The button stands under the details where they would keep less than
+    // 8rem beside it. That rests on the row's width and the text's size,
+    // never on the name, whose long words the page breaks (SettingsPage), so
+    // every row does the same.
+    <li className="flex flex-wrap items-center gap-x-4 gap-y-3 py-3 first:pt-0">
+      <div className="flex flex-1 basis-32 flex-col gap-1">
         <p className="flex flex-wrap items-center gap-2 font-medium">
           {name}
           {session.current && (
@@ -237,13 +236,13 @@ function SessionRow({
         <Button
           type="button"
           variant="outline"
-          className={buttonClass}
           aria-describedby={detailsId}
           isDisabled={disabled && !ending}
           isPending={ending}
+          working="Signing out..."
           onPress={onEnd}
         >
-          {ending ? "Signing out..." : "Sign out"}
+          Sign out
         </Button>
       )}
     </li>

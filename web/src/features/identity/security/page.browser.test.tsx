@@ -17,6 +17,7 @@ import { checkingStatus } from "@/features/identity/totp/text";
 import { appRouter } from "@/test/app-router";
 import { focusRingCut } from "@/test/focus-ring";
 import { data, fakeServer, held, lose, memberSession, problem, type Server } from "@/test/server";
+import { doubleTextSize } from "@/test/text-size";
 
 const conflict = 409;
 const fault = 500;
@@ -72,6 +73,34 @@ async function openSecurity(listed = browsers) {
   await render(<RouterProvider router={router} />);
   await expect.element(page.getByText(/Firefox on Linux/)).toBeVisible();
   return { server, queryClient: router.options.context.queryClient };
+}
+
+/**
+ * openBrowserRow opens Security in a window of width, with another browser
+ * of name beside this one, and returns the boxes of that browser's row, the
+ * first and the last line of its details, and its button.
+ */
+async function openBrowserRow(width: number, name = chrome.browser) {
+  await page.viewport(width, 800);
+  await openSecurity({
+    ...browsers,
+    sessions: [...browsers.sessions, { ...chrome, browser: name }],
+  });
+  const row = page.getByRole("listitem").filter({ hasText: `${name} on macOS` });
+  const button = row.getByRole("button", { name: "Sign out" });
+  await expect.element(button).toBeVisible();
+  return {
+    row: row.element().getBoundingClientRect(),
+    details: row
+      .getByText(/^Signed in/)
+      .element()
+      .getBoundingClientRect(),
+    lastLine: row
+      .getByText(/^Last active/)
+      .element()
+      .getBoundingClientRect(),
+    button: button.element().getBoundingClientRect(),
+  };
 }
 
 describe("Security", () => {
@@ -274,6 +303,33 @@ describe("Security", () => {
     // Then
     await expect.element(signOut).toHaveFocus();
     expect(top()).toBe(before);
+  });
+
+  it.each([
+    { name: "Chrome", width: 390 },
+    { name: "Chrome", width: 320 },
+    { name: "A browser with a wordthatistoolongforanyline", width: 320 },
+  ])("keeps Sign out beside $name in a $width px window", async ({ name, width }) => {
+    // When
+    const { row, details, button } = await openBrowserRow(width, name);
+
+    // Then
+    expect(button.left).toBeGreaterThan(details.right);
+    // Level with the middle of the row, whose padding is even.
+    expect((button.top + button.bottom) / 2).toBeCloseTo((row.top + row.bottom) / 2, 0);
+  });
+
+  it("gives another browser's details the whole row in a phone's window with large text", async () => {
+    // Given
+    doubleTextSize();
+
+    // When
+    const { row, details, lastLine, button } = await openBrowserRow(390);
+
+    // Then
+    expect(details.width).toBe(row.width);
+    // Under them, with space between.
+    expect(button.top).toBeGreaterThan(lastLine.bottom);
   });
 
   it("focuses the section's heading once another browser is signed out", async () => {

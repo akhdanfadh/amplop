@@ -398,7 +398,10 @@ export function SearchResults({
           </PickingContext>
         </RowLabelsContext>
         {olderFailed && (
-          <div role="alert" className="flex items-center gap-3 border-t px-4 py-2 text-sm">
+          <div
+            role="alert"
+            className="flex flex-wrap items-center gap-3 border-t px-4 py-2 text-sm"
+          >
             <p className="flex-1">{olderResultsFailed}</p>
             <RetryButton
               size="sm"

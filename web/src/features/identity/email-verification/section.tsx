@@ -70,17 +70,17 @@ export function EmailVerificationSection({
           <Button
             type="button"
             variant="outline"
-            className="whitespace-normal"
             // Pending, not disabled: focus stays on the button while it
             // sends, and presses do nothing.
             isDisabled={locked}
             isPending={send.isPending}
+            working="Sending verification link..."
             onPress={() => {
               if (locked || send.isPending) return;
               send.mutate();
             }}
           >
-            {send.isPending ? "Sending verification link..." : "Send verification link"}
+            Send verification link
           </Button>
           {send.error && !expired && (
             <div className="flex flex-col gap-2" role="alert">

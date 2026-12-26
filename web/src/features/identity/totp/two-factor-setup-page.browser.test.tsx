@@ -5,8 +5,10 @@ import { render } from "vitest-browser-react";
 import { getGetCurrentSessionQueryKey, getGetTOTPStatusQueryKey } from "@/api/generated/amplop";
 import type { CurrentSession, TotpStatus } from "@/api/generated/model";
 import { appRouter } from "@/test/app-router";
+import { boxOfWords } from "@/test/box-of-words";
 import { fakeClock } from "@/test/clock";
 import { data, held, memberSession, problem } from "@/test/server";
+import { withFinger } from "@/test/touch";
 import {
   cancelSetup,
   codeField,
@@ -61,6 +63,20 @@ async function openCard(api: TotpApi, stale: "stale-session" | "no-cache" = "no-
   });
   await render(<RouterProvider router={router} />);
   return router;
+}
+
+/**
+ * underlineOf returns the line element draws under its text, how thick, and
+ * how far below.
+ */
+function underlineOf(element: Element) {
+  const { textDecorationLine, textDecorationThickness, textUnderlineOffset } =
+    getComputedStyle(element);
+  return {
+    line: textDecorationLine,
+    thickness: textDecorationThickness,
+    offset: textUnderlineOffset,
+  };
 }
 
 /**
@@ -262,11 +278,69 @@ describe("two-factor setup card", () => {
     const router = await openCard(server);
     await expect.element(passwordField()).toHaveFocus();
 
-    await userEvent.click(page.getByRole("button", { name: "Sign out" }));
+    await userEvent.click(page.getByRole("button", { name: "Not now? Sign out" }));
 
     await expect.element(signIn()).toBeVisible();
     expect(router.state.location.pathname).toBe("/sign-in");
     expect(sent(server)).toContain("DELETE /api/v0/sessions/current");
+  });
+
+  it("draws its Sign out as a line of text with one link in it", async () => {
+    // Given
+    await openCard(off("admin"));
+    const line = page.getByRole("button", { name: "Not now? Sign out" });
+    await expect.element(line).toBeVisible();
+    // At rest: the pointer off the line, wherever an earlier test left it.
+    await userEvent.hover(page.getByRole("heading", { level: 1 }));
+    await expect.poll(() => line.element().matches(":hover")).toBe(false);
+    const link = line.getByText("Sign out", { exact: true }).element();
+    const atRest = underlineOf(link);
+
+    // When
+    await userEvent.hover(line);
+    await expect.poll(() => line.element().matches(":hover")).toBe(true);
+
+    // Then
+    expect(atRest).toEqual({ line: "underline", thickness: "auto", offset: "4px" });
+    // As textLinkClass draws a link's: 4 px below, thicker under the pointer.
+    expect(underlineOf(link)).toEqual({ line: "underline", thickness: "2px", offset: "4px" });
+    expect(underlineOf(line.element()).line).toBe("none");
+    expect(underlineOf(line.getByText("Not now?").element()).line).toBe("none");
+    // The question looks like the text around the line.
+    const around = line.element().parentElement;
+    if (!around) throw new Error("nothing around the line");
+    const [question, text] = [line.getByText("Not now?").element(), around].map((element) => {
+      const { color, fontWeight } = getComputedStyle(element);
+      return { color, fontWeight };
+    });
+    expect(question).toEqual(text);
+    // A space between the two, as in any sentence.
+    const space = document.createRange();
+    space.setStartAfter(line.getByText("Not now?").element());
+    space.setEndBefore(link);
+    const { width } = space.getBoundingClientRect();
+    expect(width).toBeGreaterThan(0);
+    expect(boxOfWords("Sign out").left - boxOfWords("Not now?").right).toBeCloseTo(width, 1);
+    // With a mouse, no taller than its text, but for the 24 px a target has
+    // at least (WCAG 2.2, 2.5.8).
+    const { height } = line.element().getBoundingClientRect();
+    expect(height).toBeGreaterThanOrEqual(24);
+    expect(height).toBeLessThanOrEqual(
+      Math.max(24, Number.parseFloat(getComputedStyle(line.element()).lineHeight)),
+    );
+  });
+
+  it("gives a finger room for its Sign out", async () => {
+    // Given
+    await withFinger();
+
+    // When
+    await openCard(off("admin"));
+
+    // Then: DESIGN.md, "Control height".
+    const line = page.getByRole("button", { name: "Not now? Sign out" });
+    await expect.element(line).toBeVisible();
+    expect(line.element().getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
   });
 
   it("says the member might still be signed in when Sign out fails, and keeps focus, so Enter tries again", async () => {
@@ -275,7 +349,7 @@ describe("two-factor setup card", () => {
       problem(fault, "/api/v0/problems/internal-error"),
     );
     await openCard(server);
-    const signOut = page.getByRole("button", { name: "Sign out" });
+    const signOut = page.getByRole("button", { name: "Not now? Sign out" });
     await expect.element(passwordField()).toHaveFocus();
 
     await userEvent.click(signOut);
@@ -308,14 +382,14 @@ describe("two-factor setup card", () => {
       await held().promise;
       return problem(unauthorized, "/api/v0/problems/unauthenticated");
     });
-    await userEvent.click(page.getByRole("button", { name: "Sign out" }));
+    await userEvent.click(page.getByRole("button", { name: "Not now? Sign out" }));
     await expect.element(page.getByRole("button", { name: "Signing out..." })).toBeVisible();
 
     // When the server answers that no session is left.
     answer.resolve();
 
     // Then the card has the answer, and says nothing went wrong.
-    await expect.element(page.getByRole("button", { name: "Sign out" })).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Not now? Sign out" })).toBeVisible();
     expect(page.getByRole("alert").query()).toBeNull();
   });
 
@@ -416,7 +490,7 @@ describe("two-factor setup card", () => {
     const visited: string[] = [];
     router.subscribe("onResolved", ({ toLocation }) => visited.push(toLocation.pathname));
 
-    await userEvent.click(page.getByRole("button", { name: "Sign out" }));
+    await userEvent.click(page.getByRole("button", { name: "Not now? Sign out" }));
     await expect.poll(() => sent(server)).toContain("DELETE /api/v0/sessions/current");
     status.resolve();
     signOut.resolve();

@@ -545,7 +545,7 @@ function TitleBar({
 }): ReactElement {
   if (look === "full-screen")
     return (
-      <div className="flex h-14 shrink-0 items-center gap-2 border-b px-2">
+      <div className="flex min-h-14 shrink-0 flex-wrap items-center gap-2 border-b px-2">
         <WindowButton label="Close" onPress={onClose}>
           <XIcon aria-hidden="true" />
         </WindowButton>

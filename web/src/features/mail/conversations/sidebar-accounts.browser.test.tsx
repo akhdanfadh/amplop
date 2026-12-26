@@ -1,3 +1,4 @@
+import { onlineManager } from "@tanstack/react-query";
 import { RouterProvider } from "@tanstack/react-router";
 import { describe, expect, it } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser/context";
@@ -8,9 +9,11 @@ import type { ListedAccount, PlaceCount } from "@/api/generated/model";
 import { appRouter } from "@/test/app-router";
 import { conversation, listedAccount, mailApi, type MailApi } from "@/test/mail-api";
 import { held } from "@/test/server";
+import { boxOfWords } from "@/test/box-of-words";
 import { focusBack } from "@/test/wait";
 
 const work = "11111111-1111-4111-8111-111111111111";
+const waits = "Tries again when you're back online.";
 const projects = "22222222-2222-4222-8222-222222222222";
 
 /**
@@ -207,6 +210,7 @@ describe("the sidebar's accounts", () => {
     // Then
     const waiting = nav().getByRole("button", { name: "Trying again..." });
     await expect.element(waiting).toHaveFocus();
+    await expect.element(waiting).toHaveAttribute("aria-disabled", "true");
     // The press closed the tooltip; the keyboard's return opens it.
     await userEvent.tab();
     await focusBack(waiting);
@@ -214,6 +218,51 @@ describe("the sidebar's accounts", () => {
       .element(page.getByRole("tooltip"))
       .toHaveTextContent("Couldn't load your accounts. Trying again...");
     read.resolve();
+  });
+
+  it("says on the rail that it reads them again once back online", async () => {
+    // Given
+    await open("/mail/inbox", 1100, (fake) => {
+      fake.failAccounts = 500;
+    });
+    const retry = nav().getByRole("button", { name: "Try again" });
+    await expect.element(retry).toBeVisible();
+    onlineManager.setOnline(false);
+
+    // When
+    retry.element().focus();
+    await userEvent.keyboard("{Enter}");
+
+    // Then
+    const waiting = nav().getByRole("button", { name: waits });
+    await expect.element(waiting).toHaveFocus();
+    await expect.element(waiting).toHaveAttribute("aria-disabled", "true");
+    // The press closed the tooltip; the keyboard's return opens it.
+    await userEvent.tab();
+    await focusBack(waiting);
+    await expect
+      .element(page.getByRole("tooltip"))
+      .toHaveTextContent(`Couldn't load your accounts. ${waits}`);
+  });
+
+  it("says in the drawer, on one line, that it reads them again once back online", async () => {
+    // Given
+    await open("/mail/inbox", 390, (fake) => {
+      fake.failAccounts = 500;
+    });
+    await userEvent.click(page.getByRole("button", { name: "Open sidebar" }));
+    const drawer = page.getByRole("dialog", { name: "Mail" });
+    const retry = drawer.getByRole("button", { name: "Try again" });
+    await expect.element(retry).toBeVisible();
+    onlineManager.setOnline(false);
+
+    // When
+    await userEvent.click(retry);
+
+    // Then
+    await expect.element(drawer.getByRole("button", { name: waits })).toBeVisible();
+    const line = boxOfWords("Couldn't load your accounts.").height;
+    expect(boxOfWords(waits).height).toBeLessThanOrEqual(line);
   });
 
   it("filters every view to the chosen account, and All accounts ends it", async () => {

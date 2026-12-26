@@ -108,6 +108,7 @@ export function CheckMail({ accountId }: { accountId: number | undefined }): Rea
         size="icon-sm"
         aria-label={checkMailName}
         isPending={checking}
+        working={null}
         onPress={() => void check()}
       >
         {/* Reduced motion dims it, still, instead of turning it: a pulse

@@ -16,6 +16,7 @@ import { useCountNewConversations, useListConnectedAccounts } from "@/api/genera
 import type { ListedAccountOutput } from "@/api/generated/model/listedAccount.zod";
 import { ApiError } from "@/api/transport";
 import { accountName } from "@/components/account-mark";
+import { useOnline } from "@/hooks/use-online";
 import { ReadError } from "@/components/read-error";
 import { RetryButton } from "@/components/retry-button";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -44,6 +45,7 @@ import {
   listLoadingMore,
   listName,
   newConversations,
+  showingNew,
   noAccountsText,
   olderFailedText,
   noAccountsTitle,
@@ -189,13 +191,20 @@ export function ConversationList({
   // the list is drawn anew, at its top, so focus, which the pressed button
   // leaves to the list as it goes, lands on its newest row.
   const [shown, setShown] = useState(0);
+  const [showing, setShowing] = useState(false);
   // 1. Read the newest page first: the count can be ahead of the list.
+  // refreshNewest reads the open conversation too, and a refresh that starts
+  // meanwhile takes its reads over, so either can hold this step. It ends as
+  // the reads fail, and at once while offline; one already sent as the
+  // connection drops holds it until that is back.
   // 2. Show every row, in a list drawn anew.
   const showNew = async () => {
+    setShowing(true);
     await refreshNewest(client);
     keepPlace.forget();
     setAnchor(null);
     setShown((n) => n + 1);
+    setShowing(false);
   };
 
   const now = useToday();
@@ -221,6 +230,11 @@ export function ConversationList({
   // first page's rows come just before this clears, and must not show the
   // older page's failure.
   const [retrying, setRetrying] = useState<"first" | "older">();
+  // NOTE: TanStack DB doesn't tell React as its read starts to wait, so the
+  // list asks the connection, not useReadFailure. A read already sent as the
+  // connection drops is then said to wait until it fails.
+  const online = useOnline();
+  const retryState = retrying !== undefined && (online ? "running" : "paused");
   // The failure, the rows, and the member's place in them stay until the
   // new read answers (reload).
   //
@@ -258,7 +272,7 @@ export function ConversationList({
           message={listFailed}
           failure={{
             error: error instanceof ApiError ? error : null,
-            retrying: retrying !== undefined,
+            retrying: retryState,
             retry: () => void retry(),
           }}
         />
@@ -329,10 +343,12 @@ export function ConversationList({
       </output>
       <div className="relative flex min-h-0 flex-1 flex-col">
         {waiting > 0 && (
-          <div className="pointer-events-none absolute inset-x-0 top-2 z-10 flex justify-center">
+          <div className="pointer-events-none absolute inset-x-0 top-2 z-10 flex justify-center px-2">
             <Button
               size="sm"
               className="pointer-events-auto animate-in shadow-popover duration-200 ease-standard fade-in-0 slide-in-from-top-2"
+              isPending={showing}
+              working={showingNew}
               onPress={() => void showNew()}
             >
               <ArrowUpIcon aria-hidden="true" />
@@ -396,9 +412,9 @@ export function ConversationList({
         </RowLabelsContext>
       </div>
       {olderFailed && !keptSignedOut && (
-        <div role="alert" className="flex items-center gap-3 border-t px-4 py-2 text-sm">
+        <div role="alert" className="flex flex-wrap items-center gap-3 border-t px-4 py-2 text-sm">
           <p className="flex-1">{olderFailedText}</p>
-          <RetryButton size="sm" retrying={retrying !== undefined} onRetry={() => void retry()} />
+          <RetryButton size="sm" retrying={retryState} onRetry={() => void retry()} />
         </div>
       )}
     </div>

@@ -23,7 +23,6 @@ import { tryAgainText } from "@/components/retry-button";
 import { StatusBadge } from "@/components/status-badge";
 import { Button } from "@/components/ui/button";
 import { Empty, EmptyContent, EmptyDescription, EmptyTitle } from "@/components/ui/empty";
-import { Spinner } from "@/components/ui/spinner";
 import { Tooltip, TooltipTrigger } from "@/components/ui/tooltip";
 import { isSessionEnded } from "@/api/session";
 import { SettingsSection } from "@/components/settings-page";
@@ -240,17 +239,10 @@ export function AccountList({
       className={buttonClass}
       isDisabled={starting && !connect.isPending && !connect.isSuccess}
       isPending={connect.isPending || connect.isSuccess}
+      working={openingGoogleText}
       onPress={startConnect}
     >
-      {connect.isPending || connect.isSuccess ? (
-        <>
-          {/* Turns while the request runs, as a sending form's button does. */}
-          <Spinner />
-          {openingGoogleText}
-        </>
-      ) : (
-        connectText
-      )}
+      {connectText}
     </Button>
   );
 
@@ -449,22 +441,10 @@ function AccountRow({
             className={buttonClass}
             isDisabled={locked}
             isPending={checking}
+            working={checkingText}
             onPress={check}
           >
-            {/* Both labels share one cell, so the button keeps the wider
-                one's width while it waits and Disconnect stays put under
-                the pointer; the hidden one is out of the accessible name. */}
-            <span className="grid *:col-start-1 *:row-start-1">
-              <span className={cn(checking && "invisible")}>
-                {view.kind === "failed" ? tryAgainText : checkNowText}
-              </span>
-              {/* Turns until the check's outcome shows, as a sending
-                  form's button does. */}
-              <span className={cn("flex items-center gap-1.5", !checking && "invisible")}>
-                <Spinner />
-                {checkingText}
-              </span>
-            </span>
+            {view.kind === "failed" ? tryAgainText : checkNowText}
           </Button>
         )}
         {showReconnect && (
@@ -473,16 +453,10 @@ function AccountRow({
             className={buttonClass}
             isDisabled={locked && !reconnecting}
             isPending={reconnecting}
+            working={openingGoogleText}
             onPress={onReconnect}
           >
-            {reconnecting ? (
-              <>
-                <Spinner />
-                {openingGoogleText}
-              </>
-            ) : (
-              reconnectText
-            )}
+            {reconnectText}
           </Button>
         )}
         {allowed.includes("disconnect") && (

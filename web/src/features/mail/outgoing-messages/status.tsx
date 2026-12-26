@@ -135,13 +135,14 @@ export function MessageStatus({
           // Pending, not disabled: focus stays here while it sends, and
           // comes back here when the dialog closes.
           isPending={again.isPending}
+          working="Sending again..."
           onPress={() => {
             // An unknown message may already have gone out, so ask first.
             if (message.status !== "unknown") return sendAgain();
             setDialogOpen(true);
           }}
         >
-          {again.isPending ? "Sending again..." : "Send again"}
+          Send again
         </Button>
       )}
       {steps.offers.includes("edit") && (
@@ -163,12 +164,13 @@ export function MessageStatus({
           variant="outline"
           className={buttonClass}
           isPending={dismiss.isPending}
+          working="Dismissing..."
           onPress={() => {
             if (dismiss.isPending) return;
             dismiss.mutate({ id: message.id });
           }}
         >
-          {dismiss.isPending ? "Dismissing..." : dismissLabel}
+          {dismissLabel}
         </Button>
       )}
       {message.sentAgainAs !== null && (
