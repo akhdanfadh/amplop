@@ -1,9 +1,12 @@
 package meilisearch
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
+	"encoding/json"
 	"io"
+	"iter"
 	"log"
 	"net/http"
 	"net/http/httptest"
@@ -108,6 +111,29 @@ func proxied(t *testing.T, before func(r *http.Request)) meili.ServiceManager {
 	return meili.New(server.URL, clientOptions(masterKey)...)
 }
 
+// bodyOf returns r's body, and leaves it to be read again. A body that cannot
+// be read whole comes back cut short.
+func bodyOf(r *http.Request) []byte {
+	body, _ := io.ReadAll(r.Body)
+	r.Body = io.NopCloser(bytes.NewReader(body))
+	return body
+}
+
+// subjectsOf returns the subjects of the documents in each of uploads, the
+// bodies of requests that add documents.
+func subjectsOf(t *testing.T, uploads [][]byte) [][]string {
+	t.Helper()
+	subjects := make([][]string, len(uploads))
+	for n, body := range uploads {
+		for line := range bytes.Lines(body) {
+			var d document
+			require.NoError(t, json.Unmarshal(line, &d))
+			subjects[n] = append(subjects[n], d.Subject)
+		}
+	}
+	return subjects
+}
+
 // script answers each request with the next of statuses, the last one for
 // good, without a network, and keeps each request's body. It is not safe
 // for concurrent use.
@@ -168,6 +194,17 @@ func assertSettings(t *testing.T, index *Index, owner memberid.ID) {
 	assert.True(t, settings.TypoTolerance.Enabled)
 	assert.True(t, settings.TypoTolerance.DisableOnNumbers)
 	assert.Equal(t, meili.MinWordSizeForTypos{OneTypo: 5, TwoTypos: 9}, settings.TypoTolerance.MinWordSizeForTypos)
+}
+
+// documentsOf returns documents as [Index.Upsert] takes them.
+func documentsOf(documents ...search.Document) iter.Seq2[search.Document, error] {
+	return func(yield func(search.Document, error) bool) {
+		for _, d := range documents {
+			if !yield(d, nil) {
+				return
+			}
+		}
+	}
 }
 
 // message returns a document in account with subject, a new ID, and a thread

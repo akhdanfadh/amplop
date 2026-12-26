@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"iter"
 	"log/slog"
 	"slices"
 	"strconv"
@@ -46,6 +47,9 @@ type scriptedIndex struct {
 	refuse    map[int64]bool
 	hold      map[int64]chan struct{}
 	listHold  chan struct{} // if set, the listing of its owners waits until it closes
+	// upserting, if set, is called with the messages an upsert took so far,
+	// after each one.
+	upserting func(ids []uuid.UUID)
 
 	mu     sync.Mutex
 	fails  string // the method that fails for every owner, e.g. Owners
@@ -130,13 +134,22 @@ func (x *scriptedIndex) calls(method string) []indexCall {
 	return slices.DeleteFunc(slices.Clone(x.taken), func(c indexCall) bool { return c.Method != method })
 }
 
-func (x *scriptedIndex) Upsert(ctx context.Context, owner memberid.ID, documents []search.Document) error {
-	if len(documents) == 0 {
-		return nil
+func (x *scriptedIndex) Upsert(ctx context.Context, owner memberid.ID, documents iter.Seq2[search.Document, error]) error {
+	var ids []uuid.UUID
+	for document, err := range documents {
+		if err != nil {
+			return err
+		}
+		ids = append(ids, document.ID)
+		if x.upserting != nil {
+			x.upserting(ids)
+		}
+		if x.answer("Upsert") != nil {
+			break // as Meilisearch's connector reads no further once a batch failed
+		}
 	}
-	ids := make([]uuid.UUID, len(documents))
-	for n, document := range documents {
-		ids[n] = document.ID
+	if len(ids) == 0 {
+		return nil
 	}
 	return x.write(ctx, indexCall{Method: "Upsert", Owner: owner.Int64(), IDs: ids})
 }
@@ -526,8 +539,8 @@ func queuedRuns(t *testing.T, url, name string) []queuedRun {
 // never beside their indexing, and returns what the owners' rebuilds did,
 // summed. It lists a member's documents before it writes any, then writes the
 // member's messages, and then the leftovers, only the documents of messages
-// storage does not have, each 100 at a time ([search.BatchSize]). Its run
-// records its steps in the order an older release's run resumes by
+// storage does not have, each in one write. Its run records its steps in the
+// order an older release's run resumes by
 // (https://docs.dbos.dev/golang/tutorials/upgrading-workflows).
 func TestSearchRebuildRun(t *testing.T) {
 	// Given a member with 101 messages, whose index holds two of them and 250
@@ -551,13 +564,9 @@ func TestSearchRebuildRun(t *testing.T) {
 	assert.Equal(t, []queuedRun{{searchQueue, searchPartition(memberid.From(member))}, {searchQueue, "8"}, {searchQueue, "9"}}, queuedRuns(t, url, searchMemberRebuildWorkflow))
 	assert.Equal(t, []string{
 		"Upsert 100", "Upsert 1", // the run that saving the messages queued
-		"DocumentIDs 0", "Upsert 100", "Upsert 1", "Delete 100", "Delete 100", "Delete 50",
+		"DocumentIDs 0", "Upsert 101", "Delete 250",
 	}, index.callsFor(member))
-	assert.Equal(t, []indexCall{
-		{Method: "Delete", Owner: member, IDs: leftovers[:100]},
-		{Method: "Delete", Owner: member, IDs: leftovers[100:200]},
-		{Method: "Delete", Owner: member, IDs: leftovers[200:]},
-	}, index.calls("Delete"))
+	assert.Equal(t, []indexCall{{Method: "Delete", Owner: member, IDs: leftovers}}, index.calls("Delete"))
 	assert.ElementsMatch(t, []indexCall{{Method: "DeleteOwner", Owner: 8}, {Method: "DeleteOwner", Owner: 9}}, index.calls("DeleteOwner"))
 	// And its own run listed the owners first, then recorded DBOS's steps
 	// alone: one for each owner's run it queued, then one for each result it
@@ -580,14 +589,42 @@ func TestSearchRebuildRun(t *testing.T) {
 	assert.Equal(t, []string{"list owners", enqueue, enqueue, enqueue, result, result, result}, names)
 }
 
+// A rebuild reads a mailbox from storage 100 messages at a time
+// ([search.BatchSize]), each once the index took those before, so it never
+// holds the whole mailbox: a message deleted by then is deleted from the
+// index, not written to it.
+func TestSearchRebuildReadsInBatches(t *testing.T) {
+	// Given a member with one message more than one read takes, which is
+	// deleted once the index took all of the first read, and no other run.
+	db, conn, url := clientStack(t)
+	member := saveMessages(t, db, conn, search.BatchSize+1)
+	_, err := conn.Exec(t.Context(), "DELETE FROM dbos.workflow_status WHERE name = $1", searchIndexingWorkflow)
+	require.NoError(t, err)
+	var deleteErr error
+	index := &scriptedIndex{owners: []int64{member}, upserting: func(ids []uuid.UUID) {
+		if len(ids) == search.BatchSize {
+			_, deleteErr = conn.Exec(t.Context(), "DELETE FROM messages WHERE id <> ALL($1)", ids)
+		}
+	}}
+	launchSearch(t, url, index, DefaultWaits())
+
+	// When a rebuild is asked for.
+	_, err = newRebuildClient(t, url).RebuildSearch(t.Context(), wait)
+
+	// Then it had not read that message before.
+	require.NoError(t, err)
+	require.NoError(t, deleteErr)
+	assert.Equal(t, []string{"DocumentIDs 0", "Upsert 100", "Delete 1"}, index.callsFor(member))
+}
+
 // An index that fails any call a rebuild makes fails the rebuild, rather
 // than leave a member's index short without a word. The rows run in order on
 // one worker.
 func TestSearchRebuildIndexFails(t *testing.T) {
-	// Given a member with one message, whose index holds a document of no
+	// Given a member with two messages, whose index holds a document of no
 	// message.
 	db, conn, url := clientStack(t)
-	member := saveMessages(t, db, conn, 1)
+	member := saveMessages(t, db, conn, 2)
 	index := &scriptedIndex{owners: []int64{member}, documents: map[int64][]uuid.UUID{member: newIDs(1)}}
 	worker, logs := loggedWorker(t, url, index)
 	client := newRebuildClient(t, url)
@@ -613,10 +650,11 @@ func TestSearchRebuildIndexFails(t *testing.T) {
 	}
 
 	// And the log says why the one that listed no owners gave up; the others
-	// name the member instead.
+	// name the member instead, whose own run says why.
 	require.NoError(t, worker.Shutdown())
 	assert.Equal(t, 1, strings.Count(logs.String(), `msg="search rebuild failed" err=`))
 	assert.Equal(t, 3, strings.Count(logs.String(), `msg="search rebuild failed" user_ids=`))
+	assert.Equal(t, 3, strings.Count(logs.String(), `msg="search member rebuild failed" user_id=`))
 }
 
 // A run whose read of the database fails fails, and writes nothing to the
@@ -700,6 +738,32 @@ func TestSearchIndexingWithoutParts(t *testing.T) {
 	require.NoError(t, err)
 	saved := indexCall{Method: "Upsert", Owner: member, IDs: []uuid.UUID{message}}
 	assert.Equal(t, []indexCall{saved, saved}, index.calls("Upsert"))
+}
+
+// A message whose stored text cannot be read fails its run, rather than
+// reach the index without its body.
+func TestSearchIndexingTextUnreadable(t *testing.T) {
+	// Given a message with parts, in a database that cannot list any.
+	db, conn, url := clientStack(t)
+	member := saveMessages(t, db, conn, 1)
+	var account int64
+	var message uuid.UUID
+	require.NoError(t, conn.QueryRow(t.Context(), "SELECT connected_account_id, id FROM messages").Scan(&account, &message))
+	_, err := db.SaveMessageParts(t.Context(), account, message, messagecontent.Part{MediaType: "text/html", Kind: messagecontent.KindText})
+	require.NoError(t, err)
+	_, err = conn.Exec(t.Context(), "ALTER TABLE message_parts RENAME COLUMN charset TO gone")
+	require.NoError(t, err)
+	index := &scriptedIndex{}
+	waits := DefaultWaits()
+	waits.SearchRetries = quick(waits.SearchRetries)
+	worker := launchSearch(t, url, index, waits)
+
+	// When a run indexes it.
+	_, err = enqueueIndexing(t, worker, member, []uuid.UUID{message}).GetResult(dbos.WithHandleTimeout(wait))
+
+	// Then the run failed there, and the index got nothing.
+	require.ErrorContains(t, err, "read body text")
+	assert.Zero(t, index.written())
 }
 
 // A rebuild whose runs cannot be saved fails, whether the client cannot save

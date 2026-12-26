@@ -3,6 +3,7 @@ package search
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"uuid"
 
@@ -11,16 +12,14 @@ import (
 	"amplop/internal/util/memberid"
 )
 
-// BatchSize is the most messages one [Service.IndexMessages] call should take.
-//
-// DESIGN: 100 documents, each with two body fields of at most maxBodyText,
-// stay under about 13 MB, far below Meilisearch's 100 MB request limit,
-// and their stored text is read in one call's time.
+// BatchSize is the most messages [Service.IndexMessages] reads from storage
+// at a time, and the most a step of the search indexing job takes.
 const BatchSize = 100
 
-// IndexMessages makes owner's messages with ids in the index what storage
-// holds now: it upserts those storage has, and deletes the rest, e.g.
-// messages deleted since. The search indexing job calls it.
+// IndexMessages makes owner's messages with ids, as many as a whole mailbox,
+// in the index what storage holds now: it upserts those storage has, and
+// deletes the rest, e.g. messages deleted since. The search indexing job
+// calls it.
 //
 // DESIGN: it reads the messages when it runs rather than taking their
 // documents from the change that queued it, so whichever call runs last
@@ -29,13 +28,41 @@ const BatchSize = 100
 // The cost is that every change reads its messages whole, stored text
 // included, e.g. marking one read.
 func (s *Service) IndexMessages(ctx context.Context, owner memberid.ID, ids []uuid.UUID) error {
+	var gone []uuid.UUID
+	documents := func(yield func(Document, error) bool) {
+		for batch := range slices.Chunk(ids, BatchSize) {
+			found, err := s.documents(ctx, owner, batch)
+			if err != nil {
+				yield(Document{}, err)
+				return
+			}
+			for _, id := range batch {
+				document, ok := found[id]
+				if !ok {
+					gone = append(gone, id)
+					continue
+				}
+				if !yield(document, nil) {
+					return
+				}
+			}
+		}
+	}
+	if err := s.index.Upsert(ctx, owner, documents); err != nil {
+		return err
+	}
+	// After the upsert, which fills gone as it reads the documents.
+	return s.index.Delete(ctx, owner, gone)
+}
+
+// documents returns the documents of owner's messages with ids, by ID,
+// without those storage does not have.
+func (s *Service) documents(ctx context.Context, owner memberid.ID, ids []uuid.UUID) (map[uuid.UUID]Document, error) {
 	sources, err := s.storage.IndexSources(ctx, owner, ids)
 	if err != nil {
-		return fmt.Errorf("read messages to index: %w", err)
+		return nil, fmt.Errorf("read messages to index: %w", err)
 	}
-
-	documents := make([]Document, 0, len(sources))
-	found := make(map[uuid.UUID]bool, len(sources))
+	documents := make(map[uuid.UUID]Document, len(sources))
 	for _, source := range sources {
 		// Without stored parts there is no text to read. Asking only for
 		// the others saves a read of each message in a first sync, which
@@ -47,23 +74,12 @@ func (s *Service) IndexMessages(ctx context.Context, owner memberid.ID, ids []uu
 			// no more.
 			texts, err = s.content.Texts(ctx, source.AccountID, source.ID, messagecontent.TextLimits{Parts: maxParts, Bytes: maxInput})
 			if err != nil {
-				return fmt.Errorf("read body text: %w", err)
+				return nil, fmt.Errorf("read body text: %w", err)
 			}
 		}
-		documents = append(documents, documentOf(source, texts))
-		found[source.ID] = true
+		documents[source.ID] = documentOf(source, texts)
 	}
-	var gone []uuid.UUID
-	for _, id := range ids {
-		if !found[id] {
-			gone = append(gone, id)
-		}
-	}
-
-	if err := s.index.Upsert(ctx, owner, documents); err != nil {
-		return err
-	}
-	return s.index.Delete(ctx, owner, gone)
+	return documents, nil
 }
 
 // RemoveAccount removes every message of owner's connected account

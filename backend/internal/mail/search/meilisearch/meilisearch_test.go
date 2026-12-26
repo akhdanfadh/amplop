@@ -31,7 +31,7 @@ func TestDeadline(t *testing.T) {
 	defer cancel()
 
 	_, searchErr := index.Search(ctx, owner, search.Query{Text: "invoice", Page: 1, PageSize: 10})
-	upsertErr := index.Upsert(ctx, owner, []search.Document{message("Invoice")})
+	upsertErr := index.Upsert(ctx, owner, documentsOf(message("Invoice")))
 
 	require.ErrorIs(t, searchErr, context.DeadlineExceeded)
 	require.ErrorIs(t, upsertErr, context.DeadlineExceeded)

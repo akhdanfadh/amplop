@@ -23,7 +23,7 @@ func TestOwnIndexesAndFolder(t *testing.T) {
 	t.Run("deployment", func(t *testing.T) {
 		api = servertest.NewDeployment(t, servertest.Options{}).StartCopy(t, servertest.CopyOptions{})
 		index := searchIndex(api)
-		require.NoError(t, index.Upsert(t.Context(), memberid.From(1), []search.Document{{}}))
+		require.NoError(t, index.Upsert(t.Context(), memberid.From(1), documentsOf(search.Document{})))
 		owners, err := index.Owners(t.Context())
 		require.NoError(t, err)
 		require.Equal(t, []memberid.ID{memberid.From(1)}, owners)

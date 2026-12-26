@@ -59,6 +59,7 @@ That needs a member's runs to go one at a time: every job that writes to a membe
 Jobs change only the messages that change, so an index that was lost or went wrong stays so until it is rebuilt.
 The run that rebuilds every member (`runSearchRebuild` in `mailjobs/search.go`) takes the owners from `OwnersToRebuild`, saves one run for each in their partition, and waits for them all.
 `RebuildOwner` then compares one member's index with storage and writes it in place; its comments number the steps.
+It writes the whole mailbox in one `Upsert`, which applies the index's settings once and sends the documents in batches, one at a time (`batchWriter` in `meilisearch/documents.go`).
 
 ## Changing a document's fields
 

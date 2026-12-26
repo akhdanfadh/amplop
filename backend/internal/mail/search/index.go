@@ -3,6 +3,7 @@ package search
 import (
 	"context"
 	"errors"
+	"iter"
 	"time"
 	"uuid"
 
@@ -145,9 +146,13 @@ var ErrUnavailable = errors.New("search: index unavailable")
 // the caller gives up first.
 type Index interface {
 	// Upsert adds owner's documents, replacing whole any of theirs with the
-	// same ID. It returns [ErrNoOwner], from [ValidateOwner], before
-	// writing.
-	Upsert(ctx context.Context, owner memberid.ID, documents []Document) error
+	// same ID. It reads documents as it writes, and holds only some at a
+	// time, so they may be a whole mailbox. An error documents yields ends
+	// it and is returned; the documents before it may be written. It also
+	// fails when it finds that the index lost owner's documents while it
+	// wrote, e.g. because it was replaced; a repeat writes them all. It
+	// returns [ErrNoOwner], from [ValidateOwner], before reading any.
+	Upsert(ctx context.Context, owner memberid.ID, documents iter.Seq2[Document, error]) error
 
 	// Delete removes owner's documents with these message IDs; an ID owner
 	// has no document for is not an error. It returns [ErrNoOwner], from

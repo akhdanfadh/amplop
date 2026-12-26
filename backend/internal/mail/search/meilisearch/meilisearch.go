@@ -63,11 +63,12 @@ const (
 // account deletes also filter on the owner inside each index, as a second
 // guard, should a document ever reach the wrong one.
 type Index struct {
-	client       meili.ServiceManager
-	prefix       string
-	listLimit    int64
-	documentPage int64
-	settings     meili.Settings
+	client        meili.ServiceManager
+	prefix        string
+	listLimit     int64
+	documentPage  int64
+	maxBatchBytes int
+	settings      meili.Settings
 }
 
 // Settings say which Meilisearch server holds the index, how to sign in to
@@ -84,7 +85,7 @@ type Settings struct {
 // requests with their key. It connects on the first call.
 func New(settings Settings) *Index {
 	client := meili.New(settings.URL, clientOptions(settings.Key)...)
-	return &Index{client: client, prefix: settings.IndexPrefix, listLimit: listLimit, documentPage: documentPage, settings: indexSettings()}
+	return &Index{client: client, prefix: settings.IndexPrefix, listLimit: listLimit, documentPage: documentPage, maxBatchBytes: maxBatchBytes, settings: indexSettings()}
 }
 
 // clientOptions returns the client's options: it signs requests with key,

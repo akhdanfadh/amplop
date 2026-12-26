@@ -85,7 +85,7 @@ func (s *Service) RebuildOwner(ctx context.Context, owner memberid.ID) (Rebuilt,
 	if err != nil {
 		return Rebuilt{}, fmt.Errorf("list messages: %w", err)
 	}
-	if err := s.write(ctx, owner, ids); err != nil {
+	if err := s.IndexMessages(ctx, owner, ids); err != nil {
 		return Rebuilt{}, err
 	}
 
@@ -93,7 +93,7 @@ func (s *Service) RebuildOwner(ctx context.Context, owner memberid.ID) (Rebuilt,
 	// again rather than deleting them blindly, so a message that came back
 	// since is written, and every other one deleted.
 	left := leftovers(indexed, ids)
-	if err := s.write(ctx, owner, left); err != nil {
+	if err := s.IndexMessages(ctx, owner, left); err != nil {
 		return Rebuilt{}, err
 	}
 	return Rebuilt{Messages: len(ids), Leftovers: len(left)}, nil
@@ -113,14 +113,4 @@ func leftovers(indexed, written []uuid.UUID) []uuid.UUID {
 		}
 	}
 	return left
-}
-
-// write indexes owner's messages with ids, [BatchSize] at a time.
-func (s *Service) write(ctx context.Context, owner memberid.ID, ids []uuid.UUID) error {
-	for batch := range slices.Chunk(ids, BatchSize) {
-		if err := s.IndexMessages(ctx, owner, batch); err != nil {
-			return err
-		}
-	}
-	return nil
 }
