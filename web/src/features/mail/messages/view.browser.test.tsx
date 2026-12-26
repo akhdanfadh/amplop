@@ -392,6 +392,57 @@ describe("HtmlBody", () => {
     await expect.element(page.getByRole("button", { name: "Trying again..." })).toHaveFocus();
   });
 
+  it("moves nothing below it while the body loads again, as wide as it will show", async () => {
+    // Given
+    await render(
+      <div style={{ width: "10rem" }}>
+        <HtmlBody
+          url={`${messagePath}flaky-stall?key=${crypto.randomUUID()}`}
+          title="Message body"
+        />
+        <p>Reply</p>
+      </div>,
+    );
+    const retry = page.getByRole("button", { name: "Try again" });
+    await expect.element(retry).toBeVisible();
+    const below = page.getByText("Reply").element();
+    const { top, width } = below.getBoundingClientRect();
+
+    // When
+    await userEvent.click(retry);
+
+    // Then
+    await expect.element(page.getByRole("button", { name: "Trying again..." })).toBeVisible();
+    expect(below.getBoundingClientRect().top).toBe(top);
+    const body = page.getByTitle("Message body").element();
+    expect(body.getBoundingClientRect().width).toBe(width);
+  });
+
+  it("shows a body that loads on Try again as one that loads at once, clear of what is below", async () => {
+    // Given
+    await render(
+      <div style={{ width: "10rem" }}>
+        <HtmlBody url={`${messagePath}fluid`} title="At once" />
+        <HtmlBody url={`${messagePath}flaky?key=${crypto.randomUUID()}`} title="On Try again" />
+        <p>Reply</p>
+      </div>,
+    );
+    const once = page.getByTitle("At once");
+    await expect.poll(() => once.element().clientHeight).toBeGreaterThan(0);
+
+    // When
+    await userEvent.click(page.getByRole("button", { name: "Try again" }));
+
+    // Then
+    await expect.element(page.getByRole("alert")).not.toBeInTheDocument();
+    const { width, height } = once.element().getBoundingClientRect();
+    const again = page.getByTitle("On Try again").element().getBoundingClientRect();
+    expect(again.width).toBe(width);
+    expect(again.height).toBe(height);
+    const below = page.getByText("Reply").element().getBoundingClientRect();
+    expect(below.top).toBeGreaterThanOrEqual(again.bottom);
+  });
+
   it("keeps focus on Try again when the body fails again", async () => {
     await render(<HtmlBody url={`${messagePath}error`} title="Message body" />);
     const retry = page.getByRole("button", { name: "Try again" });
