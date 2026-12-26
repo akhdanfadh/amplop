@@ -19,6 +19,40 @@ func (q *Queries) DeleteAttempt(ctx context.Context, id int64) error {
 	return err
 }
 
+const deleteAttempts = `-- name: DeleteAttempts :many
+WITH deleted AS (
+    DELETE FROM attempts WHERE id IN (SELECT every.id FROM attempts every FOR UPDATE SKIP LOCKED)
+    RETURNING attempts.limit_name, attempts.expires_at > $1 AS counted)
+SELECT deleted.limit_name, count(*) FROM deleted WHERE deleted.counted GROUP BY deleted.limit_name
+`
+
+type DeleteAttemptsRow struct {
+	LimitName string
+	Count     int64
+}
+
+// Every attempt but those another transaction is deleting, whether it still
+// counts or not. The answer has, for each limit, how many still counted.
+func (q *Queries) DeleteAttempts(ctx context.Context, now time.Time) ([]DeleteAttemptsRow, error) {
+	rows, err := q.db.Query(ctx, deleteAttempts, now)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []DeleteAttemptsRow
+	for rows.Next() {
+		var i DeleteAttemptsRow
+		if err := rows.Scan(&i.LimitName, &i.Count); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const deleteExpiredAttemptBatch = `-- name: DeleteExpiredAttemptBatch :execrows
 DELETE FROM attempts WHERE id IN (
     SELECT expired.id FROM attempts expired

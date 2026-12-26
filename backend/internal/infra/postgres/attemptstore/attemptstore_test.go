@@ -11,6 +11,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -159,6 +160,16 @@ func saveAttempts(t *testing.T, db postgrestest.Querier, client string, n int, e
 	require.Equal(t, n, saved)
 }
 
+// savedClients returns the client of each saved attempt, in order.
+func savedClients(t *testing.T, pool *pgxpool.Pool) []string {
+	t.Helper()
+	rows, err := pool.Query(t.Context(), "SELECT client FROM attempts ORDER BY client")
+	require.NoError(t, err)
+	clients, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	require.NoError(t, err)
+	return clients
+}
+
 // An attempt is deleted an hour after it stopped counting, a batch at a
 // time, and one another transaction holds is left for a later run instead of
 // waited for.
@@ -196,18 +207,61 @@ func TestDeleteExpired(t *testing.T) {
 
 	// Then only the free ones that expired an hour ago are gone, and the
 	// held one goes once released.
-	left := func() []string {
-		rows, err := pool.Query(t.Context(), "SELECT client FROM attempts ORDER BY client")
-		require.NoError(t, err)
-		clients, err := pgx.CollectRows(rows, pgx.RowTo[string])
-		require.NoError(t, err)
-		return clients
-	}
 	assert.Equal(t, []batch{{cleanupBatch, true}, {1, false}}, batches)
-	assert.Equal(t, []string{"counted", "held", "within the hour"}, left())
+	assert.Equal(t, []string{"counted", "held", "within the hour"}, savedClients(t, pool))
 	require.NoError(t, holder.Rollback(t.Context()))
 	assert.Equal(t, batch{1, false}, run())
-	assert.Equal(t, []string{"counted", "within the hour"}, left())
+	assert.Equal(t, []string{"counted", "within the hour"}, savedClients(t, pool))
+}
+
+// Deleting every attempt leaves the one another transaction is deleting,
+// without waiting for it, and records one audit event.
+func TestDeleteAll(t *testing.T) {
+	// Given three attempts that count, one of which a request is deleting,
+	// and one that expired.
+	pool := migratedPool(t)
+	saveAttempts(t, pool, "held", 1, now.Add(time.Second))
+	saveAttempts(t, pool, "counted", 2, now.Add(time.Second))
+	saveAttempts(t, pool, "expired", 1, now)
+	holder, err := pool.Begin(t.Context())
+	require.NoError(t, err)
+	defer holder.Rollback(t.Context()) //nolint:errcheck // Only cleans up after a failed test; after the test's own rollback it reports the transaction closed.
+	_, err = holder.Exec(t.Context(), "DELETE FROM attempts WHERE client = 'held'")
+	require.NoError(t, err)
+
+	// When every attempt is deleted.
+	var counted map[Limit]int64
+	err = postgrestest.NotBlocked(t, pool, func() (err error) {
+		counted, err = DeleteAll(t.Context(), pool, now)
+		return err
+	}, "the delete waited for the held attempt")
+
+	// Then only those that still counted are reported, the event is saved at
+	// the time given, and the held attempt is there once its own delete fails.
+	require.NoError(t, err)
+	assert.Equal(t, map[Limit]int64{SignIn: 2}, counted)
+	var events int
+	require.NoError(t, pool.QueryRow(t.Context(), "SELECT count(*) FROM audit_events WHERE action = 'limits-cleared' AND occurred_at = $1", now).Scan(&events))
+	assert.Equal(t, 1, events)
+	require.NoError(t, holder.Rollback(t.Context()))
+	assert.Equal(t, []string{"held"}, savedClients(t, pool))
+}
+
+// The attempts go only together with their record in the audit log.
+func TestDeleteAllUnrecorded(t *testing.T) {
+	// Given an attempt, and a database that takes no audit event.
+	pool := migratedPool(t)
+	saveAttempts(t, pool, "counted", 1, now.Add(time.Second))
+	_, err := pool.Exec(t.Context(), "ALTER TABLE audit_events ADD CONSTRAINT refuse_all CHECK (false)")
+	require.NoError(t, err)
+
+	// When every attempt is deleted.
+	_, err = DeleteAll(t.Context(), pool, now)
+
+	// Then the error says what failed, and the attempt stays.
+	require.ErrorContains(t, err, "record audit event: ")
+	require.ErrorContains(t, err, "refuse_all")
+	assert.Equal(t, []string{"counted"}, savedClients(t, pool))
 }
 
 // An attempt is given back with a context that outlives its request, so one
@@ -369,21 +423,31 @@ func TestErrorsNameWhatFailed(t *testing.T) {
 		})
 	}
 
-	// A give-back goes on once its request has ended, so only the database
-	// can fail it.
-	t.Run("GiveBack", func(t *testing.T) {
-		// Given a database that has lost the table.
-		_, err := pool.Exec(t.Context(), "ALTER TABLE attempts RENAME TO attempts_gone")
-		require.NoError(t, err)
+	// A give-back goes on once its request has ended, and DeleteAll begins
+	// its own transaction, so only the database can fail their statements.
+	_, err = pool.Exec(t.Context(), "ALTER TABLE attempts RENAME TO attempts_gone")
+	require.NoError(t, err)
+	for _, c := range []struct {
+		name string
+		call func() error
+		want string // what the error starts with
+	}{
+		{"GiveBack", func() error { return GiveBack(t.Context(), pool, 7) }, "give back attempt 7: "},
+		{"DeleteAll", func() error {
+			_, err := DeleteAll(t.Context(), pool, now)
+			return err
+		}, "delete attempts: "},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			// When its statement meets a database that has lost the table.
+			err := c.call()
 
-		// When an attempt is given back.
-		err = GiveBack(t.Context(), pool, 7)
-
-		// Then the error names the attempt, and keeps PostgreSQL's.
-		const undefinedTable = "42P01" // PostgreSQL's error code for a table that does not exist
-		var pgErr *pgconn.PgError
-		require.ErrorAs(t, err, &pgErr)
-		assert.Equal(t, undefinedTable, pgErr.Code)
-		assert.Truef(t, strings.HasPrefix(err.Error(), "give back attempt 7: "), "%q does not name the attempt", err)
-	})
+			// Then the error names what failed, and keeps PostgreSQL's.
+			const undefinedTable = "42P01" // PostgreSQL's error code for a table that does not exist
+			var pgErr *pgconn.PgError
+			require.ErrorAs(t, err, &pgErr)
+			assert.Equal(t, undefinedTable, pgErr.Code)
+			assert.Truef(t, strings.HasPrefix(err.Error(), c.want), "%q does not start with %q", err, c.want)
+		})
+	}
 }

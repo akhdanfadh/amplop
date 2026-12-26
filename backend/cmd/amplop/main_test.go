@@ -121,6 +121,7 @@ const wantUsage = `usage:
   amplop check-health
   amplop export-openapi <path>
   amplop recover-admin <email>
+  amplop clear-limits
   amplop rebuild-search
 `
 

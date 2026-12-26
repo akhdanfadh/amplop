@@ -957,9 +957,10 @@ into `AMPLOP_DATABASE_URL` and `AMPLOP_DATABASE_PASSWORD`.
 In PostgreSQL's `pg_stat_activity`, a copy's own connections show as
 `amplop` and its role, then, for a copy that runs jobs, its
 `AMPLOP_WORKER_NAME`, e.g. `amplop api` or `amplop all worker`;
-`migrate`'s and `recover-admin`'s show as `amplop migrate` and
-`amplop recover-admin`. A copy's DBOS client's connections show as the
-copy's own name and `dbos client`, e.g. `amplop api dbos client` or
+`migrate`'s, `recover-admin`'s, and `clear-limits`'s show as
+`amplop migrate`, `amplop recover-admin`, and `amplop clear-limits`. A
+copy's DBOS client's connections show as the copy's own name and
+`dbos client`, e.g. `amplop api dbos client` or
 `amplop all worker dbos client`, and its DBOS worker's, in a copy that
 runs jobs, as the same and `dbos worker`, e.g.
 `amplop all worker dbos worker`; `recover-admin`'s and
@@ -2083,16 +2084,18 @@ every feature of the area, for `server` to mount.
   never connect, for `amplop export-openapi` and the server tests' spec.
   `RecoverAdmin` opens the database and the job client for
   `recover-admin` and runs identity's recovery on the console it is
-  handed, for the command and the server tests alike.
+  handed, for the command and the server tests alike. `ClearLimits`
+  empties the table of attempts for `clear-limits` and records that in the
+  audit log.
 - `config` reads the settings from environment variables, or from any
   lookup a test passes to `config.Parse`. It fills the settings no
   variable sets with amplop's values, e.g. the search index's prefix. It
   holds each secret, e.g. the database password or the setup token, as
   `sensitive.Text`.
 - `cmd/amplop` is the command line: it reads the settings, takes the
-  port, and calls `server` for `amplop start`, and for `recover-admin`,
-  where it keeps only the terminal's echo; the other commands live
-  there.
+  port, and calls `server` for `amplop start`, for `clear-limits`, and
+  for `recover-admin`, where it keeps only the terminal's echo; the
+  other commands live there.
 
 ### Files and sections
 

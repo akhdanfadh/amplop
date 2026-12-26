@@ -55,6 +55,9 @@ var commands = []command{
 	{name: "recover-admin", args: []string{"email"}, run: func(ctx context.Context, args []string, _ *slog.Logger) error {
 		return recoverAdmin(ctx, args[0])
 	}},
+	{name: "clear-limits", run: func(ctx context.Context, _ []string, _ *slog.Logger) error {
+		return clearLimits(ctx, os.Stdout)
+	}},
 	{name: "rebuild-search", run: func(ctx context.Context, _ []string, _ *slog.Logger) error {
 		return rebuildSearch(ctx, os.Stdout)
 	}},

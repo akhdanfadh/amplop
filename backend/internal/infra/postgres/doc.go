@@ -51,10 +51,11 @@
 //     under the member's lock.
 //  9. The job library's rows, after every amplop lock.
 //
-// DESIGN: A cleanup's batch over amplop's own tables stands outside this
-// order: it takes rows of ranks 5 and 8 with no earlier lock and skips the
-// ones another transaction holds, so it waits for none of them, except the
-// connect states that go with a session it deletes.
+// DESIGN: A cleanup's batch over amplop's own tables, which takes rows of
+// ranks 5 and 8, and amplop clear-limits, which takes attempts, stand
+// outside this order: each takes no earlier lock and skips the rows another
+// transaction holds, so it waits for none of them, except the connect
+// states that go with a session a cleanup deletes.
 //
 // DESIGN: One pair can still deadlock: a statement that deletes several
 // sessions, and a disconnect. Each takes connect states with it, in an

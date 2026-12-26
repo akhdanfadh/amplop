@@ -10,7 +10,8 @@ import (
 )
 
 // InsertAuditEvent records action at occurredAt in tx, done by actorID to
-// targetID; nil is none, and one of them must be set. The time is the
+// targetID; nil is none, and the table takes both as nil only for the event
+// limits-cleared, which package attemptstore records. The time is the
 // feature's, so the row counts by the clock amplop counts by, not the
 // database's. It takes a transaction, so the event commits or rolls back
 // with the change it records.

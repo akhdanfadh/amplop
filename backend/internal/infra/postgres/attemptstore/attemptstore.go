@@ -19,6 +19,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"amplop/internal/infra/postgres"
 	"amplop/internal/infra/postgres/sqlc"
 	"amplop/internal/util/attemptlimit"
 	"amplop/internal/util/memberid"
@@ -51,6 +52,10 @@ const (
 	// own; a worker clock running ahead by less than this cannot delete an
 	// attempt the API still counts.
 	cleanupGrace = time.Hour
+
+	// limitsClearedAction is the audit event of [DeleteAll], which the
+	// table's check names too.
+	limitsClearedAction = "limits-cleared"
 )
 
 // Attempt is one attempt, with the keys its limit counts it by; nil is none.
@@ -271,4 +276,36 @@ func DeleteExpired(ctx context.Context, pool *pgxpool.Pool, now time.Time) (dele
 	// A short batch means none were left, apart from attempts another
 	// transaction holds, which the next run deletes.
 	return int(rows), rows == cleanupBatch, nil
+}
+
+// DeleteAll deletes every attempt at every limit, records the audit event
+// limits-cleared with that, and returns how many attempts still counted at
+// now at each limit, with no entry for a limit that had none.
+//
+// DESIGN: it leaves an attempt another transaction is deleting, so it waits
+// for no one and can run beside a server. If that transaction then fails,
+// its attempt stays, and a second run deletes it.
+func DeleteAll(ctx context.Context, pool *pgxpool.Pool, now time.Time) (map[Limit]int64, error) {
+	var rows []sqlc.DeleteAttemptsRow
+	err := pgx.BeginTxFunc(ctx, pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
+		var err error
+		if rows, err = sqlc.New(tx).DeleteAttempts(ctx, now); err != nil {
+			return fmt.Errorf("delete attempts: %w", err)
+		}
+		// Recorded when nothing counted too: the event says that the command
+		// ran. It names nobody, as the host operator is no member and no one
+		// account is meant.
+		if err := postgres.InsertAuditEvent(ctx, tx, now, limitsClearedAction, nil, nil); err != nil {
+			return fmt.Errorf("record audit event: %w", err)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	counted := make(map[Limit]int64, len(rows))
+	for _, row := range rows {
+		counted[Limit(row.LimitName)] = row.Count
+	}
+	return counted, nil
 }

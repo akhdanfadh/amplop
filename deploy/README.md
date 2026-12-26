@@ -685,18 +685,19 @@ database error, check the [audit log](#audit-log) for its
 
 ## Audit log
 
-amplop records some changes to accounts and instance settings in the
-`audit_events` table, e.g. a member's deactivation or a save of the
-system email settings. Not every change is recorded. An event says what
-happened and who was involved, never the values saved or any credential.
+amplop records some changes to accounts and instance settings, and each
+run of `clear-limits`, in the `audit_events` table, e.g. a
+member's deactivation or a save of the system email settings. Not every
+change is recorded. An event says what happened and who was involved,
+never the values saved or any credential.
 
 | Column | Meaning |
 |---|---|
 | `id` | The event's number, increasing with each event |
 | `occurred_at` | When it happened |
 | `action` | What happened, e.g. `system-email-saved` |
-| `actor_user_id` | The member who did it; empty for the host operator, e.g. `recover-admin`, or someone without a session, e.g. a person following an emailed link |
-| `target_user_id` | The account it was done to; empty for an instance setting |
+| `actor_user_id` | The member who did it; empty for the host operator, e.g. `recover-admin` or `clear-limits`, or someone without a session, e.g. a person following an emailed link |
+| `target_user_id` | The account it was done to; empty for a change to the whole instance, e.g. a setting or `clear-limits` |
 
 To list the newest events:
 
