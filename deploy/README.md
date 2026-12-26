@@ -381,10 +381,14 @@ once it starts. An older Meilisearch cannot open what a newer one wrote, so
 after going back to a commit with an older one, `meilisearch` keeps
 restarting and `upgrade.sh` stops there. A conversion can also fail:
 Meilisearch then keeps restarting too, or it runs, but the rebuild at the
-script's end does not finish, or search fails or misses mail. In each case
-stop the script if it still runs, delete the search volume, which holds
-only [copies](#the-search-index), and run the script again, which fills a
-new one:
+script's end does not finish and `docker compose logs amplop` shows
+`Meilisearch did not apply task` again and again, or search fails or misses
+mail. In each case stop the script if it still runs, delete the search
+volume, which holds only [copies](#the-search-index), and run the script
+again, which fills a new one. The log line names the member's index, whose
+name ends in their user ID. Once or twice for each member is no failure:
+after an upgrade Meilisearch may work through all mail again, which can
+take that long and ends by itself.
 
 ```sh
 docker compose rm --stop --force meilisearch

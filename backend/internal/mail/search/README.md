@@ -61,6 +61,9 @@ The run that rebuilds every member (`runSearchRebuild` in `mailjobs/search.go`) 
 `RebuildOwner` then compares one member's index with storage and writes it in place; its comments number the steps.
 It writes the whole mailbox in one `Upsert`, which applies the index's settings once and sends the documents in batches, one at a time (`batchWriter` in `meilisearch/documents.go`).
 
+Every request to Meilisearch has a time limit (`requestTimeout` in `meilisearch/meilisearch.go`), and so has the wait until a write is applied (`taskTimeout` in `meilisearch/task.go`).
+Past either, a job's step fails and is tried again.
+
 ## Changing a document's fields
 
 A document written by an earlier release stays as it was until its message or thread changes again, which writes it whole, or a rebuild succeeds.

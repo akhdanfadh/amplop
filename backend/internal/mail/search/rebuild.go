@@ -61,7 +61,10 @@ func ownersOf(members, indexed []memberid.ID) []memberid.ID {
 // finding what the index held while it runs. Like [Service.IndexMessages], it
 // needs no other write to owner's index while it runs, as the search queue
 // runs one of owner's runs at a time: it lists the index's documents page by
-// page, and writes what it read earlier.
+// page, and writes what it read earlier. A write an earlier try gave up
+// waiting for can still land during the listing. A document the listing then
+// misses stays until the next rebuild; no search shows it, as storage has no
+// such message, but a total counts it.
 func (s *Service) RebuildOwner(ctx context.Context, owner memberid.ID) (Rebuilt, error) {
 	// 1. Check the member exists now, not when the rebuild was asked for:
 	// a restored database can give a removed member's ID to a new one.

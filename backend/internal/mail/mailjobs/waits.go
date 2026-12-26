@@ -57,7 +57,8 @@ func DefaultWaits() Waits {
 		ContentRetries: dbosutil.Retries{Attempts: 5, Base: time.Minute, Ceiling: 15 * time.Minute},
 		// About an hour, 1, 2, 4, 8, then 15 minutes three times: enough for
 		// Meilisearch's restart or a short outage, while the member's later
-		// runs wait behind the retrying one.
+		// runs wait behind the retrying one. Longer when each try first waits
+		// for an answer, or for a write to be applied.
 		SearchRetries: dbosutil.Retries{Attempts: 7, Base: time.Minute, Ceiling: 15 * time.Minute},
 		// About five minutes, 30 seconds, then 1, 2, and 2 minutes: each
 		// Gmail call has already retried, for about 15 seconds, a rate limit

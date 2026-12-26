@@ -16,6 +16,16 @@ const (
 	// taskPollInterval is how often a write asks whether Meilisearch has
 	// applied it: the client's own default.
 	taskPollInterval = 50 * time.Millisecond
+
+	// taskTimeout is how long a write waits for Meilisearch to apply it.
+	// amplop's choice: many times what the largest batch took on a small
+	// machine, since a write also waits behind other members' and, after a
+	// change of the settings, behind the work on every member's index. A
+	// Meilisearch whose conversion of an older version's data failed answers
+	// every request and applies no write
+	// (https://www.meilisearch.com/docs/resources/migration/updating, step 4),
+	// so without a limit the member's jobs would wait for good.
+	taskTimeout = 10 * time.Minute
 )
 
 // errIndexMissing is a call that named a member's index which does not
@@ -24,12 +34,26 @@ var errIndexMissing = errors.New("no such Meilisearch index")
 
 // wait waits for the task a write enqueued, given the write's info and
 // error. It returns nil once the task succeeded, and an error naming op
-// otherwise, wrapping [errIndexMissing] when the index did not exist.
+// otherwise, wrapping [errIndexMissing] when the index did not exist, and
+// [search.ErrUnavailable] when the task did not end within [taskTimeout].
+// That last error names the index too.
+//
+// DESIGN: it leaves such a task in Meilisearch's queue. Canceling it would
+// throw away work that is only slow, and the first write of a job's next try
+// waits behind it.
 func (i *Index) wait(ctx context.Context, op string, info *meili.TaskInfo, err error) error {
 	if err != nil {
 		return describe(ctx, op, err)
 	}
-	task, err := i.client.WaitForTask(ctx, info.TaskUID, taskPollInterval)
+	limited, cancel := context.WithTimeout(ctx, taskTimeout)
+	defer cancel()
+	task, err := i.client.WaitForTask(limited, info.TaskUID, taskPollInterval)
+	if err != nil && limited.Err() != nil && ctx.Err() == nil {
+		// Not the context's error, which stands for the caller's own deadline.
+		// The index's name ends in the member's ID ([Index.uid]): an operator
+		// counts these lines by member (deploy/README.md, "Upgrades").
+		return fmt.Errorf("%s: Meilisearch did not apply task %d of index %s within %s: %w", op, info.TaskUID, info.IndexUID, taskTimeout, search.ErrUnavailable)
+	}
 	if err != nil {
 		return describe(ctx, op, err)
 	}

@@ -19,7 +19,7 @@ import (
 // prepareSearchTimeout bounds one attempt to apply the search index's
 // settings, so an attempt that never ends is logged and asked again. A
 // change to the settings reindexes every message, so it allows far more
-// than a request's time.
+// than an API request's time.
 const prepareSearchTimeout = time.Minute
 
 // searchSettingsRetry is the wait after a failed attempt to apply the

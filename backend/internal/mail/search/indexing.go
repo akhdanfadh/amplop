@@ -24,9 +24,11 @@ const BatchSize = 100
 // DESIGN: it reads the messages when it runs rather than taking their
 // documents from the change that queued it, so whichever call runs last
 // writes the latest state. That holds only while one call at a time runs for
-// an owner, as the search queue runs them: the index orders no writes itself.
-// The cost is that every change reads its messages whole, stored text
-// included, e.g. marking one read.
+// an owner, as the search queue runs them: [Index] does not order calls that
+// overlap. Nor does it order a write whose request got no answer, which could
+// put an older copy back; the nightly rebuild repairs that. The cost of
+// reading them then is that every change reads its messages whole, stored
+// text included, e.g. marking one read.
 func (s *Service) IndexMessages(ctx context.Context, owner memberid.ID, ids []uuid.UUID) error {
 	var gone []uuid.UUID
 	documents := func(yield func(Document, error) bool) {

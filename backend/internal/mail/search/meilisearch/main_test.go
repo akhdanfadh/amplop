@@ -108,7 +108,7 @@ func proxied(t *testing.T, before func(r *http.Request)) meili.ServiceManager {
 		proxy.ServeHTTP(w, r)
 	}))
 	t.Cleanup(server.Close)
-	return meili.New(server.URL, clientOptions(masterKey)...)
+	return meili.New(server.URL, clientOptions(masterKey, transport())...)
 }
 
 // bodyOf returns r's body, and leaves it to be read again. A body that cannot
@@ -166,14 +166,40 @@ func (s *script) RoundTrip(r *http.Request) (*http.Response, error) {
 	return &http.Response{StatusCode: status, Header: header, Body: body, Request: r}, nil
 }
 
+// failingRequest passes requests to next, but answers HTTP 500 to one of
+// those with method and path: the one that comes after so many of them. It is
+// not safe for concurrent use.
+type failingRequest struct {
+	method, path string
+	after        int
+	next         http.RoundTripper
+	seen         int // how many of those it got so far
+}
+
+// RoundTrip passes r on, or fails it.
+func (f *failingRequest) RoundTrip(r *http.Request) (*http.Response, error) {
+	if r.Method != f.method || r.URL.Path != f.path {
+		return f.next.RoundTrip(r)
+	}
+	f.seen++
+	if f.seen != f.after+1 {
+		return f.next.RoundTrip(r)
+	}
+	// The code of an error inside Meilisearch
+	// (https://www.meilisearch.com/docs/reference/errors).
+	body := io.NopCloser(strings.NewReader(`{"message":"","code":"internal","type":"internal","link":""}`))
+	header := http.Header{"Content-Type": {"application/json"}}
+	return &http.Response{StatusCode: http.StatusInternalServerError, Header: header, Body: body, Request: r}, nil
+}
+
 // scripted returns an index whose client is built with [clientOptions] and
 // takes its answers from answers.
-func scripted(answers *script) *Index {
+func scripted(answers http.RoundTripper) *Index {
 	// A name in .invalid, which RFC 2606 keeps from ever resolving: no
 	// request leaves the script.
 	const placeholder = "http://meilisearch.invalid"
 	index := New(Settings{URL: placeholder, Key: masterKey, IndexPrefix: newPrefix()})
-	index.client = meili.New(placeholder, append(clientOptions(masterKey), meili.WithCustomClient(&http.Client{Transport: answers}))...)
+	index.client = meili.New(placeholder, clientOptions(masterKey, answers)...)
 	return index
 }
 

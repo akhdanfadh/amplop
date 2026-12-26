@@ -10,6 +10,7 @@ import (
 	"time"
 	"uuid"
 
+	meili "github.com/meilisearch/meilisearch-go"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -239,6 +240,36 @@ func TestUpsertReadFails(t *testing.T) {
 	// Then the caller gets the error, and nothing after it was asked for.
 	require.ErrorIs(t, err, errRead)
 	assert.False(t, wentOn)
+}
+
+// A Meilisearch that fails partway through the batches fails the upsert as one
+// that is unavailable, not as a success that lacks the rest.
+func TestUpsertFailsPartway(t *testing.T) {
+	for _, c := range []struct {
+		name, method, path string
+		after              int // such requests answered before the one that fails
+	}{
+		{"the first batch", http.MethodPost, "/documents", 0},
+		{"a later batch", http.MethodPost, "/documents", 1},
+		{"the index's creation time after the first batch", http.MethodGet, "", 0},
+		{"the comparison before the second", http.MethodGet, "", 1},
+		{"the comparison after the last", http.MethodGet, "", 3},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			// Given documents that each fill a batch, and a Meilisearch that
+			// fails one request.
+			index := newIndex(t)
+			index.maxBatchBytes = 1
+			failing := &failingRequest{method: c.method, path: "/indexes/" + index.uid(owner) + c.path, after: c.after, next: transport()}
+			index.client = meili.New(address, clientOptions(masterKey, failing)...)
+
+			// When they are written.
+			err := index.Upsert(t.Context(), owner, documentsOf(message("Invoice"), message("Receipt"), message("Voucher")))
+
+			// Then the caller hears of it.
+			require.ErrorIs(t, err, search.ErrUnavailable)
+		})
+	}
 }
 
 // An index removed between two batches, as by a new, empty Meilisearch, fails
