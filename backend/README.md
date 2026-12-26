@@ -191,6 +191,8 @@ hash of the binary, so a new release resumes what the previous one left
 unfinished. A workflow whose steps change must therefore still finish the
 runs an older release started, e.g. with
 [`dbos.Patch`](https://docs.dbos.dev/golang/tutorials/upgrading-workflows).
+Before the first release no such run exists, so a change to a workflow's
+steps needs no patch. From the first release on, it does.
 
 ### Scheduled cleanup
 
@@ -556,11 +558,11 @@ with the command below, which needs only the database settings and a
 running worker, waits for the rebuild, and prints what it did. Search
 keeps working meanwhile. The nightly run is the workflow
 `amplop.search-rebuild-schedule`, and the command's
-`amplop.search-rebuild`, on a queue of the same name. Each waits for
-every member's `amplop.search-member-rebuild`. A rebuild of every member
-that fails logs `search rebuild failed` with the `user_ids` of the
-members whose rebuild failed, or with `err`, the reason why it gave up
-before it queued every member.
+`amplop.search-rebuild`, on a queue of the same name. Each runs one
+member's `amplop.search-member-rebuild` after another. A rebuild of
+every member that fails logs `search rebuild failed` with the `user_ids`
+of the members whose rebuild failed, or with `err`, the reason why it
+gave up before it queued every member.
 
 ```sh
 set -a; . ./.env; set +a
@@ -2178,7 +2180,8 @@ resumes at the first step without one. The rules every job follows:
 - Bulk work runs in bounded batches, one step each, so a run makes durable
   progress and no statement runs long.
 - Names DBOS records outlive the code: give the workflow a fixed name with
-  `dbos.WithWorkflowName`, keep step names, and add steps at the end. A run
+  `dbos.WithWorkflowName`, and, from the first release on
+  ([Scaling](#scaling)), keep step names and add steps at the end. A run
   an older release started resumes on the new code, and DBOS fails a step
   whose name differs from the one it recorded at that position.
 - A workflow name DBOS has recorded stays registered when its job is

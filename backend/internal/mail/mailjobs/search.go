@@ -177,9 +177,9 @@ func registerSearch(w *dbosutil.Worker, searches *search.Service, retries dbosut
 }
 
 // runSearchRebuild rebuilds every member's index: it lists the owners a
-// rebuild covers, retrying as retries says, enqueues each one's rebuild in their
-// partition of [searchQueue], and waits for all of them. It returns what they
-// did. When it cannot list the owners or enqueue a member's rebuild, it
+// rebuild covers, retrying as retries says, then, one owner at a time, enqueues
+// their rebuild in their partition of [searchQueue] and waits for it. It returns
+// what they did. When it cannot list the owners or enqueue a member's rebuild, it
 // returns that error at once; when members' rebuilds failed, it returns an
 // error naming them, once every one ended. It logs either to logger, unless
 // the worker is stopping.
@@ -213,32 +213,30 @@ func runSearchRebuild(ctx dbos.Context, searches *search.Service, retries dbosut
 		return giveUp(err)
 	}
 
-	// 2. Enqueue each, which DBOS records as a step of this run, so a
-	// resumed run enqueues none twice.
-	handles := make([]dbos.WorkflowHandle[search.Rebuilt], len(owners))
-	for n, owner := range owners {
-		handles[n], err = dbos.Enqueue[search.Rebuilt](ctx, searchQueue, searchMemberRebuildWorkflow, searchMemberRebuildInput{OwnerUserID: owner},
+	// 2. Rebuild one member at a time. Meilisearch works through one queue, so
+	// side by side they would end no sooner, and every member's new mail would
+	// wait for all of them; one at a time, it waits only for their own. Count
+	// the failed rather than stop at the first, so every member gets rebuilt.
+	var output SearchRebuildOutput
+	var failed []int64
+	for _, owner := range owners {
+		// DBOS records it as a step of this run, so a resumed run enqueues
+		// none twice.
+		handle, err := dbos.Enqueue[search.Rebuilt](ctx, searchQueue, searchMemberRebuildWorkflow, searchMemberRebuildInput{OwnerUserID: owner},
 			dbos.WithEnqueueQueuePartitionKey(searchPartition(memberid.From(owner))),
 		)
 		if err != nil {
 			return giveUp(err)
 		}
-	}
-
-	// 3. Wait for each, counting the failed rather than stopping at the
-	// first, so every member gets rebuilt.
-	var output SearchRebuildOutput
-	var failed []int64
-	for n, handle := range handles {
 		rebuilt, err := handle.GetResult()
 		if ctx.Err() != nil {
 			// Stopping: DBOS keeps the run pending whatever it returns, and it
-			// resumes its wait later. Going on would log the members it still
-			// waits for as failed.
+			// resumes its wait later. Going on would log the last member as
+			// failed.
 			return SearchRebuildOutput{}, ctx.Err()
 		}
 		if err != nil {
-			failed = append(failed, owners[n])
+			failed = append(failed, owner)
 			continue
 		}
 		output.Members++

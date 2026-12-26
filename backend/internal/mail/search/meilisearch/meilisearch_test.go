@@ -3,8 +3,13 @@ package meilisearch
 import (
 	"context"
 	"errors"
+	"io"
+	"net"
 	"net/http"
+	"net/http/httptest"
 	"slices"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -31,7 +36,7 @@ func TestDeadline(t *testing.T) {
 	defer cancel()
 
 	_, searchErr := index.Search(ctx, owner, search.Query{Text: "invoice", Page: 1, PageSize: 10})
-	upsertErr := index.Upsert(ctx, owner, []search.Document{message("Invoice")})
+	upsertErr := index.Upsert(ctx, owner, documentsOf(message("Invoice")))
 
 	require.ErrorIs(t, searchErr, context.DeadlineExceeded)
 	require.ErrorIs(t, upsertErr, context.DeadlineExceeded)
@@ -108,4 +113,129 @@ func TestUnreadableAnswer(t *testing.T) {
 	_, err := scripted(answers).Search(t.Context(), owner, search.Query{Text: "invoice", Page: 1, PageSize: 10})
 
 	require.ErrorIs(t, err, errBroken)
+}
+
+// Searches side by side keep their connections for the next ones, more than
+// the two Go keeps for one server by default ([http.DefaultMaxIdleConnsPerHost]).
+func TestConnectionsKept(t *testing.T) {
+	// Given a server that answers no search before the test lets it.
+	const searches = http.DefaultMaxIdleConnsPerHost + 1
+	arrived, answer := make(chan struct{}), make(chan struct{})
+	var opened atomic.Int64
+	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		arrived <- struct{}{}
+		<-answer
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"hits":[],"totalHits":0}`)
+	}))
+	server.Config.ConnState = func(_ net.Conn, state http.ConnState) {
+		if state == http.StateNew {
+			opened.Add(1)
+		}
+	}
+	server.Start()
+	t.Cleanup(server.Close)
+	index := New(Settings{URL: server.URL, Key: masterKey, IndexPrefix: newPrefix()})
+
+	// When searches run side by side, twice.
+	for range 2 {
+		errs := make(chan error, searches)
+		for range searches {
+			go func() {
+				_, err := index.Search(t.Context(), owner, search.Query{Text: "invoice", Page: 1, PageSize: 10})
+				errs <- err
+			}()
+		}
+		for range searches {
+			<-arrived
+		}
+		for range searches {
+			answer <- struct{}{}
+		}
+		for range searches {
+			require.NoError(t, <-errs)
+		}
+	}
+
+	// Then the second round opened no connection.
+	assert.Equal(t, int64(searches), opened.Load())
+}
+
+// silent takes every request and never answers it.
+type silent struct{}
+
+// RoundTrip waits until r is given up.
+func (silent) RoundTrip(r *http.Request) (*http.Response, error) {
+	<-r.Context().Done()
+	return nil, r.Context().Err()
+}
+
+// A request that gets no answer fails after [requestTimeout] as a Meilisearch
+// that is unavailable.
+func TestLostAnswer(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given a Meilisearch that never answers.
+		index := scripted(silent{})
+		start := microtime.Now()
+
+		// When a member's document is written with no deadline.
+		err := index.Upsert(t.Context(), owner, documentsOf(message("Invoice")))
+
+		// Then the write ends by itself.
+		require.ErrorIs(t, err, search.ErrUnavailable)
+		assert.Equal(t, requestTimeout, microtime.Now().Sub(start))
+	})
+}
+
+// stalled takes every write, answers every request, and applies nothing.
+type stalled struct{}
+
+// RoundTrip answers r with a task of the index messages_1 that waits its turn.
+func (stalled) RoundTrip(r *http.Request) (*http.Response, error) {
+	status := http.StatusOK
+	if r.Method != http.MethodGet {
+		status = http.StatusAccepted
+	}
+	body := io.NopCloser(strings.NewReader(`{"taskUid":7,"uid":7,"indexUid":"messages_1","status":"enqueued"}`))
+	header := http.Header{"Content-Type": {"application/json"}}
+	return &http.Response{StatusCode: status, Header: header, Body: body, Request: r}, nil
+}
+
+// A write Meilisearch takes and never applies fails after [taskTimeout] as a
+// Meilisearch that is unavailable, not as the caller's own deadline. The error
+// names the index, in the words deploy/README.md tells an operator to look for.
+func TestStalledWrite(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given a Meilisearch that applies no write.
+		index := scripted(stalled{})
+		start := microtime.Now()
+
+		// When a member's document is written with no deadline.
+		err := index.Upsert(t.Context(), owner, documentsOf(message("Invoice")))
+
+		// Then the write ends by itself.
+		require.ErrorIs(t, err, search.ErrUnavailable)
+		require.NotErrorIs(t, err, context.DeadlineExceeded)
+		require.ErrorContains(t, err, "Meilisearch did not apply task 7 of index messages_1 ")
+		assert.Equal(t, taskTimeout, microtime.Now().Sub(start))
+	})
+}
+
+// A caller whose own deadline ends the wait for a write first gets that
+// deadline's error, not [taskTimeout]'s.
+func TestStalledWriteDeadline(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given a Meilisearch that applies no write, and a caller with less
+		// time than a write may take.
+		index := scripted(stalled{})
+		ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+		defer cancel()
+
+		// When a member's document is written.
+		err := index.Upsert(ctx, owner, documentsOf(message("Invoice")))
+
+		// Then the error is the caller's deadline.
+		require.ErrorIs(t, err, context.DeadlineExceeded)
+		require.NotErrorIs(t, err, search.ErrUnavailable)
+	})
 }

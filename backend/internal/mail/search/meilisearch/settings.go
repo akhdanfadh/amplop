@@ -86,9 +86,9 @@ func (i *Index) Prepare(ctx context.Context) error {
 }
 
 // MayPass reports whether err, from [Index.Prepare], may pass by itself:
-// the attempt ran out of time, or Meilisearch did not answer, or answered
-// that it failed ([search.ErrUnavailable]). A settings task that failed may
-// not.
+// the attempt ran out of time, or Meilisearch did not answer, answered that
+// it failed, or did not apply the settings in time ([search.ErrUnavailable]).
+// A settings task that failed may not.
 func MayPass(err error) bool {
 	return errors.Is(err, context.DeadlineExceeded) || errors.Is(err, search.ErrUnavailable)
 }

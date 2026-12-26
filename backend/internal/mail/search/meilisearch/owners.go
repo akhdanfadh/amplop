@@ -43,7 +43,9 @@ func (i *Index) Owners(ctx context.Context) ([]memberid.ID, error) {
 //
 // DESIGN: it pages by offset, which skips or repeats documents written or
 // deleted between two pages; its caller reads while no one writes owner's
-// index, as the search queue runs one of owner's runs at a time.
+// index, as the search queue runs one of owner's runs at a time. The
+// exception is a write an earlier run gave up waiting for, which
+// [search.Service.RebuildOwner] accepts.
 func (i *Index) DocumentIDs(ctx context.Context, owner memberid.ID) ([]uuid.UUID, error) {
 	if err := search.ValidateOwner(owner); err != nil {
 		return nil, err

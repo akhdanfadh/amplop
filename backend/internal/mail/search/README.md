@@ -57,8 +57,12 @@ That needs a member's runs to go one at a time: every job that writes to a membe
 ## A rebuild
 
 Jobs change only the messages that change, so an index that was lost or went wrong stays so until it is rebuilt.
-The run that rebuilds every member (`runSearchRebuild` in `mailjobs/search.go`) takes the owners from `OwnersToRebuild`, saves one run for each in their partition, and waits for them all.
+The run that rebuilds every member (`runSearchRebuild` in `mailjobs/search.go`) takes the owners from `OwnersToRebuild`, then goes through them one at a time: it saves a run in the owner's partition, and waits until it ended.
 `RebuildOwner` then compares one member's index with storage and writes it in place; its comments number the steps.
+It writes the whole mailbox in one `Upsert`, which applies the index's settings once and sends the documents in batches, one at a time (`batchWriter` in `meilisearch/documents.go`).
+
+Every request to Meilisearch has a time limit (`requestTimeout` in `meilisearch/meilisearch.go`), and so has the wait until a write is applied (`taskTimeout` in `meilisearch/task.go`).
+Past either, a job's step fails and is tried again.
 
 ## Changing a document's fields
 

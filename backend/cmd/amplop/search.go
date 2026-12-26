@@ -13,9 +13,11 @@ import (
 )
 
 // rebuildSearchTimeout bounds how long amplop rebuild-search waits for the
-// worker's rebuild, amplop's choice: a member's rebuild can wait about an
-// hour behind the member's live index run while it retries, and a small
-// install's mail rebuilds in minutes.
+// worker's rebuild, amplop's choice: a small install's mail rebuilds in
+// minutes, and a member's rebuild can wait behind the member's live index run
+// while that retries, about an hour when Meilisearch is down. The wait can
+// end first: Meilisearch may answer and apply nothing, which holds each run
+// for over two hours, and members are rebuilt one after another.
 const rebuildSearchTimeout = 2 * time.Hour
 
 // rebuildSearch asks the worker to rebuild every member's search index,

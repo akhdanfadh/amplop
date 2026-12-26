@@ -5,6 +5,7 @@ package meilisearch
 import (
 	"net/http"
 	"strconv"
+	"time"
 
 	meili "github.com/meilisearch/meilisearch-go"
 
@@ -23,6 +24,14 @@ const (
 	// maxRetries is how many more times the client sends a request answered
 	// 502, 503 or 504.
 	maxRetries = 3
+
+	// requestTimeout is how long one request may take, from connecting to the
+	// last byte of the answer, each of the client's retries anew. It is the
+	// only end of a request whose answer is lost, since a job sets none; a
+	// search's own deadline is shorter. The largest upload of documents is a
+	// batch of [maxBatchBytes]. It does not bound the wait for a task, which
+	// asks again and again; [taskTimeout] does.
+	requestTimeout = time.Minute
 )
 
 // The index's fields.
@@ -63,11 +72,12 @@ const (
 // account deletes also filter on the owner inside each index, as a second
 // guard, should a document ever reach the wrong one.
 type Index struct {
-	client       meili.ServiceManager
-	prefix       string
-	listLimit    int64
-	documentPage int64
-	settings     meili.Settings
+	client        meili.ServiceManager
+	prefix        string
+	listLimit     int64
+	documentPage  int64
+	maxBatchBytes int
+	settings      meili.Settings
 }
 
 // Settings say which Meilisearch server holds the index, how to sign in to
@@ -83,14 +93,14 @@ type Settings struct {
 // New returns the index on the Meilisearch server in settings, signing
 // requests with their key. It connects on the first call.
 func New(settings Settings) *Index {
-	client := meili.New(settings.URL, clientOptions(settings.Key)...)
-	return &Index{client: client, prefix: settings.IndexPrefix, listLimit: listLimit, documentPage: documentPage, settings: indexSettings()}
+	client := meili.New(settings.URL, clientOptions(settings.Key, transport())...)
+	return &Index{client: client, prefix: settings.IndexPrefix, listLimit: listLimit, documentPage: documentPage, maxBatchBytes: maxBatchBytes, settings: indexSettings()}
 }
 
 // clientOptions returns the client's options: it signs requests with key,
-// and sends a request answered 502, 503 or 504 again, up to [maxRetries]
-// times.
-func clientOptions(key sensitive.Text) []meili.Option {
+// sends them over transport, sends a request answered 502, 503, or 504 again,
+// up to [maxRetries] times, and gives each up after [requestTimeout].
+func clientOptions(key sensitive.Text, transport http.RoundTripper) []meili.Option {
 	// Sending again is safe: every method may be repeated with the same
 	// input, and a member's documents have one writer at a time (the search
 	// queue's partition), so none of theirs lands between a send and its
@@ -104,7 +114,20 @@ func clientOptions(key sensitive.Text) []meili.Option {
 	// nor that a wait ends with the call's context. amplop relies only on
 	// the wait ending: TestRetries checks it on each upgrade.
 	retriedStatuses := []int{http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout}
-	return []meili.Option{meili.WithAPIKey(key.Reveal()), meili.WithCustomRetries(retriedStatuses, maxRetries)}
+	return []meili.Option{
+		meili.WithAPIKey(key.Reveal()),
+		meili.WithCustomRetries(retriedStatuses, maxRetries),
+		meili.WithCustomClient(&http.Client{Timeout: requestTimeout, Transport: transport}),
+	}
+}
+
+// transport returns the connections an [Index] keeps to Meilisearch: Go's
+// defaults, but as many idle ones as they allow in all, since they all go to
+// one server and searches run side by side.
+func transport() http.RoundTripper {
+	t := http.DefaultTransport.(*http.Transport).Clone()
+	t.MaxIdleConnsPerHost = t.MaxIdleConns
+	return t
 }
 
 // uid returns the name of owner's index.

@@ -3,6 +3,7 @@ package search
 import (
 	"context"
 	"errors"
+	"iter"
 	"time"
 	"uuid"
 
@@ -129,25 +130,37 @@ var (
 	ErrBadRange = errors.New("search: the range's start is not before its end")
 )
 
-// ErrUnavailable is an index that did not answer, or answered that it
-// failed, e.g. while it restarts: asking again later may succeed.
+// ErrUnavailable is an index that did not answer, answered that it failed,
+// or did not apply a change in time, e.g. while it restarts: asking again
+// later may succeed. A change that failed so may still be applied later;
+// [Index] says in what order.
 var ErrUnavailable = errors.New("search: index unavailable")
 
 // Index is the derived search index. It keeps each member's documents
 // apart: every method but [Index.Owners] takes the owner, and reads or
 // changes only that member's documents, whatever IDs it is given. Every
 // method may be called again with the same input, e.g. by a job that
-// retries, and leaves the index as one call would. Calls are not ordered
-// against each other, though: an upsert repeated after a delete of the same
-// message brings it back, so a caller that may repeat an older write must
-// order its writes itself. A method returns once the index has applied the
-// change, so a later search sees it, or returns ctx's error, wrapped, when
-// the caller gives up first.
+// retries, and leaves the index as one call would. Calls that overlap are not
+// ordered against each other, though, and a repeated one counts anew: an
+// upsert repeated after a delete of the same message brings it back, so a
+// caller that may repeat an older write must order its writes itself.
+//
+// A method returns once the index has applied the change, so a later search
+// sees it. It returns ctx's error, wrapped, when the caller gives up first,
+// and an error wrapping [ErrUnavailable] when the index does not answer, or
+// does not apply the change in time. A change the index took but did not
+// apply in time may still be applied later, but before any change to the same
+// owner's documents asked for after it. A change whose request got no answer
+// may be applied later too, in no set order.
 type Index interface {
 	// Upsert adds owner's documents, replacing whole any of theirs with the
-	// same ID. It returns [ErrNoOwner], from [ValidateOwner], before
-	// writing.
-	Upsert(ctx context.Context, owner memberid.ID, documents []Document) error
+	// same ID. It reads documents as it writes, and holds only some at a
+	// time, so they may be a whole mailbox. An error documents yields ends
+	// it and is returned; the documents before it may be written. It also
+	// fails when it finds that the index lost owner's documents while it
+	// wrote, e.g. because it was replaced; a repeat writes them all. It
+	// returns [ErrNoOwner], from [ValidateOwner], before reading any.
+	Upsert(ctx context.Context, owner memberid.ID, documents iter.Seq2[Document, error]) error
 
 	// Delete removes owner's documents with these message IDs; an ID owner
 	// has no document for is not an error. It returns [ErrNoOwner], from

@@ -324,7 +324,7 @@ func TestContract(t *testing.T) {
 		_, idsErr := index.DocumentIDs(ctx, asha)
 		errs := map[string]error{
 			"prepare":        index.Prepare(ctx),
-			"upsert":         index.Upsert(ctx, asha, []search.Document{added}),
+			"upsert":         index.Upsert(ctx, asha, documentsOf(added)),
 			"delete":         index.Delete(ctx, asha, []uuid.UUID{added.ID}),
 			"delete account": index.DeleteAccount(ctx, asha, ashaWork),
 			"search":         searchErr,
@@ -573,7 +573,9 @@ func TestContract(t *testing.T) {
 		noAccountOwner := index.DeleteAccount(t.Context(), memberid.ID{}, ashaWork)
 		_, noListOwner := index.DocumentIDs(t.Context(), memberid.ID{})
 		noRemovedOwner := index.DeleteOwner(t.Context(), memberid.ID{})
-		noUpsertOwner := index.Upsert(t.Context(), memberid.ID{}, nil)
+		noUpsertOwner := index.Upsert(t.Context(), memberid.ID{}, func(func(search.Document, error) bool) {
+			assert.Fail(t, "the documents of no owner were read")
+		})
 
 		require.ErrorIs(t, noOwner, search.ErrNoOwner)
 		require.ErrorIs(t, noPage, search.ErrBadPage)
@@ -590,7 +592,7 @@ func TestContract(t *testing.T) {
 	t.Run("nothing to write", func(t *testing.T) {
 		index := newIndex(t)
 
-		require.NoError(t, index.Upsert(t.Context(), asha, nil))
+		require.NoError(t, index.Upsert(t.Context(), asha, documentsOf()))
 		require.NoError(t, index.Delete(t.Context(), asha, nil))
 		owners, err := index.Owners(t.Context())
 
@@ -668,7 +670,7 @@ func query(text string) search.Query {
 // upsert adds documents to index, failing the test on an error.
 func upsert(t *testing.T, index *Index, owner memberid.ID, documents ...search.Document) {
 	t.Helper()
-	require.NoError(t, index.Upsert(t.Context(), owner, documents))
+	require.NoError(t, index.Upsert(t.Context(), owner, documentsOf(documents...)))
 }
 
 // foundIDs is the IDs and total of a search's result.

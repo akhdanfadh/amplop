@@ -61,7 +61,10 @@ func ownersOf(members, indexed []memberid.ID) []memberid.ID {
 // finding what the index held while it runs. Like [Service.IndexMessages], it
 // needs no other write to owner's index while it runs, as the search queue
 // runs one of owner's runs at a time: it lists the index's documents page by
-// page, and writes what it read earlier.
+// page, and writes what it read earlier. A write an earlier try gave up
+// waiting for can still land during the listing. A document the listing then
+// misses stays until the next rebuild; no search shows it, as storage has no
+// such message, but a total counts it.
 func (s *Service) RebuildOwner(ctx context.Context, owner memberid.ID) (Rebuilt, error) {
 	// 1. Check the member exists now, not when the rebuild was asked for:
 	// a restored database can give a removed member's ID to a new one.
@@ -85,7 +88,7 @@ func (s *Service) RebuildOwner(ctx context.Context, owner memberid.ID) (Rebuilt,
 	if err != nil {
 		return Rebuilt{}, fmt.Errorf("list messages: %w", err)
 	}
-	if err := s.write(ctx, owner, ids); err != nil {
+	if err := s.IndexMessages(ctx, owner, ids); err != nil {
 		return Rebuilt{}, err
 	}
 
@@ -93,7 +96,7 @@ func (s *Service) RebuildOwner(ctx context.Context, owner memberid.ID) (Rebuilt,
 	// again rather than deleting them blindly, so a message that came back
 	// since is written, and every other one deleted.
 	left := leftovers(indexed, ids)
-	if err := s.write(ctx, owner, left); err != nil {
+	if err := s.IndexMessages(ctx, owner, left); err != nil {
 		return Rebuilt{}, err
 	}
 	return Rebuilt{Messages: len(ids), Leftovers: len(left)}, nil
@@ -113,14 +116,4 @@ func leftovers(indexed, written []uuid.UUID) []uuid.UUID {
 		}
 	}
 	return left
-}
-
-// write indexes owner's messages with ids, [BatchSize] at a time.
-func (s *Service) write(ctx context.Context, owner memberid.ID, ids []uuid.UUID) error {
-	for batch := range slices.Chunk(ids, BatchSize) {
-		if err := s.IndexMessages(ctx, owner, batch); err != nil {
-			return err
-		}
-	}
-	return nil
 }

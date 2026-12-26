@@ -3,6 +3,7 @@ package apitests
 import (
 	"context"
 	"encoding/json"
+	"iter"
 	"net/http"
 	"net/http/httptest"
 	"net/http/httputil"
@@ -219,7 +220,7 @@ func TestSearchConversations(t *testing.T) {
 	t.Run("a view with no mailbox", func(t *testing.T) {
 		admin := deployment.Admin(t)
 		adminID := memberid.From(memberID(t, deployment, servertest.AdminEmail))
-		require.NoError(t, searchIndex(api).Upsert(t.Context(), adminID, []search.Document{{ID: uuid.New(), Subject: "Invoice"}}))
+		require.NoError(t, searchIndex(api).Upsert(t.Context(), adminID, documentsOf(search.Document{ID: uuid.New(), Subject: "Invoice"})))
 		require.Equal(t, 1, searchFor(t, api, admin, "q=invoice").Total)
 
 		page := searchFor(t, api, admin, "place=spam&place=sent&q=invoice")
@@ -498,12 +499,12 @@ func TestSearchRebuild(t *testing.T) {
 	// holds one of no message and one of the other member's; the other
 	// member's is gone; a member without mail has a document left, e.g. of an
 	// account whose removal gave up; and an owner who is no member has one.
-	require.NoError(t, index.Upsert(t.Context(), alexID, []search.Document{
-		{ID: uuid.New(), ConnectedAccountID: account, Subject: "Ghost"},
-		{ID: three, ConnectedAccountID: account, Subject: "Three plumword"},
-	}))
-	require.NoError(t, index.Upsert(t.Context(), formerID, []search.Document{{ID: uuid.New(), Subject: "Former"}}))
-	require.NoError(t, index.Upsert(t.Context(), memberid.From(987654), []search.Document{{ID: uuid.New(), Subject: "Stranger"}}))
+	require.NoError(t, index.Upsert(t.Context(), alexID, documentsOf(
+		search.Document{ID: uuid.New(), ConnectedAccountID: account, Subject: "Ghost"},
+		search.Document{ID: three, ConnectedAccountID: account, Subject: "Three plumword"},
+	)))
+	require.NoError(t, index.Upsert(t.Context(), formerID, documentsOf(search.Document{ID: uuid.New(), Subject: "Former"})))
+	require.NoError(t, index.Upsert(t.Context(), memberid.From(987654), documentsOf(search.Document{ID: uuid.New(), Subject: "Stranger"})))
 	require.NoError(t, index.Delete(t.Context(), alexID, []uuid.UUID{two}))
 	require.NoError(t, index.DeleteOwner(t.Context(), blairID))
 
@@ -872,5 +873,16 @@ func TestSearchBodies(t *testing.T) {
 			deployment.WaitForJobs(t)
 			assert.Equal(t, []string{"Both"}, found(t, api, member, "q=cherryword"))
 		})
+	}
+}
+
+// documentsOf returns documents as [search.Index] takes them.
+func documentsOf(documents ...search.Document) iter.Seq2[search.Document, error] {
+	return func(yield func(search.Document, error) bool) {
+		for _, d := range documents {
+			if !yield(d, nil) {
+				return
+			}
+		}
 	}
 }

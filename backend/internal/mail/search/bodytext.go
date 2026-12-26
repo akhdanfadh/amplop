@@ -19,10 +19,9 @@ import (
 // not Meilisearch, decides what is left out, the same way every time.
 // Text dense with separators, e.g. a table pasted as CSV, can still pass
 // the limit within the cap, and Meilisearch then drops its end; counting
-// positions here would mean copying Meilisearch's tokenizer. The cap also
-// keeps a batch of 100 documents, each with two body fields, under about
-// 13 MB, far below Meilisearch's 100 MB request limit. Few messages have this much text;
-// past it, a newsletter or a long thread is found by its start.
+// positions here would mean copying Meilisearch's tokenizer. Few messages
+// have this much text; past it, a newsletter or a long thread is found by
+// its start.
 const maxBodyText = 64 << 10
 
 // TextFormat is the media type of a text part.

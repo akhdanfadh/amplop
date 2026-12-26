@@ -307,9 +307,12 @@ The command asks amplop's background work to rebuild every member's
 index, waits until it has, and prints what it did. It exits with an
 error naming the members whose rebuild failed, and
 `docker compose logs amplop` shows why. It also exits with an error when
-the rebuild outlasts the command's wait; the rebuild then goes on in the
-background. Running it again is safe, and queues another rebuild. A
-member's new mail reaches search once their own rebuild ends.
+the rebuild outlasts the command's wait, e.g. because Meilisearch answers
+but applies nothing, and each member's rebuild keeps trying; the rebuild
+then goes on in the background. Running it again is safe, and queues
+another rebuild.
+Members' indexes are rebuilt one after another, and a member's new mail
+reaches search once their own rebuild ends.
 
 ## Upgrades
 
@@ -381,10 +384,14 @@ once it starts. An older Meilisearch cannot open what a newer one wrote, so
 after going back to a commit with an older one, `meilisearch` keeps
 restarting and `upgrade.sh` stops there. A conversion can also fail:
 Meilisearch then keeps restarting too, or it runs, but the rebuild at the
-script's end does not finish, or search fails or misses mail. In each case
-stop the script if it still runs, delete the search volume, which holds
-only [copies](#the-search-index), and run the script again, which fills a
-new one:
+script's end does not finish and `docker compose logs amplop` shows
+`Meilisearch did not apply task` again and again, or search fails or misses
+mail. In each case stop the script if it still runs, delete the search
+volume, which holds only [copies](#the-search-index), and run the script
+again, which fills a new one. The log line names the member's index, whose
+name ends in their user ID. Once or twice for each member is no failure:
+after an upgrade Meilisearch may work through all mail again, which can
+take that long and ends by itself.
 
 ```sh
 docker compose rm --stop --force meilisearch
