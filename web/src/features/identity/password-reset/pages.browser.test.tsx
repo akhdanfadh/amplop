@@ -76,6 +76,15 @@ describe("password reset pages", () => {
     await expect.element(page.getByText("ana@example.com", { exact: true })).toBeVisible();
   });
 
+  it("say after a request that links a day are limited", async () => {
+    await open("/forgot-password", requesting());
+    await userEvent.type(page.getByRole("textbox", { name: "Email address" }), "ana@example.com");
+
+    await userEvent.click(page.getByRole("button", { name: "Send reset link" }));
+
+    await expect.element(page.getByText(/^amplop sends only a few links a day/u)).toBeVisible();
+  });
+
   it("return to the form with the last address and focus in its field", async () => {
     await open("/forgot-password", requesting());
     await userEvent.type(page.getByRole("textbox", { name: "Email address" }), "ana@example.com");

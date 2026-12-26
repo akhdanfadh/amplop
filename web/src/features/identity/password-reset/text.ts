@@ -11,9 +11,12 @@ const linkInvalidType: ProblemType = "/api/v0/problems/password-reset-link-inval
  */
 export const requested = {
   // The API answers before it looks up the address, the same for every
-  // address, so this says only what happens if the address can reset.
+  // address, so this says only what happens if the address can reset, and
+  // limit tells everyone that asking too often stops the links.
   lead: "If this is the verified address of an active account, a reset link is on its way.",
   body: "It can take a few minutes to arrive and expires in 1 hour. If nothing arrives, check your spam folder.",
+  limit:
+    "amplop sends only a few links a day to one address. If you've asked several times today, try again tomorrow or ask your administrator.",
 };
 
 /**

@@ -60,7 +60,7 @@ async function sendLinkRequest(email: string) {
 }
 
 describe("registration's visitor pages", () => {
-  it("send a sign-up link and say to check the inbox", async () => {
+  it("send a sign-up link, say to check the inbox, and say that messages a day are limited", async () => {
     const server = registration({ open: true });
     server.on("POST", linksPath, () => data({ status: "requested" }));
     await open("/register", server);
@@ -70,6 +70,7 @@ describe("registration's visitor pages", () => {
     await expect.element(page.getByRole("heading", { name: "Check your email" })).toBeVisible();
     await expect.element(page.getByText("ana@example.com")).toBeVisible();
     await expect.element(page.getByText("Look for a message at this address.")).toBeVisible();
+    await expect.element(page.getByText(/^amplop sends only a few messages a day/u)).toBeVisible();
   });
 
   it("say when to ask again after too many requests", async () => {

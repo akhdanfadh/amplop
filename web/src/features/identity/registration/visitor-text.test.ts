@@ -23,6 +23,8 @@ describe("requested", () => {
     expect(requested).toEqual({
       lead: "Look for a message at this address.",
       body: "A sign-up link expires in 24 hours. If nothing arrives in a few minutes, check your spam folder.",
+      limit:
+        "amplop sends only a few messages a day to one address. If you've asked several times today, try again tomorrow or ask an administrator.",
     });
   });
 });
