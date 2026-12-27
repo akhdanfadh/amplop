@@ -73,6 +73,7 @@ func main() {
 
 	// One root logger for every service, so their lines carry request_id.
 	logger := logging.New(os.Stderr)
+	logging.WithholdStandard(logger)
 
 	// SIGINT (Ctrl+C) and SIGTERM (docker stop) cancel ctx. The first
 	// signal also restores default handling, so a second one exits at

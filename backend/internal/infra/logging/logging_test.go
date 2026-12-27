@@ -2,8 +2,12 @@ package logging
 
 import (
 	"bytes"
+	"io"
+	"log"
 	"log/slog"
+	"regexp"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -56,4 +60,73 @@ func TestHandler(t *testing.T) {
 	slog.New(Handler(slog.NewJSONHandler(&out, nil))).InfoContext(WithRequestID(t.Context(), "req-3"), "json")
 
 	assert.Contains(t, out.String(), `"request_id":"req-3"`)
+}
+
+// Of what a library writes to Go's standard logger, or through slog's default
+// one, which writes there too, only the place is logged, once for each.
+func TestWithholdStandard(t *testing.T) {
+	// Given the standard logger under amplop's, until the test ends.
+	before := log.Writer()
+	t.Cleanup(func() { log.SetOutput(before) })
+	var out bytes.Buffer
+	WithholdStandard(New(&out))
+
+	// When one place writes twice, and two others once.
+	for range 2 {
+		log.Print("secret text")
+	}
+	log.Print("secret text")
+	slog.Default().WarnContext(t.Context(), "secret text")
+
+	// Then there is a warning for each place, without the text.
+	places := regexp.MustCompile(`level=WARN msg="library log line withheld" source=\S+/logging_test\.go:\d+\n`).FindAllString(out.String(), -1)
+	assert.Len(t, places, 3)
+	assert.Equal(t, strings.Join(places, ""), regexp.MustCompile(`(?m)^time=\S+ `).ReplaceAllString(out.String(), ""))
+	assert.NotContains(t, out.String(), "secret")
+}
+
+// A library that writes to the standard logger's output itself is told that
+// all of its text was taken, as [io.Writer] asks.
+func TestWithholdStandardLength(t *testing.T) {
+	// Given the standard logger under amplop's, until the test ends.
+	before := log.Writer()
+	t.Cleanup(func() { log.SetOutput(before) })
+	WithholdStandard(New(io.Discard))
+
+	// When
+	n, err := io.WriteString(log.Writer(), "secret text")
+
+	// Then
+	require.NoError(t, err)
+	assert.Equal(t, len("secret text"), n)
+}
+
+// Libraries with loggers of their own on the standard logger's output write
+// to it at the same time, since only one logger's lines wait for each other.
+// Only a run with the race detector sees places kept in a way not safe for
+// that.
+func TestWithholdStandardTogether(t *testing.T) {
+	// Given several such loggers, until the test ends.
+	before := log.Writer()
+	t.Cleanup(func() { log.SetOutput(before) })
+	var out bytes.Buffer
+	WithholdStandard(New(&out))
+	loggers := make([]*log.Logger, 8)
+	for i := range loggers {
+		loggers[i] = log.New(log.Writer(), "", 0)
+	}
+
+	// When all write at once, from one place.
+	var writers sync.WaitGroup
+	for _, logger := range loggers {
+		writers.Go(func() {
+			for range 100 {
+				logger.Print("secret text")
+			}
+		})
+	}
+	writers.Wait()
+
+	// Then there is one warning.
+	assert.Equal(t, 1, strings.Count(out.String(), "library log line withheld"))
 }

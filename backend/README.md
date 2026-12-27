@@ -1561,7 +1561,9 @@ A line's level says how soon someone who runs amplop should look at it:
 
 The workflow library chooses the levels of its own lines: at `ERROR` it
 also logs `context canceled` when a copy stops, which needs no action,
-and a step it will try again. net/http's own lines are all at `ERROR`.
+and a step it will try again. The lines of net/http's server are all at
+`ERROR`. Of what a library writes to Go's standard logger, only the file
+and line it came from is logged, once for each, at `WARN`.
 
 A line names things by what amplop gave them: a member by ID, and their
 things by theirs, e.g. a connected account or a message; an operation by
@@ -2034,11 +2036,11 @@ every feature of the area, for `server` to mount.
   `dbosutil`, the job kit (a worker that opens DBOS, saves queues,
   schedules and cleanups, launches and shuts down, and a client that
   saves runs in a caller's transaction), `logging` (how loggers are
-  built and tagged with the request), `postgres`, the database kit (the
-  connection pool, the migrations, audit events, `attemptstore`, which
-  saves the attempts that limits count, a session's advisory lock, and
-  `querylint`, the query files' check), `httpapi`, the HTTP kit, and
-  `webapp`.
+  built and tagged with the request, and what stays of Go's standard
+  logger), `postgres`, the database kit (the connection pool, the
+  migrations, audit events, `attemptstore`, which saves the attempts that
+  limits count, a session's advisory lock, and `querylint`, the query
+  files' check), `httpapi`, the HTTP kit, and `webapp`.
 - `gorules` holds amplop's own lint rules. Only the linter builds it
   (build tag `ruleguard`), so it is in no binary and in no component of
   `.go-arch-lint.yml`.

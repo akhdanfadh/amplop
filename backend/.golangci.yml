@@ -107,6 +107,16 @@ linters:
             This clock starts at or reads the machine's time. Read
             microtime.Now, or start a clock the test moves at it:
             clockwork.NewFakeClockAt(microtime.Now().UTC()).
+        - pattern: ^log\.(Print|Fatal|Panic|Output|Default|Set)
+          pkg: ^log$
+          msg: &log >-
+            Log with the *slog.Logger the code is handed: of a line written
+            to Go's standard logger only the place is kept
+            (logging.WithholdStandard).
+        # slog's default logger writes to the standard logger too.
+        - pattern: ^slog\.(Default|SetDefault)$
+          pkg: ^log/slog$
+          msg: *log
 
     # amplop's own rules that forbidigo cannot hold, since they depend on
     # what a call passes and not on a name. Each rule and its reason are in
@@ -160,6 +170,8 @@ linters:
       # only in a context.Context or *http.Request parameter, missing the
       # middleware's *gin.Context and huma.Context.
       context: all
+      # The same default logger, through slog.InfoContext and its kin.
+      no-global: all
       # Every name a field of amplop's own log lines may have. Before adding
       # one, read what a line may hold in README.md, "Logs and request IDs".
       # The linter sees names, not values, and no name in a []any built
@@ -196,6 +208,7 @@ linters:
         - request_id
         - retry_in
         - security
+        - source
         - stack
         - status
         - step
@@ -256,6 +269,11 @@ linters:
       - path: (internal/(identity|mail)/[^/]+\.go$|_test\.go)
         linters: [forbidigo]
         text: "because \"Mount an area through its own package"
+      # logging sets the standard logger's output. A test program has no logger
+      # of amplop's, nor do the kits that run before its tests.
+      - path: (internal/infra/logging/|internal/infra/postgres/postgrestest/|internal/server/servertest/|_test\.go)
+        linters: [forbidigo]
+        text: "because \"Log with the \\*slog\\.Logger"
 
 issues:
   # A cap would hide findings until the shown ones are fixed.

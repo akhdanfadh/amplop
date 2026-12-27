@@ -1,5 +1,6 @@
-// Package logging builds amplop's loggers and adds request_id to lines logged
-// with a request's context.
+// Package logging builds amplop's loggers, adds request_id to lines logged with
+// a request's context, and keeps the text of Go's standard logger out of the
+// log.
 //
 // DESIGN: cmd/amplop builds one root logger with [New], and package server
 // passes it to httpapi and to each area's New, which hands it to every
@@ -15,8 +16,13 @@ package logging
 
 import (
 	"context"
+	"fmt"
 	"io"
+	"log"
 	"log/slog"
+	"runtime"
+	"strings"
+	"sync"
 )
 
 type requestIDKey struct{}
@@ -67,4 +73,43 @@ func (h requestIDHandler) WithGroup(name string) slog.Handler {
 	// The embedded method would return the bare inner handler and drop
 	// request_id.
 	return requestIDHandler{h.Handler.WithGroup(name)}
+}
+
+// WithholdStandard makes Go's standard logger, for the whole process, log to
+// logger only the file and line that wrote, e.g. net/http/transport.go:2668,
+// once for each, and nothing of its text.
+//
+// DESIGN: only libraries write there, and what they write may quote a server,
+// e.g. net/http's client on text a server sends unasked, which it has no
+// setting for. A server can also cause as many lines as it likes, e.g. with
+// HTTP/2 frames of an unknown type. Dropping all of it would hide that a
+// library had something to say, and picking the harmless lines would rest on
+// their words.
+func WithholdStandard(logger *slog.Logger) {
+	log.SetOutput(&withheld{logger: logger})
+}
+
+// withheld is the standard logger's output under [WithholdStandard].
+type withheld struct {
+	logger *slog.Logger
+	seen   sync.Map // each file and line logged so far
+}
+
+// Write logs where the line was written, unless it did before. It reads the
+// place from the call stack and never from line, so no setting of the
+// standard logger can put a library's text in the log.
+func (w *withheld) Write(line []byte) (int, error) {
+	callers := make([]uintptr, 16)
+	frames := runtime.CallersFrames(callers[:runtime.Callers(2, callers)])
+	// The first caller outside log and log/slog is the one that wrote. Past
+	// the last one Next returns an empty frame, which ends the loop too.
+	frame, _ := frames.Next()
+	for strings.HasPrefix(frame.Function, "log.") || strings.HasPrefix(frame.Function, "log/") {
+		frame, _ = frames.Next()
+	}
+	source := fmt.Sprintf("%s:%d", frame.File, frame.Line)
+	if _, seen := w.seen.LoadOrStore(source, nil); !seen {
+		w.logger.WarnContext(context.Background(), "library log line withheld", "source", source)
+	}
+	return len(line), nil
 }

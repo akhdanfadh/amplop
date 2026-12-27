@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"log"
 	"log/slog"
 	"net"
 	"net/http"
@@ -24,13 +25,24 @@ import (
 var discard = slog.New(slog.DiscardHandler)
 
 // runMainEnv names the variable that makes the test program run [main]
-// instead of the tests, so a test can start amplop as its own process.
-const runMainEnv = "AMPLOP_TEST_RUN_MAIN"
+// instead of the tests, so a test can start amplop as its own process. Set to
+// withLibraryLine, amplop has one command more, libraryLine.
+const (
+	runMainEnv      = "AMPLOP_TEST_RUN_MAIN"
+	withLibraryLine = "with-library-line"
+	libraryLine     = "write-library-line" // writes to Go's standard logger, as a library does
+)
 
 // TestMain runs [main] when [runMainEnv] is set, and otherwise starts
 // PostgreSQL for the package's tests, though only some take a database.
 func TestMain(m *testing.M) {
-	if os.Getenv(runMainEnv) != "" {
+	if value := os.Getenv(runMainEnv); value != "" {
+		if value == withLibraryLine {
+			commands = append(commands, command{name: libraryLine, run: func(context.Context, []string, *slog.Logger) error {
+				log.Print("secret text")
+				return nil
+			}})
+		}
 		main()
 		os.Exit(0)
 	}
@@ -166,6 +178,25 @@ func TestMainUsage(t *testing.T) {
 	require.ErrorAs(t, err, &exit)
 	assert.Equal(t, 1, exit.ExitCode())
 	assert.Equal(t, wantUsage, stderr.String())
+}
+
+// What a library writes to Go's standard logger, in any command, reaches the
+// log without its text.
+func TestMainLibraryLine(t *testing.T) {
+	// Given amplop started as its own process with a command that writes
+	// there.
+	command := exec.CommandContext(t.Context(), os.Args[0], libraryLine)
+	command.Env = append(os.Environ(), runMainEnv+"="+withLibraryLine)
+	var stderr strings.Builder
+	command.Stderr = &stderr
+
+	// When it runs.
+	err := command.Run()
+
+	// Then the log says where the line came from, not what it said.
+	require.NoError(t, err)
+	assert.Contains(t, stderr.String(), `level=WARN msg="library log line withheld"`)
+	assert.NotContains(t, stderr.String(), "secret")
 }
 
 // applicationNames returns the application_name of every other session on
