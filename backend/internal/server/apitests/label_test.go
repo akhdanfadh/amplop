@@ -224,7 +224,7 @@ func TestLabels(t *testing.T) {
 			require.Equal(t, http.StatusServiceUnavailable, got.status, string(got.body))
 			problem, _ := problemOf(t, got.body)
 			assert.Equal(t, "/api/v0/problems/service-busy", problem)
-			assert.Contains(t, short.Logs(), `msg="request timed out" err="provider budget ran out in a step of amplop's own: mark connected account needs reconnect: `)
+			assert.Contains(t, loggedCause(t, short.Logs(), "service-busy"), "provider budget ran out in a step of amplop's own: mark connected account needs reconnect: ")
 		})
 
 		// Access the member removed at Google shows as Gmail refusing the
@@ -292,7 +292,7 @@ func TestLabels(t *testing.T) {
 			require.Equal(t, http.StatusServiceUnavailable, got.status, string(got.body))
 			problem, _ := problemOf(t, got.body)
 			assert.Equal(t, "/api/v0/problems/service-busy", problem)
-			assert.Contains(t, short.Logs(), `msg="request timed out" err="provider budget ran out in a step of amplop's own: mark connected account needs reconnect: `)
+			assert.Contains(t, loggedCause(t, short.Logs(), "service-busy"), "provider budget ran out in a step of amplop's own: mark connected account needs reconnect: ")
 		})
 	})
 

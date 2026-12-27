@@ -33,7 +33,7 @@ func TestListenBrokenConnection(t *testing.T) {
 		// section 10.1.1).
 		"while sending": {
 			request: "POST /api/v0/test/notes HTTP/1.1\r\nHost: x\r\nOrigin: http://x\r\nContent-Type: application/json\r\nContent-Length: 1000\r\nExpect: 100-continue\r\n\r\n",
-			reply:   "HTTP/1.1 100 Continue\r\n", logged: `msg="unexpected error" err="read tcp: `,
+			reply:   "HTTP/1.1 100 Continue\r\n", logged: ` problem=internal-error err="read tcp: `,
 		},
 		"while reading a large answer": {
 			request: "GET /api/v0/test/notes HTTP/1.1\r\nHost: x\r\n\r\n",

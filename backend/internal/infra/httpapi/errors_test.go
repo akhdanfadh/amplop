@@ -34,6 +34,7 @@ var (
 	sharedServer = huma.Error500InternalServerError("storage failed", errors.New("disk full"))
 	sharedClient = huma.Error422UnprocessableEntity("note rejected",
 		&huma.ErrorDetail{Location: "body.note", Message: "rejected hunter2", Value: "hunter2"})
+	sharedNoCause = huma.Error500InternalServerError("storage failed", nil)
 )
 
 // errorAPI adds a test operation that fails on request.
@@ -49,6 +50,10 @@ func errorAPI(logger *slog.Logger) *API {
 			return nil, errors.New("pq: connection refused to 10.0.0.5:5432")
 		case "explicit":
 			return nil, huma.Error500InternalServerError("storage failed", errors.New("pq: password authentication failed"))
+		case "several":
+			return nil, huma.Error500InternalServerError("storage failed", errors.New("pq: disk full"), errors.New("pq: rollback failed"))
+		case "gateway":
+			return nil, huma.Error502BadGateway("upstream failed", errors.New("pq: connection reset"))
 		case "missing":
 			return nil, NewProblem(http.StatusNotFound, ProblemPrefix+"not-found", "Not found", "The counter was not found.")
 		case "nil client":
@@ -57,6 +62,8 @@ func errorAPI(logger *slog.Logger) *API {
 			return nil, huma.Error500InternalServerError("storage failed", nil)
 		case "shared server":
 			return nil, sharedServer
+		case "shared no cause":
+			return nil, sharedNoCause
 		case "shared client":
 			return nil, sharedClient
 		case "unavailable":
@@ -89,13 +96,20 @@ func decodeJSON(t *testing.T, data []byte) map[string]any {
 	return v
 }
 
-// Unclassified errors use fixed public text and log their cause with the request ID.
+// Unclassified errors use fixed public text, and their request's log line
+// holds their cause.
 func TestHideServerErrors(t *testing.T) {
 	cases := []struct {
 		note, detail, secret string
 	}{
 		{"raw", "Something went wrong on our side.", "pq: connection refused to 10.0.0.5:5432"},
 		{"explicit", "Something went wrong on our side.", "pq: password authentication failed"},
+		{"several", "Something went wrong on our side.", "pq: disk full; pq: rollback failed"},
+		// amplop has no problem for a 502 that Huma's helper makes, so it is
+		// answered as a 500.
+		{"gateway", "Something went wrong on our side.", "pq: connection reset"},
+		// Without an error behind it, its message is the cause.
+		{"shared no cause", "Something went wrong on our side.", "storage failed"},
 	}
 
 	for _, c := range cases {
@@ -110,14 +124,16 @@ func TestHideServerErrors(t *testing.T) {
 			assert.InDelta(t, http.StatusInternalServerError, body["status"], 0)
 			assert.Equal(t, c.detail, body["detail"])
 			assert.Nil(t, body["errors"])
-			assert.NotContains(t, response.Body.String(), "pq:", "body leaks the error")
+			for cause := range strings.SplitSeq(c.secret, "; ") {
+				assert.NotContains(t, response.Body.String(), cause, "body leaks the error")
+			}
 
-			line, _, _ := strings.Cut(out.String(), "\n")
-			entry := decodeJSON(t, []byte(line))
-			assert.Equal(t, "unexpected error", entry["msg"])
-			assert.Equal(t, "ERROR", entry["level"])
-			assert.Equal(t, c.secret, entry["err"])
-			assert.Equal(t, response.Header().Get(requestIDHeader), entry["request_id"])
+			lines := logLines(t, &out)
+			require.Len(t, lines, 1)
+			assert.Equal(t, "request", lines[0]["msg"])
+			assert.Equal(t, "ERROR", lines[0]["level"])
+			assert.Equal(t, c.secret, lines[0]["err"])
+			assert.Equal(t, response.Header().Get(requestIDHeader), lines[0]["request_id"])
 		})
 	}
 }

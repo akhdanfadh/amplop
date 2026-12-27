@@ -31,19 +31,15 @@ type Problem struct {
 	Errors   []InputError `json:"errors,omitempty" nullable:"false" minItems:"1"`
 	Instance string       `json:"instance,omitempty" format:"uri-reference"`
 
-	// raw retains private diagnostics for sanitizing and logging, never JSON.
+	// raw holds Huma's details of a 4xx, which normalizeError makes safe for
+	// the client: never JSON, never logged.
 	raw *huma.ErrorModel
-	// cause is the error behind a 5xx from [NewFailure], for the request's
-	// log line, never JSON.
+	// cause is the error behind a 5xx or a 499, for the request's log line,
+	// never JSON.
 	cause error
 	// timedOut marks a service-busy problem built from a request that timed
-	// out, or by [ServiceBusy], whose cause is logged and whose retry is
-	// announced.
+	// out, or by [ServiceBusy], whose retry is announced.
 	timedOut bool
-	// clientGone marks a problem built from a request whose client left,
-	// which a client rarely receives and which is logged as no failure of
-	// amplop's.
-	clientGone bool
 	// routine marks a problem clients meet in ordinary use, from [Routine].
 	routine bool
 	// mapped marks the entire public response as explicitly selected as safe.

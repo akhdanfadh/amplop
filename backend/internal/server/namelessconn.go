@@ -21,7 +21,7 @@ func (l namelessListener) Accept() (net.Conn, error) {
 
 // namelessConn is a client's connection whose failed Read, Write, and
 // ReadFrom say the cause and neither end's address. net's own text holds
-// both, and reaches the log inside an unexpected error or a panic, where
+// both, and reaches the log inside a request's err or a panic, where
 // backend/README.md, "Logs and request IDs", allows no client. The errors of
 // its other methods, e.g. WriteTo, Close, and SetDeadline, still hold
 // addresses; no log line holds one of them.

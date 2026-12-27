@@ -70,7 +70,7 @@ func TestRecoveryFailedWrite(t *testing.T) {
 		failure error
 		status  int
 		problem string
-		err     any
+		err     string
 	}{
 		"a failure the handler chose": {
 			failure: NewFailure(errors.New("upstream refused"), http.StatusServiceUnavailable, ProblemPrefix+"upstream-busy", "Upstream busy", "Try again shortly."),
@@ -78,7 +78,7 @@ func TestRecoveryFailedWrite(t *testing.T) {
 		},
 		"an unexpected error": {
 			failure: errors.New("disk full"),
-			status:  http.StatusInternalServerError, problem: "internal-error",
+			status:  http.StatusInternalServerError, problem: "internal-error", err: "disk full",
 		},
 	}
 	for name, c := range cases {
@@ -93,10 +93,10 @@ func TestRecoveryFailedWrite(t *testing.T) {
 			// When the client requests it.
 			a.Handler().ServeHTTP(refusingWriter{httptest.NewRecorder()}, httptest.NewRequest(http.MethodGet, Prefix+"/failing", nil))
 
-			// Then the last two lines are the failed write's and the request's.
+			// Then the two lines are the failed write's and the request's.
 			lines := logLines(t, &out)
-			require.GreaterOrEqual(t, len(lines), 2)
-			panicked, request := lines[len(lines)-2], lines[len(lines)-1]
+			require.Len(t, lines, 2)
+			panicked, request := lines[0], lines[1]
 			assert.Equal(t, "panic", panicked["msg"])
 			assert.Contains(t, panicked["value"], "write refused")
 			assert.Equal(t, "request", request["msg"])

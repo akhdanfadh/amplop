@@ -128,7 +128,7 @@ func New(logger *slog.Logger, checker Checker, options Options) *API {
 	// to format safe input messages before Huma converts the response to JSON.
 	var api huma.API
 	config.Transformers = []huma.Transformer{func(ctx huma.Context, _ string, value any) (any, error) {
-		return normalizeError(logger, api, ctx, value, timeout), nil
+		return normalizeError(api, ctx, value, timeout), nil
 	}}
 
 	api = humagin.NewWithGroup(router, group, config)

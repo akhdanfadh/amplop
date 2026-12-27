@@ -1,10 +1,11 @@
 package httpapi
 
 import (
-	"log/slog"
+	"errors"
 	"net/http"
 	"reflect"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -67,14 +68,11 @@ func configureErrors() {
 	errorSetup.Do(func() {
 		configureValidation()
 		huma.NewError = func(status int, message string, errs ...error) huma.StatusError {
-			out := requestProblem(status)
-			out.mapped = false
-			out.raw = &huma.ErrorModel{
+			return unmappedProblem(&huma.ErrorModel{
 				Status: status,
 				Detail: message,
 				Errors: errorDetails(errs),
-			}
-			return out
+			})
 		}
 		// Huma builds a handler's unexpected error here, with the request,
 		// and sends the status of what this returns.
@@ -86,11 +84,11 @@ func configureErrors() {
 			switch {
 			case requestTimedOut(ctx.Context(), errs):
 				busy := serviceBusyProblem()
-				busy.timedOut, busy.raw = true, raw
+				busy.timedOut, busy.cause = true, rawCause(raw)
 				return busy
 			case clientClosed(ctx.Context(), errs):
 				closed := clientClosedProblem()
-				closed.clientGone, closed.raw = true, raw
+				closed.cause = rawCause(raw)
 				return closed
 			}
 			return huma.NewError(status, message, errs...)
@@ -98,9 +96,24 @@ func configureErrors() {
 	})
 }
 
+// unmappedProblem returns the problem for an answer Huma built from raw: a
+// 500 holds its cause, for the log, and a 4xx holds raw, for the client.
+func unmappedProblem(raw *huma.ErrorModel) *Problem {
+	p := requestProblem(raw.Status)
+	p.mapped = false
+	// The problem's status, not raw's: requestProblem makes a 500 of one it
+	// has no problem for, e.g. a 502.
+	if p.Status == http.StatusInternalServerError {
+		p.cause = rawCause(raw)
+		return p
+	}
+	p.raw = raw
+	return p
+}
+
 // errorDetails preserves structured input details through [huma.ErrorDetailer].
-// A [Problem] that still holds the message it was built with supplies that,
-// and any other error its text, for the log; nil entries are skipped.
+// A [Problem] that holds a cause supplies that, and any other error its
+// text, for the log; nil entries are skipped.
 func errorDetails(errs []error) []*huma.ErrorDetail {
 	var details []*huma.ErrorDetail
 	for _, err := range errs {
@@ -113,10 +126,10 @@ func errorDetails(errs []error) []*huma.ErrorDetail {
 			continue
 		}
 
-		// A problem among an input's errors hands on the message it was built
-		// with, for the log: its Error is the public text.
-		if problem, ok := err.(*Problem); ok && problem.raw != nil {
-			details = append(details, &huma.ErrorDetail{Message: problem.raw.Detail})
+		// A problem among an input's errors hands on its cause, for the log:
+		// its Error is the public text.
+		if problem, ok := err.(*Problem); ok && problem.cause != nil {
+			details = append(details, &huma.ErrorDetail{Message: problem.cause.Error()})
 			continue
 		}
 
@@ -128,11 +141,10 @@ func errorDetails(errs []error) []*huma.ErrorDetail {
 
 // normalizeError applies our safety policy before Huma serializes a response.
 // It keeps mapped problems, sanitizes others, and passes success bodies through.
-// An unauthenticated problem also clears the session cookie, a request
-// that timed out, or one [ServiceBusy] answers, gets its cause logged and
-// Retry-After set, and one whose client left is logged as such, not as an
-// unexpected error. The problem is kept for the request's log line.
-func normalizeError(logger *slog.Logger, api huma.API, ctx huma.Context, value any, timeout time.Duration) any {
+// An unauthenticated problem also clears the session cookie, and a request
+// that timed out, or one [ServiceBusy] answers, gets Retry-After set. The
+// problem, with its cause, is kept for the request's log line.
+func normalizeError(api huma.API, ctx huma.Context, value any, timeout time.Duration) any {
 	p, ok := value.(*Problem)
 	if !ok {
 		// A helper may have created this error before New installed the hooks.
@@ -140,8 +152,7 @@ func normalizeError(logger *slog.Logger, api huma.API, ctx huma.Context, value a
 		if !legacy {
 			return value
 		}
-		p = requestProblem(raw.Status)
-		p.mapped, p.raw = false, raw
+		p = unmappedProblem(raw)
 	}
 	humagin.Unwrap(ctx).Set(answeredKey{}, p)
 	// A session that ended after withAccess checked it, e.g. from another
@@ -152,12 +163,7 @@ func normalizeError(logger *slog.Logger, api huma.API, ctx huma.Context, value a
 		ctx.AppendHeader("Set-Cookie", cleared.String())
 	}
 	if p.timedOut {
-		logCause(ctx, logger, p.raw, slog.LevelWarn, "request timed out")
 		ctx.SetHeader(RetryAfterHeader, RetryAfterSeconds(timeout))
-		return p
-	}
-	if p.clientGone {
-		logCause(ctx, logger, p.raw, slog.LevelInfo, "client closed request")
 		return p
 	}
 	if p.mapped {
@@ -167,7 +173,6 @@ func normalizeError(logger *slog.Logger, api huma.API, ctx huma.Context, value a
 	out := *p
 	out.Errors = nil
 	if out.Status == http.StatusInternalServerError {
-		logCause(ctx, logger, p.raw, slog.LevelError, "unexpected error")
 		return &out
 	}
 
@@ -188,19 +193,20 @@ func normalizeError(logger *slog.Logger, api huma.API, ctx huma.Context, value a
 	return &out
 }
 
-// logCause writes technical causes to the server log at level with msg and
-// the request ID. Without detailed causes, it logs the original message
-// instead.
-func logCause(ctx huma.Context, logger *slog.Logger, raw *huma.ErrorModel, level slog.Level, msg string) {
-	logged := false
-	for _, cause := range raw.Errors {
-		if cause == nil {
+// rawCause returns the error behind an answer Huma built from raw, for the
+// log: its errors' texts, or its message without one.
+func rawCause(raw *huma.ErrorModel) error {
+	var causes []string
+	for _, detail := range raw.Errors {
+		// Huma's text about an input, which has a location, can quote what
+		// was sent.
+		if detail == nil || detail.Location != "" {
 			continue
 		}
-		logger.LogAttrs(ctx.Context(), level, msg, slog.String("err", cause.Message))
-		logged = true
+		causes = append(causes, detail.Message)
 	}
-	if !logged {
-		logger.LogAttrs(ctx.Context(), level, msg, slog.String("err", raw.Detail))
+	if len(causes) == 0 {
+		return errors.New(raw.Detail)
 	}
+	return errors.New(strings.Join(causes, "; "))
 }
