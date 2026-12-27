@@ -12,9 +12,14 @@ Registration opens only once the saved settings have passed a test message (`reg
 Every save is also recorded in the audit log with the administrator who made it.
 A change to an environment variable would skip both.
 
+## Where it may connect
+
+An administrator types the mail server's address, so `server` hands the sender the floor rule of [`infra/outbound`](../../infra/outbound/outbound.go), whose package comment says what that allows.
+Saving the settings does not ask the rule: a refused address fails the send at `connect`.
+
 ## How a failed send is logged
 
-A failed send logs one warning.
+A failed send logs one warning, after the guard's own when the address was refused.
 On its way there, the reply the mail server wrote passes through three files, each removing what must not reach the log.
 
 ```mermaid

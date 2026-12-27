@@ -86,7 +86,7 @@ func TestSendRedactsReplies(t *testing.T) {
 				c.after(conn)
 			})
 			server.Username = testUsername
-			sender := &Sender{timeout: testTimeout, hello: testHello, now: microtime.Now}
+			sender := &Sender{timeout: testTimeout, hello: testHello, now: microtime.Now, dial: plainDial}
 
 			err := sender.Send(t.Context(), server, sensitive.NewText(testPassword), testMessage())
 

@@ -23,6 +23,8 @@ Run every command here from this folder, `deploy/`.
 - Memory for the search index, which needs its most while it adds mail,
   and more as mailboxes grow. [When memory runs
   short](#when-memory-runs-short) says how to notice too little.
+- A direct way from the server to your mail server: amplop's own email
+  ignores proxy settings such as `HTTPS_PROXY`.
 
 ## First run
 
@@ -812,13 +814,19 @@ To find every refusal:
 docker compose logs amplop | grep status=429
 ```
 
-**Someone says no email came?** Each of these lines has its `outcome`,
-which says whether amplop sent it or why not, or, for a send that failed,
-its error:
+**Someone says no email came?** Each of these lines but `outbound
+connection refused`, explained below, has its `outcome`, which says
+whether amplop sent it or why not, or, for a send that failed, its error:
 
 ```sh
-docker compose logs amplop | grep -E 'registration email|password reset link|system email send failed'
+docker compose logs amplop | grep -E 'registration email|password reset link|system email send failed|outbound connection refused'
 ```
+
+A line `outbound connection refused` with `rule=floor` means amplop would
+not connect: the mail server's name leads to the address in `addr`, which
+amplop never uses for mail, such as a cloud provider's metadata service or
+any other link-local address (`169.254.x.x`). Check the host in the system
+email settings, and what its name resolves to.
 
 **Everyone is refused at once?** Check the proxy setting first. When the
 lines of different people show the same `client`, amplop sees your proxy

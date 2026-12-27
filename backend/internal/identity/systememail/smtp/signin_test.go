@@ -26,7 +26,7 @@ func TestSendWrongPassword(t *testing.T) {
 	server := fake.Start(t)
 	const wrong = "wrong password 91ad"
 
-	err := (&Sender{timeout: testTimeout, hello: testHello, now: microtime.Now}).Send(t.Context(), server, sensitive.NewText(wrong), testMessage())
+	err := (&Sender{timeout: testTimeout, hello: testHello, now: microtime.Now, dial: plainDial}).Send(t.Context(), server, sensitive.NewText(wrong), testMessage())
 
 	assert.Equal(t, systememail.ReasonAuth, failure(t, err))
 	assert.NotContains(t, err.Error(), wrong)
@@ -55,7 +55,7 @@ func TestSendCleartextSignIn(t *testing.T) {
 	})
 	server.Username = testUsername
 
-	err := (&Sender{timeout: testTimeout, hello: testHello, now: microtime.Now}).Send(t.Context(), server, sensitive.NewText(testPassword), testMessage())
+	err := (&Sender{timeout: testTimeout, hello: testHello, now: microtime.Now, dial: plainDial}).Send(t.Context(), server, sensitive.NewText(testPassword), testMessage())
 
 	assert.Equal(t, systememail.ReasonAuth, failure(t, err))
 	require.ErrorIs(t, err, errCleartext)
@@ -110,7 +110,7 @@ func TestSendSignInReply(t *testing.T) {
 				c.answer(conn)
 			})
 			server.Username = testUsername
-			sender := &Sender{timeout: testTimeout, hello: testHello, now: microtime.Now}
+			sender := &Sender{timeout: testTimeout, hello: testHello, now: microtime.Now, dial: plainDial}
 
 			err := sender.Send(t.Context(), server, sensitive.NewText(testPassword), testMessage())
 
@@ -161,7 +161,7 @@ func TestSendSignInOwnError(t *testing.T) {
 	})
 	server.Username = testUsername
 
-	err := (&Sender{timeout: testTimeout, hello: testHello, now: microtime.Now}).Send(t.Context(), server, sensitive.NewText(testPassword), testMessage())
+	err := (&Sender{timeout: testTimeout, hello: testHello, now: microtime.Now, dial: plainDial}).Send(t.Context(), server, sensitive.NewText(testPassword), testMessage())
 
 	assert.Equal(t, systememail.ReasonAuth, failure(t, err))
 	require.ErrorIs(t, err, errNoSignIn)
