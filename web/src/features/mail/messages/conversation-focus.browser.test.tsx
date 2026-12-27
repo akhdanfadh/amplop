@@ -542,8 +542,11 @@ describe("the reading pane's pinned toolbar", () => {
   });
 
   it("pages down by no more than the text in sight, with focus in it", async () => {
-    // Given
+    // Given: Chromium pages by seven eighths of the pane
+    // (kMinFractionToStepWhenPaging in its cc/input/scroll_utils.h), which is
+    // more than the text under the toolbar only where the window is low.
     await open(25);
+    await page.viewport(fullSize.width, 300);
     action("Star").element().focus();
     const inSight = pane().getBoundingClientRect().bottom - below();
     const first = pane().scrollTop;
