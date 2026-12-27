@@ -15,8 +15,11 @@ import (
 )
 
 // clientAddrInput calls [ClientAddr] from Resolve, as a feature's input
-// does.
-type clientAddrInput struct{ addr netip.Addr }
+// does, beside an input Huma checks itself.
+type clientAddrInput struct {
+	Link string `query:"link" format:"uri"`
+	addr netip.Addr
+}
 
 // Resolve fills the client address. Huma calls it before the handler.
 func (in *clientAddrInput) Resolve(ctx huma.Context) []error {
@@ -29,13 +32,14 @@ func (in *clientAddrInput) Resolve(ctx huma.Context) []error {
 func TestClientAddr(t *testing.T) {
 	cases := []struct {
 		name, remote  string
+		query         string
 		trusted       []string
 		forwarded     string // the X-Forwarded-For header, unless empty
 		status        int
 		called        bool
 		data, problem any
 		detail        any
-		causes        []any // the err of each "unexpected error" log line
+		causes        []any // the err of each log line that has one
 	}{
 		{
 			name:   "a request with a client address reaches the handler with that address",
@@ -59,6 +63,13 @@ func TestClientAddr(t *testing.T) {
 			detail:  "Something went wrong on our side.",
 			causes:  []any{"Cannot determine the client address."},
 		},
+		{
+			name:   "a request without a client address and with a refused input is logged without that input",
+			remote: "invalid", query: "?link=hunter2%20%25zz", status: http.StatusInternalServerError,
+			problem: ProblemPrefix + "internal-error",
+			detail:  "Something went wrong on our side.",
+			causes:  []any{"Cannot determine the client address."},
+		},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -71,7 +82,7 @@ func TestClientAddr(t *testing.T) {
 				called = true
 				return Data(in.addr.String()), nil
 			})
-			request := httptest.NewRequest(http.MethodGet, Prefix+"/test-client-addr", nil)
+			request := httptest.NewRequest(http.MethodGet, Prefix+"/test-client-addr"+c.query, nil)
 			request.RemoteAddr = c.remote
 			if c.forwarded != "" {
 				request.Header.Set("X-Forwarded-For", c.forwarded)
@@ -91,11 +102,12 @@ func TestClientAddr(t *testing.T) {
 			assert.NotContains(t, response.Body.String(), "client address", "body leaks the cause")
 			var causes []any
 			for _, line := range logLines(t, &out) {
-				if line["msg"] == "unexpected error" {
-					causes = append(causes, line["err"])
+				if err, ok := line["err"]; ok {
+					causes = append(causes, err)
 				}
 			}
 			assert.Equal(t, c.causes, causes)
+			assert.NotContains(t, out.String(), "hunter2", "log echoes input")
 		})
 	}
 }

@@ -796,18 +796,18 @@ go run ./cmd/amplop export-openapi ../api/generated/openapi.json
 
 ## Errors
 
-Handlers map known service errors with `NewProblem`, choosing safe public
-text and a stable type. This includes expected 5xx failures: an explicitly
-mapped 503 can explain maintenance. Unclassified errors are returned as is,
-become a fixed 500 `internal-error`, and log their technical cause with the
-request ID. One that the request's own deadline caused becomes a 503
-`service-busy` instead (see [Timeouts and shutdown](#timeouts-and-shutdown)),
-and one that is the cancellation of a request whose client left is
-logged at info level as "client closed request", status 499, nginx's
-code, which a client rarely receives, e.g. one that closed only its
-sending side. The error must be that cancellation alone: joined with
-another failure, it stays a 500.
-Huma status helpers alone do not declare text safe for display.
+Handlers map known service errors with `NewProblem`, or with `NewFailure`
+for an expected 5xx failure, choosing safe public text and a stable type: an
+explicitly mapped 503 can explain maintenance. Unclassified errors are
+returned as is and become a fixed 500 `internal-error`. One that the
+request's own deadline caused becomes a 503 `service-busy` instead (see
+[Timeouts and shutdown](#timeouts-and-shutdown)), and one that is the
+cancellation of a request whose client left is logged at info level with
+status 499, nginx's code, which a client rarely receives, e.g. one that
+closed only its sending side. The error must be that cancellation alone:
+joined with another failure, it stays a 500. [Logs and request
+IDs](#logs-and-request-ids) says how each of these is logged. Huma status
+helpers alone do not declare text safe for display.
 
 The contract lists problem types in the `ProblemType` schema:
 `registerProblemTypes` collects every type an operation shows in a response
@@ -872,17 +872,14 @@ Each request receives a context with a 10-second deadline. Database queries and
 other calls using that context can stop when it expires. The deadline does not
 forcibly stop handlers or undo completed writes. Returning the context's
 deadline error from a handler, wrapped or not, after the deadline produces a
-503 `service-busy` with `Retry-After`, the deadline in whole seconds, and logs
-the cause as a warning, "request timed out". The request's own log line is a
-warning too, as for every 5xx but a 500. A deadline error from inside a call
-while the request still has time stays an unexpected 500. A handler that knows
-such an error as amplop's own time running out, e.g. mail's
-`provider.ErrOwnStepOutOfTime`, answers the same 503 with
-`httpapi.ServiceBusy`, logged the same way. A write may have committed before
-the deadline, so the 503 does not say it was not. A client that leaves cancels
-its request's context; a copy's stop never does, as it waits for requests
-instead. Returning that cancellation logs "client closed request" at info
-level, and the request's line shows status 499, as a client leaving is no
+503 `service-busy` with `Retry-After`, the deadline in whole seconds. A
+deadline error from inside a call while the request still has time stays an
+unexpected 500. A handler that knows such an error as amplop's own time
+running out, e.g. mail's `provider.ErrOwnStepOutOfTime`, answers the same 503
+with `httpapi.ServiceBusy`. A write may have committed before the deadline, so
+the 503 does not say it was not. A client that leaves cancels its request's
+context; a copy's stop never does, as it waits for requests instead. Returning
+that cancellation answers 499, logged at info level, as a client leaving is no
 failure of amplop's; any other error while the client leaves stays an
 unexpected 500. Once a conversation action or change, or a label change, turns
 to the provider, it goes on to its end even if its client leaves, within the
@@ -1533,13 +1530,17 @@ The Google client's own logging is off, since at
 `amplop start` writes text logs to stderr, one line per request with its method,
 path, status, and duration, but none for a message part's download cut
 off midway. A request answered with a problem adds the problem's name, and
-the member's ID when the operation needs a session and one was found. One a
+the member's ID when the operation needs a session and one was found. One
+answered with a 5xx or a 499 also holds the error behind it, as `err`. One a
 limit refused (429) also says how long to wait and which client it was. A
 500, which amplop has no answer of its own for, logs at `ERROR`; any other
 5xx logs at `WARN`, as a 429 does unless its problem is marked with
-`httpapi.Routine`. A handler panic returns a 500 Problem Details response and
-logs `msg=panic` with its stack trace; the panic value never reaches the
-client.
+`httpapi.Routine`. A handler panic returns a 500 Problem Details response,
+whose line has `err="request panicked"`, and logs `msg=panic` before it with
+the panic value and its stack trace; the value never reaches the client. A
+handler's answer that cannot be written, or a panic once the answer has
+begun, can leave `msg=panic` too: the request's line then keeps the status of
+the answer that had begun, and its `err` if it has one.
 
 A line's level says how soon someone who runs amplop should look at it:
 
@@ -1578,7 +1579,8 @@ as it is, so code that hands such text to a library or another server
 keeps it out of the error: of a provider's answer only the status and
 reason codes stay, and of a mail server's reply only its start, without
 the credentials and the recipient's address, and nothing when the message
-carries a secret; of a client's broken connection only the cause stays.
+carries a secret; of a client's broken connection only the cause stays,
+and of a request's body that could not be read, nothing that was sent.
 
 Each response has an `X-Request-ID` header, and that request's log lines
 carry the same value as `request_id`, including warnings services log while
@@ -1590,7 +1592,11 @@ request. An incoming `X-Request-ID` that parses as a UUID, e.g. nginx's
 passes it to `httpapi` and to each area's `New`, which hands it to every
 service that logs. A line gets `request_id` when it is logged with the
 request's context, e.g. `logger.WarnContext(ctx, ...)`; in middleware,
-the `*gin.Context` itself serves.
+the `*gin.Context` itself serves. The request's line holds the cause of a
+failure that became the answer; code that goes on without a part, e.g.
+without the unread counts, logs that failure itself. The exception is
+`email-not-sent`: its request's line holds only the step that failed, and
+the line `system email send failed` holds the rest.
 
 ## Checks
 

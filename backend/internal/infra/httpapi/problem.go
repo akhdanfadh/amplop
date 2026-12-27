@@ -31,16 +31,15 @@ type Problem struct {
 	Errors   []InputError `json:"errors,omitempty" nullable:"false" minItems:"1"`
 	Instance string       `json:"instance,omitempty" format:"uri-reference"`
 
-	// raw retains private diagnostics for sanitizing and logging, never JSON.
+	// raw holds Huma's details of a 4xx, which normalizeError makes safe for
+	// the client: never JSON, never logged.
 	raw *huma.ErrorModel
+	// cause is the error behind a 5xx or a 499, for the request's log line,
+	// never JSON.
+	cause error
 	// timedOut marks a service-busy problem built from a request that timed
-	// out, or by [ServiceBusy], whose cause is logged and whose retry is
-	// announced.
+	// out, or by [ServiceBusy], whose retry is announced.
 	timedOut bool
-	// clientGone marks a problem built from a request whose client left,
-	// which a client rarely receives and which is logged as no failure of
-	// amplop's.
-	clientGone bool
 	// routine marks a problem clients meet in ordinary use, from [Routine].
 	routine bool
 	// mapped marks the entire public response as explicitly selected as safe.
@@ -57,9 +56,19 @@ func (p *Problem) GetStatus() int { return p.Status }
 func (p *Problem) ContentType(string) string { return ProblemContentType }
 
 // NewProblem constructs an explicitly mapped problem with safe public text.
-// HTTP handlers choose its type, status, and any safe input messages.
+// HTTP handlers choose its type, status, and any safe input messages. A
+// feature builds a 5xx with [NewFailure].
 func NewProblem(status int, typ, title, detail string, inputs ...InputError) *Problem {
 	return &Problem{Type: typ, Status: status, Title: title, Detail: detail, Errors: inputs, mapped: true}
+}
+
+// NewFailure constructs an explicitly mapped problem for a request amplop
+// failed, a 5xx, with safe public text. cause is the error behind it, which
+// the request's log line holds as err and the client never sees.
+func NewFailure(cause error, status int, typ, title, detail string) *Problem {
+	failure := NewProblem(status, typ, title, detail)
+	failure.cause = cause
+	return failure
 }
 
 // requestProblem supplies shared defaults for Huma and Gin failures by status.

@@ -3,6 +3,7 @@ package identityapi
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -31,10 +32,14 @@ func registerSystemEmail(api *httpapi.API, service *systememail.Service) {
 	registerSendSystemEmailTestMessage(api, handler)
 }
 
-// emailNotSentProblem returns the 502 problem for a system email that failed
-// to send.
-func emailNotSentProblem() *httpapi.Problem {
-	return httpapi.NewProblem(http.StatusBadGateway, emailNotSentType, "Email not sent", "The email could not be sent. Try again later.")
+// emailNotSentProblem returns the 502 problem for a system email whose send
+// failed as failed says.
+func emailNotSentProblem(failed *systememail.SendError) *httpapi.Problem {
+	// The step alone: [systememail.Service.Send] has logged the failure with
+	// the same request ID, and the server's reply, which can name the
+	// username, only where the message holds no secret.
+	cause := fmt.Errorf("send failed at %s", failed.Reason)
+	return httpapi.NewFailure(cause, http.StatusBadGateway, emailNotSentType, "Email not sent", "The email could not be sent. Try again later.")
 }
 
 type systemEmail struct {

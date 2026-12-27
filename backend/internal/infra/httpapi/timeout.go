@@ -7,7 +7,6 @@ import (
 	"slices"
 	"time"
 
-	"github.com/danielgtaylor/huma/v2"
 	"github.com/gin-gonic/gin"
 )
 
@@ -45,12 +44,12 @@ func serviceBusyProblem() *Problem {
 // ServiceBusy returns the 503 for a request whose handler gives up because
 // a step of amplop's own ran out of a time set inside the request, e.g. a
 // budget, while the request's own time has not: serviceBusyProblem,
-// answered and logged as for a request that timed out, with cause as the
-// logged cause.
+// answered as for a request that timed out, with cause in the request's log
+// line.
 func ServiceBusy(cause error) *Problem {
 	busy := serviceBusyProblem()
 	busy.timedOut = true
-	busy.raw = &huma.ErrorModel{Detail: busy.Detail, Errors: errorDetails([]error{cause})}
+	busy.cause = cause
 	return busy
 }
 

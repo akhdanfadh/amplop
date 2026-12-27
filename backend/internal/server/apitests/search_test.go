@@ -531,7 +531,8 @@ func TestSearchRebuild(t *testing.T) {
 	assert.Empty(t, documents(formerID))
 }
 
-// A search the index does not answer is a 503 that says when to try again.
+// A search the index does not answer is a 503 that says when to try again,
+// and the log says what failed.
 func TestSearchUnavailable(t *testing.T) {
 	t.Parallel()
 	deployment := servertest.NewDeployment(t, servertest.Options{})
@@ -544,6 +545,7 @@ func TestSearchUnavailable(t *testing.T) {
 	problem, _ := problemOf(t, got.body)
 	assert.Equal(t, "/api/v0/problems/search-unavailable", problem)
 	assert.Equal(t, "15", got.header.Get("Retry-After"))
+	assert.Contains(t, loggedCause(t, api.Logs(), "search-unavailable"), "connection refused")
 }
 
 // A search whose read of the database fails is a server error, never an

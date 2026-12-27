@@ -1,7 +1,9 @@
 package mailapi
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -68,18 +70,23 @@ func messageContentProblem(err error) error {
 		return httpapi.NewProblem(http.StatusNotFound, messagePartNotFoundType, "Part not found", "The message has no such part to show.")
 	case errors.Is(err, messagecontent.ErrTooLarge), errors.Is(err, messagecontent.ErrUnreadable),
 		errors.Is(err, messagecontent.ErrTooManyParts):
-		return httpapi.NewProblem(http.StatusBadGateway, messageUnreadableType, "Message can't be shown", "This message can't be read from its mail provider.")
+		return httpapi.NewFailure(err, http.StatusBadGateway, messageUnreadableType, "Message can't be shown", "This message can't be read from its mail provider.")
 	case errors.Is(err, connectedaccount.ErrNeedsReconnect), errors.Is(err, connectedaccount.ErrTokenUnreadable):
 		return httpapi.NewProblem(http.StatusConflict, accountNeedsReconnectType, "Account needs reconnecting", "The message's account no longer opens. Reconnect it to load the message.")
 	// The provider budget ran out in a step of amplop's own, not in a call to
 	// the provider.
 	case errors.Is(err, provider.ErrOwnStepOutOfTime):
 		return httpapi.ServiceBusy(err)
+	// The member left while Google was asked for a new access token, which is
+	// no failure of Google's. Without [connectedaccount.ErrRefreshFailed]
+	// around it, the kit logs the cancellation as a client that left.
+	case errors.Is(err, connectedaccount.ErrRefreshFailed) && errors.Is(err, context.Canceled):
+		return fmt.Errorf("refresh access token: %w", context.Canceled)
 	// [provider.ErrAccessTokenRefused] means that a new token was handed
 	// out since ([connectedaccount.Service.AfterRefusal]).
 	case errors.Is(err, provider.ErrBusy), errors.Is(err, provider.ErrAccessTokenRefused),
 		errors.Is(err, connectedaccount.ErrRefreshFailed), errors.Is(err, connectedaccount.ErrCredentialChanged):
-		return huma.ErrorWithHeaders(mailProviderBusyProblem(), http.Header{httpapi.RetryAfterHeader: {httpapi.RetryAfterSeconds(providerBusyRetry)}})
+		return huma.ErrorWithHeaders(mailProviderBusyProblem(err), http.Header{httpapi.RetryAfterHeader: {httpapi.RetryAfterSeconds(providerBusyRetry)}})
 	default:
 		return err
 	}
@@ -87,8 +94,8 @@ func messageContentProblem(err error) error {
 
 // mailProviderBusyProblem returns the 503 for a mail provider that refuses
 // requests for now; [messageContentProblem] adds its Retry-After.
-func mailProviderBusyProblem() *httpapi.Problem {
-	return httpapi.NewProblem(http.StatusServiceUnavailable, mailProviderBusyType, "Mail provider busy", "The message's mail provider is not answering right now. Try again shortly.")
+func mailProviderBusyProblem(cause error) *httpapi.Problem {
+	return httpapi.NewFailure(cause, http.StatusServiceUnavailable, mailProviderBusyType, "Mail provider busy", "The message's mail provider is not answering right now. Try again shortly.")
 }
 
 // messageContentResponses returns the problem responses of an operation
@@ -102,7 +109,7 @@ func messageContentResponses(api *httpapi.API, notFound error) map[string]*huma.
 	}{
 		http.StatusNotFound:           {"The signed-in account has no such message, or its mail provider no longer has it.", messageContentProblem(notFound)},
 		http.StatusBadGateway:         {"The mail provider's answer is too large or cannot be read; asking again gives the same.", messageContentProblem(messagecontent.ErrUnreadable)},
-		http.StatusServiceUnavailable: {"The mail provider refuses requests for now, or took too long.", mailProviderBusyProblem()},
+		http.StatusServiceUnavailable: {"The mail provider refuses requests for now, or took too long.", mailProviderBusyProblem(provider.ErrBusy)},
 	}
 	for status, example := range examples {
 		response := responses[strconv.Itoa(status)]

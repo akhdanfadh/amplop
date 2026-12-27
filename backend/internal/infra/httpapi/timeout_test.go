@@ -110,9 +110,8 @@ func logLines(t *testing.T, out *bytes.Buffer) []map[string]any {
 }
 
 // A request still waiting when its time runs out answers 503 with a
-// Retry-After of its time in whole seconds, rounded up, and logs a warning,
-// not an unexpected error. The request's own log line is a warning too, as
-// for every 5xx but a 500.
+// Retry-After of its time in whole seconds, rounded up. Its log line holds
+// the cause and is a warning, as for every 5xx but a 500.
 func TestTimeoutServiceBusy(t *testing.T) {
 	// Over a second, so the header shows the time, not the 1-second minimum.
 	a, out := timeoutAPI(t, 1100*time.Millisecond, func(ctx context.Context) error {
@@ -131,28 +130,17 @@ func TestTimeoutServiceBusy(t *testing.T) {
 	assert.Equal(t, "2", response.Header().Get(RetryAfterHeader))
 	assert.NotContains(t, response.Body.String(), "hash slot", "body leaks the cause")
 
-	var warned, requested bool
-	for _, line := range logLines(t, out) {
-		assert.NotEqual(t, "unexpected error", line["msg"])
-		if line["msg"] == "request timed out" {
-			warned = true
-			assert.Equal(t, "WARN", line["level"])
-			assert.Contains(t, line["err"], "wait for hash slot")
-			assert.Equal(t, response.Header().Get(requestIDHeader), line["request_id"])
-		}
-		if line["msg"] == "request" {
-			requested = true
-			assert.Equal(t, "WARN", line["level"])
-		}
-	}
-	assert.True(t, warned, "no warning logged")
-	assert.True(t, requested, "no request line logged")
+	lines := logLines(t, out)
+	require.Len(t, lines, 1)
+	assert.Equal(t, "request", lines[0]["msg"])
+	assert.Equal(t, "WARN", lines[0]["level"])
+	assert.Contains(t, lines[0]["err"], "wait for hash slot")
+	assert.Equal(t, response.Header().Get(requestIDHeader), lines[0]["request_id"])
 }
 
 // A handler that gives up with [ServiceBusy] while the request still has
 // time answers as a request that timed out does: 503 with a Retry-After of
-// the request's time, and the cause logged as a warning, not as an
-// unexpected error.
+// the request's time, and the cause on its log line, a warning.
 func TestServiceBusy(t *testing.T) {
 	// Given an operation whose own step ran out of time at once. The
 	// request's time is over a second, so the header shows it, not the
@@ -172,34 +160,12 @@ func TestServiceBusy(t *testing.T) {
 	assert.Equal(t, "2", response.Header().Get(RetryAfterHeader))
 	assert.NotContains(t, response.Body.String(), "mark account", "body leaks the cause")
 
-	var warned bool
-	for _, line := range logLines(t, out) {
-		assert.NotEqual(t, "unexpected error", line["msg"])
-		if line["msg"] == "request timed out" {
-			warned = true
-			assert.Equal(t, "WARN", line["level"])
-			assert.Contains(t, line["err"], "mark account")
-			assert.Equal(t, response.Header().Get(requestIDHeader), line["request_id"])
-		}
-	}
-	assert.True(t, warned, "no warning logged")
-}
-
-// A [ServiceBusy] given no cause logs the problem's own sentence, rather
-// than an empty cause.
-func TestServiceBusyNoCause(t *testing.T) {
-	// Given an operation that gives up without saying why.
-	a, out := timeoutAPI(t, time.Minute, func(context.Context) error { return ServiceBusy(nil) })
-
-	// When a client requests it.
-	response := getWait(t.Context(), a)
-
-	// Then the warning says what the client was told.
-	require.Equal(t, http.StatusServiceUnavailable, response.Code)
 	lines := logLines(t, out)
-	require.NotEmpty(t, lines)
-	assert.Equal(t, "request timed out", lines[0]["msg"])
-	assert.Equal(t, decodeJSON(t, response.Body.Bytes())["detail"], lines[0]["err"])
+	require.Len(t, lines, 1)
+	assert.Equal(t, "request", lines[0]["msg"])
+	assert.Equal(t, "WARN", lines[0]["level"])
+	assert.Contains(t, lines[0]["err"], "mark account")
+	assert.Equal(t, response.Header().Get(requestIDHeader), lines[0]["request_id"])
 }
 
 // A deadline error from inside a call, while the request still has time,
@@ -228,8 +194,8 @@ func TestTimeoutOtherError(t *testing.T) {
 }
 
 // A request whose client left, failing with that cancellation, is logged
-// as a closed request, 499 at info level, not as an unexpected error: its
-// cancellation is neither a timeout nor a failure of amplop's.
+// as a closed request, 499 at info level with that cancellation, not as an
+// error: it is neither a timeout nor a failure of amplop's.
 func TestTimeoutClientGone(t *testing.T) {
 	a, out := timeoutAPI(t, time.Minute, func(ctx context.Context) error {
 		<-ctx.Done()
@@ -244,11 +210,10 @@ func TestTimeoutClientGone(t *testing.T) {
 
 	assert.Equal(t, clientClosedStatus, response.Code)
 	assert.Empty(t, response.Header().Get(RetryAfterHeader))
-	require.Len(t, lines, 2)
-	for _, line := range lines {
-		assert.Equal(t, "INFO", line["level"], "%v", line)
-	}
-	assert.Equal(t, "client closed request", lines[0]["msg"])
+	require.Len(t, lines, 1)
+	assert.Equal(t, "INFO", lines[0]["level"], "%v", lines[0])
+	assert.Equal(t, "client-closed-request", lines[0]["problem"])
+	assert.Equal(t, "query: context canceled", lines[0]["err"])
 }
 
 // A failure of amplop's own while the client leaves stays an unexpected
@@ -265,9 +230,9 @@ func TestTimeoutClientGoneOtherError(t *testing.T) {
 	lines := logLines(t, out)
 
 	assert.Equal(t, http.StatusInternalServerError, response.Code)
-	require.NotEmpty(t, lines)
+	require.Len(t, lines, 1)
 	assert.Equal(t, "ERROR", lines[0]["level"])
-	assert.Equal(t, "unexpected error", lines[0]["msg"])
+	assert.Equal(t, "disk full", lines[0]["err"])
 }
 
 // A failure of amplop's own joined with the cancellation, as some clients

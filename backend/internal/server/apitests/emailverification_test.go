@@ -265,7 +265,8 @@ func TestEmailVerificationRequestRefused(t *testing.T) {
 
 	// A failed send keeps its link, which counts; the fourth in 15 minutes
 	// is refused with the wait, and one fits once the first is 15 minutes
-	// old. The template's settings point at a port where nothing listens.
+	// old. The template's settings point at a port where nothing listens,
+	// and each failed request's log line names the connect step.
 	t.Run("throttled", func(t *testing.T) {
 		t.Parallel()
 		deployment := servertest.NewDeployment(t, servertest.Options{})
@@ -273,10 +274,12 @@ func TestEmailVerificationRequestRefused(t *testing.T) {
 		admin := deployment.Admin(t)
 
 		for range 3 {
+			before := len(api.Logs())
 			status, body := sendRequest(t, admin, verificationRequest(t, api))
 			require.Equal(t, http.StatusBadGateway, status, "body: %s", body)
 			typ, _ := problemOf(t, body)
 			assert.Equal(t, emailNotSentType, typ)
+			assert.Equal(t, "send failed at connect", loggedCause(t, api.Logs()[before:], "email-not-sent"))
 			deployment.Clock.Advance(time.Minute)
 		}
 		require.Len(t, savedLinks(t, deployment), 3)

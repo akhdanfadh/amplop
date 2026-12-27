@@ -92,9 +92,8 @@ func requestEmailVerificationProblem(err error) error {
 	case errors.Is(err, emailverification.ErrThrottled):
 		return httpapi.RetryAfter(httpapi.NewProblem(http.StatusTooManyRequests, emailVerificationThrottledType, "Too many links", "Too many verification links were sent recently."), err)
 	}
-	// The server's reason stays in the log; it can name the username.
-	if _, ok := errors.AsType[*systememail.SendError](err); ok {
-		return emailNotSentProblem()
+	if failed, ok := errors.AsType[*systememail.SendError](err); ok {
+		return emailNotSentProblem(failed)
 	}
 	return err
 }

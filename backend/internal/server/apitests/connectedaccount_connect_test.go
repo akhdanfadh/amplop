@@ -234,7 +234,8 @@ func TestConnectedAccountConnect(t *testing.T) {
 				require.ErrorIs(t, (<-answered).err, context.Canceled)
 				require.Eventually(t, func() bool { return strings.Contains(api.Logs()[before:], "status=499") },
 					10*time.Second, 20*time.Millisecond, "the request did not end as a client that left")
-				assert.Contains(t, api.Logs()[before:], `level=INFO msg="client closed request"`)
+				assert.Regexp(t, `level=INFO msg=request method=GET path=\S+ status=499 `, api.Logs()[before:])
+				assert.Contains(t, loggedCause(t, api.Logs()[before:], "client-closed-request"), context.Canceled.Error())
 				assert.NotContains(t, api.Logs()[before:], "gmail connect failed")
 			})
 		}

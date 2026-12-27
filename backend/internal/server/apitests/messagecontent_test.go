@@ -739,12 +739,16 @@ func TestMessageContentRefused(t *testing.T) {
 		gmail   int
 		status  int
 		problem string
+		// logged is what the request's log line holds of Gmail's answer, none
+		// for a failure that is not amplop's.
+		logged string
 	}{
-		{"gone at Gmail", http.StatusNotFound, http.StatusNotFound, "message-not-found"},
-		{"access token refused once", http.StatusUnauthorized, http.StatusServiceUnavailable, "mail-provider-busy"},
-		{"refused by Gmail", http.StatusBadRequest, http.StatusBadGateway, "message-unreadable"},
+		{"gone at Gmail", http.StatusNotFound, http.StatusNotFound, "message-not-found", ""},
+		{"access token refused once", http.StatusUnauthorized, http.StatusServiceUnavailable, "mail-provider-busy", "gmail api: 401"},
+		{"refused by Gmail", http.StatusBadRequest, http.StatusBadGateway, "message-unreadable", "gmail api: 400"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			before := len(api.Logs())
 			held := deployment.Gmail.Hold(t, http.MethodGet, messagesPath+"/m1")
 			request := jsonRequest(t, http.MethodGet, api.URL.JoinPath(messagePath(id, "content")).String(), "")
 			answered := sendAway(member, request)
@@ -756,12 +760,19 @@ func TestMessageContentRefused(t *testing.T) {
 			problem, _ := problemOf(t, got.body)
 			assert.Equal(t, "/api/v0/problems/"+c.problem, problem)
 			assert.Zero(t, partRows(t, deployment, id))
+			cause := loggedCause(t, api.Logs()[before:], c.problem)
+			if c.logged == "" {
+				assert.Empty(t, cause)
+				return
+			}
+			assert.Contains(t, cause, c.logged)
 		})
 	}
 
 	t.Run("daily quota used up", func(t *testing.T) {
 		// Given a Gmail that refuses the message for the Google project's
 		// daily quota.
+		before := len(api.Logs())
 		held := deployment.Gmail.Hold(t, http.MethodGet, messagesPath+"/m1")
 		request := jsonRequest(t, http.MethodGet, api.URL.JoinPath(messagePath(id, "content")).String(), "")
 
@@ -770,12 +781,15 @@ func TestMessageContentRefused(t *testing.T) {
 		held.Refuse(t, http.StatusForbidden, "dailyLimitExceeded")
 		got := <-answered
 
-		// Then the mail provider is busy, and nothing is saved.
+		// Then the mail provider is busy, nothing is saved, and the log holds
+		// Google's answer as the deploy guide says to search for it
+		// (deploy/README.md, "What Google limits").
 		require.NoError(t, got.err)
 		require.Equal(t, http.StatusServiceUnavailable, got.status, string(got.body))
 		problem, _ := problemOf(t, got.body)
 		assert.Equal(t, "/api/v0/problems/mail-provider-busy", problem)
 		assert.Zero(t, partRows(t, deployment, id))
+		assert.Contains(t, loggedCause(t, api.Logs()[before:], "mail-provider-busy"), "gmail api: 403 dailyLimitExceeded")
 	})
 
 	// Content is stored before the rows that name it, so a store that fails
@@ -816,6 +830,31 @@ func TestMessageContentRefused(t *testing.T) {
 		assert.Equal(t, "mail-provider-busy", problem)
 		assert.Zero(t, partRows(t, deployment, id))
 		assert.Less(t, took, requestTime)
+	})
+
+	// A member who closes the message while Google is asked for an access
+	// token ends their own request, which is no failure of Google's.
+	t.Run("client left while the access token is renewed", func(t *testing.T) {
+		// Given a copy that has kept no access token, and a message whose
+		// loading waits for Google's token endpoint.
+		fresh := deployment.StartCopy(t, servertest.CopyOptions{})
+		held := deployment.Gmail.Hold(t, http.MethodPost, tokenPath)
+		ctx, leave := context.WithCancel(t.Context())
+		request := jsonRequest(t, http.MethodGet, fresh.URL.JoinPath(messagePath(id, "content")).String(), "")
+		answered := sendAway(member, request.WithContext(ctx))
+		held.Accepted(t)
+
+		// When the member leaves.
+		leave()
+
+		// Then the request's one line says so, at info, and does not blame
+		// the mail provider.
+		require.ErrorIs(t, (<-answered).err, context.Canceled)
+		require.Eventually(t, func() bool { return strings.Contains(fresh.Logs(), "/content status=") },
+			10*time.Second, 20*time.Millisecond, "the request left no line")
+		assert.Regexp(t, `level=INFO msg=request method=GET path=\S+/content status=499 `, fresh.Logs())
+		assert.NotContains(t, fresh.Logs(), "mail-provider-busy")
+		assert.Equal(t, "refresh access token: context canceled", loggedCause(t, fresh.Logs(), "client-closed-request"))
 	})
 
 	// Asking for the account's state after a refused access token stays
@@ -892,7 +931,7 @@ func TestMessageContentRefused(t *testing.T) {
 		require.Equal(t, http.StatusServiceUnavailable, got.status, string(got.body))
 		problem, _ := problemOf(t, got.body)
 		assert.Equal(t, "/api/v0/problems/service-busy", problem)
-		assert.Contains(t, short.Logs(), `msg="request timed out" err="provider budget ran out in a step of amplop's own: mark connected account needs reconnect: `)
+		assert.Contains(t, loggedCause(t, short.Logs(), "service-busy"), "provider budget ran out in a step of amplop's own: mark connected account needs reconnect: ")
 		assert.Zero(t, partRows(t, deployment, id))
 	})
 

@@ -384,8 +384,9 @@ func TestAttemptCommitUnanswered(t *testing.T) {
 					assert.Equal(t, before+1, countAttempts(t, deployment, c.attempts))
 					return
 				}
+				assert.Contains(t, line, "level=INFO")
 				assert.Contains(t, line, "status=499")
-				assert.Contains(t, api.Logs(), `level=INFO msg="client closed request"`)
+				assert.Contains(t, loggedCause(t, line, "client-closed-request"), context.Canceled.Error())
 				assert.Equal(t, before, countAttempts(t, deployment, c.attempts))
 			})
 		}
