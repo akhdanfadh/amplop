@@ -4,6 +4,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -283,6 +284,44 @@ func TestParseBadDatabaseURL(t *testing.T) {
 
 			require.ErrorIs(t, err, errDatabaseURLShape)
 			assert.NotContains(t, err.Error(), "S3CRETpart")
+		})
+	}
+}
+
+// Only true accepts a locale whose sort order an update can change; the
+// default refuses one.
+func TestParseUnsafeLocale(t *testing.T) {
+	for value, want := range map[string]bool{"": false, "true": true} {
+		t.Run("the value "+strconv.Quote(value), func(t *testing.T) {
+			// Given
+			e := validEnv()
+			e[envUnsafeLocale] = value
+
+			// When
+			cfg, err := Parse(e.get)
+
+			// Then
+			require.NoError(t, err)
+			assert.Equal(t, want, cfg.Database.AllowUnsafeLocale)
+		})
+	}
+}
+
+// Any other value stops Parse with an error that names the setting and not
+// the value: a guess at what it means could accept a locale nobody meant to.
+func TestParseBadUnsafeLocale(t *testing.T) {
+	for _, value := range []string{"yes", "1", "TRUE", "false"} {
+		t.Run(value+" is refused", func(t *testing.T) {
+			// Given
+			e := validEnv()
+			e[envUnsafeLocale] = value
+
+			// When
+			_, err := Parse(e.get)
+
+			// Then
+			require.ErrorContains(t, err, envUnsafeLocale)
+			assert.NotContains(t, err.Error(), value)
 		})
 	}
 }

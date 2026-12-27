@@ -509,10 +509,20 @@ it, and the worker does so itself every night ([Search
 index](backend/README.md#search-index)). If `meilisearch` does not start,
 e.g. after you switch commits, it may refuse the data in its volume:
 `make services-wipe-search` deletes only the index, and the `Makefile`
-says when it is needed; then run `make services-start` and rebuild. A
-volume named after a version, e.g. `amplop_meilisearch-1.56.1`, is from
-before the volume had one name: the index starts empty on the new one, so
-rebuild it, and delete the old one with `docker volume rm`.
+says when it is needed; then run `make services-start` and rebuild.
+
+A default stack from before `compose.yaml` had a `name` is named after the
+checkout's folder, in lower case, and holds the same ports. Remove it with
+its data: `docker compose -p <name> down -v`. If that name is `amplop`, do
+this before you first start `deploy/` on the machine under the same name,
+its name today: `deploy/` would use the old stack's volumes. After that the
+name is the deployment's, and the command, or `make services-wipe` from a
+commit before the `name`, deletes its database.
+
+A stack whose database was made before `compose.yaml` set the locale is
+refused by `make db-migrate`, which says so: `make services-wipe
+services-start`, with its `ENV_FILE` if it has one, makes it again with an
+empty database.
 
 ### Gmail fixtures
 

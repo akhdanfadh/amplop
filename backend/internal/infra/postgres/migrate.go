@@ -60,7 +60,9 @@ const (
 // Migrate applies every pending migration to the database settings names:
 // amplop's own files, then the workflow tables DBOS keeps in the "dbos"
 // schema. It logs what it applied to logger and returns the first error,
-// joined with any error releasing the lock.
+// joined with any error releasing the lock. It changes nothing in a
+// database whose encoding or locale amplop cannot rely on, and returns an
+// error that says what to do.
 //
 // DESIGN: DBOS takes no lock while migrating its tables, and two runs at once
 // fail on each other's CREATE. One PostgreSQL lock covers both steps, so a
@@ -76,18 +78,75 @@ func Migrate(ctx context.Context, settings Settings, logger *slog.Logger) (err e
 	db := stdlib.OpenDB(*cfg.ConnConfig)
 	defer db.Close() //nolint:errcheck // Only releases the connection; the migration reports its own result.
 
-	// 2. Take the migration lock, held until both migrations finish.
+	// 2. Refuse a database whose encoding or locale amplop cannot rely on,
+	// before anything is written to it.
+	if err := checkLocale(ctx, db, settings.AllowUnsafeLocale, logger); err != nil {
+		return err
+	}
+
+	// 3. Take the migration lock, held until both migrations finish.
 	unlock, err := lockMigrations(ctx, db)
 	if err != nil {
 		return err
 	}
 	defer func() { err = errors.Join(err, unlock()) }()
 
-	// 3. Apply amplop's files, then the workflow tables.
+	// 4. Apply amplop's files, then the workflow tables.
 	if err := migrateFiles(ctx, db, logger); err != nil {
 		return err
 	}
 	return migrateWorkflowTables(ctx, settings, logger)
+}
+
+// databaseClauses are the clauses of CREATE DATABASE that make a database
+// amplop accepts, on any PostgreSQL 18.
+const databaseClauses = "TEMPLATE template0 ENCODING 'UTF8' LOCALE_PROVIDER builtin BUILTIN_LOCALE 'C.UTF-8'"
+
+// checkLocale refuses a database whose encoding is not UTF8, or whose
+// locale can come to sort differently: neither can change once the database
+// is made. With allowUnsafe it accepts such a locale with a warning to
+// logger, until PostgreSQL finds that its sort order may have changed.
+//
+// DESIGN: An index is built in the locale's order. A libc or ICU locale can
+// sort differently after an update of the operating system or of ICU, and
+// the index then misses rows without an error
+// (https://www.postgresql.org/docs/18/sql-altercollation.html, Notes). Some
+// hosts make the database themselves, so an operator there can accept that.
+func checkLocale(ctx context.Context, db *sql.DB, allowUnsafe bool, logger *slog.Logger) error {
+	var name, encoding, provider, locale string
+	var changed bool
+	// If the provider is libc, datlocale is NULL and datcollate is used
+	// (https://www.postgresql.org/docs/18/catalog-pg-database.html). A
+	// version is NULL where the C library has none, e.g. in the Alpine image,
+	// so a move to or from one shows only with IS DISTINCT FROM. Where both
+	// versions are NULL a change is never seen, and only the warning speaks.
+	// Nothing refuses another PostgreSQL major yet: 17 passes, and 16 fails
+	// here for want of datlocale
+	// (https://github.com/akhdanfadh/amplop/issues/14 tracks the refusal).
+	const query = `SELECT datname, pg_encoding_to_char(encoding), CASE datlocprovider
+		WHEN 'b' THEN 'builtin' WHEN 'c' THEN 'libc' WHEN 'i' THEN 'icu' ELSE datlocprovider::text END,
+		coalesce(datlocale, datcollate),
+		datcollversion IS DISTINCT FROM pg_database_collation_actual_version(oid)
+		FROM pg_database WHERE datname = current_database()`
+	if err := db.QueryRowContext(ctx, query).Scan(&name, &encoding, &provider, &locale, &changed); err != nil {
+		return err
+	}
+
+	switch {
+	case encoding != "UTF8":
+		return fmt.Errorf("the database %q has the encoding %s, and amplop needs UTF8, which is fixed when a database is made: make a new one with CREATE DATABASE <name> %s", name, encoding, databaseClauses)
+	case provider == "builtin", provider == "libc" && locale == "C":
+		// These sort by code point, which no update changes
+		// (https://www.postgresql.org/docs/18/locale.html, 23.1.4).
+		// PostgreSQL saves POSIX as C.
+		return nil
+	case !allowUnsafe:
+		return fmt.Errorf("the database %q has the %s locale %s, whose sort order an update of the operating system can change, and amplop needs PostgreSQL's builtin C.UTF-8, which is fixed when a database is made: make a new one with CREATE DATABASE <name> %s. If your host makes the database for you, AMPLOP_DATABASE_ALLOW_UNSAFE_LOCALE=true accepts this one: read Migrations in backend/README.md first", name, provider, locale, databaseClauses)
+	case changed:
+		return fmt.Errorf("the sort order of the database %q may have changed with PostgreSQL's operating system, image, or ICU, so its indexes can miss rows: stop amplop and repair it as Migrations in backend/README.md says", name)
+	}
+	logger.LogAttrs(ctx, slog.LevelWarn, "the database's locale is not PostgreSQL's builtin C.UTF-8: after a change of PostgreSQL's operating system, image, or ICU, repair its indexes as Migrations in backend/README.md says, or they can miss rows")
+	return nil
 }
 
 // lockMigrations takes Goose's PostgreSQL lock on a connection of db,

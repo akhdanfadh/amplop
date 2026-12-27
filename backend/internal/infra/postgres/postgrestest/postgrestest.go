@@ -1,10 +1,11 @@
 // Package postgrestest gives a package's tests PostgreSQL databases of their
 // own: one container per package, started by [Main] from the package's
 // TestMain, and a new database for each test, copied from a template:
-// the migrated one, or one [NewTemplate] fills. [Blocked] lets a test
-// check that an operation waits for another's lock, and [NotBlocked] that
-// it does not; [HoldInCallback] holds a lock open in a storage callback
-// while the test runs the other.
+// the migrated one, or one [NewTemplate] fills. PostgreSQL runs in the
+// image, and with the locale and encoding, that deploy/compose.yaml gives
+// it. [Blocked] lets a test check that an operation waits for another's
+// lock, and [NotBlocked] that it does not; [HoldInCallback] holds a lock
+// open in a storage callback while the test runs the other.
 // Docker must be running; without it the tests fail rather than skip.
 //
 // DESIGN: Before the tests run, [Main] migrates one template database and
@@ -35,6 +36,13 @@ import (
 
 	"amplop/internal/testkit/deployimage"
 )
+
+// initdbArgs is the PostgreSQL image's variable for the options its first
+// start makes the databases with, among them the locale
+// (https://github.com/docker-library/docs/blob/master/postgres/content.md).
+// Without it the template gets the image's own locale, and [Main] ends the
+// test program with the migration's refusal of it.
+const initdbArgs = "POSTGRES_INITDB_ARGS"
 
 // templateName is the database [Main] migrates and [Migrated] copies.
 const templateName = "amplop_template"
@@ -119,11 +127,14 @@ func Main(m *testing.M, given Options) {
 	// password itself leaked there.
 	password = rand.Text()
 
-	image, err := deployimage.Ref("postgres")
-	if err != nil {
+	image, imageErr := deployimage.Ref("postgres")
+	environment, environmentErr := deployimage.Environment("postgres")
+	if err := errors.Join(imageErr, environmentErr); err != nil {
 		log.Fatal(err)
 	}
 	settings := []testcontainers.ContainerCustomizer{
+		// Only this one: the others hold ${...} texts Compose fills in.
+		testcontainers.WithEnv(map[string]string{initdbArgs: environment[initdbArgs]}),
 		tcpostgres.BasicWaitStrategies(),
 		tcpostgres.WithPassword(password),
 		testcontainers.WithCmdArgs("-c", fmt.Sprintf("lock_timeout=%d", 2*timeLimit.Milliseconds())),

@@ -457,17 +457,27 @@ take that long and ends by itself.
 
 ```sh
 docker compose rm --stop --force meilisearch
-docker volume rm amplop-deploy_meilisearch
+docker volume rm amplop_meilisearch
 ./upgrade.sh
 ```
 
 Its rebuild may first wait some minutes for an earlier one that is
 between two tries.
 
-An install from before the search volume had this name still has one
-named after a Meilisearch version, e.g.
-`amplop-deploy_meilisearch-1.56.1`. This release does not use it, but it
-holds a copy of members' mail: delete it with `docker volume rm`.
+An install from before the first release cannot be upgraded to it, and a
+backup of it cannot be restored into it: its database has other tables and
+another locale. Its Compose project is named `amplop-deploy`, and the new
+one, `amplop`, cannot start beside it. Remove it with its data, then start
+at [First run](#first-run) with the `.env` you have:
+
+```sh
+docker compose -p amplop-deploy down -v
+docker volume ls --filter label=com.docker.compose.project=amplop-deploy
+```
+
+The second line lists what is left, e.g. a search index from an earlier
+version, which holds a copy of members' mail: delete each with
+`docker volume rm`.
 
 After a migration, the previous release can run on the new schema:
 during an upgrade, and after the rollback above. Every migration must
@@ -570,8 +580,7 @@ does not name are deleted by the daily cleanup.
 the database and the message content. Plain `docker compose down` keeps
 them. Neither deletes [a content folder of your own](#message-content),
 nor the `content` volume whose files you moved there: both hold members'
-mail until you delete them. Nor does either delete [a search volume named
-after a version](#upgrades).
+mail until you delete them.
 
 ## Message content
 
@@ -685,7 +694,7 @@ keep its copy for good. Once the commands have ended without an error and
 amplop runs, delete the volume:
 
 ```sh
-docker volume rm amplop-deploy_content
+docker volume rm amplop_content
 ```
 
 If amplop stops with `permission denied`, the folder belongs to another
@@ -955,6 +964,13 @@ The networks use fixed subnets, `10.83.70.0/28` and
 `fd24:44bd:915f::/64`, so amplop trusts exactly Caddy's addresses. If
 Docker reports that a pool overlaps, change them in `compose.yaml` as its
 comment says. For the same reason only one such stack fits on a host.
+
+### Using your own PostgreSQL
+
+This stack runs its own PostgreSQL. To run amplop on one you already have,
+version 18, read what its database needs in
+[Migrations](../backend/README.md#migrations); the backup, restore, and
+upgrade steps here are for this stack's.
 
 ### Changing the Caddyfile
 

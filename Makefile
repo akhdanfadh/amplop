@@ -18,7 +18,9 @@ OPENAPI := api/generated/openapi.json
 # Message content goes to a folder of its own for each checkout and Compose
 # project, as the project's volumes hold the database that names it: two
 # stacks on one folder would delete each other's files. Set after the file
-# is read, so a project name anywhere in it counts.
+# is read, so a project name anywhere in it counts. Checkouts that share
+# the default stack share its database and not the folder; each fetches
+# again the content it lacks.
 WITH_ENV = set -a; . "$(abspath $(ENV_FILE))"; \
 	: "$${AMPLOP_CONTENT_FOLDER:=$(CURDIR)/.content/$${COMPOSE_PROJECT_NAME:-default}}"; set +a;
 
