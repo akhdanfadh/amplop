@@ -539,6 +539,7 @@ export function FromField({
                     its name, which only the member does. */}
                 <span
                   aria-hidden="true"
+                  data-slot="account-dot"
                   className={cn(
                     "size-2 shrink-0 self-center rounded-full",
                     accountDot(account.color),

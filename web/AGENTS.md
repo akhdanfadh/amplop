@@ -180,7 +180,7 @@ Then the way to keep it, by the value's shape:
 A test checks what a member sees or what the server got, so it still passes after a change no member could notice.
 
 - A test finds an element the way a member would: by role and name, by label, or by text.
-  A CSS selector is only for something none of these finds, e.g. a scroll container or an element inside a message's frame.
+  A CSS selector is only for something none of these finds, e.g. a scroll container or an element inside a message's frame, and never a Tailwind class; a `data-slot` or another `data-*` mark finds it.
 - A test asserts what the screen shows.
   It reads the query cache, a collection, a hook's result, a class, or a library's `data-*` state only where nothing visible says the same fact, e.g. the theme's `dark` class on the page.
 - A request count is asserted only where the request is the outcome: a write the server must get once, an `Idempotency-Key`, a read that must not repeat.

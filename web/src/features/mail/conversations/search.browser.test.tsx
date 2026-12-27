@@ -693,8 +693,8 @@ describe("search", () => {
     await userEvent.tab();
     await userEvent.tab({ shift: true });
     await expect.element(input).toHaveFocus();
-    const field = input.element().closest(".rounded-lg");
-    expect(field && getComputedStyle(field).outlineStyle).toBe("solid");
+    const field = input.element().closest("[data-slot=recipient-input]");
+    expect(field).toHaveStyle("outline-style: solid");
   });
 
   it("opens a result at the message that matched", async () => {

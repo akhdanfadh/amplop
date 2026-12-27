@@ -172,9 +172,9 @@ const toolbar = () => page.getByRole("toolbar", { name: "Conversation actions" }
  * bar returns the pane's toolbar with all that is pinned beside it, and pane
  * the box around it, which scrolls.
  */
-function bar(): Element {
-  const pinned = toolbar().element().closest(".sticky");
-  if (!pinned) throw new Error("the toolbar is not pinned");
+function bar(): HTMLElement {
+  const pinned = toolbar().element().closest<HTMLElement>("[data-toolbar]");
+  if (!pinned) throw new Error("the pane has no toolbar");
   return pinned;
 }
 function pane(): Element {

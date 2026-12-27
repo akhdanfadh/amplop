@@ -435,15 +435,10 @@ describe("ConversationReply", () => {
       page.getByRole("option", { name: "me@example.org" }).element(),
       editor.getByRole("button", { name: /From/ }).element(),
     ]) {
-      const dot = box.querySelector("[aria-hidden='true'].rounded-full")?.getBoundingClientRect();
-      const address = [...box.querySelectorAll("[translate='no']")][0]?.getBoundingClientRect();
-      expect(
-        Math.abs(
-          (dot?.top ?? 0) +
-            (dot?.height ?? 0) / 2 -
-            ((address?.top ?? 0) + (address?.height ?? 0) / 2),
-        ),
-      ).toBeLessThanOrEqual(1);
+      const dot = box.querySelector("[data-slot=account-dot]");
+      const address = box.querySelector("[translate='no']");
+      if (!dot || !address) throw new Error("no dot or address");
+      expect(dot).toLineUpWith(address, "middle");
     }
   });
 

@@ -320,7 +320,7 @@ describe("ConversationView", () => {
     // Every message open, so the view is taller than its box.
     await show(Array.from({ length: 6 }, (_, i) => message(i + 1, { unread: true })));
     await expect.element(page.getByText(/Body of/).first()).toBeVisible();
-    const bar = document.querySelector<HTMLElement>(".sticky");
+    const bar = document.querySelector<HTMLElement>("[data-toolbar]");
     if (!bar?.parentElement) throw new Error("the view has no toolbar");
     expect(bar.dataset.raised).toBeUndefined();
     const pane = bar.parentElement;
@@ -616,7 +616,7 @@ describe("ConversationView", () => {
   it("keeps the toolbar's faded subject from taking the pointer or a selection", async () => {
     await show(thread(2));
 
-    const copy = document.querySelector("[data-raised], .sticky")?.querySelector("p[aria-hidden]");
+    const copy = document.querySelector("[data-toolbar] p[aria-hidden]");
     expect(copy && getComputedStyle(copy).pointerEvents).toBe("none");
     expect(copy && getComputedStyle(copy).userSelect).toBe("none");
   });
