@@ -207,6 +207,7 @@ linters:
         - removal_id
         - request_id
         - retry_in
+        - rule
         - security
         - source
         - stack

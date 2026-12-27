@@ -1576,13 +1576,16 @@ the query string, and no operation of amplop's takes any of these in its
 path; a path, or a value in one, that amplop does not know is logged as
 sent. The exception is a setting, which a line may hold without its
 secret, e.g. the mail server's user name, often an email address, when a
-send fails, or the database's address at each start. An error is logged
-as it is, so code that hands such text to a library or another server
-keeps it out of the error: of a provider's answer only the status and
-reason codes stay, and of a mail server's reply only its start, without
-the credentials and the recipient's address, and nothing when the message
-carries a secret; of a client's broken connection only the cause stays,
-and of a request's body that could not be read, nothing that was sent.
+send fails, or the database's address at each start. So is the IP
+address and port in a line `outbound connection refused`, which a
+member's client may have typed: it shows an operator which machine
+someone tried to reach. An error is logged as it is, so code that hands
+such text to a library or another server keeps it out of the error: of a
+provider's answer only the status and reason codes stay, and of a mail
+server's reply only its start, without the credentials and the
+recipient's address, and nothing when the message carries a secret; of a
+client's broken connection only the cause stays, and of a request's body
+that could not be read, nothing that was sent.
 
 Each response has an `X-Request-ID` header, and that request's log lines
 carry the same value as `request_id`, including warnings services log while
@@ -2037,7 +2040,8 @@ every feature of the area, for `server` to mount.
   schedules and cleanups, launches and shuts down, and a client that
   saves runs in a caller's transaction), `logging` (how loggers are
   built and tagged with the request, and what stays of Go's standard
-  logger), `postgres`, the database kit (the connection pool, the
+  logger), `outbound` (the guard on connections to addresses someone
+  chose), `postgres`, the database kit (the connection pool, the
   migrations, audit events, `attemptstore`, which saves the attempts that
   limits count, a session's advisory lock, and `querylint`, the query
   files' check), `httpapi`, the HTTP kit, and `webapp`.
