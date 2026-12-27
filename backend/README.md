@@ -1535,9 +1535,12 @@ answered with a 5xx or a 499 also holds the error behind it, as `err`. One a
 limit refused (429) also says how long to wait and which client it was. A
 500, which amplop has no answer of its own for, logs at `ERROR`; any other
 5xx logs at `WARN`, as a 429 does unless its problem is marked with
-`httpapi.Routine`. A handler panic returns a 500 Problem Details response and
-logs `msg=panic` with its stack trace; the panic value never reaches the
-client.
+`httpapi.Routine`. A handler panic returns a 500 Problem Details response,
+whose line has `err="request panicked"`, and logs `msg=panic` before it with
+the panic value and its stack trace; the value never reaches the client. A
+handler's answer that cannot be written, or a panic once the answer has
+begun, can leave `msg=panic` too: the request's line then keeps the status of
+the answer that had begun, and its `err` if it has one.
 
 A line's level says how soon someone who runs amplop should look at it:
 

@@ -40,7 +40,8 @@ func TestRecovery(t *testing.T) {
 	assert.Equal(t, "Something went wrong on our side.", problem["detail"])
 	assert.NotContains(t, response.Body.String(), "secret")
 
-	// Expect the panic entry, then the request entry with status 500.
+	// Expect the panic entry, then the request entry with status 500, which
+	// says that the request panicked and leaves the value to the first.
 	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
 	require.Len(t, lines, 2)
 
@@ -55,6 +56,7 @@ func TestRecovery(t *testing.T) {
 
 	assert.Equal(t, "request", request["msg"])
 	assert.InDelta(t, http.StatusInternalServerError, request["status"], 0)
+	assert.Equal(t, "request panicked", request["err"])
 }
 
 // refusingWriter is a client whose connection takes no answer.

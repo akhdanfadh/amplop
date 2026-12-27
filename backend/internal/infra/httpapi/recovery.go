@@ -1,12 +1,17 @@
 package httpapi
 
 import (
+	"errors"
 	"log/slog"
 	"net/http"
 	"runtime/debug"
 
 	"github.com/gin-gonic/gin"
 )
+
+// errPanicked is the cause of a request whose handler panicked: the line
+// "panic" before the request's holds the value and the stack.
+var errPanicked = errors.New("request panicked")
 
 // withRecovery turns a handler panic into a logged 500 Problem Details
 // response, so one bad request cannot drop the connection unanswered.
@@ -36,7 +41,9 @@ func withRecovery(logger *slog.Logger) gin.HandlerFunc {
 
 			// Same body as Huma's own unexpected errors; the panic value
 			// stays in the log, never in the response.
-			writeProblem(ctx, requestProblem(http.StatusInternalServerError))
+			failure := requestProblem(http.StatusInternalServerError)
+			failure.cause = errPanicked
+			writeProblem(ctx, failure)
 		}()
 
 		ctx.Next()
