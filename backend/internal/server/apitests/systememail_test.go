@@ -117,9 +117,10 @@ func TestSystemEmailSave(t *testing.T) {
 	assert.NotContains(t, deployment.Logs(), smtptest.Password)
 }
 
-// A test message signs in with the saved password, comes from the saved
-// address and name, goes to the recipient in lowercase, and records its
-// pass at the clock's time without an audit event.
+// A test message greets the server by amplop's public name, signs in with
+// the saved password, comes from the saved address and name, goes to the
+// recipient in lowercase, and records its pass at the clock's time without
+// an audit event.
 func TestSystemEmailTestMessage(t *testing.T) {
 	t.Parallel()
 	deployment := servertest.NewDeployment(t, servertest.Options{})
@@ -137,6 +138,7 @@ func TestSystemEmailTestMessage(t *testing.T) {
 	assert.JSONEq(t, `{"data":{"status":"accepted"}}`, string(body))
 	require.Len(t, mailServer.Messages(), 1)
 	sent := mailServer.Messages()[0]
+	assert.Equal(t, servertest.PublicURL, "https://"+sent.Hello, "amplop greets the server by its public name")
 	assert.Equal(t, smtptest.Username, sent.SignedIn)
 	assert.Equal(t, "amplop@example.com", sent.From)
 	assert.Equal(t, "kate@example.org", sent.To)
@@ -433,6 +435,29 @@ func TestSystemEmailTestMessageFailed(t *testing.T) {
 		`code="550 5.1.1" err="SMTP error 550: <[recipient]> unknown, xxx`, server.Port))
 	assert.Contains(t, warning, "request_id=")
 	assert.NotContains(t, warning, long, "a long reply is cut")
+}
+
+// A copy of amplop does not connect to a metadata service an administrator
+// names as the mail server: the test message fails at connect, and the log
+// names the refused address and the rule. Nothing answers there on most
+// machines, so only the guard's line shows that nothing was tried.
+func TestSystemEmailAddressRefused(t *testing.T) {
+	t.Parallel()
+	// Given a metadata service saved as the mail server.
+	deployment := servertest.NewDeployment(t, servertest.Options{})
+	api := deployment.StartCopy(t, servertest.CopyOptions{})
+	admin := deployment.Admin(t)
+	status, body := saveSystemEmail(t, api, admin, plainSettings(systememail.Server{Host: "169.254.169.254", Port: 25, Security: systememail.SecurityNone}))
+	require.Equal(t, http.StatusOK, status, "body: %s", body)
+
+	// When the administrator sends a test message.
+	status, body = sendRequest(t, admin, testMessageRequest(t, api, "kate@example.org"))
+
+	// Then it failed at connect, and both lines name the refusal.
+	require.Equal(t, http.StatusOK, status, "body: %s", body)
+	assert.JSONEq(t, `{"data":{"status":"failed","reason":"connect"}}`, string(body))
+	assert.Contains(t, deployment.Logs(), `level=WARN msg="outbound connection refused" addr=169.254.169.254:25 rule=floor request_id=`)
+	assert.Contains(t, sendWarning(t, deployment), `err="dial tcp 169.254.169.254:25: address refused by the floor rule" request_id=`)
 }
 
 // A private message's failed send, here an email verification link, logs

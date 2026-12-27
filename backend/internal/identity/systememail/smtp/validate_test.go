@@ -40,7 +40,7 @@ func TestSendUnsafeInput(t *testing.T) {
 			server, password, message := fake.Start(t), sensitive.NewText(testPassword), testMessage()
 			c.change(&server, &password, &message)
 
-			err := (&Sender{timeout: testTimeout, hello: testHello, now: microtime.Now}).Send(t.Context(), server, password, message)
+			err := (&Sender{timeout: testTimeout, hello: testHello, now: microtime.Now, dial: plainDial}).Send(t.Context(), server, password, message)
 			require.ErrorIs(t, err, errUnsafeInput)
 
 			var failed *systememail.SendError

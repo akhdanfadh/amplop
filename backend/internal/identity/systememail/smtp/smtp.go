@@ -56,17 +56,16 @@ type Sender struct {
 	hello   string           // the name sent in EHLO
 	now     func() time.Time // dates each message
 
-	// dial opens the connection; nil uses a plain [net.Dialer]. Tests
-	// replace it to break a connection at a chosen moment.
-	dial func(ctx context.Context, network, address string) (net.Conn, error)
+	dial func(ctx context.Context, network, address string) (net.Conn, error) // opens the connection
 }
 
 // NewSender returns a [Sender] that names itself host in EHLO, a domain or an
-// IP address, dates each message by now, and verifies servers against the
-// system's trusted certificates and the saved host name, over TLS 1.2 or
-// newer.
-func NewSender(host string, now func() time.Time) *Sender {
-	return &Sender{timeout: sendTimeout, hello: helloName(host), now: now}
+// IP address, connects with dial, dates each message by now, and verifies
+// servers against the system's trusted certificates and the saved host name,
+// over TLS 1.2 or newer. dial must check the address it connects to, as
+// package outbound's NewFloorDial does.
+func NewSender(host string, dial func(ctx context.Context, network, address string) (net.Conn, error), now func() time.Time) *Sender {
+	return &Sender{timeout: sendTimeout, hello: helloName(host), now: now, dial: dial}
 }
 
 // helloName returns host as an EHLO argument: a domain unchanged, an IP
@@ -150,11 +149,7 @@ func (s *Sender) Send(ctx context.Context, server systememail.Server, password s
 // context or TLS settings, has no plain mode, and returns one error for
 // every step, so it cannot meet the deadline or report a reason.
 func (s *Sender) exchange(ctx context.Context, server systememail.Server, password sensitive.Text, message systememail.Message, body []byte) error {
-	dial := s.dial
-	if dial == nil {
-		dial = (&net.Dialer{}).DialContext
-	}
-	raw, err := dial(ctx, "tcp", net.JoinHostPort(server.Host, strconv.Itoa(server.Port)))
+	raw, err := s.dial(ctx, "tcp", net.JoinHostPort(server.Host, strconv.Itoa(server.Port)))
 	if err != nil {
 		return failed(systememail.ReasonConnect, err)
 	}

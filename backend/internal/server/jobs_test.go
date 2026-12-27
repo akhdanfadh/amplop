@@ -16,7 +16,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/identity"
-	"amplop/internal/identity/systememail/smtp"
 	"amplop/internal/infra/dbosutil"
 	"amplop/internal/infra/postgres/postgrestest"
 	"amplop/internal/mail"
@@ -72,7 +71,7 @@ func TestMountJobs(t *testing.T) {
 	t.Cleanup(func() { assert.NoError(t, w.Shutdown()) })
 	index := meilisearch.New(meilisearch.Settings{URL: "http://localhost"})
 	gmail := google.New(google.Settings{ClientID: "a-client-id", ClientSecret: sensitive.NewText("a-client-secret")}, microtime.Now)
-	identityArea := identity.New(nil, nil, nil, 0, nil, sensitive.Text{}, smtp.NewSender("", microtime.Now), microtime.Now, logger)
+	identityArea := identity.New(nil, nil, nil, 0, nil, sensitive.Text{}, systemEmailSender("", microtime.Now, logger), microtime.Now, logger)
 	mailArea := mail.New(nil, nil, nil, gmail, nil, index, microtime.Now, logger)
 	noAttempts := func(context.Context) (int, bool, error) { return 0, false, nil }
 	require.NoError(t, mountJobs(w, identityArea, mailArea, noAttempts, DefaultJobs()))

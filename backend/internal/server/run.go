@@ -25,6 +25,7 @@ import (
 	"amplop/internal/infra/config"
 	"amplop/internal/infra/dbosutil"
 	"amplop/internal/infra/httpapi"
+	"amplop/internal/infra/outbound"
 	"amplop/internal/infra/postgres"
 	"amplop/internal/infra/postgres/attemptstore"
 	"amplop/internal/infra/webapp"
@@ -179,7 +180,7 @@ func runCopy(ctx context.Context, cfg config.Config, jobs Jobs, now func() time.
 	}()
 	// The public URL names amplop to mail servers.
 	identityArea := identity.New(pool, client, cfg.Encryption, cfg.HashMemory, cfg.PublicURL, cfg.SetupToken,
-		smtp.NewSender(cfg.PublicURL.Hostname(), now), now, logger)
+		systemEmailSender(cfg.PublicURL.Hostname(), now, logger), now, logger)
 	// One Google client for the API and the jobs: revoking and refreshing
 	// send no redirect URI.
 	mailArea := mail.New(pool, client, cfg.Encryption,
@@ -324,4 +325,11 @@ func googleClient(settings *config.Google, redirectURL string, now func() time.T
 // searchIndex returns the search index in cfg, without asking it.
 func searchIndex(cfg config.Search) *meilisearch.Index {
 	return meilisearch.New(meilisearch.Settings{URL: cfg.URL, Key: cfg.Key, IndexPrefix: cfg.IndexPrefix})
+}
+
+// systemEmailSender returns system email's sender, which names itself host to
+// mail servers and dates each message by now. An administrator chooses its
+// server in the app, so it connects under the guard's floor rule.
+func systemEmailSender(host string, now func() time.Time, logger *slog.Logger) *smtp.Sender {
+	return smtp.NewSender(host, outbound.NewFloorDial(logger), now)
 }

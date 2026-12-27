@@ -7,6 +7,7 @@ import (
 	"crypto/x509"
 	"errors"
 	"io"
+	"log/slog"
 	"net"
 	"net/textproto"
 	"strings"
@@ -22,6 +23,7 @@ import (
 
 	"amplop/internal/identity/systememail"
 	"amplop/internal/identity/systememail/smtp/smtptest"
+	"amplop/internal/infra/outbound"
 	"amplop/internal/testkit/tlstest"
 	"amplop/internal/util/microtime"
 	"amplop/internal/util/sensitive"
@@ -45,7 +47,7 @@ func TestSendAccepted(t *testing.T) {
 			if !c.signIn {
 				server.Username = ""
 			}
-			sender := &Sender{timeout: testTimeout, hello: testHello, now: microtime.Now}
+			sender := &Sender{timeout: testTimeout, hello: testHello, now: microtime.Now, dial: plainDial}
 
 			err := sender.Send(t.Context(), server, sensitive.NewText(testPassword), testMessage())
 			require.NoError(t, err)
@@ -77,7 +79,7 @@ func TestNewSenderHello(t *testing.T) {
 			fake := &smtptest.Server{Security: systememail.SecurityNone}
 			server := fake.Start(t)
 			server.Username = ""
-			sender := NewSender(c.host, microtime.Now)
+			sender := NewSender(c.host, plainDial, microtime.Now)
 
 			err := sender.Send(t.Context(), server, sensitive.Text{}, testMessage())
 			require.NoError(t, err)
@@ -98,7 +100,7 @@ func TestNewSenderSystemCertificates(t *testing.T) {
 			fake := &smtptest.Server{Security: security}
 			server := fake.Start(t)
 
-			err := NewSender("amplop.example.com", microtime.Now).Send(t.Context(), server, sensitive.NewText(testPassword), testMessage())
+			err := NewSender("amplop.example.com", plainDial, microtime.Now).Send(t.Context(), server, sensitive.NewText(testPassword), testMessage())
 			require.NoError(t, err)
 
 			assert.Len(t, fake.Messages(), 1)
@@ -112,7 +114,7 @@ func TestSendMessage(t *testing.T) {
 	message := testMessage()
 	message.FromName = "amplop, Mail Ünit"
 
-	err := (&Sender{timeout: testTimeout, hello: testHello, now: microtime.Now}).Send(t.Context(), server, sensitive.NewText(testPassword), message)
+	err := (&Sender{timeout: testTimeout, hello: testHello, now: microtime.Now, dial: plainDial}).Send(t.Context(), server, sensitive.NewText(testPassword), message)
 	require.NoError(t, err)
 
 	got := fake.Messages()
@@ -172,7 +174,7 @@ func TestSendFailure(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			server := c.fake.Start(t)
-			sender := &Sender{timeout: testTimeout, hello: testHello, now: microtime.Now}
+			sender := &Sender{timeout: testTimeout, hello: testHello, now: microtime.Now, dial: plainDial}
 			if c.change != nil {
 				c.change(&server, sender)
 			}
@@ -186,13 +188,35 @@ func TestSendFailure(t *testing.T) {
 	}
 }
 
+// A sender with the guard's dial function, as amplop start builds it, does
+// not connect to a cloud platform's own service, e.g. its metadata service:
+// the send fails at connect.
+func TestSendAddressRefused(t *testing.T) {
+	for _, host := range []string{"169.254.169.254", "fd00:ec2::254", "168.63.129.16"} {
+		t.Run(host, func(t *testing.T) {
+			// Given a sender under the guard's floor rule. Without the check,
+			// it waits for an answer nobody may give.
+			sender := NewSender(testHello, outbound.NewFloorDial(slog.New(slog.DiscardHandler)), microtime.Now)
+			ctx, cancel := context.WithTimeout(t.Context(), callerMargin+testTimeout)
+			defer cancel()
+
+			// When it sends to a server at host.
+			err := sender.Send(ctx, systememail.Server{Host: host, Port: 25, Security: systememail.SecurityNone}, sensitive.Text{}, testMessage())
+
+			// Then the guard refused the address.
+			assert.Equal(t, systememail.ReasonConnect, failure(t, err))
+			assert.ErrorIs(t, err, outbound.ErrRefused)
+		})
+	}
+}
+
 // A server that does not offer STARTTLS is a tls failure. [Sender.Send] detects
 // it by go-smtp's error text, so this fails if an upgrade changes that text.
 func TestSendSTARTTLSMissing(t *testing.T) {
 	fake := &smtptest.Server{Security: systememail.SecuritySTARTTLS, NoSTARTTLS: true}
 	server := fake.Start(t)
 
-	err := (&Sender{timeout: testTimeout, hello: testHello, now: microtime.Now}).Send(t.Context(), server, sensitive.NewText(testPassword), testMessage())
+	err := (&Sender{timeout: testTimeout, hello: testHello, now: microtime.Now, dial: plainDial}).Send(t.Context(), server, sensitive.NewText(testPassword), testMessage())
 
 	assert.Equal(t, systememail.ReasonTLS, failure(t, err), "STARTTLS is required, never skipped")
 	assert.Empty(t, fake.Messages())
@@ -204,7 +228,7 @@ func TestSendTimeout(t *testing.T) {
 	for _, security := range []systememail.Security{systememail.SecurityTLS, systememail.SecuritySTARTTLS, systememail.SecurityNone} {
 		t.Run(string(security), func(t *testing.T) {
 			port := silentServer(t)
-			sender := &Sender{timeout: 200 * time.Millisecond, hello: testHello, now: microtime.Now}
+			sender := &Sender{timeout: 200 * time.Millisecond, hello: testHello, now: microtime.Now, dial: plainDial}
 			server := systememail.Server{Host: "127.0.0.1", Port: port, Security: security}
 			start := microtime.Now()
 
@@ -223,7 +247,7 @@ func TestSendCanceled(t *testing.T) {
 	time.AfterFunc(50*time.Millisecond, cancel)
 	server := systememail.Server{Host: "127.0.0.1", Port: port, Security: systememail.SecurityNone}
 
-	err := (&Sender{timeout: testTimeout, hello: testHello, now: microtime.Now}).Send(ctx, server, sensitive.NewText(testPassword), testMessage())
+	err := (&Sender{timeout: testTimeout, hello: testHello, now: microtime.Now, dial: plainDial}).Send(ctx, server, sensitive.NewText(testPassword), testMessage())
 
 	require.ErrorIs(t, err, context.Canceled)
 	var failed *systememail.SendError
@@ -265,7 +289,7 @@ func TestSendScripted(t *testing.T) {
 			server := smtptest.Scripted(t, c.script)
 			server.Security = c.security
 
-			err := (&Sender{timeout: testTimeout, hello: testHello, now: microtime.Now}).Send(t.Context(), server, sensitive.NewText(testPassword), testMessage())
+			err := (&Sender{timeout: testTimeout, hello: testHello, now: microtime.Now, dial: plainDial}).Send(t.Context(), server, sensitive.NewText(testPassword), testMessage())
 
 			assert.Equal(t, c.want, failure(t, err))
 		})
@@ -320,7 +344,7 @@ func TestSendUnconfirmed(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			server := smtptest.Scripted(t, c.script)
 
-			err := (&Sender{timeout: 500 * time.Millisecond, hello: testHello, now: microtime.Now}).Send(t.Context(), server, sensitive.NewText(testPassword), testMessage())
+			err := (&Sender{timeout: 500 * time.Millisecond, hello: testHello, now: microtime.Now, dial: plainDial}).Send(t.Context(), server, sensitive.NewText(testPassword), testMessage())
 
 			var failed *systememail.SendError
 			require.ErrorAs(t, err, &failed)
@@ -386,7 +410,7 @@ func TestSendPermanent(t *testing.T) {
 			server := smtptest.Scripted(t, c.script)
 			server.Security = c.security
 
-			err := (&Sender{timeout: 500 * time.Millisecond, hello: testHello, now: microtime.Now}).Send(t.Context(), server, sensitive.NewText(testPassword), testMessage())
+			err := (&Sender{timeout: 500 * time.Millisecond, hello: testHello, now: microtime.Now, dial: plainDial}).Send(t.Context(), server, sensitive.NewText(testPassword), testMessage())
 
 			var failed *systememail.SendError
 			require.ErrorAs(t, err, &failed)
@@ -448,7 +472,7 @@ func TestSendDropped(t *testing.T) {
 			server := systememail.Server{Host: "127.0.0.1", Port: listener.Addr().(*net.TCPAddr).Port, Security: c.security}
 
 			// When a message is sent to it.
-			err = (&Sender{timeout: testTimeout, hello: testHello, now: microtime.Now}).Send(t.Context(), server, sensitive.NewText(testPassword), testMessage())
+			err = (&Sender{timeout: testTimeout, hello: testHello, now: microtime.Now, dial: plainDial}).Send(t.Context(), server, sensitive.NewText(testPassword), testMessage())
 
 			// Then the failure is the connection's.
 			var failed *systememail.SendError
@@ -477,7 +501,7 @@ func TestSendPermanentTimeout(t *testing.T) {
 	})
 	server.Username = testUsername
 
-	err := (&Sender{timeout: 500 * time.Millisecond, hello: testHello, now: microtime.Now}).Send(t.Context(), server, sensitive.NewText(testPassword), testMessage())
+	err := (&Sender{timeout: 500 * time.Millisecond, hello: testHello, now: microtime.Now, dial: plainDial}).Send(t.Context(), server, sensitive.NewText(testPassword), testMessage())
 
 	var failed *systememail.SendError
 	require.ErrorAs(t, err, &failed)
@@ -550,7 +574,7 @@ func TestSendCanceledUnconfirmed(t *testing.T) {
 	})
 
 	// When it sends.
-	err := (&Sender{timeout: testTimeout, hello: testHello, now: microtime.Now}).Send(ctx, server, sensitive.NewText(testPassword), testMessage())
+	err := (&Sender{timeout: testTimeout, hello: testHello, now: microtime.Now, dial: plainDial}).Send(ctx, server, sensitive.NewText(testPassword), testMessage())
 
 	// Then the error is still the cancellation, unconfirmed, at the step
 	// that was waiting.
@@ -589,7 +613,7 @@ func TestSendReplyLimit(t *testing.T) {
 	// short enough that a lost size limit fails before it fills the memory.
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
-	err := NewSender(testHello, microtime.Now).Send(ctx, server, sensitive.NewText(testPassword), testMessage())
+	err := NewSender(testHello, plainDial, microtime.Now).Send(ctx, server, sensitive.NewText(testPassword), testMessage())
 
 	assert.Equal(t, systememail.ReasonConnect, failure(t, err))
 	require.ErrorIs(t, err, errTooLong)
@@ -621,7 +645,7 @@ func TestSendQuitUnanswered(t *testing.T) {
 	})
 	start := microtime.Now()
 
-	err := (&Sender{timeout: 5 * time.Second, hello: testHello, now: microtime.Now}).Send(t.Context(), server, sensitive.NewText(testPassword), testMessage())
+	err := (&Sender{timeout: 5 * time.Second, hello: testHello, now: microtime.Now, dial: plainDial}).Send(t.Context(), server, sensitive.NewText(testPassword), testMessage())
 	require.NoError(t, err)
 
 	assert.Less(t, time.Since(start), 3*time.Second)
@@ -646,11 +670,10 @@ func TestSendTimeLimit(t *testing.T) {
 			// The clock of a synctest bubble is fake, so nothing waits.
 			synctest.Test(t, func(t *testing.T) {
 				// Given a mail server that never answers.
-				sender := NewSender(testHello, microtime.Now)
-				sender.dial = func(ctx context.Context, _, _ string) (net.Conn, error) {
+				sender := NewSender(testHello, func(ctx context.Context, _, _ string) (net.Conn, error) {
 					<-ctx.Done()
 					return nil, ctx.Err()
-				}
+				}, microtime.Now)
 				ctx := t.Context()
 				if c.deadline != 0 {
 					var cancel context.CancelFunc

@@ -1561,7 +1561,9 @@ A line's level says how soon someone who runs amplop should look at it:
 
 The workflow library chooses the levels of its own lines: at `ERROR` it
 also logs `context canceled` when a copy stops, which needs no action,
-and a step it will try again. net/http's own lines are all at `ERROR`.
+and a step it will try again. The lines of net/http's server are all at
+`ERROR`. Of what a library writes to Go's standard logger, only the file
+and line it came from is logged, once for each, at `WARN`.
 
 A line names things by what amplop gave them: a member by ID, and their
 things by theirs, e.g. a connected account or a message; an operation by
@@ -1574,13 +1576,16 @@ the query string, and no operation of amplop's takes any of these in its
 path; a path, or a value in one, that amplop does not know is logged as
 sent. The exception is a setting, which a line may hold without its
 secret, e.g. the mail server's user name, often an email address, when a
-send fails, or the database's address at each start. An error is logged
-as it is, so code that hands such text to a library or another server
-keeps it out of the error: of a provider's answer only the status and
-reason codes stay, and of a mail server's reply only its start, without
-the credentials and the recipient's address, and nothing when the message
-carries a secret; of a client's broken connection only the cause stays,
-and of a request's body that could not be read, nothing that was sent.
+send fails, or the database's address at each start. So is the IP
+address and port in a line `outbound connection refused`, which a
+member's client may have typed: it shows an operator which machine
+someone tried to reach. An error is logged as it is, so code that hands
+such text to a library or another server keeps it out of the error: of a
+provider's answer only the status and reason codes stay, and of a mail
+server's reply only its start, without the credentials and the
+recipient's address, and nothing when the message carries a secret; of a
+client's broken connection only the cause stays, and of a request's body
+that could not be read, nothing that was sent.
 
 Each response has an `X-Request-ID` header, and that request's log lines
 carry the same value as `request_id`, including warnings services log while
@@ -2034,11 +2039,12 @@ every feature of the area, for `server` to mount.
   `dbosutil`, the job kit (a worker that opens DBOS, saves queues,
   schedules and cleanups, launches and shuts down, and a client that
   saves runs in a caller's transaction), `logging` (how loggers are
-  built and tagged with the request), `postgres`, the database kit (the
-  connection pool, the migrations, audit events, `attemptstore`, which
-  saves the attempts that limits count, a session's advisory lock, and
-  `querylint`, the query files' check), `httpapi`, the HTTP kit, and
-  `webapp`.
+  built and tagged with the request, and what stays of Go's standard
+  logger), `outbound` (the guard on connections to addresses someone
+  chose), `postgres`, the database kit (the connection pool, the
+  migrations, audit events, `attemptstore`, which saves the attempts that
+  limits count, a session's advisory lock, and `querylint`, the query
+  files' check), `httpapi`, the HTTP kit, and `webapp`.
 - `gorules` holds amplop's own lint rules. Only the linter builds it
   (build tag `ruleguard`), so it is in no binary and in no component of
   `.go-arch-lint.yml`.
@@ -2219,6 +2225,18 @@ To add a feature, e.g. `account`:
 6. Regenerate `api/generated/openapi.json`.
 
 Each step can be its own commit.
+
+A feature that connects to an address someone chooses in the app, or that
+a message names, takes the dial function or the HTTP client of
+[`infra/outbound`](internal/infra/outbound/outbound.go) that fits who
+chooses it, built in `server`, as a constructor argument with no fallback:
+the dial function as a function type, the client as an interface of the
+connector's own with `Do`, since only `server` imports the package. A
+connector that acts on a refusal joins the package's importers in
+[`.go-arch-lint.yml`](.go-arch-lint.yml), for `ErrRefused` alone.
+Its test checks, with `errors.Is` and `outbound.ErrRefused`, that
+`169.254.169.254` is refused, and under the public rule `127.0.0.1` too: a
+connection that only fails proves nothing.
 
 ### Adding a limit
 

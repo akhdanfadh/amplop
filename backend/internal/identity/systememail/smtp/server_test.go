@@ -1,6 +1,7 @@
 package smtp
 
 import (
+	"context"
 	"net"
 	"strconv"
 	"sync"
@@ -29,6 +30,12 @@ func testMessage() systememail.Message {
 		Subject:     "Test message from amplop",
 		Body:        sensitive.NewText("This is a test message from amplop.\nIt needs no reply.\n"),
 	}
+}
+
+// plainDial opens a connection with no check: these tests hold the exchange,
+// not the guard.
+func plainDial(ctx context.Context, network, address string) (net.Conn, error) {
+	return (&net.Dialer{}).DialContext(ctx, network, address)
 }
 
 // failure returns the reason a send failed and requires that it is a

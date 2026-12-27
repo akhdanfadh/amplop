@@ -4,7 +4,6 @@ import (
 	"log/slog"
 
 	"amplop/internal/identity"
-	"amplop/internal/identity/systememail/smtp"
 	"amplop/internal/infra/httpapi"
 	"amplop/internal/mail"
 	"amplop/internal/mail/provider/google"
@@ -32,7 +31,7 @@ func newAPI(logger *slog.Logger, identityArea *identity.Area, mailArea *mail.Are
 // export-openapi needs no running service, and runs the same building code as
 // amplop start.
 func Contract(logger *slog.Logger) ([]byte, error) {
-	identityArea := identity.New(nil, nil, nil, 0, nil, sensitive.Text{}, smtp.NewSender("", microtime.Now), microtime.Now, logger)
+	identityArea := identity.New(nil, nil, nil, 0, nil, sensitive.Text{}, systemEmailSender("", microtime.Now, logger), microtime.Now, logger)
 	mailArea := mail.New(nil, nil, nil, google.New(google.Settings{}, microtime.Now),
 		nil, meilisearch.New(meilisearch.Settings{}), microtime.Now, logger)
 	return newAPI(logger, identityArea, mailArea, httpapi.Options{}).OpenAPI()

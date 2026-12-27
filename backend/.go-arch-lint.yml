@@ -133,14 +133,15 @@ components:
   identitycli:         { in: internal/identity/identitycli }
 
   # Machinery that knows no feature: the settings, the job kit, the HTTP
-  # kit, the loggers, the database kit with its generated queries, and
-  # the built web app. Each package has its own entry, because each has
-  # its own importers and libraries. No entry in this group lists a
-  # feature.
+  # kit, the loggers, the guard on outbound connections, the database kit
+  # with its generated queries, and the built web app. Each package has its
+  # own entry, because each has its own importers and libraries. No entry
+  # in this group lists a feature.
   config:              { in: internal/infra/config }
   dbosutil:            { in: internal/infra/dbosutil }
   httpapi:             { in: internal/infra/httpapi }
   logging:             { in: internal/infra/logging }
+  outbound:            { in: internal/infra/outbound }
   postgres:            { in: internal/infra/postgres }
   attemptstore:        { in: internal/infra/postgres/attemptstore }
   postgres-sqlc:       { in: internal/infra/postgres/sqlc }
@@ -195,6 +196,7 @@ deps:
       - mailapi # only GoogleCallbackURL, for the Google client Run builds
       - mailjobs # only Waits and DefaultWaits, for Jobs
       - meilisearch
+      - outbound
       - postgres
       - smtp
       - webapp
