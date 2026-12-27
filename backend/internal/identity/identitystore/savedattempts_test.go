@@ -136,3 +136,14 @@ func createResetLink(t *testing.T, db *DB, user int64, now time.Time, check func
 		return link, attemptlimit.Span{CreatedAt: now, ExpiresAt: now.Add(resetLinkWindow)}, check(state.LinksSent)
 	})
 }
+
+// queryStrings returns the single text column of every row sql returns.
+func queryStrings[T string | *string](t *testing.T, conn *pgx.Conn, sql string) []T {
+	t.Helper()
+
+	rows, err := conn.Query(t.Context(), sql)
+	require.NoError(t, err)
+	values, err := pgx.CollectRows(rows, pgx.RowTo[T])
+	require.NoError(t, err)
+	return values
+}

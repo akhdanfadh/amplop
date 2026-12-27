@@ -1,4 +1,17 @@
 -- +goose Up
+-- An event names who did it and which account it was done to; either can be
+-- absent, and both only for limits-cleared, which the host operator does to
+-- no one account.
+CREATE TABLE audit_events (
+    id             bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    occurred_at    timestamptz NOT NULL,
+    action         text NOT NULL,
+    target_user_id bigint REFERENCES users (id), -- NULL: no account, e.g. a settings save
+    actor_user_id  bigint REFERENCES users (id), -- NULL: the host operator, or someone without a session, e.g. an email verification link holder
+    CONSTRAINT audit_events_party
+        CHECK (target_user_id IS NOT NULL OR actor_user_id IS NOT NULL OR action = 'limits-cleared')
+);
+
 -- One row is one attempt a limit counts. Which keys a limit counts by, and
 -- for how long, is the feature's rule; the package attemptstore saves it.
 CREATE TABLE attempts (
@@ -26,3 +39,4 @@ CREATE INDEX attempts_expires_at_idx ON attempts (expires_at);
 
 -- +goose Down
 DROP TABLE attempts;
+DROP TABLE audit_events;

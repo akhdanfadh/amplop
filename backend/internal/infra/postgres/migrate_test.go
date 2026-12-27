@@ -58,7 +58,7 @@ func TestMigrate(t *testing.T) {
 
 	assert.Equal(t, versions[0], versions[1], "the second run changed the workflow tables' version")
 	logs := out.String()
-	assert.Contains(t, logs, `msg="applied migration" file=00002_create_users.sql`)
+	assert.Contains(t, logs, `msg="applied migration" file=00002_create_accounts.sql`)
 	assert.Contains(t, logs, `msg="database up to date"`)
 	assert.Contains(t, logs, `msg="workflow tables up to date"`)
 	requireWorkflowTables(t, url)
@@ -69,8 +69,8 @@ func TestMigrate(t *testing.T) {
 	assert.Equal(t, int64(0), users)
 }
 
-// A database migrated before amplop used DBOS, e.g. a running install
-// upgrading, gets the workflow tables from its next [Migrate].
+// A database whose migration stopped after amplop's own files, e.g. when
+// the workflow tables' step failed, gets them from its next [Migrate].
 func TestMigrateUpgrade(t *testing.T) {
 	// Given a database with amplop's tables but no workflow tables.
 	url := postgrestest.Empty(t)

@@ -7,7 +7,6 @@ import (
 	"time"
 	"uuid"
 
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -19,7 +18,6 @@ import (
 	"amplop/internal/identity/recovery"
 	"amplop/internal/identity/session"
 	"amplop/internal/identity/util/passwordhash"
-	"amplop/internal/infra/postgres"
 	"amplop/internal/infra/postgres/postgrestest"
 	"amplop/internal/util/memberid"
 )
@@ -262,71 +260,6 @@ func TestStartSignInSlowClock(t *testing.T) {
 	assert.Equal(t, 1, ended)
 	assert.Equal(t, session.MaxSessions, memberRowCount(t, f.conn, "sessions", f.member))
 	assert.Equal(t, sessionOf("new"), readSession(t, f.db, sessionOf("new").TokenHash))
-}
-
-func TestSessionDevicesMigration(t *testing.T) {
-	// Version 10 is the one before 00011_add_session_devices.sql.
-	const beforeDevices = 10
-	url := postgrestest.Migrated(t)
-	conn, err := pgx.Connect(t.Context(), url)
-	require.NoError(t, err)
-	defer conn.Close(t.Context())
-	err = postgres.DownTo(t.Context(), databaseSettings(url), beforeDevices)
-	require.NoError(t, err)
-	var userID int64
-	require.NoError(t, conn.QueryRow(t.Context(), "INSERT INTO users (email, password_hash, role, created_at) VALUES ('a@example.com', 'unused', 'member', now()) RETURNING id").Scan(&userID))
-	_, err = conn.Exec(t.Context(), `INSERT INTO sessions (token_hash, user_id, created_at, last_used_at, expires_at)
-		VALUES ('\x01', $1, now(), now(), now() + interval '1 day')`, userID)
-	require.NoError(t, err)
-
-	err = postgres.Migrate(t.Context(), databaseSettings(url), discard)
-	require.NoError(t, err)
-
-	var noAgent, noAddr bool
-	require.NoError(t, conn.QueryRow(t.Context(), "SELECT user_agent IS NULL, signed_in_from IS NULL FROM sessions").Scan(&noAgent, &noAddr))
-	assert.True(t, noAgent, "existing rows keep no details")
-	assert.True(t, noAddr)
-
-	err = postgres.DownTo(t.Context(), databaseSettings(url), beforeDevices)
-	require.NoError(t, err)
-	var columns int
-	require.NoError(t, conn.QueryRow(t.Context(), `SELECT count(*) FROM information_schema.columns
-		WHERE table_name = 'sessions' AND column_name IN ('user_agent', 'signed_in_from')`).Scan(&columns))
-	assert.Zero(t, columns)
-}
-
-func TestSessionIDsMigration(t *testing.T) {
-	// Version 11 is the one before 00012_add_session_ids.sql.
-	const beforeIDs = 11
-	url := postgrestest.Migrated(t)
-	conn, err := pgx.Connect(t.Context(), url)
-	require.NoError(t, err)
-	defer conn.Close(t.Context())
-	err = postgres.DownTo(t.Context(), databaseSettings(url), beforeIDs)
-	require.NoError(t, err)
-	var userID int64
-	require.NoError(t, conn.QueryRow(t.Context(), "INSERT INTO users (email, password_hash, role, created_at) VALUES ('a@example.com', 'unused', 'member', now()) RETURNING id").Scan(&userID))
-	_, err = conn.Exec(t.Context(), `INSERT INTO sessions (token_hash, user_id, created_at, last_used_at, expires_at)
-		VALUES ('\x01', $1, now(), now(), now() + interval '1 day'), ('\x02', $1, now(), now(), now() + interval '1 day')`, userID)
-	require.NoError(t, err)
-
-	err = postgres.Migrate(t.Context(), databaseSettings(url), discard)
-	require.NoError(t, err)
-
-	rows, err := conn.Query(t.Context(), "SELECT id FROM sessions ORDER BY id")
-	require.NoError(t, err)
-	ids, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
-	require.NoError(t, err)
-	require.Len(t, ids, 2)
-	assert.NotContains(t, ids, uuid.Nil())
-	assert.NotEqual(t, ids[0], ids[1], "each existing row gets its own ID")
-
-	err = postgres.DownTo(t.Context(), databaseSettings(url), beforeIDs)
-	require.NoError(t, err)
-	var columns int
-	require.NoError(t, conn.QueryRow(t.Context(), `SELECT count(*) FROM information_schema.columns
-		WHERE table_name = 'sessions' AND column_name = 'id'`).Scan(&columns))
-	assert.Zero(t, columns)
 }
 
 // A password reset, a recovery, and a deactivation delete a member's sessions

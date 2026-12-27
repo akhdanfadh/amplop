@@ -16,7 +16,7 @@ A *mailbox* stays inside amplop: every label or folder the provider has, as `mai
 
 A conversation's row and places are made by one Go function, `Derive`, from its thread's messages.
 `mailstore`'s [`deriveConversations`](../mailstore/conversationderive.go) is the only writer of the two tables that keep them, and its `DESIGN:` paragraph says why the rows are derived in Go, inside every write, and not by a database trigger.
-The migration `00033_create_conversations.sql` describes the tables.
+The migration `00007_create_synced_mail.sql` describes the tables.
 
 `Derive`'s comments say which messages a row is made from.
 One row per conversation, the same in every place, is what the web app's data layer keeps, so a row's date is its newest visible message's in every place, as in Gmail's conversation view.
