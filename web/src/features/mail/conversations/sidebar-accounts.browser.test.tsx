@@ -7,9 +7,9 @@ import { clearAccountData } from "@/api/account-data";
 import { getListConnectedAccountsQueryKey } from "@/api/generated/amplop";
 import type { ListedAccount, PlaceCount } from "@/api/generated/model";
 import { appRouter } from "@/test/app-router";
+import { boxOfWords } from "@/test/layout";
 import { conversation, listedAccount, mailApi, type MailApi } from "@/test/mail-api";
 import { held } from "@/test/server";
-import { boxOfWords } from "@/test/box-of-words";
 import { focusBack } from "@/test/wait";
 
 const work = "11111111-1111-4111-8111-111111111111";

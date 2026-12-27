@@ -6,10 +6,11 @@
 // its query clients, toasts, the connection, or storage.
 import "../styles.css";
 import { onlineManager } from "@tanstack/react-query";
-import { afterEach, beforeEach } from "vite-plus/test";
+import { afterEach, beforeEach, expect } from "vite-plus/test";
 import { page } from "vite-plus/test/browser/context";
 import { cleanup } from "vitest-browser-react";
 import { closeToasts } from "@/components/ui/toast";
+import { layoutMatchers } from "./layout";
 import { endQueryClients } from "./query-client";
 import { defaultViewport } from "./viewport";
 
@@ -19,6 +20,8 @@ import { defaultViewport } from "./viewport";
 // through a test that measures a width or a position. Loaded here, before
 // any test draws, text has its final width from the first frame.
 await document.fonts.load('1em "IBM Plex Sans Variable"');
+
+expect.extend(layoutMatchers);
 
 /**
  * The page's own fetch, which Vitest puts back before each test, sends

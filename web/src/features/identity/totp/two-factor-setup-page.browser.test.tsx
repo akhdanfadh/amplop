@@ -5,7 +5,7 @@ import { render } from "vitest-browser-react";
 import { getGetCurrentSessionQueryKey, getGetTOTPStatusQueryKey } from "@/api/generated/amplop";
 import type { CurrentSession, TotpStatus } from "@/api/generated/model";
 import { appRouter } from "@/test/app-router";
-import { boxOfWords } from "@/test/box-of-words";
+import { boxOfWords } from "@/test/layout";
 import { fakeClock } from "@/test/clock";
 import { data, held, memberSession, problem } from "@/test/server";
 import { withFinger } from "@/test/touch";

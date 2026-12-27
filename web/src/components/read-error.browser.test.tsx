@@ -3,7 +3,7 @@ import { page } from "vite-plus/test/browser/context";
 import { render } from "vitest-browser-react";
 import type { Retrying } from "@/api/read-failure";
 import { ApiError } from "@/api/transport";
-import { boxOfWords } from "@/test/box-of-words";
+import { boxOfWords } from "@/test/layout";
 import { doubleTextSize } from "@/test/text-size";
 import { ReadError } from "./read-error";
 

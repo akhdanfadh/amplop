@@ -4,7 +4,7 @@ import { render } from "vitest-browser-react";
 import { PlusIcon } from "lucide-react";
 import { Button } from "./button";
 import { Popover, PopoverTrigger } from "./popover";
-import { boxOfWords } from "@/test/box-of-words";
+import { boxOfWords } from "@/test/layout";
 import { waitFor } from "@/test/wait";
 
 /**
