@@ -2,6 +2,7 @@ import { StrictMode } from "react";
 import { revalidateLogic } from "@tanstack/react-form";
 // oxlint-disable-next-line no-restricted-imports -- the kit's test sends through a mutation of its own, as a generated hook would.
 import { QueryClientProvider, useMutation } from "@tanstack/react-query";
+import { stripOf } from "@/test/layout";
 import { testQueryClient } from "@/test/query-client";
 import * as z from "zod";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
@@ -625,13 +626,6 @@ function pasteCode(text: string): void {
     .dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true }));
 }
 
-/**
- * top returns where element's box starts, in CSS pixels from the viewport.
- */
-function top(element: Element): number {
-  return element.getBoundingClientRect().top;
-}
-
 describe("a code field", () => {
   it("is named by its label, with its action beside it and its description read", async () => {
     await render(<CodeTestForm />);
@@ -669,8 +663,9 @@ describe("a code field", () => {
     await userEvent.tab();
 
     await expect.element(action).toHaveFocus();
-    const label = page.getByText("Authenticator code", { exact: true }).element();
-    await expect.poll(() => Math.abs(top(action.element()) - top(label))).toBeLessThan(8);
+    await expect
+      .element(page.getByText("Authenticator code", { exact: true }))
+      .toBeInside(() => stripOf(action));
   });
 });
 
@@ -1233,7 +1228,7 @@ describe("a field while its form sends", () => {
     // Then
     const secret = page.getByLabelText("Password", { exact: true }).element();
     await expect.poll(() => secret.getAnimations().length).toBe(0);
-    expect(getComputedStyle(secret).backgroundColor).toBe("rgba(0, 0, 0, 0)");
+    expect(secret).toHaveStyle("background-color: transparent");
   });
 
   it("moves focus to the pressed button when the press moved none from a select", async () => {

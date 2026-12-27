@@ -165,7 +165,7 @@ Then the way to keep it, by the value's shape:
 - A click on a button of a dialog that asks a question waits by itself until the dialog takes presses (`unreadMs`).
   Under a fake clock the test first waits for the frame that draws the dialog, `await clock.advance(0)`, then moves the clock, `await clock.advance(unreadMs)`.
 - A CSS transition or animation is real time too.
-  A test waits for its end by what React Aria marks, e.g. nothing `data-entering` before a size is read, and a position that moves is read inside a retried assertion.
+  A test waits for its end by what React Aria marks, e.g. nothing `data-entering` before a size is read, and a position that moves is read inside a retried assertion: a matcher under `expect.element`, or `expect.poll`.
   Escape closes an open tooltip first, and the pointer rests where the last click was, so a test that closes a drawer or dialog it opened by a click presses its button, or moves the pointer away first.
 
 ### Setup and cleanup
@@ -187,6 +187,10 @@ A test checks what a member sees or what the server got, so it still passes afte
   The test names the doc rule it protects when there is one.
 - An exact pixel value names where its rule is written, in a comment above it: a `DESIGN.md` part or the declaration whose comment states it, e.g. `// DESIGN.md "Control height": 36 px for a fine pointer.`
   A number with no such rule becomes a relation: inside, left of, not wider than, as far above the Undo bar as above the window's edge.
+- Two elements are compared with a matcher of `src/test/layout.ts`, e.g. `await expect.element(editor).toBeBelow(message)`, and a missing one is added there once a test needs it.
+  Under `expect.element` or `expect.poll` it waits by itself; a plain `expect` is for what must hold at once, or straight after such a wait.
+  How far apart two are, or how their sizes compare, is no matcher's: it stays a plain comparison of what `boxOf` returns.
+- A yes-or-no state is `toHaveStyle("outline-style: solid")`, as text: an object with a camelCase key fails with a message about a typo.
 - A window's width is one of `src/test/viewport.ts`, unless the test is about an exact width.
   Its height is a named one too, or the test's own where it needs a low or a tall window.
 - A test's name says the behaviour, not the mechanism: "shows the focus ring after the keyboard, not after a click", not "sets data-focus-visible".

@@ -659,6 +659,12 @@ export const lint = {
     {
       files: browserTests,
       rules: {
+        // A test may assert through a helper alone, whose name then starts
+        // with expect. The rest are the rule's own defaults.
+        "vitest/expect-expect": [
+          "error",
+          { assertFunctionNames: ["expect*", "assert", "assertType"] },
+        ],
         "vitest/no-restricted-vi-methods": [
           "error",
           {

@@ -10,6 +10,7 @@ import { fakeClock } from "@/test/clock";
 import { held } from "@/test/server";
 import { conversation, listedAccount, mailApi, message, type MailApi } from "@/test/mail-api";
 import { shortcutHeld } from "@/test/shortcut";
+import { doubleTextSize } from "@/test/text-size";
 import { fullSize, phoneSize } from "@/test/viewport";
 
 let api: MailApi;
@@ -106,14 +107,6 @@ function toolbar() {
 }
 
 /**
- * barPosition returns the toolbar's bar's position: sticky while pinned,
- * else static.
- */
-function barPosition(): string {
-  return getComputedStyle(toolbar().element().parentElement!).position;
-}
-
-/**
  * list returns the conversation list.
  */
 function list() {
@@ -123,8 +116,8 @@ function list() {
 /**
  * subjectCopy returns the faded copy of the subject beside the toolbar.
  */
-function subjectCopy(): Element {
-  const copy = toolbar().element().parentElement?.querySelector("p[aria-hidden=true]");
+function subjectCopy(): HTMLElement {
+  const copy = toolbar().element().parentElement?.querySelector<HTMLElement>("p[aria-hidden=true]");
   if (!copy) throw new Error("No subject beside the toolbar.");
   return copy;
 }
@@ -354,14 +347,11 @@ describe("the reading pane's actions", () => {
   it("pins the toolbar while its buttons fit one row, not at large text on a phone", async () => {
     await open([conversation(1)], 0);
     await page.viewport(phoneSize.width, phoneSize.height);
-    await expect.poll(barPosition).toBe("sticky");
+    const pinned = toolbar().element().parentElement;
+    await expect.element(pinned).toHaveStyle("position: sticky");
 
-    document.documentElement.style.fontSize = "200%";
-    try {
-      await expect.poll(barPosition).toBe("static");
-    } finally {
-      document.documentElement.style.fontSize = "";
-    }
+    doubleTextSize();
+    await expect.element(pinned).toHaveStyle("position: static");
   });
 
   it("sets a subject's direction by its first letter", async () => {
@@ -889,11 +879,9 @@ describe("the reading pane's actions", () => {
 
     await expect.element(bar()).toBeVisible();
     expect(bar().element().closest("main")).toBe(list().element().closest("main"));
-    const box = bar().element().getBoundingClientRect();
-    const undo = bar().getByRole("button", { name: "Undo" }).element().getBoundingClientRect();
-    // The list's width, so Undo sits near the words.
-    expect(box.width).toBeLessThan(500);
-    expect(undo.right).toBeLessThanOrEqual(box.right);
+    // As wide as the list, so Undo sits near the words.
+    for (const side of ["left", "right"] as const) expect(bar()).toLineUpWith(list(), side);
+    expect(bar().getByRole("button", { name: "Undo" })).toBeInside(bar());
   });
 
   it("docks the Undo bar under the open conversation on a phone", async () => {
@@ -909,10 +897,10 @@ describe("the reading pane's actions", () => {
 
   it("hides the pinned toolbar's subject where it would be a few letters, e.g. a phone", async () => {
     await open([conversation(1)], 0, "inbox", undefined, phoneSize.width);
-    expect(getComputedStyle(subjectCopy()).display).toBe("none");
+    expect(subjectCopy()).toHaveStyle("display: none");
 
     await page.viewport(fullSize.width, fullSize.height);
-    await expect.poll(() => getComputedStyle(subjectCopy()).display).not.toBe("none");
+    await expect.element(subjectCopy()).not.toHaveStyle("display: none");
   });
 });
 
@@ -1016,6 +1004,6 @@ describe("the Undo bar's keys", () => {
 
     await userEvent.keyboard("{F6}");
 
-    await expect.poll(() => bar().element().contains(document.activeElement)).toBe(true);
+    await expect.element(bar()).toContainFocus();
   });
 });

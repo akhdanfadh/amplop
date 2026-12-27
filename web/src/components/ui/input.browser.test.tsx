@@ -30,9 +30,9 @@ describe("Input", () => {
     );
     await userEvent.click(page.getByRole("textbox", { name: "Password" }));
 
-    await expect.element(page.getByTestId("group")).toHaveStyle({ outlineStyle: "solid" });
+    await expect.element(page.getByTestId("group")).toHaveStyle("outline-style: solid");
     await expect
       .element(page.getByRole("textbox", { name: "Password" }))
-      .toHaveStyle({ outlineStyle: "none" });
+      .toHaveStyle("outline-style: none");
   });
 });

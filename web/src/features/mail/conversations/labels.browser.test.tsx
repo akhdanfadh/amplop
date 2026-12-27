@@ -191,7 +191,7 @@ describe("Labels", () => {
     await expect.element(item).toBeVisible();
     await tap(item.element());
     const picker = page.getByRole("dialog", { name: "Labels" });
-    await expect.poll(() => picker.element().contains(document.activeElement)).toBe(true);
+    await expect.element(picker).toContainFocus();
 
     // When
     await tap(page.getByRole("navigation", { name: "Mail" }).element());

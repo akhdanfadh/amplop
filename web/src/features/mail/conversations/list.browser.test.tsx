@@ -1,13 +1,14 @@
 import { onlineManager } from "@tanstack/react-query";
 import { RouterProvider } from "@tanstack/react-router";
 import { describe, expect, it } from "vite-plus/test";
-import { page, userEvent, type Locator } from "vite-plus/test/browser/context";
+import { page, userEvent } from "vite-plus/test/browser/context";
 import { cleanup, render } from "vitest-browser-react";
 import { showError, Toaster } from "@/components/ui/toast";
 import { clearAccountData } from "@/api/account-data";
 import { appRouter } from "@/test/app-router";
 import { fakeClock, type Clock } from "@/test/clock";
 import { middleOf } from "@/test/double-click";
+import { boxOf } from "@/test/layout";
 import { conversation, listedAccount, mailApi, type MailApi } from "@/test/mail-api";
 import { pointTo } from "@/test/pointer";
 import { held, problem } from "@/test/server";
@@ -57,13 +58,6 @@ async function toLastRow(): Promise<void> {
  */
 function askedNewCount(api: MailApi): boolean {
   return api.requests.some((r) => r.startsWith("/api/v0/conversations/new-count"));
-}
-
-/**
- * boxOf returns the box of the one element locator finds.
- */
-function boxOf(locator: Locator): DOMRect {
-  return locator.element().getBoundingClientRect();
 }
 
 /**
@@ -140,10 +134,9 @@ describe("ConversationList", () => {
 
     // Then: the page makes no room for toasts; they step aside.
     await expect.element(page.getByRole("row", { name: /Subject 31,/ })).toHaveFocus();
-    await waitFor(() => {
-      const { bottom } = document.activeElement?.getBoundingClientRect() ?? new DOMRect();
-      expect(bottom).toBeCloseTo(grid().element().getBoundingClientRect().bottom, 0);
-    });
+    const reached = page.getByRole("row", { name: /Subject 31,/ });
+    await expect.element(reached).toBeInside(grid());
+    await expect.element(reached).toLineUpWith(grid(), "bottom");
   });
 
   it("lists a place newest first and ends where the copied mail ends", async () => {
@@ -420,12 +413,9 @@ describe("the list's rows", () => {
     const row = page.getByRole("row", { name: /Subject 1,/ });
     await expect.element(row).toBeVisible();
 
-    const box = row.element().getBoundingClientRect();
-    for (const text of ["Bo Tan", "Subject 1", "Preview 1"]) {
-      const shown = row.getByText(text, { exact: true }).element().getBoundingClientRect();
-      expect(shown.top).toBeGreaterThanOrEqual(box.top);
-      expect(shown.bottom).toBeLessThanOrEqual(box.bottom);
-    }
+    for (const text of ["Bo Tan", "Subject 1", "Preview 1"])
+      // oxlint-disable-next-line no-await-in-loop -- one line of the row at a time.
+      await expect.element(row.getByText(text, { exact: true })).toBeInside(row);
   });
 });
 
@@ -437,8 +427,8 @@ describe("the row's star", () => {
     await userEvent.hover(page.getByRole("heading", { level: 1 }));
     const star = starOf(/^Bo Tan, Subject 1,/);
     await expect.element(star).toBeVisible();
-    await expect.element(star).toHaveStyle({ opacity: "1" });
-    await expect.element(starOf(/^Bo Tan, Subject 2,/)).toHaveStyle({ opacity: "1" });
+    await expect.element(star).toHaveStyle("opacity: 1");
+    await expect.element(starOf(/^Bo Tan, Subject 2,/)).toHaveStyle("opacity: 1");
 
     await userEvent.click(star);
     await expect.element(star).toHaveAttribute("aria-pressed", "true");
@@ -551,12 +541,12 @@ describe("a hovered row's actions", () => {
     await expect.element(row).toBeVisible();
     // At rest: the pointer off every row, wherever an earlier test left it.
     await userEvent.hover(page.getByRole("heading", { level: 1 }));
-    expect(getComputedStyle(rowActions(/Subject 1,/)).opacity).toBe("0");
-    expect(getComputedStyle(rowActions(/Subject 1,/)).pointerEvents).toBe("none");
+    expect(rowActions(/Subject 1,/)).toHaveStyle("opacity: 0");
+    expect(rowActions(/Subject 1,/)).toHaveStyle("pointer-events: none");
 
     await userEvent.hover(row);
-    await expect.poll(() => getComputedStyle(rowActions(/Subject 1,/)).opacity).toBe("1");
-    expect(getComputedStyle(rowActions(/Subject 2,/)).opacity).toBe("0");
+    await expect.element(rowActions(/Subject 1,/)).toHaveStyle("opacity: 1");
+    expect(rowActions(/Subject 2,/)).toHaveStyle("opacity: 0");
     // The toolbar's, but the star the row already has, and Report spam.
     const names = [...row.element().querySelectorAll("button")].map((b) => b.ariaLabel);
     expect(names).toEqual(["Archive", "Delete", "Mark unread", "Star"]);
@@ -589,10 +579,10 @@ describe("a hovered row's actions", () => {
     await userEvent.hover(page.getByRole("heading", { level: 1 }));
     row.element().focus();
     // Focus on the row keeps its date.
-    expect(getComputedStyle(rowActions(/Subject 1,/)).opacity).toBe("0");
+    expect(rowActions(/Subject 1,/)).toHaveStyle("opacity: 0");
     await userEvent.keyboard("{ArrowRight}");
     await expect.element(row.getByRole("button", { name: "Archive" })).toHaveFocus();
-    expect(getComputedStyle(rowActions(/Subject 1,/)).opacity).toBe("1");
+    expect(rowActions(/Subject 1,/)).toHaveStyle("opacity: 1");
     await userEvent.keyboard("{ArrowRight}");
     await expect.element(row.getByRole("button", { name: "Delete" })).toHaveFocus();
     await userEvent.keyboard("{ArrowRight}");
@@ -737,14 +727,14 @@ describe("a hovered row's actions", () => {
     document.documentElement.style.fontSize = "32px";
     try {
       // The list's 373 px at 1440 is under 16rem at 32 px text.
-      await expect.poll(() => getComputedStyle(rowActions(/Subject 1,/)).display).toBe("none");
+      await expect.element(rowActions(/Subject 1,/)).toHaveStyle("display: none");
       row.element().focus();
       await userEvent.keyboard("{ArrowRight}");
       await expect.element(starOf(/Subject 1,/)).toHaveFocus();
     } finally {
       document.documentElement.style.fontSize = "";
     }
-    await expect.poll(() => getComputedStyle(rowActions(/Subject 1,/)).display).toBe("flex");
+    await expect.element(rowActions(/Subject 1,/)).toHaveStyle("display: flex");
   });
 
   it("are left out while the list is picking", async () => {

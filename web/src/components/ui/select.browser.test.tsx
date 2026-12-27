@@ -37,7 +37,7 @@ describe("Select", () => {
     // Then
     const list = page.getByRole("listbox").element();
     expect(list.scrollHeight).toBeGreaterThan(list.clientHeight);
-    expect(getComputedStyle(list).overscrollBehaviorY).toBe("contain");
+    expect(list).toHaveStyle("overscroll-behavior-y: contain");
   });
 
   it("stays open after a double click on its button", async () => {

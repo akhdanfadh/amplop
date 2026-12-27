@@ -5,6 +5,7 @@ import { page } from "vite-plus/test/browser/context";
 import { render } from "vitest-browser-react";
 import { Button } from "@/components/ui/button";
 import { focusRingCut } from "@/test/focus-ring";
+import { boxOf } from "@/test/layout";
 import { SettingsPage, SettingsSection, type NoticeTone } from "./settings-page";
 import { StatusBadge } from "./status-badge";
 
@@ -67,9 +68,7 @@ describe("SettingsPage's notice", () => {
       const notice = page.getByRole(role).element().firstElementChild;
       if (!notice) throw new Error("no notice");
       const lead = page.getByText("The accounts.").element();
-      expect(notice.getBoundingClientRect().top).toBeGreaterThan(
-        lead.getBoundingClientRect().bottom,
-      );
+      expect(boxOf(notice).top - boxOf(lead).bottom).toBeGreaterThan(0);
     },
   );
 

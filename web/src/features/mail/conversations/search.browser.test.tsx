@@ -428,7 +428,7 @@ describe("search", () => {
     await expect.element(page.getByText(/^Searching/)).toBeVisible();
     // Focus goes back to the results, as in a place's list: the box coming
     // back doesn't take it.
-    await expect.poll(() => results().element().contains(document.activeElement)).toBe(true);
+    await expect.element(results()).toContainFocus();
     await expect.element(box()).not.toHaveFocus();
   });
 
@@ -830,9 +830,9 @@ describe("search", () => {
     const word = "Rechnungsbenachrichtigungseinstellungsänderungsbestätigung".repeat(2);
     await open(`/mail/search?q=${word}`, narrowestWidth);
     const title = page.getByRole("heading", { name: /Nothing matches/ });
-    await expect.element(title).toBeVisible();
-    const heading = title.element();
-    expect(heading.scrollWidth).toBeLessThanOrEqual(heading.clientWidth);
+    // The title grows with a word that does not wrap, so the page tells.
+    await expect.element(title).toBeInside(page.getByRole("main"));
+    await expect.element(title).not.toBeCutOff();
   });
 
   it("scrolls the date chooser on a short phone, so Apply stays in reach", async () => {

@@ -192,7 +192,7 @@ async function openSettings() {
 async function openCompose() {
   await userEvent.click(page.getByRole("button", { name: "Compose" }));
   const window = page.getByRole("region", { name: "New message" });
-  await expect.poll(() => window.query()?.contains(document.activeElement)).toBe(true);
+  await expect.element(window).toContainFocus();
 }
 
 /**
@@ -1344,7 +1344,7 @@ describe("a page's title", () => {
     // Then
     const title = placeTitle("Security");
     await expect.element(title).toHaveFocus();
-    expect(getComputedStyle(title.element()).outlineStyle).toBe(outline);
+    expect(title).toHaveStyle(`outline-style: ${outline}`);
   });
 
   // A phone's keyboard opens over the page for a focused text field.
@@ -1380,7 +1380,7 @@ describe("a page's title", () => {
       // Then
       const sentence = page.getByText(/^Searching all mail/);
       await expect.element(placeTitle("Search results")).toHaveFocus();
-      expect(getComputedStyle(sentence.element()).outlineStyle).toBe(outline);
+      expect(sentence).toHaveStyle(`outline-style: ${outline}`);
       results.resolve();
     },
   );
@@ -1471,7 +1471,7 @@ describe("a page opened by mouse", () => {
 
     // Then
     await userEvent.keyboard("{ArrowUp}");
-    expect(getComputedStyle(sentence).outlineStyle).toBe("none");
+    expect(sentence).toHaveStyle("outline-style: none");
     await userEvent.keyboard("{Tab}");
     expect(document.activeElement).toBe(anyone);
   });
@@ -1489,7 +1489,7 @@ describe("a page opened by mouse", () => {
     // Then
     const row = rowOf(starred.subject);
     await expect.element(row).toHaveFocus();
-    expect(getComputedStyle(row.element()).outlineStyle).toBe("none");
+    expect(row).toHaveStyle("outline-style: none");
   });
 });
 

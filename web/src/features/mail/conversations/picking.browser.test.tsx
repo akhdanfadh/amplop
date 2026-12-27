@@ -470,8 +470,7 @@ describe("picking", () => {
     const first = list().getByRole("row").first().element();
     if (first instanceof HTMLElement) first.focus();
     // React Aria's select all: Cmd+A on a Mac, Ctrl+A elsewhere.
-    const mod = /Mac/.test(navigator.platform) ? "Meta" : "Control";
-    await userEvent.keyboard(`{${mod}>}a{/${mod}}`);
+    await userEvent.keyboard("{ControlOrMeta>}a{/ControlOrMeta}");
     await expect.element(count(120, true)).toBeVisible();
 
     gated = true;
@@ -670,8 +669,7 @@ describe("picking", () => {
     await pickBox("Subject 5");
 
     await expect.element(bar()).toBeVisible();
-    const search = page.getByRole("searchbox").element().getBoundingClientRect();
-    expect(bar().element().getBoundingClientRect().top).toBeGreaterThanOrEqual(search.bottom);
+    await expect.element(bar()).toBeBelow(page.getByRole("searchbox"));
     // Picking's history entry, added a moment after the pick.
     await expect.poll(() => router.history.location.state.picking).toBeDefined();
     await settled(router);

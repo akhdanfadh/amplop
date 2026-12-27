@@ -87,6 +87,6 @@ describe("ReadError", () => {
     const button = boxOfButton();
     expect(words.left).toBeGreaterThan(button.left);
     expect(button.right - words.right).toBeCloseTo(words.left - button.left, 0);
-    expect((words.top + words.bottom) / 2).toBeCloseTo((button.top + button.bottom) / 2, 0);
+    expect(words).toLineUpWith(button, "middle");
   });
 });

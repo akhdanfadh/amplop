@@ -231,12 +231,11 @@ describe("UndoBar", () => {
     undo();
     const undoButton = page.getByRole("button", { name: "Undo" });
     await expect.element(undoButton).toBeVisible();
-    const subject = page.getByText("Venue options").element().getBoundingClientRect();
-    await expect
-      .poll(() => undoButton.element().getBoundingClientRect().top)
-      .toBeGreaterThanOrEqual(subject.bottom);
-    // The subject keeps the whole width rather than a few letters.
-    expect(subject.width).toBeGreaterThan(200);
+    await expect.element(undoButton).toBeBelow(page.getByText("Venue options"));
+    // The subject keeps the whole width rather than a few letters: it ends
+    // where the bar's last button does.
+    const close = page.getByRole("button", { name: "Close" });
+    expect(page.getByText("Venue options")).toLineUpWith(close, "right");
   });
 
   it("runs Undo and closes", async () => {

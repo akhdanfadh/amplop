@@ -19,7 +19,7 @@ describe("the first page", () => {
       // Then
       const box = page.getByRole("region", { name: / page$/ });
       await expect.element(box).toHaveFocus();
-      expect(getComputedStyle(box.element()).outlineStyle).toBe("none");
+      expect(box).toHaveStyle("outline-style: none");
     },
   );
 
@@ -49,7 +49,7 @@ describe("the first page", () => {
     // Then
     const box = page.getByRole("region", { name: "Settings page" });
     await expect.element(box).toHaveFocus();
-    expect(getComputedStyle(box.element()).outlineStyle).toBe("none");
+    expect(box).toHaveStyle("outline-style: none");
   });
 
   it("starts with no ring when it loaded long enough to show Loading...", async () => {
@@ -67,7 +67,7 @@ describe("the first page", () => {
     await expect.element(page.getByText("Loading...")).toBeVisible();
     const box = page.getByRole("region", { name: "Settings page" });
     await expect.element(box).toHaveFocus();
-    expect(getComputedStyle(box.element()).outlineStyle).toBe("none");
+    expect(box).toHaveStyle("outline-style: none");
   });
 
   it("has focus with no ring while the page after it loads, its pressed control gone", async () => {
@@ -87,7 +87,7 @@ describe("the first page", () => {
     await expect.element(page.getByText("Loading...")).toBeVisible();
     const box = page.getByRole("region", { name: "Settings page" });
     await expect.element(box).toHaveFocus();
-    expect(getComputedStyle(box.element()).outlineStyle).toBe("none");
+    expect(box).toHaveStyle("outline-style: none");
     accounts.resolve();
   });
 
@@ -108,7 +108,7 @@ describe("the first page", () => {
     // Then
     const title = page.getByRole("heading", { level: 1, name: "Couldn't load this page" });
     await expect.element(title).toHaveFocus();
-    expect(getComputedStyle(title.element()).outlineStyle).toBe("none");
+    expect(title).toHaveStyle("outline-style: none");
   });
 
   it.each([
@@ -121,7 +121,7 @@ describe("the first page", () => {
     // Then
     const title = page.getByRole("heading", { level });
     await expect.element(title).toHaveFocus();
-    expect(getComputedStyle(title.element()).outlineStyle).toBe("none");
+    expect(title).toHaveStyle("outline-style: none");
   });
 
   it.each([
@@ -149,7 +149,7 @@ describe("the first page", () => {
     browser();
     await openFirst("/compose");
     const window = page.getByRole("region", { name: "New message" });
-    await expect.poll(() => window.query()?.contains(document.activeElement)).toBe(true);
+    await expect.element(window).toContainFocus();
     const row = page.getByRole("row", { name: /Subject 1,/ });
     await expect.element(row).toBeVisible();
 

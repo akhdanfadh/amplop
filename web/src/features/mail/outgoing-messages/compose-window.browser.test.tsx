@@ -15,12 +15,12 @@ import { appRouter } from "@/test/app-router";
 import { fakeClock } from "@/test/clock";
 import { focusMoves } from "@/test/focus-moves";
 import { focusRingCut } from "@/test/focus-ring";
+import { boxOf } from "@/test/layout";
 import { conversation, mailApi, message, outgoingMessage, type MailApi } from "@/test/mail-api";
 import { tap } from "@/test/press";
 import { data, fakeServer, held, memberSession, problem } from "@/test/server";
 import { doubleTextSize } from "@/test/text-size";
 import { withFinger } from "@/test/touch";
-import { waitFor } from "@/test/wait";
 import { drawerSize, fullSize, narrowestWidth, phoneSize, railSize } from "@/test/viewport";
 import { ComposeStore } from "./compose-store";
 import { closesAfterSentMs } from "./compose-window";
@@ -190,13 +190,6 @@ async function composeInDrawer(): Promise<void> {
 }
 
 /**
- * box returns where the one element locator finds is drawn.
- */
-function box(locator: Locator): DOMRect {
-  return locator.element().getBoundingClientRect();
-}
-
-/**
  * Place is a point of the page, in its pixels.
  */
 type Place = { x: number; y: number };
@@ -267,12 +260,21 @@ function textLayout(text: Locator): { padding: number; lineHeight: number } {
 }
 
 /**
- * firstLine returns how far down the window the middle of the first line of
- * the text field text finds is.
+ * lineAt returns a box one line high, its middle down pixels below the top of
+ * the text field text finds.
  */
-function firstLine(text: Locator): number {
+function lineAt(text: Locator, down: number): DOMRect {
+  const { left, top, width } = boxOf(text);
+  const { lineHeight } = textLayout(text);
+  return new DOMRect(left, top + down - lineHeight / 2, width, lineHeight);
+}
+
+/**
+ * firstLine returns the box of the first line of the text field text finds.
+ */
+function firstLine(text: Locator): DOMRect {
   const { padding, lineHeight } = textLayout(text);
-  return box(text).top + padding + lineHeight / 2;
+  return lineAt(text, padding + lineHeight / 2);
 }
 
 /**
@@ -297,14 +299,12 @@ function failSends(): void {
 }
 
 /**
- * shownWhole says whether all of the element locator finds is in the
- * window, with nothing drawn over its middle.
+ * expectShownWhole expects all of the element locator finds in the window,
+ * with nothing drawn over its middle.
  */
-function shownWhole(locator: Locator): boolean {
-  const { top, bottom, left, width, height } = box(locator);
-  if (top < 0 || bottom > innerHeight) return false;
-  const front = document.elementFromPoint(left + width / 2, top + height / 2);
-  return locator.element().contains(front);
+async function expectShownWhole(locator: Locator): Promise<void> {
+  await expect.element(locator).toBeInViewport({ ratio: 1 });
+  await expect.element(locator).not.toBeCovered();
 }
 
 /**
@@ -408,16 +408,12 @@ describe("ComposeWindow", () => {
     // Then
     const restore = page.getByRole("button", { name: "Restore", exact: true });
     await expect.element(restore).toBeVisible();
-    const strip = page.getByRole("region", { name: "New message" }).element();
+    const strip = page.getByRole("region", { name: "New message" });
+    await expect.element(strip).toBeBelow(toast);
     // As far above the strip as above the window's edge without one.
-    await waitFor(() =>
-      expect(
-        strip.getBoundingClientRect().top - toast.element().getBoundingClientRect().bottom,
-      ).toBeCloseTo(overEdge, 0),
-    );
-    const button = restore.element().getBoundingClientRect();
-    expect(button.top).toBeGreaterThanOrEqual(strip.getBoundingClientRect().top);
-    expect(button.bottom).toBeLessThanOrEqual(window.innerHeight);
+    expect(boxOf(strip).top - boxOf(toast).bottom).toBeCloseTo(overEdge, 0);
+    expect(restore).toBeInside(strip);
+    await expect.element(restore).toBeInViewport({ ratio: 1 });
   });
 
   it("covers the page at full screen, and Escape docks it again without closing", async () => {
@@ -921,8 +917,8 @@ describe("ComposeWindow", () => {
     await expect
       .element(page.getByRole("alert"))
       .toMatchTextContent("Try again: it won't be sent twice.");
-    await expect.poll(() => shownWhole(page.getByRole("button", { name: "Send" }))).toBe(true);
-    await expect.poll(() => shownWhole(page.getByRole("button", { name: "Discard" }))).toBe(true);
+    await expectShownWhole(page.getByRole("button", { name: "Send" }));
+    await expectShownWhole(page.getByRole("button", { name: "Discard" }));
   });
 
   it("keeps a short message in sight as a send fails in a low window after a press below its text", async () => {
@@ -938,7 +934,7 @@ describe("ComposeWindow", () => {
     await userEvent.fill(text, "See you tomorrow at noon.");
     failSends();
     text.element().scrollIntoView({ block: "end" });
-    await userEvent.click(text, { position: { x: 60, y: box(text).height - 16 } });
+    await userEvent.click(text, { position: { x: 60, y: boxOf(text).height - 16 } });
 
     // When
     await userEvent.keyboard("{Control>}{Enter}{/Control}");
@@ -947,7 +943,7 @@ describe("ComposeWindow", () => {
     await expect.element(page.getByRole("alert")).toBeVisible();
     await drawn();
     const title = page.getByRole("button", { name: "Minimise", exact: true });
-    expect(box(text).top).toBeGreaterThan(box(title).bottom);
+    await expect.element(text).toBeBelow(title);
   });
 
   it("shows a refused long message's error above the buttons in a low window", async () => {
@@ -967,7 +963,7 @@ describe("ComposeWindow", () => {
 
     // Then
     const error = page.getByText("Write a shorter message.");
-    await expect.poll(() => shownWhole(error)).toBe(true);
+    await expectShownWhole(error);
   });
 
   it("stays where it is while docked as an on-screen keyboard opens", async () => {
@@ -977,14 +973,14 @@ describe("ComposeWindow", () => {
     await userEvent.click(compose());
     const window = page.getByRole("region", { name: "New message" });
     await expect.element(window).toBeVisible();
-    await expect.poll(() => box(window).bottom).toBe(innerHeight);
+    await expect.poll(() => boxOf(window).bottom).toBe(innerHeight);
 
     // When
     keyboard.shows({ height: 384 });
 
     // Then
     await drawn();
-    expect(box(window).bottom).toBe(innerHeight);
+    expect(boxOf(window).bottom).toBe(innerHeight);
   });
 
   it("keeps focus in the field Enter sent it from while docked", async () => {
@@ -1057,7 +1053,7 @@ describe("ComposeWindow", () => {
 
     // Then
     await drawn();
-    expect(shownWhole(page.getByRole("textbox", { name: "Subject" }))).toBe(true);
+    await expectShownWhole(page.getByRole("textbox", { name: "Subject" }));
   });
 
   it("leaves its rows where they are while docked as the browser's window gets lower with focus on Send", async () => {
@@ -1066,7 +1062,7 @@ describe("ComposeWindow", () => {
     await userEvent.click(compose());
     await writeLong();
     const from = page.getByRole("button", { name: /From/ });
-    await expect.poll(() => shownWhole(from)).toBe(true);
+    await expectShownWhole(from);
     const send = page.getByRole("button", { name: "Send" });
     send.element().focus();
 
@@ -1074,9 +1070,9 @@ describe("ComposeWindow", () => {
     await page.viewport(fullSize.width, 300);
 
     // Then
-    await expect.poll(() => shownWhole(send)).toBe(true);
+    await expectShownWhole(send);
     await drawn();
-    expect(shownWhole(from)).toBe(true);
+    await expectShownWhole(from);
   });
 
   it("lets both the failure and the rows be read at 400% zoom", async () => {
@@ -1094,10 +1090,11 @@ describe("ComposeWindow", () => {
     const reference = page.getByText(/^Code for reporting this problem/);
     await expect.element(reference).toBeInTheDocument();
     reference.element().scrollIntoView({ block: "nearest" });
-    await expect.poll(() => shownWhole(reference)).toBe(true);
+    await expectShownWhole(reference);
     const subject = page.getByRole("textbox", { name: "Subject" });
     subject.element().scrollIntoView({ block: "nearest" });
-    await expect.poll(() => shownWhole(subject)).toBe(true);
+    // The rows have less height left than one row: its words show, not all of it.
+    await expect.element(subject).not.toBeCovered();
   });
 
   describe("on a phone", () => {
@@ -1154,11 +1151,11 @@ describe("ComposeWindow", () => {
       doubleTextSize();
 
       // Then
-      await waitFor(() => expect(box(send).right).toBeLessThanOrEqual(320));
+      await expect.poll(() => boxOf(send).right).toBeLessThanOrEqual(innerWidth);
       // Inside its bar, whose lower border would cross it.
       const bar = send.element().parentElement;
       if (!bar) throw new Error("no bar");
-      expect(box(send).bottom).toBeLessThanOrEqual(bar.getBoundingClientRect().bottom);
+      expect(send).toBeInside(bar);
     });
 
     it("keeps Tab going round its own controls", async () => {
@@ -1184,13 +1181,13 @@ describe("ComposeWindow", () => {
       const failure = page.getByRole("alert");
       await expect.element(failure).toMatchTextContent("Try again: it won't be sent twice.");
       text.element().scrollIntoView({ block: "end" });
-      await expect.poll(() => shownWhole(failure)).toBe(true);
+      await expectShownWhole(failure);
 
       // When
       page.getByRole("button", { name: /From/ }).element().scrollIntoView();
 
       // Then
-      await expect.poll(() => shownWhole(failure)).toBe(true);
+      await expectShownWhole(failure);
     });
 
     it("keeps Send and why a send failed above the phone's keyboard", async () => {
@@ -1210,9 +1207,9 @@ describe("ComposeWindow", () => {
       // Then
       const failure = page.getByRole("alert");
       await expect.element(failure).toMatchTextContent("Try again: it won't be sent twice.");
-      await expect.poll(() => box(failure).bottom).toBeLessThanOrEqual(34 + 384);
-      expect(shownWhole(failure)).toBe(true);
-      expect(box(page.getByRole("button", { name: "Send" })).top).toBeGreaterThanOrEqual(34);
+      await expect.poll(() => boxOf(failure).bottom).toBeLessThanOrEqual(34 + 384);
+      await expectShownWhole(failure);
+      expect(boxOf(page.getByRole("button", { name: "Send" })).top).toBeGreaterThanOrEqual(34);
     });
 
     it("moves focus from the field to Send as it sends, which closes the keyboard", async () => {
@@ -1269,7 +1266,7 @@ describe("ComposeWindow", () => {
       keyboard.shows({ height: 220 });
 
       // Then
-      await expect.poll(() => shownWhole(subject)).toBe(true);
+      await expectShownWhole(subject);
     });
 
     it("scrolls the other rows away with a long message, never Send", async () => {
@@ -1280,18 +1277,18 @@ describe("ComposeWindow", () => {
       const text = await writeLong();
       keyboard.shows({ height: 384 });
       const window = page.getByRole("dialog", { name: "New message" });
-      await expect.poll(() => box(window).bottom).toBe(384);
+      await expect.poll(() => boxOf(window).bottom).toBe(384);
       const subject = page.getByRole("textbox", { name: "Subject" });
       page.getByRole("button", { name: /From/ }).element().scrollIntoView();
-      await expect.poll(() => shownWhole(subject)).toBe(true);
+      await expectShownWhole(subject);
       putCaret(text, longMessage.length);
 
       // When
       await userEvent.keyboard("The last words.");
 
       // Then
-      await expect.poll(() => box(subject).bottom).toBeLessThan(0);
-      expect(shownWhole(page.getByRole("button", { name: "Send" }))).toBe(true);
+      await expect.poll(() => boxOf(subject).bottom).toBeLessThan(0);
+      await expectShownWhole(page.getByRole("button", { name: "Send" }));
     });
 
     it("keeps the line pressed in a long message in sight as the keyboard opens", async () => {
@@ -1301,19 +1298,17 @@ describe("ComposeWindow", () => {
       await composeInDrawer();
       const text = await writeLong();
       const pressed = 600;
-      const down = pressed - box(text).top;
+      const down = pressed - boxOf(text).top;
 
       // When
       await userEvent.click(text, { position: { x: 100, y: down } });
       keyboard.shows({ height: 384 });
 
       // Then
-      const line = () => box(text).top + down;
-      const half = textLayout(text).lineHeight / 2;
       const discard = page.getByRole("button", { name: /Discard/ });
-      await expect.poll(() => box(discard).bottom).toBeLessThan(384);
-      await expect.poll(() => line() + half).toBeLessThan(box(discard).top);
-      expect(line() - half).toBeGreaterThan(box(page.getByRole("button", { name: "Send" })).bottom);
+      await expect.poll(() => boxOf(discard).bottom).toBeLessThan(384);
+      await expect.element(discard).toBeBelow(() => lineAt(text, down));
+      expect(lineAt(text, down)).toBeBelow(page.getByRole("button", { name: "Send" }));
     });
 
     it("keeps a short message in sight when the press lands below its text", async () => {
@@ -1325,15 +1320,15 @@ describe("ComposeWindow", () => {
       await userEvent.fill(text, "See you tomorrow at noon.");
 
       // When
-      await userEvent.click(text, { position: { x: 100, y: 700 - box(text).top } });
+      await userEvent.click(text, { position: { x: 100, y: 700 - boxOf(text).top } });
       keyboard.shows({ height: 384 });
 
       // Then
       const window = page.getByRole("dialog", { name: "New message" });
-      await expect.poll(() => box(window).bottom).toBe(384);
+      await expect.poll(() => boxOf(window).bottom).toBe(384);
       await drawn();
-      expect(shownWhole(page.getByRole("button", { name: /From/ }))).toBe(true);
-      expect(box(text).top).toBeLessThan(box(page.getByRole("button", { name: /Discard/ })).top);
+      await expectShownWhole(page.getByRole("button", { name: /From/ }));
+      expect(page.getByRole("button", { name: /Discard/ })).toBeBelow(firstLine(text));
     });
 
     it("keeps the line pressed in sight as the keyboard grows", async () => {
@@ -1342,11 +1337,11 @@ describe("ComposeWindow", () => {
       await open();
       await composeInDrawer();
       const text = await writeLong();
-      const down = 600 - box(text).top;
+      const down = 600 - boxOf(text).top;
       await userEvent.click(text, { position: { x: 100, y: down } });
       keyboard.shows({ height: 384 });
       const discard = page.getByRole("button", { name: /Discard/ });
-      await expect.poll(() => box(discard).bottom).toBeLessThan(384);
+      await expect.poll(() => boxOf(discard).bottom).toBeLessThan(384);
 
       // When
       keyboard.shows({ height: 320 });
@@ -1354,10 +1349,8 @@ describe("ComposeWindow", () => {
       // Then
       // At once, or the keyboard covers the window's end as it grows.
       await drawn();
-      expect(box(page.getByRole("dialog", { name: "New message" })).bottom).toBe(320);
-      await expect
-        .poll(() => box(text).top + down + textLayout(text).lineHeight / 2)
-        .toBeLessThan(box(discard).top);
+      expect(boxOf(page.getByRole("dialog", { name: "New message" })).bottom).toBe(320);
+      await expect.element(discard).toBeBelow(() => lineAt(text, down));
     });
 
     it("keeps the last line in sight as the keyboard grows when the press lands below it", async () => {
@@ -1367,19 +1360,19 @@ describe("ComposeWindow", () => {
       await composeInDrawer();
       const text = page.getByRole("textbox", { name: "Message" });
       await userEvent.fill(text, "One line of ten.\n".repeat(9) + "The last.");
-      await userEvent.click(text, { position: { x: 100, y: 780 - box(text).top } });
+      await userEvent.click(text, { position: { x: 100, y: 780 - boxOf(text).top } });
       const window = page.getByRole("dialog", { name: "New message" });
       keyboard.shows({ height: 384 });
-      await expect.poll(() => box(window).bottom).toBe(384);
+      await expect.poll(() => boxOf(window).bottom).toBe(384);
       await drawn();
 
       // When
       keyboard.shows({ height: 320 });
 
       // Then
-      await expect.poll(() => box(window).bottom).toBe(320);
+      await expect.poll(() => boxOf(window).bottom).toBe(320);
       const discard = page.getByRole("button", { name: /Discard/ });
-      await expect.poll(() => box(text).bottom).toBeLessThan(box(discard).top);
+      await expect.element(discard).toBeBelow(text);
     });
 
     it("leaves the rows where the member scrolled them as the keyboard grows", async () => {
@@ -1392,9 +1385,9 @@ describe("ComposeWindow", () => {
       // A line near the message's start, which even a shrink counted from the
       // whole window would reach.
       from.element().scrollIntoView();
-      await userEvent.click(text, { position: { x: 100, y: 600 - box(text).top } });
+      await userEvent.click(text, { position: { x: 100, y: 600 - boxOf(text).top } });
       keyboard.shows({ height: 384 });
-      await expect.poll(() => box(from).bottom).toBeLessThan(0);
+      await expect.poll(() => boxOf(from).bottom).toBeLessThan(0);
       from.element().scrollIntoView();
 
       // When
@@ -1402,9 +1395,9 @@ describe("ComposeWindow", () => {
 
       // Then
       const window = page.getByRole("dialog", { name: "New message" });
-      await expect.poll(() => box(window).bottom).toBe(320);
+      await expect.poll(() => boxOf(window).bottom).toBe(320);
       await drawn();
-      expect(shownWhole(from)).toBe(true);
+      await expectShownWhole(from);
     });
 
     it("keeps the line typed in in sight as the phone turns on its side and back", async () => {
@@ -1414,24 +1407,24 @@ describe("ComposeWindow", () => {
       await composeInDrawer();
       const text = await writeLong();
       page.getByRole("button", { name: /From/ }).element().scrollIntoView();
-      await userEvent.click(text, { position: { x: 100, y: 600 - box(text).top } });
+      await userEvent.click(text, { position: { x: 100, y: 600 - boxOf(text).top } });
       keyboard.shows({ height: 384 });
       putCaret(text, 0);
       await userEvent.keyboard("First words. ");
       const send = page.getByRole("button", { name: "Send" });
-      await expect.poll(() => firstLine(text)).toBeGreaterThan(box(send).bottom);
+      await expect.poll(() => firstLine(text)).toBeBelow(send);
       const window = page.getByRole("dialog", { name: "New message" });
       keyboard.shows({ height: 150 });
-      await expect.poll(() => box(window).bottom).toBe(innerHeight);
+      await expect.poll(() => boxOf(window).bottom).toBe(innerHeight);
       await drawn();
 
       // When
       keyboard.shows({ height: 384 });
 
       // Then
-      await expect.poll(() => box(window).bottom).toBe(384);
+      await expect.poll(() => boxOf(window).bottom).toBe(384);
       await drawn();
-      expect(firstLine(text)).toBeGreaterThan(box(send).bottom);
+      expect(firstLine(text)).toBeBelow(send);
     });
 
     it("keeps the line typed in above the error of a message that is too long", async () => {
@@ -1445,7 +1438,7 @@ describe("ComposeWindow", () => {
       await userEvent.click(page.getByRole("button", { name: "Send" }));
       keyboard.shows({ height: 384 });
       const error = page.getByText(/^Must be at most/);
-      await expect.poll(() => shownWhole(error)).toBe(true);
+      await expectShownWhole(error);
       putCaret(text, body.length);
 
       // When
@@ -1453,8 +1446,8 @@ describe("ComposeWindow", () => {
 
       // Then
       const { padding } = textLayout(text);
-      await expect.poll(() => box(text).bottom).toBeLessThan(innerHeight);
-      expect(box(text).bottom - padding).toBeLessThanOrEqual(box(error).top);
+      await expect.poll(() => boxOf(text).bottom).toBeLessThan(innerHeight);
+      expect(boxOf(text).bottom - padding).toBeLessThanOrEqual(boxOf(error).top);
       // Its own surface, or the lines that scroll behind it show through.
       const own = surface(error.element());
       expect(own?.contains(text.element())).toBe(false);
@@ -1469,15 +1462,15 @@ describe("ComposeWindow", () => {
       const text = await writeLong();
       const window = page.getByRole("dialog", { name: "New message" });
       keyboard.shows({ height: 384 });
-      await expect.poll(() => box(window).bottom).toBe(384);
+      await expect.poll(() => boxOf(window).bottom).toBe(384);
       await page.viewport(phoneSize.height, phoneSize.width);
       keyboard.shows({ height: 150 });
-      await expect.poll(() => box(window).bottom).toBe(390);
+      await expect.poll(() => boxOf(window).bottom).toBe(phoneSize.width);
       await page.viewport(phoneSize.width, phoneSize.height);
       keyboard.shows({ height: phoneSize.height });
-      await expect.poll(() => box(window).bottom).toBe(844);
+      await expect.poll(() => boxOf(window).bottom).toBe(phoneSize.height);
       page.getByRole("button", { name: /From/ }).element().scrollIntoView();
-      const down = 600 - box(text).top;
+      const down = 600 - boxOf(text).top;
 
       // When
       await userEvent.click(text, { position: { x: 100, y: down } });
@@ -1485,8 +1478,8 @@ describe("ComposeWindow", () => {
 
       // Then
       const discard = page.getByRole("button", { name: /Discard/ });
-      await expect.poll(() => box(discard).bottom).toBeLessThan(384);
-      await expect.poll(() => box(text).top + down).toBeLessThan(box(discard).top);
+      await expect.poll(() => boxOf(discard).bottom).toBeLessThan(384);
+      await expect.element(discard).toBeBelow(() => lineAt(text, down));
     });
 
     it("opens Edit and send at the message's start, wherever the one before was pressed", async () => {
@@ -1496,7 +1489,7 @@ describe("ComposeWindow", () => {
       await composeInDrawer();
       const text = await writeLong();
       page.getByRole("button", { name: /From/ }).element().scrollIntoView();
-      await userEvent.click(text, { position: { x: 100, y: 700 - box(text).top } });
+      await userEvent.click(text, { position: { x: 100, y: 700 - boxOf(text).top } });
       await userEvent.click(page.getByRole("button", { name: "Send" }));
       await userEvent.click(editAndSend());
       await expect.element(text).toHaveFocus();
@@ -1506,9 +1499,9 @@ describe("ComposeWindow", () => {
 
       // Then
       const window = page.getByRole("dialog", { name: "Refused" });
-      await expect.poll(() => box(window).bottom).toBe(384);
+      await expect.poll(() => boxOf(window).bottom).toBe(384);
       await drawn();
-      expect(box(text).top).toBeGreaterThan(box(page.getByRole("button", { name: "Send" })).bottom);
+      await expect.element(text).toBeBelow(page.getByRole("button", { name: "Send" }));
     });
 
     it("keeps the line pressed above the error of a message that is too long", async () => {
@@ -1521,16 +1514,16 @@ describe("ComposeWindow", () => {
       await expect.element(text).toBeVisible();
       await userEvent.click(page.getByRole("button", { name: "Send" }));
       const error = page.getByText(/^Must be at most/);
-      await expect.poll(() => shownWhole(error)).toBe(true);
-      const down = 600 - box(text).top;
+      await expectShownWhole(error);
+      const down = 600 - boxOf(text).top;
 
       // When
       await userEvent.click(text, { position: { x: 100, y: down } });
       keyboard.shows({ height: 384 });
 
       // Then
-      await expect.poll(() => box(error).bottom).toBeLessThan(384);
-      await expect.poll(() => box(text).top + down).toBeLessThan(box(error).top);
+      await expect.poll(() => boxOf(error).bottom).toBeLessThan(384);
+      await expect.element(error).toBeBelow(() => lineAt(text, down));
     });
 
     it("follows the part in sight as the browser moves it to show a field", async () => {
@@ -1541,13 +1534,13 @@ describe("ComposeWindow", () => {
       const window = page.getByRole("dialog", { name: "New message" });
       await expect.element(window).toBeVisible();
       keyboard.shows({ height: 384 });
-      await expect.poll(() => box(window).bottom).toBe(384);
+      await expect.poll(() => boxOf(window).bottom).toBe(384);
 
       // When: a fraction of a pixel more, as a zoomed screen gives.
       keyboard.pans(34.4);
 
       // Then
-      await expect.poll(() => box(window).top).toBe(34);
+      await expect.poll(() => boxOf(window).top).toBe(34);
     });
 
     it("does not follow a member looking round the page zoomed in", async () => {
@@ -1559,14 +1552,14 @@ describe("ComposeWindow", () => {
       await expect.element(window).toBeVisible();
       keyboard.shows({ height: 384 });
       keyboard.pans(34);
-      await expect.poll(() => box(window).top).toBe(34);
+      await expect.poll(() => boxOf(window).top).toBe(34);
 
       // When
       keyboard.shows({ height: 192, scale: 2, offsetTop: 200 });
 
       // Then
-      await expect.poll(() => box(window).top).toBe(0);
-      expect(box(window).bottom).toBe(384);
+      await expect.poll(() => boxOf(window).top).toBe(0);
+      expect(boxOf(window).bottom).toBe(384);
     });
 
     it("keeps the first line in sight as the phone turns after an edit with no key", async () => {
@@ -1577,25 +1570,25 @@ describe("ComposeWindow", () => {
       const text = await writeLong();
       const from = page.getByRole("button", { name: /From/ });
       from.element().scrollIntoView();
-      await userEvent.click(text, { position: { x: 100, y: 600 - box(text).top } });
+      await userEvent.click(text, { position: { x: 100, y: 600 - boxOf(text).top } });
       keyboard.shows({ height: 384 });
       // As dictation, or a paste from the phone's own menu, edits.
       await userEvent.fill(text, `First words. ${longMessage}`);
       from.element().scrollIntoView();
       const send = page.getByRole("button", { name: "Send" });
-      await expect.poll(() => firstLine(text)).toBeGreaterThan(box(send).bottom);
+      await expect.poll(() => firstLine(text)).toBeBelow(send);
       const window = page.getByRole("dialog", { name: "New message" });
       keyboard.shows({ height: 150 });
-      await expect.poll(() => box(window).bottom).toBe(innerHeight);
+      await expect.poll(() => boxOf(window).bottom).toBe(innerHeight);
       await drawn();
 
       // When
       keyboard.shows({ height: 384 });
 
       // Then
-      await expect.poll(() => box(window).bottom).toBe(384);
+      await expect.poll(() => boxOf(window).bottom).toBe(384);
       await drawn();
-      expect(firstLine(text)).toBeGreaterThan(box(send).bottom);
+      expect(firstLine(text)).toBeBelow(send);
     });
 
     it("hides the page behind it while the keyboard is open", async () => {
@@ -1610,7 +1603,7 @@ describe("ComposeWindow", () => {
       keyboard.shows({ height: 384 });
 
       // Then
-      await expect.poll(() => box(window).bottom).toBe(384);
+      await expect.poll(() => boxOf(window).bottom).toBe(384);
       // The page is inert, which hides it from elementFromPoint: with nothing
       // over it, the box around both answers.
       const over = document.elementFromPoint(innerWidth / 2, 600);
@@ -1631,14 +1624,14 @@ describe("ComposeWindow", () => {
       const window = page.getByRole("dialog", { name: "New message" });
       await expect.element(window).toBeVisible();
       keyboard.shows({ height: 384 });
-      await expect.poll(() => box(window).bottom).toBe(384);
+      await expect.poll(() => boxOf(window).bottom).toBe(384);
 
       // When
       keyboard.shows(area);
 
       // Then
-      await expect.poll(() => box(window).top).toBe(0);
-      await expect.poll(() => box(window).bottom).toBe(innerHeight);
+      await expect.poll(() => boxOf(window).top).toBe(0);
+      await expect.poll(() => boxOf(window).bottom).toBe(innerHeight);
     });
 
     it("fills the screen in a browser that does not say what is in sight", async () => {
@@ -1651,8 +1644,8 @@ describe("ComposeWindow", () => {
 
       // Then
       const window = page.getByRole("dialog", { name: "New message" });
-      await expect.poll(() => box(window).top).toBe(0);
-      expect(box(window).bottom).toBe(innerHeight);
+      await expect.poll(() => boxOf(window).top).toBe(0);
+      expect(boxOf(window).bottom).toBe(innerHeight);
     });
 
     // Nothing visible says that a closed window still listens.

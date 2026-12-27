@@ -541,8 +541,8 @@ describe("focus home", () => {
     // Then
     await expect.element(heading()).toHaveFocus();
     expect(ringed()).toBe(true);
-    const { outlineStyle, borderRadius } = getComputedStyle(heading().element());
-    expect(outlineStyle).not.toBe("none");
+    expect(heading()).not.toHaveStyle("outline-style: none");
+    const { borderRadius } = getComputedStyle(heading().element());
     // The base rule in styles.css rounds its corners, as a control's.
     expect(Number.parseFloat(borderRadius)).toBeGreaterThan(0);
   });

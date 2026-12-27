@@ -4,6 +4,7 @@ import { render } from "vitest-browser-react";
 import { RouterProvider } from "@tanstack/react-router";
 import type { ListedMembers, Member } from "@/api/generated/model";
 import { appRouter } from "@/test/app-router";
+import { boxOf } from "@/test/layout";
 import {
   adminSession,
   data,
@@ -134,8 +135,20 @@ const inRow = (email: string, name: string) =>
 /**
  * fade returns the member list's fade on side, "right" or "below", if shown.
  */
-function fade(side: "right" | "below"): Element | null {
-  return document.querySelector(`[data-slot=more-${side}]`);
+function fade(side: "right" | "below"): HTMLElement | null {
+  return document.querySelector<HTMLElement>(`[data-slot=more-${side}]`);
+}
+
+/**
+ * scrollsTo scrolls box until it stands at left and top: a scroll set while
+ * the page still settles can stop short.
+ */
+function scrollsTo(box: Element, left: number, top: number): Promise<void> {
+  return waitFor(() => {
+    box.scrollTo(left, top);
+    expect(box.scrollLeft).toBeCloseTo(left, 0);
+    expect(box.scrollTop).toBeCloseTo(top, 0);
+  });
 }
 
 /**
@@ -248,53 +261,36 @@ describe("Members", () => {
     const statusBefore = statusHead.getBoundingClientRect().left;
     // The page fits the frame: the list overflows its box, not the page.
     expect(box.scrollHeight).toBeGreaterThan(box.clientHeight);
-    expect(box.scrollWidth).toBeGreaterThan(box.clientWidth);
+    // The test's own scrolls would also move a box that hides its overflow.
+    expect(box).toHaveStyle("overflow-y: auto");
+    await expect.element(box).toScrollSideways();
 
-    // Each scroll is set again with every look at what it shows: the box
-    // marks itself and draws its fades a frame or more after it scrolls,
-    // and a scroll set while the page still settles can stop short.
-    await waitFor(() => {
-      box.scrollTop = 200;
-      box.scrollLeft = 120;
-      const top = box.getBoundingClientRect().top;
-      const left = box.getBoundingClientRect().left;
-      expect(memberHead.getBoundingClientRect().top).toBeCloseTo(top, 0);
-      expect(statusHead.getBoundingClientRect().top).toBeCloseTo(top, 0);
-      expect(memberHead.getBoundingClientRect().left).toBeCloseTo(left, 0);
-      expect(firstRow.getBoundingClientRect().left).toBeCloseTo(left, 0);
-      expect(statusHead.getBoundingClientRect().left).toBeCloseTo(statusBefore - 120, 0);
-      // The pinned column's edge shows only while the columns are scrolled.
-      expect(box.hasAttribute("data-scrolled")).toBe(true);
-      // Fades mark the columns to the right and the rows below until the
-      // last of each is in view.
-      expect(fade("right")).not.toBeNull();
-      expect(fade("below")).not.toBeNull();
-    });
-    await waitFor(() => {
-      box.scrollLeft = box.scrollWidth;
-      box.scrollTop = box.scrollHeight;
-      expect(fade("right")).toBeNull();
-      expect(fade("below")).toBeNull();
-    });
-    // Scrolling back up to a button stops below the header, not under it.
-    const earlier = inRow("member3@example.com", "Deactivate").element();
-    await waitFor(() => {
-      box.scrollTop = box.scrollHeight;
-      // As Shift+Tab scrolls a button into view: to the nearest edge.
-      earlier.scrollIntoView({ block: "nearest" });
-      expect(earlier.getBoundingClientRect().top).toBeGreaterThanOrEqual(
-        memberHead.getBoundingClientRect().bottom - 1,
-      );
-    });
+    await scrollsTo(box, 120, 200);
+    // The header row stays at the box's top and the member column at its
+    // left, while the other columns move.
+    await expect.element(memberHead).toLineUpWith(box, "top");
+    await expect.element(statusHead).toLineUpWith(box, "top");
+    await expect.element(memberHead).toLineUpWith(box, "left");
+    await expect.element(firstRow).toLineUpWith(box, "left");
+    expect(boxOf(statusHead).left).toBeCloseTo(statusBefore - 120, 0);
+    // The pinned column's edge shows only while the columns are scrolled.
+    await expect.element(region).toHaveAttribute("data-scrolled");
+    // Fades mark the columns to the right and the rows below until the
+    // last of each is in view.
+    await expect.poll(() => fade("right")).not.toBeNull();
+    await expect.poll(() => fade("below")).not.toBeNull();
     // Scrolling down to a button stops above the bottom fade.
-    const later = inRow("member15@example.com", "Deactivate").element();
-    await waitFor(() => {
-      box.scrollTop = 0;
-      later.scrollIntoView({ block: "nearest" });
-      expect(later.getBoundingClientRect().bottom).toBeLessThanOrEqual(
-        box.getBoundingClientRect().bottom - 32 + 1,
-      );
-    });
+    await scrollsTo(box, 120, 0);
+    const later = inRow("member15@example.com", "Deactivate");
+    later.element().scrollIntoView({ block: "nearest" });
+    await expect.element(fade("below")).toBeBelow(later);
+    await scrollsTo(box, box.scrollWidth - box.clientWidth, box.scrollHeight - box.clientHeight);
+    await expect.poll(() => fade("right")).toBeNull();
+    await expect.poll(() => fade("below")).toBeNull();
+    // Scrolling back up to a button stops below the header, not under it.
+    const earlier = inRow("member3@example.com", "Deactivate");
+    earlier.element().scrollIntoView({ block: "nearest" });
+    await expect.element(earlier).toBeBelow(memberHead);
     // A row's action still answers a press.
     await userEvent.click(inRow("member19@example.com", "Deactivate"));
     await expect.element(dialog()).toBeVisible();
@@ -320,7 +316,7 @@ describe("Members", () => {
     await expect.element(cell).toBeVisible();
 
     const element = cell.element();
-    expect(element.scrollWidth).toBeLessThanOrEqual(element.clientWidth + 1);
+    await expect.element(element).not.toBeCutOff();
   });
 
   // An address of 21 Korean consonants, which every browser draws as one

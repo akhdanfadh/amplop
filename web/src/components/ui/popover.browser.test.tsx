@@ -51,10 +51,8 @@ describe("Popover", () => {
     const popover = page.getByRole("dialog").element().parentElement;
     if (!popover) throw new Error("no popover");
     expect(popover.scrollHeight).toBeGreaterThan(popover.clientHeight);
-    expect(getComputedStyle(popover)).toMatchObject({
-      overflowY: "auto",
-      overscrollBehaviorY: "contain",
-    });
+    expect(popover).toHaveStyle("overflow-y: auto");
+    expect(popover).toHaveStyle("overscroll-behavior-y: contain");
   });
 
   it("stays open after a double click on its button", async () => {

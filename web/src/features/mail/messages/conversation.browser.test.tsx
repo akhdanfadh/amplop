@@ -9,6 +9,7 @@ import {
 } from "./conversation";
 import type { ListedAccount, MessageContent } from "@/api/generated/model";
 import type { MailAddress } from "@/features/mail/outgoing-messages/reply-defaults";
+import { boxOf } from "@/test/layout";
 import { listedAccount, mailApi } from "@/test/mail-api";
 import { type Server, data } from "@/test/server";
 import { showError, Toaster } from "@/components/ui/toast";
@@ -157,14 +158,6 @@ async function show(
     <Harness messages={messages} width={width} slots={slots} nextStart={nextStart} />,
   );
   return server;
-}
-
-/**
- * middle returns how far down the window element's middle is.
- */
-function middle(element: Element): number {
-  const box = element.getBoundingClientRect();
-  return box.top + box.height / 2;
 }
 
 /**
@@ -373,14 +366,10 @@ describe("ConversationView", () => {
     const name = page.getByText("Bartholomew Fitzgerald").element();
 
     // Below the name, and on one line.
-    await waitFor(() => {
-      expect(address.getBoundingClientRect().top).toBeGreaterThan(
-        name.getBoundingClientRect().bottom - 1,
-      );
-      expect(address.getBoundingClientRect().height).toBeLessThan(
-        2 * Number.parseFloat(getComputedStyle(address).lineHeight),
-      );
-    });
+    await expect.element(address).toBeBelow(name);
+    expect(boxOf(address).height).toBeLessThan(
+      2 * Number.parseFloat(getComputedStyle(address).lineHeight),
+    );
   });
 
   it("ends with the reply editor, answering the newest message", async () => {
@@ -400,11 +389,7 @@ describe("ConversationView", () => {
     await expect.element(editor.getByText("ana@example.com")).toBeVisible();
     // Below the newest message, the last thing in the view.
     const newest = page.getByRole("article", { name: /Ben/ }).element();
-    await waitFor(() =>
-      expect(editor.element().getBoundingClientRect().top).toBeGreaterThan(
-        newest.getBoundingClientRect().bottom - 1,
-      ),
-    );
+    await expect.element(editor).toBeBelow(newest);
   });
 
   it("draws its avatars and details button at their sizes", async () => {
@@ -434,12 +419,9 @@ describe("ConversationView", () => {
     const editor = page.getByRole("form", { name: "Reply" });
     await expect.element(editor.getByText("ben@example.com")).toBeVisible();
     // Below Ben's message, above the newest.
+    await expect.element(editor).toBeBelow(ben);
     const newest = page.getByRole("article", { name: /Ana Lima/ }).element();
-    await waitFor(() =>
-      expect(editor.element().getBoundingClientRect().bottom).toBeLessThan(
-        newest.getBoundingClientRect().top + 1,
-      ),
-    );
+    await expect.element(newest).toBeBelow(editor);
     // One editor: every Reply hides until it closes.
     await expect
       .element(page.getByRole("button", { name: "Reply", exact: true }))
@@ -589,10 +571,9 @@ describe("ConversationView", () => {
 
     const line = page.getByRole("button", { name: /^In reply to first\.last/ });
     await expect.element(line).toBeVisible();
-    await waitFor(() => {
-      const pane = document.querySelector("[data-pane]")?.getBoundingClientRect();
-      expect(line.element().getBoundingClientRect().right).toBeLessThanOrEqual(pane?.right ?? 0);
-    });
+    const pane = document.querySelector("[data-pane]");
+    if (!pane) throw new Error("the view has no pane");
+    await expect.element(line).toBeInside(pane);
   });
 
   it("opens a message the line names even when its row was already in sight", async () => {
@@ -617,8 +598,8 @@ describe("ConversationView", () => {
     await show(thread(2));
 
     const copy = document.querySelector("[data-toolbar] p[aria-hidden]");
-    expect(copy && getComputedStyle(copy).pointerEvents).toBe("none");
-    expect(copy && getComputedStyle(copy).userSelect).toBe("none");
+    expect(copy).toHaveStyle("pointer-events: none");
+    expect(copy).toHaveStyle("user-select: none");
   });
 
   it("names the message answered when the one just before is folded away", async () => {
@@ -741,23 +722,20 @@ describe("ConversationView", () => {
     await expect.element(reply).toBeVisible();
     const sender = page.getByText("Ana Lima", { exact: true }).first();
     const button = reply.element();
-    if (button instanceof HTMLElement) button.focus();
+    if (!(button instanceof HTMLElement)) throw new Error("no button");
+    button.focus();
 
     // One Reply, on the sender's line, wide and then narrow, where it keeps
     // focus.
-    await waitFor(() =>
-      expect(Math.abs(middle(button) - middle(sender.element()))).toBeLessThanOrEqual(2),
-    );
+    await expect.element(button).toLineUpWith(sender, "middle");
     const pane = document.querySelector<HTMLElement>("[data-pane]");
     if (!pane) throw new Error("the view has no pane");
     pane.style.width = "390px";
 
     // The pane's width decides the layout in CSS alone, so a look after
     // the change sees the narrow one.
-    await waitFor(() => {
-      expect(page.getByRole("button", { name: "Reply", exact: true }).elements()).toHaveLength(2);
-      expect(Math.abs(middle(button) - middle(sender.element()))).toBeLessThanOrEqual(2);
-      expect(document.activeElement).toBe(button);
-    });
+    await expect.element(button).toLineUpWith(sender, "middle");
+    expect(page.getByRole("button", { name: "Reply", exact: true }).elements()).toHaveLength(2);
+    expect(document.activeElement).toBe(button);
   });
 });

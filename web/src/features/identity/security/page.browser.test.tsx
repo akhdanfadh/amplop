@@ -315,9 +315,9 @@ describe("Security", () => {
     const { row, details, button } = await openBrowserRow(width, name);
 
     // Then
-    expect(button.left).toBeGreaterThan(details.right);
+    expect(details).toBeLeftOf(button);
     // Level with the middle of the row, whose padding is even.
-    expect((button.top + button.bottom) / 2).toBeCloseTo((row.top + row.bottom) / 2, 0);
+    expect(button).toLineUpWith(row, "middle");
   });
 
   it("gives another browser's details the whole row in a phone's window with large text", async () => {

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser/context";
+import { boxOf } from "@/test/layout";
 import { conversation, listedAccount, mailApi } from "@/test/mail-api";
 import { stubRouter } from "@/test/stub-router";
 import { drawerSize, phoneSize, railSize } from "@/test/viewport";
@@ -66,15 +67,6 @@ async function open(
   );
 }
 
-/**
- * middle returns how far down the window element's middle is, in whole
- * pixels.
- */
-function middle(element: Element): number {
-  const box = element.getBoundingClientRect();
-  return Math.round(box.top + box.height / 2);
-}
-
 describe("the top bar, where the sidebar is a drawer", () => {
   it("holds the place's heading and Check for new mail on a phone, not the counts", async () => {
     await open(phoneSize.width);
@@ -96,16 +88,16 @@ describe("the top bar, where the sidebar is a drawer", () => {
     await expect.element(heading).toBeVisible();
     const menu = bar.getByRole("button", { name: "Open sidebar" }).element();
     const check = bar.getByRole("button", { name: "Check for new mail" }).element();
-    const top = menu.getBoundingClientRect().top;
-    expect(middle(heading.element())).toBe(middle(menu));
-    expect(middle(check)).toBe(middle(menu));
+    const before = boxOf(menu);
+    await expect.element(heading).toLineUpWith(menu, "middle");
+    await expect.element(check).toLineUpWith(menu, "middle");
 
     // The drawer's header holds its button where the bar held this one.
     await userEvent.click(bar.getByRole("button", { name: "Open sidebar" }));
     const close = page.getByRole("dialog", { name: "Mail" }).getByRole("button", {
       name: "Close sidebar",
     });
-    await expect.poll(() => close.element().getBoundingClientRect().top).toBe(top);
+    await expect.element(close).toLineUpWith(before, "middle");
   });
 
   it("holds them in a wider window where the sidebar is still a drawer", async () => {

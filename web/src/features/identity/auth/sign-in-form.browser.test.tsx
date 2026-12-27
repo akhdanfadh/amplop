@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { userEvent, page } from "vite-plus/test/browser/context";
 import { CatchBoundary } from "@tanstack/react-router";
 import type { SignInResult } from "@/api/generated/model";
+import { stripOf } from "@/test/layout";
 import { data, fakeServer, held, problem } from "@/test/server";
 import { stubRouter } from "@/test/stub-router";
 import { SignInForm } from "./sign-in-form";
@@ -64,13 +65,6 @@ const email = () => page.getByRole("textbox", { name: "Email address" });
 const password = () => page.getByLabelText("Password", { exact: true });
 
 /**
- * top returns where element's box starts, in CSS pixels from the viewport.
- */
-function top(element: Element): number {
-  return element.getBoundingClientRect().top;
-}
-
-/**
  * signIn shows the form, fills it, and submits, as show returns.
  */
 async function signIn() {
@@ -99,8 +93,9 @@ describe("SignInForm", () => {
     await userEvent.tab();
 
     await expect.element(forgot).toHaveFocus();
-    const label = page.getByText("Password", { exact: true }).element();
-    await expect.poll(() => Math.abs(top(forgot.element()) - top(label))).toBeLessThan(8);
+    await expect
+      .element(page.getByText("Password", { exact: true }))
+      .toBeInside(() => stripOf(forgot));
   });
 
   it.each([

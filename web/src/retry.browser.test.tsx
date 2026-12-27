@@ -5,11 +5,12 @@ import { page, userEvent } from "vite-plus/test/browser/context";
 import { render } from "vitest-browser-react";
 import type { MessageContent } from "@/api/generated/model";
 import { appRouter } from "@/test/app-router";
+import { boxOf } from "@/test/layout";
 import { conversation, listedAccount, mailApi, message, outgoingMessage } from "@/test/mail-api";
 import { data, held, problem, type Path } from "@/test/server";
 import { doubleTextSize } from "@/test/text-size";
 import { fullSize, narrowestWidth, railSize } from "@/test/viewport";
-import { repeatUntil, waitFor } from "@/test/wait";
+import { repeatUntil } from "@/test/wait";
 
 const lunch = conversation(1);
 const conversationPath = `/mail/inbox/${lunch.id}`;
@@ -356,8 +357,7 @@ async function openOlder({ address, path }: (typeof lists)[number], wait?: Promi
 /**
  * gridHoldsFocus waits until focus is on one of the list's rows.
  */
-const gridHoldsFocus = () =>
-  expect.poll(() => page.getByRole("grid").element().contains(document.activeElement)).toBe(true);
+const gridHoldsFocus = () => expect.element(page.getByRole("grid")).toContainFocus();
 
 describe("Try again on older conversations that failed", () => {
   it.each(lists)("in $list keeps the rows and focus while it reads", async (one) => {
@@ -404,9 +404,7 @@ describe("Try again on older conversations that failed", () => {
     doubleTextSize();
 
     // Then
-    await waitFor(() =>
-      expect(retry().element().getBoundingClientRect().right).toBeLessThanOrEqual(320),
-    );
+    await expect.poll(() => boxOf(retry()).right).toBeLessThanOrEqual(innerWidth);
   });
 
   it("in a list works when an archive could not bring the next row", async () => {

@@ -3,16 +3,11 @@ import { describe, expect, it } from "vite-plus/test";
 import { page } from "vite-plus/test/browser/context";
 import { render } from "vitest-browser-react";
 import { appRouter } from "@/test/app-router";
+import { boxOf } from "@/test/layout";
 import { conversation, listedAccount, mailApi } from "@/test/mail-api";
 import { memberSession } from "@/test/server";
 import { phoneSize } from "@/test/viewport";
 import { reminderText, remindersLabel } from "@/features/identity/setup-reminder/text";
-import { waitFor } from "@/test/wait";
-
-/**
- * A phone's window width, where the frame has a top bar.
- */
-const phoneWidth = 390;
 
 describe("the setup reminders in the app", () => {
   it("stack under a phone's top bar, above the page, within its width", async () => {
@@ -35,17 +30,10 @@ describe("the setup reminders in the app", () => {
     const topBar = heading.element().closest("header");
     expect(topBar).not.toBeNull();
 
-    // The page may still be laying out when the heading shows, so the
-    // boxes are read again on every look.
-    await waitFor(() => {
-      // Top bar, then the reminders, then the page, each below the last.
-      const section = reminders.element().getBoundingClientRect();
-      const content = reminders.element().nextElementSibling?.getBoundingClientRect();
-      expect(topBar!.getBoundingClientRect().bottom).toBeLessThanOrEqual(section.top);
-      expect(section.bottom).toBeLessThanOrEqual(content!.top);
-      // The banner wraps within the window rather than widening the page.
-      expect(section.right).toBeLessThanOrEqual(phoneWidth);
-      expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(phoneWidth);
-    });
+    await expect.element(reminders).toBeBelow(page.getByRole("banner"));
+    await expect.element(page.getByRole("grid")).toBeBelow(reminders);
+    // The banner wraps within the window rather than widening the page.
+    await expect.poll(() => boxOf(reminders).right).toBeLessThanOrEqual(innerWidth);
+    await expect.element(document.documentElement).not.toScrollSideways();
   });
 });

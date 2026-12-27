@@ -104,7 +104,7 @@ it("wraps a long run of hyphens, each new line starting on one", async () => {
   container.style.width = "100px";
 
   // Then
-  expect(container.scrollWidth).toBeLessThanOrEqual(container.clientWidth);
+  await expect.element(container).not.toBeCutOff();
   const starts = newLinesOf(address).map((index) => address.textContent[index]);
   expect(starts).toContain("-");
   expect(starts.filter((start) => !/[.@-]/.test(start))).toEqual([]);
@@ -126,8 +126,8 @@ it("breaks before its @ in a line that does not wrap, e.g. a table cell's", asyn
   // Then
   const boxes = boxesOf(container);
   const at = "bartholomew".length;
-  expect(boxes[at].top).toBeGreaterThanOrEqual(boxes[at - 1].bottom);
-  expect(container.scrollWidth).toBeLessThanOrEqual(container.clientWidth);
+  expect(boxes[at]).toBeBelow(boxes[at - 1]);
+  await expect.element(container).not.toBeCutOff();
 });
 
 it.each(["foo-@example.org", "-a--.b-@x-y.example", "ana.maria@example.org"])(
@@ -197,7 +197,7 @@ it("breaks a piece longer than its line rather than spill", async () => {
   container.style.width = "160px";
 
   // Then
-  expect(container.scrollWidth).toBeLessThanOrEqual(container.clientWidth);
+  await expect.element(container).not.toBeCutOff();
 });
 
 it("wraps the rest of an address that holds a character wider than its line", async () => {
@@ -209,7 +209,5 @@ it("wraps the rest of an address that holds a character wider than its line", as
   container.style.width = "100px";
 
   // Then
-  const { right } = container.getBoundingClientRect();
-  const rest = boxesOf(container).slice(wide.length);
-  expect(rest.filter((box) => box.right > right)).toEqual([]);
+  for (const box of boxesOf(container).slice(wide.length)) expect(box).toBeInside(container);
 });

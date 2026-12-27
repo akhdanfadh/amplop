@@ -16,6 +16,7 @@ import {
 import { dropQuickRepeats } from "@/lib/quick-repeat";
 import { fakeClock } from "@/test/clock";
 import { middleOf } from "@/test/double-click";
+import { boxOf } from "@/test/layout";
 import { Button } from "./button";
 
 /**
@@ -59,7 +60,7 @@ describe("AlertDialog", () => {
     // A tall dialog scrolls in its overlay, and stops there, not the page.
     const overlay = document.querySelector("[data-slot=alert-dialog-overlay]");
     if (!overlay) throw new Error("no overlay");
-    expect(getComputedStyle(overlay).overscrollBehaviorY).toBe("contain");
+    expect(overlay).toHaveStyle("overscroll-behavior-y: contain");
     // The page behind is dimmed by the scrim token, black at 30%.
     expect(getComputedStyle(overlay).backgroundColor).toBe("rgba(0, 0, 0, 0.3)");
   });
@@ -70,12 +71,11 @@ describe("AlertDialog", () => {
     await expect.element(page.getByRole("alertdialog")).toBeVisible();
     await settled();
 
-    const question = page.getByText("Your mail in Gmail stays as it is.").element();
-    const buttons = ["Disconnect Studio", "Cancel"].map((name) =>
-      page.getByRole("button", { name }).element().getBoundingClientRect(),
-    );
-    const top = Math.min(...buttons.map((button) => button.top));
-    expect(top).toBeGreaterThan(question.getBoundingClientRect().bottom);
+    const question = page.getByText("Your mail in Gmail stays as it is.");
+    for (const name of ["Disconnect Studio", "Cancel"])
+      expect(
+        boxOf(page.getByRole("button", { name })).top - boxOf(question).bottom,
+      ).toBeGreaterThan(0);
   });
 
   it("runs the action and returns focus to the opening button", async () => {

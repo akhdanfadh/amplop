@@ -391,7 +391,7 @@ describe("Sidebar", () => {
     await userEvent.click(page.getByText("The list"));
     await userEvent.keyboard("{ControlOrMeta>}b{/ControlOrMeta}");
     await opened();
-    await expect.poll(() => sheet().element().contains(document.activeElement)).toBe(true);
+    await expect.element(sheet()).toContainFocus();
     await userEvent.keyboard("{ControlOrMeta>}b{/ControlOrMeta}");
     await expect.element(sheet()).not.toBeInTheDocument();
 
@@ -531,7 +531,7 @@ describe("Sidebar", () => {
     await expect.element(popover).toBeVisible();
     await userEvent.click(page.getByText("Couldn't archive the conversation"));
     const toast = page.getByRole("alertdialog").element();
-    await expect.poll(() => toast.contains(document.activeElement)).toBe(true);
+    await expect.element(toast).toContainFocus();
 
     // When
     await userEvent.keyboard("{ControlOrMeta>}b{/ControlOrMeta}");
@@ -547,7 +547,7 @@ describe("Sidebar", () => {
     await render(<Frame />);
     await userEvent.click(expandButton());
     await opened();
-    await expect.poll(() => sheet().element().contains(document.activeElement)).toBe(true);
+    await expect.element(sheet()).toContainFocus();
     await page.viewport(fullSize.width, fullSize.height);
     await expect.element(sheet()).not.toBeInTheDocument();
     // Focus was in the drawer: React Aria gives it back to the button that
@@ -650,10 +650,10 @@ describe("Sidebar", () => {
     expect(bar.width).toBe("2px");
     expect(bar.content).not.toBe("none");
     expect(bar.backgroundColor).toBe(getComputedStyle(work.element()).color);
-    expect(getComputedStyle(work.element()).backgroundColor).toBe("rgba(0, 0, 0, 0)");
+    expect(work).toHaveStyle("background-color: transparent");
     // The page keeps its tint, so it stands out from its scope.
     const inbox = page.getByRole("link", { name: "Inbox" }).element();
-    expect(getComputedStyle(inbox).backgroundColor).not.toBe("rgba(0, 0, 0, 0)");
+    expect(inbox).not.toHaveStyle("background-color: transparent");
   });
 
   it("keeps a nested open item's tint while hovered", async () => {
@@ -701,12 +701,9 @@ describe("Sidebar", () => {
     const name = link.querySelector("span:not([data-slot])");
     const count = link.querySelector("[data-slot=sidebar-menu-badge]");
     if (!name || !count) throw new Error("no name or count");
-    await waitFor(() => {
-      expect(name.getBoundingClientRect().right).toBeLessThanOrEqual(
-        count.getBoundingClientRect().left,
-      );
-      expect(name.scrollWidth).toBeGreaterThan(name.clientWidth);
-    });
+    const shown = page.elementLocator(name);
+    await expect.element(shown).toBeCutOff();
+    await expect.element(shown).toBeLeftOf(count);
   });
 
   it("names each icon in a tooltip on the rail", async () => {
@@ -769,7 +766,7 @@ describe("Sidebar", () => {
     await userEvent.click(page.getByRole("button", { name: "Open sidebar" }));
     const content = document.querySelector("[data-slot=sidebar-content]");
     if (!content) throw new Error("no sidebar content");
-    expect(getComputedStyle(content).overscrollBehaviorY).toBe("contain");
+    expect(content).toHaveStyle("overscroll-behavior-y: contain");
   });
 
   it("closes the drawer when the window moves it, focus on the sidebar's button shown now", async () => {

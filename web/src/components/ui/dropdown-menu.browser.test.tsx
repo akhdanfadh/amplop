@@ -44,7 +44,7 @@ describe("DropdownMenu", () => {
 
       const item = page.getByRole("menu").getByText("Report spam");
       await expect.element(item).toHaveFocus();
-      expect(getComputedStyle(item.element()).outlineStyle).toBe("solid");
+      expect(item).toHaveStyle("outline-style: solid");
     },
   );
 
@@ -70,7 +70,7 @@ describe("DropdownMenu", () => {
     // Then
     const menu = page.getByRole("menu").element();
     expect(menu.scrollHeight).toBeGreaterThan(menu.clientHeight);
-    expect(getComputedStyle(menu).overscrollBehaviorY).toBe("contain");
+    expect(menu).toHaveStyle("overscroll-behavior-y: contain");
   });
 
   // DESIGN.md "Type": no letter-spaced labels.
@@ -79,7 +79,7 @@ describe("DropdownMenu", () => {
     await render(<DropdownMenuShortcut>Shift+3</DropdownMenuShortcut>);
 
     // Then
-    expect(getComputedStyle(page.getByText("Shift+3").element()).letterSpacing).toBe("normal");
+    expect(page.getByText("Shift+3")).toHaveStyle("letter-spacing: normal");
   });
 
   // DESIGN.md "Colour": destructive-tint-hover is both a destructive button

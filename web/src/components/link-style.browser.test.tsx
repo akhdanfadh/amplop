@@ -29,8 +29,8 @@ describe("link styles", () => {
     await userEvent.hover(text);
     expect(getComputedStyle(text).textDecorationThickness).toBe("2px");
     text.focus();
-    await expect.element(page.getByRole("link", { name: "sign in", exact: true })).toHaveStyle({
-      outlineStyle: "solid",
-    });
+    await expect
+      .element(page.getByRole("link", { name: "sign in", exact: true }))
+      .toHaveStyle("outline-style: solid");
   });
 });

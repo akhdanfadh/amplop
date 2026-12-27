@@ -120,13 +120,9 @@ describe("Frame", () => {
       // Once the drawer has slid in, its button is no pixel right of or
       // below the top bar's.
       // oxlint-disable-next-line eslint/no-await-in-loop -- one window at a time.
-      await expect
-        .poll(() => {
-          const before = openButton.getBoundingClientRect();
-          const after = close.element().getBoundingClientRect();
-          return { width, right: after.x - before.x, down: after.y - before.y };
-        })
-        .toEqual({ width, right: 0, down: 0 });
+      await expect.element(close).toLineUpWith(openButton, "top");
+      // oxlint-disable-next-line eslint/no-await-in-loop -- one window at a time.
+      await expect.element(close).toLineUpWith(openButton, "left");
       // By its button, not Escape: the pointer rests on that button, and
       // while its tooltip shows, Escape closes only the tooltip.
       // oxlint-disable-next-line eslint/no-await-in-loop -- one window at a time.

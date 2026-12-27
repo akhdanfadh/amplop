@@ -668,7 +668,7 @@ describe("ConversationReply", () => {
     await expect.element(page.getByRole("form", { name: "Reply" })).not.toBeInTheDocument();
     const reply = page.getByRole("region", { name: "Your reply" });
     await expect.element(reply).toBeVisible();
-    await expect.poll(() => reply.element().contains(document.activeElement)).toBe(true);
+    await expect.element(reply).toContainFocus();
   });
 
   it("keeps focus in the status inside the reply when Dismiss goes", async () => {
@@ -703,7 +703,7 @@ describe("ConversationReply", () => {
     // Then
     await expect.element(status.getByText("Dismissed", { exact: true })).toBeVisible();
     await expect.element(dismiss).not.toBeInTheDocument();
-    await expect.poll(() => status.element().contains(document.activeElement)).toBe(true);
+    await expect.element(status).toContainFocus();
   });
 
   it("offers no Edit and send or Dismiss for a refused reply the API allows neither", async () => {

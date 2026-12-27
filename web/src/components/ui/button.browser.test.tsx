@@ -182,9 +182,8 @@ describe("Button", () => {
     expect(lines).toHaveLength(2);
     expect(lines[1]).toBe(lines[0]);
     const words = said.getBoundingClientRect();
-    expect(words.left).toBeGreaterThanOrEqual(box.left);
-    expect(words.right).toBeLessThanOrEqual(box.right);
-    expect((words.top + words.bottom) / 2).toBeCloseTo((box.top + box.bottom) / 2, 0);
+    expect(words).toBeInside(box);
+    expect(words).toLineUpWith(box, "middle");
   });
 
   it("says nothing of a pause at rest", async () => {
@@ -213,16 +212,15 @@ describe("Button", () => {
     const button = page.getByRole("button");
     await expect.element(button).toBeVisible();
 
-    // When: under the pointer an outlined button takes a fill.
+    // When: under the pointer an outlined button takes a fill, which fades in.
     await userEvent.hover(button);
     await expect.poll(() => button.element().matches(":hover")).toBe(true);
+    await expect.poll(() => button.element().getAnimations()).toEqual([]);
 
     // Then
-    const clear = "rgba(0, 0, 0, 0)";
-    expect(looksOf(button.element()).backgroundColor).toBe(clear);
-    const { borderColor, cursor } = getComputedStyle(button.element());
-    expect(borderColor).toBe(clear);
-    expect(cursor).toBe("default");
+    expect(button).toHaveStyle("background-color: transparent");
+    expect(button).toHaveStyle("border-color: transparent");
+    expect(button).toHaveStyle("cursor: default");
     const [text, words] = ["Nothing was lost.", "Tries again when you're back online."].map(
       (said) => {
         const { color, fontWeight } = getComputedStyle(page.getByText(said).element());
@@ -248,9 +246,8 @@ describe("Button", () => {
     // Then
     const button = page.getByRole("button", { name: says });
     await expect.element(button).toBeVisible();
-    const right = container.firstElementChild?.getBoundingClientRect().right ?? 0;
-    expect(button.element().getBoundingClientRect().right).toBeLessThanOrEqual(right);
-    expect(boxOfWords(says).right).toBeLessThanOrEqual(right);
+    expect(button).toBeInside(container.firstElementChild!);
+    expect(boxOfWords(says)).toBeInside(button);
   });
 
   it("puts the spinner above a word that has no room beside it", async () => {
@@ -309,8 +306,7 @@ describe("Button", () => {
     // More than one line of them.
     expect(words.height).toBeGreaterThan(Number.parseFloat(getComputedStyle(button).lineHeight));
     expect(sidesOf(spinner).right).toBeLessThanOrEqual(words.left);
-    const { top, bottom } = spinner.getBoundingClientRect();
-    expect((top + bottom) / 2).toBeCloseTo((words.top + words.bottom) / 2, 0);
+    expect(spinner).toLineUpWith(words, "middle");
   });
 
   it("centres its words where what it says while pending is longer", async () => {
@@ -361,8 +357,7 @@ describe("Button", () => {
     // Level with its words, which are centred.
     const icon = page.getByRole("button").nth(1).element().querySelector("svg");
     if (!icon || !given) throw new Error("no icon");
-    const { top, bottom } = icon.getBoundingClientRect();
-    expect((top + bottom) / 2).toBeCloseTo((given.top + given.bottom) / 2, 0);
+    expect(icon).toLineUpWith(given, "middle");
   });
 
   it("shows the focus ring after the keyboard, not after a click", async () => {
@@ -374,7 +369,7 @@ describe("Button", () => {
     );
     const button = page.getByRole("button", { name: "Save" });
     await userEvent.click(button);
-    await expect.element(button).toHaveStyle({ outlineStyle: "none" });
+    await expect.element(button).toHaveStyle("outline-style: none");
 
     await userEvent.click(page.getByRole("textbox", { name: "Name" }));
     await userEvent.keyboard("{Tab}");
@@ -444,6 +439,6 @@ describe("Button", () => {
     await expect.element(page.getByRole("dialog", { name: "Account menu" })).toBeVisible();
 
     await expect.element(button).toHaveAttribute("aria-expanded", "true");
-    await waitFor(() => expect(getComputedStyle(button.element()).scale).toBe("none"));
+    await expect.element(button).toHaveStyle("scale: none");
   });
 });
