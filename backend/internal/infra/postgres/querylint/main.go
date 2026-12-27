@@ -1,12 +1,13 @@
 // Querylint checks which query file may write or name which table. Each
 // table and view has one owner, the query file that writes it, listed in
 // rules.go; a query may write only what its own file owns, and name only
-// its own area's relations and the views another area offers. It reads
-// the SQL with PostgreSQL's own parser, the one SQLC generates from, and
-// prints each break with what to do instead. It sees a table only where
-// the SQL names it, not inside a string, e.g. one passed to table_to_xml
-// or run by a DO block: it guards against a mistake, not a query written
-// to get past it. Run it from backend/:
+// its own area's relations and the views another area offers. It also
+// refuses SQL, in queries and migrations, that changes or ignores case
+// without a collation. It reads the SQL with PostgreSQL's own parser, the
+// one SQLC generates from, and prints each break with what to do instead.
+// It sees a table only where the SQL names it, not inside a string, e.g.
+// one passed to table_to_xml or run by a DO block: it guards against a
+// mistake, not a query written to get past it. Run it from backend/:
 //
 //	go run ./internal/infra/postgres/querylint
 //
@@ -60,7 +61,8 @@ func main() {
 // lint returns a line for each break of r: of migrationFiles, the folder
 // of Goose migrations, each table or view an Up part leaves with no owner,
 // and each owner of a relation none leaves; of backend, each query in a
-// .sql file in a queries/ folder that breaks r.
+// .sql file in a queries/ folder that breaks r; and of both, in an Up part
+// or a query, SQL that changes or ignores case by the database's locale.
 //
 // When an Up part names something under the schema public, it returns only
 // a line for each such name in each file: what the migrations leave is
@@ -95,6 +97,12 @@ func lint(migrationFiles, backend fs.FS, r rules) []string {
 		}
 	}
 
+	for _, up := range ups {
+		if problem := caseProblem(up.tree); problem != "" {
+			problems = append(problems, fmt.Sprintf("%s/%s: %s", migrations, up.file, problem))
+		}
+	}
+
 	files, err := queryFiles(backend)
 	if err != nil {
 		return append(problems, err.Error())
@@ -126,6 +134,9 @@ func lint(migrationFiles, backend fs.FS, r rules) []string {
 			if err != nil {
 				problems = append(problems, fmt.Sprintf("%s: %s: parse: %v", file, query, err))
 				continue
+			}
+			if problem := caseProblem(tree); problem != "" {
+				problems = append(problems, fmt.Sprintf("%s: %s %s", file, query, problem))
 			}
 			written, named := relations(tree)
 			for _, f := range findings(r, file, written, named) {

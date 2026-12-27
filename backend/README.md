@@ -1950,10 +1950,11 @@ owner's write through the owner's query, or a function in the owner's
 store file, inside a transaction, and through the owner's service outside
 one. Which query file may write or name which table is checked by
 `make lint`, with the program in `internal/infra/postgres/querylint`,
-whose `rules.go` lists each table's owner. A query names every column it
-reads or returns, never `*`, even when it takes them all: a later
-migration that adds a column then changes no query by surprise, and a
-reader sees what each query reads. SQLC still maps a list of every
+whose `rules.go` lists each table's owner. The same program refuses SQL
+that changes or ignores case without a collation. A query names every
+column it reads or returns, never `*`, even when it takes them all: a
+later migration that adds a column then changes no query by surprise,
+and a reader sees what each query reads. SQLC still maps a list of every
 column to the table's model, e.g. `sqlc.OutgoingMessage`. Settings are
 in `backend/sqlc.yaml`. After changing a query or a migration,
 regenerate from the repository root and commit the result; never edit it

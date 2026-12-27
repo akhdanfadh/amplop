@@ -140,15 +140,15 @@ failing on anything the browser blocks;
 `make check` leaves it out, since it takes minutes. `make lint` runs the
 linters alone, checks that versions, paths, and Meilisearch's settings
 which must match do, e.g. Go's version in the Dockerfile and
-`backend/go.mod`, checks that no pnpm project
-weakens pnpm's 7-day wait or trust policy, compares the API with the last
-release's, checks the GitHub workflows (`make lint-workflows`), checks
-which query file may write or name which table, checks that every
-file starting with `#!` is executable (`make lint-scripts`), and checks
-the shell files with [ShellCheck](https://www.shellcheck.net)
-(`make lint-shell`); its first run builds golangci-lint, go-arch-lint,
-and jactionlint, pulls ShellCheck's image, and builds oasdiff once a
-release exists.
+`backend/go.mod`, checks that no pnpm project weakens pnpm's 7-day wait
+or trust policy, compares the API with the last release's, checks the
+GitHub workflows (`make lint-workflows`), checks which query file may
+write or name which table and that SQL names a collation where it
+changes case, checks that every file starting with `#!` is executable
+(`make lint-scripts`), and checks the shell files with
+[ShellCheck](https://www.shellcheck.net) (`make lint-shell`); its first
+run builds golangci-lint, go-arch-lint, and jactionlint, pulls
+ShellCheck's image, and builds oasdiff once a release exists.
 `make check` also fails when generated
 code, e.g. `api/generated/openapi.json`, is out of date with its source,
 and names the command that updates it. The weekly run's checks

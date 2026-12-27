@@ -122,6 +122,10 @@ const place = " If its rows end by themselves, it may belong in the schema trans
 // otherArea is the end of the message for a relation of the other area.
 const otherArea = "a query names only its own area's tables and the views another area offers, e.g. members; reach %s through an interface its feature declares, or a view of it."
 
+// noCollation is the end of the message for SQL that uses lower by the
+// database's locale.
+const noCollation = `uses lower without a collation, so it follows the database's locale: in one it turns É into é, in another I into ı. Name one, e.g. lower(email COLLATE "C"), which changes only A to Z, as emailaddress.Parse does.`
+
 // Each kind of break fails, naming the file, the query and the relation,
 // and saying what to do instead; the queries that keep the rules pass.
 func TestLint(t *testing.T) {
@@ -346,6 +350,13 @@ DELETE FROM transient.sessions WHERE id = @id;
 			},
 		},
 		{
+			name: "a migration that changes case by the database's locale", queries: allowed,
+			migrations: with(schema, files(map[string]string{
+				"00003_index_host.sql": "-- +goose Up\nCREATE UNIQUE INDEX system_email_host_idx ON system_email (lower(host));\n",
+			})),
+			want: []string{migrations + "/00003_index_host.sql: " + noCollation},
+		},
+		{
 			name: "a migration PostgreSQL cannot parse", queries: allowed,
 			migrations: with(schema, files(map[string]string{
 				"00003_create_drafts.sql": "-- +goose Up\nCREATE TABEL drafts (id bigint PRIMARY KEY);\n",
@@ -360,6 +371,13 @@ DELETE FROM transient.sessions WHERE id = @id;
 			name: "a migration that cannot be read", queries: allowed,
 			migrations: with(schema, files(map[string]string{"00003_create_drafts.sql/a_folder": ""})),
 			want:       []string{"read 00003_create_drafts.sql: invalid argument"},
+		},
+		{
+			name: "a query that changes case by the database's locale", migrations: schema,
+			queries: files(map[string]string{
+				identityQueries + "systememail.sql": "-- name: ReadMailHost :one\nSELECT lower(host) FROM system_email;\n",
+			}),
+			want: []string{identityQueries + "systememail.sql: ReadMailHost " + noCollation},
 		},
 		{
 			name: "a query PostgreSQL cannot parse", migrations: schema,

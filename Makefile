@@ -239,7 +239,7 @@ web-add-ui: ## Add a shadcn component, e.g. NAME=dialog
 
 lint: lint-scripts lint-shell lint-versions lint-pnpm-policy lint-api lint-workflows lint-backend lint-web ## Linters alone, in seconds
 
-lint-backend: ## Go linters, import rules, and which query file may touch which table
+lint-backend: ## Go linters, import rules, and the rules for SQL
 	$(GOLANGCI_LINT) run ./...
 	$(GO_ARCH_LINT) check
 	go -C backend run ./internal/infra/postgres/querylint
