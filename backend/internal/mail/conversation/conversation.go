@@ -107,7 +107,8 @@ type Conversation struct {
 	InSpam    bool
 	InTrash   bool
 	InAllMail bool
-	// LabelIDs are the member's labels it is in, in a stable order, by name.
+	// LabelIDs are the member's labels it is in, by name in code point
+	// order.
 	LabelIDs []uuid.UUID
 }
 

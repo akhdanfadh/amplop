@@ -45,7 +45,7 @@ export type LabelNode = {
 
 /**
  * Labels sort as a reader expects, Work before work-notes, numbers in
- * number order; the API's order is the database's.
+ * number order; the API answers them in code point order, Zeta before apple.
  */
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
 

@@ -807,7 +807,7 @@
             "type": "string"
           },
           "labelIds": {
-            "description": "The account's labels it is in, in a stable order, by name.",
+            "description": "The account's labels it is in, by name in code point order.",
             "items": {
               "format": "uuid",
               "type": "string"
@@ -914,7 +914,7 @@
             "type": "boolean"
           },
           "labelIds": {
-            "description": "The account's labels it is in, in a stable order, by name.",
+            "description": "The account's labels it is in, by name in code point order.",
             "items": {
               "format": "uuid",
               "type": "string"
@@ -2359,7 +2359,7 @@
         "additionalProperties": false,
         "properties": {
           "places": {
-            "description": "Every place of each connected account, in a stable order: the accounts oldest first, each with its views, inbox, starred, sent, all, spam, and trash, then its labels by their own names. The web app orders them for display. Gmail's own labels, e.g. its inbox categories, are not places.",
+            "description": "Every place of each connected account, in a stable order: the accounts oldest first, each with its views, inbox, starred, sent, all, spam, and trash, then its labels by their own names, in code point order. The web app orders them for display. Gmail's own labels, e.g. its inbox categories, are not places.",
             "items": {
               "$ref": "#/components/schemas/PlaceCount"
             },

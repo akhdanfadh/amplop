@@ -17,7 +17,7 @@ export const ResponsePlaces = zod.object({
   "parent": zod.uuid().nullable().describe('The place, a label\'s id, that a label nests under, so no client parses a provider\'s names; null for a view and a label at the top.'),
   "place": zod.string().describe('A view\'s name or a label\'s id, as the place of List Conversations takes it.'),
   "unread": zod.int().min(responsePlacesDataPlacesItemUnreadMin).describe('How many of its conversations are unread.')
-})).describe('Every place of each connected account, in a stable order: the accounts oldest first, each with its views, inbox, starred, sent, all, spam, and trash, then its labels by their own names. The web app orders them for display. Gmail\'s own labels, e.g. its inbox categories, are not places.')
+})).describe('Every place of each connected account, in a stable order: the accounts oldest first, each with its views, inbox, starred, sent, all, spam, and trash, then its labels by their own names, in code point order. The web app orders them for display. Gmail\'s own labels, e.g. its inbox categories, are not places.')
 })
 })
 

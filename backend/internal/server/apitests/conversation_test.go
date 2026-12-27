@@ -22,9 +22,10 @@ import (
 func TestConversationReads(t *testing.T) {
 	t.Parallel()
 
-	// Given an account with a label inside another, a conversation of a
-	// message, Alex's reply to it and a draft, in the inner label, and an
-	// older one in the inbox.
+	// Given an account with a label inside another and two labels a
+	// dictionary lists the other way round, a conversation of a message,
+	// Alex's reply to it and a draft, in the inner label and those two, and
+	// an older one in the inbox.
 	const alex = "alex@example.com"
 	now := microtime.Now()
 	seed := googleemulator.Seed{
@@ -32,11 +33,13 @@ func TestConversationReads(t *testing.T) {
 		Labels: []googleemulator.Label{
 			{ID: "Label_1", Mailbox: alex, Name: "Work"},
 			{ID: "Label_2", Mailbox: alex, Name: "Work/Projects"},
+			{ID: "Label_3", Mailbox: alex, Name: "apple"},
+			{ID: "Label_4", Mailbox: alex, Name: "Zeta"},
 		},
 		Messages: []googleemulator.Message{
 			{
 				ID: "m1", ThreadID: "t1", Mailbox: alex, From: "Blair <blair@example.com>", Subject: "Plans",
-				MessageID: "<plans@example.com>", LabelIDs: []string{"INBOX", "UNREAD", "Label_2"}, Received: now.Add(-3 * time.Hour),
+				MessageID: "<plans@example.com>", LabelIDs: []string{"INBOX", "UNREAD", "Label_2", "Label_3", "Label_4"}, Received: now.Add(-3 * time.Hour),
 			},
 			{
 				ID: "m2", ThreadID: "t1", Mailbox: alex, From: "Alex <alex@example.com>", To: "blair@example.com", Subject: "Re: Plans",
@@ -54,6 +57,8 @@ func TestConversationReads(t *testing.T) {
 	require.Equal(t, 4, messageCount(t, deployment, account), "the draft is stored too")
 	projects := uuid.MustParse(labelPlace(t, api, member, "Projects"))
 	work := uuid.MustParse(labelPlace(t, api, member, "Work"))
+	apple := uuid.MustParse(labelPlace(t, api, member, "apple"))
+	zeta := uuid.MustParse(labelPlace(t, api, member, "Zeta"))
 	inbox := listConversations(t, api, member, "place=inbox")
 	require.Len(t, inbox, 2)
 	plans, report := inbox[0], inbox[1]
@@ -73,7 +78,7 @@ func TestConversationReads(t *testing.T) {
 		assert.True(t, plans.Sent)
 		assert.True(t, plans.AllMail)
 		assert.False(t, plans.Starred)
-		assert.Equal(t, []uuid.UUID{projects}, plans.LabelIDs)
+		assert.Equal(t, []uuid.UUID{projects, zeta, apple}, plans.LabelIDs, "by name in code point order")
 		require.Len(t, plans.Participants, 2)
 		assert.Equal(t, "blair@example.com", plans.Participants[0].Address)
 		assert.Equal(t, alex, plans.Participants[1].Address)
@@ -142,15 +147,16 @@ func TestConversationReads(t *testing.T) {
 
 		getJSON(t, member, api.URL.JoinPath("/api/v0/places").String(), http.StatusOK, &list)
 
-		// The views first, then the labels by name, each with its parent.
+		// The views first, then the labels by name in code point order, each
+		// with its parent.
 		places := list.Data.Places
-		require.Len(t, places, 8)
+		require.Len(t, places, 10)
 		var names []string
 		for _, p := range places {
 			assert.Equal(t, account, p.AccountID)
 			names = append(names, p.Place)
 		}
-		assert.Equal(t, []string{"inbox", "starred", "sent", "all", "spam", "trash", projects.String(), work.String()}, names)
+		assert.Equal(t, []string{"inbox", "starred", "sent", "all", "spam", "trash", projects.String(), work.String(), zeta.String(), apple.String()}, names)
 		for _, view := range places[:6] {
 			assert.Nil(t, view.Name, view.Place)
 			assert.Nil(t, view.Parent, view.Place)
@@ -191,7 +197,7 @@ func TestConversationReads(t *testing.T) {
 		require.Len(t, messages, 2)
 		assert.Equal(t, "Plans", messages[0].Subject)
 		assert.False(t, messages[0].Sent)
-		assert.Equal(t, []uuid.UUID{projects}, messages[0].LabelIDs)
+		assert.Equal(t, []uuid.UUID{projects, zeta, apple}, messages[0].LabelIDs, "by name in code point order")
 		assert.Nil(t, messages[0].Answers)
 		assert.Equal(t, "Re: Plans", messages[1].Subject)
 		assert.True(t, messages[1].Sent)
