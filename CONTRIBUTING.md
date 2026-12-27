@@ -167,9 +167,10 @@ side, each named after the `make` target it runs: `lint`,
 `check-backend-race`, `check-web`, and `check-app`. `make <job>` repeats
 a red job on a machine with Docker. A new push to a pull request cancels
 its older run. A last job, `checks-passed`, passes only when every job
-before it passed, so a ruleset needs to require only that one check. A
-new job in `.github/workflows/checks.yml` is added to its `needs`, never
-to the ruleset.
+before it passed, so `dev`'s ruleset requires only that one check, and a
+pull request without it cannot merge. A new job in
+`.github/workflows/checks.yml` is added to its `needs`, never to the
+ruleset.
 
 A pull request need not be on the latest `dev` to merge. Pull requests
 are tested apart, so after a batch of merges, e.g. Monday's Renovate
@@ -272,11 +273,9 @@ its own change: review holds it; and code in Renovate's own packages,
 which runs with a token that can merge to `dev` unreviewed: Renovate's
 waits, its lockfile, and its own pull request hold it.
 
-Not yet true: the checks are not required until twenty runs in a row are
-green, so until then a pull request whose last commit says `[skip ci]`
-runs no checks and shows nothing red; no release workflow exists, so no
-release check runs; and there is no migration linter and no test of two
-servers updating one database at once.
+Not yet true: no release workflow exists, so no release check runs; and
+there is no migration linter and no test of two servers updating one
+database at once.
 
 A red result means something is broken. Nothing retries by itself, at
 any level: a retry would hide a test that fails by chance. A test that
