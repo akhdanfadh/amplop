@@ -5,7 +5,6 @@ import { PlusIcon } from "lucide-react";
 import { Button } from "./button";
 import { Popover, PopoverTrigger } from "./popover";
 import { boxOfWords } from "@/test/layout";
-import { waitFor } from "@/test/wait";
 
 /**
  * looksOf returns the fill and the text colour element has once its
@@ -373,8 +372,7 @@ describe("Button", () => {
 
     await userEvent.click(page.getByRole("textbox", { name: "Name" }));
     await userEvent.keyboard("{Tab}");
-    // The focus-ring utility in `src/styles.css`: a 2 px outline.
-    await expect.element(button).toHaveStyle({ outlineStyle: "solid", outlineWidth: "2px" });
+    await expect.element(button).toHaveStyle("outline-style: solid");
   });
 
   // DESIGN.md "Colour": a status's text stands on its own tint, and
@@ -422,8 +420,7 @@ describe("Button", () => {
 
     await userEvent.keyboard("{ >}");
 
-    // pressedClass: a pressed button scales to 97%.
-    await waitFor(() => expect(getComputedStyle(button.element()).scale).toBe("0.97"));
+    await expect.element(button).not.toHaveStyle("scale: none");
     await userEvent.keyboard("{/ }");
   });
 

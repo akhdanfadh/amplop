@@ -147,14 +147,13 @@ describe("MailNav", () => {
 
     const inbox = nav().getByRole("link", { name: "Inbox 12,849", exact: true });
     await expect.element(inbox).toBeVisible();
-    // NavCount and SidebarMenuBadge: unread is the name and count in 600
-    // weight.
-    await expect.element(inbox).toHaveStyle({ fontWeight: "600" });
-    expect(
-      getComputedStyle(nav().getByRole("link", { name: "Spam" }).element()).fontWeight,
-    ).not.toBe("600");
-    // Only the Inbox counts among the views.
-    await expect.element(nav().getByRole("link", { name: "Spam" })).toBeVisible();
+    // Only the Inbox counts among the views, so Spam stands as a place with
+    // nothing unread.
+    const spam = nav().getByRole("link", { name: "Spam" });
+    await expect.element(spam).toBeVisible();
+    expect(Number(getComputedStyle(inbox.element()).fontWeight)).toBeGreaterThan(
+      Number(getComputedStyle(spam.element()).fontWeight),
+    );
   });
 
   it("says in the rail's tooltips what each count counts", async () => {

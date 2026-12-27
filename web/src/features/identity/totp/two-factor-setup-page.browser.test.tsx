@@ -5,8 +5,8 @@ import { render } from "vitest-browser-react";
 import { getGetCurrentSessionQueryKey, getGetTOTPStatusQueryKey } from "@/api/generated/amplop";
 import type { CurrentSession, TotpStatus } from "@/api/generated/model";
 import { appRouter } from "@/test/app-router";
-import { boxOfWords } from "@/test/layout";
 import { fakeClock } from "@/test/clock";
+import { boxOf, boxOfWords } from "@/test/layout";
 import { data, held, memberSession, problem } from "@/test/server";
 import { withFinger } from "@/test/touch";
 import { fullSize, phoneSize } from "@/test/viewport";
@@ -300,11 +300,16 @@ describe("two-factor setup card", () => {
     // When
     await userEvent.hover(line);
     await expect.poll(() => line.element().matches(":hover")).toBe(true);
+    // A colour that changes there fades.
+    await expect.poll(() => line.element().getAnimations({ subtree: true })).toEqual([]);
 
     // Then
-    expect(atRest).toEqual({ line: "underline", thickness: "auto", offset: "4px" });
-    // As textLinkClass draws a link's: 4 px below, thicker under the pointer.
-    expect(underlineOf(link)).toEqual({ line: "underline", thickness: "2px", offset: "4px" });
+    // As textLinkClass draws a link's: another line under the pointer. At rest
+    // the line is the font's own, "auto", which has no number.
+    expect(atRest.line).toBe("underline");
+    const under = underlineOf(link);
+    expect(under).toMatchObject({ line: "underline", offset: atRest.offset });
+    expect(under.thickness).not.toBe(atRest.thickness);
     expect(underlineOf(line.element()).line).toBe("none");
     expect(underlineOf(line.getByText("Not now?").element()).line).toBe("none");
     // The question looks like the text around the line.
@@ -333,15 +338,16 @@ describe("two-factor setup card", () => {
 
   it("gives a finger room for its Sign out", async () => {
     // Given
-    await withFinger();
-
-    // When
     await openCard(off("admin"));
-
-    // Then: DESIGN.md, "Control height".
     const line = page.getByRole("button", { name: "Not now? Sign out" });
     await expect.element(line).toBeVisible();
-    expect(line.element().getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
+    const { height } = boxOf(line);
+
+    // When
+    await withFinger();
+
+    // Then: more than a mouse gets.
+    await expect.poll(() => boxOf(line).height).toBeGreaterThan(height);
   });
 
   it("says the member might still be signed in when Sign out fails, and keeps focus, so Enter tries again", async () => {

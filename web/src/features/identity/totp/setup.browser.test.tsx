@@ -125,11 +125,14 @@ describe("two-factor setup", () => {
     await toQr();
     const qr = page.getByRole("img", { name: "QR code that adds amplop to an authenticator app" });
     const frame = () => qr.element().parentElement ?? html;
-    const white = "rgb(255, 255, 255)";
+    // The code draws a light ground of its own, and the frame is one with it.
+    const ground = qr.element().querySelector("path");
+    if (!ground) throw new Error("the code has no ground");
+    const { fill } = getComputedStyle(ground);
+    expect(getComputedStyle(frame()).backgroundColor).toBe(fill);
 
-    expect(getComputedStyle(frame()).backgroundColor).toBe(white);
     html.classList.add("dark");
-    expect(getComputedStyle(frame()).backgroundColor).toBe(white);
+    expect(getComputedStyle(frame()).backgroundColor).toBe(fill);
   });
 
   it("asks for the password, shows the QR code and the codes, and turns on at I've saved", async () => {

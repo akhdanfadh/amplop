@@ -291,6 +291,9 @@ A limit of one feature is in that feature's README.
 - No tool checks keyboard reach, and no accessibility checker, e.g. axe, runs in a browser.
   Static lint rules run, and tests check the focus ring on the shared controls, the badges' contrast and the tokens' contrast.
   Reopened by a contrast or missing-name problem that reaches a member, or by a public claim of WCAG support.
+- Nothing tells us when a colour, a spacing value, or a touch size changes by accident.
+  That is caught by eye.
+  Reopened when a member reports it.
 - Icon buttons are named only by their tooltips, which a touch screen never shows, as in Gmail's app, e.g. the reading pane's toolbar, Check for new mail, the theme choice, the picking bar, and the compose window's buttons.
   Reopened by a member on a touch screen who can't tell what a button does.
 - A screen reader hears no confirmation after some actions, e.g. a member deactivated, a registration setting saved or Check now finished, and not that new mail arrived or that a list is loading.

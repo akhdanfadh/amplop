@@ -61,8 +61,6 @@ describe("AlertDialog", () => {
     const overlay = document.querySelector("[data-slot=alert-dialog-overlay]");
     if (!overlay) throw new Error("no overlay");
     expect(overlay).toHaveStyle("overscroll-behavior-y: contain");
-    // The page behind is dimmed by the scrim token, black at 30%.
-    expect(getComputedStyle(overlay).backgroundColor).toBe("rgba(0, 0, 0, 0.3)");
   });
 
   it("keeps its buttons apart from its question", async () => {

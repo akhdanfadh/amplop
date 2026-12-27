@@ -1,13 +1,14 @@
 import { onlineManager } from "@tanstack/react-query";
 import { RouterProvider } from "@tanstack/react-router";
 import { describe, expect, it } from "vite-plus/test";
-import { page, userEvent } from "vite-plus/test/browser/context";
+import { page, userEvent, type Locator } from "vite-plus/test/browser/context";
 import { cleanup, render } from "vitest-browser-react";
 import { showError, Toaster } from "@/components/ui/toast";
 import { clearAccountData } from "@/api/account-data";
 import { appRouter } from "@/test/app-router";
 import { fakeClock, type Clock } from "@/test/clock";
 import { middleOf } from "@/test/double-click";
+import { focusRingCut } from "@/test/focus-ring";
 import { boxOf } from "@/test/layout";
 import { conversation, listedAccount, mailApi, type MailApi } from "@/test/mail-api";
 import { pointTo } from "@/test/pointer";
@@ -171,12 +172,12 @@ describe("ConversationList", () => {
     const words = page.getByText("That's everything amplop has copied.", { exact: false });
     await expect.element(words).toBeVisible();
 
-    const row = page
-      .getByRole("row", { name: /Subject 1,/ })
-      .element()
-      .getBoundingClientRect();
-    // GridListEnd: the end's words are 12 px under the last row.
-    expect(words.element().getBoundingClientRect().top - row.bottom).toBe(12);
+    const row = page.getByRole("row", { name: /Subject 1,/ });
+    await expect.element(words).toBeBelow(row);
+    // Not touching it, and nearer than another row would be.
+    const gap = boxOf(words).top - boxOf(row).bottom;
+    expect(gap).toBeGreaterThan(0);
+    expect(gap).toBeLessThan(boxOf(row).height);
   });
 
   it("keeps new mail behind a button while the member is scrolled down", async () => {
@@ -272,7 +273,7 @@ describe("ConversationList", () => {
     const names = [...row.element().querySelectorAll("bdi")];
     expect(names.map((name) => name.textContent)).toEqual(["نور", "Bo"]);
     // The line keeps the page's direction, so Bo stays after نور.
-    expect(getComputedStyle(names[0].parentElement ?? names[0]).direction).toBe("ltr");
+    await expect.element(names[0]).toBeLeftOf(names[1]);
   });
 
   it("rings each row in its account's colour and names the account when accounts mix", async () => {
@@ -285,7 +286,7 @@ describe("ConversationList", () => {
       .element(page.getByRole("row", { name: /Subject 2, .*ana@work\.example$/ }))
       .toBeVisible();
     const ring = avatarRing(page.getByRole("row", { name: /Subject 2,/ }).element());
-    expect(ring.borderTopWidth).toBe("2px");
+    expect(Number.parseFloat(ring.borderTopWidth)).toBeGreaterThan(0);
     expect(ring.borderTopColor).toBe(themeColor("account-3"));
     // The other account's ring is another colour.
     expect(
@@ -374,7 +375,6 @@ describe("one account's list", () => {
     expect(row.element().getAttribute("aria-label")).not.toContain("ana@work.example");
     // The avatar keeps its hairline edge, in no account's colour.
     const ring = avatarRing(row.element());
-    expect(ring.borderTopWidth).not.toBe("2px");
     expect(ring.borderTopColor).not.toBe(themeColor("account-3"));
   });
 
@@ -395,16 +395,9 @@ describe("the list's rows", () => {
     await open(api);
     const row = page.getByRole("row", { name: /Subject 1,/ });
     await expect.element(row).toBeVisible();
-    // rowHeight: 4.75 rem, 76 px at the browser's usual 16 px text.
-    const usual = 76;
-    expect(row.element().getBoundingClientRect().height).toBe(usual);
-    // Twice the browser's usual 16 px, as a member's own text size.
-    document.documentElement.style.fontSize = "32px";
-    try {
-      await waitFor(() => expect(row.element().getBoundingClientRect().height).toBe(2 * usual));
-    } finally {
-      document.documentElement.style.fontSize = "";
-    }
+    const usual = boxOf(row).height;
+    doubleTextSize();
+    await expect.poll(() => boxOf(row).height).toBeCloseTo(2 * usual, 0);
   });
 
   it("fit their text at a larger text size, set before the list opens", async () => {
@@ -519,11 +512,6 @@ function bar(row: Element) {
   return getComputedStyle(row, "::before");
 }
 
-// The light theme's hover and open row fills (styles.css).
-
-const accent = "rgb(236, 236, 236)";
-const selection = "rgb(229, 234, 246)";
-
 /**
  * rowActions returns the hovered-row actions of the row named like name.
  */
@@ -533,6 +521,45 @@ function rowActions(name: RegExp): HTMLElement {
   if (!actions) throw new Error("the row has no actions");
   return actions;
 }
+
+/**
+ * fillOf returns row's fill once no colour in it fades any more.
+ */
+async function fillOf(row: Locator): Promise<string> {
+  await expect.poll(() => row.element().getAnimations({ subtree: true })).toEqual([]);
+  return getComputedStyle(row.element()).backgroundColor;
+}
+
+/**
+ * expectOnFillOf expects row's actions on its own fill, once both faded in.
+ */
+async function expectOnFillOf(row: Locator, actions: HTMLElement): Promise<void> {
+  await expect.element(row).not.toHaveStyle("background-color: transparent");
+  const fill = await fillOf(row);
+  expect(actions).toHaveStyle(`background-color: ${fill}`);
+}
+
+describe("the open row", () => {
+  it("looks like no other, a hovered one neither", async () => {
+    // Given
+    const { id } = conversation(1);
+    await open(mailApi([conversation(1), conversation(2)], one), `/mail/inbox/${id}`);
+    const opened = page.getByRole("row", { name: /Subject 1,/ });
+    const hovered = page.getByRole("row", { name: /Subject 2,/ });
+
+    // When
+    await userEvent.unhover(hovered);
+    await userEvent.hover(hovered);
+
+    // Then
+    await expect.element(hovered).not.toHaveStyle("background-color: transparent");
+    await expect.poll(() => hovered.element().getAnimations()).toEqual([]);
+    const { backgroundColor } = getComputedStyle(opened.element());
+    expect(backgroundColor).not.toBe(getComputedStyle(hovered.element()).backgroundColor);
+    expect(backgroundColor).not.toBe(getComputedStyle(document.body).backgroundColor);
+    expect(opened).not.toHaveStyle("background-color: transparent");
+  });
+});
 
 describe("a hovered row's actions", () => {
   it("show over the date only while the row is hovered, on the row's own fill", async () => {
@@ -550,26 +577,24 @@ describe("a hovered row's actions", () => {
     // The toolbar's, but the star the row already has, and Report spam.
     const names = [...row.element().querySelectorAll("button")].map((b) => b.ariaLabel);
     expect(names).toEqual(["Archive", "Delete", "Mark unread", "Star"]);
-    await expect
-      .poll(() => [
-        getComputedStyle(rowActions(/Subject 1,/)).backgroundColor,
-        getComputedStyle(row.element()).backgroundColor,
-      ])
-      .toEqual([accent, accent]);
+    await expectOnFillOf(row, rowActions(/Subject 1,/));
   });
 
-  it("are on the open row's fill there", async () => {
+  it("are on the open row's fill there, which stays its own", async () => {
+    // Given
     await open(mailApi([conversation(1)], one), `/mail/inbox/${conversation(1).id}`);
     const row = page.getByRole("row", { name: /Subject 1,/ });
     await userEvent.unhover(row);
+    await expect.element(rowActions(/Subject 1,/)).toHaveStyle("opacity: 0");
+    const atRest = await fillOf(row);
+
+    // When
     await userEvent.hover(row);
-    await expect.poll(() => getComputedStyle(rowActions(/Subject 1,/)).opacity).toBe("1");
-    await expect
-      .poll(() => [
-        getComputedStyle(rowActions(/Subject 1,/)).backgroundColor,
-        getComputedStyle(row.element()).backgroundColor,
-      ])
-      .toEqual([selection, selection]);
+
+    // Then
+    await expect.element(rowActions(/Subject 1,/)).toHaveStyle("opacity: 1");
+    expect(await fillOf(row)).toBe(atRest);
+    await expectOnFillOf(row, rowActions(/Subject 1,/));
   });
 
   it("are in the row's arrow-key path, showing while one has keyboard focus", async () => {
@@ -755,29 +780,14 @@ describe("an unread row", () => {
     await expect.element(unread).toBeVisible();
     const read = page.getByRole("row", { name: /Subject 2,/ }).element();
 
-    expect(subjectStyle(1).fontWeight).toBe("600");
-    expect(subjectStyle(2).fontWeight).toBe("400");
+    expect(Number(subjectStyle(1).fontWeight)).toBeGreaterThan(Number(subjectStyle(2).fontWeight));
     expect(subjectStyle(2).color).not.toBe(subjectStyle(1).color);
-    expect(bar(unread.element()).width).toBe("3px");
+    expect(bar(unread.element()).content).not.toBe("none");
+    expect(Number.parseFloat(bar(unread.element()).width)).toBeGreaterThan(0);
     expect(bar(unread.element()).backgroundColor).not.toBe(
       getComputedStyle(unread.element()).backgroundColor,
     );
     expect(bar(read).content).toBe("none");
-  });
-
-  it("is heavier in dark, whose text is drawn without macOS's thickening", async () => {
-    document.documentElement.classList.add("dark");
-    try {
-      await open(readAndUnread());
-      const unread = page.getByRole("row", { name: /Subject 1,/ });
-      await expect.element(unread).toBeVisible();
-      expect(subjectStyle(1).fontWeight).toBe("650");
-      expect(getComputedStyle(document.body).getPropertyValue("-webkit-font-smoothing")).toBe(
-        "antialiased",
-      );
-    } finally {
-      document.documentElement.classList.remove("dark");
-    }
   });
 });
 
@@ -802,9 +812,11 @@ describe("the Inbox chip", () => {
     // From off the row: a pointer an earlier test left where this row now
     // is enters it without moving, which reports no hover.
     await userEvent.unhover(row);
+    await expect.element(row).toHaveStyle("background-color: transparent");
     await userEvent.hover(row);
-    // The hover shows as the row's own fill.
-    await expect.poll(() => getComputedStyle(row.element()).backgroundColor).toBe(accent);
+    // The hover shows as the row's own fill, once it has faded in.
+    await expect.element(row).not.toHaveStyle("background-color: transparent");
+    await expect.poll(() => row.element().getAnimations()).toEqual([]);
     // The chip, around its name.
     const badge = chip.element().closest("[data-slot=badge]")!;
     expect(getComputedStyle(badge).backgroundColor).not.toBe(
@@ -1055,17 +1067,11 @@ describe("the list's order and refreshes", () => {
       return earlier();
     });
 
-    // With room at both sides for its focus ring: 2 px, 2 px away
-    // (focus-ring in src/styles.css).
-    const ring = 4;
-    await waitFor(() => {
-      const list = boxOf(grid());
-      expect(list.width).toBeLessThanOrEqual(320);
-      expect(boxOf(button).left - list.left).toBeGreaterThanOrEqual(ring);
-      expect(list.right - boxOf(button).right).toBeGreaterThanOrEqual(ring);
-      // The button lies over the rows.
-      expect(boxOf(button).top).toBeGreaterThan(list.top);
-    });
+    // With room at both sides for its focus ring.
+    await expect.element(button).toBeInside(grid());
+    button.element().focus();
+    await userEvent.keyboard("{Shift}");
+    expect(focusRingCut(button.element())).toBeUndefined();
     const [list, atRest] = [boxOf(grid()), boxOf(button)];
 
     // When
@@ -1122,7 +1128,7 @@ describe("the list's order and refreshes", () => {
     await userEvent.unhover(starred);
     await userEvent.hover(starred);
     // The hover shows as the row's own fill.
-    await expect.poll(() => getComputedStyle(starred.element()).backgroundColor).toBe(accent);
+    await expect.element(starred).not.toHaveStyle("background-color: transparent");
     expect(starred.element().querySelector("[data-slot=row-actions]")).toBeNull();
     expect(rowActions(/Subject 2,/)).not.toBeNull();
   });

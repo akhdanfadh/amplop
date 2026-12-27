@@ -11,7 +11,7 @@ describe("Input", () => {
     const input = page.getByRole("textbox", { name: "Email" });
     await userEvent.click(input);
 
-    await expect.element(input).toHaveStyle({ outlineStyle: "solid", outlineWidth: "2px" });
+    await expect.element(input).toHaveStyle("outline-style: solid");
   });
 
   it("shows the focus ring on a clicked textarea too", async () => {
@@ -19,7 +19,7 @@ describe("Input", () => {
     const textarea = page.getByRole("textbox", { name: "Message" });
     await userEvent.click(textarea);
 
-    await expect.element(textarea).toHaveStyle({ outlineStyle: "solid", outlineWidth: "2px" });
+    await expect.element(textarea).toHaveStyle("outline-style: solid");
   });
 
   it("draws the ring around an input group, not inside it", async () => {

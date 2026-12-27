@@ -94,14 +94,30 @@ function spaceUnder(button: string, toast: string): number {
 }
 
 /**
+ * landsOn reports whether a press y px down the window, near step's left
+ * edge, lands on step.
+ */
+function landsOn(step: Element, y: number): boolean {
+  return step.contains(document.elementFromPoint(boxOf(step).left + 20, y));
+}
+
+/**
  * takes reports whether a press lands on step at the top, the middle, and
  * the foot of height px around its middle.
  */
 function takes(step: Element, height: number): boolean[] {
   const middle = middleOf(step);
-  return [middle - height / 2 + 1, middle, middle + height / 2 - 1].map((y) =>
-    step.contains(document.elementFromPoint(boxOf(step).left + 20, y)),
-  );
+  return [middle - height / 2 + 1, middle, middle + height / 2 - 1].map((y) => landsOn(step, y));
+}
+
+/**
+ * pressHeight returns how many px up and down step's middle a press lands on
+ * it.
+ */
+function pressHeight(step: Element): number {
+  const middle = middleOf(step);
+  return Array.from({ length: 80 }, (_, n) => middle - 40 + n).filter((y) => landsOn(step, y))
+    .length;
 }
 
 /**
@@ -382,16 +398,14 @@ describe("Toaster", () => {
         await userEvent.click(page.getByRole("button", { name: "Details" }));
       } else showNotice(() => <ToastBody title="Archived" />);
 
-      // Then: the comment in Card, 16 px from the side and the top.
+      // Then: the comment in Card, as far from the side as from the top.
       await expect.element(page.getByRole("alertdialog")).toBeVisible();
       const toast = boxOf(page.getByRole("alertdialog").element());
       const x = boxOf(iconIn(page.getByRole("button", { name: "Close" }).element()));
-      expect(toast.right - x.right).toBeCloseTo(16, 0);
-      expect(x.top - toast.top).toBeCloseTo(16, 0);
+      expect(toast.right - x.right).toBeCloseTo(x.top - toast.top, 0);
       if (has === "no icon") return;
       const icon = boxOf(iconIn(page.getByRole("alertdialog").element()));
-      expect(icon.left - toast.left).toBeCloseTo(16, 0);
-      expect(icon.top - toast.top).toBeCloseTo(16, 0);
+      expect(icon.left - toast.left).toBeCloseTo(icon.top - toast.top, 0);
       // The line over the details still goes from edge to edge.
       const details = page.getByRole("group", { name: "Details" });
       expect(details).toLineUpWith(toast, "left");
@@ -422,25 +436,21 @@ describe("Toaster", () => {
     },
   );
 
-  it.each([
-    ["mouse", 32],
-    ["finger", 44],
-  ])("sets Details 4 px below the words, for a %s", async (by, height) => {
+  it("sets Details below the words, with more to press for a finger than a mouse", async () => {
     // Given
-    if (by === "finger") await withFinger();
     await render(<Toaster />);
+    await showDetailed();
+    const words = page.getByText("1 conversation is no longer in Gmail.");
+    const show = page.getByRole("button", { name: "Details" });
+    await expect.element(show).toBeBelow(words);
+    const forMouse = pressHeight(show.element());
 
     // When
-    await showDetailed();
+    await withFinger();
 
-    // Then
-    const words = page.getByText("1 conversation is no longer in Gmail.").element();
-    const line = Number.parseFloat(getComputedStyle(words).lineHeight);
-    const show = page.getByRole("button", { name: "Details" }).element();
-    // The comment on lowButtonClass: 4 px from line to line.
-    expect(middleOf(show) - line / 2 - boxOf(words).bottom).toBeCloseTo(4, 0);
-    // DESIGN.md "Control height": 32 px in a toast, 44 px for a coarse pointer.
-    expect(takes(show, height)).toEqual([true, true, true]);
+    // Then: DESIGN.md "Control height".
+    await expect.poll(() => pressHeight(show.element())).toBeGreaterThan(forMouse);
+    await expect.element(show).toBeBelow(words);
   });
 
   it("cuts a long subject in its details, never the account after it", async () => {
@@ -557,8 +567,10 @@ describe("Toaster", () => {
     const subject = item?.firstElementChild;
     if (!item || !subject) throw new Error("no item");
     const line = Number.parseFloat(getComputedStyle(item).lineHeight);
-    // Three lines for the subject, one for its account, each as wide as they go.
-    expect(boxOf(subject).height).toBeCloseTo(3 * line);
+    // As many lines for the subject as it may have, one for its account, each
+    // as wide as they go.
+    const lines = Number(getComputedStyle(subject).webkitLineClamp);
+    expect(boxOf(subject).height).toBeCloseTo(lines * line);
     expect(boxOf(subject).width).toBe(boxOf(item).width);
     expect(boxOf(account.element()).top).toBeCloseTo(boxOf(subject).bottom);
     expect(boxOf(account.element()).height).toBeCloseTo(line);
@@ -598,13 +610,12 @@ describe("Toaster", () => {
     await expect.element(page.getByRole("button", { name: "Close" })).toBeInViewport({ ratio: 1 });
   });
 
-  // The comment in Details: a quarter of the window, but 9rem at least.
   it.each([
-    ["a tall window", 1200, 300],
-    ["a phone on its side", 390, 144],
-  ])("gives long details their height in %s", async (_, windowHeight, height) => {
-    // Given
-    await page.viewport(844, windowHeight);
+    ["a tall window", 1200],
+    ["a phone on its side", phoneSize.width],
+  ])("scrolls long details in a toast that stays in the window, in %s", async (_, windowHeight) => {
+    // Given: a phone on its side is as wide as it is tall upright.
+    await page.viewport(phoneSize.height, windowHeight);
     await render(<Toaster />);
     const items = Array.from({ length: 60 }, (__, n) => ({ key: `${n}`, text: `Subject ${n}` }));
     showError("Couldn't archive 60 conversations", undefined, { details: [{ items }] });
@@ -612,11 +623,13 @@ describe("Toaster", () => {
     // When
     await userEvent.click(page.getByRole("button", { name: "Details" }));
 
-    // Then
-    await expect
-      .poll(() => boxOf(page.getByRole("group", { name: "Details" }).element()).height)
-      // Its own hairline is 1 px more.
-      .toBeCloseTo(height + 1, 0);
+    // Then: the box inside Details that scrolls.
+    const details = page.getByRole("group", { name: "Details" });
+    await expect.element(details).toBeVisible();
+    const list = details.element().querySelector("[tabindex]");
+    if (!list) throw new Error("no list");
+    await expect.poll(() => list.scrollHeight > list.clientHeight).toBe(true);
+    await expect.element(page.getByRole("alertdialog")).toBeInViewport({ ratio: 1 });
   });
 
   it("shows only the details left where two headings are the same", async () => {
@@ -1254,9 +1267,6 @@ describe("showNotice", () => {
     await settled();
     expect(came).toHaveLength(1);
     expect(fades).not.toHaveBeenCalled();
-    // DESIGN.md "Motion": a toast fades in 200 ms.
-    const card = toastNamed("Couldn't make 1 changes").element();
-    expect(getComputedStyle(card).animationDuration).toBe("0.2s");
   });
 
   it("comes into view as it arrives, the toasts scrolled away from it", async () => {
@@ -1335,8 +1345,9 @@ describe("showNotice", () => {
     expect(fades).toHaveLength(1);
     const fade = fades[0]?.effect;
     if (!(fade instanceof KeyframeEffect)) throw new Error("no fade");
-    // DESIGN.md "Motion": a toast's fade, 200 ms, and one easing.
-    expect(fade.getTiming().duration).toBe(200);
+    // DESIGN.md "Motion": as long as the fade it came with, and one easing.
+    const came = Number.parseFloat(getComputedStyle(gathered).animationDuration) * 1000;
+    expect(fade.getTiming().duration).toBe(came);
     expect(fade.getTiming().easing).toBe(getComputedStyle(gathered).animationTimingFunction);
     // Its words stay readable.
     expect(Number(fade.getKeyframes()[0]?.opacity)).toBeGreaterThan(0);
@@ -1640,11 +1651,8 @@ describe("a toast's actions", () => {
     expect(undo).toLineUpWith(page.getByText("Archived", { exact: true }), "middle");
   });
 
-  // The comment in ToastBody: 20 px before the X, 14 px on a touch screen.
-  it.each([
-    ["mouse", 20],
-    ["finger", 14],
-  ])("ends beside the words clear of Close, for a %s", async (by, apart) => {
+  // The comment in ToastBody.
+  it.each(["mouse", "finger"])("ends beside the words clear of Close, for a %s", async (by) => {
     // Given
     if (by === "finger") await withFinger();
     await render(<Toaster />);
@@ -1654,12 +1662,13 @@ describe("a toast's actions", () => {
 
     // Then
     await expect.element(toastNamed("Archived")).toBeVisible();
-    const undo = boxOf(page.getByRole("button", { name: "Undo" }).element());
-    const x = boxOf(iconIn(page.getByRole("button", { name: "Close" }).element()));
-    expect(x.left - undo.right).toBeCloseTo(apart, 0);
+    const close = page.getByRole("button", { name: "Close" });
+    const undo = page.getByRole("button", { name: "Undo" });
+    await expect.element(undo).toBeLeftOf(close);
+    await expect.element(undo).toLineUpWith(page.getByText("Archived", { exact: true }), "middle");
   });
 
-  it("sit in one row under the words when they are two, 4 px below", async () => {
+  it("sit in one row under the words when they are two", async () => {
     // Given
     await render(<Toaster />);
 
@@ -1678,20 +1687,15 @@ describe("a toast's actions", () => {
     // Then
     await expect.element(toastNamed("Not sent to ana@example.com")).toBeVisible();
     const words = page.getByText("Gmail refused the message.").element();
-    const line = Number.parseFloat(getComputedStyle(words).lineHeight);
-    for (const step of [
-      page.getByRole("link", { name: "Open in Outbox" }),
-      page.getByRole("button", { name: "Edit and send" }),
-    ]) {
-      const { top, bottom } = boxOf(step.element());
-      // The comment on lowButtonClass: 4 px from line to line.
-      expect((top + bottom) / 2 - line / 2 - boxOf(words).bottom).toBeCloseTo(4, 0);
-    }
-    const first = page.getByRole("link", { name: "Open in Outbox" }).element();
-    expect(textBox(first).left).toBeCloseTo(textBox(words).left, 0);
+    const first = page.getByRole("link", { name: "Open in Outbox" });
+    const second = page.getByRole("button", { name: "Edit and send" });
+    await expect.element(first).toBeBelow(words);
+    await expect.element(second).toBeBelow(words);
+    await expect.element(second).toLineUpWith(first, "middle");
+    expect(textBox(first.element())).toLineUpWith(textBox(words), "left");
   });
 
-  it("sits 4 px below a title alone where it does not fit beside it", async () => {
+  it("sits below a title alone where it does not fit beside it", async () => {
     // Given
     await page.viewport(phoneSize.width, phoneSize.height);
     await render(<Toaster />);
@@ -1706,11 +1710,8 @@ describe("a toast's actions", () => {
 
     // Then
     await expect.element(toastNamed("Sent to ana@example.com")).toBeVisible();
-    const title = page.getByText("Sent to ana@example.com").element();
-    const line = Number.parseFloat(getComputedStyle(title).lineHeight);
-    const { top, bottom } = boxOf(page.getByRole("link", { name: "Open in Outbox" }).element());
-    // The comment on lowButtonClass: 4 px from line to line.
-    expect((top + bottom) / 2 - line / 2 - boxOf(title).bottom).toBeCloseTo(4, 0);
+    const title = page.getByText("Sent to ana@example.com");
+    await expect.element(page.getByRole("link", { name: "Open in Outbox" })).toBeBelow(title);
   });
 
   it.each(["button", "link"])("leaves the toast open where it stays, a %s", async (kind) => {
@@ -2003,31 +2004,29 @@ describe("a toast's actions", () => {
     // Then
     const [upper, lower] = page.getByRole("link").elements();
     if (!upper || !lower) throw new Error("no links");
-    // Stacked, each on a line of its own, the lines 4 px apart (the comment
-    // on lowButtonClass).
+    // Stacked, each on a line of its own (the comment on lowButtonClass).
+    // Their boxes share the space between them, so their words are compared.
+    expect(textBox(lower).top).toBeGreaterThan(textBox(upper).bottom);
     const line = Number.parseFloat(getComputedStyle(upper).lineHeight);
-    expect(boxOf(lower).top - boxOf(upper).top).toBeCloseTo(line + 4, 0);
     for (const link of [upper, lower]) expect(takes(link, line)).toEqual([true, true, true]);
   });
 
-  // DESIGN.md "Control height": 32 px in a toast, 44 px for a coarse pointer.
-  it.each([
-    ["mouse", 32],
-    ["finger", 44],
-  ])("gives a %s %i px to press", async (by, height) => {
+  // DESIGN.md "Control height".
+  it("gives a finger more to press than a mouse", async () => {
     // Given
-    if (by === "finger") await withFinger();
     await render(<Toaster />);
-
-    // When
     showNotice(() => (
       <ToastBody title="Archived" subject="Venue" actions={[{ name: "Undo", onPress() {} }]} />
     ));
-
-    // Then
     await expect.element(toastNamed("Archived")).toBeVisible();
     const undo = page.getByRole("button", { name: "Undo" }).element();
-    expect(takes(undo, height)).toEqual([true, true, true]);
+    const forMouse = pressHeight(undo);
+
+    // When
+    await withFinger();
+
+    // Then
+    await expect.poll(() => pressHeight(undo)).toBeGreaterThan(forMouse);
   });
 });
 

@@ -68,18 +68,22 @@ describe("SetupGate", () => {
     expect(mounts).toBe(1);
   });
 
-  it("keeps the first load's loading view hidden for 300 ms, and leaves focus alone", async () => {
+  it("keeps the first load's loading view hidden at first, and leaves focus alone", async () => {
     // The setup check never answers.
     const server = fakeServer().install();
     server.on("GET", "/api/v0/setup", () => new Promise<Response>(() => {}));
     await render(<RouterProvider router={app()} />);
     const loading = page.getByRole("status");
     await expect.element(loading).toHaveTextContent("Loading...");
-    // Hidden by CSS for the first load's 300 ms, then shown
-    // (pending-delay in `src/styles.css`).
-    const [hide] = loading.element().getAnimations();
-    expect(hide?.effect?.getTiming().delay).toBe(300);
-    await expect.poll(() => getComputedStyle(loading.element()).opacity).toBe("1");
+    // Hidden by CSS at first, then shown (pending-delay in `src/styles.css`):
+    // rewound to the moment it was drawn, so a slow machine reads the same.
+    const [delay] = loading.element().getAnimations();
+    if (!delay) throw new Error("no delay");
+    delay.pause();
+    delay.currentTime = 0;
+    await expect.element(loading).toHaveStyle("opacity: 0");
+    delay.play();
+    await expect.element(loading).toHaveStyle("opacity: 1");
     expect(document.activeElement).not.toBe(loading.element());
   });
 

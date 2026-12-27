@@ -545,38 +545,34 @@ describe("a label change's failure", () => {
 });
 
 /**
- * shownMarks returns the marks the list's first row shows, by their text,
- * and whether each ends inside the row's line and is no narrower than a
- * chip's floor (3.5rem).
+ * shownMarks returns the marks the list's first row shows.
  */
 function shownMarks() {
   const row = page.getByRole("grid", { name: "Conversations" }).getByRole("row").first().element();
-  const marks = row.querySelector("[aria-hidden=true][title]");
-  if (!marks?.parentElement) return { names: [], fit: true };
-  const end = marks.parentElement.getBoundingClientRect().right;
-  const floor = 3.5 * Number.parseFloat(getComputedStyle(document.documentElement).fontSize);
-  const shown = [...marks.children].filter((mark) => mark.checkVisibility());
-  return {
-    names: shown.map((mark) => mark.textContent),
-    fit: shown.every((mark) => {
-      const box = mark.getBoundingClientRect();
-      const chip = !mark.textContent.startsWith("+");
-      return box.right <= end + 0.5 && (!chip || box.width >= floor - 0.5);
-    }),
-  };
+  const marks = row.querySelectorAll<HTMLElement>("[aria-hidden=true][title] > *");
+  return [...marks].filter((mark) => mark.checkVisibility());
+}
+
+/**
+ * markNames returns the text of each mark the list's first row shows.
+ */
+const markNames = () => shownMarks().map((mark) => mark.textContent);
+
+/**
+ * expectMarksInLine expects each mark the list's first row shows inside the
+ * line it ends.
+ */
+function expectMarksInLine() {
+  for (const mark of shownMarks()) expect(mark).toBeInside(mark.parentElement!.parentElement!);
 }
 
 describe("row marks", () => {
-  afterEach(() => {
-    document.documentElement.style.fontSize = "";
-  });
-
   it("end the preview with the Inbox and the first label, then how many more, all named for screen readers", async () => {
     const row = conversation(1, { accountId: 1, labelIds: [hiring, acme, clients] });
     await open([row], `/mail/all/${row.id}`);
 
     // The sidebar's order, two marks in all, the Inbox one of them.
-    await expect.poll(() => shownMarks().names).toEqual(["Inbox", "Clients", "+2"]);
+    await expect.poll(markNames).toEqual(["Inbox", "Clients", "+2"]);
     await expect
       .element(page.getByRole("grid", { name: "Conversations" }).getByRole("row").first())
       .toHaveAccessibleName(
@@ -597,28 +593,26 @@ describe("row marks", () => {
     ]);
 
     await expect
-      .poll(() => shownMarks())
-      .toEqual({
-        names: [
-          "Annual business reviews and planning",
-          "Board meetings and vendor contracts",
-          "+3",
-        ],
-        fit: true,
-      });
-    await page.viewport(1024, 900);
-    await expect
-      .poll(() => shownMarks())
-      .toEqual({ names: ["Annual business reviews and planning", "+4"], fit: true });
+      .poll(markNames)
+      .toEqual([
+        "Annual business reviews and planning",
+        "Board meetings and vendor contracts",
+        "+3",
+      ]);
+    for (const name of shownMarks().slice(0, 2)) expect(name.firstElementChild).toBeCutOff();
+    expectMarksInLine();
+    await page.viewport(railSize.width, railSize.height);
+    await expect.poll(markNames).toEqual(["Annual business reviews and planning", "+4"]);
+    expectMarksInLine();
     // Text at 200%, as a member may set it: the line is too narrow for one.
-    document.documentElement.style.fontSize = "200%";
-    await expect.poll(() => shownMarks()).toEqual({ names: [], fit: true });
+    doubleTextSize();
+    await expect.poll(markNames).toEqual([]);
   });
 
   it("leave out the label whose list they are in", async () => {
     const row = conversation(1, { accountId: 1, labelIds: [clients, hiring] });
     await open([row], `/mail/${clients}/${row.id}?account=1`);
 
-    await expect.poll(() => shownMarks().names).toEqual(["Inbox", "Hiring"]);
+    await expect.poll(markNames).toEqual(["Inbox", "Hiring"]);
   });
 });

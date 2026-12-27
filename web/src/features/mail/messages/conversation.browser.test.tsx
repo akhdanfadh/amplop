@@ -14,7 +14,6 @@ import { listedAccount, mailApi } from "@/test/mail-api";
 import { type Server, data } from "@/test/server";
 import { showError, Toaster } from "@/components/ui/toast";
 import { stubRouter } from "@/test/stub-router";
-import { waitFor } from "@/test/wait";
 import { drawerSize } from "@/test/viewport";
 
 const account: ConversationAccount = { id: 7, name: "Work", email: "me@example.com", color: 3 };
@@ -392,20 +391,6 @@ describe("ConversationView", () => {
     await expect.element(editor).toBeBelow(newest);
   });
 
-  it("draws its avatars and details button at their sizes", async () => {
-    await show([message(1)]);
-
-    // Class merging keeps the view's sizes over the components' own.
-    const fold = page.getByRole("button", { name: "Fold the message from Ana Lima" }).element();
-    const details = page.getByRole("button", { name: "Details" }).element();
-    await waitFor(() => {
-      const avatar = fold.firstElementChild?.getBoundingClientRect();
-      expect([avatar?.width, avatar?.height]).toEqual([36, 36]);
-      const button = details.getBoundingClientRect();
-      expect([button.width, button.height]).toEqual([20, 20]);
-    });
-  });
-
   it("opens the editor below an older message from its own Reply", async () => {
     const messages = [
       message(1, { unread: true, from: [{ name: "Ben", address: "ben@example.com" }] }),
@@ -543,12 +528,13 @@ describe("ConversationView", () => {
       .element(page.getByText("Body of 00000000-0000-4000-8000-000000000002"))
       .toBeVisible();
     await expect.element(shown).toHaveFocus();
-    await waitFor(() => {
-      const pane = document.querySelector("[data-pane]")?.getBoundingClientRect().top ?? 0;
-      const row = shown.element().closest("li")?.getBoundingClientRect().top ?? 0;
-      // ReadingPane's toolbar: one 48 px row.
-      expect(Math.round(row - pane)).toBe(48);
-    });
+    const bar = document.querySelector("[data-toolbar]");
+    if (!bar) throw new Error("the view has no toolbar");
+    const row = shown.element().closest("li");
+    await expect.element(row).toLineUpWith(() => {
+      const { left, bottom, width } = boxOf(bar);
+      return new DOMRect(left, bottom, width);
+    }, "top");
     await userEvent.keyboard("{Enter}");
     await expect
       .element(page.getByText("Body of 00000000-0000-4000-8000-000000000002"))

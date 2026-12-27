@@ -5,17 +5,7 @@ import { render } from "vitest-browser-react";
 import { contrast, textContrast } from "@/test/contrast";
 import { StatusBadge, StatusMark, type Tone } from "./status-badge";
 
-/**
- * Each tone's text colour in the light theme, as `src/styles.css` declares it.
- */
-const lightColours: [Tone, string][] = [
-  ["neutral", "rgb(10, 10, 10)"],
-  ["info", "rgb(37, 87, 214)"],
-  ["success", "rgb(15, 102, 48)"],
-  ["warning", "rgb(144, 69, 0)"],
-  ["destructive", "rgb(168, 0, 10)"],
-];
-const tones = lightColours.map(([tone]) => tone);
+const tones: Tone[] = ["neutral", "info", "success", "warning", "destructive"];
 
 afterEach(() => {
   document.documentElement.classList.remove("dark");
@@ -32,22 +22,6 @@ describe("StatusBadge", () => {
 
     expect(badge.textContent).toBe("Sent");
     expect(badge.querySelector("svg")?.getAttribute("aria-hidden")).toBe("true");
-  });
-
-  it("colours each tone with its token", async () => {
-    await render(
-      <>
-        {tones.map((tone) => (
-          <StatusBadge key={tone} tone={tone} icon={CheckIcon}>
-            {tone}
-          </StatusBadge>
-        ))}
-      </>,
-    );
-
-    for (const [tone, colour] of lightColours) {
-      expect(getComputedStyle(page.getByText(tone).element()).color).toBe(colour);
-    }
   });
 
   it.each(["light", "dark"])("keeps each word readable on its tint, %s", async (theme) => {

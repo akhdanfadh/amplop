@@ -315,7 +315,6 @@ describe("Bodies", () => {
 
     const body = page.getByText("مرحبا، هذا تقرير الربع الثالث.");
     await expect.element(body).toHaveAttribute("dir", "auto");
-    expect(getComputedStyle(body.element()).direction).toBe("rtl");
   });
 
   it("says when a message has no text", async () => {

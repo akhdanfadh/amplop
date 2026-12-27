@@ -185,8 +185,9 @@ A test checks what a member sees or what the server got, so it still passes afte
   It reads the query cache, a collection, a hook's result, a class, or a library's `data-*` state only where nothing visible says the same fact, e.g. the theme's `dark` class on the page.
 - A request count is asserted only where the request is the outcome: a write the server must get once, an `Idempotency-Key`, a read that must not repeat.
   The test names the doc rule it protects when there is one.
-- An exact pixel value names where its rule is written, in a comment above it: a `DESIGN.md` part or the declaration whose comment states it, e.g. `// DESIGN.md "Control height": 36 px for a fine pointer.`
-  A number with no such rule becomes a relation: inside, left of, not wider than, as far above the Undo bar as above the window's edge.
+- A test reads a style or a position only for a relation or a state that code decides: this fits inside that, this is not covered, this is cut with an ellipsis, this shows only on hover, an unread row is heavier than a read one.
+  It never repeats a value the source or `DESIGN.md` states (a colour, a size in pixels, a weight); those are checked by eye.
+  A test's own input, a value read from the source, e.g. an imported constant, and a limit of an outside standard, e.g. WCAG's contrast, repeat nothing.
 - Two elements are compared with a matcher of `src/test/layout.ts`, e.g. `await expect.element(editor).toBeBelow(message)`, and a missing one is added there once a test needs it.
   Under `expect.element` or `expect.poll` it waits by itself; a plain `expect` is for what must hold at once, or straight after such a wait.
   How far apart two are, or how their sizes compare, is no matcher's: it stays a plain comparison of what `boxOf` returns.

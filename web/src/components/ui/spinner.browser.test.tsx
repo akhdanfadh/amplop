@@ -14,7 +14,8 @@ describe("Spinner", () => {
     });
     try {
       await expect.element(spinner).toBeVisible();
-      await expect.element(spinner).toHaveStyle({ animationName: "pulse" });
+      await expect.element(spinner).not.toHaveStyle("animation-name: spin");
+      expect(spinner).not.toHaveStyle("animation-name: none");
     } finally {
       await session.send("Emulation.setEmulatedMedia", { features: [] });
     }

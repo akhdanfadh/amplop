@@ -7,16 +7,6 @@ import { drawerSize, fullSize, phoneSize } from "@/test/viewport";
 import { MailPanes } from "./panes";
 
 /**
- * listWidth sets the window width wide and returns the list's width.
- */
-async function listWidth(width: number): Promise<number> {
-  await page.viewport(width, 900);
-  const list = page.getByText("The list").element().parentElement;
-  await expect.poll(() => window.innerWidth).toBe(width);
-  return list?.getBoundingClientRect().width ?? 0;
-}
-
-/**
  * showNotFound renders the panes: a list holding the page's main, and Page
  * not found in the reading pane, which needs a router around it.
  */
@@ -74,16 +64,6 @@ describe("MailPanes", () => {
     await page.viewport(phoneSize.width, phoneSize.height);
     await expect.element(page.getByText("The reader")).not.toBeInTheDocument();
     await expect.element(inList).toHaveFocus();
-  });
-
-  it("grows the list with the window, between its narrowest and its widest", async () => {
-    await page.viewport(900, 900);
-    await render(<MailPanes pane="list" list={<p>The list</p>} reader={<p>The reader</p>} />);
-    await expect.element(page.getByText("The reader")).toBeVisible();
-    // MailPanes: the list is 26% of the window, from 300 px to 440 px.
-    expect(await listWidth(900)).toBe(300);
-    expect(await listWidth(1440)).toBeCloseTo(374.4, 0);
-    expect(await listWidth(1920)).toBe(440);
   });
 
   it("shows one pane on a phone: the list, or the open conversation", async () => {
