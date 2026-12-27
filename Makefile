@@ -18,7 +18,9 @@ OPENAPI := api/generated/openapi.json
 # Message content goes to a folder of its own for each checkout and Compose
 # project, as the project's volumes hold the database that names it: two
 # stacks on one folder would delete each other's files. Set after the file
-# is read, so a project name anywhere in it counts.
+# is read, so a project name anywhere in it counts. Checkouts that share
+# the default stack share its database and not the folder; each fetches
+# again the content it lacks.
 WITH_ENV = set -a; . "$(abspath $(ENV_FILE))"; \
 	: "$${AMPLOP_CONTENT_FOLDER:=$(CURDIR)/.content/$${COMPOSE_PROJECT_NAME:-default}}"; set +a;
 
@@ -237,7 +239,7 @@ web-add-ui: ## Add a shadcn component, e.g. NAME=dialog
 
 lint: lint-scripts lint-shell lint-versions lint-pnpm-policy lint-api lint-workflows lint-backend lint-web ## Linters alone, in seconds
 
-lint-backend: ## Go linters, import rules, and which query file may touch which table
+lint-backend: ## Go linters, import rules, and the rules for SQL
 	$(GOLANGCI_LINT) run ./...
 	$(GO_ARCH_LINT) check
 	go -C backend run ./internal/infra/postgres/querylint

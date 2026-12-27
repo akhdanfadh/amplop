@@ -11,7 +11,7 @@ import (
 )
 
 const deleteAllRegistrationLinks = `-- name: DeleteAllRegistrationLinks :exec
-DELETE FROM registration_links
+DELETE FROM transient.registration_links
 `
 
 func (q *Queries) DeleteAllRegistrationLinks(ctx context.Context) error {
@@ -20,8 +20,8 @@ func (q *Queries) DeleteAllRegistrationLinks(ctx context.Context) error {
 }
 
 const deleteExpiredRegistrationLinkBatch = `-- name: DeleteExpiredRegistrationLinkBatch :execrows
-DELETE FROM registration_links WHERE token_hash IN (
-    SELECT expired.token_hash FROM registration_links expired
+DELETE FROM transient.registration_links WHERE token_hash IN (
+    SELECT expired.token_hash FROM transient.registration_links expired
     WHERE expired.expires_at <= $1
     LIMIT $2
     FOR UPDATE SKIP LOCKED)
@@ -43,7 +43,7 @@ func (q *Queries) DeleteExpiredRegistrationLinkBatch(ctx context.Context, arg De
 }
 
 const insertRegistrationLink = `-- name: InsertRegistrationLink :exec
-INSERT INTO registration_links (token_hash, email, created_at, expires_at)
+INSERT INTO transient.registration_links (token_hash, email, created_at, expires_at)
 VALUES ($1, $2, $3, $4)
 `
 
@@ -88,7 +88,7 @@ func (q *Queries) ReadRegistration(ctx context.Context) (bool, error) {
 }
 
 const readRegistrationLink = `-- name: ReadRegistrationLink :one
-SELECT email, created_at, expires_at FROM registration_links
+SELECT email, created_at, expires_at FROM transient.registration_links
 WHERE token_hash = $1
 `
 

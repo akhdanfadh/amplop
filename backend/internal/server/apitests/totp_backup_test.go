@@ -47,7 +47,7 @@ func TestTOTPBackupReplacement(t *testing.T) {
 		var kept bool
 		var expiresAt time.Time
 		require.NoError(t, m.deployment.DB.QueryRow(t.Context(),
-			"SELECT code_hashes, key_id IS NOT NULL OR codes_ciphertext IS NOT NULL, expires_at FROM totp_waiting_backup_codes WHERE user_id = $1", m.id).Scan(&hashes, &kept, &expiresAt))
+			"SELECT code_hashes, key_id IS NOT NULL OR codes_ciphertext IS NOT NULL, expires_at FROM transient.totp_waiting_backup_codes WHERE user_id = $1", m.id).Scan(&hashes, &kept, &expiresAt))
 		assert.Len(t, hashes, len(shown.BackupCodes))
 		assert.False(t, kept)
 		assert.Equal(t, m.deployment.Clock.Now().Add(enrollmentLifetime), expiresAt.UTC())
@@ -57,7 +57,7 @@ func TestTOTPBackupReplacement(t *testing.T) {
 		// the rest of the account is as it was.
 		assert.Equal(t, codeStep(m.deployment.Clock.Now()), savedStep(t, m.deployment, m.id))
 		after := accountRows(t, m.deployment.DB, m.id)
-		for _, table := range []string{codeAttempts.name, "totp_backup_codes", "sessions", "users"} {
+		for _, table := range []string{codeAttempts.name, "totp_backup_codes", "transient.sessions", "users"} {
 			assert.Equal(t, before[table], after[table], table)
 		}
 
@@ -102,8 +102,8 @@ func TestTOTPBackupReplacement(t *testing.T) {
 		assertTOTPStatus(t, m.api, m.client, totpStatusBody("on", len(shown.BackupCodes), false))
 		assertNotLogged(t, m.api, shown.Token)
 		after := accountRows(t, m.deployment.DB, m.id)
-		assert.Equal(t, noRows, after["totp_waiting_backup_codes"])
-		for _, table := range []string{"user_totp", codeAttempts.name, "sessions", "users"} {
+		assert.Equal(t, noRows, after["transient.totp_waiting_backup_codes"])
+		for _, table := range []string{"user_totp", codeAttempts.name, "transient.sessions", "users"} {
 			assert.Equal(t, before[table], after[table], table)
 		}
 
@@ -123,7 +123,7 @@ func TestTOTPBackupReplacementOtherAccount(t *testing.T) {
 	shown := m.replace(t)
 	admin := adminID(t, m.deployment)
 	_, err := m.deployment.DB.Exec(t.Context(),
-		"INSERT INTO totp_waiting_backup_codes (user_id, code_hashes, token_hash, expires_at) SELECT $1, code_hashes, sha256('another token'), expires_at FROM totp_waiting_backup_codes WHERE user_id = $2", admin, m.id)
+		"INSERT INTO transient.totp_waiting_backup_codes (user_id, code_hashes, token_hash, expires_at) SELECT $1, code_hashes, sha256('another token'), expires_at FROM transient.totp_waiting_backup_codes WHERE user_id = $2", admin, m.id)
 	require.NoError(t, err)
 	before := accountRows(t, m.deployment.DB, admin)
 	require.NotEqual(t, noRows, before["totp_backup_codes"], "the administrator has no codes in use to check")
@@ -241,7 +241,7 @@ func TestTOTPBackupReplacementRollsBack(t *testing.T) {
 		{"replacement, last write refused", replacement, codeAttempts.refuseDelete(), false},
 		// The commit is refused on another table, which giving back an
 		// attempt afterwards does not write.
-		{"replacement, commit refused", replacement, "CREATE CONSTRAINT TRIGGER refuse_write AFTER INSERT ON totp_waiting_backup_codes DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION refuse_write()", true},
+		{"replacement, commit refused", replacement, "CREATE CONSTRAINT TRIGGER refuse_write AFTER INSERT ON transient.totp_waiting_backup_codes DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION refuse_write()", true},
 		// The last writes save the new codes.
 		{"finish, last write refused", finish, "CREATE TRIGGER refuse_write BEFORE INSERT ON totp_backup_codes FOR EACH ROW EXECUTE FUNCTION refuse_write()", true},
 		{"finish, commit refused", finish, "CREATE CONSTRAINT TRIGGER refuse_write AFTER INSERT ON totp_backup_codes DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION refuse_write()", true},
@@ -327,7 +327,7 @@ func TestTOTPWaitingCodesCleanup(t *testing.T) {
 	checkEnrollmentCode(t, deployment, api, client, secret)
 	deployment.Clock.Advance(enrollmentLifetime + time.Hour)
 	before := accountRows(t, deployment.DB, member)
-	require.NotEqual(t, noRows, before["totp_waiting_backup_codes"])
+	require.NotEqual(t, noRows, before["transient.totp_waiting_backup_codes"])
 
 	// And as many replacements as one batch deletes (totp's cleanupBatch)
 	// whose codes stopped waiting then too, one whose codes stopped within
@@ -350,7 +350,7 @@ func TestTOTPWaitingCodesCleanup(t *testing.T) {
 				INSERT INTO user_totp (user_id, key_id, secret_ciphertext, confirmed_at, started_at, session_id)
 				SELECT id, '1', 'ciphertext', $3, $3, gen_random_uuid() FROM added RETURNING user_id),
 			codes AS (INSERT INTO totp_backup_codes (user_id, code_hash) SELECT user_id, 'in use' FROM factors)
-			INSERT INTO totp_waiting_backup_codes (user_id, code_hashes, token_hash, expires_at)
+			INSERT INTO transient.totp_waiting_backup_codes (user_id, code_hashes, token_hash, expires_at)
 			SELECT user_id, ARRAY[$1::text], sha256('token'), $4 FROM factors`, c.name, c.n, now, c.expiresAt)
 		require.NoError(t, err)
 	}
@@ -362,14 +362,14 @@ func TestTOTPWaitingCodesCleanup(t *testing.T) {
 	deployment.WaitForJobs(t)
 
 	// Then only those last two sets are left, and no other row went.
-	rows, err := deployment.DB.Query(t.Context(), "SELECT code_hashes[1] FROM totp_waiting_backup_codes")
+	rows, err := deployment.DB.Query(t.Context(), "SELECT code_hashes[1] FROM transient.totp_waiting_backup_codes")
 	require.NoError(t, err)
 	kept, err := pgx.CollectRows(rows, pgx.RowTo[string])
 	require.NoError(t, err)
 	assert.ElementsMatch(t, []string{"just expired", "live"}, kept)
 	assert.Equal(t, inUse, countRows(t, deployment, "totp_backup_codes"))
 	assert.Equal(t, factors, countRows(t, deployment, "user_totp"))
-	before["totp_waiting_backup_codes"] = noRows
+	before["transient.totp_waiting_backup_codes"] = noRows
 	assert.Equal(t, before, accountRows(t, deployment.DB, member))
 
 	// And the member still reads that the enrollment expired, and starts

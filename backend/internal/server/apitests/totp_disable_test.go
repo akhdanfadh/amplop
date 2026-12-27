@@ -50,7 +50,7 @@ func TestTOTPDisable(t *testing.T) {
 			assert.Empty(t, got.header.Values("Set-Cookie"))
 			assertNotLogged(t, m.api, code)
 			want := before
-			for _, table := range []string{"user_totp", "totp_backup_codes", "totp_waiting_backup_codes"} {
+			for _, table := range []string{"user_totp", "totp_backup_codes", "transient.totp_waiting_backup_codes"} {
 				require.NotEqual(t, noRows, before[table], "the member has no row in %s to check", table)
 				want[table] = noRows
 			}

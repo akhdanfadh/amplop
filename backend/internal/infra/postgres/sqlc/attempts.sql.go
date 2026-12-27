@@ -12,7 +12,7 @@ import (
 
 const countAttemptClients = `-- name: CountAttemptClients :one
 SELECT count(DISTINCT counted.client) FROM (
-    SELECT attempts.client FROM attempts
+    SELECT attempts.client FROM transient.attempts
     WHERE attempts.limit_name = $1 AND attempts.subject = $2::text AND attempts.expires_at > $3
     LIMIT $4) counted
 `
@@ -37,7 +37,7 @@ func (q *Queries) CountAttemptClients(ctx context.Context, arg CountAttemptClien
 }
 
 const deleteAttempt = `-- name: DeleteAttempt :exec
-DELETE FROM attempts WHERE id = $1
+DELETE FROM transient.attempts WHERE id = $1
 `
 
 func (q *Queries) DeleteAttempt(ctx context.Context, id int64) error {
@@ -47,7 +47,7 @@ func (q *Queries) DeleteAttempt(ctx context.Context, id int64) error {
 
 const deleteAttempts = `-- name: DeleteAttempts :many
 WITH deleted AS (
-    DELETE FROM attempts WHERE id IN (SELECT every.id FROM attempts every FOR UPDATE SKIP LOCKED)
+    DELETE FROM transient.attempts WHERE id IN (SELECT every.id FROM transient.attempts every FOR UPDATE SKIP LOCKED)
     RETURNING attempts.limit_name, attempts.expires_at > $1 AS counted)
 SELECT deleted.limit_name, count(*) FROM deleted WHERE deleted.counted GROUP BY deleted.limit_name
 `
@@ -80,8 +80,8 @@ func (q *Queries) DeleteAttempts(ctx context.Context, now time.Time) ([]DeleteAt
 }
 
 const deleteExpiredAttemptBatch = `-- name: DeleteExpiredAttemptBatch :execrows
-DELETE FROM attempts WHERE id IN (
-    SELECT expired.id FROM attempts expired
+DELETE FROM transient.attempts WHERE id IN (
+    SELECT expired.id FROM transient.attempts expired
     WHERE expired.expires_at <= $1
     LIMIT $2
     FOR UPDATE SKIP LOCKED)
@@ -104,7 +104,7 @@ func (q *Queries) DeleteExpiredAttemptBatch(ctx context.Context, arg DeleteExpir
 }
 
 const deleteLimitAttempts = `-- name: DeleteLimitAttempts :exec
-DELETE FROM attempts WHERE limit_name = $1
+DELETE FROM transient.attempts WHERE limit_name = $1
 `
 
 func (q *Queries) DeleteLimitAttempts(ctx context.Context, limitName string) error {
@@ -113,7 +113,7 @@ func (q *Queries) DeleteLimitAttempts(ctx context.Context, limitName string) err
 }
 
 const deleteSubjectAttempts = `-- name: DeleteSubjectAttempts :exec
-DELETE FROM attempts WHERE limit_name = $1 AND subject = $2::text
+DELETE FROM transient.attempts WHERE limit_name = $1 AND subject = $2::text
 `
 
 type DeleteSubjectAttemptsParams struct {
@@ -127,7 +127,7 @@ func (q *Queries) DeleteSubjectAttempts(ctx context.Context, arg DeleteSubjectAt
 }
 
 const insertAttempt = `-- name: InsertAttempt :one
-INSERT INTO attempts (limit_name, subject, client, created_at, expires_at)
+INSERT INTO transient.attempts (limit_name, subject, client, created_at, expires_at)
 VALUES ($1, $2, $3, $4, $5)
 RETURNING id
 `
@@ -154,7 +154,7 @@ func (q *Queries) InsertAttempt(ctx context.Context, arg InsertAttemptParams) (i
 }
 
 const listClientAttempts = `-- name: ListClientAttempts :many
-SELECT subject, client, created_at, expires_at FROM attempts
+SELECT subject, client, created_at, expires_at FROM transient.attempts
 WHERE limit_name = $1 AND client = $2::text AND expires_at > $3
 `
 
@@ -197,7 +197,7 @@ func (q *Queries) ListClientAttempts(ctx context.Context, arg ListClientAttempts
 }
 
 const listLimitAttempts = `-- name: ListLimitAttempts :many
-SELECT subject, client, created_at, expires_at FROM attempts
+SELECT subject, client, created_at, expires_at FROM transient.attempts
 WHERE limit_name = $1 AND expires_at > $2
 `
 
@@ -239,7 +239,7 @@ func (q *Queries) ListLimitAttempts(ctx context.Context, arg ListLimitAttemptsPa
 }
 
 const listSubjectAttempts = `-- name: ListSubjectAttempts :many
-SELECT created_at FROM attempts
+SELECT created_at FROM transient.attempts
 WHERE limit_name = $1 AND subject = $2::text AND expires_at > $3
 `
 

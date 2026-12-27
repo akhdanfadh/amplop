@@ -194,10 +194,10 @@ func TestConnectedAccountConnect(t *testing.T) {
 		// read sessions.
 		_, consent := startConnect(t, api, member, connect)
 		back := deployment.Gmail.Consent(t, consent, "blair@example.com")
-		_, err := deployment.DB.Exec(t.Context(), "ALTER TABLE sessions RENAME TO gone")
+		_, err := deployment.DB.Exec(t.Context(), "ALTER TABLE transient.sessions RENAME TO gone")
 		require.NoError(t, err)
 		t.Cleanup(func() {
-			_, err := deployment.DB.Exec(context.Background(), "ALTER TABLE gone RENAME TO sessions")
+			_, err := deployment.DB.Exec(context.Background(), "ALTER TABLE transient.gone RENAME TO sessions")
 			assert.NoError(t, err)
 		})
 		before := len(api.Logs())
@@ -377,7 +377,7 @@ func TestConnectedAccountConnectSessionEnded(t *testing.T) {
 	// start waits for the row.
 	answered := sendAway(member, jsonRequest(t, http.MethodPost, api.URL.JoinPath(connectedAccountsPath+"/google").String(), ""))
 	postgrestest.WaitForLockBy(t, deployment.DB, "amplop api", "the start waits for the member's row")
-	_, err := holder.Exec(t.Context(), "DELETE FROM sessions WHERE user_id = (SELECT id FROM users WHERE email = $1)", servertest.MemberEmail)
+	_, err := holder.Exec(t.Context(), "DELETE FROM transient.sessions WHERE user_id = (SELECT id FROM users WHERE email = $1)", servertest.MemberEmail)
 	require.NoError(t, err)
 	require.NoError(t, holder.Commit(t.Context()))
 	got := postgrestest.Receive(t, answered, "the start's answer")
@@ -410,7 +410,7 @@ func TestConnectedAccountConnectCountedFromLock(t *testing.T) {
 	require.NoError(t, got.err)
 	require.Equal(t, http.StatusOK, got.status, string(got.body))
 	var createdAt, expiresAt time.Time
-	require.NoError(t, deployment.DB.QueryRow(t.Context(), "SELECT created_at, expires_at FROM connect_states").Scan(&createdAt, &expiresAt))
+	require.NoError(t, deployment.DB.QueryRow(t.Context(), "SELECT created_at, expires_at FROM transient.connect_states").Scan(&createdAt, &expiresAt))
 	assert.WithinDuration(t, at, createdAt, 0)
 	assert.WithinDuration(t, at.Add(connectedaccount.StateLifetime), expiresAt, 0)
 }

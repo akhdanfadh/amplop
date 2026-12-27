@@ -76,7 +76,7 @@ What a handler may hand a method such as `systememail.Service.Send` is left to r
 
 **Every limit on attempts over a period counts the same way.**
 Sign-in, setup, two-factor codes, registration, verification links and password reset links each count their attempts with `attemptlimit.Wait`.
-Each saves them in the database kit's `attempts` table ([`attemptstore`](../infra/postgres/attemptstore/attemptstore.go)).
+Each saves them in the database kit's table `transient.attempts` ([`attemptstore`](../infra/postgres/attemptstore/attemptstore.go)).
 Those that count per client (sign-in and setup, password reset) name the client by `clientprefix`.
 The package comments of both say why, and [Adding a limit](../../README.md#adding-a-limit) says what a new one needs.
 An unfinished sign-in is also ended, after `challengeFailureLimit` wrong codes ([`session/challenge.go`](session/challenge.go)).

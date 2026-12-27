@@ -11,19 +11,19 @@ UPDATE registration SET open = @open;
 -- name: DeleteExpiredRegistrationLinkBatch :execrows
 -- The cleanup job deletes expired links, a batch at a time. Rows another
 -- transaction holds are left for a later batch instead of waited for.
-DELETE FROM registration_links WHERE token_hash IN (
-    SELECT expired.token_hash FROM registration_links expired
+DELETE FROM transient.registration_links WHERE token_hash IN (
+    SELECT expired.token_hash FROM transient.registration_links expired
     WHERE expired.expires_at <= @expired_by
     LIMIT @batch_size
     FOR UPDATE SKIP LOCKED);
 
 -- name: InsertRegistrationLink :exec
-INSERT INTO registration_links (token_hash, email, created_at, expires_at)
+INSERT INTO transient.registration_links (token_hash, email, created_at, expires_at)
 VALUES (@token_hash, @email, @created_at, @expires_at);
 
 -- name: DeleteAllRegistrationLinks :exec
-DELETE FROM registration_links;
+DELETE FROM transient.registration_links;
 
 -- name: ReadRegistrationLink :one
-SELECT email, created_at, expires_at FROM registration_links
+SELECT email, created_at, expires_at FROM transient.registration_links
 WHERE token_hash = @token_hash;

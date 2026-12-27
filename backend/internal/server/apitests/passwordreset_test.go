@@ -49,7 +49,7 @@ type resetLinkRow struct {
 // resetLinkRows returns every saved reset link, oldest first.
 func resetLinkRows(t *testing.T, deployment *servertest.Deployment) []resetLinkRow {
 	t.Helper()
-	rows, err := deployment.DB.Query(t.Context(), "SELECT token_hash, user_id, email, created_at, expires_at FROM password_reset_links ORDER BY created_at, token_hash")
+	rows, err := deployment.DB.Query(t.Context(), "SELECT token_hash, user_id, email, created_at, expires_at FROM transient.password_reset_links ORDER BY created_at, token_hash")
 	require.NoError(t, err)
 	links, err := pgx.CollectRows(rows, pgx.RowToStructByPos[resetLinkRow])
 	require.NoError(t, err)
@@ -331,7 +331,7 @@ func TestPasswordResetCompletion(t *testing.T) {
 		status, body := postSignIn(t, api, visitor, servertest.MemberEmail, "a wrong password")
 		require.Equal(t, http.StatusTooManyRequests, status, "body: %s", body)
 		before, others := accountRows(t, deployment.DB, member), accountRows(t, deployment.DB, admin)
-		for _, table := range []string{"sessions", "sign_in_challenges", signInAttempts.name, "password_reset_links", "user_totp", "totp_backup_codes", "totp_waiting_backup_codes"} {
+		for _, table := range []string{"transient.sessions", "transient.sign_in_challenges", signInAttempts.name, "transient.password_reset_links", "user_totp", "totp_backup_codes", "transient.totp_waiting_backup_codes"} {
 			require.NotEqual(t, noRows, before[table], table)
 		}
 		deployment.Clock.Advance(time.Minute)
@@ -350,10 +350,10 @@ func TestPasswordResetCompletion(t *testing.T) {
 		// backup codes waiting to be saved are gone; two-factor authentication
 		// and other accounts stay.
 		after := accountRows(t, deployment.DB, member)
-		for _, table := range []string{"sessions", "sign_in_challenges", signInAttempts.name, "password_reset_links", "totp_waiting_backup_codes"} {
+		for _, table := range []string{"transient.sessions", "transient.sign_in_challenges", signInAttempts.name, "transient.password_reset_links", "transient.totp_waiting_backup_codes"} {
 			assert.Equal(t, noRows, after[table], table)
 		}
-		for _, table := range []string{"user_totp", "totp_backup_codes", "email_verification_links"} {
+		for _, table := range []string{"user_totp", "totp_backup_codes", "transient.email_verification_links"} {
 			assert.Equal(t, before[table], after[table], table)
 		}
 		assert.Equal(t, others, accountRows(t, deployment.DB, admin))
@@ -409,7 +409,7 @@ func TestPasswordResetCompletion(t *testing.T) {
 			// Then no codes wait, the status is c's, also once the setup's own
 			// time has passed, and the next setup is a new one.
 			require.Equal(t, http.StatusOK, status, "body: %s", body)
-			assert.Zero(t, rowsOf(t, deployment, "totp_waiting_backup_codes", memberID(t, deployment, servertest.MemberEmail)))
+			assert.Zero(t, rowsOf(t, deployment, "transient.totp_waiting_backup_codes", memberID(t, deployment, servertest.MemberEmail)))
 			status, body = sendRequest(t, member, signInRequest(t, api, servertest.MemberEmail, chosenPassword))
 			require.Equal(t, http.StatusCreated, status, "body: %s", body)
 			assertTOTPStatus(t, api, member, totpStatusBody(c.status, 0, false))
@@ -758,7 +758,7 @@ func TestPasswordResetWaits(t *testing.T) {
 			"the completion did not wait for the member's row")
 
 		// When another transaction takes the link's row.
-		_, err := deployment.DB.Exec(t.Context(), "SELECT 1 FROM password_reset_links WHERE user_id = $1 FOR UPDATE NOWAIT", member)
+		_, err := deployment.DB.Exec(t.Context(), "SELECT 1 FROM transient.password_reset_links WHERE user_id = $1 FOR UPDATE NOWAIT", member)
 
 		// Then it gets it: the completion locks the account's row first.
 		assert.NoError(t, err, "the waiting completion already holds the link's row")
@@ -866,11 +866,11 @@ func TestPasswordResetLinkCleanup(t *testing.T) {
 	deployment := servertest.NewDeployment(t, servertest.Options{})
 	deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.All})
 	member, now := memberID(t, deployment, servertest.MemberEmail), deployment.Clock.Now()
-	_, err := deployment.DB.Exec(t.Context(), `INSERT INTO password_reset_links (token_hash, user_id, email, created_at, expires_at)
+	_, err := deployment.DB.Exec(t.Context(), `INSERT INTO transient.password_reset_links (token_hash, user_id, email, created_at, expires_at)
 		SELECT sha256(n::text::bytea), $1, $2, $3::timestamptz - interval '2 hours', $3::timestamptz - interval '1 hour'
 		FROM generate_series(1, 1001) AS n`, member, servertest.MemberEmail, now)
 	require.NoError(t, err)
-	_, err = deployment.DB.Exec(t.Context(), `INSERT INTO password_reset_links (token_hash, user_id, email, created_at, expires_at)
+	_, err = deployment.DB.Exec(t.Context(), `INSERT INTO transient.password_reset_links (token_hash, user_id, email, created_at, expires_at)
 		VALUES ('\x01', $1, $2, $3::timestamptz - interval '119 minutes', $3::timestamptz - interval '59 minutes'),
 			('\x02', $1, $2, $3, $3::timestamptz + interval '1 hour')`, member, servertest.MemberEmail, now)
 	require.NoError(t, err)

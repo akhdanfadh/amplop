@@ -157,7 +157,7 @@ func TestMembersDeactivate(t *testing.T) {
 
 	t.Run("ends sessions, sign-ins and links alone", func(t *testing.T) {
 		want := maps.Clone(memberBefore)
-		for _, table := range []string{"sessions", "sign_in_challenges", "email_verification_links", "password_reset_links"} {
+		for _, table := range []string{"transient.sessions", "transient.sign_in_challenges", "transient.email_verification_links", "transient.password_reset_links"} {
 			want[table] = noRows
 		}
 		got := accountRows(t, deployment.DB, id)
@@ -245,13 +245,13 @@ func TestMembersReactivate(t *testing.T) {
 		sql  string
 		args []any
 	}{
-		{"INSERT INTO sign_in_challenges (token_hash, user_id, expires_at) VALUES (decode('00', 'hex'), $1, $2)", []any{id, now.Add(5 * time.Minute)}},
-		{"INSERT INTO email_verification_links (token_hash, user_id, email, created_at, expires_at) VALUES (decode('00', 'hex'), $1, $2, $3, $4)", []any{id, servertest.MemberEmail, now, now.Add(24 * time.Hour)}},
-		{"INSERT INTO password_reset_links (token_hash, user_id, email, created_at, expires_at) VALUES (decode('00', 'hex'), $1, $2, $3, $4)", []any{id, servertest.MemberEmail, now, now.Add(time.Hour)}},
+		{"INSERT INTO transient.sign_in_challenges (token_hash, user_id, expires_at) VALUES (decode('00', 'hex'), $1, $2)", []any{id, now.Add(5 * time.Minute)}},
+		{"INSERT INTO transient.email_verification_links (token_hash, user_id, email, created_at, expires_at) VALUES (decode('00', 'hex'), $1, $2, $3, $4)", []any{id, servertest.MemberEmail, now, now.Add(24 * time.Hour)}},
+		{"INSERT INTO transient.password_reset_links (token_hash, user_id, email, created_at, expires_at) VALUES (decode('00', 'hex'), $1, $2, $3, $4)", []any{id, servertest.MemberEmail, now, now.Add(time.Hour)}},
 		{saveLinkAttempts, []any{1, id, now}},
 		{saveVerificationAttempts, []any{1, id, now}},
 		{"INSERT INTO totp_backup_codes (user_id, code_hash) VALUES ($1, 'backup code hash')", []any{id}},
-		{"INSERT INTO totp_waiting_backup_codes (user_id, code_hashes, token_hash, expires_at) VALUES ($1, '{waiting code hash}', sha256('token'), $2)", []any{id, now.Add(15 * time.Minute)}},
+		{"INSERT INTO transient.totp_waiting_backup_codes (user_id, code_hashes, token_hash, expires_at) VALUES ($1, '{waiting code hash}', sha256('token'), $2)", []any{id, now.Add(15 * time.Minute)}},
 	} {
 		_, err = deployment.DB.Exec(t.Context(), statement.sql, statement.args...)
 		require.NoError(t, err, statement.sql)
@@ -259,7 +259,7 @@ func TestMembersReactivate(t *testing.T) {
 	saveCodeFailures(t, deployment, id, 1, now)
 	kept := accountRows(t, deployment.DB, id)
 	for table, rows := range kept {
-		if table != "users" && table != "sessions" {
+		if table != "users" && table != "transient.sessions" {
 			require.NotEqual(t, noRows, rows, "the member has no row in %s to keep", table)
 		}
 	}
@@ -421,8 +421,8 @@ func TestMembersChangeWaits(t *testing.T) {
 func TestMembersChangeRollsBack(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct{ name, trigger string }{
-		{"reset links not deleted", "CREATE TRIGGER refuse_write BEFORE DELETE ON password_reset_links FOR EACH ROW EXECUTE FUNCTION refuse_write()"},
-		{"commit refused", "CREATE CONSTRAINT TRIGGER refuse_write AFTER DELETE ON password_reset_links DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION refuse_write()"},
+		{"reset links not deleted", "CREATE TRIGGER refuse_write BEFORE DELETE ON transient.password_reset_links FOR EACH ROW EXECUTE FUNCTION refuse_write()"},
+		{"commit refused", "CREATE CONSTRAINT TRIGGER refuse_write AFTER DELETE ON transient.password_reset_links DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION refuse_write()"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -436,7 +436,7 @@ func TestMembersChangeRollsBack(t *testing.T) {
 				$$ BEGIN RAISE EXCEPTION 'write refused'; END $$;`+c.trigger)
 			require.NoError(t, err)
 			before := accountRows(t, deployment.DB, id)
-			for _, table := range []string{"sessions", "sign_in_challenges", "email_verification_links", "password_reset_links"} {
+			for _, table := range []string{"transient.sessions", "transient.sign_in_challenges", "transient.email_verification_links", "transient.password_reset_links"} {
 				require.NotEqual(t, noRows, before[table], "the member has no row in %s to keep", table)
 			}
 
@@ -516,15 +516,15 @@ func saveSignInRows(t *testing.T, deployment *servertest.Deployment) {
 	}{
 		{"INSERT INTO user_totp (user_id, key_id, secret_ciphertext, confirmed_at, started_at, session_id) VALUES ($1, '1', 'ciphertext', $2, $2, gen_random_uuid())", []any{member, now}},
 		{"INSERT INTO totp_backup_codes (user_id, code_hash) VALUES ($1, 'backup code hash')", []any{member}},
-		{`INSERT INTO totp_waiting_backup_codes (user_id, code_hashes, token_hash, expires_at)
+		{`INSERT INTO transient.totp_waiting_backup_codes (user_id, code_hashes, token_hash, expires_at)
 			VALUES ($1, '{waiting code hash}', sha256('token'), $2::timestamptz + interval '15 minutes')`, []any{member, now}},
 		{saveLinkAttempts, []any{1, member, now}},
 		{saveVerificationAttempts, []any{1, member, now}},
-		{`INSERT INTO sign_in_challenges (token_hash, user_id, expires_at)
+		{`INSERT INTO transient.sign_in_challenges (token_hash, user_id, expires_at)
 			SELECT decode(md5(email), 'hex'), id, $1::timestamptz + interval '5 minutes' FROM users`, []any{now}},
-		{`INSERT INTO email_verification_links (token_hash, user_id, email, created_at, expires_at)
+		{`INSERT INTO transient.email_verification_links (token_hash, user_id, email, created_at, expires_at)
 			SELECT decode(md5(email), 'hex'), id, email, $1::timestamptz, $1::timestamptz + interval '1 day' FROM users`, []any{now}},
-		{`INSERT INTO password_reset_links (token_hash, user_id, email, created_at, expires_at)
+		{`INSERT INTO transient.password_reset_links (token_hash, user_id, email, created_at, expires_at)
 			SELECT decode(md5(email), 'hex'), id, email, $1::timestamptz, $1::timestamptz + interval '1 hour' FROM users`, []any{now}},
 	} {
 		_, err := deployment.DB.Exec(t.Context(), statement.sql, statement.args...)
@@ -551,14 +551,14 @@ func accountRows(t *testing.T, db postgrestest.Querier, id int64) map[string]str
 		rows[name] = saved
 	}
 	for table, condition := range map[string]string{
-		"users":                     "id = $1",
-		"user_totp":                 "user_id = $1",
-		"totp_backup_codes":         "user_id = $1",
-		"totp_waiting_backup_codes": "user_id = $1",
-		"sessions":                  "user_id = $1",
-		"sign_in_challenges":        "user_id = $1",
-		"email_verification_links":  "user_id = $1",
-		"password_reset_links":      "user_id = $1",
+		"users":                               "id = $1",
+		"user_totp":                           "user_id = $1",
+		"totp_backup_codes":                   "user_id = $1",
+		"transient.totp_waiting_backup_codes": "user_id = $1",
+		"transient.sessions":                  "user_id = $1",
+		"transient.sign_in_challenges":        "user_id = $1",
+		"transient.email_verification_links":  "user_id = $1",
+		"transient.password_reset_links":      "user_id = $1",
 	} {
 		read(table, table, condition)
 	}

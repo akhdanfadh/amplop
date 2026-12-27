@@ -27,30 +27,30 @@ func TestSessionCleanups(t *testing.T) {
 	}{
 		{
 			name: "sessions past their expiry",
-			insert: `INSERT INTO sessions (token_hash, user_id, created_at, last_used_at, expires_at)
+			insert: `INSERT INTO transient.sessions (token_hash, user_id, created_at, last_used_at, expires_at)
 				SELECT $1::text::bytea, id, $2, $2, $2 FROM users WHERE role = 'member'`,
-			hold:  "SELECT 1 FROM sessions WHERE token_hash = $1::text::bytea FOR UPDATE",
-			names: "SELECT convert_from(token_hash, 'UTF8') FROM sessions",
+			hold:  "SELECT 1 FROM transient.sessions WHERE token_hash = $1::text::bytea FOR UPDATE",
+			names: "SELECT convert_from(token_hash, 'UTF8') FROM transient.sessions",
 			delete: func(ctx context.Context, db *DB, cutoff time.Time, limit int) (int, error) {
 				return db.DeleteExpiredSessions(ctx, session.Expiry{ExpiresBy: cutoff, LastUsedBy: cutoff.AddDate(-1, 0, 0)}, limit)
 			},
 		},
 		{
 			name: "sessions nobody uses",
-			insert: `INSERT INTO sessions (token_hash, user_id, created_at, last_used_at, expires_at)
+			insert: `INSERT INTO transient.sessions (token_hash, user_id, created_at, last_used_at, expires_at)
 				SELECT $1::text::bytea, id, $2, $2, $2::timestamptz + interval '1 year' FROM users WHERE role = 'member'`,
-			hold:  "SELECT 1 FROM sessions WHERE token_hash = $1::text::bytea FOR UPDATE",
-			names: "SELECT convert_from(token_hash, 'UTF8') FROM sessions",
+			hold:  "SELECT 1 FROM transient.sessions WHERE token_hash = $1::text::bytea FOR UPDATE",
+			names: "SELECT convert_from(token_hash, 'UTF8') FROM transient.sessions",
 			delete: func(ctx context.Context, db *DB, cutoff time.Time, limit int) (int, error) {
 				return db.DeleteExpiredSessions(ctx, session.Expiry{ExpiresBy: cutoff, LastUsedBy: cutoff}, limit)
 			},
 		},
 		{
 			name: "sign-in challenges",
-			insert: `INSERT INTO sign_in_challenges (token_hash, user_id, expires_at)
+			insert: `INSERT INTO transient.sign_in_challenges (token_hash, user_id, expires_at)
 				SELECT $1::text::bytea, id, $2 FROM users WHERE role = 'member'`,
-			hold:  "SELECT 1 FROM sign_in_challenges WHERE token_hash = $1::text::bytea FOR UPDATE",
-			names: "SELECT convert_from(token_hash, 'UTF8') FROM sign_in_challenges",
+			hold:  "SELECT 1 FROM transient.sign_in_challenges WHERE token_hash = $1::text::bytea FOR UPDATE",
+			names: "SELECT convert_from(token_hash, 'UTF8') FROM transient.sign_in_challenges",
 			delete: func(ctx context.Context, db *DB, cutoff time.Time, limit int) (int, error) {
 				return db.DeleteExpiredChallenges(ctx, cutoff, limit)
 			},

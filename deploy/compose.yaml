@@ -7,15 +7,14 @@
 #
 # NOTE: The images below are pinned by version and digest, like the
 # Dockerfile's base images; the Dockerfile says how they are updated. The
-# Go tests find their images, and meilisearch's environment, here by
-# service name (postgres, meilisearch): renaming one of those services
-# needs backend/internal/testkit/deployimage's callers changed too. Go's
+# Go tests find their images, meilisearch's environment, and postgres's
+# POSTGRES_INITDB_ARGS here by service name (postgres, meilisearch):
+# renaming one of those services needs
+# backend/internal/testkit/deployimage's callers changed too. Go's
 # test cache does not see this file, so after changing one of these, run
 # the Go tests uncached, as backend/README.md's "Checks" says.
 
-# Not "amplop": the development stack in a checkout named amplop has that
-# name, and sharing it would share its database volume.
-name: amplop-deploy
+name: amplop
 
 # migrate and amplop connect with this URL and password. amplop
 # refuses a password in the URL, and takes this one as it is.
@@ -30,6 +29,12 @@ services:
       POSTGRES_USER: amplop
       POSTGRES_PASSWORD: ${AMPLOP_POSTGRES_PASSWORD:?set it in deploy/.env}
       POSTGRES_DB: amplop
+      # The locale and the encoding are fixed when the volume is first filled.
+      # The built-in C.UTF-8 sorts by code point, which no update of the image's
+      # operating system changes, and amplop migrate refuses a locale whose
+      # order one can change
+      # (https://www.postgresql.org/docs/18/locale.html, 23.1.4).
+      POSTGRES_INITDB_ARGS: --locale-provider=builtin --locale=C.UTF-8 --encoding=UTF8
 
     # PostgreSQL 18 and newer keep data under /var/lib/postgresql/18/docker;
     # mount the parent so data survives recreating the container.

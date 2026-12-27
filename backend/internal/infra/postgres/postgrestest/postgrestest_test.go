@@ -141,7 +141,7 @@ func TestEmpty(t *testing.T) {
 }
 
 // A database migrated to a version has that version's tables and no later
-// ones: migration 2 creates users, and 3 sessions.
+// ones: migration 2 creates users, and 6 connected_accounts.
 func TestMigratedTo(t *testing.T) {
 	conn := connect(t, postgrestest.MigratedTo(t, 2))
 
@@ -151,7 +151,7 @@ func TestMigratedTo(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, int64(2), version)
 	assert.Equal(t, int64(1), count(t, conn, "SELECT count(*) FROM pg_tables WHERE tablename = 'users'"))
-	assert.Equal(t, int64(0), count(t, conn, "SELECT count(*) FROM pg_tables WHERE tablename = 'sessions'"))
+	assert.Equal(t, int64(0), count(t, conn, "SELECT count(*) FROM pg_tables WHERE tablename = 'connected_accounts'"))
 }
 
 // A test's database is dropped when the test ends, even with a connection

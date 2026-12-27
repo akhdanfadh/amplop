@@ -113,7 +113,7 @@ func TestSetupFirstAdmin(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, http.StatusForbidden, readAnswer(t, resp).StatusCode, "the session can only set up two-factor")
 	var sessionAgent, signedInFrom string
-	require.NoError(t, deployment.DB.QueryRow(t.Context(), "SELECT user_agent, host(signed_in_from) FROM sessions WHERE user_id = $1", created.Data.ID).Scan(&sessionAgent, &signedInFrom))
+	require.NoError(t, deployment.DB.QueryRow(t.Context(), "SELECT user_agent, host(signed_in_from) FROM transient.sessions WHERE user_id = $1", created.Data.ID).Scan(&sessionAgent, &signedInFrom))
 	assert.Equal(t, userAgent, sessionAgent)
 	assert.Equal(t, "127.0.0.1", signedInFrom)
 	status, body := postSignIn(t, api, servertest.NewClient(t), setupEmail, setupPassword)
@@ -136,7 +136,7 @@ func TestSetupFirstSignInFailed(t *testing.T) {
 		// next is the body of the administrator's next sign-in.
 		next string
 	}{
-		{"session refused", "sessions", "BEFORE", "INSERT", refuse, signInCompleteBody},
+		{"session refused", "transient.sessions", "BEFORE", "INSERT", refuse, signInCompleteBody},
 		{"attempt not given back", attemptsTable, "BEFORE", "DELETE", refuse, signInCompleteBody},
 		{"two-factor turned on meanwhile", "users", "AFTER", "INSERT", `BEGIN
 			INSERT INTO user_totp (user_id, key_id, secret_ciphertext, confirmed_at, started_at, session_id)
@@ -232,7 +232,7 @@ func TestSetupRefused(t *testing.T) {
 			require.NoError(t, json.Unmarshal(body, &problem))
 			assert.Equal(t, c.problem, problem.Type)
 			assert.Empty(t, cookies)
-			assert.Zero(t, countRows(t, c.deployment, "sessions"))
+			assert.Zero(t, countRows(t, c.deployment, "transient.sessions"))
 			assert.Equal(t, users, countRows(t, c.deployment, "users"))
 			for _, secret := range []string{setupToken, setupPassword, c.email} {
 				assert.NotContains(t, string(body), secret)
@@ -371,5 +371,5 @@ func insertUser(t *testing.T, deployment *servertest.Deployment, email, role str
 // countRows returns how many rows table holds.
 func countRows(t *testing.T, deployment *servertest.Deployment, table string) int {
 	t.Helper()
-	return savedRows(t, deployment, "SELECT count(*) FROM "+pgx.Identifier{table}.Sanitize())
+	return savedRows(t, deployment, "SELECT count(*) FROM "+pgx.Identifier(strings.Split(table, ".")).Sanitize())
 }

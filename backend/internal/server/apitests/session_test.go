@@ -23,10 +23,10 @@ func TestSessionCleanup(t *testing.T) {
 	deployment := servertest.NewDeployment(t, servertest.Options{})
 	deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.All})
 	member, now := memberID(t, deployment, servertest.MemberEmail), deployment.Clock.Now()
-	_, err := deployment.DB.Exec(t.Context(), "DELETE FROM sessions")
+	_, err := deployment.DB.Exec(t.Context(), "DELETE FROM transient.sessions")
 	require.NoError(t, err)
 	save := func(name string, n int, lastUsedAt, expiresAt time.Time) {
-		_, err := deployment.DB.Exec(t.Context(), `INSERT INTO sessions (token_hash, user_id, user_agent, created_at, last_used_at, expires_at)
+		_, err := deployment.DB.Exec(t.Context(), `INSERT INTO transient.sessions (token_hash, user_id, user_agent, created_at, last_used_at, expires_at)
 			SELECT sha256(($2::text || n)::bytea), $1, $2, $3, $3, $4 FROM generate_series(1, $5) AS n`, member, name, lastUsedAt, expiresAt, n)
 		require.NoError(t, err)
 	}
@@ -43,7 +43,7 @@ func TestSessionCleanup(t *testing.T) {
 	deployment.WaitForJobs(t)
 
 	// Then those three are left.
-	rows, err := deployment.DB.Query(t.Context(), "SELECT user_agent FROM sessions")
+	rows, err := deployment.DB.Query(t.Context(), "SELECT user_agent FROM transient.sessions")
 	require.NoError(t, err)
 	kept, err := pgx.CollectRows(rows, pgx.RowTo[string])
 	require.NoError(t, err)
@@ -60,10 +60,10 @@ func TestSessionChallengeCleanup(t *testing.T) {
 	deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.All})
 	member, now := memberID(t, deployment, servertest.MemberEmail), deployment.Clock.Now()
 	kept := []time.Time{now.Add(-59 * time.Minute), now.Add(time.Minute)}
-	_, err := deployment.DB.Exec(t.Context(), `INSERT INTO sign_in_challenges (token_hash, user_id, expires_at)
+	_, err := deployment.DB.Exec(t.Context(), `INSERT INTO transient.sign_in_challenges (token_hash, user_id, expires_at)
 		SELECT sha256(n::text::bytea), $1, $2 FROM generate_series(1, 1001) AS n`, member, now.Add(-time.Hour))
 	require.NoError(t, err)
-	_, err = deployment.DB.Exec(t.Context(), `INSERT INTO sign_in_challenges (token_hash, user_id, expires_at)
+	_, err = deployment.DB.Exec(t.Context(), `INSERT INTO transient.sign_in_challenges (token_hash, user_id, expires_at)
 		VALUES (decode('01', 'hex'), $1, $2), (decode('02', 'hex'), $1, $3)`, member, kept[0], kept[1])
 	require.NoError(t, err)
 
@@ -73,7 +73,7 @@ func TestSessionChallengeCleanup(t *testing.T) {
 	deployment.WaitForJobs(t)
 
 	// Then those two are left.
-	rows, err := deployment.DB.Query(t.Context(), "SELECT expires_at FROM sign_in_challenges ORDER BY expires_at")
+	rows, err := deployment.DB.Query(t.Context(), "SELECT expires_at FROM transient.sign_in_challenges ORDER BY expires_at")
 	require.NoError(t, err)
 	left, err := pgx.CollectRows(rows, pgx.RowTo[time.Time])
 	require.NoError(t, err)

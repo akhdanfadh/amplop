@@ -47,7 +47,7 @@ type savedLink struct {
 // savedLinks returns every saved verification link, oldest first.
 func savedLinks(t *testing.T, deployment *servertest.Deployment) []savedLink {
 	t.Helper()
-	rows, err := deployment.DB.Query(t.Context(), "SELECT token_hash, user_id, email, created_at, expires_at FROM email_verification_links ORDER BY created_at, token_hash")
+	rows, err := deployment.DB.Query(t.Context(), "SELECT token_hash, user_id, email, created_at, expires_at FROM transient.email_verification_links ORDER BY created_at, token_hash")
 	require.NoError(t, err)
 	links, err := pgx.CollectRows(rows, pgx.RowToStructByPos[savedLink])
 	require.NoError(t, err)
@@ -177,7 +177,7 @@ func TestEmailVerificationRedeem(t *testing.T) {
 	mailServer := useMailServer(t, api, admin)
 	id := adminID(t, deployment)
 	member := memberID(t, deployment, servertest.MemberEmail)
-	_, err := deployment.DB.Exec(t.Context(), `INSERT INTO email_verification_links (token_hash, user_id, email, created_at, expires_at)
+	_, err := deployment.DB.Exec(t.Context(), `INSERT INTO transient.email_verification_links (token_hash, user_id, email, created_at, expires_at)
 		VALUES (decode('00', 'hex'), $1, $2, $3, $4)`, member, servertest.MemberEmail, deployment.Clock.Now(), deployment.Clock.Now().Add(24*time.Hour))
 	require.NoError(t, err)
 	for range 2 {
@@ -408,7 +408,7 @@ func TestEmailVerificationWaits(t *testing.T) {
 		redeemed := postgrestest.Blocked(t, deployment.DB,
 			sendInto(&got, servertest.NewClient(t), redeemRequest(t, api, linkSecret(t, mailServer.Messages()[0], verifyEmailPath))),
 			"the redeem did not wait for the account's row")
-		_, err := holder.Exec(t.Context(), "DELETE FROM email_verification_links WHERE user_id = $1", id)
+		_, err := holder.Exec(t.Context(), "DELETE FROM transient.email_verification_links WHERE user_id = $1", id)
 		require.NoError(t, err)
 		require.NoError(t, holder.Commit(t.Context()))
 		require.NoError(t, postgrestest.Receive(t, redeemed, "the redeem did not end"))
@@ -438,7 +438,7 @@ func TestEmailVerificationWaits(t *testing.T) {
 			"the request did not wait for the account's row")
 		_, err = holder.Exec(t.Context(), "UPDATE users SET deactivated_at = now() WHERE id = $1", id)
 		require.NoError(t, err)
-		_, err = holder.Exec(t.Context(), "DELETE FROM sessions WHERE user_id = $1", id)
+		_, err = holder.Exec(t.Context(), "DELETE FROM transient.sessions WHERE user_id = $1", id)
 		require.NoError(t, err)
 		require.NoError(t, holder.Commit(t.Context()))
 		require.NoError(t, postgrestest.Receive(t, sent, "the request did not end"))
@@ -525,7 +525,7 @@ func TestEmailVerificationWaits(t *testing.T) {
 		redeemed := postgrestest.Blocked(t, deployment.DB,
 			sendInto(&got, servertest.NewClient(t), redeemRequest(t, api, linkSecret(t, mailServer.Messages()[0], verifyEmailPath))),
 			"the redeem did not wait for the account's row")
-		_, err := deployment.DB.Exec(t.Context(), "SELECT 1 FROM email_verification_links WHERE user_id = $1 FOR UPDATE NOWAIT", id)
+		_, err := deployment.DB.Exec(t.Context(), "SELECT 1 FROM transient.email_verification_links WHERE user_id = $1 FOR UPDATE NOWAIT", id)
 		assert.NoError(t, err, "the waiting redeem already holds the link's row")
 		require.NoError(t, holder.Rollback(t.Context()))
 		require.NoError(t, postgrestest.Receive(t, redeemed, "the redeem did not end"))
@@ -578,7 +578,7 @@ func TestEmailVerificationRollsBack(t *testing.T) {
 		api := deployment.StartCopy(t, servertest.CopyOptions{})
 		admin := deployment.Admin(t)
 		mailServer := useMailServer(t, api, admin)
-		_, err := deployment.DB.Exec(t.Context(), refuse+"CREATE CONSTRAINT TRIGGER refuse_write AFTER INSERT ON email_verification_links DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION refuse_write()")
+		_, err := deployment.DB.Exec(t.Context(), refuse+"CREATE CONSTRAINT TRIGGER refuse_write AFTER INSERT ON transient.email_verification_links DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION refuse_write()")
 		require.NoError(t, err)
 
 		status, body := sendRequest(t, admin, servertest.ExpectStatus(verificationRequest(t, api), http.StatusInternalServerError))
@@ -637,11 +637,11 @@ func TestEmailVerificationCleanup(t *testing.T) {
 	id := adminID(t, deployment)
 	now := deployment.Clock.Now()
 	// More expired links than one batch deletes.
-	_, err := deployment.DB.Exec(t.Context(), `INSERT INTO email_verification_links (token_hash, user_id, email, created_at, expires_at)
+	_, err := deployment.DB.Exec(t.Context(), `INSERT INTO transient.email_verification_links (token_hash, user_id, email, created_at, expires_at)
 		SELECT sha256(n::text::bytea), $1, $2, $3::timestamptz - interval '2 days', $3::timestamptz - interval '1 hour'
 		FROM generate_series(1, 1001) AS n`, id, servertest.AdminEmail, now)
 	require.NoError(t, err)
-	_, err = deployment.DB.Exec(t.Context(), `INSERT INTO email_verification_links (token_hash, user_id, email, created_at, expires_at)
+	_, err = deployment.DB.Exec(t.Context(), `INSERT INTO transient.email_verification_links (token_hash, user_id, email, created_at, expires_at)
 		VALUES (decode('01', 'hex'), $1, $2, $3::timestamptz - interval '2 days', $3::timestamptz - interval '59 minutes'),
 			(decode('02', 'hex'), $1, $2, $3, $3::timestamptz + interval '1 day')`, id, servertest.AdminEmail, now)
 	require.NoError(t, err)

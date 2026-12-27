@@ -34,6 +34,9 @@ type Settings struct {
 	// Password is the role's password. Empty leaves it to pgx's own
 	// sources: PGPASSWORD, then a password file.
 	Password sensitive.Text
+	// AllowUnsafeLocale lets [Migrate] accept a locale whose sort order an
+	// update can change, which it otherwise refuses. Nothing else reads it.
+	AllowUnsafeLocale bool
 }
 
 // Errors [Validate] returns. Neither includes the address.

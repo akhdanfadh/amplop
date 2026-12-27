@@ -90,7 +90,8 @@ func (db *DB) CountConversationsAfter(ctx context.Context, userID memberid.ID, p
 
 // ListPlaceCounts returns how many conversations of each place of userID's
 // accounts are unread, in a stable order: the accounts in the order they
-// were connected, each with every view, then its own labels by name.
+// were connected, each with every view, then its own labels by name in code
+// point order.
 func (db *DB) ListPlaceCounts(ctx context.Context, userID memberid.ID) ([]conversation.PlaceCount, error) {
 	var counts []conversation.PlaceCount
 	err := pgx.BeginTxFunc(ctx, db.pool, readOnly, func(tx pgx.Tx) error {
@@ -148,7 +149,7 @@ func (db *DB) ListPlaceCounts(ctx context.Context, userID memberid.ID) ([]conver
 
 // ReadConversation returns userID's conversation id with its source and
 // every message of its thread, drafts too, oldest first, each with its
-// mailboxes by name, or [conversation.ErrNotFound].
+// mailboxes by name in code point order, or [conversation.ErrNotFound].
 func (db *DB) ReadConversation(ctx context.Context, userID memberid.ID, id uuid.UUID) (conversation.Detail, error) {
 	var read conversation.Detail
 	err := pgx.BeginTxFunc(ctx, db.pool, readOnly, func(tx pgx.Tx) error {

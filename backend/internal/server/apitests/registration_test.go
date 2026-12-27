@@ -76,7 +76,7 @@ func linkRequest(t *testing.T, api *servertest.Copy, email string) *http.Request
 // database holds.
 func registrationLinkCount(t *testing.T, deployment *servertest.Deployment) int {
 	t.Helper()
-	return savedRows(t, deployment, "SELECT count(*) FROM registration_links")
+	return savedRows(t, deployment, "SELECT count(*) FROM transient.registration_links")
 }
 
 // settingsSave returns a request on api that saves registration's
@@ -211,7 +211,7 @@ type registrationLink struct {
 // registrationLinks returns the saved registration links, oldest first.
 func registrationLinks(t *testing.T, deployment *servertest.Deployment) []registrationLink {
 	t.Helper()
-	rows, err := deployment.DB.Query(t.Context(), "SELECT token_hash, email, created_at, expires_at FROM registration_links ORDER BY created_at, token_hash")
+	rows, err := deployment.DB.Query(t.Context(), "SELECT token_hash, email, created_at, expires_at FROM transient.registration_links ORDER BY created_at, token_hash")
 	require.NoError(t, err)
 	links, err := pgx.CollectRows(rows, pgx.RowToStructByPos[registrationLink])
 	require.NoError(t, err)
@@ -229,11 +229,11 @@ func TestRegistrationLinkCleanup(t *testing.T) {
 	deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.All})
 	now := deployment.Clock.Now()
 	// More expired links than one batch deletes.
-	_, err := deployment.DB.Exec(t.Context(), `INSERT INTO registration_links (token_hash, email, created_at, expires_at)
+	_, err := deployment.DB.Exec(t.Context(), `INSERT INTO transient.registration_links (token_hash, email, created_at, expires_at)
 		SELECT sha256(n::text::bytea), 'visitor' || n || '@example.org', $1::timestamptz - interval '2 days', $1::timestamptz - interval '1 hour'
 		FROM generate_series(1, 1001) AS n`, now)
 	require.NoError(t, err)
-	_, err = deployment.DB.Exec(t.Context(), `INSERT INTO registration_links (token_hash, email, created_at, expires_at)
+	_, err = deployment.DB.Exec(t.Context(), `INSERT INTO transient.registration_links (token_hash, email, created_at, expires_at)
 		VALUES (decode('01', 'hex'), 'kept@example.org', $1::timestamptz - interval '2 days', $1::timestamptz - interval '59 minutes'),
 			(decode('02', 'hex'), 'kept@example.org', $1, $1::timestamptz + interval '1 day')`, now)
 	require.NoError(t, err)

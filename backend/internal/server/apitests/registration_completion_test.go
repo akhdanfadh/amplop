@@ -278,7 +278,7 @@ func TestRegistrationCompletionWaits(t *testing.T) {
 		t.Parallel()
 		deployment, api, secret, events := prepare(t)
 		holder := takeLocks(t, deployment, "UPDATE registration SET open = false")
-		_, err := holder.Exec(t.Context(), "DELETE FROM registration_links")
+		_, err := holder.Exec(t.Context(), "DELETE FROM transient.registration_links")
 		require.NoError(t, err)
 		request := completionRequest(t, api, secret, email, memberPassword)
 

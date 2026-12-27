@@ -928,6 +928,7 @@ neither; other email is sent inside its request.
 | `AMPLOP_WORKER_NAME` | `worker` | The name a copy that runs jobs resumes unfinished work under, and amplop refuses a second copy under (see [Which worker resumes what](#which-worker-resumes-what)): letters, digits, `.`, `-`, or `_`, at most `maxWorkerName` (`internal/infra/config/config.go`). A copy in the role `api` ignores a valid name; a malformed one stops every role. |
 | `AMPLOP_DATABASE_URL` | none, required | Where PostgreSQL is and who signs in, as a URL or keyword=value text, without a password, e.g. `postgres://amplop@127.0.0.1:5432/amplop?sslmode=disable`. It may hold only the keys `allowedKeys` lists (`internal/infra/postgres/postgres.go`): pgx's connection keys, its own, and pgxpool's `pool_*`. A `password` or `sslpassword`, any other key, or an `@` in the database name, where a misplaced password lands, stops startup. |
 | `AMPLOP_DATABASE_PASSWORD` | empty, pgx's own sources | That role's password, taken as it is, with no escaping. Empty leaves it to pgx: `PGPASSWORD`, then a password file (`passfile`, `PGPASSFILE`, or `~/.pgpass`), else none is sent, e.g. with a client certificate. A client key's passphrase goes in `PGSSLPASSWORD`. |
+| `AMPLOP_DATABASE_ALLOW_UNSAFE_LOCALE` | empty | `true` or empty; any other value stops startup. Only `migrate` acts on it; see [Migrations](#migrations). |
 | `AMPLOP_PUBLIC_URL` | none, required | The address users open amplop at, e.g. `https://mail.example.com`; see Public URL below. Invalid values stop startup. |
 | `AMPLOP_TRUSTED_PROXIES` | empty, trust none | Comma-separated proxy network ranges in CIDR notation. Invalid entries stop startup. |
 | `AMPLOP_SETUP_TOKEN` | empty, setup unavailable | Operator-generated first-admin setup token. If nonempty, at least 32 Unicode code points. |
@@ -1052,7 +1053,7 @@ old key indefinitely. Remove an old key only when no query lists its ID:
 
 ```sql
 SELECT key_id, count(*) FROM user_totp GROUP BY key_id;
-SELECT key_id, count(*) FROM totp_waiting_backup_codes WHERE key_id IS NOT NULL GROUP BY key_id;
+SELECT key_id, count(*) FROM transient.totp_waiting_backup_codes WHERE key_id IS NOT NULL GROUP BY key_id;
 SELECT password_key_id FROM system_email WHERE password_key_id IS NOT NULL;
 SELECT refresh_token_key_id, count(*) FROM connected_accounts GROUP BY refresh_token_key_id;
 SELECT refresh_token_key_id, count(*) FROM account_removals GROUP BY refresh_token_key_id;
@@ -1345,15 +1346,15 @@ everywhere, 404 `connected-account-not-found`, like a missing one.
 
 1. `POST /api/v0/connected-accounts/google` starts a new connection, and
    `POST /api/v0/connected-accounts/{id}/reconnect` one that replaces
-   that account's token. Each saves a state in `connect_states` and
-   answers `{"url"}`, Google's consent page, which the web app opens in
-   the same tab. The state is single use, bound to the member and the
-   session, expires after `connectedaccount.StateLifetime`, and holds
-   the PKCE verifier. A member may have
-   `connectedaccount.MaxUnfinishedStarts` unfinished starts: one more
-   answers 429 `connect-throttled` with `Retry-After`, the wait until
-   the oldest expires. A finished flow frees its place at once, so only
-   abandoned ones count.
+   that account's token. Each saves a state in
+   `transient.connect_states` and answers `{"url"}`, Google's consent
+   page, which the web app opens in the same tab. The state is single
+   use, bound to the member and the session, expires after
+   `connectedaccount.StateLifetime`, and holds the PKCE verifier. A
+   member may have `connectedaccount.MaxUnfinishedStarts` unfinished
+   starts: one more answers 429 `connect-throttled` with `Retry-After`,
+   the wait until the oldest expires. A finished flow frees its place at
+   once, so only abandoned ones count.
 2. Google sends the browser to `GET /api/v0/connected-accounts/google/callback`
    with the state and a code, or an error. The operation is public to the
    access check and checks the session itself, so every outcome, a
@@ -1848,6 +1849,52 @@ The role in `AMPLOP_DATABASE_URL` needs the right to create a schema in its
 database. The owner a Docker PostgreSQL creates from `POSTGRES_USER`, as
 in `compose.yaml`, has it.
 
+Your own PostgreSQL must be version 18, and the database made with the
+encoding `UTF8` and PostgreSQL's built-in locale `C.UTF-8`, whose sort
+order no update of the operating system changes. Both are fixed when the
+database is made, and `migrate` refuses another encoding, and a locale
+whose order an update can change unless the setting below accepts it:
+
+```sql
+CREATE DATABASE amplop OWNER amplop TEMPLATE template0
+    ENCODING 'UTF8' LOCALE_PROVIDER builtin BUILTIN_LOCALE 'C.UTF-8';
+```
+
+If your host makes the database for you and `migrate` refuses its locale,
+`AMPLOP_DATABASE_ALLOW_UNSAFE_LOCALE=true` accepts it. A change of that
+server's operating system, image, or ICU can then change how text sorts,
+and an index built before it misses rows, so amplop may not find what it
+saved, or save it twice. `migrate` refuses the database once PostgreSQL
+reports such a change. To repair it, stop amplop and run, as the role that
+owns the database, which on a hosted one may be the host's:
+
+```sql
+REINDEX DATABASE amplop;
+```
+
+Only when that ends without an error, run the second, which tells
+PostgreSQL that the indexes are right, so `migrate` accepts the database
+again:
+
+```sql
+ALTER DATABASE amplop REFRESH COLLATION VERSION;
+```
+
+When the first answers `could not create unique index`, something was
+saved twice: remove one of the two rows that hold the value it names, then
+run it again. When the second answers `invalid collation version change`,
+PostgreSQL moved to another C library, e.g. from its Debian image to its
+Alpine one: dump the database and restore it into a new one, or go back to
+the image before and run `REINDEX DATABASE amplop;` again there, since the
+first run sorted the indexes for the new image.
+
+PostgreSQL keeps no version for the operating system's own `C.UTF-8`, nor
+for any of its locales in the Alpine image, so `migrate` cannot see a
+change there: run `REINDEX DATABASE amplop;` after each one yourself.
+
+The API also answers labels in that locale's order. No setting accepts
+another encoding.
+
 Go does not read `.env`, so load it into your shell first. From
 `backend`:
 
@@ -1860,6 +1907,7 @@ go run ./cmd/amplop migrate
 |---|---|---|
 | `AMPLOP_DATABASE_URL` | none, required | Where PostgreSQL is and who signs in, without a password, e.g. `postgres://amplop@127.0.0.1:5432/amplop?sslmode=disable`; see Configuration above. |
 | `AMPLOP_DATABASE_PASSWORD` | empty, pgx's own sources | That role's password; see Configuration above. |
+| `AMPLOP_DATABASE_ALLOW_UNSAFE_LOCALE` | empty, refuse one | `true` accepts a database whose locale an update can change, as above. Any other value stops `migrate`. |
 
 For development, the `Makefile` runs the
 [Goose](https://pressly.github.io/goose/) command at the version `go.mod`
@@ -1891,20 +1939,26 @@ them together with the migrations and generates typed Go methods, e.g.
 `LockUser`, into the `sqlc` package beside each folder; there,
 `models.go` lists the tables a query returns whole. An area's features
 share one package, so a query's name repeats its table's name, e.g.
-`InsertSignInChallenge` for `sign_in_challenges`. A query file is named
-for the feature that owns its tables, and only that file writes them.
-Another feature reaches an owner's write through the owner's query, or a
-function in the owner's store file, inside a transaction, and through
-the owner's service outside one. Which query file may write or name
-which table is checked by `make lint`, with the program in
-`internal/infra/postgres/querylint`, whose `rules.go` lists each table's
-owner. A query names every column it reads or returns, never
-`*`, even when it takes them all: a later migration that adds a column
-then changes no query by surprise, and a reader sees what each query
-reads. SQLC still maps a list of every column to the table's model, e.g.
-`sqlc.OutgoingMessage`. Settings are in `backend/sqlc.yaml`. After
-changing a query or a migration, regenerate from the repository root
-and commit the result; never edit it by hand:
+`InsertSignInChallenge` for `transient.sign_in_challenges`. SQL writes a
+table or view of the schema `transient` with that schema, as here, and
+every other one without; the comment above `CREATE SCHEMA transient`, in
+`00001_create_transient_schema.sql`, says which tables sit there. The
+generated model of one starts with `Transient`, e.g.
+`sqlc.TransientSession`. A query file is named for the feature that owns
+its tables, and only that file writes them. Another feature reaches an
+owner's write through the owner's query, or a function in the owner's
+store file, inside a transaction, and through the owner's service outside
+one. Which query file may write or name which table is checked by
+`make lint`, with the program in `internal/infra/postgres/querylint`,
+whose `rules.go` lists each table's owner. The same program refuses SQL
+that changes or ignores case without a collation. A query names every
+column it reads or returns, never `*`, even when it takes them all: a
+later migration that adds a column then changes no query by surprise,
+and a reader sees what each query reads. SQLC still maps a list of every
+column to the table's model, e.g. `sqlc.OutgoingMessage`. Settings are
+in `backend/sqlc.yaml`. After changing a query or a migration,
+regenerate from the repository root and commit the result; never edit it
+by hand:
 
 ```sh
 make generate-sqlc
@@ -2034,7 +2088,8 @@ every feature of the area, for `server` to mount.
   package it tests with `test` added. `server/apitests` holds the tests
   that use it.
 - `deployimage` reads from `deploy/compose.yaml` the images tests start,
-  and the environment `TestUpgrade` gives Meilisearch.
+  the options PostgreSQL makes its databases with, and the environment
+  `TestUpgrade` gives Meilisearch.
 - `deployguide` reads the table of limits in `deploy/README.md`, whose
   numbers each limit's test holds to its constants.
 - `deployguide`, `deployimage`, and `tlstest` serve several packages' tests
@@ -2183,7 +2238,7 @@ Every limit has:
 2. In the same comment, who can use it up for someone else, and why that is
    acceptable.
 3. Its count where it holds:
-   - Attempts over a period go in the `attempts` table through
+   - Attempts over a period go in `transient.attempts` through
      `attemptstore`, and `attemptlimit` decides. The count then holds across
      copies of the server, `amplop clear-limits` clears it, and the cleanup
      deletes it.
@@ -2203,8 +2258,8 @@ Every limit has:
    page that asked.
 6. A row in the table in `deploy/README.md`, "Limits", and a
    `TestDeployGuide` beside the constant that holds the row's numbers to
-   it. When it counts in `attempts`, the row starts with the words that
-   `clearedLimits` in `server` prints for it.
+   it. When it counts in `transient.attempts`, the row starts with the
+   words that `clearedLimits` in `server` prints for it.
 
 ## Adding a background job
 

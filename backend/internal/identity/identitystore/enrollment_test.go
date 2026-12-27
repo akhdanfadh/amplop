@@ -51,7 +51,7 @@ func TestFinishTOTPParallel(t *testing.T) {
 	require.ErrorIs(t, postgrestest.Receive(t, other, "the second finish did not end"), session.ErrNotFound)
 	assert.False(t, accepted)
 	var hashes [][]byte
-	require.NoError(t, f.conn.QueryRow(t.Context(), "SELECT array_agg(token_hash) FROM sessions WHERE user_id = $1", f.member).Scan(&hashes))
+	require.NoError(t, f.conn.QueryRow(t.Context(), "SELECT array_agg(token_hash) FROM transient.sessions WHERE user_id = $1", f.member).Scan(&hashes))
 	assert.Equal(t, [][]byte{replacement.TokenHash[:]}, hashes)
 }
 
@@ -67,7 +67,7 @@ func TestFinishTOTPHoldsSession(t *testing.T) {
 	current, replacement := sessionOf("current"), sessionOf("replacement")
 	insertSession(t, f.db.pool, memberid.From(f.member), current)
 	var id uuid.UUID
-	require.NoError(t, f.conn.QueryRow(t.Context(), "SELECT id FROM sessions WHERE token_hash = $1", current.TokenHash[:]).Scan(&id))
+	require.NoError(t, f.conn.QueryRow(t.Context(), "SELECT id FROM transient.sessions WHERE token_hash = $1", current.TokenHash[:]).Scan(&id))
 	finish := postgrestest.HoldInCallback(t, f.conn, func(pause func() error) error {
 		return f.db.FinishTOTP(t.Context(), memberid.From(f.member), current.TokenHash, func(state session.EnrollmentState) (session.EnrollmentChange, error) {
 			factor := *state.Factor
@@ -86,6 +86,6 @@ func TestFinishTOTPHoldsSession(t *testing.T) {
 	// Then it finds the session gone, and the replacement is left.
 	require.ErrorIs(t, postgrestest.Receive(t, ended, "ending the session did not end"), session.ErrNotFound)
 	var hashes [][]byte
-	require.NoError(t, f.conn.QueryRow(t.Context(), "SELECT array_agg(token_hash) FROM sessions WHERE user_id = $1", f.member).Scan(&hashes))
+	require.NoError(t, f.conn.QueryRow(t.Context(), "SELECT array_agg(token_hash) FROM transient.sessions WHERE user_id = $1", f.member).Scan(&hashes))
 	assert.Equal(t, [][]byte{replacement.TokenHash[:]}, hashes)
 }

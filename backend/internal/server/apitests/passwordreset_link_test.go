@@ -484,7 +484,7 @@ func TestPasswordResetLinkUnreadable(t *testing.T) {
 	mailServer, release := holdFirstLink(t, deployment, api, "451 4.3.0 try again later")
 
 	// When the saved links cannot be read from the next try on.
-	_, err := deployment.DB.Exec(t.Context(), "ALTER TABLE password_reset_links RENAME TO password_reset_links_gone")
+	_, err := deployment.DB.Exec(t.Context(), "ALTER TABLE transient.password_reset_links RENAME TO password_reset_links_gone")
 	require.NoError(t, err)
 	release()
 	deployment.WaitForJobs(t, resetLinkWorkflow)

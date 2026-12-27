@@ -221,6 +221,12 @@ vite_plus_names() {
 	failed_with "@playwright/test 0.0.0"
 }
 
+@test "the Compose files run different PostgreSQL images" {
+	replace deploy/compose.yaml 'postgres:18[^@]*' 'postgres:0.0-trixie'
+	check
+	failed_with "PostgreSQL differs: compose.yaml runs postgres:18"
+}
+
 @test "the Compose files run different Meilisearch images" {
 	replace deploy/compose.yaml 'getmeili/meilisearch:[^@]*' 'getmeili/meilisearch:v0.0.0'
 	check

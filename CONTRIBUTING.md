@@ -140,15 +140,15 @@ failing on anything the browser blocks;
 `make check` leaves it out, since it takes minutes. `make lint` runs the
 linters alone, checks that versions, paths, and Meilisearch's settings
 which must match do, e.g. Go's version in the Dockerfile and
-`backend/go.mod`, checks that no pnpm project
-weakens pnpm's 7-day wait or trust policy, compares the API with the last
-release's, checks the GitHub workflows (`make lint-workflows`), checks
-which query file may write or name which table, checks that every
-file starting with `#!` is executable (`make lint-scripts`), and checks
-the shell files with [ShellCheck](https://www.shellcheck.net)
-(`make lint-shell`); its first run builds golangci-lint, go-arch-lint,
-and jactionlint, pulls ShellCheck's image, and builds oasdiff once a
-release exists.
+`backend/go.mod`, checks that no pnpm project weakens pnpm's 7-day wait
+or trust policy, compares the API with the last release's, checks the
+GitHub workflows (`make lint-workflows`), checks which query file may
+write or name which table and that SQL names a collation where it
+changes case, checks that every file starting with `#!` is executable
+(`make lint-scripts`), and checks the shell files with
+[ShellCheck](https://www.shellcheck.net) (`make lint-shell`); its first
+run builds golangci-lint, go-arch-lint, and jactionlint, pulls
+ShellCheck's image, and builds oasdiff once a release exists.
 `make check` also fails when generated
 code, e.g. `api/generated/openapi.json`, is out of date with its source,
 and names the command that updates it. The weekly run's checks
@@ -167,9 +167,10 @@ side, each named after the `make` target it runs: `lint`,
 `check-backend-race`, `check-web`, and `check-app`. `make <job>` repeats
 a red job on a machine with Docker. A new push to a pull request cancels
 its older run. A last job, `checks-passed`, passes only when every job
-before it passed, so a ruleset needs to require only that one check. A
-new job in `.github/workflows/checks.yml` is added to its `needs`, never
-to the ruleset.
+before it passed, so `dev`'s ruleset requires only that one check, and a
+pull request without it cannot merge. A new job in
+`.github/workflows/checks.yml` is added to its `needs`, never to the
+ruleset.
 
 A pull request need not be on the latest `dev` to merge. Pull requests
 are tested apart, so after a batch of merges, e.g. Monday's Renovate
@@ -272,11 +273,9 @@ its own change: review holds it; and code in Renovate's own packages,
 which runs with a token that can merge to `dev` unreviewed: Renovate's
 waits, its lockfile, and its own pull request hold it.
 
-Not yet true: the checks are not required until twenty runs in a row are
-green, so until then a pull request whose last commit says `[skip ci]`
-runs no checks and shows nothing red; no release workflow exists, so no
-release check runs; and there is no migration linter and no test of two
-servers updating one database at once.
+Not yet true: no release workflow exists, so no release check runs; and
+there is no migration linter and no test of two servers updating one
+database at once.
 
 A red result means something is broken. Nothing retries by itself, at
 any level: a retry would hide a test that fails by chance. A test that
@@ -509,10 +508,20 @@ it, and the worker does so itself every night ([Search
 index](backend/README.md#search-index)). If `meilisearch` does not start,
 e.g. after you switch commits, it may refuse the data in its volume:
 `make services-wipe-search` deletes only the index, and the `Makefile`
-says when it is needed; then run `make services-start` and rebuild. A
-volume named after a version, e.g. `amplop_meilisearch-1.56.1`, is from
-before the volume had one name: the index starts empty on the new one, so
-rebuild it, and delete the old one with `docker volume rm`.
+says when it is needed; then run `make services-start` and rebuild.
+
+A default stack from before `compose.yaml` had a `name` is named after the
+checkout's folder, in lower case, and holds the same ports. Remove it with
+its data: `docker compose -p <name> down -v`. If that name is `amplop`, do
+this before you first start `deploy/` on the machine under the same name,
+its name today: `deploy/` would use the old stack's volumes. After that the
+name is the deployment's, and the command, or `make services-wipe` from a
+commit before the `name`, deletes its database.
+
+A stack whose database was made before `compose.yaml` set the locale is
+refused by `make db-migrate`, which says so: `make services-wipe
+services-start`, with its `ENV_FILE` if it has one, makes it again with an
+empty database.
 
 ### Gmail fixtures
 

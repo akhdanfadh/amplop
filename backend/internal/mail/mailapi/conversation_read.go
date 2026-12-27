@@ -46,7 +46,7 @@ type conversationMessage struct {
 	Spam     bool          `json:"spam" doc:"Whether it is in Spam."`
 	Trash    bool          `json:"trash" doc:"Whether it is in Trash."`
 	Sent     bool          `json:"sent" doc:"Whether it is in Sent: its account sent it, from its own address or an alias."`
-	LabelIDs []uuid.UUID   `json:"labelIds" nullable:"false" doc:"The account's labels it is in, in a stable order, by name."`
+	LabelIDs []uuid.UUID   `json:"labelIds" nullable:"false" doc:"The account's labels it is in, by name in code point order."`
 	// Named answers, not JMAP's inReplyTo, which lists Message-IDs (RFC
 	// 8621 section 4.1.3): this is the message itself.
 	Answers     *uuid.UUID `json:"answers" nullable:"true" format:"uuid" doc:"The message of this conversation it answers, by its In-Reply-To header; null for none, or one this conversation does not hold."`

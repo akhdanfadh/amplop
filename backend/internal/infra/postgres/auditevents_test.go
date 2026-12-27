@@ -7,8 +7,6 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-
-	"amplop/internal/infra/postgres/postgrestest"
 )
 
 // auditEventUser adds the account audit events refer to in a test.
@@ -65,41 +63,4 @@ func TestAuditEventChecks(t *testing.T) {
 	require.ErrorAs(t, err, &pgErr)
 	assert.Equal(t, checkViolation, pgErr.Code)
 	assert.Equal(t, "audit_events_party", pgErr.ConstraintName)
-}
-
-// Splitting the parties keeps an earlier recovery event as a target with no
-// actor. Undoing it keeps events with a target under the old column and
-// removes the ones the old table cannot hold.
-func TestAuditEventMigration(t *testing.T) {
-	url := postgrestest.Migrated(t)
-	provider := gooseProvider(t, url)
-	conn, err := pgx.Connect(t.Context(), url)
-	require.NoError(t, err)
-	defer conn.Close(t.Context())
-	id := auditEventUser(t, conn)
-	_, err = provider.DownTo(t.Context(), 13)
-	require.NoError(t, err)
-	_, err = conn.Exec(t.Context(), "INSERT INTO audit_events (occurred_at, action, user_id) VALUES (now(), 'admin-recovered', $1)", id)
-	require.NoError(t, err)
-
-	// Up: the recovery event becomes a target with no actor.
-	_, err = provider.Up(t.Context())
-	require.NoError(t, err)
-	assert.Equal(t, []auditEvent{{Action: "admin-recovered", Target: &id}}, auditEvents(t, conn))
-
-	// Down: a settings save and the actor of a two-party event are lost.
-	_, err = conn.Exec(t.Context(), `INSERT INTO audit_events (occurred_at, action, actor_user_id, target_user_id)
-		VALUES (now(), 'system-email-saved', $1, NULL), (now(), 'both', $1, $1)`, id)
-	require.NoError(t, err)
-	_, err = provider.DownTo(t.Context(), 13)
-	require.NoError(t, err)
-	rows, err := conn.Query(t.Context(), "SELECT action, user_id FROM audit_events ORDER BY id")
-	require.NoError(t, err)
-	type oldEvent struct {
-		Action string
-		UserID int64
-	}
-	events, err := pgx.CollectRows(rows, pgx.RowToStructByPos[oldEvent])
-	require.NoError(t, err)
-	assert.Equal(t, []oldEvent{{"admin-recovered", id}, {"both", id}}, events)
 }

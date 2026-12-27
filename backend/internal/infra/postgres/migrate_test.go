@@ -6,7 +6,9 @@ import (
 	"database/sql"
 	"errors"
 	"log/slog"
+	"net/url"
 	"os"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -56,7 +58,7 @@ func TestMigrate(t *testing.T) {
 
 	assert.Equal(t, versions[0], versions[1], "the second run changed the workflow tables' version")
 	logs := out.String()
-	assert.Contains(t, logs, `msg="applied migration" file=00002_create_users.sql`)
+	assert.Contains(t, logs, `msg="applied migration" file=00002_create_accounts.sql`)
 	assert.Contains(t, logs, `msg="database up to date"`)
 	assert.Contains(t, logs, `msg="workflow tables up to date"`)
 	requireWorkflowTables(t, url)
@@ -67,8 +69,8 @@ func TestMigrate(t *testing.T) {
 	assert.Equal(t, int64(0), users)
 }
 
-// A database migrated before amplop used DBOS, e.g. a running install
-// upgrading, gets the workflow tables from its next [Migrate].
+// A database whose migration stopped after amplop's own files, e.g. when
+// the workflow tables' step failed, gets them from its next [Migrate].
 func TestMigrateUpgrade(t *testing.T) {
 	// Given a database with amplop's tables but no workflow tables.
 	url := postgrestest.Empty(t)
@@ -197,7 +199,7 @@ func TestMigrateDown(t *testing.T) {
 	defer conn.Close(t.Context())
 
 	var tables int
-	err = conn.QueryRow(t.Context(), "SELECT count(*) FROM pg_tables WHERE schemaname = 'public' AND tablename <> 'goose_db_version'").Scan(&tables)
+	err = conn.QueryRow(t.Context(), "SELECT count(*) FROM pg_tables WHERE schemaname NOT IN ('pg_catalog', 'information_schema', 'dbos') AND tablename <> 'goose_db_version'").Scan(&tables)
 	require.NoError(t, err)
 	assert.Equal(t, 0, tables)
 
@@ -217,12 +219,12 @@ func resetProvider(t *testing.T, url string) *goose.Provider {
 	return provider
 }
 
-// countTables returns how many tables amplop's schema and the job library's
-// hold.
+// countTables returns how many tables conn's database holds in every schema
+// but PostgreSQL's own, so one that a reset forgets counts.
 func countTables(t *testing.T, conn *pgx.Conn) int {
 	t.Helper()
 	var tables int
-	require.NoError(t, conn.QueryRow(t.Context(), "SELECT count(*) FROM pg_tables WHERE schemaname IN ('public', 'dbos')").Scan(&tables))
+	require.NoError(t, conn.QueryRow(t.Context(), "SELECT count(*) FROM pg_tables WHERE schemaname NOT IN ('pg_catalog', 'information_schema')").Scan(&tables))
 	return tables
 }
 
@@ -291,13 +293,253 @@ func TestMigrateNoTimeDefaults(t *testing.T) {
 	conn := migratedConn(t)
 
 	rows, err := conn.Query(t.Context(), `SELECT table_name || '.' || column_name FROM information_schema.columns
-		WHERE table_schema = 'public' AND data_type = 'timestamp with time zone' AND column_default IS NOT NULL
+		WHERE table_schema NOT IN ('pg_catalog', 'information_schema', 'dbos') AND data_type = 'timestamp with time zone' AND column_default IS NOT NULL
 		ORDER BY 1`)
 	require.NoError(t, err)
 	defaults, err := pgx.CollectRows(rows, pgx.RowTo[string])
 	require.NoError(t, err)
 
 	assert.Empty(t, defaults, "a time column has a default: drop it, and insert the time the feature is given")
+}
+
+// The schema transient holds what a backup leaves out; the comment above
+// its CREATE SCHEMA says which tables those are. The database shows part
+// of it, so a table in the wrong place fails here: a restore would lose
+// one that lasts, and bring back one whose rows ended.
+func TestTransientTables(t *testing.T) {
+	const tables = `SELECT c.oid::regclass::text FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+		LEFT JOIN pg_attribute ends ON ends.attrelid = c.oid AND ends.attname = 'expires_at'
+		WHERE c.relkind IN ('r', 'p') AND `
+	// Given
+	conn := migratedConn(t)
+	for _, c := range []struct{ name, query, problem string }{
+		{
+			"every row in transient ends", tables + `n.nspname = 'transient'
+				AND (ends.attname IS NULL OR NOT ends.attnotnull OR ends.atttypid <> 'timestamptz'::regtype)`,
+			"in transient without expires_at timestamptz NOT NULL: a backup would leave out rows that last",
+		},
+		{
+			"no row outside transient ends", tables + `n.nspname NOT IN ('transient', 'dbos', 'pg_catalog', 'information_schema')
+				AND ends.attname IS NOT NULL`,
+			"outside transient with expires_at: a restore would bring back rows that ended. Move it there if amplop is whole without its rows, as the comment above CREATE SCHEMA transient asks; if not, give this test a list of such tables, each with its reason",
+		},
+		{
+			"nothing outside transient refers to it", `SELECT f.conrelid::regclass::text || ' to ' || f.confrelid::regclass::text FROM pg_constraint f
+				JOIN pg_class here ON here.oid = f.conrelid JOIN pg_class there ON there.oid = f.confrelid
+				WHERE f.contype = 'f' AND there.relnamespace = 'transient'::regnamespace AND here.relnamespace <> there.relnamespace`,
+			"refers to a table in transient: a restore without its rows would fail",
+		},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			// When
+			rows, err := conn.Query(t.Context(), c.query)
+			require.NoError(t, err)
+			found, err := pgx.CollectRows(rows, pgx.RowTo[string])
+
+			// Then
+			require.NoError(t, err)
+			assert.Empty(t, found, c.problem)
+		})
+	}
+}
+
+// madeDatabase returns the URL of a new empty database made with the
+// CREATE DATABASE clauses given, e.g. a locale, and drops it when the test
+// ends. name must be one no other test uses.
+func madeDatabase(t *testing.T, name, clauses string) string {
+	t.Helper()
+
+	address, err := url.Parse(postgrestest.Empty(t))
+	require.NoError(t, err)
+	admin, err := pgx.Connect(t.Context(), address.String())
+	require.NoError(t, err)
+	_, err = admin.Exec(t.Context(), "CREATE DATABASE "+name+" "+clauses)
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		defer admin.Close(context.Background())
+		_, err := admin.Exec(context.Background(), "DROP DATABASE "+name+" WITH (FORCE)")
+		require.NoError(t, err)
+	})
+
+	address.Path = "/" + name
+	return address.String()
+}
+
+// The locales whose sort order an update can change, as CREATE DATABASE
+// clauses.
+const (
+	libcLocale = "TEMPLATE template0 ENCODING 'UTF8' LOCALE_PROVIDER libc LOCALE 'en_US.utf8'"
+	icuLocale  = "TEMPLATE template0 ENCODING 'UTF8' LOCALE_PROVIDER icu ICU_LOCALE 'und'"
+	// Named like amplop's own, but the operating system's.
+	libcSameName = "TEMPLATE template0 ENCODING 'UTF8' LOCALE_PROVIDER libc LOCALE 'C.UTF-8'"
+)
+
+// A database with another encoding, or a locale whose sort order an update
+// can change, is refused before anything is made in it. The error says what
+// the database has and how to make the right one, and names the setting
+// only where it helps.
+func TestMigrateOtherLocale(t *testing.T) {
+	const setting = "AMPLOP_DATABASE_ALLOW_UNSAFE_LOCALE=true"
+	for _, c := range []struct {
+		name, clauses string
+		allowUnsafe   bool
+		has           string
+		namesSetting  bool
+	}{
+		{"libc", libcLocale, false, "the libc locale en_US.utf8", true},
+		{"icu", icuLocale, false, "the icu locale und", true},
+		{"libc_same_name", libcSameName, false, "the libc locale C.UTF-8", true},
+		{"ascii", "TEMPLATE template0 ENCODING 'SQL_ASCII' LOCALE_PROVIDER builtin LOCALE 'C'", false, "the encoding SQL_ASCII", false},
+		{"ascii_with_the_setting", "TEMPLATE template0 ENCODING 'SQL_ASCII' LOCALE_PROVIDER builtin LOCALE 'C'", true, "the encoding SQL_ASCII", false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			// Given a database made otherwise.
+			dbURL := madeDatabase(t, "other_locale_"+c.name, c.clauses)
+			settings := databaseSettings(dbURL)
+			settings.AllowUnsafeLocale = c.allowUnsafe
+
+			// When it is migrated.
+			err := Migrate(t.Context(), settings, discard)
+
+			// Then it is refused, and holds no table.
+			require.ErrorContains(t, err, c.has)
+			require.ErrorContains(t, err, "CREATE DATABASE <name> "+databaseClauses)
+			assert.Equal(t, c.namesSetting, strings.Contains(err.Error(), setting))
+			conn, err := pgx.Connect(t.Context(), dbURL)
+			require.NoError(t, err)
+			defer conn.Close(context.Background())
+			assert.Zero(t, countTables(t, conn))
+		})
+	}
+}
+
+// The command the refusal gives makes a database that is accepted.
+func TestMigrateNamedCommand(t *testing.T) {
+	// Given a database made by it.
+	dbURL := madeDatabase(t, "named_command", databaseClauses)
+
+	// When it is migrated.
+	err := Migrate(t.Context(), databaseSettings(dbURL), discard)
+
+	// Then nothing is refused.
+	require.NoError(t, err)
+}
+
+// With the setting, a locale whose sort order an update can change is
+// accepted, with a warning on every run.
+func TestMigrateOtherLocaleAllowed(t *testing.T) {
+	for name, clauses := range map[string]string{
+		"libc":           libcLocale,
+		"icu":            icuLocale,
+		"libc_same_name": libcSameName,
+	} {
+		t.Run(name, func(t *testing.T) {
+			// Given a database with such a locale, migrated once.
+			settings := databaseSettings(madeDatabase(t, "allowed_locale_"+name, clauses))
+			settings.AllowUnsafeLocale = true
+			require.NoError(t, Migrate(t.Context(), settings, discard))
+
+			// When it is migrated again.
+			var logs bytes.Buffer
+			err := Migrate(t.Context(), settings, slog.New(slog.NewTextHandler(&logs, nil)))
+
+			// Then it is accepted, with the warning.
+			require.NoError(t, err)
+			assert.Contains(t, logs.String(), `level=WARN msg="the database's locale is not PostgreSQL's builtin C.UTF-8`)
+		})
+	}
+}
+
+// changedLocale returns the settings, which accept its locale, of a new
+// migrated database made with clauses, whose locale had another version
+// when it was made: version, or none when it is nil. It also returns a
+// connection to it, closed when the test ends.
+func changedLocale(t *testing.T, name, clauses string, version *string) (Settings, *pgx.Conn) {
+	t.Helper()
+
+	dbURL := madeDatabase(t, name, clauses)
+	settings := databaseSettings(dbURL)
+	settings.AllowUnsafeLocale = true
+	require.NoError(t, Migrate(t.Context(), settings, discard))
+	conn, err := pgx.Connect(t.Context(), dbURL)
+	require.NoError(t, err)
+	t.Cleanup(func() { conn.Close(context.Background()) })
+	_, err = conn.Exec(t.Context(), "UPDATE pg_database SET datcollversion = $1 WHERE datname = $2", version, name)
+	require.NoError(t, err)
+	return settings, conn
+}
+
+// Once PostgreSQL finds another version of an accepted locale, e.g. after
+// an update of the operating system, the database is refused, with where
+// the repair stands.
+func TestMigrateOtherLocaleChanged(t *testing.T) {
+	for _, c := range []struct {
+		name, clauses string
+		version       *string
+	}{
+		{"libc", libcLocale, new("older")},
+		// A database made where the C library has no version, e.g. in the
+		// Alpine image.
+		{"libc_none", libcLocale, nil},
+		{"icu", icuLocale, new("older")},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			// Given
+			settings, _ := changedLocale(t, "changed_locale_"+c.name, c.clauses, c.version)
+
+			// When
+			err := Migrate(t.Context(), settings, discard)
+
+			// Then
+			require.ErrorContains(t, err, "the sort order of the database")
+			require.ErrorContains(t, err, "Migrations in backend/README.md")
+		})
+	}
+}
+
+// The two commands backend/README.md, "Migrations", gives make a database
+// whose locale changed accepted again.
+func TestMigrateOtherLocaleRepaired(t *testing.T) {
+	for name, clauses := range map[string]string{"libc": libcLocale, "icu": icuLocale} {
+		t.Run(name, func(t *testing.T) {
+			// Given a database whose locale changed, then was repaired.
+			database := "repaired_locale_" + name
+			settings, conn := changedLocale(t, database, clauses, new("older"))
+			_, err := conn.Exec(t.Context(), "REINDEX DATABASE "+database)
+			require.NoError(t, err)
+			_, err = conn.Exec(t.Context(), "ALTER DATABASE "+database+" REFRESH COLLATION VERSION")
+			require.NoError(t, err)
+
+			// When it is migrated.
+			err = Migrate(t.Context(), settings, discard)
+
+			// Then it is accepted.
+			require.NoError(t, err)
+		})
+	}
+}
+
+// Every locale that always sorts by code point is accepted without the
+// setting, and without a warning.
+func TestMigrateCodePointLocale(t *testing.T) {
+	for name, clauses := range map[string]string{
+		"libc_c":               "TEMPLATE template0 ENCODING 'UTF8' LOCALE_PROVIDER libc LOCALE 'C'",
+		"builtin_c":            "TEMPLATE template0 ENCODING 'UTF8' LOCALE_PROVIDER builtin BUILTIN_LOCALE 'C'",
+		"builtin_unicode_fast": "TEMPLATE template0 ENCODING 'UTF8' LOCALE_PROVIDER builtin BUILTIN_LOCALE 'PG_UNICODE_FAST'",
+	} {
+		t.Run(name, func(t *testing.T) {
+			// Given
+			settings := databaseSettings(madeDatabase(t, "code_point_"+name, clauses))
+			var logs bytes.Buffer
+
+			// When
+			err := Migrate(t.Context(), settings, slog.New(slog.NewTextHandler(&logs, nil)))
+
+			// Then
+			require.NoError(t, err)
+			assert.NotContains(t, logs.String(), "level=WARN")
+		})
+	}
 }
 
 // gooseProvider returns a Goose provider for the database at url, e.g. to

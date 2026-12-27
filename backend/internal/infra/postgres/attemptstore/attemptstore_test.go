@@ -155,7 +155,7 @@ func saveAttempts(t *testing.T, db postgrestest.Querier, client string, n int, e
 	// The query returns a row, so a Querier can run the insert.
 	var saved int
 	require.NoError(t, db.QueryRow(t.Context(), `WITH saved AS (
-			INSERT INTO attempts (limit_name, client, created_at, expires_at)
+			INSERT INTO transient.attempts (limit_name, client, created_at, expires_at)
 			SELECT 'sign-in', $1, $2::timestamptz - interval '15 minutes', $2 FROM generate_series(1, $3) RETURNING id)
 		SELECT count(*) FROM saved`, client, expiresAt, n).Scan(&saved))
 	require.Equal(t, n, saved)
@@ -164,7 +164,7 @@ func saveAttempts(t *testing.T, db postgrestest.Querier, client string, n int, e
 // savedClients returns the client of each saved attempt, in order.
 func savedClients(t *testing.T, pool *pgxpool.Pool) []string {
 	t.Helper()
-	rows, err := pool.Query(t.Context(), "SELECT client FROM attempts ORDER BY client")
+	rows, err := pool.Query(t.Context(), "SELECT client FROM transient.attempts ORDER BY client")
 	require.NoError(t, err)
 	clients, err := pgx.CollectRows(rows, pgx.RowTo[string])
 	require.NoError(t, err)
@@ -187,7 +187,7 @@ func TestDeleteExpired(t *testing.T) {
 	holder, err := pool.Begin(t.Context())
 	require.NoError(t, err)
 	defer holder.Rollback(t.Context()) //nolint:errcheck // Only cleans up after a failed test; after the test's own rollback it reports the transaction closed.
-	_, err = holder.Exec(t.Context(), "SELECT 1 FROM attempts WHERE client = 'held' FOR UPDATE")
+	_, err = holder.Exec(t.Context(), "SELECT 1 FROM transient.attempts WHERE client = 'held' FOR UPDATE")
 	require.NoError(t, err)
 
 	// When the cleanup runs until it says no more may remain.
@@ -255,7 +255,7 @@ func TestDeleteAll(t *testing.T) {
 	holder, err := pool.Begin(t.Context())
 	require.NoError(t, err)
 	defer holder.Rollback(t.Context()) //nolint:errcheck // Only cleans up after a failed test; after the test's own rollback it reports the transaction closed.
-	_, err = holder.Exec(t.Context(), "DELETE FROM attempts WHERE client = 'held'")
+	_, err = holder.Exec(t.Context(), "DELETE FROM transient.attempts WHERE client = 'held'")
 	require.NoError(t, err)
 
 	// When every attempt is deleted.
@@ -423,7 +423,7 @@ func TestReserveGiveBackUnlocked(t *testing.T) {
 	pool := migratedPool(t)
 	_, err := pool.Exec(t.Context(), `CREATE FUNCTION refuse_write() RETURNS trigger LANGUAGE plpgsql AS
 			$$ BEGIN RAISE EXCEPTION 'commit refused'; END $$;
-		CREATE CONSTRAINT TRIGGER refuse_write AFTER INSERT ON attempts DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION refuse_write()`)
+		CREATE CONSTRAINT TRIGGER refuse_write AFTER INSERT ON transient.attempts DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION refuse_write()`)
 	require.NoError(t, err)
 	locked := errors.New("locked by the test")
 	locks := 0
@@ -512,7 +512,7 @@ func TestErrorsNameWhatFailed(t *testing.T) {
 
 	// A give-back goes on once its request has ended, and DeleteAll begins
 	// its own transaction, so only the database can fail their statements.
-	_, err = pool.Exec(t.Context(), "ALTER TABLE attempts RENAME TO attempts_gone")
+	_, err = pool.Exec(t.Context(), "ALTER TABLE transient.attempts RENAME TO attempts_gone")
 	require.NoError(t, err)
 	for _, c := range []struct {
 		name string

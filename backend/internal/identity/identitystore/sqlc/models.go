@@ -11,7 +11,7 @@ import (
 	"uuid"
 )
 
-type Session struct {
+type TransientSession struct {
 	TokenHash    []byte
 	UserID       int64
 	CreatedAt    time.Time

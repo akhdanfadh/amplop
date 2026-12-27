@@ -38,7 +38,7 @@ func insertSessionParams(userID memberid.ID, state session.State) sqlc.InsertSes
 // sessionState reads a stored row the way the session rules expect it. It
 // takes the table's own row type, which sqlc gives a query only when it
 // names every column, so the queries name user_id too, which this ignores.
-func sessionState(row sqlc.Session) (session.State, error) {
+func sessionState(row sqlc.TransientSession) (session.State, error) {
 	if len(row.TokenHash) != sha256.Size {
 		return session.State{}, errors.New("invalid stored session hash")
 	}
@@ -175,7 +175,7 @@ func saveSignInSession(ctx context.Context, queries *sqlc.Queries, userID member
 	return int(ended), nil
 }
 
-func sessionStates(rows []sqlc.Session) ([]session.State, error) {
+func sessionStates(rows []sqlc.TransientSession) ([]session.State, error) {
 	states := make([]session.State, 0, len(rows))
 	for _, row := range rows {
 		state, err := sessionState(row)
@@ -196,7 +196,7 @@ func (db *DB) ReadSessionIdentity(ctx context.Context, hash [sha256.Size]byte) (
 	if err != nil {
 		return session.IdentityState{}, fmt.Errorf("read session identity: %w", err)
 	}
-	saved, err := sessionState(sqlc.Session{
+	saved, err := sessionState(sqlc.TransientSession{
 		TokenHash: row.TokenHash, CreatedAt: row.CreatedAt, LastUsedAt: row.LastUsedAt,
 		ExpiresAt: row.ExpiresAt, UserAgent: row.UserAgent, SignedInFrom: row.SignedInFrom, ID: row.ID,
 	})

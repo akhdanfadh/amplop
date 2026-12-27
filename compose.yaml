@@ -1,13 +1,19 @@
 # Development services. Values come from .env; see .env.example.
+
+# Not "amplop", which deploy/compose.yaml's stack is named: the two would
+# share a database volume. Every checkout's default stack is this one.
+name: amplop-dev
+
 services:
-  # Pinned like deploy/compose.yaml's, which the Go tests also run; change
-  # both together.
+  # Pinned like deploy/compose.yaml's, which the Go tests also run.
   postgres:
     image: postgres:18.7-trixie@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
     environment:
       POSTGRES_USER: ${AMPLOP_POSTGRES_USER:?copy .env.example to .env}
       POSTGRES_PASSWORD: ${AMPLOP_POSTGRES_PASSWORD:?copy .env.example to .env}
       POSTGRES_DB: ${AMPLOP_POSTGRES_DB:?copy .env.example to .env}
+      # As deploy/compose.yaml's.
+      POSTGRES_INITDB_ARGS: --locale-provider=builtin --locale=C.UTF-8 --encoding=UTF8
 
     # Only this machine can connect, not the network.
     ports:

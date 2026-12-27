@@ -32,6 +32,7 @@ const (
 
 	envDatabaseURL      = "AMPLOP_DATABASE_URL"
 	envDatabasePassword = "AMPLOP_DATABASE_PASSWORD"
+	envUnsafeLocale     = "AMPLOP_DATABASE_ALLOW_UNSAFE_LOCALE"
 	envTrustedProxies   = "AMPLOP_TRUSTED_PROXIES"
 
 	envSetupToken = "AMPLOP_SETUP_TOKEN"
@@ -76,6 +77,9 @@ var (
 	errDatabaseURLPassword = errors.New(envDatabaseURL + " must not hold a password or sslpassword, and its database name no @, where a misplaced password lands: set the password in " + envDatabasePassword + ", a client key's in PGSSLPASSWORD")
 	errDatabaseURLShape    = errors.New(envDatabaseURL + " must be a PostgreSQL URL or keyword=value text with only the keys backend/README.md's Configuration lists, e.g. postgres://user@127.0.0.1:5432/amplop; a file it names or a PG* variable may also be unreadable, which psql shows")
 )
+
+// errUnsafeLocale does not include the value.
+var errUnsafeLocale = errors.New(envUnsafeLocale + " must be true, or empty to refuse a database whose locale an update can change")
 
 // Errors for an unusable public URL. None includes the value.
 var (
@@ -286,10 +290,11 @@ func Database() (postgres.Settings, error) {
 	return database(os.Getenv)
 }
 
-// database reads the PostgreSQL address, which has no default, and the
-// optional password from getenv. Returns an error naming the setting,
-// without its value, if the address is missing, holds a password, or is
-// otherwise unreadable.
+// database reads the PostgreSQL address, which has no default, the
+// optional password, and whether an unsafe locale is allowed from getenv.
+// Returns an error naming the setting, without its value, if the address is
+// missing, holds a password, or is otherwise unreadable, or if the
+// permission is neither true nor empty.
 func database(getenv func(string) string) (postgres.Settings, error) {
 	url := getenv(envDatabaseURL)
 	if url == "" {
@@ -301,8 +306,16 @@ func database(getenv func(string) string) (postgres.Settings, error) {
 	case err != nil:
 		return postgres.Settings{}, errDatabaseURLShape
 	}
-	// Taken as it is: a space may belong to the password.
-	return postgres.Settings{URL: url, Password: sensitive.NewText(getenv(envDatabasePassword))}, nil
+	unsafeLocale := getenv(envUnsafeLocale)
+	if unsafeLocale != "" && unsafeLocale != "true" {
+		return postgres.Settings{}, errUnsafeLocale
+	}
+	return postgres.Settings{
+		URL: url,
+		// Taken as it is: a space may belong to the password.
+		Password:          sensitive.NewText(getenv(envDatabasePassword)),
+		AllowUnsafeLocale: unsafeLocale == "true",
+	}, nil
 }
 
 // Errors for unusable search index settings. None includes the value.

@@ -451,8 +451,8 @@ func TestRegistrationRequestRollsBack(t *testing.T) {
 		$$ BEGIN RAISE EXCEPTION 'write refused'; END $$;`
 
 	for _, c := range []struct{ name, trigger string }{
-		{"link not saved", "CREATE TRIGGER refuse_write BEFORE INSERT ON registration_links FOR EACH ROW EXECUTE FUNCTION refuse_write()"},
-		{"commit refused", "CREATE CONSTRAINT TRIGGER refuse_write AFTER INSERT ON registration_links DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION refuse_write()"},
+		{"link not saved", "CREATE TRIGGER refuse_write BEFORE INSERT ON transient.registration_links FOR EACH ROW EXECUTE FUNCTION refuse_write()"},
+		{"commit refused", "CREATE CONSTRAINT TRIGGER refuse_write AFTER INSERT ON transient.registration_links DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION refuse_write()"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()

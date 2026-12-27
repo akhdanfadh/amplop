@@ -51,7 +51,7 @@ func verificationLink(userID int64, seed string, age time.Duration) verification
 func insertVerificationLink(t *testing.T, conn *pgx.Conn, link verificationLinkRow) {
 	t.Helper()
 
-	_, err := conn.Exec(t.Context(), `INSERT INTO email_verification_links (token_hash, user_id, email, created_at, expires_at)
+	_, err := conn.Exec(t.Context(), `INSERT INTO transient.email_verification_links (token_hash, user_id, email, created_at, expires_at)
 		VALUES ($1, $2, $3, $4, $5)`, link.TokenHash[:], link.UserID, link.Email, link.CreatedAt, link.ExpiresAt)
 	require.NoError(t, err)
 }
@@ -60,7 +60,7 @@ func insertVerificationLink(t *testing.T, conn *pgx.Conn, link verificationLinkR
 func savedVerificationLinks(t *testing.T, conn *pgx.Conn) []verificationLinkRow {
 	t.Helper()
 
-	rows, err := conn.Query(t.Context(), "SELECT token_hash, user_id, email, created_at, expires_at FROM email_verification_links ORDER BY created_at, user_id")
+	rows, err := conn.Query(t.Context(), "SELECT token_hash, user_id, email, created_at, expires_at FROM transient.email_verification_links ORDER BY created_at, user_id")
 	require.NoError(t, err)
 	links, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (verificationLinkRow, error) {
 		var link verificationLinkRow
@@ -98,7 +98,7 @@ func TestEmailVerificationCleanup(t *testing.T) {
 	}
 	tx, err := conn.Begin(t.Context())
 	require.NoError(t, err)
-	_, err = tx.Exec(t.Context(), "SELECT 1 FROM email_verification_links WHERE token_hash = $1 FOR UPDATE", held.TokenHash[:])
+	_, err = tx.Exec(t.Context(), "SELECT 1 FROM transient.email_verification_links WHERE token_hash = $1 FOR UPDATE", held.TokenHash[:])
 	require.NoError(t, err)
 
 	// When the cleanup runs one link at a time, until it deletes none.

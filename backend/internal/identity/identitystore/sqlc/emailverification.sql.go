@@ -11,8 +11,8 @@ import (
 )
 
 const deleteExpiredEmailVerificationLinkBatch = `-- name: DeleteExpiredEmailVerificationLinkBatch :execrows
-DELETE FROM email_verification_links WHERE token_hash IN (
-    SELECT expired.token_hash FROM email_verification_links expired
+DELETE FROM transient.email_verification_links WHERE token_hash IN (
+    SELECT expired.token_hash FROM transient.email_verification_links expired
     WHERE expired.expires_at <= $1
     LIMIT $2
     FOR UPDATE SKIP LOCKED)
@@ -35,7 +35,7 @@ func (q *Queries) DeleteExpiredEmailVerificationLinkBatch(ctx context.Context, a
 }
 
 const deleteUserEmailVerificationLinks = `-- name: DeleteUserEmailVerificationLinks :exec
-DELETE FROM email_verification_links WHERE user_id = $1
+DELETE FROM transient.email_verification_links WHERE user_id = $1
 `
 
 func (q *Queries) DeleteUserEmailVerificationLinks(ctx context.Context, userID int64) error {
@@ -44,7 +44,7 @@ func (q *Queries) DeleteUserEmailVerificationLinks(ctx context.Context, userID i
 }
 
 const insertEmailVerificationLink = `-- name: InsertEmailVerificationLink :exec
-INSERT INTO email_verification_links (token_hash, user_id, email, created_at, expires_at)
+INSERT INTO transient.email_verification_links (token_hash, user_id, email, created_at, expires_at)
 VALUES ($1, $2, $3, $4, $5)
 `
 
@@ -68,7 +68,7 @@ func (q *Queries) InsertEmailVerificationLink(ctx context.Context, arg InsertEma
 }
 
 const readEmailVerificationLink = `-- name: ReadEmailVerificationLink :one
-SELECT user_id, email, created_at, expires_at FROM email_verification_links
+SELECT user_id, email, created_at, expires_at FROM transient.email_verification_links
 WHERE token_hash = $1
 `
 

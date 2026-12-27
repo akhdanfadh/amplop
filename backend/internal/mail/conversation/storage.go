@@ -28,15 +28,16 @@ type Storage interface {
 	// ListPlaceCounts returns how many conversations of each place of
 	// userID's accounts are unread, in a stable order: the accounts in the
 	// order they were connected, each with every view in [Views] order, then
-	// its own labels by name, each with the label it nests under.
+	// its own labels by name in code point order, each with the label it
+	// nests under.
 	ListPlaceCounts(ctx context.Context, userID memberid.ID) ([]PlaceCount, error)
 
 	// ReadConversation returns userID's conversation id with its source
 	// and every message of its thread, drafts too, oldest first, each with
-	// its mailboxes by name, or [ErrNotFound]; [Detail.ProviderURL] is
-	// left empty. It checks the conversation is userID's first, then reads
-	// its messages from the same snapshot, so they are the thread's as that
-	// check saw it.
+	// its mailboxes by name in code point order, or [ErrNotFound];
+	// [Detail.ProviderURL] is left empty. It checks the conversation is
+	// userID's first, then reads its messages from the same snapshot, so
+	// they are the thread's as that check saw it.
 	ReadConversation(ctx context.Context, userID memberid.ID, id uuid.UUID) (Detail, error)
 
 	// ListThreads returns userID's conversations of ids with their

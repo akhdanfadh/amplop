@@ -72,7 +72,7 @@ type conversationRow struct {
 	AllMail      bool          `json:"allMail" doc:"Whether it has a message in neither Spam nor Trash: All mail lists it, and Starred when starred."`
 	Spam         bool          `json:"spam" doc:"Whether a message is in Spam."`
 	Trash        bool          `json:"trash" doc:"Whether a message is in Trash."`
-	LabelIDs     []uuid.UUID   `json:"labelIds" nullable:"false" doc:"The account's labels it is in, in a stable order, by name."`
+	LabelIDs     []uuid.UUID   `json:"labelIds" nullable:"false" doc:"The account's labels it is in, by name in code point order."`
 }
 
 // TransformSchema describes participants with

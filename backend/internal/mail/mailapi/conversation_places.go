@@ -12,7 +12,7 @@ import (
 const placesPath = "/places"
 
 type places struct {
-	Places []placeCount `json:"places" nullable:"false" doc:"Every place of each connected account, in a stable order: the accounts oldest first, each with its views, inbox, starred, sent, all, spam, and trash, then its labels by their own names. The web app orders them for display. Gmail's own labels, e.g. its inbox categories, are not places."`
+	Places []placeCount `json:"places" nullable:"false" doc:"Every place of each connected account, in a stable order: the accounts oldest first, each with its views, inbox, starred, sent, all, spam, and trash, then its labels by their own names, in code point order. The web app orders them for display. Gmail's own labels, e.g. its inbox categories, are not places."`
 }
 
 func registerListPlaces(api *httpapi.API, handler conversationHandler) {

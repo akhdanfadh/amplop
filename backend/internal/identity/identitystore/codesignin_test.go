@@ -27,7 +27,7 @@ func TestCompleteSignInWaitsForMember(t *testing.T) {
 		// it is never called.
 		codes []string
 	}{
-		{"challenge gone", "DELETE FROM sign_in_challenges WHERE user_id = $1", session.ErrNotFound, nil},
+		{"challenge gone", "DELETE FROM transient.sign_in_challenges WHERE user_id = $1", session.ErrNotFound, nil},
 		{"backup code used", "DELETE FROM totp_backup_codes WHERE user_id = $1 AND code_hash = '" + usedCode + "'", stopped, []string{unusedCode}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -41,7 +41,7 @@ func TestCompleteSignInWaitsForMember(t *testing.T) {
 			}{
 				{"INSERT INTO user_totp (user_id, key_id, secret_ciphertext, confirmed_at, started_at, session_id) VALUES ($1, '1', 'ciphertext', $2, $2, gen_random_uuid())", []any{f.member, fixtureTime}},
 				{"INSERT INTO totp_backup_codes (user_id, code_hash) VALUES ($1, $2), ($1, $3)", []any{f.member, usedCode, unusedCode}},
-				{"INSERT INTO sign_in_challenges (token_hash, user_id, expires_at) VALUES ($1, $2, $3)", []any{challenge[:], f.member, fixtureTime}},
+				{"INSERT INTO transient.sign_in_challenges (token_hash, user_id, expires_at) VALUES ($1, $2, $3)", []any{challenge[:], f.member, fixtureTime}},
 			} {
 				_, err := f.conn.Exec(t.Context(), row.sql, row.args...)
 				require.NoError(t, err, row.sql)
@@ -85,7 +85,7 @@ func TestCompleteSignInLockOrder(t *testing.T) {
 	longestAgo, challenge := sha256.Sum256([]byte("live1")), sha256.Sum256([]byte("the member's challenge"))
 	_, err := f.conn.Exec(t.Context(), insertConnectState, f.member, longestAgo[:])
 	require.NoError(t, err)
-	_, err = f.conn.Exec(t.Context(), "INSERT INTO sign_in_challenges (token_hash, user_id, expires_at) VALUES ($1, $2, $3)", challenge[:], f.member, fixtureTime)
+	_, err = f.conn.Exec(t.Context(), "INSERT INTO transient.sign_in_challenges (token_hash, user_id, expires_at) VALUES ($1, $2, $3)", challenge[:], f.member, fixtureTime)
 	require.NoError(t, err)
 	attempt := saveCodeAttempt(t, f.conn, f.member, fixtureTime)
 	holder, err := f.conn.Begin(t.Context())
@@ -103,9 +103,9 @@ func TestCompleteSignInLockOrder(t *testing.T) {
 	}, "the code step did not wait for the held attempt")
 
 	// Then the state is still free while the code step waits.
-	_, err = holder.Exec(t.Context(), "SELECT 1 FROM connect_states FOR UPDATE NOWAIT")
+	_, err = holder.Exec(t.Context(), "SELECT 1 FROM transient.connect_states FOR UPDATE NOWAIT")
 	require.NoError(t, err)
 	require.NoError(t, holder.Commit(t.Context()))
 	require.NoError(t, postgrestest.Receive(t, signedIn, "the code step did not end"))
-	assert.Equal(t, session.MaxSessions, memberRowCount(t, f.conn, "sessions", f.member))
+	assert.Equal(t, session.MaxSessions, memberRowCount(t, f.conn, "transient.sessions", f.member))
 }

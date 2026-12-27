@@ -36,13 +36,13 @@ func TestPasswordResetLinkCleanup(t *testing.T) {
 	for hash, expiresAt := range map[string]time.Time{
 		"\\x01": passwordResetNow, "\\x02": passwordResetNow.Add(-time.Hour), "\\x03": passwordResetNow.Add(-2 * time.Hour), "\\x04": passwordResetNow.Add(time.Second),
 	} {
-		_, err := conn.Exec(t.Context(), `INSERT INTO password_reset_links (token_hash, user_id, email, created_at, expires_at)
+		_, err := conn.Exec(t.Context(), `INSERT INTO transient.password_reset_links (token_hash, user_id, email, created_at, expires_at)
 			VALUES ($1::text::bytea, $2, 'member@example.com', $3, $4)`, hash, member, expiresAt.Add(-time.Hour), expiresAt)
 		require.NoError(t, err)
 	}
 	tx, err := conn.Begin(t.Context())
 	require.NoError(t, err)
-	_, err = tx.Exec(t.Context(), `SELECT 1 FROM password_reset_links WHERE token_hash = '\x03' FOR UPDATE`)
+	_, err = tx.Exec(t.Context(), `SELECT 1 FROM transient.password_reset_links WHERE token_hash = '\x03' FOR UPDATE`)
 	require.NoError(t, err)
 
 	// When the cleanup runs one link at a time, until it deletes none.
@@ -73,7 +73,7 @@ func TestPasswordResetLinkCleanup(t *testing.T) {
 // hex, in order.
 func passwordResetLinkHashes(t *testing.T, conn *pgx.Conn) []string {
 	t.Helper()
-	rows, err := conn.Query(t.Context(), "SELECT encode(token_hash, 'hex') FROM password_reset_links ORDER BY 1")
+	rows, err := conn.Query(t.Context(), "SELECT encode(token_hash, 'hex') FROM transient.password_reset_links ORDER BY 1")
 	require.NoError(t, err)
 	hashes, err := pgx.CollectRows(rows, pgx.RowTo[string])
 	require.NoError(t, err)
