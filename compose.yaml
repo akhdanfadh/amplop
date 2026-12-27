@@ -5,8 +5,7 @@
 name: amplop-dev
 
 services:
-  # Pinned like deploy/compose.yaml's, which the Go tests also run; change
-  # both together.
+  # Pinned like deploy/compose.yaml's, which the Go tests also run.
   postgres:
     image: postgres:18.7-trixie@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
     environment:

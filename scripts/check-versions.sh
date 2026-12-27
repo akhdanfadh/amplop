@@ -12,7 +12,7 @@
 #   catalog
 # - Playwright's packages in web/pnpm-workspace.yaml's catalog and its
 #   image in scripts/compose.playwright.yaml
-# - Meilisearch's image in both Compose files
+# - PostgreSQL's image, and Meilisearch's, in both Compose files
 # The one path is the content folder's, in config.go and
 # deploy/compose.yaml. Meilisearch's settings are its upgrade option and
 # the volume that holds its data.
@@ -186,6 +186,25 @@ if [ "${playwright_tag%%-*}" != "$playwright" ] || [ "$playwright_test" != "$pla
 	fail "Playwright differs: web/pnpm-workspace.yaml's catalog has playwright $playwright and @playwright/test $playwright_test, scripts/compose.playwright.yaml's image ${playwright_tag%%-*}." \
 		"Set all three to one version: the two in the catalog, then pnpm install in web/, and the image's tag and digest. This prints the digest:" \
 		"  docker buildx imagetools inspect mcr.microsoft.com/playwright:v$playwright-noble"
+fi
+
+# PostgreSQL: development runs the image deploy/compose.yaml does. The Go
+# tests read it there, so nothing else checks compose.yaml's.
+# postgres_image FILE prints the postgres service's image in Compose file
+# FILE, "missing" if it has none, as Compose itself reads the file. Without
+# interpolation Compose needs none of the file's settings.
+postgres_image() {
+	config=$(docker compose -f "$1" config --no-interpolate --format json)
+	printf '%s' "$config" | "$node" -e '
+		let text = "";
+		process.stdin.on("data", (chunk) => (text += chunk));
+		process.stdin.on("end", () => console.log(JSON.parse(text).services.postgres?.image ?? "missing"));'
+}
+postgres_dev=$(postgres_image compose.yaml)
+postgres_deploy=$(postgres_image deploy/compose.yaml)
+if [ "$postgres_dev" != "$postgres_deploy" ]; then
+	fail "PostgreSQL differs: compose.yaml runs $postgres_dev, deploy/compose.yaml $postgres_deploy." \
+		"Set both to one tag and digest."
 fi
 
 # Meilisearch: development runs the image deploy/compose.yaml does, with
