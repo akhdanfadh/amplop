@@ -107,6 +107,35 @@ linters:
             This clock starts at or reads the machine's time. Read
             microtime.Now, or start a clock the test moves at it:
             clockwork.NewFakeClockAt(microtime.Now().UTC()).
+        # It sees names, not values: an http.Client with no transport, and a
+        # client a library builds inside itself, get past it. So each feature
+        # that connects to a chosen address tests that its rule refuses
+        # 169.254.169.254 (README.md, "Adding a feature").
+        - pattern: ^net\.Dial
+          pkg: ^net$
+          msg: &outbound >-
+            Open a connection to a chosen address with the dial function or
+            the HTTP client of internal/infra/outbound, which server hands
+            over: it checks the address it connects to. Code whose address
+            nobody chooses in the app or in a message gets an exception in
+            .golangci.yml.
+        - pattern: ^tls\.Dial
+          pkg: ^crypto/tls$
+          msg: *outbound
+        - pattern: ^http\.(Transport|DefaultClient|DefaultTransport|Get|Head|Post|PostForm)$
+          pkg: ^net/http$
+          msg: *outbound
+        - pattern: ^smtp\.(Dial|SendMail)
+          pkg: ^(github\.com/emersion/go-smtp|net/smtp)$
+          msg: *outbound
+        # The import rule holds this only while server is the one importer:
+        # a connector that must know outbound.ErrRefused joins it.
+        - pattern: ^outbound\.New
+          pkg: ^amplop/internal/infra/outbound$
+          msg: >-
+            Take the guard's dial function or HTTP client from
+            internal/server, as a constructor argument: server picks the
+            rule that fits who chooses the address.
         - pattern: ^log\.(Print|Fatal|Panic|Output|Default|Set)
           pkg: ^log$
           msg: &log >-
@@ -275,6 +304,23 @@ linters:
       - path: (internal/infra/logging/|internal/infra/postgres/postgrestest/|internal/server/servertest/|_test\.go)
         linters: [forbidigo]
         text: "because \"Log with the \\*slog\\.Logger"
+      # The guard itself, and the places whose address nobody chooses in the
+      # app: the health check asks its own copy, Google's hosts are fixed,
+      # the operator sets the search index's address, and the test kits talk
+      # to what a test started.
+      - path: (internal/infra/outbound/|cmd/amplop/health\.go$|internal/mail/provider/google/transport\.go$|internal/mail/provider/google/googleemulator/|internal/mail/search/meilisearch/|internal/server/servertest/|_test\.go)
+        linters: [forbidigo]
+        text: "because \"Open a connection to a chosen address"
+      # Server builds each guard, and a test one for the code it tests.
+      - path: (internal/server/|_test\.go)
+        linters: [forbidigo]
+        text: "because \"Take the guard's dial function or HTTP client"
+      # NOTE: forbidigo names a struct's field by its package alone, so the
+      # field http.Client.Transport reads as the type http.Transport. Setting
+      # or reading the field opens no connection. The type itself is still
+      # found, but for a bare Transport after a dot import of net/http.
+      - linters: [forbidigo]
+        text: "use of `Transport` forbidden because \"Open a connection"
 
 issues:
   # A cap would hide findings until the shown ones are fixed.

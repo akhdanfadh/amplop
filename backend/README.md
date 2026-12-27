@@ -2226,6 +2226,18 @@ To add a feature, e.g. `account`:
 
 Each step can be its own commit.
 
+A feature that connects to an address someone chooses in the app, or that
+a message names, takes the dial function or the HTTP client of
+[`infra/outbound`](internal/infra/outbound/outbound.go) that fits who
+chooses it, built in `server`, as a constructor argument with no fallback:
+the dial function as a function type, the client as an interface of the
+connector's own with `Do`, since only `server` imports the package. A
+connector that acts on a refusal joins the package's importers in
+[`.go-arch-lint.yml`](.go-arch-lint.yml), for `ErrRefused` alone.
+Its test checks, with `errors.Is` and `outbound.ErrRefused`, that
+`169.254.169.254` is refused, and under the public rule `127.0.0.1` too: a
+connection that only fails proves nothing.
+
 ### Adding a limit
 
 A limit refuses or skips a request because there were too many like it.
