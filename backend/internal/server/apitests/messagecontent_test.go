@@ -739,12 +739,16 @@ func TestMessageContentRefused(t *testing.T) {
 		gmail   int
 		status  int
 		problem string
+		// logged is what the request's log line holds of Gmail's answer, none
+		// for a failure that is not amplop's.
+		logged string
 	}{
-		{"gone at Gmail", http.StatusNotFound, http.StatusNotFound, "message-not-found"},
-		{"access token refused once", http.StatusUnauthorized, http.StatusServiceUnavailable, "mail-provider-busy"},
-		{"refused by Gmail", http.StatusBadRequest, http.StatusBadGateway, "message-unreadable"},
+		{"gone at Gmail", http.StatusNotFound, http.StatusNotFound, "message-not-found", ""},
+		{"access token refused once", http.StatusUnauthorized, http.StatusServiceUnavailable, "mail-provider-busy", "gmail api: 401"},
+		{"refused by Gmail", http.StatusBadRequest, http.StatusBadGateway, "message-unreadable", "gmail api: 400"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			before := len(api.Logs())
 			held := deployment.Gmail.Hold(t, http.MethodGet, messagesPath+"/m1")
 			request := jsonRequest(t, http.MethodGet, api.URL.JoinPath(messagePath(id, "content")).String(), "")
 			answered := sendAway(member, request)
@@ -756,12 +760,19 @@ func TestMessageContentRefused(t *testing.T) {
 			problem, _ := problemOf(t, got.body)
 			assert.Equal(t, "/api/v0/problems/"+c.problem, problem)
 			assert.Zero(t, partRows(t, deployment, id))
+			cause := loggedCause(t, api.Logs()[before:], c.problem)
+			if c.logged == "" {
+				assert.Empty(t, cause)
+				return
+			}
+			assert.Contains(t, cause, c.logged)
 		})
 	}
 
 	t.Run("daily quota used up", func(t *testing.T) {
 		// Given a Gmail that refuses the message for the Google project's
 		// daily quota.
+		before := len(api.Logs())
 		held := deployment.Gmail.Hold(t, http.MethodGet, messagesPath+"/m1")
 		request := jsonRequest(t, http.MethodGet, api.URL.JoinPath(messagePath(id, "content")).String(), "")
 
@@ -770,12 +781,15 @@ func TestMessageContentRefused(t *testing.T) {
 		held.Refuse(t, http.StatusForbidden, "dailyLimitExceeded")
 		got := <-answered
 
-		// Then the mail provider is busy, and nothing is saved.
+		// Then the mail provider is busy, nothing is saved, and the log holds
+		// Google's answer as the deploy guide says to search for it
+		// (deploy/README.md, "What Google limits").
 		require.NoError(t, got.err)
 		require.Equal(t, http.StatusServiceUnavailable, got.status, string(got.body))
 		problem, _ := problemOf(t, got.body)
 		assert.Equal(t, "/api/v0/problems/mail-provider-busy", problem)
 		assert.Zero(t, partRows(t, deployment, id))
+		assert.Contains(t, loggedCause(t, api.Logs()[before:], "mail-provider-busy"), "gmail api: 403 dailyLimitExceeded")
 	})
 
 	// Content is stored before the rows that name it, so a store that fails

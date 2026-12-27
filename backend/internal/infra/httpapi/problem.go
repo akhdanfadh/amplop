@@ -33,6 +33,9 @@ type Problem struct {
 
 	// raw retains private diagnostics for sanitizing and logging, never JSON.
 	raw *huma.ErrorModel
+	// cause is the error behind a 5xx from [NewFailure], for the request's
+	// log line, never JSON.
+	cause error
 	// timedOut marks a service-busy problem built from a request that timed
 	// out, or by [ServiceBusy], whose cause is logged and whose retry is
 	// announced.
@@ -57,9 +60,19 @@ func (p *Problem) GetStatus() int { return p.Status }
 func (p *Problem) ContentType(string) string { return ProblemContentType }
 
 // NewProblem constructs an explicitly mapped problem with safe public text.
-// HTTP handlers choose its type, status, and any safe input messages.
+// HTTP handlers choose its type, status, and any safe input messages. A
+// feature builds a 5xx with [NewFailure].
 func NewProblem(status int, typ, title, detail string, inputs ...InputError) *Problem {
 	return &Problem{Type: typ, Status: status, Title: title, Detail: detail, Errors: inputs, mapped: true}
+}
+
+// NewFailure constructs an explicitly mapped problem for a request amplop
+// failed, a 5xx, with safe public text. cause is the error behind it, which
+// the request's log line holds as err and the client never sees.
+func NewFailure(cause error, status int, typ, title, detail string) *Problem {
+	failure := NewProblem(status, typ, title, detail)
+	failure.cause = cause
+	return failure
 }
 
 // requestProblem supplies shared defaults for Huma and Gin failures by status.

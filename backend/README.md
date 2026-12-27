@@ -796,18 +796,18 @@ go run ./cmd/amplop export-openapi ../api/generated/openapi.json
 
 ## Errors
 
-Handlers map known service errors with `NewProblem`, choosing safe public
-text and a stable type. This includes expected 5xx failures: an explicitly
-mapped 503 can explain maintenance. Unclassified errors are returned as is,
-become a fixed 500 `internal-error`, and log their technical cause with the
-request ID. One that the request's own deadline caused becomes a 503
-`service-busy` instead (see [Timeouts and shutdown](#timeouts-and-shutdown)),
-and one that is the cancellation of a request whose client left is
-logged at info level as "client closed request", status 499, nginx's
-code, which a client rarely receives, e.g. one that closed only its
-sending side. The error must be that cancellation alone: joined with
-another failure, it stays a 500.
-Huma status helpers alone do not declare text safe for display.
+Handlers map known service errors with `NewProblem`, or with `NewFailure`
+for an expected 5xx failure, choosing safe public text and a stable type: an
+explicitly mapped 503 can explain maintenance. Unclassified errors are
+returned as is, become a fixed 500 `internal-error`, and log their technical
+cause with the request ID. One that the request's own deadline caused becomes
+a 503 `service-busy` instead (see [Timeouts and
+shutdown](#timeouts-and-shutdown)), and one that is the cancellation of a
+request whose client left is logged at info level as "client closed request",
+status 499, nginx's code, which a client rarely receives, e.g. one that
+closed only its sending side. The error must be that cancellation alone:
+joined with another failure, it stays a 500. Huma status helpers alone do not
+declare text safe for display.
 
 The contract lists problem types in the `ProblemType` schema:
 `registerProblemTypes` collects every type an operation shows in a response
@@ -1533,10 +1533,11 @@ The Google client's own logging is off, since at
 `amplop start` writes text logs to stderr, one line per request with its method,
 path, status, and duration, but none for a message part's download cut
 off midway. A request answered with a problem adds the problem's name, and
-the member's ID when the operation needs a session and one was found. One a
-limit refused (429) also says how long to wait and which client it was. A
-500, which amplop has no answer of its own for, logs at `ERROR`; any other
-5xx logs at `WARN`, as a 429 does unless its problem is marked with
+the member's ID when the operation needs a session and one was found. One
+answered with a 5xx its handler chose also holds the error behind it, as
+`err`. One a limit refused (429) also says how long to wait and which client
+it was. A 500, which amplop has no answer of its own for, logs at `ERROR`;
+any other 5xx logs at `WARN`, as a 429 does unless its problem is marked with
 `httpapi.Routine`. A handler panic returns a 500 Problem Details response and
 logs `msg=panic` with its stack trace; the panic value never reaches the
 client.

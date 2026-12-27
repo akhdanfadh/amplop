@@ -106,9 +106,8 @@ func requestRegistrationLinkProblem(err error) error {
 	case errors.Is(err, registration.ErrThrottled):
 		return httpapi.RetryAfter(httpapi.NewProblem(http.StatusTooManyRequests, registrationThrottledType, "Too many registration requests", "Too many registration requests were made recently."), err)
 	}
-	// The server's reason stays in the log; it can name the username.
-	if _, ok := errors.AsType[*systememail.SendError](err); ok {
-		return emailNotSentProblem()
+	if failed, ok := errors.AsType[*systememail.SendError](err); ok {
+		return emailNotSentProblem(failed)
 	}
 	return err
 }

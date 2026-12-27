@@ -64,7 +64,7 @@ Each takes its locks in the order the package comment of `internal/infra/postgre
 **A member's mail stays that member's.**
 A handler takes the member from the checked session and passes that member to every service method that reads or changes mail, and the service answers only for what is theirs.
 A job's step, and a method only another feature calls, trusts its caller: most take an account's or a message's ID and do not ask whose it is, e.g. `connectedaccount.Service.Token`.
-Lint rules hold the handler's half ([`gorules`](../gorules) and [`.golangci.yml`](../../.golangci.yml)), and the comment on the rule in `gorules` says what it does not see.
+Lint rules hold the handler's half ([`gorules`](../gorules) and [`.golangci.yml`](../../.golangci.yml)), and the comment on `callWithoutMember` in `gorules` says what it does not see.
 `TestContractMemberID` holds that no mail operation names a member in its input; its comment says what that leaves to each feature's tests.
 
 **One writer for an account's mail.**

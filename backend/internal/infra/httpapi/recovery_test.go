@@ -2,13 +2,16 @@ package httpapi
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
+	"github.com/danielgtaylor/huma/v2"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -52,6 +55,56 @@ func TestRecovery(t *testing.T) {
 
 	assert.Equal(t, "request", request["msg"])
 	assert.InDelta(t, http.StatusInternalServerError, request["status"], 0)
+}
+
+// refusingWriter is a client whose connection takes no answer.
+type refusingWriter struct{ *httptest.ResponseRecorder }
+
+func (refusingWriter) Write([]byte) (int, error) { return 0, errors.New("write refused") }
+
+// A failure whose answer cannot be written still has its request's line,
+// which names that failure, after the line of the panic that the failed
+// write became. No second problem takes its place.
+func TestRecoveryFailedWrite(t *testing.T) {
+	cases := map[string]struct {
+		failure error
+		status  int
+		problem string
+		err     any
+	}{
+		"a failure the handler chose": {
+			failure: NewFailure(errors.New("upstream refused"), http.StatusServiceUnavailable, ProblemPrefix+"upstream-busy", "Upstream busy", "Try again shortly."),
+			status:  http.StatusServiceUnavailable, problem: "upstream-busy", err: "upstream refused",
+		},
+		"an unexpected error": {
+			failure: errors.New("disk full"),
+			status:  http.StatusInternalServerError, problem: "internal-error",
+		},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			// Given an operation that fails, and a client that takes no answer.
+			var out bytes.Buffer
+			a := New(slog.New(slog.NewJSONHandler(&out, nil)), nil, Options{})
+			huma.Register(a.Public(), huma.Operation{OperationID: "getFailing", Method: http.MethodGet, Path: "/failing"}, func(context.Context, *struct{}) (*struct{}, error) {
+				return nil, c.failure
+			})
+
+			// When the client requests it.
+			a.Handler().ServeHTTP(refusingWriter{httptest.NewRecorder()}, httptest.NewRequest(http.MethodGet, Prefix+"/failing", nil))
+
+			// Then the last two lines are the failed write's and the request's.
+			lines := logLines(t, &out)
+			require.GreaterOrEqual(t, len(lines), 2)
+			panicked, request := lines[len(lines)-2], lines[len(lines)-1]
+			assert.Equal(t, "panic", panicked["msg"])
+			assert.Contains(t, panicked["value"], "write refused")
+			assert.Equal(t, "request", request["msg"])
+			assert.InDelta(t, c.status, request["status"], 0)
+			assert.Equal(t, c.problem, request["problem"])
+			assert.Equal(t, c.err, request["err"])
+		})
+	}
 }
 
 // net/http uses [http.ErrAbortHandler] to abort a response on purpose.

@@ -184,7 +184,7 @@ func registerSearchConversations(api *httpapi.API, handler searchHandler) {
 	tooMany.Content[httpapi.ProblemContentType].Example = searchesRunningProblem()
 	unavailable := responses[strconv.Itoa(http.StatusServiceUnavailable)]
 	unavailable.Description = "The search index is not answering, e.g. while it restarts."
-	unavailable.Content[httpapi.ProblemContentType].Example = searchUnavailableProblem()
+	unavailable.Content[httpapi.ProblemContentType].Example = searchUnavailableProblem(search.ErrUnavailable)
 	huma.Register(api.Member(), huma.Operation{
 		OperationID: "searchConversations",
 		Method:      http.MethodGet,
@@ -311,7 +311,7 @@ func searchConversationsProblem(err error) error {
 	case errors.Is(err, errSearchesRunning):
 		return huma.ErrorWithHeaders(searchesRunningProblem(), http.Header{httpapi.RetryAfterHeader: {httpapi.RetryAfterSeconds(runningSearchRetry)}})
 	case errors.Is(err, search.ErrUnavailable):
-		return huma.ErrorWithHeaders(searchUnavailableProblem(), http.Header{httpapi.RetryAfterHeader: {httpapi.RetryAfterSeconds(searchUnavailableRetry)}})
+		return huma.ErrorWithHeaders(searchUnavailableProblem(err), http.Header{httpapi.RetryAfterHeader: {httpapi.RetryAfterSeconds(searchUnavailableRetry)}})
 	default:
 		return err
 	}
@@ -334,8 +334,8 @@ func searchesRunningProblem() *httpapi.Problem {
 
 // searchUnavailableProblem returns the 503 for a search the index did not
 // answer; [searchConversationsProblem] adds its Retry-After.
-func searchUnavailableProblem() *httpapi.Problem {
-	return httpapi.NewProblem(http.StatusServiceUnavailable, searchUnavailableType, "Search unavailable", "Search is not available right now. Try again shortly.")
+func searchUnavailableProblem(cause error) *httpapi.Problem {
+	return httpapi.NewFailure(cause, http.StatusServiceUnavailable, searchUnavailableType, "Search unavailable", "Search is not available right now. Try again shortly.")
 }
 
 // Errors of [runningSearches.run].

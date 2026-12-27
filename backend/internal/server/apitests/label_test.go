@@ -362,8 +362,10 @@ func TestLabels(t *testing.T) {
 	})
 
 	// An access token Gmail refuses once, with the account as it was, is
-	// answered as a provider that is busy.
+	// answered as a provider that is busy, and the log says what Gmail
+	// answered.
 	t.Run("access token refused once", func(t *testing.T) {
+		before := len(api.Logs())
 		// The connector lists the labels before it creates one.
 		held := deployment.Gmail.Hold(t, http.MethodGet, labelsPath)
 		request := jsonRequest(t, http.MethodPost, api.URL.JoinPath(labelsAPIPath).String(),
@@ -377,6 +379,7 @@ func TestLabels(t *testing.T) {
 		require.Equal(t, http.StatusServiceUnavailable, got.status, string(got.body))
 		problem, _ := problemOf(t, got.body)
 		assert.Equal(t, "/api/v0/problems/mail-provider-busy", problem)
+		assert.Contains(t, loggedCause(t, api.Logs()[before:], "mail-provider-busy"), "gmail api: 401")
 	})
 
 	// Asking for the account's state after a refused access token stays

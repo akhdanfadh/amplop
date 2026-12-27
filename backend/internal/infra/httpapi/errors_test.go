@@ -60,7 +60,7 @@ func errorAPI(logger *slog.Logger) *API {
 		case "shared client":
 			return nil, sharedClient
 		case "unavailable":
-			return nil, huma.ErrorWithHeaders(NewProblem(http.StatusServiceUnavailable, ProblemPrefix+"service-unavailable", "Service unavailable", "Maintenance is in progress. Try again later."), http.Header{"Retry-After": {"5"}})
+			return nil, huma.ErrorWithHeaders(NewFailure(errors.New("upstream refused"), http.StatusServiceUnavailable, ProblemPrefix+"service-unavailable", "Service unavailable", "Maintenance is in progress. Try again later."), http.Header{"Retry-After": {"5"}})
 		case "conflict":
 			return nil, NewProblem(http.StatusConflict, ProblemPrefix+"name-conflict", "Name conflict", "Choose another name.", InputError{Location: "body.note", Message: "This name is already used."})
 		case "format":
@@ -122,7 +122,8 @@ func TestHideServerErrors(t *testing.T) {
 	}
 }
 
-// Client errors keep location and message but never echo input values.
+// Client errors keep location and message but never echo input values, nor
+// does the request's log line hold what was refused.
 func TestHideInputValues(t *testing.T) {
 	cases := []struct {
 		name, body string
@@ -136,10 +137,16 @@ func TestHideInputValues(t *testing.T) {
 
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			response := post(errorAPI(discard), c.body)
+			var out bytes.Buffer
+			response := post(errorAPI(slog.New(slog.NewJSONHandler(&out, nil))), c.body)
 
 			require.Equal(t, c.status, response.Code)
 			assert.NotContains(t, response.Body.String(), c.secret, "body echoes input")
+			lines := logLines(t, &out)
+			require.Len(t, lines, 1)
+			assert.Equal(t, "request", lines[0]["msg"])
+			assert.NotContains(t, lines[0], "err")
+			assert.NotContains(t, out.String(), c.secret, "log echoes input")
 
 			details, _ := decodeJSON(t, response.Body.Bytes())["errors"].([]any)
 			require.NotEmpty(t, details)
@@ -204,9 +211,11 @@ func TestClientErrorUnchanged(t *testing.T) {
 	assert.Equal(t, "Not found", body["title"])
 }
 
+// A 5xx the handler chose keeps its text, and the error behind it is in the
+// request's log line and not in the answer.
 func TestMappedServerError(t *testing.T) {
-	var logs bytes.Buffer
-	response := post(errorAPI(slog.New(slog.NewJSONHandler(&logs, nil))), `{"note":"unavailable","password":"x"}`)
+	var out bytes.Buffer
+	response := post(errorAPI(slog.New(logging.Handler(slog.NewJSONHandler(&out, nil)))), `{"note":"unavailable","password":"x"}`)
 
 	require.Equal(t, http.StatusServiceUnavailable, response.Code)
 	body := decodeJSON(t, response.Body.Bytes())
@@ -214,8 +223,15 @@ func TestMappedServerError(t *testing.T) {
 	assert.Equal(t, "/api/v0/problems/service-unavailable", body["type"])
 	assert.Equal(t, "Maintenance is in progress. Try again later.", body["detail"])
 	assert.Equal(t, "5", response.Header().Get("Retry-After"))
-	assert.NotEmpty(t, response.Header().Get(requestIDHeader))
-	assert.NotContains(t, logs.String(), "unexpected error", "mapped failure was logged as unexpected")
+	assert.NotContains(t, response.Body.String(), "upstream refused", "body leaks the cause")
+
+	lines := logLines(t, &out)
+	require.Len(t, lines, 1)
+	assert.Equal(t, "request", lines[0]["msg"])
+	assert.Equal(t, "WARN", lines[0]["level"])
+	assert.Equal(t, "upstream refused", lines[0]["err"])
+	assert.NotEmpty(t, lines[0]["request_id"])
+	assert.Equal(t, response.Header().Get(requestIDHeader), lines[0]["request_id"])
 }
 
 func TestBusinessInputError(t *testing.T) {

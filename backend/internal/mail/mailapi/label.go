@@ -83,8 +83,7 @@ func labelProblem(err error) error {
 	// out since ([connectedaccount.Service.AfterRefusal]).
 	case errors.Is(err, provider.ErrBusy), errors.Is(err, provider.ErrAccessTokenRefused),
 		errors.Is(err, connectedaccount.ErrRefreshFailed), errors.Is(err, connectedaccount.ErrCredentialChanged):
-		busy := httpapi.NewProblem(http.StatusServiceUnavailable, mailProviderBusyType, "Mail provider busy", "The label's mail provider is not answering right now. Try again shortly.")
-		return huma.ErrorWithHeaders(busy, http.Header{httpapi.RetryAfterHeader: {httpapi.RetryAfterSeconds(providerBusyRetry)}})
+		return huma.ErrorWithHeaders(labelProviderBusyProblem(err), http.Header{httpapi.RetryAfterHeader: {httpapi.RetryAfterSeconds(providerBusyRetry)}})
 	// Huma's pattern check refuses a name of ASCII white space first, in
 	// the same words: Go's \S is any but [\t\n\f\r ] (pkg.go.dev,
 	// regexp/syntax). One of other white space alone, e.g. a no-break
@@ -107,6 +106,12 @@ func labelProblem(err error) error {
 		input = httpapi.InputError{Location: "body.name", Message: fmt.Sprintf("Can't contain %q.", separator.Separator)}
 	}
 	return httpapi.InvalidInput(input)
+}
+
+// labelProviderBusyProblem returns the 503 for a label's mail provider that
+// refuses requests for now; [labelProblem] adds its Retry-After.
+func labelProviderBusyProblem(cause error) *httpapi.Problem {
+	return httpapi.NewFailure(cause, http.StatusServiceUnavailable, mailProviderBusyType, "Mail provider busy", "The label's mail provider is not answering right now. Try again shortly.")
 }
 
 // labelNotFoundProblem returns the problem for a label the member does not
@@ -140,7 +145,7 @@ func labelResponses(api *httpapi.API, notFound string, notFoundExample error, in
 
 	busy := responses[strconv.Itoa(http.StatusServiceUnavailable)]
 	busy.Description = "The mail provider refuses requests for now, or took too long. Part of a change may be done; List Places shows the labels as the provider has them."
-	busy.Content[httpapi.ProblemContentType].Example = httpapi.NewProblem(http.StatusServiceUnavailable, mailProviderBusyType, "Mail provider busy", "The label's mail provider is not answering right now. Try again shortly.")
+	busy.Content[httpapi.ProblemContentType].Example = labelProviderBusyProblem(provider.ErrBusy)
 
 	if invalid != nil {
 		unprocessable := responses[strconv.Itoa(http.StatusUnprocessableEntity)]

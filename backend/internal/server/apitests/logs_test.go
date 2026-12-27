@@ -69,6 +69,23 @@ func TestCopyLogs(t *testing.T) {
 	}
 }
 
+// loggedCause returns the err of the only request line in logs whose
+// request was answered with problem, or "" when it has none. A quote inside
+// it stays escaped, as the text format writes it.
+func loggedCause(t testing.TB, logs, problem string) string {
+	t.Helper()
+	var requests []string
+	for _, line := range logLines(logs, " msg=request ") {
+		if strings.Contains(line, " problem="+problem+" ") {
+			requests = append(requests, line)
+		}
+	}
+	require.Len(t, requests, 1, "logs: %s", logs)
+	_, cause, _ := strings.Cut(requests[0], " err=")
+	cause, _, _ = strings.Cut(cause, " request_id=")
+	return strings.Trim(cause, `"`)
+}
+
 // aboutToSend is a request a test sends next: to path under api's address,
 // with client, signed in as the member with that ID, or 0 for no one.
 type aboutToSend struct {

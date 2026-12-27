@@ -267,9 +267,10 @@ func TestRegistrationRequestRefused(t *testing.T) {
 	}
 
 	// A failed send is a 502. Its attempt counts, and its link stays: a send
-	// that timed out may still arrive. The mail server's reply, which can
-	// quote the message, is logged only for the notice: the link's message
-	// holds a secret.
+	// that timed out may still arrive. The request's log line names the step
+	// that failed. The mail server's reply, which can quote the message, is
+	// only on the failed send's own line, and only for the notice: the
+	// link's message holds a secret.
 	for _, c := range []struct {
 		name, email, purpose string
 		links                int
@@ -301,6 +302,7 @@ func TestRegistrationRequestRefused(t *testing.T) {
 			assert.Equal(t, c.email, attempts[0].Email)
 			assert.Len(t, registrationLinks(t, deployment), c.links)
 			assert.Empty(t, logLines(deployment.Logs(), `msg="registration email"`), "the log says a failed email was sent")
+			assert.Equal(t, "send failed at recipient", loggedCause(t, deployment.Logs(), "email-not-sent"))
 			warning := sendWarning(t, deployment)
 			assert.Contains(t, warning, `purpose="`+c.purpose+`"`)
 			if c.private {

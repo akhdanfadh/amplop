@@ -17,9 +17,10 @@ import (
 // for a 500, a warning for any other 5xx and for a 429 not marked
 // [Routine], and info otherwise. A request answered with a problem names
 // it, and the member when the operation needs a session and one was found;
-// one a limit refused adds [refusalAttrs]. The path excludes the query
-// string, which may carry secrets. An answer its handler cuts off midway,
-// with [http.ErrAbortHandler], has no line (#46 tracks giving it one).
+// one from [NewFailure] adds the error behind it, as err, and one a limit
+// refused adds [refusalAttrs]. The path excludes the query string, which may
+// carry secrets. An answer its handler cuts off midway, with
+// [http.ErrAbortHandler], has no line (#46 tracks giving it one).
 func withRequestLog(logger *slog.Logger) gin.HandlerFunc {
 	return func(ctx *gin.Context) {
 		start := microtime.Now()
@@ -49,6 +50,9 @@ func withRequestLog(logger *slog.Logger) gin.HandlerFunc {
 			attrs = append(attrs, slog.String("problem", strings.TrimPrefix(problem.Type, ProblemPrefix)))
 			if caller, ok := ctx.Get(callerKey{}); ok {
 				attrs = append(attrs, slog.Any("user_id", caller.(Caller).MemberID))
+			}
+			if problem.cause != nil {
+				attrs = append(attrs, slog.Any("err", problem.cause))
 			}
 		}
 		if status == http.StatusTooManyRequests {

@@ -135,7 +135,7 @@ linters:
 
     nolintlint:
       # An unused exception is how a rule of internal/gorules that stopped
-      # matching is noticed: a test file of the package the rule guards
+      # matching is noticed: a test file of a package the rule guards
       # holds a call of each shape its patterns refuse, e.g. with one
       # argument and with several, each with an exception. No other rule may
       # report that line, or its report keeps the exception in use. A linter
