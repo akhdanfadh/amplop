@@ -832,6 +832,31 @@ func TestMessageContentRefused(t *testing.T) {
 		assert.Less(t, took, requestTime)
 	})
 
+	// A member who closes the message while Google is asked for an access
+	// token ends their own request, which is no failure of Google's.
+	t.Run("client left while the access token is renewed", func(t *testing.T) {
+		// Given a copy that has kept no access token, and a message whose
+		// loading waits for Google's token endpoint.
+		fresh := deployment.StartCopy(t, servertest.CopyOptions{})
+		held := deployment.Gmail.Hold(t, http.MethodPost, tokenPath)
+		ctx, leave := context.WithCancel(t.Context())
+		request := jsonRequest(t, http.MethodGet, fresh.URL.JoinPath(messagePath(id, "content")).String(), "")
+		answered := sendAway(member, request.WithContext(ctx))
+		held.Accepted(t)
+
+		// When the member leaves.
+		leave()
+
+		// Then the request's one line says so, at info, and does not blame
+		// the mail provider.
+		require.ErrorIs(t, (<-answered).err, context.Canceled)
+		require.Eventually(t, func() bool { return strings.Contains(fresh.Logs(), "/content status=") },
+			10*time.Second, 20*time.Millisecond, "the request left no line")
+		assert.Regexp(t, `level=INFO msg=request method=GET path=\S+/content status=499 `, fresh.Logs())
+		assert.NotContains(t, fresh.Logs(), "mail-provider-busy")
+		assert.Equal(t, "refresh access token: context canceled", loggedCause(t, fresh.Logs(), "client-closed-request"))
+	})
+
 	// Asking for the account's state after a refused access token stays
 	// within the budget too. Google's token endpoint not answering reads as
 	// a busy provider either way, so only the time tells: the answer comes

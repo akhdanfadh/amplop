@@ -1,7 +1,9 @@
 package mailapi
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -75,6 +77,11 @@ func messageContentProblem(err error) error {
 	// the provider.
 	case errors.Is(err, provider.ErrOwnStepOutOfTime):
 		return httpapi.ServiceBusy(err)
+	// The member left while Google was asked for a new access token, which is
+	// no failure of Google's. Without [connectedaccount.ErrRefreshFailed]
+	// around it, the kit logs the cancellation as a client that left.
+	case errors.Is(err, connectedaccount.ErrRefreshFailed) && errors.Is(err, context.Canceled):
+		return fmt.Errorf("refresh access token: %w", context.Canceled)
 	// [provider.ErrAccessTokenRefused] means that a new token was handed
 	// out since ([connectedaccount.Service.AfterRefusal]).
 	case errors.Is(err, provider.ErrBusy), errors.Is(err, provider.ErrAccessTokenRefused),
