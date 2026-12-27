@@ -10,6 +10,7 @@ import { focusRingCut } from "@/test/focus-ring";
 import { testQueryClient } from "@/test/query-client";
 import { type Server, fakeServer, lose, memberSession } from "@/test/server";
 import { stubRouter } from "@/test/stub-router";
+import { drawerSize, phoneSize, railSize } from "@/test/viewport";
 import { Frame } from "./frame";
 import { LeaveWarning } from "@/components/leave-warning";
 import { Toaster } from "@/components/ui/toast";
@@ -102,9 +103,9 @@ describe("Frame", () => {
   it("opens the drawer with its button where the top bar's was, so nothing jumps", async () => {
     serve();
     await show();
-    for (const width of [390, 900]) {
+    for (const width of [phoneSize.width, drawerSize.width]) {
       // oxlint-disable-next-line eslint/no-await-in-loop -- one window at a time.
-      await page.viewport(width, 800);
+      await page.viewport(width, railSize.height);
       const open = page.getByRole("banner").getByRole("button", { name: "Open sidebar" });
       // oxlint-disable-next-line eslint/no-await-in-loop -- one window at a time.
       await expect.element(open).toBeVisible();
@@ -142,7 +143,7 @@ describe("Frame", () => {
     ["by key, on the page it opens", "/", pressEnter],
   ])("closes the drawer as its logo is pressed %s", async (_, from, press) => {
     // Given
-    await page.viewport(390, 800);
+    await page.viewport(phoneSize.width, phoneSize.height);
     serve();
     const router = await show({ inbox: <h1>Inbox</h1> });
     await router.navigate({ href: from });

@@ -13,6 +13,7 @@ import { ApiError } from "@/api/transport";
 import { emailAddress } from "@/api/validation";
 import { RequestError } from "@/components/request-error";
 import { listedAccount } from "@/test/mail-api";
+import { phoneSize } from "@/test/viewport";
 import { useAppForm } from "./app-form";
 import { useFormRequest } from "./request";
 import { waitFor } from "@/test/wait";
@@ -408,7 +409,7 @@ describe("a server refusal", () => {
 
   it("scrolls its field in, though focus was there already and a failure had scrolled it out", async () => {
     // Given
-    await page.viewport(390, 200);
+    await page.viewport(phoneSize.width, 200);
     const send = vi
       .fn<Send>()
       .mockRejectedValueOnce(new ApiError("network", { method: "POST" }))
@@ -431,7 +432,7 @@ describe("a server refusal", () => {
 
   it("scrolls its field in rather than the message that came with it", async () => {
     // Given
-    await page.viewport(390, 200);
+    await page.viewport(phoneSize.width, 200);
     const both = new ApiError("http", {
       method: "POST",
       status: unprocessable,
@@ -549,7 +550,7 @@ describe("a form request", () => {
 
   it("lets another form's failure scroll in while it is refused", async () => {
     // Given
-    await page.viewport(390, 200);
+    await page.viewport(phoneSize.width, 200);
     await render(
       <QueryClientProvider client={testQueryClient()}>
         <ServerTestForm send={async () => {}} />
@@ -1053,7 +1054,7 @@ describe("the select kind", () => {
 
   it("scrolls in whole, label to error, when it is refused", async () => {
     // Given
-    await page.viewport(390, 300);
+    await page.viewport(phoneSize.width, 300);
     const refused = "Choose another folder.";
     await render(<FolderForm send={() => {}} refused={refused} />);
     padForm("Folder test");

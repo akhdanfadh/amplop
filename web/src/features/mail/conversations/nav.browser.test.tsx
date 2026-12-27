@@ -7,7 +7,7 @@ import type { OutgoingMessageSummary, PlaceCount } from "@/api/generated/model";
 import { appRouter } from "@/test/app-router";
 import { listedAccount, mailApi } from "@/test/mail-api";
 import { data } from "@/test/server";
-import { defaultViewport } from "@/test/viewport";
+import { fullSize, phoneSize, railSize } from "@/test/viewport";
 import { focusBack } from "@/test/wait";
 
 /**
@@ -49,9 +49,9 @@ function message(
 async function open(
   messages: OutgoingMessageSummary[],
   places: PlaceCount[] = [],
-  width = defaultViewport.width,
+  width = fullSize.width,
 ) {
-  await page.viewport(width, defaultViewport.height);
+  await page.viewport(width, fullSize.height);
   const api = mailApi([], [listedAccount(1, "ana@example.com")]);
   api.places = places;
   api.server.on("GET", "/api/v0/outgoing-messages", () => data({ messages }));
@@ -74,7 +74,7 @@ function tooltip() {
 describe("MailNav", () => {
   it("leaves focus on the sidebar's button when the window grows wide over its open drawer, focus on an account", async () => {
     // Given
-    await open([], [], 390);
+    await open([], [], phoneSize.width);
     await userEvent.click(page.getByRole("button", { name: "Open sidebar" }));
     const drawer = page.getByRole("dialog", { name: "Mail" });
     const account = drawer.getByRole("link", { name: /ana@example.com/ });
@@ -82,7 +82,7 @@ describe("MailNav", () => {
     account.element().focus();
 
     // When
-    await page.viewport(1440, defaultViewport.height);
+    await page.viewport(fullSize.width, fullSize.height);
 
     // Then
     await expect.element(drawer).not.toBeInTheDocument();
@@ -162,7 +162,7 @@ describe("MailNav", () => {
       [message("waiting", "0193c8a0-0000-7000-8000-000000000001")],
       [{ accountId: 1, place: "inbox", name: null, parent: null, unread: 5 }],
       // The rail: too narrow for the open sidebar.
-      1100,
+      railSize.width,
     );
     const account = nav().getByRole("link", { name: /^ana@example\.com/ });
     await expect.element(account).toBeVisible();

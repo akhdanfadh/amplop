@@ -21,6 +21,7 @@ import { data, fakeServer, held, memberSession, problem } from "@/test/server";
 import { doubleTextSize } from "@/test/text-size";
 import { withFinger } from "@/test/touch";
 import { waitFor } from "@/test/wait";
+import { drawerSize, fullSize, narrowestWidth, phoneSize, railSize } from "@/test/viewport";
 import { ComposeStore } from "./compose-store";
 import { closesAfterSentMs } from "./compose-window";
 import { editNote } from "./text";
@@ -364,7 +365,7 @@ function phoneKeyboard() {
 
 describe("ComposeWindow", () => {
   beforeEach(async () => {
-    await page.viewport(1280, 800);
+    await page.viewport(fullSize.width, fullSize.height);
   });
 
   it("opens docked as a named region, with focus in From", async () => {
@@ -507,11 +508,19 @@ describe("ComposeWindow", () => {
   });
 
   it.each([
-    { where: "beside an open conversation on a phone", address: "/mail/inbox/c1", width: 390 },
-    { where: "over a search's results", address: "/mail/search?q=Subject", width: 900 },
+    {
+      where: "beside an open conversation on a phone",
+      address: "/mail/inbox/c1",
+      width: phoneSize.width,
+    },
+    {
+      where: "over a search's results",
+      address: "/mail/search?q=Subject",
+      width: drawerSize.width,
+    },
   ])("gives focus to the drawer's button when Compose was in it, $where", async (at) => {
     // Given
-    await page.viewport(at.width, 800);
+    await page.viewport(at.width, railSize.height);
     const row = conversation(1);
     await open(at.address.replace("c1", row.id), { conversation: row });
     await userEvent.click(page.getByRole("button", { name: "Open sidebar" }));
@@ -903,7 +912,7 @@ describe("ComposeWindow", () => {
     await userEvent.click(compose());
     await writeLong();
     failSends();
-    await page.viewport(320, 256);
+    await page.viewport(narrowestWidth, 256);
 
     // When
     await userEvent.click(page.getByRole("button", { name: "Send" }));
@@ -918,7 +927,7 @@ describe("ComposeWindow", () => {
 
   it("keeps a short message in sight as a send fails in a low window after a press below its text", async () => {
     // Given
-    await page.viewport(900, 380);
+    await page.viewport(drawerSize.width, 380);
     await open();
     await userEvent.click(page.getByRole("button", { name: "Open sidebar" }));
     await userEvent.click(page.getByRole("button", { name: "Compose" }));
@@ -946,7 +955,7 @@ describe("ComposeWindow", () => {
     await open();
     await userEvent.click(compose());
     await writeLong();
-    await page.viewport(900, 300);
+    await page.viewport(drawerSize.width, 300);
     api.server.on("POST", "/api/v0/outgoing-messages", () =>
       problem(unprocessable, "/api/v0/problems/validation-error", {
         errors: [{ location: "body.body", message: "Write a shorter message." }],
@@ -1062,7 +1071,7 @@ describe("ComposeWindow", () => {
     send.element().focus();
 
     // When
-    await page.viewport(1280, 300);
+    await page.viewport(fullSize.width, 300);
 
     // Then
     await expect.poll(() => shownWhole(send)).toBe(true);
@@ -1076,7 +1085,7 @@ describe("ComposeWindow", () => {
     await userEvent.click(compose());
     await writeLong();
     failSends();
-    await page.viewport(320, 256);
+    await page.viewport(narrowestWidth, 256);
 
     // When
     await userEvent.click(page.getByRole("button", { name: "Send" }));
@@ -1093,7 +1102,7 @@ describe("ComposeWindow", () => {
 
   describe("on a phone", () => {
     beforeEach(async () => {
-      await page.viewport(390, 844);
+      await page.viewport(phoneSize.width, phoneSize.height);
     });
 
     it("is a full-screen dialog with Send at the top, and Back closes it", async () => {
@@ -1141,7 +1150,7 @@ describe("ComposeWindow", () => {
       await expect.element(send).toBeVisible();
 
       // When
-      await page.viewport(320, 800);
+      await page.viewport(narrowestWidth, railSize.height);
       doubleTextSize();
 
       // Then
@@ -1166,7 +1175,7 @@ describe("ComposeWindow", () => {
 
     it("keeps why a send failed in sight while a long message scrolls", async () => {
       // Given
-      await page.viewport(390, 400);
+      await page.viewport(phoneSize.width, 400);
       await open();
       await composeInDrawer();
       const text = await writeLong();
@@ -1461,11 +1470,11 @@ describe("ComposeWindow", () => {
       const window = page.getByRole("dialog", { name: "New message" });
       keyboard.shows({ height: 384 });
       await expect.poll(() => box(window).bottom).toBe(384);
-      await page.viewport(844, 390);
+      await page.viewport(phoneSize.height, phoneSize.width);
       keyboard.shows({ height: 150 });
       await expect.poll(() => box(window).bottom).toBe(390);
-      await page.viewport(390, 844);
-      keyboard.shows({ height: 844 });
+      await page.viewport(phoneSize.width, phoneSize.height);
+      keyboard.shows({ height: phoneSize.height });
       await expect.poll(() => box(window).bottom).toBe(844);
       page.getByRole("button", { name: /From/ }).element().scrollIntoView();
       const down = 600 - box(text).top;
@@ -1610,9 +1619,9 @@ describe("ComposeWindow", () => {
     });
 
     it.each([
-      ["the keyboard closes", { height: 844 }],
-      ["the height is a rounded fraction short", { height: 842.6 }],
-      ["the member zooms in", { height: 422, scale: 2, offsetTop: 200 }],
+      ["the keyboard closes", { height: phoneSize.height }],
+      ["the height is a rounded fraction short", { height: phoneSize.height - 1.4 }],
+      ["the member zooms in", { height: phoneSize.height / 2, scale: 2, offsetTop: 200 }],
       ["the keyboard leaves too little to write in", { height: 150 }],
     ])("fills the screen when %s", async (_when, area) => {
       // Given

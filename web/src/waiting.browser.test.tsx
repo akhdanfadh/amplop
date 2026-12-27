@@ -6,6 +6,7 @@ import type { ListedSession } from "@/api/generated/model";
 import { appRouter } from "@/test/app-router";
 import { listedAccount, mailApi, outgoingMessage } from "@/test/mail-api";
 import { data, held, type Method, type Path, type Server } from "@/test/server";
+import { fullSize } from "@/test/viewport";
 
 const laptop: ListedSession = {
   id: "0193c8a0-0000-7000-8000-000000000001",
@@ -129,7 +130,7 @@ const places: Place[] = [
 describe("a button whose request runs", () => {
   it.each(places)("says so on $place", async (one) => {
     // Given
-    await page.viewport(1440, 900);
+    await page.viewport(fullSize.width, fullSize.height);
     const { server } = mailApi([], [old]);
     server.on("GET", "/api/v0/sessions", () =>
       data({ sessions: [laptop, phone], maxSessions: 100 }),

@@ -23,6 +23,7 @@ import {
   type Asked,
   type Server,
 } from "@/test/server";
+import { railSize } from "@/test/viewport";
 import { idleRefresh, syncNowRefresh } from "./sync";
 import { waitFor } from "@/test/wait";
 
@@ -605,7 +606,7 @@ describe("Connected accounts", () => {
     );
     // Wide enough for the dialog's buttons to sit side by side, where a
     // long label would push past its edge.
-    await page.viewport(1024, 768);
+    await page.viewport(railSize.width, railSize.height);
     await open(api([long]).server);
 
     await userEvent.click(inRow(long.email, "Disconnect"));

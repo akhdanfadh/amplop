@@ -39,6 +39,7 @@ import {
   type Handler,
 } from "@/test/server";
 import { fakeClock } from "@/test/clock";
+import { fullSize, railSize } from "@/test/viewport";
 import { twoFrames } from "@/test/wait";
 
 // The tests of what a signed-in page does once another tab of the browser
@@ -90,7 +91,7 @@ beforeEach(() => {
  * router.
  */
 async function open(address: string, session = memberSession) {
-  await page.viewport(1440, 900);
+  await page.viewport(fullSize.width, fullSize.height);
   api.server.session = session;
   const router = await appRouter(address, api.server);
   router.options.context.openStartPage = () => startPageOpens.push(document.body.innerText.trim());
@@ -464,7 +465,7 @@ describe("a page whose session another tab changed", () => {
     // Given the narrow sidebar, whose divider shows in place of the word
     // "Accounts" and sets its own visibility.
     await open("/mail/inbox");
-    await page.viewport(1024, 900);
+    await page.viewport(railSize.width, railSize.height);
     const divider = page.getByText("Accounts", { exact: true }).element().getBoundingClientRect();
     api.server.on("GET", "/api/v0/sessions/current", () => new Promise<Response>(() => {}));
 
@@ -489,7 +490,7 @@ describe("a page whose session another tab changed", () => {
   it("comes back scrolled as it was", async () => {
     // Given Security scrolled to its top, with focus on its last button.
     await open("/settings/security");
-    await page.viewport(1440, 300);
+    await page.viewport(fullSize.width, 300);
     const button = page.getByRole("button", { name: "Sign out of this browser" });
     button.element().focus();
     page.getByRole("main").element().scrollIntoView();

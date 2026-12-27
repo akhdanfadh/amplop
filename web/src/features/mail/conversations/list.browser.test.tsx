@@ -13,13 +13,14 @@ import { pointTo } from "@/test/pointer";
 import { held, problem } from "@/test/server";
 import { doubleTextSize } from "@/test/text-size";
 import { themeColor } from "@/test/theme-color";
+import { narrowestWidth, phoneSize, railSize } from "@/test/viewport";
 import { checkingEveryMs, currentMail, refreshNewest } from "./mail-data";
 import { repeatUntil, waitFor } from "@/test/wait";
 
 const serverError = 500;
 
 /**
- * open renders the app 1440 px wide at address, the Inbox when left out,
+ * open renders the app at address, the Inbox when left out,
  * over api, and returns its router and its query client.
  */
 async function open(api: MailApi, address = "/mail/inbox") {
@@ -126,7 +127,7 @@ describe("ConversationList", () => {
       one,
     );
     await open(api);
-    await page.viewport(390, 400);
+    await page.viewport(phoneSize.width, 400);
     const row = grid().getByRole("row").first();
     await expect.element(row).toBeVisible();
     showError("Couldn't archive the conversation");
@@ -1055,7 +1056,7 @@ describe("the list's order and refreshes", () => {
 
   it("keeps its new conversations button inside the list in the narrowest window with large text", async () => {
     // Given
-    await page.viewport(320, 800);
+    await page.viewport(narrowestWidth, railSize.height);
     doubleTextSize();
     const { api, button } = await openWithNew();
     const read = held();

@@ -12,7 +12,7 @@ import { cleanup } from "vitest-browser-react";
 import { closeToasts } from "@/components/ui/toast";
 import { layoutMatchers } from "./layout";
 import { endQueryClients } from "./query-client";
-import { defaultViewport } from "./viewport";
+import { fullSize } from "./viewport";
 
 // NOTE: the app's font is declared with font-display: swap
 // (@fontsource-variable/ibm-plex-sans), so text first draws in a fallback
@@ -44,7 +44,7 @@ globalThis.fetch = (input, init) => {
 
 // Each test starts at the default size, whatever the test before it set.
 beforeEach(async () => {
-  await page.viewport(defaultViewport.width, defaultViewport.height);
+  await page.viewport(fullSize.width, fullSize.height);
 });
 
 // NOTE: Vitest runs afterEach hooks in reverse order of registration

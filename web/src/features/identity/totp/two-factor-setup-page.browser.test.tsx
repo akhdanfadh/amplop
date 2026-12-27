@@ -9,6 +9,7 @@ import { boxOfWords } from "@/test/layout";
 import { fakeClock } from "@/test/clock";
 import { data, held, memberSession, problem } from "@/test/server";
 import { withFinger } from "@/test/touch";
+import { fullSize, phoneSize } from "@/test/viewport";
 import {
   cancelSetup,
   codeField,
@@ -105,7 +106,7 @@ describe("two-factor setup card", () => {
   });
 
   it("names the account and links the QR code's address on a narrow page only", async () => {
-    await page.viewport(390, 844);
+    await page.viewport(phoneSize.width, phoneSize.height);
     await openCard(off("admin"));
     await expect.element(page.getByText("ana@example.com")).toBeVisible();
     await toQr();
@@ -116,7 +117,7 @@ describe("two-factor setup card", () => {
     });
     await expect.element(addToApp).toBeVisible();
 
-    await page.viewport(1440, 900);
+    await page.viewport(fullSize.width, fullSize.height);
     await expect.element(addToApp).not.toBeVisible();
   });
 

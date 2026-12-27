@@ -8,6 +8,7 @@ import { appRouter } from "@/test/app-router";
 import { conversation, listedAccount, mailApi, message, outgoingMessage } from "@/test/mail-api";
 import { data, held, problem, type Path } from "@/test/server";
 import { doubleTextSize } from "@/test/text-size";
+import { fullSize, narrowestWidth, railSize } from "@/test/viewport";
 import { repeatUntil, waitFor } from "@/test/wait";
 
 const lunch = conversation(1);
@@ -162,7 +163,7 @@ const places = [
  * its Try again; answer then says how the read answers, once let.
  */
 async function open(one: (typeof places)[number]) {
-  await page.viewport(1440, 900);
+  await page.viewport(fullSize.width, fullSize.height);
   const { messages, server } = mailApi([lunch], [listedAccount(1, "ana@example.com")]);
   messages[lunch.id] = [message(lunch)];
   server.on("GET", "/api/v0/messages/{id}/content", () => data(text));
@@ -399,7 +400,7 @@ describe("Try again on older conversations that failed", () => {
     await openOlder(one);
 
     // When
-    await page.viewport(320, 800);
+    await page.viewport(narrowestWidth, railSize.height);
     doubleTextSize();
 
     // Then

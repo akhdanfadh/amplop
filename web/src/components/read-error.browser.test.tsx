@@ -5,6 +5,7 @@ import type { Retrying } from "@/api/read-failure";
 import { ApiError } from "@/api/transport";
 import { boxOfWords } from "@/test/layout";
 import { doubleTextSize } from "@/test/text-size";
+import { fullSize, narrowestWidth, railSize } from "@/test/viewport";
 import { ReadError } from "./read-error";
 
 const waits = "Tries again when you're back online.";
@@ -42,11 +43,11 @@ describe("ReadError", () => {
   });
 
   it.each([
-    { room: "a wide window", width: 1280, large: false },
-    { room: "a narrow window with large text", width: 320, large: true },
+    { room: "a wide window", width: fullSize.width, large: false },
+    { room: "a narrow window with large text", width: narrowestWidth, large: true },
   ])("moves nothing below it as Try again starts to wait, in $room", async ({ width, large }) => {
     // Given
-    await page.viewport(width, 800);
+    await page.viewport(width, railSize.height);
     if (large) doubleTextSize();
     const { rerender } = await render(<Failed retrying={false} />);
     await expect.element(page.getByRole("button", { name: "Try again" })).toBeVisible();
@@ -75,7 +76,7 @@ describe("ReadError", () => {
 
   it("centres what Try again says while it waits in its box", async () => {
     // Given
-    await page.viewport(1280, 800);
+    await page.viewport(fullSize.width, fullSize.height);
 
     // When
     await render(<Failed retrying="paused" />);

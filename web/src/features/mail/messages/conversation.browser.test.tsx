@@ -14,6 +14,7 @@ import { type Server, data } from "@/test/server";
 import { showError, Toaster } from "@/components/ui/toast";
 import { stubRouter } from "@/test/stub-router";
 import { waitFor } from "@/test/wait";
+import { drawerSize } from "@/test/viewport";
 
 const account: ConversationAccount = { id: 7, name: "Work", email: "me@example.com", color: 3 };
 /**
@@ -148,7 +149,7 @@ async function show(
   slots: Partial<Parameters<typeof ConversationView>[0]> = {},
   nextStart?: string,
 ) {
-  await page.viewport(width + 100, 800);
+  await page.viewport(drawerSize.width, drawerSize.height);
   const { server } = mailApi([], [listed]);
   server.on("GET", "/api/v0/messages/{id}/content", ({ params }) => data(content(params.id)));
   server.install();

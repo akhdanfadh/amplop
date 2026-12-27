@@ -5,6 +5,7 @@ import { render } from "vitest-browser-react";
 import { appRouter } from "@/test/app-router";
 import { conversation, listedAccount, mailApi } from "@/test/mail-api";
 import { memberSession } from "@/test/server";
+import { phoneSize } from "@/test/viewport";
 import { reminderText, remindersLabel } from "@/features/identity/setup-reminder/text";
 import { waitFor } from "@/test/wait";
 
@@ -15,7 +16,7 @@ const phoneWidth = 390;
 
 describe("the setup reminders in the app", () => {
   it("stack under a phone's top bar, above the page, within its width", async () => {
-    await page.viewport(phoneWidth, 800);
+    await page.viewport(phoneSize.width, phoneSize.height);
     const api = mailApi([conversation(1)], [listedAccount(1, "ana@example.com")]);
     api.server.session = { ...memberSession, emailVerified: false };
     const router = await appRouter("/mail/inbox", api.server);

@@ -8,6 +8,7 @@ import { focusRingCut } from "@/test/focus-ring";
 import type { TotpStatus } from "@/api/generated/model";
 import { data, held, lose, problem } from "@/test/server";
 import { themeColor } from "@/test/theme-color";
+import { fullSize, phoneSize } from "@/test/viewport";
 import {
   cancelSetup,
   codeField,
@@ -101,7 +102,7 @@ async function endElsewhere(api: TotpApi): Promise<void> {
 
 describe("two-factor setup", () => {
   it("links the QR code's address on a narrow page, not on a wide one with a mouse", async () => {
-    await page.viewport(390, 844);
+    await page.viewport(phoneSize.width, phoneSize.height);
     await open(off());
     await toQr();
     // Hidden links leave the accessibility tree, so the locator includes them.
@@ -112,7 +113,7 @@ describe("two-factor setup", () => {
     await expect.element(addToApp).toBeVisible();
     await expect.element(addToApp).toHaveAttribute("href", expect.stringMatching(/^otpauth:\/\//));
 
-    await page.viewport(1440, 900);
+    await page.viewport(fullSize.width, fullSize.height);
     await expect.element(addToApp).not.toBeVisible();
   });
 

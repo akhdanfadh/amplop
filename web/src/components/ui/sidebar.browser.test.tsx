@@ -7,6 +7,7 @@ import { useLayout } from "@/hooks/use-layout";
 import { shortcutModifier } from "@/lib/shortcut";
 import { fakeClock } from "@/test/clock";
 import { shortcutHeld } from "@/test/shortcut";
+import { drawerSize, fullSize, phoneSize, railSize } from "@/test/viewport";
 import { AlertDialog, AlertDialogCancel, AlertDialogTitle } from "./alert-dialog";
 import { Button } from "./button";
 import { DropdownMenu, DropdownMenuItem, DropdownMenuTrigger } from "./dropdown-menu";
@@ -315,7 +316,7 @@ describe("Sidebar", () => {
     // A breakpoint in rem follows the browser's default font size, which
     // the layout's px queries do not; a member with a larger font would
     // be left without navigation.
-    await page.viewport(1100, 800);
+    await page.viewport(railSize.width, railSize.height);
     await render(<Frame />);
     // The classes are the rule here: no window or font size a test can
     // set shows that a breakpoint class is absent at every other one.
@@ -353,7 +354,7 @@ describe("Sidebar", () => {
   });
 
   it("expands the rail into the drawer, over the content, in the rail layout", async () => {
-    await page.viewport(1100, 800);
+    await page.viewport(railSize.width, railSize.height);
     await render(<Frame />);
     // The member's open choice is for the full layout; this one shows the rail.
     expect(state()).toBe("collapsed");
@@ -385,7 +386,7 @@ describe("Sidebar", () => {
   });
 
   it("opens and closes the rail's drawer with Ctrl+B, focus in it", async () => {
-    await page.viewport(1100, 800);
+    await page.viewport(railSize.width, railSize.height);
     await render(<Frame />);
     await userEvent.click(page.getByText("The list"));
     await userEvent.keyboard("{ControlOrMeta>}b{/ControlOrMeta}");
@@ -401,7 +402,7 @@ describe("Sidebar", () => {
   });
 
   it("leaves the drawer to Escape in its own popover", async () => {
-    await page.viewport(1100, 800);
+    await page.viewport(railSize.width, railSize.height);
     await render(<Frame />);
     await userEvent.click(expandButton());
     await userEvent.click(sheet().getByRole("button", { name: "Member menu" }));
@@ -414,7 +415,7 @@ describe("Sidebar", () => {
 
   it("keeps the drawer, and a popover open from it, on Ctrl+B", async () => {
     // Given
-    await page.viewport(1100, 800);
+    await page.viewport(railSize.width, railSize.height);
     await render(<Frame />);
     await userEvent.click(expandButton());
     await opened();
@@ -542,12 +543,12 @@ describe("Sidebar", () => {
   });
 
   it("closes the rail's drawer when the window leaves the rail layout and returns", async () => {
-    await page.viewport(1100, 800);
+    await page.viewport(railSize.width, railSize.height);
     await render(<Frame />);
     await userEvent.click(expandButton());
     await opened();
     await expect.poll(() => sheet().element().contains(document.activeElement)).toBe(true);
-    await page.viewport(1440, 900);
+    await page.viewport(fullSize.width, fullSize.height);
     await expect.element(sheet()).not.toBeInTheDocument();
     // Focus was in the drawer: React Aria gives it back to the button that
     // opened it, which the wide layout keeps.
@@ -558,14 +559,14 @@ describe("Sidebar", () => {
           .getByRole("button", { name: "Collapse sidebar" }),
       )
       .toHaveFocus();
-    await page.viewport(1100, 800);
+    await page.viewport(railSize.width, railSize.height);
     await frame();
     await expect.element(sheet()).not.toBeInTheDocument();
     expect(state()).toBe("collapsed");
   });
 
-  it("is a drawer below 1024 px that stays closed after the window changes", async () => {
-    await page.viewport(900, 800);
+  it("is a drawer in a narrow window that stays closed after the window changes", async () => {
+    await page.viewport(drawerSize.width, drawerSize.height);
     await render(<Frame />);
     await expect.element(page.getByRole("navigation", { name: "Mail" })).not.toBeInTheDocument();
 
@@ -579,7 +580,7 @@ describe("Sidebar", () => {
     await expect.poll(() => panel?.getBoundingClientRect().width).toBe(288);
 
     // The phone shows the same drawer, so it stays open.
-    await page.viewport(390, 844);
+    await page.viewport(phoneSize.width, phoneSize.height);
     await expect.element(drawer).toBeVisible();
     // The drawer opens with its own button under the pointer, whose
     // tooltip a first Escape would close; wait until it has gone.
@@ -596,12 +597,12 @@ describe("Sidebar", () => {
     await userEvent.click(page.elementLocator(scrim), { position: { x: 360, y: 400 } });
     await expect.element(drawer).not.toBeInTheDocument();
 
-    await page.viewport(900, 800);
+    await page.viewport(drawerSize.width, drawerSize.height);
     await userEvent.click(page.getByRole("button", { name: "Open sidebar" }));
     await opened(drawer);
-    await page.viewport(1440, 900);
+    await page.viewport(fullSize.width, fullSize.height);
     await expect.element(drawer).not.toBeInTheDocument();
-    await page.viewport(900, 800);
+    await page.viewport(drawerSize.width, drawerSize.height);
     await expect.element(page.getByRole("button", { name: "Open sidebar" })).toBeVisible();
     await expect.element(drawer).not.toBeInTheDocument();
   });
@@ -763,7 +764,7 @@ describe("Sidebar", () => {
   it("stops scrolling at the drawer's end, so the page behind stays still", async () => {
     // React Aria's iOS rule for this is a <style>, which the
     // Content-Security-Policy blocks; the sidebar's own class stands in.
-    await page.viewport(390, 844);
+    await page.viewport(phoneSize.width, phoneSize.height);
     await render(<Frame />);
     await userEvent.click(page.getByRole("button", { name: "Open sidebar" }));
     const content = document.querySelector("[data-slot=sidebar-content]");
@@ -772,25 +773,25 @@ describe("Sidebar", () => {
   });
 
   it("closes the drawer when the window moves it, focus on the sidebar's button shown now", async () => {
-    await page.viewport(900, 800);
+    await page.viewport(drawerSize.width, drawerSize.height);
     await render(<TopBarFrame />);
     await userEvent.click(page.getByRole("button", { name: "Open sidebar" }));
     await opened();
-    await page.viewport(1440, 900);
+    await page.viewport(fullSize.width, fullSize.height);
     await expect.element(sheet()).not.toBeInTheDocument();
     await expect.element(sidebarButton("Collapse sidebar")).toHaveFocus();
 
-    await page.viewport(900, 800);
+    await page.viewport(drawerSize.width, drawerSize.height);
     await userEvent.click(page.getByRole("button", { name: "Open sidebar" }));
     await opened();
     // The rail shows the drawer beside it, not alone, so it closes too.
-    await page.viewport(1100, 800);
+    await page.viewport(railSize.width, railSize.height);
     await expect.element(sheet()).not.toBeInTheDocument();
     await expect.element(sidebarButton("Expand sidebar")).toHaveFocus();
 
     await userEvent.keyboard("{Enter}");
     await opened();
-    await page.viewport(900, 800);
+    await page.viewport(drawerSize.width, drawerSize.height);
     await expect.element(sheet()).not.toBeInTheDocument();
     await expect.element(page.getByRole("button", { name: "Open sidebar" })).toHaveFocus();
   });
@@ -798,27 +799,27 @@ describe("Sidebar", () => {
   it.each([
     {
       part: "the top bar's button, in a window grown wide",
-      from: [390, 844],
+      from: phoneSize,
       focused: () => page.getByRole("button", { name: "Open sidebar" }),
-      to: [1440, 900],
+      to: fullSize,
       takes: () => sidebarButton("Collapse sidebar"),
     },
     {
       part: "the wordmark, which the rail hides",
-      from: [1440, 900],
+      from: fullSize,
       focused: () => page.getByRole("link", { name: "amplop" }),
-      to: [1100, 800],
+      to: railSize,
       takes: () => sidebarButton("Expand sidebar"),
     },
   ])(
     "gives focus to the sidebar's button when a resize takes away $part",
     async ({ from, focused, to, takes }) => {
-      await page.viewport(from[0], from[1]);
+      await page.viewport(from.width, from.height);
       await render(<TopBarFrame />);
       focused().element().focus();
       await expect.element(focused()).toHaveFocus();
 
-      await page.viewport(to[0], to[1]);
+      await page.viewport(to.width, to.height);
       await expect.element(takes()).toHaveFocus();
     },
   );
@@ -828,22 +829,22 @@ describe("Sidebar", () => {
     { bar: "comes before the drawer's, to the drawer's", alone: false, takes: "Open sidebar" },
   ])("gives focus, where a page's own button $bar", async ({ alone, takes }) => {
     // Given
-    await page.viewport(390, 800);
+    await page.viewport(phoneSize.width, phoneSize.height);
     await render(<PickingFrame alone={alone} />);
     page.getByRole("button", { name: "Phone only" }).element().focus();
 
     // When
-    await page.viewport(900, 800);
+    await page.viewport(drawerSize.width, drawerSize.height);
 
     // Then
     await expect.element(page.getByRole("button", { name: takes })).toHaveFocus();
   });
 
   it("leaves focus in the page where it is when the layout changes", async () => {
-    await page.viewport(1440, 900);
+    await page.viewport(fullSize.width, fullSize.height);
     await render(<TopBarFrame />);
     page.getByRole("button", { name: "Elsewhere" }).element().focus();
-    await page.viewport(900, 800);
+    await page.viewport(drawerSize.width, drawerSize.height);
     await frame();
     await frame();
     await expect.element(page.getByRole("button", { name: "Elsewhere" })).toHaveFocus();

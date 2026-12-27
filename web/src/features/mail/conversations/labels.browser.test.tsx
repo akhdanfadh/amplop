@@ -8,6 +8,7 @@ import { contrast, markContrast } from "@/test/contrast";
 import { conversation, listedAccount, mailApi, type MailApi } from "@/test/mail-api";
 import { tap } from "@/test/press";
 import { doubleTextSize } from "@/test/text-size";
+import { railSize } from "@/test/viewport";
 
 // Labels' ids, as List Places gives them.
 
@@ -363,7 +364,7 @@ describe.each(["light", "dark"])("a ticked label's tick, %s", (theme) => {
 describe("a long label picker", () => {
   // WCAG 1.4.4, "Resize Text": the cap on its height grows with the text.
   it("grows with the text size", async () => {
-    await page.viewport(1024, 900);
+    await page.viewport(railSize.width, railSize.height);
     const row = conversation(1, { accountId: 1 });
     const many = Array.from({ length: 40 }, (_, n) => {
       const digits = String(n).padStart(2, "0");

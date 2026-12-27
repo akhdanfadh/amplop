@@ -16,6 +16,7 @@ import { focusMoves } from "@/test/focus-moves";
 import { mailApi, outgoingMessage } from "@/test/mail-api";
 import { data, held, problem, type Server } from "@/test/server";
 import { doubleTextSize } from "@/test/text-size";
+import { fullSize, phoneSize, railSize } from "@/test/viewport";
 import { sendPollMs } from "./poll";
 import { messageFailedTitle } from "./reader";
 import { messageGoneTitle, messageStatusStale, noMessageOpen } from "./text";
@@ -284,8 +285,8 @@ function titled(name: string) {
  * show renders the app at path, an Outbox address, through its real routes,
  * at the window's width. It returns the router.
  */
-async function show(path = "/mail/outbox", width = 1280) {
-  await page.viewport(width, 800);
+async function show(path = "/mail/outbox", width = fullSize.width) {
+  await page.viewport(width, railSize.height);
   const router = await appRouter(path, withOutbox(mailApi([], api.accounts).server));
   await render(<RouterProvider router={router} />);
   return router;
@@ -306,7 +307,7 @@ async function openFailed(width: number) {
   const tryAgain = async () => {
     // On a phone the state is the page's main, else a region beside the list.
     const state =
-      width < 780
+      width === phoneSize.width
         ? page.getByRole("main").last()
         : page.getByRole("region", { name: messageFailedTitle });
     state.getByRole("button", { name: "Try again" }).element().focus();
@@ -316,22 +317,25 @@ async function openFailed(width: number) {
 }
 
 describe("OutboxPage", () => {
-  it.each([390, 1280])("focuses the message's row on Back from it, at %i px", async (width) => {
-    // Given
-    serve();
-    const router = await show("/mail/outbox", width);
-    const row = page.getByRole("row", { name: /Q4 deck/ });
-    await expect.element(row).toBeVisible();
-    row.element().focus();
-    await userEvent.keyboard("{Enter}");
-    await expect.element(page.getByRole("heading", { name: "Q4 deck", level: 2 })).toHaveFocus();
+  it.each([phoneSize.width, fullSize.width])(
+    "focuses the message's row on Back from it, at %i px",
+    async (width) => {
+      // Given
+      serve();
+      const router = await show("/mail/outbox", width);
+      const row = page.getByRole("row", { name: /Q4 deck/ });
+      await expect.element(row).toBeVisible();
+      row.element().focus();
+      await userEvent.keyboard("{Enter}");
+      await expect.element(page.getByRole("heading", { name: "Q4 deck", level: 2 })).toHaveFocus();
 
-    // When
-    router.history.back();
+      // When
+      router.history.back();
 
-    // Then
-    await expect.element(row).toHaveFocus();
-  });
+      // Then
+      await expect.element(row).toHaveFocus();
+    },
+  );
 
   it("lists each message by its recipients, subject, and status", async () => {
     serve();
@@ -847,7 +851,7 @@ describe("OutboxPage", () => {
     await expect.element(page.getByRole("row", { name: /Q4 deck/ })).toHaveFocus();
   });
 
-  describe.each([390, 1280])("a message open at %i px", (width) => {
+  describe.each([phoneSize.width, fullSize.width])("a message open at %i px", (width) => {
     it("has its title and focus at once", async () => {
       // Given
       serve();
@@ -1191,7 +1195,7 @@ describe("OutboxPage", () => {
   it("offers the Outbox for an address that is no message's", async () => {
     // Given
     serve();
-    await show("/mail/outbox/not-a-message", 390);
+    await show("/mail/outbox/not-a-message", phoneSize.width);
 
     // When
     await userEvent.click(page.getByRole("link", { name: "Open Outbox" }));
@@ -1260,7 +1264,7 @@ describe("OutboxPage", () => {
   describe("on a phone", () => {
     it("opens a message in place of the list, and Back returns to it", async () => {
       serve();
-      const router = await show("/mail/outbox", 390);
+      const router = await show("/mail/outbox", phoneSize.width);
       await userEvent.click(page.getByRole("row", { name: /Q4 deck/ }));
 
       await expect.element(page.getByRole("heading", { name: "Q4 deck", level: 2 })).toBeVisible();
@@ -1277,7 +1281,7 @@ describe("OutboxPage", () => {
       serve({ messages: [sent] });
       const text = whenOpen(() => internalProblem(internalError));
       api.one = text.answer;
-      const router = await show(`/mail/outbox/${refused.id}`, 390);
+      const router = await show(`/mail/outbox/${refused.id}`, phoneSize.width);
       const back = page.getByRole("button", { name: "Back to list" });
       await expect.element(page.getByText("Loading...", { exact: true })).toBeInTheDocument();
       await expect.element(back).toBeVisible();
@@ -1294,7 +1298,7 @@ describe("OutboxPage", () => {
 
     it("keeps Back for an address that is no message's", async () => {
       serve();
-      await show("/mail/outbox/not-a-message", 390);
+      await show("/mail/outbox/not-a-message", phoneSize.width);
 
       await expect.element(titled(messageGoneTitle)).toBeVisible();
       await userEvent.click(page.getByRole("button", { name: "Back to list" }));
@@ -1303,7 +1307,7 @@ describe("OutboxPage", () => {
 
     it("goes to the Outbox from a message opened from elsewhere", async () => {
       serve();
-      const router = await show(`/mail/outbox/${refused.id}`, 390);
+      const router = await show(`/mail/outbox/${refused.id}`, phoneSize.width);
       await userEvent.click(page.getByRole("button", { name: "Back to list" }));
 
       await expect.element(page.getByRole("row", { name: /Q4 deck/ })).toBeVisible();

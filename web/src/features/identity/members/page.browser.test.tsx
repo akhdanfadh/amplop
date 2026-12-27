@@ -13,16 +13,12 @@ import {
   type Asked,
   type Server,
 } from "@/test/server";
+import { fullSize, narrowestWidth, phoneSize } from "@/test/viewport";
 import { waitFor } from "@/test/wait";
 
 const notFound = 404;
 const fault = 500;
 const membersPath = "/api/v0/members";
-
-// A phone's window, and a desktop's, in CSS pixels.
-
-const phone = { width: 360, height: 640 };
-const desktop = { width: 1280, height: 720 };
 
 /**
  * member returns an active member the server lets an administrator change.
@@ -103,7 +99,7 @@ let opened: Awaited<ReturnType<typeof appRouter>> | undefined;
  * open renders the app at Members in a window of size, a phone's when
  * left out, its requests answered by server, and returns its router.
  */
-async function open(server: Server, size = phone) {
+async function open(server: Server, size = phoneSize) {
   await page.viewport(size.width, size.height);
   const router = await appRouter("/settings/members", server);
   opened = router;
@@ -237,7 +233,7 @@ describe("Members", () => {
   it("scrolls the list in its own box, header and member column held", async () => {
     const many = Array.from({ length: 20 }, (_, i) => member(10 + i, `member${i}@example.com`));
     const { server } = api([admin, ...many]);
-    await open(server);
+    await open(server, { width: narrowestWidth, height: 640 });
     await expect.element(inRow("member19@example.com", "Deactivate")).toBeInTheDocument();
     // With the refresh banner above it, the list keeps the height left.
     server.on("GET", "/api/v0/members", serverFault);
@@ -305,7 +301,7 @@ describe("Members", () => {
   });
 
   it("takes a Tab stop only while the list scrolls", async () => {
-    await open(api([admin, jo]).server, desktop);
+    await open(api([admin, jo]).server, fullSize);
     await expect.element(inRow("jo@example.com", "Deactivate")).toBeVisible();
     const box = document.querySelector("[data-slot=table-container]");
 
@@ -337,9 +333,8 @@ describe("Members", () => {
     { row: "its own row", email: unbreakable.email },
     { row: "another row", email: jo.email },
   ])("leaves the button of $row free beside an address that cannot break", async ({ email }) => {
-    // Given: the narrowest window, a 1280 px one zoomed to 400% (WCAG 2.2,
-    // 1.4.10).
-    await open(api([admin, unbreakable, jo]).server, { width: 320, height: 640 });
+    // Given
+    await open(api([admin, unbreakable, jo]).server, { width: narrowestWidth, height: 640 });
 
     // When: a click lands on the button's middle.
     await userEvent.click(inRow(email, "Deactivate"));

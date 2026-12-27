@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser/context";
 import { conversation, listedAccount, mailApi } from "@/test/mail-api";
 import { stubRouter } from "@/test/stub-router";
+import { drawerSize, phoneSize, railSize } from "@/test/viewport";
 import { PlacePage, type PlaceAccount } from "@/features/mail/conversations/place-page";
 import { Frame } from "./frame";
 
@@ -32,7 +33,7 @@ async function open(
   width: number,
   { place = "inbox", name = "Inbox", ownName = name, account, pane = "list" }: Opened = {},
 ) {
-  await page.viewport(width, 800);
+  await page.viewport(width, railSize.height);
   const api = mailApi(
     [conversation(1)],
     [listedAccount(1, "ana@example.com"), listedAccount(2, "ana@work.example")],
@@ -76,7 +77,7 @@ function middle(element: Element): number {
 
 describe("the top bar, where the sidebar is a drawer", () => {
   it("holds the place's heading and Check for new mail on a phone, not the counts", async () => {
-    await open(390);
+    await open(phoneSize.width);
 
     const bar = page.getByRole("banner");
     await expect.element(bar.getByRole("heading", { level: 1, name: "Inbox" })).toBeVisible();
@@ -88,7 +89,7 @@ describe("the top bar, where the sidebar is a drawer", () => {
   });
 
   it("centres the heading between the buttons, at the drawer header's height", async () => {
-    await open(390);
+    await open(phoneSize.width);
 
     const bar = page.getByRole("banner");
     const heading = bar.getByRole("heading", { level: 1, name: "Inbox" });
@@ -108,7 +109,7 @@ describe("the top bar, where the sidebar is a drawer", () => {
   });
 
   it("holds them in a wider window where the sidebar is still a drawer", async () => {
-    await open(900);
+    await open(drawerSize.width);
 
     const bar = page.getByRole("banner");
     await expect.element(bar.getByRole("heading", { level: 1, name: "Inbox" })).toBeVisible();
@@ -116,7 +117,7 @@ describe("the top bar, where the sidebar is a drawer", () => {
   });
 
   it("shows a nested label by its own name", async () => {
-    await open(390, {
+    await open(phoneSize.width, {
       place: projects,
       name: "Work/Projects",
       ownName: "Projects",
@@ -131,7 +132,7 @@ describe("the top bar, where the sidebar is a drawer", () => {
   });
 
   it("leaves the bar to the logo while a conversation is open on a phone", async () => {
-    await open(390, { pane: "reader" });
+    await open(phoneSize.width, { pane: "reader" });
 
     const bar = page.getByRole("banner");
     await expect.element(bar.getByRole("link", { name: "amplop" })).toBeVisible();

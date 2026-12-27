@@ -9,6 +9,7 @@ import { applyTheme } from "@/lib/theme";
 import { fakeClock } from "@/test/clock";
 import { messagePath } from "@/test/message-server";
 import { pointAway, pointTo } from "@/test/pointer";
+import { phoneSize } from "@/test/viewport";
 import { closeUndo, sayUndone, showUndo, UndoBar } from "./undo";
 
 /**
@@ -224,7 +225,7 @@ describe("UndoBar", () => {
   });
 
   it("puts its buttons under the words when narrow, e.g. a phone at large text", async () => {
-    await page.viewport(390, 800);
+    await page.viewport(phoneSize.width, phoneSize.height);
     document.documentElement.style.fontSize = "200%";
     await render(<Bar />);
     undo();

@@ -4,7 +4,7 @@ import viteReact from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { playwright } from "vite-plus/test/browser-playwright";
 import { messageServer } from "./src/test/message-server";
-import { defaultViewport } from "./src/test/viewport";
+import { fullSize } from "./src/test/viewport";
 import { fakedTimers } from "./src/test/faked-timers";
 import { waitBudgetMs } from "./src/test/wait-budget";
 import { changeAddresses } from "./src/test/address-change";
@@ -98,12 +98,15 @@ export default defineConfig({
           browser: {
             enabled: true,
             headless: true,
+            // With `--browser.headless=false` the window shows the test's
+            // page alone, at its size: Vitest's interface shrinks and cuts it.
+            ui: false,
             provider: playwright({ connectOptions }),
             instances: [{ browser: "chromium" }],
             commands: { changeAddresses },
             // The size a test file's page opens at; browser-setup.ts sets
             // it again before each test.
-            viewport: defaultViewport,
+            viewport: fullSize,
           },
         },
       },

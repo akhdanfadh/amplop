@@ -8,6 +8,7 @@ import { appRouter } from "@/test/app-router";
 import { fakeClock, type Clock } from "@/test/clock";
 import { conversation, listedAccount, mailApi, type MailApi } from "@/test/mail-api";
 import { doubleTextSize } from "@/test/text-size";
+import { fullSize, narrowestWidth, phoneSize } from "@/test/viewport";
 
 const label = "11111111-1111-4111-8111-111111111111";
 /**
@@ -32,8 +33,8 @@ const rows: ConversationRow[] = [
  * with a label, Receipts, and more labels when given, and returns its
  * router.
  */
-async function open(address: string, width = 1440, more: PlaceCount[] = []) {
-  await page.viewport(width, 900);
+async function open(address: string, width = fullSize.width, more: PlaceCount[] = []) {
+  await page.viewport(width, fullSize.height);
   api = mailApi(
     rows.map((row) => ({ ...row })),
     [listedAccount(1, "ana@example.com")],
@@ -74,7 +75,7 @@ async function openWithManyPlaces() {
   const picked = ["inbox", "starred", "sent", "all", ...many.slice(0, 16)];
   return open(
     `/mail/search?q=invoice&place=${encodeURIComponent(JSON.stringify(picked))}`,
-    1440,
+    fullSize.width,
     many.map((place, n) => ({
       accountId: 1,
       name: `Label ${String(n + 1).padStart(2, "0")}`,
@@ -415,7 +416,7 @@ describe("search", () => {
   });
 
   it("puts the bar in a phone's top bar, the box coming back when picking stops", async () => {
-    await open("/mail/search?q=invoice", 390);
+    await open("/mail/search?q=invoice", phoneSize.width);
     await pickResult(/Invoice from Shop/);
 
     await expect.element(pickedBar()).toBeVisible();
@@ -561,7 +562,7 @@ describe("search", () => {
 
   it("does so on a phone too, from the open conversation", async () => {
     // Given
-    await page.viewport(390, 800);
+    await page.viewport(phoneSize.width, phoneSize.height);
     const lunch = conversation(1, { subject: "Lunch" });
     await openOver(`/mail/search/${lunch.id}?q=lunch`, [lunch]);
     const button = page
@@ -827,7 +828,7 @@ describe("search", () => {
 
   it("keeps a long unbroken search word inside the empty title", async () => {
     const word = "Rechnungsbenachrichtigungseinstellungsänderungsbestätigung".repeat(2);
-    await open(`/mail/search?q=${word}`, 320);
+    await open(`/mail/search?q=${word}`, narrowestWidth);
     const title = page.getByRole("heading", { name: /Nothing matches/ });
     await expect.element(title).toBeVisible();
     const heading = title.element();
@@ -835,8 +836,8 @@ describe("search", () => {
   });
 
   it("scrolls the date chooser on a short phone, so Apply stays in reach", async () => {
-    const router = await open("/mail/search?q=invoice", 320);
-    await page.viewport(320, 568);
+    const router = await open("/mail/search?q=invoice", narrowestWidth);
+    await page.viewport(narrowestWidth, 568);
     await userEvent.click(page.getByRole("button", { name: "any time" }));
     const apply = page.getByRole("button", { name: "Apply" });
     apply.element().scrollIntoView({ block: "nearest" });
@@ -850,17 +851,20 @@ describe("search", () => {
 
   it("cuts a long sender address in the sentence, whole in its tooltip", async () => {
     const address = "bartholomew.fitzgerald@northwind-industries-holdings.example.com";
-    await open(`/mail/search?q=invoice&from=${encodeURIComponent(JSON.stringify([address]))}`, 390);
+    await open(
+      `/mail/search?q=invoice&from=${encodeURIComponent(JSON.stringify([address]))}`,
+      phoneSize.width,
+    );
     const phrase = page.getByRole("button", { name: address });
     await expect.element(phrase).toBeVisible();
-    expect(phrase.element().getBoundingClientRect().width).toBeLessThanOrEqual(390);
+    expect(phrase.element().getBoundingClientRect().width).toBeLessThanOrEqual(phoneSize.width);
     await userEvent.hover(phrase);
     await expect.element(page.getByRole("tooltip")).toHaveTextContent(address);
   });
 
   it("gives focus back to the phone's search button when the box closes unused", async () => {
     // Given
-    await open("/mail/inbox", 390);
+    await open("/mail/inbox", phoneSize.width);
     const opener = page.getByRole("button", { name: "Search", exact: true });
     await userEvent.click(opener);
     await expect.element(box()).toHaveFocus();
@@ -875,7 +879,7 @@ describe("search", () => {
 
   it("opens from the phone's top bar and gives focus back on leaving", async () => {
     const clock = fakeClock();
-    const router = await open("/mail/inbox", 390);
+    const router = await open("/mail/inbox", phoneSize.width);
     const opener = page.getByRole("button", { name: "Search", exact: true });
     await userEvent.click(opener);
     await expect.element(box()).toHaveFocus();

@@ -187,6 +187,8 @@ A test checks what a member sees or what the server got, so it still passes afte
   The test names the doc rule it protects when there is one.
 - An exact pixel value names where its rule is written, in a comment above it: a `DESIGN.md` part or the declaration whose comment states it, e.g. `// DESIGN.md "Control height": 36 px for a fine pointer.`
   A number with no such rule becomes a relation: inside, left of, not wider than, as far above the Undo bar as above the window's edge.
+- A window's width is one of `src/test/viewport.ts`, unless the test is about an exact width.
+  Its height is a named one too, or the test's own where it needs a low or a tall window.
 - A test's name says the behaviour, not the mechanism: "shows the focus ring after the keyboard, not after a click", not "sets data-focus-visible".
 
 ### Where tests live

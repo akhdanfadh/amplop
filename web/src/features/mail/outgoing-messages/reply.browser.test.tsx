@@ -11,6 +11,7 @@ import { focusMoves } from "@/test/focus-moves";
 import { listedAccount, mailApi } from "@/test/mail-api";
 import { type Asked, type Handler, type Server, data, held, problem } from "@/test/server";
 import { stubRouter } from "@/test/stub-router";
+import { phoneSize, railSize } from "@/test/viewport";
 import { ConversationReply, ReplyEditorSlot, ReplyProvider } from "./reply";
 import { sendPollMs } from "./poll";
 import type { AnsweredMessage } from "./reply-defaults";
@@ -729,15 +730,15 @@ describe("ConversationReply", () => {
   });
 
   it("keeps the reply when the window crosses the phone width, both ways", async () => {
-    await page.viewport(1024, 800);
+    await page.viewport(railSize.width, railSize.height);
     serve();
     await show();
 
     await userEvent.click(page.getByRole("button", { name: "Reply", exact: true }));
     await userEvent.keyboard("Noon works.");
-    await page.viewport(390, 800);
+    await page.viewport(phoneSize.width, phoneSize.height);
     await expect.element(page.getByRole("textbox", { name: "Message" })).toHaveValue("Noon works.");
-    await page.viewport(1024, 800);
+    await page.viewport(railSize.width, railSize.height);
 
     await expect.element(page.getByRole("textbox", { name: "Message" })).toHaveValue("Noon works.");
     // Inline at every width, so nothing moves or remounts.
@@ -855,7 +856,7 @@ describe("ConversationReply", () => {
   });
 
   it("opens inline on a phone too, where the conversation stays a scroll away", async () => {
-    await page.viewport(390, 800);
+    await page.viewport(phoneSize.width, phoneSize.height);
     serve();
     await show();
 

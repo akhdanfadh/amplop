@@ -9,6 +9,7 @@ import { conversation, listedAccount, mailApi, message, type MailApi } from "@/t
 import { testQueryClient } from "@/test/query-client";
 import { data, held, holdReads, problem } from "@/test/server";
 import { stubRouter } from "@/test/stub-router";
+import { phoneSize } from "@/test/viewport";
 import { runAction } from "./actions";
 import { mailData, placeKey, refreshNewest } from "./mail-data";
 import { Reader } from "./reader";
@@ -283,7 +284,7 @@ describe("Reader", () => {
 
   it("keeps the subject, focused, and Back when its row goes before the messages are read", async () => {
     // Given: the second conversation the pane shows.
-    await page.viewport(390, 800);
+    await page.viewport(phoneSize.width, phoneSize.height);
     const { title, read, archive } = await openSecond();
 
     // When: the list's refresh waits for the held read too.

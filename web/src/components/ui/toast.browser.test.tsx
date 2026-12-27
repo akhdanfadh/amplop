@@ -10,6 +10,7 @@ import { focusMoves } from "@/test/focus-moves";
 import { testQueryClient } from "@/test/query-client";
 import { doubleTextSize } from "@/test/text-size";
 import { withFinger } from "@/test/touch";
+import { drawerSize, fullSize, narrowestWidth, phoneSize, railSize } from "@/test/viewport";
 import { Button } from "./button";
 import { Sheet, SheetTitle } from "./sheet";
 import {
@@ -242,7 +243,7 @@ describe("Toaster", () => {
     ["the Undo bar", "--undo-space"],
     ["a minimised message", "--toast-lift"],
   ])("keeps many toasts within the window above %s, each Close in reach", async (_, space) => {
-    await page.viewport(390, 500);
+    await page.viewport(phoneSize.width, 500);
     await render(<Toaster />);
     for (const n of [1, 2, 3, 4, 5, 6, 7, 8]) {
       showError(`Failure ${n}`, "Check your connection, then try again in a moment.");
@@ -453,7 +454,7 @@ describe("Toaster", () => {
 
   it("cuts a long subject in its details, never the account after it", async () => {
     // Given
-    await page.viewport(390, 600);
+    await page.viewport(phoneSize.width, phoneSize.height);
     await render(<Toaster />);
     showError("Couldn't archive 2 conversations", undefined, {
       details: [
@@ -510,7 +511,7 @@ describe("Toaster", () => {
 
   it("leaves a subject in its details room beside a long account", async () => {
     // Given
-    await page.viewport(390, 600);
+    await page.viewport(phoneSize.width, phoneSize.height);
     await render(<Toaster />);
     const account = `${"accounts.payable.".repeat(4)}studio@example.com`;
     showError("Couldn't archive 2 conversations", undefined, {
@@ -533,11 +534,11 @@ describe("Toaster", () => {
   });
 
   it.each([
-    ["in a narrow window", 320],
-    ["with large text", 390],
+    ["in a narrow window", narrowestWidth],
+    ["with large text", phoneSize.width],
   ])("puts an account under its subject %s", async (text, width) => {
     // Given
-    await page.viewport(width, 800);
+    await page.viewport(width, railSize.height);
     if (text === "with large text") doubleTextSize();
     await render(<Toaster />);
     const long = `${"accounts.payable.".repeat(4)}studio@example.com`;
@@ -727,7 +728,7 @@ describe("Toaster", () => {
 
   it("brings details opened under other toasts into view", async () => {
     // Given: more toasts than fit, the one with details last.
-    await page.viewport(390, 400);
+    await page.viewport(phoneSize.width, 400);
     await render(<Toaster />);
     const items = Array.from({ length: 60 }, (_, n) => ({ key: `${n}`, text: `Subject ${n}` }));
     showError("With details", undefined, {
@@ -804,7 +805,7 @@ describe("Toaster", () => {
   });
 
   it("stays above a drawer opened after it, so Close still works", async () => {
-    await page.viewport(390, 844);
+    await page.viewport(phoneSize.width, phoneSize.height);
     await render(<Host />);
     // The toast first, then the drawer: later in the page, the drawer's
     // scrim would cover a toast whose layer were no higher.
@@ -1280,7 +1281,7 @@ describe("showNotice", () => {
 
   it("comes into view as it arrives, the toasts scrolled away from it", async () => {
     // Given: more toasts than fit, scrolled to the oldest.
-    await page.viewport(390, 400);
+    await page.viewport(phoneSize.width, 400);
     await render(<Toaster />);
     for (const n of [1, 2, 3, 4, 5, 6, 7, 8]) showError(`Failure ${n}`);
     await expect.element(toastNamed("Failure 8")).toBeVisible();
@@ -1306,7 +1307,7 @@ describe("showNotice", () => {
     "scrolls no further than it must, for words longer than the window, out of it at %s",
     async (from, scrolled) => {
       // Given
-      await page.viewport(390, 140);
+      await page.viewport(phoneSize.width, 140);
       await render(<Toaster />);
       const why = "Check your connection, then try again. ".repeat(8);
       if (from === "below") showNotice(() => <Gathered why={why} />);
@@ -1335,7 +1336,7 @@ describe("showNotice", () => {
 
   it("comes back into view and fades in again as something joins it", async () => {
     // Given: more toasts than fit, the first of them scrolled out below.
-    await page.viewport(390, 400);
+    await page.viewport(phoneSize.width, 400);
     await render(<Toaster />);
     showNotice(() => <Gathered />);
     for (const n of [1, 2, 3, 4, 5, 6, 7, 8]) showError(`Failure ${n}`);
@@ -1493,7 +1494,7 @@ function takesBeside(): boolean {
  * closes them, the oldest first.
  */
 async function fillWindow(count: number): Promise<(() => void)[]> {
-  await page.viewport(390, 640);
+  await page.viewport(phoneSize.width, 640);
   await render(
     <>
       <button type="button" style={{ position: "fixed", inset: 0 }}>
@@ -1722,7 +1723,7 @@ describe("a toast's actions", () => {
 
   it("sits 4 px below a title alone where it does not fit beside it", async () => {
     // Given
-    await page.viewport(390, 600);
+    await page.viewport(phoneSize.width, phoneSize.height);
     await render(<Toaster />);
 
     // When
@@ -1979,18 +1980,18 @@ describe("a toast's actions", () => {
   });
 
   it.each([
-    [390, "mouse", "usual"],
-    [1280, "mouse", "usual"],
-    [1280, "finger", "usual"],
+    [phoneSize.width, phoneSize.height, "mouse", "usual"],
+    [fullSize.width, fullSize.height, "mouse", "usual"],
+    [fullSize.width, fullSize.height, "finger", "usual"],
     // Here one fills its line.
-    [390, "finger", "large"],
+    [phoneSize.width, phoneSize.height, "finger", "large"],
   ])(
-    "stand clear of Close, long ones too, at %i px, for a %s, in %s text",
-    async (width, by, size) => {
+    "stand clear of Close, long ones too, at %i by %i px, for a %s, in %s text",
+    async (width, height, by, size) => {
       // Given
       if (by === "finger") await withFinger();
       if (size === "large") doubleTextSize();
-      await page.viewport(width, 600);
+      await page.viewport(width, height);
 
       // When
       await showTwoLong();
@@ -2004,7 +2005,7 @@ describe("a toast's actions", () => {
 
   it("wraps its name inside its box, from the words' edge, where large text leaves no room", async () => {
     // Given
-    await page.viewport(390, 700);
+    await page.viewport(phoneSize.width, phoneSize.height);
     doubleTextSize();
 
     // When
@@ -2493,7 +2494,7 @@ describe("toasts over what the keyboard reaches", () => {
   it("show what joins one of them while the keyboard is on the control", async () => {
     // Given: as many as make them reach the height they may have, the one
     // that grows the last.
-    await page.viewport(390, 500);
+    await page.viewport(phoneSize.width, 500);
     await render(<Page low={<Button>Reply</Button>} />);
     await userEvent.click(page.getByRole("button", { name: "Search" }));
     await userEvent.keyboard("{Tab}");
@@ -2516,7 +2517,7 @@ describe("toasts over what the keyboard reaches", () => {
 
   it("stay scrolled where they are as the keyboard goes on to the next control", async () => {
     // Given: more than fit above the controls, scrolled to the oldest.
-    await page.viewport(390, 500);
+    await page.viewport(phoneSize.width, 500);
     const both = (
       <>
         <Button>Reply</Button>
@@ -2544,7 +2545,7 @@ describe("toasts over what the keyboard reaches", () => {
 
   it("show what joins one of them where that is what leaves them less height", async () => {
     // Given: all of them in view, the control just above them.
-    await page.viewport(390, 500);
+    await page.viewport(phoneSize.width, 500);
     const row = createRef<HTMLDivElement>();
     await render(
       <Page
@@ -2650,7 +2651,7 @@ describe("toasts over what the keyboard reaches", () => {
 
   it("stay there, clear of the control, however many arrive", async () => {
     // Given
-    await page.viewport(390, 500);
+    await page.viewport(phoneSize.width, 500);
     await render(<Page low={<Button>Reply</Button>} />);
     await userEvent.click(page.getByRole("button", { name: "Search" }));
     await userEvent.keyboard("{Tab}");
@@ -2674,7 +2675,7 @@ describe("toasts over what the keyboard reaches", () => {
 
   it("stay below a control near the window's top, however many there are", async () => {
     // Given
-    await page.viewport(390, 500);
+    await page.viewport(phoneSize.width, 500);
     await render(<Page low={<Button>Reply</Button>} />);
     const search = page.getByRole("button", { name: "Search" });
     await userEvent.click(page.getByRole("button", { name: "Reply" }));
@@ -2725,7 +2726,7 @@ describe("toasts over what the keyboard reaches", () => {
 
   it("keep their height over a pane that fills most of the window", async () => {
     // Given
-    await page.viewport(390, 500);
+    await page.viewport(phoneSize.width, 500);
     const pane = (
       <button type="button" style={{ position: "fixed", inset: "60px 0 0" }}>
         Pane
@@ -2747,7 +2748,7 @@ describe("toasts over what the keyboard reaches", () => {
 
   it("take their whole height again once the mouse takes over", async () => {
     // Given: more than the room above Reply holds.
-    await page.viewport(1000, 500);
+    await page.viewport(drawerSize.width, 500);
     await render(<Page low={<Button>Reply</Button>} />);
     await userEvent.click(page.getByRole("button", { name: "Search" }));
     await userEvent.keyboard("{Tab}");
@@ -2765,7 +2766,7 @@ describe("toasts over what the keyboard reaches", () => {
 
   it("step aside for a row still below the window, clear of where its list scrolls it", async () => {
     // Given
-    await page.viewport(1000, 500);
+    await page.viewport(drawerSize.width, 500);
     const row = (
       <div style={{ position: "fixed", right: 24, bottom: -60 }}>
         <Button>Row</Button>

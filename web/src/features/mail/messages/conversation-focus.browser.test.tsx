@@ -9,6 +9,7 @@ import { focusRingCut } from "@/test/focus-ring";
 import { conversation, listedAccount, mailApi, message, outgoingMessage } from "@/test/mail-api";
 import { messagePath } from "@/test/message-server";
 import { data, problem } from "@/test/server";
+import { fullSize, phoneSize } from "@/test/viewport";
 import { twoFrames } from "@/test/wait";
 import { HtmlBody } from "./html-body";
 import { ReadingPane } from "./reading-pane";
@@ -63,7 +64,7 @@ async function open(
     sameDate = false,
     startAt,
     providerUrl = "https://mail.google.com/mail/#all/18c2",
-    width = 1280,
+    width = fullSize.width,
   }: {
     read?: (n: number) => boolean;
     toOthers?: (n: number) => boolean;
@@ -74,7 +75,7 @@ async function open(
     width?: number;
   } = {},
 ) {
-  await page.viewport(width, 700);
+  await page.viewport(width, fullSize.height);
   const api = mailApi([row], [studio]);
   const nth = (n: number) =>
     message(row, {
@@ -483,9 +484,9 @@ describe("a conversation's focus, as a button goes", () => {
   });
 
   it.each([
-    { where: "beside the list", width: 1280 },
+    { where: "beside the list", width: fullSize.width },
     // Its toolbar starts with Back to list, which stays too.
-    { where: "on a phone", width: 390 },
+    { where: "on a phone", width: phoneSize.width },
   ])(
     "goes to More as the account needs reconnecting, the text in place, $where",
     async (window_) => {
@@ -616,7 +617,7 @@ describe("the reading pane's pinned toolbar", () => {
     // Narrow enough that it is not pinned.
     await open(25, { width: 310 });
     expect(getComputedStyle(bar()).position).toBe("static");
-    await page.viewport(390, 700);
+    await page.viewport(phoneSize.width, phoneSize.height);
     await expect.poll(() => getComputedStyle(bar()).position).toBe("sticky");
     const fold = foldOf(12);
     await scrollBy(topOf(fold) - below() + 20);
@@ -633,7 +634,7 @@ describe("the reading pane's pinned toolbar", () => {
     // Given
     // The pane alone: the test server's emails are not at the API's address,
     // the only one a conversation shows an email from.
-    await page.viewport(1280, 700);
+    await page.viewport(fullSize.width, fullSize.height);
     await render(
       <div className="h-dvh">
         <ReadingPane

@@ -6,6 +6,7 @@ import { ApiError } from "@/api/transport";
 import { usePageShortcut } from "@/hooks/use-page-shortcut";
 import { useFocusHome } from "@/lib/focus-home";
 import { bodySandbox, messagePath } from "@/test/message-server";
+import { phoneSize } from "@/test/viewport";
 import { Attachments, type Attachment } from "./attachments";
 import { HtmlBody } from "./html-body";
 import { MessageContentView, type MessageContent } from "./view";
@@ -146,7 +147,7 @@ describe("MessageContentView", () => {
   });
 
   it("fits a phone's width without scrolling the page sideways", async () => {
-    await page.viewport(375, 812);
+    await page.viewport(phoneSize.width, phoneSize.height);
     await render(
       <MessageContentView
         content={loaded({
@@ -175,7 +176,7 @@ describe("MessageContentView", () => {
       .poll(() => frames()[0]?.contentDocument?.documentElement.style.getPropertyValue("zoom"))
       .not.toBe("");
 
-    expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(375);
+    expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(phoneSize.width);
   });
 });
 
@@ -194,7 +195,7 @@ function part(i: number, filename: string): Attachment {
 
 describe("Attachments", () => {
   it("cuts long names in the middle, so similar files stay apart", async () => {
-    await page.viewport(375, 812);
+    await page.viewport(phoneSize.width, phoneSize.height);
     await render(
       <Attachments
         attachments={[
@@ -248,7 +249,7 @@ function isCutAnywhere(link: Element): boolean {
 
 describe("Attachments at their limits", () => {
   it("keeps every extension whole at twice the text size", async () => {
-    await page.viewport(375, 812);
+    await page.viewport(phoneSize.width, phoneSize.height);
     // Rem sizes, as a member's larger default text sets them.
     document.documentElement.style.fontSize = "200%";
     try {
@@ -277,7 +278,7 @@ describe("Attachments at their limits", () => {
   });
 
   it("wraps a cut name with no break points inside its tooltip", async () => {
-    await page.viewport(375, 812);
+    await page.viewport(phoneSize.width, phoneSize.height);
     const name = `IMG_${"20261113_101530123_".repeat(8)}HDR.jpg`;
     await render(<Attachments attachments={[part(1, name)]} />);
 
@@ -288,7 +289,7 @@ describe("Attachments at their limits", () => {
     // The tooltip is placed after it first shows, so the look is retried.
     await expect
       .poll(() => tooltip.element().getBoundingClientRect().right)
-      .toBeLessThanOrEqual(375);
+      .toBeLessThanOrEqual(phoneSize.width);
     // The text stays inside the tooltip's own box.
     expect(tooltip.element().scrollWidth).toBeLessThanOrEqual(tooltip.element().clientWidth);
   });
