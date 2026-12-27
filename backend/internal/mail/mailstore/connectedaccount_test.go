@@ -769,7 +769,7 @@ func insertConnectingSession(t *testing.T, conn *pgx.Conn, userID int64) uuid.UU
 	token := sha256.Sum256([]byte(uuid.New().String()))
 	var id uuid.UUID
 	require.NoError(t, conn.QueryRow(t.Context(),
-		"INSERT INTO sessions (token_hash, user_id, created_at, last_used_at, expires_at) VALUES ($1, $2, now(), now(), now() + interval '1 day') RETURNING id",
+		"INSERT INTO transient.sessions (token_hash, user_id, created_at, last_used_at, expires_at) VALUES ($1, $2, now(), now(), now() + interval '1 day') RETURNING id",
 		token[:], userID).Scan(&id))
 	return id
 }
@@ -778,7 +778,7 @@ func insertConnectingSession(t *testing.T, conn *pgx.Conn, userID int64) uuid.UU
 func countConnectStates(t *testing.T, conn *pgx.Conn) int64 {
 	t.Helper()
 	var count int64
-	require.NoError(t, conn.QueryRow(t.Context(), "SELECT count(*) FROM connect_states").Scan(&count))
+	require.NoError(t, conn.QueryRow(t.Context(), "SELECT count(*) FROM transient.connect_states").Scan(&count))
 	return count
 }
 
@@ -844,7 +844,7 @@ func TestConnectStateTakeWaits(t *testing.T) {
 	first, err := db.pool.Begin(t.Context())
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = first.Rollback(context.Background()) })
-	_, err = first.Exec(t.Context(), "DELETE FROM connect_states WHERE state_hash = $1", state.StateHash[:])
+	_, err = first.Exec(t.Context(), "DELETE FROM transient.connect_states WHERE state_hash = $1", state.StateHash[:])
 	require.NoError(t, err)
 
 	// When a second callback takes it meanwhile, and the first commits.
@@ -884,7 +884,7 @@ func TestConnectStateDeletedWithItsRows(t *testing.T) {
 	require.NoError(t, saveConnectState(t, c.db, newConnectState(c.member, insertConnectingSession(t, c.conn, c.member), account.ID)))
 
 	// When the first session signs out and the account is disconnected.
-	_, err = c.conn.Exec(t.Context(), "DELETE FROM sessions WHERE id = $1", session)
+	_, err = c.conn.Exec(t.Context(), "DELETE FROM transient.sessions WHERE id = $1", session)
 	require.NoError(t, err)
 	_, err = c.db.DeleteConnectedAccount(t.Context(), memberid.From(c.member), account.ID)
 	require.NoError(t, err)
@@ -1011,7 +1011,7 @@ func TestConnectStateCleanupSkipsHeld(t *testing.T) {
 	signOut, err := db.pool.Begin(t.Context())
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = signOut.Rollback(context.Background()) })
-	_, err = signOut.Exec(t.Context(), "DELETE FROM sessions WHERE id = $1", signingOut)
+	_, err = signOut.Exec(t.Context(), "DELETE FROM transient.sessions WHERE id = $1", signingOut)
 	require.NoError(t, err)
 
 	// When the cleanup runs meanwhile.
@@ -1044,7 +1044,7 @@ func TestConnectStateWaitsForSession(t *testing.T) {
 
 		// When the session is signed out meanwhile, and the start ends.
 		signedOut := postgrestest.Blocked(t, conn, func() error {
-			_, err := db.pool.Exec(t.Context(), "DELETE FROM sessions WHERE id = $1", session)
+			_, err := db.pool.Exec(t.Context(), "DELETE FROM transient.sessions WHERE id = $1", session)
 			return err
 		}, "the sign-out waits for the start")
 		require.NoError(t, finish())
@@ -1062,7 +1062,7 @@ func TestConnectStateWaitsForSession(t *testing.T) {
 		signOut, err := db.pool.Begin(t.Context())
 		require.NoError(t, err)
 		t.Cleanup(func() { _ = signOut.Rollback(context.Background()) })
-		_, err = signOut.Exec(t.Context(), "DELETE FROM sessions WHERE id = $1", session)
+		_, err = signOut.Exec(t.Context(), "DELETE FROM transient.sessions WHERE id = $1", session)
 		require.NoError(t, err)
 
 		// When the session starts a connect meanwhile, and the sign-out
@@ -1135,7 +1135,7 @@ func TestConnectStateWaitsForAccount(t *testing.T) {
 // the cancellation, not that the row is gone, and saves nothing.
 func TestConnectStateCancelledWhileWaiting(t *testing.T) {
 	for name, hold := range map[string]string{
-		"session held": "SELECT id FROM sessions WHERE user_id = $1 FOR UPDATE",
+		"session held": "SELECT id FROM transient.sessions WHERE user_id = $1 FOR UPDATE",
 		"account held": "SELECT id FROM connected_accounts WHERE user_id = $1 FOR UPDATE",
 	} {
 		t.Run(name, func(t *testing.T) {

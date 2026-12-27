@@ -93,9 +93,9 @@ func newRecovery(t *testing.T) *recoveryAccounts {
 		}))
 	}
 	_, err := f.conn.Exec(t.Context(), `
- INSERT INTO sign_in_challenges (user_id, token_hash, expires_at)
+ INSERT INTO transient.sign_in_challenges (user_id, token_hash, expires_at)
  SELECT id, decode(md5(email), 'hex'), now() + interval '5 minutes' FROM users;
- INSERT INTO password_reset_links (token_hash, user_id, email, created_at, expires_at)
+ INSERT INTO transient.password_reset_links (token_hash, user_id, email, created_at, expires_at)
  SELECT decode(md5(email), 'hex'), id, email, now(), now() + interval '1 hour' FROM users;`)
 	require.NoError(t, err)
 	for _, attempt := range []struct {
@@ -119,10 +119,10 @@ func recoverySnapshot(t *testing.T, conn *pgx.Conn, userID int64) string {
  (SELECT jsonb_agg(to_jsonb(t) ORDER BY id) FROM users t WHERE id=$1),
  (SELECT jsonb_agg(to_jsonb(t) ORDER BY user_id) FROM user_totp t WHERE user_id=$1),
  (SELECT jsonb_agg(to_jsonb(t) ORDER BY id) FROM totp_backup_codes t WHERE user_id=$1),
- (SELECT jsonb_agg(to_jsonb(t) ORDER BY token_hash) FROM sessions t WHERE user_id=$1),
- (SELECT jsonb_agg(to_jsonb(t) ORDER BY token_hash) FROM sign_in_challenges t WHERE user_id=$1),
+ (SELECT jsonb_agg(to_jsonb(t) ORDER BY token_hash) FROM transient.sessions t WHERE user_id=$1),
+ (SELECT jsonb_agg(to_jsonb(t) ORDER BY token_hash) FROM transient.sign_in_challenges t WHERE user_id=$1),
  `+accountCodesJSON+`,
- (SELECT jsonb_agg(to_jsonb(t) ORDER BY token_hash) FROM password_reset_links t WHERE user_id=$1),
+ (SELECT jsonb_agg(to_jsonb(t) ORDER BY token_hash) FROM transient.password_reset_links t WHERE user_id=$1),
  `+accountAndSetupSignInJSON+`,
  (SELECT jsonb_agg(to_jsonb(t) ORDER BY id) FROM audit_events t WHERE target_user_id=$1)
  )::text`, userID).Scan(&snapshot)
@@ -201,7 +201,7 @@ func TestUpdateRecoveryWaitsForSignIn(t *testing.T) {
 		require.NoError(t, postgrestest.Receive(t, recovered))
 
 		var sessions int
-		require.NoError(t, f.conn.QueryRow(t.Context(), "SELECT count(*) FROM sessions WHERE user_id=$1", f.user.Int64()).Scan(&sessions))
+		require.NoError(t, f.conn.QueryRow(t.Context(), "SELECT count(*) FROM transient.sessions WHERE user_id=$1", f.user.Int64()).Scan(&sessions))
 		assert.Zero(t, sessions, "the recovery ended the session the sign-in saved")
 	})
 
@@ -241,13 +241,13 @@ func TestUpdateRecoveryClears(t *testing.T) {
 	db := recoveryStorage(t, f)
 	saveCodeAttempt(t, f.conn, f.user.Int64(), fixtureTime)
 	cleared := []string{
-		"SELECT count(*) FROM sessions WHERE user_id=$1",
-		"SELECT count(*) FROM sign_in_challenges WHERE user_id=$1",
+		"SELECT count(*) FROM transient.sessions WHERE user_id=$1",
+		"SELECT count(*) FROM transient.sign_in_challenges WHERE user_id=$1",
 		countAccountSignIns,
 		"SELECT count(*) FROM user_totp WHERE user_id=$1",
 		"SELECT count(*) FROM totp_backup_codes WHERE user_id=$1",
 		countAccountCodes,
-		"SELECT count(*) FROM password_reset_links WHERE user_id=$1",
+		"SELECT count(*) FROM transient.password_reset_links WHERE user_id=$1",
 	}
 	for _, query := range cleared {
 		require.Positive(t, rowCount(t, f.conn, query, f.user.Int64()), "the fixture holds rows: %s", query)

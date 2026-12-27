@@ -1,0 +1,31 @@
+-- +goose Up
+-- The schema of the tables a backup leaves out, and a restore so starts
+-- without. A table sits here when amplop is whole without its rows, which
+-- needs all three:
+--
+--   1. Each row ends by itself, at a time the table saves in expires_at,
+--      even one that code could work out from another column.
+--   2. Nothing a backup holds needs the row: no table outside this schema
+--      refers to it, and no saved job's input names it.
+--   3. Losing a row early costs a person at most one step done again, e.g.
+--      signing in, asking for a new link, or starting to connect an account
+--      or to set up two-factor authentication, or the chance to undo a
+--      change.
+--
+-- A table whose rows refuse something, e.g. revoked tokens, does not sit
+-- here: a restore would allow it again. Only a count behind a limit may,
+-- e.g. in attempts: a restore gives every limit a fresh count, and nobody
+-- outside can cause one.
+--
+-- A view sits here when it shows only rows of tables here.
+--
+-- deploy/README.md, "Backups", tells an operator what a restore lacks: a new
+-- kind of row here joins that sentence.
+--
+-- SQL writes a table or view here with its schema, e.g. transient.sessions,
+-- and every other one without: those sit where the connection's search path
+-- puts them.
+CREATE SCHEMA transient;
+
+-- +goose Down
+DROP SCHEMA transient;

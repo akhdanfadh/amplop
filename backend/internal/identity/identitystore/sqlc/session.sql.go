@@ -14,8 +14,8 @@ import (
 )
 
 const deleteExpiredSessionBatch = `-- name: DeleteExpiredSessionBatch :execrows
-DELETE FROM sessions WHERE token_hash IN (
-    SELECT expired.token_hash FROM sessions expired
+DELETE FROM transient.sessions WHERE token_hash IN (
+    SELECT expired.token_hash FROM transient.sessions expired
     WHERE expired.expires_at <= $1 OR expired.last_used_at <= $2
     LIMIT $3
     FOR UPDATE SKIP LOCKED)
@@ -40,8 +40,8 @@ func (q *Queries) DeleteExpiredSessionBatch(ctx context.Context, arg DeleteExpir
 }
 
 const deleteExpiredSignInChallengeBatch = `-- name: DeleteExpiredSignInChallengeBatch :execrows
-DELETE FROM sign_in_challenges WHERE token_hash IN (
-    SELECT expired.token_hash FROM sign_in_challenges expired
+DELETE FROM transient.sign_in_challenges WHERE token_hash IN (
+    SELECT expired.token_hash FROM transient.sign_in_challenges expired
     WHERE expired.expires_at <= $1
     LIMIT $2
     FOR UPDATE SKIP LOCKED)
@@ -64,7 +64,7 @@ func (q *Queries) DeleteExpiredSignInChallengeBatch(ctx context.Context, arg Del
 }
 
 const deleteSession = `-- name: DeleteSession :exec
-DELETE FROM sessions WHERE token_hash = $1
+DELETE FROM transient.sessions WHERE token_hash = $1
 `
 
 func (q *Queries) DeleteSession(ctx context.Context, tokenHash []byte) error {
@@ -73,7 +73,7 @@ func (q *Queries) DeleteSession(ctx context.Context, tokenHash []byte) error {
 }
 
 const deleteSignInChallenge = `-- name: DeleteSignInChallenge :one
-DELETE FROM sign_in_challenges
+DELETE FROM transient.sign_in_challenges
 WHERE user_id = $1 AND token_hash = $2
 RETURNING token_hash
 `
@@ -92,7 +92,7 @@ func (q *Queries) DeleteSignInChallenge(ctx context.Context, arg DeleteSignInCha
 }
 
 const deleteUserExpiredSignInChallenges = `-- name: DeleteUserExpiredSignInChallenges :exec
-DELETE FROM sign_in_challenges
+DELETE FROM transient.sign_in_challenges
 WHERE user_id = $1 AND expires_at <= $2
 `
 
@@ -109,7 +109,7 @@ func (q *Queries) DeleteUserExpiredSignInChallenges(ctx context.Context, arg Del
 }
 
 const deleteUserOtherSessions = `-- name: DeleteUserOtherSessions :many
-DELETE FROM sessions WHERE user_id = $1 AND token_hash <> $2
+DELETE FROM transient.sessions WHERE user_id = $1 AND token_hash <> $2
 RETURNING token_hash, user_id, created_at, last_used_at, expires_at, user_agent, signed_in_from, id
 `
 
@@ -119,15 +119,15 @@ type DeleteUserOtherSessionsParams struct {
 }
 
 // Returns the deleted rows so Go can count the ones that were still live.
-func (q *Queries) DeleteUserOtherSessions(ctx context.Context, arg DeleteUserOtherSessionsParams) ([]Session, error) {
+func (q *Queries) DeleteUserOtherSessions(ctx context.Context, arg DeleteUserOtherSessionsParams) ([]TransientSession, error) {
 	rows, err := q.db.Query(ctx, deleteUserOtherSessions, arg.UserID, arg.Keep)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []Session
+	var items []TransientSession
 	for rows.Next() {
-		var i Session
+		var i TransientSession
 		if err := rows.Scan(
 			&i.TokenHash,
 			&i.UserID,
@@ -149,7 +149,7 @@ func (q *Queries) DeleteUserOtherSessions(ctx context.Context, arg DeleteUserOth
 }
 
 const deleteUserSessionByID = `-- name: DeleteUserSessionByID :one
-DELETE FROM sessions WHERE user_id = $1 AND id = $2
+DELETE FROM transient.sessions WHERE user_id = $1 AND id = $2
 RETURNING token_hash, user_id, created_at, last_used_at, expires_at, user_agent, signed_in_from, id
 `
 
@@ -160,9 +160,9 @@ type DeleteUserSessionByIDParams struct {
 
 // The owner is part of the lookup, so another user's id finds nothing.
 // Returns the deleted row so Go can tell a live session from an expired one.
-func (q *Queries) DeleteUserSessionByID(ctx context.Context, arg DeleteUserSessionByIDParams) (Session, error) {
+func (q *Queries) DeleteUserSessionByID(ctx context.Context, arg DeleteUserSessionByIDParams) (TransientSession, error) {
 	row := q.db.QueryRow(ctx, deleteUserSessionByID, arg.UserID, arg.ID)
-	var i Session
+	var i TransientSession
 	err := row.Scan(
 		&i.TokenHash,
 		&i.UserID,
@@ -177,7 +177,7 @@ func (q *Queries) DeleteUserSessionByID(ctx context.Context, arg DeleteUserSessi
 }
 
 const deleteUserSessions = `-- name: DeleteUserSessions :exec
-DELETE FROM sessions WHERE user_id = $1
+DELETE FROM transient.sessions WHERE user_id = $1
 `
 
 func (q *Queries) DeleteUserSessions(ctx context.Context, userID int64) error {
@@ -186,7 +186,7 @@ func (q *Queries) DeleteUserSessions(ctx context.Context, userID int64) error {
 }
 
 const deleteUserSignInChallenges = `-- name: DeleteUserSignInChallenges :execrows
-DELETE FROM sign_in_challenges WHERE user_id = $1
+DELETE FROM transient.sign_in_challenges WHERE user_id = $1
 `
 
 func (q *Queries) DeleteUserSignInChallenges(ctx context.Context, userID int64) (int64, error) {
@@ -199,13 +199,13 @@ func (q *Queries) DeleteUserSignInChallenges(ctx context.Context, userID int64) 
 
 const deleteUserSurplusSessions = `-- name: DeleteUserSurplusSessions :one
 WITH deleted AS (
-    DELETE FROM sessions WHERE sessions.user_id = $3 AND sessions.token_hash NOT IN (
-        SELECT kept.token_hash FROM sessions kept
+    DELETE FROM transient.sessions WHERE sessions.user_id = $3 AND sessions.token_hash NOT IN (
+        SELECT kept.token_hash FROM transient.sessions kept
         WHERE kept.user_id = $3 AND kept.expires_at > $1 AND kept.last_used_at > $2
         ORDER BY kept.last_used_at DESC, kept.created_at DESC, kept.id DESC
         LIMIT $4)
     RETURNING sessions.token_hash)
-SELECT count(*) FROM deleted JOIN sessions chosen ON chosen.token_hash = deleted.token_hash
+SELECT count(*) FROM deleted JOIN transient.sessions chosen ON chosen.token_hash = deleted.token_hash
 WHERE chosen.expires_at > $1 AND chosen.last_used_at > $2
 `
 
@@ -237,7 +237,7 @@ func (q *Queries) DeleteUserSurplusSessions(ctx context.Context, arg DeleteUserS
 }
 
 const insertSession = `-- name: InsertSession :exec
-INSERT INTO sessions (token_hash, user_id, created_at, last_used_at, expires_at, user_agent, signed_in_from)
+INSERT INTO transient.sessions (token_hash, user_id, created_at, last_used_at, expires_at, user_agent, signed_in_from)
 VALUES ($1, $2, $3, $4, $5, $6, $7)
 `
 
@@ -265,7 +265,7 @@ func (q *Queries) InsertSession(ctx context.Context, arg InsertSessionParams) er
 }
 
 const insertSignInChallenge = `-- name: InsertSignInChallenge :exec
-INSERT INTO sign_in_challenges (token_hash, user_id, expires_at)
+INSERT INTO transient.sign_in_challenges (token_hash, user_id, expires_at)
 VALUES ($1, $2, $3)
 `
 
@@ -281,7 +281,7 @@ func (q *Queries) InsertSignInChallenge(ctx context.Context, arg InsertSignInCha
 }
 
 const lockUserSession = `-- name: LockUserSession :one
-SELECT id FROM sessions WHERE user_id = $1 AND token_hash = $2 FOR UPDATE
+SELECT id FROM transient.sessions WHERE user_id = $1 AND token_hash = $2 FOR UPDATE
 `
 
 type LockUserSessionParams struct {
@@ -304,7 +304,7 @@ SELECT sessions.token_hash, sessions.user_id, sessions.created_at, sessions.last
     users.email, users.role,
     (user_totp.confirmed_at IS NOT NULL)::boolean AS totp_confirmed,
     (users.email_verified_at IS NOT NULL)::boolean AS email_verified
-FROM sessions
+FROM transient.sessions
 JOIN users ON users.id = sessions.user_id
 LEFT JOIN user_totp ON user_totp.user_id = users.id
 WHERE sessions.token_hash = $1 AND users.deactivated_at IS NULL
@@ -350,7 +350,7 @@ func (q *Queries) ReadSessionIdentity(ctx context.Context, tokenHash []byte) (Re
 }
 
 const readSignInChallengeUser = `-- name: ReadSignInChallengeUser :one
-SELECT user_id FROM sign_in_challenges WHERE token_hash = $1
+SELECT user_id FROM transient.sign_in_challenges WHERE token_hash = $1
 `
 
 // Locate the owner before locking the user, then recheck the owned challenge.
@@ -362,7 +362,7 @@ func (q *Queries) ReadSignInChallengeUser(ctx context.Context, tokenHash []byte)
 }
 
 const readUserSession = `-- name: ReadUserSession :one
-SELECT id FROM sessions WHERE user_id = $1 AND token_hash = $2
+SELECT id FROM transient.sessions WHERE user_id = $1 AND token_hash = $2
 `
 
 type ReadUserSessionParams struct {
@@ -379,21 +379,21 @@ func (q *Queries) ReadUserSession(ctx context.Context, arg ReadUserSessionParams
 
 const readUserSessions = `-- name: ReadUserSessions :many
 SELECT token_hash, user_id, created_at, last_used_at, expires_at, user_agent, signed_in_from, id
-FROM sessions WHERE user_id = $1
+FROM transient.sessions WHERE user_id = $1
 ORDER BY created_at DESC, id DESC
 `
 
 // Expiry is a Go rule, so expired rows are returned too. Random ids only
 // keep rows with equal sign-in times in one order.
-func (q *Queries) ReadUserSessions(ctx context.Context, userID int64) ([]Session, error) {
+func (q *Queries) ReadUserSessions(ctx context.Context, userID int64) ([]TransientSession, error) {
 	rows, err := q.db.Query(ctx, readUserSessions, userID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []Session
+	var items []TransientSession
 	for rows.Next() {
-		var i Session
+		var i TransientSession
 		if err := rows.Scan(
 			&i.TokenHash,
 			&i.UserID,
@@ -415,7 +415,7 @@ func (q *Queries) ReadUserSessions(ctx context.Context, userID int64) ([]Session
 }
 
 const readUserSignInChallenge = `-- name: ReadUserSignInChallenge :one
-SELECT expires_at, failures FROM sign_in_challenges
+SELECT expires_at, failures FROM transient.sign_in_challenges
 WHERE user_id = $1 AND token_hash = $2
 `
 
@@ -440,7 +440,7 @@ func (q *Queries) ReadUserSignInChallenge(ctx context.Context, arg ReadUserSignI
 }
 
 const touchSession = `-- name: TouchSession :exec
-UPDATE sessions SET last_used_at = $1 WHERE token_hash = $2
+UPDATE transient.sessions SET last_used_at = $1 WHERE token_hash = $2
 `
 
 type TouchSessionParams struct {
@@ -454,7 +454,7 @@ func (q *Queries) TouchSession(ctx context.Context, arg TouchSessionParams) erro
 }
 
 const updateSignInChallengeFailures = `-- name: UpdateSignInChallengeFailures :exec
-UPDATE sign_in_challenges SET failures = $1
+UPDATE transient.sign_in_challenges SET failures = $1
 WHERE user_id = $2 AND token_hash = $3
 `
 

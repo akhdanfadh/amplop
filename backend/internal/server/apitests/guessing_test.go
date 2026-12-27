@@ -160,7 +160,7 @@ func TestGuessingCount(t *testing.T) {
 		require.NoError(t, err)
 		t.Cleanup(func() { table.Rollback(context.Background()) }) //nolint:errcheck // Its error only says the transaction already ended.
 		locked := postgrestest.Blocked(t, deployment.DB, func() error {
-			_, err := table.Exec(t.Context(), "LOCK TABLE attempts IN ACCESS EXCLUSIVE MODE")
+			_, err := table.Exec(t.Context(), "LOCK TABLE transient.attempts IN ACCESS EXCLUSIVE MODE")
 			return err
 		}, "the table's lock did not wait for the attempt")
 		// 3. Let the attempt be saved. The count then waits for the table.

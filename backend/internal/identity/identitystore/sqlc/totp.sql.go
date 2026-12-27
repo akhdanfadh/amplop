@@ -32,8 +32,8 @@ func (q *Queries) ConsumeTOTPBackupCode(ctx context.Context, arg ConsumeTOTPBack
 }
 
 const deleteExpiredTOTPWaitingBackupCodeBatch = `-- name: DeleteExpiredTOTPWaitingBackupCodeBatch :execrows
-DELETE FROM totp_waiting_backup_codes WHERE user_id IN (
-    SELECT expired.user_id FROM totp_waiting_backup_codes expired
+DELETE FROM transient.totp_waiting_backup_codes WHERE user_id IN (
+    SELECT expired.user_id FROM transient.totp_waiting_backup_codes expired
     WHERE expired.expires_at <= $1
     LIMIT $2
     FOR UPDATE SKIP LOCKED)
@@ -67,7 +67,7 @@ func (q *Queries) DeleteTOTPBackupCodes(ctx context.Context, userID int64) error
 }
 
 const deleteTOTPWaitingBackupCodes = `-- name: DeleteTOTPWaitingBackupCodes :exec
-DELETE FROM totp_waiting_backup_codes WHERE user_id = $1
+DELETE FROM transient.totp_waiting_backup_codes WHERE user_id = $1
 `
 
 func (q *Queries) DeleteTOTPWaitingBackupCodes(ctx context.Context, userID int64) error {
@@ -131,7 +131,7 @@ func (q *Queries) ReadTOTPBackupCodes(ctx context.Context, userID int64) ([]Read
 
 const readTOTPWaitingBackupCodes = `-- name: ReadTOTPWaitingBackupCodes :one
 SELECT code_hashes, key_id, codes_ciphertext, token_hash, expires_at
-FROM totp_waiting_backup_codes WHERE user_id = $1
+FROM transient.totp_waiting_backup_codes WHERE user_id = $1
 `
 
 type ReadTOTPWaitingBackupCodesRow struct {
@@ -188,7 +188,7 @@ SELECT factor.confirmed_at, factor.started_at, factor.session_id,
     (SELECT count(*) FROM totp_backup_codes AS codes WHERE codes.user_id = $1) AS backup_codes_left,
     waiting.expires_at AS waiting_expires_at
 FROM user_totp AS factor
-LEFT JOIN totp_waiting_backup_codes AS waiting ON waiting.user_id = factor.user_id
+LEFT JOIN transient.totp_waiting_backup_codes AS waiting ON waiting.user_id = factor.user_id
 WHERE factor.user_id = $1
 `
 
@@ -215,7 +215,7 @@ func (q *Queries) ReadUserTOTPStatus(ctx context.Context, userID int64) (ReadUse
 }
 
 const upsertTOTPWaitingBackupCodes = `-- name: UpsertTOTPWaitingBackupCodes :exec
-INSERT INTO totp_waiting_backup_codes (user_id, code_hashes, key_id, codes_ciphertext, token_hash, expires_at)
+INSERT INTO transient.totp_waiting_backup_codes (user_id, code_hashes, key_id, codes_ciphertext, token_hash, expires_at)
 VALUES ($1, $2, $3, $4, $5, $6)
 ON CONFLICT (user_id) DO UPDATE SET
     code_hashes = EXCLUDED.code_hashes,

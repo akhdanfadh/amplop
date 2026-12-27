@@ -1053,7 +1053,7 @@ old key indefinitely. Remove an old key only when no query lists its ID:
 
 ```sql
 SELECT key_id, count(*) FROM user_totp GROUP BY key_id;
-SELECT key_id, count(*) FROM totp_waiting_backup_codes WHERE key_id IS NOT NULL GROUP BY key_id;
+SELECT key_id, count(*) FROM transient.totp_waiting_backup_codes WHERE key_id IS NOT NULL GROUP BY key_id;
 SELECT password_key_id FROM system_email WHERE password_key_id IS NOT NULL;
 SELECT refresh_token_key_id, count(*) FROM connected_accounts GROUP BY refresh_token_key_id;
 SELECT refresh_token_key_id, count(*) FROM account_removals GROUP BY refresh_token_key_id;
@@ -1346,15 +1346,15 @@ everywhere, 404 `connected-account-not-found`, like a missing one.
 
 1. `POST /api/v0/connected-accounts/google` starts a new connection, and
    `POST /api/v0/connected-accounts/{id}/reconnect` one that replaces
-   that account's token. Each saves a state in `connect_states` and
-   answers `{"url"}`, Google's consent page, which the web app opens in
-   the same tab. The state is single use, bound to the member and the
-   session, expires after `connectedaccount.StateLifetime`, and holds
-   the PKCE verifier. A member may have
-   `connectedaccount.MaxUnfinishedStarts` unfinished starts: one more
-   answers 429 `connect-throttled` with `Retry-After`, the wait until
-   the oldest expires. A finished flow frees its place at once, so only
-   abandoned ones count.
+   that account's token. Each saves a state in
+   `transient.connect_states` and answers `{"url"}`, Google's consent
+   page, which the web app opens in the same tab. The state is single
+   use, bound to the member and the session, expires after
+   `connectedaccount.StateLifetime`, and holds the PKCE verifier. A
+   member may have `connectedaccount.MaxUnfinishedStarts` unfinished
+   starts: one more answers 429 `connect-throttled` with `Retry-After`,
+   the wait until the oldest expires. A finished flow frees its place at
+   once, so only abandoned ones count.
 2. Google sends the browser to `GET /api/v0/connected-accounts/google/callback`
    with the state and a code, or an error. The operation is public to the
    access check and checks the session itself, so every outcome, a
@@ -1939,20 +1939,25 @@ them together with the migrations and generates typed Go methods, e.g.
 `LockUser`, into the `sqlc` package beside each folder; there,
 `models.go` lists the tables a query returns whole. An area's features
 share one package, so a query's name repeats its table's name, e.g.
-`InsertSignInChallenge` for `sign_in_challenges`. A query file is named
-for the feature that owns its tables, and only that file writes them.
-Another feature reaches an owner's write through the owner's query, or a
-function in the owner's store file, inside a transaction, and through
-the owner's service outside one. Which query file may write or name
-which table is checked by `make lint`, with the program in
-`internal/infra/postgres/querylint`, whose `rules.go` lists each table's
-owner. A query names every column it reads or returns, never
-`*`, even when it takes them all: a later migration that adds a column
-then changes no query by surprise, and a reader sees what each query
-reads. SQLC still maps a list of every column to the table's model, e.g.
-`sqlc.OutgoingMessage`. Settings are in `backend/sqlc.yaml`. After
-changing a query or a migration, regenerate from the repository root
-and commit the result; never edit it by hand:
+`InsertSignInChallenge` for `transient.sign_in_challenges`. SQL writes a
+table or view of the schema `transient` with that schema, as here, and
+every other one without; the comment above `CREATE SCHEMA transient`, in
+`00001_create_transient_schema.sql`, says which tables sit there. The
+generated model of one starts with `Transient`, e.g.
+`sqlc.TransientSession`. A query file is named for the feature that owns
+its tables, and only that file writes them. Another feature reaches an
+owner's write through the owner's query, or a function in the owner's
+store file, inside a transaction, and through the owner's service outside
+one. Which query file may write or name which table is checked by
+`make lint`, with the program in `internal/infra/postgres/querylint`,
+whose `rules.go` lists each table's owner. A query names every column it
+reads or returns, never `*`, even when it takes them all: a later
+migration that adds a column then changes no query by surprise, and a
+reader sees what each query reads. SQLC still maps a list of every
+column to the table's model, e.g. `sqlc.OutgoingMessage`. Settings are
+in `backend/sqlc.yaml`. After changing a query or a migration,
+regenerate from the repository root and commit the result; never edit it
+by hand:
 
 ```sh
 make generate-sqlc
@@ -2232,7 +2237,7 @@ Every limit has:
 2. In the same comment, who can use it up for someone else, and why that is
    acceptable.
 3. Its count where it holds:
-   - Attempts over a period go in the `attempts` table through
+   - Attempts over a period go in `transient.attempts` through
      `attemptstore`, and `attemptlimit` decides. The count then holds across
      copies of the server, `amplop clear-limits` clears it, and the cleanup
      deletes it.
@@ -2252,8 +2257,8 @@ Every limit has:
    page that asked.
 6. A row in the table in `deploy/README.md`, "Limits", and a
    `TestDeployGuide` beside the constant that holds the row's numbers to
-   it. When it counts in `attempts`, the row starts with the words that
-   `clearedLimits` in `server` prints for it.
+   it. When it counts in `transient.attempts`, the row starts with the
+   words that `clearedLimits` in `server` prints for it.
 
 ## Adding a background job
 

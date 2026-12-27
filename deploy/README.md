@@ -498,8 +498,15 @@ this checkout that only you can read:
 
 ```sh
 mkdir -p ~/amplop-backups
-(umask 077; docker compose exec -T postgres pg_dump -U amplop --format=custom amplop > ~/amplop-backups/amplop-$(date +%F).dump)
+(umask 077; docker compose exec -T postgres pg_dump -U amplop --format=custom --exclude-table-data='transient.*' amplop > ~/amplop-backups/amplop-$(date +%F).dump)
 ```
+
+`--exclude-table-data` leaves out what ends by itself: sessions,
+unfinished sign-ins, emailed links, unfinished connections, backup codes
+nobody has confirmed yet, and the counts behind amplop's
+[limits](#limits). So a restore signs everyone out and ends every link
+sent before it, an unfinished two-factor setup starts again, and a session
+someone ended stays ended.
 
 The [message content](#message-content): copy its files after the dump,
 while amplop runs or not. amplop saves a file before the row that names

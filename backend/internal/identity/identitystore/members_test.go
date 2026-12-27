@@ -45,10 +45,10 @@ func memberSnapshot(t *testing.T, conn *pgx.Conn, userID int64) string {
 		(SELECT jsonb_agg(to_jsonb(t)) FROM user_totp t WHERE user_id = $1),
 		(SELECT jsonb_agg(to_jsonb(t) ORDER BY id) FROM totp_backup_codes t WHERE user_id = $1),
 		`+accountCodesJSON+`,
-		(SELECT jsonb_agg(to_jsonb(t) ORDER BY token_hash) FROM sessions t WHERE user_id = $1),
-		(SELECT jsonb_agg(to_jsonb(t) ORDER BY token_hash) FROM sign_in_challenges t WHERE user_id = $1),
-		(SELECT jsonb_agg(to_jsonb(t) ORDER BY token_hash) FROM email_verification_links t WHERE user_id = $1),
-		(SELECT jsonb_agg(to_jsonb(t) ORDER BY token_hash) FROM password_reset_links t WHERE user_id = $1),
+		(SELECT jsonb_agg(to_jsonb(t) ORDER BY token_hash) FROM transient.sessions t WHERE user_id = $1),
+		(SELECT jsonb_agg(to_jsonb(t) ORDER BY token_hash) FROM transient.sign_in_challenges t WHERE user_id = $1),
+		(SELECT jsonb_agg(to_jsonb(t) ORDER BY token_hash) FROM transient.email_verification_links t WHERE user_id = $1),
+		(SELECT jsonb_agg(to_jsonb(t) ORDER BY token_hash) FROM transient.password_reset_links t WHERE user_id = $1),
 		(SELECT jsonb_agg(to_jsonb(t) ORDER BY id) FROM audit_events t WHERE target_user_id = $1)
 	)::text`, userID).Scan(&snapshot))
 	return snapshot

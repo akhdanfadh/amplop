@@ -203,7 +203,7 @@ func TestRegistrationSettingsWaits(t *testing.T) {
 		admin := deployment.Admin(t)
 		openRegistration(t, api, admin)
 		holder := takeLocks(t, deployment, lockRegistrationAttempts)
-		_, err := holder.Exec(t.Context(), `INSERT INTO registration_links (token_hash, email, created_at, expires_at)
+		_, err := holder.Exec(t.Context(), `INSERT INTO transient.registration_links (token_hash, email, created_at, expires_at)
 			VALUES (decode('01', 'hex'), 'visitor@example.org', $1, $1::timestamptz + interval '1 day')`, deployment.Clock.Now())
 		require.NoError(t, err)
 		request := settingsSave(t, api, closeBody)
@@ -253,8 +253,8 @@ func TestRegistrationSettingsRollsBack(t *testing.T) {
 	// A close's last write deletes the links, after it saved the state,
 	// recorded the event and deleted the attempts.
 	for _, c := range []struct{ name, trigger string }{
-		{"close: links not deleted", "CREATE TRIGGER refuse_write BEFORE DELETE ON registration_links FOR EACH ROW EXECUTE FUNCTION refuse_write()"},
-		{"close: commit refused", "CREATE CONSTRAINT TRIGGER refuse_write AFTER DELETE ON registration_links DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION refuse_write()"},
+		{"close: links not deleted", "CREATE TRIGGER refuse_write BEFORE DELETE ON transient.registration_links FOR EACH ROW EXECUTE FUNCTION refuse_write()"},
+		{"close: commit refused", "CREATE CONSTRAINT TRIGGER refuse_write AFTER DELETE ON transient.registration_links DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION refuse_write()"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()

@@ -61,8 +61,8 @@ func TestSessionSignIn(t *testing.T) {
 	member, admin := memberID(t, deployment, servertest.MemberEmail), adminID(t, deployment)
 	saveExpiredSessions(t, deployment, member)
 	saveExpiredSessions(t, deployment, admin)
-	live := rowsOf(t, deployment, "sessions", member) - expiredSessions
-	_, err := deployment.DB.Exec(t.Context(), "INSERT INTO sign_in_challenges (token_hash, user_id, expires_at) VALUES (sha256('expired'), $1, $2)", member, now)
+	live := rowsOf(t, deployment, "transient.sessions", member) - expiredSessions
+	_, err := deployment.DB.Exec(t.Context(), "INSERT INTO transient.sign_in_challenges (token_hash, user_id, expires_at) VALUES (sha256('expired'), $1, $2)", member, now)
 	require.NoError(t, err)
 	status, body := postSignIn(t, api, client, servertest.MemberEmail, "a wrong password")
 	require.Equal(t, http.StatusUnauthorized, status, "body: %s", body)
@@ -87,9 +87,9 @@ func TestSessionSignIn(t *testing.T) {
 
 	// And the member's expired sessions and challenge are gone, and no one
 	// else's session.
-	assert.Equal(t, live+1, rowsOf(t, deployment, "sessions", member))
-	assert.Zero(t, rowsOf(t, deployment, "sign_in_challenges", member))
-	assert.Equal(t, 1+expiredSessions, rowsOf(t, deployment, "sessions", admin))
+	assert.Equal(t, live+1, rowsOf(t, deployment, "transient.sessions", member))
+	assert.Zero(t, rowsOf(t, deployment, "transient.sign_in_challenges", member))
+	assert.Equal(t, 1+expiredSessions, rowsOf(t, deployment, "transient.sessions", admin))
 
 	// And the failed sign-in still counts, and this one does not.
 	assert.Equal(t, 1, countAttempts(t, deployment, signInAttempts))
@@ -147,10 +147,10 @@ func TestSessionSignInAsksCode(t *testing.T) {
 			saveFactor(t, deployment, memberID(t, deployment, servertest.MemberEmail), deployment.Clock.Now())
 			account := memberID(t, deployment, email)
 			client := servertest.NewClient(t)
-			_, err := deployment.DB.Exec(t.Context(), `INSERT INTO sign_in_challenges (token_hash, user_id, expires_at)
+			_, err := deployment.DB.Exec(t.Context(), `INSERT INTO transient.sign_in_challenges (token_hash, user_id, expires_at)
 				SELECT decode(md5(email), 'hex'), id, $1 FROM users`, deployment.Clock.Now())
 			require.NoError(t, err)
-			sessions := countRows(t, deployment, "sessions")
+			sessions := countRows(t, deployment, "transient.sessions")
 
 			// When the account's password is sent.
 			got := answerOf(t, client, signInRequest(t, api, email, passwordOf(email)))
@@ -161,12 +161,12 @@ func TestSessionSignInAsksCode(t *testing.T) {
 			var expiresAt time.Time
 			var expired int
 			require.NoError(t, deployment.DB.QueryRow(t.Context(),
-				"SELECT max(expires_at), count(*) FILTER (WHERE expires_at <= $2) FROM sign_in_challenges WHERE user_id = $1",
+				"SELECT max(expires_at), count(*) FILTER (WHERE expires_at <= $2) FROM transient.sign_in_challenges WHERE user_id = $1",
 				account, deployment.Clock.Now()).Scan(&expiresAt, &expired))
 			secret := assertSetsCookie(t, got.header, challengeCookieName, expiresAt.Sub(deployment.Clock.Now()))
 			assert.NotContains(t, string(got.body), secret)
 			assertClearsCookie(t, got.header, sessionCookieName)
-			assert.Equal(t, sessions, countRows(t, deployment, "sessions"))
+			assert.Equal(t, sessions, countRows(t, deployment, "transient.sessions"))
 
 			// And the challenge is no session.
 			asSession := jsonRequest(t, http.MethodGet, api.URL.JoinPath("/api/v0/sessions/current").String(), "")
@@ -176,7 +176,7 @@ func TestSessionSignInAsksCode(t *testing.T) {
 
 			// And the account's expired challenge is gone, and no one else's.
 			assert.Zero(t, expired)
-			assert.Equal(t, 2, countRows(t, deployment, "sign_in_challenges"), "the new one and the other account's")
+			assert.Equal(t, 2, countRows(t, deployment, "transient.sign_in_challenges"), "the new one and the other account's")
 		})
 	}
 
@@ -224,7 +224,7 @@ func TestSessionSignInWithCode(t *testing.T) {
 			deployment.Clock.Advance(time.Hour)
 			now := deployment.Clock.Now()
 			saveExpiredSessions(t, deployment, member)
-			live := rowsOf(t, deployment, "sessions", member) - expiredSessions
+			live := rowsOf(t, deployment, "transient.sessions", member) - expiredSessions
 			client := servertest.NewClient(t)
 			startCodeSignIn(t, api, client, servertest.MemberEmail)
 			status, body := sendRequest(t, client, codeRequest(t, api, "not a code"))
@@ -246,10 +246,10 @@ func TestSessionSignInWithCode(t *testing.T) {
 			assert.Greater(t, saved.ExpiresAt.Sub(now), session.EnrollmentSessionLifetime, "a full session")
 			assert.NotContains(t, string(got.body), cookie)
 			assertClearsCookie(t, got.header, challengeCookieName)
-			assert.Zero(t, countRows(t, deployment, "sign_in_challenges"))
+			assert.Zero(t, countRows(t, deployment, "transient.sign_in_challenges"))
 			assert.Equal(t, "the browser of the code", saved.UserAgent)
 			assert.Equal(t, "127.0.0.1", saved.SignedInFrom)
-			assert.Equal(t, live+1, rowsOf(t, deployment, "sessions", member), "the expired sessions are gone")
+			assert.Equal(t, live+1, rowsOf(t, deployment, "transient.sessions", member), "the expired sessions are gone")
 
 			// And the mistyped code still counts, and this one does not.
 			assert.Equal(t, 1, countAttempts(t, deployment, codeAttempts))
@@ -316,7 +316,7 @@ func TestSessionSignInAtCap(t *testing.T) {
 			deployment.Clock.Advance(time.Hour)
 			admin := adminID(t, deployment)
 			saveSessions(t, deployment, admin, 1)
-			adminSessions := rowsOf(t, deployment, "sessions", admin)
+			adminSessions := rowsOf(t, deployment, "transient.sessions", admin)
 			status, body := sendRequest(t, first, currentRequest(t, api, http.MethodGet))
 			require.Equal(t, http.StatusOK, status, "body: %s", body)
 			saveExpiredSessions(t, deployment, member)
@@ -326,8 +326,8 @@ func TestSessionSignInAtCap(t *testing.T) {
 
 			// Then they hold at most the cap, the session used longest ago ended
 			// first, and no one else's did.
-			assert.Equal(t, c.live+1-c.ended, rowsOf(t, deployment, "sessions", member))
-			assert.Equal(t, adminSessions, rowsOf(t, deployment, "sessions", admin))
+			assert.Equal(t, c.live+1-c.ended, rowsOf(t, deployment, "transient.sessions", member))
+			assert.Equal(t, adminSessions, rowsOf(t, deployment, "transient.sessions", admin))
 			for _, client := range []*http.Client{first, added} {
 				status, body := sendRequest(t, client, currentRequest(t, api, http.MethodGet))
 				assert.Equal(t, http.StatusOK, status, "body: %s", body)
@@ -380,7 +380,7 @@ func TestSessionSignInWithCodeRefused(t *testing.T) {
 			code := c.code(t, deployment, api)
 			client := servertest.NewClient(t)
 			startCodeSignIn(t, api, client, servertest.AdminEmail)
-			sessions := countRows(t, deployment, "sessions")
+			sessions := countRows(t, deployment, "transient.sessions")
 
 			// When it is sent.
 			got := answerOf(t, client, codeRequest(t, api, code))
@@ -393,9 +393,9 @@ func TestSessionSignInWithCodeRefused(t *testing.T) {
 			assert.Equal(t, "body.code", location)
 			assert.NotContains(t, string(got.body), code)
 			assert.Empty(t, got.header.Values("Set-Cookie"))
-			assert.Equal(t, 1, countRows(t, deployment, "sign_in_challenges"))
+			assert.Equal(t, 1, countRows(t, deployment, "transient.sign_in_challenges"))
 			assert.Equal(t, 1, countAttempts(t, deployment, codeAttempts))
-			assert.Equal(t, sessions, countRows(t, deployment, "sessions"))
+			assert.Equal(t, sessions, countRows(t, deployment, "transient.sessions"))
 		})
 	}
 
@@ -426,7 +426,7 @@ func TestSessionSignInWithCodeRefused(t *testing.T) {
 		{"expired", func(t *testing.T, deployment *servertest.Deployment, api *servertest.Copy) string {
 			challenge := startCodeSignIn(t, api, servertest.NewClient(t), servertest.AdminEmail)
 			var expiresAt time.Time
-			require.NoError(t, deployment.DB.QueryRow(t.Context(), "SELECT expires_at FROM sign_in_challenges").Scan(&expiresAt))
+			require.NoError(t, deployment.DB.QueryRow(t.Context(), "SELECT expires_at FROM transient.sign_in_challenges").Scan(&expiresAt))
 			deployment.Clock.Advance(expiresAt.Sub(deployment.Clock.Now()))
 			return challenge
 		}, 1},
@@ -441,16 +441,16 @@ func TestSessionSignInWithCodeRefused(t *testing.T) {
 			if challenge != "" {
 				request.AddCookie(&http.Cookie{Name: challengeCookieName, Value: challenge})
 			}
-			sessions := countRows(t, deployment, "sessions")
+			sessions := countRows(t, deployment, "transient.sessions")
 
 			// When the code is sent.
 			got := answerOf(t, servertest.NewClient(t), request)
 
 			// Then the sign-in starts again, and no code was checked.
 			assertChallengeRefused(t, got, http.StatusUnauthorized, challengeInvalidType)
-			assert.Equal(t, c.left, countRows(t, deployment, "sign_in_challenges"))
+			assert.Equal(t, c.left, countRows(t, deployment, "transient.sign_in_challenges"))
 			assert.Zero(t, countAttempts(t, deployment, codeAttempts))
-			assert.Equal(t, sessions, countRows(t, deployment, "sessions"))
+			assert.Equal(t, sessions, countRows(t, deployment, "transient.sessions"))
 		})
 	}
 
@@ -472,7 +472,7 @@ func TestSessionSignInWithCodeRefused(t *testing.T) {
 
 		// Then the sign-in starts again.
 		assertChallengeRefused(t, got, http.StatusUnauthorized, challengeInvalidType)
-		assert.Zero(t, countRows(t, deployment, "sign_in_challenges"))
+		assert.Zero(t, countRows(t, deployment, "transient.sign_in_challenges"))
 	})
 
 	t.Run("a new challenge does not reset the limit on codes", func(t *testing.T) {
@@ -537,7 +537,7 @@ func TestSessionSignInWithCodeRefused(t *testing.T) {
 
 		// Then the sign-in starts again, and no code was checked.
 		assertChallengeRefused(t, got, http.StatusUnauthorized, challengeInvalidType)
-		assert.Zero(t, countRows(t, deployment, "sign_in_challenges"))
+		assert.Zero(t, countRows(t, deployment, "transient.sign_in_challenges"))
 		assert.Zero(t, countAttempts(t, deployment, codeAttempts))
 	})
 
@@ -583,7 +583,7 @@ func TestSessionSignInWithCodeRefused(t *testing.T) {
 			typ, _ := problemOf(t, body)
 			assert.Equal(t, validationType, typ)
 			assert.NotContains(t, string(body), "123456")
-			assert.Equal(t, 1, countRows(t, deployment, "sign_in_challenges"))
+			assert.Equal(t, 1, countRows(t, deployment, "transient.sign_in_challenges"))
 			assert.Zero(t, countAttempts(t, deployment, codeAttempts))
 		})
 	}
@@ -600,14 +600,14 @@ func TestSessionSignInWithCodeWaitsForMember(t *testing.T) {
 	client := servertest.NewClient(t)
 	startCodeSignIn(t, api, client, servertest.AdminEmail)
 	admin := adminID(t, deployment)
-	sessions := countRows(t, deployment, "sessions")
+	sessions := countRows(t, deployment, "transient.sessions")
 	holder := takeLocks(t, deployment, lockAccount, admin)
 
 	// When they send the code, and the holder ends the sign-in meanwhile.
 	var got awayAnswer
 	sent := postgrestest.Blocked(t, deployment.DB, sendInto(&got, client, codeRequest(t, api, deployment.AdminCode(t))),
 		"the code step did not wait for the member's row")
-	_, err := holder.Exec(t.Context(), "DELETE FROM sign_in_challenges WHERE user_id = $1", admin)
+	_, err := holder.Exec(t.Context(), "DELETE FROM transient.sign_in_challenges WHERE user_id = $1", admin)
 	require.NoError(t, err)
 	require.NoError(t, holder.Commit(t.Context()))
 	require.NoError(t, postgrestest.Receive(t, sent, "the code step did not end"))
@@ -615,7 +615,7 @@ func TestSessionSignInWithCodeWaitsForMember(t *testing.T) {
 	// Then the sign-in starts again.
 	assertChallengeRefused(t, got, http.StatusUnauthorized, challengeInvalidType)
 	assert.Zero(t, countAttempts(t, deployment, codeAttempts))
-	assert.Equal(t, sessions, countRows(t, deployment, "sessions"))
+	assert.Equal(t, sessions, countRows(t, deployment, "transient.sessions"))
 }
 
 // A code step that fails at any write from clearing its attempt on, or only
@@ -623,7 +623,7 @@ func TestSessionSignInWithCodeWaitsForMember(t *testing.T) {
 // signs in. The code was right, so it counts as no guess.
 func TestSessionSignInWithCodeRollsBack(t *testing.T) {
 	t.Parallel()
-	const allowSessions = "DROP TRIGGER refuse_write ON sessions"
+	const allowSessions = "DROP TRIGGER refuse_write ON transient.sessions"
 	// In the order the code step writes. All but the first are refused on
 	// another table than the attempt's, so it can be given back afterwards.
 	triggers := map[string]struct {
@@ -634,9 +634,9 @@ func TestSessionSignInWithCodeRollsBack(t *testing.T) {
 		counts bool
 	}{
 		"attempt not given back": {codeAttempts.refuseDelete(), codeAttempts.allowWrites(), false},
-		"sessions not deleted":   {"CREATE TRIGGER refuse_write BEFORE DELETE ON sessions FOR EACH ROW EXECUTE FUNCTION refuse_write()", allowSessions, true},
-		"session not saved":      {"CREATE TRIGGER refuse_write BEFORE INSERT ON sessions FOR EACH ROW EXECUTE FUNCTION refuse_write()", allowSessions, true},
-		"commit refused":         {"CREATE CONSTRAINT TRIGGER refuse_write AFTER INSERT ON sessions DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION refuse_write()", allowSessions, true},
+		"sessions not deleted":   {"CREATE TRIGGER refuse_write BEFORE DELETE ON transient.sessions FOR EACH ROW EXECUTE FUNCTION refuse_write()", allowSessions, true},
+		"session not saved":      {"CREATE TRIGGER refuse_write BEFORE INSERT ON transient.sessions FOR EACH ROW EXECUTE FUNCTION refuse_write()", allowSessions, true},
+		"commit refused":         {"CREATE CONSTRAINT TRIGGER refuse_write AFTER INSERT ON transient.sessions DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION refuse_write()", allowSessions, true},
 	}
 	codes := map[string]func(t *testing.T, deployment *servertest.Deployment, secret string, backupCodes []string) string{
 		"authenticator code": func(t *testing.T, deployment *servertest.Deployment, secret string, _ []string) string {
@@ -662,7 +662,7 @@ func TestSessionSignInWithCodeRollsBack(t *testing.T) {
 				startCodeSignIn(t, api, client, servertest.MemberEmail)
 				right := code(t, deployment, secret, backupCodes)
 				saveExpiredSessions(t, deployment, member)
-				sessions := countRows(t, deployment, "sessions")
+				sessions := countRows(t, deployment, "transient.sessions")
 				_, err := deployment.DB.Exec(t.Context(), refuseWrites+trigger.refuse)
 				require.NoError(t, err)
 
@@ -673,7 +673,7 @@ func TestSessionSignInWithCodeRollsBack(t *testing.T) {
 				require.Equal(t, http.StatusInternalServerError, got.status, "body: %s", got.body)
 				assert.NotContains(t, string(got.body), "write refused")
 				assert.Empty(t, got.header.Values("Set-Cookie"))
-				assert.Equal(t, sessions, countRows(t, deployment, "sessions"))
+				assert.Equal(t, sessions, countRows(t, deployment, "transient.sessions"))
 				if trigger.counts {
 					assert.Zero(t, countAttempts(t, deployment, codeAttempts))
 				}
@@ -817,8 +817,8 @@ func TestSessionSignInDeactivated(t *testing.T) {
 
 			// And neither signs in, and only the wrong one counts.
 			assert.Empty(t, right.header.Values("Set-Cookie"))
-			assert.Zero(t, rowsOf(t, deployment, "sessions", member))
-			assert.Zero(t, countRows(t, deployment, "sign_in_challenges"))
+			assert.Zero(t, rowsOf(t, deployment, "transient.sessions", member))
+			assert.Zero(t, countRows(t, deployment, "transient.sign_in_challenges"))
 			assert.Equal(t, 1, countAttempts(t, deployment, signInAttempts))
 
 			// And a reactivated member signs in as before.
@@ -871,7 +871,7 @@ func TestSessionSignInWaitsForMember(t *testing.T) {
 				_, err := deployment.DB.Exec(t.Context(), "UPDATE user_totp SET confirmed_at = NULL WHERE user_id = $1", member)
 				require.NoError(t, err)
 			}
-			sessions := countRows(t, deployment, "sessions")
+			sessions := countRows(t, deployment, "transient.sessions")
 			holder := takeLocks(t, deployment, lockAccount, member)
 
 			// When the member signs in, and the holder changes the account
@@ -889,7 +889,7 @@ func TestSessionSignInWaitsForMember(t *testing.T) {
 
 			// Then the change decides, and there is no session.
 			require.Equal(t, c.status, got.status, "body: %s", got.body)
-			assert.Equal(t, sessions, countRows(t, deployment, "sessions"))
+			assert.Equal(t, sessions, countRows(t, deployment, "transient.sessions"))
 			assert.Zero(t, countAttempts(t, deployment, signInAttempts))
 			if c.problem == "" {
 				assert.JSONEq(t, signInCodeBody, string(got.body))
@@ -898,7 +898,7 @@ func TestSessionSignInWaitsForMember(t *testing.T) {
 			typ, _ := problemOf(t, got.body)
 			assert.Equal(t, c.problem, typ)
 			assert.Empty(t, got.header.Values("Set-Cookie"))
-			assert.Zero(t, countRows(t, deployment, "sign_in_challenges"))
+			assert.Zero(t, countRows(t, deployment, "transient.sign_in_challenges"))
 		})
 	}
 }
@@ -932,7 +932,7 @@ func TestSessionSignInWithCodeDeactivated(t *testing.T) {
 				// Longer than session's challengeLifetime.
 				deployment.Clock.Advance(time.Hour)
 			}
-			sessions := countRows(t, deployment, "sessions")
+			sessions := countRows(t, deployment, "transient.sessions")
 			request := codeRequest(t, api, deployment.AdminCode(t))
 			request.AddCookie(&http.Cookie{Name: challengeCookieName, Value: challenge})
 
@@ -941,9 +941,9 @@ func TestSessionSignInWithCodeDeactivated(t *testing.T) {
 
 			// Then the answer is c's, and no code was checked.
 			assertChallengeRefused(t, got, c.status, c.problem)
-			assert.Equal(t, c.left, countRows(t, deployment, "sign_in_challenges"))
+			assert.Equal(t, c.left, countRows(t, deployment, "transient.sign_in_challenges"))
 			assert.Zero(t, countAttempts(t, deployment, codeAttempts))
-			assert.Equal(t, sessions, countRows(t, deployment, "sessions"))
+			assert.Equal(t, sessions, countRows(t, deployment, "transient.sessions"))
 		})
 	}
 }
@@ -1377,7 +1377,7 @@ func assertChallengeRefused(t *testing.T, got awayAnswer, status int, problem st
 func saveSessions(t testing.TB, deployment *servertest.Deployment, user int64, n int) {
 	t.Helper()
 	now := deployment.Clock.Now()
-	_, err := deployment.DB.Exec(t.Context(), `INSERT INTO sessions (token_hash, user_id, created_at, last_used_at, expires_at)
+	_, err := deployment.DB.Exec(t.Context(), `INSERT INTO transient.sessions (token_hash, user_id, created_at, last_used_at, expires_at)
 		SELECT sha256(('live' || $1::bigint || '-' || n)::bytea), $1, $2, $2, $3 FROM generate_series(1, $4) n`, user, now, now.AddDate(0, 0, 30), n)
 	require.NoError(t, err)
 }

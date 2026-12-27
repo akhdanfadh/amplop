@@ -16,6 +16,7 @@ DO $$ BEGIN
 END $$;
 -- +goose StatementEnd
 
+DROP SCHEMA IF EXISTS transient CASCADE;
 DROP SCHEMA public CASCADE;
 CREATE SCHEMA public;
 DROP SCHEMA IF EXISTS dbos CASCADE;

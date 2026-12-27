@@ -14,7 +14,7 @@ CREATE TABLE audit_events (
 
 -- One row is one attempt a limit counts. Which keys a limit counts by, and
 -- for how long, is the feature's rule; the package attemptstore saves it.
-CREATE TABLE attempts (
+CREATE TABLE transient.attempts (
     id         bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     limit_name text NOT NULL,
     subject    text CHECK (subject = lower(subject COLLATE "C")), -- an email, or a member's ID
@@ -32,11 +32,11 @@ CREATE TABLE attempts (
     )
 );
 
-CREATE INDEX attempts_subject_idx ON attempts (limit_name, subject, expires_at);
-CREATE INDEX attempts_client_idx ON attempts (limit_name, client, expires_at);
+CREATE INDEX attempts_subject_idx ON transient.attempts (limit_name, subject, expires_at);
+CREATE INDEX attempts_client_idx ON transient.attempts (limit_name, client, expires_at);
 -- The cleanup finds expired attempts by this index.
-CREATE INDEX attempts_expires_at_idx ON attempts (expires_at);
+CREATE INDEX attempts_expires_at_idx ON transient.attempts (expires_at);
 
 -- +goose Down
-DROP TABLE attempts;
+DROP TABLE transient.attempts;
 DROP TABLE audit_events;

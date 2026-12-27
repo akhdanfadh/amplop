@@ -9,42 +9,43 @@ const (
 
 // tableRules are the rules the lint checks the real tree against.
 var tableRules = rules{
-	// Every table and view the migrations leave, with its owner: the one
-	// query file that may write it. The owner's folder says its area. A
-	// view that only a folder owns, e.g. members, is written by no file;
-	// it is how one area lets the other read its rows.
+	// Every table and view the migrations leave, named as they name it, so
+	// one in transient with its schema, and its owner: the one query file
+	// that may write it. The owner's folder says its area. A view that only a
+	// folder owns, e.g. members, is written by no file; it is how one area
+	// lets the other read its rows.
 	owners: map[string]string{
-		"users":                     identityQueries + "account.sql",
-		"sessions":                  identityQueries + "session.sql",
-		"sign_in_challenges":        identityQueries + "session.sql",
-		"user_totp":                 identityQueries + "totp.sql",
-		"totp_waiting_backup_codes": identityQueries + "totp.sql",
-		"totp_backup_codes":         identityQueries + "totp.sql",
-		"email_verification_links":  identityQueries + "emailverification.sql",
-		"password_reset_links":      identityQueries + "passwordreset.sql",
-		"registration":              identityQueries + "registration.sql",
-		"registration_links":        identityQueries + "registration.sql",
-		"system_email":              identityQueries + "systememail.sql",
+		"users":                               identityQueries + "account.sql",
+		"transient.sessions":                  identityQueries + "session.sql",
+		"transient.sign_in_challenges":        identityQueries + "session.sql",
+		"user_totp":                           identityQueries + "totp.sql",
+		"transient.totp_waiting_backup_codes": identityQueries + "totp.sql",
+		"totp_backup_codes":                   identityQueries + "totp.sql",
+		"transient.email_verification_links":  identityQueries + "emailverification.sql",
+		"transient.password_reset_links":      identityQueries + "passwordreset.sql",
+		"registration":                        identityQueries + "registration.sql",
+		"transient.registration_links":        identityQueries + "registration.sql",
+		"system_email":                        identityQueries + "systememail.sql",
 		// What mail may know of a member, over users.
 		"members": identityQueries,
 		// What mail may know of a session, over sessions.
-		"member_sessions": identityQueries,
+		"transient.member_sessions": identityQueries,
 
-		"connected_accounts":     mailQueries + "connectedaccount.sql",
-		"account_removals":       mailQueries + "connectedaccount.sql",
-		"connect_states":         mailQueries + "connectedaccount.sql",
-		"sync_states":            mailQueries + "mailsync.sql",
-		"mailboxes":              mailQueries + "mailsync.sql",
-		"messages":               mailQueries + "mailsync.sql",
-		"message_mailboxes":      mailQueries + "mailsync.sql",
-		"message_parts":          mailQueries + "messagecontent.sql",
-		"conversations":          mailQueries + "conversation.sql",
-		"conversation_mailboxes": mailQueries + "conversation.sql",
-		"outgoing_messages":      mailQueries + "outgoingmessage.sql",
-		"outgoing_message_keys":  mailQueries + "outgoingmessage.sql",
+		"connected_accounts":       mailQueries + "connectedaccount.sql",
+		"account_removals":         mailQueries + "connectedaccount.sql",
+		"transient.connect_states": mailQueries + "connectedaccount.sql",
+		"sync_states":              mailQueries + "mailsync.sql",
+		"mailboxes":                mailQueries + "mailsync.sql",
+		"messages":                 mailQueries + "mailsync.sql",
+		"message_mailboxes":        mailQueries + "mailsync.sql",
+		"message_parts":            mailQueries + "messagecontent.sql",
+		"conversations":            mailQueries + "conversation.sql",
+		"conversation_mailboxes":   mailQueries + "conversation.sql",
+		"outgoing_messages":        mailQueries + "outgoingmessage.sql",
+		"outgoing_message_keys":    mailQueries + "outgoingmessage.sql",
 
-		"attempts":     kitQueries + "attempts.sql",
-		"audit_events": kitQueries + "auditevents.sql",
+		"transient.attempts": kitQueries + "attempts.sql",
+		"audit_events":       kitQueries + "auditevents.sql",
 	},
 
 	// The tables that hold one row an administrator sets.

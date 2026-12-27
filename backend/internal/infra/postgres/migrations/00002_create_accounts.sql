@@ -28,7 +28,7 @@ SELECT id, (deactivated_at IS NULL)::boolean AS active FROM users;
 
 -- A link proves control of the address it was sent to. Only the secret's
 -- SHA-256 hash is kept. Expiry is checked in Go when a link is used.
-CREATE TABLE email_verification_links (
+CREATE TABLE transient.email_verification_links (
     token_hash bytea PRIMARY KEY,
     user_id    bigint NOT NULL REFERENCES users (id) ON DELETE CASCADE,
     email      text NOT NULL, -- the user's email when the link was sent
@@ -36,14 +36,14 @@ CREATE TABLE email_verification_links (
     expires_at timestamptz NOT NULL
 );
 
-CREATE INDEX email_verification_links_user_created_idx ON email_verification_links (user_id, created_at);
+CREATE INDEX email_verification_links_user_created_idx ON transient.email_verification_links (user_id, created_at);
 -- The cleanup job finds expired links by this index.
-CREATE INDEX email_verification_links_expires_at_idx ON email_verification_links (expires_at);
+CREATE INDEX email_verification_links_expires_at_idx ON transient.email_verification_links (expires_at);
 
 -- A password reset link lets whoever controls a user's verified email choose
 -- a new password. Only the secret's SHA-256 hash is kept. Expiry is checked in
 -- Go when a link is used.
-CREATE TABLE password_reset_links (
+CREATE TABLE transient.password_reset_links (
     token_hash bytea PRIMARY KEY,
     user_id    bigint NOT NULL REFERENCES users (id) ON DELETE CASCADE,
     email      text NOT NULL CHECK (email = lower(email COLLATE "C")), -- the user's email when the link was sent
@@ -51,8 +51,8 @@ CREATE TABLE password_reset_links (
     expires_at timestamptz NOT NULL
 );
 
-CREATE INDEX password_reset_links_user_id_idx ON password_reset_links (user_id);
-CREATE INDEX password_reset_links_expires_at_idx ON password_reset_links (expires_at);
+CREATE INDEX password_reset_links_user_id_idx ON transient.password_reset_links (user_id);
+CREATE INDEX password_reset_links_expires_at_idx ON transient.password_reset_links (expires_at);
 
 -- Whether an administrator has opened public registration. The always-true key
 -- allows one row. It is created closed, so a new installation starts closed
@@ -67,19 +67,19 @@ INSERT INTO registration DEFAULT VALUES;
 -- password of a new account with it. No account exists until then, so a link
 -- holds the email, not a user. Only the secret's SHA-256 hash is kept. Expiry is
 -- checked in Go when a link is used.
-CREATE TABLE registration_links (
+CREATE TABLE transient.registration_links (
     token_hash bytea PRIMARY KEY,
     email      text NOT NULL CHECK (email = lower(email COLLATE "C")),
     created_at timestamptz NOT NULL,
     expires_at timestamptz NOT NULL
 );
 
-CREATE INDEX registration_links_expires_at_idx ON registration_links (expires_at);
+CREATE INDEX registration_links_expires_at_idx ON transient.registration_links (expires_at);
 
 -- +goose Down
-DROP TABLE registration_links;
+DROP TABLE transient.registration_links;
 DROP TABLE registration;
-DROP TABLE password_reset_links;
-DROP TABLE email_verification_links;
+DROP TABLE transient.password_reset_links;
+DROP TABLE transient.email_verification_links;
 DROP VIEW members;
 DROP TABLE users;

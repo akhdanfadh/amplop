@@ -114,7 +114,7 @@ WHERE id = @id AND refresh_token_ciphertext = @current_ciphertext;
 -- meanwhile with it. Without the lock the state's foreign key would refuse
 -- a session ended meanwhile with SQLSTATE 23503, an error no caller can
 -- name, where this read finds no session.
-SELECT id FROM member_sessions WHERE id = @id FOR KEY SHARE;
+SELECT id FROM transient.member_sessions WHERE id = @id FOR KEY SHARE;
 
 -- name: LockConnectStateAccount :one
 -- The key share lock keeps the account from being deleted until the
@@ -125,14 +125,14 @@ SELECT id FROM member_sessions WHERE id = @id FOR KEY SHARE;
 SELECT id FROM connected_accounts WHERE id = @id AND user_id = @user_id FOR KEY SHARE;
 
 -- name: InsertConnectState :exec
-INSERT INTO connect_states (state_hash, user_id, session_id, account_id,
+INSERT INTO transient.connect_states (state_hash, user_id, session_id, account_id,
     code_verifier, created_at, expires_at)
 VALUES (@state_hash, @user_id, @session_id, @account_id,
     @code_verifier, @created_at, @expires_at);
 
 -- name: DeleteConnectState :one
 -- Taking the row deletes it, so a state works once whatever happens next.
-DELETE FROM connect_states WHERE state_hash = @state_hash
+DELETE FROM transient.connect_states WHERE state_hash = @state_hash
 RETURNING user_id, session_id, account_id, code_verifier, created_at, expires_at;
 
 -- name: LockMember :one
@@ -145,15 +145,15 @@ SELECT (NOT active)::boolean AS deactivated
 FROM members WHERE id = @user_id FOR NO KEY UPDATE;
 
 -- name: ListConnectStateTimes :many
-SELECT created_at FROM connect_states WHERE user_id = @user_id;
+SELECT created_at FROM transient.connect_states WHERE user_id = @user_id;
 
 -- name: DeleteExpiredConnectStateBatch :execrows
 -- The cleanup job deletes every member's expired states, a batch at a time.
 -- Rows a cascade is deleting, e.g. a disconnect's with the account or a
 -- sign-out's with the session, are left for a later batch instead of
 -- waited for: that delete may wait for a row the batch holds.
-DELETE FROM connect_states WHERE state_hash IN (
-    SELECT expired.state_hash FROM connect_states expired
+DELETE FROM transient.connect_states WHERE state_hash IN (
+    SELECT expired.state_hash FROM transient.connect_states expired
     WHERE expired.expires_at <= @expired_by
     LIMIT @batch_size
     FOR UPDATE SKIP LOCKED);

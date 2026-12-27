@@ -101,12 +101,12 @@ func TestExpiredTOTPWaitingCodes(t *testing.T) {
 				INSERT INTO users (email, password_hash, role, created_at) VALUES ($1 || '@example.com', 'unused', 'member', $2) RETURNING id),
 			factor AS (
 				INSERT INTO user_totp (user_id, key_id, secret_ciphertext, started_at, session_id) SELECT id, '1', 'ciphertext', $2, gen_random_uuid() FROM added RETURNING user_id)
-			INSERT INTO totp_waiting_backup_codes (user_id, code_hashes, token_hash, expires_at)
+			INSERT INTO transient.totp_waiting_backup_codes (user_id, code_hashes, token_hash, expires_at)
 			SELECT user_id, ARRAY['a hash'], sha256($1::text::bytea), $2 FROM factor`, name, endedAt)
 		require.NoError(t, err)
 	}
 	left := func() []string {
-		rows, err := f.db.pool.Query(t.Context(), "SELECT split_part(email, '@', 1) FROM users JOIN totp_waiting_backup_codes ON user_id = id")
+		rows, err := f.db.pool.Query(t.Context(), "SELECT split_part(email, '@', 1) FROM users JOIN transient.totp_waiting_backup_codes ON user_id = id")
 		require.NoError(t, err)
 		names, err := pgx.CollectRows(rows, pgx.RowTo[string])
 		require.NoError(t, err)
@@ -116,7 +116,7 @@ func TestExpiredTOTPWaitingCodes(t *testing.T) {
 	require.NoError(t, err)
 	defer holder.Rollback(t.Context()) //nolint:errcheck // Only cleans up after a failed test; after the test's own rollback it reports the transaction closed.
 	_, err = holder.Exec(t.Context(),
-		"SELECT 1 FROM totp_waiting_backup_codes WHERE user_id = (SELECT id FROM users WHERE email = 'held@example.com') FOR UPDATE")
+		"SELECT 1 FROM transient.totp_waiting_backup_codes WHERE user_id = (SELECT id FROM users WHERE email = 'held@example.com') FOR UPDATE")
 	require.NoError(t, err)
 
 	// When the cleanup runs one set at a time, until it deletes none.

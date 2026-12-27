@@ -89,7 +89,7 @@ func TestSessionCurrentExpired(t *testing.T) {
 		}},
 		{"at its expiry, in use until then", func(t *testing.T, deployment *servertest.Deployment, member int64) {
 			saved := newestSession(t, deployment, member)
-			_, err := deployment.DB.Exec(t.Context(), "UPDATE sessions SET last_used_at = $1 WHERE user_id = $2", saved.ExpiresAt.Add(-time.Second), member)
+			_, err := deployment.DB.Exec(t.Context(), "UPDATE transient.sessions SET last_used_at = $1 WHERE user_id = $2", saved.ExpiresAt.Add(-time.Second), member)
 			require.NoError(t, err)
 			deployment.Clock.Advance(saved.ExpiresAt.Sub(deployment.Clock.Now()))
 		}},
@@ -225,7 +225,7 @@ func TestSessionSignOut(t *testing.T) {
 		require.Equal(t, http.StatusNoContent, got.status, "body: %s", got.body)
 		assert.Empty(t, got.body)
 		assertClearsCookie(t, got.header, sessionCookieName)
-		assert.Equal(t, 1, rowsOf(t, deployment, "sessions", member))
+		assert.Equal(t, 1, rowsOf(t, deployment, "transient.sessions", member))
 		status, body := sendRequest(t, other, currentRequest(t, api, http.MethodGet))
 		assert.Equal(t, http.StatusOK, status, "body: %s", body)
 	})
@@ -240,7 +240,7 @@ func TestSessionSignOut(t *testing.T) {
 
 		// Then they are signed out.
 		require.Equal(t, http.StatusNoContent, got.status, "body: %s", got.body)
-		assert.Zero(t, countRows(t, deployment, "sessions"))
+		assert.Zero(t, countRows(t, deployment, "transient.sessions"))
 	})
 
 	t.Run("of two cookies, the one that was checked", func(t *testing.T) {
@@ -278,7 +278,7 @@ func TestSessionSignOut(t *testing.T) {
 		_, err := deployment.DB.Exec(t.Context(), `
 			CREATE FUNCTION refuse_write() RETURNS trigger LANGUAGE plpgsql AS
 			$$ BEGIN RAISE EXCEPTION 'write refused'; END $$;
-			CREATE TRIGGER refuse_write BEFORE DELETE ON sessions FOR EACH ROW EXECUTE FUNCTION refuse_write();`)
+			CREATE TRIGGER refuse_write BEFORE DELETE ON transient.sessions FOR EACH ROW EXECUTE FUNCTION refuse_write();`)
 		require.NoError(t, err)
 
 		// When they sign out.

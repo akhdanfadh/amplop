@@ -2,7 +2,7 @@
 -- A session is one signed-in browser. The public id names it to its owner;
 -- token_hash never leaves the server. The id is random, so it reveals
 -- nothing about other sessions.
-CREATE TABLE sessions (
+CREATE TABLE transient.sessions (
     token_hash     bytea PRIMARY KEY,
     user_id        bigint NOT NULL REFERENCES users (id),
     created_at     timestamptz NOT NULL,
@@ -15,14 +15,14 @@ CREATE TABLE sessions (
 );
 
 -- Enrollment ends every old session for one user.
-CREATE INDEX sessions_user_idx ON sessions (user_id);
+CREATE INDEX sessions_user_idx ON transient.sessions (user_id);
 
 -- What mail's queries may know of a session: that it exists. A row lock
 -- taken through it locks the session's row in sessions.
-CREATE VIEW member_sessions AS
-SELECT id FROM sessions;
+CREATE VIEW transient.member_sessions AS
+SELECT id FROM transient.sessions;
 
-CREATE TABLE sign_in_challenges (
+CREATE TABLE transient.sign_in_challenges (
     token_hash bytea PRIMARY KEY,
     user_id    bigint NOT NULL REFERENCES users (id) ON DELETE CASCADE,
     expires_at timestamptz NOT NULL,
@@ -31,7 +31,7 @@ CREATE TABLE sign_in_challenges (
 
 -- New password proof can prune only this user's expired challenges.
 CREATE INDEX sign_in_challenges_user_expiry_idx
-    ON sign_in_challenges (user_id, expires_at);
+    ON transient.sign_in_challenges (user_id, expires_at);
 
 CREATE TABLE user_totp (
     user_id           bigint PRIMARY KEY REFERENCES users (id) ON DELETE CASCADE,
@@ -62,7 +62,7 @@ CREATE INDEX totp_backup_codes_user_idx ON totp_backup_codes (user_id);
 -- For an enrollment's waiting set only, an encrypted copy of its codes to
 -- show again. A replacement's set keeps no copy: its codes appear only once.
 -- A copy is its key and its ciphertext together, or neither.
-CREATE TABLE totp_waiting_backup_codes (
+CREATE TABLE transient.totp_waiting_backup_codes (
     user_id          bigint PRIMARY KEY REFERENCES user_totp (user_id) ON DELETE CASCADE,
     code_hashes      text[] NOT NULL CHECK (cardinality(code_hashes) > 0),
     token_hash       bytea NOT NULL CHECK (octet_length(token_hash) = 32),
@@ -73,9 +73,9 @@ CREATE TABLE totp_waiting_backup_codes (
 );
 
 -- +goose Down
-DROP TABLE totp_waiting_backup_codes;
+DROP TABLE transient.totp_waiting_backup_codes;
 DROP TABLE totp_backup_codes;
 DROP TABLE user_totp;
-DROP TABLE sign_in_challenges;
-DROP VIEW member_sessions;
-DROP TABLE sessions;
+DROP TABLE transient.sign_in_challenges;
+DROP VIEW transient.member_sessions;
+DROP TABLE transient.sessions;

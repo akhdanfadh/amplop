@@ -22,7 +22,7 @@ func (q *Queries) DeleteAccountRemoval(ctx context.Context, id int64) error {
 }
 
 const deleteConnectState = `-- name: DeleteConnectState :one
-DELETE FROM connect_states WHERE state_hash = $1
+DELETE FROM transient.connect_states WHERE state_hash = $1
 RETURNING user_id, session_id, account_id, code_verifier, created_at, expires_at
 `
 
@@ -96,8 +96,8 @@ func (q *Queries) DeleteConnectedAccount(ctx context.Context, arg DeleteConnecte
 }
 
 const deleteExpiredConnectStateBatch = `-- name: DeleteExpiredConnectStateBatch :execrows
-DELETE FROM connect_states WHERE state_hash IN (
-    SELECT expired.state_hash FROM connect_states expired
+DELETE FROM transient.connect_states WHERE state_hash IN (
+    SELECT expired.state_hash FROM transient.connect_states expired
     WHERE expired.expires_at <= $1
     LIMIT $2
     FOR UPDATE SKIP LOCKED)
@@ -152,7 +152,7 @@ func (q *Queries) InsertAccountRemoval(ctx context.Context, arg InsertAccountRem
 }
 
 const insertConnectState = `-- name: InsertConnectState :exec
-INSERT INTO connect_states (state_hash, user_id, session_id, account_id,
+INSERT INTO transient.connect_states (state_hash, user_id, session_id, account_id,
     code_verifier, created_at, expires_at)
 VALUES ($1, $2, $3, $4,
     $5, $6, $7)
@@ -249,7 +249,7 @@ func (q *Queries) InsertConnectedAccount(ctx context.Context, arg InsertConnecte
 }
 
 const listConnectStateTimes = `-- name: ListConnectStateTimes :many
-SELECT created_at FROM connect_states WHERE user_id = $1
+SELECT created_at FROM transient.connect_states WHERE user_id = $1
 `
 
 func (q *Queries) ListConnectStateTimes(ctx context.Context, userID int64) ([]time.Time, error) {
@@ -360,7 +360,7 @@ func (q *Queries) LockConnectStateAccount(ctx context.Context, arg LockConnectSt
 }
 
 const lockConnectStateSession = `-- name: LockConnectStateSession :one
-SELECT id FROM member_sessions WHERE id = $1 FOR KEY SHARE
+SELECT id FROM transient.member_sessions WHERE id = $1 FOR KEY SHARE
 `
 
 // The key share lock keeps the session from being deleted until the

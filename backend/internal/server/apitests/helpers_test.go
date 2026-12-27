@@ -651,7 +651,7 @@ type savedSession struct {
 func newestSession(t testing.TB, deployment *servertest.Deployment, user int64) savedSession {
 	t.Helper()
 	rows, err := deployment.DB.Query(t.Context(), `SELECT created_at, last_used_at, expires_at, coalesce(user_agent, ''), coalesce(host(signed_in_from), '')
-		FROM sessions WHERE user_id = $1 ORDER BY created_at DESC LIMIT 1`, user)
+		FROM transient.sessions WHERE user_id = $1 ORDER BY created_at DESC LIMIT 1`, user)
 	require.NoError(t, err)
 	saved, err := pgx.CollectExactlyOneRow(rows, pgx.RowToStructByPos[savedSession])
 	require.NoError(t, err)
@@ -659,13 +659,13 @@ func newestSession(t testing.TB, deployment *servertest.Deployment, user int64) 
 	return saved
 }
 
-// rowsOf returns how many rows about user table holds, e.g. sessions,
-// expired ones included.
+// rowsOf returns how many rows about user table holds, e.g.
+// transient.sessions, expired ones included.
 func rowsOf(t testing.TB, deployment *servertest.Deployment, table string, user int64) int {
 	t.Helper()
 	var count int
 	require.NoError(t, deployment.DB.QueryRow(t.Context(),
-		"SELECT count(*) FROM "+pgx.Identifier{table}.Sanitize()+" WHERE user_id = $1", user).Scan(&count))
+		"SELECT count(*) FROM "+pgx.Identifier(strings.Split(table, ".")).Sanitize()+" WHERE user_id = $1", user).Scan(&count))
 	return count
 }
 
@@ -678,7 +678,7 @@ const expiredSessions = 2
 func saveExpiredSessions(t testing.TB, deployment *servertest.Deployment, user int64) {
 	t.Helper()
 	now := deployment.Clock.Now()
-	_, err := deployment.DB.Exec(t.Context(), `INSERT INTO sessions (token_hash, user_id, created_at, last_used_at, expires_at) VALUES
+	_, err := deployment.DB.Exec(t.Context(), `INSERT INTO transient.sessions (token_hash, user_id, created_at, last_used_at, expires_at) VALUES
 		(sha256(('ended' || $1::bigint)::bytea), $1, $2, $3, $4),
 		(sha256(('idle' || $1::bigint)::bytea), $1, $2, $5, $6)`,
 		user, now.AddDate(0, 0, -30), now.Add(-time.Second), now, now.AddDate(0, 0, -7), now.Add(time.Hour))

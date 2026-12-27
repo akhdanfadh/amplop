@@ -87,7 +87,7 @@ func TestClearLimits(t *testing.T) {
 
 	// Then it says what each had counted, and each serves again.
 	assert.Equal(t, clearLimitsOutput([7]int{pairFailures, dailyCodeFailures, 50, 10, 5, 10, 200}), output)
-	assert.Equal(t, 1, savedRows(t, deployment, "SELECT count(*) FROM email_verification_links"))
+	assert.Equal(t, 1, savedRows(t, deployment, "SELECT count(*) FROM transient.email_verification_links"))
 	assert.Equal(t, map[string]int{
 		"sign-in": http.StatusCreated, "code": http.StatusUnprocessableEntity, "registration": http.StatusOK,
 		"reset": http.StatusAccepted, "verification link": http.StatusOK, "send": http.StatusCreated,

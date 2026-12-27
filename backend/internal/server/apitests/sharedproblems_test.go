@@ -52,7 +52,7 @@ func TestSharedProblems(t *testing.T) {
 		require.NoError(t, err)
 		// The test's context has ended by the time cleanups run.
 		t.Cleanup(func() { assert.NoError(t, tx.Rollback(context.Background())) })
-		_, err = tx.Exec(t.Context(), "LOCK TABLE sessions IN ACCESS EXCLUSIVE MODE")
+		_, err = tx.Exec(t.Context(), "LOCK TABLE transient.sessions IN ACCESS EXCLUSIVE MODE")
 		require.NoError(t, err)
 		return own, ownAPI, client
 	}

@@ -8,7 +8,7 @@ SELECT factor.confirmed_at, factor.started_at, factor.session_id,
     (SELECT count(*) FROM totp_backup_codes AS codes WHERE codes.user_id = @user_id) AS backup_codes_left,
     waiting.expires_at AS waiting_expires_at
 FROM user_totp AS factor
-LEFT JOIN totp_waiting_backup_codes AS waiting ON waiting.user_id = factor.user_id
+LEFT JOIN transient.totp_waiting_backup_codes AS waiting ON waiting.user_id = factor.user_id
 WHERE factor.user_id = @user_id;
 
 -- name: UpsertUserTOTP :exec
@@ -27,10 +27,10 @@ DELETE FROM user_totp WHERE user_id = @user_id;
 
 -- name: ReadTOTPWaitingBackupCodes :one
 SELECT code_hashes, key_id, codes_ciphertext, token_hash, expires_at
-FROM totp_waiting_backup_codes WHERE user_id = @user_id;
+FROM transient.totp_waiting_backup_codes WHERE user_id = @user_id;
 
 -- name: UpsertTOTPWaitingBackupCodes :exec
-INSERT INTO totp_waiting_backup_codes (user_id, code_hashes, key_id, codes_ciphertext, token_hash, expires_at)
+INSERT INTO transient.totp_waiting_backup_codes (user_id, code_hashes, key_id, codes_ciphertext, token_hash, expires_at)
 VALUES (@user_id, @code_hashes, @key_id, @codes_ciphertext, @token_hash, @expires_at)
 ON CONFLICT (user_id) DO UPDATE SET
     code_hashes = EXCLUDED.code_hashes,
@@ -40,7 +40,7 @@ ON CONFLICT (user_id) DO UPDATE SET
     expires_at = EXCLUDED.expires_at;
 
 -- name: DeleteTOTPWaitingBackupCodes :exec
-DELETE FROM totp_waiting_backup_codes WHERE user_id = @user_id;
+DELETE FROM transient.totp_waiting_backup_codes WHERE user_id = @user_id;
 
 -- name: DeleteExpiredTOTPWaitingBackupCodeBatch :execrows
 -- The cleanup job deletes every member's backup codes that stopped
@@ -48,8 +48,8 @@ DELETE FROM totp_waiting_backup_codes WHERE user_id = @user_id;
 -- unfinished replacement's. Go supplies the cutoff, so the expiry rule
 -- stays in one place. Rows a request holds are left for a later batch
 -- instead of waited for.
-DELETE FROM totp_waiting_backup_codes WHERE user_id IN (
-    SELECT expired.user_id FROM totp_waiting_backup_codes expired
+DELETE FROM transient.totp_waiting_backup_codes WHERE user_id IN (
+    SELECT expired.user_id FROM transient.totp_waiting_backup_codes expired
     WHERE expired.expires_at <= @expired_by
     LIMIT @batch_size
     FOR UPDATE SKIP LOCKED);

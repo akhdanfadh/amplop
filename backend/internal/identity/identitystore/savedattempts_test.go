@@ -28,23 +28,23 @@ const (
 
 // Counts of attempts: those of the account with ID $1, and setup's.
 const (
-	countAccountSignIns = "SELECT count(*) FROM attempts WHERE limit_name='sign-in' AND subject=(SELECT email FROM users WHERE id=$1)"
-	countAccountCodes   = "SELECT count(*) FROM attempts WHERE limit_name='totp' AND subject=$1::bigint::text"
-	countSetups         = "SELECT count(*) FROM attempts WHERE limit_name='sign-in' AND subject IS NULL"
+	countAccountSignIns = "SELECT count(*) FROM transient.attempts WHERE limit_name='sign-in' AND subject=(SELECT email FROM users WHERE id=$1)"
+	countAccountCodes   = "SELECT count(*) FROM transient.attempts WHERE limit_name='totp' AND subject=$1::bigint::text"
+	countSetups         = "SELECT count(*) FROM transient.attempts WHERE limit_name='sign-in' AND subject IS NULL"
 )
 
 // Attempts as JSON, for a snapshot of the account with ID $1: its wrong
 // codes, and its failed sign-ins with setup's.
 const (
-	accountCodesJSON          = "(SELECT jsonb_agg(to_jsonb(t) ORDER BY id) FROM attempts t WHERE limit_name = 'totp' AND subject = $1::bigint::text)"
-	accountAndSetupSignInJSON = "(SELECT jsonb_agg(to_jsonb(t) ORDER BY id) FROM attempts t WHERE limit_name='sign-in' AND (subject=(SELECT email FROM users WHERE id=$1) OR subject IS NULL))"
+	accountCodesJSON          = "(SELECT jsonb_agg(to_jsonb(t) ORDER BY id) FROM transient.attempts t WHERE limit_name = 'totp' AND subject = $1::bigint::text)"
+	accountAndSetupSignInJSON = "(SELECT jsonb_agg(to_jsonb(t) ORDER BY id) FROM transient.attempts t WHERE limit_name='sign-in' AND (subject=(SELECT email FROM users WHERE id=$1) OR subject IS NULL))"
 )
 
 // saveSignInAttempt saves a failed sign-in for email, nil at setup, from
 // client at at.
 func saveSignInAttempt(t *testing.T, conn *pgx.Conn, email *string, client string, at time.Time) {
 	t.Helper()
-	_, err := conn.Exec(t.Context(), "INSERT INTO attempts (limit_name, subject, client, created_at, expires_at) VALUES ('sign-in', $1, $2, $3, $4)", email, client, at, at.Add(signInWindow))
+	_, err := conn.Exec(t.Context(), "INSERT INTO transient.attempts (limit_name, subject, client, created_at, expires_at) VALUES ('sign-in', $1, $2, $3, $4)", email, client, at, at.Add(signInWindow))
 	require.NoError(t, err)
 }
 
@@ -67,24 +67,24 @@ func reserveSignIn(t *testing.T, db *DB, client string, now time.Time, check fun
 // included.
 func countSignIns(t *testing.T, conn *pgx.Conn) int {
 	t.Helper()
-	return rowCount(t, conn, "SELECT count(*) FROM attempts WHERE limit_name = 'sign-in'")
+	return rowCount(t, conn, "SELECT count(*) FROM transient.attempts WHERE limit_name = 'sign-in'")
 }
 
 // lockAttempt locks the attempt with ID $1, as a statement that changes it
 // would.
-const lockAttempt = "SELECT 1 FROM attempts WHERE id = $1 FOR UPDATE"
+const lockAttempt = "SELECT 1 FROM transient.attempts WHERE id = $1 FOR UPDATE"
 
 // lockAccountSignIns locks the failed sign-ins of the account with ID $1.
-const lockAccountSignIns = "SELECT 1 FROM attempts WHERE limit_name = 'sign-in' AND subject = (SELECT email FROM users WHERE id = $1) FOR UPDATE"
+const lockAccountSignIns = "SELECT 1 FROM transient.attempts WHERE limit_name = 'sign-in' AND subject = (SELECT email FROM users WHERE id = $1) FOR UPDATE"
 
 // lockAccountCodes locks the wrong codes of the account with ID $1.
-const lockAccountCodes = "SELECT 1 FROM attempts WHERE limit_name = 'totp' AND subject = $1::bigint::text FOR UPDATE"
+const lockAccountCodes = "SELECT 1 FROM transient.attempts WHERE limit_name = 'totp' AND subject = $1::bigint::text FOR UPDATE"
 
 // saveCodeAttempt saves a wrong code of user at at and returns its ID.
 func saveCodeAttempt(t *testing.T, conn *pgx.Conn, user int64, at time.Time) int64 {
 	t.Helper()
 	var id int64
-	err := conn.QueryRow(t.Context(), "INSERT INTO attempts (limit_name, subject, created_at, expires_at) VALUES ('totp', $1::bigint::text, $2, $3) RETURNING id", user, at, at.Add(codeWindow)).Scan(&id)
+	err := conn.QueryRow(t.Context(), "INSERT INTO transient.attempts (limit_name, subject, created_at, expires_at) VALUES ('totp', $1::bigint::text, $2, $3) RETURNING id", user, at, at.Add(codeWindow)).Scan(&id)
 	require.NoError(t, err)
 	return id
 }
@@ -100,14 +100,14 @@ func reserveCode(t *testing.T, db *DB, user int64, now time.Time, check func(ear
 // saveResetRequest saves a request for a reset link from client at at.
 func saveResetRequest(t *testing.T, conn *pgx.Conn, client string, at time.Time) {
 	t.Helper()
-	_, err := conn.Exec(t.Context(), "INSERT INTO attempts (limit_name, client, created_at, expires_at) VALUES ('reset-request', $1, $2, $3)", client, at, at.Add(resetRequestWindow))
+	_, err := conn.Exec(t.Context(), "INSERT INTO transient.attempts (limit_name, client, created_at, expires_at) VALUES ('reset-request', $1, $2, $3)", client, at, at.Add(resetRequestWindow))
 	require.NoError(t, err)
 }
 
 // saveResetLink counts a reset link for user at at.
 func saveResetLink(t *testing.T, conn *pgx.Conn, user int64, at time.Time) {
 	t.Helper()
-	_, err := conn.Exec(t.Context(), "INSERT INTO attempts (limit_name, subject, created_at, expires_at) VALUES ('reset-link', $1::bigint::text, $2, $3)", user, at, at.Add(resetLinkWindow))
+	_, err := conn.Exec(t.Context(), "INSERT INTO transient.attempts (limit_name, subject, created_at, expires_at) VALUES ('reset-link', $1::bigint::text, $2, $3)", user, at, at.Add(resetLinkWindow))
 	require.NoError(t, err)
 }
 
@@ -115,7 +115,7 @@ func saveResetLink(t *testing.T, conn *pgx.Conn, user int64, at time.Time) {
 // a reset link, in order.
 func resetRequestClients(t *testing.T, conn *pgx.Conn) []string {
 	t.Helper()
-	return queryStrings[string](t, conn, "SELECT client FROM attempts WHERE limit_name = 'reset-request' ORDER BY 1")
+	return queryStrings[string](t, conn, "SELECT client FROM transient.attempts WHERE limit_name = 'reset-request' ORDER BY 1")
 }
 
 // requestReset records a request for a reset link from client at now, if

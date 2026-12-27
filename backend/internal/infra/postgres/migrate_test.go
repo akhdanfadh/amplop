@@ -199,7 +199,7 @@ func TestMigrateDown(t *testing.T) {
 	defer conn.Close(t.Context())
 
 	var tables int
-	err = conn.QueryRow(t.Context(), "SELECT count(*) FROM pg_tables WHERE schemaname = 'public' AND tablename <> 'goose_db_version'").Scan(&tables)
+	err = conn.QueryRow(t.Context(), "SELECT count(*) FROM pg_tables WHERE schemaname NOT IN ('pg_catalog', 'information_schema', 'dbos') AND tablename <> 'goose_db_version'").Scan(&tables)
 	require.NoError(t, err)
 	assert.Equal(t, 0, tables)
 
@@ -219,12 +219,12 @@ func resetProvider(t *testing.T, url string) *goose.Provider {
 	return provider
 }
 
-// countTables returns how many tables amplop's schema and the job library's
-// hold.
+// countTables returns how many tables conn's database holds in every schema
+// but PostgreSQL's own, so one that a reset forgets counts.
 func countTables(t *testing.T, conn *pgx.Conn) int {
 	t.Helper()
 	var tables int
-	require.NoError(t, conn.QueryRow(t.Context(), "SELECT count(*) FROM pg_tables WHERE schemaname IN ('public', 'dbos')").Scan(&tables))
+	require.NoError(t, conn.QueryRow(t.Context(), "SELECT count(*) FROM pg_tables WHERE schemaname NOT IN ('pg_catalog', 'information_schema')").Scan(&tables))
 	return tables
 }
 
@@ -293,13 +293,54 @@ func TestMigrateNoTimeDefaults(t *testing.T) {
 	conn := migratedConn(t)
 
 	rows, err := conn.Query(t.Context(), `SELECT table_name || '.' || column_name FROM information_schema.columns
-		WHERE table_schema = 'public' AND data_type = 'timestamp with time zone' AND column_default IS NOT NULL
+		WHERE table_schema NOT IN ('pg_catalog', 'information_schema', 'dbos') AND data_type = 'timestamp with time zone' AND column_default IS NOT NULL
 		ORDER BY 1`)
 	require.NoError(t, err)
 	defaults, err := pgx.CollectRows(rows, pgx.RowTo[string])
 	require.NoError(t, err)
 
 	assert.Empty(t, defaults, "a time column has a default: drop it, and insert the time the feature is given")
+}
+
+// The schema transient holds what a backup leaves out; the comment above
+// its CREATE SCHEMA says which tables those are. The database shows part
+// of it, so a table in the wrong place fails here: a restore would lose
+// one that lasts, and bring back one whose rows ended.
+func TestTransientTables(t *testing.T) {
+	const tables = `SELECT c.oid::regclass::text FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+		LEFT JOIN pg_attribute ends ON ends.attrelid = c.oid AND ends.attname = 'expires_at'
+		WHERE c.relkind IN ('r', 'p') AND `
+	// Given
+	conn := migratedConn(t)
+	for _, c := range []struct{ name, query, problem string }{
+		{
+			"every row in transient ends", tables + `n.nspname = 'transient'
+				AND (ends.attname IS NULL OR NOT ends.attnotnull OR ends.atttypid <> 'timestamptz'::regtype)`,
+			"in transient without expires_at timestamptz NOT NULL: a backup would leave out rows that last",
+		},
+		{
+			"no row outside transient ends", tables + `n.nspname NOT IN ('transient', 'dbos', 'pg_catalog', 'information_schema')
+				AND ends.attname IS NOT NULL`,
+			"outside transient with expires_at: a restore would bring back rows that ended. Move it there if amplop is whole without its rows, as the comment above CREATE SCHEMA transient asks; if not, give this test a list of such tables, each with its reason",
+		},
+		{
+			"nothing outside transient refers to it", `SELECT f.conrelid::regclass::text || ' to ' || f.confrelid::regclass::text FROM pg_constraint f
+				JOIN pg_class here ON here.oid = f.conrelid JOIN pg_class there ON there.oid = f.confrelid
+				WHERE f.contype = 'f' AND there.relnamespace = 'transient'::regnamespace AND here.relnamespace <> there.relnamespace`,
+			"refers to a table in transient: a restore without its rows would fail",
+		},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			// When
+			rows, err := conn.Query(t.Context(), c.query)
+			require.NoError(t, err)
+			found, err := pgx.CollectRows(rows, pgx.RowTo[string])
+
+			// Then
+			require.NoError(t, err)
+			assert.Empty(t, found, c.problem)
+		})
+	}
 }
 
 // madeDatabase returns the URL of a new empty database made with the

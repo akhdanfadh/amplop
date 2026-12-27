@@ -49,7 +49,7 @@ func TestTOTPEnrollmentFinish(t *testing.T) {
 			stranger := insertUser(t, deployment, "stranger@example.org", "member")
 			saveExpiredSessions(t, deployment, stranger)
 			saveSignInFailures(t, deployment, c.email, visitorClient, 1, deployment.Clock.Now())
-			_, err := deployment.DB.Exec(t.Context(), "INSERT INTO sign_in_challenges (token_hash, user_id, expires_at) VALUES (sha256('unfinished'), $1, $2)",
+			_, err := deployment.DB.Exec(t.Context(), "INSERT INTO transient.sign_in_challenges (token_hash, user_id, expires_at) VALUES (sha256('unfinished'), $1, $2)",
 				account, deployment.Clock.Now().Add(5*time.Minute))
 			require.NoError(t, err)
 			secret := startEnrollment(t, api, client, passwordOf(c.email))
@@ -64,12 +64,12 @@ func TestTOTPEnrollmentFinish(t *testing.T) {
 			// Then two-factor is on, with the codes that were shown.
 			require.Equal(t, http.StatusOK, got.status, "body: %s", got.body)
 			assert.JSONEq(t, `{"data":{"status":"on","backupCodesLeft":`+strconv.Itoa(len(backupCodes))+`,"backupCodesWaiting":false}}`, string(got.body))
-			assert.Zero(t, rowsOf(t, deployment, "totp_waiting_backup_codes", account))
+			assert.Zero(t, rowsOf(t, deployment, "transient.totp_waiting_backup_codes", account))
 
 			// And the account has the one new session, and no one else lost
 			// theirs.
-			assert.Equal(t, 1, rowsOf(t, deployment, "sessions", account))
-			assert.Equal(t, expiredSessions, rowsOf(t, deployment, "sessions", stranger))
+			assert.Equal(t, 1, rowsOf(t, deployment, "transient.sessions", account))
+			assert.Equal(t, expiredSessions, rowsOf(t, deployment, "transient.sessions", stranger))
 			assertSessionRefused(t, answerOf(t, other, currentRequest(t, api, http.MethodGet)))
 			saved := newestSession(t, deployment, account)
 			assert.Equal(t, deployment.Clock.Now(), saved.CreatedAt)
@@ -83,7 +83,7 @@ func TestTOTPEnrollmentFinish(t *testing.T) {
 			// And guesses at the password still count, and the unfinished
 			// sign-in stays.
 			assert.Equal(t, 1, countAttempts(t, deployment, signInAttempts))
-			assert.Equal(t, 1, rowsOf(t, deployment, "sign_in_challenges", account))
+			assert.Equal(t, 1, rowsOf(t, deployment, "transient.sign_in_challenges", account))
 
 			// And the log holds nothing that was sent or shown.
 			assertNotLogged(t, api, append([]string{token, secret, cookie}, backupCodes...)...)
@@ -179,8 +179,8 @@ func TestTOTPEnrollmentFinishRollsBack(t *testing.T) {
 	t.Parallel()
 	// The last write saves the new session.
 	for name, trigger := range map[string]string{
-		"last write refused": "CREATE TRIGGER refuse_write BEFORE INSERT ON sessions FOR EACH ROW EXECUTE FUNCTION refuse_write()",
-		"commit refused":     "CREATE CONSTRAINT TRIGGER refuse_write AFTER INSERT ON sessions DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION refuse_write()",
+		"last write refused": "CREATE TRIGGER refuse_write BEFORE INSERT ON transient.sessions FOR EACH ROW EXECUTE FUNCTION refuse_write()",
+		"commit refused":     "CREATE CONSTRAINT TRIGGER refuse_write AFTER INSERT ON transient.sessions DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION refuse_write()",
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -204,7 +204,7 @@ func TestTOTPEnrollmentFinishRollsBack(t *testing.T) {
 			assert.NotContains(t, string(got.body), "write refused")
 			assert.Empty(t, got.header.Values("Set-Cookie"))
 			assert.Equal(t, before, accountRows(t, deployment.DB, member))
-			_, err = deployment.DB.Exec(t.Context(), "DROP TRIGGER refuse_write ON sessions")
+			_, err = deployment.DB.Exec(t.Context(), "DROP TRIGGER refuse_write ON transient.sessions")
 			require.NoError(t, err)
 			status, body := sendRequest(t, client, finishRequest(t, api, token))
 			assert.Equal(t, http.StatusOK, status, "body: %s", body)
@@ -219,7 +219,7 @@ func TestTOTPEnrollmentFinishWaitsForMember(t *testing.T) {
 	t.Parallel()
 	for name, change := range map[string]string{
 		"deactivated":   deactivateMember,
-		"session ended": "DELETE FROM sessions WHERE user_id = $1",
+		"session ended": "DELETE FROM transient.sessions WHERE user_id = $1",
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -381,7 +381,7 @@ func TestTOTPEnrollmentStart(t *testing.T) {
 		// the wrong code no longer counts.
 		assert.NotEqual(t, first.Secret, second.Secret)
 		assert.Zero(t, accountAttempts(t, deployment, codeAttempts, member))
-		assert.Zero(t, rowsOf(t, deployment, "totp_waiting_backup_codes", member))
+		assert.Zero(t, rowsOf(t, deployment, "transient.totp_waiting_backup_codes", member))
 		assertTOTPStatus(t, api, client, totpStatusBody("pending", 0, false))
 		checkEnrollmentCode(t, deployment, api, client, second.Secret)
 	})
@@ -406,7 +406,7 @@ func TestTOTPEnrollmentStart(t *testing.T) {
 		// Then it is an enrollment of its own, with all of its time and no
 		// codes waiting, and the second browser goes on with it at once.
 		assert.NotEqual(t, first.Secret, second.Secret)
-		assert.Zero(t, rowsOf(t, deployment, "totp_waiting_backup_codes", member))
+		assert.Zero(t, rowsOf(t, deployment, "transient.totp_waiting_backup_codes", member))
 		var startedAt time.Time
 		require.NoError(t, deployment.DB.QueryRow(t.Context(), "SELECT started_at FROM user_totp WHERE user_id = $1", member).Scan(&startedAt))
 		assert.Equal(t, deployment.Clock.Now(), startedAt.UTC())
@@ -490,7 +490,7 @@ func TestTOTPEnrollmentCode(t *testing.T) {
 	var sealed []byte
 	var expiresAt time.Time
 	require.NoError(t, deployment.DB.QueryRow(t.Context(),
-		"SELECT code_hashes, codes_ciphertext, expires_at FROM totp_waiting_backup_codes WHERE user_id = $1", member).Scan(&hashes, &sealed, &expiresAt))
+		"SELECT code_hashes, codes_ciphertext, expires_at FROM transient.totp_waiting_backup_codes WHERE user_id = $1", member).Scan(&hashes, &sealed, &expiresAt))
 	assert.Len(t, hashes, len(shown.BackupCodes))
 	assert.NotEmpty(t, sealed)
 	assert.NotContains(t, string(sealed), shown.BackupCodes[0])
@@ -821,7 +821,7 @@ func TestTOTPEnrollmentRollsBack(t *testing.T) {
 		{"last write refused", codeAttempts.refuseDelete(), false},
 		// The commit is refused on another table, which giving back an
 		// attempt afterwards does not write.
-		{"commit refused", "CREATE CONSTRAINT TRIGGER refuse_write AFTER INSERT ON totp_waiting_backup_codes DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION refuse_write()", true},
+		{"commit refused", "CREATE CONSTRAINT TRIGGER refuse_write AFTER INSERT ON transient.totp_waiting_backup_codes DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION refuse_write()", true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()

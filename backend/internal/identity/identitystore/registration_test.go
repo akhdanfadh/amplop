@@ -34,7 +34,7 @@ var requestNow = time.Date(2026, 11, 2, 12, 0, 0, 0, time.UTC)
 func registrationLinkHashes(t *testing.T, conn *pgx.Conn) map[string]string {
 	t.Helper()
 
-	rows, err := conn.Query(t.Context(), "SELECT encode(token_hash, 'hex'), email FROM registration_links")
+	rows, err := conn.Query(t.Context(), "SELECT encode(token_hash, 'hex'), email FROM transient.registration_links")
 	require.NoError(t, err)
 	links := map[string]string{}
 	for rows.Next() {
@@ -49,7 +49,7 @@ func registrationLinkHashes(t *testing.T, conn *pgx.Conn) map[string]string {
 func TestRegistrationLinkChecks(t *testing.T) {
 	conn := migratedConn(t)
 	for _, c := range []struct{ name, sql string }{
-		{"uppercase link email", "INSERT INTO registration_links (token_hash, email, created_at, expires_at) VALUES ('\\x01', 'A@example.org', now(), now())"},
+		{"uppercase link email", "INSERT INTO transient.registration_links (token_hash, email, created_at, expires_at) VALUES ('\\x01', 'A@example.org', now(), now())"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			_, err := conn.Exec(t.Context(), c.sql)
@@ -70,13 +70,13 @@ func TestRegistrationLinkCleanup(t *testing.T) {
 	for hash, expiresAt := range map[string]time.Time{
 		"\\x01": requestNow, "\\x02": requestNow.Add(-time.Hour), "\\x03": requestNow.Add(-2 * time.Hour), "\\x04": requestNow.Add(time.Second),
 	} {
-		_, err := conn.Exec(t.Context(), "INSERT INTO registration_links (token_hash, email, created_at, expires_at) VALUES ($1::text::bytea, 'a@example.org', $2, $3)",
+		_, err := conn.Exec(t.Context(), "INSERT INTO transient.registration_links (token_hash, email, created_at, expires_at) VALUES ($1::text::bytea, 'a@example.org', $2, $3)",
 			hash, expiresAt.Add(-24*time.Hour), expiresAt)
 		require.NoError(t, err)
 	}
 	tx, err := conn.Begin(t.Context())
 	require.NoError(t, err)
-	_, err = tx.Exec(t.Context(), `SELECT 1 FROM registration_links WHERE token_hash = '\x03' FOR UPDATE`)
+	_, err = tx.Exec(t.Context(), `SELECT 1 FROM transient.registration_links WHERE token_hash = '\x03' FOR UPDATE`)
 	require.NoError(t, err)
 
 	// When the cleanup runs one link at a time, until it deletes none.

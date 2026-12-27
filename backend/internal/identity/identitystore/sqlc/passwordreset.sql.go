@@ -11,8 +11,8 @@ import (
 )
 
 const deleteExpiredPasswordResetLinkBatch = `-- name: DeleteExpiredPasswordResetLinkBatch :execrows
-DELETE FROM password_reset_links WHERE token_hash IN (
-    SELECT expired.token_hash FROM password_reset_links expired
+DELETE FROM transient.password_reset_links WHERE token_hash IN (
+    SELECT expired.token_hash FROM transient.password_reset_links expired
     WHERE expired.expires_at <= $1
     LIMIT $2
     FOR UPDATE SKIP LOCKED)
@@ -34,7 +34,7 @@ func (q *Queries) DeleteExpiredPasswordResetLinkBatch(ctx context.Context, arg D
 }
 
 const deleteUserPasswordResetLinks = `-- name: DeleteUserPasswordResetLinks :execrows
-DELETE FROM password_reset_links WHERE user_id = $1
+DELETE FROM transient.password_reset_links WHERE user_id = $1
 `
 
 func (q *Queries) DeleteUserPasswordResetLinks(ctx context.Context, userID int64) (int64, error) {
@@ -46,7 +46,7 @@ func (q *Queries) DeleteUserPasswordResetLinks(ctx context.Context, userID int64
 }
 
 const insertPasswordResetLink = `-- name: InsertPasswordResetLink :exec
-INSERT INTO password_reset_links (token_hash, user_id, email, created_at, expires_at)
+INSERT INTO transient.password_reset_links (token_hash, user_id, email, created_at, expires_at)
 VALUES ($1, $2, $3, $4, $5)
 `
 
@@ -90,7 +90,7 @@ func (q *Queries) ReadPasswordChangedNotice(ctx context.Context, id int64) (Read
 const readPasswordResetLink = `-- name: ReadPasswordResetLink :one
 SELECT l.user_id, l.email, l.created_at, l.expires_at,
     u.email AS user_email, u.role, (u.deactivated_at IS NOT NULL)::boolean AS deactivated
-FROM password_reset_links l
+FROM transient.password_reset_links l
 JOIN users u ON u.id = l.user_id
 WHERE l.token_hash = $1
 `

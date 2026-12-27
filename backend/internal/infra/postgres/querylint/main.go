@@ -14,6 +14,7 @@
 package main
 
 import (
+	"cmp"
 	"fmt"
 	"io/fs"
 	"os"
@@ -31,9 +32,9 @@ const migrations = "internal/infra/postgres/migrations"
 
 // rules says what each query file may touch.
 type rules struct {
-	// owners maps each table and view to the query file that writes it,
-	// relative to backend/, or to a query folder for a view no file
-	// writes.
+	// owners maps each table and view, named as [fullName] names it, to the
+	// query file that writes it, relative to backend/, or to a query folder
+	// for a view no file writes.
 	owners map[string]string
 	// settingsTables and contentTables are named only by their owner's
 	// file.
@@ -60,15 +61,32 @@ func main() {
 // of Goose migrations, each table or view an Up part leaves with no owner,
 // and each owner of a relation none leaves; of backend, each query in a
 // .sql file in a queries/ folder that breaks r.
+//
+// When an Up part names something under the schema public, it returns only
+// a line for each such name in each file: what the migrations leave is
+// clear only once each relation has one name.
 func lint(migrationFiles, backend fs.FS, r rules) []string {
 	var problems []string
-	created, err := createdRelations(migrationFiles)
+	ups, err := upParts(migrationFiles)
 	if err != nil {
 		return []string{err.Error()}
 	}
+	for _, up := range ups {
+		// An operator's search path may put amplop's tables in another schema,
+		// and an owner named public.x would hide a query's bare x from the
+		// area rule.
+		for _, name := range publicNames(up) {
+			problems = append(problems, fmt.Sprintf("%s/%s: public.%s: write it without its schema, as %s.", migrations, up.file, name, name))
+		}
+	}
+	if len(problems) > 0 {
+		return problems
+	}
+
+	created := createdRelations(ups)
 	for _, relation := range created {
 		if _, ok := r.owners[relation]; !ok {
-			problems = append(problems, fmt.Sprintf("%s: %s has no owner: add it to owners in querylint's rules.go, with the one query file that writes it. If it holds a message's text or bytes, add it to contentTables too.", migrations, relation))
+			problems = append(problems, fmt.Sprintf("%s: %s has no owner: add it to owners in querylint's rules.go, with the one query file that writes it. If it holds a message's text or bytes, add it to contentTables too. If its rows end by themselves, it may belong in the schema transient: the comment above CREATE SCHEMA transient says when.", migrations, relation))
 		}
 	}
 	for _, relation := range keys(r.owners) {
@@ -104,11 +122,12 @@ func lint(migrationFiles, backend fs.FS, r rules) []string {
 				problems = append(problems, fmt.Sprintf("%s: %s holds %d statements: give each query its own \"-- name:\" line, the form querylint reads.", file, query, count))
 				continue
 			}
-			written, named, err := relations(sql)
+			tree, err := pg_query.Parse(sql)
 			if err != nil {
-				problems = append(problems, fmt.Sprintf("%s: %s: %v", file, query, err))
+				problems = append(problems, fmt.Sprintf("%s: %s: parse: %v", file, query, err))
 				continue
 			}
+			written, named := relations(tree)
 			for _, f := range findings(r, file, written, named) {
 				problems = append(problems, fmt.Sprintf("%s: %s %s", file, query, f))
 			}
@@ -126,6 +145,8 @@ func findings(r rules, file string, written, named []string) []string {
 		owner, ok := r.owners[relation]
 		writes := slices.Contains(written, relation)
 		switch {
+		case !ok && strings.Contains(relation, "."):
+			found = append(found, fmt.Sprintf("names %s: %s", relation, r.rightName(relation)))
 		case !ok && writes:
 			found = append(found, fmt.Sprintf("writes %s, which has no owner: add it to owners in querylint's rules.go, with the one query file that writes it. If it holds a message's text or bytes, add it to contentTables too.", relation))
 		case !ok:
@@ -193,10 +214,18 @@ func queryFiles(backend fs.FS) ([]string, error) {
 	return files, err
 }
 
-// createdRelations returns the tables and views the Up parts of the
-// migrations in dir leave behind, sorted, following each create, rename
-// and drop.
-func createdRelations(dir fs.FS) ([]string, error) {
+// parsedUp is the Up part of one migration file.
+type parsedUp struct {
+	file   string // its name, e.g. 00002_create_accounts.sql
+	sql    string
+	tokens []*pg_query.ScanToken // the words of sql, each as its place there
+	tree   *pg_query.ParseResult
+}
+
+// upParts returns the Up part of each migration in dir, in the order Goose
+// applies them. It returns an error if dir has none, or one cannot be read
+// or parsed.
+func upParts(dir fs.FS) ([]parsedUp, error) {
 	names, err := fs.Glob(dir, "*.sql")
 	if err != nil {
 		return nil, err
@@ -205,29 +234,46 @@ func createdRelations(dir fs.FS) ([]string, error) {
 		return nil, fmt.Errorf("%s: no migrations", migrations)
 	}
 	sort.Strings(names)
-	created := map[string]bool{}
+	var ups []parsedUp
 	for _, name := range names {
 		data, err := fs.ReadFile(dir, name)
 		if err != nil {
 			return nil, err
 		}
-		tree, err := pg_query.Parse(upPart(string(data)))
-		if err != nil {
+		sql := upPart(string(data))
+		tree, parseErr := pg_query.Parse(sql)
+		scan, scanErr := pg_query.Scan(sql)
+		if err := cmp.Or(parseErr, scanErr); err != nil {
 			return nil, fmt.Errorf("%s/%s: parse: %w", migrations, name, err)
 		}
-		for _, raw := range tree.GetStmts() {
+		ups = append(ups, parsedUp{file: name, sql: sql, tokens: scan.GetTokens(), tree: tree})
+	}
+	return ups, nil
+}
+
+// createdRelations returns the tables and views ups leave behind, named as
+// [fullName] names them and sorted, following each create, rename and drop.
+// It takes public.x and x for two relations, so ups must have no name that
+// [publicNames] finds. It does not follow ALTER TABLE ... SET SCHEMA,
+// which only a major release may use: the change that does must teach it
+// that.
+func createdRelations(ups []parsedUp) []string {
+	created := map[string]bool{}
+	for _, up := range ups {
+		for _, raw := range up.tree.GetStmts() {
 			switch stmt := raw.GetStmt().GetNode().(type) {
 			case *pg_query.Node_CreateStmt:
-				created[stmt.CreateStmt.GetRelation().GetRelname()] = true
+				created[fullName(stmt.CreateStmt.GetRelation())] = true
 			case *pg_query.Node_CreateTableAsStmt:
-				created[stmt.CreateTableAsStmt.GetInto().GetRel().GetRelname()] = true
+				created[fullName(stmt.CreateTableAsStmt.GetInto().GetRel())] = true
 			case *pg_query.Node_ViewStmt:
-				created[stmt.ViewStmt.GetView().GetRelname()] = true
+				created[fullName(stmt.ViewStmt.GetView())] = true
 			case *pg_query.Node_RenameStmt:
 				switch stmt.RenameStmt.GetRenameType() {
 				case pg_query.ObjectType_OBJECT_TABLE, pg_query.ObjectType_OBJECT_VIEW, pg_query.ObjectType_OBJECT_MATVIEW:
-					delete(created, stmt.RenameStmt.GetRelation().GetRelname())
-					created[stmt.RenameStmt.GetNewname()] = true
+					old := stmt.RenameStmt.GetRelation()
+					delete(created, fullName(old))
+					created[fullName(&pg_query.RangeVar{Schemaname: old.GetSchemaname(), Relname: stmt.RenameStmt.GetNewname()})] = true
 				}
 			case *pg_query.Node_DropStmt:
 				switch stmt.DropStmt.GetRemoveType() {
@@ -236,15 +282,67 @@ func createdRelations(dir fs.FS) ([]string, error) {
 					continue
 				}
 				for _, object := range stmt.DropStmt.GetObjects() {
-					items := object.GetList().GetItems()
-					if len(items) > 0 {
-						delete(created, items[len(items)-1].GetString_().GetSval())
+					var name []string // its schema when the SQL names one, then its own
+					for _, item := range object.GetList().GetItems() {
+						name = append(name, item.GetString_().GetSval())
 					}
+					delete(created, strings.Join(name, "."))
 				}
 			}
 		}
 	}
-	return keys(created), nil
+	return keys(created)
+}
+
+// publicNames returns what up names under the schema public, without the
+// schema, each as the SQL writes it, sorted, and listed once. It finds the
+// word public, unquoted in any case or quoted in lower case, with a dot
+// after it, in any statement. It does not see one inside a string, e.g. a
+// function's body.
+func publicNames(up parsedUp) []string {
+	// It reads words, not the tree: the tree keeps a name in another place for
+	// each kind of statement, so a kind nobody thought of would pass.
+	var words []string
+	for _, token := range up.tokens {
+		switch token.GetToken() {
+		case pg_query.Token_SQL_COMMENT, pg_query.Token_C_COMMENT:
+		default:
+			words = append(words, up.sql[token.GetStart():token.GetEnd()])
+		}
+	}
+
+	found := map[string]bool{}
+	for i := range len(words) - 2 {
+		// PostgreSQL reads an unquoted name in lower case, and a quoted one as
+		// it is written (https://www.postgresql.org/docs/18/sql-syntax-lexical.html#SQL-SYNTAX-IDENTIFIERS).
+		isPublic := strings.EqualFold(words[i], "public") || words[i] == `"public"`
+		if isPublic && words[i+1] == "." {
+			found[words[i+2]] = true
+		}
+	}
+	return keys(found)
+}
+
+// rightName says how to write relation, which SQL names with a schema that
+// no owner's name has, e.g. public.users or public.sessions.
+func (r rules) rightName(relation string) string {
+	bare := relation[strings.LastIndex(relation, ".")+1:]
+	if _, ok := r.owners[bare]; ok {
+		return fmt.Sprintf("write it without its schema, as %s.", bare)
+	}
+	if _, ok := r.owners["transient."+bare]; ok {
+		return fmt.Sprintf("write it with the schema its migration gives it, as transient.%s.", bare)
+	}
+	return "add it to owners in querylint's rules.go if a migration makes it."
+}
+
+// fullName returns a relation's name as SQL gives it, with its schema when
+// it names one, e.g. transient.sessions.
+func fullName(relation *pg_query.RangeVar) string {
+	if schema := relation.GetSchemaname(); schema != "" {
+		return schema + "." + relation.GetRelname()
+	}
+	return relation.GetRelname()
 }
 
 // upPart returns the Up part of a Goose migration: what comes before its
@@ -263,34 +361,31 @@ func statements(sql string) (int, error) {
 	return len(tree.GetStmts()), nil
 }
 
-// relations returns the relations sql writes and the ones it names, each
-// sorted and listed once; a written relation is also named. A lock, e.g.
-// FOR UPDATE or LOCK TABLE, names a relation and does not write it.
-func relations(sql string) (written, named []string, err error) {
-	tree, err := pg_query.Parse(sql)
-	if err != nil {
-		return nil, nil, fmt.Errorf("parse: %w", err)
-	}
+// relations returns the relations tree writes and the ones it names, each
+// named as [fullName] names it, sorted, and listed once; a written relation
+// is also named. A lock, e.g. FOR UPDATE or LOCK TABLE, names a relation
+// and does not write it.
+func relations(tree *pg_query.ParseResult) (written, named []string) {
 	w, n := map[string]bool{}, map[string]bool{}
 	walk(tree.ProtoReflect(), func(m protoreflect.Message) {
 		switch node := m.Interface().(type) {
 		case *pg_query.InsertStmt:
-			w[node.GetRelation().GetRelname()] = true
+			w[fullName(node.GetRelation())] = true
 		case *pg_query.UpdateStmt:
-			w[node.GetRelation().GetRelname()] = true
+			w[fullName(node.GetRelation())] = true
 		case *pg_query.DeleteStmt:
-			w[node.GetRelation().GetRelname()] = true
+			w[fullName(node.GetRelation())] = true
 		case *pg_query.MergeStmt:
-			w[node.GetRelation().GetRelname()] = true
+			w[fullName(node.GetRelation())] = true
 		case *pg_query.TruncateStmt:
 			for _, relation := range node.GetRelations() {
-				w[relation.GetRangeVar().GetRelname()] = true
+				w[fullName(relation.GetRangeVar())] = true
 			}
 		case *pg_query.RangeVar:
-			n[node.GetRelname()] = true
+			n[fullName(node)] = true
 		}
 	})
-	return keys(w), keys(n), nil
+	return keys(w), keys(n)
 }
 
 // keys returns set's keys, sorted.

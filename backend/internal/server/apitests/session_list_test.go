@@ -27,11 +27,11 @@ func TestSessionList(t *testing.T) {
 	deployment := servertest.NewDeployment(t, servertest.Options{})
 	api := deployment.StartCopy(t, servertest.CopyOptions{})
 	member := memberID(t, deployment, servertest.MemberEmail)
-	_, err := deployment.DB.Exec(t.Context(), "DELETE FROM sessions WHERE user_id = $1", member)
+	_, err := deployment.DB.Exec(t.Context(), "DELETE FROM transient.sessions WHERE user_id = $1", member)
 	require.NoError(t, err)
 	unknownAt := deployment.Clock.Now()
 	_, err = deployment.DB.Exec(t.Context(),
-		"INSERT INTO sessions (token_hash, user_id, created_at, last_used_at, expires_at) VALUES (sha256('any'), $1, $2, $2, $3)",
+		"INSERT INTO transient.sessions (token_hash, user_id, created_at, last_used_at, expires_at) VALUES (sha256('any'), $1, $2, $2, $3)",
 		member, unknownAt, unknownAt.AddDate(0, 0, 30))
 	require.NoError(t, err)
 	deployment.Clock.Advance(time.Hour)
@@ -57,7 +57,7 @@ func TestSessionList(t *testing.T) {
 		{ID: ids[unknownAt], SignedInAt: unknownAt, LastActiveAt: unknownAt},
 	}, got.Sessions)
 	assert.Equal(t, session.MaxSessions, got.MaxSessions)
-	assert.Equal(t, 3+expiredSessions, rowsOf(t, deployment, "sessions", member), "a list deletes nothing")
+	assert.Equal(t, 3+expiredSessions, rowsOf(t, deployment, "transient.sessions", member), "a list deletes nothing")
 }
 
 // A saved session whose secret's hash is damaged fails the list as a server
@@ -68,7 +68,7 @@ func TestSessionListDamagedHash(t *testing.T) {
 	deployment := servertest.NewDeployment(t, servertest.Options{})
 	api := deployment.StartCopy(t, servertest.CopyOptions{})
 	_, err := deployment.DB.Exec(t.Context(),
-		"INSERT INTO sessions (token_hash, user_id, created_at, last_used_at, expires_at) VALUES (decode('01', 'hex'), $1, $2, $2, $3)",
+		"INSERT INTO transient.sessions (token_hash, user_id, created_at, last_used_at, expires_at) VALUES (decode('01', 'hex'), $1, $2, $2, $3)",
 		memberID(t, deployment, servertest.MemberEmail), deployment.Clock.Now(), deployment.Clock.Now().Add(time.Hour))
 	require.NoError(t, err)
 
@@ -130,7 +130,7 @@ func TestSessionEnd(t *testing.T) {
 		{"an expired one", func(t *testing.T, deployment *servertest.Deployment, member int64) string {
 			now := deployment.Clock.Now()
 			_, err := deployment.DB.Exec(t.Context(),
-				"INSERT INTO sessions (token_hash, user_id, created_at, last_used_at, expires_at) VALUES (sha256('any'), $1, $2, $2, $3)",
+				"INSERT INTO transient.sessions (token_hash, user_id, created_at, last_used_at, expires_at) VALUES (sha256('any'), $1, $2, $2, $3)",
 				member, now.Add(-time.Hour), now)
 			require.NoError(t, err)
 			return sessionIDs(t, deployment, member)[now.Add(-time.Hour)].String()
@@ -146,7 +146,7 @@ func TestSessionEnd(t *testing.T) {
 			api := deployment.StartCopy(t, servertest.CopyOptions{})
 			client := deployment.Member(t)
 			id := c.id(t, deployment, memberID(t, deployment, servertest.MemberEmail))
-			before := countRows(t, deployment, "sessions")
+			before := countRows(t, deployment, "transient.sessions")
 
 			// When they end it.
 			got := answerOf(t, client, endRequest(t, api, id))
@@ -155,7 +155,7 @@ func TestSessionEnd(t *testing.T) {
 			require.Equal(t, c.status, got.status, "body: %s", got.body)
 			typ, _ := problemOf(t, got.body)
 			assert.Equal(t, c.problem, typ)
-			assert.Equal(t, before-c.deleted, countRows(t, deployment, "sessions"))
+			assert.Equal(t, before-c.deleted, countRows(t, deployment, "transient.sessions"))
 			status, body := sendRequest(t, client, currentRequest(t, api, http.MethodGet))
 			assert.Equal(t, http.StatusOK, status, "body: %s", body)
 		})
@@ -207,7 +207,7 @@ func TestSessionEndOthers(t *testing.T) {
 	assert.JSONEq(t, `{"data":{"ended":2}}`, string(got.body))
 	assert.Empty(t, got.header.Values("Set-Cookie"))
 	assert.Equal(t, kept, onlySessionID(t, deployment, member))
-	assert.Equal(t, 1, rowsOf(t, deployment, "sessions", adminID(t, deployment)))
+	assert.Equal(t, 1, rowsOf(t, deployment, "transient.sessions", adminID(t, deployment)))
 	assertSessionRefused(t, answerOf(t, first, currentRequest(t, api, http.MethodGet)))
 	assertSessionRefused(t, answerOf(t, second, currentRequest(t, api, http.MethodGet)))
 
@@ -235,7 +235,7 @@ func TestSessionEndOthersWaitsForMember(t *testing.T) {
 	var got awayAnswer
 	sent := postgrestest.Blocked(t, deployment.DB, sendInto(&got, current, endRequest(t, api, "others")),
 		"ending the other sessions did not wait for the member's row")
-	_, err := holder.Exec(t.Context(), "DELETE FROM sessions WHERE id = $1", ended)
+	_, err := holder.Exec(t.Context(), "DELETE FROM transient.sessions WHERE id = $1", ended)
 	require.NoError(t, err)
 	require.NoError(t, holder.Commit(t.Context()))
 	require.NoError(t, postgrestest.Receive(t, sent, "ending the other sessions did not end"))
@@ -285,7 +285,7 @@ func endRequest(t *testing.T, api *servertest.Copy, id string) *http.Request {
 // signed in, which must differ for the ones a test looks up.
 func sessionIDs(t *testing.T, deployment *servertest.Deployment, user int64) map[time.Time]uuid.UUID {
 	t.Helper()
-	rows, err := deployment.DB.Query(t.Context(), "SELECT created_at, id::text FROM sessions WHERE user_id = $1", user)
+	rows, err := deployment.DB.Query(t.Context(), "SELECT created_at, id::text FROM transient.sessions WHERE user_id = $1", user)
 	require.NoError(t, err)
 	defer rows.Close()
 	ids := map[time.Time]uuid.UUID{}
@@ -304,7 +304,7 @@ func onlySessionID(t *testing.T, deployment *servertest.Deployment, user int64) 
 	t.Helper()
 	ids := sessionIDs(t, deployment, user)
 	require.Len(t, ids, 1)
-	require.Equal(t, 1, rowsOf(t, deployment, "sessions", user))
+	require.Equal(t, 1, rowsOf(t, deployment, "transient.sessions", user))
 	for _, id := range ids {
 		return id.String()
 	}
