@@ -114,6 +114,54 @@ func TestListenStalledBody(t *testing.T) {
 	assert.Equal(t, http.StatusRequestTimeout, answer.StatusCode)
 }
 
+// A request whose body cannot be read leaves none of it in the log. A body cut
+// off still says so.
+func TestListenUnreadableBody(t *testing.T) {
+	cases := map[string]struct{ rest, logged string }{
+		"malformed": {
+			rest:   "Transfer-Encoding: chunked\r\n\r\n0\r\nhunter2\r\n\r\n",
+			logged: ` problem=internal-error err="request body cannot be read"`,
+		},
+		"cut off": {
+			rest:   "Content-Length: 1000\r\n\r\nhunter2",
+			logged: ` problem=internal-error err="unexpected EOF"`,
+		},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			// Given a server with an operation that takes a body, and a
+			// client connected to it.
+			logs := gatedio.NewByteBuffer()
+			logger := slog.New(slog.NewTextHandler(logs, nil))
+			api := httpapi.New(logger, nil, httpapi.Options{})
+			huma.Register(api.Public(), huma.Operation{OperationID: "createTestNote", Method: http.MethodPost, Path: "/test/notes"},
+				func(context.Context, *struct{ Body struct{ Note string } }) (*struct{}, error) { return nil, nil })
+			listener := newListener(t)
+			ctx, cancel := context.WithCancel(context.Background())
+			done := make(chan error, 1)
+			go func() { done <- listen(ctx, listener, api.Handler(), logger) }()
+			conn, err := net.Dial("tcp", listener.Addr().String())
+			require.NoError(t, err)
+			t.Cleanup(func() { conn.Close() })
+
+			// When the client sends such a body, and then ends its side.
+			_, err = conn.Write([]byte("POST /api/v0/test/notes HTTP/1.1\r\nHost: x\r\nOrigin: http://x\r\nContent-Type: application/json\r\n" + c.rest))
+			require.NoError(t, err)
+			require.NoError(t, conn.(*net.TCPConn).CloseWrite())
+			answer, err := http.ReadResponse(bufio.NewReader(conn), nil)
+			require.NoError(t, err)
+			require.NoError(t, answer.Body.Close())
+			cancel()
+			require.NoError(t, <-done, "the server did not end the request")
+
+			// Then the log says that the read failed, and not what was sent.
+			assert.Contains(t, logs.String(), c.logged)
+			assert.NotContains(t, logs.String(), "hunter2")
+		})
+	}
+}
+
 // A connection's failed ReadFrom, which net/http sends a file with, names no
 // client either. No log line holds its error today, so this test reads it
 // from the connection.

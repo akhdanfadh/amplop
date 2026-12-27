@@ -1579,7 +1579,8 @@ as it is, so code that hands such text to a library or another server
 keeps it out of the error: of a provider's answer only the status and
 reason codes stay, and of a mail server's reply only its start, without
 the credentials and the recipient's address, and nothing when the message
-carries a secret; of a client's broken connection only the cause stays.
+carries a secret; of a client's broken connection only the cause stays,
+and of a request's body that could not be read, nothing that was sent.
 
 Each response has an `X-Request-ID` header, and that request's log lines
 carry the same value as `request_id`, including warnings services log while

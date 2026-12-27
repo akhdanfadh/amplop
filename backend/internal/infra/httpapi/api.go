@@ -90,7 +90,7 @@ func New(logger *slog.Logger, checker Checker, options Options) *API {
 	// Recovery runs inside the request log, so a panic is logged as 500.
 	// Cross-origin rejection is logged before the timeout wraps the
 	// handler's own work.
-	router.Use(withRequestID(), withSecurityHeaders(), withNoStore(), withRequestLog(logger), withRecovery(logger), withCrossOrigin(), withTimeout(timeout))
+	router.Use(withRequestID(), withSecurityHeaders(), withNoStore(), withRequestLog(logger), withRecovery(logger), withCrossOrigin(), withTimeout(timeout), withRequestBody())
 	router.HandleMethodNotAllowed = true
 	// Gin would answer /health/ with a 301 to /health before any
 	// middleware runs: no request ID, no log line, and a Location built
