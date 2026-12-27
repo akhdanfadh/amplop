@@ -6,9 +6,11 @@ import { getGetConversationQueryKey } from "@/api/generated/amplop";
 import type { MessageContent } from "@/api/generated/model";
 import { appRouter } from "@/test/app-router";
 import { focusRingCut } from "@/test/focus-ring";
+import { boxOf } from "@/test/layout";
 import { conversation, listedAccount, mailApi, message, outgoingMessage } from "@/test/mail-api";
 import { messagePath } from "@/test/message-server";
 import { data, problem } from "@/test/server";
+import { fullSize, phoneSize } from "@/test/viewport";
 import { twoFrames } from "@/test/wait";
 import { HtmlBody } from "./html-body";
 import { ReadingPane } from "./reading-pane";
@@ -63,7 +65,7 @@ async function open(
     sameDate = false,
     startAt,
     providerUrl = "https://mail.google.com/mail/#all/18c2",
-    width = 1280,
+    width = fullSize.width,
   }: {
     read?: (n: number) => boolean;
     toOthers?: (n: number) => boolean;
@@ -74,7 +76,7 @@ async function open(
     width?: number;
   } = {},
 ) {
-  await page.viewport(width, 700);
+  await page.viewport(width, fullSize.height);
   const api = mailApi([row], [studio]);
   const nth = (n: number) =>
     message(row, {
@@ -159,7 +161,6 @@ const button = (name: string) => page.getByRole("button", { name, exact: true })
 const title = () => page.getByRole("heading", { level: 2, name: row.subject });
 const deletedLine = () => page.getByText("The message you're answering was deleted.");
 const field = () => page.getByRole("textbox", { name: "Message" });
-const topOf = (one: Locator) => one.element().getBoundingClientRect().top;
 
 /**
  * action returns the toolbar's button called name.
@@ -171,9 +172,9 @@ const toolbar = () => page.getByRole("toolbar", { name: "Conversation actions" }
  * bar returns the pane's toolbar with all that is pinned beside it, and pane
  * the box around it, which scrolls.
  */
-function bar(): Element {
-  const pinned = toolbar().element().closest(".sticky");
-  if (!pinned) throw new Error("the toolbar is not pinned");
+function bar(): HTMLElement {
+  const pinned = toolbar().element().closest<HTMLElement>("[data-toolbar]");
+  if (!pinned) throw new Error("the pane has no toolbar");
   return pinned;
 }
 function pane(): Element {
@@ -185,7 +186,7 @@ function pane(): Element {
 /**
  * below returns where the pinned toolbar ends, and the text in sight begins.
  */
-const below = () => bar().getBoundingClientRect().bottom;
+const below = () => boxOf(bar()).bottom;
 
 /**
  * expectInPlace expects the words that the answered message was deleted, with
@@ -194,8 +195,8 @@ const below = () => bar().getBoundingClientRect().bottom;
 async function expectInPlace(next: number): Promise<void> {
   await expect.element(deletedLine()).toBeInViewport();
   await expect.element(field()).toBeInViewport();
-  expect(topOf(field())).toBeGreaterThan(topOf(deletedLine()));
-  expect(topOf(nthMessage(next))).toBeGreaterThan(topOf(field()));
+  await expect.element(field()).toBeBelow(deletedLine());
+  await expect.element(nthMessage(next)).toBeBelow(field());
 }
 
 /**
@@ -225,7 +226,7 @@ describe("a conversation's focus, as another device deletes messages", () => {
     const { remove } = await open(25);
     await press(detailsOf(15));
     await twoFrames();
-    const top = topOf(nthMessage(14));
+    const top = boxOf(nthMessage(14)).top;
 
     // When
     await remove(...gone);
@@ -233,7 +234,7 @@ describe("a conversation's focus, as another device deletes messages", () => {
     // Then
     await expect.element(foldOf(next)).toHaveFocus();
     await expect.element(foldOf(next)).toBeInViewport();
-    expect(topOf(nthMessage(14))).toBeCloseTo(top, 0);
+    expect(boxOf(nthMessage(14)).top).toBeCloseTo(top, 0);
   });
 
   it("goes there without a scroll once the member has read on", async () => {
@@ -241,14 +242,14 @@ describe("a conversation's focus, as another device deletes messages", () => {
     const { remove } = await open(25);
     await press(detailsOf(12));
     await scrollBy(700);
-    const top = topOf(nthMessage(20));
+    const top = boxOf(nthMessage(20)).top;
 
     // When
     await remove(12);
 
     // Then
     await expect.element(foldOf(13)).toHaveFocus();
-    expect(topOf(nthMessage(20))).toBeCloseTo(top, 0);
+    expect(boxOf(nthMessage(20)).top).toBeCloseTo(top, 0);
   });
 
   it("goes from the last message to the one before it", async () => {
@@ -285,7 +286,7 @@ describe("a conversation's focus, as another device deletes messages", () => {
     const { remove } = await open(6, { content: () => data(text(80)) });
     await press(detailsOf(3));
     await twoFrames();
-    const top = topOf(nthMessage(3));
+    const top = boxOf(nthMessage(3)).top;
 
     // When
     await remove(3);
@@ -293,7 +294,7 @@ describe("a conversation's focus, as another device deletes messages", () => {
     // Then
     await expect.element(foldOf(4)).toHaveFocus();
     await expect.element(foldOf(4)).toBeInViewport();
-    expect(topOf(nthMessage(4))).toBeCloseTo(top, 0);
+    expect(boxOf(nthMessage(4)).top).toBeCloseTo(top, 0);
   });
 
   it("stays put when it closes the compose window over what the member read on", async () => {
@@ -308,7 +309,7 @@ describe("a conversation's focus, as another device deletes messages", () => {
     await scrollBy(700);
     await remove(12);
     await expect.element(nthMessage(12)).not.toBeInTheDocument();
-    const top = topOf(nthMessage(20));
+    const top = boxOf(nthMessage(20)).top;
 
     // When
     button("Close").element().focus();
@@ -316,7 +317,7 @@ describe("a conversation's focus, as another device deletes messages", () => {
 
     // Then
     await expect.element(foldOf(13)).toHaveFocus();
-    expect(topOf(nthMessage(20))).toBeCloseTo(top, 0);
+    expect(boxOf(nthMessage(20)).top).toBeCloseTo(top, 0);
   });
 });
 
@@ -328,7 +329,7 @@ describe("a reply to a message deleted on another device", () => {
     await expect.element(field()).toHaveFocus();
     await press(detailsOf(15));
     await twoFrames();
-    const top = topOf(nthMessage(14));
+    const top = boxOf(nthMessage(14)).top;
 
     // When
     await remove(15);
@@ -336,7 +337,7 @@ describe("a reply to a message deleted on another device", () => {
     // Then
     await expect.element(deletedLine()).toHaveFocus();
     await expectInPlace(16);
-    expect(topOf(nthMessage(14))).toBeCloseTo(top, 0);
+    expect(boxOf(nthMessage(14)).top).toBeCloseTo(top, 0);
   });
 
   it.each([
@@ -371,8 +372,8 @@ describe("a reply to a message deleted on another device", () => {
 
     // Then
     await expect.element(deletedLine()).toBeInViewport();
-    expect(topOf(deletedLine())).toBeGreaterThan(topOf(nthMessage(4)));
-    expect(topOf(field())).toBeGreaterThan(topOf(deletedLine()));
+    await expect.element(deletedLine()).toBeBelow(nthMessage(4));
+    await expect.element(field()).toBeBelow(deletedLine());
   });
 
   it("opens in its place from Edit and send, though another was answered since", async () => {
@@ -471,7 +472,7 @@ describe("a conversation's focus, as a button goes", () => {
     await expect.element(tryAgain).toBeVisible();
     tryAgain.element().focus();
     await twoFrames();
-    const top = topOf(nthMessage(3));
+    const top = boxOf(nthMessage(3)).top;
     fails = false;
 
     // When
@@ -479,13 +480,13 @@ describe("a conversation's focus, as a button goes", () => {
 
     // Then
     await expect.element(foldOf(3)).toHaveFocus();
-    expect(topOf(nthMessage(3))).toBeCloseTo(top, 0);
+    expect(boxOf(nthMessage(3)).top).toBeCloseTo(top, 0);
   });
 
   it.each([
-    { where: "beside the list", width: 1280 },
+    { where: "beside the list", width: fullSize.width },
     // Its toolbar starts with Back to list, which stays too.
-    { where: "on a phone", width: 390 },
+    { where: "on a phone", width: phoneSize.width },
   ])(
     "goes to More as the account needs reconnecting, the text in place, $where",
     async (window_) => {
@@ -493,14 +494,14 @@ describe("a conversation's focus, as a button goes", () => {
       const { reconnect } = await open(25, window_);
       action("Archive").element().focus();
       await scrollBy(900);
-      const top = topOf(nthMessage(12));
+      const top = boxOf(nthMessage(12)).top;
 
       // When
       await reconnect();
 
       // Then
       await expect.element(action("More actions")).toHaveFocus();
-      expect(topOf(nthMessage(12))).toBeCloseTo(top, 0);
+      expect(boxOf(nthMessage(12)).top).toBeCloseTo(top, 0);
     },
   );
 
@@ -512,7 +513,7 @@ describe("a conversation's focus, as a button goes", () => {
     const pinned = bar();
     action("Archive").element().focus();
     // The title half under the toolbar.
-    await scrollBy(topOf(title()) - pinned.getBoundingClientRect().bottom + 12);
+    await scrollBy(boxOf(title()).top - pinned.getBoundingClientRect().bottom + 12);
 
     // When
     await reconnect();
@@ -522,7 +523,7 @@ describe("a conversation's focus, as a button goes", () => {
     expect(focusRingCut(title().element())).toBeUndefined();
     const { outlineWidth, outlineOffset } = getComputedStyle(title().element());
     const ring = Number.parseFloat(outlineWidth) + Number.parseFloat(outlineOffset);
-    expect(topOf(title()) - ring).toBeGreaterThanOrEqual(pinned.getBoundingClientRect().bottom);
+    expect(boxOf(title()).top - ring).toBeGreaterThanOrEqual(pinned.getBoundingClientRect().bottom);
   });
 });
 
@@ -531,18 +532,21 @@ describe("the reading pane's pinned toolbar", () => {
     // Given
     await open(25);
     await scrollBy(900);
-    const top = topOf(nthMessage(12));
+    const top = boxOf(nthMessage(12)).top;
 
     // When
     action("Star").element().focus();
 
     // Then
-    expect(topOf(nthMessage(12))).toBeCloseTo(top, 0);
+    expect(boxOf(nthMessage(12)).top).toBeCloseTo(top, 0);
   });
 
   it("pages down by no more than the text in sight, with focus in it", async () => {
-    // Given
+    // Given: Chromium pages by seven eighths of the pane
+    // (kMinFractionToStepWhenPaging in its cc/input/scroll_utils.h), which is
+    // more than the text under the toolbar only where the window is low.
     await open(25);
+    await page.viewport(fullSize.width, 300);
     action("Star").element().focus();
     const inSight = pane().getBoundingClientRect().bottom - below();
     const first = pane().scrollTop;
@@ -564,7 +568,7 @@ describe("the reading pane's pinned toolbar", () => {
     const { router } = await open(25, { startAt: 18 });
 
     // Then
-    expect(topOf(nthMessage(18))).toBeGreaterThanOrEqual(below());
+    await expect.element(nthMessage(18)).toBeBelow(bar());
     await expect.element(foldOf(18)).toBeInViewport();
 
     // When
@@ -577,7 +581,7 @@ describe("the reading pane's pinned toolbar", () => {
 
     // Then
     await expect.element(foldOf(9)).toBeInViewport();
-    expect(topOf(nthMessage(9))).toBeGreaterThanOrEqual(below());
+    await expect.element(nthMessage(9)).toBeBelow(bar());
   });
 
   it("covers no message the address names where the messages were read before, its title focused", async () => {
@@ -596,17 +600,17 @@ describe("the reading pane's pinned toolbar", () => {
     // Then
     await expect.element(title()).toHaveFocus();
     await expect.element(foldOf(18)).toBeInViewport();
-    expect(topOf(nthMessage(18))).toBeGreaterThanOrEqual(below());
+    await expect.element(nthMessage(18)).toBeBelow(bar());
   });
 
   it("leaves no room for itself above a message the address names where it is not pinned", async () => {
     // Given
     // Under 20em the toolbar scrolls away with the text.
     await open(25, { width: 310, startAt: 18 });
-    expect(getComputedStyle(bar()).position).toBe("static");
+    expect(bar()).toHaveStyle("position: static");
 
     // Then
-    const start = topOf(nthMessage(18)) - pane().getBoundingClientRect().top;
+    const start = boxOf(nthMessage(18)).top - pane().getBoundingClientRect().top;
     expect(start).toBeGreaterThanOrEqual(0);
     expect(start).toBeLessThan(bar().getBoundingClientRect().height);
   });
@@ -615,25 +619,25 @@ describe("the reading pane's pinned toolbar", () => {
     // Given
     // Narrow enough that it is not pinned.
     await open(25, { width: 310 });
-    expect(getComputedStyle(bar()).position).toBe("static");
-    await page.viewport(390, 700);
-    await expect.poll(() => getComputedStyle(bar()).position).toBe("sticky");
+    expect(bar()).toHaveStyle("position: static");
+    await page.viewport(phoneSize.width, phoneSize.height);
+    await expect.element(bar()).toHaveStyle("position: sticky");
     const fold = foldOf(12);
-    await scrollBy(topOf(fold) - below() + 20);
-    expect(topOf(fold)).toBeLessThan(below());
+    await scrollBy(boxOf(fold).top - below() + 20);
+    expect(fold).not.toBeBelow(bar());
 
     // When
     fold.element().focus();
 
     // Then
-    expect(topOf(fold)).toBeGreaterThanOrEqual(below());
+    expect(fold).toBeBelow(bar());
   });
 
   it("covers no link of an email as Shift+Tab goes back to it", async () => {
     // Given
     // The pane alone: the test server's emails are not at the API's address,
     // the only one a conversation shows an email from.
-    await page.viewport(1280, 700);
+    await page.viewport(fullSize.width, fullSize.height);
     await render(
       <div className="h-dvh">
         <ReadingPane
@@ -652,19 +656,17 @@ describe("the reading pane's pinned toolbar", () => {
       .toBeGreaterThan(pane().clientHeight);
     const frame = document.querySelector("iframe");
     const [link, next] = [...(frame?.contentDocument?.querySelectorAll("a") ?? [])].slice(30);
-    const linkTop = () =>
-      (frame?.getBoundingClientRect().top ?? 0) + link.getBoundingClientRect().top;
     frame?.contentWindow?.focus();
     next.focus();
-    await scrollBy(linkTop() - below() + 30);
-    expect(linkTop()).toBeLessThan(below());
+    await scrollBy(boxOf(link).top - below() + 30);
+    expect(link).not.toBeBelow(bar());
 
     // When
     await userEvent.keyboard("{Shift>}{Tab}{/Shift}");
 
     // Then
     await expect.poll(() => frame?.contentDocument?.activeElement).toBe(link);
-    await expect.poll(linkTop).toBeGreaterThanOrEqual(below());
+    await expect.poll(() => link).toBeBelow(bar());
   });
 
   it("covers no line of a reply as it is typed", async () => {
@@ -679,20 +681,21 @@ describe("the reading pane's pinned toolbar", () => {
     const { fontSize, lineHeight, paddingTop } = getComputedStyle(area);
     const height = Number.parseFloat(lineHeight);
     // Where the third line's letters start: they lie in the middle of it.
-    const third = () =>
-      topOf(field()) +
-      Number.parseFloat(paddingTop) +
-      2 * height +
-      (height - Number.parseFloat(fontSize)) / 2;
+    const size = Number.parseFloat(fontSize);
+    const third = () => {
+      const { left, top, width } = boxOf(field());
+      const start = top + Number.parseFloat(paddingTop) + 2 * height + (height - size) / 2;
+      return new DOMRect(left, start, width, size);
+    };
     const end = lines.slice(0, 3).join("\n").length;
     area.setSelectionRange(end, end);
-    await scrollBy(third() - below() + 30);
-    expect(third()).toBeLessThan(below());
+    await scrollBy(third().top - below() + 30);
+    expect(third()).not.toBeBelow(bar());
 
     // When
     await userEvent.keyboard("x");
 
     // Then
-    await expect.poll(third).toBeGreaterThanOrEqual(below());
+    await expect.poll(third).toBeBelow(bar());
   });
 });

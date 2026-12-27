@@ -11,6 +11,7 @@ import { focusMoves } from "@/test/focus-moves";
 import { listedAccount, mailApi } from "@/test/mail-api";
 import { type Asked, type Handler, type Server, data, held, problem } from "@/test/server";
 import { stubRouter } from "@/test/stub-router";
+import { phoneSize, railSize } from "@/test/viewport";
 import { ConversationReply, ReplyEditorSlot, ReplyProvider } from "./reply";
 import { sendPollMs } from "./poll";
 import type { AnsweredMessage } from "./reply-defaults";
@@ -434,15 +435,10 @@ describe("ConversationReply", () => {
       page.getByRole("option", { name: "me@example.org" }).element(),
       editor.getByRole("button", { name: /From/ }).element(),
     ]) {
-      const dot = box.querySelector("[aria-hidden='true'].rounded-full")?.getBoundingClientRect();
-      const address = [...box.querySelectorAll("[translate='no']")][0]?.getBoundingClientRect();
-      expect(
-        Math.abs(
-          (dot?.top ?? 0) +
-            (dot?.height ?? 0) / 2 -
-            ((address?.top ?? 0) + (address?.height ?? 0) / 2),
-        ),
-      ).toBeLessThanOrEqual(1);
+      const dot = box.querySelector("[data-slot=account-dot]");
+      const address = box.querySelector("[translate='no']");
+      if (!dot || !address) throw new Error("no dot or address");
+      expect(dot).toLineUpWith(address, "middle");
     }
   });
 
@@ -672,7 +668,7 @@ describe("ConversationReply", () => {
     await expect.element(page.getByRole("form", { name: "Reply" })).not.toBeInTheDocument();
     const reply = page.getByRole("region", { name: "Your reply" });
     await expect.element(reply).toBeVisible();
-    await expect.poll(() => reply.element().contains(document.activeElement)).toBe(true);
+    await expect.element(reply).toContainFocus();
   });
 
   it("keeps focus in the status inside the reply when Dismiss goes", async () => {
@@ -707,7 +703,7 @@ describe("ConversationReply", () => {
     // Then
     await expect.element(status.getByText("Dismissed", { exact: true })).toBeVisible();
     await expect.element(dismiss).not.toBeInTheDocument();
-    await expect.poll(() => status.element().contains(document.activeElement)).toBe(true);
+    await expect.element(status).toContainFocus();
   });
 
   it("offers no Edit and send or Dismiss for a refused reply the API allows neither", async () => {
@@ -729,15 +725,15 @@ describe("ConversationReply", () => {
   });
 
   it("keeps the reply when the window crosses the phone width, both ways", async () => {
-    await page.viewport(1024, 800);
+    await page.viewport(railSize.width, railSize.height);
     serve();
     await show();
 
     await userEvent.click(page.getByRole("button", { name: "Reply", exact: true }));
     await userEvent.keyboard("Noon works.");
-    await page.viewport(390, 800);
+    await page.viewport(phoneSize.width, phoneSize.height);
     await expect.element(page.getByRole("textbox", { name: "Message" })).toHaveValue("Noon works.");
-    await page.viewport(1024, 800);
+    await page.viewport(railSize.width, railSize.height);
 
     await expect.element(page.getByRole("textbox", { name: "Message" })).toHaveValue("Noon works.");
     // Inline at every width, so nothing moves or remounts.
@@ -855,7 +851,7 @@ describe("ConversationReply", () => {
   });
 
   it("opens inline on a phone too, where the conversation stays a scroll away", async () => {
-    await page.viewport(390, 800);
+    await page.viewport(phoneSize.width, phoneSize.height);
     serve();
     await show();
 

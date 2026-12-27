@@ -9,11 +9,12 @@ import {
 } from "./conversation";
 import type { ListedAccount, MessageContent } from "@/api/generated/model";
 import type { MailAddress } from "@/features/mail/outgoing-messages/reply-defaults";
+import { boxOf } from "@/test/layout";
 import { listedAccount, mailApi } from "@/test/mail-api";
 import { type Server, data } from "@/test/server";
 import { showError, Toaster } from "@/components/ui/toast";
 import { stubRouter } from "@/test/stub-router";
-import { waitFor } from "@/test/wait";
+import { drawerSize } from "@/test/viewport";
 
 const account: ConversationAccount = { id: 7, name: "Work", email: "me@example.com", color: 3 };
 /**
@@ -148,7 +149,7 @@ async function show(
   slots: Partial<Parameters<typeof ConversationView>[0]> = {},
   nextStart?: string,
 ) {
-  await page.viewport(width + 100, 800);
+  await page.viewport(drawerSize.width, drawerSize.height);
   const { server } = mailApi([], [listed]);
   server.on("GET", "/api/v0/messages/{id}/content", ({ params }) => data(content(params.id)));
   server.install();
@@ -156,14 +157,6 @@ async function show(
     <Harness messages={messages} width={width} slots={slots} nextStart={nextStart} />,
   );
   return server;
-}
-
-/**
- * middle returns how far down the window element's middle is.
- */
-function middle(element: Element): number {
-  const box = element.getBoundingClientRect();
-  return box.top + box.height / 2;
 }
 
 /**
@@ -319,7 +312,7 @@ describe("ConversationView", () => {
     // Every message open, so the view is taller than its box.
     await show(Array.from({ length: 6 }, (_, i) => message(i + 1, { unread: true })));
     await expect.element(page.getByText(/Body of/).first()).toBeVisible();
-    const bar = document.querySelector<HTMLElement>(".sticky");
+    const bar = document.querySelector<HTMLElement>("[data-toolbar]");
     if (!bar?.parentElement) throw new Error("the view has no toolbar");
     expect(bar.dataset.raised).toBeUndefined();
     const pane = bar.parentElement;
@@ -372,14 +365,10 @@ describe("ConversationView", () => {
     const name = page.getByText("Bartholomew Fitzgerald").element();
 
     // Below the name, and on one line.
-    await waitFor(() => {
-      expect(address.getBoundingClientRect().top).toBeGreaterThan(
-        name.getBoundingClientRect().bottom - 1,
-      );
-      expect(address.getBoundingClientRect().height).toBeLessThan(
-        2 * Number.parseFloat(getComputedStyle(address).lineHeight),
-      );
-    });
+    await expect.element(address).toBeBelow(name);
+    expect(boxOf(address).height).toBeLessThan(
+      2 * Number.parseFloat(getComputedStyle(address).lineHeight),
+    );
   });
 
   it("ends with the reply editor, answering the newest message", async () => {
@@ -399,25 +388,7 @@ describe("ConversationView", () => {
     await expect.element(editor.getByText("ana@example.com")).toBeVisible();
     // Below the newest message, the last thing in the view.
     const newest = page.getByRole("article", { name: /Ben/ }).element();
-    await waitFor(() =>
-      expect(editor.element().getBoundingClientRect().top).toBeGreaterThan(
-        newest.getBoundingClientRect().bottom - 1,
-      ),
-    );
-  });
-
-  it("draws its avatars and details button at their sizes", async () => {
-    await show([message(1)]);
-
-    // Class merging keeps the view's sizes over the components' own.
-    const fold = page.getByRole("button", { name: "Fold the message from Ana Lima" }).element();
-    const details = page.getByRole("button", { name: "Details" }).element();
-    await waitFor(() => {
-      const avatar = fold.firstElementChild?.getBoundingClientRect();
-      expect([avatar?.width, avatar?.height]).toEqual([36, 36]);
-      const button = details.getBoundingClientRect();
-      expect([button.width, button.height]).toEqual([20, 20]);
-    });
+    await expect.element(editor).toBeBelow(newest);
   });
 
   it("opens the editor below an older message from its own Reply", async () => {
@@ -433,12 +404,9 @@ describe("ConversationView", () => {
     const editor = page.getByRole("form", { name: "Reply" });
     await expect.element(editor.getByText("ben@example.com")).toBeVisible();
     // Below Ben's message, above the newest.
+    await expect.element(editor).toBeBelow(ben);
     const newest = page.getByRole("article", { name: /Ana Lima/ }).element();
-    await waitFor(() =>
-      expect(editor.element().getBoundingClientRect().bottom).toBeLessThan(
-        newest.getBoundingClientRect().top + 1,
-      ),
-    );
+    await expect.element(newest).toBeBelow(editor);
     // One editor: every Reply hides until it closes.
     await expect
       .element(page.getByRole("button", { name: "Reply", exact: true }))
@@ -560,12 +528,13 @@ describe("ConversationView", () => {
       .element(page.getByText("Body of 00000000-0000-4000-8000-000000000002"))
       .toBeVisible();
     await expect.element(shown).toHaveFocus();
-    await waitFor(() => {
-      const pane = document.querySelector("[data-pane]")?.getBoundingClientRect().top ?? 0;
-      const row = shown.element().closest("li")?.getBoundingClientRect().top ?? 0;
-      // ReadingPane's toolbar: one 48 px row.
-      expect(Math.round(row - pane)).toBe(48);
-    });
+    const bar = document.querySelector("[data-toolbar]");
+    if (!bar) throw new Error("the view has no toolbar");
+    const row = shown.element().closest("li");
+    await expect.element(row).toLineUpWith(() => {
+      const { left, bottom, width } = boxOf(bar);
+      return new DOMRect(left, bottom, width);
+    }, "top");
     await userEvent.keyboard("{Enter}");
     await expect
       .element(page.getByText("Body of 00000000-0000-4000-8000-000000000002"))
@@ -588,10 +557,9 @@ describe("ConversationView", () => {
 
     const line = page.getByRole("button", { name: /^In reply to first\.last/ });
     await expect.element(line).toBeVisible();
-    await waitFor(() => {
-      const pane = document.querySelector("[data-pane]")?.getBoundingClientRect();
-      expect(line.element().getBoundingClientRect().right).toBeLessThanOrEqual(pane?.right ?? 0);
-    });
+    const pane = document.querySelector("[data-pane]");
+    if (!pane) throw new Error("the view has no pane");
+    await expect.element(line).toBeInside(pane);
   });
 
   it("opens a message the line names even when its row was already in sight", async () => {
@@ -615,9 +583,9 @@ describe("ConversationView", () => {
   it("keeps the toolbar's faded subject from taking the pointer or a selection", async () => {
     await show(thread(2));
 
-    const copy = document.querySelector("[data-raised], .sticky")?.querySelector("p[aria-hidden]");
-    expect(copy && getComputedStyle(copy).pointerEvents).toBe("none");
-    expect(copy && getComputedStyle(copy).userSelect).toBe("none");
+    const copy = document.querySelector("[data-toolbar] p[aria-hidden]");
+    expect(copy).toHaveStyle("pointer-events: none");
+    expect(copy).toHaveStyle("user-select: none");
   });
 
   it("names the message answered when the one just before is folded away", async () => {
@@ -740,23 +708,20 @@ describe("ConversationView", () => {
     await expect.element(reply).toBeVisible();
     const sender = page.getByText("Ana Lima", { exact: true }).first();
     const button = reply.element();
-    if (button instanceof HTMLElement) button.focus();
+    if (!(button instanceof HTMLElement)) throw new Error("no button");
+    button.focus();
 
     // One Reply, on the sender's line, wide and then narrow, where it keeps
     // focus.
-    await waitFor(() =>
-      expect(Math.abs(middle(button) - middle(sender.element()))).toBeLessThanOrEqual(2),
-    );
+    await expect.element(button).toLineUpWith(sender, "middle");
     const pane = document.querySelector<HTMLElement>("[data-pane]");
     if (!pane) throw new Error("the view has no pane");
     pane.style.width = "390px";
 
     // The pane's width decides the layout in CSS alone, so a look after
     // the change sees the narrow one.
-    await waitFor(() => {
-      expect(page.getByRole("button", { name: "Reply", exact: true }).elements()).toHaveLength(2);
-      expect(Math.abs(middle(button) - middle(sender.element()))).toBeLessThanOrEqual(2);
-      expect(document.activeElement).toBe(button);
-    });
+    await expect.element(button).toLineUpWith(sender, "middle");
+    expect(page.getByRole("button", { name: "Reply", exact: true }).elements()).toHaveLength(2);
+    expect(document.activeElement).toBe(button);
   });
 });

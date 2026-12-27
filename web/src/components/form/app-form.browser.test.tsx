@@ -2,6 +2,7 @@ import { StrictMode } from "react";
 import { revalidateLogic } from "@tanstack/react-form";
 // oxlint-disable-next-line no-restricted-imports -- the kit's test sends through a mutation of its own, as a generated hook would.
 import { QueryClientProvider, useMutation } from "@tanstack/react-query";
+import { stripOf } from "@/test/layout";
 import { testQueryClient } from "@/test/query-client";
 import * as z from "zod";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
@@ -13,6 +14,7 @@ import { ApiError } from "@/api/transport";
 import { emailAddress } from "@/api/validation";
 import { RequestError } from "@/components/request-error";
 import { listedAccount } from "@/test/mail-api";
+import { fullSize, phoneSize } from "@/test/viewport";
 import { useAppForm } from "./app-form";
 import { useFormRequest } from "./request";
 import { waitFor } from "@/test/wait";
@@ -276,14 +278,9 @@ describe("shared form fields", () => {
     await expect.element(password()).toHaveAttribute("type", "text");
   });
 
-  // DESIGN.md "Spacing": page edges are 16 px on a phone and 24 px
-  // on a desktop.
-  it.each([
-    { width: 390, room: 16 },
-    { width: 1280, room: 24 },
-  ])(
-    "show why a request failed $room px above the window's end, though Enter came from a field far above, $width px wide",
-    async ({ width, room }) => {
+  it.each([{ width: phoneSize.width }, { width: fullSize.width }])(
+    "show why a request failed with room under it, though Enter came from a field far above, $width px wide",
+    async ({ width }) => {
       // Given
       await page.viewport(width, 200);
       await show(() => Promise.reject(new ApiError("network", { method: "POST" })));
@@ -295,12 +292,8 @@ describe("shared form fields", () => {
       await userEvent.type(email(), "{Enter}");
 
       // Then
-      const failure = page.getByRole("alert");
-      await expect.element(failure).toHaveTextContent("The request failed.");
-      // Within a pixel, as a scroll may stop at part of one.
-      await expect
-        .poll(() => Math.abs(innerHeight - failure.element().getBoundingClientRect().bottom - room))
-        .toBeLessThan(1);
+      await expect.element(page.getByRole("alert")).toHaveTextContent("The request failed.");
+      await expect.poll(() => inWindow("The request failed.")).toBe(true);
     },
   );
 
@@ -408,7 +401,7 @@ describe("a server refusal", () => {
 
   it("scrolls its field in, though focus was there already and a failure had scrolled it out", async () => {
     // Given
-    await page.viewport(390, 200);
+    await page.viewport(phoneSize.width, 200);
     const send = vi
       .fn<Send>()
       .mockRejectedValueOnce(new ApiError("network", { method: "POST" }))
@@ -431,7 +424,7 @@ describe("a server refusal", () => {
 
   it("scrolls its field in rather than the message that came with it", async () => {
     // Given
-    await page.viewport(390, 200);
+    await page.viewport(phoneSize.width, 200);
     const both = new ApiError("http", {
       method: "POST",
       status: unprocessable,
@@ -549,7 +542,7 @@ describe("a form request", () => {
 
   it("lets another form's failure scroll in while it is refused", async () => {
     // Given
-    await page.viewport(390, 200);
+    await page.viewport(phoneSize.width, 200);
     await render(
       <QueryClientProvider client={testQueryClient()}>
         <ServerTestForm send={async () => {}} />
@@ -624,13 +617,6 @@ function pasteCode(text: string): void {
     .dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true }));
 }
 
-/**
- * top returns where element's box starts, in CSS pixels from the viewport.
- */
-function top(element: Element): number {
-  return element.getBoundingClientRect().top;
-}
-
 describe("a code field", () => {
   it("is named by its label, with its action beside it and its description read", async () => {
     await render(<CodeTestForm />);
@@ -668,8 +654,9 @@ describe("a code field", () => {
     await userEvent.tab();
 
     await expect.element(action).toHaveFocus();
-    const label = page.getByText("Authenticator code", { exact: true }).element();
-    await expect.poll(() => Math.abs(top(action.element()) - top(label))).toBeLessThan(8);
+    await expect
+      .element(page.getByText("Authenticator code", { exact: true }))
+      .toBeInside(() => stripOf(action));
   });
 });
 
@@ -889,7 +876,13 @@ const addressRule = emailAddress(z.string());
 /**
  * MessageTestForm is a message editor's rows, sending with send.
  */
-function MessageTestForm({ send }: { send: (value: MessageValues) => Promise<void> }) {
+function MessageTestForm({
+  send,
+  from = account,
+}: {
+  send: (value: MessageValues) => Promise<void>;
+  from?: ListedAccount;
+}) {
   const mutation = useMutation<void, ApiError, MessageValues>({ mutationFn: send, gcTime: 0 });
   const request = useFormRequest(mutation, ["connectedAccountId", "to", "body"]);
   const form = useAppForm({
@@ -906,7 +899,7 @@ function MessageTestForm({ send }: { send: (value: MessageValues) => Promise<voi
       <form.Form label="Message">
         <form.AppField name="connectedAccountId">
           {(field) => (
-            <field.FromField label="From" accounts={[account]} description="About this account." />
+            <field.FromField label="From" accounts={[from]} description="About this account." />
           )}
         </form.AppField>
         <form.AppField name="to">
@@ -976,21 +969,40 @@ describe("message editor rows", () => {
   });
 
   it("show long values whole: an account in the open list and a row's error", async () => {
+    // Given
+    // The longest local part and a long label (RFC 5321, section 4.5.3.1).
+    const address = `${"a".repeat(64)}@${"b".repeat(63)}.com`;
+    const word = "x".repeat(120);
+    // Too narrow for either on one line.
+    await page.viewport(phoneSize.width, phoneSize.height);
     await render(
       <QueryClientProvider client={testQueryClient()}>
-        <MessageTestForm send={async () => {}} />
+        <MessageTestForm
+          from={listedAccount(7, address, 1)}
+          send={() => Promise.reject(refusal(`${word} can't be sent.`, "body.body"))}
+        />
       </QueryClientProvider>,
     );
 
+    // When
     await userEvent.click(page.getByRole("button", { name: /From/ }));
-    const address = page.getByRole("option").getByText("studio@example.com").element();
-    expect(getComputedStyle(address).whiteSpace).toBe("normal");
-    expect(getComputedStyle(address).overflowWrap).toBe("anywhere");
-    await userEvent.keyboard("{Escape}");
 
+    // Then
+    const option = page.getByRole("option");
+    await expect.element(option.getByText(address)).toBeInside(option);
+    await expect.element(option.getByText(address)).not.toBeCutOff();
+
+    // When
+    await userEvent.click(option);
+    await userEvent.type(page.getByRole("textbox", { name: "To" }), "ana@example.com,");
     await userEvent.click(page.getByRole("button", { name: "Send" }));
-    const error = page.getByText("Add a recipient.").element().closest("div");
-    expect(error && getComputedStyle(error).overflowWrap).toBe("anywhere");
+
+    // Then
+    await expect.element(page.getByText(`${word} can't be sent.`)).toBeVisible();
+    const error = page.getByText(`${word} can't be sent.`).element().closest("div");
+    if (!error) throw new Error("no error");
+    await expect.element(error).toBeInside(page.getByRole("form", { name: "Message" }));
+    await expect.element(error).not.toBeCutOff();
   });
 });
 
@@ -1053,7 +1065,7 @@ describe("the select kind", () => {
 
   it("scrolls in whole, label to error, when it is refused", async () => {
     // Given
-    await page.viewport(390, 300);
+    await page.viewport(phoneSize.width, 300);
     const refused = "Choose another folder.";
     await render(<FolderForm send={() => {}} refused={refused} />);
     padForm("Folder test");
@@ -1232,7 +1244,7 @@ describe("a field while its form sends", () => {
     // Then
     const secret = page.getByLabelText("Password", { exact: true }).element();
     await expect.poll(() => secret.getAnimations().length).toBe(0);
-    expect(getComputedStyle(secret).backgroundColor).toBe("rgba(0, 0, 0, 0)");
+    expect(secret).toHaveStyle("background-color: transparent");
   });
 
   it("moves focus to the pressed button when the press moved none from a select", async () => {

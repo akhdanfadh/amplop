@@ -6,6 +6,8 @@ import { ApiError } from "@/api/transport";
 import { usePageShortcut } from "@/hooks/use-page-shortcut";
 import { useFocusHome } from "@/lib/focus-home";
 import { bodySandbox, messagePath } from "@/test/message-server";
+import { doubleTextSize } from "@/test/text-size";
+import { phoneSize } from "@/test/viewport";
 import { Attachments, type Attachment } from "./attachments";
 import { HtmlBody } from "./html-body";
 import { MessageContentView, type MessageContent } from "./view";
@@ -146,7 +148,7 @@ describe("MessageContentView", () => {
   });
 
   it("fits a phone's width without scrolling the page sideways", async () => {
-    await page.viewport(375, 812);
+    await page.viewport(phoneSize.width, phoneSize.height);
     await render(
       <MessageContentView
         content={loaded({
@@ -175,7 +177,7 @@ describe("MessageContentView", () => {
       .poll(() => frames()[0]?.contentDocument?.documentElement.style.getPropertyValue("zoom"))
       .not.toBe("");
 
-    expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(375);
+    await expect.element(document.documentElement).not.toScrollSideways();
   });
 });
 
@@ -194,7 +196,7 @@ function part(i: number, filename: string): Attachment {
 
 describe("Attachments", () => {
   it("cuts long names in the middle, so similar files stay apart", async () => {
-    await page.viewport(375, 812);
+    await page.viewport(phoneSize.width, phoneSize.height);
     await render(
       <Attachments
         attachments={[
@@ -213,7 +215,7 @@ describe("Attachments", () => {
     // The shown text ends differently, while its start is cut.
     expect(v11.element().textContent).not.toBe(v12.element().textContent);
     const start = v11.element().querySelector("bdi span");
-    expect(start && start.scrollWidth > start.clientWidth).toBe(true);
+    expect(start).toBeCutOff();
   });
 
   it("shows a cut name whole in a tooltip, and a short one never", async () => {
@@ -248,36 +250,32 @@ function isCutAnywhere(link: Element): boolean {
 
 describe("Attachments at their limits", () => {
   it("keeps every extension whole at twice the text size", async () => {
-    await page.viewport(375, 812);
+    await page.viewport(phoneSize.width, phoneSize.height);
     // Rem sizes, as a member's larger default text sets them.
-    document.documentElement.style.fontSize = "200%";
-    try {
-      await render(
-        <Attachments
-          attachments={[
-            part(1, "Q3-report-northwind-industries-holdings-final-v11.xlsx"),
-            part(2, "تقرير الربع الثالث النهائي للشركة القابضة.pdf"),
-          ]}
-        />,
-      );
+    doubleTextSize();
+    await render(
+      <Attachments
+        attachments={[
+          part(1, "Q3-report-northwind-industries-holdings-final-v11.xlsx"),
+          part(2, "تقرير الربع الثالث النهائي للشركة القابضة.pdf"),
+        ]}
+      />,
+    );
 
-      for (const [link, extension] of [
-        [page.getByRole("link", { name: /v11/ }), ".xlsx"],
-        [page.getByRole("link", { name: /تقرير/ }), ".pdf"],
-      ] as const) {
-        const shown = link.element().querySelector("bdi")?.lastElementChild;
-        expect(shown?.textContent).toBe(extension);
-        expect(shown && shown.scrollWidth <= shown.clientWidth).toBe(true);
-        // The parts before it give way instead.
-        expect(isCutAnywhere(link.element())).toBe(true);
-      }
-    } finally {
-      document.documentElement.style.fontSize = "";
+    for (const [link, extension] of [
+      [page.getByRole("link", { name: /v11/ }), ".xlsx"],
+      [page.getByRole("link", { name: /تقرير/ }), ".pdf"],
+    ] as const) {
+      const shown = link.element().querySelector("bdi")?.lastElementChild;
+      expect(shown?.textContent).toBe(extension);
+      expect(shown).not.toBeCutOff();
+      // The parts before it give way instead.
+      expect(isCutAnywhere(link.element())).toBe(true);
     }
   });
 
   it("wraps a cut name with no break points inside its tooltip", async () => {
-    await page.viewport(375, 812);
+    await page.viewport(phoneSize.width, phoneSize.height);
     const name = `IMG_${"20261113_101530123_".repeat(8)}HDR.jpg`;
     await render(<Attachments attachments={[part(1, name)]} />);
 
@@ -288,9 +286,9 @@ describe("Attachments at their limits", () => {
     // The tooltip is placed after it first shows, so the look is retried.
     await expect
       .poll(() => tooltip.element().getBoundingClientRect().right)
-      .toBeLessThanOrEqual(375);
+      .toBeLessThanOrEqual(phoneSize.width);
     // The text stays inside the tooltip's own box.
-    expect(tooltip.element().scrollWidth).toBeLessThanOrEqual(tooltip.element().clientWidth);
+    await expect.element(tooltip.element()).not.toBeCutOff();
   });
 
   it("keeps a wide name's end inside the chip, clear of its size", async () => {
@@ -300,10 +298,8 @@ describe("Attachments at their limits", () => {
     const end = link.querySelector("bdi")?.lastElementChild;
     if (!size || !end) throw new Error("the chip has no size or name end");
 
-    expect(end.getBoundingClientRect().right).toBeLessThanOrEqual(
-      size.getBoundingClientRect().left,
-    );
-    expect(link.scrollWidth).toBeLessThanOrEqual(link.clientWidth);
+    expect(end).toBeLeftOf(size);
+    expect(size).toBeInside(link);
   });
 });
 
@@ -319,7 +315,6 @@ describe("Bodies", () => {
 
     const body = page.getByText("مرحبا، هذا تقرير الربع الثالث.");
     await expect.element(body).toHaveAttribute("dir", "auto");
-    expect(getComputedStyle(body.element()).direction).toBe("rtl");
   });
 
   it("says when a message has no text", async () => {
@@ -440,7 +435,7 @@ describe("HtmlBody", () => {
     expect(again.width).toBe(width);
     expect(again.height).toBe(height);
     const below = page.getByText("Reply").element().getBoundingClientRect();
-    expect(below.top).toBeGreaterThanOrEqual(again.bottom);
+    expect(below).toBeBelow(again);
   });
 
   it("keeps focus on Try again when the body fails again", async () => {

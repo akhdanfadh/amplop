@@ -6,12 +6,13 @@
 // its query clients, toasts, the connection, or storage.
 import "../styles.css";
 import { onlineManager } from "@tanstack/react-query";
-import { afterEach, beforeEach } from "vite-plus/test";
+import { afterEach, beforeEach, expect } from "vite-plus/test";
 import { page } from "vite-plus/test/browser/context";
 import { cleanup } from "vitest-browser-react";
 import { closeToasts } from "@/components/ui/toast";
+import { layoutMatchers } from "./layout";
 import { endQueryClients } from "./query-client";
-import { defaultViewport } from "./viewport";
+import { fullSize } from "./viewport";
 
 // NOTE: the app's font is declared with font-display: swap
 // (@fontsource-variable/ibm-plex-sans), so text first draws in a fallback
@@ -19,6 +20,8 @@ import { defaultViewport } from "./viewport";
 // through a test that measures a width or a position. Loaded here, before
 // any test draws, text has its final width from the first frame.
 await document.fonts.load('1em "IBM Plex Sans Variable"');
+
+expect.extend(layoutMatchers);
 
 /**
  * The page's own fetch, which Vitest puts back before each test, sends
@@ -41,7 +44,7 @@ globalThis.fetch = (input, init) => {
 
 // Each test starts at the default size, whatever the test before it set.
 beforeEach(async () => {
-  await page.viewport(defaultViewport.width, defaultViewport.height);
+  await page.viewport(fullSize.width, fullSize.height);
 });
 
 // NOTE: Vitest runs afterEach hooks in reverse order of registration

@@ -17,6 +17,7 @@ import { mostWords } from "@/features/mail/conversations/search";
 import { conversation, listedAccount, mailApi, message, outgoingMessage } from "@/test/mail-api";
 import { pressTextAbove } from "@/test/press-text";
 import { adminSession, data, held, holdReads, problem, registrationClosed } from "@/test/server";
+import { drawerSize, fullSize, phoneSize } from "@/test/viewport";
 import { twoFrames } from "@/test/wait";
 import type { FileRouteTypes } from "./routeTree.gen";
 
@@ -72,7 +73,7 @@ type App = Pick<Awaited<ReturnType<typeof renderAt>>, "router" | "server">;
  * and archived, and returns what renderAt does once the list shows.
  */
 async function open(width: number) {
-  await page.viewport(width, 900);
+  await page.viewport(width, fullSize.height);
   const app = await renderAt("/mail/inbox", [inInbox, archived]);
   await expect.element(rowOf(inInbox.subject)).toBeVisible();
   return app;
@@ -191,7 +192,7 @@ async function openSettings() {
 async function openCompose() {
   await userEvent.click(page.getByRole("button", { name: "Compose" }));
   const window = page.getByRole("region", { name: "New message" });
-  await expect.poll(() => window.query()?.contains(document.activeElement)).toBe(true);
+  await expect.element(window).toContainFocus();
 }
 
 /**
@@ -199,7 +200,7 @@ async function openCompose() {
  * accounts in the sidebar, which asks first.
  */
 async function askToLeave() {
-  const app = await open(1440);
+  const app = await open(fullSize.width);
   app.server.session = adminSession;
   app.server.on("GET", "/api/v0/system-email", () => data({ settings: undefined }));
   await app.router.options.context.queryClient.invalidateQueries();
@@ -217,7 +218,7 @@ describe("a page opened by keyboard", () => {
   // On a phone the conversation hides the list, and the pressed row with it.
   it("has focus when a row opened it on a phone", async () => {
     // Given
-    const { router } = await open(390);
+    const { router } = await open(phoneSize.width);
     rowOf(inInbox.subject).element().focus();
 
     // When
@@ -232,7 +233,7 @@ describe("a page opened by keyboard", () => {
   // The session's read holds the page back until the menu has closed.
   it("has focus when Settings in the member menu opened it, once the menu had closed", async () => {
     // Given
-    const pageRead = holdPage(await open(1440));
+    const pageRead = holdPage(await open(fullSize.width));
     await openSettings();
     await expect.element(page.getByRole("dialog", { name: "Member menu" })).not.toBeInTheDocument();
 
@@ -249,7 +250,7 @@ describe("a page opened by keyboard", () => {
   // from the title that stands in for late rows.
   it("has focus when the phone's drawer opened it, on its list's first row", async () => {
     // Given
-    const { router } = await open(390);
+    const { router } = await open(phoneSize.width);
     await router.navigate({ to: "/mail/$place", params: { place: "all" } });
     await expect.element(rowOf(archived.subject)).toBeVisible();
     router.history.back();
@@ -269,7 +270,7 @@ describe("a page opened by keyboard", () => {
 
   it("has focus when the phone's drawer opened it, had closed, and the page came late", async () => {
     // Given
-    const app = await open(390);
+    const app = await open(phoneSize.width);
     const pageRead = holdPage(app);
     const opener = page.getByRole("button", { name: "Open sidebar" });
     opener.element().focus();
@@ -291,7 +292,7 @@ describe("a page opened by keyboard", () => {
   // and is inert until it has.
   it("has focus when Settings in the member menu opened it before the menu had closed", async () => {
     // Given
-    const { router } = await open(1440);
+    const { router } = await open(fullSize.width);
     await router.preloadRoute({ to: "/settings/security" });
 
     // When
@@ -303,7 +304,7 @@ describe("a page opened by keyboard", () => {
 
   it("has the arrow keys on its list", async () => {
     // Given
-    const { router } = await open(1440);
+    const { router } = await open(fullSize.width);
     const allMail = page.getByRole("link", { name: "All mail" });
     allMail.element().focus();
 
@@ -319,9 +320,9 @@ describe("a page opened by keyboard", () => {
 
   it("has its home in sight when a link far down the page before opened it", async () => {
     // Given
-    const { router, server } = await open(1440);
+    const { router, server } = await open(fullSize.width);
     await openPausedRegistration({ router, server });
-    await page.viewport(1440, 200);
+    await page.viewport(fullSize.width, 200);
     const main = page.getByRole("main");
     const link = main.getByRole("link", { name: "Go to System email" });
     await expect.element(link).toBeInTheDocument();
@@ -341,7 +342,7 @@ describe("a page opened by keyboard", () => {
 
   it("leaves the caret in the compose window when the page moves on by itself", async () => {
     // Given
-    const { router, server } = await open(1440);
+    const { router, server } = await open(fullSize.width);
     await openCompose();
     server.on("GET", "/api/v0/totp", () => data(twoFactorOn));
     await router.navigate({ to: "/settings/security/two-factor" });
@@ -363,7 +364,7 @@ describe("a page opened by keyboard", () => {
 
   it("leaves focus in the sidebar when the open page only runs its checks again", async () => {
     // Given
-    const { router } = await open(1440);
+    const { router } = await open(fullSize.width);
     const allMail = page.getByRole("link", { name: "All mail" });
     allMail.element().focus();
     await userEvent.keyboard("{Enter}");
@@ -379,7 +380,7 @@ describe("a page opened by keyboard", () => {
 
   it("has the arrow keys on a list whose rows came late, also after a key before them", async () => {
     // Given
-    const rows = holdRows(await open(1440));
+    const rows = holdRows(await open(fullSize.width));
     page.getByRole("link", { name: "All mail" }).element().focus();
     await userEvent.keyboard("{Enter}");
     await expect.element(placeTitle("All mail")).toHaveFocus();
@@ -394,7 +395,7 @@ describe("a page opened by keyboard", () => {
 
   it("leaves focus on a control the member went to while the rows loaded", async () => {
     // Given
-    const rows = holdRows(await open(1440));
+    const rows = holdRows(await open(fullSize.width));
     page.getByRole("link", { name: "All mail" }).element().focus();
     await userEvent.keyboard("{Enter}");
     await expect.element(placeTitle("All mail")).toHaveFocus();
@@ -415,7 +416,7 @@ describe("a page opened by keyboard", () => {
   // it back for longer, to press a key meanwhile.
   it("leaves focus on a control the member went to while the page was inert", async () => {
     // Given
-    await open(1440);
+    await open(fullSize.width);
     const box = page.getByRole("region", { name: "Mail page" }).element();
     if (!(box instanceof HTMLElement)) throw new Error("no page box");
     page.getByRole("link", { name: "All mail" }).element().focus();
@@ -435,7 +436,7 @@ describe("a page opened by keyboard", () => {
 
   it("keeps focus on an empty place's title when mail comes later", async () => {
     // Given
-    await page.viewport(1440, 900);
+    await page.viewport(fullSize.width, fullSize.height);
     const { router, conversations } = await renderAt("/settings/security", []);
     const back = page.getByRole("link", { name: "Back to mail" });
     await expect.element(back).toBeVisible();
@@ -455,7 +456,7 @@ describe("a page opened by keyboard", () => {
 
   it("leaves focus on a control the member went to while the page loaded", async () => {
     // Given
-    const app = await open(1440);
+    const app = await open(fullSize.width);
     const { router } = app;
     const pageRead = holdPage(app);
     const allMail = page.getByRole("link", { name: "All mail" });
@@ -475,7 +476,7 @@ describe("a page opened by keyboard", () => {
 
   it.each(["Back", "Forward"])("leaves focus in the sidebar on %s", async (way) => {
     // Given
-    const { router } = await open(1440);
+    const { router } = await open(fullSize.width);
     const allMail = page.getByRole("link", { name: "All mail" });
     allMail.element().focus();
     await userEvent.keyboard("{Enter}");
@@ -494,7 +495,7 @@ describe("a page opened by keyboard", () => {
 
   it("leaves focus in the sidebar on Back to a page whose link opened a new tab before", async () => {
     // Given
-    const { router } = await open(1440);
+    const { router } = await open(fullSize.width);
     await router.navigate({ to: "/mail/$place", params: { place: "all" } });
     await expect.element(rowOf(archived.subject)).toBeVisible();
     const inbox = page.getByRole("link", { name: /^Inbox/ });
@@ -513,7 +514,7 @@ describe("a page opened by keyboard", () => {
 
   it("has focus on its loading view when the control pressed went with the page before", async () => {
     // Given
-    const { router, server } = await open(1440);
+    const { router, server } = await open(fullSize.width);
     await router.navigate({ to: "/settings/security" });
     const accounts = holdConnectedAccounts({ router, server });
     page.getByRole("button", { name: "Sign out of this browser" }).element().focus();
@@ -529,7 +530,7 @@ describe("a page opened by keyboard", () => {
 
   it("has focus once its loading view goes", async () => {
     // Given
-    const { router, server } = await open(1440);
+    const { router, server } = await open(fullSize.width);
     await router.navigate({ to: "/settings/security" });
     const accounts = holdConnectedAccounts({ router, server });
     page.getByRole("button", { name: "Sign out of this browser" }).element().focus();
@@ -545,7 +546,7 @@ describe("a page opened by keyboard", () => {
 
   it("has focus when a link that redirects opened it", async () => {
     // Given
-    const { router } = await open(1440);
+    const { router } = await open(fullSize.width);
     await router.navigate({ to: "/mail/$place", params: { place: "all" } });
     await expect.element(rowOf(archived.subject)).toBeVisible();
     page.getByRole("link", { name: "amplop" }).element().focus();
@@ -561,7 +562,7 @@ describe("a page opened by keyboard", () => {
   // Its link goes with its page as the loading view takes that one's place.
   it("leaves focus on a control the member went to while the page a link in the page opened loaded", async () => {
     // Given
-    const { router, server } = await open(1440);
+    const { router, server } = await open(fullSize.width);
     const settings = await holdSystemEmail({ router, server });
     page.getByRole("link", { name: "Go to System email" }).element().focus();
     await userEvent.keyboard("{Enter}");
@@ -592,7 +593,7 @@ describe("a page opened by keyboard", () => {
     "leaves focus on a control the member went to while a page that redirects loaded, %s",
     async (_, press) => {
       // Given
-      const app = await open(1440);
+      const app = await open(fullSize.width);
       await app.router.navigate({ to: "/mail/$place", params: { place: "all" } });
       await expect.element(rowOf(archived.subject)).toBeVisible();
       const pageRead = holdPage(app);
@@ -615,7 +616,7 @@ describe("a page opened by keyboard", () => {
 
   it("has focus on the title of an error when it failed to load", async () => {
     // Given
-    const { router, server } = await open(1440);
+    const { router, server } = await open(fullSize.width);
     await router.navigate({ to: "/settings/security" });
     server.on("GET", "/api/v0/connected-accounts", () =>
       problem(500, "/api/v0/problems/internal-error"),
@@ -632,7 +633,7 @@ describe("a page opened by keyboard", () => {
 
   it("leaves focus on a control the member went to while the page failed to load", async () => {
     // Given
-    const { router, server } = await open(1440);
+    const { router, server } = await open(fullSize.width);
     await router.navigate({ to: "/settings/security" });
     const accounts = held();
     server.on("GET", "/api/v0/connected-accounts", async () => {
@@ -654,13 +655,14 @@ describe("a page opened by keyboard", () => {
   });
 
   it.each([
-    ["beside the page", 1440],
-    ["over the page, on a phone", 390],
+    ["beside the page", fullSize.width],
+    ["over the page, on a phone", phoneSize.width],
   ])("has focus when a link in the compose window opened it, %s", async (_, width) => {
     // Given
-    await page.viewport(width, 844);
+    await page.viewport(width, fullSize.height);
     await renderAt("/mail/inbox", [], []);
-    if (width < 780) await userEvent.click(page.getByRole("button", { name: "Open sidebar" }));
+    if (width === phoneSize.width)
+      await userEvent.click(page.getByRole("button", { name: "Open sidebar" }));
     const compose = page.getByRole("button", { name: "Compose" });
     await expect.element(compose).toBeVisible();
     compose.element().focus();
@@ -679,7 +681,7 @@ describe("a page opened by keyboard", () => {
   // Safari gives a clicked link no focus, and a click by code moves none either.
   it("has focus when a link in the compose window opened it by a click that gave it none", async () => {
     // Given
-    await page.viewport(1440, 900);
+    await page.viewport(fullSize.width, fullSize.height);
     await renderAt("/mail/inbox", [], []);
     await userEvent.click(page.getByRole("button", { name: "Compose" }));
     const link = page.getByRole("link", { name: "Open Connected accounts" });
@@ -700,7 +702,7 @@ describe("a page opened by keyboard", () => {
   // that the member has moved on but where focus is.
   it("leaves focus in the compose window when the member went back to it while the page loaded", async () => {
     // Given
-    const app = await open(900);
+    const app = await open(drawerSize.width);
     await userEvent.click(page.getByRole("button", { name: "Open sidebar" }));
     await userEvent.click(page.getByRole("button", { name: "Compose" }));
     const subject = page.getByRole("textbox", { name: "Subject" });
@@ -726,7 +728,7 @@ describe("a page opened by keyboard", () => {
   // As above: in a drawer's window only where focus is tells.
   it("leaves focus on a toast the member went to while the page loaded", async () => {
     // Given
-    const app = await open(900);
+    const app = await open(drawerSize.width);
     showError("Couldn't archive");
     const pageRead = holdPage(app);
     await userEvent.click(page.getByRole("button", { name: "Open sidebar" }));
@@ -750,7 +752,7 @@ describe("a page opened by keyboard", () => {
 
   it("leaves focus in the page's own bar when the member went there while the page loaded", async () => {
     // Given
-    const app = await open(390);
+    const app = await open(phoneSize.width);
     const pageRead = holdPage(app);
     await userEvent.click(page.getByRole("button", { name: "Open sidebar" }));
     const drawer = page.getByRole("dialog", { name: "Mail" });
@@ -776,7 +778,7 @@ describe("a page opened by keyboard", () => {
     "leaves the caret in the search box, where %s, as the results of what they type come",
     async (_, q, home) => {
       // Given
-      const { router, server } = await open(1440);
+      const { router, server } = await open(fullSize.width);
       await router.navigate({ to: "/settings/security" });
       const results = holdReads(server, "/api/v0/conversations/search");
       void router.navigate({ to: "/mail/$place", params: { place: "search" }, search: { q } });
@@ -797,7 +799,7 @@ describe("a page opened by keyboard", () => {
 
   it("has the arrow keys on a list whose rows came late after its link went with its page", async () => {
     // Given
-    await page.viewport(1440, 900);
+    await page.viewport(fullSize.width, fullSize.height);
     const app = await renderAt("/mail/nowhere!", [inInbox, archived]);
     const start = page.getByRole("link", { name: "open amplop's start page" });
     await expect.element(start).toBeVisible();
@@ -817,7 +819,7 @@ describe("a page opened by keyboard", () => {
 describe("a frame that has gone", () => {
   it("leaves nothing listening to the router", async () => {
     // Given
-    const { router } = await open(1440);
+    const { router } = await open(fullSize.width);
     const listening = () => router.subscribers.size + router.history.subscribers.size;
     const before = listening();
 
@@ -836,7 +838,7 @@ describe("a page the app opens by itself", () => {
   // The member went to the sidebar, and picked nothing there.
   it("leaves focus in the sidebar when two-factor was turned off elsewhere", async () => {
     // Given
-    const { router, server } = await open(1440);
+    const { router, server } = await open(fullSize.width);
     server.on("GET", "/api/v0/totp", () => data(twoFactorOn));
     await router.navigate({ to: "/settings/security/two-factor" });
     await expect.element(page.getByText("Backup codes").first()).toBeVisible();
@@ -858,7 +860,7 @@ describe("a page the app opens by itself", () => {
   // The click counted for the move before, not for one the app makes later.
   it("leaves focus on a link the member went back from when the app then opens its page", async () => {
     // Given
-    const { router, server } = await open(1440);
+    const { router, server } = await open(fullSize.width);
     server.on("GET", "/api/v0/totp", () => data(twoFactorOn));
     await router.navigate({ to: "/settings/security/two-factor" });
     await expect.element(page.getByText("Backup codes").first()).toBeVisible();
@@ -884,7 +886,7 @@ describe("a page the app opens by itself", () => {
   // must not count as their pick too.
   it("leaves focus in the sidebar when the account whose mail was picked there has gone", async () => {
     // Given
-    await page.viewport(1440, 900);
+    await page.viewport(fullSize.width, fullSize.height);
     const accounts = [listedAccount(1, "ana@example.com"), listedAccount(2, "bo@example.com")];
     const mail = [inInbox, conversation(3, { accountId: 2 })];
     const { router } = await renderAt("/mail/inbox", mail, accounts);
@@ -907,7 +909,7 @@ describe("a page the app opens by itself", () => {
   // Its account's row takes focus, as when another label is deleted.
   it("leaves focus in the sidebar when the member deleted the open label there", async () => {
     // Given
-    await page.viewport(1440, 900);
+    await page.viewport(fullSize.width, fullSize.height);
     const label = "00000000-0000-4000-8000-0000000000d1";
     const { router } = await renderAt("/mail/inbox?account=1", [inInbox], undefined, [
       { accountId: 1, name: "Receipts", parent: null, place: label, unread: 0 },
@@ -962,7 +964,7 @@ describe("a link outside a page that asks before the member leaves", () => {
 describe("a conversation's title", () => {
   it("has focus on Back to it, also from the sidebar", async () => {
     // Given
-    const { router } = await open(1440);
+    const { router } = await open(fullSize.width);
     await router.navigate({
       to: "/mail/$place/$conversationId",
       params: { place: "inbox", conversationId: inInbox.id },
@@ -984,7 +986,7 @@ describe("a conversation's title", () => {
 
   it("has no ring after a click, in a browser that rings unless told", async () => {
     // Given
-    await open(1440);
+    await open(fullSize.width);
     ringUnlessTold();
 
     // When
@@ -1000,7 +1002,7 @@ describe("a conversation's title", () => {
 describe("F6 into a page", () => {
   it("starts at its home when nothing in it has had focus", async () => {
     // Given
-    const { router } = await open(1440);
+    const { router } = await open(fullSize.width);
     await router.navigate({ to: "/mail/$place", params: { place: "all" } });
     await expect.element(rowOf(archived.subject)).toBeVisible();
     await openCompose();
@@ -1021,7 +1023,7 @@ describe("F6 into a page", () => {
 
   it("starts at its home when what had focus in it has gone", async () => {
     // Given
-    const { router } = await open(1440);
+    const { router } = await open(fullSize.width);
     await router.navigate({ to: "/mail/$place", params: { place: "all" } });
     await expect.element(rowOf(archived.subject)).toBeVisible();
     rowOf(archived.subject).element().focus();
@@ -1038,7 +1040,7 @@ describe("F6 into a page", () => {
 
   it("goes back to what last had focus in it", async () => {
     // Given
-    await open(1440);
+    await open(fullSize.width);
     const search = page.getByRole("searchbox");
     await userEvent.click(search);
     await openCompose();
@@ -1059,7 +1061,7 @@ describe("F6 into a page", () => {
     ],
   ])("starts at the title of a reading pane on a phone: %s", async (_, answer, title) => {
     // Given
-    const { router, server } = await open(390);
+    const { router, server } = await open(phoneSize.width);
     // Its row is in the list, which the open message hides.
     server.on("GET", "/api/v0/outgoing-messages", () => data({ messages: [deck] }));
     server.on("GET", "/api/v0/outgoing-messages/{id}", answer);
@@ -1092,7 +1094,7 @@ describe("F6 into a page whose list still loads beside an open conversation", ()
     ],
   ])("starts at %s", async (_, place, search, home) => {
     // Given
-    const { router, server } = await open(1440);
+    const { router, server } = await open(fullSize.width);
     await openCompose();
     // Mail opens anew, while focus stays in the window.
     await router.navigate({ to: "/settings/security" });
@@ -1121,7 +1123,7 @@ describe("F6 into a page whose list still loads beside an open conversation", ()
 describe("F6 into the Outbox while it has no rows beside an open message", () => {
   it("starts at the page's heading", async () => {
     // Given
-    const { router, server } = await open(1440);
+    const { router, server } = await open(fullSize.width);
     await openCompose();
     // Mail opens anew, while focus stays in the window.
     await router.navigate({ to: "/settings/security" });
@@ -1143,7 +1145,7 @@ describe("F6 into the Outbox while it has no rows beside an open message", () =>
 describe("a conversation that comes late", () => {
   it("leaves the caret in the search box where the member types", async () => {
     // Given
-    const app = await open(1440);
+    const app = await open(fullSize.width);
     const late = conversation(3, { inbox: false });
     app.conversations.push(late);
     const read = holdReads(app.server, "/api/v0/conversations/{id}");
@@ -1168,7 +1170,7 @@ describe("the page behind the compose window", () => {
   // Send ends full screen by itself, a while after F6.
   it("takes no focus from the window's status after F6 in full screen", async () => {
     // Given
-    const { router, server } = await open(1440);
+    const { router, server } = await open(fullSize.width);
     const sending = held();
     server.on("POST", "/api/v0/outgoing-messages", async () => {
       await sending.promise;
@@ -1202,10 +1204,10 @@ describe("the page behind the compose window", () => {
 
   it("stays where it was scrolled when the window closes, its text pressed before", async () => {
     // Given
-    const { router } = await open(1440);
+    const { router } = await open(fullSize.width);
     await openCompose();
     await router.navigate({ to: "/settings/security" });
-    await page.viewport(1440, 420);
+    await page.viewport(fullSize.width, 420);
     const signOut = page.getByRole("button", { name: "Sign out of this browser" });
     await expect.element(signOut).toBeInTheDocument();
     const box = page.getByRole("region", { name: "Settings page" }).element();
@@ -1273,9 +1275,14 @@ describe("a page in a frame", () => {
   it.each(
     Object.values(framePages).flatMap((address) => {
       if (address === null) return [];
-      const cases = [1440, 390].map((width) => ({ address, width, reads: "answered" }));
+      const cases = [fullSize.width, phoneSize.width].map((width) => ({
+        address,
+        width,
+        reads: "answered",
+      }));
       if (address.startsWith("/mail") || address === "/settings/security")
-        for (const reads of ["open", "failed"]) cases.push({ address, width: 390, reads });
+        for (const reads of ["open", "failed"])
+          cases.push({ address, width: phoneSize.width, reads });
       // A message the list hasn't brought has no title until it is read.
       return cases.filter(
         (one) => !(one.address === framePages["/mail/outbox/$id"] && one.reads === "open"),
@@ -1285,7 +1292,7 @@ describe("a page in a frame", () => {
     "names the home its keyboard starts at: $address, $width px wide, its reads $reads",
     async ({ address, width, reads }) => {
       // Given
-      const { router, server } = await open(1440);
+      const { router, server } = await open(fullSize.width);
       server.session = adminSession;
       server.on("GET", "/api/v0/members", () => data({ members: [] }));
       server.on("GET", "/api/v0/registration/settings", () => data(registrationClosed));
@@ -1299,7 +1306,7 @@ describe("a page in a frame", () => {
             if (reads === "open") await waiting.promise;
             return problem(500, "/api/v0/problems/internal-error");
           });
-      await page.viewport(width, 900);
+      await page.viewport(width, fullSize.height);
       const { activeElement } = document;
       if (activeElement instanceof HTMLElement) activeElement.blur();
 
@@ -1325,7 +1332,7 @@ describe("a page's title", () => {
     ["shows no ring after a click", (link: Locator) => userEvent.click(link), "none"],
   ])("%s", async (_, press, outline) => {
     // Given
-    await open(1440);
+    await open(fullSize.width);
     await userEvent.click(page.getByRole("button", { name: "ana@example.com" }));
     const settings = page.getByRole("link", { name: "Settings" });
     await expect.element(settings).toBeVisible();
@@ -1337,18 +1344,23 @@ describe("a page's title", () => {
     // Then
     const title = placeTitle("Security");
     await expect.element(title).toHaveFocus();
-    expect(getComputedStyle(title.element()).outlineStyle).toBe(outline);
+    expect(title).toHaveStyle(`outline-style: ${outline}`);
   });
 
   // A phone's keyboard opens over the page for a focused text field.
   it.each([
     [
       "with a ring round its sentence after a key",
-      1440,
+      fullSize.width,
       () => userEvent.keyboard("{ArrowUp}"),
       "solid",
     ],
-    ["with no ring after a press", 390, () => userEvent.click(placeTitle("Security")), "none"],
+    [
+      "with no ring after a press",
+      phoneSize.width,
+      () => userEvent.click(placeTitle("Security")),
+      "none",
+    ],
   ])(
     "has focus on a search's heading, not in its box, until its results come, %s, %s px wide",
     async (_, width, press, outline) => {
@@ -1368,14 +1380,14 @@ describe("a page's title", () => {
       // Then
       const sentence = page.getByText(/^Searching all mail/);
       await expect.element(placeTitle("Search results")).toHaveFocus();
-      expect(getComputedStyle(sentence.element()).outlineStyle).toBe(outline);
+      expect(sentence).toHaveStyle(`outline-style: ${outline}`);
       results.resolve();
     },
   );
 
   it("gives focus to a search's results once they come", async () => {
     // Given
-    const { router, server } = await open(1440);
+    const { router, server } = await open(fullSize.width);
     await router.navigate({ to: "/settings/security" });
     const results = holdReads(server, "/api/v0/conversations/search");
     void router.navigate({
@@ -1407,7 +1419,7 @@ describe("a page's title", () => {
     ],
   ] as const)("has focus on a search's %s", async (_, search, home) => {
     // Given
-    const { router, server } = await open(1440);
+    const { router, server } = await open(fullSize.width);
     await router.navigate({ to: "/settings/security" });
     const results = holdReads(server, "/api/v0/conversations/search");
 
@@ -1423,7 +1435,7 @@ describe("a page's title", () => {
 describe("a page opened by mouse", () => {
   it("goes on from plain text the member pressed, with no ring round the page", async () => {
     // Given
-    const { router } = await open(1440);
+    const { router } = await open(fullSize.width);
     await router.navigate({ to: "/settings/security" });
     const signOut = page.getByRole("button", { name: "Sign out of this browser" });
     await expect.element(signOut).toBeVisible();
@@ -1440,7 +1452,7 @@ describe("a page opened by mouse", () => {
 
   it("goes on from plain text of a search's sentence the member pressed, with no ring round it", async () => {
     // Given
-    const { router } = await open(1440);
+    const { router } = await open(fullSize.width);
     await router.navigate({
       to: "/mail/$place",
       params: { place: "search" },
@@ -1459,14 +1471,14 @@ describe("a page opened by mouse", () => {
 
     // Then
     await userEvent.keyboard("{ArrowUp}");
-    expect(getComputedStyle(sentence).outlineStyle).toBe("none");
+    expect(sentence).toHaveStyle("outline-style: none");
     await userEvent.keyboard("{Tab}");
     expect(document.activeElement).toBe(anyone);
   });
 
   it("has focus without a ring", async () => {
     // Given
-    await page.viewport(1440, 900);
+    await page.viewport(fullSize.width, fullSize.height);
     const starred = conversation(3, { inbox: false, starred: true });
     await renderAt("/mail/inbox", [inInbox, starred]);
     await expect.element(rowOf(inInbox.subject)).toBeVisible();
@@ -1477,7 +1489,7 @@ describe("a page opened by mouse", () => {
     // Then
     const row = rowOf(starred.subject);
     await expect.element(row).toHaveFocus();
-    expect(getComputedStyle(row.element()).outlineStyle).toBe("none");
+    expect(row).toHaveStyle("outline-style: none");
   });
 });
 
@@ -1496,7 +1508,7 @@ describe("a page that a link in the page before opened, in a browser that rings 
 
   it.each(presses)("has focus %s", async (_, press, cut) => {
     // Given
-    const app = await open(1440);
+    const app = await open(fullSize.width);
     await openPausedRegistration(app);
     ringUnlessTold();
 
@@ -1511,7 +1523,7 @@ describe("a page that a link in the page before opened, in a browser that rings 
 
   it.each(presses)("has focus on its loading view %s", async (_, press, cut) => {
     // Given
-    const app = await open(1440);
+    const app = await open(fullSize.width);
     const settings = await holdSystemEmail(app);
     ringUnlessTold();
 
@@ -1527,7 +1539,7 @@ describe("a page that a link in the page before opened, in a browser that rings 
 
   it.each(presses)("has focus once its loading view goes %s", async (_, press, cut) => {
     // Given
-    const app = await open(1440);
+    const app = await open(fullSize.width);
     const settings = await holdSystemEmail(app);
     ringUnlessTold();
     await press(page.getByRole("link", { name: "Go to System email" }));

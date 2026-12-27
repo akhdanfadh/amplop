@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser/context";
+import { boxOf } from "@/test/layout";
 import { conversation, listedAccount, mailApi } from "@/test/mail-api";
 import { stubRouter } from "@/test/stub-router";
+import { drawerSize, phoneSize, railSize } from "@/test/viewport";
 import { PlacePage, type PlaceAccount } from "@/features/mail/conversations/place-page";
 import { Frame } from "./frame";
 
@@ -32,7 +34,7 @@ async function open(
   width: number,
   { place = "inbox", name = "Inbox", ownName = name, account, pane = "list" }: Opened = {},
 ) {
-  await page.viewport(width, 800);
+  await page.viewport(width, railSize.height);
   const api = mailApi(
     [conversation(1)],
     [listedAccount(1, "ana@example.com"), listedAccount(2, "ana@work.example")],
@@ -65,18 +67,9 @@ async function open(
   );
 }
 
-/**
- * middle returns how far down the window element's middle is, in whole
- * pixels.
- */
-function middle(element: Element): number {
-  const box = element.getBoundingClientRect();
-  return Math.round(box.top + box.height / 2);
-}
-
 describe("the top bar, where the sidebar is a drawer", () => {
   it("holds the place's heading and Check for new mail on a phone, not the counts", async () => {
-    await open(390);
+    await open(phoneSize.width);
 
     const bar = page.getByRole("banner");
     await expect.element(bar.getByRole("heading", { level: 1, name: "Inbox" })).toBeVisible();
@@ -88,27 +81,27 @@ describe("the top bar, where the sidebar is a drawer", () => {
   });
 
   it("centres the heading between the buttons, at the drawer header's height", async () => {
-    await open(390);
+    await open(phoneSize.width);
 
     const bar = page.getByRole("banner");
     const heading = bar.getByRole("heading", { level: 1, name: "Inbox" });
     await expect.element(heading).toBeVisible();
     const menu = bar.getByRole("button", { name: "Open sidebar" }).element();
     const check = bar.getByRole("button", { name: "Check for new mail" }).element();
-    const top = menu.getBoundingClientRect().top;
-    expect(middle(heading.element())).toBe(middle(menu));
-    expect(middle(check)).toBe(middle(menu));
+    const before = boxOf(menu);
+    await expect.element(heading).toLineUpWith(menu, "middle");
+    await expect.element(check).toLineUpWith(menu, "middle");
 
     // The drawer's header holds its button where the bar held this one.
     await userEvent.click(bar.getByRole("button", { name: "Open sidebar" }));
     const close = page.getByRole("dialog", { name: "Mail" }).getByRole("button", {
       name: "Close sidebar",
     });
-    await expect.poll(() => close.element().getBoundingClientRect().top).toBe(top);
+    await expect.element(close).toLineUpWith(before, "middle");
   });
 
   it("holds them in a wider window where the sidebar is still a drawer", async () => {
-    await open(900);
+    await open(drawerSize.width);
 
     const bar = page.getByRole("banner");
     await expect.element(bar.getByRole("heading", { level: 1, name: "Inbox" })).toBeVisible();
@@ -116,7 +109,7 @@ describe("the top bar, where the sidebar is a drawer", () => {
   });
 
   it("shows a nested label by its own name", async () => {
-    await open(390, {
+    await open(phoneSize.width, {
       place: projects,
       name: "Work/Projects",
       ownName: "Projects",
@@ -131,7 +124,7 @@ describe("the top bar, where the sidebar is a drawer", () => {
   });
 
   it("leaves the bar to the logo while a conversation is open on a phone", async () => {
-    await open(390, { pane: "reader" });
+    await open(phoneSize.width, { pane: "reader" });
 
     const bar = page.getByRole("banner");
     await expect.element(bar.getByRole("link", { name: "amplop" })).toBeVisible();

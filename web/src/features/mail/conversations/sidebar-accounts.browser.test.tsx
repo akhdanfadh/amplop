@@ -7,9 +7,10 @@ import { clearAccountData } from "@/api/account-data";
 import { getListConnectedAccountsQueryKey } from "@/api/generated/amplop";
 import type { ListedAccount, PlaceCount } from "@/api/generated/model";
 import { appRouter } from "@/test/app-router";
+import { boxOfWords } from "@/test/layout";
 import { conversation, listedAccount, mailApi, type MailApi } from "@/test/mail-api";
 import { held } from "@/test/server";
-import { boxOfWords } from "@/test/box-of-words";
+import { fullSize, phoneSize, railSize } from "@/test/viewport";
 import { focusBack } from "@/test/wait";
 
 const work = "11111111-1111-4111-8111-111111111111";
@@ -53,8 +54,12 @@ let api: MailApi;
  * open renders the app at address on a window width wide, with accounts
  * and places; prepare changes the fake API before the app reads it.
  */
-async function open(address: string, width = 1440, prepare: (api: MailApi) => void = () => {}) {
-  await page.viewport(width, 900);
+async function open(
+  address: string,
+  width = fullSize.width,
+  prepare: (api: MailApi) => void = () => {},
+) {
+  await page.viewport(width, fullSize.height);
   api = mailApi([conversation(1)], accounts());
   api.places = places();
   prepare(api);
@@ -133,7 +138,7 @@ describe("the sidebar's accounts", () => {
   });
 
   it("says when the accounts could not be read, and reads them again", async () => {
-    await open("/mail/inbox", 1440, (fake) => {
+    await open("/mail/inbox", fullSize.width, (fake) => {
       fake.failAccounts = 500;
     });
 
@@ -149,7 +154,7 @@ describe("the sidebar's accounts", () => {
   });
 
   it("says so on the rail too, with one icon that reads them again", async () => {
-    await open("/mail/inbox", 1100, (fake) => {
+    await open("/mail/inbox", railSize.width, (fake) => {
       fake.failAccounts = 500;
     });
 
@@ -192,7 +197,7 @@ describe("the sidebar's accounts", () => {
 
   it("keeps focus on the rail's icon while it reads them again, and says so", async () => {
     // Given
-    await open("/mail/inbox", 1100, (fake) => {
+    await open("/mail/inbox", railSize.width, (fake) => {
       fake.failAccounts = 500;
     });
     const retry = nav().getByRole("button", { name: "Try again" });
@@ -222,7 +227,7 @@ describe("the sidebar's accounts", () => {
 
   it("says on the rail that it reads them again once back online", async () => {
     // Given
-    await open("/mail/inbox", 1100, (fake) => {
+    await open("/mail/inbox", railSize.width, (fake) => {
       fake.failAccounts = 500;
     });
     const retry = nav().getByRole("button", { name: "Try again" });
@@ -247,7 +252,7 @@ describe("the sidebar's accounts", () => {
 
   it("says in the drawer, on one line, that it reads them again once back online", async () => {
     // Given
-    await open("/mail/inbox", 390, (fake) => {
+    await open("/mail/inbox", phoneSize.width, (fake) => {
       fake.failAccounts = 500;
     });
     await userEvent.click(page.getByRole("button", { name: "Open sidebar" }));
@@ -378,7 +383,7 @@ describe("folding labels", () => {
   });
 
   it("formats a large count with a comma", async () => {
-    await open("/mail/inbox", 1440, (fake) => {
+    await open("/mail/inbox", fullSize.width, (fake) => {
       fake.places[0] = { ...fake.places[0], unread: 12847 };
     });
 

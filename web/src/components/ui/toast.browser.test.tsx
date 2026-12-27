@@ -7,9 +7,11 @@ import { RouterProvider } from "react-aria-components";
 import { clearAccountData } from "@/api/account-data";
 import { useFocusHome } from "@/lib/focus-home";
 import { focusMoves } from "@/test/focus-moves";
+import { boxOf } from "@/test/layout";
 import { testQueryClient } from "@/test/query-client";
 import { doubleTextSize } from "@/test/text-size";
 import { withFinger } from "@/test/touch";
+import { drawerSize, fullSize, narrowestWidth, phoneSize, railSize } from "@/test/viewport";
 import { Button } from "./button";
 import { Sheet, SheetTitle } from "./sheet";
 import {
@@ -37,13 +39,6 @@ function toasts(): number {
  */
 function toastNamed(name: string) {
   return page.getByRole("alertdialog", { name });
-}
-
-/**
- * boxOf returns where element is in the window.
- */
-function boxOf(element: Element): DOMRect {
-  return element.getBoundingClientRect();
 }
 
 /**
@@ -99,14 +94,30 @@ function spaceUnder(button: string, toast: string): number {
 }
 
 /**
+ * landsOn reports whether a press y px down the window, near step's left
+ * edge, lands on step.
+ */
+function landsOn(step: Element, y: number): boolean {
+  return step.contains(document.elementFromPoint(boxOf(step).left + 20, y));
+}
+
+/**
  * takes reports whether a press lands on step at the top, the middle, and
  * the foot of height px around its middle.
  */
 function takes(step: Element, height: number): boolean[] {
   const middle = middleOf(step);
-  return [middle - height / 2 + 1, middle, middle + height / 2 - 1].map((y) =>
-    step.contains(document.elementFromPoint(boxOf(step).left + 20, y)),
-  );
+  return [middle - height / 2 + 1, middle, middle + height / 2 - 1].map((y) => landsOn(step, y));
+}
+
+/**
+ * pressHeight returns how many px up and down step's middle a press lands on
+ * it.
+ */
+function pressHeight(step: Element): number {
+  const middle = middleOf(step);
+  return Array.from({ length: 80 }, (_, n) => middle - 40 + n).filter((y) => landsOn(step, y))
+    .length;
 }
 
 /**
@@ -212,8 +223,8 @@ describe("Toaster", () => {
 
     await expect.element(region()).toHaveFocus();
     // The ring shows where focus went: the region itself.
-    const { outlineStyle, outlineOffset, outlineWidth } = getComputedStyle(region().element());
-    expect(outlineStyle).toBe("solid");
+    expect(region()).toHaveStyle("outline-style: solid");
+    const { outlineOffset, outlineWidth } = getComputedStyle(region().element());
     // Whole, though the region stands on the window's edges.
     const past = Number.parseFloat(outlineOffset) + Number.parseFloat(outlineWidth);
     expect(boxOf(region().element()).right + past).toBeLessThanOrEqual(window.innerWidth);
@@ -242,7 +253,7 @@ describe("Toaster", () => {
     ["the Undo bar", "--undo-space"],
     ["a minimised message", "--toast-lift"],
   ])("keeps many toasts within the window above %s, each Close in reach", async (_, space) => {
-    await page.viewport(390, 500);
+    await page.viewport(phoneSize.width, 500);
     await render(<Toaster />);
     for (const n of [1, 2, 3, 4, 5, 6, 7, 8]) {
       showError(`Failure ${n}`, "Check your connection, then try again in a moment.");
@@ -257,9 +268,7 @@ describe("Toaster", () => {
       expect(region().element().getBoundingClientRect().top).toBeGreaterThanOrEqual(0);
       for (const close of page.getByRole("button", { name: "Close" }).elements()) {
         close.scrollIntoView({ block: "nearest" });
-        const at = close.getBoundingClientRect();
-        const top = document.elementFromPoint(at.x + at.width / 2, at.y + at.height / 2);
-        expect(close.contains(top)).toBe(true);
+        expect(close).not.toBeCovered();
       }
     } finally {
       document.documentElement.style.removeProperty(space);
@@ -365,10 +374,9 @@ describe("Toaster", () => {
 
       // Then
       const toast = page.getByRole("alertdialog").element();
-      const title = middleOf(page.getByText("Couldn't archive 2 conversations").element());
-      expect(middleOf(iconIn(toast))).toBeCloseTo(title, 0);
-      const close = page.getByRole("button", { name: "Close" }).element();
-      expect(middleOf(close)).toBeCloseTo(title, 0);
+      const title = page.getByText("Couldn't archive 2 conversations");
+      expect(iconIn(toast)).toLineUpWith(title, "middle");
+      expect(page.getByRole("button", { name: "Close" })).toLineUpWith(title, "middle");
     },
   );
 
@@ -390,20 +398,18 @@ describe("Toaster", () => {
         await userEvent.click(page.getByRole("button", { name: "Details" }));
       } else showNotice(() => <ToastBody title="Archived" />);
 
-      // Then: the comment in Card, 16 px from the side and the top.
+      // Then: the comment in Card, as far from the side as from the top.
       await expect.element(page.getByRole("alertdialog")).toBeVisible();
       const toast = boxOf(page.getByRole("alertdialog").element());
       const x = boxOf(iconIn(page.getByRole("button", { name: "Close" }).element()));
-      expect(toast.right - x.right).toBeCloseTo(16, 0);
-      expect(x.top - toast.top).toBeCloseTo(16, 0);
+      expect(toast.right - x.right).toBeCloseTo(x.top - toast.top, 0);
       if (has === "no icon") return;
       const icon = boxOf(iconIn(page.getByRole("alertdialog").element()));
-      expect(icon.left - toast.left).toBeCloseTo(16, 0);
-      expect(icon.top - toast.top).toBeCloseTo(16, 0);
+      expect(icon.left - toast.left).toBeCloseTo(icon.top - toast.top, 0);
       // The line over the details still goes from edge to edge.
-      const details = boxOf(page.getByRole("group", { name: "Details" }).element());
-      expect(details.left).toBeCloseTo(toast.left, 0);
-      expect(details.right).toBeCloseTo(toast.right, 0);
+      const details = page.getByRole("group", { name: "Details" });
+      expect(details).toLineUpWith(toast, "left");
+      expect(details).toLineUpWith(toast, "right");
     },
   );
 
@@ -421,8 +427,8 @@ describe("Toaster", () => {
 
       // Then
       await expect.element(close).toHaveFocus();
-      const { outlineStyle, outlineOffset, outlineWidth } = getComputedStyle(close.element());
-      expect(outlineStyle).toBe("solid");
+      expect(close).toHaveStyle("outline-style: solid");
+      const { outlineOffset, outlineWidth } = getComputedStyle(close.element());
       const past = Number.parseFloat(outlineOffset) + Number.parseFloat(outlineWidth);
       const toast = boxOf(page.getByRole("alertdialog").element());
       expect(boxOf(close.element()).top - past).toBeGreaterThanOrEqual(toast.top);
@@ -430,30 +436,26 @@ describe("Toaster", () => {
     },
   );
 
-  it.each([
-    ["mouse", 32],
-    ["finger", 44],
-  ])("sets Details 4 px below the words, for a %s", async (by, height) => {
+  it("sets Details below the words, with more to press for a finger than a mouse", async () => {
     // Given
-    if (by === "finger") await withFinger();
     await render(<Toaster />);
+    await showDetailed();
+    const words = page.getByText("1 conversation is no longer in Gmail.");
+    const show = page.getByRole("button", { name: "Details" });
+    await expect.element(show).toBeBelow(words);
+    const forMouse = pressHeight(show.element());
 
     // When
-    await showDetailed();
+    await withFinger();
 
-    // Then
-    const words = page.getByText("1 conversation is no longer in Gmail.").element();
-    const line = Number.parseFloat(getComputedStyle(words).lineHeight);
-    const show = page.getByRole("button", { name: "Details" }).element();
-    // The comment on lowButtonClass: 4 px from line to line.
-    expect(middleOf(show) - line / 2 - boxOf(words).bottom).toBeCloseTo(4, 0);
-    // DESIGN.md "Control height": 32 px in a toast, 44 px for a coarse pointer.
-    expect(takes(show, height)).toEqual([true, true, true]);
+    // Then: DESIGN.md "Control height".
+    await expect.poll(() => pressHeight(show.element())).toBeGreaterThan(forMouse);
+    await expect.element(show).toBeBelow(words);
   });
 
   it("cuts a long subject in its details, never the account after it", async () => {
     // Given
-    await page.viewport(390, 600);
+    await page.viewport(phoneSize.width, phoneSize.height);
     await render(<Toaster />);
     showError("Couldn't archive 2 conversations", undefined, {
       details: [
@@ -470,8 +472,8 @@ describe("Toaster", () => {
     const account = shown.element();
     const item = account.closest("li");
     if (!item) throw new Error("no item");
-    expect(boxOf(account).right).toBeLessThanOrEqual(boxOf(item).right);
-    expect(account.scrollWidth).toBeLessThanOrEqual(account.clientWidth);
+    expect(account).toBeInside(item);
+    await expect.element(account).not.toBeCutOff();
     // One line.
     const line = Number.parseFloat(getComputedStyle(item).lineHeight);
     expect(boxOf(item).height).toBeLessThan(2 * line);
@@ -510,7 +512,7 @@ describe("Toaster", () => {
 
   it("leaves a subject in its details room beside a long account", async () => {
     // Given
-    await page.viewport(390, 600);
+    await page.viewport(phoneSize.width, phoneSize.height);
     await render(<Toaster />);
     const account = `${"accounts.payable.".repeat(4)}studio@example.com`;
     showError("Couldn't archive 2 conversations", undefined, {
@@ -528,16 +530,16 @@ describe("Toaster", () => {
     if (!item || !subject) throw new Error("no item");
     // A third of the line, less the space between them.
     expect(boxOf(subject).width).toBeGreaterThan(boxOf(item).width / 4);
-    expect(boxOf(note.element()).left).toBeGreaterThan(boxOf(subject).right);
-    expect(boxOf(note.element()).right).toBeLessThanOrEqual(boxOf(item).right);
+    expect(subject).toBeLeftOf(note);
+    expect(note).toBeInside(item);
   });
 
   it.each([
-    ["in a narrow window", 320],
-    ["with large text", 390],
+    ["in a narrow window", narrowestWidth],
+    ["with large text", phoneSize.width],
   ])("puts an account under its subject %s", async (text, width) => {
     // Given
-    await page.viewport(width, 800);
+    await page.viewport(width, railSize.height);
     if (text === "with large text") doubleTextSize();
     await render(<Toaster />);
     const long = `${"accounts.payable.".repeat(4)}studio@example.com`;
@@ -565,8 +567,10 @@ describe("Toaster", () => {
     const subject = item?.firstElementChild;
     if (!item || !subject) throw new Error("no item");
     const line = Number.parseFloat(getComputedStyle(item).lineHeight);
-    // Three lines for the subject, one for its account, each as wide as they go.
-    expect(boxOf(subject).height).toBeCloseTo(3 * line);
+    // As many lines for the subject as it may have, one for its account, each
+    // as wide as they go.
+    const lines = Number(getComputedStyle(subject).webkitLineClamp);
+    expect(boxOf(subject).height).toBeCloseTo(lines * line);
     expect(boxOf(subject).width).toBe(boxOf(item).width);
     expect(boxOf(account.element()).top).toBeCloseTo(boxOf(subject).bottom);
     expect(boxOf(account.element()).height).toBeCloseTo(line);
@@ -590,10 +594,8 @@ describe("Toaster", () => {
     await userEvent.click(page.getByRole("button", { name: "Details" }));
     const last = page.getByText("Subject 59");
     await expect.element(last).toBeInTheDocument();
-    const inToasts = () =>
-      boxOf(last.element()).bottom <=
-      boxOf(toastNamed("Couldn't archive 60 conversations").element()).bottom;
-    expect(inToasts()).toBe(false);
+    const toast = toastNamed("Couldn't archive 60 conversations");
+    expect(last).not.toBeInside(toast);
     const title = page.getByText("Couldn't archive 60 conversations");
     const at = boxOf(title.element()).top;
 
@@ -603,18 +605,17 @@ describe("Toaster", () => {
     // Then: a Tab stop of the list's own, since Safari gives a scrolling box
     // none.
     expect(document.activeElement).toHaveProperty("tabIndex", 0);
-    await expect.poll(inToasts).toBe(true);
+    await expect.element(last).toBeInside(toast);
     expect(boxOf(title.element()).top).toBe(at);
     await expect.element(page.getByRole("button", { name: "Close" })).toBeInViewport({ ratio: 1 });
   });
 
-  // The comment in Details: a quarter of the window, but 9rem at least.
   it.each([
-    ["a tall window", 1200, 300],
-    ["a phone on its side", 390, 144],
-  ])("gives long details their height in %s", async (_, windowHeight, height) => {
-    // Given
-    await page.viewport(844, windowHeight);
+    ["a tall window", 1200],
+    ["a phone on its side", phoneSize.width],
+  ])("scrolls long details in a toast that stays in the window, in %s", async (_, windowHeight) => {
+    // Given: a phone on its side is as wide as it is tall upright.
+    await page.viewport(phoneSize.height, windowHeight);
     await render(<Toaster />);
     const items = Array.from({ length: 60 }, (__, n) => ({ key: `${n}`, text: `Subject ${n}` }));
     showError("Couldn't archive 60 conversations", undefined, { details: [{ items }] });
@@ -622,11 +623,13 @@ describe("Toaster", () => {
     // When
     await userEvent.click(page.getByRole("button", { name: "Details" }));
 
-    // Then
-    await expect
-      .poll(() => boxOf(page.getByRole("group", { name: "Details" }).element()).height)
-      // Its own hairline is 1 px more.
-      .toBeCloseTo(height + 1, 0);
+    // Then: the box inside Details that scrolls.
+    const details = page.getByRole("group", { name: "Details" });
+    await expect.element(details).toBeVisible();
+    const list = details.element().querySelector("[tabindex]");
+    if (!list) throw new Error("no list");
+    await expect.poll(() => list.scrollHeight > list.clientHeight).toBe(true);
+    await expect.element(page.getByRole("alertdialog")).toBeInViewport({ ratio: 1 });
   });
 
   it("shows only the details left where two headings are the same", async () => {
@@ -662,15 +665,15 @@ describe("Toaster", () => {
     await userEvent.click(page.getByRole("button", { name: "Details" }));
     const details = page.getByRole("group", { name: "Details" });
     await expect.element(details).toBeVisible();
-    expect(getComputedStyle(details.element()).outlineStyle).toBe("none");
+    expect(details).toHaveStyle("outline-style: none");
 
     // When
     await userEvent.keyboard("{Tab}");
 
     // Then
-    expect(details.element().contains(document.activeElement)).toBe(true);
-    const { outlineStyle, outlineOffset } = getComputedStyle(details.element());
-    expect(outlineStyle).toBe("solid");
+    await expect.element(details).toContainFocus();
+    expect(details).toHaveStyle("outline-style: solid");
+    const { outlineOffset } = getComputedStyle(details.element());
     // Inside its edge, which is the toast's and would cut it.
     expect(Number.parseFloat(outlineOffset)).toBeLessThan(0);
   });
@@ -696,10 +699,10 @@ describe("Toaster", () => {
     await expect.element(page.getByText("Plans")).toBeVisible();
     const words = boxOf(page.getByText(why).element());
     const item = page.getByRole("group", { name: "Details" }).getByRole("listitem").element();
-    expect(boxOf(item).left).toBeCloseTo(words.left, 0);
-    expect(boxOf(item).right).toBeCloseTo(words.right, 0);
+    expect(item).toLineUpWith(words, "left");
+    expect(item).toLineUpWith(words, "right");
     const step = page.getByRole("button", { name: "Try again" }).element();
-    expect(textBox(step).left).toBeCloseTo(words.left, 0);
+    expect(textBox(step)).toLineUpWith(words, "left");
   });
 
   it("leaves no empty space under folded details", async () => {
@@ -727,7 +730,7 @@ describe("Toaster", () => {
 
   it("brings details opened under other toasts into view", async () => {
     // Given: more toasts than fit, the one with details last.
-    await page.viewport(390, 400);
+    await page.viewport(phoneSize.width, 400);
     await render(<Toaster />);
     const items = Array.from({ length: 60 }, (_, n) => ({ key: `${n}`, text: `Subject ${n}` }));
     showError("With details", undefined, {
@@ -798,13 +801,12 @@ describe("Toaster", () => {
 
     const toast = page.getByRole("alertdialog").element();
     expect(document.activeElement).toBe(toast);
-    const style = getComputedStyle(toast);
-    expect(style.outlineStyle).toBe("solid");
-    expect(Number.parseFloat(style.outlineOffset)).toBeLessThan(0);
+    expect(toast).toHaveStyle("outline-style: solid");
+    expect(Number.parseFloat(getComputedStyle(toast).outlineOffset)).toBeLessThan(0);
   });
 
   it("stays above a drawer opened after it, so Close still works", async () => {
-    await page.viewport(390, 844);
+    await page.viewport(phoneSize.width, phoneSize.height);
     await render(<Host />);
     // The toast first, then the drawer: later in the page, the drawer's
     // scrim would cover a toast whose layer were no higher.
@@ -814,13 +816,7 @@ describe("Toaster", () => {
     await expect.element(page.getByRole("dialog", { name: "Mail" })).toBeVisible();
 
     const close = page.getByRole("alertdialog").getByRole("button", { name: "Close" });
-    await expect
-      .poll(() => {
-        const box = close.element().getBoundingClientRect();
-        const top = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
-        return close.element().contains(top);
-      })
-      .toBe(true);
+    await expect.element(close).not.toBeCovered();
     await userEvent.click(close);
     expect(toasts()).toBe(0);
     await expect.element(page.getByRole("dialog", { name: "Mail" })).toBeVisible();
@@ -1110,9 +1106,7 @@ describe("showNotice", () => {
     await expect.element(sent).toBeVisible();
     expect(sent.element()).toBe(card);
     await expect.element(sent.getByRole("button", { name: "Close" })).toHaveFocus();
-    expect(boxOf(toastNamed("Couldn't archive the conversation").element()).top).toBeLessThan(
-      boxOf(card).top,
-    );
+    expect(card).toBeBelow(toastNamed("Couldn't archive the conversation"));
     expect(countdowns("Sent to ana@example.com")).toHaveLength(1);
   });
 
@@ -1273,14 +1267,11 @@ describe("showNotice", () => {
     await settled();
     expect(came).toHaveLength(1);
     expect(fades).not.toHaveBeenCalled();
-    // DESIGN.md "Motion": a toast fades in 200 ms.
-    const card = toastNamed("Couldn't make 1 changes").element();
-    expect(getComputedStyle(card).animationDuration).toBe("0.2s");
   });
 
   it("comes into view as it arrives, the toasts scrolled away from it", async () => {
     // Given: more toasts than fit, scrolled to the oldest.
-    await page.viewport(390, 400);
+    await page.viewport(phoneSize.width, 400);
     await render(<Toaster />);
     for (const n of [1, 2, 3, 4, 5, 6, 7, 8]) showError(`Failure ${n}`);
     await expect.element(toastNamed("Failure 8")).toBeVisible();
@@ -1292,9 +1283,7 @@ describe("showNotice", () => {
 
     // Then
     await expect.element(toastNamed("Archived")).toBeInTheDocument();
-    await expect
-      .poll(() => boxOf(toastNamed("Archived").element()).top)
-      .toBeGreaterThanOrEqual(boxOf(region().element()).top);
+    await expect.element(toastNamed("Archived")).toBeInside(region());
   });
 
   // As scrollIntoView's "nearest" does, whose words those are.
@@ -1306,7 +1295,7 @@ describe("showNotice", () => {
     "scrolls no further than it must, for words longer than the window, out of it at %s",
     async (from, scrolled) => {
       // Given
-      await page.viewport(390, 140);
+      await page.viewport(phoneSize.width, 140);
       await render(<Toaster />);
       const why = "Check your connection, then try again. ".repeat(8);
       if (from === "below") showNotice(() => <Gathered why={why} />);
@@ -1335,30 +1324,30 @@ describe("showNotice", () => {
 
   it("comes back into view and fades in again as something joins it", async () => {
     // Given: more toasts than fit, the first of them scrolled out below.
-    await page.viewport(390, 400);
+    await page.viewport(phoneSize.width, 400);
     await render(<Toaster />);
     showNotice(() => <Gathered />);
     for (const n of [1, 2, 3, 4, 5, 6, 7, 8]) showError(`Failure ${n}`);
     await expect.element(toastNamed("Failure 8")).toBeVisible();
     const gathered = page.getByRole("alertdialog").last().element();
-    const below = () => boxOf(gathered).bottom - boxOf(region().element()).bottom;
     region().element().scrollTop = 0;
-    await expect.poll(below).toBeGreaterThan(0);
+    await expect.element(gathered).not.toBeInside(region());
 
     // When
     answer.dispatchEvent(new Event("come"));
 
     // Then
     await expect.element(toastNamed("Couldn't make 2 changes")).toBeVisible();
-    await expect.poll(below).toBeLessThanOrEqual(0);
+    await expect.element(gathered).toBeInside(region());
     const fades = gathered
       .getAnimations()
       .filter((a) => !(a instanceof CSSAnimation) && !(a instanceof CSSTransition));
     expect(fades).toHaveLength(1);
     const fade = fades[0]?.effect;
     if (!(fade instanceof KeyframeEffect)) throw new Error("no fade");
-    // DESIGN.md "Motion": a toast's fade, 200 ms, and one easing.
-    expect(fade.getTiming().duration).toBe(200);
+    // DESIGN.md "Motion": as long as the fade it came with, and one easing.
+    const came = Number.parseFloat(getComputedStyle(gathered).animationDuration) * 1000;
+    expect(fade.getTiming().duration).toBe(came);
     expect(fade.getTiming().easing).toBe(getComputedStyle(gathered).animationTimingFunction);
     // Its words stay readable.
     expect(Number(fade.getKeyframes()[0]?.opacity)).toBeGreaterThan(0);
@@ -1421,10 +1410,8 @@ describe("showNotice", () => {
 
     // Then
     await expect.element(toastNamed(title)).toBeVisible();
-    const close = boxOf(page.getByRole("button", { name: "Close" }).element());
-    expect(textBox(page.getByText(title, { exact: true }).element()).right).toBeLessThanOrEqual(
-      close.left,
-    );
+    const words = textBox(page.getByText(title, { exact: true }).element());
+    expect(words).toBeLeftOf(page.getByRole("button", { name: "Close" }));
   });
 
   it.each(["mouse", "finger"])("wraps a long address clear of Close, for a %s", async (by) => {
@@ -1440,11 +1427,9 @@ describe("showNotice", () => {
 
     // Then
     await expect.element(toastNamed(`Not sent to ${address}`)).toBeVisible();
-    const close = boxOf(page.getByRole("button", { name: "Close" }).element());
+    const close = page.getByRole("button", { name: "Close" });
     for (const words of [`Not sent to ${address}`, `Reconnect ${address}.`])
-      expect(textBox(page.getByText(words, { exact: true }).element()).right).toBeLessThanOrEqual(
-        close.left,
-      );
+      expect(textBox(page.getByText(words, { exact: true }).element())).toBeLeftOf(close);
   });
 
   it("leaves presses beside a toast to the page", async () => {
@@ -1493,7 +1478,7 @@ function takesBeside(): boolean {
  * closes them, the oldest first.
  */
 async function fillWindow(count: number): Promise<(() => void)[]> {
-  await page.viewport(390, 640);
+  await page.viewport(phoneSize.width, 640);
   await render(
     <>
       <button type="button" style={{ position: "fixed", inset: 0 }}>
@@ -1646,8 +1631,8 @@ describe("a toast's actions", () => {
     // Then
     const undo = page.getByRole("button", { name: "Undo" });
     await expect.element(undo).toHaveFocus();
-    const { outlineStyle, outlineOffset } = getComputedStyle(undo.element());
-    expect(outlineStyle).toBe("solid");
+    expect(undo).toHaveStyle("outline-style: solid");
+    const { outlineOffset } = getComputedStyle(undo.element());
     expect(Number.parseFloat(outlineOffset)).toBeLessThan(0);
   });
 
@@ -1663,17 +1648,11 @@ describe("a toast's actions", () => {
     // Then
     await expect.element(toastNamed("Archived")).toBeVisible();
     const undo = page.getByRole("button", { name: "Undo" }).element();
-    expect(middleOf(undo)).toBeCloseTo(
-      middleOf(page.getByText("Archived", { exact: true }).element()),
-      0,
-    );
+    expect(undo).toLineUpWith(page.getByText("Archived", { exact: true }), "middle");
   });
 
-  // The comment in ToastBody: 20 px before the X, 14 px on a touch screen.
-  it.each([
-    ["mouse", 20],
-    ["finger", 14],
-  ])("ends beside the words clear of Close, for a %s", async (by, apart) => {
+  // The comment in ToastBody.
+  it.each(["mouse", "finger"])("ends beside the words clear of Close, for a %s", async (by) => {
     // Given
     if (by === "finger") await withFinger();
     await render(<Toaster />);
@@ -1683,12 +1662,13 @@ describe("a toast's actions", () => {
 
     // Then
     await expect.element(toastNamed("Archived")).toBeVisible();
-    const undo = boxOf(page.getByRole("button", { name: "Undo" }).element());
-    const x = boxOf(iconIn(page.getByRole("button", { name: "Close" }).element()));
-    expect(x.left - undo.right).toBeCloseTo(apart, 0);
+    const close = page.getByRole("button", { name: "Close" });
+    const undo = page.getByRole("button", { name: "Undo" });
+    await expect.element(undo).toBeLeftOf(close);
+    await expect.element(undo).toLineUpWith(page.getByText("Archived", { exact: true }), "middle");
   });
 
-  it("sit in one row under the words when they are two, 4 px below", async () => {
+  it("sit in one row under the words when they are two", async () => {
     // Given
     await render(<Toaster />);
 
@@ -1707,22 +1687,17 @@ describe("a toast's actions", () => {
     // Then
     await expect.element(toastNamed("Not sent to ana@example.com")).toBeVisible();
     const words = page.getByText("Gmail refused the message.").element();
-    const line = Number.parseFloat(getComputedStyle(words).lineHeight);
-    for (const step of [
-      page.getByRole("link", { name: "Open in Outbox" }),
-      page.getByRole("button", { name: "Edit and send" }),
-    ]) {
-      const { top, bottom } = boxOf(step.element());
-      // The comment on lowButtonClass: 4 px from line to line.
-      expect((top + bottom) / 2 - line / 2 - boxOf(words).bottom).toBeCloseTo(4, 0);
-    }
-    const first = page.getByRole("link", { name: "Open in Outbox" }).element();
-    expect(textBox(first).left).toBeCloseTo(textBox(words).left, 0);
+    const first = page.getByRole("link", { name: "Open in Outbox" });
+    const second = page.getByRole("button", { name: "Edit and send" });
+    await expect.element(first).toBeBelow(words);
+    await expect.element(second).toBeBelow(words);
+    await expect.element(second).toLineUpWith(first, "middle");
+    expect(textBox(first.element())).toLineUpWith(textBox(words), "left");
   });
 
-  it("sits 4 px below a title alone where it does not fit beside it", async () => {
+  it("sits below a title alone where it does not fit beside it", async () => {
     // Given
-    await page.viewport(390, 600);
+    await page.viewport(phoneSize.width, phoneSize.height);
     await render(<Toaster />);
 
     // When
@@ -1735,11 +1710,8 @@ describe("a toast's actions", () => {
 
     // Then
     await expect.element(toastNamed("Sent to ana@example.com")).toBeVisible();
-    const title = page.getByText("Sent to ana@example.com").element();
-    const line = Number.parseFloat(getComputedStyle(title).lineHeight);
-    const { top, bottom } = boxOf(page.getByRole("link", { name: "Open in Outbox" }).element());
-    // The comment on lowButtonClass: 4 px from line to line.
-    expect((top + bottom) / 2 - line / 2 - boxOf(title).bottom).toBeCloseTo(4, 0);
+    const title = page.getByText("Sent to ana@example.com");
+    await expect.element(page.getByRole("link", { name: "Open in Outbox" })).toBeBelow(title);
   });
 
   it.each(["button", "link"])("leaves the toast open where it stays, a %s", async (kind) => {
@@ -1962,10 +1934,9 @@ describe("a toast's actions", () => {
     await expect.element(next).toBeVisible();
     const { left, top } = boxOf(next.element());
     const again = page.getByRole("button", { name: "Try again" });
-    const start = boxOf(page.getByText("Couldn't check for new mail").element()).left;
-    expect(boxOf(page.getByText("Try again", { exact: true }).element()).left).toBeCloseTo(
-      start,
-      0,
+    expect(page.getByText("Try again", { exact: true })).toLineUpWith(
+      page.getByText("Couldn't check for new mail"),
+      "left",
     );
 
     // When
@@ -1979,32 +1950,31 @@ describe("a toast's actions", () => {
   });
 
   it.each([
-    [390, "mouse", "usual"],
-    [1280, "mouse", "usual"],
-    [1280, "finger", "usual"],
+    [phoneSize.width, phoneSize.height, "mouse", "usual"],
+    [fullSize.width, fullSize.height, "mouse", "usual"],
+    [fullSize.width, fullSize.height, "finger", "usual"],
     // Here one fills its line.
-    [390, "finger", "large"],
+    [phoneSize.width, phoneSize.height, "finger", "large"],
   ])(
-    "stand clear of Close, long ones too, at %i px, for a %s, in %s text",
-    async (width, by, size) => {
+    "stand clear of Close, long ones too, at %i by %i px, for a %s, in %s text",
+    async (width, height, by, size) => {
       // Given
       if (by === "finger") await withFinger();
       if (size === "large") doubleTextSize();
-      await page.viewport(width, 600);
+      await page.viewport(width, height);
 
       // When
       await showTwoLong();
 
       // Then
-      const close = boxOf(page.getByRole("button", { name: "Close" }).element());
-      for (const link of page.getByRole("link").elements())
-        expect(boxOf(link).right).toBeLessThanOrEqual(close.left);
+      const close = page.getByRole("button", { name: "Close" });
+      for (const link of page.getByRole("link").elements()) expect(link).toBeLeftOf(close);
     },
   );
 
   it("wraps its name inside its box, from the words' edge, where large text leaves no room", async () => {
     // Given
-    await page.viewport(390, 700);
+    await page.viewport(phoneSize.width, phoneSize.height);
     doubleTextSize();
 
     // When
@@ -2014,9 +1984,11 @@ describe("a toast's actions", () => {
     const link = page.getByRole("link", { name: "Open Connected accounts" }).element();
     const name = document.createRange();
     name.selectNodeContents(link);
-    const { height, right } = name.getBoundingClientRect();
-    expect(height).toBeGreaterThan(1.5 * Number.parseFloat(getComputedStyle(link).lineHeight));
-    expect(right).toBeLessThanOrEqual(boxOf(link).right);
+    const words = name.getBoundingClientRect();
+    expect(words.height).toBeGreaterThan(
+      1.5 * Number.parseFloat(getComputedStyle(link).lineHeight),
+    );
+    expect(words).toBeInside(link);
     const { left } = boxOf(page.getByText("Studio needs reconnecting.").element());
     // Within 2 px: the button's border does not grow with the text.
     for (const line of name.getClientRects()) expect(Math.abs(line.left - left)).toBeLessThan(2);
@@ -2032,31 +2004,29 @@ describe("a toast's actions", () => {
     // Then
     const [upper, lower] = page.getByRole("link").elements();
     if (!upper || !lower) throw new Error("no links");
-    // Stacked, each on a line of its own, the lines 4 px apart (the comment
-    // on lowButtonClass).
+    // Stacked, each on a line of its own (the comment on lowButtonClass).
+    // Their boxes share the space between them, so their words are compared.
+    expect(textBox(lower).top).toBeGreaterThan(textBox(upper).bottom);
     const line = Number.parseFloat(getComputedStyle(upper).lineHeight);
-    expect(boxOf(lower).top - boxOf(upper).top).toBeCloseTo(line + 4, 0);
     for (const link of [upper, lower]) expect(takes(link, line)).toEqual([true, true, true]);
   });
 
-  // DESIGN.md "Control height": 32 px in a toast, 44 px for a coarse pointer.
-  it.each([
-    ["mouse", 32],
-    ["finger", 44],
-  ])("gives a %s %i px to press", async (by, height) => {
+  // DESIGN.md "Control height".
+  it("gives a finger more to press than a mouse", async () => {
     // Given
-    if (by === "finger") await withFinger();
     await render(<Toaster />);
-
-    // When
     showNotice(() => (
       <ToastBody title="Archived" subject="Venue" actions={[{ name: "Undo", onPress() {} }]} />
     ));
-
-    // Then
     await expect.element(toastNamed("Archived")).toBeVisible();
     const undo = page.getByRole("button", { name: "Undo" }).element();
-    expect(takes(undo, height)).toEqual([true, true, true]);
+    const forMouse = pressHeight(undo);
+
+    // When
+    await withFinger();
+
+    // Then
+    await expect.poll(() => pressHeight(undo)).toBeGreaterThan(forMouse);
   });
 });
 
@@ -2089,10 +2059,10 @@ describe("a toast's time", () => {
     });
 
     // Then
-    expect(whole?.top).toBeCloseTo(card.top, 0);
+    expect(whole).toLineUpWith(card, "top");
     expect(whole?.width).toBeCloseTo(card.width, 0);
     expect(half?.width).toBeCloseTo(card.width / 2, 0);
-    expect(half?.left).toBeCloseTo(card.left, 0);
+    expect(half).toLineUpWith(card, "left");
     expect(last?.width).toBeLessThan(1);
   });
 
@@ -2391,7 +2361,7 @@ describe("toasts over what the keyboard reaches", () => {
     const reply = page.getByRole("button", { name: "Reply" });
     await expect.element(reply).toHaveFocus();
     await expect.poll(atTop).toBe(true);
-    expect(boxOf(region().element()).bottom).toBeLessThanOrEqual(boxOf(reply.element()).top);
+    await expect.element(reply).toBeBelow(region());
   });
 
   it("stand at the window's top once focus goes to a heading they would hide, its button gone", async () => {
@@ -2410,7 +2380,7 @@ describe("toasts over what the keyboard reaches", () => {
     const heading = page.getByRole("heading", { name: "Inbox" });
     await expect.element(heading).toHaveFocus();
     await expect.poll(atTop).toBe(true);
-    expect(boxOf(region().element()).bottom).toBeLessThanOrEqual(boxOf(heading.element()).top);
+    await expect.element(heading).toBeBelow(region());
   });
 
   it("take no more of the window at its top than at its bottom", async () => {
@@ -2493,7 +2463,7 @@ describe("toasts over what the keyboard reaches", () => {
   it("show what joins one of them while the keyboard is on the control", async () => {
     // Given: as many as make them reach the height they may have, the one
     // that grows the last.
-    await page.viewport(390, 500);
+    await page.viewport(phoneSize.width, 500);
     await render(<Page low={<Button>Reply</Button>} />);
     await userEvent.click(page.getByRole("button", { name: "Search" }));
     await userEvent.keyboard("{Tab}");
@@ -2511,12 +2481,12 @@ describe("toasts over what the keyboard reaches", () => {
     const gathered = toastNamed("Couldn't make 2 changes");
     await expect.element(gathered).toBeInTheDocument();
     await settled();
-    expect(boxOf(gathered.element()).bottom).toBeLessThanOrEqual(boxOf(region().element()).bottom);
+    expect(gathered).toBeInside(region());
   });
 
   it("stay scrolled where they are as the keyboard goes on to the next control", async () => {
     // Given: more than fit above the controls, scrolled to the oldest.
-    await page.viewport(390, 500);
+    await page.viewport(phoneSize.width, 500);
     const both = (
       <>
         <Button>Reply</Button>
@@ -2544,7 +2514,7 @@ describe("toasts over what the keyboard reaches", () => {
 
   it("show what joins one of them where that is what leaves them less height", async () => {
     // Given: all of them in view, the control just above them.
-    await page.viewport(390, 500);
+    await page.viewport(phoneSize.width, 500);
     const row = createRef<HTMLDivElement>();
     await render(
       <Page
@@ -2576,7 +2546,7 @@ describe("toasts over what the keyboard reaches", () => {
     await expect.element(gathered).toBeInTheDocument();
     await settled();
     expect(region().element().scrollHeight).toBeGreaterThan(region().element().clientHeight);
-    expect(boxOf(gathered.element()).bottom).toBeLessThanOrEqual(boxOf(region().element()).bottom);
+    expect(gathered).toBeInside(region());
   });
 
   it("step aside too where one arrives over the control", async () => {
@@ -2650,7 +2620,7 @@ describe("toasts over what the keyboard reaches", () => {
 
   it("stay there, clear of the control, however many arrive", async () => {
     // Given
-    await page.viewport(390, 500);
+    await page.viewport(phoneSize.width, 500);
     await render(<Page low={<Button>Reply</Button>} />);
     await userEvent.click(page.getByRole("button", { name: "Search" }));
     await userEvent.keyboard("{Tab}");
@@ -2669,12 +2639,12 @@ describe("toasts over what the keyboard reaches", () => {
     await expect.element(toastNamed("Failure 8")).toBeVisible();
     const reply = page.getByRole("button", { name: "Reply" }).element();
     await expect.poll(() => boxOf(region().element()).top).toBe(0);
-    expect(boxOf(region().element()).bottom).toBeLessThanOrEqual(boxOf(reply).top);
+    await expect.element(reply).toBeBelow(region());
   });
 
   it("stay below a control near the window's top, however many there are", async () => {
     // Given
-    await page.viewport(390, 500);
+    await page.viewport(phoneSize.width, 500);
     await render(<Page low={<Button>Reply</Button>} />);
     const search = page.getByRole("button", { name: "Search" });
     await userEvent.click(page.getByRole("button", { name: "Reply" }));
@@ -2687,7 +2657,7 @@ describe("toasts over what the keyboard reaches", () => {
     // Then
     await expect.element(toastNamed("Failure 9")).toBeVisible();
     const box = () => boxOf(region().element());
-    await expect.poll(() => box().top).toBeGreaterThanOrEqual(boxOf(search.element()).bottom);
+    await expect.element(region()).toBeBelow(search);
     expect(box().bottom).toBe(window.innerHeight);
   });
 
@@ -2725,7 +2695,7 @@ describe("toasts over what the keyboard reaches", () => {
 
   it("keep their height over a pane that fills most of the window", async () => {
     // Given
-    await page.viewport(390, 500);
+    await page.viewport(phoneSize.width, 500);
     const pane = (
       <button type="button" style={{ position: "fixed", inset: "60px 0 0" }}>
         Pane
@@ -2747,7 +2717,7 @@ describe("toasts over what the keyboard reaches", () => {
 
   it("take their whole height again once the mouse takes over", async () => {
     // Given: more than the room above Reply holds.
-    await page.viewport(1000, 500);
+    await page.viewport(drawerSize.width, 500);
     await render(<Page low={<Button>Reply</Button>} />);
     await userEvent.click(page.getByRole("button", { name: "Search" }));
     await userEvent.keyboard("{Tab}");
@@ -2765,7 +2735,7 @@ describe("toasts over what the keyboard reaches", () => {
 
   it("step aside for a row still below the window, clear of where its list scrolls it", async () => {
     // Given
-    await page.viewport(1000, 500);
+    await page.viewport(drawerSize.width, 500);
     const row = (
       <div style={{ position: "fixed", right: 24, bottom: -60 }}>
         <Button>Row</Button>

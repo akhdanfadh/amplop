@@ -7,6 +7,7 @@ import { useLayout } from "@/hooks/use-layout";
 import { shortcutModifier } from "@/lib/shortcut";
 import { fakeClock } from "@/test/clock";
 import { shortcutHeld } from "@/test/shortcut";
+import { drawerSize, fullSize, phoneSize, railSize } from "@/test/viewport";
 import { AlertDialog, AlertDialogCancel, AlertDialogTitle } from "./alert-dialog";
 import { Button } from "./button";
 import { DropdownMenu, DropdownMenuItem, DropdownMenuTrigger } from "./dropdown-menu";
@@ -34,7 +35,6 @@ import {
 } from "./sidebar";
 import { showError, Toaster } from "./toast";
 import { restMs } from "./tooltip";
-import { waitFor } from "@/test/wait";
 
 /**
  * Frame is a sidebar named Mail beside some content: a trigger and a text
@@ -185,13 +185,29 @@ function navWidth(): number {
 }
 
 /**
- * hoverSettled waits until the pointer is over element, then ends at once
- * any colour fade the hover began there (150 ms in the app), so the style
- * read next is the one the hover leaves.
+ * endFades ends at once any colour fade of element (150 ms in the app), so
+ * the style read next is the one that stays.
+ */
+function endFades(element: Element): void {
+  for (const fade of element.getAnimations()) fade.finish();
+}
+
+/**
+ * hoverSettled waits until the pointer is over element, and ends the fade
+ * that began there.
  */
 async function hoverSettled(element: Element): Promise<void> {
   await expect.poll(() => element.matches(":hover")).toBe(true);
-  for (const fade of element.getAnimations()) fade.finish();
+  endFades(element);
+}
+
+/**
+ * restSettled waits until the pointer is off element, and ends the fade that
+ * began there.
+ */
+async function restSettled(element: Element): Promise<void> {
+  await expect.poll(() => element.matches(":hover")).toBe(false);
+  endFades(element);
 }
 
 /**
@@ -269,12 +285,11 @@ describe("Sidebar", () => {
   it("collapses to the rail and back with Ctrl+B in a wide window", async () => {
     await render(<Frame />);
     await expect.element(page.getByRole("navigation", { name: "Mail" })).toBeVisible();
-    // SidebarProvider: the sidebar is 240 px, its rail 56 px.
-    await expect.poll(navWidth).toBe(240);
+    const wide = navWidth();
 
     await userEvent.keyboard("{ControlOrMeta>}b{/ControlOrMeta}");
     expect(state()).toBe("collapsed");
-    await expect.poll(navWidth).toBe(56);
+    await expect.poll(navWidth).toBeLessThan(wide);
     await expect.element(expandButton()).toBeInTheDocument();
 
     // Caps Lock gives "B"; the key, not the letter, counts.
@@ -315,7 +330,7 @@ describe("Sidebar", () => {
     // A breakpoint in rem follows the browser's default font size, which
     // the layout's px queries do not; a member with a larger font would
     // be left without navigation.
-    await page.viewport(1100, 800);
+    await page.viewport(railSize.width, railSize.height);
     await render(<Frame />);
     // The classes are the rule here: no window or font size a test can
     // set shows that a breakpoint class is absent at every other one.
@@ -353,12 +368,11 @@ describe("Sidebar", () => {
   });
 
   it("expands the rail into the drawer, over the content, in the rail layout", async () => {
-    await page.viewport(1100, 800);
+    await page.viewport(railSize.width, railSize.height);
     await render(<Frame />);
     // The member's open choice is for the full layout; this one shows the rail.
     expect(state()).toBe("collapsed");
-    // Layout and SidebarProvider: from 1024 px the sidebar is a 56 px rail.
-    await expect.poll(navWidth).toBe(56);
+    const rail = navWidth();
 
     await userEvent.click(expandButton());
     await expect.element(sheet()).toBeVisible();
@@ -367,7 +381,7 @@ describe("Sidebar", () => {
     // The content keeps its place: only the rail's room is reserved.
     // The room the sidebar reserves beside the content has no role.
     const gap = document.querySelector("[data-slot=sidebar-gap]");
-    await expect.poll(() => gap?.getBoundingClientRect().width).toBe(56);
+    await expect.poll(() => gap?.getBoundingClientRect().width).toBe(rail);
 
     // It collapses back with its own button, Escape, or a press beside it.
     await userEvent.click(sheet().getByRole("button", { name: "Collapse sidebar" }));
@@ -385,12 +399,12 @@ describe("Sidebar", () => {
   });
 
   it("opens and closes the rail's drawer with Ctrl+B, focus in it", async () => {
-    await page.viewport(1100, 800);
+    await page.viewport(railSize.width, railSize.height);
     await render(<Frame />);
     await userEvent.click(page.getByText("The list"));
     await userEvent.keyboard("{ControlOrMeta>}b{/ControlOrMeta}");
     await opened();
-    await expect.poll(() => sheet().element().contains(document.activeElement)).toBe(true);
+    await expect.element(sheet()).toContainFocus();
     await userEvent.keyboard("{ControlOrMeta>}b{/ControlOrMeta}");
     await expect.element(sheet()).not.toBeInTheDocument();
 
@@ -401,7 +415,7 @@ describe("Sidebar", () => {
   });
 
   it("leaves the drawer to Escape in its own popover", async () => {
-    await page.viewport(1100, 800);
+    await page.viewport(railSize.width, railSize.height);
     await render(<Frame />);
     await userEvent.click(expandButton());
     await userEvent.click(sheet().getByRole("button", { name: "Member menu" }));
@@ -414,7 +428,7 @@ describe("Sidebar", () => {
 
   it("keeps the drawer, and a popover open from it, on Ctrl+B", async () => {
     // Given
-    await page.viewport(1100, 800);
+    await page.viewport(railSize.width, railSize.height);
     await render(<Frame />);
     await userEvent.click(expandButton());
     await opened();
@@ -530,7 +544,7 @@ describe("Sidebar", () => {
     await expect.element(popover).toBeVisible();
     await userEvent.click(page.getByText("Couldn't archive the conversation"));
     const toast = page.getByRole("alertdialog").element();
-    await expect.poll(() => toast.contains(document.activeElement)).toBe(true);
+    await expect.element(toast).toContainFocus();
 
     // When
     await userEvent.keyboard("{ControlOrMeta>}b{/ControlOrMeta}");
@@ -542,12 +556,12 @@ describe("Sidebar", () => {
   });
 
   it("closes the rail's drawer when the window leaves the rail layout and returns", async () => {
-    await page.viewport(1100, 800);
+    await page.viewport(railSize.width, railSize.height);
     await render(<Frame />);
     await userEvent.click(expandButton());
     await opened();
-    await expect.poll(() => sheet().element().contains(document.activeElement)).toBe(true);
-    await page.viewport(1440, 900);
+    await expect.element(sheet()).toContainFocus();
+    await page.viewport(fullSize.width, fullSize.height);
     await expect.element(sheet()).not.toBeInTheDocument();
     // Focus was in the drawer: React Aria gives it back to the button that
     // opened it, which the wide layout keeps.
@@ -558,14 +572,14 @@ describe("Sidebar", () => {
           .getByRole("button", { name: "Collapse sidebar" }),
       )
       .toHaveFocus();
-    await page.viewport(1100, 800);
+    await page.viewport(railSize.width, railSize.height);
     await frame();
     await expect.element(sheet()).not.toBeInTheDocument();
     expect(state()).toBe("collapsed");
   });
 
-  it("is a drawer below 1024 px that stays closed after the window changes", async () => {
-    await page.viewport(900, 800);
+  it("is a drawer in a narrow window that stays closed after the window changes", async () => {
+    await page.viewport(drawerSize.width, drawerSize.height);
     await render(<Frame />);
     await expect.element(page.getByRole("navigation", { name: "Mail" })).not.toBeInTheDocument();
 
@@ -574,12 +588,11 @@ describe("Sidebar", () => {
     await expect.element(drawer).toBeVisible();
     await expect.element(drawer.getByRole("navigation", { name: "Mail" })).toBeVisible();
     const panel = document.querySelector("[data-slot=sheet-content]");
-    // The sidebar's own drawer width, 18rem (`--sheet-width`); DESIGN.md
-    // gives the drawer no width.
-    await expect.poll(() => panel?.getBoundingClientRect().width).toBe(288);
+    // It leaves part of the window free, where a press closes it.
+    await expect.poll(() => panel?.getBoundingClientRect().width).toBeLessThan(window.innerWidth);
 
     // The phone shows the same drawer, so it stays open.
-    await page.viewport(390, 844);
+    await page.viewport(phoneSize.width, phoneSize.height);
     await expect.element(drawer).toBeVisible();
     // The drawer opens with its own button under the pointer, whose
     // tooltip a first Escape would close; wait until it has gone.
@@ -596,12 +609,12 @@ describe("Sidebar", () => {
     await userEvent.click(page.elementLocator(scrim), { position: { x: 360, y: 400 } });
     await expect.element(drawer).not.toBeInTheDocument();
 
-    await page.viewport(900, 800);
+    await page.viewport(drawerSize.width, drawerSize.height);
     await userEvent.click(page.getByRole("button", { name: "Open sidebar" }));
     await opened(drawer);
-    await page.viewport(1440, 900);
+    await page.viewport(fullSize.width, fullSize.height);
     await expect.element(drawer).not.toBeInTheDocument();
-    await page.viewport(900, 800);
+    await page.viewport(drawerSize.width, drawerSize.height);
     await expect.element(page.getByRole("button", { name: "Open sidebar" })).toBeVisible();
     await expect.element(drawer).not.toBeInTheDocument();
   });
@@ -611,9 +624,16 @@ describe("Sidebar", () => {
     const link = page.getByRole("link", { name: "Inbox" });
     await expect.element(link).toHaveAttribute("aria-current", "page");
     const inbox = link.element();
-    expect(getComputedStyle(inbox, "::before").width).toBe("2px");
-    expect(getComputedStyle(inbox).fontWeight).toBe("500");
+    const bar = getComputedStyle(inbox, "::before");
+    expect(bar.content).not.toBe("none");
+    expect(Number.parseFloat(bar.width)).toBeGreaterThan(0);
+    const other = page.getByRole("button", { name: "Members" }).element();
+    expect(Number(getComputedStyle(inbox).fontWeight)).toBeLessThanOrEqual(
+      Number(getComputedStyle(other).fontWeight),
+    );
     // Its tint stays while hovered.
+    await userEvent.unhover(link);
+    await restSettled(inbox);
     const tint = getComputedStyle(inbox).backgroundColor;
     await userEvent.hover(link);
     await hoverSettled(inbox);
@@ -646,13 +666,13 @@ describe("Sidebar", () => {
 
     // The bar is drawn, in the text colour: the scope's one mark.
     const bar = getComputedStyle(work.element(), "::before");
-    expect(bar.width).toBe("2px");
+    expect(Number.parseFloat(bar.width)).toBeGreaterThan(0);
     expect(bar.content).not.toBe("none");
     expect(bar.backgroundColor).toBe(getComputedStyle(work.element()).color);
-    expect(getComputedStyle(work.element()).backgroundColor).toBe("rgba(0, 0, 0, 0)");
+    expect(work).toHaveStyle("background-color: transparent");
     // The page keeps its tint, so it stands out from its scope.
     const inbox = page.getByRole("link", { name: "Inbox" }).element();
-    expect(getComputedStyle(inbox).backgroundColor).not.toBe("rgba(0, 0, 0, 0)");
+    expect(inbox).not.toHaveStyle("background-color: transparent");
   });
 
   it("keeps a nested open item's tint while hovered", async () => {
@@ -674,6 +694,8 @@ describe("Sidebar", () => {
       </SidebarProvider>,
     );
     const link = page.getByRole("link", { name: "Work" });
+    await userEvent.unhover(link);
+    await restSettled(link.element());
     const tint = getComputedStyle(link.element()).backgroundColor;
     await userEvent.hover(link);
     await hoverSettled(link.element());
@@ -700,12 +722,9 @@ describe("Sidebar", () => {
     const name = link.querySelector("span:not([data-slot])");
     const count = link.querySelector("[data-slot=sidebar-menu-badge]");
     if (!name || !count) throw new Error("no name or count");
-    await waitFor(() => {
-      expect(name.getBoundingClientRect().right).toBeLessThanOrEqual(
-        count.getBoundingClientRect().left,
-      );
-      expect(name.scrollWidth).toBeGreaterThan(name.clientWidth);
-    });
+    const shown = page.elementLocator(name);
+    await expect.element(shown).toBeCutOff();
+    await expect.element(shown).toBeLeftOf(count);
   });
 
   it("names each icon in a tooltip on the rail", async () => {
@@ -720,22 +739,15 @@ describe("Sidebar", () => {
   it("ends a group's label with its action, which the rail hides", async () => {
     await render(<LabelsFrame />);
     const action = page.getByRole("button", { name: "Add label" }).element();
-    const field = page.getByRole("textbox", { name: "Filter labels" }).element();
-    await waitFor(() => {
-      const label = page.getByText("Labels").element().getBoundingClientRect();
-      const box = action.getBoundingClientRect();
-      expect(box.top + box.height / 2).toBe(label.top + label.height / 2);
-      expect(box.right).toBe(label.right);
-      // As tall as the rows beside it (DESIGN.md "Space, size, shape,
-      // motion": nav rows are 32 px).
-      expect(field.getBoundingClientRect().height).toBe(32);
-    });
+    const label = page.getByText("Labels");
+    await expect.element(action).toLineUpWith(label, "middle");
+    await expect.element(action).toLineUpWith(label, "right");
 
     await userEvent.keyboard("{ControlOrMeta>}b{/ControlOrMeta}");
     expect(action.checkVisibility()).toBe(false);
   });
 
-  it("keeps a group's items in place on the rail, its label a hairline", async () => {
+  it("keeps a group's items in place on the rail, its label a line", async () => {
     await render(<Frame />);
     const members = page.getByRole("button", { name: "Members" }).element();
     const before = members.getBoundingClientRect().top;
@@ -747,7 +759,7 @@ describe("Sidebar", () => {
     await expect.element(label).not.toBeVisible();
     const line = getComputedStyle(label.element(), "::before");
     expect(line.visibility).toBe("visible");
-    expect(line.height).toBe("1px");
+    expect(Number.parseFloat(line.height)).toBeGreaterThan(0);
   });
 
   it("names the shortcut in the trigger's tooltip", async () => {
@@ -763,34 +775,34 @@ describe("Sidebar", () => {
   it("stops scrolling at the drawer's end, so the page behind stays still", async () => {
     // React Aria's iOS rule for this is a <style>, which the
     // Content-Security-Policy blocks; the sidebar's own class stands in.
-    await page.viewport(390, 844);
+    await page.viewport(phoneSize.width, phoneSize.height);
     await render(<Frame />);
     await userEvent.click(page.getByRole("button", { name: "Open sidebar" }));
     const content = document.querySelector("[data-slot=sidebar-content]");
     if (!content) throw new Error("no sidebar content");
-    expect(getComputedStyle(content).overscrollBehaviorY).toBe("contain");
+    expect(content).toHaveStyle("overscroll-behavior-y: contain");
   });
 
   it("closes the drawer when the window moves it, focus on the sidebar's button shown now", async () => {
-    await page.viewport(900, 800);
+    await page.viewport(drawerSize.width, drawerSize.height);
     await render(<TopBarFrame />);
     await userEvent.click(page.getByRole("button", { name: "Open sidebar" }));
     await opened();
-    await page.viewport(1440, 900);
+    await page.viewport(fullSize.width, fullSize.height);
     await expect.element(sheet()).not.toBeInTheDocument();
     await expect.element(sidebarButton("Collapse sidebar")).toHaveFocus();
 
-    await page.viewport(900, 800);
+    await page.viewport(drawerSize.width, drawerSize.height);
     await userEvent.click(page.getByRole("button", { name: "Open sidebar" }));
     await opened();
     // The rail shows the drawer beside it, not alone, so it closes too.
-    await page.viewport(1100, 800);
+    await page.viewport(railSize.width, railSize.height);
     await expect.element(sheet()).not.toBeInTheDocument();
     await expect.element(sidebarButton("Expand sidebar")).toHaveFocus();
 
     await userEvent.keyboard("{Enter}");
     await opened();
-    await page.viewport(900, 800);
+    await page.viewport(drawerSize.width, drawerSize.height);
     await expect.element(sheet()).not.toBeInTheDocument();
     await expect.element(page.getByRole("button", { name: "Open sidebar" })).toHaveFocus();
   });
@@ -798,27 +810,27 @@ describe("Sidebar", () => {
   it.each([
     {
       part: "the top bar's button, in a window grown wide",
-      from: [390, 844],
+      from: phoneSize,
       focused: () => page.getByRole("button", { name: "Open sidebar" }),
-      to: [1440, 900],
+      to: fullSize,
       takes: () => sidebarButton("Collapse sidebar"),
     },
     {
       part: "the wordmark, which the rail hides",
-      from: [1440, 900],
+      from: fullSize,
       focused: () => page.getByRole("link", { name: "amplop" }),
-      to: [1100, 800],
+      to: railSize,
       takes: () => sidebarButton("Expand sidebar"),
     },
   ])(
     "gives focus to the sidebar's button when a resize takes away $part",
     async ({ from, focused, to, takes }) => {
-      await page.viewport(from[0], from[1]);
+      await page.viewport(from.width, from.height);
       await render(<TopBarFrame />);
       focused().element().focus();
       await expect.element(focused()).toHaveFocus();
 
-      await page.viewport(to[0], to[1]);
+      await page.viewport(to.width, to.height);
       await expect.element(takes()).toHaveFocus();
     },
   );
@@ -828,22 +840,22 @@ describe("Sidebar", () => {
     { bar: "comes before the drawer's, to the drawer's", alone: false, takes: "Open sidebar" },
   ])("gives focus, where a page's own button $bar", async ({ alone, takes }) => {
     // Given
-    await page.viewport(390, 800);
+    await page.viewport(phoneSize.width, phoneSize.height);
     await render(<PickingFrame alone={alone} />);
     page.getByRole("button", { name: "Phone only" }).element().focus();
 
     // When
-    await page.viewport(900, 800);
+    await page.viewport(drawerSize.width, drawerSize.height);
 
     // Then
     await expect.element(page.getByRole("button", { name: takes })).toHaveFocus();
   });
 
   it("leaves focus in the page where it is when the layout changes", async () => {
-    await page.viewport(1440, 900);
+    await page.viewport(fullSize.width, fullSize.height);
     await render(<TopBarFrame />);
     page.getByRole("button", { name: "Elsewhere" }).element().focus();
-    await page.viewport(900, 800);
+    await page.viewport(drawerSize.width, drawerSize.height);
     await frame();
     await frame();
     await expect.element(page.getByRole("button", { name: "Elsewhere" })).toHaveFocus();

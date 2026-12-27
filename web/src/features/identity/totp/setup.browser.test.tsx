@@ -8,6 +8,7 @@ import { focusRingCut } from "@/test/focus-ring";
 import type { TotpStatus } from "@/api/generated/model";
 import { data, held, lose, problem } from "@/test/server";
 import { themeColor } from "@/test/theme-color";
+import { fullSize, phoneSize } from "@/test/viewport";
 import {
   cancelSetup,
   codeField,
@@ -101,7 +102,7 @@ async function endElsewhere(api: TotpApi): Promise<void> {
 
 describe("two-factor setup", () => {
   it("links the QR code's address on a narrow page, not on a wide one with a mouse", async () => {
-    await page.viewport(390, 844);
+    await page.viewport(phoneSize.width, phoneSize.height);
     await open(off());
     await toQr();
     // Hidden links leave the accessibility tree, so the locator includes them.
@@ -112,7 +113,7 @@ describe("two-factor setup", () => {
     await expect.element(addToApp).toBeVisible();
     await expect.element(addToApp).toHaveAttribute("href", expect.stringMatching(/^otpauth:\/\//));
 
-    await page.viewport(1440, 900);
+    await page.viewport(fullSize.width, fullSize.height);
     await expect.element(addToApp).not.toBeVisible();
   });
 
@@ -124,11 +125,14 @@ describe("two-factor setup", () => {
     await toQr();
     const qr = page.getByRole("img", { name: "QR code that adds amplop to an authenticator app" });
     const frame = () => qr.element().parentElement ?? html;
-    const white = "rgb(255, 255, 255)";
+    // The code draws a light ground of its own, and the frame is one with it.
+    const ground = qr.element().querySelector("path");
+    if (!ground) throw new Error("the code has no ground");
+    const { fill } = getComputedStyle(ground);
+    expect(getComputedStyle(frame()).backgroundColor).toBe(fill);
 
-    expect(getComputedStyle(frame()).backgroundColor).toBe(white);
     html.classList.add("dark");
-    expect(getComputedStyle(frame()).backgroundColor).toBe(white);
+    expect(getComputedStyle(frame()).backgroundColor).toBe(fill);
   });
 
   it("asks for the password, shows the QR code and the codes, and turns on at I've saved", async () => {

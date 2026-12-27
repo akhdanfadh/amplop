@@ -19,6 +19,7 @@ import { unreadMs } from "@/components/ui/alert-dialog";
 import { fakeClock, type Clock } from "@/test/clock";
 import { conversation, listedAccount, mailApi, message, type MailApi } from "@/test/mail-api";
 import { adminSession, data, fakeServer, held, lose, memberSession, problem } from "@/test/server";
+import { fullSize, phoneSize } from "@/test/viewport";
 
 // The tests of the one rule for a session that ends on an open page
 // (watchSessionEnd, web/README.md "Routes"), through the app's own pages.
@@ -94,9 +95,9 @@ const registration: RegistrationSettings = {
 async function open(
   address: string,
   row: ConversationRow,
-  { width = 1440, session = memberSession, twoFactor = twoFactorOff } = {},
+  { width = fullSize.width, session = memberSession, twoFactor = twoFactorOff } = {},
 ) {
-  await page.viewport(width, 900);
+  await page.viewport(width, fullSize.height);
   api = mailApi([row], [listedAccount(1, "ana@example.com")]);
   api.server.session = session;
   api.server.on("GET", "/api/v0/totp", () => data(twoFactor));
@@ -265,7 +266,7 @@ describe("an ended session", () => {
 
   it("keeps the compose window's message on a phone, saying so in the window", async () => {
     const row = conversation(1);
-    const router = await open("/compose", row, { width: 390 });
+    const router = await open("/compose", row, { width: phoneSize.width });
     const window = page.getByRole("dialog");
     await userEvent.type(window.getByRole("textbox", { name: "Subject" }), "Lunch");
 

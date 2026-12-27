@@ -257,11 +257,9 @@ describe("registration's visitor pages", () => {
 
     await expect.element(page.getByRole("textbox", { name: "Email address" })).toBeVisible();
 
+    // The computed name outlasts the entrance itself.
     const header = page.getByRole("heading", { name: "Create an account" }).element().parentElement;
-    expect(header?.getAnimations()).toEqual([]);
-    // An entrance that already ran is in no list of animations by now, so
-    // only its class (tw-animate-css's `animate-in`) shows there was one.
-    expect(header?.className).not.toContain("animate-in");
+    expect(header).toHaveStyle("animation-name: none");
   });
 
   it("say when registration is closed", async () => {

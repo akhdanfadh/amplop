@@ -23,8 +23,8 @@ import {
   type Asked,
   type Server,
 } from "@/test/server";
+import { railSize } from "@/test/viewport";
 import { idleRefresh, syncNowRefresh } from "./sync";
-import { waitFor } from "@/test/wait";
 
 const accepted = 202;
 const unauthorized = 401;
@@ -605,23 +605,16 @@ describe("Connected accounts", () => {
     );
     // Wide enough for the dialog's buttons to sit side by side, where a
     // long label would push past its edge.
-    await page.viewport(1024, 768);
+    await page.viewport(railSize.width, railSize.height);
     await open(api([long]).server);
 
     await userEvent.click(inRow(long.email, "Disconnect"));
     const dialog = page.getByRole("alertdialog");
     await expect.element(dialog).toBeVisible();
 
-    // The dialog is still opening when it first shows, so the boxes are
-    // read again on every look.
-    await waitFor(() => {
-      const box = dialog.element().getBoundingClientRect();
-      for (const button of dialog.getByRole("button").elements()) {
-        const edge = button.getBoundingClientRect();
-        expect(edge.left).toBeGreaterThanOrEqual(box.left);
-        expect(edge.right).toBeLessThanOrEqual(box.right);
-      }
-    });
+    for (const button of dialog.getByRole("button").all())
+      // oxlint-disable-next-line no-await-in-loop -- one button at a time.
+      await expect.element(button).toBeInside(dialog);
     await expect
       .element(dialog.getByRole("heading"))
       .toHaveTextContent(`Disconnect ${long.email}?`);

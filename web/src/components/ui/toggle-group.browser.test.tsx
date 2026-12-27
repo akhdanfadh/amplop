@@ -104,7 +104,7 @@ describe("ToggleGroup in a Popover", () => {
 
     const dark = dialog.getByRole("radio", { name: "Dark" });
     await expect.element(dark).toHaveFocus();
-    expect(getComputedStyle(dark.element()).outlineStyle).toBe("solid");
+    expect(dark).toHaveStyle("outline-style: solid");
     await userEvent.keyboard("{Escape}");
     await expect.element(dialog).not.toBeInTheDocument();
   });
@@ -139,6 +139,6 @@ describe("ToggleGroup in a Popover", () => {
     // The surface is the box around the dialog, which has no role itself.
     const popover = dialog.element().parentElement;
     if (!popover) throw new Error("no popover");
-    expect(getComputedStyle(popover).boxShadow).not.toBe("none");
+    expect(popover).not.toHaveStyle("box-shadow: none");
   });
 });

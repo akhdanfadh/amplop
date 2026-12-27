@@ -9,6 +9,8 @@ import { applyTheme } from "@/lib/theme";
 import { fakeClock } from "@/test/clock";
 import { messagePath } from "@/test/message-server";
 import { pointAway, pointTo } from "@/test/pointer";
+import { doubleTextSize } from "@/test/text-size";
+import { phoneSize } from "@/test/viewport";
 import { closeUndo, sayUndone, showUndo, UndoBar } from "./undo";
 
 /**
@@ -26,7 +28,6 @@ function frame(): Promise<number> {
 
 afterEach(() => {
   closeUndo();
-  document.documentElement.style.fontSize = "";
 });
 
 /**
@@ -224,18 +225,17 @@ describe("UndoBar", () => {
   });
 
   it("puts its buttons under the words when narrow, e.g. a phone at large text", async () => {
-    await page.viewport(390, 800);
-    document.documentElement.style.fontSize = "200%";
+    await page.viewport(phoneSize.width, phoneSize.height);
+    doubleTextSize();
     await render(<Bar />);
     undo();
     const undoButton = page.getByRole("button", { name: "Undo" });
     await expect.element(undoButton).toBeVisible();
-    const subject = page.getByText("Venue options").element().getBoundingClientRect();
-    await expect
-      .poll(() => undoButton.element().getBoundingClientRect().top)
-      .toBeGreaterThanOrEqual(subject.bottom);
-    // The subject keeps the whole width rather than a few letters.
-    expect(subject.width).toBeGreaterThan(200);
+    await expect.element(undoButton).toBeBelow(page.getByText("Venue options"));
+    // The subject keeps the whole width rather than a few letters: it ends
+    // where the bar's last button does.
+    const close = page.getByRole("button", { name: "Close" });
+    expect(page.getByText("Venue options")).toLineUpWith(close, "right");
   });
 
   it("runs Undo and closes", async () => {
@@ -315,6 +315,7 @@ describe("UndoBar", () => {
     undo();
     await expect.element(page.getByRole("button", { name: "Undo" })).toBeVisible();
     const dark = document.documentElement.classList.contains("dark");
+    const time = getComputedStyle(countdown()).animationDuration;
 
     try {
       applyTheme(dark ? "light" : "dark");
@@ -325,7 +326,7 @@ describe("UndoBar", () => {
       await clock.advance(leavingMs);
 
       expect(page.getByRole("button", { name: "Undo" }).query()).not.toBeNull();
-      expect(getComputedStyle(countdown()).animationDuration).toBe("10s");
+      expect(getComputedStyle(countdown()).animationDuration).toBe(time);
     } finally {
       applyTheme(dark ? "dark" : "light");
     }

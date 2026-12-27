@@ -7,6 +7,7 @@ import { appRouter } from "@/test/app-router";
 import { fakeClock } from "@/test/clock";
 import { dblClickPlaceOf } from "@/test/double-click";
 import { conversation, listedAccount, mailApi, type MailApi } from "@/test/mail-api";
+import { drawerSize, fullSize, phoneSize } from "@/test/viewport";
 import { repeatUntil } from "@/test/wait";
 
 let api: MailApi;
@@ -28,9 +29,13 @@ let waiting: (() => void)[] = [];
  */
 async function open(
   rows: ConversationRow[],
-  { address = "/mail/inbox", width = 1440, accounts = [listedAccount(1, "ana@example.com")] } = {},
+  {
+    address = "/mail/inbox",
+    width = fullSize.width,
+    accounts = [listedAccount(1, "ana@example.com")],
+  } = {},
 ) {
-  await page.viewport(width, 900);
+  await page.viewport(width, fullSize.height);
   api = mailApi(rows, accounts);
   api.server.on("POST", "/api/v0/conversations/actions", async (_, earlier) => {
     if (gated) await new Promise<void>((done) => waiting.push(done));
@@ -465,8 +470,7 @@ describe("picking", () => {
     const first = list().getByRole("row").first().element();
     if (first instanceof HTMLElement) first.focus();
     // React Aria's select all: Cmd+A on a Mac, Ctrl+A elsewhere.
-    const mod = /Mac/.test(navigator.platform) ? "Meta" : "Control";
-    await userEvent.keyboard(`{${mod}>}a{/${mod}}`);
+    await userEvent.keyboard("{ControlOrMeta>}a{/ControlOrMeta}");
     await expect.element(count(120, true)).toBeVisible();
 
     gated = true;
@@ -623,7 +627,7 @@ describe("picking", () => {
     await expect.element(count(1)).toBeVisible();
 
     // When
-    await page.viewport(900, 900);
+    await page.viewport(drawerSize.width, drawerSize.height);
 
     // Then
     await expect.poll(() => bar().element().closest("header")).not.toBeNull();
@@ -631,7 +635,7 @@ describe("picking", () => {
   });
 
   it("is the top bar on a phone, after an arrow that stops picking", async () => {
-    await open([conversation(5), conversation(4)], { width: 390 });
+    await open([conversation(5), conversation(4)], { width: phoneSize.width });
     await pickBox("Subject 5");
 
     await expect.element(bar()).toBeVisible();
@@ -645,7 +649,7 @@ describe("picking", () => {
   });
 
   it("takes a phone's top bar from an open search box, which stays closed after", async () => {
-    await open([conversation(5), conversation(4)], { width: 390 });
+    await open([conversation(5), conversation(4)], { width: phoneSize.width });
     await userEvent.click(page.getByRole("button", { name: "Search", exact: true }));
     await expect.element(page.getByRole("button", { name: "Close search" })).toBeVisible();
 
@@ -665,8 +669,7 @@ describe("picking", () => {
     await pickBox("Subject 5");
 
     await expect.element(bar()).toBeVisible();
-    const search = page.getByRole("searchbox").element().getBoundingClientRect();
-    expect(bar().element().getBoundingClientRect().top).toBeGreaterThanOrEqual(search.bottom);
+    await expect.element(bar()).toBeBelow(page.getByRole("searchbox"));
     // Picking's history entry, added a moment after the pick.
     await expect.poll(() => router.history.location.state.picking).toBeDefined();
     await settled(router);

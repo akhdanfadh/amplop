@@ -18,6 +18,7 @@ import { appRouter } from "@/test/app-router";
 import { focusRingCut } from "@/test/focus-ring";
 import { data, fakeServer, held, lose, memberSession, problem, type Server } from "@/test/server";
 import { doubleTextSize } from "@/test/text-size";
+import { narrowestWidth, phoneSize, railSize } from "@/test/viewport";
 
 const conflict = 409;
 const fault = 500;
@@ -81,7 +82,7 @@ async function openSecurity(listed = browsers) {
  * first and the last line of its details, and its button.
  */
 async function openBrowserRow(width: number, name = chrome.browser) {
-  await page.viewport(width, 800);
+  await page.viewport(width, railSize.height);
   await openSecurity({
     ...browsers,
     sessions: [...browsers.sessions, { ...chrome, browser: name }],
@@ -306,17 +307,17 @@ describe("Security", () => {
   });
 
   it.each([
-    { name: "Chrome", width: 390 },
-    { name: "Chrome", width: 320 },
-    { name: "A browser with a wordthatistoolongforanyline", width: 320 },
+    { name: "Chrome", width: phoneSize.width },
+    { name: "Chrome", width: narrowestWidth },
+    { name: "A browser with a wordthatistoolongforanyline", width: narrowestWidth },
   ])("keeps Sign out beside $name in a $width px window", async ({ name, width }) => {
     // When
     const { row, details, button } = await openBrowserRow(width, name);
 
     // Then
-    expect(button.left).toBeGreaterThan(details.right);
+    expect(details).toBeLeftOf(button);
     // Level with the middle of the row, whose padding is even.
-    expect((button.top + button.bottom) / 2).toBeCloseTo((row.top + row.bottom) / 2, 0);
+    expect(button).toLineUpWith(row, "middle");
   });
 
   it("gives another browser's details the whole row in a phone's window with large text", async () => {
@@ -324,7 +325,7 @@ describe("Security", () => {
     doubleTextSize();
 
     // When
-    const { row, details, lastLine, button } = await openBrowserRow(390);
+    const { row, details, lastLine, button } = await openBrowserRow(phoneSize.width);
 
     // Then
     expect(details.width).toBe(row.width);

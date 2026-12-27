@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import { page } from "vite-plus/test/browser/context";
 import { render } from "vitest-browser-react";
-import { boxOfWords } from "@/test/box-of-words";
+import { boxOfWords } from "@/test/layout";
 import { RetryButton } from "./retry-button";
 
 const waits = "Tries again when you're back online.";

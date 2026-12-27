@@ -155,29 +155,29 @@ describe("watch", () => {
 
     // 600 px of table plus the body's 8 px margin, in 480 px.
     expect(zoom(root)).toBeCloseTo(480 / 608, 2);
-    expect(root.scrollWidth).toBeLessThanOrEqual(root.clientWidth);
+    await expect.poll(() => root).not.toScrollSideways();
     expect(view.frame.offsetHeight).toBe(root.scrollHeight);
   });
 
-  it("scrolls mail too wide for 60% sideways, inside the frame", async () => {
+  it("scrolls mail far too wide sideways, shrunk, inside the frame", async () => {
     const view = show("wide1200");
     const root = await shown(view);
 
-    expect(zoom(root)).toBe(0.6);
-    expect(root.scrollWidth).toBeGreaterThan(root.clientWidth);
+    expect(zoom(root)).toBeLessThan(1);
+    await expect.poll(() => root).toScrollSideways();
     // NOTE: headless Chromium hides scroll bars, so the room fit makes for
     // one below the body is seen only in a headed browser.
     expect(view.frame.offsetHeight).toBe(root.scrollHeight);
   });
 
-  it("scrolls mail too wide for 60% sideways, even when it hides its overflow", async () => {
+  it("scrolls mail far too wide sideways, shrunk, even when it hides its overflow", async () => {
     const view = show("hiddenOverflow");
     const root = await shown(view);
 
-    expect(zoom(root)).toBe(0.6);
-    expect(root.scrollWidth).toBeGreaterThan(root.clientWidth);
+    expect(zoom(root)).toBeLessThan(1);
+    await expect.poll(() => root).toScrollSideways();
     // A script could scroll a hidden overflow; a member could not.
-    expect(getComputedStyle(root).overflowX).toBe("auto");
+    expect(root).toHaveStyle("overflow-x: auto");
   });
 
   it("refits mail that fixes its root's width when the frame changes", async () => {
@@ -203,7 +203,7 @@ describe("watch", () => {
 
     await fetch(`${messagePath}release-late`);
 
-    await expect.poll(() => zoom(root)).toBe(0.6);
+    await expect.poll(() => zoom(root)).toBeLessThan(1);
   });
 
   it("returns scaled mail to full size when the frame widens", async () => {

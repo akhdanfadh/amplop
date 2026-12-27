@@ -10,6 +10,8 @@ import { fakeClock } from "@/test/clock";
 import { held } from "@/test/server";
 import { conversation, listedAccount, mailApi, message, type MailApi } from "@/test/mail-api";
 import { shortcutHeld } from "@/test/shortcut";
+import { doubleTextSize } from "@/test/text-size";
+import { fullSize, phoneSize } from "@/test/viewport";
 
 let api: MailApi;
 
@@ -29,9 +31,9 @@ async function open(
   index: number,
   place = "inbox",
   slowPlace?: string,
-  width = 1440,
+  width = fullSize.width,
 ) {
-  await page.viewport(width, 900);
+  await page.viewport(width, fullSize.height);
   api = mailApi(rows, [listedAccount(1, "ana@example.com")]);
   api.server.on("GET", "/api/v0/conversations", async ({ url }, earlier) => {
     if (slowPlace && url.searchParams.get("place") === slowPlace) {
@@ -50,8 +52,8 @@ async function open(
  * rows, one account's, opens the one at index from its row by keyboard,
  * and returns the app's router.
  */
-async function openFromList(rows: ConversationRow[], index: number, width = 1440) {
-  await page.viewport(width, 900);
+async function openFromList(rows: ConversationRow[], index: number, width = fullSize.width) {
+  await page.viewport(width, fullSize.height);
   api = mailApi(rows, [listedAccount(1, "ana@example.com")]);
   const router = await appRouter("/mail/inbox", api.server);
   await render(<RouterProvider router={router} />);
@@ -68,7 +70,7 @@ async function openFromList(rows: ConversationRow[], index: number, width = 1440
  * held back until the returned release.
  */
 async function openBeforeItsList(n: number) {
-  await page.viewport(1440, 900);
+  await page.viewport(fullSize.width, fullSize.height);
   const rows = Array.from({ length: 12 }, (_, i) => conversation(12 - i));
   api = mailApi(rows, [listedAccount(1, "ana@example.com")]);
   const { promise: released, resolve: release } = held();
@@ -105,14 +107,6 @@ function toolbar() {
 }
 
 /**
- * barPosition returns the toolbar's bar's position: sticky while pinned,
- * else static.
- */
-function barPosition(): string {
-  return getComputedStyle(toolbar().element().parentElement!).position;
-}
-
-/**
  * list returns the conversation list.
  */
 function list() {
@@ -122,8 +116,8 @@ function list() {
 /**
  * subjectCopy returns the faded copy of the subject beside the toolbar.
  */
-function subjectCopy(): Element {
-  const copy = toolbar().element().parentElement?.querySelector("p[aria-hidden=true]");
+function subjectCopy(): HTMLElement {
+  const copy = toolbar().element().parentElement?.querySelector<HTMLElement>("p[aria-hidden=true]");
   if (!copy) throw new Error("No subject beside the toolbar.");
   return copy;
 }
@@ -352,15 +346,12 @@ describe("the reading pane's actions", () => {
 
   it("pins the toolbar while its buttons fit one row, not at large text on a phone", async () => {
     await open([conversation(1)], 0);
-    await page.viewport(390, 800);
-    await expect.poll(barPosition).toBe("sticky");
+    await page.viewport(phoneSize.width, phoneSize.height);
+    const pinned = toolbar().element().parentElement;
+    await expect.element(pinned).toHaveStyle("position: sticky");
 
-    document.documentElement.style.fontSize = "200%";
-    try {
-      await expect.poll(barPosition).toBe("static");
-    } finally {
-      document.documentElement.style.fontSize = "";
-    }
+    doubleTextSize();
+    await expect.element(pinned).toHaveStyle("position: static");
   });
 
   it("sets a subject's direction by its first letter", async () => {
@@ -477,7 +468,7 @@ describe("the reading pane's actions", () => {
 
   it("focuses the next row on a phone too, not the place's heading", async () => {
     const rows = [conversation(3), conversation(2), conversation(1)];
-    const router = await openFromList(rows, 1, 390);
+    const router = await openFromList(rows, 1, phoneSize.width);
 
     await userEvent.click(toolbar().getByRole("button", { name: "Archive" }));
 
@@ -517,12 +508,12 @@ describe("the reading pane's actions", () => {
   });
 
   it.each([
-    { action: "Archive", width: 390, count: 4, at: 1, focused: /Subject 2,/ },
-    { action: "Archive", width: 390, count: 45, at: 40, focused: /Subject 4,/ },
-    { action: "Archive", width: 1440, count: 45, at: 40, focused: /Subject 4,/ },
-    { action: "Archive", width: 390, count: 4, at: 3, focused: /Subject 2,/ },
-    { action: "Mark unread", width: 390, count: 4, at: 1, focused: /Subject 3,/ },
-    { action: "Mark unread", width: 1440, count: 45, at: 40, focused: /Subject 5,/ },
+    { action: "Archive", width: phoneSize.width, count: 4, at: 1, focused: /Subject 2,/ },
+    { action: "Archive", width: phoneSize.width, count: 45, at: 40, focused: /Subject 4,/ },
+    { action: "Archive", width: fullSize.width, count: 45, at: 40, focused: /Subject 4,/ },
+    { action: "Archive", width: phoneSize.width, count: 4, at: 3, focused: /Subject 2,/ },
+    { action: "Mark unread", width: phoneSize.width, count: 4, at: 1, focused: /Subject 3,/ },
+    { action: "Mark unread", width: fullSize.width, count: 45, at: 40, focused: /Subject 5,/ },
   ])(
     "opened by its address at $width px, row $at of $count: $action focuses $focused",
     async ({ action, width, count, at, focused }) => {
@@ -542,9 +533,9 @@ describe("the reading pane's actions", () => {
   );
 
   it.each([
-    { action: "Archive", width: 390 },
-    { action: "Mark unread", width: 390 },
-    { action: "Archive", width: 1440 },
+    { action: "Archive", width: phoneSize.width },
+    { action: "Mark unread", width: phoneSize.width },
+    { action: "Archive", width: fullSize.width },
   ])(
     "opened by its address, past the rows loaded, at $width px: $action focuses the last row loaded",
     async ({ action, width }) => {
@@ -721,7 +712,7 @@ describe("the reading pane's actions", () => {
 
   it("focuses the conversation's row on Back to list, on a phone", async () => {
     // Given
-    await openFromList([conversation(3), conversation(2), conversation(1)], 1, 390);
+    await openFromList([conversation(3), conversation(2), conversation(1)], 1, phoneSize.width);
 
     // When
     page.getByRole("button", { name: "Back to list" }).element().focus();
@@ -733,7 +724,13 @@ describe("the reading pane's actions", () => {
 
   it("focuses the first row on Back to list from a conversation opened by its address, on a phone", async () => {
     // Given
-    await open([conversation(3), conversation(2), conversation(1)], 1, "inbox", undefined, 390);
+    await open(
+      [conversation(3), conversation(2), conversation(1)],
+      1,
+      "inbox",
+      undefined,
+      phoneSize.width,
+    );
 
     // When
     page.getByRole("button", { name: "Back to list" }).element().focus();
@@ -745,7 +742,7 @@ describe("the reading pane's actions", () => {
 
   it("focuses the conversation's title when Close takes the Undo bar away, on a phone", async () => {
     // Given
-    await open([conversation(1)], 0, "all", undefined, 390);
+    await open([conversation(1)], 0, "all", undefined, phoneSize.width);
     const title = page.getByRole("heading", { name: "Subject 1", level: 2 });
     await userEvent.click(
       page.getByRole("grid", { name: "Labels" }).getByRole("button", { name: /Inbox/ }),
@@ -882,16 +879,14 @@ describe("the reading pane's actions", () => {
 
     await expect.element(bar()).toBeVisible();
     expect(bar().element().closest("main")).toBe(list().element().closest("main"));
-    const box = bar().element().getBoundingClientRect();
-    const undo = bar().getByRole("button", { name: "Undo" }).element().getBoundingClientRect();
-    // The list's width, so Undo sits near the words.
-    expect(box.width).toBeLessThan(500);
-    expect(undo.right).toBeLessThanOrEqual(box.right);
+    // As wide as the list, so Undo sits near the words.
+    for (const side of ["left", "right"] as const) expect(bar()).toLineUpWith(list(), side);
+    expect(bar().getByRole("button", { name: "Undo" })).toBeInside(bar());
   });
 
   it("docks the Undo bar under the open conversation on a phone", async () => {
     const rows = [conversation(2), conversation(1)];
-    await open(rows, 0, "all", undefined, 390);
+    await open(rows, 0, "all", undefined, phoneSize.width);
 
     await userEvent.click(toolbar().getByRole("button", { name: "Archive" }));
 
@@ -901,11 +896,11 @@ describe("the reading pane's actions", () => {
   });
 
   it("hides the pinned toolbar's subject where it would be a few letters, e.g. a phone", async () => {
-    await open([conversation(1)], 0, "inbox", undefined, 390);
-    expect(getComputedStyle(subjectCopy()).display).toBe("none");
+    await open([conversation(1)], 0, "inbox", undefined, phoneSize.width);
+    expect(subjectCopy()).toHaveStyle("display: none");
 
-    await page.viewport(1440, 900);
-    await expect.poll(() => getComputedStyle(subjectCopy()).display).not.toBe("none");
+    await page.viewport(fullSize.width, fullSize.height);
+    await expect.element(subjectCopy()).not.toHaveStyle("display: none");
   });
 });
 
@@ -1009,6 +1004,6 @@ describe("the Undo bar's keys", () => {
 
     await userEvent.keyboard("{F6}");
 
-    await expect.poll(() => bar().element().contains(document.activeElement)).toBe(true);
+    await expect.element(bar()).toContainFocus();
   });
 });

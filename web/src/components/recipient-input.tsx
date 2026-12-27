@@ -120,7 +120,11 @@ export function RecipientInput({
   }
 
   return (
-    <div ref={field} className={cn("flex min-w-0 flex-1 flex-wrap items-center gap-1", className)}>
+    <div
+      ref={field}
+      data-slot="recipient-input"
+      className={cn("flex min-w-0 flex-1 flex-wrap items-center gap-1", className)}
+    >
       {value.length > 0 && (
         <TagGroup
           aria-label={label}
