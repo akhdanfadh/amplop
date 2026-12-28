@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useRef, useState, type ReactElement } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
-import { useDeleteCurrentSession } from "@/api/generated/amplop";
 import type { CurrentSession } from "@/api/generated/model";
 import type { ApiError } from "@/api/transport";
 import { SignedOutPage } from "@/components/signed-out-page";
 import { Button } from "@/components/ui/button";
 import { isSessionEnded, resetSession } from "@/api/session";
-import { clearAccountData } from "@/api/account-data";
-import { sessionMessage } from "@/features/identity/auth/session-error";
+import { SignOutError } from "@/features/identity/auth/sign-out-error";
+import type { SignOutFailure } from "@/features/identity/auth/text";
+import { showSignOutFailed, useSignOut } from "@/features/identity/auth/use-sign-out";
 import { SetupDoneNotice } from "@/features/identity/setup/done-notice";
 import { useSetupFlow } from "./setup";
 import { adminSetupLead, cardSignOut, changeNotice, setUpName } from "./text";
@@ -36,13 +36,6 @@ export function TwoFactorSetupPage({ session }: { session: CurrentSession }): Re
     };
   }, []);
 
-  const toSignIn = useCallback(() => {
-    if (exit.current === "left") return;
-    exit.current = "left";
-    clearAccountData(client, "signed-out");
-    void navigate({ to: "/sign-in", replace: true, ignoreBlocker: true });
-  }, [client, navigate]);
-
   const toSecurity = useCallback(() => {
     if (exit.current !== "staying" && exit.current !== "entering") return;
     exit.current = "left";
@@ -54,27 +47,20 @@ export function TwoFactorSetupPage({ session }: { session: CurrentSession }): Re
     });
   }, [navigate]);
 
-  // A 401 from any request here: the session ended, e.g. its 15 minutes
-  // ran out or another browser signed it out. The session-end rule opens
+  // amplop's own 401 to any request here: the session ended, e.g. its 15
+  // minutes ran out or another browser signed it out. The session-end rule opens
   // sign-in, which returns here; the card goes nowhere else. While a Sign
   // out waits, that rule leaves the page to it (watchSessionEnd), and so
   // does the card.
   const onError = useCallback((err: ApiError) => {
     if (isSessionEnded(err) && exit.current !== "signing-out") exit.current = "left";
   }, []);
-  // The callbacks sit on the hook, not on mutate(), so they run even if
-  // the card has gone when the answer comes.
-  const signOut = useDeleteCurrentSession({
-    mutation: {
-      onMutate: () => {
-        exit.current = "signing-out";
-        return client.cancelQueries();
-      },
-      onSuccess: toSignIn,
-      onError: (error) => {
-        if (isSessionEnded(error)) toSignIn();
-        else if (exit.current === "signing-out") exit.current = "staying";
-      },
+  const signOut = useSignOut({
+    onStart: () => {
+      exit.current = "signing-out";
+    },
+    onFailed: () => {
+      exit.current = "staying";
     },
   });
 
@@ -88,19 +74,26 @@ export function TwoFactorSetupPage({ session }: { session: CurrentSession }): Re
   // cancel old news. Set while rendering, as React's "Adjusting some state
   // when a prop changes" does.
   if (canceled && (stage === "qr" || stage === "codes")) setCanceled(false);
+  // The failed Sign out the toast says, over Security, where the card goes once
+  // two-factor is on. Kept, since the reads before it leaves change the stage
+  // again, and the card would then say it too.
+  const [toasted, setToasted] = useState<SignOutFailure>();
+  if (stage === "done" && signOut.failure !== toasted) setToasted(signOut.failure);
 
   // Turned on elsewhere, e.g. in another tab, or by a finish whose answer
   // was lost. The cached session still says it may only set it up, which
   // would send the app's guard straight back here, so what describes the
   // session is read afresh first. A card gone meanwhile goes nowhere.
+  // failure too: onFailed only sets a ref, which draws nothing.
   useEffect(() => {
     if (stage !== "done" || exit.current !== "staying") return;
+    if (signOut.failure) showSignOutFailed(signOut.failure);
     // Set before the reads, which change the stage and run this again.
     exit.current = "entering";
     void resetSession(client).then(() => {
       if (mounted.current) toSecurity();
     });
-  }, [stage, client, toSecurity]);
+  }, [stage, signOut.failure, client, toSecurity]);
 
   return (
     <SignedOutPage
@@ -125,7 +118,7 @@ export function TwoFactorSetupPage({ session }: { session: CurrentSession }): Re
             // can be tried again with Enter.
             isPending={signOut.isPending}
             working={cardSignOut.working}
-            onPress={() => signOut.mutate()}
+            onPress={() => void signOut.press()}
           >
             {/* One element, or the button's gap would replace the space. */}
             <span>
@@ -133,9 +126,8 @@ export function TwoFactorSetupPage({ session }: { session: CurrentSession }): Re
               <span className="underline group-hover/button:decoration-2">{cardSignOut.label}</span>
             </span>
           </Button>
-          {signOut.error && !isSessionEnded(signOut.error) && (
-            <p role="alert">{sessionMessage(signOut.error, "sign-out")}</p>
-          )}
+          <SignOutError failure={signOut.failure === toasted ? undefined : signOut.failure} />
+          {signOut.question}
         </div>
       }
     >

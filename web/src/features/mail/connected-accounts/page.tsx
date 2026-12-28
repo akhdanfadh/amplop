@@ -58,8 +58,8 @@ export function ConnectedAccountsPage({
   const accounts = (list.data ?? loadedList).data.accounts;
   const listFailure = useReadFailure(list);
   const providersFailure = useReadFailure(providers);
-  // A failed refresh of either read, a 401 aside, which the session-end
-  // rule answers (watchSessionEnd).
+  // A failed refresh of either read, amplop's own 401 aside, which the
+  // session-end rule answers (watchSessionEnd).
   const refreshFailed = [listFailure.error, providersFailure.error].find(
     (err) => err && !isSessionEnded(err),
   );
@@ -83,8 +83,8 @@ export function ConnectedAccountsPage({
       noticeTone={notice?.tone}
     >
       {/* A failed refresh keeps the page and says why (DESIGN.md
-          "States"); a 401 is the session-end rule's. Try again rereads what
-          failed. */}
+          "States"); amplop's own 401 is the session-end rule's. Try again
+          rereads what failed. */}
       {refreshFailed && (
         <div className="py-6 text-sm">
           <ReadError

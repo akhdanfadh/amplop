@@ -5,17 +5,14 @@ import type { ApiError } from "@/api/transport";
 const forbidden = 403;
 const challengeInvalidType: ProblemType = "/api/v0/problems/sign-in-challenge-invalid";
 
-const unknownOutcomes = {
-  "sign-in": "Signing in might not have worked. Check if you're signed in before trying again.",
-  "sign-out": "You might still be signed in. Try again.",
-};
+const unknownOutcome = "Signing in might not have worked. Try again.";
 
 /**
- * sessionMessage words a failed sign-in or sign-out, with what to do when its
- * outcome is unknown.
+ * sessionMessage words a failed sign-in, with what to do when its outcome is
+ * unknown.
  */
-export function sessionMessage(err: ApiError, action: "sign-in" | "sign-out"): string {
-  return failureMessage(err, unknownOutcomes[action]);
+export function sessionMessage(err: ApiError): string {
+  return failureMessage(err, unknownOutcome);
 }
 
 /**

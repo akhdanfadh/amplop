@@ -1,6 +1,6 @@
 import { useRef } from "react";
 import type { FormValidateFn, StandardSchemaV1 } from "@tanstack/react-form";
-import { formErrors, formSummary, uncertainOutcome } from "@/api/problem";
+import { faultReference, formErrors, formSummary } from "@/api/problem";
 import { ApiError } from "@/api/transport";
 import { useMounted } from "@/hooks/use-mounted";
 
@@ -132,6 +132,6 @@ export function useFormRequest<TData, TVariables>(
       }
     },
     summary: (message) => (error ? formSummary(message(error), formErrors(error, names)) : []),
-    reference: error && uncertainOutcome(error) ? error.requestId : undefined,
+    reference: error ? faultReference(error) : undefined,
   };
 }

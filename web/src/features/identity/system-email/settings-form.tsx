@@ -24,6 +24,7 @@ import {
   formText,
   groupText,
   leaveText,
+  signOutText,
   lostSave,
   portHint,
   securityOptions,
@@ -130,7 +131,12 @@ export function SettingsForm({
 
   return (
     <div ref={ref} className="w-full">
-      <LeaveWarning active={changed} text={leaveText} onSessionEnd="stay" />
+      <LeaveWarning
+        active={changed}
+        text={leaveText}
+        signOutText={signOutText}
+        onSessionEnd="stay"
+      />
       <form.AppForm>
         <form.Form label="System email settings">
           <FieldGroup className="gap-8">

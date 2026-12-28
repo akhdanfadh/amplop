@@ -183,6 +183,43 @@ export function leaveText(kind: "setup" | "replace", inDoubt: boolean): LeaveWar
   };
 }
 
+const signOutButtons = { stay: "Stay", leave: "Sign out", leaveVariant: "default" } as const;
+
+const signOutSetup: LeaveWarningText = {
+  title: "Sign out before two-factor authentication is on?",
+  // The next session starts a new setup.
+  description:
+    "Two-factor authentication turns on when you confirm you've saved your backup codes. After you sign out, you have to start the setup again.",
+  ...signOutButtons,
+};
+const signOutReplace: LeaveWarningText = {
+  title: "Sign out without activating the new codes?",
+  description:
+    "Your new backup codes won't work until you confirm you've saved them, and they won't show again. Any old codes you have left keep working.",
+  ...signOutButtons,
+};
+const signOutSetupInDoubt: LeaveWarningText = {
+  title: "Sign out without knowing if two-factor authentication is on?",
+  description:
+    "Two-factor authentication might be on already. Keep your backup codes and the amplop entry in your authenticator app.",
+  ...signOutButtons,
+};
+const signOutReplaceInDoubt: LeaveWarningText = {
+  title: "Sign out without knowing if your new codes work?",
+  description:
+    "Your new backup codes might not work yet, so keep both your new and your old codes. The new codes won't show again.",
+  ...signOutButtons,
+};
+
+/**
+ * signOutText returns what Sign out asks on the backup codes step; kind and
+ * inDoubt are leaveText's.
+ */
+export function signOutText(kind: "setup" | "replace", inDoubt: boolean): LeaveWarningText {
+  if (inDoubt) return kind === "setup" ? signOutSetupInDoubt : signOutReplaceInDoubt;
+  return kind === "setup" ? signOutSetup : signOutReplace;
+}
+
 // A step's buttons: moving on, and what they say while they check.
 
 export const continueLabel = "Continue";

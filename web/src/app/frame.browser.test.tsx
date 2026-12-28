@@ -8,14 +8,11 @@ import { ComposeProvider, ComposeStore } from "@/features/mail/outgoing-messages
 import { ComposeWindow } from "@/features/mail/outgoing-messages/compose-window";
 import { focusRingCut } from "@/test/focus-ring";
 import { testQueryClient } from "@/test/query-client";
-import { type Server, fakeServer, lose, memberSession } from "@/test/server";
+import { fakeServer, memberSession } from "@/test/server";
 import { stubRouter } from "@/test/stub-router";
 import { drawerSize, phoneSize, railSize } from "@/test/viewport";
 import { Frame } from "./frame";
 import { LeaveWarning } from "@/components/leave-warning";
-import { Toaster } from "@/components/ui/toast";
-
-const noContent = 204;
 
 /**
  * The member the frame names.
@@ -23,16 +20,10 @@ const noContent = 204;
 const ada: CurrentSession = { ...memberSession, email: "ada@example.org" };
 
 /**
- * serve installs a server ada is signed in to, where Sign Out ends her
- * session, and returns it.
+ * serve installs a server ada is signed in to.
  */
-function serve(): Server {
-  const server = fakeServer(ada).install();
-  server.on("DELETE", "/api/v0/sessions/current", () => {
-    server.session = undefined;
-    return new Response(null, { status: noContent });
-  });
-  return server;
+function serve(): void {
+  fakeServer(ada).install();
 }
 
 /**
@@ -50,6 +41,13 @@ function Inbox() {
           description: "Your message will be lost.",
           stay: "Keep editing",
           leave: "Leave",
+          leaveVariant: "destructive",
+        }}
+        signOutText={{
+          title: "Sign out without sending?",
+          description: "Your message will be lost.",
+          stay: "Keep editing",
+          leave: "Sign out",
           leaveVariant: "destructive",
         }}
       />
@@ -81,14 +79,6 @@ async function show({ compose = new ComposeStore(), inbox = <Inbox />, beside }:
     ),
   });
   return router;
-}
-
-/**
- * signOut presses the member menu's Sign out.
- */
-async function signOut(): Promise<void> {
-  await userEvent.click(page.getByRole("button", { name: /ada@example.org/ }));
-  await userEvent.click(page.getByRole("button", { name: "Sign out" }));
 }
 
 /**
@@ -179,62 +169,6 @@ describe("Frame", () => {
     router.history.push(router.history.location.href, { composeWindow: "one" });
     await expect.poll(() => router.history.location.state.composeWindow).toBe("one");
     expect(page.getByRole("alertdialog").query()).toBeNull();
-  });
-
-  it("signs out to sign-in past the page's leave warning, so nothing stays on screen", async () => {
-    serve();
-    const router = await show();
-    await userEvent.click(page.getByRole("button", { name: /ada@example.org/ }));
-    await userEvent.click(page.getByRole("button", { name: "Sign out" }));
-
-    await expect.element(page.getByRole("heading", { name: "/sign-in" })).toBeVisible();
-    expect(router.state.location.pathname).toBe("/sign-in");
-    expect(page.getByRole("alertdialog").query()).toBeNull();
-  });
-
-  it("says after a lost Sign out that the member might still be signed in", async () => {
-    // Given
-    const server = serve();
-    server.on("DELETE", "/api/v0/sessions/current", () => lose());
-    await show({ beside: <Toaster /> });
-
-    // When
-    await signOut();
-
-    // Then
-    await expect
-      .element(page.getByText("Can't reach amplop. You might still be signed in. Try again."))
-      .toBeVisible();
-  });
-
-  it("asks before signing out while the compose window holds a message", async () => {
-    const server = serve();
-    const compose = new ComposeStore();
-    compose.open();
-    compose.setLoses("typed");
-    await show({ compose });
-    await signOut();
-    await userEvent.click(
-      page.getByRole("alertdialog").getByRole("button", { name: "Keep writing" }),
-    );
-    expect(server.requests.some((asked) => asked.method === "DELETE")).toBe(false);
-
-    await signOut();
-    await userEvent.click(page.getByRole("alertdialog").getByRole("button", { name: "Sign out" }));
-    await expect.element(page.getByRole("heading", { name: "/sign-in" })).toBeVisible();
-  });
-
-  it("says what signing out while sending means, without claiming it wasn't sent", async () => {
-    serve();
-    const compose = new ComposeStore();
-    compose.open();
-    compose.setLoses("sending");
-    await show({ compose });
-
-    await signOut();
-    await expect
-      .element(page.getByRole("alertdialog", { name: "Sign out while sending?" }))
-      .toMatchTextContent("check the Outbox");
   });
 
   it("lets F6 move between the page and the compose window, whose ring is whole", async () => {

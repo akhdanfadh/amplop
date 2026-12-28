@@ -32,7 +32,7 @@ export function RegistrationPage({
       lead={registrationLead}
     >
       {/* A failed refresh keeps the section and says why (DESIGN.md
-          "States"); a 401 is the session-end rule's. */}
+          "States"); amplop's own 401 is the session-end rule's. */}
       {failure.error && !isSessionEnded(failure.error) && (
         <div className="py-6 text-sm">
           <ReadError message={`${readFailed} ${userMessage(failure.error)}`} failure={failure} />

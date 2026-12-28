@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState, type ReactElement } from "react";
-import { revalidateLogic } from "@tanstack/react-form";
+import type { ReactElement } from "react";
+import { revalidateLogic, useSelector } from "@tanstack/react-form";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { isSessionEnded } from "@/api/session";
-import { useCreateSession, useGetCurrentSession } from "@/api/generated/amplop";
-import { uncertainOutcome, userMessage } from "@/api/problem";
+import { useCreateSession } from "@/api/generated/amplop";
+import { uncertainOutcome } from "@/api/problem";
+import { lookUpSession } from "./look-up";
 import { sessionMessage } from "./session-error";
 import { clearAccountData } from "@/api/account-data";
 import { SignInSchema } from "./sign-in-schema";
@@ -12,14 +12,15 @@ import { useAppForm } from "@/components/form/app-form";
 import { useFormRequest } from "@/components/form/request";
 import { smallLinkClass } from "@/components/link-style";
 import { RequestError } from "@/components/request-error";
-import { Button } from "@/components/ui/button";
 import { FieldGroup } from "@/components/ui/field";
+import { useMounted } from "@/hooks/use-mounted";
 
 const signInFields = ["email", "password"] as const;
 
 /**
  * SignInForm submits credentials and reports the completed sign-in step.
- * email fills in the email field, e.g. for an account just created.
+ * email fills in the email field, e.g. for an account just created. onDone
+ * opens the next page and returns once it shows; the form waits until then.
  */
 export function SignInForm({
   email = "",
@@ -27,17 +28,11 @@ export function SignInForm({
   onCodeRequired,
 }: {
   email?: string;
-  onDone: () => void;
+  onDone: () => Promise<void>;
   onCodeRequired: () => void;
 }): ReactElement {
   const queryClient = useQueryClient();
-  const checkRef = useRef<HTMLButtonElement>(null);
-  const [checkMessage, setCheckMessage] = useState<string>();
-  const [checking, setChecking] = useState(false);
-  const checkRequest = useRef<object | null>(null);
-  const current = useGetCurrentSession({
-    query: { enabled: false, retry: false, gcTime: 0, networkMode: "always" },
-  });
+  const mounted = useMounted();
   // Release credentials from the mutation cache when the form unmounts.
   const create = useCreateSession({
     mutation: {
@@ -56,13 +51,23 @@ export function SignInForm({
     validationLogic: revalidateLogic(),
     validators: { onDynamic: request.check(SignInSchema) },
     onSubmit: async ({ value, formApi }) => {
-      if (checkRequest.current) return;
+      // Still submitting until the next page shows, so the button says so. The
+      // form is there after that only when the browser holds no session.
+      const enter = async () => {
+        await onDone();
+        create.reset();
+        formApi.reset();
+      };
       const sent = await request.send(formApi, value, { data: SignInSchema.parse(value) });
+      if (sent.outcome === "refused" && uncertainOutcome(sent.error)) {
+        if ((await lookUpSession()) !== "signed-in" || !mounted()) return;
+        await enter();
+        return;
+      }
       if (sent.outcome !== "done") return;
-      formApi.reset();
       switch (sent.data.data.step) {
         case "complete":
-          onDone();
+          await enter();
           break;
         case "totp":
           onCodeRequired();
@@ -70,53 +75,12 @@ export function SignInForm({
       }
     },
     listeners: {
-      onChange: () => {
-        if (checkRequest.current) {
-          checkRequest.current = null;
-          setChecking(false);
-          void queryClient.cancelQueries({ queryKey: current.queryKey, exact: true });
-        }
-        create.reset();
-        setCheckMessage(undefined);
-      },
+      onChange: () => create.reset(),
     },
   });
-  const summary = request.summary((err) => sessionMessage(err, "sign-in"));
-
-  useEffect(
-    () => () => {
-      // A completed check must not navigate after the user leaves this form.
-      checkRequest.current = null;
-    },
-    [],
-  );
-
-  useEffect(() => {
-    if (checkMessage && !checking) checkRef.current?.focus();
-  }, [checkMessage, checking]);
-
-  async function checkSession(): Promise<void> {
-    if (create.isPending || checkRequest.current) return;
-    const attempt = {};
-    checkRequest.current = attempt;
-    setChecking(true);
-    setCheckMessage(undefined);
-    const result = await current.refetch();
-    if (checkRequest.current !== attempt) return;
-    checkRequest.current = null;
-    setChecking(false);
-    if (result.isSuccess) {
-      onDone();
-      return;
-    }
-    setCheckMessage(
-      isSessionEnded(result.error)
-        ? "You're not signed in. Try signing in again."
-        : result.error
-          ? userMessage(result.error)
-          : "Couldn't check. Try again.",
-    );
-  }
+  // The mutation has failed while the look still runs: its failure waits.
+  const submitting = useSelector(form.store, (state) => state.isSubmitting);
+  const summary = submitting ? [] : request.summary(sessionMessage);
 
   return (
     <form.AppForm>
@@ -140,27 +104,9 @@ export function SignInForm({
           </form.AppField>
         </FieldGroup>
 
-        <form.SubmitButton working="Signing in..." isDisabled={checking}>
-          Sign in
-        </form.SubmitButton>
+        <form.SubmitButton working="Signing in...">Sign in</form.SubmitButton>
 
         <RequestError errors={summary} requestId={request.reference} />
-        {create.error && uncertainOutcome(create.error) && (
-          <div className="flex flex-col">
-            <Button
-              ref={checkRef}
-              type="button"
-              variant="outline"
-              isDisabled={checking}
-              onPress={() => void checkSession()}
-            >
-              {checking ? "Checking..." : "Check if I'm signed in"}
-            </Button>
-            {/* Always present, so a screen reader announces the message that
-                fills it; empty, it takes no space. */}
-            <output className="not-empty:mt-3">{checkMessage}</output>
-          </div>
-        )}
       </form.Form>
     </form.AppForm>
   );

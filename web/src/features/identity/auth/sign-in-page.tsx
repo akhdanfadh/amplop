@@ -51,10 +51,10 @@ export function SignInPage({ redirect }: { redirect: string | undefined }): Reac
     setStep("password");
   }
 
-  function finishSignIn(): void {
+  function finishSignIn(): Promise<void> {
     clearAccountData(queryClient);
     // Back to the page that sent the member here, else the start.
-    void navigate({ href: redirect ?? "/", replace: true });
+    return navigate({ href: redirect ?? "/", replace: true });
   }
 
   // The attempt ended (expired, used, or the account deactivated): only

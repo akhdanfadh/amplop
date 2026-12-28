@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import { ApiError } from "@/api/transport";
-import { codesLeft, leaveText, savedErrorMessage } from "./text";
+import { codesLeft, leaveText, savedErrorMessage, signOutText } from "./text";
 
 describe("codesLeft", () => {
   it.each([
@@ -105,6 +105,52 @@ describe("leaveText", () => {
     const asked = leaveText(kind, inDoubt);
 
     // Then the question says no more than the page knows.
+    expect(asked).toMatchObject({ title, description });
+  });
+});
+
+describe("signOutText", () => {
+  // Joined with other work's sentences in one question (signOutQuestion), so
+  // each says what it is about.
+  it.each([
+    {
+      name: "a setup starts again after signing in",
+      kind: "setup",
+      inDoubt: false,
+      title: "Sign out before two-factor authentication is on?",
+      description:
+        "Two-factor authentication turns on when you confirm you've saved your backup codes. After you sign out, you have to start the setup again.",
+    },
+    {
+      name: "a setup in doubt keeps codes and entry",
+      kind: "setup",
+      inDoubt: true,
+      title: "Sign out without knowing if two-factor authentication is on?",
+      description:
+        "Two-factor authentication might be on already. Keep your backup codes and the amplop entry in your authenticator app.",
+    },
+    {
+      name: "a replacement leaves the old codes",
+      kind: "replace",
+      inDoubt: false,
+      title: "Sign out without activating the new codes?",
+      description:
+        "Your new backup codes won't work until you confirm you've saved them, and they won't show again. Any old codes you have left keep working.",
+    },
+    {
+      name: "a replacement in doubt keeps both",
+      kind: "replace",
+      inDoubt: true,
+      title: "Sign out without knowing if your new codes work?",
+      description:
+        "Your new backup codes might not work yet, so keep both your new and your old codes. The new codes won't show again.",
+    },
+  ] as const)("$name", ({ kind, inDoubt, title, description }) => {
+    // Given the backup codes step of kind, in doubt or not.
+    // When the member signs out.
+    const asked = signOutText(kind, inDoubt);
+
+    // Then
     expect(asked).toMatchObject({ title, description });
   });
 });

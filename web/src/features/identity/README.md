@@ -19,3 +19,9 @@ Accounts, sign-in, two-factor authentication, registration, and system email, on
 
 A 403 on an administrator's page is an ordinary failure: no administrator loses the role while signed in today.
 A feature that adds a way to lose it, e.g. a role change, decides what an open page does then.
+
+## Known limits
+
+- With no connection, the look at the session after a lost sign-in (`lookUpSession`) gets no answer either, so the form asks for another try.
+  If the first try had worked, that one leaves a second session under "Signed-in browsers" until it expires.
+  Reopened by a member who found one there and took it for a stranger's.

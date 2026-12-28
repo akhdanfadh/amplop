@@ -25,10 +25,12 @@ const title = "Verify your email address";
  */
 export function VerifyEmailPage({ secret }: { secret: string }): ReactElement {
   const client = useQueryClient();
-  // Signed out is a normal state here: a 401 only means no account to show.
+  // Signed out is a normal state here: amplop's own 401 only means no account
+  // to show.
   const current = useGetCurrentSession({ query: { networkMode: "always" } });
   const account = isSessionEnded(current.error) ? undefined : current.data?.data;
-  // Only a 401 says no one is signed in; a failed read could hide a session.
+  // Only amplop's own 401 says no one is signed in; a failed read could hide a
+  // session.
   const visitor: Visitor = isSessionEnded(current.error) ? "signedOut" : "maybeSignedIn";
   const redeem = useRedeemEmailVerification({
     mutation: {
@@ -137,7 +139,7 @@ export function VerifyEmailPage({ secret }: { secret: string }): ReactElement {
 
 /**
  * Who opened the page, as far as the session read tells: "signedOut" after
- * a 401, otherwise "maybeSignedIn", also when the read failed.
+ * amplop's own 401, otherwise "maybeSignedIn", also when the read failed.
  */
 type Visitor = "signedOut" | "maybeSignedIn";
 

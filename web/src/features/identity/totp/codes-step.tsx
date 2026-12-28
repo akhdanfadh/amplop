@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState, type ReactElement, type ReactNode } from "react";
 import type { ProblemType } from "@/api/generated/model";
-import { uncertainOutcome } from "@/api/problem";
+import { faultReference } from "@/api/problem";
 import type { ApiError } from "@/api/transport";
 import { LeaveWarning } from "@/components/leave-warning";
 import { RequestError } from "@/components/request-error";
 import { Button } from "@/components/ui/button";
-import { codesText, downloadingMessage, leaveText, savedErrorMessage } from "./text";
+import { codesText, downloadingMessage, leaveText, savedErrorMessage, signOutText } from "./text";
 
 const fileName = "amplop-backup-codes.txt";
 
@@ -84,6 +84,7 @@ export function CodesStep({
       <LeaveWarning
         active
         text={leaveText(kind, inDoubt)}
+        signOutText={signOutText(kind, inDoubt)}
         // The codes work only once a signed-in Finish makes them active.
         // Once the session is gone a setup's codes are no use, since the next
         // session starts a new setup, and a replacement's old codes still
@@ -135,8 +136,7 @@ export function CodesStep({
       {error && (
         <RequestError
           errors={[{ message: savedErrorMessage(error, kind) }]}
-          // A reference is for reporting a fault, which a refusal is not.
-          requestId={uncertainOutcome(error) ? error.requestId : undefined}
+          requestId={faultReference(error)}
           className="w-full"
         />
       )}

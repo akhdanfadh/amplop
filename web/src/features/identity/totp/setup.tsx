@@ -16,7 +16,7 @@ import type {
   TotpStatus,
   WaitingBackupCodes,
 } from "@/api/generated/model";
-import { uncertainOutcome, userMessage } from "@/api/problem";
+import { faultReference, uncertainOutcome, userMessage } from "@/api/problem";
 import { useReadFailure } from "@/api/read-failure";
 import type { ApiError } from "@/api/transport";
 import { lineLinkClass } from "@/components/link-style";
@@ -55,7 +55,6 @@ import {
   waitingLead,
 } from "./text";
 
-const unauthorized = 401;
 const conflict = 409;
 /**
  * QR codes need a clear border of four modules for scanners (ISO/IEC 18004).
@@ -229,10 +228,10 @@ export function useSetupFlow({
           </AlertDialogFooter>
         </AlertDialog>
       </AlertDialogTrigger>
-      {cancel.error && cancel.error.status !== unauthorized && (
+      {cancel.error && (
         <RequestError
           errors={[{ message: userMessage(cancel.error) }]}
-          requestId={uncertainOutcome(cancel.error) ? cancel.error.requestId : undefined}
+          requestId={faultReference(cancel.error)}
         />
       )}
     </div>
@@ -320,7 +319,7 @@ export function useSetupFlow({
         headingLevel={2}
         codes={shown.codes.backupCodes}
         saving={finish.isPending}
-        error={finish.error?.status === unauthorized ? null : finish.error}
+        error={finish.error}
         isDisabled={cancel.isPending}
         // In doubt after a refusal too: it may follow a press whose answer
         // was lost. A status read since the press that still shows this step

@@ -1,13 +1,17 @@
+import type { ReactElement } from "react";
+import { hydrateRoot } from "react-dom/client";
 import { onlineManager, type QueryClient } from "@tanstack/react-query";
 import { RouterProvider } from "@tanstack/react-router";
-import { beforeEach, describe, expect, it, onTestFinished } from "vite-plus/test";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser/context";
 import { cleanup, render } from "vitest-browser-react";
 import { clearAccountData, type AccountNews } from "@/api/account-data";
+import { usePresence } from "@/api/presence";
 import {
   getGetCurrentSessionQueryKey,
   getGetSetupStatusQueryKey,
   getGetSystemEmailQueryKey,
+  getListConnectedAccountsQueryKey,
 } from "@/api/generated/amplop";
 import type {
   CurrentSession,
@@ -31,7 +35,9 @@ import {
   adminSession,
   data,
   fakeServer,
+  gatewayLogin,
   held,
+  keepSilent,
   lose,
   memberSession,
   problem,
@@ -41,11 +47,13 @@ import {
 import { fakeClock } from "@/test/clock";
 import { fullSize, railSize } from "@/test/viewport";
 import { twoFrames } from "@/test/wait";
+import { wordsShown } from "@/test/words-shown";
 
 // The tests of what a signed-in page does once another tab of the browser
 // changed the session they share (watchOtherTabs), and of what a sign-in
 // and a password reset tell the other tabs, through the app's own pages.
 
+const noContent = 204;
 const twoFactorOn: TotpStatus = { status: "on", backupCodesLeft: 10, backupCodesWaiting: false };
 const twoFactorOff: TotpStatus = { status: "off", backupCodesLeft: 0, backupCodesWaiting: false };
 const newCodes: WaitingBackupCodes = {
@@ -85,6 +93,13 @@ beforeEach(() => {
   api.server.on("POST", "/api/v0/totp/backup-codes", () => data(newCodes));
   startPageOpens = [];
 });
+
+/**
+ * PresenceShown is a shell that draws only what usePresence says.
+ */
+function PresenceShown(): ReactElement {
+  return <p>{usePresence()}</p>;
+}
 
 /**
  * open renders the app at address for the member of session and returns its
@@ -208,6 +223,8 @@ const sidebarLink = (name: string) => page.getByRole("link", { name, exact: true
 const coveredTitle = (name: string) =>
   page.getByRole("heading", { level: 1, name, includeHidden: true });
 
+const signOutButton = () => page.getByRole("button", { name: "Sign out of this browser" });
+
 const isPageShown = () => document.body.checkVisibility({ visibilityProperty: true });
 
 /**
@@ -327,6 +344,29 @@ describe("a page whose session another tab changed", () => {
 
     // Then nothing was on screen as the start page opened.
     await expect.poll(() => startPageOpens).toEqual([""]);
+  });
+
+  it("draws the shell as it was built when the news came before its first render, then follows the news", async () => {
+    // Given the shell, built in Node while a tab is "here", and a tab whose
+    // member signed out elsewhere before React took the shell over.
+    const shell = document.createElement("div");
+    shell.innerHTML = "<p>here</p>";
+    document.body.append(shell);
+    onTestFinished(() => shell.remove());
+    await open("/mail/inbox");
+    await tell("signed-out");
+    await expect.poll(() => startPageOpens.length).toBe(1);
+
+    // When
+    const failures: unknown[] = [];
+    const root = hydrateRoot(shell, <PresenceShown />, {
+      onRecoverableError: (err) => failures.push(err),
+    });
+    onTestFinished(() => root.unmount());
+
+    // Then
+    await expect.poll(() => shell.textContent).toBe("gone");
+    expect(failures).toEqual([]);
   });
 
   it("is gone too on the two-factor setup card", async () => {
@@ -523,14 +563,15 @@ describe("a page whose session another tab changed", () => {
       asked += 1;
       if (asked === 1) return problem(429);
       if (asked === 2) return problem(500);
-      return asked < 5 ? lose() : data(memberSession);
+      if (asked === 3) return gatewayLogin();
+      return asked < 6 ? lose() : data(memberSession);
     });
 
     // When
     await tell("changed");
 
     // Then
-    for (const times of [1, 2, 3, 4]) {
+    for (const times of [1, 2, 3, 4, 5]) {
       // oxlint-disable-next-line eslint/no-await-in-loop -- one ask after another.
       await expect.poll(() => asked).toBe(times);
       // oxlint-disable-next-line eslint/no-await-in-loop -- as above.
@@ -626,6 +667,55 @@ describe("a page whose session another tab changed", () => {
     expect(startPageOpens).toEqual([""]);
   });
 
+  it("stays gone when its own Sign out is answered", async () => {
+    // Given a Sign out on its way, and another tab's that was faster.
+    const router = await openSecurity();
+    const answered = held();
+    api.server.on("DELETE", "/api/v0/sessions/current", async () => {
+      await answered.promise;
+      return new Response(null, { status: noContent });
+    });
+    await userEvent.click(signOutButton());
+    api.signedOut = true;
+    await tell("signed-out");
+    await expect.poll(() => startPageOpens).toEqual([""]);
+
+    // When
+    answered.resolve();
+    await twoFrames();
+
+    // Then
+    expect(document.body.textContent.trim()).toBe("");
+    expect(router.latestLocation.pathname).toBe("/settings/security");
+  });
+
+  it("does not come back after its own Sign out when another tab signs in while sign-in opens", async () => {
+    // Given
+    const router = await openSecurity();
+    // The guard asks nothing after a Sign out, so no answer of the server's can
+    // hold sign-in back.
+    const opens = held();
+    vi.spyOn(router.routesById["/_auth/_signed-out"].options, "beforeLoad").mockImplementation(
+      () => opens.promise,
+    );
+    api.server.on(
+      "DELETE",
+      "/api/v0/sessions/current",
+      () => new Response(null, { status: noContent }),
+    );
+    await userEvent.click(signOutButton());
+    await expect.element(coveredTitle("Security")).not.toBeInTheDocument();
+
+    // When
+    await tell("changed");
+    await twoFrames();
+
+    // Then
+    expect(coveredTitle("Security").query()).toBeNull();
+    opens.resolve();
+    await expect.element(page.getByRole("heading", { name: "Sign in to amplop" })).toBeVisible();
+  });
+
   it("opens sign-in, which says why, when the session ended with nothing held", async () => {
     // Given
     await open("/settings/security");
@@ -640,6 +730,60 @@ describe("a page whose session another tab changed", () => {
       .element(page.getByText("You've been signed out. Sign in to continue."))
       .toBeVisible();
     expect(startPageOpens).toEqual([]);
+  });
+
+  it("does not come back from under the cover when nobody is signed in", async () => {
+    // Given a page covered while the server is asked, whose answer to
+    // sign-in's own look then takes longer.
+    await open("/settings/security");
+    await expect.element(coveredTitle("Security")).toBeVisible();
+    const asked = keepSilent("/api/v0/sessions/current");
+    api.signedOut = true;
+    await tell("changed");
+    await expect.poll(isPageShown).toBe(false);
+    const looked = keepSilent("/api/v0/sessions/current");
+    const words = wordsShown();
+
+    // When
+    asked.resolve();
+
+    // Then
+    await expect.element(coveredTitle("Security")).not.toBeInTheDocument();
+    looked.resolve();
+    await expect.element(signedOutNotice()).toBeVisible();
+    expect(words.filter((shown) => !/^$|^Loading\.\.\.$|Sign in to amplop/.test(shown))).toEqual(
+      [],
+    );
+  });
+
+  it("shows the page anyone may open that Back leads to from under the cover, once its own read names another member", async () => {
+    // Given Security covered while the server is asked, and Back.
+    const router = await open("/verify-email");
+    await router.navigate({ to: "/settings/security" });
+    await expect.element(coveredTitle("Security")).toBeVisible();
+    const asked = held();
+    api.server.once("GET", "/api/v0/sessions/current", async () => {
+      await asked.promise;
+      return data(ben);
+    });
+    await tell("changed");
+    await expect.poll(isPageShown).toBe(false);
+    router.history.back();
+    await expect.poll(() => router.state.resolvedLocation?.pathname).toBe("/verify-email");
+
+    // When
+    api.server.session = ben;
+    await router.options.context.queryClient.refetchQueries({
+      queryKey: getGetCurrentSessionQueryKey(),
+    });
+
+    // Then
+    await expect.poll(isPageShown).toBe(true);
+    await expect
+      .element(page.getByRole("heading", { name: "Your email address is verified" }))
+      .toBeVisible();
+    expect(startPageOpens).toEqual([]);
+    asked.resolve();
   });
 
   it("covers an open dialog at once, and gives its focus back", async () => {
@@ -927,26 +1071,73 @@ describe("a page whose session another tab changed", () => {
       .toBeVisible();
   });
 
-  it("goes on with a read of the session on its way when it changes there", async () => {
-    // Given sign-in opening in a tab whose browser is signed in by now.
-    api.server.session = memberSession;
-    const asked = held();
-    const answered = held();
-    api.server.once("GET", "/api/v0/sessions/current", async (_, earlier) => {
-      asked.resolve();
-      await answered.promise;
-      return earlier();
-    });
-    const opening = appRouter("/sign-in", api.server);
-    await asked.promise;
+  it.each([
+    { signedIn: "the same member", session: memberSession },
+    { signedIn: "another member", session: ben },
+  ])(
+    "opens the mail of $signedIn once they sign in there while sign-in opens",
+    async ({ session }) => {
+      // Given sign-in opening in a tab whose browser is signed in by now.
+      api = mailApi([conversation(1)], [listedAccount(1, "mail@example.com")]);
+      const older = answerOnce(memberSession);
+      const opening = open("/sign-in");
+      await older.asked;
+
+      // When
+      api.server.session = session;
+      await tell("changed");
+      older.resolve();
+
+      // Then
+      await opening;
+      await expect.element(memberButton(session)).toBeVisible();
+      expect(startPageOpens).toEqual([]);
+    },
+  );
+
+  it("opens the mail of another member who signed in there while a page anyone may open asked who is signed in", async () => {
+    // Given the page of an emailed link, open, and its answer on its way.
+    api = mailApi([conversation(1)], [listedAccount(1, "mail@example.com")]);
+    const older = answerOnce(memberSession);
+    const router = await open("/verify-email");
+    await older.asked;
+    await expect.poll(() => router.state.isLoading).toBe(false);
+    api.server.session = ben;
+    await tell("changed");
+    older.resolve();
+    const home = page.getByRole("link", { name: "Go to home" });
+    await expect.element(home).toBeVisible();
+    const words = wordsShown();
 
     // When
-    await tell("changed");
-    answered.resolve();
+    await userEvent.click(home);
 
-    // Then the member is in their mail, not on sign-in.
-    const router = await opening;
-    await expect.poll(() => router.state.resolvedLocation?.pathname).toBe("/mail/inbox");
+    // Then
+    await expect.element(memberButton(ben)).toBeVisible();
+    expect(words.filter((seen) => seen.includes(memberSession.email))).toEqual([]);
+  });
+
+  it("opens the mail of another member who signed in there once sign-in, left while it asked, opens again", async () => {
+    // Given sign-in's guard asking, and Back at a page that asks nothing.
+    api = mailApi([conversation(1)], [listedAccount(1, "mail@example.com")]);
+    const router = await open("/reset-password");
+    const older = answerOnce(memberSession);
+    void router.navigate({ to: "/sign-in" });
+    await older.asked;
+    await router.navigate({ to: "/reset-password" });
+    await expect.poll(() => router.state.isLoading).toBe(false);
+    api.server.session = ben;
+    await tell("changed");
+    older.resolve();
+    await twoFrames();
+    const words = wordsShown();
+
+    // When
+    await router.navigate({ to: "/sign-in" });
+
+    // Then
+    await expect.element(memberButton(ben)).toBeVisible();
+    expect(words.filter((seen) => seen.includes(memberSession.email))).toEqual([]);
   });
 
   it("keeps what a page anyone may open says until the server says who is signed in", async () => {
@@ -1535,6 +1726,355 @@ describe("a page that comes under the cover", () => {
 
     // Then
     await expect.element(sidebarLink("Registration")).toHaveFocus();
+  });
+});
+
+/**
+ * endWhileSignInOpens ends the session on Security, whose sign-in then waits
+ * for who is signed in until the test resolves the returned who. It returns the
+ * router too.
+ */
+async function endWhileSignInOpens() {
+  const router = await open("/settings/security");
+  await expect.element(signOutButton()).toBeEnabled();
+  const who = keepSilent("/api/v0/sessions/current");
+  api.signedOut = true;
+  await router.options.context.queryClient.refetchQueries({
+    queryKey: getListConnectedAccountsQueryKey(),
+  });
+  await expect.poll(() => router.latestLocation.pathname).toBe("/sign-in");
+  return { router, who };
+}
+
+/**
+ * openSecurityOfAna opens Security for a member whose mail account has an
+ * address of its own, so that only the member menu names them.
+ */
+async function openSecurityOfAna() {
+  api = mailApi([conversation(1)], [listedAccount(1, "mail@example.com")]);
+  api.server.on("GET", "/api/v0/totp", () => data(twoFactorOn));
+  api.server.on("GET", "/api/v0/sessions", () => data({ sessions: [firefox], maxSessions: 100 }));
+  const router = await open("/settings/security");
+  await expect.element(signOutButton()).toBeEnabled();
+  return router;
+}
+
+const memberButton = (session: CurrentSession) => page.getByRole("button", { name: session.email });
+
+/**
+ * answerOnce keeps the next answer on who is signed in, which names session's
+ * member, until the test calls resolve; asked is done once amplop was asked.
+ */
+function answerOnce(session: CurrentSession) {
+  const asked = held();
+  const answered = held();
+  api.server.once("GET", "/api/v0/sessions/current", async () => {
+    asked.resolve();
+    await answered.promise;
+    return data(session);
+  });
+  return { asked: asked.promise, resolve: answered.resolve };
+}
+
+/**
+ * endBy401 has one read of router's page find that its session ended, while the
+ * server names whoever is signed in by now to the next one that asks.
+ */
+async function endBy401(router: Awaited<ReturnType<typeof open>>) {
+  api.server.once("GET", "/api/v0/connected-accounts", () =>
+    problem(401, "/api/v0/problems/unauthenticated"),
+  );
+  await router.options.context.queryClient.refetchQueries({
+    queryKey: getListConnectedAccountsQueryKey(),
+  });
+}
+
+/**
+ * inboxOnItsWay ends the session on Security and has sign-in's guard hear that
+ * the same member signed in again. It returns while their Inbox still opens,
+ * which it does until the test calls inbox.resolve, with the words shown since.
+ */
+async function inboxOnItsWay() {
+  const router = await openSecurityOfAna();
+  // Its code is here by then, so it would show at once.
+  await router.preloadRoute({ to: "/mail/$place", params: { place: "inbox" } });
+  // The app's guard asks nothing that sign-in's has not, and the Inbox draws
+  // before its reads, so no answer of the server's can hold it back.
+  const inbox = held();
+  const app = router.routesById["/_app"].options;
+  const guard = app.beforeLoad;
+  if (!guard) throw new Error("The signed-in app has no guard.");
+  vi.spyOn(app, "beforeLoad").mockImplementation(async (match) => {
+    const heard = await guard(match);
+    await inbox.promise;
+    return heard;
+  });
+  await endBy401(router);
+  const words = wordsShown();
+  await expect.poll(() => router.latestLocation.pathname).toBe("/");
+  await twoFrames();
+  // Else the news would find the Inbox open, and cover it.
+  expect(memberButton(memberSession).query()).toBeNull();
+  return { inbox, words };
+}
+
+describe("a session that ends in this tab", () => {
+  it("leaves no way back to its page once the member signs out there while sign-in opens", async () => {
+    // Given
+    const { router, who } = await endWhileSignInOpens();
+
+    // When
+    await tell("signed-out");
+
+    // Then the tab starts over, and stays gone once sign-in is there.
+    await expect.poll(() => startPageOpens).toEqual([""]);
+    who.resolve();
+    await expect.poll(() => router.state.resolvedLocation?.pathname).toBe("/sign-in");
+    await twoFrames();
+    expect(document.body.textContent.trim()).toBe("");
+    expect(startPageOpens).toEqual([""]);
+  });
+
+  it.each([
+    { signedIn: "nobody", session: undefined, opens: "sign-in", shown: signedOutNotice },
+    {
+      signedIn: "the same member",
+      session: memberSession,
+      opens: "their Inbox",
+      shown: () => page.getByRole("button", { name: memberSession.email }),
+    },
+    {
+      signedIn: "another member",
+      session: ben,
+      opens: "their Inbox",
+      shown: () => page.getByRole("button", { name: ben.email }),
+    },
+  ])(
+    "opens $opens when the session changes there while sign-in opens and $signedIn is signed in",
+    async ({ session, shown }) => {
+      // Given
+      const { who } = await endWhileSignInOpens();
+      const words = wordsShown();
+
+      // When
+      api.server.session = session;
+      await tell("changed");
+      await twoFrames();
+
+      // Then the page of before never comes back, covered or not.
+      expect(coveredTitle("Security").query()).toBeNull();
+      who.resolve();
+      await expect.element(shown()).toBeVisible();
+      expect(words.filter((seen) => /Security/.test(seen))).toEqual([]);
+      expect(startPageOpens).toEqual([]);
+    },
+  );
+
+  it.each([
+    { last: "older", newerFirst: true },
+    { last: "newer", newerFirst: false },
+  ])(
+    "opens the Inbox of the member who signed in there while sign-in asked, the $last answer last",
+    async ({ newerFirst }) => {
+      // Given sign-in's guard asking, and an answer that says the first member.
+      const router = await openSecurityOfAna();
+      const older = answerOnce(memberSession);
+      await endBy401(router);
+      await older.asked;
+      const words = wordsShown();
+
+      // When
+      api.server.session = ben;
+      const newer = answerOnce(ben);
+      await tell("changed");
+      await newer.asked;
+      const [first, second] = newerFirst ? [newer, older] : [older, newer];
+      first.resolve();
+      await twoFrames();
+      second.resolve();
+
+      // Then no page shows the first member, whose own page never comes back.
+      await expect.element(memberButton(ben)).toBeVisible();
+      await expect.poll(() => router.options.context.queryClient.isFetching()).toBe(0);
+      expect(words.filter((seen) => /ana@example\.com|Security/.test(seen))).toEqual([]);
+    },
+  );
+
+  it("starts over once another member signed in there, and never shows the Inbox on its way", async () => {
+    // Given the same member signed in again, as sign-in's guard heard.
+    const { inbox, words } = await inboxOnItsWay();
+
+    // When the Inbox could open before amplop says who is signed in now.
+    const now = answerOnce(ben);
+    await tell("changed");
+    await now.asked;
+    inbox.resolve();
+    await twoFrames();
+    await twoFrames();
+    now.resolve();
+
+    // Then
+    await expect.poll(() => startPageOpens).toEqual([""]);
+    expect(words.filter((seen) => seen.includes(memberSession.email))).toEqual([]);
+  });
+
+  it("opens sign-in in place of the Inbox on its way once nobody is signed in any more", async () => {
+    // Given
+    const { inbox, words } = await inboxOnItsWay();
+
+    // When
+    api.signedOut = true;
+    await tell("changed");
+    inbox.resolve();
+
+    // Then
+    await expect.element(signedOutNotice()).toBeVisible();
+    expect(words.filter((seen) => seen.includes(memberSession.email))).toEqual([]);
+    expect(startPageOpens).toEqual([]);
+  });
+
+  it("opens the Inbox of the same member, signed in again, when the news comes as it opens", async () => {
+    // Given
+    const { inbox, words } = await inboxOnItsWay();
+
+    // When
+    await tell("changed");
+    inbox.resolve();
+
+    // Then
+    await expect.element(memberButton(memberSession)).toBeVisible();
+    expect(words.filter((seen) => /Security|Email address/.test(seen))).toEqual([]);
+    expect(startPageOpens).toEqual([]);
+  });
+
+  it("opens sign-in with the way back, and tells nothing more, when other tabs' sessions ended too", async () => {
+    // Given
+    const { router, who } = await endWhileSignInOpens();
+    const news = anotherTab();
+
+    // When
+    await tell("changed");
+    await tell("changed");
+    who.resolve();
+
+    // Then
+    await expect.element(signedOutNotice()).toBeVisible();
+    expect(router.state.location.search).toEqual({ redirect: "/settings/security" });
+    await tell("signed-out");
+    await expect.poll(() => news).toEqual(["changed", "changed", "signed-out"]);
+  });
+
+  it.each([
+    { how: "is refused", answer: () => problem(500) },
+    { how: "is lost", answer: lose },
+  ])("opens sign-in when what its guard asks after the news $how", async ({ answer }) => {
+    // Given
+    const router = await openSecurityOfAna();
+    const older = answerOnce(memberSession);
+    await endBy401(router);
+    await older.asked;
+
+    // When
+    api.server.once("GET", "/api/v0/sessions/current", answer);
+    await tell("changed");
+    older.resolve();
+
+    // Then
+    await expect.element(signedOutNotice()).toBeVisible();
+  });
+
+  it.each([
+    { how: "is refused", answer: () => problem(500) },
+    { how: "is lost", answer: lose },
+  ])("says so in place of the Inbox on its way when what it asks $how", async ({ answer }) => {
+    // Given
+    const { inbox, words } = await inboxOnItsWay();
+
+    // When
+    api.server.session = ben;
+    api.server.once("GET", "/api/v0/sessions/current", answer);
+    await tell("changed");
+    inbox.resolve();
+
+    // Then the next try finds the other member.
+    await expect.element(page.getByRole("button", { name: "Try again" })).toBeVisible();
+    await userEvent.click(page.getByRole("button", { name: "Try again" }));
+    await expect.poll(() => startPageOpens.length).toBe(1);
+    expect(words.filter((seen) => seen.includes(memberSession.email))).toEqual([]);
+  });
+
+  it("opens the next member's page once the connection lost with the news is back", async () => {
+    // Given
+    const { inbox, words } = await inboxOnItsWay();
+    onTestFinished(() => onlineManager.setOnline(true));
+
+    // When
+    api.server.session = ben;
+    onlineManager.setOnline(false);
+    await tell("changed");
+    inbox.resolve();
+    await twoFrames();
+    await twoFrames();
+    onlineManager.setOnline(true);
+
+    // Then
+    await expect.poll(() => startPageOpens).toEqual([""]);
+    expect(words.filter((seen) => seen.includes(memberSession.email))).toEqual([]);
+  });
+
+  it("keeps a sign-in already open, and what is typed there, when the same member signs in there", async () => {
+    // Given
+    const router = await openSecurityOfAna();
+    api.signedOut = true;
+    await endBy401(router);
+    await expect.element(signedOutNotice()).toBeVisible();
+    await userEvent.fill(emailField(), "cy@example.com");
+
+    // When
+    api.signedOut = false;
+    api.server.session = memberSession;
+    await tell("changed");
+
+    // Then
+    const { queryClient } = router.options.context;
+    await expect.poll(() => queryClient.isFetching() + Number(router.state.isLoading)).toBe(0);
+    await expect.element(emailField()).toHaveValue("cy@example.com");
+  });
+
+  it("tells the other tabs once, however many reads find it ended", async () => {
+    // Given
+    const router = await open("/settings/security");
+    await expect.element(signOutButton()).toBeEnabled();
+    const news = anotherTab();
+
+    // When
+    api.signedOut = true;
+    await router.options.context.queryClient.refetchQueries({ type: "active" });
+
+    // Then a last message, heard in the order sent, comes after no other.
+    await expect.element(page.getByRole("heading", { name: "Sign in to amplop" })).toBeVisible();
+    await tell("signed-out");
+    await expect.poll(() => news).toEqual(["changed", "signed-out"]);
+  });
+
+  it("tells them once a member leaves the page it kept for their unsent message", async () => {
+    // Given
+    const router = await openWithUnsent();
+    api.signedOut = true;
+    await router.options.context.queryClient.refetchQueries({
+      queryKey: getGetCurrentSessionQueryKey(),
+    });
+    await expect.element(banner()).toBeVisible();
+    const news = anotherTab();
+
+    // When
+    await userEvent.click(page.getByRole("link", { name: "sign in" }));
+    await userEvent.click(page.getByRole("alertdialog").getByRole("button", { name: "Discard" }));
+
+    // Then
+    await expect.element(page.getByRole("heading", { name: "Sign in to amplop" })).toBeVisible();
+    await tell("signed-out");
+    await expect.poll(() => news).toEqual(["changed", "signed-out"]);
   });
 });
 

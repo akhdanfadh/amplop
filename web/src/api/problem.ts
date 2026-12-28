@@ -62,6 +62,15 @@ export function uncertainOutcome(err: ApiError): boolean {
 }
 
 /**
+ * faultReference returns the code to report err, a failed write, with: only
+ * for a fault, since a refusal says itself what to do. It returns undefined
+ * for a read, which shows its own requestId (ReadError).
+ */
+export function faultReference(err: ApiError): string | undefined {
+  return uncertainOutcome(err) ? err.requestId : undefined;
+}
+
+/**
  * problemExplanation returns the received problem's detail, else its title,
  * trimmed and ended as a sentence, so what follows it does not run on; or
  * undefined when neither has text.

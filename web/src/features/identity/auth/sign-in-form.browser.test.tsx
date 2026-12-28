@@ -49,7 +49,7 @@ async function show() {
     await sent.promise;
     return answer.response ?? refused();
   });
-  const onDone = vi.fn<() => void>();
+  const onDone = vi.fn<() => Promise<void>>();
   const onCodeRequired = vi.fn<() => void>();
   const { client, screen } = await stubRouter(
     <StrictMode>
@@ -133,6 +133,33 @@ describe("SignInForm", () => {
 
     await expect.element(page.getByRole("alert")).toBeVisible();
     await expect.element(page.getByText("Crashed")).not.toBeInTheDocument();
+  });
+
+  it("shows no code to report under a refused sign-in", async () => {
+    // Given an answer with a request code, as each of amplop's has.
+    const { answer } = await signIn();
+    const refusal = refused();
+    refusal.headers.set("X-Request-ID", "req-7");
+
+    // When
+    answer.send(refusal);
+
+    // Then
+    await expect.element(page.getByRole("alert")).toBeVisible();
+    expect(page.getByText(/^Code for reporting this problem/).query()).toBeNull();
+  });
+
+  it("drops why a sign-in failed as the member changes the password", async () => {
+    // Given
+    const { answer } = await signIn();
+    answer.send(refused());
+    await expect.element(page.getByRole("alert")).toBeVisible();
+
+    // When
+    await userEvent.type(password(), "x");
+
+    // Then
+    await expect.element(page.getByRole("alert")).not.toBeInTheDocument();
   });
 
   // Each refusal counts toward the server's limit on failed sign-ins.

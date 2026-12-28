@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vite-plus/test";
 import {
   adminSession,
+  atGateway,
   data,
   expectAllAnswered,
   fakeServer,
+  gatewayLogin,
   lose,
   memberSession,
   problem,
@@ -131,6 +133,53 @@ describe("fakeServer", () => {
     // @ts-expect-error -- Places has no POST.
     server.on("POST", "/api/v0/places", () => data(null));
     expect(server.requests).toEqual([]);
+  });
+});
+
+describe("atGateway", () => {
+  it.each([
+    {
+      kind: "a plain path",
+      stand: () => atGateway("GET", "/api/v0/sessions/current", gatewayLogin),
+      asked: "/api/v0/sessions/current",
+    },
+    {
+      kind: "a path with a parameter",
+      stand: () => atGateway("GET", "/api/v0/conversations/{id}", gatewayLogin),
+      asked: "/api/v0/conversations/abc",
+    },
+    {
+      kind: "a request with a search",
+      stand: () => atGateway("GET", "/api/v0/conversations", gatewayLogin),
+      asked: "/api/v0/conversations?place=inbox",
+    },
+  ])("answers the next request, not the one after it, for $kind", async ({ stand, asked }) => {
+    // Given
+    const server = fakeServer(memberSession).install();
+    server.on("GET", "/api/v0/conversations", () => data("amplop's"));
+    server.on("GET", "/api/v0/conversations/{id}", () => data("amplop's"));
+    stand();
+
+    // When
+    const first = await fetch(`${origin}${asked}`);
+    const second = await fetch(`${origin}${asked}`);
+
+    // Then
+    expect([first.status, second.status]).toEqual([401, 200]);
+  });
+
+  it("leaves another method, and another path, to the server", async () => {
+    // Given
+    const server = fakeServer(memberSession).install();
+    server.on("POST", "/api/v0/labels", () => data("made"));
+    atGateway("POST", "/api/v0/setup", gatewayLogin);
+
+    // When
+    const read = await fetch(`${origin}/api/v0/setup`);
+    const made = await fetch(`${origin}/api/v0/labels`, { method: "POST" });
+
+    // Then
+    expect([read.status, made.status]).toEqual([200, 200]);
   });
 });
 
