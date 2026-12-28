@@ -34,7 +34,7 @@ RUN pinned=$(pnpm pkg get devEngines.packageManager.version) && \
         exit 1; \
     fi
 
-FROM node:24.23.0-trixie-slim@sha256:83079001d4ca6bf276035aa1c7b819b9542fc87a858a4fdc52ccc014bbf92143
+FROM node:24.24.0-trixie-slim@sha256:fc3d17e5f2086c620cceb5410af6a7b1e44e6e3079865fbd991101784c896fe6
 WORKDIR /emulator
 # pnpm's links inside node_modules are relative, so they survive the copy.
 COPY --from=install /emulator/node_modules/ node_modules/
