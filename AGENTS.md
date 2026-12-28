@@ -12,6 +12,7 @@ the area you change before editing it:
 - A screen, component, or interface text: `web/DESIGN.md`.
 - Setup, Make commands, an API change, or an issue or pull request:
   `CONTRIBUTING.md`.
+- A measurement, or the seeding tool: `measure/README.md`.
 - The public site (landing page and demo): `site/README.md`.
 - The icon, the logo, and their copies: `brand/README.md`.
 

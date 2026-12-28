@@ -183,6 +183,8 @@ Each links to the section that holds the details.
 - [Backend](backend/README.md): the Go server, its API conventions,
   configuration, jobs, and storage.
 - [Web app](web/README.md) and its [design rules](web/DESIGN.md).
+- [Measuring amplop](measure/README.md): a stack filled with made-up
+  mail.
 - [Public site](site/README.md): the landing page and the in-browser
   demo at [amplop.akhdan.dev](https://amplop.akhdan.dev/).
 - [Icon and logo](brand/README.md): the masters and where they are

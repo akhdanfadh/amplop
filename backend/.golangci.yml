@@ -309,7 +309,7 @@ linters:
       - path: _test\.go
         linters: [sloglint]
         text: "key is not allowed"
-      # A test builds a budget freely. The two calls outside the tests carry
+      # A test builds a budget freely. The three calls outside the tests carry
       # a nolint each, so a second budget in identity.New is a finding too.
       - path: _test\.go
         linters: [forbidigo]

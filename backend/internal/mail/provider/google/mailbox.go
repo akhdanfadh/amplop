@@ -32,7 +32,9 @@ const labelTypeSystem = "system"
 
 // labelRoles are the system labels that are mailboxes with a role. Every
 // other label is a mailbox without one, but for [labelUnread] and
-// [labelStarred], which are flags.
+// [labelStarred], which are flags. The seeding tool writes the same
+// mailboxes by hand: mailboxes in internal/seed/message.go changes with
+// this.
 var labelRoles = map[string]mailsync.Role{
 	labelInbox:     mailsync.RoleInbox,
 	labelSent:      mailsync.RoleSent,

@@ -182,8 +182,9 @@ type SyncState struct {
 	AccountID int64
 	Status    Status
 	// Position is where the account stood at the provider when last read,
-	// which the next poll asks for changes since: text only the [Connector]
-	// reads, e.g. Gmail's history ID. Empty before a full sync records one.
+	// which the next poll asks for changes since: text the [Connector]
+	// reads, e.g. Gmail's history ID; on an account the seeding tool made,
+	// the tool's own progress. Empty before a full sync records one.
 	Position string
 	// Generation numbers the account's full syncs from 1; 0 before the first
 	// starts. Each message records the generation that last saved it.

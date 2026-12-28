@@ -61,10 +61,12 @@ vendors:
   zerolog:         { in: github.com/rs/zerolog }
 
 components:
-  # The command, the processes it runs, and each area's own package.
+  # The commands, the processes amplop runs, and each area's own package.
   # server builds the machinery and the connectors, and each area's
   # package builds every feature of the area once, for the role to mount.
   cmd:                 { in: cmd/amplop }
+  seed-cmd:            { in: cmd/amplop-seed }
+  seed:                { in: internal/seed }
   server:              { in: internal/server }
   identity:            { in: internal/identity }
   mail:                { in: internal/mail }
@@ -182,6 +184,20 @@ deps:
       - postgres
       - server
     canUse: [term]
+  # The seeding tool, which no release holds. Nothing else may import it.
+  # Making whole members and mailboxes takes both areas' stores.
+  seed-cmd:
+    mayDependOn: [config, postgres, seed]
+  seed:
+    mayDependOn:
+      - folder
+      - identity-rules
+      - identity-util
+      - identitystore
+      - mail-provider
+      - mail-rules
+      - mailstore
+    canUse: [errgroup, pgx]
   server:
     mayDependOn:
       - attemptstore # only DeleteExpired, for the cleanup, and DeleteAll, for clear-limits

@@ -130,14 +130,17 @@ right release and catches each kind of change, that the check for
 out-of-date generated code fails for each stale path a command writes,
 that its shell check reads every shell file, the weekly run's fuzz
 corpus download, when the web tests' browser image is pulled, that
-`make services-wipe-search` deletes only the search index's volume, and
-that Make gives each stack a content folder of its own; the `Makefile`
-says how to run one file alone. `make check-app` builds the image, starts it
-with `deploy/compose.yaml` as a stack of its own, runs one background job
-in it, the search index's rebuild, and walks the first administrator's
-setup, two-factor setup, and every page that needs no mail in Chromium,
-failing on anything the browser blocks;
-`make check` leaves it out, since it takes minutes. `make lint` runs the
+`make services-wipe-search` deletes only the search index's volume, that
+Make gives each stack a content folder of its own, how `make seed` runs
+the seeding tool, the download of its archive, and the commit it is told;
+the `Makefile` says how to run one file alone.
+`make check-app` builds the image, starts it with `deploy/compose.yaml`
+as a stack of its own, runs one background job in it, the search index's
+rebuild, and walks the first administrator's setup, two-factor setup,
+and every page that needs no mail in Chromium, failing on anything the
+browser blocks; `make check` leaves it out, since it takes minutes.
+`make seed` fills the development stack with made-up mail to measure on
+([Measuring amplop](measure/README.md)). `make lint` runs the
 linters alone, checks that versions, paths, and Meilisearch's settings
 which must match do, e.g. Go's version in the Dockerfile and
 `backend/go.mod`, checks that no pnpm project weakens pnpm's 7-day wait
@@ -263,15 +266,16 @@ A release adds checks of its own before it is published: upgrades and
 going back, backups, each role, arm64, and the owner's try of the image
 on a real mailbox.
 
-Not checked: speed at the target size, measured by hand; Gmail beyond
-what the emulator plays, tried by the owner at each release; meaning
-shared by server and web, look and feel, and assistive tools, left to
-review and a trial stack; whether a test would notice a break; a pull
-request that changes the checks themselves (the workflows, the
-`Makefile`, and the scripts and settings they run), whose run follows
-its own change: review holds it; and code in Renovate's own packages,
-which runs with a token that can merge to `dev` unreviewed: Renovate's
-waits, its lockfile, and its own pull request hold it.
+Not checked: speed at the target size, measured by hand; a whole seeding
+from the real archive, which is 443 MB from another server, seen by
+whoever measures; Gmail beyond what the emulator plays, tried by the
+owner at each release; meaning shared by server and web, look and feel, and
+assistive tools, left to review and a trial stack; whether a test would
+notice a break; a pull request that changes the checks themselves (the
+workflows, the `Makefile`, and the scripts and settings they run), whose
+run follows its own change: review holds it; and code in Renovate's own
+packages, which runs with a token that can merge to `dev` unreviewed:
+Renovate's waits, its lockfile, and its own pull request hold it.
 
 Not yet true: no release workflow exists, so no release check runs; and
 there is no migration linter and no test of two servers updating one
