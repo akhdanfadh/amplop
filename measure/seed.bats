@@ -147,6 +147,14 @@ has() {
 	has "$mount | .source" /srv/archive
 }
 
+@test "amplop's image says which commit it is built from" {
+	export AMPLOP_SEED_COMMIT=abc123
+
+	read_stack
+
+	has '.services.amplop.build.labels["org.opencontainers.image.revision"]' abc123
+}
+
 @test "the seeding's image is built from this checkout, on the stack's own" {
 	export AMPLOP_SEED_COMMIT=abc123
 

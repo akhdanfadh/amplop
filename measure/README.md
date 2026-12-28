@@ -7,7 +7,7 @@ What a measurement of amplop needs: a stack filled with made-up mail, always the
   Its code is in `backend/cmd/amplop-seed` and `backend/internal/seed`; no release holds it.
 - `emulate.config.mjs` is the emulator's mail, for a second account of each member.
 - `fetch-enron.sh` downloads the mail whose words the tool uses.
-- `commit.sh` prints the checkout's commit, for the tool's build and for a record.
+- `commit.sh` prints the checkout's commit, for the builds and for a record.
 - `record-head.sh` prints the head of a record.
 
 ## The mail
@@ -39,12 +39,11 @@ A measurement has its own project name, `amplop-measure`, so its volumes and ima
 
 1. Copy `deploy/.env.example` to `deploy/.env.measure`, which git ignores, and fill it in as a [trial on localhost](../deploy/README.md#a-trial-on-localhost) does, without its `COMPOSE_PROJECT_NAME`.
    `compose.yaml` sets the stack's address and its Google client itself.
-2. In the repository's root, name the files and the commit, once for the shell.
+2. In the repository's root, name the files, once for the shell.
    Every command below then works on the measurement's stack:
 
    ```sh
    export COMPOSE_FILE=deploy/compose.yaml:measure/compose.yaml COMPOSE_ENV_FILES=deploy/.env.measure
-   export AMPLOP_SEED_COMMIT=$(measure/commit.sh)
    ```
 
 3. Download the archive, 443 MB, into `~/.cache/amplop`.
@@ -56,9 +55,11 @@ A measurement has its own project name, `amplop-measure`, so its volumes and ima
 
 4. Build the images, then make the mail.
    `run` alone would fail: it does not build the image that migrates the database.
+   The commit goes into the tool, and onto amplop's image as a label that a record reads.
+   Always name it in the command that builds: a value left in the shell would name an old commit on new code.
 
    ```sh
-   docker compose build seed google-emulator
+   AMPLOP_SEED_COMMIT=$(measure/commit.sh) docker compose build seed google-emulator
    docker compose run --rm seed fill --size laptop
    ```
 
@@ -85,7 +86,7 @@ At the target the disk sets the time: the tool and PostgreSQL together used less
 Five other containers, nearly idle, ran beside both seedings.
 The search index comes on top, once `rebuild-search` has built it.
 
-To build the stack again from another commit, e.g. to compare two, set `AMPLOP_SEED_COMMIT` again and run `docker compose build seed`, then `docker compose up -d --wait`.
+To build the stack again from another commit, e.g. to compare two, run the build of step 4 again, then `docker compose up -d --wait`; the mail stays.
 Never run `deploy/upgrade.sh` on a measurement's stack: it moves the name `amplop:local`, so it would replace the image of the amplop installed on the machine.
 
 When you are done, delete the stack with its mail, from the repository's root.
@@ -95,7 +96,7 @@ The command names the files itself, so that it never means another stack, e.g. i
 docker compose -f deploy/compose.yaml -f measure/compose.yaml --env-file deploy/.env.measure --profile seed down -v
 ```
 
-On a development stack, `make seed SEED="fill --size laptop"` does steps 2 to 4 on the services of `make services-start`, after `make db-migrate`; `make dev` then starts amplop.
+On a development stack, `make seed SEED="fill --size laptop"` does steps 3 and 4 on the services of `make services-start`, after `make db-migrate`; `make dev` then starts amplop.
 To seed it again, wipe the stack, start it, and migrate it, all with the same `ENV_FILE`.
 The same numbers then replace the old mail's files; for other numbers, the tool asks for the content folder to be deleted too.
 
@@ -149,5 +150,4 @@ It is never edited afterwards: a new run gets a new record.
 
 The row "Also running" shows whether step 1 was done: it should count 0 other containers, with a low load average.
 Records are public, so the head names no container and not the machine; keep the rest of the record so too, with no text of the mail.
-The row "Checkout" is the commit of the folder the script runs in.
-amplop's image does not say which commit it was built from, so build it from that checkout.
+"amplop built from" is the commit step 4 of the filling put on amplop's image, and "Measured with the files of" the one of the folder the script runs in: for a record, the two are the same, and neither ends in `-dirty`.

@@ -1,8 +1,9 @@
 #!/bin/sh
-# Prints the head a record in measure/records opens with: when, on which
-# checkout and machine, with what mail, how much disk it takes, and what else
-# ran. It reads the running stack that Compose's own variables name
-# (COMPOSE_FILE, COMPOSE_ENV_FILES), and changes nothing.
+# Prints the head a record in measure/records opens with: when, which commit
+# amplop was built from, with the files of which checkout, on what machine,
+# with what mail, how much disk it takes, and what else ran. It reads the
+# running stack that Compose's own variables name (COMPOSE_FILE,
+# COMPOSE_ENV_FILES), and changes nothing.
 # A record is public: the machine is described by its system and size, never
 # by its name, and other containers are counted, never named.
 # Needs jq and git. Example:
@@ -49,6 +50,8 @@ mail=$(printf '%s' "$facts" | jq -r '
 # The tool of the last change or, with none, of the seeding: it makes all of
 # this mail again.
 tool=$(printf '%s' "$facts" | jq -r '"commit \(.commit), the mail'\''s SHA-256 \(.mailSha256)"')
+# The seeding's files alone: a run's second accounts add theirs to the same
+# folder, uncounted.
 files=$(printf '%s' "$facts" | jq -r .files)
 
 config=$(docker compose config --format json)
@@ -65,13 +68,21 @@ content=$(size content)
 database=$(size postgres)
 index=$(size meilisearch)
 
+# The commit amplop's image was built from: its build in compose.yaml labels
+# it, and one built another way has no label.
+amplop=$(docker compose ps -q amplop)
+container=$(docker inspect "$amplop")
+built=$(printf '%s' "$container" | jq -r '
+	.[0].Config.Labels["org.opencontainers.image.revision"] // "" | if . == "" then "not known" else . end')
+
 ours=$(docker compose ps -q)
 stats=$(docker stats --no-stream --no-trunc --format json)
+# A container that starts or stops meanwhile has "--" for its share.
 others=$(printf '%s' "$stats" | jq -rs --arg ours "$ours" '
 	($ours | split("\n")) as $ours
 	| map(select(.ID as $id | $ours | index($id) | not))
 	| "\(length) other containers, together using " +
-	  "\(map(.CPUPerc | rtrimstr("%") | tonumber) | add // 0 | round)% of one core"')
+	  "\(map(.CPUPerc | rtrimstr("%") | tonumber? // 0) | add // 0 | round)% of one core"')
 uptime=$(uptime)
 load=${uptime##*load average*: }
 
@@ -81,11 +92,12 @@ cat <<EOT
 | | |
 |---|---|
 | Date | $date |
-| Checkout | $commit |
+| amplop built from | $built |
+| Measured with the files of | $commit |
 | Machine | $machine |
 | Processor | $processor |
 | Mail | $mail |
 | Seeding tool | $tool |
-| On the disk | content $content in $files files, database $database, search index $index |
+| On the disk | content $content, $files files of it from the seeding, database $database, search index $index |
 | Also running | $others; load average $load |
 EOT

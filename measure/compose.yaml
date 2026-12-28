@@ -16,6 +16,10 @@ services:
     image: &image ${AMPLOP_IMAGE:-amplop:${COMPOSE_PROJECT_NAME}}
   amplop:
     image: *image
+    build:
+      labels:
+        # What a record says was measured (record-head.sh).
+        org.opencontainers.image.revision: ${AMPLOP_SEED_COMMIT:-}
     environment:
       # The proxy's address below, whatever the settings file says.
       AMPLOP_PUBLIC_URL: &url https://localhost:8443
@@ -71,7 +75,7 @@ services:
 
   # Fills the stack with made-up mail, once. The build makes the
   # stack's own image too, which migrate needs first; run --build does not:
-  #   docker compose build seed
+  #   AMPLOP_SEED_COMMIT=$(measure/commit.sh) docker compose build seed
   #   docker compose run --rm seed fill --size laptop
   seed:
     # migrate's database settings, network, and wait for PostgreSQL.
