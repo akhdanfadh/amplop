@@ -51,23 +51,25 @@ function adminServer(session: CurrentSession) {
 
 describe("the signed-in guard", () => {
   it("opens sign-in, and never the app, once a signed-out page has found the session ended", async () => {
-    // Given /verify-email, which read a member's session whose cookie
-    // another tab has signed out since, and then reads that it ended.
+    // Given /verify-email, which read a member's session whose cookie another
+    // tab has signed out since, and then reads that it ended. The member's
+    // address is not verified, so where the page's link leads tells of the read.
     const router = await appRouter("/verify-email", fakeServer(), (client) =>
       client.setQueryData(
         getGetCurrentSessionQueryKey(),
-        { data: memberSession },
+        { data: { ...memberSession, emailVerified: false } },
         { updatedAt: Date.now() - sessionFreshMs - 1 },
       ),
     );
     await render(<RouterProvider router={router} />);
-    const ask = page.getByRole("link", { name: "Sign in to ask for a new link" });
-    await expect.element(ask).toBeVisible();
+    await expect
+      .element(page.getByRole("link", { name: "Ask for a new link" }))
+      .toHaveAttribute("href", expect.stringContaining("/sign-in"));
     const opened: string[] = [];
     router.subscribe("onResolved", ({ toLocation }) => opened.push(toLocation.pathname));
 
-    // When the member asks for a new link.
-    await userEvent.click(ask);
+    // When the member presses the logo, the way into the app from there.
+    await userEvent.click(page.getByRole("link", { name: "amplop" }));
 
     // Then sign-in opens at once.
     await expect.element(page.getByRole("heading", { name: "Sign in to amplop" })).toBeVisible();

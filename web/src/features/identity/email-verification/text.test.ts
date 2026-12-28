@@ -100,26 +100,10 @@ describe("alreadyVerified", () => {
 });
 
 describe("redeemErrorMessage", () => {
-  const invalid = new ApiError("http", {
-    method: "POST",
-    status: 404,
-    problem: linkInvalidProblem,
-  });
-
-  it("words a refused link", () => {
-    expect(redeemErrorMessage(invalid, false)).toBe(linkInvalidProblem.detail);
-  });
-
-  it("says the address is verified when the signed-in account already is", () => {
-    expect(redeemErrorMessage(invalid, true)).toBe(
-      "This link is no longer valid, but your email address is already verified.",
-    );
-  });
-
   // Only the API's own 404 says the link is gone; a missing route says nothing.
   it("treats another 404 as an ordinary failure", () => {
     const err = new ApiError("http", { method: "POST", status: 404 });
-    expect(redeemErrorMessage(err, true)).toBe("Something went wrong. Try again.");
+    expect(redeemErrorMessage(err)).toBe("Something went wrong. Try again.");
   });
 
   it("keeps the server's explanation of an uncertain outcome", () => {
@@ -128,7 +112,7 @@ describe("redeemErrorMessage", () => {
       status: 503,
       problem: { detail: "The server is restarting." },
     });
-    expect(redeemErrorMessage(err, false)).toBe(
+    expect(redeemErrorMessage(err)).toBe(
       "The server is restarting. Your email address might not have been verified. Try again.",
     );
   });
@@ -137,7 +121,7 @@ describe("redeemErrorMessage", () => {
     ["no response", new ApiError("network", { method: "POST" })],
     ["a server error", new ApiError("http", { method: "POST", status: 500 })],
   ])("asks for another try after %s", (_, err) => {
-    expect(redeemErrorMessage(err, false)).toContain(
+    expect(redeemErrorMessage(err)).toContain(
       "Your email address might not have been verified. Try again.",
     );
   });

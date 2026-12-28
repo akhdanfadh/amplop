@@ -155,8 +155,9 @@ export function watchOtherTabs(client: QueryClient, router: AnyRouter): void {
       clearTabAccountData(client, "page-stays");
       void client.resetQueries(read);
       // Sign-in, on screen or opening, may lead back to the page the member
-      // was on, from a 401 that came first: whoever signs in next would land
-      // there.
+      // was on, from a 401 that came first, or to Security, from a pressed "Ask
+      // for a new link": one rule for every way back, since whoever signs in
+      // next would land there.
       const { pathname, search } = router.latestLocation;
       if (pathname === "/sign-in" && "redirect" in search)
         void router.navigate({ to: "/sign-in", replace: true });

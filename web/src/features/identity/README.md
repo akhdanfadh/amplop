@@ -30,3 +30,5 @@ A feature that adds a way to lose it, e.g. a role change, decides what an open p
   Reopened by a member who was sent to sign-in that way.
 - A bookmark of the form that a pressed way to sign in opened (`signInAsked`) opens the form again, not the mail, also for a member who is signed in.
   Reopened by a member who signs in each time for that reason.
+- `/verify-email` forgets that it verified an address on a reload, and on Back: it then says how to get a link, and that a verified address needs none.
+  Reopened by a member who asked for a new link after that.

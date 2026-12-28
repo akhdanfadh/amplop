@@ -64,6 +64,11 @@ const newCodes: WaitingBackupCodes = {
 };
 const ben: CurrentSession = { ...memberSession, email: "ben@example.com" };
 /**
+ * Ana before her address is verified. /verify-email then says who is signed in
+ * by where its link leads (expectOnVerifyEmail).
+ */
+const unverifiedAna: CurrentSession = { ...memberSession, emailVerified: false };
+/**
  * An administrator who must set up two-factor authentication first, which
  * opens only the setup card.
  */
@@ -200,17 +205,32 @@ async function openSetupCard() {
 }
 
 /**
+ * expectOnVerifyEmail waits until /verify-email, the page of an emailed link,
+ * opened without one, has read whether a member whose address is not verified
+ * yet is signed in: its link leads such a member to Security, and anyone else
+ * through sign-in. It leads through sign-in before that read too, so "anyone
+ * else" proves a read only after "not verified yet".
+ */
+async function expectOnVerifyEmail(who: "not verified yet" | "anyone else"): Promise<void> {
+  await expect.element(askForLink()).toHaveAttribute("href", askForLinkAddress[who]);
+}
+
+const askForLink = () => page.getByRole("link", { name: "Ask for a new link" });
+const askForLinkAddress = {
+  "not verified yet": "/settings/security",
+  "anyone else": "/sign-in?prompt=login&redirect=%2Fsettings%2Fsecurity",
+};
+
+/**
  * openPublicAfterMail opens the page of an emailed link, from there Ana's
  * mail, and goes Back.
  */
 async function openPublicAfterMail() {
-  const router = await open("/verify-email");
+  const router = await open("/verify-email", unverifiedAna);
   await router.navigate({ to: "/mail/$place", params: { place: "inbox" } });
   await expect.element(page.getByText("Subject 1")).toBeVisible();
   router.history.back();
-  await expect
-    .element(page.getByRole("heading", { name: "Your email address is verified" }))
-    .toBeVisible();
+  await expectOnVerifyEmail("not verified yet");
   // The router counts the page as opened a moment after it draws it, and news
   // before then is still the signed-in page's.
   await expect.poll(() => router.state.resolvedLocation?.pathname).toBe("/verify-email");
@@ -759,7 +779,7 @@ describe("a page whose session another tab changed", () => {
 
   it("shows the page anyone may open that Back leads to from under the cover, once its own read names another member", async () => {
     // Given Security covered while the server is asked, and Back.
-    const router = await open("/verify-email");
+    const router = await open("/verify-email", unverifiedAna);
     await router.navigate({ to: "/settings/security" });
     await expect.element(coveredTitle("Security")).toBeVisible();
     const asked = held();
@@ -780,9 +800,7 @@ describe("a page whose session another tab changed", () => {
 
     // Then
     await expect.poll(isPageShown).toBe(true);
-    await expect
-      .element(page.getByRole("heading", { name: "Your email address is verified" }))
-      .toBeVisible();
+    await expectOnVerifyEmail("anyone else");
     expect(startPageOpens).toEqual([]);
     asked.resolve();
   });
@@ -888,9 +906,7 @@ describe("a page whose session another tab changed", () => {
       change: async () => {
         api.server.session = undefined;
         await tell("signed-out");
-        await expect
-          .element(page.getByRole("heading", { name: "Open the link from your email" }))
-          .toBeVisible();
+        await expectOnVerifyEmail("anyone else");
         api.server.session = ben;
       },
     },
@@ -919,19 +935,21 @@ describe("a page whose session another tab changed", () => {
   it.each([
     {
       address: "/verify-email",
-      session: memberSession,
+      session: unverifiedAna,
       read: "/api/v0/sessions/current",
-      heading: "Open the link from your email",
+      shown: askForLink,
+      leadsTo: askForLinkAddress["anyone else"],
     },
     {
       address: "/register",
       session: undefined,
       read: "/api/v0/registration",
-      heading: "Registration is closed",
+      shown: () => page.getByRole("heading", { level: 1, name: "Registration is closed" }),
+      leadsTo: null,
     },
   ] as const)(
     "goes on at $address when a member signs out there before its read is answered",
-    async ({ address, session, read, heading }) => {
+    async ({ address, session, read, shown, leadsTo }) => {
       // Given
       api.server.session = session;
       const asked = held();
@@ -943,7 +961,8 @@ describe("a page whose session another tab changed", () => {
         await answered.promise;
         return answer;
       });
-      await render(<RouterProvider router={await appRouter(address, api.server)} />);
+      const router = await appRouter(address, api.server);
+      await render(<RouterProvider router={router} />);
       await asked.promise;
 
       // When
@@ -951,8 +970,11 @@ describe("a page whose session another tab changed", () => {
       await tell("signed-out");
       answered.resolve();
 
-      // Then
-      await expect.element(page.getByRole("heading", { level: 1, name: heading })).toBeVisible();
+      // Then once every read is answered: /verify-email leads anyone else than
+      // Ana through sign-in from the start.
+      await expect.poll(() => router.options.context.queryClient.isFetching()).toBe(0);
+      await expect.element(shown()).toBeVisible();
+      expect(shown().element().getAttribute("href")).toBe(leadsTo);
     },
   );
 
@@ -1049,27 +1071,20 @@ describe("a page whose session another tab changed", () => {
     ).toEqual([getGetSetupStatusQueryKey()]);
   });
 
-  it("says who is signed in on a page anyone may open, each time that changes there", async () => {
-    // Given the page of an emailed link, opened without one by Ana, whose
-    // address is verified, and then Ben signed in, whose is not.
-    await open("/verify-email");
-    await expect
-      .element(page.getByRole("heading", { name: "Your email address is verified" }))
-      .toBeVisible();
-    api.server.session = { ...ben, emailVerified: false };
+  it("leads on from a page anyone may open as fits who is signed in, each time that changes there", async () => {
+    // Given
+    await open("/verify-email", unverifiedAna);
+    await expectOnVerifyEmail("not verified yet");
+    api.server.session = undefined;
     await tell("changed");
-    await expect
-      .element(page.getByRole("link", { name: "Ask for a new link in Security" }))
-      .toBeVisible();
+    await expectOnVerifyEmail("anyone else");
 
     // When
-    api.server.session = undefined;
+    api.server.session = { ...ben, emailVerified: false };
     await tell("changed");
 
     // Then
-    await expect
-      .element(page.getByRole("link", { name: "Sign in to ask for a new link" }))
-      .toBeVisible();
+    await expectOnVerifyEmail("not verified yet");
   });
 
   it.each([
@@ -1103,15 +1118,14 @@ describe("a page whose session another tab changed", () => {
     const router = await open("/verify-email");
     await older.asked;
     await expect.poll(() => router.state.isLoading).toBe(false);
-    api.server.session = ben;
+    api.server.session = { ...ben, emailVerified: false };
     await tell("changed");
     older.resolve();
-    const home = page.getByRole("link", { name: "Go to home" });
-    await expect.element(home).toBeVisible();
+    await expectOnVerifyEmail("not verified yet");
     const words = wordsShown();
 
     // When
-    await userEvent.click(home);
+    await userEvent.click(page.getByRole("link", { name: "amplop" }));
 
     // Then
     await expect.element(memberButton(ben)).toBeVisible();
@@ -1141,52 +1155,36 @@ describe("a page whose session another tab changed", () => {
     expect(words.filter((seen) => seen.includes(memberSession.email))).toEqual([]);
   });
 
-  it("keeps what a page anyone may open says until the server says who is signed in", async () => {
+  it("keeps where a page anyone may open leads until the server says who is signed in", async () => {
     // Given
-    await open("/verify-email");
-    await expect
-      .element(page.getByRole("heading", { name: "Your email address is verified" }))
-      .toBeVisible();
-    // Only a new title counts: other changes under <body> come at any time, e.g.
-    // React Aria's message for screen readers about what the page did before.
-    const titles = ["Your email address is verified"];
-    const watch = new MutationObserver(() => {
-      const title = document.querySelector("h1")?.textContent ?? "";
-      if (title !== titles.at(-1)) titles.push(title);
-    });
-    watch.observe(document.body, { childList: true, subtree: true, characterData: true });
-    onTestFinished(() => watch.disconnect());
+    await open("/verify-email", unverifiedAna);
+    await expectOnVerifyEmail("not verified yet");
+    const newer = answerOnce(ben);
 
-    // When the session ended.
-    api.server.session = undefined;
+    // When
     await tell("changed");
-    await expect
-      .element(page.getByRole("heading", { name: "Open the link from your email" }))
-      .toBeVisible();
+    await newer.asked;
+    await twoFrames();
 
-    // Then it went from the one answer to the other, with no "Checking..." between.
-    expect(titles).toEqual(["Your email address is verified", "Open the link from your email"]);
+    // Then
+    expect(askForLink().element().getAttribute("href")).toBe(askForLinkAddress["not verified yet"]);
   });
 
   it("asks once when a public page's own read names another member", async () => {
     // Given
-    const router = await open("/verify-email");
+    const router = await open("/verify-email", unverifiedAna);
     const { queryClient } = router.options.context;
-    await expect
-      .element(page.getByRole("heading", { name: "Your email address is verified" }))
-      .toBeVisible();
+    await expectOnVerifyEmail("not verified yet");
     const asks = () =>
       api.server.requests.filter((asked) => asked.path === "/api/v0/sessions/current").length;
     const before = asks();
 
     // When
-    api.server.session = { ...ben, emailVerified: false };
+    api.server.session = ben;
     await queryClient.refetchQueries({ queryKey: getGetCurrentSessionQueryKey() });
 
     // Then
-    await expect
-      .element(page.getByRole("link", { name: "Ask for a new link in Security" }))
-      .toBeVisible();
+    await expectOnVerifyEmail("anyone else");
     await expect.poll(() => queryClient.isFetching()).toBe(0);
     expect(asks() - before).toBe(1);
   });
