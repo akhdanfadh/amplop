@@ -251,11 +251,8 @@ What you act on there:
 - Every copy's connection pools count against PostgreSQL's
   `max_connections`, 100 in this stack; [Scaling](../backend/README.md#scaling)
   gives their sizes.
-- If the machine running a copy that runs background work dies or
-  loses its network, a new copy under its name is refused until PostgreSQL ends that copy's
-  session, usually about half a minute later. Rarely, when
-  PostgreSQL was waiting for the machine to acknowledge data, that takes
-  until TCP gives up, about a quarter of an hour. Behind a pooler, the
+- If the machine running a copy that runs background work dies or loses its network, a new copy under its name is refused until PostgreSQL ends that copy's session, about half a minute later, or, rarely, about a quarter of an hour when PostgreSQL runs on macOS or a BSD.
+  Behind a pooler, the
   pooler's own connection to the machine decides. Once you are sure the
   machine is gone, this ends the session holding the name `worker-2` at
   once. It prints `t` when it ended one, and no rows when nothing held
