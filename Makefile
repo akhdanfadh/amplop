@@ -161,7 +161,7 @@ web-preview: web-build ## Serve the built files on http://localhost:4173
 
 ##@ Local services
 
-.PHONY: services-start services-stop services-wipe services-wipe-search
+.PHONY: services-start services-stop services-wipe services-wipe-search seed
 
 # The Docker Compose services in compose.yaml.
 
@@ -188,6 +188,14 @@ services-wipe: $(ENV_FILE) ## Stop the Docker services, deleting their data
 services-wipe-search: $(ENV_FILE) ## Delete only the search index, e.g. when Meilisearch refuses its data
 	$(WITH_ENV) docker compose rm --stop --force meilisearch
 	$(WITH_ENV) docker volume rm "$$(docker compose config --format json | jq -r .volumes.meilisearch.name)"
+
+# What the seeding tool does. measure/README.md lists its commands.
+SEED ?= fill --size laptop
+
+seed: $(ENV_FILE) ## Fill an empty development stack with made-up mail, to measure on, e.g. SEED="fill --size laptop"
+	$(WITH_ENV) AMPLOP_SEED_ARCHIVE=$$(measure/fetch-enron.sh) && export AMPLOP_SEED_ARCHIVE && \
+		commit=$$(measure/commit.sh) && \
+		go -C backend run -ldflags "-X main.commit=$$commit" ./cmd/amplop-seed $(SEED)
 
 ##@ Database
 
@@ -381,13 +389,16 @@ check-web: fresh-web ## Generated code, build, format, and tests
 # repository with tags, scripts/check-fresh.sh with a fake generator,
 # scripts/check-shell.sh with a fake docker, scripts/fuzz-corpus.sh with a
 # fake gh and go, PULL_TEST_BROWSER's lines in this file with a fake
-# uname, docker, and pnpm, services-wipe-search with a fake docker, and the
-# content folder WITH_ENV gives a stack. They need what lint-versions needs,
-# and Go, git, Node, and jq. One file alone, e.g.
+# uname, docker, and pnpm, services-wipe-search with a fake docker, the
+# content folder WITH_ENV gives a stack, make seed with a fake go,
+# measure/compose.yaml as docker compose reads it, measure/fetch-enron.sh
+# with a fake curl, measure/record-head.sh with a fake docker, and
+# measure/commit.sh in a throwaway repository. They need what lint-versions
+# needs, and Go, git, Node, and jq. One file alone, e.g.
 # make check-scripts BATS_FILES=scripts/check-api.bats
-BATS_FILES ?= deploy/upgrade.bats $(wildcard scripts/*.bats)
+BATS_FILES ?= deploy/upgrade.bats $(wildcard measure/*.bats scripts/*.bats)
 
-check-scripts: ## The shell scripts' own tests: the upgrade script, the version, pnpm policy, API, freshness, and shell checks, the fuzz corpus, the browser image's pull, the search index's wipe, and the content folder
+check-scripts: ## The shell scripts' own tests: the upgrade script, the version, pnpm policy, API, freshness, and shell checks, the fuzz corpus, the browser image's pull, the search index's wipe, the content folder, and the seeding tool's scripts
 	OASDIFF='$(OASDIFF)' $(BATS) $(BATS_FILES)
 
 # Not in check: it builds the image and starts the whole stack, minutes

@@ -4,6 +4,7 @@ The Go server: the `amplop` command, its HTTP API, the built web app it
 serves, its background work, and its database code. Running `make` in the repository root lists a
 shortcut for most commands here.
 `amplop` with no arguments lists its commands; `commands` in `cmd/amplop/main.go` holds them, with the rule that names them.
+A second program, `amplop-seed`, fills a stack with made-up mail to measure amplop on, and no release holds it: [Measuring amplop](../measure/README.md).
 
 ## Run the server
 
@@ -1441,8 +1442,9 @@ Four tables hold it, each deleted with its account:
   `failed_at` say why and when the last sync, full or poll, failed, until
   one succeeds: `provider`, `token-unreadable`, or `internal`. A `failed`
   full sync always has one, and a `complete` account keeps a failed
-  poll's. The position is text only the provider's connector reads, e.g.
-  Gmail's history ID in decimal, so storage neither parses nor checks it.
+  poll's. The position is text the provider's connector reads, e.g.
+  Gmail's history ID in decimal, or, on an account the seeding tool made,
+  the tool's own progress, so storage neither parses nor checks it.
   `mailboxes` and `messages` reference this row rather than the account's,
   so a disconnect deletes the account, then the sync state, then the mail,
   the order a sync write locks them in: the two never deadlock.
@@ -1805,14 +1807,16 @@ amplop on a PostgreSQL database of the test's own. It lives
 in `internal/server/apitests`, in a file named for what it tests: the
 handler file whose operations it calls, e.g.
 `connectedaccount_connect_test.go` for `connectedaccount_connect.go`,
-or a part of the server or the kit, e.g. `worker_test.go`. A test whose
-subtests share one deployment across several handler files sits in the
-feature's file, e.g. `conversation_test.go` for the reads of
-`conversation_list.go`, `conversation_places.go`, and
-`conversation_read.go`. Every test there calls `t.Parallel()` itself, so
-the package's tests run side by side, and the package's `TestMain` calls
-`servertest.Main`. A rule on the whole exported contract needs no server
-and sits in `internal/server/contract_test.go`.
+a part of the server or the kit, e.g. `worker_test.go`, or another
+command whose work a copy then serves, e.g. `seed_test.go` for
+`cmd/amplop-seed`. A test whose subtests share one deployment across
+several handler files sits in the feature's file, e.g.
+`conversation_test.go` for the reads of `conversation_list.go`,
+`conversation_places.go`, and `conversation_read.go`. Every test there
+calls `t.Parallel()` itself, so the package's tests run side by side, and
+the package's `TestMain` calls `servertest.Main`. A rule on the whole
+exported contract needs no server and sits in
+`internal/server/contract_test.go`.
 
 A test sets up a deployment with `servertest.NewDeployment`: a database,
 a clock, and Gmail on request, with no process running. It starts copies
@@ -1975,17 +1979,18 @@ generated model of one starts with `Transient`, e.g.
 its tables, and only that file writes them. Another feature reaches an
 owner's write through the owner's query, or a function in the owner's
 store file, inside a transaction, and through the owner's service outside
-one. Which query file may write or name which table is checked by
-`make lint`, with the program in `internal/infra/postgres/querylint`,
-whose `rules.go` lists each table's owner. The same program refuses SQL
-that changes or ignores case without a collation. A query names every
-column it reads or returns, never `*`, even when it takes them all: a
-later migration that adds a column then changes no query by surprise,
-and a reader sees what each query reads. SQLC still maps a list of every
-column to the table's model, e.g. `sqlc.OutgoingMessage`. Settings are
-in `backend/sqlc.yaml`. After changing a query or a migration,
-regenerate from the repository root and commit the result; never edit it
-by hand:
+one. The seeding tool, `internal/seed`, calls the stores directly: it
+writes mail nobody sent, which no service allows. Which query file may
+write or name which table is checked by `make lint`, with the program in
+`internal/infra/postgres/querylint`, whose `rules.go` lists each table's
+owner. The same program refuses SQL that changes or ignores case without
+a collation. A query names every column it reads or returns, never `*`,
+even when it takes them all: a later migration that adds a column then
+changes no query by surprise, and a reader sees what each query reads.
+SQLC still maps a list of every column to the table's model, e.g.
+`sqlc.OutgoingMessage`. Settings are in `backend/sqlc.yaml`. After
+changing a query or a migration, regenerate from the repository root and
+commit the result; never edit it by hand:
 
 ```sh
 make generate-sqlc
@@ -2188,6 +2193,9 @@ every feature of the area, for `server` to mount.
   port, and calls `server` for `amplop start`, for `clear-limits`, and
   for `recover-admin`, where it keeps only the terminal's echo; the
   other commands live there.
+- `internal/seed` makes the made-up members and mail to measure on, and
+  writes them through both areas' stores. `cmd/amplop-seed` is its command
+  line. Neither ships.
 
 ### Files and sections
 

@@ -6,7 +6,7 @@ Every request works on the mail of one member, the signed-in one.
 ## Features
 
 - `connectedaccount`: the accounts members connect, and the access token every call to a mailbox takes.
-- [`mailsync`](mailsync/README.md): the copy of each account's messages and mailboxes, and the only writer of it.
+- [`mailsync`](mailsync/README.md): the copy of each account's messages and mailboxes, and in amplop the only writer of it; `amplop-seed` writes made-up mail through the same storage method.
 - [`conversation`](conversation/README.md): the list a member reads, derived from that copy, and the changes a member makes to it.
 - [`label`](label/README.md): a member's own labels, changed at the provider.
 - [`messagecontent`](messagecontent/README.md): what a message holds, its bytes kept in a folder.

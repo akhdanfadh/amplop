@@ -290,6 +290,13 @@ func Database() (postgres.Settings, error) {
 	return database(os.Getenv)
 }
 
+// ContentFolder reads the folder that holds message content from the
+// process's environment, as [Parse] does, for a command that needs no other
+// setting.
+func ContentFolder() (string, error) {
+	return contentFolder(os.Getenv)
+}
+
 // database reads the PostgreSQL address, which has no default, the
 // optional password, and whether an unsafe locale is allowed from getenv.
 // Returns an error naming the setting, without its value, if the address is

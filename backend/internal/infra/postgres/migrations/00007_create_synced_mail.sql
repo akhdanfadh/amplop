@@ -27,8 +27,9 @@ CREATE TABLE sync_states (
     connected_account_id bigint PRIMARY KEY REFERENCES connected_accounts (id) ON DELETE CASCADE,
     status               text NOT NULL CHECK (status IN ('waiting', 'running', 'complete', 'failed')),
     -- Where the account stood at the provider when last read, which the next
-    -- poll asks for changes since: text only the provider's code reads, e.g.
-    -- Gmail's history ID. NULL until a full sync records one.
+    -- poll asks for changes since: text the provider's code reads, e.g.
+    -- Gmail's history ID; on an account the seeding tool made, the tool's own
+    -- progress. NULL until a full sync records one.
     position             text CHECK (position <> ''),
     sync_generation      integer NOT NULL DEFAULT 0 CHECK (sync_generation >= 0), -- the latest full sync's; 0 before the first
     -- Why the last sync, full or poll, failed, and when; NULL once one
