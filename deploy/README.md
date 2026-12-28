@@ -280,6 +280,16 @@ What you act on there:
   copy. One copy that runs background work without the Google client
   deletes the shared Gmail sync schedule, so scheduled sync stops for
   every member until a copy that has the client starts again.
+- Between machines, this stack's settings encrypt nothing:
+  `AMPLOP_DATABASE_URL` has `sslmode=disable`, `AMPLOP_MEILISEARCH_URL` is
+  an `http` address, and a copy answers its proxy over plain HTTP. These
+  connections carry members' mail, the second one Meilisearch's master
+  key too, and the last one members' passwords and session cookies. Keep
+  them on a private network, or encrypt them. Once PostgreSQL and
+  Meilisearch each have a certificate that amplop's container trusts,
+  which this stack does not set up, amplop takes `sslmode=verify-full` in
+  the first and an `https` address as the second. The third goes through a
+  tunnel, e.g. WireGuard.
 - Give every copy, whatever its role, the same content folder. On
   several machines that is one network mount at
   `/var/lib/amplop/content` in each container; [Message
