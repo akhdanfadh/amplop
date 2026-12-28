@@ -141,8 +141,8 @@ func on(at time.Time) string {
 func (s *Service) ownBody(email string, recoveredAt time.Time) string {
 	signIn := *s.publicURL
 	signIn.Path = "/sign-in"
-	security := *s.publicURL
-	security.Path = "/security"
+	// The form also opens where this browser is signed in to another account.
+	signIn.RawQuery = "prompt=login"
 
 	var b strings.Builder
 	b.WriteString(on(recoveredAt))
@@ -157,9 +157,7 @@ func (s *Service) ownBody(email string, recoveredAt time.Time) string {
 	b.WriteString("If you asked for this, sign in with the new password:\n\n")
 	b.WriteString(signIn.String())
 	b.WriteString("\n\n")
-	b.WriteString("Then set up two-factor authentication again: amplop asks for it as soon as you sign in, and until you do, your account can do nothing else. It opens here too:\n\n")
-	b.WriteString(security.String())
-	b.WriteString("\n\n")
+	b.WriteString("Then set up two-factor authentication again: amplop asks for it as soon as you sign in, and until you do, your account can do nothing else.\n\n")
 	b.WriteString("If you did not ask for this, someone else may now control your administrator account. " +
 		"Contact the people who run your amplop server right away: they can run host recovery again to help you get your account back.\n\n")
 	b.WriteString("This email contains no password or code.\n")

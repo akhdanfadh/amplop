@@ -94,7 +94,7 @@ func TestRegistrationRequest(t *testing.T) {
 			assert.Equal(t, "Your email address already has an amplop account", messageSubject(t, messages[0]))
 			assert.Equal(t, "Someone asked to create an account on amplop at "+servertest.PublicURL+" with this email address. You already have an account there, so no new one was created.\r\n\r\n"+
 				"To use your account, sign in here:\r\n\r\n"+
-				servertest.PublicURL+"/sign-in\r\n\r\n"+
+				servertest.PublicURL+"/sign-in?prompt=login\r\n\r\n"+
 				"If you didn't ask for this, you can ignore this email. Your account has not changed.\r\n", messageText(t, messages[0]))
 			assert.Empty(t, registrationLinks(t, deployment))
 			assert.Equal(t, []registrationAttempt{{servertest.MemberEmail, at}}, registrationAttempts(t, deployment))

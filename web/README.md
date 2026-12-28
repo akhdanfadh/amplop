@@ -145,7 +145,7 @@ Each guard runs in `beforeLoad`, before anything draws; `_app`'s reads the sessi
 
 The server links a fixed set of web addresses in emails and redirects; `../AGENTS.md` "API contract" lists them.
 The pages that take an emailed link's secret, e.g. `/verify-email`, are pages under `_auth` with no guard, so they work signed in or out, and so do Register and Forgot password.
-The app's links to sign-in carry `prompt=login` (`signInAsked`, whose comment says why and names the exception).
+The app's links to sign-in, and the emails', carry `prompt=login` (`signInAsked`, whose comment says why and names the exception).
 `/security` and `/connected-accounts` are routes that only redirect into settings, so the server never follows the settings' layout.
 `src/entry-paths.browser.test.tsx` lists every entry address and fails when one stops being a page.
 

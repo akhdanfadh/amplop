@@ -34,9 +34,8 @@ func TestRecoveryNoticeBodies(t *testing.T) {
 			"- disconnected your authenticator app and deleted your backup codes,\n" +
 			"- signed you out everywhere.\n\n" +
 			"If you asked for this, sign in with the new password:\n\n" +
-			"https://mail.example.com/sign-in\n\n" +
-			"Then set up two-factor authentication again: amplop asks for it as soon as you sign in, and until you do, your account can do nothing else. It opens here too:\n\n" +
-			"https://mail.example.com/security\n\n" +
+			"https://mail.example.com/sign-in?prompt=login\n\n" +
+			"Then set up two-factor authentication again: amplop asks for it as soon as you sign in, and until you do, your account can do nothing else.\n\n" +
 			"If you did not ask for this, someone else may now control your administrator account. Contact the people who run your amplop server right away: they can run host recovery again to help you get your account back.\n\n" +
 			"This email contains no password or code.\n"
 		alertRest = ". It replaced that account's password with one they chose, disconnected its authenticator app, deleted its backup codes, and signed it out everywhere.\n\n" +
