@@ -92,7 +92,7 @@
         }
       },
       "unauthenticated": {
-        "summary": "No valid session identifies a current account. The session cookie is cleared.",
+        "summary": "No valid session identifies a current account.",
         "value": {
           "type": "/api/v0/problems/unauthenticated",
           "status": 401,
@@ -301,7 +301,7 @@
             }
           }
         },
-        "description": "No valid session identifies a current account. The session cookie is cleared.",
+        "description": "No valid session identifies a current account.",
         "headers": {
           "Cache-Control": {
             "$ref": "#/components/headers/NoStore"

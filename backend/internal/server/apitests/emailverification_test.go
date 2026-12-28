@@ -446,11 +446,7 @@ func TestEmailVerificationWaits(t *testing.T) {
 		require.NoError(t, holder.Commit(t.Context()))
 		require.NoError(t, postgrestest.Receive(t, sent, "the request did not end"))
 
-		require.Equal(t, http.StatusUnauthorized, got.status, "body: %s", got.body)
-		cookies := answer{Header: got.header}.Cookies()
-		require.Len(t, cookies, 1)
-		assert.Equal(t, sessionCookieName, cookies[0].Name)
-		assert.Negative(t, cookies[0].MaxAge)
+		assertSessionRefused(t, got)
 		assert.Empty(t, savedLinks(t, deployment))
 		assert.Empty(t, mailServer.Messages())
 	})

@@ -141,9 +141,8 @@ func errorDetails(errs []error) []*huma.ErrorDetail {
 
 // normalizeError applies our safety policy before Huma serializes a response.
 // It keeps mapped problems, sanitizes others, and passes success bodies through.
-// An unauthenticated problem also clears the session cookie, and a request
-// that timed out, or one [ServiceBusy] answers, gets Retry-After set. The
-// problem, with its cause, is kept for the request's log line.
+// A request that timed out, or one [ServiceBusy] answers, gets Retry-After
+// set. The problem, with its cause, is kept for the request's log line.
 func normalizeError(api huma.API, ctx huma.Context, value any, timeout time.Duration) any {
 	p, ok := value.(*Problem)
 	if !ok {
@@ -155,13 +154,7 @@ func normalizeError(api huma.API, ctx huma.Context, value any, timeout time.Dura
 		p = unmappedProblem(raw)
 	}
 	humagin.Unwrap(ctx).Set(answeredKey{}, p)
-	// A session that ended after withAccess checked it, e.g. from another
-	// browser, is cleared like one it refused. Huma sends the headers after
-	// this hook runs.
-	if p.Type == unauthenticatedType {
-		cleared := ClearedSessionCookie()
-		ctx.AppendHeader("Set-Cookie", cleared.String())
-	}
+	// Huma sends the headers after this hook runs.
 	if p.timedOut {
 		ctx.SetHeader(RetryAfterHeader, RetryAfterSeconds(timeout))
 		return p

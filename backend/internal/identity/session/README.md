@@ -50,4 +50,4 @@ A write that spans features is one storage method, of the feature whose rows it 
 
 The session check and the code step refuse a deactivated account, though deactivating through the API already ends every session and every unfinished sign-in.
 It matters only when `deactivated_at` is set straight in the database.
-Such a write ends nothing, so the account's sessions work again once it is undone.
+Such a write ends nothing, so the account's sessions work again once it is undone, also in a browser where the member pressed Sign out meanwhile: that is refused before it ends the session, and the browser keeps its cookie.

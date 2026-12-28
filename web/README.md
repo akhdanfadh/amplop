@@ -193,6 +193,7 @@ Accepted, and what would reopen each:
   That is harmless while sign-in's navigation supersedes the failed load.
   Reopened by a caller that must act on a 401 before the rule does.
 - A slow request from a member who just signed out could end a new member's page until the request times out (`requestTimeoutMs`), and signing in again takes longer than that.
+  The new member stays signed in, since a refusal leaves the cookie as it is, so sign-in's guard finds them and opens the start page.
   Reopened when signing in gets faster than that limit.
 
 ## Checks and tests

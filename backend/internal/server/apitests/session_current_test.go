@@ -69,9 +69,9 @@ func TestSessionCurrent(t *testing.T) {
 }
 
 // A session ends at its expiry, however recently it was used, and once
-// nobody has used it for too long: the browser is told to sign in again
-// and drops the cookie. The check writes nothing: the member's next sign-in
-// or the cleanup deletes the session.
+// nobody has used it for too long: the browser is told to sign in again.
+// The check writes nothing: the member's next sign-in or the cleanup deletes
+// the session.
 func TestSessionCurrentExpired(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
@@ -149,8 +149,7 @@ func TestSessionCurrentLastUse(t *testing.T) {
 	}
 }
 
-// A cookie that names no session of an active account signs no one in, and
-// the browser drops it.
+// A cookie that names no session of an active account signs no one in.
 func TestSessionCurrentRefused(t *testing.T) {
 	t.Parallel()
 	for name, secret := range map[string]string{
@@ -301,14 +300,15 @@ func currentRequest(t *testing.T, api *servertest.Copy, method string) *http.Req
 	return jsonRequest(t, method, api.URL.JoinPath("/api/v0/sessions/current").String(), "")
 }
 
-// assertSessionRefused checks that got says no one is signed in, and makes
-// the browser drop its session cookie.
+// assertSessionRefused checks that got says no one is signed in, and leaves
+// the browser's cookies alone: a sign-in answered meanwhile, e.g. in another
+// tab, may have given it a new session.
 func assertSessionRefused(t *testing.T, got awayAnswer) {
 	t.Helper()
 	require.Equal(t, http.StatusUnauthorized, got.status, "body: %s", got.body)
 	typ, _ := problemOf(t, got.body)
 	assert.Equal(t, unauthenticatedType, typ)
-	assertClearsCookie(t, got.header, sessionCookieName)
+	assert.Empty(t, got.header.Values("Set-Cookie"))
 }
 
 // signInAs signs the account with email in through api from a new browser,
