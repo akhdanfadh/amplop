@@ -17,7 +17,7 @@ import { AppShell } from "@/app/app-shell";
 import { RoutePending } from "@/components/route-states";
 import { Toaster } from "@/components/ui/toast";
 import { onAccountDataClear } from "@/api/account-data";
-import { usePresence } from "@/api/other-tabs";
+import { usePresence } from "@/api/presence";
 import type { ComposeStore } from "@/features/mail/outgoing-messages/compose-store";
 import { themeScript } from "@/lib/theme";
 

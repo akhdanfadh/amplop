@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, onTestFinished, vi } from "vite-plus/
 import { page, userEvent } from "vite-plus/test/browser/context";
 import { cleanup, render } from "vitest-browser-react";
 import { clearAccountData, type AccountNews } from "@/api/account-data";
-import { usePresence } from "@/api/other-tabs";
+import { usePresence } from "@/api/presence";
 import {
   getGetCurrentSessionQueryKey,
   getGetSetupStatusQueryKey,

@@ -1,5 +1,5 @@
 import { createFileRoute, redirect } from "@tanstack/react-router";
-import { signedOutHere } from "@/api/other-tabs";
+import { signedOutHere } from "@/api/presence";
 import { readSession } from "@/api/session";
 import { keptSignedOut } from "@/api/session-end";
 

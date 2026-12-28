@@ -5,7 +5,7 @@ import {
   getDeleteCurrentSessionMutationKey,
   useDeleteCurrentSession,
 } from "@/api/generated/amplop";
-import { openSignIn } from "@/api/other-tabs";
+import { openSignIn } from "@/api/presence";
 import { uncertainOutcome } from "@/api/problem";
 import { isSessionEnded } from "@/api/session";
 import { keptSignedOut, useKeptSignedOut } from "@/api/session-end";

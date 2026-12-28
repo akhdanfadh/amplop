@@ -1,29 +1,17 @@
-import { useSyncExternalStore } from "react";
 import { hashKey, type QueryClient } from "@tanstack/react-query";
 import type { AnyRouter } from "@tanstack/react-router";
-import { Store } from "@tanstack/react-store";
 import { getCurrentSession, getGetCurrentSessionQueryKey } from "@/api/generated/amplop";
 import type { ResponseCurrentSession } from "@/api/generated/model";
 import {
-  clearAccountData,
   clearTabAccountData,
   onAccountDataClear,
   onAccountDataClearedElsewhere,
 } from "./account-data";
+import { presence, signedOutHere } from "./presence";
 import { retryAfterDelay } from "./retry-after";
 import { isSessionEnded, rereadSession } from "./session";
 import { endKeptSignedOut, needsSession, showsSignedIn } from "./session-end";
 import type { ApiError } from "./transport";
-
-/**
- * What a tab knows of its pages' member: "here"; "asking", another tab
- * changed the session and the server has not said yet whose it is;
- * "unreached", it was asked and gave no answer, so it is asked again;
- * "gone", the session is another member's, the member signed out there, or
- * the answer did not say whose it is; "signed-out", the member signed out in
- * this tab, and sign-in is opening.
- */
-export type Presence = "here" | "asking" | "unreached" | "gone" | "signed-out";
 
 /**
  * What the query key of every ask starts with.
@@ -39,7 +27,6 @@ const askAgainMs = 2_000;
  */
 const askAtMostMs = 60_000;
 
-const presence = new Store<Presence>("here");
 /**
  * The email of the member whose data this tab holds, from its last session
  * read; undefined once that data is cleared.
@@ -230,58 +217,4 @@ function unanswered(err: ApiError): boolean {
 function startOver(client: QueryClient): void {
   presence.setState(() => "gone");
   clearTabAccountData(client);
-}
-
-/**
- * openSignIn ends the page as its member signs out in this tab: it has the
- * root take every page off the screen, clears what the tab holds for them,
- * tells the browser's other tabs, and opens plain sign-in. It returns once a
- * page shows again, or at once in a tab that is gone already.
- *
- * DESIGN: the page goes with the data, as in startOver. Sign-in can take a
- * moment to open, and a page still there would offer Sign out again for a
- * member it no longer knows, or show backup codes whose question has closed.
- */
-export async function openSignIn(client: QueryClient, router: AnyRouter): Promise<void> {
-  // Gone is final: another tab signed out first, and the start page is opening.
-  if (presence.get() === "gone") return;
-  // 1. Take the page off the screen and clear its data in one go: React draws
-  // only after both, so no page draws without its member.
-  presence.setState(() => "signed-out");
-  clearAccountData(client, "signed-out");
-  // 2. Open sign-in, past the page's leave warning: the session is gone. The
-  // tab still says "signed-out", which sign-in's guard reads (signedOutHere).
-  await router.navigate({ to: "/sign-in", replace: true, ignoreBlocker: true });
-  // 3. Draw pages again only now that sign-in, or the error of a page that
-  // failed to load, takes the old page's place.
-  presence.setState(() => "here");
-}
-
-/**
- * signedOutHere reports whether the member has just signed out in this tab and
- * sign-in is opening, e.g. for its guard, which then knows that nobody is
- * signed in.
- */
-export function signedOutHere(): boolean {
-  return presence.get() === "signed-out";
-}
-
-/**
- * usePresence returns what the tab knows of its pages' member, for the
- * root, which covers the page until it knows and drops it once they are gone
- * or signed out.
- *
- * DESIGN: React's own hook, not the store's useSelector, which gives React the
- * store's value now as the shell's too (from its source, not documented). News
- * from another tab that comes before the first render would then fail that
- * render, since the browser must draw first what the shell holds (React's
- * useSyncExternalStore).
- */
-export function usePresence(): Presence {
-  return useSyncExternalStore(
-    (tell) => presence.subscribe(tell).unsubscribe,
-    () => presence.get(),
-    // What the build draws the shell for, in Node.
-    () => "here",
-  );
 }
