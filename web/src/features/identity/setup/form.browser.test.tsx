@@ -75,7 +75,7 @@ it("asks to remove the setup token on sign-in when setup didn't sign them in", a
 });
 
 // DESIGN.md "Colour": a status's text and icons stand on its own tint.
-it("tells of a finished setup in the colours of a success badge", async () => {
+it("tells of a finished setup with an icon, in the colours of a success badge", async () => {
   // Given
   await render(
     <StatusBadge tone="success" icon={CheckIcon}>
@@ -92,10 +92,29 @@ it("tells of a finished setup in the colours of a success badge", async () => {
   await setUp(server);
 
   // Then
-  const notice = page.getByText(/Remove AMPLOP_SETUP_TOKEN/);
-  await expect.element(notice).toBeVisible();
+  await expect.element(page.getByText(/Remove AMPLOP_SETUP_TOKEN/)).toBeVisible();
+  const notice = page.getByRole("status").element().firstElementChild;
+  if (!notice) throw new Error("no notice");
   const { backgroundColor, color } = getComputedStyle(page.getByText("Badge").element());
-  expect(getComputedStyle(notice.element())).toMatchObject({ backgroundColor, color });
+  expect(getComputedStyle(notice)).toMatchObject({ backgroundColor, color });
+  expect(notice.querySelector("svg")).toBeVisible();
+});
+
+it("sets the result and the setting's name apart in the notice after setup", async () => {
+  // Given
+  const server = fakeServer();
+  server.on("POST", "/api/v0/setup", () => {
+    server.on("GET", "/api/v0/setup", () => data({ status: "done" }));
+    return data({ id: 1, email: "ana@example.com" }, created);
+  });
+
+  // When
+  await setUp(server);
+
+  // Then
+  const notice = page.getByRole("status");
+  await expect.element(notice.getByRole("strong")).toHaveTextContent("amplop is set up.");
+  await expect.element(notice.getByRole("code")).toHaveTextContent("AMPLOP_SETUP_TOKEN");
 });
 
 it("says nothing of setup on sign-in when setup was done before", async () => {

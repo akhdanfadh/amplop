@@ -168,14 +168,14 @@ const libraryImports = {
 //   must hear from a lower one registers with it, as onAccountDataClear's
 //   callers do.
 // - features/ holds the server's two areas, identity and mail, and each
-//   area one folder per feature: `features/<area>/<feature>/`. Inside an
-//   area, features import each other freely. The areas never import each
-//   other, so either can be read and changed without the other: what both
-//   need is shared code, and what puts them together is a route or the
-//   frame. features/ and the two area folders hold folders only, since a
-//   file directly in one would belong to no feature: such a file imports
-//   nothing of the app, and nothing imports it. Shared code imports no
-//   feature.
+//   area one folder per feature, or per piece that several of its features
+//   share: `features/<area>/<feature>/`. Inside an area, features import
+//   each other freely. The areas never import each other, so either can be
+//   read and changed without the other: what both need is shared code, and
+//   what puts them together is a route or the frame. features/ and the two
+//   area folders hold folders only, since a file directly in one would
+//   belong to no feature: such a file imports nothing of the app, and
+//   nothing imports it. Shared code imports no feature.
 // - app/ is the frame around the pages. With routes/, the files in src/,
 //   e.g. the router, and the test kit's start, it is the only code that
 //   puts features together, so only they import it, or a file in src/.
@@ -238,12 +238,12 @@ const noArea = (other: string): ImportGroup => ({
 const noImportFromLoose: ImportGroup = {
   group: ["@/**", "./**"],
   message:
-    "A feature's code lives in its folder inside an area: features/identity/<feature>/ or features/mail/<feature>/. Put this file in one, or in shared code if both areas need it.",
+    "A feature's code lives in its folder inside an area: features/identity/<feature>/ or features/mail/<feature>/. Put this file in one, in a folder of its own there if several features share it, or in shared code if both areas need it.",
 };
 const noImportOfLoose: ImportGroup = {
   group: ["**/features/*", "**/features/*/*"],
   message:
-    "features/ and its two area folders hold folders only, so nothing imports a file directly in one. Move it into a feature's folder, or into shared code if both areas need it.",
+    "features/ and its two area folders hold folders only, so nothing imports a file directly in one. Move it into a feature's folder, a folder of its own if several features of the area share it, or shared code if both areas need it.",
 };
 const noKit: ImportGroup = {
   group: ["**/test", "**/test/**", "**/*.test", "**/*.test.*", "**/*.spec", "**/*.spec.*"],

@@ -1,6 +1,7 @@
 import type { ProblemType } from "@/api/generated/model";
 import { failureMessage, problemExplanation } from "@/api/problem";
 import type { ApiError } from "@/api/transport";
+import type { EarlierTries, Ended } from "@/features/identity/password-from-link/end";
 
 const notFound = 404;
 const linkInvalidType: ProblemType = "/api/v0/problems/password-reset-link-invalid";
@@ -32,45 +33,23 @@ export function requestErrorMessage(err: ApiError): string {
 }
 
 /**
- * linkInvalid reports whether err refused a reset because its link no
- * longer works, which no retry with the same link can change.
- */
-export function linkInvalid(err: ApiError): boolean {
-  return err.status === notFound && err.problem?.type === linkInvalidType;
-}
-
-/**
  * completeErrorMessage words a failed attempt to set a new password from a
  * reset link.
  */
 export function completeErrorMessage(err: ApiError): string {
   // A reset deletes every reset link of the account, so after one that worked
-  // the next try is refused, and the page's end says so (endOf).
+  // the next try is refused, and the page's end says so (completeEnd).
   return failureMessage(err, "Your password might not have been changed. Try again.");
 }
 
 /**
- * EarlierTries is what earlier tries on the page showed: all "refused", or
- * at least one "unknown" outcome, which may have changed the password.
+ * completeEnd returns the page's end for err, a reset refused because its link
+ * no longer works, which no retry with the same link can change, after
+ * earlier tries; undefined when another try may work.
  */
-export type EarlierTries = "refused" | "unknown";
+export function completeEnd(err: ApiError, earlier: EarlierTries): Ended | undefined {
+  if (err.status !== notFound || err.problem?.type !== linkInvalidType) return undefined;
 
-/**
- * EndLink is where the end of the page leads: a new link, or sign-in.
- */
-export type EndLink = "new-link" | "sign-in";
-
-/**
- * Ended is what the page shows once its link no longer works: a title, a
- * message, then links, most useful first.
- */
-export type Ended = { title: string; message: string; links: readonly EndLink[] };
-
-/**
- * endOf returns the page's end for err, a refusal because the link no
- * longer works, after earlier tries.
- */
-export function endOf(err: ApiError, earlier: EarlierTries): Ended {
   // A reset deletes the link, so an unknown try likely worked. The fields
   // may have been edited since, so this names that try, not the last one.
   if (earlier === "unknown")

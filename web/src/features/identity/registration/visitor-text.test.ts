@@ -4,7 +4,6 @@ import { ApiError } from "@/api/transport";
 import {
   completeEnd,
   completeErrorMessage,
-  endOf,
   registrationClosed,
   requested,
   requestErrorMessage,
@@ -111,37 +110,6 @@ describe("requestErrorMessage", () => {
   });
 });
 
-describe("completeEnd", () => {
-  it.each([
-    [
-      404,
-      "/api/v0/problems/registration-link-invalid",
-      "This link has expired or is not valid. Ask for a new one.",
-      "link-invalid",
-    ],
-    [
-      409,
-      "/api/v0/problems/registration-account-exists",
-      "This email already has an account. Sign in instead.",
-      "account-exists",
-    ],
-  ] as const)("ends the page on %i %s", (status, type, detail, end) => {
-    expect(completeEnd(refusal("POST", status, type, detail))).toBe(end);
-  });
-
-  // Closing deletes every link, so the same link cannot work again.
-  it("ends the page when registration is closed", () => {
-    const err = refusal(
-      "POST",
-      409,
-      "/api/v0/problems/registration-closed",
-      "Registration is closed, and links sent before it closed no longer work.",
-    );
-
-    expect(completeEnd(err)).toBe("closed");
-  });
-});
-
 describe("completeErrorMessage", () => {
   it("keeps the server's text for a refusal", () => {
     const err = refusal(
@@ -164,7 +132,7 @@ describe("completeErrorMessage", () => {
   });
 });
 
-describe("endOf", () => {
+describe("completeEnd", () => {
   const spent = refusal(
     "POST",
     404,
@@ -173,7 +141,7 @@ describe("endOf", () => {
   );
 
   it("offers a new link for a link that no longer works", () => {
-    expect(endOf(spent, "link-invalid", "refused")).toEqual({
+    expect(completeEnd(spent, "refused")).toEqual({
       title: "This link no longer works",
       message: "This link has expired or is not valid. Ask for a new one.",
       links: ["new-link", "sign-in"],
@@ -189,7 +157,7 @@ describe("endOf", () => {
 
   // After a try whose answer was lost, that try most likely made the account.
   it("points to sign-in after a try with an unknown outcome", () => {
-    expect(endOf(exists, "account-exists", "unknown")).toEqual({
+    expect(completeEnd(exists, "unknown")).toEqual({
       title: "Your account was probably created",
       message:
         "An earlier try probably created your account. Sign in with the password you sent then. If you're not sure which one that was, reset your password from the sign-in page.",
@@ -198,7 +166,7 @@ describe("endOf", () => {
   });
 
   it("points to sign-in for an email with an account", () => {
-    expect(endOf(exists, "account-exists", "refused")).toEqual({
+    expect(completeEnd(exists, "refused")).toEqual({
       title: "You already have an account",
       message: "This email already has an account. Sign in instead.",
       links: ["sign-in"],
@@ -213,7 +181,7 @@ describe("endOf", () => {
       "Registration is closed, and links sent before it closed no longer work.",
     );
 
-    expect(endOf(closed, "closed", "refused")).toEqual({
+    expect(completeEnd(closed, "refused")).toEqual({
       title: "Registration is closed",
       message:
         "Registration is closed, and links sent before it closed no longer work. Ask an administrator to open it again.",
@@ -221,7 +189,7 @@ describe("endOf", () => {
     });
   });
 
-  it("says an earlier try may have made the account when a close or an expiry ends the page", () => {
+  it("says an earlier try might have made the account when a close or an expiry ends the page", () => {
     const closed = refusal(
       "POST",
       409,
@@ -235,13 +203,32 @@ describe("endOf", () => {
       "This link has expired or is not valid. Ask for a new one.",
     );
     const maybeCreated =
-      " An earlier try may have created your account: sign in with the password you sent then.";
+      " An earlier try might have created your account: sign in with the password you sent then.";
 
-    expect(endOf(closed, "closed", "unknown").message).toBe(
+    expect(completeEnd(closed, "unknown")?.message).toBe(
       `Registration is closed, and links sent before it closed no longer work. Ask an administrator to open it again.${maybeCreated}`,
     );
-    expect(endOf(expired, "link-invalid", "unknown").message).toBe(
+    expect(completeEnd(expired, "unknown")?.message).toBe(
       `This link has expired or is not valid. Ask for a new one.${maybeCreated}`,
     );
+  });
+
+  it("goes on after a try whose answer was lost, and after other refusals", () => {
+    const invalid = refusal("POST", 422, "/api/v0/problems/validation-error", "Invalid.");
+
+    expect(completeEnd(new ApiError("network", { method: "POST" }), "refused")).toBeUndefined();
+    expect(completeEnd(invalid, "refused")).toBeUndefined();
+    const unknown = refusal("POST", 404, "/api/v0/problems/not-found", "Not found.");
+    expect(completeEnd(unknown, "refused")).toBeUndefined();
+  });
+
+  // The actual status decides, so a failure that may have created the
+  // account is not taken for the link's end.
+  it.each<ProblemType>([
+    "/api/v0/problems/registration-account-exists",
+    "/api/v0/problems/registration-link-invalid",
+    "/api/v0/problems/registration-closed",
+  ])("goes on after %s under another status", (type) => {
+    expect(completeEnd(refusal("POST", 500, type, "It failed."), "refused")).toBeUndefined();
   });
 });

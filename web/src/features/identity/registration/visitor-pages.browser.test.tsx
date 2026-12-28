@@ -2,7 +2,11 @@ import { RouterProvider } from "@tanstack/react-router";
 import { describe, expect, it } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser/context";
 import { render } from "vitest-browser-react";
-import type { RegistrationAvailability } from "@/api/generated/model";
+import {
+  redeemRegistrationLinkBodyPasswordMax,
+  redeemRegistrationLinkBodyPasswordMin,
+  type RegistrationAvailability,
+} from "@/api/generated/model";
 import { appRouter } from "@/test/app-router";
 import { data, fakeServer, lose, problem, type Server } from "@/test/server";
 
@@ -268,5 +272,125 @@ describe("registration's visitor pages", () => {
     await expect
       .element(page.getByRole("heading", { name: "Registration is closed" }))
       .toHaveFocus();
+  });
+
+  it("say how to get a link when /register/complete opens without one", async () => {
+    // When
+    await open("/register/complete", fakeServer());
+
+    // Then
+    await expect
+      .element(page.getByRole("heading", { name: "Open the link from your email" }))
+      .toBeVisible();
+    await expect
+      .element(page.getByRole("link", { name: "Ask for a new link" }))
+      .toHaveAttribute("href", "/register");
+  });
+
+  // Its address, /register, begins the page's own, /register/complete.
+  it("offer a new link beside the form as another page, not the current one", async () => {
+    // When
+    await open("/register/complete#secret=abc", fakeServer());
+
+    // Then
+    const newLink = page.getByRole("link", { name: "Ask for a new link" });
+    await expect.element(newLink).toHaveAttribute("href", "/register");
+    await expect.element(newLink).not.toHaveAttribute("aria-current");
+  });
+
+  it("ask for what is missing before a completion is sent", async () => {
+    // Given
+    const server = fakeServer();
+    await open("/register/complete#secret=abc", server);
+
+    // When
+    await userEvent.click(page.getByRole("button", { name: "Create account" }));
+
+    // Then
+    await expect.element(page.getByText("Confirm your password.")).toBeVisible();
+    expect(server.requests.filter((asked) => asked.path === redeemPath)).toHaveLength(0);
+  });
+
+  // Nothing on the page shows what is still in memory.
+  it("drop the request, which holds the password, once the account is created", async () => {
+    // Given
+    const server = fakeServer();
+    server.on("POST", redeemPath, () => data({ id: 7, email: "ana@example.com" }, 201));
+    const router = await open("/register/complete#secret=abc", server);
+    await fillCompleteForm("ana@example.com");
+
+    // When
+    await userEvent.click(page.getByRole("button", { name: "Create account" }));
+
+    // Then
+    await expect.element(page.getByRole("heading", { name: "Sign in to amplop" })).toBeVisible();
+    const sent = router.options.context.queryClient.getMutationCache();
+    await expect.poll(() => sent.getAll()).toHaveLength(0);
+  });
+
+  it("say how long a new member's password must be", async () => {
+    // When
+    await open("/register/complete#secret=abc", fakeServer());
+
+    // Then
+    await expect
+      .element(page.getByLabelText("Password", { exact: true }))
+      .toHaveAccessibleDescription(
+        `Use ${redeemRegistrationLinkBodyPasswordMin} to ${redeemRegistrationLinkBodyPasswordMax} characters.`,
+      );
+  });
+
+  it("remember a lost try through a refusal after it", async () => {
+    // Given a lost try that created the account, then a mistyped address.
+    const server = fakeServer();
+    server.on("POST", redeemPath, () =>
+      problem(conflict, "/api/v0/problems/registration-account-exists", { detail: "Exists." }),
+    );
+    // Of two routes alike the later answers first.
+    server.once("POST", redeemPath, () =>
+      problem(unprocessable, "/api/v0/problems/validation-error", {
+        errors: [
+          { location: "body.email", message: "Enter the email address this link was sent to." },
+        ],
+      }),
+    );
+    server.once("POST", redeemPath, () => lose());
+    await open("/register/complete#secret=abc", server);
+    await fillCompleteForm("ana@example.com");
+    const send = page.getByRole("button", { name: "Create account" });
+    await userEvent.click(send);
+    await expect.element(page.getByText(/might not have been created/)).toBeVisible();
+    const email = page.getByRole("textbox", { name: "Email address" });
+    await userEvent.fill(email, "anna@example.com");
+    await userEvent.click(send);
+    await expect.element(email).toHaveAccessibleDescription(/this link was sent to\./);
+    await userEvent.fill(email, "ana@example.com");
+
+    // When
+    await userEvent.click(send);
+
+    // Then
+    await expect
+      .element(page.getByRole("heading", { name: "Your account was probably created" }))
+      .toBeVisible();
+  });
+
+  it("lead only to sign-in once the email has an account", async () => {
+    // Given
+    const server = fakeServer();
+    server.on("POST", redeemPath, () =>
+      problem(conflict, "/api/v0/problems/registration-account-exists"),
+    );
+    await open("/register/complete#secret=abc", server);
+    await fillCompleteForm("ana@example.com");
+
+    // When
+    await userEvent.click(page.getByRole("button", { name: "Create account" }));
+
+    // Then
+    await expect
+      .element(page.getByRole("link", { name: "Sign in" }))
+      .toHaveAttribute("href", "/sign-in");
+    expect(page.getByRole("link", { name: "Ask for a new link" }).query()).toBeNull();
   });
 });

@@ -6,7 +6,8 @@ import { render } from "vitest-browser-react";
 import { Button } from "@/components/ui/button";
 import { focusRingCut } from "@/test/focus-ring";
 import { boxOf } from "@/test/layout";
-import { SettingsPage, SettingsSection, type NoticeTone } from "./settings-page";
+import type { NoticeTone } from "./notice-box";
+import { SettingsPage, SettingsSection } from "./settings-page";
 import { StatusBadge } from "./status-badge";
 
 /**

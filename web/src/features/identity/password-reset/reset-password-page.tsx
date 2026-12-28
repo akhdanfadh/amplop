@@ -1,77 +1,66 @@
-import { useState, type ReactElement } from "react";
-import { Link, useNavigate } from "@tanstack/react-router";
-import { resetPath } from "./path";
-import { ResetForm } from "./reset-form";
-import type { Ended } from "./text";
-import { useLinkSecret } from "@/hooks/use-link-secret";
-import { textLinkClass } from "@/components/link-style";
-import { OutcomeLinks, type OutcomeLink } from "@/components/outcome-links";
-import { SignedOutPage } from "@/components/signed-out-page";
+import type { ReactElement } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { clearAccountData } from "@/api/account-data";
+import { useRedeemPasswordResetLink } from "@/api/generated/amplop";
+import {
+  redeemPasswordResetLinkBodyPasswordMax,
+  redeemPasswordResetLinkBodyPasswordMin,
+} from "@/api/generated/model";
+import { uncertainOutcome } from "@/api/problem";
+import { PasswordFromLinkPage } from "@/features/identity/password-from-link/page";
+import { ResetSchema } from "./reset-schema";
+import { completeEnd, completeErrorMessage } from "./text";
 
-const newLink: OutcomeLink = { to: "/forgot-password", label: "Ask for a new link" };
-const signInLink: OutcomeLink = { to: "/sign-in", label: "Sign in" };
-
-export function ResetPasswordPage(): ReactElement {
-  const navigate = useNavigate();
-  const secret = useLinkSecret(resetPath);
-  // The end of one link: a link pasted into this tab later, which
-  // useLinkSecret takes, starts afresh with its own form.
-  const [endedLink, setEndedLink] = useState<{ secret: string; end: Ended }>();
-  const ended = endedLink?.secret === secret ? endedLink.end : undefined;
-
-  // signIn opens sign-in for email, the account just reset, in place of this
-  // page.
-  function signIn(email: string): void {
-    // No session is created, so sign-in fills in the email and says why.
-    // Replacing the entry keeps Back from returning to a spent link.
-    void navigate({ to: "/sign-in", replace: true, state: { passwordResetEmail: email } });
-  }
-
-  if (!secret)
-    return (
-      <SignedOutPage
-        title="Open the link from your email"
-        lead="This page needs the link from your password reset email."
-        step="no-link"
-      >
-        <OutcomeLinks links={[newLink]} />
-      </SignedOutPage>
-    );
-
-  // No retry with this link can work, so the form goes.
-  if (ended)
-    return (
-      <SignedOutPage title={ended.title} step="ended">
-        <p>{ended.message}</p>
-        <OutcomeLinks
-          links={ended.links.map((link) => (link === "new-link" ? newLink : signInLink))}
-        />
-      </SignedOutPage>
-    );
+/**
+ * ResetPasswordPage sets a new password from secret, from a reset link,
+ * the email the visitor types, and the password they choose; an empty
+ * secret shows how to get a link.
+ */
+export function ResetPasswordPage({ secret }: { secret: string }): ReactElement {
+  const queryClient = useQueryClient();
+  const redeem = useRedeemPasswordResetLink({
+    mutation: {
+      // Do not keep the chosen password after the page unmounts.
+      gcTime: 0,
+      // A reset signs the account out everywhere, this browser too, so its
+      // cached data goes, even when the answer arrives after the page
+      // unmounted. A result that may have reset counts as one.
+      onSuccess: () => clearAccountData(queryClient),
+      onError: (err) => {
+        if (uncertainOutcome(err)) clearAccountData(queryClient);
+      },
+    },
+  });
 
   return (
-    <SignedOutPage
-      title="Choose a new password"
-      lead="Changing it signs your account out on every browser."
-      step="form"
-      after={
-        <p className="text-center text-sm text-muted-foreground">
-          Link sent to another address?{" "}
-          <Link to="/forgot-password" className={textLinkClass}>
-            Ask for a new link
-          </Link>
-        </p>
-      }
-    >
-      <p className="text-muted-foreground">
-        If you sign in with an authenticator app, you&apos;ll still need its code.
-      </p>
-      <ResetForm
-        key={secret}
-        secret={secret}
-        onDone={signIn}
-        onEnded={(end) => setEndedLink({ secret, end })}
-      />
-    </SignedOutPage>
+    <PasswordFromLinkPage
+      secret={secret}
+      operation={{
+        redeem,
+        schema: ResetSchema,
+        passwordLength: {
+          min: redeemPasswordResetLinkBodyPasswordMin,
+          max: redeemPasswordResetLinkBodyPasswordMax,
+        },
+        endOf: completeEnd,
+        errorMessage: completeErrorMessage,
+      }}
+      newLinkPage="/forgot-password"
+      signInState={(email) => ({ passwordResetEmail: email })}
+      words={{
+        title: "Choose a new password",
+        lead: "Changing it signs your account out on every browser.",
+        note: "If you sign in with an authenticator app, you'll still need its code.",
+        noLinkLead: "This page needs the link from your password reset email.",
+        form: {
+          emailHint: "The address this link was sent to.",
+          password: "New password",
+          confirmPassword: "Confirm new password",
+          confirmToggle: "new password confirmation",
+          submit: "Change password",
+          submitting: "Changing password...",
+        },
+      }}
+    />
   );
 }

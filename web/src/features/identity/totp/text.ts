@@ -2,7 +2,7 @@ import { totpStatusBackupCodesLeftMax, type TotpStatus } from "@/api/generated/m
 import { failureMessage, userMessage } from "@/api/problem";
 import type { ApiError } from "@/api/transport";
 import type { LeaveWarningText } from "@/components/leave-warning";
-import type { NoticeTone } from "@/components/settings-page";
+import type { NoticeTone } from "@/components/notice-box";
 
 /**
  * Two-factor authentication's name: Security's section and its own page.

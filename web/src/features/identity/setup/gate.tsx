@@ -42,13 +42,9 @@ export function SetupGate({ children }: { children: ReactNode }) {
     // Keep setup reachable even when the browser reports offline.
     query: { staleTime: Infinity, networkMode: "always" },
   });
-  // Setup, once done, stays done: an administrator exists from then on
-  // (getSetupStatus). Remembered here, so a cache reset, e.g. of every
-  // query, can never bring back the loading view and unmount every page.
-  // Set while rendering, React's way to keep what an earlier render saw.
-  const [doneSeen, setDoneSeen] = useState(false);
-  if (status.data?.data.status === "done" && !doneSeen) setDoneSeen(true);
-  const done = doneSeen || status.data?.data.status === "done";
+  // clearTabAccountData keeps this read, so once setup is done no sign-out
+  // brings back the loading view.
+  const done = status.data?.data.status === "done";
   // A later status check can confirm an attempt whose response was lost.
   const [attemptedHere, setAttemptedHere] = useState(false);
   const completedHere = attemptedHere && done;
@@ -66,7 +62,7 @@ export function SetupGate({ children }: { children: ReactNode }) {
   );
 
   // Failed rechecks keep the form mounted so entered values survive retry.
-  if (!status.data && !done) {
+  if (!status.data) {
     if (status.error) {
       return (
         <FailedRead

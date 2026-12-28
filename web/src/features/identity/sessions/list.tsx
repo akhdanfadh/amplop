@@ -23,7 +23,8 @@ import {
 } from "@/components/ui/alert-dialog";
 import { StatusBadge } from "@/components/status-badge";
 import { RetryButton } from "@/components/retry-button";
-import { NoticeBox, SettingsSection } from "@/components/settings-page";
+import { NoticeBox } from "@/components/notice-box";
+import { SettingsSection } from "@/components/settings-page";
 import { Button } from "@/components/ui/button";
 import {
   browserName,
