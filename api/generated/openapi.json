@@ -9337,7 +9337,7 @@
         ]
       },
       "post": {
-        "description": "Checks the email and password. An account without a confirmed authenticator is signed in; one with an authenticator gets step totp and a challenge cookie instead, and Sign In with Code finishes the sign-in.",
+        "description": "Checks the email and password. An account without a confirmed authenticator is signed in; one with an authenticator gets step totp and a challenge cookie instead, and Sign In with Code finishes the sign-in. Signing in ends the session whose cookie the request carried, whichever account it belongs to; step totp ends none.",
         "operationId": "createSession",
         "requestBody": {
           "content": {
@@ -9480,6 +9480,12 @@
             "$ref": "#/components/responses/ServiceBusy"
           }
         },
+        "security": [
+          {},
+          {
+            "sessionCookie": []
+          }
+        ],
         "summary": "Sign In",
         "tags": [
           "Sessions"
@@ -9659,7 +9665,7 @@
     },
     "/sessions/totp": {
       "post": {
-        "description": "Completes a sign-in that needs a second factor, with an authenticator code or a backup code.",
+        "description": "Completes a sign-in that needs a second factor, with an authenticator code or a backup code. Ends the session whose cookie the request carried, if any, as Sign In does.",
         "operationId": "createSessionWithCode",
         "requestBody": {
           "content": {
@@ -9836,6 +9842,10 @@
         "security": [
           {
             "challengeCookie": []
+          },
+          {
+            "challengeCookie": [],
+            "sessionCookie": []
           }
         ],
         "summary": "Sign In with Code",

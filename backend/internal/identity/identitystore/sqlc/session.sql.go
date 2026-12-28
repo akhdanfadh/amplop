@@ -199,17 +199,20 @@ func (q *Queries) DeleteUserSignInChallenges(ctx context.Context, userID int64) 
 
 const deleteUserSurplusSessions = `-- name: DeleteUserSurplusSessions :one
 WITH deleted AS (
-    DELETE FROM transient.sessions WHERE sessions.user_id = $3 AND sessions.token_hash NOT IN (
-        SELECT kept.token_hash FROM transient.sessions kept
-        WHERE kept.user_id = $3 AND kept.expires_at > $1 AND kept.last_used_at > $2
-        ORDER BY kept.last_used_at DESC, kept.created_at DESC, kept.id DESC
-        LIMIT $4)
+    DELETE FROM transient.sessions WHERE sessions.token_hash = $1
+        OR (sessions.user_id = $4 AND sessions.token_hash NOT IN (
+            SELECT kept.token_hash FROM transient.sessions kept
+            WHERE kept.user_id = $4 AND kept.token_hash <> $1
+                AND kept.expires_at > $2 AND kept.last_used_at > $3
+            ORDER BY kept.last_used_at DESC, kept.created_at DESC, kept.id DESC
+            LIMIT $5))
     RETURNING sessions.token_hash)
 SELECT count(*) FROM deleted JOIN transient.sessions chosen ON chosen.token_hash = deleted.token_hash
-WHERE chosen.expires_at > $1 AND chosen.last_used_at > $2
+WHERE chosen.token_hash <> $1 AND chosen.expires_at > $2 AND chosen.last_used_at > $3
 `
 
 type DeleteUserSurplusSessionsParams struct {
+	Replaced   []byte
 	ExpiresBy  time.Time
 	LastUsedBy time.Time
 	UserID     int64
@@ -224,8 +227,14 @@ type DeleteUserSurplusSessionsParams struct {
 // the same statement: a statement of their own would hold their connect
 // states while this one waits for a session, which goes back up the lock
 // order.
+//
+// The session with the hash @replaced, the one the sign-in's request
+// carried, goes in the same statement for the same reason, whoever owns it.
+// It is neither kept, so a member's own makes the room first, nor counted. A
+// hash no session has, e.g. the zero hash, deletes nothing more.
 func (q *Queries) DeleteUserSurplusSessions(ctx context.Context, arg DeleteUserSurplusSessionsParams) (int64, error) {
 	row := q.db.QueryRow(ctx, deleteUserSurplusSessions,
+		arg.Replaced,
 		arg.ExpiresBy,
 		arg.LastUsedBy,
 		arg.UserID,

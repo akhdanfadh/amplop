@@ -14,7 +14,7 @@
 // count of newer ones, the place counts, one conversation, the labels, and
 // the found messages) run at REPEATABLE READ, so a page's reads share one
 // snapshot. Locks are taken in the order below, so that no two
-// transactions each wait for a lock the other holds, but for one pair,
+// transactions each wait for a lock the other holds, but for the pairs
 // named after the list. A transaction may skip ranks and never goes back
 // up:
 //
@@ -35,14 +35,16 @@
 //  5. The member's sessions rows and the rows a member owns (challenges,
 //     two-factor rows, links), in any order, under the member's row. A
 //     delete of sessions goes after the others: it takes connect states,
-//     rank 8. A session alone may be locked first, by a request that locks
-//     nothing else. The registration links sit here too, after the lock on
-//     registration's attempts. The attempts sit here too: a limit's are
-//     deleted under the lock its count takes, a member's failed sign-ins
-//     also by email under the member's row, and a single one by its ID with
-//     no other lock, or, when the commit that saved it got no answer, under
-//     the lock it was counted under. Saving one waits for no one, so it
-//     needs no rank.
+//     rank 8. A sign-in also deletes the session its request carried, which
+//     may be another member's and is then taken without its owner's row, in
+//     the statement that deletes the member's own sessions. A session alone
+//     may be locked first, by a request that locks nothing else. The
+//     registration links sit here too, after the lock on registration's
+//     attempts. The attempts sit here too: a limit's are deleted under the
+//     lock its count takes, a member's failed sign-ins also by email under
+//     the member's row, and a single one by its ID with no other lock, or,
+//     when the commit that saved it got no answer, under the lock it was
+//     counted under. Saving one waits for no one, so it needs no rank.
 //  6. The connected_accounts row.
 //  7. The account's sync_states row, or its outgoing_messages rows. No
 //     transaction takes both, except a disconnect, whose cascade deletes
@@ -68,6 +70,12 @@
 // account, each can wait for the other's. PostgreSQL then ends one of the
 // two, which saves nothing: a request answers 500, and a cleanup deletes
 // the rows at its next run (#178 tracks closing it).
+//
+// DESIGN: A second pair could: two sign-ins, each in a browser signed in to
+// the other's account, when each of those two sessions is also expired or
+// beyond its owner's cap, so that each sign-in deletes both. PostgreSQL
+// promises no order for the rows of one statement. Nothing depends on it:
+// one of the two would answer 500 and save nothing, and the next try works.
 //
 // DESIGN: Mail's colour lock is an advisory lock of rank 1, so connecting
 // an account takes it before the member's row, which the account's

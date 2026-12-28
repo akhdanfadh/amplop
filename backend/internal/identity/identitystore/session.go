@@ -154,15 +154,19 @@ func (db *DB) DeleteExpiredChallenges(ctx context.Context, expiredBy time.Time, 
 }
 
 // saveSignInSession saves state as userID's new session, through queries,
-// the caller's transaction, which holds the user's lock. It deletes the
-// user's sessions that expiry counts as expired and as many of the live
-// ones, used longest ago first, as it takes to keep the new one within
-// [session.MaxSessions]. It returns how many live ones it ended.
-func saveSignInSession(ctx context.Context, queries *sqlc.Queries, userID memberid.ID, state session.State, expiry session.Expiry) (int, error) {
+// the caller's transaction, which holds the user's lock. It ends the session
+// with the hash replaced, whoever owns it, and deletes the user's sessions
+// that expiry counts as expired and as many of the live ones, used longest
+// ago first, as it takes to keep the new one within [session.MaxSessions].
+// It returns how many live ones that ended, the replaced one not counted.
+func saveSignInSession(ctx context.Context, queries *sqlc.Queries, userID memberid.ID, state session.State, expiry session.Expiry, replaced [sha256.Size]byte) (int, error) {
 	// 1. Make room before the insert, so the new session is never the one to
-	// go, whatever the clocks of two copies of the API say.
+	// go, whatever the clocks of two copies of the API say. The replaced
+	// session is not among those kept, so a member at the cap who signs in
+	// over their own session ends no other.
 	ended, err := queries.DeleteUserSurplusSessions(ctx, sqlc.DeleteUserSurplusSessionsParams{
 		UserID: userID.Int64(), ExpiresBy: expiry.ExpiresBy, LastUsedBy: expiry.LastUsedBy, Keep: session.MaxSessions - 1,
+		Replaced: replaced[:],
 	})
 	if err != nil {
 		return 0, fmt.Errorf("delete surplus sessions: %w", err)

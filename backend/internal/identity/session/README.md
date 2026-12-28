@@ -22,7 +22,7 @@ sequenceDiagram
     Note over Account: the slow password hash, with no lock held
     Session->>Store: GiveBackAttempt, or ReadGuessing if the password was wrong
     Session->>Store: StartSignIn
-    Note over Store: under the member's lock: compare the hash again, then save a session or a challenge
+    Note over Store: under the member's lock: compare the hash again, then save a challenge, or a session, which ends the one the request carried
     API-->>Browser: a session cookie, or a challenge cookie
     opt the account has two-factor authentication
         Browser->>API: a code, with the challenge cookie
@@ -31,7 +31,7 @@ sequenceDiagram
         Session->>Store: CompleteSignIn
         Note over Store: under the member's lock: read the challenge and the factor
         Session->>TOTP: verify the code
-        Note over Store: in the same transaction: use up the code, save a session
+        Note over Store: in the same transaction: use up the code, save a session, and end the session the request carried
         API-->>Browser: a session cookie
     end
 ```
@@ -47,6 +47,9 @@ The rejected choice was to hash under the lock: every sign-in, wrong guesses inc
 
 The code step and the enrollment's finish are here, not in `totp`, because each saves a session.
 A write that spans features is one storage method, of the feature whose rows it saves, so nothing can leave the code used up without a session, or the authenticator on with the old sessions alive.
+
+A session ends when another takes its place, so a sign-in ends the one whose cookie its request carried only with the step that saves the new one.
+Two sign-ins under way at once in one browser each carry the cookie from before, so neither can end the other's session: the browser keeps the cookie of the answer that comes last, and the other session lives until it expires.
 
 The session check and the code step refuse a deactivated account, though deactivating through the API already ends every session and every unfinished sign-in.
 It matters only when `deactivated_at` is set straight in the database.

@@ -165,7 +165,7 @@ func TestSessionSignInAsksCode(t *testing.T) {
 				account, deployment.Clock.Now()).Scan(&expiresAt, &expired))
 			secret := assertSetsCookie(t, got.header, challengeCookieName, expiresAt.Sub(deployment.Clock.Now()))
 			assert.NotContains(t, string(got.body), secret)
-			assertClearsCookie(t, got.header, sessionCookieName)
+			assert.Len(t, got.header.Values("Set-Cookie"), 1, "a session the browser has stays until the code is right")
 			assert.Equal(t, sessions, countRows(t, deployment, "transient.sessions"))
 
 			// And the challenge is no session.
@@ -343,6 +343,257 @@ func TestSessionSignInAtCap(t *testing.T) {
 			assert.Len(t, logLines(deployment.Logs(), line), 1)
 		})
 	}
+}
+
+// A sign-in ends the session whose cookie its request carried, whoever owns
+// it (OWASP ASVS 5.0.0, 7.2.4), with the step that signs in, and no other.
+func TestSessionSignInReplacesSession(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name            string
+		before, signsIn string
+	}{
+		{"another member's, at the password step", servertest.AdminEmail, servertest.MemberEmail},
+		{"one's own, at the password step", servertest.MemberEmail, servertest.MemberEmail},
+		{"another member's, at the code step", servertest.MemberEmail, servertest.AdminEmail},
+		{"one's own, at the code step", servertest.AdminEmail, servertest.AdminEmail},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			// Given a browser signed in as c.before, with another tab open, and
+			// a session of each account in another browser.
+			deployment := servertest.NewDeployment(t, servertest.Options{})
+			api := deployment.StartCopy(t, servertest.CopyOptions{})
+			browser, tab := templateClient(t, deployment, c.before), templateClient(t, deployment, c.before)
+			before, signsIn := memberID(t, deployment, c.before), memberID(t, deployment, c.signsIn)
+			saveSessions(t, deployment, before, 1)
+			if signsIn != before {
+				saveSessions(t, deployment, signsIn, 1)
+			}
+			replaced := rowsOf(t, deployment, "transient.sessions", before)
+			all := countRows(t, deployment, "transient.sessions")
+
+			// When c.signsIn signs in there.
+			if c.signsIn == servertest.AdminEmail {
+				startCodeSignIn(t, api, browser, c.signsIn)
+				status, body := sendRequest(t, browser, codeRequest(t, api, deployment.AdminCode(t)))
+				require.Equal(t, http.StatusCreated, status, "body: %s", body)
+			} else {
+				status, body := postSignIn(t, api, browser, c.signsIn, passwordOf(c.signsIn))
+				require.Equal(t, http.StatusCreated, status, "body: %s", body)
+			}
+
+			// Then the browser is theirs, and the session it held before has
+			// ended.
+			assert.Equal(t, c.signsIn, emailOf(t, api, browser))
+			assertSessionRefused(t, answerOf(t, tab, currentRequest(t, api, http.MethodGet)))
+
+			// And every other session of both stays.
+			assert.Equal(t, all, countRows(t, deployment, "transient.sessions"), "one ended, one new")
+			if signsIn != before {
+				assert.Equal(t, replaced-1, rowsOf(t, deployment, "transient.sessions", before))
+			}
+		})
+	}
+}
+
+// Until a sign-in is complete, the browser stays signed in as it was.
+func TestSessionSignInKeepsSession(t *testing.T) {
+	t.Parallel()
+	password := func(t *testing.T, api *servertest.Copy, _ *servertest.Deployment, browser *http.Client) awayAnswer {
+		return answerOf(t, browser, signInRequest(t, api, servertest.AdminEmail, servertest.AdminPassword))
+	}
+	for _, c := range []struct {
+		name string
+		// send takes the administrator's sign-in in browser as far as it goes,
+		// and returns the last answer.
+		send   func(t *testing.T, api *servertest.Copy, deployment *servertest.Deployment, browser *http.Client) awayAnswer
+		status int
+		// cookies is how many cookies that answer sets or clears, none of them
+		// the session's.
+		cookies int
+	}{
+		{"a wrong password", func(t *testing.T, api *servertest.Copy, _ *servertest.Deployment, browser *http.Client) awayAnswer {
+			return answerOf(t, browser, signInRequest(t, api, servertest.AdminEmail, "a wrong password"))
+		}, http.StatusUnauthorized, 0},
+		{"a deactivated account", func(t *testing.T, api *servertest.Copy, deployment *servertest.Deployment, browser *http.Client) awayAnswer {
+			_, err := deployment.DB.Exec(t.Context(), deactivateMember, adminID(t, deployment))
+			require.NoError(t, err)
+			return password(t, api, deployment, browser)
+		}, http.StatusForbidden, 0},
+		{"a code is asked for", password, http.StatusCreated, 1},
+		{"a wrong code", func(t *testing.T, api *servertest.Copy, _ *servertest.Deployment, browser *http.Client) awayAnswer {
+			startCodeSignIn(t, api, browser, servertest.AdminEmail)
+			return answerOf(t, browser, codeRequest(t, api, "a wrong code"))
+		}, http.StatusUnprocessableEntity, 0},
+		{"a sign-in the server ended", func(t *testing.T, api *servertest.Copy, deployment *servertest.Deployment, browser *http.Client) awayAnswer {
+			startCodeSignIn(t, api, browser, servertest.AdminEmail)
+			_, err := deployment.DB.Exec(t.Context(), "DELETE FROM transient.sign_in_challenges")
+			require.NoError(t, err)
+			return answerOf(t, browser, codeRequest(t, api, deployment.AdminCode(t)))
+		}, http.StatusUnauthorized, 1},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			// Given a browser signed in as the member.
+			deployment := servertest.NewDeployment(t, servertest.Options{})
+			api := deployment.StartCopy(t, servertest.CopyOptions{})
+			browser := deployment.Member(t)
+			sessions := countRows(t, deployment, "transient.sessions")
+
+			// When the administrator's sign-in there stops before its end.
+			got := c.send(t, api, deployment, browser)
+
+			// Then no session ended, and the browser is still the member's.
+			require.Equal(t, c.status, got.status, "body: %s", got.body)
+			assert.Len(t, got.header.Values("Set-Cookie"), c.cookies)
+			assert.Equal(t, sessions, countRows(t, deployment, "transient.sessions"))
+			assert.Equal(t, servertest.MemberEmail, emailOf(t, api, browser))
+		})
+	}
+}
+
+// A session cookie of no session signs in as none does.
+func TestSessionSignInOverNoSession(t *testing.T) {
+	t.Parallel()
+	for name, secret := range map[string]string{
+		"a cookie that is no secret":         "nonsense",
+		"a cookie of a session that is gone": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+		"an empty cookie":                    "",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			// Given a request with that cookie.
+			deployment := servertest.NewDeployment(t, servertest.Options{})
+			api := deployment.StartCopy(t, servertest.CopyOptions{})
+			sessions := countRows(t, deployment, "transient.sessions")
+			request := signInRequest(t, api, servertest.MemberEmail, servertest.MemberPassword)
+			request.AddCookie(&http.Cookie{Name: sessionCookieName, Value: secret})
+
+			// When it signs in.
+			got := answerOf(t, servertest.NewClient(t), request)
+
+			// Then there is one session more.
+			require.Equal(t, http.StatusCreated, got.status, "body: %s", got.body)
+			assert.Equal(t, sessions+1, countRows(t, deployment, "transient.sessions"))
+		})
+	}
+}
+
+// The session a code step would replace may end first, e.g. from another
+// browser, while this one still sends its cookie: the code signs in all the
+// same.
+func TestSessionSignInWithCodeOverEndedSession(t *testing.T) {
+	t.Parallel()
+	// Given a browser signed in as the member, where the administrator is asked
+	// for a code, and the member's sessions end elsewhere.
+	deployment := servertest.NewDeployment(t, servertest.Options{})
+	api := deployment.StartCopy(t, servertest.CopyOptions{})
+	browser := deployment.Member(t)
+	startCodeSignIn(t, api, browser, servertest.AdminEmail)
+	_, err := deployment.DB.Exec(t.Context(), "DELETE FROM transient.sessions WHERE user_id = $1", memberID(t, deployment, servertest.MemberEmail))
+	require.NoError(t, err)
+
+	// When the administrator sends the code.
+	status, body := sendRequest(t, browser, codeRequest(t, api, deployment.AdminCode(t)))
+
+	// Then they are signed in.
+	require.Equal(t, http.StatusCreated, status, "body: %s", body)
+	assert.Equal(t, servertest.AdminEmail, emailOf(t, api, browser))
+}
+
+// A sign-in that cannot end the session it replaces saves nothing and ends
+// nothing, and the same step works at the next try.
+func TestSessionSignInReplacedRollsBack(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name            string
+		before, signsIn string
+	}{
+		{"at the password step", servertest.AdminEmail, servertest.MemberEmail},
+		{"at the code step", servertest.MemberEmail, servertest.AdminEmail},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			// Given a browser signed in as c.before, a sign-in there one step
+			// from its end, and a database that deletes no session.
+			deployment := servertest.NewDeployment(t, servertest.Options{})
+			api := deployment.StartCopy(t, servertest.CopyOptions{})
+			browser, tab := templateClient(t, deployment, c.before), templateClient(t, deployment, c.before)
+			step := func() *http.Request { return signInRequest(t, api, c.signsIn, passwordOf(c.signsIn)) }
+			if c.signsIn == servertest.AdminEmail {
+				startCodeSignIn(t, api, browser, c.signsIn)
+				code := deployment.AdminCode(t)
+				step = func() *http.Request { return codeRequest(t, api, code) }
+			}
+			sessions := countRows(t, deployment, "transient.sessions")
+			_, err := deployment.DB.Exec(t.Context(), refuseWrites+
+				"CREATE TRIGGER refuse_write BEFORE DELETE ON transient.sessions FOR EACH ROW EXECUTE FUNCTION refuse_write()")
+			require.NoError(t, err)
+
+			// When the last step is sent.
+			got := answerOf(t, browser, servertest.ExpectStatus(step(), http.StatusInternalServerError))
+
+			// Then the browser is still signed in as it was, and no session is
+			// new.
+			require.Equal(t, http.StatusInternalServerError, got.status, "body: %s", got.body)
+			assert.Empty(t, got.header.Values("Set-Cookie"))
+			assert.Equal(t, sessions, countRows(t, deployment, "transient.sessions"))
+			assert.Equal(t, c.before, emailOf(t, api, browser))
+
+			// And the same step signs in once the database lets it.
+			_, err = deployment.DB.Exec(t.Context(), "DROP TRIGGER refuse_write ON transient.sessions")
+			require.NoError(t, err)
+			status, body := sendRequest(t, browser, step())
+			require.Equal(t, http.StatusCreated, status, "body: %s", body)
+			assertSessionRefused(t, answerOf(t, tab, currentRequest(t, api, http.MethodGet)))
+		})
+	}
+}
+
+// A member at [session.MaxSessions] who signs in over their own session makes
+// the room with it: no other browser is signed out, and no line says that the
+// cap ended one.
+func TestSessionSignInOverOwnAtCap(t *testing.T) {
+	t.Parallel()
+	// Given a member at the cap, whose session in this browser is not the one
+	// used longest ago, which the cap alone would end.
+	deployment := servertest.NewDeployment(t, servertest.Options{})
+	api := deployment.StartCopy(t, servertest.CopyOptions{})
+	browser, tab := deployment.Member(t), deployment.Member(t)
+	member := memberID(t, deployment, servertest.MemberEmail)
+	saveSessions(t, deployment, member, session.MaxSessions-rowsOf(t, deployment, "transient.sessions", member))
+	deployment.Clock.Advance(time.Hour)
+	require.Equal(t, servertest.MemberEmail, emailOf(t, api, browser))
+
+	// When they sign in there again.
+	status, body := postSignIn(t, api, browser, servertest.MemberEmail, servertest.MemberPassword)
+
+	// Then the session there is replaced, and every other one stays.
+	require.Equal(t, http.StatusCreated, status, "body: %s", body)
+	assertSessionRefused(t, answerOf(t, tab, currentRequest(t, api, http.MethodGet)))
+	assert.Equal(t, session.MaxSessions, rowsOf(t, deployment, "transient.sessions", member))
+	assert.NotContains(t, deployment.Logs(), "session cap reached")
+}
+
+// A member at [session.MaxSessions] who signs in over another member's
+// session gets no room from it: their own session used longest ago ends too.
+func TestSessionSignInOverAnotherAtCap(t *testing.T) {
+	t.Parallel()
+	// Given a member at the cap, and a browser signed in as the administrator.
+	deployment := servertest.NewDeployment(t, servertest.Options{})
+	api := deployment.StartCopy(t, servertest.CopyOptions{})
+	browser := deployment.Admin(t)
+	member := memberID(t, deployment, servertest.MemberEmail)
+	saveSessions(t, deployment, member, session.MaxSessions-rowsOf(t, deployment, "transient.sessions", member))
+
+	// When the member signs in there.
+	status, body := postSignIn(t, api, browser, servertest.MemberEmail, servertest.MemberPassword)
+
+	// Then they hold the cap, and the log says that one of theirs ended.
+	require.Equal(t, http.StatusCreated, status, "body: %s", body)
+	assert.Equal(t, session.MaxSessions, rowsOf(t, deployment, "transient.sessions", member))
+	assert.Len(t, logLines(deployment.Logs(), `msg="session cap reached" user_id=`+strconv.FormatInt(member, 10)+` ended=1 `), 1)
 }
 
 // A code step that is refused signs no one in. A wrong code can be tried
@@ -1329,6 +1580,24 @@ func passwordOf(email string) string {
 		return firstAdminPassword
 	}
 	return servertest.MemberPassword
+}
+
+// templateClient returns a new client signed in as the template's account with
+// email. Two of them hold the same session, as two tabs of one browser do.
+func templateClient(t *testing.T, deployment *servertest.Deployment, email string) *http.Client {
+	t.Helper()
+	if email == servertest.AdminEmail {
+		return deployment.Admin(t)
+	}
+	return deployment.Member(t)
+}
+
+// emailOf returns the email of the account client is signed in to.
+func emailOf(t *testing.T, api *servertest.Copy, client *http.Client) string {
+	t.Helper()
+	var current struct{ Data struct{ Email string } }
+	getJSON(t, client, api.URL.JoinPath("/api/v0/sessions/current").String(), http.StatusOK, &current)
+	return current.Data.Email
 }
 
 // codeRequest returns a request to api's sign-in with code, the second

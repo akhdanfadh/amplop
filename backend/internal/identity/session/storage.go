@@ -32,11 +32,12 @@ type Storage interface {
 	// StartSignIn locks the owner and reads the current password hash, factor,
 	// and whether the owner is deactivated.
 	// It saves the chosen session or challenge and deletes expired challenges
-	// atomically. Before it saves a session, it deletes the user's expired
-	// sessions and as many of the live ones, used longest ago first, as it
-	// takes to keep the new one within [MaxSessions], so the new one never
-	// goes; it returns how many live ones that ended. A missing user returns
-	// [account.ErrUserNotFound].
+	// atomically. Before it saves a session, it deletes the one
+	// [SignInChange.Replaced] names, whoever owns it, the user's expired
+	// sessions, and as many of the other live ones, used longest ago first, as
+	// it takes to keep the new one within [MaxSessions], so the new one never
+	// goes; it returns how many live ones that ended, the replaced one not
+	// among them. A missing user returns [account.ErrUserNotFound].
 	StartSignIn(ctx context.Context, userID memberid.ID, update func(SignInState) (SignInChange, error)) (int, error)
 
 	// DeleteSession succeeds even when the row is already missing.
@@ -97,9 +98,10 @@ type Storage interface {
 	// completed sign-in. Completion consumes the challenge and optional backup
 	// code, saves the step, removes only the successful attempt, and then
 	// makes room for the session and saves it, as [Storage.StartSignIn] does,
-	// with the same count returned. The attempt goes first, because an ended
-	// session takes its connect states along, which come later in the lock
-	// order. A missing challenge returns [ErrNotFound], and a missing user
+	// ending [CodeSignInChange.Replaced] with it, with the same count
+	// returned. The attempt goes first, because an ended session takes its
+	// connect states along, which come later in the lock order. A missing
+	// challenge returns [ErrNotFound], and a missing user
 	// [account.ErrUserNotFound].
 	CompleteSignIn(ctx context.Context, userID memberid.ID, hash [sha256.Size]byte, update func(CodeSignInState) (CodeSignInChange, error)) (int, error)
 

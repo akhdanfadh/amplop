@@ -3737,7 +3737,7 @@ export const getCreateSessionUrl = () => {
 }
 
 /**
- * Checks the email and password. An account without a confirmed authenticator is signed in; one with an authenticator gets step totp and a challenge cookie instead, and Sign In with Code finishes the sign-in.
+ * Checks the email and password. An account without a confirmed authenticator is signed in; one with an authenticator gets step totp and a challenge cookie instead, and Sign In with Code finishes the sign-in. Signing in ends the session whose cookie the request carried, whichever account it belongs to; step totp ends none.
  * @summary Sign In
  */
 export const createSession = async (newSession: NewSession, options?: Parameters<typeof transport>[1]): Promise<ResponseSignInResult> => {
@@ -3791,7 +3791,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type CreateSessionMutationVariables = {data: NewSession}
 
     /**
- * Checks the email and password. An account without a confirmed authenticator is signed in; one with an authenticator gets step totp and a challenge cookie instead, and Sign In with Code finishes the sign-in.
+ * Checks the email and password. An account without a confirmed authenticator is signed in; one with an authenticator gets step totp and a challenge cookie instead, and Sign In with Code finishes the sign-in. Signing in ends the session whose cookie the request carried, whichever account it belongs to; step totp ends none.
  * @summary Sign In
  */
 export const useCreateSession = <TError = ErrorType<InvalidRequestResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | ValidationErrorResponse | InternalErrorResponse | ServiceBusyResponse>,
@@ -4083,7 +4083,7 @@ export const getCreateSessionWithCodeUrl = () => {
 }
 
 /**
- * Completes a sign-in that needs a second factor, with an authenticator code or a backup code.
+ * Completes a sign-in that needs a second factor, with an authenticator code or a backup code. Ends the session whose cookie the request carried, if any, as Sign In does.
  * @summary Sign In with Code
  */
 export const createSessionWithCode = async (newCodeSession: NewCodeSession, options?: Parameters<typeof transport>[1]): Promise<ResponseSignInResult> => {
@@ -4137,7 +4137,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type CreateSessionWithCodeMutationVariables = {data: NewCodeSession}
 
     /**
- * Completes a sign-in that needs a second factor, with an authenticator code or a backup code.
+ * Completes a sign-in that needs a second factor, with an authenticator code or a backup code. Ends the session whose cookie the request carried, if any, as Sign In does.
  * @summary Sign In with Code
  */
 export const useCreateSessionWithCode = <TError = ErrorType<InvalidRequestResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | InternalErrorResponse | ServiceBusyResponse>,

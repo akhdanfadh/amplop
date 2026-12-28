@@ -29,12 +29,15 @@ type newSession struct {
 type sessionInput struct {
 	Body   newSession
 	device session.Device
+	// replaced is the session cookie's value; zero when there is none.
+	replaced sensitive.Text
 }
 
-// Resolve reads the device details: the User-Agent and the client address,
-// used for throttling and kept by a new session.
+// Resolve reads the session cookie and the device details: the User-Agent and
+// the client address, used for throttling and kept by a new session.
 // Huma calls it automatically after parsing the request, before the handler.
 func (in *sessionInput) Resolve(ctx huma.Context) []error {
+	in.replaced = httpapi.SessionSecret(ctx)
 	return resolveDevice(ctx, &in.device)
 }
 
@@ -57,20 +60,27 @@ func registerCreateSession(api *httpapi.API, handler sessionHandler) {
 		Path:          sessionsPath,
 		Summary:       "Sign In",
 		Tags:          []string{tagSessions},
-		Description:   "Checks the email and password. An account without a confirmed authenticator is signed in; one with an authenticator gets step totp and a challenge cookie instead, and Sign In with Code finishes the sign-in.",
+		Description:   "Checks the email and password. An account without a confirmed authenticator is signed in; one with an authenticator gets step totp and a challenge cookie instead, and Sign In with Code finishes the sign-in. Signing in ends the session whose cookie the request carried, whichever account it belongs to; step totp ends none.",
 		DefaultStatus: http.StatusCreated,
-		Responses:     createSessionResponses(api),
+		// The session cookie is read when there is one: the empty entry makes it
+		// optional (OpenAPI 3.1, "Operation Object", security).
+		Security:  []map[string][]string{{}, {httpapi.SessionScheme: {}}},
+		Responses: createSessionResponses(api),
 	}, handler.handleCreateSession)
 }
 
 // handleCreateSession issues the cookie for the next sign-in step.
 func (h sessionHandler) handleCreateSession(ctx context.Context, in *sessionInput) (*sessionOutput, error) {
-	issued, err := h.service.StartSignIn(ctx, in.Body.Email, in.Body.Password.Text, in.device)
+	issued, err := h.service.StartSignIn(ctx, session.SignInInput{
+		Email:    in.Body.Email,
+		Password: in.Body.Password.Text,
+		Device:   in.device,
+		Replaced: in.replaced,
+	})
 	if err != nil {
 		return nil, createSessionProblem(err)
 	}
 
-	// The browser should keep only the proof cookie for the current step.
 	maxAge := int(issued.ExpiresAt.Sub(h.now()) / time.Second)
 	var cookies []http.Cookie
 
@@ -78,7 +88,8 @@ func (h sessionHandler) handleCreateSession(ctx context.Context, in *sessionInpu
 	case session.SignInStepComplete:
 		cookies = []http.Cookie{httpapi.SessionCookie(issued.Secret, maxAge), clearedChallengeCookie()}
 	case session.SignInStepTOTP:
-		cookies = []http.Cookie{challengeCookie(issued.Secret, maxAge), httpapi.ClearedSessionCookie()}
+		// A session the browser has stays until the code is right.
+		cookies = []http.Cookie{challengeCookie(issued.Secret, maxAge)}
 	}
 
 	return &sessionOutput{
@@ -135,16 +146,20 @@ type newCodeSession struct {
 type codeSessionInput struct {
 	challenge sensitive.Text
 	device    session.Device
-	Body      newCodeSession
+	// replaced is the session cookie's value; zero when there is none.
+	replaced sensitive.Text
+	Body     newCodeSession
 }
 
-// Resolve reads the HttpOnly proof cookie without making it a client argument.
+// Resolve reads the challenge and session cookies without making them client
+// arguments.
 // The new session keeps this request's device details, not the password step's.
 func (in *codeSessionInput) Resolve(ctx huma.Context) []error {
 	cookie, err := huma.ReadCookie(ctx, challengeCookieName)
 	if err == nil {
 		in.challenge = sensitive.NewText(cookie.Value)
 	}
+	in.replaced = httpapi.SessionSecret(ctx)
 	return resolveDevice(ctx, &in.device)
 }
 
@@ -155,15 +170,23 @@ func registerCreateSessionWithCode(api *httpapi.API, handler sessionHandler) {
 		Path:          sessionsPath + "/totp",
 		Summary:       "Sign In with Code",
 		Tags:          []string{tagSessions},
-		Description:   "Completes a sign-in that needs a second factor, with an authenticator code or a backup code.",
+		Description:   "Completes a sign-in that needs a second factor, with an authenticator code or a backup code. Ends the session whose cookie the request carried, if any, as Sign In does.",
 		DefaultStatus: http.StatusCreated,
-		Security:      []map[string][]string{{challengeSecuritySchemeName: {}}},
-		Responses:     createSessionWithCodeResponses(api),
+		Security: []map[string][]string{
+			{challengeSecuritySchemeName: {}},
+			{challengeSecuritySchemeName: {}, httpapi.SessionScheme: {}},
+		},
+		Responses: createSessionWithCodeResponses(api),
 	}, handler.handleCreateSessionWithCode)
 }
 
 func (h sessionHandler) handleCreateSessionWithCode(ctx context.Context, in *codeSessionInput) (*sessionOutput, error) {
-	issued, err := h.service.CompleteSignIn(ctx, in.challenge, in.Body.Code.Text, in.device)
+	issued, err := h.service.CompleteSignIn(ctx, session.CodeSignInInput{
+		Challenge: in.challenge,
+		Code:      in.Body.Code.Text,
+		Device:    in.device,
+		Replaced:  in.replaced,
+	})
 	if err != nil {
 		problem := createSessionWithCodeProblem(err)
 		if errors.Is(err, session.ErrInvalidChallenge) || errors.Is(err, account.ErrDeactivated) {

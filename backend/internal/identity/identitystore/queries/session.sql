@@ -41,15 +41,22 @@ DELETE FROM transient.sessions WHERE user_id = @user_id;
 -- the same statement: a statement of their own would hold their connect
 -- states while this one waits for a session, which goes back up the lock
 -- order.
+--
+-- The session with the hash @replaced, the one the sign-in's request
+-- carried, goes in the same statement for the same reason, whoever owns it.
+-- It is neither kept, so a member's own makes the room first, nor counted. A
+-- hash no session has, e.g. the zero hash, deletes nothing more.
 WITH deleted AS (
-    DELETE FROM transient.sessions WHERE sessions.user_id = @user_id AND sessions.token_hash NOT IN (
-        SELECT kept.token_hash FROM transient.sessions kept
-        WHERE kept.user_id = @user_id AND kept.expires_at > @expires_by AND kept.last_used_at > @last_used_by
-        ORDER BY kept.last_used_at DESC, kept.created_at DESC, kept.id DESC
-        LIMIT @keep)
+    DELETE FROM transient.sessions WHERE sessions.token_hash = @replaced
+        OR (sessions.user_id = @user_id AND sessions.token_hash NOT IN (
+            SELECT kept.token_hash FROM transient.sessions kept
+            WHERE kept.user_id = @user_id AND kept.token_hash <> @replaced
+                AND kept.expires_at > @expires_by AND kept.last_used_at > @last_used_by
+            ORDER BY kept.last_used_at DESC, kept.created_at DESC, kept.id DESC
+            LIMIT @keep))
     RETURNING sessions.token_hash)
 SELECT count(*) FROM deleted JOIN transient.sessions chosen ON chosen.token_hash = deleted.token_hash
-WHERE chosen.expires_at > @expires_by AND chosen.last_used_at > @last_used_by;
+WHERE chosen.token_hash <> @replaced AND chosen.expires_at > @expires_by AND chosen.last_used_at > @last_used_by;
 
 -- name: DeleteExpiredSessionBatch :execrows
 -- The cleanup job deletes every member's expired sessions, a batch at a
