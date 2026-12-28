@@ -126,7 +126,7 @@ func (c *Client) Scoped(ctx context.Context, limit time.Duration) (dbos.Context,
 func (c *Client) Tx(ctx context.Context, enqueue func(pgx.Tx) error) error {
 	// The pool's connection settings, password included, not pgx.Connect's,
 	// for the reason postgres.HoldLock gives.
-	conn, err := pgx.ConnectConfig(ctx, c.pool.Config().ConnConfig)
+	conn, err := pgx.ConnectConfig(ctx, c.pool.Config().ConnConfig) //nolint:forbidigo // The client's pool, whose settings these are, was opened with the check.
 	if err != nil {
 		return fmt.Errorf("connect: %w", err)
 	}

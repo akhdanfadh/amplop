@@ -1851,6 +1851,21 @@ DBOS Go SDK, not as files here, and have no Down part. One PostgreSQL lock
 covers both steps, so a second `migrate` on the same database waits for
 the first.
 
+A program refuses a database that is too new for it, that skipped a
+release, or that lacks one of its migrations or a first finished update,
+and says what to do (`internal/infra/postgres/program.go`). Opening the
+database is the check, so a command has no step of its own to leave out:
+`postgres.Open` and `postgres.OpenDBOS` ask whether the program may use
+the database as it is, and `Migrate` asks, under its lock, whether the
+program may update it. A lint rule says where a connection may be opened
+([`.golangci.yml`](.golangci.yml)); `HoldLock`, which does not check, says
+why. What a release knows of the ones before it is in `release.go`, beside
+the check. Two choices wait for the issue that needs them: a refusal that
+comes before the wait for the lock
+([#13](https://github.com/akhdanfadh/amplop/issues/13)), and a way for a
+command to open a database that is not updated yet
+([#17](https://github.com/akhdanfadh/amplop/issues/17)).
+
 Upgrading the SDK can bring new workflow table migrations. Review them
 like amplop's own: the release before must keep working on the migrated
 tables. `dbos.MigrationStatements("dbos", n)` in Go lists the SQL from
