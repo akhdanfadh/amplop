@@ -304,15 +304,18 @@ lint-workflows: ## GitHub Actions workflows: mistakes and security holes, with j
 # paths back.
 FRESH := scripts/check-fresh.sh
 
-# The web tests take about a minute. A browser test that hangs Chromium's
-# page never fails on its own, since its timer runs on that page, so the
-# run is stopped here instead; -k force-kills the test runner if it does
-# not stop.
-WEB_TESTS := cd web && timeout -k 10s 5m pnpm test
+# A browser test that hangs Chromium's page never fails on its own, since
+# its timer runs on that page, so the run is stopped here instead; -k
+# force-kills the test runner if it does not stop. The stop loses Vitest's
+# summary, which says why each test failed, so a slow run must not meet
+# it. On GitHub's runner a run that passed took 211 to 296 s (December
+# 2026). 13 minutes is 2.5 times the slowest, rounded up, and still comes
+# before the job's timeout-minutes in .github/workflows/checks.yml.
+WEB_TESTS := cd web && timeout -k 10s 13m pnpm test
 
 # Pulls the image the browser tests run in on Linux, about 1 GB, when it
-# is missing: before the tests, so a slow line does not use up their 5
-# minutes. Its recipe lines start with -, so a failed pull goes on to the
+# is missing: before the tests, so a slow line does not use up their
+# time. Its recipe lines start with -, so a failed pull goes on to the
 # tests, which then say what to do. browserInContainer in
 # web/src/test/test-browser.ts decides where the browser runs; this
 # repeats its condition, and if the two differ, the image is only pulled
