@@ -1076,6 +1076,10 @@
       "EmailVerificationResult": {
         "additionalProperties": false,
         "properties": {
+          "email": {
+            "description": "The address that is verified: the one its account signs in with.",
+            "type": "string"
+          },
           "status": {
             "enum": [
               "verified"
@@ -1084,7 +1088,8 @@
           }
         },
         "required": [
-          "status"
+          "status",
+          "email"
         ],
         "type": "object"
       },

@@ -14,7 +14,7 @@ import { data, fakeServer, memberSession, problem, type Server } from "@/test/se
 const notFound = 404;
 const fault = 500;
 
-const verified: EmailVerificationResult = { status: "verified" };
+const verified: EmailVerificationResult = { status: "verified", email: memberSession.email };
 
 /**
  * open shows the app at address, e.g. "/verify-email#secret=abc" for a link
