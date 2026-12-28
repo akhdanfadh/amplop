@@ -1,0 +1,118 @@
+# shellcheck shell=sh
+# A stack of deploy/compose.yaml that lives only as long as the script that
+# reads this file: check-app.sh and check-measure.sh. The script first sets
+# project, the stack's name; image, amplop's; url, amplop's address; and
+# COMPOSE_FILE, its Compose files. It gets back:
+# - docker compose alone, which means the stack, with fresh secrets;
+#   setup_token is the one the script may need
+# - claim_stack, to call right before the first container
+# - work, a folder for its own files, deleted at the end
+# - an EXIT trap, which removes the stack and work; the script sets no other
+# - no AMPLOP_ variable of the shell: it exports its own after this file
+project=${project:?} image=${image:?} url=${url:?}
+
+# Compose takes a variable from the shell over the settings file, e.g. in
+# a terminal that loaded the development .env, so only the file may set
+# them.
+names=$(awk 'BEGIN { for (name in ENVIRON) if (name ~ /^AMPLOP_[A-Za-z0-9_]*$/) print name }')
+for name in $names; do
+	unset "$name"
+done
+
+work=$(mktemp -d)
+settings="$work/settings.env"
+# Set once the stack is this script's to remove.
+claimed=
+# Which containers, volumes, and networks are the stack's.
+ours="label=com.docker.compose.project=$project"
+
+export COMPOSE_FILE COMPOSE_ENV_FILES="$settings" COMPOSE_PROJECT_NAME="$project"
+
+# stack_gone passes if nothing is left of the stack, and otherwise has it in
+# $containers, $volumes, and $networks. What Docker cannot say counts as left.
+stack_gone() {
+	containers=$(docker ps --all --quiet --filter "$ours" || echo unknown)
+	volumes=$(docker volume ls --quiet --filter "$ours" || echo unknown)
+	networks=$(docker network ls --quiet --filter "$ours" || echo unknown)
+	[ -z "$containers$volumes$networks" ]
+}
+
+# remove_stack removes the stack, and passes if nothing is left of it.
+remove_stack() {
+	# Every profile: down leaves a container of a service in another one,
+	# e.g. of a docker compose run that was killed, and then the volumes.
+	docker compose -p "$project" --profile '*' down --volumes --remove-orphans > /dev/null 2>&1 || true
+	stack_gone
+}
+
+# say_removal WHY says WHY and how to remove by hand what stack_gone found.
+say_removal() {
+	echo "$1 Remove it with:" >&2
+	# The containers by their label first: without the settings, which are
+	# deleted by then, Compose passes over one of a docker compose run, and
+	# its volumes. With no container docker rm would end in an error.
+	if [ -n "$containers" ]; then
+		echo "  docker rm --force \$(docker ps --all --quiet --filter $ours)" >&2
+	fi
+	echo "  docker compose -p $project down --volumes" >&2
+}
+
+# On failure the services' own logs say what the script could not.
+finish() {
+	status=$?
+	# A second signal, e.g. Ctrl-C and then closing the terminal, would end
+	# the cleanup early: it still deletes the secrets, then stops.
+	trap 'rm -rf "$work"; exit 130' HUP INT TERM
+	if [ -n "$claimed" ]; then
+		if [ "$status" -ne 0 ]; then
+			docker compose logs --no-color --tail 100 >&2 || true
+		fi
+		# NOTE: Compose ends with 0 also when a volume or a network was still
+		# in use and stays, so what is left decides. The second try removes
+		# what a load that was killed still held during the first.
+		remove_stack || remove_stack || say_removal "Could not remove the $project stack."
+	fi
+	rm -rf "$work"
+	exit "$status"
+}
+trap finish EXIT
+trap 'exit 130' HUP INT TERM
+
+# Fresh secrets every run, generated as deploy/.env.example says. Only this
+# user may read them. The ports leave a laptop's 80 and 443 and the dev
+# server's 8080 alone.
+postgres_password=$(openssl rand -hex 32)
+meilisearch_key=$(openssl rand -hex 32)
+encryption_key=$(openssl rand -base64 32)
+setup_token=$(openssl rand -base64 32)
+(
+	umask 077
+	cat > "$settings" <<EOF
+AMPLOP_IMAGE=$image
+AMPLOP_DOMAIN=localhost
+AMPLOP_PUBLIC_URL=$url
+AMPLOP_CADDY_HTTP_PORT=8088
+AMPLOP_CADDY_HTTPS_PORT=8443
+AMPLOP_POSTGRES_PASSWORD=$postgres_password
+AMPLOP_MEILISEARCH_KEY=$meilisearch_key
+AMPLOP_ENCRYPTION_KEYS=1:$encryption_key
+AMPLOP_SETUP_TOKEN=$setup_token
+EOF
+)
+
+# claim_stack stops the script if the stack exists already; if not, the stack
+# is the script's from then on, and removed at its end.
+claim_stack() {
+	# A second run would recreate this one's containers on its volumes and
+	# then remove them, and a stack left behind, or only its volumes, fails
+	# the next run the same way: PostgreSQL keeps the old password. A network
+	# left behind keeps the subnets, which the other script's stack needs too.
+	# So none of them may exist. Asked right before the first container, and
+	# not before the builds, which take minutes: the second of two runs
+	# started together then finds the first one's stack.
+	if ! stack_gone; then
+		say_removal "The $project stack is running or was left behind."
+		exit 1
+	fi
+	claimed=1
+}

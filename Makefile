@@ -302,7 +302,7 @@ lint-workflows: ## GitHub Actions workflows: mistakes and security holes, with j
 
 ##@ Checks
 
-.PHONY: check check-backend check-backend-race check-web check-scripts check-app fresh-backend fresh-web
+.PHONY: check check-backend check-backend-race check-web check-scripts check-app check-measure fresh-backend fresh-web
 
 # The Go tests need Docker running. On Linux the web's browser tests and
 # check-app's browser do too.
@@ -387,19 +387,19 @@ check-web: fresh-web ## Generated code, build, format, and tests
 # each rule of lint-versions and lint-pnpm-policy on a copy of the files
 # it reads with one value changed, each rule of lint-api in a throwaway
 # repository with tags, scripts/check-fresh.sh with a fake generator,
-# scripts/check-shell.sh with a fake docker, scripts/fuzz-corpus.sh with
-# a fake gh and go, PULL_TEST_BROWSER's lines in this file with a fake
-# uname, docker, and pnpm, services-wipe-search with a fake docker, the
-# content folder WITH_ENV gives a stack, make seed with a fake go,
-# measure/compose.yaml as docker compose reads it,
-# measure/fetch-enron.sh with a fake curl, measure/record-head.sh and
-# measure/run.sh with a fake docker, and measure/commit.sh in a
-# throwaway repository. They need what lint-versions needs, and Go, git,
-# Node, and jq. One file alone, e.g.
+# scripts/check-shell.sh and scripts/check-stack.sh with a fake docker,
+# scripts/fuzz-corpus.sh with a fake gh and go, PULL_TEST_BROWSER's
+# lines in this file with a fake uname, docker, and pnpm,
+# services-wipe-search with a fake docker, the content folder WITH_ENV
+# gives a stack, make seed with a fake go, measure/compose.yaml as
+# docker compose reads it, measure/fetch-enron.sh with a fake curl,
+# measure/record-head.sh and measure/run.sh with a fake docker, and
+# measure/commit.sh in a throwaway repository. They need what
+# lint-versions needs, and Go, git, Node, and jq. One file alone, e.g.
 # make check-scripts BATS_FILES=scripts/check-api.bats
 BATS_FILES ?= deploy/upgrade.bats $(wildcard measure/*.bats scripts/*.bats)
 
-check-scripts: ## The shell scripts' own tests: the upgrade script, the version, pnpm policy, API, freshness, and shell checks, the fuzz corpus, the browser image's pull, the search index's wipe, the content folder, and measure's scripts
+check-scripts: ## The shell scripts' own tests: the upgrade script, the version, pnpm policy, API, freshness, and shell checks, the throwaway stack, the fuzz corpus, the browser image's pull, the search index's wipe, the content folder, and measure's scripts
 	OASDIFF='$(OASDIFF)' $(BATS) $(BATS_FILES)
 
 # Not in check: it builds the image and starts the whole stack, minutes
@@ -409,6 +409,11 @@ check-scripts: ## The shell scripts' own tests: the upgrade script, the version,
 # too.
 check-app: check-scripts ## The built image in Chromium: setup, then every page that needs no mail
 	scripts/check-app.sh
+
+# Not in check, and no pull request runs it: it takes minutes, and a
+# measuring run is made a few times a year. The weekly run does.
+check-measure: ## The files of measure/, with the smallest whole measuring run
+	scripts/check-measure.sh
 
 ##@ Tests
 

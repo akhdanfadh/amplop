@@ -1,8 +1,9 @@
 # The weekly run, for what breaks with no change of ours: the checks
 # again, known vulnerabilities, and a longer fuzz of the HTML sanitizer.
-# Each job but checks sets up its tools and runs the make target it is
-# named after. CONTRIBUTING.md, "Checks on GitHub", says what to do with a
-# red run.
+# And for what no pull request does: a whole measuring run.
+# Each job but checks runs the make target it is named after, once it has
+# set up the tools the runner lacks. CONTRIBUTING.md, "Checks on GitHub",
+# says what to do with a red run.
 name: weekly
 
 on:
@@ -31,6 +32,17 @@ jobs:
     uses: $/.github/workflows/checks.yml
     with:
       fresh-test-cache: true
+
+  # Here and not on pull requests, which it would hold up: the measuring
+  # files are used a few times a year, so a break may wait a week.
+  check-measure:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - run: make check-measure
 
   audit-backend:
     runs-on: ubuntu-26.04
