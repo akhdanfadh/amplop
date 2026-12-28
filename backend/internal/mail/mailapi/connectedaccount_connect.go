@@ -169,7 +169,7 @@ func registerFinishGoogleConnect(api *httpapi.API, handler connectedAccountHandl
 		Tags:        []string{httpapi.TagRedirects},
 		Description: "Google sends the browser here after its consent page; clients never call it. " +
 			"It saves the connected account and redirects to the web app's /connected-accounts page, whose outcome parameter is a " +
-			connectOutcomeSchemaName + ". Every outcome of the connection redirects there, whether the member agreed or cancelled, the state was used or unknown, the session is missing or ended, or amplop failed; a request that is not a page load gets a problem instead. The state works once.",
+			connectOutcomeSchemaName + ". Every outcome of the connection redirects there, whether the member agreed or cancelled, the state was used or unknown, the session is missing or ended, or amplop failed; a request that is not a page load gets a problem instead. A copy that is not ready answers the page load with a page that loads the address again once it is ready. The state works once.",
 		// Public to the access check: a refused session must still end on
 		// the landing route, not on a Problem Details body. The handler
 		// checks the session, and the state is bound to it.

@@ -46,11 +46,19 @@ A request still waiting when its time runs out, e.g. for a busy resource,
 answers 503 with type service-busy and Retry-After. A write may have taken
 effect before the time ran out.
 
+While amplop starts, which includes updating its database, every address
+under /api but Check Health's answers 503 with type updating and Retry-After,
+also one no operation has. The request was not handled, so nothing was read
+or changed, and any request may be sent again. A page load of any such address
+but Check Readiness's gets a page with the same status that loads the address
+again once amplop is ready.
+
 A write marked x-idempotent may be sent again by the client itself after a
-503 or an answer it never got: the same request, its Idempotency-Key
-included, saves nothing new and answers with what the first saved, as it
-stands now. Repeat no other write by itself, a PUT or DELETE included: its
-repeat may answer differently, e.g. 404 once deleted.
+503 service-busy or an answer it never got: the same request, its
+Idempotency-Key included, saves nothing new and answers with what the first
+saved, as it stands now. Repeat no other write by itself, a PUT or DELETE
+included: its repeat may answer differently, e.g. 404 once deleted. The
+answer updating is the one exception.
 
 Input errors can include an errors list with field locations and safe
 correction messages.`

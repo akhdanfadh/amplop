@@ -38,7 +38,10 @@ const (
 	// running workflows to unwind.
 	stageTimeout = 3 * time.Second
 
-	// shutdownBudget bounds all of [Worker.Shutdown], so a copy's stop,
-	// which runs it while requests drain, ends in a known time.
+	// shutdownBudget bounds DBOS's part of [Worker.Shutdown], which runs while
+	// requests drain. When the database does not answer, closing the pool after
+	// it can take 15 s more for a query that was cut off (pgx v5.13.0,
+	// pgconn/pgconn.go, asyncClose), and over a minute for a connection pgx was
+	// checking (pgxpool/pool.go, Acquire).
 	shutdownBudget = 7 * time.Second
 )

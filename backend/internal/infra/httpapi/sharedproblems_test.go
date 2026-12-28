@@ -177,11 +177,23 @@ func TestListedStatuses(t *testing.T) {
 		op       *huma.Operation
 		statuses map[string][]string
 	}{
-		{"a public read", doc.Paths[samplePublicReadPath].Get, map[string][]string{
+		{"the health check", doc.Paths[healthPath].Get, map[string][]string{
 			"200": none,
 			"403": {"fetchDestinationRefused"},
 			"500": {"internalError"},
 			"503": {"serviceBusy"},
+		}},
+		{"the ready check", doc.Paths[readyPath].Get, map[string][]string{
+			"200": none,
+			"403": {"fetchDestinationRefused"},
+			"500": {"internalError"},
+			"503": {"serviceBusy", "stopping", "updating"},
+		}},
+		{"a public read", doc.Paths[samplePublicReadPath].Get, map[string][]string{
+			"200": none,
+			"403": {"fetchDestinationRefused"},
+			"500": {"internalError"},
+			"503": {"serviceBusy", "updating"},
 		}},
 		{"a public write", doc.Paths[samplePublicWritePath].Post, withBody(map[string][]string{
 			"201": none,
@@ -190,14 +202,14 @@ func TestListedStatuses(t *testing.T) {
 			"422": {"validationError"},
 			"429": {"sampleThrottled", "tooManyRequests"},
 			"500": {"internalError"},
-			"503": {"serviceBusy"},
+			"503": {"serviceBusy", "updating"},
 		})},
 		{"an enrollment read", doc.Paths[sampleEnrollmentPath].Get, map[string][]string{
 			"200": none,
 			"401": {"unauthenticated"},
 			"403": {"fetchDestinationRefused"},
 			"500": {"internalError"},
-			"503": {"serviceBusy"},
+			"503": {"serviceBusy", "updating"},
 		}},
 		{"a member read with a path parameter", doc.Paths[sampleMemberPath].Get, map[string][]string{
 			"200": none,
@@ -206,7 +218,7 @@ func TestListedStatuses(t *testing.T) {
 			"404": {"sampleNotFound"},
 			"422": {"validationError"},
 			"500": {"internalError"},
-			"503": {"serviceBusy"},
+			"503": {"serviceBusy", "updating"},
 		}},
 		{"a member write with a body", doc.Paths[sampleMemberPath].Patch, withBody(map[string][]string{
 			"200": none,
@@ -215,7 +227,7 @@ func TestListedStatuses(t *testing.T) {
 			"404": {"sampleNotFound"},
 			"422": {"validationError"},
 			"500": {"internalError"},
-			"503": {"serviceBusy"},
+			"503": {"serviceBusy", "updating"},
 		})},
 		{"an administrator write", doc.Paths[sampleAdminPath].Put, withBody(map[string][]string{
 			"200": none,
@@ -223,13 +235,13 @@ func TestListedStatuses(t *testing.T) {
 			"403": {"crossOriginRequest", "fetchDestinationRefused", "sampleAdminOnly", "sampleEnroll"},
 			"422": {"sampleRejected", "validationError"},
 			"500": {"internalError"},
-			"503": {"serviceBusy"},
+			"503": {"serviceBusy", "updating"},
 		})},
 		{"a redirect", doc.Paths[sampleRedirectPath].Get, map[string][]string{
 			"303": none,
 			"403": {"fetchDestinationRefused"},
 			"500": {"internalError"},
-			"503": {"serviceBusy"},
+			"503": {"serviceBusy", "updating"},
 		}},
 	} {
 		require.NotNil(t, c.op, c.name)

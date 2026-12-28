@@ -94,6 +94,7 @@ func setStartEnv(t *testing.T, addr, url, name string) {
 		"AMPLOP_MEILISEARCH_KEY":      "a-test-master-key",
 		"AMPLOP_CONTENT_FOLDER":       t.TempDir(),
 		"AMPLOP_SETUP_TOKEN":          "",
+		"AMPLOP_STOP_DELAY":           "",
 		"AMPLOP_TRUSTED_PROXIES":      "",
 		"AMPLOP_GOOGLE_CLIENT_ID":     "",
 		"AMPLOP_GOOGLE_CLIENT_SECRET": "",
@@ -269,6 +270,61 @@ func TestStartTimeZone(t *testing.T) {
 	// Then the line saying why carries a UTC time.
 	require.Error(t, err, "start did not fail: %s", output)
 	assert.Regexp(t, `(?m)^time=\S+Z level=ERROR msg="amplop failed"`, string(output))
+}
+
+// olderVersion is the newest migration of a database that a start still has
+// to update.
+const olderVersion = 8
+
+// An update that fails, or that this release refuses, ends the program with
+// exit code 1, and its last line says why, so a supervisor starts it again
+// and an operator reads the reason where a log ends.
+func TestStartUpdateFails(t *testing.T) {
+	cases := map[string]struct {
+		url        func(t *testing.T) string
+		statements string // run on the database before the start
+		want       string // a part of the last line's err
+	}{
+		"a migration that fails": {
+			url: func(t *testing.T) string { return postgrestest.MigratedTo(t, olderVersion) },
+			// Goose adds a row for the file it applies, in the file's own
+			// transaction.
+			statements: `CREATE FUNCTION refuse() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'the disk is full'; END $$;
+				CREATE TRIGGER refuse BEFORE INSERT ON goose_db_version FOR EACH ROW EXECUTE FUNCTION refuse()`,
+			want: "the disk is full",
+		},
+		"a database that needs a later release": {
+			url:        func(t *testing.T) string { return postgrestest.Migrated(t) },
+			statements: "UPDATE oldest_program SET newest_migration = 1000000, release = 'v9.8.7'",
+			want:       "needs amplop v9.8.7 or a later release",
+		},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			// Given
+			url := c.url(t)
+			conn, err := pgx.Connect(t.Context(), url)
+			require.NoError(t, err)
+			defer conn.Close(context.Background())
+			_, err = conn.Exec(t.Context(), c.statements)
+			require.NoError(t, err)
+			setStartEnv(t, freeAddr(t), url, "")
+
+			// When amplop starts as its own process.
+			command := exec.CommandContext(t.Context(), os.Args[0], "start")
+			command.Env = append(os.Environ(), runMainEnv+"=1")
+			output, err := command.CombinedOutput()
+
+			// Then
+			var exit *exec.ExitError
+			require.ErrorAs(t, err, &exit, "start did not fail: %s", output)
+			assert.Equal(t, 1, exit.ExitCode())
+			lines := strings.Split(strings.TrimSpace(string(output)), "\n")
+			last := lines[len(lines)-1]
+			assert.Contains(t, last, `level=ERROR msg="amplop failed" err=`)
+			assert.Contains(t, last, c.want)
+		})
+	}
 }
 
 // amplop start names its own connections in pg_stat_activity after its

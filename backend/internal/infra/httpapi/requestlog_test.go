@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/gin-gonic/gin"
@@ -20,7 +21,7 @@ func TestRequestLog(t *testing.T) {
 	logger := slog.New(slog.NewJSONHandler(&out, nil))
 
 	router := New(logger, nil, Options{}).Handler()
-	router.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/api/v0/health?token=secret", nil))
+	router.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/api/v0/openapi.json?token=secret", nil))
 
 	var entry map[string]any
 	require.NoError(t, json.Unmarshal(out.Bytes(), &entry), out.String())
@@ -29,7 +30,7 @@ func TestRequestLog(t *testing.T) {
 		"level":  "INFO",
 		"msg":    "request",
 		"method": http.MethodGet,
-		"path":   "/api/v0/health", // query strings may carry secrets
+		"path":   "/api/v0/openapi.json", // query strings may carry secrets
 		"status": float64(http.StatusOK),
 	}
 	assert.Subset(t, entry, want)
@@ -37,6 +38,55 @@ func TestRequestLog(t *testing.T) {
 	// No field may hold the query string, which may carry a secret, e.g.
 	// the code in Google's sign-in callback.
 	assert.NotContains(t, out.String(), "secret")
+}
+
+// A request that was only told the copy's state has no line: a health check
+// that got its own answer, or a GET that a copy that is not ready did not
+// handle. A refused write has one, and so has any other answer to a
+// health check.
+func TestRequestLogState(t *testing.T) {
+	cases := map[string]struct {
+		options      Options
+		stopping     bool
+		method, path string
+		dest         string // Sec-Fetch-Dest
+		status       int
+		logged       bool
+	}{
+		"a check that the copy is alive has none":            {method: http.MethodGet, path: "/api/v0/health", status: http.StatusOK},
+		"a ready check on a ready copy has none":             {method: http.MethodGet, path: "/api/v0/ready", status: http.StatusOK},
+		"a ready check on a copy that is not ready has none": {options: Options{Updating: true}, method: http.MethodGet, path: "/api/v0/ready", status: http.StatusServiceUnavailable},
+		"a ready check on a stopping copy has none":          {stopping: true, method: http.MethodGet, path: "/api/v0/ready", status: http.StatusServiceUnavailable},
+		"a ready check refused in a tab has one":             {method: http.MethodGet, path: "/api/v0/ready", dest: FetchDestDocument, status: http.StatusForbidden, logged: true},
+		"a health check with another method has one":         {method: http.MethodHead, path: "/api/v0/health", status: http.StatusMethodNotAllowed, logged: true},
+		"a GET on a copy that is not ready has none":         {options: Options{Updating: true}, method: http.MethodGet, path: "/api/v0/setup", status: http.StatusServiceUnavailable},
+		"a page load on a copy that is not ready has none":   {options: Options{Updating: true}, method: http.MethodGet, path: "/api/v0/setup", dest: FetchDestDocument, status: http.StatusServiceUnavailable},
+		"a write on a copy that is not ready has one":        {options: Options{Updating: true}, method: http.MethodPost, path: "/api/v0/setup", status: http.StatusServiceUnavailable, logged: true},
+		"a read of another address has one":                  {method: http.MethodGet, path: "/api/v0/openapi.json", status: http.StatusOK, logged: true},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			// Given
+			var out bytes.Buffer
+			api := New(slog.New(slog.NewTextHandler(&out, nil)), nil, c.options)
+			if c.stopping {
+				api.BeginStop()
+			}
+			request := httptest.NewRequest(c.method, c.path, nil)
+			request.Header.Set("Sec-Fetch-Site", "same-origin") // or a write is refused before
+			if c.dest != "" {
+				request.Header.Set("Sec-Fetch-Dest", c.dest)
+			}
+
+			// When
+			response := httptest.NewRecorder()
+			api.Handler().ServeHTTP(response, request)
+
+			// Then
+			require.Equal(t, c.status, response.Code)
+			assert.Equal(t, c.logged, strings.Contains(out.String(), "msg=request "), out.String())
+		})
+	}
 }
 
 // A request's line is an error for a 500, which amplop did not foresee, and

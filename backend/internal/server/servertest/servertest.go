@@ -117,6 +117,9 @@ func Main(m *testing.M) {
 		Up: func(ctx context.Context, dbURL string, logger *slog.Logger) error {
 			return postgres.Migrate(ctx, databaseSettings(dbURL), logger)
 		},
+		DownTo: func(ctx context.Context, dbURL string, version int64) error {
+			return postgres.DownTo(ctx, databaseSettings(dbURL), version)
+		},
 		MaxConnections: maxConnections,
 	})
 }

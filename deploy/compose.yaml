@@ -131,8 +131,9 @@ services:
   # scale it: a second copy under that name refuses to start.
   amplop:
     # Built from the repository's Dockerfile. The image's own health check
-    # runs amplop check-health, which caddy waits for below. Only upgrade.sh sets
-    # AMPLOP_IMAGE, to build and migrate with a candidate image first.
+    # runs amplop check-ready, which caddy waits for below: it passes once
+    # amplop serves. Only upgrade.sh sets AMPLOP_IMAGE, to build and migrate
+    # with a candidate image first.
     image: ${AMPLOP_IMAGE:-amplop:local}
     build:
       context: ..

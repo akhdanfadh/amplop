@@ -201,7 +201,9 @@ func lockMigrations(ctx context.Context, db *sql.DB) (func() error, error) {
 	}
 
 	return func() error {
-		// Not ctx: a cancelled Migrate still releases the lock.
+		// Not ctx: a cancelled Migrate still releases the lock. It has no time
+		// limit, so a database that goes silent keeps a stop waiting
+		// (https://github.com/akhdanfadh/amplop/issues/13).
 		err := locker.SessionUnlock(context.WithoutCancel(ctx), conn)
 		return errors.Join(err, conn.Close())
 	}, nil

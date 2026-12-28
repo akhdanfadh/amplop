@@ -24,14 +24,14 @@ func TestLogs(t *testing.T) {
 	t.Run("deployment", func(t *testing.T) {
 		deployment = servertest.NewDeployment(t, servertest.Options{})
 		api = deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.All})
-		resp, err := deployment.Client.Get(api.URL.JoinPath("/api/v0/health").String())
+		resp, err := deployment.Client.Get(api.URL.JoinPath("/api/v0/setup").String())
 		require.NoError(t, err)
 		resp.Body.Close()
 		require.Equal(t, http.StatusOK, resp.StatusCode)
 	})
 	logs := deployment.Logs()
 
-	assert.Regexp(t, `level=INFO msg=request method=GET path=/api/v0/health status=200 .*request_id=`, logs)
+	assert.Regexp(t, `level=INFO msg=request method=GET path=/api/v0/setup status=200 .*request_id=`, logs)
 	assert.Contains(t, logs, `msg="DBOS launched"`)
 	assert.Contains(t, logs, `msg="shutting down HTTP server"`)
 	resp, err := http.Get(api.URL.JoinPath("/api/v0/health").String())

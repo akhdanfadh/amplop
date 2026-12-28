@@ -52,7 +52,9 @@ export function uncertainOutcome(err: ApiError): boolean {
   // An unknown method might be a write, so it counts as one.
   if (err.method !== undefined && !writeMethods.has(err.method)) return false;
   // Neither a missing response, a 5xx, nor an unreadable success shows the
-  // write was rolled back.
+  // write was rolled back. A 503 `updating` does show that the write was not
+  // handled, but counts as unknown until the web part of
+  // https://github.com/akhdanfadh/amplop/issues/13.
   return (
     err.kind === "response" ||
     err.status === undefined ||
