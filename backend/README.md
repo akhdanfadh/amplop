@@ -2204,8 +2204,8 @@ every feature of the area, for `server` to mount.
   `TestUpgrade` gives Meilisearch.
 - `deployguide` reads the table of limits in `deploy/README.md`, whose
   numbers each limit's test holds to its constants, and the guide's SQL
-  statements that list or end database sessions, which the tests in
-  `postgres` run.
+  statements that list or end database sessions, which tests in `postgres`
+  and `server` run.
 - `deployguide`, `deployimage`, and `tlstest` serve several packages' tests
   and know no feature, so they sit in `internal/testkit/`.
 - A test kit that plays the other side of one package sits under it:
