@@ -955,9 +955,12 @@ describe("a page whose session another tab changed", () => {
     await expect
       .element(page.getByRole("heading", { name: "Your email address is verified" }))
       .toBeVisible();
-    const titles = new Set<string>();
+    // Only a new title counts: other changes under <body> come at any time, e.g.
+    // React Aria's message for screen readers about what the page did before.
+    const titles = ["Your email address is verified"];
     const watch = new MutationObserver(() => {
-      titles.add(document.querySelector("h1")?.textContent ?? "");
+      const title = document.querySelector("h1")?.textContent ?? "";
+      if (title !== titles.at(-1)) titles.push(title);
     });
     watch.observe(document.body, { childList: true, subtree: true, characterData: true });
     onTestFinished(() => watch.disconnect());
@@ -970,7 +973,7 @@ describe("a page whose session another tab changed", () => {
       .toBeVisible();
 
     // Then it went from the one answer to the other, with no "Checking..." between.
-    expect([...titles]).toEqual(["Open the link from your email"]);
+    expect(titles).toEqual(["Your email address is verified", "Open the link from your email"]);
   });
 
   it("asks once when a public page's own read names another member", async () => {
