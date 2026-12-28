@@ -28,7 +28,7 @@ func indexSettings() meili.Settings {
 		},
 		Pagination: &meili.Pagination{MaxTotalHits: search.MaxTotal},
 		// A list of ranking rules replaces Meilisearch's whole list,
-		// so it repeats v1.56.1's default rules, in their order. The date,
+		// so it repeats v1.60.2's default rules, in their order. The date,
 		// last, only orders matches the others leave equal, newest first:
 		// otherwise they come in the order they were written, which a
 		// rebuild shuffles.
