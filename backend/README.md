@@ -406,9 +406,11 @@ and the status it left. How the steps work, and why, is in
 [`internal/mail/mailsync/README.md`](internal/mail/mailsync/README.md).
 
 **The schedule.** The workflow `amplop.sync-schedule` runs at the start
-of every minute, in UTC (the schedule `amplop.sync.minutely`), and does
-not make up for minutes the worker was down. It starts a sync of each
-account whose member is active and which needs no reconnect, and that is
+of every minute, in UTC (the schedule `amplop.sync.minutely`). amplop
+asks for no run of a minute the worker missed, and late runs DBOS starts
+together (the comment on `Worker.AddSchedule` says when) share one check
+of the accounts in each worker. A run starts a sync of each account
+whose member is active and which needs no reconnect, and that is
 `waiting`, `running`, `failed` `mailsync.FailedRetryAfter` ago or
 longer, or `complete` with a failure recorded or a position at Gmail
 (`users.getProfile`, 1 unit) that moved; reading that position is the
@@ -1759,6 +1761,10 @@ where a rule deserves a pure-function test of its own.
 `TestAuthenticateUnknownEmailHashes` in `internal/identity/account` sits
 outside them, because the check of an unknown email's password shows in no
 answer, row or log line, only in the time the answer takes.
+So do the tests of one pass of the sync schedule in
+`internal/mail/mailsync`, e.g. `TestScheduleShared`: that runs share a
+pass, when it gives up, and how many accounts it probes at once show in
+no answer or row, so a stand-in for storage holds the pass halfway.
 
 In the Go tests, a stand-in plays only what is outside the build under
 test, e.g. Gmail (the [Google emulator](#google-emulator)), a mail server
@@ -1766,9 +1772,9 @@ test, e.g. Gmail (the [Google emulator](#google-emulator)), a mail server
 ([Server tests](#server-tests)), a failure forced at the edge to an
 outside system, as `Emulator.Hold` forces one at Gmail's, or an older
 build of amplop that left a job run behind
-(`dbosutiltest.LeaveOlderRun`). It never plays this build's own database
-code or services: a test on such a fake passes when the fake agrees, not
-when amplop does.
+(`dbosutiltest.LeaveOlderRun`). But for the tests of the sync schedule's
+pass, it never plays this build's own database code or services: a test on
+such a fake passes when the fake agrees, not when amplop does.
 
 Each promise is tested once, at the boundary that holds it. Before adding
 a test, find what already holds its promise: a test that combines parts
@@ -2389,7 +2395,9 @@ and cron, and pass it to `Worker.AddSchedule`, which pauses it in server
 tests so it fires only when a test fires it by name. Where its job cannot
 run, `Register` removes the schedule with `Worker.RemoveSchedule`, as it
 does the sync's while `connectedaccount.Service.Offers` says Gmail is not
-offered.
+offered. DBOS may start several of its runs at once, as the comment on
+`Worker.AddSchedule` says, so a run must do no harm beside another of its
+kind.
 
 For a job that runs once per request, follow the recovery notice
 (`internal/identity/recovery/notice.go`,

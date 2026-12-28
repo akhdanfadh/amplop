@@ -8,6 +8,8 @@ import (
 	"time"
 	"uuid"
 
+	"golang.org/x/sync/singleflight"
+
 	"amplop/internal/mail/connectedaccount"
 )
 
@@ -273,6 +275,8 @@ type Service struct {
 	connector Connector
 	now       func() time.Time
 	logger    *slog.Logger
+	// passes lets calls of [Service.Due] that overlap share one pass.
+	passes singleflight.Group
 }
 
 // New returns sync's service given its storage, connected accounts for

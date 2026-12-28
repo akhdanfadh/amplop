@@ -12,18 +12,19 @@ const (
 	// FailedRetryAfter is how long after a failed full sync the schedule
 	// starts another.
 	FailedRetryAfter = time.Hour
-	// probeConcurrency bounds the position probes in flight at once,
-	// amplop's choice: enough to probe an installation's accounts in
+	// probeConcurrency bounds the position probes in flight at once in a
+	// worker, amplop's choice: enough to probe an installation's accounts in
 	// seconds, few enough to stay a small share of the provider's requests.
 	probeConcurrency = 10
 	// probeTimeout bounds one account's read of its position, amplop's
 	// choice, so one slow account cannot hold the schedule; a probe that
 	// times out starts a sync, whose own retries take over.
 	probeTimeout = 20 * time.Second
-	// probeBudget bounds all of one run's probes and confirmations,
-	// amplop's choice: under the minute between runs, so runs do not
-	// overlap and probeConcurrency holds. Accounts not probed in time wait
-	// for the next run, which starts at another account.
+	// probeBudget bounds one pass of [Service.Due], its read of the due
+	// accounts included, amplop's choice: under the minute between runs, so
+	// a pass started on time ends before the next minute's run. Accounts not
+	// probed in time wait for a later run, and each minute's passes start at
+	// another account (rotated).
 	probeBudget = 40 * time.Second
 )
 
@@ -60,17 +61,34 @@ type Confirmed struct {
 // could not be read starts one too, unless a failure is already recorded
 // for it. A complete account with no failure whose position did not move
 // is confirmed as synced when the provider answered instead. Complete
-// accounts not probed within probeBudget wait for the next run.
+// accounts not probed within probeBudget wait for a later run. A read of
+// the due accounts that outlasts it is an error. Calls that overlap share
+// one pass, run under the first one's ctx, and its answer or error; no
+// caller may change the answer.
 func (s *Service) Due(ctx context.Context) ([]int64, error) {
+	// Several minutes' runs can start at once (dbosutil.Worker.AddSchedule
+	// says when). One pass serves them all, so they share it, and
+	// probeConcurrency holds.
+	due, err, _ := s.passes.Do("", func() (any, error) { return s.pickDue(ctx) })
+	if err != nil {
+		return nil, err
+	}
+	return due.([]int64), nil
+}
+
+// pickDue is one pass of [Service.Due].
+func (s *Service) pickDue(ctx context.Context) ([]int64, error) {
+	// The budget covers the read too: calls that come later wait for this
+	// pass, so a read that hangs would hold them all.
+	budget, cancel := context.WithTimeout(ctx, probeBudget)
+	defer cancel()
 	now := s.now()
-	due, err := s.storage.DueSyncs(ctx, now.Add(-FailedRetryAfter))
+	due, err := s.storage.DueSyncs(budget, now.Add(-FailedRetryAfter))
 	if err != nil {
 		return nil, err
 	}
 
 	started, complete := splitDue(due)
-	budget, cancel := context.WithTimeout(ctx, probeBudget)
-	defer cancel()
 	started = append(started, probeAll(budget, rotated(complete, now), probeConcurrency, s.probeAccount)...)
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -132,7 +150,7 @@ func probeAll(ctx context.Context, accounts []DueSync, concurrency int, probe fu
 
 // probeAccount reads where complete account stands at the provider, within
 // probeTimeout, and reports whether its sync should start, as outcomeOf
-// says. ctx carries the run's budget. An account found quiet is confirmed
+// says. ctx carries the pass's budget. An account found quiet is confirmed
 // as synced when the provider answered, under ctx; a confirmation that
 // fails or that ctx cuts short is logged and skipped.
 func (s *Service) probeAccount(ctx context.Context, account DueSync) bool {
@@ -148,8 +166,8 @@ func (s *Service) probeAccount(ctx context.Context, account DueSync) bool {
 	// The time is read after the provider answered: the copy matched it
 	// then, not when the run began.
 	confirmed := Confirmed{AccountID: account.AccountID, Position: account.Position, At: s.now().UTC()}
-	// A confirmation skipped holds back no other account's sync, and the
-	// next run confirms the account again (package README).
+	// A confirmation skipped holds back no other account's sync, and the next
+	// minute's probe confirms the account again (package README).
 	if err := s.storage.ConfirmSynced(ctx, confirmed); err != nil {
 		s.logger.WarnContext(ctx, "sync confirmation skipped", "account_id", account.AccountID, "err", err)
 	}
@@ -157,8 +175,8 @@ func (s *Service) probeAccount(ctx context.Context, account DueSync) bool {
 }
 
 // rotated returns accounts starting at the one the minute of now picks,
-// so each run starts its probes at another account and the ones a short
-// budget leaves out differ from run to run.
+// so each minute's probes start at another account and the ones a short
+// budget leaves out differ from minute to minute.
 func rotated(accounts []DueSync, now time.Time) []DueSync {
 	if len(accounts) == 0 {
 		return accounts
@@ -172,7 +190,7 @@ type probeOutcome int
 
 const (
 	// probeUnknown means the probe says nothing of the account: it
-	// stopped, or the run's budget cut the probe short.
+	// stopped, or the pass's budget cut the probe short.
 	probeUnknown probeOutcome = iota + 1
 	// probeMoved means the account's sync should start.
 	probeMoved
@@ -183,7 +201,7 @@ const (
 
 // outcomeOf returns what complete account's probe found, given the
 // position read at the provider or err reading it, and budget, the error
-// of the run's budget, nil while it lasts: probeMoved when the position
+// of the pass's budget, nil while it lasts: probeMoved when the position
 // differs from the stored one or a failure is recorded, or when the
 // position could not be read while no failure is recorded; probeQuiet when
 // the position did not move and no failure is recorded; and probeUnknown
@@ -196,7 +214,7 @@ func outcomeOf(account DueSync, position string, err, budget error) probeOutcome
 	case err == nil:
 		return probeQuiet
 	case errors.Is(err, errStopped), budget != nil:
-		// A probe the run's budget cut short says nothing of the account.
+		// A probe the pass's budget cut short says nothing of the account.
 		return probeUnknown
 	case account.Failure == "":
 		// The sync's own retries decide what to record, once.
