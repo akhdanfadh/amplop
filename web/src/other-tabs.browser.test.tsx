@@ -21,6 +21,7 @@ import type {
   WaitingBackupCodes,
 } from "@/api/generated/model";
 import { firstLoadHiddenMs } from "@/components/route-states";
+import { signInAsked } from "@/features/identity/auth/search";
 import { checkingStatus } from "@/features/identity/totp/text";
 import {
   off,
@@ -695,7 +696,7 @@ describe("a page whose session another tab changed", () => {
     // The guard asks nothing after a Sign out, so no answer of the server's can
     // hold sign-in back.
     const opens = held();
-    vi.spyOn(router.routesById["/_auth/_signed-out"].options, "beforeLoad").mockImplementation(
+    vi.spyOn(router.routesById["/_auth/sign-in"].options, "beforeLoad").mockImplementation(
       () => opens.promise,
     );
     api.server.on(
@@ -1233,6 +1234,73 @@ describe("a page whose session another tab changed", () => {
     await expect.poll(() => router.state.isLoading).toBe(false);
     await expect.element(page.getByText(/Your account is created\./)).toBeVisible();
     await expect.element(emailField()).toHaveValue("cy@example.com");
+  });
+
+  it("keeps a form opened by a press, with its notice and address, when the member signs out there", async () => {
+    // Given the form as a finished link opens it, over Ana's session.
+    api.server.session = memberSession;
+    const router = await appRouter("/verify-email", api.server);
+    await router.navigate({ ...signInAsked, state: { passwordResetEmail: "cy@example.com" } });
+    await render(<RouterProvider router={router} />);
+    await expect.element(emailField()).toHaveValue("cy@example.com");
+
+    // When
+    api.server.session = undefined;
+    await tell("signed-out");
+
+    // Then
+    const { queryClient } = router.options.context;
+    await expect.poll(() => queryClient.isFetching() + Number(router.state.isLoading)).toBe(0);
+    await expect.element(page.getByText(/Your password is changed\./)).toBeVisible();
+    await expect.element(emailField()).toHaveValue("cy@example.com");
+  });
+
+  it("goes on at the code of another member's sign-in when the member signs out there", async () => {
+    // Given Ben at the code step, over Ana's session.
+    api.server.session = memberSession;
+    const codeNext: SignInResult = { step: "totp" };
+    api.server.on("POST", "/api/v0/sessions", () => data(codeNext, created));
+    api.server.on("POST", "/api/v0/sessions/totp", () => {
+      api.server.session = ben;
+      const signedIn: SignInResult = { step: "complete" };
+      return data(signedIn, created);
+    });
+    const router = await appRouter("/sign-in?prompt=login", api.server);
+    await render(<RouterProvider router={router} />);
+    await sendStep("password");
+    const code = page.getByRole("textbox", { name: "Authenticator code" });
+    await expect.element(code).toBeVisible();
+
+    // When
+    api.server.session = undefined;
+    await tell("signed-out");
+    const { queryClient } = router.options.context;
+    await expect.poll(() => queryClient.isFetching() + Number(router.state.isLoading)).toBe(0);
+
+    // Then the step is there, and works: its code signs Ben in.
+    await expect.element(code).toBeVisible();
+    await sendStep("code");
+    await expect.element(page.getByRole("button", { name: ben.email })).toBeVisible();
+  });
+
+  it("opens plain sign-in in place of a pressed one that has a way back once a member signs out there", async () => {
+    // Given
+    api.server.session = memberSession;
+    const router = await appRouter(
+      "/sign-in?prompt=login&redirect=%2Fsettings%2Fsecurity",
+      api.server,
+    );
+    await render(<RouterProvider router={router} />);
+    await userEvent.fill(emailField(), "ben@example.com");
+
+    // When
+    api.server.session = undefined;
+    await tell("signed-out");
+
+    // Then
+    await expect.poll(() => router.state.location.href).toBe("/sign-in");
+    expect(router.history.length).toBe(1);
+    await expect.element(emailField()).toHaveValue("ben@example.com");
   });
 
   it("loads what failed while signed out, once the same member signed in again", async () => {
@@ -2143,6 +2211,23 @@ describe("a sign-in", () => {
     // Then a last message, heard in the order sent, comes after no other.
     await tell("signed-out");
     await expect.poll(() => news).toEqual([...told, "signed-out"]);
+  });
+
+  it("that asks for a code next keeps what the browser holds for the member signed in, and tells the other tabs nothing", async () => {
+    // Given a value the browser keeps for that member.
+    const codeNext: SignInResult = { step: "totp" };
+    await openSignIn("password", () => data(codeNext, created));
+    sessionStorage.setItem("amplop-test", "Ana's");
+    const news = anotherTab();
+
+    // When
+    await sendStep("password");
+    await expect.element(page.getByRole("textbox", { name: "Authenticator code" })).toBeVisible();
+
+    // Then a last message, heard in the order sent, comes after no other.
+    expect(sessionStorage.getItem("amplop-test")).toBe("Ana's");
+    await tell("signed-out");
+    await expect.poll(() => news).toEqual(["signed-out"]);
   });
 
   it.each(["password", "code"])(

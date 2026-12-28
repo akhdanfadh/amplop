@@ -13,7 +13,7 @@ import { Button } from "@/components/ui/button";
 import { FieldGroup } from "@/components/ui/field";
 import { useMounted } from "@/hooks/use-mounted";
 import { clearAccountData } from "@/api/account-data";
-import { lookUpSession } from "./look-up";
+import { signedInAs } from "./look-up";
 import { challengeEnded, sessionMessage } from "./session-error";
 import { codeFormats, codePaste, codeSchema, type CodeKind } from "./code-schema";
 
@@ -21,17 +21,20 @@ const codeFields = ["code"] as const;
 
 /**
  * CodeForm finishes a sign-in with the code from the member's authenticator
- * app, or a backup code. onDone opens the next page once the session is made
- * and returns once it shows; the form waits until then. onEnded reports a
- * refusal that ends the sign-in attempt, after which only starting again can
- * continue; onRestart goes back to the password step. The challenge stays in
- * its HttpOnly cookie; this form only submits the proof.
+ * app, or a backup code. address is the account's, as typed. onDone opens the
+ * next page once the session is made and returns once it shows; the form waits
+ * until then. onEnded reports a refusal that ends the sign-in attempt, after
+ * which only starting again can continue; onRestart goes back to the password
+ * step. The challenge stays in its HttpOnly cookie; this form only submits the
+ * proof.
  */
 export function CodeForm({
+  address,
   onDone,
   onEnded,
   onRestart,
 }: {
+  address: string;
   onDone: () => Promise<void>;
   onEnded: (err: ApiError) => void;
   onRestart: () => void;
@@ -68,7 +71,7 @@ export function CodeForm({
       };
       const sent = await request.send(formApi, value, { data: schema.parse(value) });
       if (sent.outcome === "refused" && uncertainOutcome(sent.error)) {
-        if ((await lookUpSession()) !== "signed-in" || !mounted()) return;
+        if (!(await signedInAs(address)) || !mounted()) return;
         await enter();
         return;
       }

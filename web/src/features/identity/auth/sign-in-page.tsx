@@ -25,6 +25,8 @@ export function SignInPage({ redirect }: { redirect: string | undefined }): Reac
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const [step, setStep] = useState<"password" | "code" | "ended">("password");
+  // The address the password step took, for the code step.
+  const [address, setAddress] = useState("");
   // Why the code step ended the attempt, for its end screen.
   const [ended, setEnded] = useState<ApiError>();
   // Set by /register/complete and /reset-password, which create no session.
@@ -102,6 +104,7 @@ export function SignInPage({ redirect }: { redirect: string | undefined }): Reac
       )}
       {step === "code" ? (
         <CodeForm
+          address={address}
           onDone={finishSignIn}
           onEnded={(err) => {
             setEnded(err);
@@ -113,7 +116,10 @@ export function SignInPage({ redirect }: { redirect: string | undefined }): Reac
         <SignInForm
           email={registeredEmail ?? resetEmail}
           onDone={finishSignIn}
-          onCodeRequired={() => setStep("code")}
+          onCodeRequired={(typed) => {
+            setAddress(typed);
+            setStep("code");
+          }}
         />
       )}
     </SignedOutPage>

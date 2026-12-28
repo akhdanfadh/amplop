@@ -1,6 +1,7 @@
 import { useState, type ReactElement } from "react";
 import { Link } from "@tanstack/react-router";
 import { useGetRegistration } from "@/api/generated/amplop";
+import { signInAsked } from "@/features/identity/auth/search";
 import { userMessage } from "@/api/problem";
 import { useReadFailure } from "@/api/read-failure";
 import { RetryButton } from "@/components/retry-button";
@@ -29,7 +30,7 @@ export function RegisterPage(): ReactElement {
   const signIn = (
     <p className="text-center text-sm text-muted-foreground">
       Already have an account?{" "}
-      <Link to="/sign-in" className={textLinkClass}>
+      <Link {...signInAsked} className={textLinkClass}>
         Sign in
       </Link>
     </p>

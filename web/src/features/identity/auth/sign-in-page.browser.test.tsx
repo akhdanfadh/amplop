@@ -2,8 +2,10 @@ import { RouterProvider } from "@tanstack/react-router";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser/context";
 import { render } from "vitest-browser-react";
-import type { AccountProviders, SignInResult } from "@/api/generated/model";
+import type { AccountProviders, CurrentSession, SignInResult } from "@/api/generated/model";
+import { expectNothingOfAna } from "@/features/identity/test/helpers";
 import { appRouter } from "@/test/app-router";
+import { conversation, listedAccount, mailApi } from "@/test/mail-api";
 import { data, fakeServer, held, lose, memberSession, problem, type Server } from "@/test/server";
 import { fakeClock } from "@/test/clock";
 import { twoFrames } from "@/test/wait";
@@ -35,28 +37,30 @@ async function openSignIn(server: Server) {
 const connectedAccounts = () => page.getByRole("heading", { level: 1, name: "Connected accounts" });
 
 /**
- * sendPassword fills in the password step and presses Sign in.
+ * sendPassword fills in the password step, for the account of address, and
+ * presses Sign in.
  */
-async function sendPassword(): Promise<void> {
-  await userEvent.type(page.getByRole("textbox", { name: "Email address" }), "ana@example.com");
+async function sendPassword(address = "ana@example.com"): Promise<void> {
+  await userEvent.type(page.getByRole("textbox", { name: "Email address" }), address);
   await userEvent.type(page.getByLabelText("Password", { exact: true }), "a long password");
   await userEvent.click(page.getByRole("button", { name: "Sign in" }));
 }
 
 /**
  * sendStep goes through sign-in up to step, the password or the code after it,
- * and sends that, which answer answers.
+ * for the account of address, and sends that, which answer answers.
  */
 async function sendStep(
   server: Server,
   step: "password" | "code",
-  answer: () => Response,
+  answer: () => Response | Promise<Response>,
+  address?: string,
 ): Promise<void> {
   server.on("POST", "/api/v0/sessions", () =>
     step === "password" ? answer() : data(codeNext, created),
   );
   server.on("POST", "/api/v0/sessions/totp", answer);
-  await sendPassword();
+  await sendPassword(address);
   if (step === "password") return;
   await userEvent.click(page.getByRole("textbox", { name: "Authenticator code" }));
   await userEvent.keyboard("123456{Enter}");
@@ -79,23 +83,27 @@ function holdLook(server: Server, answer: () => Response) {
 }
 
 /**
- * signsIn starts the member's session on server and says so.
+ * signsIn starts session, the member's when left out, on server and says so.
  */
-const signsIn = (server: Server) => () => {
-  server.session = memberSession;
-  const result: SignInResult = { step: "complete" };
-  return data(result, created);
-};
+const signsIn =
+  (server: Server, session = memberSession) =>
+  () => {
+    server.session = session;
+    const result: SignInResult = { step: "complete" };
+    return data(result, created);
+  };
 
 /**
- * signsInThenLost starts the member's session on server and loses the answer
- * that says so. The fake server answers a look at the session from a route
- * only while it has one.
+ * signsInThenLost starts session, the member's when left out, on server and
+ * loses the answer that says so. The fake server answers a look at the session
+ * from a route only while it has one.
  */
-const signsInThenLost = (server: Server) => () => {
-  server.session = memberSession;
-  return lose();
-};
+const signsInThenLost =
+  (server: Server, session = memberSession) =>
+  () => {
+    server.session = session;
+    return lose();
+  };
 
 /**
  * noSession is the server's answer while nobody is signed in.
@@ -317,8 +325,6 @@ describe("sign-in", () => {
       const { asked, answered } = holdLook(server, () => data(memberSession));
       await sendStep(server, step, signsInThenLost(server));
       await asked.promise;
-      // Forgot password's own guard finds nobody signed in.
-      server.session = undefined;
       await router.navigate({ to: "/forgot-password" });
 
       // When the look, sent before, finds the session.
@@ -351,5 +357,269 @@ describe("sign-in", () => {
     for (const other of others)
       // oxlint-disable-next-line no-await-in-loop -- one button at a time.
       await expect.element(other).toBeEnabled();
+  });
+});
+
+const ana = memberSession;
+const ben: CurrentSession = { ...memberSession, email: "ben@example.com" };
+
+/**
+ * openPressed opens the form as a pressed way to sign in does, in a browser
+ * signed in as the member of session, or as nobody. It returns the server,
+ * which has a mail, and the router.
+ */
+async function openPressed(session: CurrentSession | undefined) {
+  const { server } = mailApi([conversation(1)], [listedAccount(1, "work@example.com")]);
+  server.session = session;
+  const router = await appRouter("/sign-in?prompt=login", server);
+  await render(<RouterProvider router={router} />);
+  await expect.element(title("Sign in to amplop")).toBeVisible();
+  return { router, server };
+}
+
+const title = (name: string) => page.getByRole("heading", { level: 1, name });
+
+/**
+ * expectMailOf waits for the Inbox of the member who signs in with email.
+ */
+async function expectMailOf(email: string): Promise<void> {
+  await expect.element(page.getByText("Subject 1")).toBeVisible();
+  await expect.element(page.getByRole("button", { name: email })).toBeVisible();
+}
+
+/**
+ * coverPage has another tab say that the session changed, and returns once the
+ * page is covered while the server is asked who is signed in, which it never
+ * answers.
+ */
+async function coverPage(server: Server): Promise<void> {
+  const asked = held();
+  server.once("GET", current, () => {
+    asked.resolve();
+    return new Promise<Response>(() => {});
+  });
+  const otherTab = new BroadcastChannel("amplop-account");
+  onTestFinished(() => otherTab.close());
+  // oxlint-disable-next-line unicorn/require-post-message-target-origin -- a BroadcastChannel takes no origin.
+  otherTab.postMessage("changed");
+  await asked.promise;
+  await expect.element(page.getByText("Subject 1")).not.toBeVisible();
+}
+
+describe("sign-in where someone is signed in already", () => {
+  it.each(steps)(
+    "opens the mail of the member a $step signed in, not of the one before",
+    async ({ step }) => {
+      // Given
+      const { server } = await openPressed(ana);
+      expectNothingOfAna();
+
+      // When
+      await sendStep(server, step, signsIn(server, ben), ben.email);
+
+      // Then
+      await expectMailOf(ben.email);
+    },
+  );
+
+  it.each(steps)(
+    "opens the mail of the member a lost $step signed in, not of the one before",
+    async ({ step }) => {
+      // Given
+      const { server } = await openPressed(ana);
+
+      // When
+      await sendStep(server, step, signsInThenLost(server, ben), ben.email);
+
+      // Then
+      await expectMailOf(ben.email);
+    },
+  );
+
+  it.each(
+    steps.flatMap(({ step }) => [
+      { step, shown: "on screen", covered: false },
+      { step, shown: "covered since another tab's news", covered: true },
+    ]),
+  )(
+    "takes the mail the logo opened away, $shown, and opens the start page once, when the $step is answered after that",
+    async ({ step, covered }) => {
+      // Given Ben's sign-in with no answer yet, and Ana's mail.
+      const { router, server } = await openPressed(ana);
+      const asked = held();
+      const answered = held();
+      const answer = async () => {
+        asked.resolve();
+        await answered.promise;
+        return signsIn(server, ben)();
+      };
+      await sendStep(server, step, answer, ben.email);
+      await asked.promise;
+      await userEvent.click(page.getByRole("link", { name: "amplop" }));
+      await expectMailOf(ana.email);
+      // What was on screen each time the start page was asked for.
+      const startPageOpens: string[] = [];
+      router.options.context.openStartPage = () =>
+        startPageOpens.push(document.body.innerText.trim());
+      if (covered) await coverPage(server);
+
+      // When
+      answered.resolve();
+
+      // Then
+      await expect.poll(() => startPageOpens).toEqual([""]);
+      await twoFrames();
+      expect(startPageOpens).toEqual([""]);
+      expect(document.body.innerText.trim()).toBe("");
+    },
+  );
+
+  it.each(
+    steps.flatMap(({ step }) => [
+      { step, since: "before the form opened", before: ana },
+      { step, since: "in another tab meanwhile", before: undefined },
+    ]),
+  )(
+    "keeps the mail of a member signed in $since shut after another's lost $step, also at the second try",
+    async ({ step, before }) => {
+      // Given a sign-in of Ben's that never arrives.
+      const { router, server } = await openPressed(before);
+      const lost = () => {
+        server.session = ana;
+        return lose();
+      };
+      const looks = () => server.requests.filter((asked) => asked.path === current).length;
+      const failure = page.getByRole("alert").getByText(/Signing in might not have worked/);
+      await sendStep(server, step, lost, ben.email);
+      await expect.element(failure).toBeVisible();
+      expect(looks()).toBe(1);
+
+      // When
+      const field =
+        step === "code"
+          ? page.getByRole("textbox", { name: "Authenticator code" })
+          : page.getByLabelText("Password", { exact: true });
+      await userEvent.click(field);
+      await userEvent.keyboard("{Enter}");
+
+      // Then
+      await expect.poll(looks).toBe(2);
+      await expect
+        .element(page.getByRole("button", { name: /^(Sign in|Verify and sign in)$/ }))
+        .toBeVisible();
+      await expect.element(failure).toBeVisible();
+      expect(router.latestLocation.pathname).toBe("/sign-in");
+      expectNothingOfAna();
+    },
+  );
+
+  // Sign In's email in the API contract: "Letters A to Z match in either case."
+  // It says nothing of the case of the session's address, so either may have
+  // capitals.
+  it.each([
+    { signedIn: "ana@example.com", typed: "ana@example.com" },
+    { signedIn: "ana@example.com", typed: "Ana@Example.com" },
+    { signedIn: "Ana@Example.com", typed: "ana@example.com" },
+  ])(
+    "opens the member's own mail after a lost sign-in as $typed over the session of $signedIn",
+    async ({ signedIn, typed }) => {
+      // Given
+      const { server } = await openPressed({ ...memberSession, email: signedIn });
+
+      // When
+      await sendStep(server, "password", () => lose(), typed);
+
+      // Then
+      await expectMailOf(signedIn);
+    },
+  );
+
+  // The same sentence: no other letter does, so each pair is two accounts.
+  it.each([
+    { signedIn: "élise@example.com", typed: "Élise@example.com" },
+    // The Kelvin sign, which toLowerCase turns into a k.
+    { signedIn: "ken@example.com", typed: "\u212Aen@example.com" },
+  ])(
+    "keeps the mail of $signedIn shut after a lost sign-in as $typed",
+    async ({ signedIn, typed }) => {
+      // Given
+      const { router, server } = await openPressed({ ...memberSession, email: signedIn });
+
+      // When
+      await sendStep(server, "password", () => lose(), typed);
+
+      // Then
+      await expect
+        .element(page.getByRole("alert"))
+        .toHaveTextContent("Can't reach amplop. Signing in might not have worked. Try again.");
+      expect(router.latestLocation.pathname).toBe("/sign-in");
+    },
+  );
+});
+
+/**
+ * openCodeStep opens the form in a browser signed in as Ana and sends Ben's
+ * password, which asks for a code next. The step says nothing of Ana. It
+ * returns the server and the router.
+ */
+async function openCodeStep() {
+  const { router, server } = await openPressed(ana);
+  server.on("POST", "/api/v0/sessions", () => data(codeNext, created));
+  await sendPassword(ben.email);
+  await expect.element(title("Verify your sign-in")).toBeVisible();
+  expectNothingOfAna();
+  return { router, server };
+}
+
+describe("the code step where someone is signed in already", () => {
+  it("leaves them signed in: the logo opens their mail", async () => {
+    // Given
+    await openCodeStep();
+
+    // When
+    await userEvent.click(page.getByRole("link", { name: "amplop" }));
+
+    // Then
+    await expectMailOf(ana.email);
+  });
+
+  it("starts again at the form, and says nothing of them", async () => {
+    // Given
+    await openCodeStep();
+
+    // When
+    await userEvent.click(page.getByRole("button", { name: "Start sign-in again" }));
+
+    // Then
+    await expect.element(title("Sign in to amplop")).toBeVisible();
+    expectNothingOfAna();
+  });
+
+  it("says nothing of them when the attempt has ended", async () => {
+    // Given
+    const { server } = await openCodeStep();
+    server.on("POST", "/api/v0/sessions/totp", () =>
+      problem(unauthorized, "/api/v0/problems/sign-in-challenge-invalid", {
+        detail: "Enter your email and password to start sign-in again.",
+      }),
+    );
+
+    // When
+    await userEvent.click(page.getByRole("textbox", { name: "Authenticator code" }));
+    await userEvent.keyboard("123456{Enter}");
+
+    // Then
+    await expect.element(title("This sign-in has ended")).toBeVisible();
+    expectNothingOfAna();
+  });
+
+  // Nothing on the page shows what is still in memory.
+  it("holds the typed password no more", async () => {
+    // When
+    const { router } = await openCodeStep();
+
+    // Then
+    const sent = router.options.context.queryClient.getMutationCache();
+    await expect.poll(() => sent.getAll()).toHaveLength(0);
   });
 });

@@ -50,7 +50,7 @@ async function show() {
     return answer.response ?? refused();
   });
   const onDone = vi.fn<() => Promise<void>>();
-  const onCodeRequired = vi.fn<() => void>();
+  const onCodeRequired = vi.fn<(address: string) => void>();
   const { client, screen } = await stubRouter(
     <StrictMode>
       <CatchBoundary getResetKey={() => 0} errorComponent={() => <p>Crashed</p>}>

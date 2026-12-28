@@ -16,17 +16,17 @@ import { Route as SecurityRouteImport } from './routes/security'
 import { Route as AppIndexRouteImport } from './routes/_app/index'
 import { Route as AppMailRouteImport } from './routes/_app/_mail'
 import { Route as AppSettingsRouteImport } from './routes/_app/settings'
-import { Route as AuthSignedOutRouteImport } from './routes/_auth/_signed-out'
+import { Route as AuthForgotPasswordRouteImport } from './routes/_auth/forgot-password'
 import { Route as AuthResetPasswordRouteImport } from './routes/_auth/reset-password'
 import { Route as AuthSetupRouteImport } from './routes/_auth/setup'
+import { Route as AuthSignInRouteImport } from './routes/_auth/sign-in'
 import { Route as AuthTwoFactorSetupRouteImport } from './routes/_auth/two-factor-setup'
 import { Route as AuthVerifyEmailRouteImport } from './routes/_auth/verify-email'
 import { Route as AppMailComposeRouteImport } from './routes/_app/_mail/compose'
 import { Route as AppSettingsIndexRouteImport } from './routes/_app/settings/index'
 import { Route as AppSettingsAdminRouteImport } from './routes/_app/settings/_admin'
 import { Route as AppSettingsConnectedAccountsRouteImport } from './routes/_app/settings/connected-accounts'
-import { Route as AuthSignedOutForgotPasswordRouteImport } from './routes/_auth/_signed-out/forgot-password'
-import { Route as AuthSignedOutSignInRouteImport } from './routes/_auth/_signed-out/sign-in'
+import { Route as AuthRegisterIndexRouteImport } from './routes/_auth/register/index'
 import { Route as AuthRegisterCompleteRouteImport } from './routes/_auth/register/complete'
 import { Route as AppMailMailIndexRouteImport } from './routes/_app/_mail/mail/index'
 import { Route as AppMailMailPlaceRouteImport } from './routes/_app/_mail/mail/$place'
@@ -36,7 +36,6 @@ import { Route as AppSettingsAdminRegistrationRouteImport } from './routes/_app/
 import { Route as AppSettingsAdminSystemEmailRouteImport } from './routes/_app/settings/_admin/system-email'
 import { Route as AppSettingsSecurityIndexRouteImport } from './routes/_app/settings/security/index'
 import { Route as AppSettingsSecurityTwoFactorRouteImport } from './routes/_app/settings/security/two-factor'
-import { Route as AuthSignedOutRegisterIndexRouteImport } from './routes/_auth/_signed-out/register/index'
 import { Route as AppMailMailPlaceIndexRouteImport } from './routes/_app/_mail/mail/$place/index'
 import { Route as AppMailMailPlaceConversationIdRouteImport } from './routes/_app/_mail/mail/$place/$conversationId'
 import { Route as AppMailMailOutboxIndexRouteImport } from './routes/_app/_mail/mail/outbox/index'
@@ -74,8 +73,9 @@ const AppSettingsRoute = AppSettingsRouteImport.update({
   path: '/settings',
   getParentRoute: () => AppRoute,
 } as any)
-const AuthSignedOutRoute = AuthSignedOutRouteImport.update({
-  id: '/_signed-out',
+const AuthForgotPasswordRoute = AuthForgotPasswordRouteImport.update({
+  id: '/forgot-password',
+  path: '/forgot-password',
   getParentRoute: () => AuthRoute,
 } as any)
 const AuthResetPasswordRoute = AuthResetPasswordRouteImport.update({
@@ -86,6 +86,11 @@ const AuthResetPasswordRoute = AuthResetPasswordRouteImport.update({
 const AuthSetupRoute = AuthSetupRouteImport.update({
   id: '/setup',
   path: '/setup',
+  getParentRoute: () => AuthRoute,
+} as any)
+const AuthSignInRoute = AuthSignInRouteImport.update({
+  id: '/sign-in',
+  path: '/sign-in',
   getParentRoute: () => AuthRoute,
 } as any)
 const AuthTwoFactorSetupRoute = AuthTwoFactorSetupRouteImport.update({
@@ -118,16 +123,10 @@ const AppSettingsConnectedAccountsRoute =
     path: '/connected-accounts',
     getParentRoute: () => AppSettingsRoute,
   } as any)
-const AuthSignedOutForgotPasswordRoute =
-  AuthSignedOutForgotPasswordRouteImport.update({
-    id: '/forgot-password',
-    path: '/forgot-password',
-    getParentRoute: () => AuthSignedOutRoute,
-  } as any)
-const AuthSignedOutSignInRoute = AuthSignedOutSignInRouteImport.update({
-  id: '/sign-in',
-  path: '/sign-in',
-  getParentRoute: () => AuthSignedOutRoute,
+const AuthRegisterIndexRoute = AuthRegisterIndexRouteImport.update({
+  id: '/register/',
+  path: '/register/',
+  getParentRoute: () => AuthRoute,
 } as any)
 const AuthRegisterCompleteRoute = AuthRegisterCompleteRouteImport.update({
   id: '/register/complete',
@@ -178,12 +177,6 @@ const AppSettingsSecurityTwoFactorRoute =
     path: '/security/two-factor',
     getParentRoute: () => AppSettingsRoute,
   } as any)
-const AuthSignedOutRegisterIndexRoute =
-  AuthSignedOutRegisterIndexRouteImport.update({
-    id: '/register/',
-    path: '/register/',
-    getParentRoute: () => AuthSignedOutRoute,
-  } as any)
 const AppMailMailPlaceIndexRoute = AppMailMailPlaceIndexRouteImport.update({
   id: '/',
   path: '/',
@@ -211,16 +204,17 @@ export interface FileRoutesByFullPath {
   '/connected-accounts': typeof ConnectedAccountsRoute
   '/security': typeof SecurityRoute
   '/settings': typeof AppSettingsRouteWithChildren
+  '/forgot-password': typeof AuthForgotPasswordRoute
   '/reset-password': typeof AuthResetPasswordRoute
   '/setup': typeof AuthSetupRoute
+  '/sign-in': typeof AuthSignInRoute
   '/two-factor-setup': typeof AuthTwoFactorSetupRoute
   '/verify-email': typeof AuthVerifyEmailRoute
   '/compose': typeof AppMailComposeRoute
   '/settings/connected-accounts': typeof AppSettingsConnectedAccountsRoute
-  '/forgot-password': typeof AuthSignedOutForgotPasswordRoute
-  '/sign-in': typeof AuthSignedOutSignInRoute
   '/register/complete': typeof AuthRegisterCompleteRoute
   '/settings/': typeof AppSettingsIndexRoute
+  '/register/': typeof AuthRegisterIndexRoute
   '/mail/$place': typeof AppMailMailPlaceRouteWithChildren
   '/mail/outbox': typeof AppMailMailOutboxRouteWithChildren
   '/settings/members': typeof AppSettingsAdminMembersRoute
@@ -229,7 +223,6 @@ export interface FileRoutesByFullPath {
   '/settings/security/two-factor': typeof AppSettingsSecurityTwoFactorRoute
   '/mail/': typeof AppMailMailIndexRoute
   '/settings/security/': typeof AppSettingsSecurityIndexRoute
-  '/register/': typeof AuthSignedOutRegisterIndexRoute
   '/mail/$place/$conversationId': typeof AppMailMailPlaceConversationIdRoute
   '/mail/outbox/$id': typeof AppMailMailOutboxIdRoute
   '/mail/$place/': typeof AppMailMailPlaceIndexRoute
@@ -239,23 +232,23 @@ export interface FileRoutesByTo {
   '/': typeof AppIndexRoute
   '/connected-accounts': typeof ConnectedAccountsRoute
   '/security': typeof SecurityRoute
+  '/forgot-password': typeof AuthForgotPasswordRoute
   '/reset-password': typeof AuthResetPasswordRoute
   '/setup': typeof AuthSetupRoute
+  '/sign-in': typeof AuthSignInRoute
   '/two-factor-setup': typeof AuthTwoFactorSetupRoute
   '/verify-email': typeof AuthVerifyEmailRoute
   '/compose': typeof AppMailComposeRoute
   '/settings': typeof AppSettingsIndexRoute
   '/settings/connected-accounts': typeof AppSettingsConnectedAccountsRoute
-  '/forgot-password': typeof AuthSignedOutForgotPasswordRoute
-  '/sign-in': typeof AuthSignedOutSignInRoute
   '/register/complete': typeof AuthRegisterCompleteRoute
+  '/register': typeof AuthRegisterIndexRoute
   '/settings/members': typeof AppSettingsAdminMembersRoute
   '/settings/registration': typeof AppSettingsAdminRegistrationRoute
   '/settings/system-email': typeof AppSettingsAdminSystemEmailRoute
   '/settings/security/two-factor': typeof AppSettingsSecurityTwoFactorRoute
   '/mail': typeof AppMailMailIndexRoute
   '/settings/security': typeof AppSettingsSecurityIndexRoute
-  '/register': typeof AuthSignedOutRegisterIndexRoute
   '/mail/$place/$conversationId': typeof AppMailMailPlaceConversationIdRoute
   '/mail/outbox/$id': typeof AppMailMailOutboxIdRoute
   '/mail/$place': typeof AppMailMailPlaceIndexRoute
@@ -269,19 +262,19 @@ export interface FileRoutesById {
   '/security': typeof SecurityRoute
   '/_app/_mail': typeof AppMailRouteWithChildren
   '/_app/settings': typeof AppSettingsRouteWithChildren
-  '/_auth/_signed-out': typeof AuthSignedOutRouteWithChildren
+  '/_auth/forgot-password': typeof AuthForgotPasswordRoute
   '/_auth/reset-password': typeof AuthResetPasswordRoute
   '/_auth/setup': typeof AuthSetupRoute
+  '/_auth/sign-in': typeof AuthSignInRoute
   '/_auth/two-factor-setup': typeof AuthTwoFactorSetupRoute
   '/_auth/verify-email': typeof AuthVerifyEmailRoute
   '/_app/': typeof AppIndexRoute
   '/_app/_mail/compose': typeof AppMailComposeRoute
   '/_app/settings/_admin': typeof AppSettingsAdminRouteWithChildren
   '/_app/settings/connected-accounts': typeof AppSettingsConnectedAccountsRoute
-  '/_auth/_signed-out/forgot-password': typeof AuthSignedOutForgotPasswordRoute
-  '/_auth/_signed-out/sign-in': typeof AuthSignedOutSignInRoute
   '/_auth/register/complete': typeof AuthRegisterCompleteRoute
   '/_app/settings/': typeof AppSettingsIndexRoute
+  '/_auth/register/': typeof AuthRegisterIndexRoute
   '/_app/_mail/mail/$place': typeof AppMailMailPlaceRouteWithChildren
   '/_app/_mail/mail/outbox': typeof AppMailMailOutboxRouteWithChildren
   '/_app/settings/_admin/members': typeof AppSettingsAdminMembersRoute
@@ -290,7 +283,6 @@ export interface FileRoutesById {
   '/_app/settings/security/two-factor': typeof AppSettingsSecurityTwoFactorRoute
   '/_app/_mail/mail/': typeof AppMailMailIndexRoute
   '/_app/settings/security/': typeof AppSettingsSecurityIndexRoute
-  '/_auth/_signed-out/register/': typeof AuthSignedOutRegisterIndexRoute
   '/_app/_mail/mail/$place/$conversationId': typeof AppMailMailPlaceConversationIdRoute
   '/_app/_mail/mail/outbox/$id': typeof AppMailMailOutboxIdRoute
   '/_app/_mail/mail/$place/': typeof AppMailMailPlaceIndexRoute
@@ -303,16 +295,17 @@ export interface FileRouteTypes {
     | '/connected-accounts'
     | '/security'
     | '/settings'
+    | '/forgot-password'
     | '/reset-password'
     | '/setup'
+    | '/sign-in'
     | '/two-factor-setup'
     | '/verify-email'
     | '/compose'
     | '/settings/connected-accounts'
-    | '/forgot-password'
-    | '/sign-in'
     | '/register/complete'
     | '/settings/'
+    | '/register/'
     | '/mail/$place'
     | '/mail/outbox'
     | '/settings/members'
@@ -321,7 +314,6 @@ export interface FileRouteTypes {
     | '/settings/security/two-factor'
     | '/mail/'
     | '/settings/security/'
-    | '/register/'
     | '/mail/$place/$conversationId'
     | '/mail/outbox/$id'
     | '/mail/$place/'
@@ -331,23 +323,23 @@ export interface FileRouteTypes {
     | '/'
     | '/connected-accounts'
     | '/security'
+    | '/forgot-password'
     | '/reset-password'
     | '/setup'
+    | '/sign-in'
     | '/two-factor-setup'
     | '/verify-email'
     | '/compose'
     | '/settings'
     | '/settings/connected-accounts'
-    | '/forgot-password'
-    | '/sign-in'
     | '/register/complete'
+    | '/register'
     | '/settings/members'
     | '/settings/registration'
     | '/settings/system-email'
     | '/settings/security/two-factor'
     | '/mail'
     | '/settings/security'
-    | '/register'
     | '/mail/$place/$conversationId'
     | '/mail/outbox/$id'
     | '/mail/$place'
@@ -360,19 +352,19 @@ export interface FileRouteTypes {
     | '/security'
     | '/_app/_mail'
     | '/_app/settings'
-    | '/_auth/_signed-out'
+    | '/_auth/forgot-password'
     | '/_auth/reset-password'
     | '/_auth/setup'
+    | '/_auth/sign-in'
     | '/_auth/two-factor-setup'
     | '/_auth/verify-email'
     | '/_app/'
     | '/_app/_mail/compose'
     | '/_app/settings/_admin'
     | '/_app/settings/connected-accounts'
-    | '/_auth/_signed-out/forgot-password'
-    | '/_auth/_signed-out/sign-in'
     | '/_auth/register/complete'
     | '/_app/settings/'
+    | '/_auth/register/'
     | '/_app/_mail/mail/$place'
     | '/_app/_mail/mail/outbox'
     | '/_app/settings/_admin/members'
@@ -381,7 +373,6 @@ export interface FileRouteTypes {
     | '/_app/settings/security/two-factor'
     | '/_app/_mail/mail/'
     | '/_app/settings/security/'
-    | '/_auth/_signed-out/register/'
     | '/_app/_mail/mail/$place/$conversationId'
     | '/_app/_mail/mail/outbox/$id'
     | '/_app/_mail/mail/$place/'
@@ -446,11 +437,11 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppSettingsRouteImport
       parentRoute: typeof AppRoute
     }
-    '/_auth/_signed-out': {
-      id: '/_auth/_signed-out'
-      path: ''
-      fullPath: '/'
-      preLoaderRoute: typeof AuthSignedOutRouteImport
+    '/_auth/forgot-password': {
+      id: '/_auth/forgot-password'
+      path: '/forgot-password'
+      fullPath: '/forgot-password'
+      preLoaderRoute: typeof AuthForgotPasswordRouteImport
       parentRoute: typeof AuthRoute
     }
     '/_auth/reset-password': {
@@ -465,6 +456,13 @@ declare module '@tanstack/react-router' {
       path: '/setup'
       fullPath: '/setup'
       preLoaderRoute: typeof AuthSetupRouteImport
+      parentRoute: typeof AuthRoute
+    }
+    '/_auth/sign-in': {
+      id: '/_auth/sign-in'
+      path: '/sign-in'
+      fullPath: '/sign-in'
+      preLoaderRoute: typeof AuthSignInRouteImport
       parentRoute: typeof AuthRoute
     }
     '/_auth/two-factor-setup': {
@@ -509,19 +507,12 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppSettingsConnectedAccountsRouteImport
       parentRoute: typeof AppSettingsRoute
     }
-    '/_auth/_signed-out/forgot-password': {
-      id: '/_auth/_signed-out/forgot-password'
-      path: '/forgot-password'
-      fullPath: '/forgot-password'
-      preLoaderRoute: typeof AuthSignedOutForgotPasswordRouteImport
-      parentRoute: typeof AuthSignedOutRoute
-    }
-    '/_auth/_signed-out/sign-in': {
-      id: '/_auth/_signed-out/sign-in'
-      path: '/sign-in'
-      fullPath: '/sign-in'
-      preLoaderRoute: typeof AuthSignedOutSignInRouteImport
-      parentRoute: typeof AuthSignedOutRoute
+    '/_auth/register/': {
+      id: '/_auth/register/'
+      path: '/register'
+      fullPath: '/register/'
+      preLoaderRoute: typeof AuthRegisterIndexRouteImport
+      parentRoute: typeof AuthRoute
     }
     '/_auth/register/complete': {
       id: '/_auth/register/complete'
@@ -585,13 +576,6 @@ declare module '@tanstack/react-router' {
       fullPath: '/settings/security/two-factor'
       preLoaderRoute: typeof AppSettingsSecurityTwoFactorRouteImport
       parentRoute: typeof AppSettingsRoute
-    }
-    '/_auth/_signed-out/register/': {
-      id: '/_auth/_signed-out/register/'
-      path: '/register'
-      fullPath: '/register/'
-      preLoaderRoute: typeof AuthSignedOutRegisterIndexRouteImport
-      parentRoute: typeof AuthSignedOutRoute
     }
     '/_app/_mail/mail/$place/': {
       id: '/_app/_mail/mail/$place/'
@@ -716,38 +700,26 @@ const AppRouteChildren: AppRouteChildren = {
 
 const AppRouteWithChildren = AppRoute._addFileChildren(AppRouteChildren)
 
-interface AuthSignedOutRouteChildren {
-  AuthSignedOutForgotPasswordRoute: typeof AuthSignedOutForgotPasswordRoute
-  AuthSignedOutSignInRoute: typeof AuthSignedOutSignInRoute
-  AuthSignedOutRegisterIndexRoute: typeof AuthSignedOutRegisterIndexRoute
-}
-
-const AuthSignedOutRouteChildren: AuthSignedOutRouteChildren = {
-  AuthSignedOutForgotPasswordRoute: AuthSignedOutForgotPasswordRoute,
-  AuthSignedOutSignInRoute: AuthSignedOutSignInRoute,
-  AuthSignedOutRegisterIndexRoute: AuthSignedOutRegisterIndexRoute,
-}
-
-const AuthSignedOutRouteWithChildren = AuthSignedOutRoute._addFileChildren(
-  AuthSignedOutRouteChildren,
-)
-
 interface AuthRouteChildren {
-  AuthSignedOutRoute: typeof AuthSignedOutRouteWithChildren
+  AuthForgotPasswordRoute: typeof AuthForgotPasswordRoute
   AuthResetPasswordRoute: typeof AuthResetPasswordRoute
   AuthSetupRoute: typeof AuthSetupRoute
+  AuthSignInRoute: typeof AuthSignInRoute
   AuthTwoFactorSetupRoute: typeof AuthTwoFactorSetupRoute
   AuthVerifyEmailRoute: typeof AuthVerifyEmailRoute
   AuthRegisterCompleteRoute: typeof AuthRegisterCompleteRoute
+  AuthRegisterIndexRoute: typeof AuthRegisterIndexRoute
 }
 
 const AuthRouteChildren: AuthRouteChildren = {
-  AuthSignedOutRoute: AuthSignedOutRouteWithChildren,
+  AuthForgotPasswordRoute: AuthForgotPasswordRoute,
   AuthResetPasswordRoute: AuthResetPasswordRoute,
   AuthSetupRoute: AuthSetupRoute,
+  AuthSignInRoute: AuthSignInRoute,
   AuthTwoFactorSetupRoute: AuthTwoFactorSetupRoute,
   AuthVerifyEmailRoute: AuthVerifyEmailRoute,
   AuthRegisterCompleteRoute: AuthRegisterCompleteRoute,
+  AuthRegisterIndexRoute: AuthRegisterIndexRoute,
 }
 
 const AuthRouteWithChildren = AuthRoute._addFileChildren(AuthRouteChildren)

@@ -7,8 +7,9 @@ import {
   redeemRegistrationLinkBodyPasswordMin,
   type RegistrationAvailability,
 } from "@/api/generated/model";
+import { expectSignInForm } from "@/features/identity/test/helpers";
 import { appRouter } from "@/test/app-router";
-import { data, fakeServer, lose, problem, type Server } from "@/test/server";
+import { data, fakeServer, lose, memberSession, problem, type Server } from "@/test/server";
 
 // The tests of a visitor's registration pages, /register and
 // /register/complete, through the app's own routes.
@@ -390,7 +391,57 @@ describe("registration's visitor pages", () => {
     // Then
     await expect
       .element(page.getByRole("link", { name: "Sign in" }))
-      .toHaveAttribute("href", "/sign-in");
+      .toHaveAttribute("href", "/sign-in?prompt=login");
     expect(page.getByRole("link", { name: "Ask for a new link" }).query()).toBeNull();
+  });
+});
+
+describe("the registration pages in a browser signed in to another account", () => {
+  it("open sign-in for the account just created", async () => {
+    // Given
+    const server = fakeServer(memberSession);
+    server.on("POST", redeemPath, () => data({ id: 7, email: "ben@example.com" }, 201));
+    await open("/register/complete#secret=abc", server);
+    await fillCompleteForm("ben@example.com");
+
+    // When
+    await userEvent.click(page.getByRole("button", { name: "Create account" }));
+
+    // Then
+    await expectSignInForm();
+    await expect.element(page.getByText(/Your account is created\./)).toBeVisible();
+    await expect
+      .element(page.getByRole("textbox", { name: "Email address" }))
+      .toHaveValue("ben@example.com");
+  });
+
+  it("lead from the end of a sign-up link to sign-in", async () => {
+    // Given
+    const server = fakeServer(memberSession);
+    server.on("POST", redeemPath, () =>
+      problem(conflict, "/api/v0/problems/registration-account-exists"),
+    );
+    await open("/register/complete#secret=abc", server);
+    await fillCompleteForm("ben@example.com");
+    await userEvent.click(page.getByRole("button", { name: "Create account" }));
+
+    // When
+    await userEvent.click(page.getByRole("link", { name: "Sign in" }));
+
+    // Then
+    await expectSignInForm();
+  });
+
+  it("lead from Register to sign-in", async () => {
+    // Given
+    const server = registration({ open: true });
+    server.session = memberSession;
+    await open("/register", server);
+
+    // When
+    await userEvent.click(page.getByRole("link", { name: "Sign in" }));
+
+    // Then
+    await expectSignInForm();
   });
 });

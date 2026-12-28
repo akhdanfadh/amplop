@@ -22,6 +22,11 @@ A feature that adds a way to lose it, e.g. a role change, decides what an open p
 
 ## Known limits
 
-- With no connection, the look at the session after a lost sign-in (`lookUpSession`) gets no answer either, so the form asks for another try.
+- With no connection, the look at the session after a lost sign-in (`signedInAs`) gets no answer either, and where only the sign-in's answer was lost, its cookie with it, the look finds nobody signed in: either way the form asks for another try.
   If the first try had worked, that one leaves a second session under "Signed-in browsers" until it expires.
   Reopened by a member who found one there and took it for a stranger's.
+- A member who signs in again over their own session gets their mail on the session of before (`signedInAs`) when no answer comes, or a server's failure, and the sign-in did not complete, e.g. for a wrong password.
+  A sign-in that still arrives ends that session, and the member's next request opens sign-in.
+  Reopened by a member who was sent to sign-in that way.
+- A bookmark of the form that a pressed way to sign in opened (`signInAsked`) opens the form again, not the mail, also for a member who is signed in.
+  Reopened by a member who signs in each time for that reason.

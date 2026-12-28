@@ -98,6 +98,28 @@ describe("the signed-in guard", () => {
   });
 });
 
+describe("sign-in's guard", () => {
+  it("sends a signed-in member who opens its address to their mail", async () => {
+    // When
+    const router = await appRouter("/sign-in", fakeServer(memberSession));
+
+    // Then
+    expect(router.state.location.pathname).toBe("/mail/inbox");
+  });
+
+  it("opens the form for a pressed way to sign in before amplop says who is signed in", async () => {
+    // Given
+    const server = fakeServer(memberSession);
+    server.on("GET", "/api/v0/sessions/current", () => new Promise<Response>(() => {}));
+
+    // When
+    await render(<RouterProvider router={await appRouter("/sign-in?prompt=login", server)} />);
+
+    // Then
+    await expect.element(page.getByRole("heading", { name: "Sign in to amplop" })).toBeVisible();
+  });
+});
+
 describe("two-factor setup guards", () => {
   it.each(["/", "/mail/inbox", "/settings/security", "/settings/members", "/security"])(
     "sends a setup-only session from %s to the setup card",

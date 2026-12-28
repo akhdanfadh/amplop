@@ -22,4 +22,16 @@ describe("signInSearch", () => {
   it("allows no redirect", () => {
     expect(signInSearch.parse({})).toEqual({ redirect: undefined });
   });
+
+  it("keeps a prompt to sign in", () => {
+    expect(signInSearch.parse({ prompt: "login" })).toEqual({ prompt: "login" });
+  });
+
+  it.each([
+    ["another of OpenID Connect's", "consent"],
+    ["an empty one", ""],
+    ["a number", 1],
+  ])("drops a prompt that is %s", (_name, prompt) => {
+    expect(signInSearch.parse({ prompt })).toEqual({ prompt: undefined });
+  });
 });
