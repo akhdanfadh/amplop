@@ -1,74 +1,53 @@
-import { useState, type ReactElement } from "react";
-import { Link, useNavigate } from "@tanstack/react-router";
-import { CompleteForm } from "./complete-form";
-import { completePath } from "./path";
-import type { Ended } from "./visitor-text";
-import { useLinkSecret } from "@/hooks/use-link-secret";
-import { textLinkClass } from "@/components/link-style";
-import { OutcomeLinks, type OutcomeLink } from "@/components/outcome-links";
-import { SignedOutPage } from "@/components/signed-out-page";
+import type { ReactElement } from "react";
+import { useRedeemRegistrationLink } from "@/api/generated/amplop";
+import {
+  redeemRegistrationLinkBodyPasswordMax,
+  redeemRegistrationLinkBodyPasswordMin,
+} from "@/api/generated/model";
+import { PasswordFromLinkPage } from "@/features/identity/password-from-link/page";
+import { CompleteSchema } from "./complete-schema";
+import { completeEnd, completeErrorMessage } from "./visitor-text";
 
-const newLink: OutcomeLink = { to: "/register", label: "Ask for a new link" };
-const signInLink: OutcomeLink = { to: "/sign-in", label: "Sign in" };
-
-export function CompleteRegistrationPage(): ReactElement {
-  const navigate = useNavigate();
-  const secret = useLinkSecret(completePath);
-  // The end of one link: a link pasted into this tab later, which
-  // useLinkSecret takes, starts afresh with its own form.
-  const [endedLink, setEndedLink] = useState<{ secret: string; end: Ended }>();
-  const ended = endedLink?.secret === secret ? endedLink.end : undefined;
-
-  // No session is created: sign-in fills in the email and says why.
-  function signIn(email: string): void {
-    void navigate({ to: "/sign-in", replace: true, state: { registeredEmail: email } });
-  }
-
-  if (!secret)
-    return (
-      <SignedOutPage
-        title="Open the link from your email"
-        lead="This page needs the link from your sign-up email."
-        step="no-link"
-      >
-        <OutcomeLinks links={[newLink]} />
-      </SignedOutPage>
-    );
-
-  // No retry with this link can work, so the form goes.
-  if (ended)
-    return (
-      <SignedOutPage title={ended.title} step="ended">
-        <p>{ended.message}</p>
-        <OutcomeLinks
-          links={ended.links.map((link) => (link === "new-link" ? newLink : signInLink))}
-        />
-      </SignedOutPage>
-    );
+/**
+ * CompleteRegistrationPage creates a member account from secret, from a
+ * sign-up link, the email the visitor types, and the password they choose;
+ * an empty secret shows how to get a link.
+ */
+export function CompleteRegistrationPage({ secret }: { secret: string }): ReactElement {
+  const redeem = useRedeemRegistrationLink({
+    // Do not keep the chosen password after the page unmounts.
+    mutation: { gcTime: 0 },
+  });
 
   return (
-    <SignedOutPage
-      title="Create your account"
-      lead="Enter the address this link was sent to and choose a password."
-      step="form"
-      after={
-        <p className="text-center text-sm text-muted-foreground">
-          Link sent to another address?{" "}
-          <Link to="/register" activeOptions={{ exact: true }} className={textLinkClass}>
-            Ask for a new link
-          </Link>
-        </p>
-      }
-    >
-      <p className="text-muted-foreground">
-        If you didn&apos;t ask to create an account, close this page.
-      </p>
-      <CompleteForm
-        key={secret}
-        secret={secret}
-        onDone={signIn}
-        onEnded={(end) => setEndedLink({ secret, end })}
-      />
-    </SignedOutPage>
+    <PasswordFromLinkPage
+      secret={secret}
+      operation={{
+        redeem,
+        schema: CompleteSchema,
+        passwordLength: {
+          min: redeemRegistrationLinkBodyPasswordMin,
+          max: redeemRegistrationLinkBodyPasswordMax,
+        },
+        endOf: completeEnd,
+        errorMessage: completeErrorMessage,
+      }}
+      newLinkPage="/register"
+      signInState={(email) => ({ registeredEmail: email })}
+      words={{
+        title: "Create your account",
+        lead: "Enter the address this link was sent to and choose a password.",
+        note: "If you didn't ask to create an account, close this page.",
+        noLinkLead: "This page needs the link from your sign-up email.",
+        form: {
+          emailHint: "The address you asked to sign up with.",
+          password: "Password",
+          confirmPassword: "Confirm password",
+          confirmToggle: "password confirmation",
+          submit: "Create account",
+          submitting: "Creating account...",
+        },
+      }}
+    />
   );
 }

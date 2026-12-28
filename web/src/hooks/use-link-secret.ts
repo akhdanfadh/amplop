@@ -4,7 +4,9 @@ import { forgetLinkSecret, linkSecret, secretIn } from "@/lib/link-secret";
 
 /**
  * useLinkSecret returns the secret of the emailed link that opened path, or
- * "" when the page opened without one. Call it only in path's page.
+ * "" when the page opened without one. Only path's route calls it, and keys
+ * its page by the secret, so that a link pasted into the tab later opens the
+ * page afresh.
  */
 export function useLinkSecret(path: string): string {
   const navigate = useNavigate();

@@ -1,6 +1,6 @@
 // The secret in an emailed link, kept in memory from app start until the
-// page the link opens reads it. Links put the secret after #secret=, in
-// the fragment, which the browser never sends to a server.
+// route of the page the link opens reads it. Links put the secret after
+// #secret=, in the fragment, which the browser never sends to a server.
 //
 // DESIGN: getRouter calls captureLinkSecret before anything renders or sends a
 // request, so the secret leaves the address bar even when the setup gate's
