@@ -25,8 +25,14 @@ COPY web/package.json web/pnpm-lock.yaml web/pnpm-workspace.yaml ./
 COPY web/patches/ ./patches/
 # Cache ids are shared by every build on the machine; amplop's own id keeps
 # its package store apart from other projects'.
+#
+# By default, pnpm installs Node in a folder of that store, and node_modules
+# only links to it. The build step below does not mount the store, so
+# global-virtual-store-dir puts that folder in this stage's layers instead
+# (https://pnpm.io/docker#minimizing-docker-image-size-and-build-time).
 RUN --mount=type=cache,id=amplop-pnpm,target=/var/cache/pnpm \
-    pnpm install --frozen-lockfile --store-dir /var/cache/pnpm
+    pnpm install --frozen-lockfile --store-dir /var/cache/pnpm \
+    --config.global-virtual-store-dir=/pnpm/links
 # NOTE: A pnpm that does not switch may only warn and go on as itself,
 # exit 0, e.g. when its pmOnFail setting is warn, which a new image could
 # set. So the build stops unless the pnpm that ran is the one devEngines
