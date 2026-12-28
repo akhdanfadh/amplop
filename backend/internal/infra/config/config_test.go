@@ -248,6 +248,15 @@ func TestParseDatabaseURLPassword(t *testing.T) {
 		"before the host, digits then /": "postgres://u:2024/" + secret + "@db:5432/amplop",
 		// libpq expands a URL in dbname; pgx takes it as the name.
 		"URL in dbname": "host=db dbname=postgres://u:" + secret + "@db/amplop",
+		// pgx ends the user name at neither colon, so the password stays in
+		// it.
+		"in the user name":         "postgres://u%3A" + secret + "@db:5432/amplop",
+		"in the keyword user name": "host=db user=u:" + secret + " dbname=amplop",
+		// pgx ends the user name at the first @, so a password between two
+		// lands in the host.
+		"in the host":         "postgres://u@" + secret + "@db:5432/amplop",
+		"in the keyword host": "host=" + secret + "@db user=u dbname=amplop",
+		"in the second host":  "host=db," + secret + "@db2 user=u dbname=amplop",
 	}
 	for name, address := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -261,6 +270,22 @@ func TestParseDatabaseURLPassword(t *testing.T) {
 			assert.NotContains(t, err.Error(), secret)
 		})
 	}
+}
+
+// The path of a socket's folder may hold an @, which stops Parse in a host
+// name.
+func TestParseDatabaseURLSocket(t *testing.T) {
+	// Given
+	const address = "host=/run/a@b user=u dbname=amplop"
+	e := validEnv()
+	e[envDatabaseURL] = address
+
+	// When
+	cfg, err := Parse(e.get)
+
+	// Then
+	require.NoError(t, err)
+	assert.Equal(t, address, cfg.Database.URL)
 }
 
 // An address pgx cannot read, or with a key amplop does not allow, stops

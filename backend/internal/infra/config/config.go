@@ -74,7 +74,7 @@ var errNoDatabaseURL = errors.New(envDatabaseURL + " is required, e.g. postgres:
 // Errors for an unusable database address. None includes the value or
 // pgx's text, which may quote it.
 var (
-	errDatabaseURLPassword = errors.New(envDatabaseURL + " must not hold a password or sslpassword, and its database name no @, where a misplaced password lands: set the password in " + envDatabasePassword + ", a client key's in PGSSLPASSWORD")
+	errDatabaseURLPassword = errors.New(envDatabaseURL + " must not hold a password or sslpassword, its database name and host name no @, and its user name no :, where a misplaced password lands: set the password in " + envDatabasePassword + ", a client key's in PGSSLPASSWORD")
 	errDatabaseURLShape    = errors.New(envDatabaseURL + " must be a PostgreSQL URL or keyword=value text with only the keys backend/README.md's Configuration lists, e.g. postgres://user@127.0.0.1:5432/amplop; a file it names or a PG* variable may also be unreadable, which psql shows")
 )
 

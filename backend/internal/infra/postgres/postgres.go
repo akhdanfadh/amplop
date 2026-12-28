@@ -73,8 +73,12 @@ var secretKeys = []string{"password", "sslpassword"}
 // Validate checks that url is an address pgx reads with only the keys
 // amplop allows, each with a value pgx accepts. It returns
 // [ErrURLPassword] if url holds a password or sslpassword, in any
-// spelling, or a database name with an @, where a misplaced password
-// lands, and [ErrURLShape] if it is otherwise unreadable.
+// spelling, or if a misplaced password may be in it: a database name with
+// an @, a user name with a :, or a host name with an @. A real database
+// name with an @, or a real user name with a :, is refused too. It returns
+// [ErrURLShape] if url is otherwise unreadable. It cannot see a password
+// that is the whole user name or stands after an @ in it, since a real name
+// can look like either.
 //
 // DESIGN: neither error carries pgx's own text: pgx documents its
 // redaction of a password in a parse error as best effort.
@@ -94,6 +98,26 @@ func Validate(url string) error {
 		// Each leaves an @ there; a real name with one is rare.
 		if strings.Contains(cfg.ConnConfig.Database, "@") {
 			return ErrURLPassword
+		}
+		// A password also stays in the user name, which pgx's errors print,
+		// when pgx does not take the colon before it for the end of the name:
+		// one written %3A in a URL, and any in the keyword user. A real name
+		// with one is rare.
+		if strings.Contains(cfg.ConnConfig.User, ":") {
+			return ErrURLPassword
+		}
+		// Written after an @ in place of the colon, it lands in the host,
+		// which pgx's errors print too (postgres://u@pw@h/db). No host name
+		// holds an @, but the path of a socket's folder may. pgx keeps the
+		// hosts after the first in Fallbacks.
+		hosts := []string{cfg.ConnConfig.Host}
+		for _, fallback := range cfg.ConnConfig.Fallbacks {
+			hosts = append(hosts, fallback.Host)
+		}
+		for _, host := range hosts {
+			if strings.Contains(host, "@") && !strings.HasPrefix(host, "/") {
+				return ErrURLPassword
+			}
 		}
 		return nil
 	}
