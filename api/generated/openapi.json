@@ -109,6 +109,15 @@
           "detail": "Send the request as JSON."
         }
       },
+      "updating": {
+        "summary": "The copy is starting or updating the database, and did not handle the request.",
+        "value": {
+          "type": "/api/v0/problems/updating",
+          "status": 503,
+          "title": "Updating",
+          "detail": "amplop is starting or updating. Nothing was changed. Try again in a moment."
+        }
+      },
       "validationError": {
         "summary": "An input is refused, e.g. one that breaks its schema.",
         "value": {
@@ -2476,6 +2485,7 @@
           "/api/v0/problems/setup-unconfigured",
           "/api/v0/problems/sign-in-challenge-invalid",
           "/api/v0/problems/sign-in-throttled",
+          "/api/v0/problems/stopping",
           "/api/v0/problems/sync-throttled",
           "/api/v0/problems/system-email-not-configured",
           "/api/v0/problems/system-email-not-tested",
@@ -2490,9 +2500,25 @@
           "/api/v0/problems/totp-throttled",
           "/api/v0/problems/unauthenticated",
           "/api/v0/problems/unsupported-media-type",
+          "/api/v0/problems/updating",
           "/api/v0/problems/validation-error"
         ],
         "type": "string"
+      },
+      "ReadyStatus": {
+        "additionalProperties": false,
+        "properties": {
+          "status": {
+            "enum": [
+              "ready"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "type": "object"
       },
       "RefusedConversation": {
         "additionalProperties": false,
@@ -2916,6 +2942,18 @@
         "properties": {
           "data": {
             "$ref": "#/components/schemas/Places"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "ResponseReadyStatus": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ReadyStatus"
           }
         },
         "required": [
@@ -3489,7 +3527,7 @@
     }
   },
   "info": {
-    "description": "## Errors\n\nErrors use application/problem+json. The HTTP status describes the broad\nfailure; type identifies the specific problem. The body includes type,\nstatus, title, and detail. Quote the X-Request-ID response header when\nreporting a failure.\n\nEach operation lists every status it may answer, with examples of its\nproblems. A problem sent from outside the operation's own work, e.g. a\nrefused session or a request that timed out, is defined once under\ncomponents and referenced; Problem types below says which requests each\none answers. A route that matches no operation answers 404, or 405\nwith the route's methods in the Allow header.\n\nA client that closed only its sending side may still receive 499, which\nno operation lists; treat it as any unknown 4xx, a 400.\n\nWrite requests require Sec-Fetch-Site or Origin. Command-line clients can\nsend an Origin matching the request's target.\n\nA browser request a route does not answer, e.g. an image naming an API\naddress, answers 403 with type fetch-destination-refused; the browser's\nSec-Fetch-Dest header says what it loads the answer as. Requests without\nthat header, e.g. from the command line, pass.\n\nAn administrator without two-factor authentication gets a session that lasts\n15 minutes and can only set it up: Get Current Session, Sign Out, Get\nTwo-Factor Status, Start Two-Factor Enrollment, Check Two-Factor Enrollment\nCode, Show Waiting Backup Codes, Finish Two-Factor Enrollment, and Cancel\nTwo-Factor Enrollment. Every other operation that needs a session answers 403\nwith type totp-required.\n\nThe server checks every write itself. Where it refuses some actions on some\nitems, the item lists the ones it accepts now in allowedActions, e.g. a\nmember's deactivate and reactivate, which an administrator's account lacks;\noffer only those. A listed action can still be refused when the item changed\nsince it was read; the refusal's type says why. Ignore values you don't know.\n\nWrites that need no session, such as sign-in, also limit how fast one client\ncan send each of them. Past that limit they answer 429 with type\ntoo-many-requests and Retry-After, before reading the request body.\n\nA request still waiting when its time runs out, e.g. for a busy resource,\nanswers 503 with type service-busy and Retry-After. A write may have taken\neffect before the time ran out.\n\nA write marked x-idempotent may be sent again by the client itself after a\n503 or an answer it never got: the same request, its Idempotency-Key\nincluded, saves nothing new and answers with what the first saved, as it\nstands now. Repeat no other write by itself, a PUT or DELETE included: its\nrepeat may answer differently, e.g. 404 once deleted.\n\nInput errors can include an errors list with field locations and safe\ncorrection messages. For example, a 422 response from POST /setup:\n\n~~~json\n{\n  \"type\": \"/api/v0/problems/validation-error\",\n  \"status\": 422,\n  \"title\": \"Invalid request\",\n  \"detail\": \"Correct the rejected request inputs.\",\n  \"errors\": [\n    {\"location\": \"body.password\", \"message\": \"Use 15 to 128 characters.\"}\n  ]\n}\n~~~\n\nUse the actual HTTP status for request decisions. Handle unfamiliar problem\ntypes by showing their safe detail. An intermediary, such as a proxy, may\nreturn an error without a Problem Details body.\n\n## Problem types\n\nEvery problem type this API documents. A shared type says which\nrequests it answers; the others name the groups whose operations\ndocument them.\n\n| Type | Status | Title | Answered by |\n| --- | --- | --- | --- |\n| `/api/v0/problems/account-deactivated` | 403 | Account deactivated | Sessions |\n| `/api/v0/problems/account-needs-reconnect` | 409 | Account needs reconnecting | Connected Accounts, Labels, Messages |\n| `/api/v0/problems/backup-codes-not-waiting` | 409 | Backup codes not waiting | Two-Factor Authentication |\n| `/api/v0/problems/connect-throttled` | 429 | Too many connections | Connected Accounts |\n| `/api/v0/problems/connected-account-not-found` | 404 | Account not found | Connected Accounts, Conversations, Labels |\n| `/api/v0/problems/conversation-not-found` | 404 | Conversation not found | Conversations |\n| `/api/v0/problems/cross-origin-request` | 403 | Cross-origin request blocked | Writes |\n| `/api/v0/problems/email-already-verified` | 409 | Email already verified | Email Verification |\n| `/api/v0/problems/email-not-sent` | 502 | Email not sent | Email Verification, Registration |\n| `/api/v0/problems/email-verification-link-invalid` | 404 | Link not valid | Email Verification |\n| `/api/v0/problems/email-verification-throttled` | 429 | Too many links | Email Verification |\n| `/api/v0/problems/fetch-destination-refused` | 403 | Request kind refused | Every operation |\n| `/api/v0/problems/forbidden` | 403 | Access denied | Administrator operations |\n| `/api/v0/problems/gmail-not-configured` | 409 | Gmail not configured | Connected Accounts, Conversations, Labels, Messages, Outgoing Messages |\n| `/api/v0/problems/idempotency-key-reused` | 422 | Idempotency key reused | Outgoing Messages |\n| `/api/v0/problems/internal-error` | 500 | Internal error | Every operation |\n| `/api/v0/problems/invalid-credentials` | 401 | Sign-in failed | Sessions |\n| `/api/v0/problems/invalid-password` | 422 | Incorrect password | Two-Factor Authentication |\n| `/api/v0/problems/invalid-request` | 400 | Invalid request | Operations with a body |\n| `/api/v0/problems/invalid-sign-in-code` | 422 | Invalid sign-in code | Sessions |\n| `/api/v0/problems/invalid-totp-code` | 422 | Invalid authenticator code | Two-Factor Authentication |\n| `/api/v0/problems/invalid-totp-proof` | 422 | Invalid second-factor proof | Two-Factor Authentication |\n| `/api/v0/problems/label-not-found` | 404 | Label not found | Conversations, Labels |\n| `/api/v0/problems/mail-provider-busy` | 503 | Mail provider busy | Labels, Messages |\n| `/api/v0/problems/member-is-administrator` | 409 | Member is an administrator | Members |\n| `/api/v0/problems/member-not-found` | 404 | Member not found | Members |\n| `/api/v0/problems/message-not-found` | 404 | Message not found | Messages, Outgoing Messages |\n| `/api/v0/problems/message-part-not-found` | 404 | Part not found | Messages |\n| `/api/v0/problems/message-unreadable` | 502 | Message can't be shown | Messages |\n| `/api/v0/problems/method-not-allowed` | 405 | Method not allowed | Methods an address does not take |\n| `/api/v0/problems/not-dismissible` | 409 | Message not dismissible | Outgoing Messages |\n| `/api/v0/problems/not-found` | 404 | Not found | Addresses no operation takes |\n| `/api/v0/problems/not-sendable-again` | 409 | Message not sendable again | Outgoing Messages |\n| `/api/v0/problems/outgoing-message-not-found` | 404 | Message not found | Outgoing Messages |\n| `/api/v0/problems/password-reset-link-invalid` | 404 | Link not valid | Password Reset |\n| `/api/v0/problems/password-reset-throttled` | 429 | Too many password reset requests | Password Reset |\n| `/api/v0/problems/registration-account-exists` | 409 | Account exists | Registration |\n| `/api/v0/problems/registration-closed` | 409 | Registration not open | Registration |\n| `/api/v0/problems/registration-link-invalid` | 404 | Link not valid | Registration |\n| `/api/v0/problems/registration-throttled` | 429 | Too many registration requests | Registration |\n| `/api/v0/problems/request-timeout` | 408 | Request timeout | Operations with a body |\n| `/api/v0/problems/request-too-large` | 413 | Request too large | Operations with a body |\n| `/api/v0/problems/search-unavailable` | 503 | Search unavailable | Conversations |\n| `/api/v0/problems/searches-running` | 429 | Too many searches | Conversations |\n| `/api/v0/problems/send-throttled` | 429 | Too many messages | Outgoing Messages |\n| `/api/v0/problems/sending-account-needs-reconnect` | 409 | Account needs reconnecting | Outgoing Messages |\n| `/api/v0/problems/sent-again-otherwise` | 409 | Message sent again otherwise | Outgoing Messages |\n| `/api/v0/problems/service-busy` | 503 | Service busy | Every operation |\n| `/api/v0/problems/session-is-current` | 409 | Session is current | Sessions |\n| `/api/v0/problems/session-not-found` | 404 | Session not found | Sessions |\n| `/api/v0/problems/setup-done` | 409 | Setup complete | Setup |\n| `/api/v0/problems/setup-token-invalid` | 403 | Setup token invalid | Setup |\n| `/api/v0/problems/setup-unconfigured` | 409 | Setup unavailable | Setup |\n| `/api/v0/problems/sign-in-challenge-invalid` | 401 | Sign in again | Sessions |\n| `/api/v0/problems/sign-in-throttled` | 429 | Too many attempts | Setup, Sessions, Two-Factor Authentication |\n| `/api/v0/problems/sync-throttled` | 429 | Sync requested recently | Connected Accounts |\n| `/api/v0/problems/system-email-not-configured` | 409 | System email not configured | Email Verification, System Email |\n| `/api/v0/problems/system-email-not-tested` | 409 | System email not tested | Registration |\n| `/api/v0/problems/too-many-requests` | 429 | Too many requests | Writes that need no session |\n| `/api/v0/problems/totp-already-on` | 409 | Two-factor authentication already on | Two-Factor Authentication |\n| `/api/v0/problems/totp-code-checked` | 409 | Code already checked | Two-Factor Authentication |\n| `/api/v0/problems/totp-disable-forbidden` | 403 | Two-factor authentication required | Two-Factor Authentication |\n| `/api/v0/problems/totp-enrollment-expired` | 409 | Enrollment expired | Two-Factor Authentication |\n| `/api/v0/problems/totp-not-on` | 409 | Authenticator not enabled | Two-Factor Authentication |\n| `/api/v0/problems/totp-not-pending` | 409 | Enrollment not started | Two-Factor Authentication |\n| `/api/v0/problems/totp-required` | 403 | TOTP required | Operations beyond two-factor setup |\n| `/api/v0/problems/totp-throttled` | 429 | Too many code attempts | Sessions, Two-Factor Authentication |\n| `/api/v0/problems/unauthenticated` | 401 | Sign-in required | Operations that need a session |\n| `/api/v0/problems/unsupported-media-type` | 415 | Unsupported media type | Operations with a body |\n| `/api/v0/problems/validation-error` | 422 | Invalid request | Operations with a body or checked parameters |\n",
+    "description": "## Errors\n\nErrors use application/problem+json. The HTTP status describes the broad\nfailure; type identifies the specific problem. The body includes type,\nstatus, title, and detail. Quote the X-Request-ID response header when\nreporting a failure.\n\nEach operation lists every status it may answer, with examples of its\nproblems. A problem sent from outside the operation's own work, e.g. a\nrefused session or a request that timed out, is defined once under\ncomponents and referenced; Problem types below says which requests each\none answers. A route that matches no operation answers 404, or 405\nwith the route's methods in the Allow header.\n\nA client that closed only its sending side may still receive 499, which\nno operation lists; treat it as any unknown 4xx, a 400.\n\nWrite requests require Sec-Fetch-Site or Origin. Command-line clients can\nsend an Origin matching the request's target.\n\nA browser request a route does not answer, e.g. an image naming an API\naddress, answers 403 with type fetch-destination-refused; the browser's\nSec-Fetch-Dest header says what it loads the answer as. Requests without\nthat header, e.g. from the command line, pass.\n\nAn administrator without two-factor authentication gets a session that lasts\n15 minutes and can only set it up: Get Current Session, Sign Out, Get\nTwo-Factor Status, Start Two-Factor Enrollment, Check Two-Factor Enrollment\nCode, Show Waiting Backup Codes, Finish Two-Factor Enrollment, and Cancel\nTwo-Factor Enrollment. Every other operation that needs a session answers 403\nwith type totp-required.\n\nThe server checks every write itself. Where it refuses some actions on some\nitems, the item lists the ones it accepts now in allowedActions, e.g. a\nmember's deactivate and reactivate, which an administrator's account lacks;\noffer only those. A listed action can still be refused when the item changed\nsince it was read; the refusal's type says why. Ignore values you don't know.\n\nWrites that need no session, such as sign-in, also limit how fast one client\ncan send each of them. Past that limit they answer 429 with type\ntoo-many-requests and Retry-After, before reading the request body.\n\nA request still waiting when its time runs out, e.g. for a busy resource,\nanswers 503 with type service-busy and Retry-After. A write may have taken\neffect before the time ran out.\n\nWhile amplop starts, which includes updating its database, every address\nunder /api but Check Health's answers 503 with type updating and Retry-After,\nalso one no operation has. The request was not handled, so nothing was read\nor changed, and any request may be sent again. A page load of any such address\nbut Check Readiness's gets a page with the same status that loads the address\nagain once amplop is ready.\n\nA write marked x-idempotent may be sent again by the client itself after a\n503 service-busy or an answer it never got: the same request, its\nIdempotency-Key included, saves nothing new and answers with what the first\nsaved, as it stands now. Repeat no other write by itself, a PUT or DELETE\nincluded: its repeat may answer differently, e.g. 404 once deleted. The\nanswer updating is the one exception.\n\nInput errors can include an errors list with field locations and safe\ncorrection messages. For example, a 422 response from POST /setup:\n\n~~~json\n{\n  \"type\": \"/api/v0/problems/validation-error\",\n  \"status\": 422,\n  \"title\": \"Invalid request\",\n  \"detail\": \"Correct the rejected request inputs.\",\n  \"errors\": [\n    {\"location\": \"body.password\", \"message\": \"Use 15 to 128 characters.\"}\n  ]\n}\n~~~\n\nUse the actual HTTP status for request decisions. Handle unfamiliar problem\ntypes by showing their safe detail. An intermediary, such as a proxy, may\nreturn an error without a Problem Details body.\n\n## Problem types\n\nEvery problem type this API documents. A shared type says which\nrequests it answers; the others name the groups whose operations\ndocument them.\n\n| Type | Status | Title | Answered by |\n| --- | --- | --- | --- |\n| `/api/v0/problems/account-deactivated` | 403 | Account deactivated | Sessions |\n| `/api/v0/problems/account-needs-reconnect` | 409 | Account needs reconnecting | Connected Accounts, Labels, Messages |\n| `/api/v0/problems/backup-codes-not-waiting` | 409 | Backup codes not waiting | Two-Factor Authentication |\n| `/api/v0/problems/connect-throttled` | 429 | Too many connections | Connected Accounts |\n| `/api/v0/problems/connected-account-not-found` | 404 | Account not found | Connected Accounts, Conversations, Labels |\n| `/api/v0/problems/conversation-not-found` | 404 | Conversation not found | Conversations |\n| `/api/v0/problems/cross-origin-request` | 403 | Cross-origin request blocked | Writes |\n| `/api/v0/problems/email-already-verified` | 409 | Email already verified | Email Verification |\n| `/api/v0/problems/email-not-sent` | 502 | Email not sent | Email Verification, Registration |\n| `/api/v0/problems/email-verification-link-invalid` | 404 | Link not valid | Email Verification |\n| `/api/v0/problems/email-verification-throttled` | 429 | Too many links | Email Verification |\n| `/api/v0/problems/fetch-destination-refused` | 403 | Request kind refused | Every operation |\n| `/api/v0/problems/forbidden` | 403 | Access denied | Administrator operations |\n| `/api/v0/problems/gmail-not-configured` | 409 | Gmail not configured | Connected Accounts, Conversations, Labels, Messages, Outgoing Messages |\n| `/api/v0/problems/idempotency-key-reused` | 422 | Idempotency key reused | Outgoing Messages |\n| `/api/v0/problems/internal-error` | 500 | Internal error | Every operation |\n| `/api/v0/problems/invalid-credentials` | 401 | Sign-in failed | Sessions |\n| `/api/v0/problems/invalid-password` | 422 | Incorrect password | Two-Factor Authentication |\n| `/api/v0/problems/invalid-request` | 400 | Invalid request | Operations with a body |\n| `/api/v0/problems/invalid-sign-in-code` | 422 | Invalid sign-in code | Sessions |\n| `/api/v0/problems/invalid-totp-code` | 422 | Invalid authenticator code | Two-Factor Authentication |\n| `/api/v0/problems/invalid-totp-proof` | 422 | Invalid second-factor proof | Two-Factor Authentication |\n| `/api/v0/problems/label-not-found` | 404 | Label not found | Conversations, Labels |\n| `/api/v0/problems/mail-provider-busy` | 503 | Mail provider busy | Labels, Messages |\n| `/api/v0/problems/member-is-administrator` | 409 | Member is an administrator | Members |\n| `/api/v0/problems/member-not-found` | 404 | Member not found | Members |\n| `/api/v0/problems/message-not-found` | 404 | Message not found | Messages, Outgoing Messages |\n| `/api/v0/problems/message-part-not-found` | 404 | Part not found | Messages |\n| `/api/v0/problems/message-unreadable` | 502 | Message can't be shown | Messages |\n| `/api/v0/problems/method-not-allowed` | 405 | Method not allowed | Methods an address does not take |\n| `/api/v0/problems/not-dismissible` | 409 | Message not dismissible | Outgoing Messages |\n| `/api/v0/problems/not-found` | 404 | Not found | Addresses no operation takes |\n| `/api/v0/problems/not-sendable-again` | 409 | Message not sendable again | Outgoing Messages |\n| `/api/v0/problems/outgoing-message-not-found` | 404 | Message not found | Outgoing Messages |\n| `/api/v0/problems/password-reset-link-invalid` | 404 | Link not valid | Password Reset |\n| `/api/v0/problems/password-reset-throttled` | 429 | Too many password reset requests | Password Reset |\n| `/api/v0/problems/registration-account-exists` | 409 | Account exists | Registration |\n| `/api/v0/problems/registration-closed` | 409 | Registration not open | Registration |\n| `/api/v0/problems/registration-link-invalid` | 404 | Link not valid | Registration |\n| `/api/v0/problems/registration-throttled` | 429 | Too many registration requests | Registration |\n| `/api/v0/problems/request-timeout` | 408 | Request timeout | Operations with a body |\n| `/api/v0/problems/request-too-large` | 413 | Request too large | Operations with a body |\n| `/api/v0/problems/search-unavailable` | 503 | Search unavailable | Conversations |\n| `/api/v0/problems/searches-running` | 429 | Too many searches | Conversations |\n| `/api/v0/problems/send-throttled` | 429 | Too many messages | Outgoing Messages |\n| `/api/v0/problems/sending-account-needs-reconnect` | 409 | Account needs reconnecting | Outgoing Messages |\n| `/api/v0/problems/sent-again-otherwise` | 409 | Message sent again otherwise | Outgoing Messages |\n| `/api/v0/problems/service-busy` | 503 | Service busy | Every operation |\n| `/api/v0/problems/session-is-current` | 409 | Session is current | Sessions |\n| `/api/v0/problems/session-not-found` | 404 | Session not found | Sessions |\n| `/api/v0/problems/setup-done` | 409 | Setup complete | Setup |\n| `/api/v0/problems/setup-token-invalid` | 403 | Setup token invalid | Setup |\n| `/api/v0/problems/setup-unconfigured` | 409 | Setup unavailable | Setup |\n| `/api/v0/problems/sign-in-challenge-invalid` | 401 | Sign in again | Sessions |\n| `/api/v0/problems/sign-in-throttled` | 429 | Too many attempts | Setup, Sessions, Two-Factor Authentication |\n| `/api/v0/problems/stopping` | 503 | Stopping | Health |\n| `/api/v0/problems/sync-throttled` | 429 | Sync requested recently | Connected Accounts |\n| `/api/v0/problems/system-email-not-configured` | 409 | System email not configured | Email Verification, System Email |\n| `/api/v0/problems/system-email-not-tested` | 409 | System email not tested | Registration |\n| `/api/v0/problems/too-many-requests` | 429 | Too many requests | Writes that need no session |\n| `/api/v0/problems/totp-already-on` | 409 | Two-factor authentication already on | Two-Factor Authentication |\n| `/api/v0/problems/totp-code-checked` | 409 | Code already checked | Two-Factor Authentication |\n| `/api/v0/problems/totp-disable-forbidden` | 403 | Two-factor authentication required | Two-Factor Authentication |\n| `/api/v0/problems/totp-enrollment-expired` | 409 | Enrollment expired | Two-Factor Authentication |\n| `/api/v0/problems/totp-not-on` | 409 | Authenticator not enabled | Two-Factor Authentication |\n| `/api/v0/problems/totp-not-pending` | 409 | Enrollment not started | Two-Factor Authentication |\n| `/api/v0/problems/totp-required` | 403 | TOTP required | Operations beyond two-factor setup |\n| `/api/v0/problems/totp-throttled` | 429 | Too many code attempts | Sessions, Two-Factor Authentication |\n| `/api/v0/problems/unauthenticated` | 401 | Sign-in required | Operations that need a session |\n| `/api/v0/problems/unsupported-media-type` | 415 | Unsupported media type | Operations with a body |\n| `/api/v0/problems/updating` | 503 | Updating | Every operation but Check Health |\n| `/api/v0/problems/validation-error` | 422 | Invalid request | Operations with a body or checked parameters |\n",
     "title": "amplop",
     "version": "0.0.0"
   },
@@ -3631,7 +3669,35 @@
             }
           },
           "503": {
-            "$ref": "#/components/responses/ServiceBusy"
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "serviceBusy": {
+                    "$ref": "#/components/examples/serviceBusy"
+                  },
+                  "updating": {
+                    "$ref": "#/components/examples/updating"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Refused for one of the reasons its examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": true,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -3695,7 +3761,35 @@
             "$ref": "#/components/responses/InternalError"
           },
           "503": {
-            "$ref": "#/components/responses/ServiceBusy"
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "serviceBusy": {
+                    "$ref": "#/components/examples/serviceBusy"
+                  },
+                  "updating": {
+                    "$ref": "#/components/examples/updating"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Refused for one of the reasons its examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": true,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -3812,7 +3906,35 @@
             "$ref": "#/components/responses/InternalError"
           },
           "503": {
-            "$ref": "#/components/responses/ServiceBusy"
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "serviceBusy": {
+                    "$ref": "#/components/examples/serviceBusy"
+                  },
+                  "updating": {
+                    "$ref": "#/components/examples/updating"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Refused for one of the reasons its examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": true,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -3828,7 +3950,7 @@
     },
     "/connected-accounts/google/callback": {
       "get": {
-        "description": "Google sends the browser here after its consent page; clients never call it. It saves the connected account and redirects to the web app's /connected-accounts page, whose outcome parameter is a ConnectOutcome. Every outcome of the connection redirects there, whether the member agreed or cancelled, the state was used or unknown, the session is missing or ended, or amplop failed; a request that is not a page load gets a problem instead. The state works once.",
+        "description": "Google sends the browser here after its consent page; clients never call it. It saves the connected account and redirects to the web app's /connected-accounts page, whose outcome parameter is a ConnectOutcome. Every outcome of the connection redirects there, whether the member agreed or cancelled, the state was used or unknown, the session is missing or ended, or amplop failed; a request that is not a page load gets a problem instead. A copy that is not ready answers the page load with a page that loads the address again once it is ready. The state works once.",
         "operationId": "finishGoogleConnect",
         "parameters": [
           {
@@ -3885,7 +4007,35 @@
             "$ref": "#/components/responses/InternalError"
           },
           "503": {
-            "$ref": "#/components/responses/ServiceBusy"
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "serviceBusy": {
+                    "$ref": "#/components/examples/serviceBusy"
+                  },
+                  "updating": {
+                    "$ref": "#/components/examples/updating"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Refused for one of the reasons its examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": true,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -3952,7 +4102,35 @@
             "$ref": "#/components/responses/InternalError"
           },
           "503": {
-            "$ref": "#/components/responses/ServiceBusy"
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "serviceBusy": {
+                    "$ref": "#/components/examples/serviceBusy"
+                  },
+                  "updating": {
+                    "$ref": "#/components/examples/updating"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Refused for one of the reasons its examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": true,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -4057,7 +4235,35 @@
             "$ref": "#/components/responses/InternalError"
           },
           "503": {
-            "$ref": "#/components/responses/ServiceBusy"
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "serviceBusy": {
+                    "$ref": "#/components/examples/serviceBusy"
+                  },
+                  "updating": {
+                    "$ref": "#/components/examples/updating"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Refused for one of the reasons its examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": true,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -4182,7 +4388,35 @@
             "$ref": "#/components/responses/InternalError"
           },
           "503": {
-            "$ref": "#/components/responses/ServiceBusy"
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "serviceBusy": {
+                    "$ref": "#/components/examples/serviceBusy"
+                  },
+                  "updating": {
+                    "$ref": "#/components/examples/updating"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Refused for one of the reasons its examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": true,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -4337,7 +4571,35 @@
             "$ref": "#/components/responses/InternalError"
           },
           "503": {
-            "$ref": "#/components/responses/ServiceBusy"
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "serviceBusy": {
+                    "$ref": "#/components/examples/serviceBusy"
+                  },
+                  "updating": {
+                    "$ref": "#/components/examples/updating"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Refused for one of the reasons its examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": true,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -4504,7 +4766,35 @@
             "$ref": "#/components/responses/InternalError"
           },
           "503": {
-            "$ref": "#/components/responses/ServiceBusy"
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "serviceBusy": {
+                    "$ref": "#/components/examples/serviceBusy"
+                  },
+                  "updating": {
+                    "$ref": "#/components/examples/updating"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Refused for one of the reasons its examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": true,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -4665,7 +4955,35 @@
             "$ref": "#/components/responses/InternalError"
           },
           "503": {
-            "$ref": "#/components/responses/ServiceBusy"
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "serviceBusy": {
+                    "$ref": "#/components/examples/serviceBusy"
+                  },
+                  "updating": {
+                    "$ref": "#/components/examples/updating"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Refused for one of the reasons its examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": true,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -4778,7 +5096,35 @@
             "$ref": "#/components/responses/InternalError"
           },
           "503": {
-            "$ref": "#/components/responses/ServiceBusy"
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "serviceBusy": {
+                    "$ref": "#/components/examples/serviceBusy"
+                  },
+                  "updating": {
+                    "$ref": "#/components/examples/updating"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Refused for one of the reasons its examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": true,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -4912,7 +5258,35 @@
             "$ref": "#/components/responses/InternalError"
           },
           "503": {
-            "$ref": "#/components/responses/ServiceBusy"
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "serviceBusy": {
+                    "$ref": "#/components/examples/serviceBusy"
+                  },
+                  "updating": {
+                    "$ref": "#/components/examples/updating"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Refused for one of the reasons its examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": true,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -5049,7 +5423,35 @@
             "$ref": "#/components/responses/InternalError"
           },
           "503": {
-            "$ref": "#/components/responses/ServiceBusy"
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "serviceBusy": {
+                    "$ref": "#/components/examples/serviceBusy"
+                  },
+                  "updating": {
+                    "$ref": "#/components/examples/updating"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Refused for one of the reasons its examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": true,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -5310,6 +5712,9 @@
                   },
                   "serviceBusy": {
                     "$ref": "#/components/examples/serviceBusy"
+                  },
+                  "updating": {
+                    "$ref": "#/components/examples/updating"
                   }
                 },
                 "schema": {
@@ -5431,7 +5836,35 @@
             "$ref": "#/components/responses/InternalError"
           },
           "503": {
-            "$ref": "#/components/responses/ServiceBusy"
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "serviceBusy": {
+                    "$ref": "#/components/examples/serviceBusy"
+                  },
+                  "updating": {
+                    "$ref": "#/components/examples/updating"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Refused for one of the reasons its examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": true,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -5541,7 +5974,35 @@
             "$ref": "#/components/responses/InternalError"
           },
           "503": {
-            "$ref": "#/components/responses/ServiceBusy"
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "serviceBusy": {
+                    "$ref": "#/components/examples/serviceBusy"
+                  },
+                  "updating": {
+                    "$ref": "#/components/examples/updating"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Refused for one of the reasons its examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": true,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           }
         },
         "summary": "Verify Email Address",
@@ -5552,7 +6013,7 @@
     },
     "/health": {
       "get": {
-        "description": "Answers while this process can serve requests. It does not check the database.",
+        "description": "Answers while this process runs, also while it updates the database or stops. It does not check the database.",
         "operationId": "getHealth",
         "responses": {
           "200": {
@@ -5818,6 +6279,9 @@
                   },
                   "serviceBusy": {
                     "$ref": "#/components/examples/serviceBusy"
+                  },
+                  "updating": {
+                    "$ref": "#/components/examples/updating"
                   }
                 },
                 "schema": {
@@ -5988,6 +6452,9 @@
                   },
                   "serviceBusy": {
                     "$ref": "#/components/examples/serviceBusy"
+                  },
+                  "updating": {
+                    "$ref": "#/components/examples/updating"
                   }
                 },
                 "schema": {
@@ -6265,6 +6732,9 @@
                   },
                   "serviceBusy": {
                     "$ref": "#/components/examples/serviceBusy"
+                  },
+                  "updating": {
+                    "$ref": "#/components/examples/updating"
                   }
                 },
                 "schema": {
@@ -6352,7 +6822,35 @@
             "$ref": "#/components/responses/InternalError"
           },
           "503": {
-            "$ref": "#/components/responses/ServiceBusy"
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "serviceBusy": {
+                    "$ref": "#/components/examples/serviceBusy"
+                  },
+                  "updating": {
+                    "$ref": "#/components/examples/updating"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Refused for one of the reasons its examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": true,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -6498,7 +6996,35 @@
             "$ref": "#/components/responses/InternalError"
           },
           "503": {
-            "$ref": "#/components/responses/ServiceBusy"
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "serviceBusy": {
+                    "$ref": "#/components/examples/serviceBusy"
+                  },
+                  "updating": {
+                    "$ref": "#/components/examples/updating"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Refused for one of the reasons its examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": true,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -6644,7 +7170,35 @@
             "$ref": "#/components/responses/InternalError"
           },
           "503": {
-            "$ref": "#/components/responses/ServiceBusy"
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "serviceBusy": {
+                    "$ref": "#/components/examples/serviceBusy"
+                  },
+                  "updating": {
+                    "$ref": "#/components/examples/updating"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Refused for one of the reasons its examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": true,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -6839,6 +7393,9 @@
                   },
                   "serviceBusy": {
                     "$ref": "#/components/examples/serviceBusy"
+                  },
+                  "updating": {
+                    "$ref": "#/components/examples/updating"
                   }
                 },
                 "schema": {
@@ -7027,6 +7584,9 @@
                   },
                   "serviceBusy": {
                     "$ref": "#/components/examples/serviceBusy"
+                  },
+                  "updating": {
+                    "$ref": "#/components/examples/updating"
                   }
                 },
                 "schema": {
@@ -7229,6 +7789,9 @@
                   },
                   "serviceBusy": {
                     "$ref": "#/components/examples/serviceBusy"
+                  },
+                  "updating": {
+                    "$ref": "#/components/examples/updating"
                   }
                 },
                 "schema": {
@@ -7509,7 +8072,35 @@
             "$ref": "#/components/responses/InternalError"
           },
           "503": {
-            "$ref": "#/components/responses/ServiceBusy"
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "serviceBusy": {
+                    "$ref": "#/components/examples/serviceBusy"
+                  },
+                  "updating": {
+                    "$ref": "#/components/examples/updating"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Refused for one of the reasons its examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": true,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -7574,7 +8165,35 @@
             "$ref": "#/components/responses/InternalError"
           },
           "503": {
-            "$ref": "#/components/responses/ServiceBusy"
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "serviceBusy": {
+                    "$ref": "#/components/examples/serviceBusy"
+                  },
+                  "updating": {
+                    "$ref": "#/components/examples/updating"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Refused for one of the reasons its examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": true,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -7814,7 +8433,35 @@
             "$ref": "#/components/responses/InternalError"
           },
           "503": {
-            "$ref": "#/components/responses/ServiceBusy"
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "serviceBusy": {
+                    "$ref": "#/components/examples/serviceBusy"
+                  },
+                  "updating": {
+                    "$ref": "#/components/examples/updating"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Refused for one of the reasons its examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": true,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -7916,7 +8563,35 @@
             "$ref": "#/components/responses/InternalError"
           },
           "503": {
-            "$ref": "#/components/responses/ServiceBusy"
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "serviceBusy": {
+                    "$ref": "#/components/examples/serviceBusy"
+                  },
+                  "updating": {
+                    "$ref": "#/components/examples/updating"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Refused for one of the reasons its examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": true,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -8041,7 +8716,35 @@
             "$ref": "#/components/responses/InternalError"
           },
           "503": {
-            "$ref": "#/components/responses/ServiceBusy"
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "serviceBusy": {
+                    "$ref": "#/components/examples/serviceBusy"
+                  },
+                  "updating": {
+                    "$ref": "#/components/examples/updating"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Refused for one of the reasons its examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": true,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -8312,7 +9015,35 @@
             "$ref": "#/components/responses/InternalError"
           },
           "503": {
-            "$ref": "#/components/responses/ServiceBusy"
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "serviceBusy": {
+                    "$ref": "#/components/examples/serviceBusy"
+                  },
+                  "updating": {
+                    "$ref": "#/components/examples/updating"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Refused for one of the reasons its examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": true,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -8466,7 +9197,35 @@
             "$ref": "#/components/responses/InternalError"
           },
           "503": {
-            "$ref": "#/components/responses/ServiceBusy"
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "serviceBusy": {
+                    "$ref": "#/components/examples/serviceBusy"
+                  },
+                  "updating": {
+                    "$ref": "#/components/examples/updating"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Refused for one of the reasons its examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": true,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           }
         },
         "summary": "Send Password Reset Link",
@@ -8616,7 +9375,35 @@
             "$ref": "#/components/responses/InternalError"
           },
           "503": {
-            "$ref": "#/components/responses/ServiceBusy"
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "serviceBusy": {
+                    "$ref": "#/components/examples/serviceBusy"
+                  },
+                  "updating": {
+                    "$ref": "#/components/examples/updating"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Refused for one of the reasons its examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": true,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           }
         },
         "summary": "Reset Password",
@@ -8675,7 +9462,35 @@
             "$ref": "#/components/responses/InternalError"
           },
           "503": {
-            "$ref": "#/components/responses/ServiceBusy"
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "serviceBusy": {
+                    "$ref": "#/components/examples/serviceBusy"
+                  },
+                  "updating": {
+                    "$ref": "#/components/examples/updating"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Refused for one of the reasons its examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": true,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -8686,6 +9501,78 @@
         "summary": "List Places",
         "tags": [
           "Conversations"
+        ]
+      }
+    },
+    "/ready": {
+      "get": {
+        "description": "Answers 200 from the end of this copy's start until it is asked to stop, and 503 before and after. It does not check the database.",
+        "operationId": "getReady",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResponseReadyStatus"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/FetchDestinationRefused"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "serviceBusy": {
+                    "$ref": "#/components/examples/serviceBusy"
+                  },
+                  "stopping": {
+                    "value": {
+                      "type": "/api/v0/problems/stopping",
+                      "status": 503,
+                      "title": "Stopping",
+                      "detail": "This copy of amplop is stopping."
+                    }
+                  },
+                  "updating": {
+                    "$ref": "#/components/examples/updating"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "This copy of amplop is stopping. Or for one of the reasons its other examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": true,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Check Readiness",
+        "tags": [
+          "Health"
         ]
       }
     },
@@ -8716,7 +9603,35 @@
             "$ref": "#/components/responses/InternalError"
           },
           "503": {
-            "$ref": "#/components/responses/ServiceBusy"
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "serviceBusy": {
+                    "$ref": "#/components/examples/serviceBusy"
+                  },
+                  "updating": {
+                    "$ref": "#/components/examples/updating"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Refused for one of the reasons its examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": true,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           }
         },
         "summary": "Get Registration Status",
@@ -8906,7 +9821,35 @@
             }
           },
           "503": {
-            "$ref": "#/components/responses/ServiceBusy"
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "serviceBusy": {
+                    "$ref": "#/components/examples/serviceBusy"
+                  },
+                  "updating": {
+                    "$ref": "#/components/examples/updating"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Refused for one of the reasons its examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": true,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           }
         },
         "summary": "Send Registration Link",
@@ -9089,7 +10032,35 @@
             "$ref": "#/components/responses/InternalError"
           },
           "503": {
-            "$ref": "#/components/responses/ServiceBusy"
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "serviceBusy": {
+                    "$ref": "#/components/examples/serviceBusy"
+                  },
+                  "updating": {
+                    "$ref": "#/components/examples/updating"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Refused for one of the reasons its examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": true,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           }
         },
         "summary": "Complete Registration",
@@ -9150,7 +10121,35 @@
             "$ref": "#/components/responses/InternalError"
           },
           "503": {
-            "$ref": "#/components/responses/ServiceBusy"
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "serviceBusy": {
+                    "$ref": "#/components/examples/serviceBusy"
+                  },
+                  "updating": {
+                    "$ref": "#/components/examples/updating"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Refused for one of the reasons its examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": true,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -9264,7 +10263,35 @@
             "$ref": "#/components/responses/InternalError"
           },
           "503": {
-            "$ref": "#/components/responses/ServiceBusy"
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "serviceBusy": {
+                    "$ref": "#/components/examples/serviceBusy"
+                  },
+                  "updating": {
+                    "$ref": "#/components/examples/updating"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Refused for one of the reasons its examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": true,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -9328,7 +10355,35 @@
             "$ref": "#/components/responses/InternalError"
           },
           "503": {
-            "$ref": "#/components/responses/ServiceBusy"
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "serviceBusy": {
+                    "$ref": "#/components/examples/serviceBusy"
+                  },
+                  "updating": {
+                    "$ref": "#/components/examples/updating"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Refused for one of the reasons its examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": true,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -9482,7 +10537,35 @@
             "$ref": "#/components/responses/InternalError"
           },
           "503": {
-            "$ref": "#/components/responses/ServiceBusy"
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "serviceBusy": {
+                    "$ref": "#/components/examples/serviceBusy"
+                  },
+                  "updating": {
+                    "$ref": "#/components/examples/updating"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Refused for one of the reasons its examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": true,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -9545,7 +10628,35 @@
             "$ref": "#/components/responses/InternalError"
           },
           "503": {
-            "$ref": "#/components/responses/ServiceBusy"
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "serviceBusy": {
+                    "$ref": "#/components/examples/serviceBusy"
+                  },
+                  "updating": {
+                    "$ref": "#/components/examples/updating"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Refused for one of the reasons its examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": true,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -9587,7 +10698,35 @@
             "$ref": "#/components/responses/InternalError"
           },
           "503": {
-            "$ref": "#/components/responses/ServiceBusy"
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "serviceBusy": {
+                    "$ref": "#/components/examples/serviceBusy"
+                  },
+                  "updating": {
+                    "$ref": "#/components/examples/updating"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Refused for one of the reasons its examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": true,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -9654,7 +10793,35 @@
             "$ref": "#/components/responses/InternalError"
           },
           "503": {
-            "$ref": "#/components/responses/ServiceBusy"
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "serviceBusy": {
+                    "$ref": "#/components/examples/serviceBusy"
+                  },
+                  "updating": {
+                    "$ref": "#/components/examples/updating"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Refused for one of the reasons its examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": true,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -9841,7 +11008,35 @@
             "$ref": "#/components/responses/InternalError"
           },
           "503": {
-            "$ref": "#/components/responses/ServiceBusy"
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "serviceBusy": {
+                    "$ref": "#/components/examples/serviceBusy"
+                  },
+                  "updating": {
+                    "$ref": "#/components/examples/updating"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Refused for one of the reasons its examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": true,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -9970,7 +11165,35 @@
             "$ref": "#/components/responses/InternalError"
           },
           "503": {
-            "$ref": "#/components/responses/ServiceBusy"
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "serviceBusy": {
+                    "$ref": "#/components/examples/serviceBusy"
+                  },
+                  "updating": {
+                    "$ref": "#/components/examples/updating"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Refused for one of the reasons its examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": true,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -10011,7 +11234,35 @@
             "$ref": "#/components/responses/InternalError"
           },
           "503": {
-            "$ref": "#/components/responses/ServiceBusy"
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "serviceBusy": {
+                    "$ref": "#/components/examples/serviceBusy"
+                  },
+                  "updating": {
+                    "$ref": "#/components/examples/updating"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Refused for one of the reasons its examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": true,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           }
         },
         "summary": "Get Setup Status",
@@ -10172,7 +11423,35 @@
             "$ref": "#/components/responses/InternalError"
           },
           "503": {
-            "$ref": "#/components/responses/ServiceBusy"
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "serviceBusy": {
+                    "$ref": "#/components/examples/serviceBusy"
+                  },
+                  "updating": {
+                    "$ref": "#/components/examples/updating"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Refused for one of the reasons its examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": true,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           }
         },
         "summary": "Create First Administrator",
@@ -10234,7 +11513,35 @@
             "$ref": "#/components/responses/InternalError"
           },
           "503": {
-            "$ref": "#/components/responses/ServiceBusy"
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "serviceBusy": {
+                    "$ref": "#/components/examples/serviceBusy"
+                  },
+                  "updating": {
+                    "$ref": "#/components/examples/updating"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Refused for one of the reasons its examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": true,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -10386,7 +11693,35 @@
             "$ref": "#/components/responses/InternalError"
           },
           "503": {
-            "$ref": "#/components/responses/ServiceBusy"
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "serviceBusy": {
+                    "$ref": "#/components/examples/serviceBusy"
+                  },
+                  "updating": {
+                    "$ref": "#/components/examples/updating"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Refused for one of the reasons its examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": true,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -10519,7 +11854,35 @@
             "$ref": "#/components/responses/InternalError"
           },
           "503": {
-            "$ref": "#/components/responses/ServiceBusy"
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "serviceBusy": {
+                    "$ref": "#/components/examples/serviceBusy"
+                  },
+                  "updating": {
+                    "$ref": "#/components/examples/updating"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Refused for one of the reasons its examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": true,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -10562,7 +11925,35 @@
             "$ref": "#/components/responses/InternalError"
           },
           "503": {
-            "$ref": "#/components/responses/ServiceBusy"
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "serviceBusy": {
+                    "$ref": "#/components/examples/serviceBusy"
+                  },
+                  "updating": {
+                    "$ref": "#/components/examples/updating"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Refused for one of the reasons its examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": true,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -10742,7 +12133,35 @@
             "$ref": "#/components/responses/InternalError"
           },
           "503": {
-            "$ref": "#/components/responses/ServiceBusy"
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "serviceBusy": {
+                    "$ref": "#/components/examples/serviceBusy"
+                  },
+                  "updating": {
+                    "$ref": "#/components/examples/updating"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Refused for one of the reasons its examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": true,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -10915,7 +12334,35 @@
             "$ref": "#/components/responses/InternalError"
           },
           "503": {
-            "$ref": "#/components/responses/ServiceBusy"
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "serviceBusy": {
+                    "$ref": "#/components/examples/serviceBusy"
+                  },
+                  "updating": {
+                    "$ref": "#/components/examples/updating"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Refused for one of the reasons its examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": true,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -11040,7 +12487,35 @@
             "$ref": "#/components/responses/InternalError"
           },
           "503": {
-            "$ref": "#/components/responses/ServiceBusy"
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "serviceBusy": {
+                    "$ref": "#/components/examples/serviceBusy"
+                  },
+                  "updating": {
+                    "$ref": "#/components/examples/updating"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Refused for one of the reasons its examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": true,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -11230,7 +12705,35 @@
             "$ref": "#/components/responses/InternalError"
           },
           "503": {
-            "$ref": "#/components/responses/ServiceBusy"
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "serviceBusy": {
+                    "$ref": "#/components/examples/serviceBusy"
+                  },
+                  "updating": {
+                    "$ref": "#/components/examples/updating"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Refused for one of the reasons its examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": true,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -11411,7 +12914,35 @@
             "$ref": "#/components/responses/InternalError"
           },
           "503": {
-            "$ref": "#/components/responses/ServiceBusy"
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "serviceBusy": {
+                    "$ref": "#/components/examples/serviceBusy"
+                  },
+                  "updating": {
+                    "$ref": "#/components/examples/updating"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Refused for one of the reasons its examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": true,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -11496,7 +13027,35 @@
             "$ref": "#/components/responses/InternalError"
           },
           "503": {
-            "$ref": "#/components/responses/ServiceBusy"
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "serviceBusy": {
+                    "$ref": "#/components/examples/serviceBusy"
+                  },
+                  "updating": {
+                    "$ref": "#/components/examples/updating"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Refused for one of the reasons its examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": true,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -11694,7 +13253,35 @@
             "$ref": "#/components/responses/InternalError"
           },
           "503": {
-            "$ref": "#/components/responses/ServiceBusy"
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "serviceBusy": {
+                    "$ref": "#/components/examples/serviceBusy"
+                  },
+                  "updating": {
+                    "$ref": "#/components/examples/updating"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Refused for one of the reasons its examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": true,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -11837,7 +13424,35 @@
             "$ref": "#/components/responses/InternalError"
           },
           "503": {
-            "$ref": "#/components/responses/ServiceBusy"
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "serviceBusy": {
+                    "$ref": "#/components/examples/serviceBusy"
+                  },
+                  "updating": {
+                    "$ref": "#/components/examples/updating"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Refused for one of the reasons its examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": true,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -11915,7 +13530,7 @@
       "name": "Redirects"
     },
     {
-      "description": "Whether the process answers requests.",
+      "description": "Whether the process answers requests, and whether it is ready for them.",
       "name": "Health"
     }
   ]

@@ -45,6 +45,12 @@ type API struct {
 	// closeOnce runs [API.close] once; closed is true from its start.
 	closeOnce func()
 	closed    atomic.Bool
+	// noRoute answers a request no operation takes.
+	noRoute gin.HandlerFunc
+	// updating is [Options.Updating], and stopping is true from
+	// [API.BeginStop] on; the ready check reads both.
+	updating bool
+	stopping atomic.Bool
 }
 
 // Options holds the kit's own settings. The zero value is amplop's.
@@ -55,14 +61,17 @@ type Options struct {
 	// a request still working then answers 503. Zero or less is amplop's
 	// own limit; only a test sets another.
 	RequestTimeout time.Duration
-	// WithoutDocs leaves out the API's documentation page and its OpenAPI
-	// documents, at /api/v0/docs, /api/v0/openapi.json,
-	// /api/v0/openapi.yaml, /api/v0/openapi-3.0.json, and
-	// /api/v0/openapi-3.0.yaml, e.g. for a copy that serves no API.
-	WithoutDocs bool
+	// HealthOnly is for a copy that serves no API: only the two health
+	// checks answer, with no docs.
+	HealthOnly bool
+	// Updating is for a copy that is not ready: the ready check, and unless
+	// [Options.HealthOnly] is set every address under /api but the health
+	// check, answers 503 updating. Register no operation on such a kit: a
+	// request to one would be handled.
+	Updating bool
 }
 
-// New returns the kit with its own operation, the health check. logger
+// New returns the kit with its own operations, the two health checks. logger
 // receives one line per request: build it with [logging.New], so lines
 // logged with a request's context carry its request_id. checker decides
 // who may call an operation that needs a session. Register every
@@ -96,7 +105,11 @@ func New(logger *slog.Logger, checker Checker, options Options) *API {
 	// middleware runs: no request ID, no log line, and a Location built
 	// from the client's X-Forwarded-Prefix. A 404 is plain and logged.
 	router.RedirectTrailingSlash = false
-	router.NoRoute(handleNoRoute)
+	noRoute := handleNoRoute
+	if options.Updating && !options.HealthOnly {
+		noRoute = handleUpdating
+	}
+	router.NoRoute(noRoute)
 	router.NoMethod(handleNoMethod)
 	group := router.Group(Prefix)
 
@@ -119,7 +132,7 @@ func New(logger *slog.Logger, checker Checker, options Options) *API {
 	// schemas from the OpenAPI document instead.
 	config.CreateHooks = nil
 	config.SchemasPath = ""
-	if options.WithoutDocs {
+	if options.HealthOnly || options.Updating {
 		config.DocsPath = ""
 		config.OpenAPIPath = ""
 	}
@@ -138,7 +151,7 @@ func New(logger *slog.Logger, checker Checker, options Options) *API {
 	}
 	// One limiter counts a client's requests across every group.
 	limiter := newRateLimiter(now)
-	a := &API{router: router, api: api, checker: checker, timeout: timeout}
+	a := &API{router: router, api: api, checker: checker, timeout: timeout, noRoute: noRoute, updating: options.Updating}
 	// A failed closing pass panics again with the same value on every later
 	// call (sync.OnceFunc), so no caller that recovered gets a document it
 	// did not finish.
@@ -150,6 +163,11 @@ func New(logger *slog.Logger, checker Checker, options Options) *API {
 	registerHealth(a)
 
 	return a
+}
+
+// BeginStop makes the ready check answer that the copy is stopping.
+func (a *API) BeginStop() {
+	a.stopping.Store(true)
 }
 
 // SetTrustedProxies sets which peers may supply forwarded client addresses;

@@ -32,9 +32,12 @@ import (
 // loopback is the address every copy listens on.
 const loopback = "127.0.0.1"
 
-// readyWait bounds the wait for a copy to answer its health check, which a
-// copy that runs jobs does once DBOS has launched.
+// readyWait bounds the wait for a copy to say it is ready. It only reports a
+// hang.
 const readyWait = 30 * time.Second
+
+// readyPoll is the wait between two looks at whether a copy is ready.
+const readyPoll = 10 * time.Millisecond
 
 // stopWait bounds the wait for a copy to stop. It outlasts the time a copy
 // gives requests to finish and, for a copy that runs jobs, the time it
@@ -104,7 +107,7 @@ type CopyOptions struct {
 // Go's exec.Cmd cannot be started twice.
 type Copy struct {
 	// URL is where the copy answers, e.g. http://127.0.0.1:41234: its API,
-	// or a worker's health check.
+	// or a worker's two health checks.
 	URL *url.URL
 	// Config is the settings the copy runs with, e.g. its role and its
 	// worker name. Its Database names the copy's relay to the
@@ -123,7 +126,7 @@ type Copy struct {
 }
 
 // StartCopy launches a copy as [Deployment.LaunchCopy] does and returns
-// once it answers, as [Copy.WaitReady] waits.
+// once it is ready, as [Copy.WaitReady] waits.
 func (d *Deployment) StartCopy(t testing.TB, options CopyOptions) *Copy {
 	t.Helper()
 	c := d.LaunchCopy(t, options)
@@ -134,8 +137,9 @@ func (d *Deployment) StartCopy(t testing.TB, options CopyOptions) *Copy {
 // LaunchCopy starts a copy of amplop for the test on the deployment's
 // database, clock, and Gmail, with options, and returns at once: the copy
 // listens before its run starts, so [Copy.URL] is known, and a request
-// sent before the copy serves waits for it. The copy logs to the test's
-// output, to [Copy.Logs], and to [Deployment.Logs]. When the test ends, a
+// sent before the copy is ready is answered as [server.Run] answers it then,
+// e.g. 503 updating for an operation. The copy logs to the test's output, to
+// [Copy.Logs], and to [Deployment.Logs]. When the test ends, a
 // copy still running is stopped as [Copy.Stop] stops it, and one that
 // stopped by itself fails the test, unless the test waited for that with
 // [Copy.WaitExit]. These failures go to t: a copy launched with a t that
@@ -223,9 +227,9 @@ func (o *testOutput) close() {
 	o.closed = true
 }
 
-// WaitReady waits until the copy answers its health check. It fails the
-// test, with the run's error, if the run ends first, or if no answer comes
-// within readyWait.
+// WaitReady waits until the copy says it is ready. It fails the test, with
+// the run's error, if the run ends first, or if the copy is not ready within
+// readyWait.
 func (c *Copy) WaitReady(t testing.TB) {
 	t.Helper()
 	err := c.run.waitReady()
@@ -502,43 +506,45 @@ func (p *process) stop() error {
 	return p.err
 }
 
-// waitReady waits until the run answers a health check. It returns an
-// error with the run's if the run returns first, or one if no answer comes
-// within readyWait.
+// waitReady waits until the run answers the ready check with 200, asking
+// every readyPoll. It returns an error with the run's if the run returns
+// first, or one if the run is not ready within readyWait.
 func (p *process) waitReady() error {
 	ctx, cancel := context.WithTimeout(context.Background(), readyWait)
 	defer cancel()
-	// The run listens before it serves, so the request waits in the
-	// listener's queue until it serves, or fails once it stops.
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, p.url.JoinPath("/api/v0/health").String(), nil)
+	ticker := time.NewTicker(readyPoll)
+	defer ticker.Stop()
+
+	for {
+		ready, err := p.ready(ctx)
+		if ready {
+			return nil
+		}
+		select {
+		case <-p.done:
+			return appendCause(errors.New("stopped before it was ready"), p.err)
+		case <-ctx.Done():
+			return appendCause(fmt.Errorf("not ready within %s", readyWait), err)
+		case <-ticker.C:
+		}
+	}
+}
+
+// ready reports whether the run answers the ready check with 200. It returns
+// an error if the run does not answer.
+func (p *process) ready(ctx context.Context) (bool, error) {
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, p.url.JoinPath("/api/v0/ready").String(), nil)
 	if err != nil {
-		return err
+		return false, err
 	}
 	// No connection of the kit's stays open for the run's stop to close.
 	request.Close = true
-	answered := make(chan error, 1)
-	go func() {
-		resp, err := http.DefaultClient.Do(request)
-		if err == nil {
-			resp.Body.Close() //nolint:errcheck // Only the answer's arrival counts; a failed close loses nothing.
-		}
-		answered <- err
-	}()
-	select {
-	case err := <-answered:
-		if err == nil {
-			return nil
-		}
-		// A run that returns closes its listener first, which fails the
-		// request.
-		select {
-		case <-p.done:
-		case <-ctx.Done():
-			return fmt.Errorf("answered no health check within %s: %w", readyWait, err)
-		}
-	case <-p.done:
+	resp, err := http.DefaultClient.Do(request)
+	if err != nil {
+		return false, err
 	}
-	return appendCause(errors.New("stopped before it answered"), p.err)
+	resp.Body.Close() //nolint:errcheck // Only the status counts; a failed close loses nothing.
+	return resp.StatusCode == http.StatusOK, nil
 }
 
 // appendCause returns err, followed by cause if cause is not nil.

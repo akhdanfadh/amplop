@@ -105,6 +105,9 @@
   --default-transition-timing-function: var(--ease-standard);
 }
 
+/* The Go server's page for a copy that is not ready repeats some of these
+ * colours (backend/internal/infra/httpapi/updating.html);
+ * src/updating-page.browser.test.tsx fails when they differ. */
 :root {
   color-scheme: light;
   --radius: 0.5rem;

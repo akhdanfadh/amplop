@@ -142,6 +142,8 @@ The web app reads these from the contract; keep them stable:
 - A write a client may repeat by itself, e.g. one that takes an
   `Idempotency-Key`, sets `Extensions: httpapi.Idempotent()`; its doc
   comment (`infra/httpapi/idempotent.go`) says which writes qualify.
+- A 503 `updating` means the request was not handled: a client may send any
+  request again after it.
 - Every operation lists one tag its area's `Register` adds, or one of the
   kit's two (`infra/httpapi/tags.go`), and a summary that is a Title Case
   title of at most five words, e.g. "Sign In with Code"; what it does in

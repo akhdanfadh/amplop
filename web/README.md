@@ -273,7 +273,7 @@ Only the transport's own tests build a `QueryClient` themselves, from the option
 ### Faking the API
 
 A test fakes the API by faking `fetch`, with the fake server in `src/test/server.ts`.
-Only the transport's own tests stub `fetch` by hand.
+Only the transport's own tests, and the test of the Go server's page for a copy that is not ready, stub `fetch` by hand.
 
 ```ts
 const server = fakeServer(memberSession);

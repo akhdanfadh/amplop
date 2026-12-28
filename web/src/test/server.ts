@@ -53,6 +53,7 @@ type VisitorOperation = {
  */
 const visitorOperations: Record<VisitorOperation, true> = {
   "GET /api/v0/health": true,
+  "GET /api/v0/ready": true,
   "GET /api/v0/registration": true,
   "GET /api/v0/setup": true,
   "POST /api/v0/email-verifications/redeem": true,

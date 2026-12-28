@@ -40,6 +40,8 @@ own copy, and a change here is copied by hand to:
 - `site/landing/public/favicon.svg`, `site/landing/public/favicon.ico`,
   `site/landing/public/social-preview.png`
 - `site/landing/src/images/logo.svg`
+- `backend/internal/infra/httpapi/updating.html`, the logo's two paths,
+  drawn in the page a copy that is not ready sends
 - the repository's social preview, uploaded in GitHub's settings
 
 ## Lettering

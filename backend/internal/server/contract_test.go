@@ -160,6 +160,7 @@ func TestContractAllowedActions(t *testing.T) {
 // started, alone or with that of the session it replaces. The others take none.
 var publicOperations = map[string][][]string{
 	"getHealth":                {},
+	"getReady":                 {},
 	"getSetupStatus":           {},
 	"createFirstAdmin":         {},
 	"createSession":            {nil, {httpapi.SessionScheme}},

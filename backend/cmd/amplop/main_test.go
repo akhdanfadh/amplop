@@ -50,6 +50,9 @@ func TestMain(m *testing.M) {
 		Up: func(ctx context.Context, dbURL string, logger *slog.Logger) error {
 			return postgres.Migrate(ctx, databaseSettings(dbURL), logger)
 		},
+		DownTo: func(ctx context.Context, dbURL string, version int64) error {
+			return postgres.DownTo(ctx, databaseSettings(dbURL), version)
+		},
 	})
 }
 
@@ -60,8 +63,8 @@ func databaseSettings(dbURL string) postgres.Settings {
 }
 
 // runStart runs amplop start until the test ends, and fails the test if
-// it stops before it answers health checks at addr, with its error, or
-// does not stop cleanly once the test ends.
+// it stops before it is ready at addr, with its error, or does not stop
+// cleanly once the test ends.
 func runStart(t *testing.T, addr string) {
 	t.Helper()
 	runStartLogging(t, addr, discard)
@@ -69,6 +72,13 @@ func runStart(t *testing.T, addr string) {
 
 // runStartLogging runs amplop start as [runStart] does, logging to logger.
 func runStartLogging(t *testing.T, addr string, logger *slog.Logger) {
+	t.Helper()
+	launchStart(t, addr, logger)()
+}
+
+// launchStart runs amplop start as [runStartLogging] does, but returns at
+// once, with the function that waits until it is ready.
+func launchStart(t *testing.T, addr string, logger *slog.Logger) (waitReady func()) {
 	t.Helper()
 	done := make(chan error, 1)
 	// The test's context ends just before its cleanups run.
@@ -87,25 +97,27 @@ func runStartLogging(t *testing.T, addr string, logger *slog.Logger) {
 		}
 	})
 
-	// A copy that runs jobs answers once DBOS has launched. The port is
-	// taken before that, so a check connects and then waits: each gives
-	// up after a second.
-	client := &http.Client{Timeout: time.Second}
-	for deadline := microtime.Now().Add(10 * time.Second); microtime.Now().Before(deadline); {
-		select {
-		case err := <-done:
-			stopped = true
-			require.FailNow(t, "start stopped before it answered", "%v", err)
-		default:
+	return func() {
+		t.Helper()
+		client := &http.Client{Timeout: time.Second}
+		for deadline := microtime.Now().Add(10 * time.Second); microtime.Now().Before(deadline); {
+			select {
+			case err := <-done:
+				stopped = true
+				require.FailNow(t, "start stopped before it was ready", "%v", err)
+			default:
+			}
+			response, err := client.Get("http://" + addr + "/api/v0/ready")
+			if err == nil {
+				response.Body.Close()
+				if response.StatusCode == http.StatusOK {
+					return
+				}
+			}
+			time.Sleep(20 * time.Millisecond)
 		}
-		response, err := client.Get("http://" + addr + "/api/v0/health")
-		if err == nil {
-			response.Body.Close()
-			return
-		}
-		time.Sleep(20 * time.Millisecond)
+		require.FailNow(t, "start did not become ready")
 	}
-	require.FailNow(t, "start did not answer")
 }
 
 // freeAddr returns a loopback address with a port nothing listens on.

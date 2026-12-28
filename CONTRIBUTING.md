@@ -279,8 +279,7 @@ packages, which runs with a token that can merge to `dev` unreviewed:
 Renovate's waits, its lockfile, and its own pull request hold it.
 
 Not yet true: no release workflow exists, so no release check runs; and
-there is no migration linter and no test of two servers updating one
-database at once.
+there is no migration linter.
 
 A red result means something is broken. Nothing retries by itself, at
 any level: a retry would hide a test that fails by chance. A test that
