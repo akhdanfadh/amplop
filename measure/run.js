@@ -171,6 +171,9 @@ function needEmulator() {
 function signIn(email) {
   const answer = http.post(`${site}/api/v0/sessions`, JSON.stringify({ email, password }), {
     headers: { "Content-Type": "application/json", Origin: site },
+    // k6's own jar would send the session of the member before, and amplop
+    // ends the session a sign-in carries.
+    jar: new http.CookieJar(),
   });
   need(answer.status === 201, `${email} could not sign in`, answer);
   return answer.cookies[sessionCookie][0].value;
