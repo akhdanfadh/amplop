@@ -1937,9 +1937,16 @@ tables. `dbos.MigrationStatements("dbos", n)` in Go lists the SQL from
 version `n` on; `SELECT version FROM dbos.dbos_migrations` shows a
 database's current version.
 
-The role in `AMPLOP_DATABASE_URL` needs the right to create a schema in its
-database. The owner a Docker PostgreSQL creates from `POSTGRES_USER`, as
-in `compose.yaml`, has it.
+The role in `AMPLOP_DATABASE_URL` must be able to connect to its database, to create a schema in it, and to create tables in the schema it uses: `public`, unless the `search_path` names another.
+With `public`, the role that owns the database can do all three, e.g. the one a Docker PostgreSQL makes from `POSTGRES_USER`, as in `compose.yaml`.
+For any other role, here `app`, the owner runs this, connected to that database:
+
+```sql
+GRANT CONNECT, CREATE ON DATABASE amplop TO app;
+GRANT CREATE ON SCHEMA public TO app;
+```
+
+A role that uses a schema it made itself, e.g. with `CREATE SCHEMA mail`, needs only the first line.
 
 Your own PostgreSQL must be version 18, on Linux, macOS, or a BSD.
 Make the database with the encoding `UTF8` and PostgreSQL's built-in locale `C.UTF-8`, whose sort order no update of the operating system changes.
@@ -1951,6 +1958,15 @@ whose order an update can change unless the setting below accepts it:
 CREATE DATABASE amplop OWNER amplop TEMPLATE template0
     ENCODING 'UTF8' LOCALE_PROVIDER builtin BUILTIN_LOCALE 'C.UTF-8';
 ```
+
+PostgreSQL lets every role of a server connect to a new database, and any role that is connected can take the migration lock, so on a server you share with other applications one of them could hold up an update.
+Keep them out:
+
+```sql
+REVOKE CONNECT ON DATABASE amplop FROM PUBLIC;
+```
+
+The role that owns the database can still connect, and any other role amplop signs in as needs the `GRANT CONNECT` above.
 
 If your host makes the database for you and the update refuses its locale,
 `AMPLOP_DATABASE_ALLOW_UNSAFE_LOCALE=true` accepts it. A change of that
