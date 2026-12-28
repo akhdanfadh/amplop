@@ -71,7 +71,7 @@ services:
   # The search index, pinned like deploy/compose.yaml's, which make lint
   # checks.
   meilisearch:
-    image: getmeili/meilisearch:v1.56.1@sha256:b7ba431bf6f9b26cc86132798f3640964147a699cf23f026b74c6c05dbb1d60d
+    image: getmeili/meilisearch:v1.60.2@sha256:b157ba34b1b66bd0a9bfe88a67b50bcd75048a33eea23d5b3a421b42de9fcc64
     environment:
       MEILI_MASTER_KEY: ${AMPLOP_MEILISEARCH_KEY:?add AMPLOP_MEILISEARCH_KEY to .env from .env.example}
       # Development serves a web dashboard at the published port, which
