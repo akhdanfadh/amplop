@@ -2,16 +2,22 @@ import { RouterProvider } from "@tanstack/react-router";
 import { describe, expect, it } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser/context";
 import { render } from "vitest-browser-react";
-import type { PasswordResetRequestResult } from "@/api/generated/model";
+import {
+  redeemPasswordResetLinkBodyPasswordMax,
+  redeemPasswordResetLinkBodyPasswordMin,
+  type PasswordResetRequestResult,
+} from "@/api/generated/model";
 import { appRouter } from "@/test/app-router";
 import { focusRingCut } from "@/test/focus-ring";
-import { data, fakeServer, problem, type Server } from "@/test/server";
+import { data, fakeServer, lose, problem, type Server } from "@/test/server";
 
 // The tests of a visitor's password reset pages, /forgot-password and
 // /reset-password, through the app's own routes.
 
 const accepted = 202;
 const notFound = 404;
+const unprocessable = 422;
+const serverError = 500;
 
 const requested: PasswordResetRequestResult = { status: "requested" };
 
@@ -49,6 +55,16 @@ function linkGone(): Server {
       detail: "This link has expired, was already used, or is not valid. Ask for a new one.",
     }),
   );
+  return server;
+}
+
+/**
+ * resetting returns a visitor's server that changes the password with a
+ * reset link.
+ */
+function resetting(): Server {
+  const server = fakeServer();
+  server.on("POST", redeemPath, () => data({ email: "ana@example.com" }));
   return server;
 }
 
@@ -127,5 +143,225 @@ describe("password reset pages", () => {
     const redeems = () => server.requests.filter((asked) => asked.path === redeemPath);
     await expect.poll(() => redeems()).toHaveLength(2);
     expect(redeems().at(-1)?.body).toMatchObject({ secret: "fresh" });
+  });
+
+  it("say how to get a link when opened without one", async () => {
+    // When
+    await open("/reset-password");
+
+    // Then
+    await expect
+      .element(page.getByRole("heading", { name: "Open the link from your email" }))
+      .toBeVisible();
+    await expect
+      .element(page.getByRole("link", { name: "Ask for a new link" }))
+      .toHaveAttribute("href", "/forgot-password");
+  });
+
+  it("land on sign-in with the account's email once its password is changed", async () => {
+    // Given
+    await open("/reset-password#secret=abc", resetting());
+
+    // When
+    await resetWith("a long new password");
+
+    // Then
+    await expect.element(page.getByRole("heading", { name: "Sign in to amplop" })).toBeVisible();
+    await expect.element(page.getByText(/Your password is changed\./u)).toBeVisible();
+    await expect
+      .element(page.getByRole("textbox", { name: "Email address" }))
+      .toHaveValue("ana@example.com");
+  });
+
+  it("do not open again on Back from sign-in, once the link is spent", async () => {
+    // Given a reset whose link was opened after another page.
+    const router = await open("/forgot-password", resetting());
+    await router.navigate({ to: "/reset-password", hash: "secret=abc" });
+    await expect
+      .element(page.getByRole("heading", { name: "Choose a new password" }))
+      .toBeVisible();
+    await resetWith("a long new password");
+    await expect.element(page.getByRole("heading", { name: "Sign in to amplop" })).toBeVisible();
+
+    // When
+    router.history.back();
+
+    // Then
+    await expect.element(page.getByRole("heading", { name: "Reset your password" })).toBeVisible();
+  });
+
+  it("keep what was typed when the answer to a reset is lost", async () => {
+    // Given
+    const server = resetting();
+    server.once("POST", redeemPath, () => lose());
+    await open("/reset-password#secret=abc", server);
+
+    // When
+    await resetWith("a long new password");
+
+    // Then
+    await expect
+      .element(page.getByText(/Your password might not have been changed\. Try again\./u))
+      .toBeVisible();
+    await expect
+      .element(page.getByRole("textbox", { name: "Email address" }))
+      .toHaveValue("ana@example.com");
+    await expect
+      .element(page.getByLabelText("New password", { exact: true }))
+      .toHaveValue("a long new password");
+    await expect
+      .element(page.getByLabelText("Confirm new password", { exact: true }))
+      .toHaveValue("a long new password");
+  });
+
+  it("say an earlier try probably changed the password when a retry finds the link used", async () => {
+    // Given a first try that changes the password, whose answer is lost.
+    const server = linkGone();
+    server.once("POST", redeemPath, () => lose());
+    await open("/reset-password#secret=abc", server);
+    await resetWith("a long new password");
+    await expect
+      .element(page.getByText(/Your password might not have been changed/u))
+      .toBeVisible();
+
+    // When
+    await userEvent.click(page.getByRole("button", { name: "Change password" }));
+
+    // Then
+    await expect
+      .element(page.getByRole("heading", { name: "Your password was probably changed" }))
+      .toBeVisible();
+  });
+
+  it("ask for what is missing before anything is sent", async () => {
+    // Given
+    const server = resetting();
+    await open("/reset-password#secret=abc", server);
+
+    // When
+    await userEvent.click(page.getByRole("button", { name: "Change password" }));
+
+    // Then
+    await expect.element(page.getByText("Confirm your new password.")).toBeVisible();
+    expect(server.requests.filter((asked) => asked.path === redeemPath)).toHaveLength(0);
+  });
+
+  it("take a failure away once the visitor edits the form", async () => {
+    // Given
+    const server = resetting();
+    server.once("POST", redeemPath, () => lose());
+    await open("/reset-password#secret=abc", server);
+    await resetWith("a long new password");
+    const failure = page.getByText(/Your password might not have been changed/u);
+    await expect.element(failure).toBeVisible();
+
+    // When
+    await userEvent.type(page.getByRole("textbox", { name: "Email address" }), "x");
+
+    // Then
+    await expect.element(failure).not.toBeInTheDocument();
+  });
+
+  // Nothing on the page shows what is still in memory.
+  it("drop the request, which holds the password, once the link no longer works", async () => {
+    // Given
+    const router = await open("/reset-password#secret=abc", linkGone());
+
+    // When
+    await resetWith("a long new password");
+
+    // Then
+    await expect
+      .element(page.getByRole("heading", { name: "This link no longer works" }))
+      .toBeVisible();
+    const sent = router.options.context.queryClient.getMutationCache();
+    await expect.poll(() => sent.getAll()).toHaveLength(0);
+  });
+
+  it("say how long the new password must be", async () => {
+    // When
+    await open("/reset-password#secret=abc");
+
+    // Then
+    await expect
+      .element(page.getByLabelText("New password", { exact: true }))
+      .toHaveAccessibleDescription(
+        `Use ${redeemPasswordResetLinkBodyPasswordMin} to ${redeemPasswordResetLinkBodyPasswordMax} characters.`,
+      );
+  });
+
+  it("give a fault's code for reporting it", async () => {
+    // Given
+    const server = resetting();
+    server.once("POST", redeemPath, () => {
+      const answer = problem(serverError);
+      answer.headers.set("X-Request-ID", "req-7");
+      return answer;
+    });
+    await open("/reset-password#secret=abc", server);
+
+    // When
+    await resetWith("a long new password");
+
+    // Then
+    await expect.element(page.getByText("Code for reporting this problem: req-7")).toBeVisible();
+  });
+
+  it("show why the server refused a password at its field", async () => {
+    // Given
+    const server = resetting();
+    server.on("POST", redeemPath, () =>
+      problem(unprocessable, "/api/v0/problems/validation-error", {
+        errors: [{ location: "body.password", message: "Choose another password." }],
+      }),
+    );
+    await open("/reset-password#secret=abc", server);
+
+    // When
+    await resetWith("a long new password");
+
+    // Then
+    await expect
+      .element(page.getByLabelText("New password", { exact: true }))
+      .toHaveAccessibleDescription(/Choose another password\./u);
+  });
+
+  it("name the form and tell its two show buttons apart", async () => {
+    // When
+    await open("/reset-password#secret=abc");
+
+    // Then
+    const form = page.getByRole("form", { name: "Choose a new password" });
+    for (const name of ["Show new password", "Show new password confirmation"])
+      // oxlint-disable-next-line no-await-in-loop -- one button at a time.
+      await expect.element(form.getByRole("button", { name, exact: true })).toBeVisible();
+  });
+
+  it("let a password manager save the address with the new password", async () => {
+    // When
+    await open("/reset-password#secret=abc");
+
+    // Then
+    await expect
+      .element(page.getByRole("textbox", { name: "Email address" }))
+      .toHaveAttribute("autocomplete", "username");
+    for (const name of ["New password", "Confirm new password"])
+      // oxlint-disable-next-line no-await-in-loop -- one field at a time.
+      await expect
+        .element(page.getByLabelText(name, { exact: true }))
+        .toHaveAttribute("autocomplete", "new-password");
+  });
+
+  it("lead from the end of a link to sign-in", async () => {
+    // Given
+    await open("/reset-password#secret=abc", linkGone());
+
+    // When
+    await resetWith("a long new password");
+
+    // Then
+    await expect
+      .element(page.getByRole("link", { name: "Sign in" }))
+      .toHaveAttribute("href", "/sign-in");
   });
 });

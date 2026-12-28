@@ -43,8 +43,8 @@ import { fullSize, railSize } from "@/test/viewport";
 import { twoFrames } from "@/test/wait";
 
 // The tests of what a signed-in page does once another tab of the browser
-// changed the session they share (watchOtherTabs), through the app's own
-// pages.
+// changed the session they share (watchOtherTabs), and of what a sign-in
+// and a password reset tell the other tabs, through the app's own pages.
 
 const twoFactorOn: TotpStatus = { status: "on", backupCodesLeft: 10, backupCodesWaiting: false };
 const twoFactorOff: TotpStatus = { status: "off", backupCodesLeft: 0, backupCodesWaiting: false };
@@ -1627,4 +1627,102 @@ describe("a sign-in", () => {
       await expect.poll(() => news).toEqual(["changed"]);
     },
   );
+});
+
+/**
+ * passwordChanged answers a reset that worked.
+ */
+const passwordChanged = () => data({ email: "ana@example.com" });
+
+/**
+ * openReset opens the page of a reset link, whose reset the server answers
+ * with answer, and returns the router.
+ */
+async function openReset(answer: Handler) {
+  const server = fakeServer();
+  server.on("POST", "/api/v0/password-reset/links/redeem", answer);
+  const router = await appRouter("/reset-password#secret=abc", server);
+  await render(<RouterProvider router={router} />);
+  return router;
+}
+
+/**
+ * sendReset chooses a new password and sends it, as the visitor does.
+ */
+async function sendReset(): Promise<void> {
+  await userEvent.fill(page.getByRole("textbox", { name: "Email address" }), "ana@example.com");
+  for (const name of ["New password", "Confirm new password"])
+    // oxlint-disable-next-line no-await-in-loop -- one field at a time.
+    await userEvent.fill(page.getByLabelText(name, { exact: true }), "a long new password");
+  await userEvent.click(page.getByRole("button", { name: "Change password" }));
+}
+
+// README.md, "When a session ends on an open page": a reset signs the
+// account out everywhere, so it clears what this tab holds and tells the
+// other tabs, once it worked or might have.
+describe("a password reset", () => {
+  it.each([
+    {
+      outcome: "done",
+      answer: passwordChanged,
+      shows: () => page.getByText(/Your password is changed\./u),
+      does: "clears what this tab holds and tells the others",
+      kept: null,
+      told: ["changed"],
+    },
+    {
+      outcome: "lost",
+      answer: () => lose(),
+      shows: () => page.getByRole("alert"),
+      does: "clears what this tab holds and tells the others",
+      kept: null,
+      told: ["changed"],
+    },
+    {
+      outcome: "refused",
+      answer: () => problem(404, "/api/v0/problems/password-reset-link-invalid"),
+      shows: () => page.getByRole("heading", { name: "This link no longer works" }),
+      does: "keeps what this tab holds and tells the others nothing",
+      kept: "Ana's",
+      told: [],
+    },
+  ])("that is $outcome $does", async ({ answer, shows, kept, told }) => {
+    // Given a value the browser keeps for the member.
+    await openReset(answer);
+    sessionStorage.setItem("amplop-test", "Ana's");
+    const news = anotherTab();
+
+    // When
+    await sendReset();
+    await expect.element(shows()).toBeVisible();
+
+    // Then a last message, heard in the order sent, comes after no other.
+    expect(sessionStorage.getItem("amplop-test")).toBe(kept);
+    await tell("signed-out");
+    await expect.poll(() => news).toEqual([...told, "signed-out"]);
+  });
+
+  it("tells the other tabs also when its page was left before the answer", async () => {
+    // Given
+    const asked = held();
+    const answered = held();
+    const router = await openReset(async () => {
+      asked.resolve();
+      await answered.promise;
+      return passwordChanged();
+    });
+    const news = anotherTab();
+    await sendReset();
+    await asked.promise;
+    await router.navigate({ to: "/forgot-password" });
+    await expect
+      .element(page.getByRole("button", { name: "Change password" }))
+      .not.toBeInTheDocument();
+
+    // When
+    answered.resolve();
+
+    // Then
+    await expect.poll(() => news).toEqual(["changed"]);
+  });
 });
