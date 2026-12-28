@@ -1640,9 +1640,9 @@ Meilisearch.
 [Server tests](#server-tests) says what the server's tests start.
 Go's test cache does not see files outside `backend`, such as
 `deploy/compose.yaml`, `deploy/README.md`, whose table of limits the tests
-read with `internal/testkit/deployguide`, or `google-emulator/`: after
-changing one, run `go test -count=1 ./...` so cached results are not
-reused.
+read with `internal/testkit/deployguide`, `google-emulator/`, or the
+queries of `measure/`: after changing one, run `go test -count=1 ./...` so
+cached results are not reused.
 `make test-backend-race` runs the Go tests under Go's race detector;
 `make check` does not.
 

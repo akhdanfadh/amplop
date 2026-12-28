@@ -95,8 +95,10 @@ When you are done, delete the stack with its mail, from the repository's root.
 The command names the files itself, so that it never means another stack, e.g. in a new shell without the variables of step 2:
 
 ```sh
-docker compose -f deploy/compose.yaml -f measure/compose.yaml --env-file deploy/.env.measure --profile seed down -v
+docker compose -f deploy/compose.yaml -f measure/compose.yaml --env-file deploy/.env.measure --profile '*' down -v --remove-orphans
 ```
+
+When it says that a volume is "still in use", run it again: the container of a load that was interrupted was still going.
 
 On a development stack, `make seed SEED="fill --size laptop"` does steps 3 and 4 on the services of `make services-start`, after `make db-migrate`; `make dev` then starts amplop.
 It downloads the archive for every size, `try` too.
@@ -119,7 +121,7 @@ docker compose cp amplop:/var/lib/amplop/content/seed-password - | tar -xOf -
 There is no administrator: `/setup` makes one, with the setup token, as on any new amplop.
 You may add members of your own.
 
-Each account shows that it needs a reconnect, so amplop never syncs it and nothing can be sent from it: its token is a placeholder under the key ID 0, which is no key.
+Each seeded account shows that it needs a reconnect, so amplop never syncs it and nothing can be sent from it: its token is a placeholder under the key ID 0, which is no key.
 The query of [Encryption keys](../backend/README.md#encryption-keys) that lists the key IDs in use therefore lists a 0 here.
 
 `seed.json`, beside the password, holds the facts of the mail: its numbers and dates, the members' addresses, when it was last changed, the commit of the tool that makes it, and a checksum of all of the mail as its last change leaves it.

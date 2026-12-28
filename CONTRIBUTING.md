@@ -132,8 +132,9 @@ that its shell check reads every shell file, the weekly run's fuzz
 corpus download, when the web tests' browser image is pulled, that
 `make services-wipe-search` deletes only the search index's volume, that
 Make gives each stack a content folder of its own, how the seeding tool
-is run, the download of its archive, and the commit and the head of a
-measurement's record; the `Makefile` says how to run one file alone.
+is run, the download of its archive, the commit and the head of a
+measurement's record, and what the measuring run does with each outcome;
+the `Makefile` says how to run one file alone.
 `make check-app` builds the image, starts it with `deploy/compose.yaml`
 as a stack of its own, runs one background job in it, the search index's
 rebuild, and walks the first administrator's setup, two-factor setup,

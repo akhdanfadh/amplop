@@ -89,13 +89,13 @@ jobs:
           persist-credentials: false
       # The cache also holds test results. The Go tests read
       # deploy/compose.yaml (internal/testkit/deployimage),
-      # deploy/README.md (internal/testkit/deployguide), and
-      # google-emulator/ (internal/mail/provider/google/googleemulator)
-      # from outside the module, which Go's test cache cannot see, so a
-      # change to any of them starts a fresh cache; each update of an image
-      # deploy/compose.yaml names starts one too. A tool's new version in
-      # the Makefile does not, so sqlc builds anew in each run until go.sum
-      # changes.
+      # deploy/README.md (internal/testkit/deployguide), google-emulator/
+      # (internal/mail/provider/google/googleemulator), and the queries of
+      # measure/ (internal/mail/mailjobs) from outside the module, which
+      # Go's test cache cannot see, so a change to any of them starts a
+      # fresh cache; each update of an image deploy/compose.yaml names
+      # starts one too. A tool's new version in the Makefile does not, so
+      # sqlc builds anew in each run until go.sum changes.
       - uses: actions/setup-go@v7.1.0
         with:
           go-version-file: backend/go.mod
@@ -104,6 +104,7 @@ jobs:
             deploy/compose.yaml
             deploy/README.md
             google-emulator/**
+            measure/*.sql
       - run: make check-backend-race
 
   check-web:
