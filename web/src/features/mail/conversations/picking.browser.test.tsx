@@ -157,6 +157,9 @@ describe("picking", () => {
     const rows = Array.from({ length: 8 }, (_, n) => conversation(20 - n));
     const router = await open(rows);
     await pickBox("Subject 20");
+    // Picking's history entry, added a moment after the pick: a conversation
+    // opened from it carries its number.
+    await expect.poll(() => router.history.location.state.picking).toBeDefined();
     await pickBox("Subject 17", { shift: true });
     await userEvent.click(row("Subject 15").getByText("Preview 15"));
     await expect.poll(() => router.state.location.pathname).toBe(`/mail/inbox/${rows[5].id}`);
@@ -168,10 +171,13 @@ describe("picking", () => {
       page.getByRole("region", { name: "Undo" }).getByRole("button", { name: "Undo" }),
     );
     await expect.element(row("Subject 20")).toBeVisible();
+    const last = router.history.location.state.picking;
 
     await pickBox("Subject 20");
 
     await expect.element(count(1)).toBeVisible();
+    // This picking's own entry, for Back to leave.
+    await expect.poll(() => router.history.location.state.picking).not.toBe(last);
     // Back stops this picking, though the conversation's entry is the last
     // picking's.
     router.history.back();
@@ -609,6 +615,8 @@ describe("picking", () => {
     const rows = [conversation(5), conversation(4), conversation(3)];
     const router = await open(rows);
     await pickBox("Subject 5");
+    // Picking's history entry, added a moment after the pick.
+    await expect.poll(() => router.history.location.state.picking).toBeDefined();
     await userEvent.click(row("Subject 3").getByText("Preview 3"));
     await expect.poll(() => router.state.location.pathname).toBe(`/mail/inbox/${rows[2].id}`);
 
