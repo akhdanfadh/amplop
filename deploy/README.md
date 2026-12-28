@@ -68,6 +68,67 @@ Logs come from `docker compose logs amplop` (or `caddy`, `postgres`,
 its `request_id`, which the browser also receives in the `X-Request-ID`
 header.
 
+## When amplop is not ready
+
+amplop answers from the moment it starts, but serves only once its
+database is updated. Until then the website's pages open, and what they
+load from amplop fails with the answer that amplop is starting or
+updating. Two addresses tell whether amplop runs, and whether it serves:
+
+| Address | Answers 200 | Otherwise |
+|---|---|---|
+| `/api/v0/health` | while amplop runs, also while it updates its database | no answer, or the proxy's own error, e.g. Caddy's 502 |
+| `/api/v0/ready` | while amplop serves | 503 with the problem type `updating` before that, and `stopping` during a stop delay; no answer, or the proxy's own error, while amplop does not run |
+
+Docker's health check asks the second one: `docker compose ps` shows
+`amplop` as `health: starting` until it serves, also through a long update,
+and `docker compose up -d --wait` returns once it serves. It has no limit
+of its own, so a start that hangs keeps it waiting. Ctrl-C ends the wait,
+not amplop.
+
+If the site keeps saying that amplop is starting or updating, look at the
+container first: `docker compose ps amplop`. If it reads `healthy`, amplop
+serves: look at what stands in front of it, e.g. your proxy. If it lists
+nothing, amplop does not run: `docker compose ps -a` shows which service
+failed, and `docker compose logs <service>` why. Otherwise amplop's log
+says why. This leaves out the requests, e.g. of a page someone loads:
+
+```sh
+docker compose logs amplop | grep -v ' msg=request ' | tail -20
+```
+
+| The log ends with | What happens | What you do |
+|---|---|---|
+| `updating the database`, or a `waiting for the migration lock` that no longer repeats, and nothing new for minutes | The update runs, or waits, e.g. for a table that a `pg_dump` still running keeps locked. amplop names the migrations it applied only once all of them have finished. | List what keeps it waiting, as below. If that prints no rows, wait: a migration that rewrites a large table can take long. |
+| `waiting for the migration lock`, again and again | Another session holds the lock that lets one update run at a time. `session` names its connection, e.g. `amplop migrate` for another copy's start or the `migrate` command. | Wait until it ends, or end it, as below. |
+| `amplop failed`, again and again | amplop could not start, and `err` says why. Docker starts it again each time. | Mend the cause, then run `docker compose up -d`: a setting changed in `.env` reaches amplop only so. To stop the tries meanwhile, run `docker compose stop amplop`. |
+| anything else, and nothing new for minutes | amplop waits for something outside it. | List what keeps it waiting, as below. Then check that `postgres` is `healthy` and, with [a content folder of your own](#message-content), that its disk answers. |
+
+An update that is stopped or fails is safe to start again: the next start
+goes on from the last migration that finished.
+
+This lists each session that keeps another waiting and waits for none
+itself, and prints no rows when there is none. `amplop migrate` in it is
+the update itself, at work while other copies wait for it: let it end. A
+dump ends by itself too. To end another session, run
+`SELECT pg_terminate_backend(<pid>);` in the same way, with its `pid`:
+
+```sh
+docker compose exec -T postgres psql -U amplop amplop -c "SELECT DISTINCT blocker.pid, blocker.application_name, blocker.state, date_trunc('second', now() - blocker.xact_start) AS open_for, left(blocker.query, 40) AS last_query FROM pg_stat_activity AS waiter CROSS JOIN LATERAL unnest(pg_blocking_pids(waiter.pid)) AS blocking(pid) JOIN pg_stat_activity AS blocker ON blocker.pid = blocking.pid WHERE waiter.datname = current_database() AND cardinality(pg_blocking_pids(blocker.pid)) = 0;"
+```
+
+What holds the migration lock is not listed for that: a copy asks for the
+lock again and again, and PostgreSQL does not count it as waiting. To end
+what holds it, e.g. an `amplop migrate` someone started and forgot, run
+this. It prints `t` when it ended one, and no rows when nothing held the
+lock. An update that ends so is undone up to its last finished migration,
+and the waiting copy goes on from there. PostgreSQL knows the lock by a
+number, which the library amplop migrates with, Goose, makes from its name:
+
+```sh
+docker compose exec -T postgres psql -U amplop amplop -c "SELECT pg_terminate_backend(pid) FROM pg_locks WHERE locktype = 'advisory' AND granted AND objsubid = 1 AND database = (SELECT oid FROM pg_database WHERE datname = current_database()) AND classid = 0 AND objid = crc32('goose'::bytea);"
+```
+
 ## Connecting Gmail
 
 Members connect their Gmail accounts through a Google OAuth client you

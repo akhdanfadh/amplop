@@ -1681,10 +1681,10 @@ services. PostgreSQL and Meilisearch run in the images
 Meilisearch.
 [Server tests](#server-tests) says what the server's tests start.
 Go's test cache does not see files outside `backend`, such as
-`deploy/compose.yaml`, `deploy/README.md`, whose table of limits the tests
-read with `internal/testkit/deployguide`, or `google-emulator/`: after
-changing one, run `go test -count=1 ./...` so cached results are not
-reused.
+`deploy/compose.yaml`, `deploy/README.md`, whose table of limits and some
+of whose SQL statements the tests read with
+`internal/testkit/deployguide`, or `google-emulator/`: after changing one,
+run `go test -count=1 ./...` so cached results are not reused.
 `make test-backend-race` runs the Go tests under Go's race detector;
 `make check` does not.
 
@@ -2203,7 +2203,9 @@ every feature of the area, for `server` to mount.
   the options PostgreSQL makes its databases with, and the environment
   `TestUpgrade` gives Meilisearch.
 - `deployguide` reads the table of limits in `deploy/README.md`, whose
-  numbers each limit's test holds to its constants.
+  numbers each limit's test holds to its constants, and the guide's SQL
+  statements that list or end database sessions, which the tests in
+  `postgres` run.
 - `deployguide`, `deployimage`, and `tlstest` serve several packages' tests
   and know no feature, so they sit in `internal/testkit/`.
 - A test kit that plays the other side of one package sits under it:

@@ -67,6 +67,8 @@ A measurement has its own project name, `amplop-measure`, so its volumes and ima
    docker compose exec -T amplop amplop rebuild-search
    ```
 
+   If the first command fails, or does not return, see [When amplop is not ready](../deploy/README.md#when-amplop-is-not-ready).
+
 A seeding that was stopped goes on when the same command runs again.
 The tool writes only to a new stack or to its own mail: it refuses a database with members it did not make, and other numbers than the stack's.
 Only one run works on a stack at a time: a second one is refused until the first has ended.
