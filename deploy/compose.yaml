@@ -80,6 +80,23 @@ services:
       # Meilisearch's docs do not state; v1.60.2 does nothing, and the
       # Go test TestUpgrade starts one version twice.
       MEILI_UPGRADE_DB: "true"
+      # Meilisearch otherwise keeps the memory the largest write to each
+      # member's index took, so it adds up over the members until Linux
+      # kills it on a small server. With this, a write uses the system's
+      # file cache, which Linux takes back when it needs the memory.
+      # https://www.meilisearch.com/docs/resources/self_hosting/configuration/reference#reduce-indexing-memory-usage
+      # NOTE: It is experimental: Meilisearch's maintainers advise against
+      # it in production
+      # (https://github.com/meilisearch/product/discussions/652#discussioncomment-10474126),
+      # and a later version may change or drop it. amplop accepts that for
+      # a copy it can rebuild, and the Go test TestIndexingMemory fails if
+      # it stops working. It can go once that test passes without it. The
+      # report of the memory that stays is closed, but v1.60.2 still keeps
+      # it: https://github.com/meilisearch/meilisearch/issues/6112
+      # NOTE: Each index's file then says it is 2 TiB, which docker system
+      # df repeats and a copy may write out; du shows what it takes.
+      # README.md's "When memory runs short" says what a full disk does.
+      MEILI_EXPERIMENTAL_REDUCE_INDEXING_MEMORY_USAGE: "true"
 
     volumes:
       - meilisearch:/meili_data

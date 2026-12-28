@@ -82,6 +82,9 @@ services:
       # Converts the volume's data when the image is newer, as in
       # deploy/compose.yaml.
       MEILI_UPGRADE_DB: "true"
+      # Keeps its memory from adding up over the members, as in
+      # deploy/compose.yaml.
+      MEILI_EXPERIMENTAL_REDUCE_INDEXING_MEMORY_USAGE: "true"
 
     # Only this machine can connect: amplop start runs on the host.
     ports:

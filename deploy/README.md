@@ -538,15 +538,25 @@ reaches search once their own rebuild ends.
 
 ### When memory runs short
 
-Meilisearch needs its most memory while it adds mail to the index, new
-mail as well as a rebuild, and the larger the mailbox, the more. If it
-runs out, Linux kills it, Docker starts it again, and it takes up the same
-mail and is killed again, until it has enough:
+Meilisearch keeps the part of the index in use in the system's file cache,
+and the larger the mailboxes, the more of it. With too little memory,
+searches get slow first. Searches that take seconds, or a page that says
+search isn't answering, while nothing restarts, mean that this part no
+longer fits in memory: more memory helps.
+
+If the server runs out all the same, or the limit you set below is too
+low, Linux kills Meilisearch, Docker starts it again, and it takes up the
+same mail:
 
 - `docker compose ps -a` shows `meilisearch` as `Restarting (137)`, or as
   up for only a few seconds, each time you look;
 - `docker compose logs meilisearch` gives no reason;
 - search is unavailable, or answers now and then without new mail.
+
+`Restarting (135)` is a full disk instead: `df -h` shows it, and the
+kernel's log below names no process killed for memory. Meilisearch goes on
+by itself once there is room; until then search is unavailable for
+everyone.
 
 If the server itself is out of memory, Linux picks which process to kill,
 and it can belong to another service, e.g. the database. The kernel's log
@@ -574,18 +584,11 @@ services:
     mem_limit: 2g
 ```
 
-`2g` is an example. With Meilisearch 1.56.1 by itself on a machine with 4
-cores, and a mailbox of about 100,000 messages, adding 1,000 more took up
-to about 890 MB under a limit and about 1,150 MB without one (November
-2026): a limit of `1g` was enough, and `768m` was not. Filling an empty
-index, as after its volume is deleted, took up to about 960 MB under a
-limit of `1200m`, which was enough (December 2026). More cores need more:
-with 8 or 16, filling an index was killed under `1200m` and finished
-under `2g`.
-
-A limit works by killing Meilisearch, so one that is too low causes the
-restarts above. Meilisearch's own `MEILI_MAX_INDEXING_MEMORY` is no
-replacement: it can use more than that.
+`2g` is an example. The limit also counts the part of the index the system
+keeps in memory, so a low one makes searches slow, and one too low for
+what Meilisearch needs besides causes the restarts above. Meilisearch's
+own `MEILI_MAX_INDEXING_MEMORY` is no replacement: it can use more than
+that.
 
 ## Upgrades
 
@@ -794,7 +797,9 @@ Then follow the steps above without the `pg_restore` line.
 
 Use the same `AMPLOP_ENCRYPTION_KEYS` as when the dump was made. The
 `caddy-data` volume needs no backup: Caddy requests new certificates if
-it is empty. Nor does Meilisearch's: the rebuild above refills it.
+it is empty. Nor does Meilisearch's: the rebuild above refills it. Leave it
+out of any copy: each member's file in it reads as 2 TiB, however little
+it takes on the disk.
 
 A restore without the content works too, but loses some of it: amplop
 fetches a message's text and attachments again from Gmail only when a
