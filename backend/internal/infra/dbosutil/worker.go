@@ -81,9 +81,9 @@ type Worker struct {
 // cleanups. It logs to logger. Only [Worker.Shutdown] stops it.
 //
 // It returns an error if the workflow tables are missing or older than
-// the SDK needs, which amplop migrate fixes, if the address is refused or
-// the database does not answer, if DBOS__APPVERSION or DBOS__VMID is set,
-// or if a schedule cannot be saved.
+// the SDK needs, which amplop migrate fixes, if [postgres.OpenDBOS] refuses
+// the address or the database, if the database does not answer, if
+// DBOS__APPVERSION or DBOS__VMID is set, or if a schedule cannot be saved.
 //
 // DESIGN: DBOS resumes an executor's unfinished workflows only when an
 // executor with the same id launches. A replaced or restarted worker keeps
@@ -101,7 +101,8 @@ func NewWorker(database postgres.Settings, name, id string, settings Settings, l
 	}
 
 	// 2. Open the pool as amplop opens its others. Not a caller's context,
-	// as step 3 says; each connection's own timeout bounds the check.
+	// as step 3 says: each connection's own timeout bounds connecting, and
+	// nothing bounds the reads that check the database.
 	pool, err := postgres.OpenDBOS(context.Background(), database, name, workerPoolSize)
 	if err != nil {
 		return nil, err

@@ -46,6 +46,7 @@ var tableRules = rules{
 
 		"transient.attempts": kitQueries + "attempts.sql",
 		"audit_events":       kitQueries + "auditevents.sql",
+		"oldest_program":     kitQueries + "oldestprogram.sql",
 	},
 
 	// The tables that hold one row an administrator sets.

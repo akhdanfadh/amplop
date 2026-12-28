@@ -1,6 +1,7 @@
-// Package postgres is amplop's database kit: it opens the connection pool,
-// applies the migrations, records audit events, holds a session's advisory
-// lock, and holds the order in which every transaction takes its locks.
+// Package postgres is amplop's database kit: it opens the connection pool, on
+// a database this release may run on, applies the migrations, records audit
+// events, holds a session's advisory lock, and holds the order in which every
+// transaction takes its locks.
 //
 // DESIGN: Every transaction that writes runs at READ COMMITTED and closes
 // each gap between a read and the write that depends on it with a lock.
@@ -56,6 +57,10 @@
 // outside this order: each takes no earlier lock and skips the rows another
 // transaction holds, so it waits for none of them, except the connect
 // states that go with a session a cleanup deletes.
+//
+// DESIGN: The row of oldest_program stands outside this order: only
+// [Migrate] writes it, under the migration lock, in a transaction that takes
+// no other lock.
 //
 // DESIGN: One pair can still deadlock: a statement that deletes several
 // sessions, and a disconnect. Each takes connect states with it, in an

@@ -18,11 +18,11 @@ import (
 // A client needs the workflow tables amplop migrate creates: without them
 // its error names the tables' version, and neither the error nor the
 // client's log, at Debug, holds the database password.
-func TestClientUnmigrated(t *testing.T) {
+func TestClientNoWorkflowTables(t *testing.T) {
 	logs := gatedio.NewByteBuffer()
 	logger := slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 
-	_, err := NewClient(t.Context(), databaseSettings(postgrestest.Empty(t)), "amplop test", logger)
+	_, err := NewClient(t.Context(), databaseSettings(withoutWorkflowTables(t)), "amplop test", logger)
 
 	require.ErrorContains(t, err, "is at schema version 0")
 	assert.NotContains(t, err.Error(), postgrestest.Password())

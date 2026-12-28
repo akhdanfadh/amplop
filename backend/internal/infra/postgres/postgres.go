@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/jackc/pgx/v5/stdlib"
 
 	"amplop/internal/util/sensitive"
 )
@@ -137,27 +138,50 @@ func Validate(url string) error {
 // unless the address or PGAPPNAME names them already. Each connection
 // also refuses Go's zero time given for a timestamptz value and returns
 // every [time.Time] it reads in UTC. It returns an error from [Validate]
-// for an address it refuses.
+// for an address it refuses, and one that says what to do for a database
+// this release may not use as it is: a later release keeps it out, the
+// database skipped a release it needed first, it lacks one of this
+// release's migrations, or no release has finished updating it. It changes
+// nothing in the database.
 func Open(ctx context.Context, settings Settings, name string) (*pgxpool.Pool, error) {
+	return thisProgram.open(ctx, settings, name)
+}
+
+// open is [Open] as p runs it.
+func (p program) open(ctx context.Context, settings Settings, name string) (*pgxpool.Pool, error) {
 	cfg, err := poolConfig(settings, name)
 	if err != nil {
 		return nil, err
 	}
-	return open(ctx, cfg, prepareConn)
+	pool, err := connect(ctx, cfg, prepareConn)
+	if err != nil {
+		return nil, err
+	}
+	return p.checkPool(ctx, pool)
 }
 
-// OpenDBOS is [Open] for a pool DBOS runs on, of at most size
-// connections, unless the address sets pool_max_conns, which then sizes
-// it as it sizes every pool. Each connection's
+// OpenDBOS is [Open], its refusals included, for a pool DBOS runs on, of at
+// most size connections, unless the address sets pool_max_conns, which then
+// sizes it as it sizes every pool. Each connection's
 // idle_in_transaction_session_timeout is one minute, as on the
 // connections DBOS opens itself, unless the server already gives it a
 // non-zero value.
 func OpenDBOS(ctx context.Context, settings Settings, name string, size int32) (*pgxpool.Pool, error) {
+	pool, err := connectDBOS(ctx, settings, name, size)
+	if err != nil {
+		return nil, err
+	}
+	return thisProgram.checkPool(ctx, pool)
+}
+
+// connectDBOS is [OpenDBOS] for a database in any state, e.g. one whose
+// update is not finished.
+func connectDBOS(ctx context.Context, settings Settings, name string, size int32) (*pgxpool.Pool, error) {
 	cfg, err := sizedPoolConfig(settings, name, size)
 	if err != nil {
 		return nil, err
 	}
-	return open(ctx, cfg, prepareDBOSConn)
+	return connect(ctx, cfg, prepareDBOSConn)
 }
 
 // prepareDBOSConn prepares conn as [prepareConn] does, then gives it
@@ -182,9 +206,23 @@ func prepareDBOSConn(ctx context.Context, conn *pgx.Conn) error {
 	return err
 }
 
-// open opens the pool cfg describes, with prepare run on each new
+// checkPool returns pool if p may use its database as it is. For any other
+// database it closes pool and returns an error that says what to do. It
+// changes nothing in the database.
+func (p program) checkPool(ctx context.Context, pool *pgxpool.Pool) (*pgxpool.Pool, error) {
+	// Closing it leaves the pool open.
+	db := stdlib.OpenDBFromPool(pool)
+	defer db.Close() //nolint:errcheck // Holds no connection of its own.
+	if err := p.checkDatabase(ctx, db); err != nil {
+		pool.Close()
+		return nil, err
+	}
+	return pool, nil
+}
+
+// connect opens the pool cfg describes, with prepare run on each new
 // connection, and checks that the database answers.
-func open(ctx context.Context, cfg *pgxpool.Config, prepare func(context.Context, *pgx.Conn) error) (*pgxpool.Pool, error) {
+func connect(ctx context.Context, cfg *pgxpool.Config, prepare func(context.Context, *pgx.Conn) error) (*pgxpool.Pool, error) {
 	cfg.AfterConnect = prepare
 
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)

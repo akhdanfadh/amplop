@@ -2041,10 +2041,11 @@ every feature of the area, for `server` to mount.
   saves runs in a caller's transaction), `logging` (how loggers are
   built and tagged with the request, and what stays of Go's standard
   logger), `outbound` (the guard on connections to addresses someone
-  chose), `postgres`, the database kit (the connection pool, the
-  migrations, audit events, `attemptstore`, which saves the attempts that
-  limits count, a session's advisory lock, and `querylint`, the query
-  files' check), `httpapi`, the HTTP kit, and `webapp`.
+  chose), `postgres`, the database kit (the connection pool, the check
+  that this release may run on the database, the migrations, audit events,
+  `attemptstore`, which saves the attempts that limits count, a session's
+  advisory lock, and `querylint`, the query files' check), `httpapi`, the
+  HTTP kit, and `webapp`.
 - `gorules` holds amplop's own lint rules. Only the linter builds it
   (build tag `ruleguard`), so it is in no binary and in no component of
   `.go-arch-lint.yml`.

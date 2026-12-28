@@ -22,11 +22,11 @@ import (
 // creates them itself. Without them its error names the tables' version,
 // and neither the error nor the worker's log, at Debug, holds the
 // database password.
-func TestWorkerUnmigrated(t *testing.T) {
+func TestWorkerNoWorkflowTables(t *testing.T) {
 	logs := gatedio.NewByteBuffer()
 	logger := slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 
-	_, err := NewWorker(databaseSettings(postgrestest.Empty(t)), "amplop test", "worker", DefaultSettings(), logger)
+	_, err := NewWorker(databaseSettings(withoutWorkflowTables(t)), "amplop test", "worker", DefaultSettings(), logger)
 
 	require.ErrorContains(t, err, "is at schema version 0")
 	assert.NotContains(t, err.Error(), postgrestest.Password())

@@ -39,9 +39,9 @@ type Client struct {
 // NewClient opens a DBOS client on the database settings names, without
 // migrating it, on a pool of its own whose connections show as name in
 // PostgreSQL's pg_stat_activity, and logs to logger. It returns an error
-// if the address is refused, the database does not answer, the workflow
-// tables are missing or older than the SDK needs, which amplop migrate
-// fixes, or DBOS's client cannot take a deadline.
+// if [postgres.OpenDBOS] refuses the address or the database, the database
+// does not answer, the workflow tables are missing or older than the SDK
+// needs, which amplop migrate fixes, or DBOS's client cannot take a deadline.
 func NewClient(ctx context.Context, settings postgres.Settings, name string, logger *slog.Logger) (*Client, error) {
 	// 1. Open the pool as amplop opens its others.
 	pool, err := postgres.OpenDBOS(ctx, settings, name, clientPoolSize)

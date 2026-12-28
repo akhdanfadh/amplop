@@ -43,6 +43,10 @@ type HeldLock struct {
 // holds the lock, or the connection's error. A caller starts key with
 // amplop. and its purpose, as every amplop lock's text does.
 //
+// DESIGN: it does not check that this release may run on the database, as
+// [Open] does: it changes nothing there and hands out no connection, so a
+// caller reaches the database's tables only through an opener that checks.
+//
 // DESIGN: one goroutine owns the connection, as a [pgx.Conn] is not safe
 // for concurrent use: it pings every lockPingInterval and, on
 // [HeldLock.Release], unlocks and closes. A holder that never releases

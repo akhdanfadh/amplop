@@ -6,8 +6,8 @@
 # amplop container, and rebuilds the search index with the new release. If
 # the build, the migration, or one of those services fails, the old
 # container keeps running. If the new release does not become healthy, the
-# previous image starts again. If the rebuild fails, the new release keeps
-# running. Each failure exits with an error.
+# previous image is started again. If the rebuild fails, the new release
+# keeps running. Each failure exits with an error.
 # Arguments go to every docker compose command, e.g. ./upgrade.sh
 # --env-file .env.trial, except --dry-run, which it refuses.
 #
