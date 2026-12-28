@@ -556,11 +556,13 @@ removes them.
 
 Every member's index is rebuilt nightly, at the time `searchRebuildCron`
 gives (`internal/mail/mailjobs/search.go`), by the schedule
-`amplop.search-rebuild.nightly`, when a worker is running then: DBOS
-does not make up a missed night. An operator asks for a rebuild at once
-with the command below, which needs only the database settings and a
-running worker, waits for the rebuild, and prints what it did. Search
-keeps working meanwhile. The nightly run is the workflow
+`amplop.search-rebuild.nightly`, when a worker is running then. amplop
+asks for no run of a night the worker was down; after a machine slept
+through one or more nights with amplop running, one rebuild usually
+starts as it wakes. An operator asks for a rebuild at once with the
+command below, which needs only the database settings and a running
+worker, waits for the rebuild, and prints what it did. Search keeps
+working meanwhile. The nightly run is the workflow
 `amplop.search-rebuild-schedule`, and the command's
 `amplop.search-rebuild`, on a queue of the same name. Each runs one
 member's `amplop.search-member-rebuild` after another. A rebuild of

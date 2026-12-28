@@ -27,6 +27,7 @@ import (
 	"amplop/internal/mail/messagecontent"
 	"amplop/internal/mail/search"
 	"amplop/internal/util/memberid"
+	"amplop/internal/util/microtime"
 )
 
 // indexCall is one call a [scriptedIndex] took for an owner.
@@ -587,6 +588,41 @@ func TestSearchRebuildRun(t *testing.T) {
 	enqueue, result := names[1], names[2]
 	assert.NotEqual(t, enqueue, result)
 	assert.Equal(t, []string{"list owners", enqueue, result, enqueue, result, enqueue, result}, names)
+}
+
+// A nightly run rebuilds every member while its night is the newest, however
+// late it starts, and none once the next night has overtaken it
+// ([searchRebuildPeriod]), so of the late runs DBOS starts together, only
+// one works. The rows run on one worker.
+func TestSearchRebuildLate(t *testing.T) {
+	// Given a member with one message.
+	db, conn, url := clientStack(t)
+	member := saveMessages(t, db, conn, 1)
+	worker := launchSearch(t, url, &scriptedIndex{owners: []int64{member}}, DefaultWaits())
+
+	for _, c := range []struct {
+		name string
+		late time.Duration
+		want SearchRebuildOutput
+	}{
+		{"a run 23 hours late rebuilds the member", 23 * time.Hour, SearchRebuildOutput{Members: 1, Messages: 1}},
+		{"a run 24 hours late rebuilds none", 24 * time.Hour, SearchRebuildOutput{}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			before := runs(t, conn, searchMemberRebuildWorkflow)
+
+			// When the schedule's workflow runs that late.
+			handle, err := dbos.Enqueue[SearchRebuildOutput](worker.Context(), searchRebuildQueue, searchRebuildScheduleWorkflow,
+				dbos.ScheduledWorkflowInput{ScheduledTime: microtime.Now().Add(-c.late)})
+			require.NoError(t, err)
+			output, err := handle.GetResult(dbos.WithHandleTimeout(wait))
+
+			// Then it succeeds, with a run for each member it rebuilt.
+			require.NoError(t, err)
+			assert.Equal(t, c.want, output)
+			assert.Equal(t, c.want.Members, runs(t, conn, searchMemberRebuildWorkflow)-before)
+		})
+	}
 }
 
 // A rebuild reads a mailbox from storage 100 messages at a time
