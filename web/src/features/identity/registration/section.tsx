@@ -2,6 +2,7 @@ import { useRef, useState, type ReactElement } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { CircleAlertIcon, DoorClosedIcon, DoorOpenIcon } from "lucide-react";
+import { faultReference } from "@/api/problem";
 import { cn } from "@/lib/cn";
 import {
   getGetRegistrationSettingsQueryKey,
@@ -24,8 +25,6 @@ import {
   untestedNote,
   type RegistrationAction,
 } from "./text";
-
-const unauthorized = 401;
 
 /**
  * RegistrationSection says whether visitors can create accounts and offers
@@ -62,10 +61,9 @@ export function RegistrationSection({
   const blocked = settings.status === "closed" && !action && !settings.systemEmailTested;
   const linkShown = blocked || settings.status === "paused";
   const words = actionWords(asked);
-  const failure =
-    save.error && save.error.status !== unauthorized
-      ? { message: saveErrorMessage(save.error, asked), requestId: save.error.requestId }
-      : undefined;
+  const failure = save.error
+    ? { message: saveErrorMessage(save.error, asked), requestId: faultReference(save.error) }
+    : undefined;
 
   // choose opens the dialog that confirms next.
   function choose(next: RegistrationAction): void {

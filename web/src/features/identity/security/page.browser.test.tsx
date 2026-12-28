@@ -21,6 +21,7 @@ import { doubleTextSize } from "@/test/text-size";
 import { narrowestWidth, phoneSize, railSize } from "@/test/viewport";
 
 const conflict = 409;
+const tooManyRequests = 429;
 const fault = 500;
 
 const twoFactorOff: TotpStatus = { status: "off", backupCodesLeft: 0, backupCodesWaiting: false };
@@ -104,6 +105,36 @@ async function openBrowserRow(width: number, name = chrome.browser) {
   };
 }
 
+/**
+ * Security's three sign-outs, with another browser signed in: the request each
+ * sends, what presses it, and whom it names once its answer is lost.
+ */
+const signOuts = {
+  other: {
+    method: "DELETE",
+    path: "/api/v0/sessions/{id}",
+    press: () => userEvent.click(page.getByRole("button", { name: "Sign out", exact: true })),
+    message: "Chrome on macOS might still be signed in.",
+  },
+  allOthers: {
+    method: "DELETE",
+    path: "/api/v0/sessions/others",
+    press: async () => {
+      await userEvent.click(page.getByRole("button", { name: "Sign out of all other browsers" }));
+      await userEvent.click(
+        page.getByRole("alertdialog").getByRole("button", { name: "Sign out of other browsers" }),
+      );
+    },
+    message: "Other browsers might still be signed in.",
+  },
+  thisBrowser: {
+    method: "DELETE",
+    path: "/api/v0/sessions/current",
+    press: () => userEvent.click(page.getByRole("button", { name: "Sign out of this browser" })),
+    message: "You're still signed in.",
+  },
+} as const;
+
 describe("Security", () => {
   it("says a failed session refresh failed, keeps the sections, and recovers on Try again", async () => {
     const { server, queryClient } = await openSecurity();
@@ -154,7 +185,7 @@ describe("Security", () => {
 
     const failure = page
       .getByRole("alert")
-      .filter({ hasText: "Could not load signed-in browsers." });
+      .filter({ hasText: "Couldn't load signed-in browsers." });
     await expect.element(failure).toBeVisible();
     await expect.element(page.getByText(/Firefox on Linux/)).toBeVisible();
 
@@ -379,29 +410,9 @@ describe("Security", () => {
   });
 
   it.each([
-    {
-      which: "one other browser",
-      path: "/api/v0/sessions/{id}",
-      press: () => userEvent.click(page.getByRole("button", { name: "Sign out", exact: true })),
-      message: "Chrome on macOS might still be signed in.",
-    },
-    {
-      which: "all other browsers",
-      path: "/api/v0/sessions/others",
-      press: async () => {
-        await userEvent.click(page.getByRole("button", { name: "Sign out of all other browsers" }));
-        await userEvent.click(
-          page.getByRole("alertdialog").getByRole("button", { name: "Sign out of other browsers" }),
-        );
-      },
-      message: "Other browsers might still be signed in.",
-    },
-    {
-      which: "this browser",
-      path: "/api/v0/sessions/current",
-      press: () => userEvent.click(page.getByRole("button", { name: "Sign out of this browser" })),
-      message: "You're still signed in.",
-    },
+    { which: "one other browser", ...signOuts.other },
+    { which: "all other browsers", ...signOuts.allOthers },
+    { which: "this browser", ...signOuts.thisBrowser },
   ] as const)(
     "says after a lost sign-out of $which who is, or might be, still signed in",
     async ({ path, press, message }) => {
@@ -419,6 +430,53 @@ describe("Security", () => {
       await expect.element(page.getByRole("alert").filter({ hasText: message })).toBeVisible();
     },
   );
+
+  it.each([
+    { what: "a failed sign-out of this browser", ...signOuts.thisBrowser },
+    { what: "a failed sign-out of another browser", ...signOuts.other },
+    { what: "a failed sign-out of all other browsers", ...signOuts.allOthers },
+    {
+      what: "a failed load of the signed-in browsers",
+      method: "GET",
+      path: "/api/v0/sessions",
+      press: undefined,
+    },
+  ] as const)("shows the code to report $what with", async ({ method, path, press }) => {
+    // Given
+    const { server, queryClient } = await openSecurity({
+      ...browsers,
+      sessions: [...browsers.sessions, chrome],
+    });
+    server.on(method, path, () => {
+      const answer = serverFault();
+      answer.headers.set("X-Request-ID", "req-7");
+      return answer;
+    });
+
+    // When
+    if (press) await press();
+    else await queryClient.refetchQueries({ queryKey: getListSessionsQueryKey() });
+
+    // Then
+    await expect.element(page.getByText("Code for reporting this problem: req-7")).toBeVisible();
+  });
+
+  it("shows no code when amplop refuses a verification link, which says itself what to do", async () => {
+    // Given
+    const { server } = await openSecurity();
+    server.on("POST", "/api/v0/account/email-verification", () => {
+      const answer = problem(tooManyRequests, "about:blank", { retryAfter: 600 });
+      answer.headers.set("X-Request-ID", "req-7");
+      return answer;
+    });
+
+    // When
+    await userEvent.click(page.getByRole("button", { name: "Send verification link" }));
+
+    // Then
+    await expect.element(page.getByRole("alert")).toMatchTextContent("Try again after");
+    expect(page.getByText(/^Code for reporting this problem/).query()).toBeNull();
+  });
 
   it("keeps focus on Send verification link while it sends", async () => {
     const { server } = await openSecurity();
@@ -516,7 +574,7 @@ describe("Security", () => {
     await queryClient.refetchQueries({ queryKey: getListSessionsQueryKey() });
 
     // Then
-    await expect.element(page.getByText(/Could not load signed-in browsers\./)).toBeVisible();
+    await expect.element(page.getByText(/Couldn't load signed-in browsers\./)).toBeVisible();
     await expect.element(full).toBeVisible();
   });
 });

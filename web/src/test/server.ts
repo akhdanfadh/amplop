@@ -428,6 +428,19 @@ export function keepSilent(path: ReadPath): { resolve: () => void } {
 }
 
 /**
+ * codeEveryAnswer gives each answer from now on requestId as its request code,
+ * as amplop does, also the 401 the fake server gives before any route. It
+ * stands in front of the server installed by then.
+ */
+export function codeEveryAnswer(requestId: string): void {
+  inFront(async (amplop) => {
+    const answer = await amplop();
+    answer.headers.set("X-Request-ID", requestId);
+    return answer;
+  });
+}
+
+/**
  * gatewayLogin is a proxy's own 401: a login page, and no problem.
  */
 export function gatewayLogin(): Response {

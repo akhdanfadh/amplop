@@ -78,12 +78,15 @@ function api(members: Member[]): Api {
 }
 
 /**
- * serverFault is a server fault, as the API words one.
+ * serverFault is a server fault, as the API words one, with its request's code.
  */
-const serverFault = () =>
-  problem(fault, "/api/v0/problems/internal-error", {
+function serverFault(): Response {
+  const answer = problem(fault, "/api/v0/problems/internal-error", {
     detail: "Something went wrong on our side.",
   });
+  answer.headers.set("X-Request-ID", "req-7");
+  return answer;
+}
 
 /**
  * sent lists requests as e.g. "GET /api/v0/members".
@@ -225,6 +228,9 @@ describe("Members", () => {
       .toHaveTextContent(
         "Something went wrong on our side. jo@example.com might not have been deactivated. Try again.",
       );
+    await expect
+      .element(dialog().getByText("Code for reporting this problem: req-7"))
+      .toBeVisible();
 
     await userEvent.keyboard("{Enter}");
     await expect.element(dialog()).not.toBeInTheDocument();

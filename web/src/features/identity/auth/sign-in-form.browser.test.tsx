@@ -135,6 +135,20 @@ describe("SignInForm", () => {
     await expect.element(page.getByText("Crashed")).not.toBeInTheDocument();
   });
 
+  it("shows no code to report under a refused sign-in", async () => {
+    // Given an answer with a request code, as each of amplop's has.
+    const { answer } = await signIn();
+    const refusal = refused();
+    refusal.headers.set("X-Request-ID", "req-7");
+
+    // When
+    answer.send(refusal);
+
+    // Then
+    await expect.element(page.getByRole("alert")).toBeVisible();
+    expect(page.getByText(/^Code for reporting this problem/).query()).toBeNull();
+  });
+
   // Each refusal counts toward the server's limit on failed sign-ins.
   it.each([
     ["the password", password],

@@ -9,7 +9,7 @@ import {
   useListSessions,
 } from "@/api/generated/amplop";
 import type { ListedSession } from "@/api/generated/model";
-import { userMessage } from "@/api/problem";
+import { faultReference, userMessage } from "@/api/problem";
 import { useReadFailure } from "@/api/read-failure";
 import {
   AlertDialog,
@@ -24,6 +24,8 @@ import {
 import { StatusBadge } from "@/components/status-badge";
 import { RetryButton } from "@/components/retry-button";
 import { NoticeBox } from "@/components/notice-box";
+import { RequestError } from "@/components/request-error";
+import { RequestReference } from "@/components/request-reference";
 import { SettingsSection } from "@/components/settings-page";
 import { Button } from "@/components/ui/button";
 import {
@@ -37,8 +39,6 @@ import {
   sessionsTitle,
   signOutLimit,
 } from "./text";
-
-const unauthorized = 401;
 
 /**
  * SessionList is Security's signed-in browsers section: each browser with a
@@ -120,11 +120,17 @@ export function SessionList({
     <SettingsSection title={sessionsTitle} about={sessionsAbout}>
       {/* Stay mounted so screen readers announce changed text. */}
       <output className={notice ? undefined : "sr-only"}>{notice}</output>
-      {end.error && end.error.status !== unauthorized && (
-        <p role="alert">{endMessage(end.error, endedName)}</p>
+      {end.error && (
+        <RequestError
+          errors={[{ message: endMessage(end.error, endedName) }]}
+          requestId={faultReference(end.error)}
+        />
       )}
-      {endOthers.error && endOthers.error.status !== unauthorized && (
-        <p role="alert">{endMessage(endOthers.error)}</p>
+      {endOthers.error && (
+        <RequestError
+          errors={[{ message: endMessage(endOthers.error) }]}
+          requestId={faultReference(endOthers.error)}
+        />
       )}
       {/* Also after an ended session, whose failure shows nothing here. */}
       {list.isPending && (!failure.error || ended) && (
@@ -132,7 +138,8 @@ export function SessionList({
       )}
       {failure.error && !ended && (
         <div className="flex flex-col items-start gap-3" role="alert">
-          <p>Could not load signed-in browsers. {userMessage(failure.error)}</p>
+          <p>Couldn't load signed-in browsers. {userMessage(failure.error)}</p>
+          <RequestReference id={failure.error.requestId} />
           <RetryButton
             isDisabled={locked || pending}
             retrying={failure.retrying}

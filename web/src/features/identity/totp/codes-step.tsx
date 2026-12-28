@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactElement, type ReactNode } from "react";
 import type { ProblemType } from "@/api/generated/model";
-import { uncertainOutcome } from "@/api/problem";
+import { faultReference } from "@/api/problem";
 import type { ApiError } from "@/api/transport";
 import { LeaveWarning } from "@/components/leave-warning";
 import { RequestError } from "@/components/request-error";
@@ -136,8 +136,7 @@ export function CodesStep({
       {error && (
         <RequestError
           errors={[{ message: savedErrorMessage(error, kind) }]}
-          // A reference is for reporting a fault, which a refusal is not.
-          requestId={uncertainOutcome(error) ? error.requestId : undefined}
+          requestId={faultReference(error)}
           className="w-full"
         />
       )}

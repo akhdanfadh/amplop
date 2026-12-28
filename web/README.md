@@ -284,7 +284,7 @@ const router = await appRouter("/mail/inbox", server);
 
 A handler returns a response, e.g. `data(value, status)` or `problem(status, type, more)`, and may await `held()` or call `lose()`.
 `fakeServer(session)` takes the session the API answers with, e.g. `memberSession`.
-`atGateway` and `keepSilent` stand in front of the server, so they also work while nobody is signed in, when it answers 401 before any route.
+`atGateway`, `keepSilent`, and `codeEveryAnswer` stand in front of the server, so they also work while nobody is signed in, when it answers 401 before any route.
 The doc comments of `Server`, `fakeServer`, and each of these helpers say what it does.
 `appRouter` installs its server; another test calls `server.install()`.
 

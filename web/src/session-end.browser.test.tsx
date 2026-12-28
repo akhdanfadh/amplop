@@ -12,12 +12,15 @@ import type {
   ConversationRow,
   CurrentSession,
   ListedMembers,
+  ListedSession,
   ListedSessions,
   RegistrationSettings,
+  TotpEnrollment,
   TotpStatus,
   WaitingBackupCodes,
 } from "@/api/generated/model";
 import { useUnsentWork } from "@/components/leave-warning";
+import { cancelSetup, toCodes, toQr } from "@/features/identity/totp/test/helpers";
 import { refreshNewest } from "@/features/mail/conversations/mail-data";
 import { appRouter } from "@/test/app-router";
 import { unreadMs } from "@/components/ui/alert-dialog";
@@ -26,6 +29,7 @@ import { conversation, listedAccount, mailApi, message, type MailApi } from "@/t
 import {
   adminSession,
   atGateway,
+  codeEveryAnswer,
   data,
   fakeServer,
   held,
@@ -75,6 +79,21 @@ const browsers: ListedSessions = {
       current: true,
     },
   ],
+};
+
+const otherBrowser: ListedSession = {
+  ...browsers.sessions[0],
+  id: "0193c8a0-0000-7000-8000-000000000002",
+  browser: "Chrome",
+  current: false,
+};
+
+/**
+ * What starting two-factor setup answers.
+ */
+const enrollment: TotpEnrollment = {
+  secret: "JBSWY3DPEHPK3PXP",
+  uri: "otpauth://totp/amplop?secret=JBSWY3DPEHPK3PXP",
 };
 
 /**
@@ -186,6 +205,7 @@ async function enterReplacementCode(): Promise<void> {
   await userEvent.keyboard("123456");
 }
 
+const created = 201;
 const noContent = 204;
 const unauthorized = 401;
 
@@ -475,6 +495,95 @@ describe("an ended session", () => {
       await expect.element(banner()).toBeVisible();
     },
   );
+
+  it.each([
+    {
+      write: "Deactivate",
+      address: "/settings/members",
+      options: { session: adminSession },
+      press: async () => {
+        await userEvent.click(page.getByRole("button", { name: "Deactivate" }));
+        await userEvent.click(
+          page.getByRole("alertdialog").getByRole("button", { name: "Deactivate" }),
+        );
+      },
+    },
+    {
+      write: "Open registration",
+      address: "/settings/registration",
+      options: { session: adminSession },
+      press: async () => {
+        await userEvent.click(page.getByRole("button", { name: "Open registration" }));
+        await userEvent.click(
+          page.getByRole("alertdialog").getByRole("button", { name: "Open registration" }),
+        );
+      },
+    },
+    {
+      write: "Send verification link",
+      address: "/settings/security",
+      options: { session: { ...memberSession, emailVerified: false } },
+      press: () => userEvent.click(page.getByRole("button", { name: "Send verification link" })),
+    },
+    {
+      write: "Sign out of another browser",
+      address: "/settings/security",
+      options: {},
+      press: () => userEvent.click(page.getByRole("button", { name: "Sign out", exact: true })),
+    },
+    {
+      write: "Sign out of all other browsers",
+      address: "/settings/security",
+      options: {},
+      press: async () => {
+        await userEvent.click(page.getByRole("button", { name: "Sign out of all other browsers" }));
+        await userEvent.click(
+          page.getByRole("alertdialog").getByRole("button", { name: "Sign out of other browsers" }),
+        );
+      },
+    },
+    {
+      write: "Cancel setup",
+      address: "/settings/security/two-factor",
+      options: {},
+      before: toQr,
+      press: cancelSetup,
+    },
+    {
+      write: "I've saved these codes",
+      address: "/settings/security/two-factor",
+      options: {},
+      before: () => toQr().then(toCodes),
+      press: () => userEvent.click(page.getByRole("button", { name: "I've saved these codes" })),
+    },
+  ])("says why $write failed on a kept page", async ({ address, options, before, press }) => {
+    // Given the page, kept for an unsent message, over a server that gives
+    // every answer a code.
+    const router = await openWithUnsent(options);
+    codeEveryAnswer("req-7");
+    await userEvent.click(page.getByRole("button", { name: "Minimise" }));
+    api.server.on("GET", "/api/v0/sessions", () =>
+      data({ ...browsers, sessions: [...browsers.sessions, otherBrowser] }),
+    );
+    api.server.on("POST", "/api/v0/totp", () => data(enrollment, created));
+    api.server.on("POST", "/api/v0/totp/enrollment/code", () => data(newCodes));
+    await router.navigate({ href: address });
+    await before?.();
+    // Not endSession: the mail list may be long gone, and only its reads
+    // would find out.
+    api.signedOut = true;
+    await router.options.context.queryClient.refetchQueries({
+      queryKey: getListConnectedAccountsQueryKey(),
+    });
+    await expect.element(banner()).toBeVisible();
+
+    // When
+    await press();
+
+    // Then it says so with no code: there is no fault to report.
+    await expect.element(page.getByRole("alert")).toMatchTextContent("It failed.");
+    expect(page.getByText(/^Code for reporting this problem/).query()).toBeNull();
+  });
 
   it.each([
     {

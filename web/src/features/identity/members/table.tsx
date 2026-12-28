@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactElement, type RefObject } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useTable } from "@tanstack/react-table";
+import { faultReference } from "@/api/problem";
 import { cn } from "@/lib/cn";
 import {
   getListMembersQueryKey,
@@ -21,7 +22,6 @@ import { Address } from "@/components/address";
 import { columns, features } from "./columns";
 import { actionWords, listTitle, changeErrorMessage, type MemberAction } from "./text";
 
-const unauthorized = 401;
 /**
  * The fades' size, Tailwind's 8 (w-8, h-8).
  */
@@ -77,10 +77,10 @@ export function MemberTable({
     meta: { yourEmail, onChoose: choose },
   });
   const failure: Failure | undefined =
-    asked && write.error && write.error.status !== unauthorized
+    asked && write.error
       ? {
           message: changeErrorMessage(write.error, asked.action, asked.member.email),
-          requestId: write.error.requestId,
+          requestId: faultReference(write.error),
         }
       : undefined;
   const words = asked ? actionWords(asked.action) : actionWords("deactivate");

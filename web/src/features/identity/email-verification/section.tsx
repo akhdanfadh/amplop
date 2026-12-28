@@ -2,13 +2,12 @@ import type { ReactElement } from "react";
 import { CircleCheckIcon, CircleDashedIcon } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { getGetCurrentSessionQueryKey, useRequestEmailVerification } from "@/api/generated/amplop";
+import { faultReference } from "@/api/problem";
 import { StatusBadge } from "@/components/status-badge";
-import { RequestReference } from "@/components/request-reference";
+import { RequestError } from "@/components/request-error";
 import { SettingsSection } from "@/components/settings-page";
 import { Button } from "@/components/ui/button";
 import { alreadyVerified, emailAbout, emailTitle, sendErrorMessage, sentMessage } from "./text";
-
-const unauthorized = 401;
 
 /**
  * EmailVerificationSection shows the account's address and whether it is
@@ -39,7 +38,6 @@ export function EmailVerificationSection({
       },
     },
   });
-  const expired = send.error?.status === unauthorized;
   const notice =
     send.data && !verified
       ? sentMessage(send.data.data.address)
@@ -82,11 +80,11 @@ export function EmailVerificationSection({
           >
             Send verification link
           </Button>
-          {send.error && !expired && (
-            <div className="flex flex-col gap-2" role="alert">
-              <p>{sendErrorMessage(send.error)}</p>
-              <RequestReference id={send.error.requestId} />
-            </div>
+          {send.error && (
+            <RequestError
+              errors={[{ message: sendErrorMessage(send.error) }]}
+              requestId={faultReference(send.error)}
+            />
           )}
         </>
       )}

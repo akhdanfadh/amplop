@@ -35,6 +35,7 @@ import { waitFor } from "@/test/wait";
 const requestTimeout = 408;
 const conflict = 409;
 const tooManyRequests = 429;
+const fault = 500;
 const notWaitingType = "/api/v0/problems/backup-codes-not-waiting";
 const notPendingType = "/api/v0/problems/totp-not-pending";
 
@@ -617,6 +618,42 @@ describe("two-factor setup", () => {
     // two-factor is off, as before.
     expect(getComputedStyle(notice.element()).color).toBe(getComputedStyle(title.element()).color);
   });
+
+  it.each([
+    {
+      what: "Cancel setup",
+      method: "DELETE",
+      path: "/api/v0/totp/enrollment",
+      before: toQr,
+      press: cancelSetup,
+    },
+    {
+      what: "I've saved these codes",
+      method: "POST",
+      path: "/api/v0/totp/enrollment/finish",
+      before: () => toQr().then(toCodes),
+      press: () => userEvent.click(page.getByRole("button", { name: "I've saved these codes" })),
+    },
+  ] as const)(
+    "shows the code to report a failed $what with",
+    async ({ method, path, before, press }) => {
+      // Given
+      const server = off();
+      server.server.on(method, path, () => {
+        const answer = problem(fault, "/api/v0/problems/internal-error");
+        answer.headers.set("X-Request-ID", "req-7");
+        return answer;
+      });
+      await open(server);
+      await before();
+
+      // When
+      await press();
+
+      // Then
+      await expect.element(page.getByText("Code for reporting this problem: req-7")).toBeVisible();
+    },
+  );
 
   it("speaks of no old codes when saving a setup's codes got no answer", async () => {
     // Given a setup's codes, whose saving never reaches the server.
