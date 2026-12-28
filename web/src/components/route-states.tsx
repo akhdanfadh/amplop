@@ -108,7 +108,7 @@ export const firstLoadHiddenMs = 300;
  * part of: the app's "first-load", the setup check's included, or a "later"
  * one; the router's own says by default. A "pane" that loads by itself, which
  * nothing has timed, hides it for its first 300 ms, as does the window while
- * sign-in opens after a Sign out.
+ * sign-in opens after a Sign out or an ended session.
  */
 export function RoutePending({
   moment,

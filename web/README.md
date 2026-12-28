@@ -157,13 +157,15 @@ These give it:
 - Work is held (`useUnsentWork`) by an active `LeaveWarning` whose `onSessionEnd` is `"stay"`, or by a compose window that would lose its message; `SessionEndedBanner` then says why the page stayed.
   The same call gives every Sign out what it asks about that work (`signOutQuestion`).
 - A Sign out (`useSignOut`) leaves the page itself, also when its answer was lost and the session turns out to have ended.
-  The page goes with its data, and sign-in's guard does not ask who is signed in (`openSignIn`).
+  The page goes with its data, as it does when a session ends with nothing held (`openSignIn`).
+  After a Sign out sign-in's guard does not ask who is signed in; after a session that ended by itself it does, since another tab may have signed in since.
 - While work is held, or a Sign out waits, a loader's 401 shows `RouteError`'s signed-out view.
 
 The browser's tabs share one session, so a tab tells the others when it signs out, when a sign-in or a password reset worked or might have, and when it ends with nothing held (`clearAccountData`).
 After a sign-out a signed-in page there is gone, and the tab opens the start page in place of its address (`startOver`).
 After anything else it is covered until the server says who is signed in: the same member gets it back, for another member it is gone, and with nobody signed in the rule above applies (`watchOtherTabs`).
 A tab's own read of the session that names another member does the same, for news that never came.
+While sign-in opens after the page has gone with a session that ended by itself, there is nothing to cover, so any news but a sign-out starts the load again, and no page opens over another member's session.
 A page anyone may open stays with what it reads itself; what else the tab holds of the first member goes once they sign out there, sign-in's way back to their page included, or once a read of the session names another member.
 
 `src/session-end.browser.test.tsx` tests the rule, `src/sign-out.browser.test.tsx` what a Sign out does, and `src/other-tabs.browser.test.tsx` what the other tabs do; `e2e/app.spec.ts` signs out with two real tabs open.
@@ -192,8 +194,6 @@ Accepted, and what would reopen each:
   Reopened by a caller that must act on a 401 before the rule does.
 - A slow request from a member who just signed out could end a new member's page until the request times out (`requestTimeoutMs`), and signing in again takes longer than that.
   Reopened when signing in gets faster than that limit.
-- When the session ends just as the member moves between pages, the guard and the rule may both open sign-in, and the message shows only if the rule's navigation is last.
-  Reopened by a report of the missing message.
 
 ## Checks and tests
 

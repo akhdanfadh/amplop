@@ -4,6 +4,7 @@ import type { AnyRouter, RegisteredRouter, RouteIds } from "@tanstack/react-rout
 import { Store, useSelector } from "@tanstack/react-store";
 import { getDeleteCurrentSessionMutationKey } from "@/api/generated/amplop";
 import { clearAccountData, onAccountDataClear } from "./account-data";
+import { openSignIn } from "./presence";
 import { onUnauthorized } from "./transport";
 
 /**
@@ -39,12 +40,12 @@ onAccountDataClear(() => ended.setState(() => false));
 /**
  * watchSessionEnd applies amplop's one rule for a session that ends while a
  * signed-in page is open (web/README.md "Routes"), whenever a request gets
- * amplop's own 401 there: with nothing held (useHeldWork), it clears the
- * member's data and opens sign-in, which says the session ended and returns
- * to the page afterwards; with work held, the page stays and useKeptSignedOut
- * turns true, for the banner that says to copy it. Once the held work is
- * gone, e.g. discarded, it opens sign-in the same way. While a Sign out
- * waits, for its answer or for the look at the session after a lost one
+ * amplop's own 401 there: with nothing held (useHeldWork), the page goes with
+ * the member's data (openSignIn), and sign-in says the session ended and
+ * returns to the page afterwards; with work held, the page stays and
+ * useKeptSignedOut turns true, for the banner that says to copy it. Once the
+ * held work is gone, e.g. discarded, the page goes the same way. While a Sign
+ * out waits, for its answer or for the look at the session after a lost one
  * (useSignOut), the rule does nothing: the member asked to leave, and the
  * Sign out leaves the page. Once one fails, the rule holds again from the
  * next 401. It returns the function that stops it.
@@ -104,15 +105,7 @@ function end(client: QueryClient, router: AnyRouter): void {
     if (ended.get()) clearAccountData(client);
     return;
   }
-  clearAccountData(client);
-  void router.navigate({
-    to: "/sign-in",
-    search: { redirect: router.latestLocation.href },
-    state: { sessionEnded: true },
-    replace: true,
-    // Nothing held: no leave warning has anything to ask about.
-    ignoreBlocker: true,
-  });
+  void openSignIn(client, router, "session-ended");
 }
 
 /**

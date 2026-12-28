@@ -43,7 +43,8 @@ let stopWatching: (() => void) | undefined;
 
 void onAccountDataClear(() => {
   member = undefined;
-  // The page the ask was about is going, e.g. by the session-end rule.
+  // The page the ask was about has gone, e.g. Back led to one anyone may open,
+  // which read another member's session.
   asks += 1;
   if (covered()) presence.setState(() => "here");
 });
@@ -65,7 +66,9 @@ function covered(): boolean {
  *   page and asks the server who is signed in: the same member gets the
  *   page back with what they typed, and nobody is the session-end rule's
  *   (watchSessionEnd), which hears the 401. While amplop can't be reached
- *   it asks again, still covered.
+ *   it asks again, still covered. With the page gone already, and sign-in
+ *   opening after a session that ended by itself, it starts that load again
+ *   instead.
  * - Any session read of its own. One that names another member starts the
  *   tab over, also when the news never came.
  *
@@ -107,6 +110,17 @@ export function watchOtherTabs(client: QueryClient, router: AnyRouter): void {
     // Gone is final: the start page is opening. So is signed out: sign-in is
     // opening, and an ask would draw the page again under the cover.
     if (presence.get() === "gone" || signedOutHere()) return;
+    // Sign-in is opening here too, after a session that ended by itself. What its
+    // guard has heard, or is about to hear, of who is signed in may be from
+    // before this news, so that answer goes and the load starts again: the
+    // guards ask anew, and the load it replaces never draws. No cover, since
+    // lifting it would draw the old page. A sign-out goes on, since this sign-in
+    // would lead whoever signs in next back to the member's page.
+    if (presence.get() === "session-ended" && news !== "signed-out") {
+      client.removeQueries({ queryKey: getGetCurrentSessionQueryKey(), exact: true });
+      void router.invalidate();
+      return;
+    }
     if (!signedIn()) {
       // A page anyone may open, e.g. /verify-email, stays, and reads the
       // session again if it shows it. What the tab holds from the signed-in

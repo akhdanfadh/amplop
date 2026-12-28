@@ -1,6 +1,6 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { RouterProvider, type AnyRouter } from "@tanstack/react-router";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser/context";
 import { render } from "vitest-browser-react";
 import {
@@ -19,6 +19,7 @@ import type {
   TotpStatus,
   WaitingBackupCodes,
 } from "@/api/generated/model";
+import { onUnauthorized } from "@/api/transport";
 import { useUnsentWork } from "@/components/leave-warning";
 import { cancelSetup, toCodes, toQr } from "@/features/identity/totp/test/helpers";
 import { refreshNewest } from "@/features/mail/conversations/mail-data";
@@ -33,12 +34,14 @@ import {
   data,
   fakeServer,
   held,
+  keepSilent,
   lose,
   memberSession,
   problem,
 } from "@/test/server";
 import { fullSize, phoneSize } from "@/test/viewport";
 import { twoFrames } from "@/test/wait";
+import { wordsShown } from "@/test/words-shown";
 
 // The tests of the one rule for a session that ends on an open page
 // (watchSessionEnd, web/README.md "Routes"), through the app's own pages.
@@ -205,6 +208,38 @@ async function enterReplacementCode(): Promise<void> {
   await userEvent.keyboard("123456");
 }
 
+/**
+ * expectSessionEnded waits for sign-in as the end of the session at address
+ * opens it: it says so, and returns there afterwards.
+ */
+async function expectSessionEnded(router: AnyRouter, address: string): Promise<void> {
+  await expect
+    .element(page.getByText("You've been signed out. Sign in to continue."))
+    .toBeVisible();
+  expect(router.state.location.search).toEqual({ redirect: address });
+}
+
+/**
+ * wordsSinceEnd returns a function that returns the words the page showed since
+ * the app first heard that the session ended.
+ */
+function wordsSinceEnd(): () => string[] {
+  let words: string[] | undefined;
+  onTestFinished(
+    onUnauthorized(() => {
+      words ??= wordsShown();
+    }),
+  );
+  return () => words ?? [];
+}
+
+/**
+ * pagesBeforeSignIn returns those of words that are neither sign-in's nor say
+ * that it waits.
+ */
+const pagesBeforeSignIn = (words: string[]) =>
+  words.filter((shown) => !/^$|^Loading\.\.\.$|Sign in to amplop/.test(shown));
+
 const created = 201;
 const noContent = 204;
 const unauthorized = 401;
@@ -263,6 +298,65 @@ async function expectSignedOut(router: AnyRouter): Promise<void> {
   expect(page.getByText("You've been signed out. Sign in to continue.").query()).toBeNull();
 }
 
+describe("the page of a session that ended by itself", () => {
+  it.each([
+    { from: "the Inbox", address: "/mail/inbox", title: "Inbox", content: "Subject 1" },
+    { from: "Security", address: "/settings/security", title: "Security", content: "This browser" },
+    { from: "Members", address: "/settings/members", title: "Members", content: "bo@example.com" },
+  ])(
+    "never shows again while sign-in waits to hear who is signed in, from $from",
+    async ({ address, title, content }) => {
+      // Given a page with nothing unsent, and amplop silent on who is signed
+      // in.
+      const router = await open(address, conversation(1), { session: adminSession });
+      const heading = page.getByRole("heading", { level: 1, name: title });
+      await expect.element(heading).toBeVisible();
+      await expect.element(page.getByText(content, { exact: true })).toBeVisible();
+      const who = keepSilent("/api/v0/sessions/current");
+      const words = wordsSinceEnd();
+
+      // When the accounts, which every page's sidebar shows, are read again.
+      api.signedOut = true;
+      await router.options.context.queryClient.refetchQueries({
+        queryKey: getListConnectedAccountsQueryKey(),
+      });
+
+      // Then
+      await expect.element(heading).not.toBeInTheDocument();
+      await expect.element(page.getByText("Loading...", { exact: true })).toBeVisible();
+      who.resolve();
+      await expectSessionEnded(router, address);
+      expect(pagesBeforeSignIn(words())).toEqual([]);
+    },
+  );
+
+  it("never shows again once a pressed write finds that the session ended", async () => {
+    // Given a write on its way, and amplop silent on who is signed in.
+    const router = await open("/settings/members", conversation(1), { session: adminSession });
+    const answered = held();
+    api.server.on("POST", "/api/v0/members/{id}/deactivate", async () => {
+      await answered.promise;
+      return noSession();
+    });
+    await userEvent.click(page.getByRole("button", { name: "Deactivate" }));
+    const dialog = page.getByRole("alertdialog");
+    await userEvent.click(dialog.getByRole("button", { name: "Deactivate" }));
+    await expect.element(dialog.getByRole("button", { name: "Deactivating..." })).toBeVisible();
+    const who = keepSilent("/api/v0/sessions/current");
+    api.signedOut = true;
+    const words = wordsSinceEnd();
+
+    // When
+    answered.resolve();
+
+    // Then
+    await expect.element(dialog).not.toBeInTheDocument();
+    who.resolve();
+    await expectSessionEnded(router, "/settings/members");
+    expect(pagesBeforeSignIn(words())).toEqual([]);
+  });
+});
+
 describe("an ended session", () => {
   it("opens sign-in, which says why and returns here, with nothing to lose", async () => {
     const row = conversation(1);
@@ -277,6 +371,56 @@ describe("an ended session", () => {
     expect(router.state.location.pathname).toBe("/sign-in");
     expect(router.state.location.search).toEqual({ redirect: "/mail/inbox" });
   });
+
+  it("opens the Inbox for a member who signed in again in another tab before an older request was answered", async () => {
+    // Given
+    const router = await open("/settings/security", conversation(1));
+    await expect.element(page.getByText("This browser", { exact: true })).toBeVisible();
+    // The answer speaks of the cookie its request carried, from before.
+    api.server.once("GET", "/api/v0/connected-accounts", noSession);
+
+    // When
+    await router.options.context.queryClient.refetchQueries({
+      queryKey: getListConnectedAccountsQueryKey(),
+    });
+
+    // Then
+    await expect.element(page.getByRole("row", { name: /Subject 1,/ })).toBeVisible();
+    expect(router.state.location.href).toBe("/mail/inbox");
+  });
+
+  it.each([
+    {
+      part: "guard",
+      before: (client: QueryClient) => {
+        void client.invalidateQueries({
+          queryKey: getGetCurrentSessionQueryKey(),
+          refetchType: "none",
+        });
+      },
+    },
+    {
+      part: "loader",
+      before: (client: QueryClient) =>
+        client.removeQueries({ queryKey: getListConnectedAccountsQueryKey() }),
+    },
+  ])(
+    "opens sign-in, which returns to the page a link leads to, when its $part finds the end",
+    async ({ before }) => {
+      // Given a page whose session ended with nothing noticing it yet, and the
+      // next page's read to be sent again.
+      const router = await open("/settings/security", conversation(1));
+      await expect.element(page.getByText("This browser", { exact: true })).toBeVisible();
+      before(router.options.context.queryClient);
+      api.signedOut = true;
+
+      // When
+      await userEvent.click(page.getByRole("link", { name: "Connected accounts" }));
+
+      // Then
+      await expectSessionEnded(router, "/settings/connected-accounts");
+    },
+  );
 
   it("opens sign-in over an open form with nothing changed", async () => {
     // Given

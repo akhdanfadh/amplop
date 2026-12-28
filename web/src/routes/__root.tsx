@@ -170,6 +170,7 @@ function Root(): ReactElement {
   }, [presence, router]);
   const covered = presence === "asking" || presence === "unreached";
   useCovered(covered);
+  const signInOpens = presence === "signed-out" || presence === "session-ended";
   // React Aria components with an href, e.g. a sidebar item, open it in the
   // app instead of loading the page again.
   const navigate = useCallback(
@@ -205,8 +206,8 @@ function Root(): ReactElement {
             view can fill it. */}
         <div className="flex min-h-svh flex-col">
           {/* Sign-in is opening, and the page before it has gone. */}
-          {presence === "signed-out" && <RoutePending moment="pane" />}
-          {presence !== "gone" && presence !== "signed-out" && <Outlet />}
+          {signInOpens && <RoutePending moment="pane" />}
+          {presence !== "gone" && !signInOpens && <Outlet />}
         </div>
         <Toaster />
         {/* Over everything: a part that sets its own visibility, e.g. the

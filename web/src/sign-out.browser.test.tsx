@@ -3,6 +3,7 @@ import { RouterProvider } from "@tanstack/react-router";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser/context";
 import { render } from "vitest-browser-react";
+import { clearAccountData } from "@/api/account-data";
 import { getGetCurrentSessionQueryKey } from "@/api/generated/amplop";
 import type { TotpStatus, WaitingBackupCodes } from "@/api/generated/model";
 import { firstLoadHiddenMs } from "@/components/route-states";
@@ -524,6 +525,36 @@ describe("the page after a Sign out that worked", () => {
     expect(button("ana@example.com").query()).toBeNull();
     opens.resolve();
     await expectSignedOut(router);
+  });
+});
+
+describe("Back while sign-in opens after a Sign out", () => {
+  it("leaves plain sign-in, with no way back to the member's pages, and tells the other tabs no more", async () => {
+    // Given Security, opened from the Inbox, and sign-in's page not here yet.
+    const router = await open(inbox);
+    await router.navigate({ to: security });
+    await expect.element(button("Sign out of this browser")).toBeEnabled();
+    const news = anotherTab();
+    // The guard asks nothing after a Sign out, so no answer of the server's can
+    // hold sign-in back.
+    const opens = held();
+    const guard = vi
+      .spyOn(router.routesById["/_auth/_signed-out"].options, "beforeLoad")
+      .mockImplementation(() => opens.promise);
+    await userEvent.click(button("Sign out of this browser"));
+    await expect.poll(() => guard.mock.calls.length).toBe(1);
+
+    // When the Inbox's guard finds that nobody is signed in.
+    router.history.back();
+    await expect.poll(() => guard.mock.calls.length).toBe(2);
+    opens.resolve();
+
+    // Then
+    await expectSignedOut(router);
+    // A last message, heard in the order sent, comes after no other.
+    clearAccountData(router.options.context.queryClient, "signed-out");
+    await expect.poll(() => news.length).toBeGreaterThan(1);
+    expect(news).toEqual(["signed-out", "signed-out"]);
   });
 });
 

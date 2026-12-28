@@ -10,9 +10,10 @@ import { clearAccountData } from "./account-data";
  * "unreached", it was asked and gave no answer, so it is asked again;
  * "gone", the session is another member's, the member signed out there, or
  * the answer did not say whose it is; "signed-out", the member signed out in
- * this tab, and sign-in is opening.
+ * this tab, and sign-in is opening; "session-ended", the session ended by
+ * itself, and sign-in is opening.
  */
-export type Presence = "here" | "asking" | "unreached" | "gone" | "signed-out";
+export type Presence = "here" | "asking" | "unreached" | "gone" | "signed-out" | "session-ended";
 
 /**
  * What this tab knows now. The root draws from it (usePresence).
@@ -20,28 +21,54 @@ export type Presence = "here" | "asking" | "unreached" | "gone" | "signed-out";
 export const presence = new Store<Presence>("here");
 
 /**
- * openSignIn ends the page as its member signs out in this tab: it has the
- * root take every page off the screen, clears what the tab holds for them,
- * tells the browser's other tabs, and opens plain sign-in. It returns once a
- * page shows again, or at once in a tab that is gone already.
+ * openSignIn ends the page once its member's session has: it has the root take
+ * every page off the screen, clears what the tab holds for them, tells the
+ * browser's other tabs, and opens sign-in. why says how the session ended:
+ * "signed-out", its member signed out in this tab, opens plain sign-in;
+ * "session-ended", it ended by itself, opens one that says so and returns to
+ * the page afterwards. It returns once a page shows again, or at once in a tab
+ * that is gone already.
  *
  * DESIGN: the page goes with the data, as in startOver. Sign-in can take a
- * moment to open, and a page still there would offer Sign out again for a
- * member it no longer knows, or show backup codes whose question has closed.
+ * moment to open, and a page still there would draw without its data, offer
+ * Sign out again for a member it no longer knows, or show backup codes whose
+ * question has closed.
  */
-export async function openSignIn(client: QueryClient, router: AnyRouter): Promise<void> {
+export async function openSignIn(
+  client: QueryClient,
+  router: AnyRouter,
+  why: "signed-out" | "session-ended",
+): Promise<void> {
   // Gone is final: another tab signed out first, and the start page is opening.
   if (presence.get() === "gone") return;
+  // Past the page's leave warning: the session is gone, and the page with it.
+  const plain = { to: "/sign-in", replace: true, ignoreBlocker: true };
+  // A Sign out wins, and is cleared and told once. Back, while its sign-in opens,
+  // runs the guard of a page that needs a session, whose 401 ends the session
+  // once more: a way back would lead whoever signs in next to that page.
+  if (signedOutHere()) {
+    await router.navigate(plain);
+    return;
+  }
   // 1. Take the page off the screen and clear its data in one go: React draws
   // only after both, so no page draws without its member.
-  presence.setState(() => "signed-out");
-  clearAccountData(client, "signed-out");
-  // 2. Open sign-in, past the page's leave warning: the session is gone. The
-  // tab still says "signed-out", which sign-in's guard reads (signedOutHere).
-  await router.navigate({ to: "/sign-in", replace: true, ignoreBlocker: true });
+  presence.setState(() => why);
+  clearAccountData(client, why === "signed-out" ? "signed-out" : "changed");
+  // 2. Open sign-in. The tab still says why, which sign-in's guard reads
+  // (signedOutHere).
+  await router.navigate(
+    why === "signed-out"
+      ? plain
+      : {
+          ...plain,
+          search: { redirect: router.latestLocation.href },
+          state: { sessionEnded: true },
+        },
+  );
   // 3. Draw pages again only now that sign-in, or the error of a page that
-  // failed to load, takes the old page's place.
-  presence.setState(() => "here");
+  // failed to load, takes the old page's place. Not in a tab that is gone
+  // since, by another tab's sign-out.
+  if (presence.get() === why) presence.setState(() => "here");
 }
 
 /**
@@ -56,7 +83,7 @@ export function signedOutHere(): boolean {
 /**
  * usePresence returns what the tab knows of its pages' member, for the
  * root, which covers the page until it knows and drops it once they are gone
- * or signed out.
+ * or sign-in is opening.
  *
  * DESIGN: React's own hook, not the store's useSelector, which gives React the
  * store's value now as the shell's too (from its source, not documented). News

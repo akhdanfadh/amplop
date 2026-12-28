@@ -90,7 +90,7 @@ export function useSignOut({
   const isPending = useIsMutating({ mutationKey: getDeleteCurrentSessionMutationKey() }) > 0;
 
   function done(): void {
-    void openSignIn(client, router);
+    void openSignIn(client, router, "signed-out");
   }
 
   function failed(err: ApiError, found?: Exclude<LookedUp, "signed-out">): void {
@@ -201,7 +201,8 @@ let closeLast: (() => void) | undefined;
 /**
  * showSignOutFailed shows failure in a toast with Try again, in place of an
  * earlier one's. It stays until the member closes it, the page is kept signed
- * out, or a Sign out works, which closes every toast.
+ * out, or the member's data is cleared, e.g. by a Sign out that works, which
+ * closes every toast.
  */
 export function showSignOutFailed(failure: SignOutFailure): void {
   closeLast?.();

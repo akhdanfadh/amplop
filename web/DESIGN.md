@@ -207,7 +207,7 @@ When a signed-out page's form gives way to a result, e.g. "Check your email", "T
 
 ### States
 
-- **Loading:** a slow load keeps the page before it, then shows the router's pending view (`pendingAfterMs`, `pendingAtLeastMs`); the first load, with no page before it, shows that sooner (`firstLoadHiddenMs`), as does sign-in after a Sign out, whose page has gone (`openSignIn`).
+- **Loading:** a slow load keeps the page before it, then shows the router's pending view (`pendingAfterMs`, `pendingAtLeastMs`); the first load, with no page before it, shows that sooner (`firstLoadHiddenMs`), as does sign-in after a Sign out or an ended session, whose page has gone (`openSignIn`).
   A list shows its own placeholder rows.
   Background re-reads show nothing.
 - **Empty:** words only, the cause and one next step: "Connect your first account" with Connect Gmail, or, with no Google client, "Gmail can't be connected yet" with a next step for whoever reads it (a member asks their administrator; an administrator adds the client); "Nothing in Inbox", also under an account filter, whose header already names the account; "Nothing in Projects", a label by its own name, its parents in the header; "Studio is still syncing. Its mail appears here as it is copied."; "No spam"; "Trash is empty".
