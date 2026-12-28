@@ -63,7 +63,14 @@ size() {
 }
 content=$(size content)
 database=$(size postgres)
-index=$(size meilisearch)
+# Not through size: the files of the index say 2 TiB each, whatever they take
+# (MEILI_EXPERIMENTAL_REDUCE_INDEXING_MEMORY_USAGE in deploy/compose.yaml).
+usage=$(docker compose exec -T meilisearch du -sk /meili_data < /dev/null)
+# In kilobytes, printed here as docker system df prints the sizes beside it.
+index=$(printf '%s' "$usage" | awk '{
+	bytes = $1 * 1024
+	if (bytes < 1e9) printf "%.4gMB", bytes / 1e6; else printf "%.4gGB", bytes / 1e9
+}')
 
 ours=$(docker compose ps -q)
 stats=$(docker stats --no-stream --no-trunc --format json)
