@@ -2,10 +2,20 @@ import { linkOptions } from "@tanstack/react-router";
 import * as z from "zod";
 
 /**
- * A path on this site: one slash, then not a second slash or a backslash,
- * which browsers read as the start of another host (//evil.example).
+ * isSitePath reports whether text is a path on this site: it starts with a
+ * slash, and a browser that follows it stays here. The browser's own parser
+ * says so: a second slash or a backslash starts another host, e.g.
+ * `//evil.example`, also after a tab (https://url.spec.whatwg.org/#url-parsing).
  */
-const sitePath = /^\/(?![/\\])/;
+function isSitePath(text: string): boolean {
+  if (!text.startsWith("/")) return false;
+  try {
+    return new URL(text, location.origin).origin === location.origin;
+  } catch {
+    // No address at all, e.g. `//[`.
+    return false;
+  }
+}
 
 /**
  * signInSearch reads the sign-in page's address: redirect is where a
@@ -18,7 +28,7 @@ const sitePath = /^\/(?![/\\])/;
  * (https://openid.net/specs/openid-connect-core-1_0.html#AuthRequest).
  */
 export const signInSearch = z.object({
-  redirect: z.string().regex(sitePath).optional().catch(undefined),
+  redirect: z.string().refine(isSitePath).optional().catch(undefined),
   prompt: z.literal("login").optional().catch(undefined),
 });
 

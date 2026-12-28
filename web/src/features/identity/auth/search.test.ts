@@ -1,7 +1,12 @@
-import { describe, expect, it } from "vite-plus/test";
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { signInSearch } from "./search";
 
 describe("signInSearch", () => {
+  // Unit tests run in Node, which has no location.
+  beforeEach(() => {
+    vi.stubGlobal("location", new URL("https://amplop.example/sign-in"));
+  });
+
   it("keeps a path on this site", () => {
     expect(signInSearch.parse({ redirect: "/mail/inbox?account=a#top" })).toEqual({
       redirect: "/mail/inbox?account=a#top",
@@ -11,6 +16,11 @@ describe("signInSearch", () => {
   it.each([
     ["another host", "//evil.example/mail"],
     ["a backslash host", "/\\evil.example"],
+    // Reading an address drops each tab and line break (URL Standard, "basic
+    // URL parser").
+    ["another host after a tab", "/\t/evil.example"],
+    ["another host after a line break", "/\n/evil.example"],
+    ["a host that is none", "//["],
     ["an absolute address", "https://evil.example/"],
     ["a script address", "javascript:alert(1)"],
     ["a relative path", "mail/inbox"],
