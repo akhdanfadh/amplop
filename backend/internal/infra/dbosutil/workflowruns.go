@@ -38,7 +38,8 @@ var (
 // DESIGN: DBOS keeps every run until something deletes it, and its Go SDK
 // has no retention setting. Deleting finished runs is safe: the scheduler
 // remembers its last run in its own row, and without automatic backfill it
-// never runs an hour again whose run was deleted.
+// runs no hour again whose run was deleted, unless a worker slept past
+// succeededKept while another ran, which harms nothing.
 type workflowRuns struct {
 	client   dbos.Client
 	statuses []dbos.WorkflowStatusType
@@ -54,8 +55,8 @@ func newWorkflowRuns(client dbos.Client, statuses []dbos.WorkflowStatusType, kep
 }
 
 // DeleteExpired deletes up to one batch of runs with one of r's statuses
-// that finished at least kept ago. It returns how many it deleted, whether
-// more may remain, and DBOS's error.
+// that finished at least kept ago. It returns how many it listed and
+// deleted, whether more may remain, and DBOS's error.
 func (r workflowRuns) DeleteExpired(context.Context) (int, bool, error) {
 	// 1. List a batch, without inputs and outputs. DBOS's calls take its
 	// own context, not the step's.

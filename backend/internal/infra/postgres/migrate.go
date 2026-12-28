@@ -250,7 +250,7 @@ func migrateWorkflowTables(ctx context.Context, settings Settings, logger *slog.
 	defer pool.Close()
 
 	// NOTE: dbos.Migrate takes only a URL, which would need the password
-	// written into it (v1.10.0). DBOS documents NewContext as the
+	// written into it (v1.11.0). DBOS documents NewContext as the
 	// application's own migration (Go reference, NewClient); that it
 	// migrates on a SystemDBPool is implied, not stated. TestMigrate checks
 	// it on each upgrade.

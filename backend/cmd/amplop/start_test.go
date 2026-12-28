@@ -245,7 +245,8 @@ func TestStartSearchDown(t *testing.T) {
 
 // amplop start counts time in UTC whatever the machine's zone, as its log
 // times show: DBOS names each scheduled run after its time in the process's
-// zone, so copies in different zones would run one hour's cleanup twice.
+// zone, so workers in different zones could name one hour's cleanup twice,
+// and run it twice when one takes over from another.
 func TestStartTimeZone(t *testing.T) {
 	// Given amplop started as its own process in a zone 7 hours east of
 	// UTC, as amplop start, with a database that does not answer.

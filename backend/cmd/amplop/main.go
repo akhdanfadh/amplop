@@ -66,9 +66,10 @@ var commands = []command{
 func main() {
 	// Count time in UTC, before anything reads the clock. DBOS names each
 	// scheduled run after its time in the process's local zone, offset
-	// included, so workers in different zones would name one hour's run
-	// twice and run it twice. Every process counts in UTC; its log times
-	// are UTC too. The image is UTC already.
+	// included, so workers in different zones could name one hour's run
+	// twice, and run it twice when one takes over from another. Every
+	// process counts in UTC; its log times are UTC too. The image is UTC
+	// already.
 	time.Local = time.UTC
 
 	// One root logger for every service, so their lines carry request_id.
