@@ -5,7 +5,7 @@ go 1.27.5
 require (
 	github.com/Shopify/toxiproxy/v2 v2.13.0
 	github.com/danielgtaylor/huma/v2 v2.41.0
-	github.com/dbos-inc/dbos-transact-golang v1.10.0
+	github.com/dbos-inc/dbos-transact-golang v1.11.0
 	github.com/emersion/go-message v0.18.2
 	github.com/emersion/go-sasl v0.0.0-20241020182733-b788ff22d5a6
 	github.com/emersion/go-smtp v0.26.0
@@ -17,7 +17,7 @@ require (
 	github.com/jonboulle/clockwork v0.5.0
 	github.com/madflojo/testcerts v1.5.1
 	github.com/medama-io/go-useragent v1.2.5
-	github.com/meilisearch/meilisearch-go v0.37.0
+	github.com/meilisearch/meilisearch-go v0.38.1
 	github.com/microcosm-cc/bluemonday v1.0.27
 	github.com/moby/moby/api v1.57.1
 	github.com/moby/moby/client v0.6.4
@@ -33,7 +33,7 @@ require (
 	github.com/testcontainers/testcontainers-go/modules/meilisearch v0.45.0
 	github.com/testcontainers/testcontainers-go/modules/postgres v0.45.0
 	go.yaml.in/yaml/v3 v3.0.6
-	golang.org/x/crypto v0.61.0
+	golang.org/x/crypto v0.62.0
 	golang.org/x/net v0.65.0
 	golang.org/x/oauth2 v0.38.0
 	golang.org/x/sync v0.25.0
@@ -50,7 +50,7 @@ require (
 	dario.cat/mergo v1.0.2 // indirect
 	github.com/Azure/go-ansiterm v0.0.0-20261006220739-8c912ac31dd4 // indirect
 	github.com/Microsoft/go-winio v0.6.2 // indirect
-	github.com/andybalholm/brotli v1.2.7 // indirect
+	github.com/andybalholm/brotli v1.3.0 // indirect
 	github.com/aymerick/douceur v0.2.0 // indirect
 	github.com/beorn7/perks v1.0.1 // indirect
 	github.com/boombuler/barcode v1.0.1-0.20190219062509-6c824513bacc // indirect
