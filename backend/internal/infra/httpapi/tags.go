@@ -27,5 +27,5 @@ func (a *API) addTag(name, description string) {
 // Register added.
 func (a *API) addClosingTags() {
 	a.addTag(TagRedirects, "Addresses another site sends the browser to, e.g. Google after its consent page. Clients never call them; the web app's generated client leaves them out.")
-	a.addTag(tagHealth, "Whether the process answers requests.")
+	a.addTag(tagHealth, "Whether the process answers requests, and whether it is ready for them.")
 }

@@ -10,7 +10,6 @@ import { CodeForm } from "./code-form";
 import { SetupDoneNotice } from "@/features/identity/setup/done-notice";
 import { clearAccountData } from "@/api/account-data";
 import { textLinkClass } from "@/components/link-style";
-import { Address } from "@/components/address";
 import { SignedOutPage } from "@/components/signed-out-page";
 
 const noticeId = "sign-in-notice";
@@ -25,6 +24,11 @@ export function SignInPage({ redirect }: { redirect: string | undefined }): Reac
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const [step, setStep] = useState<"password" | "code" | "ended">("password");
+  // The address the password step took, for the code step and for the form shown
+  // again after it.
+  const [address, setAddress] = useState("");
+  // Whether the form is there for the first time, or again after the code step.
+  const [shown, setShown] = useState<"first" | "again">("first");
   // Why the code step ended the attempt, for its end screen.
   const [ended, setEnded] = useState<ApiError>();
   // Set by /register/complete and /reset-password, which create no session.
@@ -35,26 +39,28 @@ export function SignInPage({ redirect }: { redirect: string | undefined }): Reac
   // A failed read hides the link: sign-in matters more than registering.
   const registration = useGetRegistration();
   const canRegister = step === "password" && registration.data?.data.open;
-  // Naming the email confirms which account the page before changed.
+  // What the page before did, for the account whose address the field holds.
+  // Gone from the form shown again, where another address may be typed.
   const notice =
-    step !== "password"
+    step !== "password" || shown === "again"
       ? undefined
       : registeredEmail
-        ? { address: registeredEmail, done: "Your account is created." }
+        ? "Your account is created."
         : resetEmail
-          ? { address: resetEmail, done: "Your password is changed." }
+          ? "Your password is changed."
           : undefined;
   const saysEnded = step === "password" && !notice && sessionEnded === true;
 
   function restart(): void {
     setEnded(undefined);
+    setShown("again");
     setStep("password");
   }
 
-  function finishSignIn(): void {
+  function finishSignIn(): Promise<void> {
     clearAccountData(queryClient);
     // Back to the page that sent the member here, else the start.
-    void navigate({ href: redirect ?? "/", replace: true });
+    return navigate({ href: redirect ?? "/", replace: true });
   }
 
   // The attempt ended (expired, used, or the account deactivated): only
@@ -91,17 +97,10 @@ export function SignInPage({ redirect }: { redirect: string | undefined }): Reac
     >
       <SetupDoneNotice />
       {saysEnded && <p id={noticeId}>You&apos;ve been signed out. Sign in to continue.</p>}
-      {notice && (
-        <p id={noticeId}>
-          {/* The address the page before changed, on a line of its own. */}
-          <span className="block font-medium">
-            <Address email={notice.address} />
-          </span>
-          {notice.done} Sign in with your new password.
-        </p>
-      )}
+      {notice && <p id={noticeId}>{notice} Sign in with your new password.</p>}
       {step === "code" ? (
         <CodeForm
+          address={address}
           onDone={finishSignIn}
           onEnded={(err) => {
             setEnded(err);
@@ -111,9 +110,14 @@ export function SignInPage({ redirect }: { redirect: string | undefined }): Reac
         />
       ) : (
         <SignInForm
-          email={registeredEmail ?? resetEmail}
+          // Again, what was typed last wins over what the page before handed on.
+          email={shown === "again" ? address : (registeredEmail ?? resetEmail)}
+          shown={shown}
           onDone={finishSignIn}
-          onCodeRequired={() => setStep("code")}
+          onCodeRequired={(typed) => {
+            setAddress(typed);
+            setStep("code");
+          }}
         />
       )}
     </SignedOutPage>

@@ -53,7 +53,7 @@ func launch(t *testing.T, database postgres.Settings, name string, job dbos.Work
 	settings := dbosutil.DefaultSettings()
 	settings.PauseSchedules = true
 	settings.QueuePoll = 10 * time.Millisecond
-	worker, err := dbosutil.NewWorker(database, "amplop test", name, settings, logging.New(t.Output()))
+	worker, err := dbosutil.NewWorker(t.Context(), database, "amplop test", name, settings, logging.New(t.Output()))
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, worker.Shutdown()) })
 	dbos.RegisterWorkflow(worker.Context(), job, dbos.WithWorkflowName(workflow))

@@ -13,10 +13,12 @@ import (
 // A held lock's connection checks.
 const (
 	lockPingInterval = 2 * time.Second
-	// lockPingTimeout bounds one ping: as long as a request's deadline.
-	lockPingTimeout = 10 * time.Second
-	// releaseTimeout bounds the unlock and the close together in
-	// [HeldLock.Release].
+	// lockAnswerTimeout bounds how long PostgreSQL may take to answer one ping
+	// of a held lock, or one question of a [Migrate] that waits for the
+	// migration lock: as long as a request's deadline.
+	lockAnswerTimeout = 10 * time.Second
+	// releaseTimeout bounds letting go of a lock: in [HeldLock.Release],
+	// the unlock and the close together; in [Migrate], the unlock alone.
 	releaseTimeout = time.Second
 )
 
@@ -89,7 +91,7 @@ func lockSession(ctx context.Context, conn *pgx.Conn, key string) (bool, error) 
 
 	// Keepalives end a vanished machine's session, which frees the lock.
 	queries := sqlc.New(conn)
-	if err := queries.SetLockKeepalives(ctx); err != nil {
+	if err := queries.SetKeepalives(ctx); err != nil {
 		return false, err
 	}
 	return queries.TryLockSession(ctx, key)
@@ -131,7 +133,7 @@ func (l *HeldLock) ping(ctx context.Context, conn *pgx.Conn) {
 		case <-ticker.C:
 		}
 
-		pingCtx, cancel := context.WithTimeout(ctx, lockPingTimeout)
+		pingCtx, cancel := context.WithTimeout(ctx, lockAnswerTimeout)
 		err := conn.Ping(pingCtx)
 		cancel()
 		// A ping Release cut short is no loss.
@@ -148,9 +150,9 @@ func (l *HeldLock) ping(ctx context.Context, conn *pgx.Conn) {
 // unlockAndClose unlocks key on conn, then closes conn, within
 // releaseTimeout.
 func unlockAndClose(conn *pgx.Conn, key string) {
-	// One wait for both: closing frees the lock in PostgreSQL anyway, and
-	// pgx closes the socket even when the wait is over, so a stop waits no
-	// longer on a connection that went quiet.
+	// One wait for both: where no pooler stands between, closing frees the
+	// lock too, and pgx closes the socket even when the wait is over, so a
+	// stop waits no longer on a connection that went quiet.
 	ctx, cancel := context.WithTimeout(context.Background(), releaseTimeout)
 	defer cancel()
 

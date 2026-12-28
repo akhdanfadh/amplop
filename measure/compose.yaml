@@ -11,11 +11,9 @@ name: amplop-measure
 services:
   # An image of this project's own: under deploy/compose.yaml's name, the
   # amplop that runs on the same machine would start the measured code, and
-  # migrate its database with it, at its next up.
-  migrate:
-    image: &image ${AMPLOP_IMAGE:-amplop:${COMPOSE_PROJECT_NAME}}
+  # update its database with it, at its next up.
   amplop:
-    image: *image
+    image: ${AMPLOP_IMAGE:-amplop:${COMPOSE_PROJECT_NAME}}
     build:
       labels:
         # What a record says was measured (record-head.sh).
@@ -95,19 +93,18 @@ services:
       - ../measure/run.js:/run.js:ro
       - content:/content:ro
 
-  # Fills the stack with made-up mail, once. The build makes the
-  # stack's own image too, which migrate needs first; run --build does not:
+  # Fills the stack with made-up mail, once, before amplop first starts, so
+  # it creates the database's tables itself. The build makes the stack's own
+  # image too:
   #   AMPLOP_SEED_COMMIT=$(measure/commit.sh) docker compose build seed
   #   docker compose run --rm seed fill --size laptop
   seed:
-    # migrate's database settings, network, and wait for PostgreSQL.
-    extends:
-      file: compose.yaml
-      service: migrate
     # In a profile, so up never starts it.
     profiles: [seed]
     # Each project's own, so a check never replaces a measurement's.
     image: amplop-seed:${COMPOSE_PROJECT_NAME}
+    # No registry has it.
+    pull_policy: never
     build:
       context: ..
       dockerfile: measure/Dockerfile
@@ -118,12 +115,19 @@ services:
       args:
         # The tool refuses to run without it.
         COMMIT: ${AMPLOP_SEED_COMMIT:-}
-    command: []
     environment:
+      # amplop's own two, which seed.bats holds equal.
+      AMPLOP_DATABASE_URL: postgres://amplop@postgres:5432/amplop?sslmode=disable
+      AMPLOP_DATABASE_PASSWORD: ${AMPLOP_POSTGRES_PASSWORD:?set it in deploy/.env.measure}
       AMPLOP_SEED_ARCHIVE: /enron.tar.gz
+    networks:
+      - db
     depends_on:
-      migrate:
-        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+    # The image's check asks a server the tool never starts.
+    healthcheck:
+      disable: true
     volumes:
       - content:/var/lib/amplop/content
       # Where measure/fetch-enron.sh keeps the archive, or another path.

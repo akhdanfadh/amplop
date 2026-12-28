@@ -15,6 +15,7 @@ import (
 	"syscall"
 
 	"amplop/internal/infra/config"
+	"amplop/internal/infra/logging"
 	"amplop/internal/infra/postgres"
 	"amplop/internal/seed"
 	"amplop/internal/util/microtime"
@@ -138,8 +139,8 @@ var (
 )
 
 // withSeeder calls use with a [seed.Seeder] of the stack the settings name.
-// It keeps every other run away from that stack meanwhile, and returns
-// errRuns if one works there.
+// It updates the database first, as amplop start does. It keeps every other
+// run away from that stack meanwhile, and returns errRuns if one works there.
 func withSeeder(ctx context.Context, use func(ctx context.Context, s *seed.Seeder) error) (err error) {
 	database, err := config.Database()
 	if err != nil {
@@ -150,17 +151,22 @@ func withSeeder(ctx context.Context, use func(ctx context.Context, s *seed.Seede
 		return err
 	}
 
-	// 1. The pool: opening it checks the settings, that the database answers,
-	// and that this release may use it.
+	// 1. The update, as amplop's own start does: a new stack is filled before
+	// amplop first starts, so nothing else has made its tables.
+	if err := postgres.Migrate(ctx, database, logging.New(os.Stderr)); err != nil {
+		return err
+	}
+
+	// 2. The pool: opening it checks that this release may use the database.
 	pool, err := postgres.Open(ctx, database, "amplop-seed")
 	if err != nil {
 		return err
 	}
 	defer pool.Close()
 
-	// 2. The lock, before anything is read or made: a second run that looked
-	// at the stack before the first one's members were there would give it
-	// another password.
+	// 3. The lock, before the stack's mail is read or made: a second run that
+	// looked at the stack before the first one's members were there would give
+	// it another password.
 	lock, err := postgres.HoldLock(ctx, database, "amplop-seed lock", lockKey)
 	if errors.Is(err, postgres.ErrLockHeld) {
 		err = errRuns
@@ -186,7 +192,7 @@ func withSeeder(ctx context.Context, use func(ctx context.Context, s *seed.Seede
 		}
 	}()
 
-	// 3. The stack.
+	// 4. The stack.
 	settings := seed.Settings{
 		ContentFolder: contentFolder,
 		Commit:        commit,

@@ -56,7 +56,7 @@ func withAccess(api huma.API, checker Checker, level access.Level) func(huma.Con
 
 		secret := SessionSecret(ctx)
 		if secret.IsZero() {
-			refuse(ctx, Unauthenticated())
+			writeProblem(humagin.Unwrap(ctx), Unauthenticated())
 			return
 		}
 		caller, checked, err := checker.Check(ctx.Context(), secret, level)
@@ -66,7 +66,7 @@ func withAccess(api huma.API, checker Checker, level access.Level) func(huma.Con
 			humagin.Unwrap(ctx).Set(callerKey{}, caller)
 		}
 		if refusal, ok := errors.AsType[*Problem](err); ok {
-			refuse(ctx, refusal)
+			writeProblem(humagin.Unwrap(ctx), refusal)
 			return
 		}
 		if err != nil {
@@ -75,16 +75,6 @@ func withAccess(api huma.API, checker Checker, level access.Level) func(huma.Con
 		}
 		next(huma.WithContext(ctx, context.WithValue(checked, callerKey{}, caller)))
 	}
-}
-
-// refuse answers refusal, a problem of the access check. The
-// unauthenticated one also clears the session cookie.
-func refuse(ctx huma.Context, refusal *Problem) {
-	if refusal.Type == unauthenticatedType {
-		cleared := ClearedSessionCookie()
-		ctx.AppendHeader("Set-Cookie", cleared.String())
-	}
-	writeProblem(humagin.Unwrap(ctx), refusal)
 }
 
 // Lookup returns who secret, a session cookie's value, identifies, for an
@@ -121,16 +111,16 @@ const unauthenticatedType = ProblemPrefix + "unauthenticated"
 
 // unauthenticatedDescription is the unauthenticated row's summary in
 // [sharedProblems], which describes every operation's 401.
-const unauthenticatedDescription = "No valid session identifies a current account. The session cookie is cleared."
+const unauthenticatedDescription = "No valid session identifies a current account."
 
 // Unauthenticated is the safe response for a missing or invalid
 // session.
 //
-// DESIGN: every response with it clears the session cookie. The access
-// check sets the header itself, and the response transformer sets it on a
-// handler's response, so a new handler gets it without asking. The
-// alternative, a helper each handler returns instead, makes a handler that
-// forgets it leave a dead cookie behind.
+// DESIGN: no response with it clears the session cookie. The request may
+// have left the browser before a sign-in there, e.g. from a tab that was
+// still signed out, and be answered after it: a cleared cookie would then be
+// the new session's. A dead cookie that stays opens nothing, since every
+// request looks its session up, and the next sign-in replaces it.
 func Unauthenticated() *Problem {
 	return NewProblem(http.StatusUnauthorized, unauthenticatedType, "Sign-in required", "Sign in to continue.")
 }

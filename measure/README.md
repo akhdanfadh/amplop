@@ -57,7 +57,8 @@ A measurement has its own project name, `amplop-measure`, so its volumes and ima
    ```
 
 4. Build the images, then make the mail.
-   `run` alone would fail: it does not build the image that migrates the database.
+   The tool also creates the database's tables.
+   `run` alone builds an image only when there is none, so it would use an older one.
    The commit goes into the tool, and onto amplop's image as a label that a record reads.
    Always name it in the command that builds: a value left in the shell would name an old commit on new code.
 
@@ -74,8 +75,11 @@ A measurement has its own project name, `amplop-measure`, so its volumes and ima
    docker compose exec -T amplop amplop rebuild-search
    ```
 
+   If the first command fails, or does not return, see [When amplop is not ready](../deploy/README.md#when-amplop-is-not-ready).
+
 A seeding that was stopped goes on when the same command runs again.
-The tool writes only to a new stack or to its own mail: it refuses a database with members it did not make, and other numbers than the stack's.
+The tool first updates the tables of whatever database it is given, as amplop does when it starts.
+After that it writes only to a new stack or to its own mail: it refuses a database with members it did not make, and other numbers than the stack's.
 Only one run works on a stack at a time: a second one is refused until the first has ended.
 
 How long a seeding takes and what it leaves on the disk, on an Intel N100 with 4 cores and 16 GB of memory:
@@ -89,7 +93,7 @@ At the target the disk sets the time: the tool and PostgreSQL together used less
 Five other containers, nearly idle, ran beside both seedings.
 The search index comes on top, once `rebuild-search` has built it.
 
-To build the stack again from another commit, e.g. to compare two, run the build of step 4 again, then `docker compose up -d --wait`; the mail stays.
+To build the stack again from another commit, e.g. to compare two, run the build of step 4 again, then `docker compose up -d --wait`, as in step 5; the mail stays.
 Never run `deploy/upgrade.sh` on a measurement's stack: it moves the name `amplop:local`, so it would replace the image of the amplop installed on the machine.
 
 When you are done, delete the stack with its mail, from the repository's root.
@@ -101,9 +105,9 @@ docker compose -f deploy/compose.yaml -f measure/compose.yaml --env-file deploy/
 
 When it says that a volume is "still in use", run it again: the container of a load that was interrupted was still going.
 
-On a development stack, `make seed SEED="fill --size laptop"` does steps 3 and 4 on the services of `make services-start`, after `make db-migrate`; `make dev` then starts amplop.
+On a development stack, `make seed SEED="fill --size laptop"` does steps 3 and 4 on the services of `make services-start`; `make dev` then starts amplop.
 It downloads the archive for every size, `try` too.
-To seed it again, wipe the stack, start it, and migrate it, all with the same `ENV_FILE`.
+To seed it again, wipe the stack and start it, both with the same `ENV_FILE`.
 The same numbers then replace the old mail's files; for other numbers, the tool asks for the content folder to be deleted too.
 
 ## Use the stack

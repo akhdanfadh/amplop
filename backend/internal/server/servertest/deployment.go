@@ -62,6 +62,10 @@ type Options struct {
 	// template. [Deployment.Admin] and [Deployment.Member] then fail the
 	// test.
 	Empty bool
+	// Version, if set, starts from a database of an older release, with no
+	// accounts: its newest migration is this one, e.g. 8, so a copy updates
+	// it at its start.
+	Version int64
 	// Gmail, if set, starts a Google emulator with this seed, with the
 	// kit's OAuth client added, and points every copy's Google settings at
 	// it; [Deployment.Gmail] is the emulator.
@@ -137,9 +141,12 @@ func NewDeployment(t testing.TB, options Options) *Deployment {
 	// 1. Take a database: a copy of a template. Its drop is the first
 	// cleanup, so it runs last, once nothing below uses the database.
 	var dbURL string
-	if options.Empty {
+	switch {
+	case options.Version != 0:
+		dbURL = postgrestest.MigratedTo(t, options.Version)
+	case options.Empty:
 		dbURL = postgrestest.Migrated(t)
-	} else {
+	default:
 		users, err := withUsers()
 		require.NoError(t, err, "make the \"with users\" template")
 		dbURL = users.template.Copy(t)
@@ -150,7 +157,7 @@ func NewDeployment(t testing.TB, options Options) *Deployment {
 	// after every copy, which stops in a later cleanup.
 	d := &Deployment{
 		t:             t,
-		empty:         options.Empty,
+		empty:         options.Empty || options.Version != 0,
 		dbURL:         dbURL,
 		Clock:         clockwork.NewFakeClockAt(programTime()),
 		logs:          gatedio.NewByteBuffer(),

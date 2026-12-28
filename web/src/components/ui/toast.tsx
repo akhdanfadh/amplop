@@ -298,6 +298,8 @@ export function Toaster(): ReactElement {
           as they may be (data-full): in Safari on an iPhone a finger scrolls
           only what takes presses. It would move the page in place of the
           toasts, or pull it down to reload, which loses them all.
+          Off the page with the only toast in it (ToastBody's hidden): a
+          screen reader would still find an empty "1 notification".
           scroll-p-7, those 16 px and the card's 12 px of py-3 (Card): what
           scrolls into view is a toast's words, and its edge comes too. */}
       <ToastRegionPrimitive
@@ -305,7 +307,7 @@ export function Toaster(): ReactElement {
         queue={queue}
         // Beside the page, which stays in use (useFocusHome).
         data-layer=""
-        className="group/toasts pointer-events-none fixed right-0 bottom-[calc(var(--undo-space,0px)+var(--toast-lift,0px))] z-60 flex max-h-[min(var(--toast-room,100dvh),calc(100dvh-var(--undo-space,0px)-var(--toast-lift,0px)))] w-full max-w-104 scroll-p-7 flex-col gap-2 overflow-y-auto overscroll-contain rounded-xl p-4 outline-none data-aside:top-0 data-aside:bottom-auto data-focus-visible:focus-ring-inset data-full:pointer-events-auto"
+        className="group/toasts pointer-events-none fixed right-0 bottom-[calc(var(--undo-space,0px)+var(--toast-lift,0px))] z-60 flex max-h-[min(var(--toast-room,100dvh),calc(100dvh-var(--undo-space,0px)-var(--toast-lift,0px)))] w-full max-w-104 scroll-p-7 flex-col gap-2 overflow-y-auto overscroll-contain rounded-xl p-4 outline-none has-[li:only-child_[data-off-page]]:hidden data-aside:top-0 data-aside:bottom-auto data-focus-visible:focus-ring-inset data-full:pointer-events-auto"
       >
         {({ toast }) => <Card toast={toast} />}
       </ToastRegionPrimitive>
@@ -472,7 +474,7 @@ function Card({ toast }: { toast: QueuedToast<Shown> }): ReactElement {
       // hidden would also make the card a box code can scroll.
       // The icon and Close's X stand 16 px from the side and the top: py-3 is
       // 12 px of it, and ToastBody centres them on the title's line, 4 px down.
-      className="pointer-events-auto relative shrink-0 animate-in overflow-clip rounded-xl bg-popover px-4 py-3 text-sm text-popover-foreground shadow-popover ring-1 ring-border transition-none duration-200 ease-standard fade-in-0 outline-none data-focus-visible:focus-ring-inset dark:ring-foreground/20"
+      className="pointer-events-auto relative shrink-0 animate-in overflow-clip rounded-xl bg-popover px-4 py-3 text-sm text-popover-foreground shadow-popover ring-1 ring-border transition-none duration-200 ease-standard fade-in-0 outline-none has-data-off-page:hidden data-focus-visible:focus-ring-inset dark:ring-foreground/20"
     >
       <CatchBoundary getResetKey={() => key} errorComponent={Nothing} onCatch={close}>
         <CloseContext value={close}>
@@ -496,7 +498,9 @@ function Card({ toast }: { toast: QueuedToast<Shown> }): ReactElement {
  * while the pointer, once it moved there, or the keyboard is on the toasts
  * and while the tab is hidden. news goes up as something joins what the
  * toast says, e.g. another failure: it then fades in again and comes into
- * view.
+ * view. hidden takes the toast off the page, for the pointer, the keyboard,
+ * and a screen reader alike, while something it opened stands in its place,
+ * e.g. its question; a closesAfter begins again as it comes back.
  */
 export function ToastBody({
   icon,
@@ -507,6 +511,7 @@ export function ToastBody({
   details,
   closesAfter,
   news,
+  hidden,
 }: {
   icon?: ReactNode;
   title: string;
@@ -516,6 +521,7 @@ export function ToastBody({
   details?: readonly ToastDetail[];
   closesAfter?: number;
   news?: number;
+  hidden?: boolean;
 }): ReactElement {
   const words = useRef<HTMLDivElement>(null);
   const first = useRef(news);
@@ -535,7 +541,10 @@ export function ToastBody({
   return (
     <>
       {closesAfter !== undefined && <TimeLeft ms={closesAfter} />}
-      <div className="relative flex flex-col">
+      {/* data-off-page: the mark by which Card hides itself, and Toaster its
+          region. The toast stays drawn, unseen: React Aria looks only once
+          for what describes it (below). */}
+      <div className="relative flex flex-col" data-off-page={hidden || undefined}>
         {icon && (
           // Centred on the title's line, 24 px high with its space: 4 px
           // down for its own 16 px.

@@ -23,8 +23,8 @@ docker build --tag "$image" .
 
 claim_stack
 
-# --wait returns once every service is healthy, or running where it has
-# no health check, and migrate has exited.
+# --wait returns once every service is healthy, which amplop is once it
+# serves, or running where it has no health check.
 docker compose up --detach --no-build --wait --wait-timeout 300
 
 # One job through the container, with the command upgrade.sh ends with:

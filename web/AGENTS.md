@@ -28,20 +28,20 @@ Two messages need more than they say:
 - `useQuery` is for GET operations, through the operation's generated hook, e.g. `useGetHealth()`, or its generated query options.
 - A route's guard or loader reads through `cachedRead`: the cached answer, until a write or a failed read marks it out of date; a loader that reads another way says why, as the conversation route's does.
   A page that cannot draw without a read takes it from its route's loader, made with `cachedLoader`, as its `loaded` prop, and gives its own query `staleTime: loadedFreshMs`, so it does not send the read again as it opens.
-  A route with two such reads runs both with `cachedRead` side by side and throws a 401 before any other failure, as `connectedAccountsLoader` does.
+  A route with two such reads runs both with `cachedRead` side by side and throws an ended session's 401 before any other failure, as `connectedAccountsLoader` does.
 - A write that changes what another read returns marks that read out of date with `invalidateQueries`, and need not read it again itself: the next visit waits for that read.
   A refresh that only polls reads again with `refetchQueries` and marks nothing, as `refreshMail` does.
 - A mail action, e.g. Archive, writes through mail's TanStack DB collection with `runAction`, not through its mutation hook, so every list shows the change at once and a refusal puts it back.
   An action the member presses goes through `perform`.
   TanStack DB ships agent guides for its installed version in `node_modules/@tanstack/db/skills`.
 - A page never handles a 401 itself: `transport` tells the one session-end rule (`watchSessionEnd`, `README.md` "Routes").
-  A read's 401, which `isSessionEnded` tells, is left out of what the page shows; a write the member pressed says why it failed, as any failure does.
+  amplop's own 401 to a read, which `isSessionEnded` tells, is left out of what the page shows; a write the member pressed says why it failed, as any failure does, where the page stays.
 - A page shows a read's failure from `useReadFailure`, never from `read.error`, unless the whole page gives way to "Loading..." or the read already has data; the hook's doc comment says why.
   `ReadError` takes the hook's result as its `failure`; a failure drawn another way has `RetryButton`.
   Two reads under one Try again join their failures with `joinFailures`.
 - `ApiError.status` is the actual HTTP status.
-  Its optional `problem` is received data; use `status` for request decisions and preserve missing problems as missing.
-- A feature with its own advice after a write whose outcome is unknown words the failure with `failureMessage`, not with an `if` on `uncertainOutcome` of its own.
+  Its optional `problem` is received data; use `status` for request decisions, also beside a problem's type (only `saysSessionEnded` and `challengeEnded` ask a type alone, each saying why), and preserve missing problems as missing.
+- A feature with its own advice after a write whose outcome is unknown words the failure with `failureMessage`, not with an `if` on `uncertainOutcome` of its own, unless it looked up what happened (`signOutFailure`).
 - After a form's `send`, code acts on `"done"`, or on `"refused"` for what that refusal means to this form, e.g. an expired link; `"left"` means the form was gone when the answer came, and nothing acts on it.
 
 ## Routes and links
@@ -70,7 +70,7 @@ Two messages need more than they say:
   A mail action shows its result at once and needs none.
   The pending label says what is running, e.g. "Disconnecting...": React Aria announces the label, not a busy state ([Button, Pending](https://react-aria.adobe.com/Button#pending)).
   `Button` draws it from `working`, beside a spinner, at the width it has at rest: draw neither by hand.
-  A button with no words of its own to change, e.g. an icon button or the member button, takes `working={null}`.
+  A button with no words of its own to change, e.g. an icon button, takes `working={null}`.
   Other buttons the write blocks get `isDisabled`.
 - No control guards itself against a double click or a double tap: `dropQuickRepeats` drops the second press for every control that acts on a click.
   `src/lib/quick-repeat.ts` has it, and what the exceptions below use.

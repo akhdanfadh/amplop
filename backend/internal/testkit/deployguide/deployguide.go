@@ -1,5 +1,6 @@
-// Package deployguide reads the table of limits in deploy/README.md, so each
-// limit's own test can hold the operator's numbers to the code's.
+// Package deployguide reads deploy/README.md for tests: the table of limits,
+// so each limit's own test can hold the operator's numbers to the code's, and
+// the SQL statements, so a test can run what an operator would.
 package deployguide
 
 import (
@@ -65,6 +66,26 @@ func Words(limits ...attemptlimit.Limit) string {
 		words = append(words, fmt.Sprintf("%d in %s", limit.Max, duration.Words(limit.Window)))
 	}
 	return strings.Join(words, ", ")
+}
+
+// Statement returns the one SQL statement of the guide's commands that
+// contains text, and fails t when there is none or more than one. It finds a
+// statement that a line gives psql as -c "<statement>".
+func Statement(t testing.TB, text string) string {
+	t.Helper()
+	guide, err := os.ReadFile(guideFile())
+	require.NoError(t, err)
+
+	var found []string
+	for line := range strings.Lines(string(guide)) {
+		_, quoted, isCommand := strings.Cut(line, ` -c "`)
+		statement, _, closed := strings.Cut(quoted, `"`)
+		if isCommand && closed && strings.Contains(statement, text) {
+			found = append(found, statement)
+		}
+	}
+	require.Len(t, found, 1, "deploy/README.md needs one psql command with %q", text)
+	return found[0]
 }
 
 // guideFile returns deploy/README.md's path.

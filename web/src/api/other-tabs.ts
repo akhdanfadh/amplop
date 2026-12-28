@@ -1,4 +1,3 @@
-import { useSyncExternalStore } from "react";
 import { hashKey, type QueryClient } from "@tanstack/react-query";
 import type { AnyRouter } from "@tanstack/react-router";
 import { getCurrentSession, getGetCurrentSessionQueryKey } from "@/api/generated/amplop";
@@ -8,19 +7,11 @@ import {
   onAccountDataClear,
   onAccountDataClearedElsewhere,
 } from "./account-data";
+import { presence, signedOutHere } from "./presence";
 import { retryAfterDelay } from "./retry-after";
 import { isSessionEnded, rereadSession } from "./session";
 import { endKeptSignedOut, needsSession, showsSignedIn } from "./session-end";
 import type { ApiError } from "./transport";
-
-/**
- * What a tab knows of its pages' member: "here"; "asking", another tab
- * changed the session and the server has not said yet whose it is;
- * "unreached", it was asked and gave no answer, so it is asked again;
- * "gone", the session is another member's, the member signed out there, or
- * the answer did not say whose it is.
- */
-export type Presence = "here" | "asking" | "unreached" | "gone";
 
 /**
  * What the query key of every ask starts with.
@@ -36,7 +27,6 @@ const askAgainMs = 2_000;
  */
 const askAtMostMs = 60_000;
 
-let presence: Presence = "here";
 /**
  * The email of the member whose data this tab holds, from its last session
  * read; undefined once that data is cleared.
@@ -47,19 +37,16 @@ let member: string | undefined;
  */
 let asks = 0;
 /**
- * What usePresence's component listens with.
- */
-const listeners = new Set<() => void>();
-/**
  * Stops the router watchOtherTabs watches now.
  */
 let stopWatching: (() => void) | undefined;
 
 void onAccountDataClear(() => {
   member = undefined;
-  // The page the ask was about is going, e.g. by the session-end rule.
+  // The page the ask was about has gone, e.g. Back led to one anyone may open,
+  // which read another member's session.
   asks += 1;
-  if (covered()) setPresence("here");
+  if (covered()) presence.setState(() => "here");
 });
 
 /**
@@ -67,34 +54,32 @@ void onAccountDataClear(() => {
  * known yet.
  */
 function covered(): boolean {
-  return presence === "asking" || presence === "unreached";
+  return presence.get() === "asking" || presence.get() === "unreached";
 }
 
 /**
- * setPresence sets presence to value, telling usePresence's component.
- */
-function setPresence(value: Presence): void {
-  presence = value;
-  for (const listener of listeners) listener();
-}
-
-/**
- * watchOtherTabs keeps a signed-in page its own member's, whatever this
- * browser's other tabs do to the session they share. Two things reach it:
+ * watchOtherTabs keeps a signed-in page its own member's, whatever becomes of
+ * the session this browser's tabs share. Three things reach it:
  *
  * - Another tab's news. Once the member signed out there, this tab starts
  *   over (startOver). After anything else, e.g. a sign-in, it covers its
  *   page and asks the server who is signed in: the same member gets the
  *   page back with what they typed, and nobody is the session-end rule's
  *   (watchSessionEnd), which hears the 401. While amplop can't be reached
- *   it asks again, still covered.
+ *   it asks again, still covered. With the page gone already, and sign-in
+ *   opening after a session that ended by itself, it starts that load again
+ *   instead.
  * - Any session read of its own. One that names another member starts the
  *   tab over, also when the news never came.
+ * - Its own clear (clearAccountData) with a signed-in page there: a sign-in or
+ *   a password reset was sent, the logo opened the page, and only then did the
+ *   answer come, or get lost. The tab starts over, whoever is signed in now.
  *
  * A page anyone may open, e.g. /verify-email, stays with what it reads
- * itself. What else the tab holds of the first member goes once they sign
- * out there, sign-in's way back to their page included, or once a session
- * read names another member.
+ * itself. After any news one that shows who is signed in asks again, and after
+ * any but a sign-out one still opening starts its load again. What else the tab
+ * holds of the first member goes once they sign out there, sign-in's way back
+ * to their page included, or once a session read names another member.
  *
  * Only the latest call's router is watched, as watchSessionEnd's.
  */
@@ -103,7 +88,7 @@ export function watchOtherTabs(client: QueryClient, router: AnyRouter): void {
   // tabs would keep the build from ever exiting (otherTabs).
   if (typeof window === "undefined") return;
   stopWatching?.();
-  setPresence("here");
+  presence.setState(() => "here");
   // A signed-in page on screen, or on its way there.
   const signedIn = () =>
     showsSignedIn(router) || needsSession(router, router.latestLocation.pathname);
@@ -125,9 +110,30 @@ export function watchOtherTabs(client: QueryClient, router: AnyRouter): void {
     member = read.data.email;
   });
 
+  // The data has just gone, so the page goes too, for the reason startOver
+  // gives. Where a page is on its way off, presence already says why. A covered
+  // page counts as here: the listener at the top of this file has just lifted
+  // the cover.
+  const stopClears = onAccountDataClear(() => {
+    if (presence.get() === "here" && needsSession(router, router.latestLocation.pathname))
+      presence.setState(() => "gone");
+  });
+
   const stopNews = onAccountDataClearedElsewhere(async (news) => {
-    // Gone is final: the start page is opening.
-    if (presence === "gone") return;
+    // Gone is final: the start page is opening. So is signed out: sign-in is
+    // opening, and an ask would draw the page again under the cover.
+    if (presence.get() === "gone" || signedOutHere()) return;
+    // Sign-in is opening here too, after a session that ended by itself. What its
+    // guard has heard, or is about to hear, of who is signed in may be from
+    // before this news, so that answer goes and the load starts again: the
+    // guards ask anew, and the load it replaces never draws. No cover, since
+    // lifting it would draw the old page. A sign-out goes on, since this sign-in
+    // would lead whoever signs in next back to the member's page.
+    if (presence.get() === "session-ended" && news !== "signed-out") {
+      client.removeQueries({ queryKey: getGetCurrentSessionQueryKey(), exact: true });
+      void router.invalidate();
+      return;
+    }
     if (!signedIn()) {
       // A page anyone may open, e.g. /verify-email, stays, and reads the
       // session again if it shows it. What the tab holds from the signed-in
@@ -135,16 +141,23 @@ export function watchOtherTabs(client: QueryClient, router: AnyRouter): void {
       // read says whose it is.
       const read = { queryKey: getGetCurrentSessionQueryKey(), exact: true };
       if (news !== "signed-out") {
-        // Marked, not emptied: a read on its way, e.g. sign-in's guard's, goes
-        // on, and the page keeps what it says until the answer.
+        // 1. A read on its way was asked before this news, so its answer goes.
+        void client.cancelQueries(read);
+        // 2. Marked, not emptied: the page keeps what it says until the answer.
+        // After 1, which would stop the new read this starts, and take the mark
+        // off a first one.
         void client.invalidateQueries(read);
+        // 3. A page that is still opening, e.g. sign-in, asks again too. After
+        // 2, so its guard finds the mark.
+        if (router.state.isLoading) void router.invalidate();
         return;
       }
       clearTabAccountData(client, "page-stays");
       void client.resetQueries(read);
       // Sign-in, on screen or opening, may lead back to the page the member
-      // was on, from a 401 that came first: whoever signs in next would land
-      // there.
+      // was on, from a 401 that came first, or to Security, from a pressed "Ask
+      // for a new link": one rule for every way back, since whoever signs in
+      // next would land there.
       const { pathname, search } = router.latestLocation;
       if (pathname === "/sign-in" && "redirect" in search)
         void router.navigate({ to: "/sign-in", replace: true });
@@ -158,7 +171,7 @@ export function watchOtherTabs(client: QueryClient, router: AnyRouter): void {
     const ask = asks;
     // An older ask still unanswered would go on beside this one.
     void client.cancelQueries({ queryKey: [askKey] });
-    setPresence("asking");
+    presence.setState(() => "asking");
     let now: ResponseCurrentSession | undefined;
     let ended = false;
     try {
@@ -171,7 +184,7 @@ export function watchOtherTabs(client: QueryClient, router: AnyRouter): void {
         networkMode: "always",
         retry: (_, err) => {
           if (!unanswered(err)) return false;
-          setPresence("unreached");
+          presence.setState(() => "unreached");
           return true;
         },
         retryDelay: (_, err) =>
@@ -189,7 +202,7 @@ export function watchOtherTabs(client: QueryClient, router: AnyRouter): void {
     // over.
     if (now) client.setQueryData(getGetCurrentSessionQueryKey(), now);
     if (!covered()) return;
-    setPresence("here");
+    presence.setState(() => "here");
     if (!now) return;
     endKeptSignedOut();
     await rereadSession(client);
@@ -209,13 +222,14 @@ export function watchOtherTabs(client: QueryClient, router: AnyRouter): void {
     asks += 1;
     stopReads();
     stopNews();
+    stopClears();
   };
 }
 
 /**
  * unanswered reports whether err leaves open who is signed in: anything but
- * a 401 or a complete answer of the wrong shape, e.g. one to a tab older
- * than the server, which a new document cures.
+ * amplop's own 401 or a complete answer of the wrong shape, e.g. one to a tab
+ * older than the server, which a new document cures.
  */
 function unanswered(err: ApiError): boolean {
   return err.kind !== "response" && !isSessionEnded(err);
@@ -236,28 +250,6 @@ function unanswered(err: ApiError): boolean {
  * signs in there.
  */
 function startOver(client: QueryClient): void {
-  setPresence("gone");
+  presence.setState(() => "gone");
   clearTabAccountData(client);
-}
-
-/**
- * subscribe adds listener to what setPresence tells, for
- * useSyncExternalStore, and returns the function that removes it.
- */
-function subscribe(listener: () => void): () => void {
-  listeners.add(listener);
-  return () => listeners.delete(listener);
-}
-
-/**
- * usePresence returns what the tab knows of its pages' member, for the
- * root, which covers the page until it knows and drops it once gone.
- */
-export function usePresence(): Presence {
-  return useSyncExternalStore(
-    subscribe,
-    () => presence,
-    // For the shell, which the build draws in Node.
-    () => "here",
-  );
 }

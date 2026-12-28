@@ -118,8 +118,10 @@ func InvalidEmail(location string) *Problem {
 }
 
 // Routine returns p marked as one that clients meet in ordinary use and
-// answer by themselves, e.g. by sending the request again, so a 429 with it
-// is logged at info, not as a warning. It changes no other status's level.
+// answer by themselves, e.g. by sending the request again, so a 429 or a
+// 5xx above 500 with it is logged at info, not as a warning. It changes no
+// other status's level. A GET answered 503 updating has no line at all
+// (toldState).
 func Routine(p *Problem) *Problem {
 	p.routine = true
 	return p

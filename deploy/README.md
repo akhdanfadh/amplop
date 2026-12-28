@@ -1,9 +1,9 @@
 # Self-hosting amplop
 
 This folder runs amplop on one server with Docker Compose: PostgreSQL,
-Meilisearch for search, a one-off migration, amplop, which also runs its
-background work and keeps message content in a volume, and Caddy for
-HTTPS.
+Meilisearch for search, amplop, which updates its database when it
+starts, runs its background work, and keeps message content in a volume,
+and Caddy for HTTPS.
 No amplop image is pulled from a registry: Compose builds it on the server
 from this repository, using pinned base images, and runs it beside pinned
 PostgreSQL, Meilisearch, and Caddy images.
@@ -46,11 +46,13 @@ Run every command here from this folder, `deploy/`.
 3. Start it. The first build takes a few minutes:
 
    ```sh
-   docker compose up -d --build
+   docker compose up -d --build --wait
    ```
 
-   `docker compose ps -a` shows `postgres`, `meilisearch`, and `amplop` as
-   `healthy`, `caddy` running, and `migrate` exited with code 0.
+   `--wait` returns once amplop serves. `docker compose ps` then shows
+   `postgres`, `meilisearch`, and `amplop` as `healthy`, and `caddy`
+   running. If the command fails, or does not return, see [When amplop is
+   not ready](#when-amplop-is-not-ready).
 
 4. Open `https://<your domain>/setup`, enter `AMPLOP_SETUP_TOKEN`, and
    create the first administrator. amplop signs you in and asks you to set
@@ -64,9 +66,70 @@ Run every command here from this folder, `deploy/`.
    ```
 
 Logs come from `docker compose logs amplop` (or `caddy`, `postgres`,
-`meilisearch`, `migrate`). Every line amplop logs for a request carries
-its `request_id`, which the browser also receives in the `X-Request-ID`
+`meilisearch`). Every line amplop logs for a request carries its
+`request_id`, which the browser also receives in the `X-Request-ID`
 header.
+
+## When amplop is not ready
+
+amplop answers from the moment it starts, but serves only once its
+database is updated. Until then the website's pages open, and what they
+load from amplop fails with the answer that amplop is starting or
+updating. Two addresses tell whether amplop runs, and whether it serves:
+
+| Address | Answers 200 | Otherwise |
+|---|---|---|
+| `/api/v0/health` | while amplop runs, also while it updates its database | no answer, or the proxy's own error, e.g. Caddy's 502 |
+| `/api/v0/ready` | while amplop serves | 503 with the problem type `updating` before that, and `stopping` during a [stop delay](#upgrading-several-copies); no answer, or the proxy's own error, while amplop does not run |
+
+Docker's health check asks the second one: `docker compose ps` shows
+`amplop` as `health: starting` until it serves, also through a long update,
+and `docker compose up -d --wait` returns once it serves. It has no limit
+of its own, so a start that hangs keeps it waiting. Ctrl-C ends the wait,
+not amplop.
+
+If the site keeps saying that amplop is starting or updating, look at the
+container first: `docker compose ps amplop`. If it reads `healthy`, amplop
+serves: look at what stands in front of it, e.g. your proxy. If it lists
+nothing, amplop does not run: `docker compose ps -a` shows which service
+failed, and `docker compose logs <service>` why. Otherwise amplop's log
+says why. This leaves out the requests, e.g. of a page someone loads:
+
+```sh
+docker compose logs amplop | grep -v ' msg=request ' | tail -20
+```
+
+| The log ends with | What happens | What you do |
+|---|---|---|
+| `updating the database`, or a `waiting for the migration lock` that no longer repeats, and nothing new for minutes | The update runs, or waits, e.g. for a table that a `pg_dump` still running keeps locked. amplop names the migrations it applied only once all of them have finished. | List what keeps it waiting, as below. If that prints no rows, wait: a migration that rewrites a large table can take long. |
+| `waiting for the migration lock`, again and again | Another session holds the lock that lets one update run at a time. `session` names its connection, e.g. `amplop migrate` for another copy's start or the `migrate` command. | Wait until it ends, or end it, as below. |
+| `amplop failed`, again and again | amplop could not start, and `err` says why. Docker starts it again each time. | Mend the cause, then run `docker compose up -d`: a setting changed in `.env` reaches amplop only so. To stop the tries meanwhile, run `docker compose stop amplop`. |
+| anything else, and nothing new for minutes | amplop waits for something outside it. | List what keeps it waiting, as below. Then check that `postgres` is `healthy` and, with [a content folder of your own](#message-content), that its disk answers. |
+
+An update that is stopped or fails is safe to start again: the next start
+goes on from the last migration that finished.
+
+This lists each session that keeps another waiting and waits for none
+itself, and prints no rows when there is none. `amplop migrate` in it is
+the update itself, at work while other copies wait for it: let it end. A
+dump ends by itself too. To end another session, run
+`SELECT pg_terminate_backend(<pid>);` in the same way, with its `pid`:
+
+```sh
+docker compose exec -T postgres psql -U amplop amplop -c "SELECT DISTINCT blocker.pid, blocker.application_name, blocker.state, date_trunc('second', now() - blocker.xact_start) AS open_for, left(blocker.query, 40) AS last_query FROM pg_stat_activity AS waiter CROSS JOIN LATERAL unnest(pg_blocking_pids(waiter.pid)) AS blocking(pid) JOIN pg_stat_activity AS blocker ON blocker.pid = blocking.pid WHERE waiter.datname = current_database() AND cardinality(pg_blocking_pids(blocker.pid)) = 0;"
+```
+
+What holds the migration lock is not listed for that: a copy asks for the
+lock again and again, and PostgreSQL does not count it as waiting. To end
+what holds it, e.g. an `amplop migrate` someone started and forgot, run
+this. It prints `t` when it ended one, and no rows when nothing held the
+lock. An update that ends so is undone up to its last finished migration,
+and the waiting copy goes on from there. PostgreSQL knows the lock by a
+number, which the library amplop migrates with, Goose, makes from its name:
+
+```sh
+docker compose exec -T postgres psql -U amplop amplop -c "SELECT pg_terminate_backend(pid) FROM pg_locks WHERE locktype = 'advisory' AND granted AND objsubid = 1 AND database = (SELECT oid FROM pg_database WHERE datname = current_database()) AND classid = 0 AND objid = crc32('goose'::bytea);"
+```
 
 ## Connecting Gmail
 
@@ -217,6 +280,16 @@ What you act on there:
   copy. One copy that runs background work without the Google client
   deletes the shared Gmail sync schedule, so scheduled sync stops for
   every member until a copy that has the client starts again.
+- Between machines, this stack's settings encrypt nothing:
+  `AMPLOP_DATABASE_URL` has `sslmode=disable`, `AMPLOP_MEILISEARCH_URL` is
+  an `http` address, and a copy answers its proxy over plain HTTP. These
+  connections carry members' mail, the second one Meilisearch's master
+  key too, and the last one members' passwords and session cookies. Keep
+  them on a private network, or encrypt them. Once PostgreSQL and
+  Meilisearch each have a certificate that amplop's container trusts,
+  which this stack does not set up, amplop takes `sslmode=verify-full` in
+  the first and an `https` address as the second. The third goes through a
+  tunnel, e.g. WireGuard.
 - Give every copy, whatever its role, the same content folder. On
   several machines that is one network mount at
   `/var/lib/amplop/content` in each container; [Message
@@ -227,7 +300,8 @@ What you act on there:
 - Replace a copy that runs background work by stopping the old one
   first. A new copy under the same name refuses to start while the old
   one runs; if Docker restarts it, it keeps trying until the old one
-  stops.
+  stops. [Upgrading several copies](#upgrading-several-copies) gives the
+  order for all of them.
 - A copy that ran background work and is removed for good leaves the
   work it had started unfinished. To finish it, run one copy in the
   role `worker` under the removed copy's name, here `worker-2`. Setting
@@ -251,11 +325,8 @@ What you act on there:
 - Every copy's connection pools count against PostgreSQL's
   `max_connections`, 100 in this stack; [Scaling](../backend/README.md#scaling)
   gives their sizes.
-- If the machine running a copy that runs background work dies or
-  loses its network, a new copy under its name is refused until PostgreSQL ends that copy's
-  session, usually about half a minute later. Rarely, when
-  PostgreSQL was waiting for the machine to acknowledge data, that takes
-  until TCP gives up, about a quarter of an hour. Behind a pooler, the
+- If the machine running a copy that runs background work dies or loses its network, a new copy under its name is refused until PostgreSQL ends that copy's session, about half a minute later, or, rarely, about a quarter of an hour when PostgreSQL runs on macOS or a BSD.
+  Behind a pooler, the
   pooler's own connection to the machine decides. Once you are sure the
   machine is gone, this ends the session holding the name `worker-2` at
   once. It prints `t` when it ended one, and no rows when nothing held
@@ -264,6 +335,145 @@ What you act on there:
   ```sh
   docker compose exec -T postgres psql -U amplop amplop -c "WITH lock AS (SELECT hashtextextended('amplop.worker-name:worker-2', 0) AS key) SELECT pg_terminate_backend(pid) FROM pg_locks, lock WHERE locktype = 'advisory' AND objsubid = 1 AND database = (SELECT oid FROM pg_database WHERE datname = current_database()) AND classid::bigint = (key >> 32) & 4294967295 AND objid::bigint = key & 4294967295;"
   ```
+
+### Upgrading several copies
+
+Copies replaced in this order keep the site up through an upgrade, if
+another copy that answers requests is ready whenever one stops. Only step 3
+can interrupt it, for seconds, when the release changes PostgreSQL or Caddy.
+Background work pauses while the copies that run it are replaced.
+
+Name the services in each command, as below, where `worker` and `api-1`
+stand for your copies. `docker compose up -d` with no name replaces every
+container on that machine that the release or a changed setting affects,
+all copies at once. That holds too when a copy fails and you start it
+again.
+
+Before you stop or replace a copy that answers requests, give your proxy
+time to find the others ready: its interval times the good checks it wants.
+Until then it sends nothing to a copy that was just replaced, nor to any if
+it was replaced itself.
+
+1. Take a [backup](#backups).
+2. Get the new release on every machine that runs a part of amplop, and
+   build its image where a copy runs. A copy that runs keeps the image it
+   started with:
+
+   ```sh
+   git pull
+   docker tag amplop:local amplop:previous
+   docker compose build
+   ```
+
+   The second line keeps the old image, to go back to: skip it if you build
+   again before every copy runs the new release. A machine without a copy
+   needs only the first.
+
+   Then update the database, once, on a machine where you built the image,
+   while every old copy serves:
+
+   ```sh
+   docker compose run --rm --no-deps amplop migrate
+   ```
+
+   It prints nothing while a migration runs. If that takes long, [list
+   what keeps it waiting](#when-amplop-is-not-ready). `--no-deps` keeps
+   Compose from replacing PostgreSQL already now.
+3. Replace the services the copies need, and Caddy, at a quiet moment: the
+   old copies serve on until then.
+
+   ```sh
+   docker compose up -d --no-deps --wait postgres meilisearch caddy
+   ```
+
+   On each machine, name only those it runs, as `docker compose ps` lists
+   them: naming one you turned off, e.g. `caddy` with a proxy of your own,
+   starts it. Keep `--no-deps`: without it, Compose replaces every copy
+   along with Caddy.
+
+   What the release did not change stays as it is. A new PostgreSQL makes
+   every copy fail until it is back. Meanwhile the copies that run
+   background work end with `amplop failed` in their log, perhaps more than
+   once, and start again by themselves. A new Caddy closes the site for a
+   moment. While a new Meilisearch starts, only search fails, and until it
+   has converted its data, search can miss new mail.
+
+   These go before the copies, so that no new copy meets an older
+   Meilisearch than the one it was tested with. If the command fails, go no
+   further: `docker compose logs <service>` shows why.
+
+   - PostgreSQL or Caddy: check out the previous commit and run the command
+     again with only that name. The old copies then serve again.
+   - A Meilisearch that keeps restarting: delete its volume as
+     [Upgrades](#upgrades) shows, but not with its last command,
+     `./upgrade.sh`, which replaces all copies at once. Run this step's
+     command again instead, then
+     `docker compose exec worker amplop rebuild-search`.
+4. Replace the copies that run background work, all together: stop all the
+   old ones, on every machine, then start the new ones, each under its old
+   name.
+
+   ```sh
+   docker compose stop worker
+   docker compose up -d --wait worker
+   ```
+
+   They go before the `api` copies, and together, so that no old copy meets
+   work a new one saved. Copies in the role `all` run background work and
+   answer requests, so without a copy in the role `api` nobody can use the
+   site meanwhile.
+5. Replace the `api` copies one at a time, each after the wait for the
+   proxy:
+
+   ```sh
+   docker compose up -d --wait api-1
+   ```
+
+If a new copy does not become [ready](#when-amplop-is-not-ready), its log
+says why. To go back, give the old image its name again and repeat the step
+that failed: in step 4 for all copies that run background work, in step 5
+for that copy.
+
+```sh
+docker tag amplop:previous amplop:local
+docker compose up -d --wait worker
+```
+
+The old release runs on the updated database. But each `docker compose up`
+on this machine now starts the old release, also in place of a copy you
+already replaced, and does not say so. Before you go on with the upgrade,
+run `docker compose build` again.
+
+The nightly rebuild then brings the [search index](#the-search-index) to
+what the new release writes. To do that at once, run
+`amplop rebuild-search` in one copy, in any role, while a copy that runs
+background work is up.
+
+Upgrade by one release at a time, and finish one upgrade before the next.
+
+For no request to fail but in step 3, the proxy in front of the copies that
+answer requests does what [any proxy of your own
+must](#using-your-own-proxy-instead-of-caddy), and also must:
+
+- ask each copy for `/api/v0/ready` every few seconds, and send requests
+  only to a copy that answers 200;
+- send a request to another copy when it cannot connect to the first;
+- keep each browser on one copy, e.g. by a cookie, for as long as that
+  copy is ready. Each copy serves only its own release's web app, so a
+  page from a new copy does not find its files on an old one.
+
+A copy that stops finishes the requests it has and closes every other
+connection at once. Something a member saves at that moment can reach a
+closed connection and fail, since a proxy must not send it twice. To close
+that gap, set `AMPLOP_STOP_DELAY` in the `environment` of each copy that
+answers requests, since `.env` alone does not reach the container. Make it a
+little more than your proxy needs to notice that a copy is not ready: its
+interval times the failed checks it wants, e.g. `15s` when it asks every 10
+seconds and goes by one. A copy told to stop then answers 503 at
+`/api/v0/ready` and serves on for that long, before the stop itself. The
+delay comes on top of the time a stop takes: raise `stop_grace_period` by
+as much, or Docker kills the copy while it still answers. With one copy, or
+on a `worker`, a delay gains nothing.
 
 ## The search index
 
@@ -300,7 +510,7 @@ rebuild changes nothing in members' Gmail and fetches nothing from it,
 and search keeps working while it runs, though it may miss mail until
 it ends. A rebuild runs:
 
-- after every upgrade, from `upgrade.sh`, so the index holds what the new
+- after every upgrade with `upgrade.sh`, so the index holds what the new
   release writes, including after a return to an earlier commit;
 - every night at 03:00 UTC, from amplop's background work, which tries
   to repair what it could not keep in step, e.g. while Meilisearch was
@@ -389,13 +599,13 @@ git pull
 `upgrade.sh` builds a candidate image, runs the new migrations with it
 while the old container keeps serving, and only then switches the image:
 it replaces the `amplop` container and waits until the new one is
-healthy. Background work and the site pause together while the
-container restarts, about two seconds when nothing is running, longer
-while running jobs and requests stop ([Timeouts and
-shutdown](../backend/README.md#timeouts-and-shutdown)), and the new copy
-resumes what the old one left unfinished. Last, it [rebuilds the search
-index](#the-search-index) with the new release. The script exits with an
-error if anything fails:
+healthy, and gives up on one that takes minutes. Background work and the
+site pause together while the container restarts, about two seconds when
+nothing is running, longer while running jobs and requests stop
+([Timeouts and shutdown](../backend/README.md#timeouts-and-shutdown)),
+and the new copy resumes what the old one left unfinished. Last, it
+[rebuilds the search index](#the-search-index) with the new release. The
+script exits with an error if anything fails:
 
 - If the build or a migration fails, the old container keeps running on
   the old image. Fix the cause, or check out the previous commit, and run
@@ -404,18 +614,18 @@ error if anything fails:
   does not become healthy, the script stops before switching the image,
   and the old container keeps running: the previous image would not
   repair it. The script starts all of them first, except Caddy, which
-  waits for amplop. `docker compose logs <service>` shows why one failed.
+  starts with amplop. `docker compose logs <service>` shows why one failed.
 - If the new release does not become healthy, the script prints the
   last lines of amplop's log, which show why amplop failed, if it did:
   starting the previous image replaces that container and its log.
   Then it starts the previous image, on the migrated database. If that
   image is older than the release before the new one, and one of amplop's
   own migration files came between them, it refuses the database, and
-  `docker compose logs migrate` names the oldest release to start. If the
-  previous image does not start either, the script says so, and
-  `docker compose ps -a` shows which service failed. Messages the new
-  release indexed before it was replaced keep its way of indexing them
-  until the nightly rebuild, or until you run the rebuild.
+  `docker compose logs amplop` names the oldest release to start. If the
+  previous image does not serve either, the script says so, and
+  `docker compose ps -a` shows which service is not healthy. Messages
+  the new release indexed before it was replaced keep its way of indexing
+  them until the nightly rebuild, or until you run the rebuild.
 - If the rebuild fails, the new release keeps running: the previous image
   would not undo it. Fix the cause, then run the rebuild again.
 
@@ -433,17 +643,15 @@ and fails the ones a test names, so a change that breaks the order, the
 rollback, or a safety check fails there; what Docker does with each call
 is a trial stack's to check.
 
-Avoid two commands that look like shortcuts:
-
-- `docker compose up -d --build` removes the old container before
-  migrating, so a failing migration takes the site down until it is
-  fixed, and it does not rebuild the search index. It also keeps the
-  container of a service `compose.yaml` no longer has, e.g. an earlier
-  version's `worker`. That container holds the name `amplop` runs its
-  background work under, so `amplop` refuses to start and the site stays
-  down until you run `./upgrade.sh`, which removes it.
-- `docker compose restart` restarts every service at once, so migrate can
-  start before PostgreSQL and fail. Use `docker compose up -d` to restart.
+Avoid `docker compose up -d --build`, which looks like a shortcut. It
+removes the old container before the new one updates the database, so
+nobody can use the site until the update ends, nor after a failing one
+until it is fixed ([When amplop is not ready](#when-amplop-is-not-ready)),
+and it does not rebuild the search index. It also keeps the container of a
+service `compose.yaml` no longer has, e.g. an earlier version's `worker`.
+That container holds the name `amplop` runs its background work under, so
+`amplop` refuses to start and the site stays down until you run
+`./upgrade.sh`, which removes it.
 
 When an upgrade brings a newer Meilisearch, it converts the search index
 once it starts. An older Meilisearch cannot open what a newer one wrote, so
@@ -555,6 +763,12 @@ docker compose up -d --wait amplop
 docker compose exec -T amplop amplop rebuild-search && docker compose up -d
 ```
 
+If the command with `--wait` fails, or does not return, see [When amplop is
+not ready](#when-amplop-is-not-ready). Where that section says
+`docker compose up -d`, run `docker compose up -d --wait amplop` here:
+without the name it also starts Caddy, and the site must stay closed until
+the rebuild.
+
 The index still holds what changed after the dump was made, including
 the index of anyone who registered since. The restored database gives
 their user ID to the next person who registers, so the site stays closed
@@ -573,9 +787,10 @@ docker compose up -d --build --wait amplop
 ```
 
 The last line brings the database up to this release and makes the
-content folder. amplop then warns that the content folder is empty, which
-is right at this point. Then follow the steps above without the
-`pg_restore` line.
+content folder. If it fails, or does not return, see [When amplop is not
+ready](#when-amplop-is-not-ready), with the same change as above. amplop
+then warns that the content folder is empty, which is right at this point.
+Then follow the steps above without the `pg_restore` line.
 
 Use the same `AMPLOP_ENCRYPTION_KEYS` as when the dump was made. The
 `caddy-data` volume needs no backup: Caddy requests new certificates if
@@ -939,11 +1154,33 @@ Your proxy must serve HTTPS, since amplop's cookies are HTTPS-only, and:
 - set `X-Forwarded-For` to the client's address, replacing any value the
   client sent;
 - pass `Origin` and `Sec-Fetch-Site` through unchanged;
+- pass amplop's error responses through unchanged, body included: the web
+  app reads them, e.g. to tell that a session ended;
 - send `Strict-Transport-Security` if you want HSTS, as Caddy does here.
 
 [Reverse proxies](../backend/README.md#reverse-proxies) has an nginx
 server block that does this; point its `proxy_pass` at
 `http://127.0.0.1:8080`.
+
+Some proxies, e.g. Traefik, find containers through Docker and send
+nothing to one that is not `healthy`. Members then get the proxy's own
+error while amplop updates its database, in place of amplop's answer that
+it is updating. To show them that, let the health check ask only whether
+amplop runs, in `compose.override.yaml`:
+
+```yaml
+services:
+  amplop:
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/amplop", "check-health"]
+```
+
+`healthy` then no longer says that amplop serves, and neither does the
+end of `docker compose up -d --wait`: ask
+[`/api/v0/ready`](#when-amplop-is-not-ready). `upgrade.sh` then goes on as
+soon as the new release answers, so it no longer starts the previous image
+when the new one answers but never serves. Leave this out with several
+copies, where the proxy must send nothing to a copy that is not ready.
 
 ## Good to know
 
@@ -1015,9 +1252,13 @@ or links in amplop's emails point at port 443. Add
 file works on the trial's own containers and volumes:
 
 ```sh
-docker compose --env-file .env.trial up -d --build
+docker compose --env-file .env.trial up -d --build --wait
 docker compose --env-file .env.trial down -v
 ```
+
+If the first command fails, or does not return, see [When amplop is not
+ready](#when-amplop-is-not-ready), with `--env-file .env.trial` in its
+commands too.
 
 Caddy then uses a certificate from its own local CA, which browsers warn
 about. To try Gmail there, create a client for the trial as

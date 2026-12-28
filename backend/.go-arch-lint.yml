@@ -188,7 +188,7 @@ deps:
   # The seeding tool, which no release holds. Nothing else may import it.
   # Making whole members and mailboxes takes both areas' stores.
   seed-cmd:
-    mayDependOn: [config, postgres, seed]
+    mayDependOn: [config, logging, postgres, seed]
   seed:
     mayDependOn:
       - folder

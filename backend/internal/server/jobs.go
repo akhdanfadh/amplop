@@ -26,9 +26,14 @@ const prepareSearchTimeout = time.Minute
 // search index's settings before the next one.
 const searchSettingsRetry = time.Minute
 
+// launchWait is how long a start of the background work may go on after a
+// stop: far more than an ordinary one takes, which then ends by itself.
+const launchWait = time.Second
+
 // Jobs is how a copy's background work runs: the kit's settings, how each
-// area's jobs wait and retry, and how the search index's settings are
-// retried. [DefaultJobs] returns amplop's values; a test shortens them.
+// area's jobs wait and retry, how the search index's settings are retried,
+// and how a stop cuts off a start of the work. [DefaultJobs] returns amplop's
+// values; a test shortens them.
 type Jobs struct {
 	Kit      dbosutil.Settings
 	Identity identityjobs.Waits
@@ -37,6 +42,9 @@ type Jobs struct {
 	// settings, and SearchRetry is the wait after a failed one.
 	SearchAttempt time.Duration
 	SearchRetry   time.Duration
+	// LaunchWait is how long a start of the background work may go on once
+	// the copy is asked to stop.
+	LaunchWait time.Duration
 }
 
 // DefaultJobs returns amplop's settings, waits, and retries.
@@ -44,6 +52,7 @@ func DefaultJobs() Jobs {
 	return Jobs{
 		Kit: dbosutil.DefaultSettings(), Identity: identityjobs.DefaultWaits(), Mail: mailjobs.DefaultWaits(),
 		SearchAttempt: prepareSearchTimeout, SearchRetry: searchSettingsRetry,
+		LaunchWait: launchWait,
 	}
 }
 
@@ -52,20 +61,72 @@ func DefaultJobs() Jobs {
 // the runs the name left unfinished, then takes queued and scheduled ones.
 // It returns the launched worker, or the first error, joined with any
 // error stopping DBOS; a failed launch wraps
-// [dbosutil.ErrShutdownUnfinished].
-func startJobs(cfg config.Config, jobs Jobs, identityArea *identity.Area, mailArea *mail.Area, attempts dbosutil.Batch, logger *slog.Logger) (*dbosutil.Worker, error) {
-	w, err := dbosutil.NewWorker(cfg.Database, poolName(cfg)+dbosWorkerSuffix, cfg.WorkerName, jobs.Kit, logger)
+// [dbosutil.ErrShutdownUnfinished]. A launch still running jobs.LaunchWait
+// after ctx ended is cut short: startJobs then returns ctx's error,
+// joined with [dbosutil.ErrShutdownUnfinished] if DBOS may have left work
+// running.
+func startJobs(ctx context.Context, cfg config.Config, jobs Jobs, identityArea *identity.Area, mailArea *mail.Area, attempts dbosutil.Batch, logger *slog.Logger) (*dbosutil.Worker, error) {
+	w, err := dbosutil.NewWorker(ctx, cfg.Database, poolName(cfg)+dbosWorkerSuffix, cfg.WorkerName, jobs.Kit, logger)
 	if err != nil {
 		return nil, err
 	}
+
+	// While the database is away, DBOS tries again "indefinitely, until the
+	// context is cancelled or shut down" (docs.dbos.dev, Go configuration
+	// reference, "System database startup"), so a stop shuts it down. So does
+	// the loss of the copy's name: once the database is back, DBOS would
+	// resume the name's runs while another copy may be running them.
+	//
+	// NOTE: DBOS does not document a Shutdown beside a launch that is just
+	// succeeding (v1.11.0 cancels the launch's work first, but may not wait for
+	// all of it), so a launch gets jobs.LaunchWait to end by itself.
+	launch := func() error { return launchJobs(w, jobs, identityArea, mailArea, attempts) }
+	if err := launchUntil(ctx, jobs.LaunchWait, launch, w.Shutdown); err != nil {
+		return nil, err
+	}
+	return w, nil
+}
+
+// launchUntil returns launch's error once it ends. If ctx ends first, launch
+// gets wait more to end by itself; then shutdown ends it, and
+// launchUntil returns ctx's error, joined with shutdown's, at once: launch may
+// still be returning.
+//
+// NOTE: beside a launch that has just failed by itself,
+// [dbosutil.Worker.Shutdown] says nil whatever still runs. No run is lost
+// sight of: all that can fail in amplop's launch comes before DBOS starts to
+// take runs. From DBOS's source (v1.11.0, Launch), not documented. dbosutil's
+// TestWorkerLaunchFailedEarly holds that recovery comes first; on an upgrade,
+// read Launch for a step that can fail after the queue runner starts.
+func launchUntil(ctx context.Context, wait time.Duration, launch, shutdown func() error) error {
+	launched := make(chan error, 1)
+	go func() { launched <- launch() }()
+	select {
+	case err := <-launched:
+		return err
+	case <-ctx.Done():
+	}
+	select {
+	case err := <-launched:
+		return err
+	case <-time.After(wait):
+		// Not launch's error: a launch cut short always says that work may
+		// be left running, while shutdown knows.
+		return fmt.Errorf("start background work: %w", errors.Join(ctx.Err(), shutdown()))
+	}
+}
+
+// launchJobs adds what [mountJobs] adds to w and launches it. It returns the
+// first error, with w shut down.
+func launchJobs(w *dbosutil.Worker, jobs Jobs, identityArea *identity.Area, mailArea *mail.Area, attempts dbosutil.Batch) error {
 	if err := mountJobs(w, identityArea, mailArea, attempts, jobs); err != nil {
-		return nil, errors.Join(fmt.Errorf("register jobs: %w", err), w.Shutdown())
+		return errors.Join(fmt.Errorf("register jobs: %w", err), w.Shutdown())
 	}
 	// Launch shuts DBOS down itself when it fails.
 	if err := w.Launch(); err != nil {
-		return nil, fmt.Errorf("launch DBOS: %w", err)
+		return fmt.Errorf("launch DBOS: %w", err)
 	}
-	return w, nil
+	return nil
 }
 
 // mountJobs adds each area's jobs to w, with the waits in jobs, and the

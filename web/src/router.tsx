@@ -78,7 +78,8 @@ export function buildRouter(history?: RouterHistory) {
     ),
   });
 
-  // One rule for every 401 a signed-in page gets, for the app's life.
+  // One rule for every 401 amplop itself gives a signed-in page, for the
+  // app's life.
   watchSessionEnd(queryClient, router);
   // And one for what the browser's other tabs do to the session.
   watchOtherTabs(queryClient, router);

@@ -28,6 +28,8 @@ const (
 
 	envRole = "AMPLOP_ROLE"
 
+	envStopDelay = "AMPLOP_STOP_DELAY"
+
 	envEncryptionKeys = "AMPLOP_ENCRYPTION_KEYS"
 
 	envDatabaseURL      = "AMPLOP_DATABASE_URL"
@@ -66,6 +68,9 @@ const (
 	envGoogleClientSecret = "AMPLOP_GOOGLE_CLIENT_SECRET"
 	envGoogleBaseURL      = "AMPLOP_GOOGLE_BASE_URL"
 )
+
+// errStopDelay does not include the value.
+var errStopDelay = errors.New(envStopDelay + " must be a time with its unit, e.g. 15s, not less than zero; leave it empty for none")
 
 // errNoDatabaseURL has no default on purpose: a server deployed without
 // the setting must stop, not try a local database.
@@ -132,6 +137,7 @@ type Config struct {
 	Role           Role                // the part of amplop the copy runs
 	Search         Search              // where Meilisearch answers
 	SetupToken     sensitive.Text      // empty disables first-admin setup
+	StopDelay      time.Duration       // how long a copy serves on after a stop is asked for; zero is none
 	TrustedProxies []string            // CIDRs; empty ignores forwarded client addresses
 	WorkerName     string              // the name a copy that runs background work resumes its unfinished work under
 }
@@ -173,9 +179,14 @@ func Parse(getenv func(string) string) (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
+	delay, err := parseStopDelay(getenv)
+	if err != nil {
+		return Config{}, err
+	}
 	cfg := Config{
-		HTTPAddr: addr,
-		Role:     role,
+		HTTPAddr:  addr,
+		Role:      role,
+		StopDelay: delay,
 	}
 
 	// Count characters, not bytes, and keep the token out of errors.
@@ -369,6 +380,22 @@ func parseRole(getenv func(string) string) (Role, error) {
 		return role, nil
 	}
 	return "", errRole
+}
+
+// parseStopDelay reads the stop delay from getenv, or zero when it is empty.
+// Returns an error naming the setting if the value is no time with a unit,
+// or less than zero.
+func parseStopDelay(getenv func(string) string) (time.Duration, error) {
+	value := getenv(envStopDelay)
+	if value == "" {
+		return 0, nil
+	}
+	// A bare number says no unit, which [time.ParseDuration] refuses.
+	delay, err := time.ParseDuration(value)
+	if err != nil || delay < 0 {
+		return 0, errStopDelay
+	}
+	return delay, nil
 }
 
 // errWorkerName does not include the value.

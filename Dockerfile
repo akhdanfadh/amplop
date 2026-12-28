@@ -85,9 +85,17 @@ EXPOSE 8080
 # The uid of distroless's nonroot user, as a number so a runtime can check it
 # is not root.
 USER 65532:65532
-# Exec form: there is no shell. amplop check-health gives up after 3 seconds,
+# Healthy means the copy serves: check-ready fails while it still starts,
+# which includes updating its database. A failed check does not count in the
+# start period, so a long update never makes the container unhealthy, nor does
+# a start that hangs: what must not wait for one sets a limit of its own, as
+# deploy/upgrade.sh does. One day is a margin, not a measurement
+# (https://github.com/akhdanfadh/amplop/issues/18, section 6, sets it from
+# measured times). Once a check has passed, checks run at the interval, also
+# inside the start period, so the long one costs nothing once the copy serves.
+# Exec form: there is no shell. amplop check-ready gives up after 3 seconds,
 # inside this 5-second timeout.
-HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --start-interval=2s --retries=3 \
-    CMD ["/usr/local/bin/amplop", "check-health"]
+HEALTHCHECK --interval=30s --timeout=5s --start-period=24h --start-interval=2s --retries=3 \
+    CMD ["/usr/local/bin/amplop", "check-ready"]
 ENTRYPOINT ["/usr/local/bin/amplop"]
 CMD ["start"]

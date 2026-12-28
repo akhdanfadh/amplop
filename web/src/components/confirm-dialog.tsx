@@ -20,11 +20,12 @@ export type Failure = { message: string; requestId?: string };
  * ConfirmDialog asks before a change, then holds it until the server answers
  * (DESIGN.md "Feedback"): action names the confirming button, working
  * its label while pending, and tone "destructive" colours it for a change
- * that takes something away. children follow the description, e.g. a list
+ * that takes something away. cancel names the button that keeps things as they
+ * are, "Cancel" when left out. children follow the description, e.g. a list
  * of what else the change takes. onConfirm starts the change; the caller closes
- * the dialog through onOpenChange once it is saved, or passes failure, shown
- * inside, where pressing again retries. While pending, Cancel and Escape
- * wait.
+ * the dialog through onOpenChange once it is saved, or on a failure it says
+ * elsewhere; or it passes failure, shown inside, where pressing again retries.
+ * While pending, Cancel and Escape wait.
  */
 export function ConfirmDialog({
   isOpen,
@@ -34,6 +35,7 @@ export function ConfirmDialog({
   action,
   working,
   tone = "default",
+  cancel = "Cancel",
   pending,
   failure,
   onConfirm,
@@ -46,6 +48,7 @@ export function ConfirmDialog({
   action: string;
   working: string;
   tone?: "default" | "destructive";
+  cancel?: string;
   pending: boolean;
   failure: Failure | undefined;
   onConfirm: () => void;
@@ -75,7 +78,7 @@ export function ConfirmDialog({
       {/* Side by side, a short Cancel keeps its height beside an action
           whose long label wraps. */}
       <AlertDialogFooter className="sm:items-center">
-        <AlertDialogCancel isDisabled={pending}>Cancel</AlertDialogCancel>
+        <AlertDialogCancel isDisabled={pending}>{cancel}</AlertDialogCancel>
         <AlertDialogAction
           type="button"
           closes="by-caller"

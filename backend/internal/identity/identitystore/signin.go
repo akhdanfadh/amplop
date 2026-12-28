@@ -51,7 +51,7 @@ func (db *DB) StartSignIn(ctx context.Context, userID memberid.ID, update func(s
 
 		switch next.Step {
 		case session.SignInStepComplete:
-			ended, err = saveSignInSession(ctx, queries, userID, next.Session, next.Expiry)
+			ended, err = saveSignInSession(ctx, queries, userID, next.Session, next.Expiry, next.Replaced)
 		case session.SignInStepTOTP:
 			err = queries.InsertSignInChallenge(ctx, sqlc.InsertSignInChallengeParams{
 				UserID: userID.Int64(), TokenHash: next.Challenge.TokenHash[:], ExpiresAt: next.Challenge.ExpiresAt,

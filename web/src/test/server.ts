@@ -37,7 +37,7 @@ type ReadPath = { [P in Path]: "GET" extends Method<P> ? P : never }[Path];
 
 /**
  * VisitorOperation is each operation the contract lets a visitor call,
- * those without the session cookie, as "POST /api/v0/sessions".
+ * those that need no session cookie, as "POST /api/v0/sessions".
  */
 type VisitorOperation = {
   [K in keyof Paths]: {
@@ -53,6 +53,7 @@ type VisitorOperation = {
  */
 const visitorOperations: Record<VisitorOperation, true> = {
   "GET /api/v0/health": true,
+  "GET /api/v0/ready": true,
   "GET /api/v0/registration": true,
   "GET /api/v0/setup": true,
   "POST /api/v0/email-verifications/redeem": true,
@@ -184,12 +185,7 @@ let installed: Server[] = [];
 export function fakeServer(session?: CurrentSession): Server {
   const routes: Route[] = [];
   const add = (method: string, path: string, handler: Handler, once: boolean) => {
-    const names: string[] = [];
-    const pattern = path.replaceAll(/\{(\w+)\}/g, (_, name: string) => {
-      names.push(name);
-      return "([^/]+)";
-    });
-    routes.push({ method, pattern: new RegExp(`^${pattern}$`), names, handler, once });
+    routes.push({ method, ...patternOf(path), handler, once });
   };
   const server: Server = {
     on: (method, path, handler) => add(method, path, handler, false),
@@ -199,14 +195,10 @@ export function fakeServer(session?: CurrentSession): Server {
     unknown: [],
     fetch: async (input, init) => {
       const request = input instanceof Request ? input : undefined;
-      const href =
-        typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-      // The app asks by path alone, e.g. "/api/v0/places". Node has no
-      // page whose address would complete it, so any origin does there.
-      const url = new URL(href, globalThis.location?.href ?? "http://amplop.test");
+      const { method, url } = targetOf(input, init);
       const text = typeof init?.body === "string" ? init.body : await request?.clone().text();
       const asked: Asked = {
-        method: (init?.method ?? request?.method ?? "GET").toUpperCase(),
+        method,
         path: url.pathname + url.search,
         url,
         params: {},
@@ -259,6 +251,34 @@ export function fakeServer(session?: CurrentSession): Server {
   // Sign-in asks whether to offer registration.
   server.on("GET", "/api/v0/registration", () => data(closed));
   return server;
+}
+
+/**
+ * patternOf returns what matches the paths a request for path can have, each
+ * of its {parameters} as one segment, and the parameters' names in order.
+ */
+function patternOf(path: string): { pattern: RegExp; names: string[] } {
+  const names: string[] = [];
+  const pattern = path.replaceAll(/\{(\w+)\}/g, (_, name: string) => {
+    names.push(name);
+    return "([^/]+)";
+  });
+  return { pattern: new RegExp(`^${pattern}$`), names };
+}
+
+/**
+ * targetOf returns the method and the whole URL that fetch, called with input
+ * and init, asks for.
+ */
+function targetOf(input: RequestInfo | URL, init?: RequestInit): { method: string; url: URL } {
+  const request = input instanceof Request ? input : undefined;
+  const href = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+  return {
+    method: (init?.method ?? request?.method ?? "GET").toUpperCase(),
+    // The app asks by path alone, e.g. "/api/v0/places". Node has no page
+    // whose address would complete it, so any origin does there.
+    url: new URL(href, globalThis.location?.href ?? "http://amplop.test"),
+  };
 }
 
 /**
@@ -350,6 +370,85 @@ export function holdReads(server: Server, ...paths: ReadPath[]): { resolve: () =
       return earlier();
     });
   return answers;
+}
+
+/**
+ * inFront puts answer in front of the server installed by then: it answers
+ * every request from now on. Its amplop passes the request on to that server;
+ * its asksFor reports whether the request is one of method at path, as the
+ * server's own routes tell.
+ */
+function inFront(
+  answer: (
+    amplop: () => Promise<Response>,
+    asksFor: (method: string, path: Path) => boolean,
+  ) => Response | Promise<Response>,
+): void {
+  const server = globalThis.fetch;
+  vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+    const asked = targetOf(input, init);
+    return answer(
+      () => server(input, init),
+      (method, path) => asked.method === method && patternOf(path).pattern.test(asked.url.pathname),
+    );
+  });
+}
+
+/**
+ * atGateway has something in front of amplop, e.g. a proxy, answer the next
+ * request of method at path with answer, which may call lose. path is the
+ * contract's, as in Server.on. It also answers while nobody is signed in, when
+ * the fake server gives a 401 before any route. It stands in front of the
+ * server installed by then.
+ */
+export function atGateway<P extends Path>(
+  method: Method<P>,
+  path: P,
+  answer: () => Response,
+): void {
+  let answered = false;
+  inFront((amplop, asksFor) => {
+    if (answered || !asksFor(method, path)) return amplop();
+    answered = true;
+    return answer();
+  });
+}
+
+/**
+ * keepSilent leaves each read of path without an answer from now on until the
+ * test calls resolve, also while nobody is signed in; the server then answers
+ * as things are by then. It stands in front of the server installed by then.
+ */
+export function keepSilent(path: ReadPath): { resolve: () => void } {
+  const answers = held();
+  inFront(async (amplop, asksFor) => {
+    if (asksFor("GET", path)) await answers.promise;
+    return amplop();
+  });
+  return answers;
+}
+
+/**
+ * codeEveryAnswer gives each answer from now on requestId as its request code,
+ * as amplop does, also the 401 the fake server gives before any route. It
+ * stands in front of the server installed by then.
+ */
+export function codeEveryAnswer(requestId: string): void {
+  inFront(async (amplop) => {
+    const answer = await amplop();
+    answer.headers.set("X-Request-ID", requestId);
+    return answer;
+  });
+}
+
+/**
+ * gatewayLogin is a proxy's own 401: a login page, and no problem.
+ */
+export function gatewayLogin(): Response {
+  return new Response("<html>Log in</html>", {
+    status: unauthenticated,
+    headers: { "Content-Type": "text/html" },
+  });
 }
 
 /**

@@ -13,16 +13,19 @@ import (
 )
 
 // sharedProblem is a problem an operation answers from outside its own
-// handler: a middleware's refusal, Huma's while it reads the request, or
-// the one [configureErrors] makes of a handler's unexpected error. A
+// handler: a middleware's refusal, Huma's while it reads the request, the
+// one [configureErrors] makes of a handler's unexpected error, or updating,
+// which a copy that is not ready answers in the operation's place. A
 // handler may return one too, e.g. [Unauthenticated] or [ServiceBusy].
 type sharedProblem struct {
 	problem *Problem
 	// listed reports whether a request to op can be answered with the
 	// problem. It calls the same check the sender makes: the middleware's,
 	// e.g. [withAccess]'s, or, for a problem Huma sends while reading the
-	// request, the same condition on op that Huma tests. It is nil for a
-	// problem that answers only requests no operation takes.
+	// request, the same condition on op that Huma tests. A copy that is not
+	// ready does not know the operations, so the rule for updating is written
+	// here alone. It is nil for a problem that answers only requests no
+	// operation takes, also on a ready copy.
 	listed func(op *huma.Operation) bool
 	// summary is a short text saying when the problem is sent: its
 	// example's summary, and the description of the response it answers
@@ -63,6 +66,8 @@ func sharedProblems(refusals []sharedProblem) []sharedProblem {
 			"Something unexpected failed on amplop's side.", "Every operation"},
 		{serviceBusyProblem(), everyOperation,
 			"The request's time ran out.", "Every operation"},
+		{updatingProblem(), func(op *huma.Operation) bool { return op.OperationID != healthOperation },
+			"The copy is starting or updating the database, and did not handle the request.", "Every operation but Check Health"},
 		// Gin answers these for a request no operation takes.
 		{problem: requestProblem(http.StatusNotFound), answeredBy: "Addresses no operation takes"},
 		{problem: requestProblem(http.StatusMethodNotAllowed), answeredBy: "Methods an address does not take"},

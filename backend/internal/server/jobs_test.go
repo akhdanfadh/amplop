@@ -2,12 +2,14 @@ package server
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
@@ -66,7 +68,7 @@ func TestMountJobs(t *testing.T) {
 	// Given a worker with both areas' jobs, as a copy mounts them, with
 	// Gmail offered.
 	logger := slog.New(slog.DiscardHandler)
-	w, err := dbosutil.NewWorker(databaseSettings(postgrestest.Migrated(t)), "amplop test", "worker", dbosutil.DefaultSettings(), logger)
+	w, err := dbosutil.NewWorker(t.Context(), databaseSettings(postgrestest.Migrated(t)), "amplop test", "worker", dbosutil.DefaultSettings(), logger)
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, w.Shutdown()) })
 	index := meilisearch.New(meilisearch.Settings{URL: "http://localhost"})
@@ -98,7 +100,7 @@ func TestMountJobs(t *testing.T) {
 func TestMountJobsAttemptCleanupRefused(t *testing.T) {
 	// Given a worker that already has a cleanup of that name, which the job
 	// kit refuses to add twice.
-	w, err := dbosutil.NewWorker(databaseSettings(postgrestest.Migrated(t)), "amplop test", "worker", dbosutil.DefaultSettings(), slog.New(slog.DiscardHandler))
+	w, err := dbosutil.NewWorker(t.Context(), databaseSettings(postgrestest.Migrated(t)), "amplop test", "worker", dbosutil.DefaultSettings(), slog.New(slog.DiscardHandler))
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, w.Shutdown()) })
 	noAttempts := func(context.Context) (int, bool, error) { return 0, false, nil }
@@ -198,4 +200,69 @@ func TestApplySearchSettings(t *testing.T) {
 			assert.Equal(t, c.wantUpdates, updates.Load(), "settings updates sent; log:\n%s", logs.String())
 		})
 	}
+}
+
+// A start of the background work that ends soon after a stop was asked for is
+// not cut short: it counts as it ended.
+func TestLaunchEndsAfterStop(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given a stop, and a launch that needs a part of the wait more.
+		wait := DefaultJobs().LaunchWait
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		errLaunch := errors.New("the launch's own end")
+		launch := func() error {
+			time.Sleep(wait / 2)
+			return errLaunch
+		}
+		shutdowns := 0
+		shutdown := func() error {
+			shutdowns++
+			return nil
+		}
+
+		// When
+		err := launchUntil(ctx, wait, launch, shutdown)
+		// A launch must not outlive the test, or synctest ends every test.
+		time.Sleep(wait)
+
+		// Then
+		require.ErrorIs(t, err, errLaunch)
+		assert.Zero(t, shutdowns)
+	})
+}
+
+// A start of the background work that goes on after a stop is shut down after
+// launchWait, amplop's own, and what the shutdown says decides whether work was
+// left running, not the launch it cut short.
+func TestLaunchCutShort(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given a stop, and a launch that goes on until it is shut down, or for
+		// long after launchWait, so that it ends also when nothing cuts it.
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		down := make(chan struct{})
+		errLaunch, errShutdown := errors.New("the launch was cut"), errors.New("work left running")
+		launch := func() error {
+			select {
+			case <-down:
+			case <-time.After(2 * launchWait):
+			}
+			return errLaunch
+		}
+		shutdown := func() error {
+			close(down)
+			return errShutdown
+		}
+		began := microtime.Now()
+
+		// When
+		err := launchUntil(ctx, DefaultJobs().LaunchWait, launch, shutdown)
+
+		// Then
+		assert.Equal(t, launchWait, time.Since(began))
+		require.ErrorIs(t, err, context.Canceled)
+		require.ErrorIs(t, err, errShutdown)
+		assert.NotErrorIs(t, err, errLaunch)
+	})
 }

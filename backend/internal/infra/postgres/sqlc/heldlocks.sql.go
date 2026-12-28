@@ -9,18 +9,27 @@ import (
 	"context"
 )
 
-const setLockKeepalives = `-- name: SetLockKeepalives :exec
+const setKeepalives = `-- name: SetKeepalives :exec
 SELECT
     set_config('tcp_keepalives_idle', '20', false),
     set_config('tcp_keepalives_interval', '5', false),
-    set_config('tcp_keepalives_count', '3', false)
+    set_config('tcp_keepalives_count', '3', false),
+    set_config('tcp_user_timeout', CASE WHEN version() LIKE '%linux%' THEN '35s' ELSE '0' END, false)
 `
 
-// SetLockKeepalives sets the session's TCP keepalives: PostgreSQL probes a
-// silent client after 20 seconds, then every 5, and ends the session after 3
-// unanswered probes. set_config with false is SET for the session.
-func (q *Queries) SetLockKeepalives(ctx context.Context) error {
-	_, err := q.db.Exec(ctx, setLockKeepalives)
+// SetKeepalives sets how fast PostgreSQL ends the session of a client that
+// vanished: it probes a silent client after 20 seconds, then every 5, and ends
+// the session after 3 unanswered probes, or once data it sent stays
+// unacknowledged for 35 seconds. set_config with false is SET for the session.
+//
+// The 35 seconds are set only on Linux: on a system without TCP_USER_TIMEOUT,
+// tcp_user_timeout "must be zero"
+// (https://www.postgresql.org/docs/18/runtime-config-connection.html). So on
+// macOS and a BSD a session whose machine vanished before it acknowledged data
+// can last about a quarter of an hour, and with it the lock it holds: a
+// worker's name or the migration lock.
+func (q *Queries) SetKeepalives(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, setKeepalives)
 	return err
 }
 

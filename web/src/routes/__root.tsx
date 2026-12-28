@@ -17,7 +17,7 @@ import { AppShell } from "@/app/app-shell";
 import { RoutePending } from "@/components/route-states";
 import { Toaster } from "@/components/ui/toast";
 import { onAccountDataClear } from "@/api/account-data";
-import { usePresence } from "@/api/other-tabs";
+import { usePresence } from "@/api/presence";
 import type { ComposeStore } from "@/features/mail/outgoing-messages/compose-store";
 import { themeScript } from "@/lib/theme";
 
@@ -170,6 +170,7 @@ function Root(): ReactElement {
   }, [presence, router]);
   const covered = presence === "asking" || presence === "unreached";
   useCovered(covered);
+  const signInOpens = presence === "signed-out" || presence === "session-ended";
   // React Aria components with an href, e.g. a sidebar item, open it in the
   // app instead of loading the page again.
   const navigate = useCallback(
@@ -203,7 +204,11 @@ function Root(): ReactElement {
       <RouterProvider navigate={navigate} useHref={toHref}>
         {/* A column the height of the window, so a page or the pending
             view can fill it. */}
-        <div className="flex min-h-svh flex-col">{presence !== "gone" && <Outlet />}</div>
+        <div className="flex min-h-svh flex-col">
+          {/* Sign-in is opening, and the page before it has gone. */}
+          {signInOpens && <RoutePending moment="pane" />}
+          {presence !== "gone" && !signInOpens && <Outlet />}
+        </div>
         <Toaster />
         {/* Over everything: a part that sets its own visibility, e.g. the
             sidebar's divider, would show through. A layer of its own for

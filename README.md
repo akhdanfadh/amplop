@@ -78,8 +78,11 @@ cp .env.example .env && chmod 600 .env
 # fill in the empty values in .env, except the optional Gmail ones;
 # each says how to generate it. Keep a copy of AMPLOP_ENCRYPTION_KEYS
 # off the server, e.g. in a password manager.
-docker compose up -d --build
+docker compose up -d --build --wait
 ```
+
+If the last command fails, or does not return, see [When amplop is not
+ready](deploy/README.md#when-amplop-is-not-ready).
 
 Then open `https://<your domain>/setup`, enter `AMPLOP_SETUP_TOKEN`, and
 create the first administrator. Empty `AMPLOP_SETUP_TOKEN` in `.env` and

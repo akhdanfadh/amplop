@@ -36,8 +36,8 @@ const storageProperties = [
 ];
 
 // Every way a script makes a request. Requests go through transport,
-// which ends the session on a 401, times out, and reads problems. Not
-// seen: a library that requests by itself.
+// which ends the session on amplop's 401, times out, and reads problems.
+// Not seen: a library that requests by itself.
 // Refused too: any object's own method named fetch, e.g. server.fetch().
 
 const requestMessage =
@@ -84,6 +84,16 @@ const libraryImports = {
       name: "@tanstack/react-query",
       importNames: ["useMutation"],
       message: "Write with the operation's generated mutation hook, e.g. useCreateLabel().",
+    },
+    // Held work alone keeps the page when its session ends, and Sign out
+    // would drop it without a question. useUnsentWork tells both, and
+    // disables this rule on its import. Not seen: a relative import, which
+    // only src/api writes.
+    {
+      name: "@/api/session-end",
+      importNames: ["useHeldWork"],
+      message:
+        "Tell unsent work with useUnsentWork (src/components/leave-warning.tsx), so Sign out asks about it too.",
     },
     // The form kit carries the form rules: a request failure stays
     // out of the field errors, a field's error is named by its

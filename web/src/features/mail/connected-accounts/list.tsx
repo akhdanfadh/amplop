@@ -155,8 +155,8 @@ export function AccountList({
     return () => window.removeEventListener("pageshow", unlock);
   }, [resetConnect, resetReconnect, client]);
 
-  // startFailed leaves a 401 to the session-end rule, says why a start failed, and
-  // rereads what a refusal shows has changed.
+  // startFailed leaves amplop's own 401 to the session-end rule, says why a start
+  // failed, and rereads what a refusal shows has changed.
   function startFailed(err: ApiError): void {
     if (isSessionEnded(err)) return;
     onNotice({ tone: "problem", text: startErrorMessage(err) });

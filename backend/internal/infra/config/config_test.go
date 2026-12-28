@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -578,6 +579,44 @@ func TestParseBadRole(t *testing.T) {
 
 			require.ErrorContains(t, err, envRole)
 			assert.NotContains(t, err.Error(), value)
+		})
+	}
+}
+
+// The stop delay is a time with its unit, and nothing or zero is none.
+func TestParseStopDelay(t *testing.T) {
+	cases := map[string]time.Duration{"": 0, "0": 0, "15s": 15 * time.Second, "1m30s": 90 * time.Second}
+	for value, want := range cases {
+		t.Run(value, func(t *testing.T) {
+			// Given
+			e := validEnv()
+			e[envStopDelay] = value
+
+			// When
+			cfg, err := Parse(e.get)
+
+			// Then
+			require.NoError(t, err)
+			assert.Equal(t, want, cfg.StopDelay)
+		})
+	}
+}
+
+// Any other value stops every role and names the setting, without the
+// value: a number alone says no unit, and a stop cannot wait less than no
+// time.
+func TestParseBadStopDelay(t *testing.T) {
+	for _, value := range []string{"15", "-1s", "soon", " "} {
+		t.Run(value, func(t *testing.T) {
+			// Given
+			e := validEnv()
+			e[envStopDelay] = value
+
+			// When
+			_, err := Parse(e.get)
+
+			// Then
+			require.EqualError(t, err, errStopDelay.Error())
 		})
 	}
 }

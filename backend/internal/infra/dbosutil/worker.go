@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"sync"
 	"time"
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
@@ -72,13 +73,16 @@ type Worker struct {
 	listened []string
 	// launched is set by [Worker.Launch]; nothing is added after it.
 	launched bool
+	// shutdownOnce is shutdown, done once.
+	shutdownOnce func() error
 }
 
 // NewWorker opens DBOS on the database that database names, as the
 // executor id, without migrating it, on a pool of its own whose
 // connections show as name in PostgreSQL's pg_stat_activity, with
 // settings, registers the cleanup workflow, and adds the kit's own
-// cleanups. It logs to logger. Only [Worker.Shutdown] stops it.
+// cleanups. It logs to logger. ctx's end stops only the opening: a worker
+// NewWorker has returned stops only through [Worker.Shutdown].
 //
 // It returns an error if the workflow tables are missing or older than
 // the SDK needs, which amplop migrate fixes, if [postgres.OpenDBOS] refuses
@@ -91,7 +95,7 @@ type Worker struct {
 // once need different ids, or each would resume the other's. DBOS does not
 // refuse the second one: the caller must, as server's Run does with a
 // lock on id.
-func NewWorker(database postgres.Settings, name, id string, settings Settings, logger *slog.Logger) (*Worker, error) {
+func NewWorker(ctx context.Context, database postgres.Settings, name, id string, settings Settings, logger *slog.Logger) (*Worker, error) {
 	// 1. Refuse DBOS's own overrides: DBOS would silently resume other work
 	// than applicationVersion and id select.
 	for _, variable := range overrides {
@@ -100,41 +104,67 @@ func NewWorker(database postgres.Settings, name, id string, settings Settings, l
 		}
 	}
 
-	// 2. Open the pool as amplop opens its others. Not a caller's context,
-	// as step 3 says: each connection's own timeout bounds connecting, and
-	// nothing bounds the reads that check the database.
-	pool, err := postgres.OpenDBOS(context.Background(), database, name, workerPoolSize)
+	// 2. Open the pool as amplop opens its others.
+	pool, err := postgres.OpenDBOS(ctx, database, name, workerPoolSize)
 	if err != nil {
 		return nil, err
 	}
 
-	// 3. Create the DBOS context. Not a caller's context: DBOS records a
-	// workflow cancelled by anything but its own Shutdown as CANCELLED,
-	// which no worker resumes.
-	dbosCtx, err := dbos.NewContext(context.Background(), dbos.Config{
-		AppName:            AppName,
-		SystemDBPool:       pool,
-		ApplicationVersion: applicationVersion,
-		ExecutorID:         id,
-		Logger:             logger,
-		SkipMigrations:     true,
+	var w *Worker
+	err = openTied(ctx, func(opening context.Context) error {
+		// 3. Create the DBOS context. Not on ctx: DBOS records a workflow
+		// cancelled by anything but its own Shutdown as CANCELLED, which no
+		// worker resumes. ctx's end may cancel it up to step 5, as no
+		// workflow runs before Launch.
+		dbosCtx, err := dbos.NewContext(opening, dbos.Config{
+			AppName:            AppName,
+			SystemDBPool:       pool,
+			ApplicationVersion: applicationVersion,
+			ExecutorID:         id,
+			Logger:             logger,
+			SkipMigrations:     true,
+		})
+		if err != nil {
+			return err
+		}
+
+		// 4. Listen to no queue until a job adds its own: DBOS reads an empty
+		// listen set as every queue.
+		w = &Worker{ctx: dbosCtx, pool: pool, settings: settings, logger: logger, cleanups: map[string]Batch{}}
+		w.shutdownOnce = sync.OnceValue(w.shutdown)
+		dbos.ListenQueues(w.ctx, noQueue)
+
+		// 5. Register the cleanup workflow, which DBOS needs before Launch,
+		// and the kit's own cleanups.
+		if err := w.registerCleanup(); err != nil {
+			return fmt.Errorf("schedule cleanup: %w", err)
+		}
+		return nil
 	})
-	if err != nil {
+	if err == nil {
+		// From now on only Shutdown stops the worker.
+		return w, nil
+	}
+	err = fmt.Errorf("open DBOS: %w", err)
+	if w == nil {
 		pool.Close()
-		return nil, fmt.Errorf("open DBOS: %w", err)
+		return nil, err
 	}
+	return nil, errors.Join(err, w.Shutdown())
+}
 
-	// 4. Listen to no queue until a job adds its own: DBOS reads an empty
-	// listen set as every queue.
-	w := &Worker{ctx: dbosCtx, pool: pool, settings: settings, logger: logger, cleanups: map[string]Batch{}}
-	dbos.ListenQueues(w.ctx, noQueue)
-
-	// 5. Register the cleanup workflow, which DBOS needs before Launch,
-	// and the kit's own cleanups.
-	if err := w.registerCleanup(); err != nil {
-		return nil, errors.Join(fmt.Errorf("schedule cleanup: %w", err), w.Shutdown())
+// openTied runs open on a context that ctx's end cancels. Once open has
+// returned, ctx's end no longer does, so what open opened lives on. It returns
+// open's error, or ctx's if ctx ended first and open returned none: what it
+// opened then sits on a cancelled context.
+func openTied(ctx context.Context, open func(opening context.Context) error) error {
+	opening, cancel := context.WithCancel(context.Background())
+	untie := context.AfterFunc(ctx, cancel)
+	err := open(opening)
+	if ended := !untie(); ended && err == nil {
+		return ctx.Err()
 	}
-	return w, nil
+	return err
 }
 
 // Context returns DBOS's context of the worker, on which a jobs package
@@ -146,7 +176,9 @@ func (w *Worker) Context() dbos.Context {
 // Launch resumes this worker's unfinished workflows, then starts running
 // queued and scheduled work. Nothing can be added to the worker after it.
 // It returns [ErrShutdownUnfinished], joined with DBOS's error, if DBOS
-// cannot start.
+// cannot start. While the database is away it goes on trying until
+// [Worker.Shutdown] is called from another goroutine, whose error then says
+// whether work was left running, but for the case its comment names.
 func (w *Worker) Launch() error {
 	// The cleanup workflow's runs read w.cleanups from DBOS's goroutines
 	// from now on, so nothing may change it.
@@ -165,12 +197,26 @@ func (w *Worker) Launch() error {
 
 // Shutdown stops new work and cancels running workflows, which stay pending and
 // resume on the next [Worker.Launch] with the same id. It waits up to
-// stageTimeout for each stage of DBOS's shutdown and up to shutdownBudget in
-// all, then closes the worker's pool. It returns [ErrShutdownUnfinished],
+// stageTimeout for each stage of DBOS's shutdown and up to shutdownBudget for
+// all of them, then closes the worker's pool, which waits for its
+// connections. It returns [ErrShutdownUnfinished],
 // joined with DBOS's error if DBOS returned one, if DBOS left work running
 // or is still shutting down, and leaves the pool open; the caller then
-// exits without waiting for it.
+// exits without waiting for it. Only the first call shuts the worker down;
+// any other waits for it and returns the same.
+//
+// While DBOS undoes a [Worker.Launch] that failed by itself, Shutdown returns
+// nil at once: Launch's own error then says that work may be left running.
 func (w *Worker) Shutdown() error {
+	// NOTE: DBOS itself answers a second call with nil at once, also while
+	// the first still waits for work (v1.11.0, Shutdown's doc comment). Its
+	// Launch makes the first call when it fails, with up to 30 s for each stage
+	// (its source, not documented).
+	return w.shutdownOnce()
+}
+
+// shutdown is [Worker.Shutdown], each time it is called.
+func (w *Worker) shutdown() error {
 	done := make(chan error, 1)
 	go func() { done <- dbos.Shutdown(w.ctx, stageTimeout) }()
 

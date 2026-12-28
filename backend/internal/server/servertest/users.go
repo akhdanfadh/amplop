@@ -285,8 +285,8 @@ func fillUsers(dbURL string, logs io.Writer, u *users) (err error) {
 }
 
 // startTemplateProcess starts a run of role with cfg, now, and logger, and
-// waits until it answers. It returns the run, or an error if it cannot
-// start or stops before it answers.
+// waits until it is ready. It returns the run, or an error if it cannot
+// start or stops before it is ready.
 func startTemplateProcess(role Role, cfg config.Config, now func() time.Time, logger *slog.Logger) (*process, error) {
 	p, err := newProcess(role, cfg)
 	if err != nil {

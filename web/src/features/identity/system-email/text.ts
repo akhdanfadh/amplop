@@ -162,6 +162,17 @@ export const leaveText: LeaveWarningText = {
 };
 
 /**
+ * What Sign out asks with changes in the open form.
+ */
+export const signOutText: LeaveWarningText = {
+  title: "Sign out and discard your changes?",
+  description: "Your changes to the system email settings aren't saved, and they will be lost.",
+  stay: "Keep editing",
+  leave: "Sign out",
+  leaveVariant: "destructive",
+};
+
+/**
  * The test form's words.
  */
 export const testText = {

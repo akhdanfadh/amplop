@@ -82,7 +82,7 @@ type Sent = { id: string; answered: AnsweredMessage };
 type Reply = {
   accounts: ListedAccount[] | undefined;
   /**
-   * The accounts read's failure, a 401 left out.
+   * The accounts read's failure, amplop's own 401 left out.
    */
   accountsFailure: ReadFailure<ApiError>;
   editor: Editor | null;

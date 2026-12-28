@@ -243,6 +243,7 @@ linters:
         - failure
         - file
         - folder
+        - held_by
         - host
         - message_id
         - method
@@ -259,6 +260,7 @@ linters:
         - retry_in
         - rule
         - security
+        - session
         - source
         - stack
         - status
@@ -271,6 +273,7 @@ linters:
         - username
         - value
         - wait
+        - waited
 
   exclusions:
     warn-unused: true

@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/infra/postgres/postgrestest"
@@ -98,7 +99,7 @@ func TestHealthHung(t *testing.T) {
 
 	// When the check runs with a short limit.
 	start := microtime.Now()
-	err := checkHealth(context.Background(), 100*time.Millisecond)
+	err := checkCopy(context.Background(), healthPath, 100*time.Millisecond)
 
 	// Then it fails at that limit instead of waiting.
 	require.ErrorIs(t, err, context.DeadlineExceeded)
@@ -120,14 +121,33 @@ func TestHealthBadAddr(t *testing.T) {
 	require.ErrorContains(t, err, "AMPLOP_HTTP_ADDR")
 }
 
-// A copy answers what amplop check-health asks, so the image's health
-// check works for it.
-func TestStartHealth(t *testing.T) {
-	addr := freeAddr(t)
-	setStartEnv(t, addr, postgrestest.Migrated(t), "")
-	runStart(t, addr)
-
-	err := run(t.Context(), []string{"check-health"}, discard)
-
+// A copy that serves passes both checks. One that still updates its database
+// passes amplop check-health and fails amplop check-ready, which the image's
+// health check runs, so nothing takes it for one that serves.
+func TestStartChecks(t *testing.T) {
+	// Given a copy whose update waits for the table of applied migrations,
+	// which the test holds.
+	addr, url := freeAddr(t), postgrestest.MigratedTo(t, olderVersion)
+	conn, err := pgx.Connect(t.Context(), url)
 	require.NoError(t, err)
+	defer conn.Close(context.Background())
+	_, err = conn.Exec(t.Context(), "BEGIN; LOCK TABLE goose_db_version IN SHARE MODE")
+	require.NoError(t, err)
+	setStartEnv(t, addr, url, "")
+	waitReady := launchStart(t, addr, discard)
+	postgrestest.WaitForLockBy(t, conn, "amplop migrate", "the copy's update did not wait")
+
+	// When each check runs, and again once the update is done.
+	check := func(name string) error { return run(t.Context(), []string{name}, discard) }
+	aliveBefore, readyBefore := check("check-health"), check("check-ready")
+	_, err = conn.Exec(t.Context(), "ROLLBACK")
+	require.NoError(t, err)
+	waitReady()
+	aliveAfter, readyAfter := check("check-health"), check("check-ready")
+
+	// Then
+	require.NoError(t, aliveBefore)
+	require.ErrorContains(t, readyBefore, "/api/v0/ready answered HTTP 503")
+	require.NoError(t, aliveAfter)
+	require.NoError(t, readyAfter)
 }

@@ -89,12 +89,15 @@ function api(
 }
 
 /**
- * serverFault is a server fault, as the API words one.
+ * serverFault is a server fault, as the API words one, with its request's code.
  */
-const serverFault = () =>
-  problem(fault, "/api/v0/problems/internal-error", {
+function serverFault(): Response {
+  const answer = problem(fault, "/api/v0/problems/internal-error", {
     detail: "Something went wrong on our side.",
   });
+  answer.headers.set("X-Request-ID", "req-7");
+  return answer;
+}
 
 /**
  * The router of the page open now, whose reads reread marks.
@@ -190,6 +193,9 @@ describe("Registration", () => {
       .toHaveTextContent(
         "Something went wrong on our side. Registration might not have been opened. Try again.",
       );
+    await expect
+      .element(dialog().getByText("Code for reporting this problem: req-7"))
+      .toBeVisible();
     await expect.element(button("Open registration").last()).toHaveFocus();
 
     await userEvent.keyboard("{Enter}");

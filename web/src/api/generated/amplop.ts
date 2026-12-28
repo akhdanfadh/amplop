@@ -50,6 +50,7 @@ import {
   ResponsePasswordResetRequestResult,
   ResponsePasswordResetResult,
   ResponsePlaces,
+  ResponseReadyStatus,
   ResponseRegisteredMember,
   ResponseRegistrationAvailability,
   ResponseRegistrationRequestResult,
@@ -177,7 +178,7 @@ export const requestEmailVerification = async ( options?: Parameters<typeof tran
 
 export const getRequestEmailVerificationMutationKey = () => ['requestEmailVerification'] as const;
 
-export const getRequestEmailVerificationMutationOptions = <TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse | ServiceBusyResponse>,
+export const getRequestEmailVerificationMutationOptions = <TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof requestEmailVerification>>, TError,void, TContext>, request?: SecondParameter<typeof transport>}
 ): UseMutationOptions<Awaited<ReturnType<typeof requestEmailVerification>>, TError,void, TContext> => {
 
@@ -206,14 +207,14 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type RequestEmailVerificationMutationResult = NonNullable<Awaited<ReturnType<typeof requestEmailVerification>>>
 
-    export type RequestEmailVerificationMutationError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse | ServiceBusyResponse>
+    export type RequestEmailVerificationMutationError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse>
 
 
     /**
  * Emails the signed-in account a link that verifies its email address. The link expires in 24 hours, and every link works until it expires. At most 3 links are sent in 15 minutes and 10 in 24 hours.
  * @summary Send Verification Link
  */
-export const useRequestEmailVerification = <TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse | ServiceBusyResponse>,
+export const useRequestEmailVerification = <TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof requestEmailVerification>>, TError,void, TContext>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof requestEmailVerification>>,
@@ -256,11 +257,11 @@ export const getListConnectedAccountsQueryKey = () => {
     const queryKey = [
     `/api/v0/connected-accounts`
     ] as const;
-    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof listConnectedAccounts>>, ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse | ServiceBusyResponse>>;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof listConnectedAccounts>>, ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse>>;
     }
 
 
-export const getListConnectedAccountsQueryOptions = <TData = Awaited<ReturnType<typeof listConnectedAccounts>>, TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse | ServiceBusyResponse>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listConnectedAccounts>>, TError, TData>>, request?: SecondParameter<typeof transport>}
+export const getListConnectedAccountsQueryOptions = <TData = Awaited<ReturnType<typeof listConnectedAccounts>>, TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listConnectedAccounts>>, TError, TData>>, request?: SecondParameter<typeof transport>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -279,14 +280,14 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type ListConnectedAccountsQueryResult = NonNullable<Awaited<ReturnType<typeof listConnectedAccounts>>>
-export type ListConnectedAccountsQueryError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse | ServiceBusyResponse>
+export type ListConnectedAccountsQueryError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse>
 
 
 /**
  * Lists the signed-in account's connected Gmail accounts, each with where its sync stands, and whether syncing has stopped on this amplop.
  * @summary List Connected Accounts
  */
-export function useListConnectedAccounts<TData = Awaited<ReturnType<typeof listConnectedAccounts>>, TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse | ServiceBusyResponse>>(
+export function useListConnectedAccounts<TData = Awaited<ReturnType<typeof listConnectedAccounts>>, TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse>>(
   options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listConnectedAccounts>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
           Awaited<ReturnType<typeof listConnectedAccounts>>,
@@ -300,7 +301,7 @@ export function useListConnectedAccounts<TData = Awaited<ReturnType<typeof listC
  * Lists the signed-in account's connected Gmail accounts, each with where its sync stands, and whether syncing has stopped on this amplop.
  * @summary List Connected Accounts
  */
-export function useListConnectedAccounts<TData = Awaited<ReturnType<typeof listConnectedAccounts>>, TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse | ServiceBusyResponse>>(
+export function useListConnectedAccounts<TData = Awaited<ReturnType<typeof listConnectedAccounts>>, TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listConnectedAccounts>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
           Awaited<ReturnType<typeof listConnectedAccounts>>,
@@ -314,7 +315,7 @@ export function useListConnectedAccounts<TData = Awaited<ReturnType<typeof listC
  * Lists the signed-in account's connected Gmail accounts, each with where its sync stands, and whether syncing has stopped on this amplop.
  * @summary List Connected Accounts
  */
-export function useListConnectedAccounts<TData = Awaited<ReturnType<typeof listConnectedAccounts>>, TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse | ServiceBusyResponse>>(
+export function useListConnectedAccounts<TData = Awaited<ReturnType<typeof listConnectedAccounts>>, TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listConnectedAccounts>>, TError, TData>>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listConnectedAccounts>>, TError> }
@@ -322,7 +323,7 @@ export function useListConnectedAccounts<TData = Awaited<ReturnType<typeof listC
  * Lists the signed-in account's connected Gmail accounts, each with where its sync stands, and whether syncing has stopped on this amplop.
  * @summary List Connected Accounts
  */
-export function useListConnectedAccounts<TData = Awaited<ReturnType<typeof listConnectedAccounts>>, TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse | ServiceBusyResponse>>(
+export function useListConnectedAccounts<TData = Awaited<ReturnType<typeof listConnectedAccounts>>, TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listConnectedAccounts>>, TError, TData>>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listConnectedAccounts>>, TError> } {
@@ -370,7 +371,7 @@ export const connectGmail = async ( options?: Parameters<typeof transport>[1]): 
 
 export const getConnectGmailMutationKey = () => ['connectGmail'] as const;
 
-export const getConnectGmailMutationOptions = <TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse | ServiceBusyResponse>,
+export const getConnectGmailMutationOptions = <TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof connectGmail>>, TError,void, TContext>, request?: SecondParameter<typeof transport>}
 ): UseMutationOptions<Awaited<ReturnType<typeof connectGmail>>, TError,void, TContext> => {
 
@@ -399,14 +400,14 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type ConnectGmailMutationResult = NonNullable<Awaited<ReturnType<typeof connectGmail>>>
 
-    export type ConnectGmailMutationError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse | ServiceBusyResponse>
+    export type ConnectGmailMutationError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse>
 
 
     /**
  * Starts connecting a Gmail account: returns the address of Google's consent page. At most 5 connections or reconnections may be unfinished at once; each counts for 10 minutes unless finished.
  * @summary Connect Gmail
  */
-export const useConnectGmail = <TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse | ServiceBusyResponse>,
+export const useConnectGmail = <TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof connectGmail>>, TError,void, TContext>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof connectGmail>>,
@@ -449,11 +450,11 @@ export const getListAccountProvidersQueryKey = () => {
     const queryKey = [
     `/api/v0/connected-accounts/providers`
     ] as const;
-    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof listAccountProviders>>, ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse | ServiceBusyResponse>>;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof listAccountProviders>>, ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse>>;
     }
 
 
-export const getListAccountProvidersQueryOptions = <TData = Awaited<ReturnType<typeof listAccountProviders>>, TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse | ServiceBusyResponse>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAccountProviders>>, TError, TData>>, request?: SecondParameter<typeof transport>}
+export const getListAccountProvidersQueryOptions = <TData = Awaited<ReturnType<typeof listAccountProviders>>, TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAccountProviders>>, TError, TData>>, request?: SecondParameter<typeof transport>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -472,14 +473,14 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type ListAccountProvidersQueryResult = NonNullable<Awaited<ReturnType<typeof listAccountProviders>>>
-export type ListAccountProvidersQueryError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse | ServiceBusyResponse>
+export type ListAccountProvidersQueryError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse>
 
 
 /**
  * Lists the providers the signed-in account can connect email accounts with, which depend on the instance's settings.
  * @summary List Account Providers
  */
-export function useListAccountProviders<TData = Awaited<ReturnType<typeof listAccountProviders>>, TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse | ServiceBusyResponse>>(
+export function useListAccountProviders<TData = Awaited<ReturnType<typeof listAccountProviders>>, TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse>>(
   options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAccountProviders>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
           Awaited<ReturnType<typeof listAccountProviders>>,
@@ -493,7 +494,7 @@ export function useListAccountProviders<TData = Awaited<ReturnType<typeof listAc
  * Lists the providers the signed-in account can connect email accounts with, which depend on the instance's settings.
  * @summary List Account Providers
  */
-export function useListAccountProviders<TData = Awaited<ReturnType<typeof listAccountProviders>>, TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse | ServiceBusyResponse>>(
+export function useListAccountProviders<TData = Awaited<ReturnType<typeof listAccountProviders>>, TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAccountProviders>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
           Awaited<ReturnType<typeof listAccountProviders>>,
@@ -507,7 +508,7 @@ export function useListAccountProviders<TData = Awaited<ReturnType<typeof listAc
  * Lists the providers the signed-in account can connect email accounts with, which depend on the instance's settings.
  * @summary List Account Providers
  */
-export function useListAccountProviders<TData = Awaited<ReturnType<typeof listAccountProviders>>, TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse | ServiceBusyResponse>>(
+export function useListAccountProviders<TData = Awaited<ReturnType<typeof listAccountProviders>>, TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAccountProviders>>, TError, TData>>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listAccountProviders>>, TError> }
@@ -515,7 +516,7 @@ export function useListAccountProviders<TData = Awaited<ReturnType<typeof listAc
  * Lists the providers the signed-in account can connect email accounts with, which depend on the instance's settings.
  * @summary List Account Providers
  */
-export function useListAccountProviders<TData = Awaited<ReturnType<typeof listAccountProviders>>, TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse | ServiceBusyResponse>>(
+export function useListAccountProviders<TData = Awaited<ReturnType<typeof listAccountProviders>>, TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAccountProviders>>, TError, TData>>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listAccountProviders>>, TError> } {
@@ -563,7 +564,7 @@ export const disconnectConnectedAccount = async (id: number, options?: Parameter
 
 export const getDisconnectConnectedAccountMutationKey = () => ['disconnectConnectedAccount'] as const;
 
-export const getDisconnectConnectedAccountMutationOptions = <TError = ErrorType<UnauthenticatedResponse | Problem | ValidationErrorResponse | InternalErrorResponse | ServiceBusyResponse>,
+export const getDisconnectConnectedAccountMutationOptions = <TError = ErrorType<UnauthenticatedResponse | Problem | ValidationErrorResponse | InternalErrorResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof disconnectConnectedAccount>>, TError,DisconnectConnectedAccountMutationVariables, TContext>, request?: SecondParameter<typeof transport>}
 ): UseMutationOptions<Awaited<ReturnType<typeof disconnectConnectedAccount>>, TError,DisconnectConnectedAccountMutationVariables, TContext> => {
 
@@ -592,14 +593,14 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type DisconnectConnectedAccountMutationResult = NonNullable<Awaited<ReturnType<typeof disconnectConnectedAccount>>>
 
-    export type DisconnectConnectedAccountMutationError = ErrorType<UnauthenticatedResponse | Problem | ValidationErrorResponse | InternalErrorResponse | ServiceBusyResponse>
+    export type DisconnectConnectedAccountMutationError = ErrorType<UnauthenticatedResponse | Problem | ValidationErrorResponse | InternalErrorResponse>
     export type DisconnectConnectedAccountMutationVariables = {id: number}
 
     /**
  * Deletes a connected account and everything amplop keeps for it. Afterwards amplop asks Google to end its permission, unless another member connected the same Google account.
  * @summary Disconnect Account
  */
-export const useDisconnectConnectedAccount = <TError = ErrorType<UnauthenticatedResponse | Problem | ValidationErrorResponse | InternalErrorResponse | ServiceBusyResponse>,
+export const useDisconnectConnectedAccount = <TError = ErrorType<UnauthenticatedResponse | Problem | ValidationErrorResponse | InternalErrorResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof disconnectConnectedAccount>>, TError,DisconnectConnectedAccountMutationVariables, TContext>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof disconnectConnectedAccount>>,
@@ -641,7 +642,7 @@ export const renameConnectedAccount = async (id: number,
 
 export const getRenameConnectedAccountMutationKey = () => ['renameConnectedAccount'] as const;
 
-export const getRenameConnectedAccountMutationOptions = <TError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | ValidationErrorResponse | InternalErrorResponse | ServiceBusyResponse>,
+export const getRenameConnectedAccountMutationOptions = <TError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | ValidationErrorResponse | InternalErrorResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof renameConnectedAccount>>, TError,RenameConnectedAccountMutationVariables, TContext>, request?: SecondParameter<typeof transport>}
 ): UseMutationOptions<Awaited<ReturnType<typeof renameConnectedAccount>>, TError,RenameConnectedAccountMutationVariables, TContext> => {
 
@@ -670,14 +671,14 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type RenameConnectedAccountMutationResult = NonNullable<Awaited<ReturnType<typeof renameConnectedAccount>>>
     export type RenameConnectedAccountMutationBody = AccountRenameInputBody
-    export type RenameConnectedAccountMutationError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | ValidationErrorResponse | InternalErrorResponse | ServiceBusyResponse>
+    export type RenameConnectedAccountMutationError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | ValidationErrorResponse | InternalErrorResponse>
     export type RenameConnectedAccountMutationVariables = {id: number;data: AccountRenameInputBody}
 
     /**
  * Sets the name the web app shows for a connected account instead of its email, or clears it. Only amplop keeps the name; Google's account is unchanged.
  * @summary Rename Account
  */
-export const useRenameConnectedAccount = <TError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | ValidationErrorResponse | InternalErrorResponse | ServiceBusyResponse>,
+export const useRenameConnectedAccount = <TError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | ValidationErrorResponse | InternalErrorResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof renameConnectedAccount>>, TError,RenameConnectedAccountMutationVariables, TContext>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof renameConnectedAccount>>,
@@ -718,7 +719,7 @@ export const reconnectConnectedAccount = async (id: number, options?: Parameters
 
 export const getReconnectConnectedAccountMutationKey = () => ['reconnectConnectedAccount'] as const;
 
-export const getReconnectConnectedAccountMutationOptions = <TError = ErrorType<UnauthenticatedResponse | Problem | ValidationErrorResponse | InternalErrorResponse | ServiceBusyResponse>,
+export const getReconnectConnectedAccountMutationOptions = <TError = ErrorType<UnauthenticatedResponse | Problem | ValidationErrorResponse | InternalErrorResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof reconnectConnectedAccount>>, TError,ReconnectConnectedAccountMutationVariables, TContext>, request?: SecondParameter<typeof transport>}
 ): UseMutationOptions<Awaited<ReturnType<typeof reconnectConnectedAccount>>, TError,ReconnectConnectedAccountMutationVariables, TContext> => {
 
@@ -747,14 +748,14 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type ReconnectConnectedAccountMutationResult = NonNullable<Awaited<ReturnType<typeof reconnectConnectedAccount>>>
 
-    export type ReconnectConnectedAccountMutationError = ErrorType<UnauthenticatedResponse | Problem | ValidationErrorResponse | InternalErrorResponse | ServiceBusyResponse>
+    export type ReconnectConnectedAccountMutationError = ErrorType<UnauthenticatedResponse | Problem | ValidationErrorResponse | InternalErrorResponse>
     export type ReconnectConnectedAccountMutationVariables = {id: number}
 
     /**
  * Starts reconnecting a connected account, e.g. one that needs reconnecting: returns the address of Google's consent page. The member must choose the same Google account there. Limits as for connecting.
  * @summary Reconnect Account
  */
-export const useReconnectConnectedAccount = <TError = ErrorType<UnauthenticatedResponse | Problem | ValidationErrorResponse | InternalErrorResponse | ServiceBusyResponse>,
+export const useReconnectConnectedAccount = <TError = ErrorType<UnauthenticatedResponse | Problem | ValidationErrorResponse | InternalErrorResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof reconnectConnectedAccount>>, TError,ReconnectConnectedAccountMutationVariables, TContext>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof reconnectConnectedAccount>>,
@@ -795,7 +796,7 @@ export const syncConnectedAccount = async (id: number, options?: Parameters<type
 
 export const getSyncConnectedAccountMutationKey = () => ['syncConnectedAccount'] as const;
 
-export const getSyncConnectedAccountMutationOptions = <TError = ErrorType<UnauthenticatedResponse | Problem | ValidationErrorResponse | InternalErrorResponse | ServiceBusyResponse>,
+export const getSyncConnectedAccountMutationOptions = <TError = ErrorType<UnauthenticatedResponse | Problem | ValidationErrorResponse | InternalErrorResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof syncConnectedAccount>>, TError,SyncConnectedAccountMutationVariables, TContext>, request?: SecondParameter<typeof transport>}
 ): UseMutationOptions<Awaited<ReturnType<typeof syncConnectedAccount>>, TError,SyncConnectedAccountMutationVariables, TContext> => {
 
@@ -824,14 +825,14 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type SyncConnectedAccountMutationResult = NonNullable<Awaited<ReturnType<typeof syncConnectedAccount>>>
 
-    export type SyncConnectedAccountMutationError = ErrorType<UnauthenticatedResponse | Problem | ValidationErrorResponse | InternalErrorResponse | ServiceBusyResponse>
+    export type SyncConnectedAccountMutationError = ErrorType<UnauthenticatedResponse | Problem | ValidationErrorResponse | InternalErrorResponse>
     export type SyncConnectedAccountMutationVariables = {id: number}
 
     /**
  * Starts a connected account's sync now instead of at the next minute: a check for new mail, or a full sync when one is due. A sync already waiting or running keeps its place, with the same answer; it checks for mail again before it ends, or the next minute's check does. One request per account every 15 seconds. The account's allowedActions in the list says whether it can sync now.
  * @summary Sync Account Now
  */
-export const useSyncConnectedAccount = <TError = ErrorType<UnauthenticatedResponse | Problem | ValidationErrorResponse | InternalErrorResponse | ServiceBusyResponse>,
+export const useSyncConnectedAccount = <TError = ErrorType<UnauthenticatedResponse | Problem | ValidationErrorResponse | InternalErrorResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof syncConnectedAccount>>, TError,SyncConnectedAccountMutationVariables, TContext>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof syncConnectedAccount>>,
@@ -881,11 +882,11 @@ export const getListConversationsQueryKey = (params?: ListConversationsParams,) 
     const queryKey = [
     `/api/v0/conversations`, ...(params ? [params] : [])
     ] as const;
-    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof listConversations>>, ErrorType<UnauthenticatedResponse | Problem | ValidationErrorResponse | InternalErrorResponse | ServiceBusyResponse>>;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof listConversations>>, ErrorType<UnauthenticatedResponse | Problem | ValidationErrorResponse | InternalErrorResponse>>;
     }
 
 
-export const getListConversationsQueryOptions = <TData = Awaited<ReturnType<typeof listConversations>>, TError = ErrorType<UnauthenticatedResponse | Problem | ValidationErrorResponse | InternalErrorResponse | ServiceBusyResponse>>(params: ListConversationsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listConversations>>, TError, TData>>, request?: SecondParameter<typeof transport>}
+export const getListConversationsQueryOptions = <TData = Awaited<ReturnType<typeof listConversations>>, TError = ErrorType<UnauthenticatedResponse | Problem | ValidationErrorResponse | InternalErrorResponse>>(params: ListConversationsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listConversations>>, TError, TData>>, request?: SecondParameter<typeof transport>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -904,14 +905,14 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type ListConversationsQueryResult = NonNullable<Awaited<ReturnType<typeof listConversations>>>
-export type ListConversationsQueryError = ErrorType<UnauthenticatedResponse | Problem | ValidationErrorResponse | InternalErrorResponse | ServiceBusyResponse>
+export type ListConversationsQueryError = ErrorType<UnauthenticatedResponse | Problem | ValidationErrorResponse | InternalErrorResponse>
 
 
 /**
  * Lists one page of the signed-in account's conversations in a place, across its connected accounts or one of them. A conversation is an account's messages in one provider thread; it is in a place when one of its messages is. Messages in Spam or Trash count only there, and drafts nowhere.
  * @summary List Conversations
  */
-export function useListConversations<TData = Awaited<ReturnType<typeof listConversations>>, TError = ErrorType<UnauthenticatedResponse | Problem | ValidationErrorResponse | InternalErrorResponse | ServiceBusyResponse>>(
+export function useListConversations<TData = Awaited<ReturnType<typeof listConversations>>, TError = ErrorType<UnauthenticatedResponse | Problem | ValidationErrorResponse | InternalErrorResponse>>(
  params: ListConversationsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listConversations>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
           Awaited<ReturnType<typeof listConversations>>,
@@ -925,7 +926,7 @@ export function useListConversations<TData = Awaited<ReturnType<typeof listConve
  * Lists one page of the signed-in account's conversations in a place, across its connected accounts or one of them. A conversation is an account's messages in one provider thread; it is in a place when one of its messages is. Messages in Spam or Trash count only there, and drafts nowhere.
  * @summary List Conversations
  */
-export function useListConversations<TData = Awaited<ReturnType<typeof listConversations>>, TError = ErrorType<UnauthenticatedResponse | Problem | ValidationErrorResponse | InternalErrorResponse | ServiceBusyResponse>>(
+export function useListConversations<TData = Awaited<ReturnType<typeof listConversations>>, TError = ErrorType<UnauthenticatedResponse | Problem | ValidationErrorResponse | InternalErrorResponse>>(
  params: ListConversationsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listConversations>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
           Awaited<ReturnType<typeof listConversations>>,
@@ -939,7 +940,7 @@ export function useListConversations<TData = Awaited<ReturnType<typeof listConve
  * Lists one page of the signed-in account's conversations in a place, across its connected accounts or one of them. A conversation is an account's messages in one provider thread; it is in a place when one of its messages is. Messages in Spam or Trash count only there, and drafts nowhere.
  * @summary List Conversations
  */
-export function useListConversations<TData = Awaited<ReturnType<typeof listConversations>>, TError = ErrorType<UnauthenticatedResponse | Problem | ValidationErrorResponse | InternalErrorResponse | ServiceBusyResponse>>(
+export function useListConversations<TData = Awaited<ReturnType<typeof listConversations>>, TError = ErrorType<UnauthenticatedResponse | Problem | ValidationErrorResponse | InternalErrorResponse>>(
  params: ListConversationsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listConversations>>, TError, TData>>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listConversations>>, TError> }
@@ -947,7 +948,7 @@ export function useListConversations<TData = Awaited<ReturnType<typeof listConve
  * Lists one page of the signed-in account's conversations in a place, across its connected accounts or one of them. A conversation is an account's messages in one provider thread; it is in a place when one of its messages is. Messages in Spam or Trash count only there, and drafts nowhere.
  * @summary List Conversations
  */
-export function useListConversations<TData = Awaited<ReturnType<typeof listConversations>>, TError = ErrorType<UnauthenticatedResponse | Problem | ValidationErrorResponse | InternalErrorResponse | ServiceBusyResponse>>(
+export function useListConversations<TData = Awaited<ReturnType<typeof listConversations>>, TError = ErrorType<UnauthenticatedResponse | Problem | ValidationErrorResponse | InternalErrorResponse>>(
  params: ListConversationsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listConversations>>, TError, TData>>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listConversations>>, TError> } {
@@ -995,7 +996,7 @@ export const applyConversationAction = async (conversationActionBody: Conversati
 
 export const getApplyConversationActionMutationKey = () => ['applyConversationAction'] as const;
 
-export const getApplyConversationActionMutationOptions = <TError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | ValidationErrorResponse | InternalErrorResponse | ServiceBusyResponse>,
+export const getApplyConversationActionMutationOptions = <TError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | ValidationErrorResponse | InternalErrorResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof applyConversationAction>>, TError,ApplyConversationActionMutationVariables, TContext>, request?: SecondParameter<typeof transport>}
 ): UseMutationOptions<Awaited<ReturnType<typeof applyConversationAction>>, TError,ApplyConversationActionMutationVariables, TContext> => {
 
@@ -1024,14 +1025,14 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type ApplyConversationActionMutationResult = NonNullable<Awaited<ReturnType<typeof applyConversationAction>>>
     export type ApplyConversationActionMutationBody = ConversationActionBody
-    export type ApplyConversationActionMutationError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | ValidationErrorResponse | InternalErrorResponse | ServiceBusyResponse>
+    export type ApplyConversationActionMutationError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | ValidationErrorResponse | InternalErrorResponse>
     export type ApplyConversationActionMutationVariables = {data: ConversationActionBody}
 
     /**
  * Applies one action to the signed-in account's conversations at their provider, then returns them as the provider answered. Nothing changes in amplop that the provider did not accept: each conversation is changed or refused on its own, so one answer can hold both. Opening a conversation does not mark it read; send read.
  * @summary Apply Conversation Action
  */
-export const useApplyConversationAction = <TError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | ValidationErrorResponse | InternalErrorResponse | ServiceBusyResponse>,
+export const useApplyConversationAction = <TError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | ValidationErrorResponse | InternalErrorResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof applyConversationAction>>, TError,ApplyConversationActionMutationVariables, TContext>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof applyConversationAction>>,
@@ -1072,7 +1073,7 @@ export const changeConversations = async (conversationChangesBody: ConversationC
 
 export const getChangeConversationsMutationKey = () => ['changeConversations'] as const;
 
-export const getChangeConversationsMutationOptions = <TError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | ValidationErrorResponse | InternalErrorResponse | ServiceBusyResponse>,
+export const getChangeConversationsMutationOptions = <TError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | ValidationErrorResponse | InternalErrorResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof changeConversations>>, TError,ChangeConversationsMutationVariables, TContext>, request?: SecondParameter<typeof transport>}
 ): UseMutationOptions<Awaited<ReturnType<typeof changeConversations>>, TError,ChangeConversationsMutationVariables, TContext> => {
 
@@ -1101,14 +1102,14 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type ChangeConversationsMutationResult = NonNullable<Awaited<ReturnType<typeof changeConversations>>>
     export type ChangeConversationsMutationBody = ConversationChangesBody
-    export type ChangeConversationsMutationError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | ValidationErrorResponse | InternalErrorResponse | ServiceBusyResponse>
+    export type ChangeConversationsMutationError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | ValidationErrorResponse | InternalErrorResponse>
     export type ChangeConversationsMutationVariables = {data: ConversationChangesBody}
 
     /**
  * Changes the signed-in account's conversations at their provider as asked, by none of the provider's own rules, e.g. an action's undo, then returns them as the provider answered, as Apply Conversation Action does. Each change adds its conversations to places and takes them out of others: the inbox, Spam, Trash, or the member's labels; Sent, All mail, and Starred follow. A provider whose messages sit in one folder each moves them: such a change removes one place and adds one.
  * @summary Change Conversations
  */
-export const useChangeConversations = <TError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | ValidationErrorResponse | InternalErrorResponse | ServiceBusyResponse>,
+export const useChangeConversations = <TError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | ValidationErrorResponse | InternalErrorResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof changeConversations>>, TError,ChangeConversationsMutationVariables, TContext>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof changeConversations>>,
@@ -1158,11 +1159,11 @@ export const getCountNewConversationsQueryKey = (params?: CountNewConversationsP
     const queryKey = [
     `/api/v0/conversations/new-count`, ...(params ? [params] : [])
     ] as const;
-    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof countNewConversations>>, ErrorType<UnauthenticatedResponse | Problem | ValidationErrorResponse | InternalErrorResponse | ServiceBusyResponse>>;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof countNewConversations>>, ErrorType<UnauthenticatedResponse | Problem | ValidationErrorResponse | InternalErrorResponse>>;
     }
 
 
-export const getCountNewConversationsQueryOptions = <TData = Awaited<ReturnType<typeof countNewConversations>>, TError = ErrorType<UnauthenticatedResponse | Problem | ValidationErrorResponse | InternalErrorResponse | ServiceBusyResponse>>(params: CountNewConversationsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof countNewConversations>>, TError, TData>>, request?: SecondParameter<typeof transport>}
+export const getCountNewConversationsQueryOptions = <TData = Awaited<ReturnType<typeof countNewConversations>>, TError = ErrorType<UnauthenticatedResponse | Problem | ValidationErrorResponse | InternalErrorResponse>>(params: CountNewConversationsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof countNewConversations>>, TError, TData>>, request?: SecondParameter<typeof transport>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -1181,14 +1182,14 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type CountNewConversationsQueryResult = NonNullable<Awaited<ReturnType<typeof countNewConversations>>>
-export type CountNewConversationsQueryError = ErrorType<UnauthenticatedResponse | Problem | ValidationErrorResponse | InternalErrorResponse | ServiceBusyResponse>
+export type CountNewConversationsQueryError = ErrorType<UnauthenticatedResponse | Problem | ValidationErrorResponse | InternalErrorResponse>
 
 
 /**
  * Counts a place's conversations dated after the newest one a list shows, for a list that keeps its place while new mail arrives.
  * @summary Count New Conversations
  */
-export function useCountNewConversations<TData = Awaited<ReturnType<typeof countNewConversations>>, TError = ErrorType<UnauthenticatedResponse | Problem | ValidationErrorResponse | InternalErrorResponse | ServiceBusyResponse>>(
+export function useCountNewConversations<TData = Awaited<ReturnType<typeof countNewConversations>>, TError = ErrorType<UnauthenticatedResponse | Problem | ValidationErrorResponse | InternalErrorResponse>>(
  params: CountNewConversationsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof countNewConversations>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
           Awaited<ReturnType<typeof countNewConversations>>,
@@ -1202,7 +1203,7 @@ export function useCountNewConversations<TData = Awaited<ReturnType<typeof count
  * Counts a place's conversations dated after the newest one a list shows, for a list that keeps its place while new mail arrives.
  * @summary Count New Conversations
  */
-export function useCountNewConversations<TData = Awaited<ReturnType<typeof countNewConversations>>, TError = ErrorType<UnauthenticatedResponse | Problem | ValidationErrorResponse | InternalErrorResponse | ServiceBusyResponse>>(
+export function useCountNewConversations<TData = Awaited<ReturnType<typeof countNewConversations>>, TError = ErrorType<UnauthenticatedResponse | Problem | ValidationErrorResponse | InternalErrorResponse>>(
  params: CountNewConversationsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof countNewConversations>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
           Awaited<ReturnType<typeof countNewConversations>>,
@@ -1216,7 +1217,7 @@ export function useCountNewConversations<TData = Awaited<ReturnType<typeof count
  * Counts a place's conversations dated after the newest one a list shows, for a list that keeps its place while new mail arrives.
  * @summary Count New Conversations
  */
-export function useCountNewConversations<TData = Awaited<ReturnType<typeof countNewConversations>>, TError = ErrorType<UnauthenticatedResponse | Problem | ValidationErrorResponse | InternalErrorResponse | ServiceBusyResponse>>(
+export function useCountNewConversations<TData = Awaited<ReturnType<typeof countNewConversations>>, TError = ErrorType<UnauthenticatedResponse | Problem | ValidationErrorResponse | InternalErrorResponse>>(
  params: CountNewConversationsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof countNewConversations>>, TError, TData>>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof countNewConversations>>, TError> }
@@ -1224,7 +1225,7 @@ export function useCountNewConversations<TData = Awaited<ReturnType<typeof count
  * Counts a place's conversations dated after the newest one a list shows, for a list that keeps its place while new mail arrives.
  * @summary Count New Conversations
  */
-export function useCountNewConversations<TData = Awaited<ReturnType<typeof countNewConversations>>, TError = ErrorType<UnauthenticatedResponse | Problem | ValidationErrorResponse | InternalErrorResponse | ServiceBusyResponse>>(
+export function useCountNewConversations<TData = Awaited<ReturnType<typeof countNewConversations>>, TError = ErrorType<UnauthenticatedResponse | Problem | ValidationErrorResponse | InternalErrorResponse>>(
  params: CountNewConversationsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof countNewConversations>>, TError, TData>>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof countNewConversations>>, TError> } {
@@ -1455,11 +1456,11 @@ export const getGetConversationQueryKey = (id: string,) => {
     const queryKey = [
     `/api/v0/conversations/${id}`
     ] as const;
-    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getConversation>>, ErrorType<UnauthenticatedResponse | Problem | ValidationErrorResponse | InternalErrorResponse | ServiceBusyResponse>>;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getConversation>>, ErrorType<UnauthenticatedResponse | Problem | ValidationErrorResponse | InternalErrorResponse>>;
     }
 
 
-export const getGetConversationQueryOptions = <TData = Awaited<ReturnType<typeof getConversation>>, TError = ErrorType<UnauthenticatedResponse | Problem | ValidationErrorResponse | InternalErrorResponse | ServiceBusyResponse>>(id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getConversation>>, TError, TData>>, request?: SecondParameter<typeof transport>}
+export const getGetConversationQueryOptions = <TData = Awaited<ReturnType<typeof getConversation>>, TError = ErrorType<UnauthenticatedResponse | Problem | ValidationErrorResponse | InternalErrorResponse>>(id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getConversation>>, TError, TData>>, request?: SecondParameter<typeof transport>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -1478,14 +1479,14 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type GetConversationQueryResult = NonNullable<Awaited<ReturnType<typeof getConversation>>>
-export type GetConversationQueryError = ErrorType<UnauthenticatedResponse | Problem | ValidationErrorResponse | InternalErrorResponse | ServiceBusyResponse>
+export type GetConversationQueryError = ErrorType<UnauthenticatedResponse | Problem | ValidationErrorResponse | InternalErrorResponse>
 
 
 /**
  * Returns one of the signed-in account's conversations with its messages' headers, without their bodies.
  * @summary Get Conversation
  */
-export function useGetConversation<TData = Awaited<ReturnType<typeof getConversation>>, TError = ErrorType<UnauthenticatedResponse | Problem | ValidationErrorResponse | InternalErrorResponse | ServiceBusyResponse>>(
+export function useGetConversation<TData = Awaited<ReturnType<typeof getConversation>>, TError = ErrorType<UnauthenticatedResponse | Problem | ValidationErrorResponse | InternalErrorResponse>>(
  id: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getConversation>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
           Awaited<ReturnType<typeof getConversation>>,
@@ -1499,7 +1500,7 @@ export function useGetConversation<TData = Awaited<ReturnType<typeof getConversa
  * Returns one of the signed-in account's conversations with its messages' headers, without their bodies.
  * @summary Get Conversation
  */
-export function useGetConversation<TData = Awaited<ReturnType<typeof getConversation>>, TError = ErrorType<UnauthenticatedResponse | Problem | ValidationErrorResponse | InternalErrorResponse | ServiceBusyResponse>>(
+export function useGetConversation<TData = Awaited<ReturnType<typeof getConversation>>, TError = ErrorType<UnauthenticatedResponse | Problem | ValidationErrorResponse | InternalErrorResponse>>(
  id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getConversation>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
           Awaited<ReturnType<typeof getConversation>>,
@@ -1513,7 +1514,7 @@ export function useGetConversation<TData = Awaited<ReturnType<typeof getConversa
  * Returns one of the signed-in account's conversations with its messages' headers, without their bodies.
  * @summary Get Conversation
  */
-export function useGetConversation<TData = Awaited<ReturnType<typeof getConversation>>, TError = ErrorType<UnauthenticatedResponse | Problem | ValidationErrorResponse | InternalErrorResponse | ServiceBusyResponse>>(
+export function useGetConversation<TData = Awaited<ReturnType<typeof getConversation>>, TError = ErrorType<UnauthenticatedResponse | Problem | ValidationErrorResponse | InternalErrorResponse>>(
  id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getConversation>>, TError, TData>>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getConversation>>, TError> }
@@ -1521,7 +1522,7 @@ export function useGetConversation<TData = Awaited<ReturnType<typeof getConversa
  * Returns one of the signed-in account's conversations with its messages' headers, without their bodies.
  * @summary Get Conversation
  */
-export function useGetConversation<TData = Awaited<ReturnType<typeof getConversation>>, TError = ErrorType<UnauthenticatedResponse | Problem | ValidationErrorResponse | InternalErrorResponse | ServiceBusyResponse>>(
+export function useGetConversation<TData = Awaited<ReturnType<typeof getConversation>>, TError = ErrorType<UnauthenticatedResponse | Problem | ValidationErrorResponse | InternalErrorResponse>>(
  id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getConversation>>, TError, TData>>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getConversation>>, TError> } {
@@ -1569,7 +1570,7 @@ export const redeemEmailVerification = async (emailVerificationSecret: EmailVeri
 
 export const getRedeemEmailVerificationMutationKey = () => ['redeemEmailVerification'] as const;
 
-export const getRedeemEmailVerificationMutationOptions = <TError = ErrorType<InvalidRequestResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | ValidationErrorResponse | TooManyRequestsResponse | InternalErrorResponse | ServiceBusyResponse>,
+export const getRedeemEmailVerificationMutationOptions = <TError = ErrorType<InvalidRequestResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | ValidationErrorResponse | TooManyRequestsResponse | InternalErrorResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof redeemEmailVerification>>, TError,RedeemEmailVerificationMutationVariables, TContext>, request?: SecondParameter<typeof transport>}
 ): UseMutationOptions<Awaited<ReturnType<typeof redeemEmailVerification>>, TError,RedeemEmailVerificationMutationVariables, TContext> => {
 
@@ -1598,14 +1599,14 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type RedeemEmailVerificationMutationResult = NonNullable<Awaited<ReturnType<typeof redeemEmailVerification>>>
     export type RedeemEmailVerificationMutationBody = EmailVerificationSecret
-    export type RedeemEmailVerificationMutationError = ErrorType<InvalidRequestResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | ValidationErrorResponse | TooManyRequestsResponse | InternalErrorResponse | ServiceBusyResponse>
+    export type RedeemEmailVerificationMutationError = ErrorType<InvalidRequestResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | ValidationErrorResponse | TooManyRequestsResponse | InternalErrorResponse>
     export type RedeemEmailVerificationMutationVariables = {data: EmailVerificationSecret}
 
     /**
  * Verifies the email address an emailed link was sent to. Needs no session and signs no one in. A link works until it expires, and verifying again changes nothing.
  * @summary Verify Email Address
  */
-export const useRedeemEmailVerification = <TError = ErrorType<InvalidRequestResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | ValidationErrorResponse | TooManyRequestsResponse | InternalErrorResponse | ServiceBusyResponse>,
+export const useRedeemEmailVerification = <TError = ErrorType<InvalidRequestResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | ValidationErrorResponse | TooManyRequestsResponse | InternalErrorResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof redeemEmailVerification>>, TError,RedeemEmailVerificationMutationVariables, TContext>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof redeemEmailVerification>>,
@@ -1625,7 +1626,7 @@ export const getGetHealthUrl = () => {
 }
 
 /**
- * Answers while this process can serve requests. It does not check the database.
+ * Answers while this process runs, also while it updates the database or stops. It does not check the database.
  * @summary Check Health
  */
 export const getHealth = async ( options?: Parameters<typeof transport>[1]): Promise<ResponseHealthStatus> => {
@@ -1675,7 +1676,7 @@ export type GetHealthQueryError = ErrorType<FetchDestinationRefusedResponse | In
 
 
 /**
- * Answers while this process can serve requests. It does not check the database.
+ * Answers while this process runs, also while it updates the database or stops. It does not check the database.
  * @summary Check Health
  */
 export function useGetHealth<TData = Awaited<ReturnType<typeof getHealth>>, TError = ErrorType<FetchDestinationRefusedResponse | InternalErrorResponse | ServiceBusyResponse>>(
@@ -1689,7 +1690,7 @@ export function useGetHealth<TData = Awaited<ReturnType<typeof getHealth>>, TErr
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getHealth>>, TError> }
 /**
- * Answers while this process can serve requests. It does not check the database.
+ * Answers while this process runs, also while it updates the database or stops. It does not check the database.
  * @summary Check Health
  */
 export function useGetHealth<TData = Awaited<ReturnType<typeof getHealth>>, TError = ErrorType<FetchDestinationRefusedResponse | InternalErrorResponse | ServiceBusyResponse>>(
@@ -1703,7 +1704,7 @@ export function useGetHealth<TData = Awaited<ReturnType<typeof getHealth>>, TErr
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getHealth>>, TError> }
 /**
- * Answers while this process can serve requests. It does not check the database.
+ * Answers while this process runs, also while it updates the database or stops. It does not check the database.
  * @summary Check Health
  */
 export function useGetHealth<TData = Awaited<ReturnType<typeof getHealth>>, TError = ErrorType<FetchDestinationRefusedResponse | InternalErrorResponse | ServiceBusyResponse>>(
@@ -1711,7 +1712,7 @@ export function useGetHealth<TData = Awaited<ReturnType<typeof getHealth>>, TErr
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getHealth>>, TError> }
 /**
- * Answers while this process can serve requests. It does not check the database.
+ * Answers while this process runs, also while it updates the database or stops. It does not check the database.
  * @summary Check Health
  */
 export function useGetHealth<TData = Awaited<ReturnType<typeof getHealth>>, TError = ErrorType<FetchDestinationRefusedResponse | InternalErrorResponse | ServiceBusyResponse>>(
@@ -1996,11 +1997,11 @@ export const getListMembersQueryKey = () => {
     const queryKey = [
     `/api/v0/members`
     ] as const;
-    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof listMembers>>, ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse | ServiceBusyResponse>>;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof listMembers>>, ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse>>;
     }
 
 
-export const getListMembersQueryOptions = <TData = Awaited<ReturnType<typeof listMembers>>, TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse | ServiceBusyResponse>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listMembers>>, TError, TData>>, request?: SecondParameter<typeof transport>}
+export const getListMembersQueryOptions = <TData = Awaited<ReturnType<typeof listMembers>>, TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listMembers>>, TError, TData>>, request?: SecondParameter<typeof transport>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -2019,14 +2020,14 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type ListMembersQueryResult = NonNullable<Awaited<ReturnType<typeof listMembers>>>
-export type ListMembersQueryError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse | ServiceBusyResponse>
+export type ListMembersQueryError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse>
 
 
 /**
  * Lists every account, administrators included, oldest first.
  * @summary List Members
  */
-export function useListMembers<TData = Awaited<ReturnType<typeof listMembers>>, TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse | ServiceBusyResponse>>(
+export function useListMembers<TData = Awaited<ReturnType<typeof listMembers>>, TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse>>(
   options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listMembers>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
           Awaited<ReturnType<typeof listMembers>>,
@@ -2040,7 +2041,7 @@ export function useListMembers<TData = Awaited<ReturnType<typeof listMembers>>, 
  * Lists every account, administrators included, oldest first.
  * @summary List Members
  */
-export function useListMembers<TData = Awaited<ReturnType<typeof listMembers>>, TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse | ServiceBusyResponse>>(
+export function useListMembers<TData = Awaited<ReturnType<typeof listMembers>>, TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listMembers>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
           Awaited<ReturnType<typeof listMembers>>,
@@ -2054,7 +2055,7 @@ export function useListMembers<TData = Awaited<ReturnType<typeof listMembers>>, 
  * Lists every account, administrators included, oldest first.
  * @summary List Members
  */
-export function useListMembers<TData = Awaited<ReturnType<typeof listMembers>>, TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse | ServiceBusyResponse>>(
+export function useListMembers<TData = Awaited<ReturnType<typeof listMembers>>, TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listMembers>>, TError, TData>>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listMembers>>, TError> }
@@ -2062,7 +2063,7 @@ export function useListMembers<TData = Awaited<ReturnType<typeof listMembers>>, 
  * Lists every account, administrators included, oldest first.
  * @summary List Members
  */
-export function useListMembers<TData = Awaited<ReturnType<typeof listMembers>>, TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse | ServiceBusyResponse>>(
+export function useListMembers<TData = Awaited<ReturnType<typeof listMembers>>, TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listMembers>>, TError, TData>>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listMembers>>, TError> } {
@@ -2110,7 +2111,7 @@ export const deactivateMember = async (id: number, options?: Parameters<typeof t
 
 export const getDeactivateMemberMutationKey = () => ['deactivateMember'] as const;
 
-export const getDeactivateMemberMutationOptions = <TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse | ServiceBusyResponse>,
+export const getDeactivateMemberMutationOptions = <TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deactivateMember>>, TError,DeactivateMemberMutationVariables, TContext>, request?: SecondParameter<typeof transport>}
 ): UseMutationOptions<Awaited<ReturnType<typeof deactivateMember>>, TError,DeactivateMemberMutationVariables, TContext> => {
 
@@ -2139,14 +2140,14 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type DeactivateMemberMutationResult = NonNullable<Awaited<ReturnType<typeof deactivateMember>>>
 
-    export type DeactivateMemberMutationError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse | ServiceBusyResponse>
+    export type DeactivateMemberMutationError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse>
     export type DeactivateMemberMutationVariables = {id: number}
 
     /**
  * Ends the member's sessions and unfinished sign-ins, and stops them from signing in until they are reactivated. Verification and password reset links already emailed to them stop working for good. Until they are reactivated, their mail does not sync, and a message waiting to be sent fails. Their account, password, authenticator, and mail are kept. Deactivating a deactivated member changes nothing. The change is recorded in the audit log.
  * @summary Deactivate Member
  */
-export const useDeactivateMember = <TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse | ServiceBusyResponse>,
+export const useDeactivateMember = <TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deactivateMember>>, TError,DeactivateMemberMutationVariables, TContext>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof deactivateMember>>,
@@ -2187,7 +2188,7 @@ export const reactivateMember = async (id: number, options?: Parameters<typeof t
 
 export const getReactivateMemberMutationKey = () => ['reactivateMember'] as const;
 
-export const getReactivateMemberMutationOptions = <TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse | ServiceBusyResponse>,
+export const getReactivateMemberMutationOptions = <TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof reactivateMember>>, TError,ReactivateMemberMutationVariables, TContext>, request?: SecondParameter<typeof transport>}
 ): UseMutationOptions<Awaited<ReturnType<typeof reactivateMember>>, TError,ReactivateMemberMutationVariables, TContext> => {
 
@@ -2216,14 +2217,14 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type ReactivateMemberMutationResult = NonNullable<Awaited<ReturnType<typeof reactivateMember>>>
 
-    export type ReactivateMemberMutationError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse | ServiceBusyResponse>
+    export type ReactivateMemberMutationError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse>
     export type ReactivateMemberMutationVariables = {id: number}
 
     /**
  * Lets a deactivated member sign in again with their existing password and authenticator. Reactivating an active member changes nothing. The change is recorded in the audit log.
  * @summary Reactivate Member
  */
-export const useReactivateMember = <TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse | ServiceBusyResponse>,
+export const useReactivateMember = <TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof reactivateMember>>, TError,ReactivateMemberMutationVariables, TContext>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof reactivateMember>>,
@@ -2381,7 +2382,7 @@ export const replyToMessage = async (id: string,
 
 export const getReplyToMessageMutationKey = () => ['replyToMessage'] as const;
 
-export const getReplyToMessageMutationOptions = <TError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | InternalErrorResponse | ServiceBusyResponse>,
+export const getReplyToMessageMutationOptions = <TError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | InternalErrorResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof replyToMessage>>, TError,ReplyToMessageMutationVariables, TContext>, request?: SecondParameter<typeof transport>}
 ): UseMutationOptions<Awaited<ReturnType<typeof replyToMessage>>, TError,ReplyToMessageMutationVariables, TContext> => {
 
@@ -2410,14 +2411,14 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type ReplyToMessageMutationResult = NonNullable<Awaited<ReturnType<typeof replyToMessage>>>
     export type ReplyToMessageMutationBody = NewReply
-    export type ReplyToMessageMutationError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | InternalErrorResponse | ServiceBusyResponse>
+    export type ReplyToMessageMutationError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | InternalErrorResponse>
     export type ReplyToMessageMutationVariables = {id: string;data: NewReply}
 
     /**
  * Saves a reply to one of the signed-in account's messages, from one of its connected accounts, waiting to be sent, and returns it as an outgoing message. Its subject is the answered message's, cut at 500 characters, with "Re: " added when it has none and still fits, and it carries the In-Reply-To and References headers that thread it when the answered message has a valid Message-ID. Sent from the account that holds the answered message, it asks Gmail for that message's thread; from another account, it carries only the headers and starts a new thread in that account's Gmail. Sending counts toward the signed-in account's limit of 30 messages within 15 minutes and 200 within 24 hours, from all its connected accounts.
  * @summary Reply to Message
  */
-export const useReplyToMessage = <TError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | InternalErrorResponse | ServiceBusyResponse>,
+export const useReplyToMessage = <TError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | InternalErrorResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof replyToMessage>>, TError,ReplyToMessageMutationVariables, TContext>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof replyToMessage>>,
@@ -2460,11 +2461,11 @@ export const getListOutgoingMessagesQueryKey = () => {
     const queryKey = [
     `/api/v0/outgoing-messages`
     ] as const;
-    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof listOutgoingMessages>>, ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse | ServiceBusyResponse>>;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof listOutgoingMessages>>, ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse>>;
     }
 
 
-export const getListOutgoingMessagesQueryOptions = <TData = Awaited<ReturnType<typeof listOutgoingMessages>>, TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse | ServiceBusyResponse>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOutgoingMessages>>, TError, TData>>, request?: SecondParameter<typeof transport>}
+export const getListOutgoingMessagesQueryOptions = <TData = Awaited<ReturnType<typeof listOutgoingMessages>>, TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOutgoingMessages>>, TError, TData>>, request?: SecondParameter<typeof transport>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -2483,14 +2484,14 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type ListOutgoingMessagesQueryResult = NonNullable<Awaited<ReturnType<typeof listOutgoingMessages>>>
-export type ListOutgoingMessagesQueryError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse | ServiceBusyResponse>
+export type ListOutgoingMessagesQueryError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse>
 
 
 /**
  * Lists at most 50 messages the signed-in account sent from amplop, without their bodies, including those that failed or whose outcome is unknown: the outstanding ones first, so newer finished ones never push one out, then the rest, each newest first; past 50 outstanding, the oldest of those are left out.
  * @summary List Outgoing Messages
  */
-export function useListOutgoingMessages<TData = Awaited<ReturnType<typeof listOutgoingMessages>>, TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse | ServiceBusyResponse>>(
+export function useListOutgoingMessages<TData = Awaited<ReturnType<typeof listOutgoingMessages>>, TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse>>(
   options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOutgoingMessages>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
           Awaited<ReturnType<typeof listOutgoingMessages>>,
@@ -2504,7 +2505,7 @@ export function useListOutgoingMessages<TData = Awaited<ReturnType<typeof listOu
  * Lists at most 50 messages the signed-in account sent from amplop, without their bodies, including those that failed or whose outcome is unknown: the outstanding ones first, so newer finished ones never push one out, then the rest, each newest first; past 50 outstanding, the oldest of those are left out.
  * @summary List Outgoing Messages
  */
-export function useListOutgoingMessages<TData = Awaited<ReturnType<typeof listOutgoingMessages>>, TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse | ServiceBusyResponse>>(
+export function useListOutgoingMessages<TData = Awaited<ReturnType<typeof listOutgoingMessages>>, TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOutgoingMessages>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
           Awaited<ReturnType<typeof listOutgoingMessages>>,
@@ -2518,7 +2519,7 @@ export function useListOutgoingMessages<TData = Awaited<ReturnType<typeof listOu
  * Lists at most 50 messages the signed-in account sent from amplop, without their bodies, including those that failed or whose outcome is unknown: the outstanding ones first, so newer finished ones never push one out, then the rest, each newest first; past 50 outstanding, the oldest of those are left out.
  * @summary List Outgoing Messages
  */
-export function useListOutgoingMessages<TData = Awaited<ReturnType<typeof listOutgoingMessages>>, TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse | ServiceBusyResponse>>(
+export function useListOutgoingMessages<TData = Awaited<ReturnType<typeof listOutgoingMessages>>, TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOutgoingMessages>>, TError, TData>>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listOutgoingMessages>>, TError> }
@@ -2526,7 +2527,7 @@ export function useListOutgoingMessages<TData = Awaited<ReturnType<typeof listOu
  * Lists at most 50 messages the signed-in account sent from amplop, without their bodies, including those that failed or whose outcome is unknown: the outstanding ones first, so newer finished ones never push one out, then the rest, each newest first; past 50 outstanding, the oldest of those are left out.
  * @summary List Outgoing Messages
  */
-export function useListOutgoingMessages<TData = Awaited<ReturnType<typeof listOutgoingMessages>>, TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse | ServiceBusyResponse>>(
+export function useListOutgoingMessages<TData = Awaited<ReturnType<typeof listOutgoingMessages>>, TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOutgoingMessages>>, TError, TData>>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listOutgoingMessages>>, TError> } {
@@ -2574,7 +2575,7 @@ export const sendMessage = async (newOutgoingMessage: NewOutgoingMessage, option
 
 export const getSendMessageMutationKey = () => ['sendMessage'] as const;
 
-export const getSendMessageMutationOptions = <TError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | InternalErrorResponse | ServiceBusyResponse>,
+export const getSendMessageMutationOptions = <TError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | InternalErrorResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof sendMessage>>, TError,SendMessageMutationVariables, TContext>, request?: SecondParameter<typeof transport>}
 ): UseMutationOptions<Awaited<ReturnType<typeof sendMessage>>, TError,SendMessageMutationVariables, TContext> => {
 
@@ -2603,14 +2604,14 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type SendMessageMutationResult = NonNullable<Awaited<ReturnType<typeof sendMessage>>>
     export type SendMessageMutationBody = NewOutgoingMessage
-    export type SendMessageMutationError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | InternalErrorResponse | ServiceBusyResponse>
+    export type SendMessageMutationError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | InternalErrorResponse>
     export type SendMessageMutationVariables = {data: NewOutgoingMessage}
 
     /**
  * Saves a message from one of the signed-in account's connected accounts, waiting to be sent, and returns it. A background job sends it; read it again to follow its status. Sending counts toward the signed-in account's limit of 30 messages within 15 minutes and 200 within 24 hours, from all its connected accounts.
  * @summary Send Message
  */
-export const useSendMessage = <TError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | InternalErrorResponse | ServiceBusyResponse>,
+export const useSendMessage = <TError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | InternalErrorResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof sendMessage>>, TError,SendMessageMutationVariables, TContext>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof sendMessage>>,
@@ -2653,11 +2654,11 @@ export const getGetOutgoingMessageQueryKey = (id: string,) => {
     const queryKey = [
     `/api/v0/outgoing-messages/${id}`
     ] as const;
-    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getOutgoingMessage>>, ErrorType<UnauthenticatedResponse | Problem | ValidationErrorResponse | InternalErrorResponse | ServiceBusyResponse>>;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getOutgoingMessage>>, ErrorType<UnauthenticatedResponse | Problem | ValidationErrorResponse | InternalErrorResponse>>;
     }
 
 
-export const getGetOutgoingMessageQueryOptions = <TData = Awaited<ReturnType<typeof getOutgoingMessage>>, TError = ErrorType<UnauthenticatedResponse | Problem | ValidationErrorResponse | InternalErrorResponse | ServiceBusyResponse>>(id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOutgoingMessage>>, TError, TData>>, request?: SecondParameter<typeof transport>}
+export const getGetOutgoingMessageQueryOptions = <TData = Awaited<ReturnType<typeof getOutgoingMessage>>, TError = ErrorType<UnauthenticatedResponse | Problem | ValidationErrorResponse | InternalErrorResponse>>(id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOutgoingMessage>>, TError, TData>>, request?: SecondParameter<typeof transport>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -2676,14 +2677,14 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type GetOutgoingMessageQueryResult = NonNullable<Awaited<ReturnType<typeof getOutgoingMessage>>>
-export type GetOutgoingMessageQueryError = ErrorType<UnauthenticatedResponse | Problem | ValidationErrorResponse | InternalErrorResponse | ServiceBusyResponse>
+export type GetOutgoingMessageQueryError = ErrorType<UnauthenticatedResponse | Problem | ValidationErrorResponse | InternalErrorResponse>
 
 
 /**
  * Returns one of the signed-in account's outgoing messages with its body and status.
  * @summary Get Outgoing Message
  */
-export function useGetOutgoingMessage<TData = Awaited<ReturnType<typeof getOutgoingMessage>>, TError = ErrorType<UnauthenticatedResponse | Problem | ValidationErrorResponse | InternalErrorResponse | ServiceBusyResponse>>(
+export function useGetOutgoingMessage<TData = Awaited<ReturnType<typeof getOutgoingMessage>>, TError = ErrorType<UnauthenticatedResponse | Problem | ValidationErrorResponse | InternalErrorResponse>>(
  id: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOutgoingMessage>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
           Awaited<ReturnType<typeof getOutgoingMessage>>,
@@ -2697,7 +2698,7 @@ export function useGetOutgoingMessage<TData = Awaited<ReturnType<typeof getOutgo
  * Returns one of the signed-in account's outgoing messages with its body and status.
  * @summary Get Outgoing Message
  */
-export function useGetOutgoingMessage<TData = Awaited<ReturnType<typeof getOutgoingMessage>>, TError = ErrorType<UnauthenticatedResponse | Problem | ValidationErrorResponse | InternalErrorResponse | ServiceBusyResponse>>(
+export function useGetOutgoingMessage<TData = Awaited<ReturnType<typeof getOutgoingMessage>>, TError = ErrorType<UnauthenticatedResponse | Problem | ValidationErrorResponse | InternalErrorResponse>>(
  id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOutgoingMessage>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
           Awaited<ReturnType<typeof getOutgoingMessage>>,
@@ -2711,7 +2712,7 @@ export function useGetOutgoingMessage<TData = Awaited<ReturnType<typeof getOutgo
  * Returns one of the signed-in account's outgoing messages with its body and status.
  * @summary Get Outgoing Message
  */
-export function useGetOutgoingMessage<TData = Awaited<ReturnType<typeof getOutgoingMessage>>, TError = ErrorType<UnauthenticatedResponse | Problem | ValidationErrorResponse | InternalErrorResponse | ServiceBusyResponse>>(
+export function useGetOutgoingMessage<TData = Awaited<ReturnType<typeof getOutgoingMessage>>, TError = ErrorType<UnauthenticatedResponse | Problem | ValidationErrorResponse | InternalErrorResponse>>(
  id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOutgoingMessage>>, TError, TData>>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getOutgoingMessage>>, TError> }
@@ -2719,7 +2720,7 @@ export function useGetOutgoingMessage<TData = Awaited<ReturnType<typeof getOutgo
  * Returns one of the signed-in account's outgoing messages with its body and status.
  * @summary Get Outgoing Message
  */
-export function useGetOutgoingMessage<TData = Awaited<ReturnType<typeof getOutgoingMessage>>, TError = ErrorType<UnauthenticatedResponse | Problem | ValidationErrorResponse | InternalErrorResponse | ServiceBusyResponse>>(
+export function useGetOutgoingMessage<TData = Awaited<ReturnType<typeof getOutgoingMessage>>, TError = ErrorType<UnauthenticatedResponse | Problem | ValidationErrorResponse | InternalErrorResponse>>(
  id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOutgoingMessage>>, TError, TData>>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getOutgoingMessage>>, TError> } {
@@ -2767,7 +2768,7 @@ export const dismissOutgoingMessage = async (id: string, options?: Parameters<ty
 
 export const getDismissOutgoingMessageMutationKey = () => ['dismissOutgoingMessage'] as const;
 
-export const getDismissOutgoingMessageMutationOptions = <TError = ErrorType<UnauthenticatedResponse | Problem | ValidationErrorResponse | InternalErrorResponse | ServiceBusyResponse>,
+export const getDismissOutgoingMessageMutationOptions = <TError = ErrorType<UnauthenticatedResponse | Problem | ValidationErrorResponse | InternalErrorResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof dismissOutgoingMessage>>, TError,DismissOutgoingMessageMutationVariables, TContext>, request?: SecondParameter<typeof transport>}
 ): UseMutationOptions<Awaited<ReturnType<typeof dismissOutgoingMessage>>, TError,DismissOutgoingMessageMutationVariables, TContext> => {
 
@@ -2796,14 +2797,14 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type DismissOutgoingMessageMutationResult = NonNullable<Awaited<ReturnType<typeof dismissOutgoingMessage>>>
 
-    export type DismissOutgoingMessageMutationError = ErrorType<UnauthenticatedResponse | Problem | ValidationErrorResponse | InternalErrorResponse | ServiceBusyResponse>
+    export type DismissOutgoingMessageMutationError = ErrorType<UnauthenticatedResponse | Problem | ValidationErrorResponse | InternalErrorResponse>
     export type DismissOutgoingMessageMutationVariables = {id: string}
 
     /**
  * Marks a failed or unknown message dismissed, so it is no longer outstanding: the member gave up on it, or found it in the account's Sent folder. It keeps its status and can still be sent again. Dismissing a message already dismissed or sent again returns it unchanged, as it already needs nothing more. Nothing is sent, so Gmail need not be set up.
  * @summary Dismiss Outgoing Message
  */
-export const useDismissOutgoingMessage = <TError = ErrorType<UnauthenticatedResponse | Problem | ValidationErrorResponse | InternalErrorResponse | ServiceBusyResponse>,
+export const useDismissOutgoingMessage = <TError = ErrorType<UnauthenticatedResponse | Problem | ValidationErrorResponse | InternalErrorResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof dismissOutgoingMessage>>, TError,DismissOutgoingMessageMutationVariables, TContext>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof dismissOutgoingMessage>>,
@@ -2845,7 +2846,7 @@ export const sendMessageAgain = async (id: string,
 
 export const getSendMessageAgainMutationKey = () => ['sendMessageAgain'] as const;
 
-export const getSendMessageAgainMutationOptions = <TError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | InternalErrorResponse | ServiceBusyResponse>,
+export const getSendMessageAgainMutationOptions = <TError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | InternalErrorResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof sendMessageAgain>>, TError,SendMessageAgainMutationVariables, TContext>, request?: SecondParameter<typeof transport>}
 ): UseMutationOptions<Awaited<ReturnType<typeof sendMessageAgain>>, TError,SendMessageAgainMutationVariables, TContext> => {
 
@@ -2874,14 +2875,14 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type SendMessageAgainMutationResult = NonNullable<Awaited<ReturnType<typeof sendMessageAgain>>>
     export type SendMessageAgainMutationBody = MessageEdits | undefined
-    export type SendMessageAgainMutationError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | InternalErrorResponse | ServiceBusyResponse>
+    export type SendMessageAgainMutationError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | InternalErrorResponse>
     export type SendMessageAgainMutationVariables = {id: string;data?: MessageEdits}
 
     /**
  * Saves a copy of a failed or unknown message, waiting to be sent from the same account's current address, and returns the copy. With a body, the copy has the body's recipients, subject, and text instead of the message's, checked as a new message's; this is how a message Gmail refused is edited and sent. A reply's copy keeps its threading and subject either way. The message then names the copy in sentAgainAs, and sending it again returns the same copy, so it is sent again at most once; with a body other than the copy's content, that is refused. Sending counts toward the signed-in account's limit of 30 messages within 15 minutes and 200 within 24 hours, from all its connected accounts.
  * @summary Send Message Again
  */
-export const useSendMessageAgain = <TError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | InternalErrorResponse | ServiceBusyResponse>,
+export const useSendMessageAgain = <TError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | InternalErrorResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof sendMessageAgain>>, TError,SendMessageAgainMutationVariables, TContext>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof sendMessageAgain>>,
@@ -2922,7 +2923,7 @@ export const requestPasswordResetLink = async (newPasswordResetRequest: NewPassw
 
 export const getRequestPasswordResetLinkMutationKey = () => ['requestPasswordResetLink'] as const;
 
-export const getRequestPasswordResetLinkMutationOptions = <TError = ErrorType<InvalidRequestResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | InternalErrorResponse | ServiceBusyResponse>,
+export const getRequestPasswordResetLinkMutationOptions = <TError = ErrorType<InvalidRequestResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | InternalErrorResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof requestPasswordResetLink>>, TError,RequestPasswordResetLinkMutationVariables, TContext>, request?: SecondParameter<typeof transport>}
 ): UseMutationOptions<Awaited<ReturnType<typeof requestPasswordResetLink>>, TError,RequestPasswordResetLinkMutationVariables, TContext> => {
 
@@ -2951,14 +2952,14 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type RequestPasswordResetLinkMutationResult = NonNullable<Awaited<ReturnType<typeof requestPasswordResetLink>>>
     export type RequestPasswordResetLinkMutationBody = NewPasswordResetRequest
-    export type RequestPasswordResetLinkMutationError = ErrorType<InvalidRequestResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | InternalErrorResponse | ServiceBusyResponse>
+    export type RequestPasswordResetLinkMutationError = ErrorType<InvalidRequestResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | InternalErrorResponse>
     export type RequestPasswordResetLinkMutationVariables = {data: NewPasswordResetRequest}
 
     /**
  * Answers at once, the same for every email. Afterwards, an active account with that verified email gets a link that expires in 1 hour, unless 3 links were sent to it in 1 hour or 5 in 24 hours; any other email gets nothing. Earlier links keep working. One client may ask 10 times in 15 minutes.
  * @summary Send Password Reset Link
  */
-export const useRequestPasswordResetLink = <TError = ErrorType<InvalidRequestResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | InternalErrorResponse | ServiceBusyResponse>,
+export const useRequestPasswordResetLink = <TError = ErrorType<InvalidRequestResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | InternalErrorResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof requestPasswordResetLink>>, TError,RequestPasswordResetLinkMutationVariables, TContext>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof requestPasswordResetLink>>,
@@ -2999,7 +3000,7 @@ export const redeemPasswordResetLink = async (newPasswordFromLink: NewPasswordFr
 
 export const getRedeemPasswordResetLinkMutationKey = () => ['redeemPasswordResetLink'] as const;
 
-export const getRedeemPasswordResetLinkMutationOptions = <TError = ErrorType<InvalidRequestResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | TooManyRequestsResponse | InternalErrorResponse | ServiceBusyResponse>,
+export const getRedeemPasswordResetLinkMutationOptions = <TError = ErrorType<InvalidRequestResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | TooManyRequestsResponse | InternalErrorResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof redeemPasswordResetLink>>, TError,RedeemPasswordResetLinkMutationVariables, TContext>, request?: SecondParameter<typeof transport>}
 ): UseMutationOptions<Awaited<ReturnType<typeof redeemPasswordResetLink>>, TError,RedeemPasswordResetLinkMutationVariables, TContext> => {
 
@@ -3028,14 +3029,14 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type RedeemPasswordResetLinkMutationResult = NonNullable<Awaited<ReturnType<typeof redeemPasswordResetLink>>>
     export type RedeemPasswordResetLinkMutationBody = NewPasswordFromLink
-    export type RedeemPasswordResetLinkMutationError = ErrorType<InvalidRequestResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | TooManyRequestsResponse | InternalErrorResponse | ServiceBusyResponse>
+    export type RedeemPasswordResetLinkMutationError = ErrorType<InvalidRequestResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | TooManyRequestsResponse | InternalErrorResponse>
     export type RedeemPasswordResetLinkMutationVariables = {data: NewPasswordFromLink}
 
     /**
  * Sets the password of the account the link was sent to, when the email given is the one the link was sent to; signs that account out everywhere and uses up all of its reset links. Two-factor authentication stays on; a setup still in progress, and backup codes not saved yet, are removed. Needs no session and signs no one in; the account's owner is emailed that the password changed.
  * @summary Reset Password
  */
-export const useRedeemPasswordResetLink = <TError = ErrorType<InvalidRequestResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | TooManyRequestsResponse | InternalErrorResponse | ServiceBusyResponse>,
+export const useRedeemPasswordResetLink = <TError = ErrorType<InvalidRequestResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | TooManyRequestsResponse | InternalErrorResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof redeemPasswordResetLink>>, TError,RedeemPasswordResetLinkMutationVariables, TContext>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof redeemPasswordResetLink>>,
@@ -3078,11 +3079,11 @@ export const getListPlacesQueryKey = () => {
     const queryKey = [
     `/api/v0/places`
     ] as const;
-    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof listPlaces>>, ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse | ServiceBusyResponse>>;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof listPlaces>>, ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse>>;
     }
 
 
-export const getListPlacesQueryOptions = <TData = Awaited<ReturnType<typeof listPlaces>>, TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse | ServiceBusyResponse>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPlaces>>, TError, TData>>, request?: SecondParameter<typeof transport>}
+export const getListPlacesQueryOptions = <TData = Awaited<ReturnType<typeof listPlaces>>, TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPlaces>>, TError, TData>>, request?: SecondParameter<typeof transport>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -3101,14 +3102,14 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type ListPlacesQueryResult = NonNullable<Awaited<ReturnType<typeof listPlaces>>>
-export type ListPlacesQueryError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse | ServiceBusyResponse>
+export type ListPlacesQueryError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse>
 
 
 /**
  * Lists the places of each of the signed-in account's connected accounts, its views and labels, with how many of their conversations are unread. A label is a mailbox the member made at the provider: a Gmail label, and later an IMAP folder, shown alike. The provider's own mailboxes are places only through the views.
  * @summary List Places
  */
-export function useListPlaces<TData = Awaited<ReturnType<typeof listPlaces>>, TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse | ServiceBusyResponse>>(
+export function useListPlaces<TData = Awaited<ReturnType<typeof listPlaces>>, TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse>>(
   options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPlaces>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
           Awaited<ReturnType<typeof listPlaces>>,
@@ -3122,7 +3123,7 @@ export function useListPlaces<TData = Awaited<ReturnType<typeof listPlaces>>, TE
  * Lists the places of each of the signed-in account's connected accounts, its views and labels, with how many of their conversations are unread. A label is a mailbox the member made at the provider: a Gmail label, and later an IMAP folder, shown alike. The provider's own mailboxes are places only through the views.
  * @summary List Places
  */
-export function useListPlaces<TData = Awaited<ReturnType<typeof listPlaces>>, TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse | ServiceBusyResponse>>(
+export function useListPlaces<TData = Awaited<ReturnType<typeof listPlaces>>, TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPlaces>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
           Awaited<ReturnType<typeof listPlaces>>,
@@ -3136,7 +3137,7 @@ export function useListPlaces<TData = Awaited<ReturnType<typeof listPlaces>>, TE
  * Lists the places of each of the signed-in account's connected accounts, its views and labels, with how many of their conversations are unread. A label is a mailbox the member made at the provider: a Gmail label, and later an IMAP folder, shown alike. The provider's own mailboxes are places only through the views.
  * @summary List Places
  */
-export function useListPlaces<TData = Awaited<ReturnType<typeof listPlaces>>, TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse | ServiceBusyResponse>>(
+export function useListPlaces<TData = Awaited<ReturnType<typeof listPlaces>>, TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPlaces>>, TError, TData>>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listPlaces>>, TError> }
@@ -3144,7 +3145,7 @@ export function useListPlaces<TData = Awaited<ReturnType<typeof listPlaces>>, TE
  * Lists the places of each of the signed-in account's connected accounts, its views and labels, with how many of their conversations are unread. A label is a mailbox the member made at the provider: a Gmail label, and later an IMAP folder, shown alike. The provider's own mailboxes are places only through the views.
  * @summary List Places
  */
-export function useListPlaces<TData = Awaited<ReturnType<typeof listPlaces>>, TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse | ServiceBusyResponse>>(
+export function useListPlaces<TData = Awaited<ReturnType<typeof listPlaces>>, TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPlaces>>, TError, TData>>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listPlaces>>, TError> } {
@@ -3152,6 +3153,122 @@ export function useListPlaces<TData = Awaited<ReturnType<typeof listPlaces>>, TE
   const queryOptions = getListPlacesQueryOptions(options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listPlaces>>, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetReadyUrl = () => {
+
+
+
+
+  return `/api/v0/ready`
+}
+
+/**
+ * Answers 200 from the end of this copy's start until it is asked to stop, and 503 before and after. It does not check the database.
+ * @summary Check Readiness
+ */
+export const getReady = async ( options?: Parameters<typeof transport>[1]): Promise<ResponseReadyStatus> => {
+
+  return transport<ResponseReadyStatus>(getGetReadyUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+    ,
+    schema: ResponseReadyStatus
+  }
+);}
+
+
+
+
+
+export const getGetReadyQueryKey = () => {
+    const queryKey = [
+    `/api/v0/ready`
+    ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getReady>>, ErrorType<FetchDestinationRefusedResponse | InternalErrorResponse | Problem>>;
+    }
+
+
+export const getGetReadyQueryOptions = <TData = Awaited<ReturnType<typeof getReady>>, TError = ErrorType<FetchDestinationRefusedResponse | InternalErrorResponse | Problem>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getReady>>, TError, TData>>, request?: SecondParameter<typeof transport>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetReadyQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getReady>>> = ({ signal }) => getReady({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getReady>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getReady>>, TError> }
+}
+
+export type GetReadyQueryResult = NonNullable<Awaited<ReturnType<typeof getReady>>>
+export type GetReadyQueryError = ErrorType<FetchDestinationRefusedResponse | InternalErrorResponse | Problem>
+
+
+/**
+ * Answers 200 from the end of this copy's start until it is asked to stop, and 503 before and after. It does not check the database.
+ * @summary Check Readiness
+ */
+export function useGetReady<TData = Awaited<ReturnType<typeof getReady>>, TError = ErrorType<FetchDestinationRefusedResponse | InternalErrorResponse | Problem>>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getReady>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getReady>>,
+          TError,
+          Awaited<ReturnType<typeof getReady>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof transport>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getReady>>, TError> }
+/**
+ * Answers 200 from the end of this copy's start until it is asked to stop, and 503 before and after. It does not check the database.
+ * @summary Check Readiness
+ */
+export function useGetReady<TData = Awaited<ReturnType<typeof getReady>>, TError = ErrorType<FetchDestinationRefusedResponse | InternalErrorResponse | Problem>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getReady>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getReady>>,
+          TError,
+          Awaited<ReturnType<typeof getReady>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof transport>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getReady>>, TError> }
+/**
+ * Answers 200 from the end of this copy's start until it is asked to stop, and 503 before and after. It does not check the database.
+ * @summary Check Readiness
+ */
+export function useGetReady<TData = Awaited<ReturnType<typeof getReady>>, TError = ErrorType<FetchDestinationRefusedResponse | InternalErrorResponse | Problem>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getReady>>, TError, TData>>, request?: SecondParameter<typeof transport>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getReady>>, TError> }
+/**
+ * Answers 200 from the end of this copy's start until it is asked to stop, and 503 before and after. It does not check the database.
+ * @summary Check Readiness
+ */
+export function useGetReady<TData = Awaited<ReturnType<typeof getReady>>, TError = ErrorType<FetchDestinationRefusedResponse | InternalErrorResponse | Problem>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getReady>>, TError, TData>>, request?: SecondParameter<typeof transport>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getReady>>, TError> } {
+
+  const queryOptions = getGetReadyQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getReady>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -3194,11 +3311,11 @@ export const getGetRegistrationQueryKey = () => {
     const queryKey = [
     `/api/v0/registration`
     ] as const;
-    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getRegistration>>, ErrorType<FetchDestinationRefusedResponse | InternalErrorResponse | ServiceBusyResponse>>;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getRegistration>>, ErrorType<FetchDestinationRefusedResponse | InternalErrorResponse | Problem>>;
     }
 
 
-export const getGetRegistrationQueryOptions = <TData = Awaited<ReturnType<typeof getRegistration>>, TError = ErrorType<FetchDestinationRefusedResponse | InternalErrorResponse | ServiceBusyResponse>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getRegistration>>, TError, TData>>, request?: SecondParameter<typeof transport>}
+export const getGetRegistrationQueryOptions = <TData = Awaited<ReturnType<typeof getRegistration>>, TError = ErrorType<FetchDestinationRefusedResponse | InternalErrorResponse | Problem>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getRegistration>>, TError, TData>>, request?: SecondParameter<typeof transport>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -3217,14 +3334,14 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type GetRegistrationQueryResult = NonNullable<Awaited<ReturnType<typeof getRegistration>>>
-export type GetRegistrationQueryError = ErrorType<FetchDestinationRefusedResponse | InternalErrorResponse | ServiceBusyResponse>
+export type GetRegistrationQueryError = ErrorType<FetchDestinationRefusedResponse | InternalErrorResponse | Problem>
 
 
 /**
  * Whether visitors can ask for a registration link.
  * @summary Get Registration Status
  */
-export function useGetRegistration<TData = Awaited<ReturnType<typeof getRegistration>>, TError = ErrorType<FetchDestinationRefusedResponse | InternalErrorResponse | ServiceBusyResponse>>(
+export function useGetRegistration<TData = Awaited<ReturnType<typeof getRegistration>>, TError = ErrorType<FetchDestinationRefusedResponse | InternalErrorResponse | Problem>>(
   options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getRegistration>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
           Awaited<ReturnType<typeof getRegistration>>,
@@ -3238,7 +3355,7 @@ export function useGetRegistration<TData = Awaited<ReturnType<typeof getRegistra
  * Whether visitors can ask for a registration link.
  * @summary Get Registration Status
  */
-export function useGetRegistration<TData = Awaited<ReturnType<typeof getRegistration>>, TError = ErrorType<FetchDestinationRefusedResponse | InternalErrorResponse | ServiceBusyResponse>>(
+export function useGetRegistration<TData = Awaited<ReturnType<typeof getRegistration>>, TError = ErrorType<FetchDestinationRefusedResponse | InternalErrorResponse | Problem>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getRegistration>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
           Awaited<ReturnType<typeof getRegistration>>,
@@ -3252,7 +3369,7 @@ export function useGetRegistration<TData = Awaited<ReturnType<typeof getRegistra
  * Whether visitors can ask for a registration link.
  * @summary Get Registration Status
  */
-export function useGetRegistration<TData = Awaited<ReturnType<typeof getRegistration>>, TError = ErrorType<FetchDestinationRefusedResponse | InternalErrorResponse | ServiceBusyResponse>>(
+export function useGetRegistration<TData = Awaited<ReturnType<typeof getRegistration>>, TError = ErrorType<FetchDestinationRefusedResponse | InternalErrorResponse | Problem>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getRegistration>>, TError, TData>>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getRegistration>>, TError> }
@@ -3260,7 +3377,7 @@ export function useGetRegistration<TData = Awaited<ReturnType<typeof getRegistra
  * Whether visitors can ask for a registration link.
  * @summary Get Registration Status
  */
-export function useGetRegistration<TData = Awaited<ReturnType<typeof getRegistration>>, TError = ErrorType<FetchDestinationRefusedResponse | InternalErrorResponse | ServiceBusyResponse>>(
+export function useGetRegistration<TData = Awaited<ReturnType<typeof getRegistration>>, TError = ErrorType<FetchDestinationRefusedResponse | InternalErrorResponse | Problem>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getRegistration>>, TError, TData>>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getRegistration>>, TError> } {
@@ -3308,7 +3425,7 @@ export const requestRegistrationLink = async (newRegistrationRequest: NewRegistr
 
 export const getRequestRegistrationLinkMutationKey = () => ['requestRegistrationLink'] as const;
 
-export const getRequestRegistrationLinkMutationOptions = <TError = ErrorType<InvalidRequestResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | InternalErrorResponse | ServiceBusyResponse>,
+export const getRequestRegistrationLinkMutationOptions = <TError = ErrorType<InvalidRequestResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | InternalErrorResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof requestRegistrationLink>>, TError,RequestRegistrationLinkMutationVariables, TContext>, request?: SecondParameter<typeof transport>}
 ): UseMutationOptions<Awaited<ReturnType<typeof requestRegistrationLink>>, TError,RequestRegistrationLinkMutationVariables, TContext> => {
 
@@ -3337,14 +3454,14 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type RequestRegistrationLinkMutationResult = NonNullable<Awaited<ReturnType<typeof requestRegistrationLink>>>
     export type RequestRegistrationLinkMutationBody = NewRegistrationRequest
-    export type RequestRegistrationLinkMutationError = ErrorType<InvalidRequestResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | InternalErrorResponse | ServiceBusyResponse>
+    export type RequestRegistrationLinkMutationError = ErrorType<InvalidRequestResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | InternalErrorResponse>
     export type RequestRegistrationLinkMutationVariables = {data: NewRegistrationRequest}
 
     /**
  * An email without an account gets a link that expires in 24 hours; an email with an account gets a notice instead. An email that got 3 messages in 1 hour or 5 in 24 hours gets nothing. While sending works, the response is the same in every case. At most 50 such messages are sent in 1 hour, to everyone together.
  * @summary Send Registration Link
  */
-export const useRequestRegistrationLink = <TError = ErrorType<InvalidRequestResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | InternalErrorResponse | ServiceBusyResponse>,
+export const useRequestRegistrationLink = <TError = ErrorType<InvalidRequestResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | InternalErrorResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof requestRegistrationLink>>, TError,RequestRegistrationLinkMutationVariables, TContext>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof requestRegistrationLink>>,
@@ -3385,7 +3502,7 @@ export const redeemRegistrationLink = async (newMember: NewMember, options?: Par
 
 export const getRedeemRegistrationLinkMutationKey = () => ['redeemRegistrationLink'] as const;
 
-export const getRedeemRegistrationLinkMutationOptions = <TError = ErrorType<InvalidRequestResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | TooManyRequestsResponse | InternalErrorResponse | ServiceBusyResponse>,
+export const getRedeemRegistrationLinkMutationOptions = <TError = ErrorType<InvalidRequestResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | TooManyRequestsResponse | InternalErrorResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof redeemRegistrationLink>>, TError,RedeemRegistrationLinkMutationVariables, TContext>, request?: SecondParameter<typeof transport>}
 ): UseMutationOptions<Awaited<ReturnType<typeof redeemRegistrationLink>>, TError,RedeemRegistrationLinkMutationVariables, TContext> => {
 
@@ -3414,14 +3531,14 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type RedeemRegistrationLinkMutationResult = NonNullable<Awaited<ReturnType<typeof redeemRegistrationLink>>>
     export type RedeemRegistrationLinkMutationBody = NewMember
-    export type RedeemRegistrationLinkMutationError = ErrorType<InvalidRequestResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | TooManyRequestsResponse | InternalErrorResponse | ServiceBusyResponse>
+    export type RedeemRegistrationLinkMutationError = ErrorType<InvalidRequestResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | TooManyRequestsResponse | InternalErrorResponse>
     export type RedeemRegistrationLinkMutationVariables = {data: NewMember}
 
     /**
  * Creates a member whose email, the one the link was sent to, is verified, when the email given is that one. A link works until it expires or registration closes. Needs no session and signs no one in.
  * @summary Complete Registration
  */
-export const useRedeemRegistrationLink = <TError = ErrorType<InvalidRequestResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | TooManyRequestsResponse | InternalErrorResponse | ServiceBusyResponse>,
+export const useRedeemRegistrationLink = <TError = ErrorType<InvalidRequestResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | TooManyRequestsResponse | InternalErrorResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof redeemRegistrationLink>>, TError,RedeemRegistrationLinkMutationVariables, TContext>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof redeemRegistrationLink>>,
@@ -3463,11 +3580,11 @@ export const getGetRegistrationSettingsQueryKey = () => {
     const queryKey = [
     `/api/v0/registration/settings`
     ] as const;
-    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getRegistrationSettings>>, ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse | ServiceBusyResponse>>;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getRegistrationSettings>>, ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse>>;
     }
 
 
-export const getGetRegistrationSettingsQueryOptions = <TData = Awaited<ReturnType<typeof getRegistrationSettings>>, TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse | ServiceBusyResponse>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getRegistrationSettings>>, TError, TData>>, request?: SecondParameter<typeof transport>}
+export const getGetRegistrationSettingsQueryOptions = <TData = Awaited<ReturnType<typeof getRegistrationSettings>>, TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getRegistrationSettings>>, TError, TData>>, request?: SecondParameter<typeof transport>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -3486,11 +3603,11 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type GetRegistrationSettingsQueryResult = NonNullable<Awaited<ReturnType<typeof getRegistrationSettings>>>
-export type GetRegistrationSettingsQueryError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse | ServiceBusyResponse>
+export type GetRegistrationSettingsQueryError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse>
 
 
 /** @summary Get Registration Settings */
-export function useGetRegistrationSettings<TData = Awaited<ReturnType<typeof getRegistrationSettings>>, TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse | ServiceBusyResponse>>(
+export function useGetRegistrationSettings<TData = Awaited<ReturnType<typeof getRegistrationSettings>>, TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse>>(
   options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getRegistrationSettings>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
           Awaited<ReturnType<typeof getRegistrationSettings>>,
@@ -3501,7 +3618,7 @@ export function useGetRegistrationSettings<TData = Awaited<ReturnType<typeof get
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getRegistrationSettings>>, TError> }
 /** @summary Get Registration Settings */
-export function useGetRegistrationSettings<TData = Awaited<ReturnType<typeof getRegistrationSettings>>, TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse | ServiceBusyResponse>>(
+export function useGetRegistrationSettings<TData = Awaited<ReturnType<typeof getRegistrationSettings>>, TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getRegistrationSettings>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
           Awaited<ReturnType<typeof getRegistrationSettings>>,
@@ -3512,12 +3629,12 @@ export function useGetRegistrationSettings<TData = Awaited<ReturnType<typeof get
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getRegistrationSettings>>, TError> }
 /** @summary Get Registration Settings */
-export function useGetRegistrationSettings<TData = Awaited<ReturnType<typeof getRegistrationSettings>>, TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse | ServiceBusyResponse>>(
+export function useGetRegistrationSettings<TData = Awaited<ReturnType<typeof getRegistrationSettings>>, TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getRegistrationSettings>>, TError, TData>>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getRegistrationSettings>>, TError> }
 /** @summary Get Registration Settings */
-export function useGetRegistrationSettings<TData = Awaited<ReturnType<typeof getRegistrationSettings>>, TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse | ServiceBusyResponse>>(
+export function useGetRegistrationSettings<TData = Awaited<ReturnType<typeof getRegistrationSettings>>, TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getRegistrationSettings>>, TError, TData>>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getRegistrationSettings>>, TError> } {
@@ -3565,7 +3682,7 @@ export const saveRegistrationSettings = async (newRegistrationSettings: NewRegis
 
 export const getSaveRegistrationSettingsMutationKey = () => ['saveRegistrationSettings'] as const;
 
-export const getSaveRegistrationSettingsMutationOptions = <TError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | ValidationErrorResponse | InternalErrorResponse | ServiceBusyResponse>,
+export const getSaveRegistrationSettingsMutationOptions = <TError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | ValidationErrorResponse | InternalErrorResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof saveRegistrationSettings>>, TError,SaveRegistrationSettingsMutationVariables, TContext>, request?: SecondParameter<typeof transport>}
 ): UseMutationOptions<Awaited<ReturnType<typeof saveRegistrationSettings>>, TError,SaveRegistrationSettingsMutationVariables, TContext> => {
 
@@ -3594,14 +3711,14 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type SaveRegistrationSettingsMutationResult = NonNullable<Awaited<ReturnType<typeof saveRegistrationSettings>>>
     export type SaveRegistrationSettingsMutationBody = NewRegistrationSettings
-    export type SaveRegistrationSettingsMutationError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | ValidationErrorResponse | InternalErrorResponse | ServiceBusyResponse>
+    export type SaveRegistrationSettingsMutationError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | ValidationErrorResponse | InternalErrorResponse>
     export type SaveRegistrationSettingsMutationVariables = {data: NewRegistrationSettings}
 
     /**
  * Opens or closes registration. Opening needs system email settings that passed a test; closing always succeeds. A save that changes the state is recorded in the audit log.
  * @summary Save Registration Settings
  */
-export const useSaveRegistrationSettings = <TError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | ValidationErrorResponse | InternalErrorResponse | ServiceBusyResponse>,
+export const useSaveRegistrationSettings = <TError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | ValidationErrorResponse | InternalErrorResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof saveRegistrationSettings>>, TError,SaveRegistrationSettingsMutationVariables, TContext>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof saveRegistrationSettings>>,
@@ -3644,11 +3761,11 @@ export const getListSessionsQueryKey = () => {
     const queryKey = [
     `/api/v0/sessions`
     ] as const;
-    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof listSessions>>, ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse | ServiceBusyResponse>>;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof listSessions>>, ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse>>;
     }
 
 
-export const getListSessionsQueryOptions = <TData = Awaited<ReturnType<typeof listSessions>>, TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse | ServiceBusyResponse>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listSessions>>, TError, TData>>, request?: SecondParameter<typeof transport>}
+export const getListSessionsQueryOptions = <TData = Awaited<ReturnType<typeof listSessions>>, TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listSessions>>, TError, TData>>, request?: SecondParameter<typeof transport>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -3667,14 +3784,14 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type ListSessionsQueryResult = NonNullable<Awaited<ReturnType<typeof listSessions>>>
-export type ListSessionsQueryError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse | ServiceBusyResponse>
+export type ListSessionsQueryError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse>
 
 
 /**
  * Lists the signed-in account's live sessions. An account keeps at most 100 of them. A sign-in beyond that is not refused: it ends the one with the oldest lastActiveAt. A session's lastActiveAt can be up to 1 hour behind its last request.
  * @summary List Sessions
  */
-export function useListSessions<TData = Awaited<ReturnType<typeof listSessions>>, TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse | ServiceBusyResponse>>(
+export function useListSessions<TData = Awaited<ReturnType<typeof listSessions>>, TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse>>(
   options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listSessions>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
           Awaited<ReturnType<typeof listSessions>>,
@@ -3688,7 +3805,7 @@ export function useListSessions<TData = Awaited<ReturnType<typeof listSessions>>
  * Lists the signed-in account's live sessions. An account keeps at most 100 of them. A sign-in beyond that is not refused: it ends the one with the oldest lastActiveAt. A session's lastActiveAt can be up to 1 hour behind its last request.
  * @summary List Sessions
  */
-export function useListSessions<TData = Awaited<ReturnType<typeof listSessions>>, TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse | ServiceBusyResponse>>(
+export function useListSessions<TData = Awaited<ReturnType<typeof listSessions>>, TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listSessions>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
           Awaited<ReturnType<typeof listSessions>>,
@@ -3702,7 +3819,7 @@ export function useListSessions<TData = Awaited<ReturnType<typeof listSessions>>
  * Lists the signed-in account's live sessions. An account keeps at most 100 of them. A sign-in beyond that is not refused: it ends the one with the oldest lastActiveAt. A session's lastActiveAt can be up to 1 hour behind its last request.
  * @summary List Sessions
  */
-export function useListSessions<TData = Awaited<ReturnType<typeof listSessions>>, TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse | ServiceBusyResponse>>(
+export function useListSessions<TData = Awaited<ReturnType<typeof listSessions>>, TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listSessions>>, TError, TData>>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listSessions>>, TError> }
@@ -3710,7 +3827,7 @@ export function useListSessions<TData = Awaited<ReturnType<typeof listSessions>>
  * Lists the signed-in account's live sessions. An account keeps at most 100 of them. A sign-in beyond that is not refused: it ends the one with the oldest lastActiveAt. A session's lastActiveAt can be up to 1 hour behind its last request.
  * @summary List Sessions
  */
-export function useListSessions<TData = Awaited<ReturnType<typeof listSessions>>, TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse | ServiceBusyResponse>>(
+export function useListSessions<TData = Awaited<ReturnType<typeof listSessions>>, TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listSessions>>, TError, TData>>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listSessions>>, TError> } {
@@ -3737,7 +3854,7 @@ export const getCreateSessionUrl = () => {
 }
 
 /**
- * Checks the email and password. An account without a confirmed authenticator is signed in; one with an authenticator gets step totp and a challenge cookie instead, and Sign In with Code finishes the sign-in.
+ * Checks the email and password. An account without a confirmed authenticator is signed in; one with an authenticator gets step totp and a challenge cookie instead, and Sign In with Code finishes the sign-in. Signing in ends the session whose cookie the request carried, whichever account it belongs to; step totp ends none.
  * @summary Sign In
  */
 export const createSession = async (newSession: NewSession, options?: Parameters<typeof transport>[1]): Promise<ResponseSignInResult> => {
@@ -3758,7 +3875,7 @@ export const createSession = async (newSession: NewSession, options?: Parameters
 
 export const getCreateSessionMutationKey = () => ['createSession'] as const;
 
-export const getCreateSessionMutationOptions = <TError = ErrorType<InvalidRequestResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | ValidationErrorResponse | InternalErrorResponse | ServiceBusyResponse>,
+export const getCreateSessionMutationOptions = <TError = ErrorType<InvalidRequestResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | ValidationErrorResponse | InternalErrorResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createSession>>, TError,CreateSessionMutationVariables, TContext>, request?: SecondParameter<typeof transport>}
 ): UseMutationOptions<Awaited<ReturnType<typeof createSession>>, TError,CreateSessionMutationVariables, TContext> => {
 
@@ -3787,14 +3904,14 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type CreateSessionMutationResult = NonNullable<Awaited<ReturnType<typeof createSession>>>
     export type CreateSessionMutationBody = NewSession
-    export type CreateSessionMutationError = ErrorType<InvalidRequestResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | ValidationErrorResponse | InternalErrorResponse | ServiceBusyResponse>
+    export type CreateSessionMutationError = ErrorType<InvalidRequestResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | ValidationErrorResponse | InternalErrorResponse>
     export type CreateSessionMutationVariables = {data: NewSession}
 
     /**
- * Checks the email and password. An account without a confirmed authenticator is signed in; one with an authenticator gets step totp and a challenge cookie instead, and Sign In with Code finishes the sign-in.
+ * Checks the email and password. An account without a confirmed authenticator is signed in; one with an authenticator gets step totp and a challenge cookie instead, and Sign In with Code finishes the sign-in. Signing in ends the session whose cookie the request carried, whichever account it belongs to; step totp ends none.
  * @summary Sign In
  */
-export const useCreateSession = <TError = ErrorType<InvalidRequestResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | ValidationErrorResponse | InternalErrorResponse | ServiceBusyResponse>,
+export const useCreateSession = <TError = ErrorType<InvalidRequestResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | ValidationErrorResponse | InternalErrorResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createSession>>, TError,CreateSessionMutationVariables, TContext>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof createSession>>,
@@ -3834,7 +3951,7 @@ export const deleteCurrentSession = async ( options?: Parameters<typeof transpor
 
 export const getDeleteCurrentSessionMutationKey = () => ['deleteCurrentSession'] as const;
 
-export const getDeleteCurrentSessionMutationOptions = <TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse | ServiceBusyResponse>,
+export const getDeleteCurrentSessionMutationOptions = <TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteCurrentSession>>, TError,void, TContext>, request?: SecondParameter<typeof transport>}
 ): UseMutationOptions<Awaited<ReturnType<typeof deleteCurrentSession>>, TError,void, TContext> => {
 
@@ -3863,14 +3980,14 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type DeleteCurrentSessionMutationResult = NonNullable<Awaited<ReturnType<typeof deleteCurrentSession>>>
 
-    export type DeleteCurrentSessionMutationError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse | ServiceBusyResponse>
+    export type DeleteCurrentSessionMutationError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse>
 
 
     /**
  * Ends the current session.
  * @summary Sign Out
  */
-export const useDeleteCurrentSession = <TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse | ServiceBusyResponse>,
+export const useDeleteCurrentSession = <TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteCurrentSession>>, TError,void, TContext>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof deleteCurrentSession>>,
@@ -3913,11 +4030,11 @@ export const getGetCurrentSessionQueryKey = () => {
     const queryKey = [
     `/api/v0/sessions/current`
     ] as const;
-    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getCurrentSession>>, ErrorType<UnauthenticatedResponse | FetchDestinationRefusedResponse | InternalErrorResponse | ServiceBusyResponse>>;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getCurrentSession>>, ErrorType<UnauthenticatedResponse | FetchDestinationRefusedResponse | InternalErrorResponse | Problem>>;
     }
 
 
-export const getGetCurrentSessionQueryOptions = <TData = Awaited<ReturnType<typeof getCurrentSession>>, TError = ErrorType<UnauthenticatedResponse | FetchDestinationRefusedResponse | InternalErrorResponse | ServiceBusyResponse>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCurrentSession>>, TError, TData>>, request?: SecondParameter<typeof transport>}
+export const getGetCurrentSessionQueryOptions = <TData = Awaited<ReturnType<typeof getCurrentSession>>, TError = ErrorType<UnauthenticatedResponse | FetchDestinationRefusedResponse | InternalErrorResponse | Problem>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCurrentSession>>, TError, TData>>, request?: SecondParameter<typeof transport>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -3936,14 +4053,14 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type GetCurrentSessionQueryResult = NonNullable<Awaited<ReturnType<typeof getCurrentSession>>>
-export type GetCurrentSessionQueryError = ErrorType<UnauthenticatedResponse | FetchDestinationRefusedResponse | InternalErrorResponse | ServiceBusyResponse>
+export type GetCurrentSessionQueryError = ErrorType<UnauthenticatedResponse | FetchDestinationRefusedResponse | InternalErrorResponse | Problem>
 
 
 /**
  * Returns the signed-in account.
  * @summary Get Current Session
  */
-export function useGetCurrentSession<TData = Awaited<ReturnType<typeof getCurrentSession>>, TError = ErrorType<UnauthenticatedResponse | FetchDestinationRefusedResponse | InternalErrorResponse | ServiceBusyResponse>>(
+export function useGetCurrentSession<TData = Awaited<ReturnType<typeof getCurrentSession>>, TError = ErrorType<UnauthenticatedResponse | FetchDestinationRefusedResponse | InternalErrorResponse | Problem>>(
   options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCurrentSession>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
           Awaited<ReturnType<typeof getCurrentSession>>,
@@ -3957,7 +4074,7 @@ export function useGetCurrentSession<TData = Awaited<ReturnType<typeof getCurren
  * Returns the signed-in account.
  * @summary Get Current Session
  */
-export function useGetCurrentSession<TData = Awaited<ReturnType<typeof getCurrentSession>>, TError = ErrorType<UnauthenticatedResponse | FetchDestinationRefusedResponse | InternalErrorResponse | ServiceBusyResponse>>(
+export function useGetCurrentSession<TData = Awaited<ReturnType<typeof getCurrentSession>>, TError = ErrorType<UnauthenticatedResponse | FetchDestinationRefusedResponse | InternalErrorResponse | Problem>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCurrentSession>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
           Awaited<ReturnType<typeof getCurrentSession>>,
@@ -3971,7 +4088,7 @@ export function useGetCurrentSession<TData = Awaited<ReturnType<typeof getCurren
  * Returns the signed-in account.
  * @summary Get Current Session
  */
-export function useGetCurrentSession<TData = Awaited<ReturnType<typeof getCurrentSession>>, TError = ErrorType<UnauthenticatedResponse | FetchDestinationRefusedResponse | InternalErrorResponse | ServiceBusyResponse>>(
+export function useGetCurrentSession<TData = Awaited<ReturnType<typeof getCurrentSession>>, TError = ErrorType<UnauthenticatedResponse | FetchDestinationRefusedResponse | InternalErrorResponse | Problem>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCurrentSession>>, TError, TData>>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getCurrentSession>>, TError> }
@@ -3979,7 +4096,7 @@ export function useGetCurrentSession<TData = Awaited<ReturnType<typeof getCurren
  * Returns the signed-in account.
  * @summary Get Current Session
  */
-export function useGetCurrentSession<TData = Awaited<ReturnType<typeof getCurrentSession>>, TError = ErrorType<UnauthenticatedResponse | FetchDestinationRefusedResponse | InternalErrorResponse | ServiceBusyResponse>>(
+export function useGetCurrentSession<TData = Awaited<ReturnType<typeof getCurrentSession>>, TError = ErrorType<UnauthenticatedResponse | FetchDestinationRefusedResponse | InternalErrorResponse | Problem>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCurrentSession>>, TError, TData>>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getCurrentSession>>, TError> } {
@@ -4027,7 +4144,7 @@ export const deleteOtherSessions = async ( options?: Parameters<typeof transport
 
 export const getDeleteOtherSessionsMutationKey = () => ['deleteOtherSessions'] as const;
 
-export const getDeleteOtherSessionsMutationOptions = <TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse | ServiceBusyResponse>,
+export const getDeleteOtherSessionsMutationOptions = <TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteOtherSessions>>, TError,void, TContext>, request?: SecondParameter<typeof transport>}
 ): UseMutationOptions<Awaited<ReturnType<typeof deleteOtherSessions>>, TError,void, TContext> => {
 
@@ -4056,14 +4173,14 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type DeleteOtherSessionsMutationResult = NonNullable<Awaited<ReturnType<typeof deleteOtherSessions>>>
 
-    export type DeleteOtherSessionsMutationError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse | ServiceBusyResponse>
+    export type DeleteOtherSessionsMutationError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse>
 
 
     /**
  * Ends every session of the signed-in account except the current one. The count excludes sessions that had already expired.
  * @summary End Other Sessions
  */
-export const useDeleteOtherSessions = <TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse | ServiceBusyResponse>,
+export const useDeleteOtherSessions = <TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteOtherSessions>>, TError,void, TContext>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof deleteOtherSessions>>,
@@ -4083,7 +4200,7 @@ export const getCreateSessionWithCodeUrl = () => {
 }
 
 /**
- * Completes a sign-in that needs a second factor, with an authenticator code or a backup code.
+ * Completes a sign-in that needs a second factor, with an authenticator code or a backup code. Ends the session whose cookie the request carried, if any, as Sign In does.
  * @summary Sign In with Code
  */
 export const createSessionWithCode = async (newCodeSession: NewCodeSession, options?: Parameters<typeof transport>[1]): Promise<ResponseSignInResult> => {
@@ -4104,7 +4221,7 @@ export const createSessionWithCode = async (newCodeSession: NewCodeSession, opti
 
 export const getCreateSessionWithCodeMutationKey = () => ['createSessionWithCode'] as const;
 
-export const getCreateSessionWithCodeMutationOptions = <TError = ErrorType<InvalidRequestResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | InternalErrorResponse | ServiceBusyResponse>,
+export const getCreateSessionWithCodeMutationOptions = <TError = ErrorType<InvalidRequestResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | InternalErrorResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createSessionWithCode>>, TError,CreateSessionWithCodeMutationVariables, TContext>, request?: SecondParameter<typeof transport>}
 ): UseMutationOptions<Awaited<ReturnType<typeof createSessionWithCode>>, TError,CreateSessionWithCodeMutationVariables, TContext> => {
 
@@ -4133,14 +4250,14 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type CreateSessionWithCodeMutationResult = NonNullable<Awaited<ReturnType<typeof createSessionWithCode>>>
     export type CreateSessionWithCodeMutationBody = NewCodeSession
-    export type CreateSessionWithCodeMutationError = ErrorType<InvalidRequestResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | InternalErrorResponse | ServiceBusyResponse>
+    export type CreateSessionWithCodeMutationError = ErrorType<InvalidRequestResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | InternalErrorResponse>
     export type CreateSessionWithCodeMutationVariables = {data: NewCodeSession}
 
     /**
- * Completes a sign-in that needs a second factor, with an authenticator code or a backup code.
+ * Completes a sign-in that needs a second factor, with an authenticator code or a backup code. Ends the session whose cookie the request carried, if any, as Sign In does.
  * @summary Sign In with Code
  */
-export const useCreateSessionWithCode = <TError = ErrorType<InvalidRequestResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | InternalErrorResponse | ServiceBusyResponse>,
+export const useCreateSessionWithCode = <TError = ErrorType<InvalidRequestResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | InternalErrorResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createSessionWithCode>>, TError,CreateSessionWithCodeMutationVariables, TContext>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof createSessionWithCode>>,
@@ -4181,7 +4298,7 @@ export const deleteSession = async (id: string, options?: Parameters<typeof tran
 
 export const getDeleteSessionMutationKey = () => ['deleteSession'] as const;
 
-export const getDeleteSessionMutationOptions = <TError = ErrorType<UnauthenticatedResponse | Problem | ValidationErrorResponse | InternalErrorResponse | ServiceBusyResponse>,
+export const getDeleteSessionMutationOptions = <TError = ErrorType<UnauthenticatedResponse | Problem | ValidationErrorResponse | InternalErrorResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteSession>>, TError,DeleteSessionMutationVariables, TContext>, request?: SecondParameter<typeof transport>}
 ): UseMutationOptions<Awaited<ReturnType<typeof deleteSession>>, TError,DeleteSessionMutationVariables, TContext> => {
 
@@ -4210,14 +4327,14 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type DeleteSessionMutationResult = NonNullable<Awaited<ReturnType<typeof deleteSession>>>
 
-    export type DeleteSessionMutationError = ErrorType<UnauthenticatedResponse | Problem | ValidationErrorResponse | InternalErrorResponse | ServiceBusyResponse>
+    export type DeleteSessionMutationError = ErrorType<UnauthenticatedResponse | Problem | ValidationErrorResponse | InternalErrorResponse>
     export type DeleteSessionMutationVariables = {id: string}
 
     /**
  * Ends another session of the signed-in account. To end the current session, sign out instead.
  * @summary End Session
  */
-export const useDeleteSession = <TError = ErrorType<UnauthenticatedResponse | Problem | ValidationErrorResponse | InternalErrorResponse | ServiceBusyResponse>,
+export const useDeleteSession = <TError = ErrorType<UnauthenticatedResponse | Problem | ValidationErrorResponse | InternalErrorResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteSession>>, TError,DeleteSessionMutationVariables, TContext>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof deleteSession>>,
@@ -4260,11 +4377,11 @@ export const getGetSetupStatusQueryKey = () => {
     const queryKey = [
     `/api/v0/setup`
     ] as const;
-    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getSetupStatus>>, ErrorType<FetchDestinationRefusedResponse | InternalErrorResponse | ServiceBusyResponse>>;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getSetupStatus>>, ErrorType<FetchDestinationRefusedResponse | InternalErrorResponse | Problem>>;
     }
 
 
-export const getGetSetupStatusQueryOptions = <TData = Awaited<ReturnType<typeof getSetupStatus>>, TError = ErrorType<FetchDestinationRefusedResponse | InternalErrorResponse | ServiceBusyResponse>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSetupStatus>>, TError, TData>>, request?: SecondParameter<typeof transport>}
+export const getGetSetupStatusQueryOptions = <TData = Awaited<ReturnType<typeof getSetupStatus>>, TError = ErrorType<FetchDestinationRefusedResponse | InternalErrorResponse | Problem>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSetupStatus>>, TError, TData>>, request?: SecondParameter<typeof transport>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -4283,14 +4400,14 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type GetSetupStatusQueryResult = NonNullable<Awaited<ReturnType<typeof getSetupStatus>>>
-export type GetSetupStatusQueryError = ErrorType<FetchDestinationRefusedResponse | InternalErrorResponse | ServiceBusyResponse>
+export type GetSetupStatusQueryError = ErrorType<FetchDestinationRefusedResponse | InternalErrorResponse | Problem>
 
 
 /**
  * Whether the first administrator can be created: done once an administrator exists, and done stays done; otherwise unconfigured without a setup token, or open with one.
  * @summary Get Setup Status
  */
-export function useGetSetupStatus<TData = Awaited<ReturnType<typeof getSetupStatus>>, TError = ErrorType<FetchDestinationRefusedResponse | InternalErrorResponse | ServiceBusyResponse>>(
+export function useGetSetupStatus<TData = Awaited<ReturnType<typeof getSetupStatus>>, TError = ErrorType<FetchDestinationRefusedResponse | InternalErrorResponse | Problem>>(
   options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSetupStatus>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
           Awaited<ReturnType<typeof getSetupStatus>>,
@@ -4304,7 +4421,7 @@ export function useGetSetupStatus<TData = Awaited<ReturnType<typeof getSetupStat
  * Whether the first administrator can be created: done once an administrator exists, and done stays done; otherwise unconfigured without a setup token, or open with one.
  * @summary Get Setup Status
  */
-export function useGetSetupStatus<TData = Awaited<ReturnType<typeof getSetupStatus>>, TError = ErrorType<FetchDestinationRefusedResponse | InternalErrorResponse | ServiceBusyResponse>>(
+export function useGetSetupStatus<TData = Awaited<ReturnType<typeof getSetupStatus>>, TError = ErrorType<FetchDestinationRefusedResponse | InternalErrorResponse | Problem>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSetupStatus>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
           Awaited<ReturnType<typeof getSetupStatus>>,
@@ -4318,7 +4435,7 @@ export function useGetSetupStatus<TData = Awaited<ReturnType<typeof getSetupStat
  * Whether the first administrator can be created: done once an administrator exists, and done stays done; otherwise unconfigured without a setup token, or open with one.
  * @summary Get Setup Status
  */
-export function useGetSetupStatus<TData = Awaited<ReturnType<typeof getSetupStatus>>, TError = ErrorType<FetchDestinationRefusedResponse | InternalErrorResponse | ServiceBusyResponse>>(
+export function useGetSetupStatus<TData = Awaited<ReturnType<typeof getSetupStatus>>, TError = ErrorType<FetchDestinationRefusedResponse | InternalErrorResponse | Problem>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSetupStatus>>, TError, TData>>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getSetupStatus>>, TError> }
@@ -4326,7 +4443,7 @@ export function useGetSetupStatus<TData = Awaited<ReturnType<typeof getSetupStat
  * Whether the first administrator can be created: done once an administrator exists, and done stays done; otherwise unconfigured without a setup token, or open with one.
  * @summary Get Setup Status
  */
-export function useGetSetupStatus<TData = Awaited<ReturnType<typeof getSetupStatus>>, TError = ErrorType<FetchDestinationRefusedResponse | InternalErrorResponse | ServiceBusyResponse>>(
+export function useGetSetupStatus<TData = Awaited<ReturnType<typeof getSetupStatus>>, TError = ErrorType<FetchDestinationRefusedResponse | InternalErrorResponse | Problem>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSetupStatus>>, TError, TData>>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getSetupStatus>>, TError> } {
@@ -4374,7 +4491,7 @@ export const createFirstAdmin = async (newSetup: NewSetup, options?: Parameters<
 
 export const getCreateFirstAdminMutationKey = () => ['createFirstAdmin'] as const;
 
-export const getCreateFirstAdminMutationOptions = <TError = ErrorType<InvalidRequestResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | ValidationErrorResponse | InternalErrorResponse | ServiceBusyResponse>,
+export const getCreateFirstAdminMutationOptions = <TError = ErrorType<InvalidRequestResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | ValidationErrorResponse | InternalErrorResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createFirstAdmin>>, TError,CreateFirstAdminMutationVariables, TContext>, request?: SecondParameter<typeof transport>}
 ): UseMutationOptions<Awaited<ReturnType<typeof createFirstAdmin>>, TError,CreateFirstAdminMutationVariables, TContext> => {
 
@@ -4403,14 +4520,14 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type CreateFirstAdminMutationResult = NonNullable<Awaited<ReturnType<typeof createFirstAdmin>>>
     export type CreateFirstAdminMutationBody = NewSetup
-    export type CreateFirstAdminMutationError = ErrorType<InvalidRequestResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | ValidationErrorResponse | InternalErrorResponse | ServiceBusyResponse>
+    export type CreateFirstAdminMutationError = ErrorType<InvalidRequestResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | ValidationErrorResponse | InternalErrorResponse>
     export type CreateFirstAdminMutationVariables = {data: NewSetup}
 
     /**
  * Creates the first administrator with the setup token and signs them in with a session that lasts 15 minutes and can only set up two-factor authentication. Works once, and only while a setup token is configured.
  * @summary Create First Administrator
  */
-export const useCreateFirstAdmin = <TError = ErrorType<InvalidRequestResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | ValidationErrorResponse | InternalErrorResponse | ServiceBusyResponse>,
+export const useCreateFirstAdmin = <TError = ErrorType<InvalidRequestResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | ValidationErrorResponse | InternalErrorResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createFirstAdmin>>, TError,CreateFirstAdminMutationVariables, TContext>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof createFirstAdmin>>,
@@ -4453,11 +4570,11 @@ export const getGetSystemEmailQueryKey = () => {
     const queryKey = [
     `/api/v0/system-email`
     ] as const;
-    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getSystemEmail>>, ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse | ServiceBusyResponse>>;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getSystemEmail>>, ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse>>;
     }
 
 
-export const getGetSystemEmailQueryOptions = <TData = Awaited<ReturnType<typeof getSystemEmail>>, TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse | ServiceBusyResponse>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSystemEmail>>, TError, TData>>, request?: SecondParameter<typeof transport>}
+export const getGetSystemEmailQueryOptions = <TData = Awaited<ReturnType<typeof getSystemEmail>>, TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSystemEmail>>, TError, TData>>, request?: SecondParameter<typeof transport>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -4476,14 +4593,14 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type GetSystemEmailQueryResult = NonNullable<Awaited<ReturnType<typeof getSystemEmail>>>
-export type GetSystemEmailQueryError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse | ServiceBusyResponse>
+export type GetSystemEmailQueryError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse>
 
 
 /**
  * The instance's own sender, separate from members' mailboxes. The password is never returned.
  * @summary Get System Email Settings
  */
-export function useGetSystemEmail<TData = Awaited<ReturnType<typeof getSystemEmail>>, TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse | ServiceBusyResponse>>(
+export function useGetSystemEmail<TData = Awaited<ReturnType<typeof getSystemEmail>>, TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse>>(
   options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSystemEmail>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
           Awaited<ReturnType<typeof getSystemEmail>>,
@@ -4497,7 +4614,7 @@ export function useGetSystemEmail<TData = Awaited<ReturnType<typeof getSystemEma
  * The instance's own sender, separate from members' mailboxes. The password is never returned.
  * @summary Get System Email Settings
  */
-export function useGetSystemEmail<TData = Awaited<ReturnType<typeof getSystemEmail>>, TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse | ServiceBusyResponse>>(
+export function useGetSystemEmail<TData = Awaited<ReturnType<typeof getSystemEmail>>, TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSystemEmail>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
           Awaited<ReturnType<typeof getSystemEmail>>,
@@ -4511,7 +4628,7 @@ export function useGetSystemEmail<TData = Awaited<ReturnType<typeof getSystemEma
  * The instance's own sender, separate from members' mailboxes. The password is never returned.
  * @summary Get System Email Settings
  */
-export function useGetSystemEmail<TData = Awaited<ReturnType<typeof getSystemEmail>>, TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse | ServiceBusyResponse>>(
+export function useGetSystemEmail<TData = Awaited<ReturnType<typeof getSystemEmail>>, TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSystemEmail>>, TError, TData>>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getSystemEmail>>, TError> }
@@ -4519,7 +4636,7 @@ export function useGetSystemEmail<TData = Awaited<ReturnType<typeof getSystemEma
  * The instance's own sender, separate from members' mailboxes. The password is never returned.
  * @summary Get System Email Settings
  */
-export function useGetSystemEmail<TData = Awaited<ReturnType<typeof getSystemEmail>>, TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse | ServiceBusyResponse>>(
+export function useGetSystemEmail<TData = Awaited<ReturnType<typeof getSystemEmail>>, TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSystemEmail>>, TError, TData>>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getSystemEmail>>, TError> } {
@@ -4567,7 +4684,7 @@ export const saveSystemEmail = async (newSystemEmailSettings: NewSystemEmailSett
 
 export const getSaveSystemEmailMutationKey = () => ['saveSystemEmail'] as const;
 
-export const getSaveSystemEmailMutationOptions = <TError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | InternalErrorResponse | ServiceBusyResponse>,
+export const getSaveSystemEmailMutationOptions = <TError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | InternalErrorResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof saveSystemEmail>>, TError,SaveSystemEmailMutationVariables, TContext>, request?: SecondParameter<typeof transport>}
 ): UseMutationOptions<Awaited<ReturnType<typeof saveSystemEmail>>, TError,SaveSystemEmailMutationVariables, TContext> => {
 
@@ -4596,14 +4713,14 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type SaveSystemEmailMutationResult = NonNullable<Awaited<ReturnType<typeof saveSystemEmail>>>
     export type SaveSystemEmailMutationBody = NewSystemEmailSettings
-    export type SaveSystemEmailMutationError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | InternalErrorResponse | ServiceBusyResponse>
+    export type SaveSystemEmailMutationError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | InternalErrorResponse>
     export type SaveSystemEmailMutationVariables = {data: NewSystemEmailSettings}
 
     /**
  * Replaces the saved settings. Saving clears the tested time until a test message passes. The save is recorded in the audit log, without setting values.
  * @summary Save System Email Settings
  */
-export const useSaveSystemEmail = <TError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | InternalErrorResponse | ServiceBusyResponse>,
+export const useSaveSystemEmail = <TError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | InternalErrorResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof saveSystemEmail>>, TError,SaveSystemEmailMutationVariables, TContext>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof saveSystemEmail>>,
@@ -4644,7 +4761,7 @@ export const sendSystemEmailTestMessage = async (systemEmailTestMessageRecipient
 
 export const getSendSystemEmailTestMessageMutationKey = () => ['sendSystemEmailTestMessage'] as const;
 
-export const getSendSystemEmailTestMessageMutationOptions = <TError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | InternalErrorResponse | ServiceBusyResponse>,
+export const getSendSystemEmailTestMessageMutationOptions = <TError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | InternalErrorResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof sendSystemEmailTestMessage>>, TError,SendSystemEmailTestMessageMutationVariables, TContext>, request?: SecondParameter<typeof transport>}
 ): UseMutationOptions<Awaited<ReturnType<typeof sendSystemEmailTestMessage>>, TError,SendSystemEmailTestMessageMutationVariables, TContext> => {
 
@@ -4673,14 +4790,14 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type SendSystemEmailTestMessageMutationResult = NonNullable<Awaited<ReturnType<typeof sendSystemEmailTestMessage>>>
     export type SendSystemEmailTestMessageMutationBody = SystemEmailTestMessageRecipient
-    export type SendSystemEmailTestMessageMutationError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | InternalErrorResponse | ServiceBusyResponse>
+    export type SendSystemEmailTestMessageMutationError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | InternalErrorResponse>
     export type SendSystemEmailTestMessageMutationVariables = {data: SystemEmailTestMessageRecipient}
 
     /**
  * Sends a test message with the saved settings. A server or network refusal is a failed result, not an error. A pass records the tested time; a failure clears it. Test messages are not audited.
  * @summary Send Test Message
  */
-export const useSendSystemEmailTestMessage = <TError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | InternalErrorResponse | ServiceBusyResponse>,
+export const useSendSystemEmailTestMessage = <TError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | InternalErrorResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof sendSystemEmailTestMessage>>, TError,SendSystemEmailTestMessageMutationVariables, TContext>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof sendSystemEmailTestMessage>>,
@@ -4722,11 +4839,11 @@ export const getGetTOTPStatusQueryKey = () => {
     const queryKey = [
     `/api/v0/totp`
     ] as const;
-    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getTOTPStatus>>, ErrorType<UnauthenticatedResponse | FetchDestinationRefusedResponse | InternalErrorResponse | ServiceBusyResponse>>;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getTOTPStatus>>, ErrorType<UnauthenticatedResponse | FetchDestinationRefusedResponse | InternalErrorResponse | Problem>>;
     }
 
 
-export const getGetTOTPStatusQueryOptions = <TData = Awaited<ReturnType<typeof getTOTPStatus>>, TError = ErrorType<UnauthenticatedResponse | FetchDestinationRefusedResponse | InternalErrorResponse | ServiceBusyResponse>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getTOTPStatus>>, TError, TData>>, request?: SecondParameter<typeof transport>}
+export const getGetTOTPStatusQueryOptions = <TData = Awaited<ReturnType<typeof getTOTPStatus>>, TError = ErrorType<UnauthenticatedResponse | FetchDestinationRefusedResponse | InternalErrorResponse | Problem>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getTOTPStatus>>, TError, TData>>, request?: SecondParameter<typeof transport>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -4745,11 +4862,11 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type GetTOTPStatusQueryResult = NonNullable<Awaited<ReturnType<typeof getTOTPStatus>>>
-export type GetTOTPStatusQueryError = ErrorType<UnauthenticatedResponse | FetchDestinationRefusedResponse | InternalErrorResponse | ServiceBusyResponse>
+export type GetTOTPStatusQueryError = ErrorType<UnauthenticatedResponse | FetchDestinationRefusedResponse | InternalErrorResponse | Problem>
 
 
 /** @summary Get Two-Factor Status */
-export function useGetTOTPStatus<TData = Awaited<ReturnType<typeof getTOTPStatus>>, TError = ErrorType<UnauthenticatedResponse | FetchDestinationRefusedResponse | InternalErrorResponse | ServiceBusyResponse>>(
+export function useGetTOTPStatus<TData = Awaited<ReturnType<typeof getTOTPStatus>>, TError = ErrorType<UnauthenticatedResponse | FetchDestinationRefusedResponse | InternalErrorResponse | Problem>>(
   options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getTOTPStatus>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
           Awaited<ReturnType<typeof getTOTPStatus>>,
@@ -4760,7 +4877,7 @@ export function useGetTOTPStatus<TData = Awaited<ReturnType<typeof getTOTPStatus
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getTOTPStatus>>, TError> }
 /** @summary Get Two-Factor Status */
-export function useGetTOTPStatus<TData = Awaited<ReturnType<typeof getTOTPStatus>>, TError = ErrorType<UnauthenticatedResponse | FetchDestinationRefusedResponse | InternalErrorResponse | ServiceBusyResponse>>(
+export function useGetTOTPStatus<TData = Awaited<ReturnType<typeof getTOTPStatus>>, TError = ErrorType<UnauthenticatedResponse | FetchDestinationRefusedResponse | InternalErrorResponse | Problem>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getTOTPStatus>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
           Awaited<ReturnType<typeof getTOTPStatus>>,
@@ -4771,12 +4888,12 @@ export function useGetTOTPStatus<TData = Awaited<ReturnType<typeof getTOTPStatus
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getTOTPStatus>>, TError> }
 /** @summary Get Two-Factor Status */
-export function useGetTOTPStatus<TData = Awaited<ReturnType<typeof getTOTPStatus>>, TError = ErrorType<UnauthenticatedResponse | FetchDestinationRefusedResponse | InternalErrorResponse | ServiceBusyResponse>>(
+export function useGetTOTPStatus<TData = Awaited<ReturnType<typeof getTOTPStatus>>, TError = ErrorType<UnauthenticatedResponse | FetchDestinationRefusedResponse | InternalErrorResponse | Problem>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getTOTPStatus>>, TError, TData>>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getTOTPStatus>>, TError> }
 /** @summary Get Two-Factor Status */
-export function useGetTOTPStatus<TData = Awaited<ReturnType<typeof getTOTPStatus>>, TError = ErrorType<UnauthenticatedResponse | FetchDestinationRefusedResponse | InternalErrorResponse | ServiceBusyResponse>>(
+export function useGetTOTPStatus<TData = Awaited<ReturnType<typeof getTOTPStatus>>, TError = ErrorType<UnauthenticatedResponse | FetchDestinationRefusedResponse | InternalErrorResponse | Problem>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getTOTPStatus>>, TError, TData>>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getTOTPStatus>>, TError> } {
@@ -4824,7 +4941,7 @@ export const startTOTPEnrollment = async (passwordProof: PasswordProof, options?
 
 export const getStartTOTPEnrollmentMutationKey = () => ['startTOTPEnrollment'] as const;
 
-export const getStartTOTPEnrollmentMutationOptions = <TError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | InternalErrorResponse | ServiceBusyResponse>,
+export const getStartTOTPEnrollmentMutationOptions = <TError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | InternalErrorResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof startTOTPEnrollment>>, TError,StartTOTPEnrollmentMutationVariables, TContext>, request?: SecondParameter<typeof transport>}
 ): UseMutationOptions<Awaited<ReturnType<typeof startTOTPEnrollment>>, TError,StartTOTPEnrollmentMutationVariables, TContext> => {
 
@@ -4853,14 +4970,14 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type StartTOTPEnrollmentMutationResult = NonNullable<Awaited<ReturnType<typeof startTOTPEnrollment>>>
     export type StartTOTPEnrollmentMutationBody = PasswordProof
-    export type StartTOTPEnrollmentMutationError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | InternalErrorResponse | ServiceBusyResponse>
+    export type StartTOTPEnrollmentMutationError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | InternalErrorResponse>
     export type StartTOTPEnrollmentMutationVariables = {data: PasswordProof}
 
     /**
  * Checks the password, then starts an enrollment, or returns the same secret for one this session started in the last 15 minutes. An older unfinished enrollment, or another session's, is replaced. Both answer 201. Wrong passwords count toward the sign-in limits.
  * @summary Start Two-Factor Enrollment
  */
-export const useStartTOTPEnrollment = <TError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | InternalErrorResponse | ServiceBusyResponse>,
+export const useStartTOTPEnrollment = <TError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | InternalErrorResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof startTOTPEnrollment>>, TError,StartTOTPEnrollmentMutationVariables, TContext>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof startTOTPEnrollment>>,
@@ -4901,7 +5018,7 @@ export const replaceTOTPBackupCodes = async (totpReplacementCode: TotpReplacemen
 
 export const getReplaceTOTPBackupCodesMutationKey = () => ['replaceTOTPBackupCodes'] as const;
 
-export const getReplaceTOTPBackupCodesMutationOptions = <TError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | InternalErrorResponse | ServiceBusyResponse>,
+export const getReplaceTOTPBackupCodesMutationOptions = <TError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | InternalErrorResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof replaceTOTPBackupCodes>>, TError,ReplaceTOTPBackupCodesMutationVariables, TContext>, request?: SecondParameter<typeof transport>}
 ): UseMutationOptions<Awaited<ReturnType<typeof replaceTOTPBackupCodes>>, TError,ReplaceTOTPBackupCodesMutationVariables, TContext> => {
 
@@ -4930,14 +5047,14 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type ReplaceTOTPBackupCodesMutationResult = NonNullable<Awaited<ReturnType<typeof replaceTOTPBackupCodes>>>
     export type ReplaceTOTPBackupCodesMutationBody = TotpReplacementCode
-    export type ReplaceTOTPBackupCodesMutationError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | InternalErrorResponse | ServiceBusyResponse>
+    export type ReplaceTOTPBackupCodesMutationError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | InternalErrorResponse>
     export type ReplaceTOTPBackupCodesMutationVariables = {data: TotpReplacementCode}
 
     /**
  * Requires a fresh 6-digit authenticator code. Returns 10 new backup codes and a one-time token, in this answer only: nothing shows them again. The old codes keep working until Finish Backup Code Replacement, within 15 minutes. Existing sessions stay signed in.
  * @summary Replace Backup Codes
  */
-export const useReplaceTOTPBackupCodes = <TError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | InternalErrorResponse | ServiceBusyResponse>,
+export const useReplaceTOTPBackupCodes = <TError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | InternalErrorResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof replaceTOTPBackupCodes>>, TError,ReplaceTOTPBackupCodesMutationVariables, TContext>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof replaceTOTPBackupCodes>>,
@@ -4978,7 +5095,7 @@ export const finishTOTPBackupCodeReplacement = async (backupCodesToken: BackupCo
 
 export const getFinishTOTPBackupCodeReplacementMutationKey = () => ['finishTOTPBackupCodeReplacement'] as const;
 
-export const getFinishTOTPBackupCodeReplacementMutationOptions = <TError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | ValidationErrorResponse | InternalErrorResponse | ServiceBusyResponse>,
+export const getFinishTOTPBackupCodeReplacementMutationOptions = <TError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | ValidationErrorResponse | InternalErrorResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof finishTOTPBackupCodeReplacement>>, TError,FinishTOTPBackupCodeReplacementMutationVariables, TContext>, request?: SecondParameter<typeof transport>}
 ): UseMutationOptions<Awaited<ReturnType<typeof finishTOTPBackupCodeReplacement>>, TError,FinishTOTPBackupCodeReplacementMutationVariables, TContext> => {
 
@@ -5007,14 +5124,14 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type FinishTOTPBackupCodeReplacementMutationResult = NonNullable<Awaited<ReturnType<typeof finishTOTPBackupCodeReplacement>>>
     export type FinishTOTPBackupCodeReplacementMutationBody = BackupCodesToken
-    export type FinishTOTPBackupCodeReplacementMutationError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | ValidationErrorResponse | InternalErrorResponse | ServiceBusyResponse>
+    export type FinishTOTPBackupCodeReplacementMutationError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | ValidationErrorResponse | InternalErrorResponse>
     export type FinishTOTPBackupCodeReplacementMutationVariables = {data: BackupCodesToken}
 
     /**
  * Call once the person has saved the new backup codes. Makes them active and ends the old ones. Existing sessions stay signed in.
  * @summary Finish Backup Code Replacement
  */
-export const useFinishTOTPBackupCodeReplacement = <TError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | ValidationErrorResponse | InternalErrorResponse | ServiceBusyResponse>,
+export const useFinishTOTPBackupCodeReplacement = <TError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | ValidationErrorResponse | InternalErrorResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof finishTOTPBackupCodeReplacement>>, TError,FinishTOTPBackupCodeReplacementMutationVariables, TContext>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof finishTOTPBackupCodeReplacement>>,
@@ -5055,7 +5172,7 @@ export const showWaitingTOTPBackupCodes = async (passwordProof: PasswordProof, o
 
 export const getShowWaitingTOTPBackupCodesMutationKey = () => ['showWaitingTOTPBackupCodes'] as const;
 
-export const getShowWaitingTOTPBackupCodesMutationOptions = <TError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | InternalErrorResponse | ServiceBusyResponse>,
+export const getShowWaitingTOTPBackupCodesMutationOptions = <TError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | InternalErrorResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof showWaitingTOTPBackupCodes>>, TError,ShowWaitingTOTPBackupCodesMutationVariables, TContext>, request?: SecondParameter<typeof transport>}
 ): UseMutationOptions<Awaited<ReturnType<typeof showWaitingTOTPBackupCodes>>, TError,ShowWaitingTOTPBackupCodesMutationVariables, TContext> => {
 
@@ -5084,14 +5201,14 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type ShowWaitingTOTPBackupCodesMutationResult = NonNullable<Awaited<ReturnType<typeof showWaitingTOTPBackupCodes>>>
     export type ShowWaitingTOTPBackupCodesMutationBody = PasswordProof
-    export type ShowWaitingTOTPBackupCodesMutationError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | InternalErrorResponse | ServiceBusyResponse>
+    export type ShowWaitingTOTPBackupCodesMutationError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | InternalErrorResponse>
     export type ShowWaitingTOTPBackupCodesMutationVariables = {data: PasswordProof}
 
     /**
  * Checks the password, then returns the backup codes of the unfinished enrollment this session started, waiting to be saved, with a new one-time token that replaces the earlier one. Codes made by Replace Backup Codes are never shown again: once two-factor authentication is on, only a fresh authenticator code makes new ones. Wrong passwords count toward the sign-in limits.
  * @summary Show Waiting Backup Codes
  */
-export const useShowWaitingTOTPBackupCodes = <TError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | InternalErrorResponse | ServiceBusyResponse>,
+export const useShowWaitingTOTPBackupCodes = <TError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | InternalErrorResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof showWaitingTOTPBackupCodes>>, TError,ShowWaitingTOTPBackupCodesMutationVariables, TContext>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof showWaitingTOTPBackupCodes>>,
@@ -5132,7 +5249,7 @@ export const disableTOTP = async (totpDisableCode: TotpDisableCode, options?: Pa
 
 export const getDisableTOTPMutationKey = () => ['disableTOTP'] as const;
 
-export const getDisableTOTPMutationOptions = <TError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | InternalErrorResponse | ServiceBusyResponse>,
+export const getDisableTOTPMutationOptions = <TError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | InternalErrorResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof disableTOTP>>, TError,DisableTOTPMutationVariables, TContext>, request?: SecondParameter<typeof transport>}
 ): UseMutationOptions<Awaited<ReturnType<typeof disableTOTP>>, TError,DisableTOTPMutationVariables, TContext> => {
 
@@ -5161,14 +5278,14 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type DisableTOTPMutationResult = NonNullable<Awaited<ReturnType<typeof disableTOTP>>>
     export type DisableTOTPMutationBody = TotpDisableCode
-    export type DisableTOTPMutationError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | InternalErrorResponse | ServiceBusyResponse>
+    export type DisableTOTPMutationError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | InternalErrorResponse>
     export type DisableTOTPMutationVariables = {data: TotpDisableCode}
 
     /**
  * Members only. Requires a fresh authenticator code or an unused backup code. Removes the authenticator and all backup codes; existing sessions stay signed in.
  * @summary Turn Off Two-Factor
  */
-export const useDisableTOTP = <TError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | InternalErrorResponse | ServiceBusyResponse>,
+export const useDisableTOTP = <TError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | InternalErrorResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof disableTOTP>>, TError,DisableTOTPMutationVariables, TContext>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof disableTOTP>>,
@@ -5209,7 +5326,7 @@ export const cancelTOTPEnrollment = async ( options?: Parameters<typeof transpor
 
 export const getCancelTOTPEnrollmentMutationKey = () => ['cancelTOTPEnrollment'] as const;
 
-export const getCancelTOTPEnrollmentMutationOptions = <TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse | ServiceBusyResponse>,
+export const getCancelTOTPEnrollmentMutationOptions = <TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof cancelTOTPEnrollment>>, TError,void, TContext>, request?: SecondParameter<typeof transport>}
 ): UseMutationOptions<Awaited<ReturnType<typeof cancelTOTPEnrollment>>, TError,void, TContext> => {
 
@@ -5238,14 +5355,14 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type CancelTOTPEnrollmentMutationResult = NonNullable<Awaited<ReturnType<typeof cancelTOTPEnrollment>>>
 
-    export type CancelTOTPEnrollmentMutationError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse | ServiceBusyResponse>
+    export type CancelTOTPEnrollmentMutationError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse>
 
 
     /**
  * Removes an unfinished enrollment, whichever session started it, and any backup codes waiting. Repeating cancellation succeeds if no factor remains. Confirmed authenticators cannot be canceled; existing sessions stay signed in.
  * @summary Cancel Two-Factor Enrollment
  */
-export const useCancelTOTPEnrollment = <TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse | ServiceBusyResponse>,
+export const useCancelTOTPEnrollment = <TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof cancelTOTPEnrollment>>, TError,void, TContext>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof cancelTOTPEnrollment>>,
@@ -5286,7 +5403,7 @@ export const checkTOTPEnrollmentCode = async (totpEnrollmentCode: TotpEnrollment
 
 export const getCheckTOTPEnrollmentCodeMutationKey = () => ['checkTOTPEnrollmentCode'] as const;
 
-export const getCheckTOTPEnrollmentCodeMutationOptions = <TError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | InternalErrorResponse | ServiceBusyResponse>,
+export const getCheckTOTPEnrollmentCodeMutationOptions = <TError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | InternalErrorResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof checkTOTPEnrollmentCode>>, TError,CheckTOTPEnrollmentCodeMutationVariables, TContext>, request?: SecondParameter<typeof transport>}
 ): UseMutationOptions<Awaited<ReturnType<typeof checkTOTPEnrollmentCode>>, TError,CheckTOTPEnrollmentCodeMutationVariables, TContext> => {
 
@@ -5315,14 +5432,14 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type CheckTOTPEnrollmentCodeMutationResult = NonNullable<Awaited<ReturnType<typeof checkTOTPEnrollmentCode>>>
     export type CheckTOTPEnrollmentCodeMutationBody = TotpEnrollmentCode
-    export type CheckTOTPEnrollmentCodeMutationError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | InternalErrorResponse | ServiceBusyResponse>
+    export type CheckTOTPEnrollmentCodeMutationError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | InternalErrorResponse>
     export type CheckTOTPEnrollmentCodeMutationVariables = {data: TotpEnrollmentCode}
 
     /**
  * Checks a 6-digit code from the authenticator being set up, then returns 10 backup codes and a one-time token. Two-factor authentication stays off until Finish Two-Factor Enrollment.
  * @summary Check Two-Factor Enrollment Code
  */
-export const useCheckTOTPEnrollmentCode = <TError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | InternalErrorResponse | ServiceBusyResponse>,
+export const useCheckTOTPEnrollmentCode = <TError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | InternalErrorResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof checkTOTPEnrollmentCode>>, TError,CheckTOTPEnrollmentCodeMutationVariables, TContext>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof checkTOTPEnrollmentCode>>,
@@ -5363,7 +5480,7 @@ export const finishTOTPEnrollment = async (backupCodesToken: BackupCodesToken, o
 
 export const getFinishTOTPEnrollmentMutationKey = () => ['finishTOTPEnrollment'] as const;
 
-export const getFinishTOTPEnrollmentMutationOptions = <TError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | ValidationErrorResponse | InternalErrorResponse | ServiceBusyResponse>,
+export const getFinishTOTPEnrollmentMutationOptions = <TError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | ValidationErrorResponse | InternalErrorResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof finishTOTPEnrollment>>, TError,FinishTOTPEnrollmentMutationVariables, TContext>, request?: SecondParameter<typeof transport>}
 ): UseMutationOptions<Awaited<ReturnType<typeof finishTOTPEnrollment>>, TError,FinishTOTPEnrollmentMutationVariables, TContext> => {
 
@@ -5392,14 +5509,14 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type FinishTOTPEnrollmentMutationResult = NonNullable<Awaited<ReturnType<typeof finishTOTPEnrollment>>>
     export type FinishTOTPEnrollmentMutationBody = BackupCodesToken
-    export type FinishTOTPEnrollmentMutationError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | ValidationErrorResponse | InternalErrorResponse | ServiceBusyResponse>
+    export type FinishTOTPEnrollmentMutationError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | ValidationErrorResponse | InternalErrorResponse>
     export type FinishTOTPEnrollmentMutationVariables = {data: BackupCodesToken}
 
     /**
  * Call once the person has saved the backup codes. Turns two-factor authentication on, makes the codes active, ends all existing sessions, and issues a replacement session cookie. An administrator's enrollment session, which lasts 15 minutes, becomes a full one.
  * @summary Finish Two-Factor Enrollment
  */
-export const useFinishTOTPEnrollment = <TError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | ValidationErrorResponse | InternalErrorResponse | ServiceBusyResponse>,
+export const useFinishTOTPEnrollment = <TError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | ValidationErrorResponse | InternalErrorResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof finishTOTPEnrollment>>, TError,FinishTOTPEnrollmentMutationVariables, TContext>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof finishTOTPEnrollment>>,

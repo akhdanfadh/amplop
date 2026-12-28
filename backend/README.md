@@ -15,12 +15,12 @@ A second program, `amplop-seed`, fills a stack with made-up mail to measure ampl
   runs the [background work](#background-work).
 - `api`: it answers the API and serves the web app; another copy runs the
   background work it saves.
-- `worker`: it runs the background work and answers only its health
-  check.
+- `worker`: it runs the background work and answers only its two health
+  checks.
 
-Every role needs PostgreSQL with its migrations applied; see Local
-services in `CONTRIBUTING.md` and Migrations below. From the repository
-root, start the development server with the settings in `.env`:
+Every role needs PostgreSQL; see Local services in `CONTRIBUTING.md`.
+A copy applies the pending [migrations](#migrations) at its start, before it serves.
+From the repository root, start the development server with the settings in `.env`:
 
 ```sh
 make backend-start
@@ -41,24 +41,30 @@ SIGINT and starts the rebuilt one once it has exited ([Timeouts and
 shutdown](#timeouts-and-shutdown)). `make dev` runs `make dev-backend`
 beside the web app's Vite.
 
-In another terminal, check process health:
+In another terminal, check that the process runs, and that it serves:
 
 ```sh
 curl --fail-with-body http://127.0.0.1:8080/api/v0/health
+curl --fail-with-body http://127.0.0.1:8080/api/v0/ready
 ```
 
-Expect HTTP 200 with:
+Expect HTTP 200 from each, with:
 
 ```json
 {"data": {"status": "ok"}}
+{"data": {"status": "ready"}}
 ```
 
-`amplop check-health` makes the same request to the address `amplop start` listens on
+The first answers from the copy's first step on.
+The second answers 200 only while the copy is **ready**, from the end of its start until it is asked to stop, and 503 before and after.
+Neither asks the database.
+
+`amplop check-health` and `amplop check-ready` make the same requests to the address `amplop start` listens on
 (`AMPLOP_HTTP_ADDR`; an all-interfaces address such as `0.0.0.0:8080`
-reaches this machine), within `healthTimeout` (`cmd/amplop/health.go`) and with no proxy. It exits 0 if the
-answer is HTTP 200 and 1 otherwise, printing the reason. It reads no other
-setting, so it needs no secrets. The container image runs it as its health
-check, since the image has no `curl`.
+reaches this machine), within `healthTimeout` (`cmd/amplop/health.go`) and with no proxy. Each exits 0 if the
+answer is HTTP 200 and 1 otherwise, printing the reason. They read no other
+setting, so they need no secrets. The container image runs `check-ready` as its
+health check, since the image has no `curl`.
 
 ## Background work
 
@@ -71,11 +77,9 @@ left off. The **worker** is the part of a copy in the role `all` or
 role saves a workflow with the change that needs it, e.g. a [password
 reset link](#password-reset-emails) with its request, through its area's
 jobs client, e.g. `identityjobs.Client`, so every role needs the
-workflow tables `migrate` creates. DBOS keeps its workflow state in
-PostgreSQL, so amplop runs no message broker. On a database whose
-workflow tables are older than its DBOS needs, e.g. because `migrate`
-failed on them, a copy stops with an error saying the system database is
-at a lower schema version, and `migrate` fixes it.
+workflow tables, which its start creates or upgrades with the
+[migrations](#migrations). DBOS keeps its workflow state in
+PostgreSQL, so amplop runs no message broker.
 
 DBOS's own `DBOS__APPVERSION` and `DBOS__VMID` would replace the version
 and the name that decide which work a worker resumes (see below), so a
@@ -87,23 +91,25 @@ run after its time with the local offset, so workers in different zones
 could otherwise name one hour's run twice, and run it twice when one
 takes over from another.
 
-A copy that runs jobs takes its [name's
-lock](#which-worker-resumes-what) first, so a refused copy changes
-nothing. It then opens the database, which [refuses](#migrations) one it
-may not run on, and the [message content
-folder](#message-content-folder), as a copy in the role `api` does, sends
-the [search index](#search-index)'s settings, and launches DBOS, which
-resumes the worker's unfinished workflows before it takes queued and
-scheduled ones. It does not wait for Meilisearch to apply the settings:
+A copy that runs jobs first answers that it is [not
+ready](#timeouts-and-shutdown). It then takes its [name's
+lock](#which-worker-resumes-what), before it changes anything, so a
+refused copy changes nothing. It updates the database, which
+[refuses](#migrations) one it may not run on, and opens it and the
+[message content folder](#message-content-folder), as a copy in the role
+`api` does, sends the [search index](#search-index)'s settings, and
+launches DBOS, which resumes the worker's unfinished workflows before it
+takes queued and scheduled ones. Then it is ready.
+It does not wait for Meilisearch to apply the settings:
 `applySearchSettings` in
 `internal/server/jobs.go` says how it waits for them in the background,
 logs a failure, and tries again.
 
-A copy answers `GET /api/v0/health` with HTTP 200 once it serves, which,
-for a copy that runs jobs, is once DBOS has launched. That says the copy
+A copy that runs jobs answers `GET /api/v0/ready` with HTTP 200 once DBOS
+has launched. That says the copy
 started, not that its worker is still making progress: DBOS exposes no
 state of its queue loop to check. A copy in the role `worker` serves
-that health check alone. `amplop check-health`, run with the copy's
+the two health checks alone. `amplop check-ready`, run with the copy's
 `AMPLOP_HTTP_ADDR`, checks any role.
 
 Ctrl+C or SIGTERM stops a copy as [Timeouts and
@@ -114,8 +120,8 @@ stage of its shutdown, up to `stageTimeout`
 way is not marked failed: it stays pending. So does one whose worker was
 killed or lost power. Only DBOS's own shutdown leaves a workflow
 pending; DBOS marks one cancelled any other way as `CANCELLED`, which no
-worker resumes, so the worker never hands DBOS a context that a signal
-cancels.
+worker resumes, so once a worker is open, no signal cancels the context
+DBOS runs on.
 
 ### Which worker resumes what
 
@@ -140,9 +146,9 @@ a workflow to a worker with another name. Therefore:
   PostgreSQL advisory lock (a lock on a name amplop picks, which
   PostgreSQL frees when the connection that took it ends) on its name,
   and a second copy under that name stops at once with an error naming
-  it, and serves nothing, in the role `all` too. A copy whose connection
-  to that lock ends stops as on a signal and exits with an error, since
-  another copy may take the name from then on.
+  it, and is never ready, in the role `all` too. A copy whose connection
+  to that lock ends stops at once, without the stop delay, and exits with
+  an error, since another copy may take the name from then on.
 - Run a connection pooler between amplop and PostgreSQL, if any, in
   session mode: in transaction mode it hands the lock's PostgreSQL
   session to other clients.
@@ -723,8 +729,9 @@ app's code: whatever the build's shell holds is allowed, and the web app
 keeps to the rest. A message body is the exception to `DENY`: the web
 app frames it, so it sends `SAMEORIGIN` and a policy of its own (see
 [`messagecontent`'s README](internal/mail/messagecontent/README.md#a-strangers-html)).
-Other API responses get no
-Content-Security-Policy; Huma's docs page at `/api/v0/docs` sets its
+The page a copy that is not ready sends has a policy of its own too,
+which allows its one script by hash (`internal/infra/httpapi/updating.go`).
+Other API responses get none; Huma's docs page at `/api/v0/docs` sets its
 own, since it loads scripts from unpkg.com. HTTPS-only (HSTS) is the
 proxy's header, because Go itself serves plain HTTP. `web/AGENTS.md`,
 "Under the Content-Security-Policy", lists what the policy means for web
@@ -813,7 +820,8 @@ Handlers map known service errors with `NewProblem`, or with `NewFailure`
 for an expected 5xx failure, choosing safe public text and a stable type: an
 explicitly mapped 503 can explain maintenance. Unclassified errors are
 returned as is and become a fixed 500 `internal-error`. One that the
-request's own deadline caused becomes a 503 `service-busy` instead (see
+request's own deadline caused becomes a 503 `service-busy` instead, which
+is not the 503 `updating` of a copy that is not ready (for both see
 [Timeouts and shutdown](#timeouts-and-shutdown)), and one that is the
 cancellation of a request whose client left is logged at info level with
 status 499, nginx's code, which a client rarely receives, e.g. one that
@@ -890,7 +898,7 @@ deadline error from inside a call while the request still has time stays an
 unexpected 500. A handler that knows such an error as amplop's own time
 running out, e.g. mail's `provider.ErrOwnStepOutOfTime`, answers the same 503
 with `httpapi.ServiceBusy`. A write may have committed before the deadline, so
-the 503 does not say it was not. A client that leaves cancels its request's
+a 503 `service-busy` does not say it was not. A client that leaves cancels its request's
 context; a copy's stop never does, as it waits for requests instead. Returning
 that cancellation answers 499, logged at info level, as a client leaving is no
 failure of amplop's; any other error while the client leaves stays an
@@ -899,7 +907,37 @@ to the provider, it goes on to its end even if its client leaves, within the
 request's deadline, with `provider.Detached`
 ([detached.go](internal/mail/provider/detached.go)).
 
-Stop a copy with Ctrl+C or SIGTERM. It stops accepting connections,
+A copy listens from its first step on, and one server answers for its whole run (`internal/server/serving.go`):
+
+```mermaid
+stateDiagram-v2
+    state "not ready" as starting
+    state "stopping, only with a stop delay" as stopping
+    [*] --> starting: listens
+    starting --> ready: updated and started
+    ready --> stopping: a stop is asked for
+    stopping --> [*]: the delay has passed
+    ready --> [*]: a stop, no delay
+    starting --> [*]: a stop, or the start fails
+```
+
+- **Not ready**: the web app's files are served, and every address under `/api` but the health check answers 503 `updating`, which says that the request was not handled, so any client may send it again (`internal/infra/httpapi/updating.go`).
+  A page load of any address under `/api` but the two health checks', e.g. Google sending a member back, gets a page in the look of the web app's signed-out pages, which asks the ready check and loads the address again once it says yes (`updating.html` and `updating.js` there).
+  A copy in the role `worker` answers its two health checks, and 404 elsewhere, as when it is ready.
+- **Ready**: the copy handles every request.
+- **Stopping**: with `AMPLOP_STOP_DELAY` set, the copy goes on as before for that long after the stop is asked for, jobs included, but the ready check answers 503 `stopping`.
+  A proxy that asks it meanwhile sends new requests to another copy before the port closes: [Upgrading several copies](../deploy/README.md#upgrading-several-copies) says how long a delay that takes, and what else to raise with it.
+
+A copy asked to stop before it is ready stops at once, also in the middle of an update, and exits with code 0: that is what it was asked.
+It exits with an error only when DBOS may have left work running, or when a request still runs after `shutdownTimeout` (`internal/server/listen.go`).
+When the database has gone silent during the update, neither answering nor refusing, the stop waits until pgx gives up on the connection, which comes before Compose kills the copy.
+PostgreSQL undoes the file it was applying, and the next start goes on from there.
+A copy asked to stop while its background work starts gives that start `Jobs.LaunchWait` (`internal/server/jobs.go`) to end, then shuts DBOS down, also when the database is away.
+Once the update is done, also on a copy that is ready, a database that does not answer can keep a stop waiting for over a minute, while pgx waits for a connection it was checking ([#276](https://github.com/akhdanfadh/amplop/issues/276)).
+Compose kills the copy before that (`stop_grace_period`, `deploy/compose.yaml`), which is safe: unfinished work resumes at the next start.
+An update that fails or is refused ends the copy with an error, as every failed start does.
+
+Stop a copy with Ctrl+C or SIGTERM. After the stop delay, if it has one, it stops accepting connections,
 closes those that have not sent a request, e.g. a browser's preconnect,
 and gives in-flight requests up to `shutdownTimeout`
 (`internal/server/listen.go`) to finish. A copy that runs jobs shuts
@@ -920,9 +958,10 @@ the clients guessing at one account, which outlives it for up to
 take as long as the deadline, plus the longest of these overruns, plus
 the lock's release; Air and Compose wait for that before they kill
 (`kill_delay` in `backend/.air.toml`, `stop_grace_period` in
-`deploy/compose.yaml`). When DBOS's shutdown leaves work running, the
-copy keeps the client, the pool, and the lock until the process exits.
-The password
+`deploy/compose.yaml`). A [stop
+delay](../deploy/README.md#upgrading-several-copies) comes on top. When
+DBOS's shutdown leaves work running, the copy keeps the client, the pool,
+and the lock until the process exits. The password
 reset link and the password changed notice are [background
 jobs](#background-work) saved with their request, so stopping loses
 neither; other email is sent inside its request.
@@ -934,11 +973,12 @@ neither; other email is sent inside its request.
 | Variable | Default | Meaning |
 |---|---|---|
 | `AMPLOP_ROLE` | `all` | What the copy runs: `all`, `api`, or `worker`; see [Run the server](#run-the-server). Any other value stops startup. |
-| `AMPLOP_HTTP_ADDR` | `127.0.0.1:8080`; the image sets `0.0.0.0:8080` | Address and port to listen on, e.g. `0.0.0.0:8080`, in every role; a copy in the role `worker` answers only its health check there. |
+| `AMPLOP_HTTP_ADDR` | `127.0.0.1:8080`; the image sets `0.0.0.0:8080` | Address and port to listen on, e.g. `0.0.0.0:8080`, in every role; a copy in the role `worker` answers only its two health checks there. |
+| `AMPLOP_STOP_DELAY` | empty, none | How long a ready copy serves on after a stop is asked for, while its ready check says no, so a proxy in front of several copies stops sending it requests first: a time with its unit, e.g. `15s`. Anything else, or less than zero, stops startup. A copy in the role `worker` ignores a valid one; see [Timeouts and shutdown](#timeouts-and-shutdown). |
 | `AMPLOP_WORKER_NAME` | `worker` | The name a copy that runs jobs resumes unfinished work under, and amplop refuses a second copy under (see [Which worker resumes what](#which-worker-resumes-what)): letters, digits, `.`, `-`, or `_`, at most `maxWorkerName` (`internal/infra/config/config.go`). A copy in the role `api` ignores a valid name; a malformed one stops every role. |
 | `AMPLOP_DATABASE_URL` | none, required | Where PostgreSQL is and who signs in, as a URL or keyword=value text, without a password, e.g. `postgres://amplop@127.0.0.1:5432/amplop?sslmode=disable`. It may hold only the keys `allowedKeys` lists (`internal/infra/postgres/postgres.go`): pgx's connection keys, its own, and pgxpool's `pool_*`. A `password` or `sslpassword`, any other key, or a name `Validate` (the same file) takes to hold a misplaced password, e.g. a PostgreSQL user's with a `:`, stops startup. |
 | `AMPLOP_DATABASE_PASSWORD` | empty, pgx's own sources | That role's password, taken as it is, with no escaping. Empty leaves it to pgx: `PGPASSWORD`, then a password file (`passfile`, `PGPASSFILE`, or `~/.pgpass`), else none is sent, e.g. with a client certificate. A client key's passphrase goes in `PGSSLPASSWORD`. |
-| `AMPLOP_DATABASE_ALLOW_UNSAFE_LOCALE` | empty | `true` or empty; any other value stops startup. Only `migrate` acts on it; see [Migrations](#migrations). |
+| `AMPLOP_DATABASE_ALLOW_UNSAFE_LOCALE` | empty | `true` or empty; any other value stops startup. It acts when the database is updated, by `migrate` or at a start; see [Migrations](#migrations). |
 | `AMPLOP_PUBLIC_URL` | none, required | The address users open amplop at, e.g. `https://mail.example.com`; see Public URL below. Invalid values stop startup. |
 | `AMPLOP_TRUSTED_PROXIES` | empty, trust none | Comma-separated proxy network ranges in CIDR notation. Invalid entries stop startup. |
 | `AMPLOP_SETUP_TOKEN` | empty, setup unavailable | Operator-generated first-admin setup token. If nonempty, at least 32 Unicode code points. |
@@ -974,19 +1014,19 @@ In PostgreSQL's `pg_stat_activity`, a copy's own connections show as
 `AMPLOP_WORKER_NAME`, e.g. `amplop api` or `amplop all worker`;
 `migrate`'s, `recover-admin`'s, and `clear-limits`'s show as
 `amplop migrate`, `amplop recover-admin`, and `amplop clear-limits`. A
-copy's DBOS client's connections show as the copy's own name and
-`dbos client`, e.g. `amplop api dbos client` or
-`amplop all worker dbos client`, and its DBOS worker's, in a copy that
-runs jobs, as the same and `dbos worker`, e.g.
-`amplop all worker dbos worker`; `recover-admin`'s and
-`rebuild-search`'s show as `amplop recover-admin dbos client` and
+copy that updates the database at its start shows as `amplop migrate` too,
+and so does the seeding tool's update. A copy's DBOS client's connections
+show as the copy's own name and `dbos client`, e.g.
+`amplop api dbos client` or `amplop all worker dbos client`, and its DBOS
+worker's, in a copy that runs jobs, as the same and `dbos worker`, e.g.
+`amplop all worker dbos worker`; `recover-admin`'s and `rebuild-search`'s
+show as `amplop recover-admin dbos client` and
 `amplop rebuild-search dbos client`. The connection that holds a copy's
-[lock on its name](#which-worker-resumes-what) shows as
-`amplop name-lock` and the name, e.g. `amplop name-lock worker`.
-`AMPLOP_DATABASE_URL` or `PGAPPNAME` setting `application_name` replaces
-each of these names. PostgreSQL keeps only a name's first bytes
-(`NAMEDATALEN`, less one), so long names that share their start may show
-under one name.
+[lock on its name](#which-worker-resumes-what) shows as `amplop name-lock`
+and the name, e.g. `amplop name-lock worker`. `AMPLOP_DATABASE_URL` or
+`PGAPPNAME` setting `application_name` replaces each of these names.
+PostgreSQL keeps only a name's first bytes (`NAMEDATALEN`, less one), so
+long names that share their start may show under one name.
 
 ### Message content folder
 
@@ -1545,16 +1585,20 @@ The Google client's own logging is off, since at
 ## Logs and request IDs
 
 `amplop start` writes text logs to stderr, one line per request with its method,
-path, status, and duration, but none for a message part's download cut
-off midway. A request answered with a problem adds the problem's name, and
-the member's ID when the operation needs a session and one was found. One
+path, status, and duration. A request that was only told the copy's state
+has none: a health check answered 200 or `stopping`, or any `GET` answered
+`updating`, which Docker, a proxy, and a waiting page ask again and again.
+Nor has a message part's download cut off midway. A request answered with a
+problem adds the problem's name, and the member's ID when the operation
+needs a session and one was found. One
 answered with a 5xx or a 499 also holds the error behind it, as `err`. One a
 limit refused (429) also says how long to wait and which client it was. A
 500, which amplop has no answer of its own for, logs at `ERROR`; any other
-5xx logs at `WARN`, as a 429 does unless its problem is marked with
-`httpapi.Routine`. A handler panic returns a 500 Problem Details response,
-whose line has `err="request panicked"`, and logs `msg=panic` before it with
-the panic value and its stack trace; the value never reaches the client. A
+5xx, and a 429, logs at `WARN` unless its problem is marked with
+`httpapi.Routine`, as the 503 of a write to a copy that is not ready is. A
+handler panic returns a 500 Problem Details response, whose line has
+`err="request panicked"`, and logs `msg=panic` before it with the panic
+value and its stack trace; the value never reaches the client. A
 handler's answer that cannot be written, or a panic once the answer has
 begun, can leave `msg=panic` too: the request's line then keeps the status of
 the answer that had begun, and its `err` if it has one.
@@ -1564,7 +1608,8 @@ A line's level says how soon someone who runs amplop should look at it:
 - `INFO`: it went as meant, or what stopped it is a member's, a visitor's,
   or a client's matter, e.g. any 4xx but a limit's, an email skipped since
   its account is gone or over its limits, an account its member must
-  reconnect, or a limit clients meet in ordinary use.
+  reconnect, a limit clients meet in ordinary use, or a write to a copy
+  that is not ready yet.
 - `WARN`: something failed and amplop has an answer for it: it tries again,
   leaves a part out, or answers with a 502 or a 503. Or a limit refused
   something, someone seems to be guessing a member's password, or the
@@ -1639,10 +1684,11 @@ services. PostgreSQL and Meilisearch run in the images
 Meilisearch.
 [Server tests](#server-tests) says what the server's tests start.
 Go's test cache does not see files outside `backend`, such as
-`deploy/compose.yaml`, `deploy/README.md`, whose table of limits the tests
-read with `internal/testkit/deployguide`, `google-emulator/`, or the
-queries of `measure/`: after changing one, run `go test -count=1 ./...` so
-cached results are not reused.
+`deploy/compose.yaml`, `deploy/README.md`, whose table of limits and some
+of whose SQL statements the tests read with
+`internal/testkit/deployguide`, `google-emulator/`, or the queries of
+`measure/`: after changing one, run `go test -count=1 ./...` so cached
+results are not reused.
 `make test-backend-race` runs the Go tests under Go's race detector;
 `make check` does not.
 
@@ -1692,8 +1738,9 @@ why.
 
 A test of a wait in code that uses no network, e.g. a limit on checks
 in flight, runs in Go's `testing/synctest`, whose `synctest.Wait`
-returns once every other goroutine of the test is durably blocked. In
-any test, a time limit may only fail the test, never pass it.
+returns once every other goroutine of the test is durably blocked.
+A test of a wait on the database may too: `internal/infra/postgres/migrationlock_test.go` says why.
+In any test, a time limit may only fail the test, never pass it.
 
 A test that sends mail starts a mail server of its own with `smtptest`:
 `smtptest.Server` records the messages it accepts and refuses a step on
@@ -1839,7 +1886,8 @@ exported contract needs no server and sits in
 A test sets up a deployment with `servertest.NewDeployment`: a database,
 a clock, and Gmail on request, with no process running. It starts copies
 of amplop on it with `deployment.StartCopy`, as `server.Run` builds them,
-in any role, one copy or several, and sends its requests with
+in any role, one copy or several, on a database of this release or of an
+older one (`Options.Version`), and sends its requests with
 `deployment.Client` or a client signed in as one of the "with users"
 template's accounts, `deployment.Admin(t)` or `deployment.Member(t)`.
 Every answer those clients get is checked against the API spec the
@@ -1865,28 +1913,26 @@ public write more than 20 times gets 429s.
 The database schema changes through numbered SQL files, called
 migrations, in `backend/internal/infra/postgres/migrations`. Each
 file has an `Up` part that applies the change and a `Down` part that
-undoes it. `amplop migrate` applies the files the database has not seen
-yet and records them; `amplop start` never does. `migrate` then creates or
-upgrades the workflow tables [DBOS](https://docs.dbos.dev) keeps
+undoes it. `amplop start` applies the files the database has not seen
+yet and records them, before it serves; `amplop migrate` does the same as a
+step of its own. Both then create or
+upgrade the workflow tables [DBOS](https://docs.dbos.dev) keeps
 background work in, in the `dbos` schema. Their migrations ship inside the
-DBOS Go SDK, not as files here, and have no Down part. One PostgreSQL lock
-covers both steps, so a second `migrate` on the same database waits for
-the first.
+DBOS Go SDK, not as files here, and have no Down part.
+One PostgreSQL lock, the migration lock, covers both steps.
+A copy or a `migrate` that finds it held and has something to update waits for it with no limit, and says in the log that it waits; one with nothing to update goes on.
+One whose PostgreSQL stops answering during the wait stops with an error (`lockAnswerTimeout`, `internal/infra/postgres/heldlocks.go`).
 
-A program refuses a database that is too new for it, that skipped a
-release, or that lacks one of its migrations or a first finished update,
-and says what to do (`internal/infra/postgres/program.go`). Opening the
-database is the check, so a command has no step of its own to leave out:
-`postgres.Open` and `postgres.OpenDBOS` ask whether the program may use
-the database as it is, and `Migrate` asks, under its lock, whether the
-program may update it. A lint rule says where a connection may be opened
+A program refuses a database that is too new for it or that skipped a
+release. One that does not update the database, e.g. `amplop recover-admin`,
+also refuses one that lacks one of its migrations or a first finished
+update. It says what to do (`internal/infra/postgres/program.go`).
+Opening the database is the check, so a command has no step of its own to leave out: `postgres.Open` and `postgres.OpenDBOS` ask whether the program may use the database as it is, and `Migrate` asks before it waits whether a later release keeps the program out, and under the migration lock whether the program may update it.
+A lint rule says where a connection may be opened
 ([`.golangci.yml`](.golangci.yml)); `HoldLock`, which does not check, says
 why. What a release knows of the ones before it is in `release.go`, beside
-the check. Two choices wait for the issue that needs them: a refusal that
-comes before the wait for the lock
-([#13](https://github.com/akhdanfadh/amplop/issues/13)), and a way for a
-command to open a database that is not updated yet
-([#17](https://github.com/akhdanfadh/amplop/issues/17)).
+the check.
+One choice waits for the issue that needs it: a way for a command to open a database that is not updated yet ([#17](https://github.com/akhdanfadh/amplop/issues/17)).
 
 Upgrading the SDK can bring new workflow table migrations. Review them
 like amplop's own: the release before must keep working on the migrated
@@ -1894,14 +1940,21 @@ tables. `dbos.MigrationStatements("dbos", n)` in Go lists the SQL from
 version `n` on; `SELECT version FROM dbos.dbos_migrations` shows a
 database's current version.
 
-The role in `AMPLOP_DATABASE_URL` needs the right to create a schema in its
-database. The owner a Docker PostgreSQL creates from `POSTGRES_USER`, as
-in `compose.yaml`, has it.
+The role in `AMPLOP_DATABASE_URL` must be able to connect to its database, to create a schema in it, and to create tables in the schema it uses: `public`, unless the `search_path` names another.
+With `public`, the role that owns the database can do all three, e.g. the one a Docker PostgreSQL makes from `POSTGRES_USER`, as in `compose.yaml`.
+For any other role, here `app`, the owner runs this, connected to that database:
 
-Your own PostgreSQL must be version 18, and the database made with the
-encoding `UTF8` and PostgreSQL's built-in locale `C.UTF-8`, whose sort
-order no update of the operating system changes. Both are fixed when the
-database is made, and `migrate` refuses another encoding, and a locale
+```sql
+GRANT CONNECT, CREATE ON DATABASE amplop TO app;
+GRANT CREATE ON SCHEMA public TO app;
+```
+
+A role that uses a schema it made itself, e.g. with `CREATE SCHEMA mail`, needs only the first line.
+
+Your own PostgreSQL must be version 18, on Linux, macOS, or a BSD.
+Make the database with the encoding `UTF8` and PostgreSQL's built-in locale `C.UTF-8`, whose sort order no update of the operating system changes.
+Both are fixed when the
+database is made, and an update refuses another encoding, and a locale
 whose order an update can change unless the setting below accepts it:
 
 ```sql
@@ -1909,11 +1962,20 @@ CREATE DATABASE amplop OWNER amplop TEMPLATE template0
     ENCODING 'UTF8' LOCALE_PROVIDER builtin BUILTIN_LOCALE 'C.UTF-8';
 ```
 
-If your host makes the database for you and `migrate` refuses its locale,
+PostgreSQL lets every role of a server connect to a new database, and any role that is connected can take the migration lock, so on a server you share with other applications one of them could hold up an update.
+Keep them out:
+
+```sql
+REVOKE CONNECT ON DATABASE amplop FROM PUBLIC;
+```
+
+The role that owns the database can still connect, and any other role amplop signs in as needs the `GRANT CONNECT` above.
+
+If your host makes the database for you and the update refuses its locale,
 `AMPLOP_DATABASE_ALLOW_UNSAFE_LOCALE=true` accepts it. A change of that
 server's operating system, image, or ICU can then change how text sorts,
 and an index built before it misses rows, so amplop may not find what it
-saved, or save it twice. `migrate` refuses the database once PostgreSQL
+saved, or save it twice. An update, and so a start, refuses the database once PostgreSQL
 reports such a change. To repair it, stop amplop and run, as the role that
 owns the database, which on a hosted one may be the host's:
 
@@ -1922,7 +1984,7 @@ REINDEX DATABASE amplop;
 ```
 
 Only when that ends without an error, run the second, which tells
-PostgreSQL that the indexes are right, so `migrate` accepts the database
+PostgreSQL that the indexes are right, so an update accepts the database
 again:
 
 ```sql
@@ -1938,7 +2000,7 @@ the image before and run `REINDEX DATABASE amplop;` again there, since the
 first run sorted the indexes for the new image.
 
 PostgreSQL keeps no version for the operating system's own `C.UTF-8`, nor
-for any of its locales in the Alpine image, so `migrate` cannot see a
+for any of its locales in the Alpine image, so an update cannot see a
 change there: run `REINDEX DATABASE amplop;` after each one yourself.
 
 The API also answers labels in that locale's order. No setting accepts
@@ -1969,6 +2031,8 @@ make db-rollback              # undo the last applied file
 make db-reset                 # empty the database, then migrate again
 make db-migration NAME=add_x  # next numbered file
 ```
+
+A running `make dev` applies the new file at its next rebuild, so stop it until the file is finished.
 
 Until the first release, amplop is deployed nowhere, so a schema change
 edits the migration that made the table rather than adding one that
@@ -2143,7 +2207,9 @@ every feature of the area, for `server` to mount.
   the options PostgreSQL makes its databases with, and the environment
   `TestUpgrade` gives Meilisearch.
 - `deployguide` reads the table of limits in `deploy/README.md`, whose
-  numbers each limit's test holds to its constants.
+  numbers each limit's test holds to its constants, and the guide's SQL
+  statements that list or end database sessions, which tests in `postgres`
+  and `server` run.
 - `deployguide`, `deployimage`, and `tlstest` serve several packages' tests
   and know no feature, so they sit in `internal/testkit/`.
 - A test kit that plays the other side of one package sits under it:
@@ -2185,16 +2251,17 @@ every feature of the area, for `server` to mount.
   `identity.RecoverAdmin` builds administrator recovery alone, from the
   pool and the job client, and runs `recover-admin` in `identitycli`.
 - `server` runs a copy of amplop in a role. `Run` takes its settings,
-  clock, logger, and listener as values, opens the database, the job
+  clock, logger, and listener as values, answers that the copy is not
+  ready, updates the database, opens it, the job
   client, and the content folder, builds the connectors, builds both areas
   once, and mounts the role's parts. What differs by role stays here: a
-  copy that runs jobs takes its name's lock, applies the search index's
-  settings at start, then mounts the jobs and runs the worker with the
+  copy that runs jobs takes its name's lock before the update, applies the
+  search index's settings, then mounts the jobs and runs the worker with the
   kit settings, waits, and retries it is given, `DefaultJobs` in
   production (`jobs.go`). A copy that
   answers the API mounts the operations, loads `webapp`'s build for
   `ServeWebApp`, and serves the API; one in the role `worker` serves
-  `httpapi`'s health check alone.
+  `httpapi`'s two health checks alone.
   `Contract` builds both areas with no database and connectors that
   never connect, for `amplop export-openapi` and the server tests' spec.
   `RecoverAdmin` opens the database and the job client for

@@ -153,15 +153,18 @@ func TestContractAllowedActions(t *testing.T) {
 	assert.NotZero(t, lists, "no schema has allowedActions: the test reads the contract wrongly")
 }
 
-// publicOperations are the operations anyone may call, by operation ID,
-// each with the security it lists: none, or for signing in with a code,
-// the cookie of the challenge the password step started.
-var publicOperations = map[string][]string{
+// publicOperations are the operations anyone may call, by operation ID, each
+// with the security it lists: one list of cookies for each way to call it.
+// createSession takes no cookie, or that of the session it replaces.
+// createSessionWithCode takes the cookie of the challenge the password step
+// started, alone or with that of the session it replaces. The others take none.
+var publicOperations = map[string][][]string{
 	"getHealth":                {},
+	"getReady":                 {},
 	"getSetupStatus":           {},
 	"createFirstAdmin":         {},
-	"createSession":            {},
-	"createSessionWithCode":    {"challengeCookie"},
+	"createSession":            {nil, {httpapi.SessionScheme}},
+	"createSessionWithCode":    {{"challengeCookie"}, {"challengeCookie", httpapi.SessionScheme}},
 	"getRegistration":          {},
 	"requestRegistrationLink":  {},
 	"redeemRegistrationLink":   {},
@@ -181,15 +184,15 @@ func TestContractSession(t *testing.T) {
 	public := map[string]bool{}
 	for path, item := range spec.Paths.Map() {
 		for method, op := range item.Operations() {
-			schemes := []string{}
+			schemes := [][]string{}
 			if op.Security != nil {
 				for _, requirement := range *op.Security {
-					schemes = append(schemes, slices.Sorted(maps.Keys(requirement))...)
+					schemes = append(schemes, slices.Sorted(maps.Keys(requirement)))
 				}
 			}
 			want, ok := publicOperations[op.OperationID]
 			if !ok {
-				want = []string{httpapi.SessionScheme}
+				want = [][]string{{httpapi.SessionScheme}}
 			}
 			public[op.OperationID] = ok
 			assert.Equal(t, want, schemes, "%s (%s %s)", op.OperationID, method, path)

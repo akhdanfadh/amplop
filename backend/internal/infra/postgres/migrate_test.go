@@ -127,6 +127,49 @@ func TestMigrateConcurrent(t *testing.T) {
 	requireWorkflowTables(t, url)
 }
 
+// An index of the workflow tables that a stop cut off while DBOS built it,
+// which PostgreSQL then keeps as invalid, is built again by the next
+// [Migrate]. DBOS does not document that it does, and amplop start rests on
+// it when it is asked to stop during an update.
+func TestMigrateUnfinishedIndex(t *testing.T) {
+	// Given an invalid index under the name of one that DBOS 1.11.0 builds
+	// outside a transaction in step 142, and a version that says the step has
+	// not run. A unique index over a name two runs share fails as it is
+	// built, which leaves it as a cut-off build does.
+	const index = "idx_workflow_status_object_id"
+	const before = 141
+	url := postgrestest.Migrated(t)
+	conn, err := pgx.Connect(t.Context(), url)
+	require.NoError(t, err)
+	defer conn.Close(context.Background())
+	newest := workflowTablesVersion(t, conn)
+	for _, statement := range []string{
+		"DROP INDEX dbos." + index,
+		"INSERT INTO dbos.workflow_status (workflow_uuid, name) VALUES ('first', 'shared'), ('second', 'shared')",
+	} {
+		_, err = conn.Exec(t.Context(), statement)
+		require.NoError(t, err)
+	}
+	_, err = conn.Exec(t.Context(), "CREATE UNIQUE INDEX CONCURRENTLY "+index+" ON dbos.workflow_status (name)")
+	require.ErrorContains(t, err, "could not create unique index")
+	_, err = conn.Exec(t.Context(), "UPDATE dbos.dbos_migrations SET version = $1", before)
+	require.NoError(t, err)
+	valid := func() bool {
+		var valid bool
+		require.NoError(t, conn.QueryRow(t.Context(), "SELECT indisvalid FROM pg_index WHERE indexrelid = $1::regclass", "dbos."+index).Scan(&valid))
+		return valid
+	}
+	require.False(t, valid())
+
+	// When it migrates.
+	err = Migrate(t.Context(), databaseSettings(url), discard)
+
+	// Then
+	require.NoError(t, err)
+	assert.True(t, valid(), "the index is still invalid")
+	assert.Equal(t, newest, workflowTablesVersion(t, conn))
+}
+
 // A database whose workflow tables are newer than the linked SDK needs,
 // e.g. after a rollback to an older release, migrates without an error and
 // keeps its version.

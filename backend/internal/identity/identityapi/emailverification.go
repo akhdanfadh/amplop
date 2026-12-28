@@ -111,6 +111,7 @@ const emailVerificationVerified emailVerificationStatus = "verified"
 
 type emailVerificationResult struct {
 	Status emailVerificationStatus `json:"status" enum:"verified"`
+	Email  string                  `json:"email" doc:"The address that is verified: the one its account signs in with."`
 }
 
 func registerRedeemEmailVerification(api *httpapi.API, handler emailVerificationHandler) {
@@ -126,10 +127,11 @@ func registerRedeemEmailVerification(api *httpapi.API, handler emailVerification
 }
 
 func (h emailVerificationHandler) handleRedeemEmailVerification(ctx context.Context, in *struct{ Body emailVerificationSecret }) (*httpapi.Output[emailVerificationResult], error) {
-	if err := h.service.Redeem(ctx, in.Body.Secret.Text); err != nil {
+	email, err := h.service.Redeem(ctx, in.Body.Secret.Text)
+	if err != nil {
 		return nil, redeemEmailVerificationProblem(err)
 	}
-	return httpapi.Data(emailVerificationResult{Status: emailVerificationVerified}), nil
+	return httpapi.Data(emailVerificationResult{Status: emailVerificationVerified, Email: email}), nil
 }
 
 func redeemEmailVerificationResponses(api *httpapi.API) map[string]*huma.Response {

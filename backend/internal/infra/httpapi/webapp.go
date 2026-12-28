@@ -14,15 +14,15 @@ import (
 // Call before serving requests.
 func (a *API) ServeWebApp(build *webapp.Build) {
 	a.router.NoRoute(func(ctx *gin.Context) {
-		handleWebApp(ctx, build)
+		handleWebApp(ctx, build, a.noRoute)
 	})
 }
 
 // handleWebApp answers a request no API route matched with build, or with
-// the API's 404 or 405.
-func handleWebApp(ctx *gin.Context, build *webapp.Build) {
+// the API's 404 or 405. A path under /api gets noRoute.
+func handleWebApp(ctx *gin.Context, build *webapp.Build, noRoute gin.HandlerFunc) {
 	if IsAPIPath(ctx.Request.URL.Path) {
-		handleNoRoute(ctx)
+		noRoute(ctx)
 		return
 	}
 	if ctx.Request.Method != http.MethodGet && ctx.Request.Method != http.MethodHead {
@@ -39,8 +39,9 @@ func handleWebApp(ctx *gin.Context, build *webapp.Build) {
 }
 
 // IsAPIPath reports whether urlPath is /api or under /api/: the server
-// answers every such path with the API, a problem where no operation
-// takes it, and never with the web app.
+// answers every such path with the API, a problem where no operation takes it
+// or, for a page load on a copy that is not ready, a page that waits, and
+// never with the web app.
 func IsAPIPath(urlPath string) bool {
 	// Gin routes //api/v0/health to no API route; it is still not a page.
 	urlPath = "/" + strings.TrimLeft(urlPath, "/")

@@ -47,9 +47,9 @@ WHERE datname = current_database()
 const noFolder = os.DevNull + "/content"
 
 // A copy that runs jobs, in the role worker or all, under a name another
-// copy holds refuses to start, naming it, before any other step, and
-// serves nothing; a copy under another name starts. The name is free
-// again once its holder has stopped.
+// copy holds refuses to start, naming it, before it updates the database or
+// takes any later step, and never is ready; a copy under another name
+// starts. The name is free again once its holder has stopped.
 func TestNameHeld(t *testing.T) {
 	t.Parallel()
 	for label, role := range map[string]servertest.Role{"worker": servertest.Worker, "all": servertest.All} {
@@ -78,7 +78,8 @@ func TestNameHeld(t *testing.T) {
 
 			require.ErrorIs(t, err, server.ErrNameHeld)
 			require.ErrorContains(t, err, `a copy named "worker" already runs jobs on this database`)
-			assert.NotContains(t, second.Logs(), `msg="starting HTTP server"`)
+			assert.NotContains(t, second.Logs(), `msg="amplop is ready"`)
+			assert.NotContains(t, second.Logs(), `msg="updating the database"`)
 			assert.Zero(t, searchRequests.Load(), "the refused copy asked the search index")
 		})
 	}
@@ -88,7 +89,7 @@ func TestNameHeld(t *testing.T) {
 var everyRole = map[string]servertest.Role{"all": servertest.All, "api": servertest.API, "worker": servertest.Worker}
 
 // A copy in any role that can't make its content folder stops at its start,
-// before it answers, with an error that names the setting.
+// before it is ready, with an error that names the setting.
 func TestContentFolderRefused(t *testing.T) {
 	t.Parallel()
 	// Given a deployment.
@@ -101,7 +102,7 @@ func TestContentFolderRefused(t *testing.T) {
 
 			// Then it stops, naming the setting.
 			require.ErrorContains(t, err, "AMPLOP_CONTENT_FOLDER: ")
-			assert.NotContains(t, refused.Logs(), `msg="starting HTTP server"`)
+			assert.NotContains(t, refused.Logs(), `msg="amplop is ready"`)
 		})
 	}
 }
@@ -192,7 +193,7 @@ func TestRolesApart(t *testing.T) {
 	}
 }
 
-// A worker copy answers its health check with the kit's answer, and 404 on
+// A worker copy answers its two health checks as any copy does, and 404 on
 // every other path: the API's, its docs, its OpenAPI documents, and the web
 // app's.
 func TestWorkerAnswers(t *testing.T) {
@@ -203,11 +204,11 @@ func TestWorkerAnswers(t *testing.T) {
 	// docs' 404, which the spec does not list.
 	client := &http.Client{}
 	t.Cleanup(client.CloseIdleConnections)
-	paths := []string{"/api/v0/health", "/", "/api/v0/setup", "/api/v0/docs", "/api/v0/openapi.json", "/api/v0/openapi.yaml",
+	paths := []string{"/api/v0/health", "/api/v0/ready", "/", "/api/v0/setup", "/api/v0/docs", "/api/v0/openapi.json", "/api/v0/openapi.yaml",
 		"/api/v0/openapi-3.0.json", "/api/v0/openapi-3.0.yaml", "/api/v0/unknown"}
 
 	statuses := map[string]int{}
-	var health string
+	bodies := map[string]string{}
 	for _, path := range paths {
 		resp, err := client.Get(worker.URL.JoinPath(path).String())
 		require.NoError(t, err)
@@ -215,13 +216,12 @@ func TestWorkerAnswers(t *testing.T) {
 		require.NoError(t, resp.Body.Close())
 		require.NoError(t, err)
 		statuses[path] = resp.StatusCode
-		if path == "/api/v0/health" {
-			health = string(body)
-		}
+		bodies[path] = string(body)
 	}
 
 	assert.Equal(t, map[string]int{
 		"/api/v0/health":           http.StatusOK,
+		"/api/v0/ready":            http.StatusOK,
 		"/":                        http.StatusNotFound,
 		"/api/v0/setup":            http.StatusNotFound,
 		"/api/v0/docs":             http.StatusNotFound,
@@ -231,7 +231,8 @@ func TestWorkerAnswers(t *testing.T) {
 		"/api/v0/openapi-3.0.yaml": http.StatusNotFound,
 		"/api/v0/unknown":          http.StatusNotFound,
 	}, statuses)
-	assert.JSONEq(t, `{"data":{"status":"ok"}}`, health)
+	assert.JSONEq(t, `{"data":{"status":"ok"}}`, bodies["/api/v0/health"])
+	assert.JSONEq(t, `{"data":{"status":"ready"}}`, bodies["/api/v0/ready"])
 }
 
 // A worker whose stop left DBOS work running, here a Gmail send whose
@@ -266,6 +267,16 @@ func TestNameHeldAfterUnfinishedStop(t *testing.T) {
 	assert.ErrorIs(t, err, server.ErrNameHeld)
 }
 
+// loseName ends the database session that holds the lock on the worker name
+// name, so its copy loses the name.
+func loseName(t *testing.T, deployment *servertest.Deployment, name string) {
+	t.Helper()
+	var ended int64
+	err := deployment.DB.QueryRow(t.Context(), "SELECT count(*) FILTER (WHERE pg_terminate_backend(pid)) FROM pg_stat_activity WHERE datname = current_database() AND application_name = $1", "amplop name-lock "+name).Scan(&ended)
+	require.NoError(t, err)
+	require.Equal(t, int64(1), ended, "sessions of the name's lock ended")
+}
+
 // A worker whose name's lock session ends stops by itself with
 // [server.ErrNameLost]: another copy may take the name from then on.
 func TestNameLost(t *testing.T) {
@@ -273,11 +284,8 @@ func TestNameLost(t *testing.T) {
 	deployment := servertest.NewDeployment(t, servertest.Options{})
 	worker := deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.Worker})
 
-	var ended int64
-	err := deployment.DB.QueryRow(t.Context(), "SELECT count(*) FILTER (WHERE pg_terminate_backend(pid)) FROM pg_stat_activity WHERE datname = current_database() AND application_name = $1", "amplop name-lock worker").Scan(&ended)
-	require.NoError(t, err)
-	require.Equal(t, int64(1), ended, "sessions of the worker's name lock ended")
-	err = worker.WaitExit(t)
+	loseName(t, deployment, "worker")
+	err := worker.WaitExit(t)
 
 	require.ErrorIs(t, err, server.ErrNameLost)
 }

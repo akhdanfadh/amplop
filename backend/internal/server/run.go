@@ -15,6 +15,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"net"
 	"net/http"
@@ -67,30 +68,56 @@ func (e nameHeldError) Unwrap() error {
 	return ErrNameHeld
 }
 
-// Run runs a copy of amplop in the role cfg names until ctx is cancelled.
-// The roles all and api answer the API and serve the web app on listener;
-// all and worker run background work, waiting and retrying as jobs says;
-// worker answers only health checks on listener. The services and httpapi
-// count expiries and limits by now, and date what they save and send by
-// it; durations, network deadlines, and DBOS's schedules, durable sleeps,
-// retries, and run times stay on the real clock. logger receives every
-// service's lines and one per request. Run closes listener, also when it
-// fails before serving. It returns the first error, joined with any error
-// stopping DBOS or its client. On a database this release may not run on,
-// that is [postgres.Open]'s, and the copy has changed nothing. A copy that
-// runs background work returns an error wrapping [ErrNameHeld] if another
-// copy runs under its name, and one wrapping [ErrNameLost] if it stopped
-// because it lost the name's lock.
-func Run(ctx context.Context, cfg config.Config, jobs Jobs, now func() time.Time, logger *slog.Logger, listener net.Listener) (err error) {
+// Run runs a copy of amplop in the role cfg names until ctx is cancelled,
+// and for the stop delay after it. The roles all and api answer the API and
+// serve the web app on listener; all and worker run background work, waiting
+// and retrying as jobs says; worker answers only the two health checks on
+// listener. The services and httpapi count expiries and limits by now, and
+// date what they save and send by it; durations, network deadlines, and
+// DBOS's schedules, durable sleeps, retries, and run times stay on the real
+// clock. logger receives every service's lines and the request lines of
+// httpapi's request log. Run closes listener, also when it fails before
+// serving. It returns the first error, joined with any error stopping DBOS
+// or its client. On a database this release may not run on, that is
+// [postgres.Migrate]'s or [postgres.Open]'s, and the copy has changed
+// nothing. It returns nil when ctx is cancelled before the copy is ready,
+// unless DBOS may have left work running or the server failed to stop. A
+// copy that runs background work returns an error wrapping [ErrNameHeld] if
+// another copy runs under its name, and one wrapping [ErrNameLost] if it
+// stopped because it lost the name's lock.
+func Run(ctx context.Context, cfg config.Config, jobs Jobs, now func() time.Time, logger *slog.Logger, listener net.Listener) error {
+	return run(ctx, cfg, jobs, now, logger, listener, webapp.Files())
+}
+
+// run is [Run] with files, which hold the web app, if there is one.
+func run(ctx context.Context, cfg config.Config, jobs Jobs, now func() time.Time, logger *slog.Logger, listener net.Listener, files fs.FS) (err error) {
 	defer listener.Close() //nolint:errcheck // Serving closes it too; a second Close only reports that.
 
+	// 1. Answer first, so an operator's tools can tell a copy that updates
+	// the database from a dead one.
+	build, err := loadWebApp(ctx, files, cfg.Role, logger)
+	if err != nil {
+		return err
+	}
+	s, work := startServing(ctx, listener, notReady(cfg.Role, build, now, logger), logger)
+	defer func() {
+		served := s.stop()
+		if cutShort, attrs := startCutShort(context.Cause(work), err); cutShort {
+			logger.LogAttrs(ctx, slog.LevelInfo, "stopped before amplop was ready", attrs...)
+			err = nil
+		}
+		if served != nil {
+			err = errors.Join(err, served)
+		}
+	}()
+
 	if !runsJobs(cfg.Role) {
-		return runCopy(ctx, cfg, jobs, now, logger, listener)
+		return runCopy(work, cfg, jobs, now, logger, build, s)
 	}
 
-	// 1. Take the lock on the copy's name first, so a refused copy changes
-	// nothing.
-	lock, err := postgres.HoldLock(ctx, cfg.Database, "amplop name-lock "+cfg.WorkerName, nameLockPrefix+cfg.WorkerName)
+	// 2. Take the lock on the copy's name before the database is updated, so a
+	// refused copy changes nothing.
+	lock, err := postgres.HoldLock(work, cfg.Database, "amplop name-lock "+cfg.WorkerName, nameLockPrefix+cfg.WorkerName)
 	if errors.Is(err, postgres.ErrLockHeld) {
 		return nameHeldError{name: cfg.WorkerName}
 	}
@@ -105,13 +132,14 @@ func Run(ctx context.Context, cfg config.Config, jobs Jobs, now func() time.Time
 		}
 	}()
 
-	// A lost lock stops the copy as a signal does: another copy may run
-	// its jobs from now on. They stop within 19 s (a ping's 2 + 10, then
-	// DBOS's 7), before a vanished machine's lock is freed, after about 35.
-	ctx, stop := context.WithCancelCause(ctx)
-	// The first cause wins, so a loss after the stop began is not reported.
+	// A lost lock stops the copy at once, without the stop delay: another copy
+	// may run its jobs from now on. They stop within 20 s (a ping's 2 + 10,
+	// [Jobs.LaunchWait]'s 1 while DBOS still launches, then DBOS's 7), before a
+	// vanished machine's lock is freed, after about 35. The first cause wins,
+	// so a loss after the work began to stop is not reported. One during the
+	// stop delay is: the jobs still ran.
 	defer func() {
-		if !errors.Is(context.Cause(ctx), ErrNameLost) {
+		if !errors.Is(context.Cause(work), ErrNameLost) {
 			return
 		}
 		// The loss alone when nothing else failed, so a caller can tell
@@ -123,33 +151,61 @@ func Run(ctx context.Context, cfg config.Config, jobs Jobs, now func() time.Time
 		}
 		err = errors.Join(err, lost)
 	}()
-	defer stop(nil)
 	go func() {
 		select {
 		case <-lock.Lost():
-			stop(ErrNameLost)
-		case <-ctx.Done():
+			s.end(ErrNameLost)
+		case <-work.Done():
 		}
 	}()
 
-	return runCopy(ctx, cfg, jobs, now, logger, listener)
+	return runCopy(work, cfg, jobs, now, logger, build, s)
 }
 
-// runCopy runs steps 2 to 7 of a copy's start, after [Run] took step 1,
-// the name's lock, then serves as [Run] says. It returns the first error,
+// startCutShort reports whether a copy whose work ended with cause, and whose
+// start returned err, only did what a stop asked of it before it was ready,
+// which is no failure. If so, it also returns the attributes of the line that
+// says so: err, if the start returned one. Work DBOS may have left running is a
+// failure, however the copy stopped.
+func startCutShort(cause, err error) (bool, []slog.Attr) {
+	if !errors.Is(cause, errStoppedEarly) || errors.Is(err, dbosutil.ErrShutdownUnfinished) {
+		return false, nil
+	}
+	if err == nil {
+		return true, nil
+	}
+	return true, []slog.Attr{slog.Any("err", err)}
+}
+
+// runCopy runs steps 3 to 9 of a copy's start, after [Run] took steps 1 and
+// 2, then serves on s as [Run] says, with build, the web app, if the copy has
+// one. ctx is the work's, from [startServing]. It returns the first error,
 // joined with any error stopping DBOS or its client.
-func runCopy(ctx context.Context, cfg config.Config, jobs Jobs, now func() time.Time, logger *slog.Logger, listener net.Listener) (err error) {
-	// 2. Open the database and the DBOS client on it. Each refuses a database
-	// this release may not run on, before step 3 changes the content folder
-	// and step 4 the search index. The pool's connections show under
+func runCopy(ctx context.Context, cfg config.Config, jobs Jobs, now func() time.Time, logger *slog.Logger, build *webapp.Build, s *serving) (err error) {
+	// 3. Update the database before step 4 opens it, which refuses one that
+	// is not updated. After the name's lock, so a refused copy updates nothing.
+	// Migrate names a file only once all are applied, so say first what the
+	// copy is doing.
+	//
+	// NOTE: a stop can cut off an index DBOS builds outside a transaction and
+	// leave it invalid. DBOS drops it and builds it again at the next start
+	// (v1.11.0, RunMigrations), which it does not document.
+	logger.InfoContext(ctx, "updating the database")
+	if err := postgres.Migrate(ctx, cfg.Database, logger); err != nil {
+		return err
+	}
+
+	// 4. Open the database and the DBOS client on it. Each refuses a database
+	// this release may not run on, before step 5 changes the content folder
+	// and step 6 the search index. The pool's connections show under
 	// [poolName], so an operator tells copies apart.
 	pool, err := postgres.Open(ctx, cfg.Database, poolName(cfg))
 	if err != nil {
 		return err
 	}
-	// Not ctx: it ends once the stop begins, while requests drain and
-	// running steps unwind; the client closes after them.
-	client, err := dbosutil.NewClient(context.WithoutCancel(ctx), cfg.Database, poolName(cfg)+dbosClientSuffix, logger)
+	// ctx's end stops only the opening, so requests that drain and steps that
+	// unwind can still use the client, which closes after them.
+	client, err := dbosutil.NewClient(ctx, cfg.Database, poolName(cfg)+dbosClientSuffix, logger)
 	if err != nil {
 		pool.Close()
 		return err
@@ -164,7 +220,7 @@ func runCopy(ctx context.Context, cfg config.Config, jobs Jobs, now func() time.
 		pool.Close()
 	}()
 
-	// 3. Open the content folder, before the copy serves: an operator must
+	// 5. Open the content folder, before the copy serves: an operator must
 	// mend a folder amplop can't write, e.g. another user's, while a start
 	// is what they watch, not when a member opens a message.
 	content, err := folder.Open(ctx, cfg.ContentFolder, now, logger)
@@ -172,8 +228,8 @@ func runCopy(ctx context.Context, cfg config.Config, jobs Jobs, now func() time.
 		return fmt.Errorf("AMPLOP_CONTENT_FOLDER: %w", err)
 	}
 
-	// 4. Begin sending the search index's settings, ahead of the jobs that
-	// write to it (step 6). A copy that runs jobs, the index's main writer,
+	// 6. Begin sending the search index's settings, ahead of the jobs that
+	// write to it (step 8). A copy that runs jobs, the index's main writer,
 	// applies them in the background. A copy in the role api does not ask
 	// the index until a member searches. So a dead index keeps no one from
 	// signing in.
@@ -193,13 +249,13 @@ func runCopy(ctx context.Context, cfg config.Config, jobs Jobs, now func() time.
 		googleClient(cfg.Google, mailapi.GoogleCallbackURL(cfg.PublicURL), now),
 		content, index, now, logger)
 
-	// 5. Look for missing content before step 6 starts the jobs: one may
+	// 7. Look for missing content before step 8 starts the jobs: one may
 	// save content at once, and the folder would no longer look empty.
 	if err := warnContentMissing(ctx, mailArea, cfg.ContentFolder, logger); err != nil {
 		return err
 	}
 
-	// 6. Launch DBOS after step 4 began sending the settings, so they
+	// 8. Launch DBOS after step 6 began sending the settings, so they
 	// usually queue before a job's first write: Meilisearch applies tasks
 	// in the order it received them. A write that comes first is safe, as
 	// [meilisearch.Index.Upsert] sends the settings before its documents.
@@ -208,31 +264,36 @@ func runCopy(ctx context.Context, cfg config.Config, jobs Jobs, now func() time.
 		attempts := func(ctx context.Context) (int, bool, error) {
 			return attemptstore.DeleteExpired(ctx, pool, now())
 		}
-		runner, err = startJobs(cfg, jobs, identityArea, mailArea, attempts, logger)
+		runner, err = startJobs(ctx, cfg, jobs, identityArea, mailArea, attempts, logger)
 		if err != nil {
 			return err
 		}
 	}
 
-	// 7. Wire the runner's stop before building the handler, so a build
+	// 9. Wire the runner's stop before building the handler, so a build
 	// that fails still stops DBOS. The runner stops while requests drain,
 	// not after them; backend/README.md, "Timeouts and shutdown", gives the
 	// whole stop.
-	serveCtx, endServe := context.WithCancel(ctx)
-	stopped := stopJobs(serveCtx, runner)
+	stopped := stopJobs(ctx, runner)
 	defer func() {
-		endServe()
+		s.end(nil)
 		err = errors.Join(err, <-stopped)
 	}()
 
 	// Build what the copy answers.
-	answer, err := roleHandler(ctx, cfg, identityArea, mailArea, now, logger)
+	api, err := roleHandler(ctx, cfg, identityArea, mailArea, build, now, logger)
 	if err != nil {
 		return err
 	}
 
-	// Serve until ctx is cancelled.
-	return listen(serveCtx, listener, answer, logger)
+	// Serve until a stop is asked for. No proxy sends a copy in the role
+	// worker requests, so a delay would only keep its replacement waiting.
+	delay := cfg.StopDelay
+	if cfg.Role == config.RoleWorker {
+		delay = 0
+	}
+	s.untilStopped(api, delay)
+	return nil
 }
 
 // warnContentMissing logs a warning if dir, the content folder, holds
@@ -253,18 +314,47 @@ func warnContentMissing(ctx context.Context, mailArea *mail.Area, dir string, lo
 	return nil
 }
 
-// roleHandler returns what a copy in cfg's role answers over HTTP: the API
-// built from both areas and the web app this build has, or, in the role
-// worker, the kit's health check alone, answering 404 on every other
-// path. It warns when setup is done but its token is still configured. It
-// returns an error if the setup state cannot be read, the trusted proxies
-// are unusable, or the web app cannot be loaded.
-func roleHandler(ctx context.Context, cfg config.Config, identityArea *identity.Area, mailArea *mail.Area, now func() time.Time, logger *slog.Logger) (http.Handler, error) {
+// loadWebApp returns the web app files holds, or nil in the role worker,
+// which serves none, and for files without one, with a warning to logger.
+// It returns an error if the web app cannot be loaded.
+func loadWebApp(ctx context.Context, files fs.FS, role config.Role, logger *slog.Logger) (*webapp.Build, error) {
+	if role == config.RoleWorker {
+		return nil, nil
+	}
+	build, err := webapp.Load(files)
+	switch {
+	case errors.Is(err, webapp.ErrNoBuild):
+		logger.WarnContext(ctx, "this build has no web app; paths outside /api answer 404")
+		return nil, nil
+	case err != nil:
+		return nil, fmt.Errorf("load web app: %w", err)
+	}
+	return build, nil
+}
+
+// notReady returns what a copy in role answers over HTTP until it is ready:
+// the kit's health checks, 503 updating on every other path under /api
+// unless the role is worker, and build, if the copy has a web app.
+func notReady(role config.Role, build *webapp.Build, now func() time.Time, logger *slog.Logger) http.Handler {
+	api := httpapi.New(logger, nil, httpapi.Options{Now: now, Updating: true, HealthOnly: role == config.RoleWorker})
+	if build != nil {
+		api.ServeWebApp(build)
+	}
+	return api.Handler()
+}
+
+// roleHandler returns what a ready copy in cfg's role answers over HTTP: the
+// API built from both areas and build, the web app, if the copy has one, or,
+// in the role worker, the kit's health checks alone, answering 404 on every
+// other path. It warns when setup is done but its token is still configured.
+// It returns an error if the setup state cannot be read or the trusted
+// proxies are unusable.
+func roleHandler(ctx context.Context, cfg config.Config, identityArea *identity.Area, mailArea *mail.Area, build *webapp.Build, now func() time.Time, logger *slog.Logger) (*httpapi.API, error) {
 	options := httpapi.Options{Now: now, RequestTimeout: cfg.RequestTimeout}
 	if cfg.Role == config.RoleWorker {
 		// Nothing to describe, and no session to check.
-		options.WithoutDocs = true
-		return httpapi.New(logger, nil, options).Handler(), nil
+		options.HealthOnly = true
+		return httpapi.New(logger, nil, options), nil
 	}
 
 	if !cfg.SetupToken.IsZero() {
@@ -281,17 +371,10 @@ func roleHandler(ctx context.Context, cfg config.Config, identityArea *identity.
 	if err := api.SetTrustedProxies(cfg.TrustedProxies); err != nil {
 		return nil, fmt.Errorf("configure trusted proxies: %w", err)
 	}
-
-	build, err := webapp.Load(webapp.Files())
-	switch {
-	case errors.Is(err, webapp.ErrNoBuild):
-		logger.WarnContext(ctx, "this build has no web app; paths outside /api answer 404")
-	case err != nil:
-		return nil, fmt.Errorf("load web app: %w", err)
-	default:
+	if build != nil {
 		api.ServeWebApp(build)
 	}
-	return api.Handler(), nil
+	return api, nil
 }
 
 // runsJobs reports whether a copy in role runs background work.

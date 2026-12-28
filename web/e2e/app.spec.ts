@@ -1,9 +1,21 @@
-import { expect, test, type BrowserContext, type Page } from "@playwright/test";
+import { expect, test, type BrowserContext, type Page, type Request } from "@playwright/test";
 import { TOTP } from "otpauth";
 
 const setupToken = process.env.CHECK_APP_SETUP_TOKEN ?? "";
 const email = "admin@example.com";
 const password = "a long password for the check";
+/**
+ * The title of sign-in's page.
+ */
+const signIn = { level: 1, name: "Sign in to amplop" };
+/**
+ * The file that holds sign-in's page, which a tab loads as it first needs it.
+ */
+const signInCodeUrl = /\/assets\/sign-in-[^/]*\.js$/;
+/**
+ * The file that holds the layout around it (`routes/_auth.tsx`).
+ */
+const layoutCodeUrl = /\/assets\/_auth-[^/]*\.js$/;
 
 /**
  * watchBlocks records, in every page and frame of context, each thing the
@@ -53,7 +65,8 @@ async function open(page: Page, path: string, heading: string): Promise<void> {
   await expect(page.getByRole("heading", { level: 1, name: heading, exact: true })).toBeVisible();
 }
 
-test("the first administrator sets up the app and two-factor, every page that needs no mail opens, a sign-out in one tab ends the other, and the browser blocks nothing", async ({
+test("the first administrator sets up the app and two-factor, every page that needs no mail opens, a page kept signed out opens sign-in offline, a sign-out in one tab ends the other, and the browser blocks nothing", async ({
+  browser,
   context,
   page,
 }) => {
@@ -120,6 +133,38 @@ test("the first administrator sets up the app and two-factor, every page that ne
   await expect(page).toHaveURL(/\/settings\/security$/);
   await expect(page.getByText("Two-factor on")).toBeVisible();
 
+  // A page kept signed out, for its unsaved work, gets sign-in's code with the
+  // link its banner shows, so a Sign out there opens sign-in also offline. In
+  // a browser of its own with a copy of the session, whose cookie goes, so
+  // this one's session lives on.
+  const keptContext = await browser.newContext({ storageState: await context.storageState() });
+  const inKept = await watchBlocks(keptContext);
+  const kept = await keptContext.newPage();
+  await open(kept, "/settings/system-email", "System email");
+  await kept.getByLabel("Server", { exact: true }).fill("smtp.example.com");
+  await kept.getByLabel("From address", { exact: true }).fill(email);
+  // The code is here once the last script on its way has come: the ones it
+  // needs are asked for together with it.
+  const loading = new Set<Request>();
+  kept.on("request", (request) => loading.add(request));
+  kept.on("requestfinished", (request) => loading.delete(request));
+  kept.on("requestfailed", (request) => loading.delete(request));
+  const keptCode = kept.waitForResponse(signInCodeUrl);
+  await keptContext.clearCookies();
+  await kept.getByRole("button", { name: "Save only" }).click();
+  await expect(kept.getByRole("region", { name: "Signed out" })).toBeVisible();
+  await keptCode;
+  await expect.poll(() => loading.size).toBe(0);
+  await keptContext.setOffline(true);
+  await kept.getByRole("button", { name: email }).click();
+  await kept.getByRole("button", { name: "Sign out" }).click();
+  await kept.getByRole("alertdialog").getByRole("button", { name: "Sign out" }).click();
+  await expect(kept.getByRole("heading", signIn)).toBeVisible();
+  await kept.evaluate(() => undefined);
+  await keptContext.close();
+  blocked.push(...inKept.blocked);
+  errors.push(...inKept.errors);
+
   // Signing out in another tab opens sign-in there, and has this one, on
   // Security, open the start page as a new document, which leads to sign-in
   // and keeps nothing of Security's address: it takes that address's entry
@@ -129,10 +174,20 @@ test("the first administrator sets up the app and two-factor, every page that ne
   await open(otherTab, "/settings/security", "Security");
   const entries = await page.evaluate(() => window.history.length);
   const newDocument = page.waitForEvent("load");
+  // That tab never showed sign-in. Its code comes while the Sign out waits, the
+  // page's and its layout's, so sign-in opens as amplop answers: the answer is
+  // held until both are here.
+  const signInCode = Promise.all([
+    otherTab.waitForResponse(signInCodeUrl),
+    otherTab.waitForResponse(layoutCodeUrl),
+  ]);
+  await otherTab.route("**/api/v0/sessions/current", async (route) => {
+    if (route.request().method() === "DELETE") await signInCode;
+    await route.continue();
+  });
   await otherTab.getByRole("button", { name: "Sign out of this browser" }).click();
   await expect(otherTab).toHaveURL(/\/sign-in$/);
   await newDocument;
-  const signIn = { level: 1, name: "Sign in to amplop" };
   await expect(otherTab.getByRole("heading", signIn)).toBeVisible();
   await expect(page.getByRole("heading", signIn)).toBeVisible();
   await expect(page).toHaveURL(/\/sign-in\?redirect=%2F$/);

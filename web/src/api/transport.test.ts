@@ -207,15 +207,25 @@ describe("transport", () => {
 });
 
 describe("onUnauthorized", () => {
-  it("hears a 401, before its caller sees the failure, and nothing else", async () => {
+  it("hears amplop's own 401, before its caller sees the failure, and nothing else", async () => {
+    const unauthenticated = JSON.stringify({ type: "/api/v0/problems/unauthenticated" });
     const heard: string[] = [];
     const stop = onUnauthorized(() => heard.push("401"));
     try {
       answer("", httpStatus.conflict, "text/plain");
       await failure();
+      // A proxy in front of amplop, or a wrong password.
+      answer("", httpStatus.unauthorized, "text/plain");
+      await failure();
+      answer(
+        JSON.stringify({ type: "/api/v0/problems/invalid-credentials" }),
+        httpStatus.unauthorized,
+        "application/problem+json",
+      );
+      await failure();
       expect(heard).toEqual([]);
 
-      answer("", httpStatus.unauthorized, "text/plain");
+      answer(unauthenticated, httpStatus.unauthorized, "application/problem+json");
       const err = await transport(url, init).catch((e: unknown) => {
         heard.push("caller");
         return e;
@@ -226,7 +236,7 @@ describe("onUnauthorized", () => {
       stop();
     }
 
-    answer("", httpStatus.unauthorized, "text/plain");
+    answer(unauthenticated, httpStatus.unauthorized, "application/problem+json");
     await failure();
     expect(heard).toEqual(["401", "caller"]);
   });

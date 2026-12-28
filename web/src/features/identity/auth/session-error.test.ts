@@ -17,10 +17,7 @@ describe("session request errors", () => {
     new ApiError("http", { method: "POST", status: httpStatus.internalServerError }),
     new ApiError("response", { method: "POST", status: httpStatus.created }),
   ])("says what might be, and the next step, when the outcome is unknown", (err) => {
-    expect(sessionMessage(err, "sign-in")).toContain(
-      "Signing in might not have worked. Check if you're signed in before trying again.",
-    );
-    expect(sessionMessage(err, "sign-out")).toContain("You might still be signed in. Try again.");
+    expect(sessionMessage(err)).toContain("Signing in might not have worked. Try again.");
   });
 
   it("keeps a received rejection separate from an unknown outcome", () => {
@@ -30,18 +27,18 @@ describe("session request errors", () => {
       problem: { detail: "The email or password is incorrect." },
     });
 
-    expect(sessionMessage(err, "sign-in")).toBe("The email or password is incorrect.");
+    expect(sessionMessage(err)).toBe("The email or password is incorrect.");
   });
 
   it("puts the API's explanation before the next step", () => {
     const err = new ApiError("http", {
-      method: "DELETE",
+      method: "POST",
       status: httpStatus.internalServerError,
       problem: { title: "Internal error", detail: "Something went wrong on our side." },
     });
 
-    expect(sessionMessage(err, "sign-out")).toBe(
-      "Something went wrong on our side. You might still be signed in. Try again.",
+    expect(sessionMessage(err)).toBe(
+      "Something went wrong on our side. Signing in might not have worked. Try again.",
     );
   });
 
@@ -55,9 +52,7 @@ describe("session request errors", () => {
       },
     });
 
-    expect(sessionMessage(err, "sign-in")).toBe(
-      "This account is deactivated. Ask your administrator.",
-    );
+    expect(sessionMessage(err)).toBe("This account is deactivated. Ask your administrator.");
   });
 });
 

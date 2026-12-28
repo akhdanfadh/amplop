@@ -78,12 +78,15 @@ function api(members: Member[]): Api {
 }
 
 /**
- * serverFault is a server fault, as the API words one.
+ * serverFault is a server fault, as the API words one, with its request's code.
  */
-const serverFault = () =>
-  problem(fault, "/api/v0/problems/internal-error", {
+function serverFault(): Response {
+  const answer = problem(fault, "/api/v0/problems/internal-error", {
     detail: "Something went wrong on our side.",
   });
+  answer.headers.set("X-Request-ID", "req-7");
+  return answer;
+}
 
 /**
  * sent lists requests as e.g. "GET /api/v0/members".
@@ -225,6 +228,9 @@ describe("Members", () => {
       .toHaveTextContent(
         "Something went wrong on our side. jo@example.com might not have been deactivated. Try again.",
       );
+    await expect
+      .element(dialog().getByText("Code for reporting this problem: req-7"))
+      .toBeVisible();
 
     await userEvent.keyboard("{Enter}");
     await expect.element(dialog()).not.toBeInTheDocument();
@@ -324,6 +330,24 @@ describe("Members", () => {
   // 5321 allows (section 4.5.3.1.1), and enough to reach the middle of the
   // row's button.
   const unbreakable = member(5, `${"\u1100".repeat(21)}@example.com`);
+
+  it("breaks a long address in a failure, which stays inside the dialog", async () => {
+    // Given: as long a name before the "@" as RFC 5321 allows (section
+    // 4.5.3.1.1).
+    const long = member(6, `${"a".repeat(64)}@example.com`);
+    const { server } = api([admin, long]);
+    server.once("POST", "/api/v0/members/{id}/deactivate", serverFault);
+    await open(server);
+    await userEvent.click(inRow(long.email, "Deactivate"));
+
+    // When
+    await userEvent.click(dialog().getByRole("button", { name: "Deactivate" }));
+
+    // Then
+    const failure = dialog().getByText(/might not have been deactivated/);
+    await expect.element(failure).toBeVisible();
+    await expect.element(failure).toBeInside(dialog());
+  });
 
   it.each([
     { row: "its own row", email: unbreakable.email },

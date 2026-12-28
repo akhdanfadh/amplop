@@ -142,18 +142,23 @@ The web app reads these from the contract; keep them stable:
 - A write a client may repeat by itself, e.g. one that takes an
   `Idempotency-Key`, sets `Extensions: httpapi.Idempotent()`; its doc
   comment (`infra/httpapi/idempotent.go`) says which writes qualify.
+- A 503 `updating` means the request was not handled: a client may send any
+  request again after it.
 - Every operation lists one tag its area's `Register` adds, or one of the
   kit's two (`infra/httpapi/tags.go`), and a summary that is a Title Case
   title of at most five words, e.g. "Sign In with Code"; what it does in
   detail goes in `Description`.
-- A signed-in operation answers 401 only when no session is left: the
-  web reads every 401 on a signed-in page as an ended session
-  (`watchSessionEnd`). A wrong password or code there is a 403 or 422.
+- A signed-in operation answers 401 only when no session is left, always
+  with the type `unauthenticated`: the web reads that type as no session
+  (`isSessionEnded`), which ends an open signed-in page
+  (`watchSessionEnd`), and any other 401 as an ordinary failure. A wrong
+  password or code there is a 403 or 422.
 - The server links only these web addresses, in emails and redirects:
-  `/sign-in`, `/verify-email`, `/reset-password`, `/register/complete`,
-  `/security`, and `/connected-accounts`. The web keeps each a page, or a
-  redirect to one, wherever its pages move; a new one joins the list in
-  `web/src/entry-paths.browser.test.tsx`.
+  `/sign-in` (with `prompt=login`, which opens the form also over a
+  session), `/verify-email`, `/reset-password`, `/register/complete`,
+  `/security` (in messages already sent), and `/connected-accounts`. The
+  web keeps each a page, or a redirect to one, wherever its pages move; a
+  new one joins the list in `web/src/entry-paths.browser.test.tsx`.
 
 ## Docs
 

@@ -3,8 +3,8 @@ package apitests
 import (
 	"net/http"
 	"strconv"
-	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -48,7 +48,7 @@ func TestTwoCopies(t *testing.T) {
 	assert.Equal(t, http.StatusOK, readAnswer(t, resp).StatusCode)
 }
 
-// [servertest.Deployment.LaunchCopy] returns before the copy answers: here
+// [servertest.Deployment.LaunchCopy] returns before the copy is ready: here
 // while the copy's start waits for the users table, which the test holds.
 func TestLaunchCopy(t *testing.T) {
 	t.Parallel()
@@ -78,42 +78,21 @@ func TestCopyExit(t *testing.T) {
 	t.Run("unwaited", func(t *testing.T) {
 		unwaited = &failureRecorder{TB: t}
 		left := deployment.LaunchCopy(unwaited, folderRefused)
-		// The run closes its listener as it returns, which fails a request
-		// waiting there.
-		resp, err := http.Get(left.URL.String())
-		if err == nil {
-			resp.Body.Close()
-		}
-		require.Error(t, err, "the copy answered with no content folder")
+		// The run closes its port as it returns, which fails a request.
+		require.Eventually(t, func() bool {
+			resp, err := http.Get(left.URL.String())
+			if err == nil {
+				resp.Body.Close()
+			}
+			return err != nil
+		}, time.Minute, 5*time.Millisecond, "the copy goes on with no content folder")
 	})
 
 	require.Error(t, err)
 	assert.Contains(t, started.Messages(), `copy 2 (all "worker", http://`)
-	assert.Contains(t, started.Messages(), "stopped before it answered: "+err.Error())
+	assert.Contains(t, started.Messages(), "stopped before it was ready: "+err.Error())
 	assert.Contains(t, unwaited.Messages(), `copy 3 (all "worker", http://`)
 	assert.Contains(t, unwaited.Messages(), "stopped by itself: "+err.Error())
-}
-
-// A copy on an updated database that lacks the workflow tables stops with an
-// error that says once what failed and names their version, before it opens
-// its content folder, and neither the error nor the copy's log holds the
-// database password.
-func TestCopyNoWorkflowTables(t *testing.T) {
-	t.Parallel()
-	deployment := servertest.NewDeployment(t, servertest.Options{Empty: true})
-	_, err := deployment.DB.Exec(t.Context(), "DROP SCHEMA dbos CASCADE")
-	require.NoError(t, err)
-	// A copy that opened the folder first would stop there instead.
-	started := deployment.LaunchCopy(t, servertest.CopyOptions{Role: servertest.All, Settings: map[string]string{"AMPLOP_CONTENT_FOLDER": noFolder}})
-
-	err = started.WaitExit(t)
-
-	require.ErrorContains(t, err, "is at schema version 0")
-	cause, named := strings.CutPrefix(err.Error(), "open DBOS client: ")
-	assert.True(t, named, "the error starts with other words: %v", err)
-	assert.NotContains(t, cause, "open DBOS client: ")
-	assert.NotContains(t, err.Error(), postgrestest.Password())
-	assert.NotContains(t, started.Logs(), postgrestest.Password())
 }
 
 // A copy that runs jobs opens the database a third time, for its worker. When

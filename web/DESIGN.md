@@ -190,7 +190,7 @@ When a signed-out page's form gives way to a result, e.g. "Check your email", "T
 
 - **Irreversible actions** (disconnect, deactivate, discard typed text) ask first in an `AlertDialog`: the title asks, the body states the consequence and what is kept, the buttons name the actions ("Disconnect Studio"), focus starts on the safe one.
   A change the server must confirm holds in its dialog until the server answers (`ConfirmDialog`).
-  Members, Registration, Disconnect on Connected accounts, and a sidebar label's Delete do this; the sign-outs on Security, Send again, and cancelling two-factor setup close at once and report on the page, until they hold their change in the dialog too.
+  Members, Registration, Disconnect on Connected accounts, a sidebar label's Delete, and Sign out's question about unsent work do this; signing out other browsers on Security, Send again, and cancelling two-factor setup close at once and report on the page, until they hold their change in the dialog too.
   One that already asks for a code or a password, e.g. turning off two-factor authentication, confirms with it on the page instead: the red button opens the field, the consequence sits above it, the submit is red (`SubmitButton variant="destructive"`), and a way back keeps things as they are.
 - **A failed action** rolls back and shows an error toast that stays until dismissed, with the fix: a reconnect sends the member to Connected accounts.
 - **Toasts:** form results stay inline.
@@ -207,7 +207,7 @@ When a signed-out page's form gives way to a result, e.g. "Check your email", "T
 
 ### States
 
-- **Loading:** a slow load keeps the page before it, then shows the router's pending view (`pendingAfterMs`, `pendingAtLeastMs`); the first load, with no page before it, shows that sooner (`firstLoadHiddenMs`).
+- **Loading:** a slow load keeps the page before it, then shows the router's pending view (`pendingAfterMs`, `pendingAtLeastMs`); the first load, with no page before it, shows that sooner (`firstLoadHiddenMs`), as does sign-in after a Sign out or an ended session, whose page has gone (`openSignIn`).
   A list shows its own placeholder rows.
   Background re-reads show nothing.
 - **Empty:** words only, the cause and one next step: "Connect your first account" with Connect Gmail, or, with no Google client, "Gmail can't be connected yet" with a next step for whoever reads it (a member asks their administrator; an administrator adds the client); "Nothing in Inbox", also under an account filter, whose header already names the account; "Nothing in Projects", a label by its own name, its parents in the header; "Studio is still syncing. Its mail appears here as it is copied."; "No spam"; "Trash is empty".
@@ -288,6 +288,19 @@ A limit of one feature is in that feature's README.
 - Until drafts are built, typed text lives only in the page's memory.
   A member on an iPhone can lose it with no warning (a reload, a closed tab, a tab the phone dropped), because iOS Safari lets no page ask before it leaves ([MDN, `beforeunload`](https://developer.mozilla.org/en-US/docs/Web/API/Window/beforeunload_event#browser_compatibility)).
   Ends when saved drafts are built.
+- The words of a Sign out or a sign-in that waits, e.g. "Signing out...", can stand for up to twice `requestTimeoutMs` when amplop is silent: the look at the session after a lost answer (`lookUpSession`, `signedInAs`) waits as long again.
+  A Sign out pressed while the last step of a two-factor setup waits for its answer waits for that first (`cookieReplacingPaths`), so up to three times.
+  Reopened by a member who took either for a page that hangs.
+- Text a member starts after they pressed Sign out, while it waits for its answer, goes without a question: the question covers what the page holds at the press.
+  The member menu and the question block the page meanwhile, but Security's button, the setup card's, and a toast's Try again do not, nor does the menu once Back or a resized window takes it away.
+  Reopened by a member who lost text that way.
+- A Sign out whose answer comes after someone signed in again in the same browser signs them out too (`keepalive` in `useSignOut`).
+  The newer session stays under "Signed-in browsers" until it expires, though nobody can use it.
+  Reopened by a member who met it.
+- A member who presses Sign out and closes the tab before the answer is signed out, but the browser's other tabs aren't told: a signed-in page on screen can show what it holds until it next asks amplop, a mail page at its next check for new mail (`newestEveryMs`), any other with the sidebar at the next check of the accounts (`idleRefresh`), and a page with unsent work stays, under the banner.
+  The two-factor setup card has no such check: it finds out at its next request.
+  A Sign out that still waits for the last step of a two-factor setup (`cookieReplacingPaths`) has not been sent yet: closing the tab drops it, and the member might stay signed in.
+  Reopened by a member who found their mail on screen after closing the tab.
 - No tool checks keyboard reach, and no accessibility checker, e.g. axe, runs in a browser.
   Static lint rules run, and tests check the focus ring on the shared controls, the badges' contrast and the tokens' contrast.
   Reopened by a contrast or missing-name problem that reaches a member, or by a public claim of WCAG support.
@@ -339,7 +352,7 @@ A limit of one feature is in that feature's README.
   Reopened by a member who missed one that way.
 - Buttons repeated per row, e.g. "Disconnect", share one name for a screen reader, and an address is read in parts, e.g. "ana @example.com".
   Reopened by a member who uses a screen reader.
-- On a signed-out page (`SignedOutPage`) and in sign-in's notice a long address may take one more line than its length needs, because it breaks before the "@", a dot, or a hyphen.
+- On a signed-out page (`SignedOutPage`) a long address may take one more line than its length needs, because it breaks before the "@", a dot, or a hyphen.
   Reopened when a member reports it.
 - Quick presses on one spot act once, e.g. archiving row after row by clicking in place.
   With a mouse nothing more acts until a pause as long as the browser's double-click time, mostly the system's own.

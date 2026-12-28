@@ -23,8 +23,8 @@ const defaultConnectTimeout = 5 * time.Second
 const maxConnsParam = "pool_max_conns"
 
 // idleTxTimeout is the value of DBOS's
-// idle_in_transaction_session_timeout, which [OpenDBOS] gives each
-// connection of the pools DBOS runs on.
+// idle_in_transaction_session_timeout, which [OpenDBOS] and [Migrate] give
+// each connection DBOS runs on.
 const idleTxTimeout = "1min"
 
 // Settings says where amplop's database is and how to sign in to it.
@@ -162,26 +162,20 @@ func (p program) open(ctx context.Context, settings Settings, name string) (*pgx
 
 // OpenDBOS is [Open], its refusals included, for a pool DBOS runs on, of at
 // most size connections, unless the address sets pool_max_conns, which then
-// sizes it as it sizes every pool. Each connection's
+// sizes it. Each connection's
 // idle_in_transaction_session_timeout is one minute, as on the
 // connections DBOS opens itself, unless the server already gives it a
 // non-zero value.
 func OpenDBOS(ctx context.Context, settings Settings, name string, size int32) (*pgxpool.Pool, error) {
-	pool, err := connectDBOS(ctx, settings, name, size)
-	if err != nil {
-		return nil, err
-	}
-	return thisProgram.checkPool(ctx, pool)
-}
-
-// connectDBOS is [OpenDBOS] for a database in any state, e.g. one whose
-// update is not finished.
-func connectDBOS(ctx context.Context, settings Settings, name string, size int32) (*pgxpool.Pool, error) {
 	cfg, err := sizedPoolConfig(settings, name, size)
 	if err != nil {
 		return nil, err
 	}
-	return connect(ctx, cfg, prepareDBOSConn)
+	pool, err := connect(ctx, cfg, prepareDBOSConn)
+	if err != nil {
+		return nil, err
+	}
+	return thisProgram.checkPool(ctx, pool)
 }
 
 // prepareDBOSConn prepares conn as [prepareConn] does, then gives it

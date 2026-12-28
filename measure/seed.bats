@@ -65,7 +65,7 @@ has() {
 
 	[ "$status" -eq 0 ]
 	services=$(sort <<< "$output" | tr '\n' ' ')
-	[ "$services" = "amplop google-emulator meilisearch migrate postgres proxy " ]
+	[ "$services" = "amplop google-emulator meilisearch postgres proxy " ]
 }
 
 # Someone may set up real mail on the stack. This sees who is on which
@@ -119,8 +119,11 @@ has() {
 	has .networks.db.internal true
 	value .services.amplop.environment.AMPLOP_DATABASE_URL
 	has .services.seed.environment.AMPLOP_DATABASE_URL "$VALUE"
-	has .services.seed.environment.AMPLOP_DATABASE_PASSWORD postgres
-	has '.services.seed.depends_on.migrate.condition' service_completed_successfully
+	value .services.amplop.environment.AMPLOP_DATABASE_PASSWORD
+	has .services.seed.environment.AMPLOP_DATABASE_PASSWORD "$VALUE"
+	has '.services.seed.depends_on | keys | join(" ")' postgres
+	has .services.seed.depends_on.postgres.condition service_healthy
+	has .services.seed.healthcheck.disable true
 }
 
 @test "the seeding writes to the content folder amplop reads" {
@@ -171,6 +174,7 @@ has() {
 	has .services.seed.build.dockerfile measure/Dockerfile
 	has .services.seed.build.additional_contexts.amplop service:amplop
 	has .services.seed.build.args.COMMIT abc123
+	has .services.seed.pull_policy never
 }
 
 # An installed amplop on the same machine keeps its volumes and its image.
@@ -178,13 +182,11 @@ has() {
 	installed=$(docker compose -f "$ROOT/deploy/compose.yaml" --env-file "$BATS_TEST_TMPDIR/settings.env" config --format json)
 	read_stack
 
-	for name in .name .services.amplop.image .services.migrate.image .volumes.content.name .volumes.postgres.name; do
+	for name in .name .services.amplop.image .volumes.content.name .volumes.postgres.name; do
 		value "$name"
 		theirs=$(printf '%s' "$installed" | jq -r "$name")
 		[ "$VALUE" != "$theirs" ]
 	done
-	value .services.amplop.image
-	has .services.migrate.image "$VALUE"
 
 	# A second one beside it, by Compose's own setting.
 	export COMPOSE_PROJECT_NAME=second

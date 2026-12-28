@@ -5,7 +5,10 @@ const themes = ["light", "dark", "system"] as const;
 export type Theme = (typeof themes)[number];
 
 /**
- * The localStorage key that holds the choice.
+ * The localStorage key that holds the choice. The Go server's page for a
+ * copy that is not ready reads it too
+ * (backend/internal/infra/httpapi/updating.js);
+ * updating-page.browser.test.tsx fails when the two differ.
  */
 export const themeKey = "amplop-theme";
 /**

@@ -97,7 +97,7 @@ func newWorker(url, id string, s services, waits Waits, logger *slog.Logger) (*d
 	// A run firing by itself would race with the run a test fires, and ask
 	// a scripted Google for more than it answers.
 	settings.PauseSchedules = true
-	worker, err := dbosutil.NewWorker(databaseSettings(url), "amplop test", id, settings, logger)
+	worker, err := dbosutil.NewWorker(context.Background(), databaseSettings(url), "amplop test", id, settings, logger)
 	if err != nil {
 		return nil, err
 	}
