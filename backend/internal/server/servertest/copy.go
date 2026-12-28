@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -281,6 +282,19 @@ func (c *Copy) Stop(t testing.TB) {
 func (c *Copy) Crash(t testing.TB) {
 	t.Helper()
 	require.NoError(t, c.stop(true))
+}
+
+// SilenceDatabase makes PostgreSQL go silent for the copy, as a network that
+// drops everything does: its relay keeps the copy's connections open, takes
+// new ones, and carries nothing on any of them. The copy can still be stopped.
+func (c *Copy) SilenceDatabase(t testing.TB) {
+	t.Helper()
+	for _, stream := range []string{"upstream", "downstream"} {
+		// With a timeout of 0 it drops what it is given and closes nothing
+		// (https://github.com/Shopify/toxiproxy#timeout).
+		_, err := c.run.relay.Toxics.AddToxicJson(strings.NewReader(`{"type":"timeout","stream":"` + stream + `","attributes":{"timeout":0}}`))
+		require.NoError(t, err)
+	}
 }
 
 // Logs returns what the copy has logged so far, in amplop's text format,

@@ -9,10 +9,13 @@ import (
 	"log/slog"
 	"testing"
 	"testing/fstest"
+	"testing/synctest"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -78,6 +81,17 @@ var checks = map[string]func(*testing.T, program, string) error{
 	"migrated": func(t *testing.T, p program, url string) error {
 		return p.migrate(t.Context(), databaseSettings(url), discard)
 	},
+}
+
+// updateOn updates the database of pool as p does once it holds the migration
+// lock.
+func updateOn(t *testing.T, p program, pool *pgxpool.Pool, logger *slog.Logger) error {
+	t.Helper()
+	db := stdlib.OpenDBFromPool(pool)
+	defer db.Close()
+	provider, err := p.newProvider(db)
+	require.NoError(t, err)
+	return p.update(t.Context(), pool, provider, logger)
 }
 
 // savedState returns what a program reads in the database at url.
@@ -250,12 +264,7 @@ func TestOpenRefusedSessions(t *testing.T) {
 // error is printed with nothing before it.
 func TestUnreadableState(t *testing.T) {
 	for name, c := range map[string]struct{ change, want string }{
-		// PostgreSQL searches its own schema first only when the search path
-		// does not name it (https://www.postgresql.org/docs/18/ddl-schemas.html,
-		// "The System Catalog Schema").
-		"a failed look for the tables is named": {`CREATE SCHEMA trap;
-			CREATE FUNCTION trap.current_schema() RETURNS name LANGUAGE plpgsql AS $$ BEGIN RAISE 'refused by the test'; END $$;
-			DO $$ BEGIN EXECUTE format('ALTER DATABASE %I SET search_path = trap, public, pg_catalog', current_database()); END $$`, "refused by the test"},
+		"a failed look for the tables is named":  {trapped("CREATE FUNCTION trap.current_schema() RETURNS name LANGUAGE plpgsql AS $$ BEGIN RAISE 'refused by the test'; END $$"), "refused by the test"},
 		"a failed read of amplop's row is named": {"ALTER TABLE oldest_program DROP COLUMN release", `column "release" does not exist`},
 		"a missing version of Goose's is named":  {"TRUNCATE goose_db_version", "latest version"},
 	} {
@@ -323,52 +332,31 @@ func (h lineHandler) Handle(_ context.Context, record slog.Record) error {
 
 // An update that loses the database says at which step.
 func TestMigrateLostDatabase(t *testing.T) {
-	// The line amplop's own files end with on a database that has them all.
-	const filesDone = "database up to date"
 	for name, c := range map[string]struct {
-		// lose makes the step fail. db is the update's own handle, on the
-		// database called database.
-		lose func(t *testing.T, db *sql.DB, database string)
 		// after is the line the update logs just before, empty for its start.
 		after, want string
 	}{
-		"lost before the first read, it names the read": {
-			lose: func(t *testing.T, db *sql.DB, _ string) { require.NoError(t, db.Close()) },
-			want: "read which migrations the database has: ",
-		},
-		"lost before the workflow tables, it names them": {
-			// Their pool is a new one. PostgreSQL refuses this to a session on
-			// the same database.
-			lose: func(t *testing.T, _ *sql.DB, database string) {
-				other, err := pgx.Connect(t.Context(), postgrestest.Empty(t))
-				require.NoError(t, err)
-				defer other.Close(context.Background())
-				_, err = other.Exec(t.Context(), "ALTER DATABASE "+database+" WITH ALLOW_CONNECTIONS false")
-				require.NoError(t, err)
-			},
-			after: filesDone, want: "migrate workflow tables: ",
-		},
-		"lost before the last step, it names the row": {
-			lose:  func(t *testing.T, db *sql.DB, _ string) { require.NoError(t, db.Close()) },
-			after: filesDone, want: "save the oldest release that may run on the database: ",
-		},
+		"lost before the first read, it names the read":  {"", "read which migrations the database has: "},
+		"lost before the workflow tables, it names them": {"database up to date", "migrate workflow tables: "},
+		"lost before the last step, it names the row":    {"workflow tables up to date", "save the oldest release that may run on the database: "},
 	} {
 		t.Run(name, func(t *testing.T) {
 			// Given
 			url := postgrestest.Migrated(t)
-			database := savedState(t, url).name
-			db, err := sql.Open("pgx", url)
+			conn, err := pgx.Connect(t.Context(), url)
 			require.NoError(t, err)
-			defer db.Close()
+			defer conn.Close(context.Background())
+			session := updateSession(t, url)
+			lose := func() { endUpdateSessions(t, conn) }
 			logger := discard
 			if c.after == "" {
-				c.lose(t, db, database)
+				lose()
 			} else {
-				logger = slog.New(lineHandler{slog.DiscardHandler, c.after, func() { c.lose(t, db, database) }})
+				logger = slog.New(lineHandler{slog.DiscardHandler, c.after, lose})
 			}
 
 			// When
-			err = thisProgram.update(t.Context(), db, databaseSettings(url), logger)
+			err = updateOn(t, thisProgram, session, logger)
 
 			// Then
 			require.ErrorContains(t, err, c.want)
@@ -571,46 +559,34 @@ func TestMigrateSkippedRelease(t *testing.T) {
 // update it waited for left it, not as it was before the wait.
 func TestMigrateAfterWait(t *testing.T) {
 	// Given a release that needs the next one first, and a database this one
-	// updated, which it would refuse. It waits for the lock, which the test
-	// holds.
+	// updated, which it would refuse. While it waits for the lock, the next
+	// release updates the database and lets go.
 	url := postgrestest.Migrated(t)
 	newest := newestOf(t, thisProgram)
 	next := laterProgram(t, release{"v0.1.0", newest}, addFirst)
 	previous := release{"v0.2.0", newest + 1}
 	major := laterProgram(t, previous, addFirst, addSecond)
 	major.installFirst = []release{previous}
-	db, err := sql.Open("pgx", url)
-	require.NoError(t, err)
-	defer db.Close()
-	unlock, err := lockMigrations(t.Context(), db)
-	require.NoError(t, err)
-	conn, err := pgx.Connect(t.Context(), url)
-	require.NoError(t, err)
-	defer conn.Close(context.Background())
-	migrated := make(chan error, 1)
-	go func() { migrated <- major.migrate(t.Context(), databaseSettings(url), discard) }()
-	// Goose asks for the lock again and again, so a session that waits is idle
-	// after a query that got none.
-	require.EventuallyWithT(t, func(c *assert.CollectT) {
-		var waiting int
-		require.NoError(c, conn.QueryRow(t.Context(), `SELECT count(*) FROM pg_stat_activity WHERE datname = current_database()
-			AND application_name = 'amplop migrate' AND state = 'idle' AND query LIKE '%pg_try_advisory_lock%'`).Scan(&waiting))
-		assert.Equal(c, 1, waiting)
-	}, time.Minute, 5*time.Millisecond, "the release did not wait for the lock")
+	synctest.Test(t, func(t *testing.T) {
+		holder := holdMigrationLock(t, url, "amplop migrate", exclusive)
+		logger := slog.New(lineHandler{slog.DiscardHandler, waitingLine, func() {
+			require.NoError(t, updateOn(t, next, updateSession(t, url), discard))
+			letGo(t, holder)
+		}})
 
-	// When the next release updates the database and lets go of the lock.
-	require.NoError(t, next.update(t.Context(), db, databaseSettings(url), discard))
-	require.NoError(t, unlock())
+		// When
+		err := major.migrate(t.Context(), databaseSettings(url), logger)
 
-	// Then the release that waited updates it too.
-	require.NoError(t, postgrestest.Receive(t, migrated, "the release that waited did not end"))
+		// Then it updates the database too.
+		require.NoError(t, err)
+	})
 	assert.Equal(t, &previous, savedState(t, url).oldest)
 }
 
 // An update holds the migration lock up to its last migration, so no other
 // runs beside it.
 func TestMigrateHoldsLock(t *testing.T) {
-	// Given a look at the locks of the update's sessions at the line it logs
+	// Given a look at the locks of the update's session at the line it logs
 	// after its last migration.
 	url := postgrestest.Migrated(t)
 	conn, err := pgx.Connect(t.Context(), url)

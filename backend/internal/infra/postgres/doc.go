@@ -88,6 +88,11 @@
 // text starts with amplop. and its purpose, e.g. amplop.attempts: or
 // amplop.worker-name:, so two purposes never lock the same text.
 //
+// DESIGN: The migration lock, which [Migrate] takes, stands outside this
+// order: a session holds it, no transaction, and it is taken with
+// pg_try_advisory_lock, which never waits. Its key is a number of its own, not
+// the hash of an amplop text.
+//
 // DESIGN: SERIALIZABLE was tried and not taken. A sync write and a
 // member's action both write an account's one sync_states row, and under
 // a stress load most of those transactions failed and had to run again,
