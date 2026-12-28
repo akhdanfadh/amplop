@@ -400,10 +400,10 @@ describe("Security", () => {
       which: "this browser",
       path: "/api/v0/sessions/current",
       press: () => userEvent.click(page.getByRole("button", { name: "Sign out of this browser" })),
-      message: "You might still be signed in.",
+      message: "You're still signed in.",
     },
   ] as const)(
-    "says after a lost sign-out of $which who might still be signed in",
+    "says after a lost sign-out of $which who is, or might be, still signed in",
     async ({ path, press, message }) => {
       // Given
       const { server } = await openSecurity({

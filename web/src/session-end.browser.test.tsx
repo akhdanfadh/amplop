@@ -846,7 +846,8 @@ describe("an ended session", () => {
 
   it("is not what a second Sign out says after the first one's answer was lost", async () => {
     // Given a Sign out that ended the session, another request that found no
-    // session meanwhile, and then the Sign out's answer lost.
+    // session meanwhile, and then the Sign out's answer lost, with that of the
+    // look at the session after it.
     const router = await open("/two-factor-setup", conversation(1), { session: setupSession });
     const { ended, answered } = holdSignOut(lose);
     const signOut = page.getByRole("button", { name: "Not now? Sign out", exact: true });
@@ -855,6 +856,7 @@ describe("an ended session", () => {
     await askWithPassword();
     // Checked here: sign-in can load slowly, with this page still shown.
     expect(router.state.location.pathname).toBe("/two-factor-setup");
+    atGateway("GET", "/api/v0/sessions/current", lose);
     answered.resolve();
     // The button has its name back once the Sign out failed.
     await expect.element(signOut).toBeVisible();

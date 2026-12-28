@@ -291,6 +291,9 @@ A limit of one feature is in that feature's README.
 - The words of a Sign out that waits, e.g. "Signing out...", can stand for up to twice `requestTimeoutMs` when amplop is silent: the look at the session after a lost answer (`lookUpSession`) waits as long again.
   A Sign out pressed while the last step of a two-factor setup waits for its answer waits for that first (`cookieReplacingPaths`), so up to three times.
   Reopened by a member who took it for a page that hangs.
+- Text a member starts after they pressed Sign out, while it waits for its answer, goes without a question: the question covers what the page holds at the press.
+  The member menu and the question block the page meanwhile, but Security's button, the setup card's, and a toast's Try again do not, nor does the menu once Back or a resized window takes it away.
+  Reopened by a member who lost text that way.
 - A Sign out whose answer comes after someone signed in again in the same browser signs them out too (`keepalive` in `useSignOut`).
   The newer session stays under "Signed-in browsers" until it expires, though nobody can use it.
   Reopened by a member who met it.

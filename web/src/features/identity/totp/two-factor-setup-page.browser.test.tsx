@@ -5,11 +5,11 @@ import { render } from "vitest-browser-react";
 import { getGetCurrentSessionQueryKey, getGetTOTPStatusQueryKey } from "@/api/generated/amplop";
 import type { CurrentSession, TotpStatus } from "@/api/generated/model";
 import { appRouter } from "@/test/app-router";
-import { fakeClock } from "@/test/clock";
 import { boxOf, boxOfWords } from "@/test/layout";
-import { data, held, memberSession, problem } from "@/test/server";
+import { data, held, holdReads, memberSession, problem } from "@/test/server";
 import { withFinger } from "@/test/touch";
 import { fullSize, phoneSize } from "@/test/viewport";
+import { twoFrames } from "@/test/wait";
 import {
   cancelSetup,
   codeField,
@@ -32,6 +32,7 @@ import {
 // the app's own routes.
 
 const unauthorized = 401;
+const forbidden = 403;
 const conflict = 409;
 const fault = 500;
 
@@ -42,6 +43,12 @@ const setupSession: CurrentSession = { ...memberSession, role: "admin", totpRequ
 
 const signIn = () => page.getByRole("heading", { name: "Sign in to amplop" });
 const canceledNotice = () => page.getByText(/^Setup cancelled\./);
+const stillSignedIn = () => page.getByText(/^You're still signed in/);
+
+/**
+ * refusedSignOut is amplop's refusal of a Sign out.
+ */
+const refusedSignOut = () => problem(forbidden);
 
 /**
  * The status once a tab has set two-factor up to its backup codes.
@@ -286,6 +293,39 @@ describe("two-factor setup card", () => {
     expect(sent(server)).toContain("DELETE /api/v0/sessions/current");
   });
 
+  it("asks before it signs out over the backup codes, then opens sign-in", async () => {
+    // Given
+    await openCard(off("admin"));
+    await toQr();
+    await toCodes();
+    await userEvent.click(page.getByRole("button", { name: "Not now? Sign out" }));
+    const question = page.getByRole("alertdialog", {
+      name: "Sign out before two-factor authentication is on?",
+    });
+
+    // When
+    await userEvent.click(question.getByRole("button", { name: "Sign out" }));
+
+    // Then
+    await expect.element(signIn()).toBeVisible();
+  });
+
+  it("goes on to the password after a Sign out that failed while it was loading", async () => {
+    // Given
+    const api = off("admin");
+    api.server.once("DELETE", "/api/v0/sessions/current", refusedSignOut);
+    const status = holdReads(api.server, "/api/v0/totp");
+    await openCard(api);
+    await userEvent.click(page.getByRole("button", { name: "Not now? Sign out" }));
+    await expect.element(stillSignedIn()).toBeVisible();
+
+    // When
+    status.resolve();
+
+    // Then
+    await expect.element(passwordField()).toBeVisible();
+  });
+
   it("draws its Sign out as a line of text with one link in it", async () => {
     // Given
     await openCard(off("admin"));
@@ -350,7 +390,7 @@ describe("two-factor setup card", () => {
     await expect.poll(() => boxOf(line).height).toBeGreaterThan(height);
   });
 
-  it("says the member might still be signed in when Sign out fails, and keeps focus, so Enter tries again", async () => {
+  it("says the member is still signed in when Sign out fails, and keeps focus, so Enter tries again", async () => {
     const server = off("admin");
     server.server.once("DELETE", "/api/v0/sessions/current", () =>
       problem(fault, "/api/v0/problems/internal-error"),
@@ -362,7 +402,9 @@ describe("two-factor setup card", () => {
     await userEvent.click(signOut);
     await expect
       .element(
-        page.getByRole("alert").filter({ hasText: "You might still be signed in. Try again." }),
+        page
+          .getByRole("alert")
+          .filter({ hasText: "You're still signed in. amplop couldn't sign you out." }),
       )
       .toBeVisible();
     await expect.element(signOut).toHaveFocus();
@@ -372,31 +414,113 @@ describe("two-factor setup card", () => {
     expect(sent(server).filter((s) => s === "DELETE /api/v0/sessions/current")).toHaveLength(2);
   });
 
-  it("shows no failure for a Sign out that finds the session already ended", async () => {
-    // Given a Sign out on its way, and the session read that sign-in waits
-    // for unanswered, so the card is still there when the answer comes. The
-    // clock stands still, so no loading view replaces the card either.
-    fakeClock();
+  it("starts each line of why Sign out failed at the same edge, beside its icon", async () => {
+    // Given
+    await page.viewport(phoneSize.width, phoneSize.height);
     const server = off("admin");
-    const answer = held();
-    server.server.on("DELETE", "/api/v0/sessions/current", async () => {
-      await answer.promise;
-      return problem(unauthorized, "/api/v0/problems/unauthenticated");
-    });
+    server.server.once("DELETE", "/api/v0/sessions/current", () =>
+      problem(fault, "/api/v0/problems/internal-error"),
+    );
     await openCard(server);
-    await expect.element(passwordField()).toHaveFocus();
-    server.server.on("GET", "/api/v0/sessions/current", async () => {
-      await held().promise;
-      return problem(unauthorized, "/api/v0/problems/unauthenticated");
+
+    // When
+    await userEvent.click(page.getByRole("button", { name: "Not now? Sign out" }));
+
+    // Then
+    const failure = page.getByText(/^You're still signed in\. amplop couldn't sign you out\./);
+    await expect.element(failure).toBeVisible();
+    const words = document.createRange();
+    words.selectNodeContents(failure.element());
+    const [first, second] = words.getClientRects();
+    if (!first || !second) throw new Error("The failure is on one line.");
+    expect(second).toLineUpWith(first, "left");
+  });
+
+  it("opens Security once a Sign out fails over a card whose two-factor was turned on meanwhile, and says so once", async () => {
+    // Given a Sign out on its way as another tab finishes the setup, and the
+    // next reads of the session and the status, which the card waits for
+    // before it leaves, held.
+    const server = off("admin");
+    const router = await openCard(server);
+    const answered = held();
+    server.server.once("DELETE", "/api/v0/sessions/current", async () => {
+      await answered.promise;
+      return refusedSignOut();
     });
     await userEvent.click(page.getByRole("button", { name: "Not now? Sign out" }));
-    await expect.element(page.getByRole("button", { name: "Signing out..." })).toBeVisible();
+    server.totp = on("admin").totp;
+    await comeBack(server, router);
+    const read = holdReads(server.server, "/api/v0/sessions/current", "/api/v0/totp");
+    const before = statusReads(server);
 
-    // When the server answers that no session is left.
-    answer.resolve();
+    // When
+    answered.resolve();
 
-    // Then the card has the answer, and says nothing went wrong.
-    await expect.element(page.getByRole("button", { name: "Not now? Sign out" })).toBeVisible();
+    // Then the toast says why, and the card, still there, does not say it too.
+    await expect.element(page.getByRole("button", { name: "Try again" })).toBeVisible();
+    await expect.poll(() => statusReads(server)).toBeGreaterThan(before);
+    await twoFrames();
+    expect(router.state.resolvedLocation?.pathname).toBe("/two-factor-setup");
+    expect(stillSignedIn().elements()).toHaveLength(1);
+    read.resolve();
+    await expect.element(page.getByText(onNotice)).toBeVisible();
+    expect(router.state.location.pathname).toBe("/settings/security");
+    expect(stillSignedIn().elements()).toHaveLength(1);
+  });
+
+  it("still opens Security when two-factor is turned on in another tab after a Sign out failed", async () => {
+    // Given
+    const server = off("admin");
+    server.server.once("DELETE", "/api/v0/sessions/current", refusedSignOut);
+    const router = await openCard(server);
+    await userEvent.click(page.getByRole("button", { name: "Not now? Sign out" }));
+    await expect.element(stillSignedIn()).toBeVisible();
+
+    // When
+    server.totp = on("admin").totp;
+    await comeBack(server, router);
+
+    // Then
+    await expect.element(page.getByText(onNotice)).toBeVisible();
+    expect(router.state.location.pathname).toBe("/settings/security");
+  });
+
+  it("says in a toast that Sign out failed once the member left the card by Back", async () => {
+    // Given
+    const server = off("admin");
+    const router = await appRouter("/verify-email", server.server);
+    await render(<RouterProvider router={router} />);
+    await router.navigate({ to: "/two-factor-setup" });
+    const answered = held();
+    server.server.once("DELETE", "/api/v0/sessions/current", async () => {
+      await answered.promise;
+      return refusedSignOut();
+    });
+    await userEvent.click(page.getByRole("button", { name: "Not now? Sign out" }));
+    router.history.back();
+    await expect.poll(() => router.state.resolvedLocation?.pathname).toBe("/verify-email");
+
+    // When
+    answered.resolve();
+
+    // Then
+    await expect.element(stillSignedIn()).toBeVisible();
+  });
+
+  it("opens sign-in, with no failure, for a Sign out that finds the session already ended", async () => {
+    // Given
+    const server = off("admin");
+    server.server.on("DELETE", "/api/v0/sessions/current", () =>
+      problem(unauthorized, "/api/v0/problems/unauthenticated"),
+    );
+    await openCard(server);
+    await expect.element(passwordField()).toHaveFocus();
+
+    // When
+    await userEvent.click(page.getByRole("button", { name: "Not now? Sign out" }));
+
+    // Then
+    await expect.element(page.getByRole("heading", { name: "Sign in to amplop" })).toBeVisible();
     expect(page.getByRole("alert").query()).toBeNull();
   });
 
@@ -499,7 +623,11 @@ describe("two-factor setup card", () => {
 
     await userEvent.click(page.getByRole("button", { name: "Not now? Sign out" }));
     await expect.poll(() => sent(server)).toContain("DELETE /api/v0/sessions/current");
+    // The account is read before the Sign out is answered.
     status.resolve();
+    await expect.poll(() => router.options.context.queryClient.isFetching()).toBe(0);
+    await twoFrames();
+    expect(router.latestLocation.pathname).toBe("/two-factor-setup");
     signOut.resolve();
 
     await expect.element(signIn()).toBeVisible();

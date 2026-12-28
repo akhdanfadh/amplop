@@ -18,6 +18,7 @@ import {
   data,
   gatewayLogin,
   held,
+  holdReads,
   keepSilent,
   lose,
   memberSession,
@@ -418,6 +419,20 @@ describe("a Sign out", () => {
 });
 
 /**
+ * failOnSecurity opens Security, where a Sign out from the menu, with its
+ * toast, and then one from the page have failed.
+ */
+async function failOnSecurity(): Promise<void> {
+  await open(security);
+  api.server.once("DELETE", current, refused);
+  await pressInMenu();
+  await expect.element(button("Try again")).toBeVisible();
+  api.server.once("DELETE", current, refused);
+  await userEvent.click(button("Sign out of this browser"));
+  await expect.element(page.getByRole("main").getByRole("alert")).toBeVisible();
+}
+
+/**
  * signOutsSent counts the Sign outs the server has got.
  */
 const signOutsSent = () => api.server.requests.filter(({ method }) => method === "DELETE").length;
@@ -447,6 +462,20 @@ describe("the page after a Sign out that worked", () => {
         await userEvent.click(button("Try again"));
         await confirm();
       },
+    },
+    {
+      from: "Security",
+      start: async () => {
+        const router = await open(security);
+        await expect.element(button("Sign out of this browser")).toBeEnabled();
+        return router;
+      },
+      signOut: () => userEvent.click(button("Sign out of this browser")),
+    },
+    {
+      from: "the two-factor setup card",
+      start: () => open("/two-factor-setup", { session: { ...adminSession, totpRequired: true } }),
+      signOut: () => userEvent.click(button("Not now? Sign out")),
     },
   ])(
     "never shows again before sign-in, whatever amplop still answers, from $from",
@@ -495,6 +524,39 @@ describe("the page after a Sign out that worked", () => {
     expect(button("ana@example.com").query()).toBeNull();
     opens.resolve();
     await expectSignedOut(router);
+  });
+});
+
+describe("a Sign out after one that failed", () => {
+  it("says nothing of that failure on the page while it waits", async () => {
+    // Given
+    await failOnSecurity();
+    const answered = holdSignOut(refused);
+
+    // When
+    await userEvent.click(button("Sign out of this browser"));
+
+    // Then
+    await expect.element(button("Signing out...")).toBeVisible();
+    expect(page.getByRole("main").getByRole("alert").query()).toBeNull();
+    answered.resolve();
+  });
+
+  it("is sent once, also when the toast's Try again is pressed while it waits", async () => {
+    // Given
+    await failOnSecurity();
+    const before = signOutsSent();
+    const answered = holdSignOut(refused);
+    await userEvent.click(button("Sign out of this browser"));
+    await expect.element(button("Signing out...")).toBeVisible();
+
+    // When
+    await userEvent.click(button("Try again"));
+    await twoFrames();
+
+    // Then
+    expect(signOutsSent()).toBe(before + 1);
+    answered.resolve();
   });
 });
 
@@ -968,6 +1030,24 @@ describe("Sign out over unsent work", () => {
     answered.resolve();
   });
 
+  it("asks from Security too, and says there why it failed", async () => {
+    // Given
+    const router = await openWithUnsent();
+    await router.navigate({ href: security });
+    api.server.once("DELETE", current, refused);
+    await userEvent.click(button("Sign out of this browser"));
+
+    // When
+    await confirm();
+
+    // Then
+    await expect.element(question()).not.toBeInTheDocument();
+    await expect
+      .element(page.getByRole("main").getByRole("alert"))
+      .toHaveTextContent("You're still signed in. Not now.");
+    await expect.element(subject()).toHaveValue("Lunch");
+  });
+
   it("asks at the toast's Try again too, on a phone whose sidebar is closed", async () => {
     // Given a Sign out that failed with nothing unsent, and a message typed
     // since.
@@ -1107,6 +1187,48 @@ describe("the question of a failed Sign out's toast", () => {
   });
 });
 
+describe("a Sign out that fails once its page has gone", () => {
+  it("says so in a toast on the page the member went to", async () => {
+    // Given
+    const router = await open(security);
+    const answered = holdSignOut(refused);
+    await userEvent.click(button("Sign out of this browser"));
+    await router.navigate({ href: inbox });
+    await expect.element(page.getByRole("row", { name: /Subject 1,/ })).toBeVisible();
+
+    // When
+    answered.resolve();
+
+    // Then
+    await expect.element(stillSignedIn()).toBeVisible();
+    await expect.element(button("Try again")).toBeVisible();
+  });
+
+  it("says so in a toast too while the page the member went to still loads", async () => {
+    // Given Security, left for a page whose loader waits.
+    const router = await open(security);
+    await expect.element(button("Sign out of this browser")).toBeEnabled();
+    const answered = holdSignOut(refused);
+    await userEvent.click(button("Sign out of this browser"));
+    await router.options.context.queryClient.invalidateQueries({ refetchType: "none" });
+    const loaded = holdReads(api.server, "/api/v0/connected-accounts");
+    const arrived = router.navigate({ to: "/settings/connected-accounts" });
+    await expect.poll(() => router.state.status).toBe("pending");
+
+    // When it fails, and then the page opens.
+    answered.resolve();
+    await expect.element(button("Try again")).toBeVisible();
+    loaded.resolve();
+    await arrived;
+
+    // Then the toast has come along.
+    await expect
+      .element(page.getByRole("heading", { level: 1, name: "Connected accounts" }))
+      .toBeVisible();
+    expect(stillSignedIn().elements()).toHaveLength(1);
+  });
+});
+
 describe("the toast of a failed Sign out", () => {
   it("has an icon beside its words, which screen readers skip", async () => {
     // Given
@@ -1232,5 +1354,31 @@ describe("a Sign out over a page kept signed out", () => {
     // Then
     await expect.element(stillSignedIn()).not.toBeInTheDocument();
     await expect.element(subject()).toHaveValue("Lunch");
+  });
+
+  it("takes Security's earlier failure away for good, also once the member signed in again", async () => {
+    // Given a failure on Security, then an ended session.
+    const router = await openWithUnsent();
+    await router.navigate({ href: security });
+    api.server.once("DELETE", current, refused);
+    await userEvent.click(button("Sign out of this browser"));
+    await confirm();
+    await expect.element(stillSignedIn()).toBeVisible();
+    api.signedOut = true;
+    await router.options.context.queryClient.refetchQueries({ type: "active" });
+    await expect.element(banner()).toBeVisible();
+    expect(stillSignedIn().query()).toBeNull();
+
+    // When the member signs in again in another tab.
+    api.signedOut = false;
+    const otherTab = new BroadcastChannel("amplop-account");
+    // oxlint-disable-next-line unicorn/require-post-message-target-origin -- a BroadcastChannel takes no origin.
+    otherTab.postMessage("changed");
+    onTestFinished(() => otherTab.close());
+
+    // Then
+    await expect.element(banner()).not.toBeInTheDocument();
+    await expect.element(button("Sign out of this browser")).toBeEnabled();
+    expect(stillSignedIn().query()).toBeNull();
   });
 });

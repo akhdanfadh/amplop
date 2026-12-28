@@ -2,7 +2,7 @@ import type { ReactElement } from "react";
 import { hydrateRoot } from "react-dom/client";
 import { onlineManager, type QueryClient } from "@tanstack/react-query";
 import { RouterProvider } from "@tanstack/react-router";
-import { beforeEach, describe, expect, it, onTestFinished } from "vite-plus/test";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser/context";
 import { cleanup, render } from "vitest-browser-react";
 import { clearAccountData, type AccountNews } from "@/api/account-data";
@@ -50,6 +50,7 @@ import { twoFrames } from "@/test/wait";
 // changed the session they share (watchOtherTabs), and of what a sign-in
 // and a password reset tell the other tabs, through the app's own pages.
 
+const noContent = 204;
 const twoFactorOn: TotpStatus = { status: "on", backupCodesLeft: 10, backupCodesWaiting: false };
 const twoFactorOff: TotpStatus = { status: "off", backupCodesLeft: 0, backupCodesWaiting: false };
 const newCodes: WaitingBackupCodes = {
@@ -661,6 +662,55 @@ describe("a page whose session another tab changed", () => {
     // Then
     expect(document.body.textContent.trim()).toBe("");
     expect(startPageOpens).toEqual([""]);
+  });
+
+  it("stays gone when its own Sign out is answered", async () => {
+    // Given a Sign out on its way, and another tab's that was faster.
+    const router = await openSecurity();
+    const answered = held();
+    api.server.on("DELETE", "/api/v0/sessions/current", async () => {
+      await answered.promise;
+      return new Response(null, { status: noContent });
+    });
+    await userEvent.click(signOutButton());
+    api.signedOut = true;
+    await tell("signed-out");
+    await expect.poll(() => startPageOpens).toEqual([""]);
+
+    // When
+    answered.resolve();
+    await twoFrames();
+
+    // Then
+    expect(document.body.textContent.trim()).toBe("");
+    expect(router.latestLocation.pathname).toBe("/settings/security");
+  });
+
+  it("does not come back after its own Sign out when another tab signs in while sign-in opens", async () => {
+    // Given
+    const router = await openSecurity();
+    // The guard asks nothing after a Sign out, so no answer of the server's can
+    // hold sign-in back.
+    const opens = held();
+    vi.spyOn(router.routesById["/_auth/_signed-out"].options, "beforeLoad").mockImplementation(
+      () => opens.promise,
+    );
+    api.server.on(
+      "DELETE",
+      "/api/v0/sessions/current",
+      () => new Response(null, { status: noContent }),
+    );
+    await userEvent.click(signOutButton());
+    await expect.element(coveredTitle("Security")).not.toBeInTheDocument();
+
+    // When
+    await tell("changed");
+    await twoFrames();
+
+    // Then
+    expect(coveredTitle("Security").query()).toBeNull();
+    opens.resolve();
+    await expect.element(page.getByRole("heading", { name: "Sign in to amplop" })).toBeVisible();
   });
 
   it("opens sign-in, which says why, when the session ended with nothing held", async () => {

@@ -1,18 +1,13 @@
 import { useEffect, useState, type ReactElement } from "react";
 import { useLocation, useNavigate } from "@tanstack/react-router";
-import { useQueryClient } from "@tanstack/react-query";
 import { isSessionEnded } from "@/api/session";
-import {
-  useDeleteCurrentSession,
-  useGetCurrentSession,
-  useGetTOTPStatus,
-} from "@/api/generated/amplop";
+import { useGetCurrentSession, useGetTOTPStatus } from "@/api/generated/amplop";
 import { userMessage } from "@/api/problem";
 import { useReadFailure } from "@/api/read-failure";
 import { ReadError } from "@/components/read-error";
 import { Button } from "@/components/ui/button";
-import { clearAccountData } from "@/api/account-data";
-import { sessionMessage } from "@/features/identity/auth/session-error";
+import { SignOutError } from "@/features/identity/auth/sign-out-error";
+import { useSignOut } from "@/features/identity/auth/use-sign-out";
 import { EmailVerificationSection } from "@/features/identity/email-verification/section";
 import { SessionList } from "@/features/identity/sessions/list";
 import { SettingsPage } from "@/components/settings-page";
@@ -31,7 +26,6 @@ const securityLead = "Your email address, two-factor authentication, and where y
  * the signed-in browsers.
  */
 export function SecurityPage(): ReactElement {
-  const client = useQueryClient();
   const navigate = useNavigate();
   // What the two-factor page just changed, handed over in history state,
   // kept from the first render: the entry then loses it, so Back or a
@@ -48,25 +42,12 @@ export function SecurityPage(): ReactElement {
       : undefined;
   const [ending, setEnding] = useState(false);
   const [sending, setSending] = useState(false);
-  const signOut = useDeleteCurrentSession({
-    mutation: {
-      onMutate: () => client.cancelQueries(),
-      onSuccess: finishSignOut,
-      onError: (error) => {
-        if (isSessionEnded(error)) finishSignOut();
-      },
-    },
-  });
+  const signOut = useSignOut();
   const current = useGetCurrentSession({
     query: { enabled: !signOut.isPending, networkMode: "always" },
   });
   const failure = useReadFailure(current);
   const ready = current.isSuccess && !current.isFetching && !current.isPaused;
-
-  function finishSignOut(): void {
-    clearAccountData(client, "signed-out");
-    void navigate({ to: "/sign-in", replace: true, ignoreBlocker: true });
-  }
 
   useEffect(() => {
     if (!handedOver) return;
@@ -120,11 +101,12 @@ export function SecurityPage(): ReactElement {
               isDisabled={!ready || ending || sending}
               isPending={signOut.isPending}
               working="Signing out..."
-              onPress={() => signOut.mutate()}
+              onPress={() => void signOut.press()}
             >
               Sign out of this browser
             </Button>
-            {signOut.error && <p role="alert">{sessionMessage(signOut.error, "sign-out")}</p>}
+            <SignOutError failure={signOut.failure} />
+            {signOut.question}
           </SessionList>
         </>
       )}
