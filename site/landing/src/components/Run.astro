@@ -24,14 +24,15 @@ import Icon from "./ui/Icon.astro";
         </Button>
       </div>
       {/* The repository README's "Quick start", word for word, with the
-          paragraph after it: change both together. */}
+          paragraphs after it: change both together. */}
 <pre id="cmd" tabindex="0" role="region" aria-label="Quick start commands"><span class="k">git</span> clone <span class="f">https://github.com/akhdanfadh/amplop.git</span>
 <span class="k">cd</span> amplop/deploy
 <span class="k">cp</span> .env.example .env <span class="o">&amp;&amp;</span> <span class="k">chmod</span> 600 .env
 <span class="c"># fill in the empty values in .env, except the optional Gmail ones;</span>
 <span class="c"># each says how to generate it. Keep a copy of AMPLOP_ENCRYPTION_KEYS</span>
 <span class="c"># off the server, e.g. in a password manager.</span>
-<span class="k">docker</span> compose up <span class="f">-d</span> <span class="f">--build</span></pre>
+<span class="k">docker</span> compose up <span class="f">-d</span> <span class="f">--build</span> <span class="f">--wait</span></pre>
+      <p class="after">If the last command fails, or does not return, see <a href="https://github.com/akhdanfadh/amplop/blob/dev/deploy/README.md#when-amplop-is-not-ready">When amplop is not ready</a>.</p>
       <p class="after">Then open <code>https://&lt;your domain&gt;/setup</code>, enter <code>AMPLOP_SETUP_TOKEN</code>, and create the first administrator. Empty <code>AMPLOP_SETUP_TOKEN</code> in <code>.env</code> and run <code>docker compose up -d</code> again.</p>
     </div>
   </div>

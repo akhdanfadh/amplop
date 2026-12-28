@@ -926,7 +926,7 @@ stateDiagram-v2
   A copy in the role `worker` answers its two health checks, and 404 elsewhere, as when it is ready.
 - **Ready**: the copy handles every request.
 - **Stopping**: with `AMPLOP_STOP_DELAY` set, the copy goes on as before for that long after the stop is asked for, jobs included, but the ready check answers 503 `stopping`.
-  With a delay a little longer than a proxy waits between two checks, the proxy sends new requests to another copy before the port closes.
+  A proxy that asks it meanwhile sends new requests to another copy before the port closes: [Upgrading several copies](../deploy/README.md#upgrading-several-copies) says how long a delay that takes, and what else to raise with it.
 
 A copy asked to stop before it is ready stops at once, also in the middle of an update, and exits with code 0: that is what it was asked.
 It exits with an error only when DBOS may have left work running, or when a request still runs after `shutdownTimeout` (`internal/server/listen.go`).
@@ -958,10 +958,10 @@ the clients guessing at one account, which outlives it for up to
 take as long as the deadline, plus the longest of these overruns, plus
 the lock's release; Air and Compose wait for that before they kill
 (`kill_delay` in `backend/.air.toml`, `stop_grace_period` in
-`deploy/compose.yaml`). A stop delay comes on top: raise
-`stop_grace_period` by as much. When DBOS's shutdown leaves work running, the
-copy keeps the client, the pool, and the lock until the process exits.
-The password
+`deploy/compose.yaml`). A [stop
+delay](../deploy/README.md#upgrading-several-copies) comes on top. When
+DBOS's shutdown leaves work running, the copy keeps the client, the pool,
+and the lock until the process exits. The password
 reset link and the password changed notice are [background
 jobs](#background-work) saved with their request, so stopping loses
 neither; other email is sent inside its request.
@@ -1014,20 +1014,19 @@ In PostgreSQL's `pg_stat_activity`, a copy's own connections show as
 `AMPLOP_WORKER_NAME`, e.g. `amplop api` or `amplop all worker`;
 `migrate`'s, `recover-admin`'s, and `clear-limits`'s show as
 `amplop migrate`, `amplop recover-admin`, and `amplop clear-limits`. A
-copy that updates the database at its start shows as `amplop migrate` too. A
-copy's DBOS client's connections show as the copy's own name and
-`dbos client`, e.g. `amplop api dbos client` or
-`amplop all worker dbos client`, and its DBOS worker's, in a copy that
-runs jobs, as the same and `dbos worker`, e.g.
-`amplop all worker dbos worker`; `recover-admin`'s and
-`rebuild-search`'s show as `amplop recover-admin dbos client` and
+copy that updates the database at its start shows as `amplop migrate` too,
+and so does the seeding tool's update. A copy's DBOS client's connections
+show as the copy's own name and `dbos client`, e.g.
+`amplop api dbos client` or `amplop all worker dbos client`, and its DBOS
+worker's, in a copy that runs jobs, as the same and `dbos worker`, e.g.
+`amplop all worker dbos worker`; `recover-admin`'s and `rebuild-search`'s
+show as `amplop recover-admin dbos client` and
 `amplop rebuild-search dbos client`. The connection that holds a copy's
-[lock on its name](#which-worker-resumes-what) shows as
-`amplop name-lock` and the name, e.g. `amplop name-lock worker`.
-`AMPLOP_DATABASE_URL` or `PGAPPNAME` setting `application_name` replaces
-each of these names. PostgreSQL keeps only a name's first bytes
-(`NAMEDATALEN`, less one), so long names that share their start may show
-under one name.
+[lock on its name](#which-worker-resumes-what) shows as `amplop name-lock`
+and the name, e.g. `amplop name-lock worker`. `AMPLOP_DATABASE_URL` or
+`PGAPPNAME` setting `application_name` replaces each of these names.
+PostgreSQL keeps only a name's first bytes (`NAMEDATALEN`, less one), so
+long names that share their start may show under one name.
 
 ### Message content folder
 
@@ -1682,10 +1681,10 @@ services. PostgreSQL and Meilisearch run in the images
 Meilisearch.
 [Server tests](#server-tests) says what the server's tests start.
 Go's test cache does not see files outside `backend`, such as
-`deploy/compose.yaml`, `deploy/README.md`, whose table of limits the tests
-read with `internal/testkit/deployguide`, or `google-emulator/`: after
-changing one, run `go test -count=1 ./...` so cached results are not
-reused.
+`deploy/compose.yaml`, `deploy/README.md`, whose table of limits and some
+of whose SQL statements the tests read with
+`internal/testkit/deployguide`, or `google-emulator/`: after changing one,
+run `go test -count=1 ./...` so cached results are not reused.
 `make test-backend-race` runs the Go tests under Go's race detector;
 `make check` does not.
 
@@ -2204,7 +2203,9 @@ every feature of the area, for `server` to mount.
   the options PostgreSQL makes its databases with, and the environment
   `TestUpgrade` gives Meilisearch.
 - `deployguide` reads the table of limits in `deploy/README.md`, whose
-  numbers each limit's test holds to its constants.
+  numbers each limit's test holds to its constants, and the guide's SQL
+  statements that list or end database sessions, which tests in `postgres`
+  and `server` run.
 - `deployguide`, `deployimage`, and `tlstest` serve several packages' tests
   and know no feature, so they sit in `internal/testkit/`.
 - A test kit that plays the other side of one package sits under it:
