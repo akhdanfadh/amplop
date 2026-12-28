@@ -1,4 +1,4 @@
-import type { ReactElement } from "react";
+import { useEffect, useRef, type ReactElement } from "react";
 import { revalidateLogic, useSelector } from "@tanstack/react-form";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
@@ -19,20 +19,25 @@ const signInFields = ["email", "password"] as const;
 
 /**
  * SignInForm submits credentials and reports the completed sign-in step.
- * email fills in the email field, e.g. for an account just created. onDone
- * opens the next page and returns once it shows; the form waits until then.
- * onCodeRequired gets the address typed.
+ * email fills in the email field, e.g. for an account just created. shown is
+ * "again" for a form shown again after the code step, with the address typed
+ * before as email, which puts focus in the password field; "first" leaves focus
+ * to the page. onDone opens the next page and returns once it shows; the form
+ * waits until then. onCodeRequired gets the address typed.
  */
 export function SignInForm({
   email = "",
+  shown = "first",
   onDone,
   onCodeRequired,
 }: {
   email?: string;
+  shown?: "first" | "again";
   onDone: () => Promise<void>;
   onCodeRequired: (address: string) => void;
 }): ReactElement {
   const queryClient = useQueryClient();
+  const fieldsRef = useRef<HTMLDivElement>(null);
   const mounted = useMounted();
   // Release credentials from the mutation cache when the form unmounts.
   const create = useCreateSession({
@@ -86,10 +91,17 @@ export function SignInForm({
   const submitting = useSelector(form.store, (state) => state.isSubmitting);
   const summary = submitting ? [] : request.summary(sessionMessage);
 
+  // Shown again, the address stays and the password is gone, so that is typed
+  // next. This effect runs after the page's title takes focus.
+  useEffect(() => {
+    if (shown === "again")
+      fieldsRef.current?.querySelector<HTMLInputElement>("input[type=password]")?.focus();
+  }, [shown]);
+
   return (
     <form.AppForm>
       <form.Form label="Sign in">
-        <FieldGroup>
+        <FieldGroup ref={fieldsRef}>
           <form.AppField name="email">
             {(field) => <field.EmailField label="Email address" autoComplete="username" />}
           </form.AppField>

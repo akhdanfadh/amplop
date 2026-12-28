@@ -25,8 +25,11 @@ export function SignInPage({ redirect }: { redirect: string | undefined }): Reac
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const [step, setStep] = useState<"password" | "code" | "ended">("password");
-  // The address the password step took, for the code step.
+  // The address the password step took, for the code step and for the form shown
+  // again after it.
   const [address, setAddress] = useState("");
+  // Whether the form is there for the first time, or again after the code step.
+  const [shown, setShown] = useState<"first" | "again">("first");
   // Why the code step ended the attempt, for its end screen.
   const [ended, setEnded] = useState<ApiError>();
   // Set by /register/complete and /reset-password, which create no session.
@@ -50,6 +53,7 @@ export function SignInPage({ redirect }: { redirect: string | undefined }): Reac
 
   function restart(): void {
     setEnded(undefined);
+    setShown("again");
     setStep("password");
   }
 
@@ -114,7 +118,9 @@ export function SignInPage({ redirect }: { redirect: string | undefined }): Reac
         />
       ) : (
         <SignInForm
-          email={registeredEmail ?? resetEmail}
+          // Again, what was typed last wins over the address of a notice.
+          email={shown === "again" ? address : (registeredEmail ?? resetEmail)}
+          shown={shown}
           onDone={finishSignIn}
           onCodeRequired={(typed) => {
             setAddress(typed);

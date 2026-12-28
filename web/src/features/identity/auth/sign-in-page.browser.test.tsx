@@ -336,6 +336,52 @@ describe("sign-in", () => {
     },
   );
 
+  // DESIGN.md, "Outcome screens": showing the form again keeps what was typed and
+  // puts focus in the field.
+  it.each(
+    ["the code step", "the end of the attempt"].flatMap((from) => [
+      { from, opened: "an empty form", state: undefined },
+      {
+        from,
+        opened: "a form that names a new account",
+        state: { registeredEmail: "ana@example.com" },
+      },
+      {
+        from,
+        opened: "a form that names a reset",
+        state: { passwordResetEmail: "ana@example.com" },
+      },
+    ]),
+  )(
+    "starts again from $from with the address typed in $opened, ready for the password",
+    async ({ from, state }) => {
+      // Given
+      const server = fakeServer();
+      const router = await appRouter("/sign-in", server);
+      if (state) await router.navigate({ to: "/sign-in", state });
+      await render(<RouterProvider router={router} />);
+      const address = page.getByRole("textbox", { name: "Email address" });
+      await userEvent.clear(address);
+      server.on("POST", "/api/v0/sessions", () => data(codeNext, created));
+      server.on("POST", "/api/v0/sessions/totp", () =>
+        problem(unauthorized, "/api/v0/problems/sign-in-challenge-invalid"),
+      );
+      await sendPassword("ben@example.com");
+      const code = page.getByRole("textbox", { name: "Authenticator code" });
+      await expect.element(code).toHaveFocus();
+      if (from === "the end of the attempt") await userEvent.keyboard("123456{Enter}");
+
+      // When
+      await userEvent.click(page.getByRole("button", { name: "Start sign-in again" }));
+
+      // Then
+      const password = page.getByLabelText("Password", { exact: true });
+      await expect.element(password).toHaveFocus();
+      await expect.element(password).toHaveValue("");
+      await expect.element(address).toHaveValue("ben@example.com");
+    },
+  );
+
   it("takes no other way on in the code step during the look at the session", async () => {
     // Given
     const server = fakeServer();
