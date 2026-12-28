@@ -777,7 +777,9 @@ the index of anyone who registered since. The restored database gives
 their user ID to the next person who registers, so the site stays closed
 until the rebuild has removed it: the last line starts the rest only if
 the rebuild succeeds. If it fails, fix the cause and run that line
-again.
+again. When it says that it stopped waiting, [the rebuild goes
+on](#the-search-index): run the line again. It rebuilds every member's
+index once more, and starts the rest when that succeeds.
 
 On a new server, load the dump before amplop first starts: a dump of an
 older release does not load over a newer release's tables. With your own
