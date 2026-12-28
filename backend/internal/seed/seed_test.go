@@ -897,9 +897,9 @@ func TestChangeStopped(t *testing.T) {
 	}
 }
 
-// What measures the mail reads these names from the facts, and what the
-// facts say must be the stack's. Their times are in UTC, whichever zone the
-// machine that seeds is in.
+// What measures the mail reads these names from the facts, e.g.
+// measure/record-head.sh, and what the facts say must be the stack's. Their
+// times are in UTC, whichever zone the machine that seeds is in.
 func TestFacts(t *testing.T) {
 	t.Parallel()
 	s := seededStack(t)

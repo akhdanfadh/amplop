@@ -1,11 +1,12 @@
 # Measuring amplop
 
-What a measurement of amplop needs: a stack filled with made-up mail, always the same for the same numbers.
+What a measurement of amplop needs: a stack filled with made-up mail, always the same for the same numbers, and a record of each run that says what it ran on.
 
 - `compose.yaml` and `Dockerfile` add the seeding tool, `amplop-seed`, to a stack of [`deploy/compose.yaml`](../deploy/compose.yaml).
   The tool's code is in `backend/cmd/amplop-seed` and `backend/internal/seed`; no release holds it.
 - `fetch-enron.sh` downloads the mail whose words the tool uses.
-- `commit.sh` prints the checkout's commit, for the tool's build.
+- `commit.sh` prints the checkout's commit, for the tool's build and for a record.
+- `record-head.sh` prints the head of a record.
 
 ## The mail
 
@@ -121,4 +122,24 @@ docker compose run --rm seed change-mail
 ```
 
 It turns around the words of each line of every message's text and adds a word to its subject, and keeps each message's ID and the size of each of its parts.
-Stopped, it goes on when it runs again; until it ends, `fill` refuses the stack.
+Stopped, it goes on when it runs again; until it ends, `fill` and `record-head.sh` refuse the stack.
+
+## Record a run
+
+A record is a Markdown file, `records/<date>-<what>.md`, e.g. `records/2027-01-10-lists-and-searches-laptop.md`: the head, then the run's own tables and what they mean.
+It is never edited afterwards: a new run gets a new record.
+
+1. Stop everything else on the machine, other containers and heavy programs.
+2. Wait until the stack is at rest.
+   A seeding or a rebuild just before leaves its own load in the load average.
+3. Make the head, before the run:
+
+   ```sh
+   mkdir -p measure/records
+   measure/record-head.sh "Lists and searches at the laptop size" > measure/records/2027-01-10-lists-and-searches-laptop.md
+   ```
+
+The row "Also running" shows whether step 1 was done: it should count 0 other containers, with a low load average.
+Records are public, so the head names no container and not the machine; keep the rest of the record so too, with no text of the mail.
+The row "Checkout" is the commit of the folder the script runs in.
+amplop's image does not say which commit it was built from, so build it from that checkout.
