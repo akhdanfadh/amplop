@@ -130,13 +130,11 @@ has() {
 	installed=$(docker compose -f "$ROOT/deploy/compose.yaml" --env-file "$BATS_TEST_TMPDIR/settings.env" config --format json)
 	read_stack
 
-	for name in .name .services.amplop.image .services.migrate.image .volumes.content.name .volumes.postgres.name; do
+	for name in .name .services.amplop.image .volumes.content.name .volumes.postgres.name; do
 		value "$name"
 		theirs=$(printf '%s' "$installed" | jq -r "$name")
 		[ "$VALUE" != "$theirs" ]
 	done
-	value .services.amplop.image
-	has .services.migrate.image "$VALUE"
 
 	# A second one beside it, by Compose's own setting.
 	export COMPOSE_PROJECT_NAME=second

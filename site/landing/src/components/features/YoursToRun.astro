@@ -16,7 +16,7 @@ import MailRow from "../ui/MailRow.astro";
     <MailRow as="div" account={2} name="Sam Okafor" />
     <MailRow as="div" name="System email"><Badge tone="success" icon="shield-check">Tested</Badge></MailRow>
   </div>
-  <p class="cmd"><code>docker compose up -d --build</code></p>
+  <p class="cmd"><code>docker compose up -d --build --wait</code></p>
 </Card>
 
 <script>

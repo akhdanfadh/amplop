@@ -1,25 +1,22 @@
-# A self-hosted amplop: PostgreSQL, Meilisearch for search, a one-off
-# migration, amplop, which also runs its background work and keeps message
-# content in a volume, and Caddy for HTTPS. Values come from deploy/.env;
-# copy .env.example.
-# From deploy/, start it with docker compose up -d --build, and upgrade it
-# with ./upgrade.sh. The repository root's compose.yaml is for development.
+# A self-hosted amplop: PostgreSQL, Meilisearch for search, amplop, which
+# updates its database when it starts, runs its background work, and keeps
+# message content in a volume, and Caddy for HTTPS. Values come from
+# deploy/.env; copy .env.example.
+# From deploy/, start it with docker compose up -d --build --wait, and
+# upgrade it with ./upgrade.sh. The repository root's compose.yaml is for
+# development.
 #
 # NOTE: The images below are pinned by version and digest, like the
 # Dockerfile's base images; the Dockerfile says how they are updated. The
 # Go tests find their images, meilisearch's environment, and postgres's
 # POSTGRES_INITDB_ARGS here by service name (postgres, meilisearch):
 # renaming one of those services needs
-# backend/internal/testkit/deployimage's callers changed too. Go's
-# test cache does not see this file, so after changing one of these, run
-# the Go tests uncached, as backend/README.md's "Checks" says.
+# backend/internal/testkit/deployimage's callers changed too, and, for
+# postgres, upgrade.sh and measure/compose.yaml, which name it. Go's test
+# cache does not see this file, so after changing one of these, run the Go
+# tests uncached, as backend/README.md's "Checks" says.
 
 name: amplop
-
-# migrate and amplop connect with this URL and password. amplop
-# refuses a password in the URL, and takes this one as it is.
-x-database-url: &database-url postgres://amplop@postgres:5432/amplop?sslmode=disable
-x-database-password: &database-password ${AMPLOP_POSTGRES_PASSWORD:?set it in deploy/.env}
 
 services:
   postgres:
@@ -31,7 +28,7 @@ services:
       POSTGRES_DB: amplop
       # The locale and the encoding are fixed when the volume is first filled.
       # The built-in C.UTF-8 sorts by code point, which no update of the image's
-      # operating system changes, and amplop migrate refuses a locale whose
+      # operating system changes, and amplop refuses a locale whose
       # order one can change
       # (https://www.postgresql.org/docs/18/locale.html, 23.1.4).
       POSTGRES_INITDB_ARGS: --locale-provider=builtin --locale=C.UTF-8 --encoding=UTF8
@@ -100,29 +97,6 @@ services:
     networks:
       - db
 
-  # Applies pending migrations, then exits. Every docker compose up or
-  # start runs it again, which does nothing once the database is current.
-  migrate:
-    # The image the amplop service builds, so an upgrade migrates with the
-    # code it then serves. Only amplop builds it: Compose would otherwise
-    # build it once per service.
-    image: ${AMPLOP_IMAGE:-amplop:local}
-    pull_policy: never
-    command: migrate
-    restart: "no"
-    environment:
-      AMPLOP_DATABASE_URL: *database-url
-      AMPLOP_DATABASE_PASSWORD: *database-password
-    depends_on:
-      postgres:
-        condition: service_healthy
-
-    # The image's check asks a server that migrate never starts.
-    healthcheck:
-      disable: true
-    networks:
-      - db
-
   # amplop in the role all, its default, so no AMPLOP_ROLE is set: it
   # answers the API, serves the web app, and runs the background work.
   # Restarting or replacing it is safe: work it left unfinished resumes
@@ -130,10 +104,9 @@ services:
   # to "worker" (backend/README.md, "Which worker resumes what"). Do not
   # scale it: a second copy under that name refuses to start.
   amplop:
-    # Built from the repository's Dockerfile. The image's own health check
-    # runs amplop check-ready, which caddy waits for below: it passes once
-    # amplop serves. Only upgrade.sh sets AMPLOP_IMAGE, to build and migrate
-    # with a candidate image first.
+    # Built from the repository's Dockerfile, whose health check passes once
+    # amplop serves. Only upgrade.sh sets AMPLOP_IMAGE, to build a candidate
+    # image and update the database with it first.
     image: ${AMPLOP_IMAGE:-amplop:local}
     build:
       context: ..
@@ -145,8 +118,9 @@ services:
     # https://docs.docker.com/reference/compose-file/container-spec/#stop_grace_period
     stop_grace_period: 20s
     environment:
-      AMPLOP_DATABASE_URL: *database-url
-      AMPLOP_DATABASE_PASSWORD: *database-password
+      # amplop refuses a password in the URL, and takes this one as it is.
+      AMPLOP_DATABASE_URL: postgres://amplop@postgres:5432/amplop?sslmode=disable
+      AMPLOP_DATABASE_PASSWORD: ${AMPLOP_POSTGRES_PASSWORD:?set it in deploy/.env}
       # The keys also decrypt the saved SMTP password amplop sends its
       # email with, and links in that email start with the public URL.
       AMPLOP_ENCRYPTION_KEYS: ${AMPLOP_ENCRYPTION_KEYS:?set it in deploy/.env}
@@ -175,8 +149,6 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
-      migrate:
-        condition: service_completed_successfully
       meilisearch:
         condition: service_started
 
@@ -213,9 +185,11 @@ services:
       - ./caddy:/etc/caddy:ro
       - caddy-data:/data
       - caddy-config:/config
+    # Only started, not healthy: while amplop updates its database, a
+    # visitor then gets its answer that it is updating.
     depends_on:
       amplop:
-        condition: service_healthy
+        condition: service_started
     networks:
       edge:
         ipv4_address: 10.83.70.2
@@ -242,7 +216,7 @@ networks:
         - subnet: fd24:44bd:915f::/64
           ip_range: fd24:44bd:915f::1:0/112
 
-  # PostgreSQL, Meilisearch, migrate, and amplop, with no internet
+  # PostgreSQL, Meilisearch, and amplop, with no internet
   # access. Caddy is not on it, so the service facing the internet cannot
   # reach the database or the search index.
   db:

@@ -1,9 +1,9 @@
 # Self-hosting amplop
 
 This folder runs amplop on one server with Docker Compose: PostgreSQL,
-Meilisearch for search, a one-off migration, amplop, which also runs its
-background work and keeps message content in a volume, and Caddy for
-HTTPS.
+Meilisearch for search, amplop, which updates its database when it
+starts, runs its background work, and keeps message content in a volume,
+and Caddy for HTTPS.
 No amplop image is pulled from a registry: Compose builds it on the server
 from this repository, using pinned base images, and runs it beside pinned
 PostgreSQL, Meilisearch, and Caddy images.
@@ -46,11 +46,13 @@ Run every command here from this folder, `deploy/`.
 3. Start it. The first build takes a few minutes:
 
    ```sh
-   docker compose up -d --build
+   docker compose up -d --build --wait
    ```
 
-   `docker compose ps -a` shows `postgres`, `meilisearch`, and `amplop` as
-   `healthy`, `caddy` running, and `migrate` exited with code 0.
+   `--wait` returns once amplop serves. `docker compose ps` then shows
+   `postgres`, `meilisearch`, and `amplop` as `healthy`, and `caddy`
+   running. If the command fails, or does not return, see [When amplop is
+   not ready](#when-amplop-is-not-ready).
 
 4. Open `https://<your domain>/setup`, enter `AMPLOP_SETUP_TOKEN`, and
    create the first administrator. amplop signs you in and asks you to set
@@ -64,8 +66,8 @@ Run every command here from this folder, `deploy/`.
    ```
 
 Logs come from `docker compose logs amplop` (or `caddy`, `postgres`,
-`meilisearch`, `migrate`). Every line amplop logs for a request carries
-its `request_id`, which the browser also receives in the `X-Request-ID`
+`meilisearch`). Every line amplop logs for a request carries its
+`request_id`, which the browser also receives in the `X-Request-ID`
 header.
 
 ## When amplop is not ready
@@ -447,13 +449,13 @@ git pull
 `upgrade.sh` builds a candidate image, runs the new migrations with it
 while the old container keeps serving, and only then switches the image:
 it replaces the `amplop` container and waits until the new one is
-healthy. Background work and the site pause together while the
-container restarts, about two seconds when nothing is running, longer
-while running jobs and requests stop ([Timeouts and
-shutdown](../backend/README.md#timeouts-and-shutdown)), and the new copy
-resumes what the old one left unfinished. Last, it [rebuilds the search
-index](#the-search-index) with the new release. The script exits with an
-error if anything fails:
+healthy, and gives up on one that takes minutes. Background work and the
+site pause together while the container restarts, about two seconds when
+nothing is running, longer while running jobs and requests stop
+([Timeouts and shutdown](../backend/README.md#timeouts-and-shutdown)),
+and the new copy resumes what the old one left unfinished. Last, it
+[rebuilds the search index](#the-search-index) with the new release. The
+script exits with an error if anything fails:
 
 - If the build or a migration fails, the old container keeps running on
   the old image. Fix the cause, or check out the previous commit, and run
@@ -462,18 +464,18 @@ error if anything fails:
   does not become healthy, the script stops before switching the image,
   and the old container keeps running: the previous image would not
   repair it. The script starts all of them first, except Caddy, which
-  waits for amplop. `docker compose logs <service>` shows why one failed.
+  starts with amplop. `docker compose logs <service>` shows why one failed.
 - If the new release does not become healthy, the script prints the
   last lines of amplop's log, which show why amplop failed, if it did:
   starting the previous image replaces that container and its log.
   Then it starts the previous image, on the migrated database. If that
   image is older than the release before the new one, and one of amplop's
   own migration files came between them, it refuses the database, and
-  `docker compose logs migrate` names the oldest release to start. If the
-  previous image does not start either, the script says so, and
-  `docker compose ps -a` shows which service failed. Messages the new
-  release indexed before it was replaced keep its way of indexing them
-  until the nightly rebuild, or until you run the rebuild.
+  `docker compose logs amplop` names the oldest release to start. If the
+  previous image does not serve either, the script says so, and
+  `docker compose ps -a` shows which service is not healthy. Messages
+  the new release indexed before it was replaced keep its way of indexing
+  them until the nightly rebuild, or until you run the rebuild.
 - If the rebuild fails, the new release keeps running: the previous image
   would not undo it. Fix the cause, then run the rebuild again.
 
@@ -491,17 +493,15 @@ and fails the ones a test names, so a change that breaks the order, the
 rollback, or a safety check fails there; what Docker does with each call
 is a trial stack's to check.
 
-Avoid two commands that look like shortcuts:
-
-- `docker compose up -d --build` removes the old container before
-  migrating, so a failing migration takes the site down until it is
-  fixed, and it does not rebuild the search index. It also keeps the
-  container of a service `compose.yaml` no longer has, e.g. an earlier
-  version's `worker`. That container holds the name `amplop` runs its
-  background work under, so `amplop` refuses to start and the site stays
-  down until you run `./upgrade.sh`, which removes it.
-- `docker compose restart` restarts every service at once, so migrate can
-  start before PostgreSQL and fail. Use `docker compose up -d` to restart.
+Avoid `docker compose up -d --build`, which looks like a shortcut. It
+removes the old container before the new one updates the database, so
+nobody can use the site until the update ends, nor after a failing one
+until it is fixed ([When amplop is not ready](#when-amplop-is-not-ready)),
+and it does not rebuild the search index. It also keeps the container of a
+service `compose.yaml` no longer has, e.g. an earlier version's `worker`.
+That container holds the name `amplop` runs its background work under, so
+`amplop` refuses to start and the site stays down until you run
+`./upgrade.sh`, which removes it.
 
 When an upgrade brings a newer Meilisearch, it converts the search index
 once it starts. An older Meilisearch cannot open what a newer one wrote, so
@@ -613,6 +613,12 @@ docker compose up -d --wait amplop
 docker compose exec -T amplop amplop rebuild-search && docker compose up -d
 ```
 
+If the command with `--wait` fails, or does not return, see [When amplop is
+not ready](#when-amplop-is-not-ready). Where that section says
+`docker compose up -d`, run `docker compose up -d --wait amplop` here:
+without the name it also starts Caddy, and the site must stay closed until
+the rebuild.
+
 The index still holds what changed after the dump was made, including
 the index of anyone who registered since. The restored database gives
 their user ID to the next person who registers, so the site stays closed
@@ -631,9 +637,10 @@ docker compose up -d --build --wait amplop
 ```
 
 The last line brings the database up to this release and makes the
-content folder. amplop then warns that the content folder is empty, which
-is right at this point. Then follow the steps above without the
-`pg_restore` line.
+content folder. If it fails, or does not return, see [When amplop is not
+ready](#when-amplop-is-not-ready), with the same change as above. amplop
+then warns that the content folder is empty, which is right at this point.
+Then follow the steps above without the `pg_restore` line.
 
 Use the same `AMPLOP_ENCRYPTION_KEYS` as when the dump was made. The
 `caddy-data` volume needs no backup: Caddy requests new certificates if
@@ -1075,9 +1082,13 @@ or links in amplop's emails point at port 443. Add
 file works on the trial's own containers and volumes:
 
 ```sh
-docker compose --env-file .env.trial up -d --build
+docker compose --env-file .env.trial up -d --build --wait
 docker compose --env-file .env.trial down -v
 ```
+
+If the first command fails, or does not return, see [When amplop is not
+ready](#when-amplop-is-not-ready), with `--env-file .env.trial` in its
+commands too.
 
 Caddy then uses a certificate from its own local CA, which browsers warn
 about. To try Gmail there, create a client for the trial as

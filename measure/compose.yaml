@@ -12,10 +12,8 @@ services:
   # An image of this project's own: under deploy/compose.yaml's name, the
   # amplop that runs on the same machine would start the measured code, and
   # update its database with it, at its next up.
-  migrate:
-    image: &image ${AMPLOP_IMAGE:-amplop:${COMPOSE_PROJECT_NAME}}
   amplop:
-    image: *image
+    image: ${AMPLOP_IMAGE:-amplop:${COMPOSE_PROJECT_NAME}}
 
   # Fills the stack with made-up mail, once, before amplop first starts, so
   # it creates the database's tables itself. The build makes the stack's own
