@@ -63,8 +63,8 @@ export type LinkOperation = {
  * PasswordFromLinkForm redeems secret, from an emailed link, with the
  * email the visitor types, which must be the one the link was sent to, and
  * the password they choose. label is the form's name. onDone receives the
- * account's email, for signing in; onEnded receives the page's end once no
- * try with this link can work.
+ * account's email, for signing in, and resolves once the next page shows;
+ * onEnded receives the page's end once no try with this link can work.
  */
 export function PasswordFromLinkForm({
   secret,
@@ -78,7 +78,7 @@ export function PasswordFromLinkForm({
   operation: LinkOperation;
   label: string;
   words: FormWords;
-  onDone: (email: string) => void;
+  onDone: (email: string) => Promise<void>;
   onEnded: (ended: Ended) => void;
 }): ReactElement {
   // A try whose outcome is unknown may have done its work.
@@ -93,8 +93,9 @@ export function PasswordFromLinkForm({
         data: { secret, email: value.email, password: value.password },
       });
       if (sent.outcome === "done") {
-        formApi.reset();
-        onDone(sent.data.data.email);
+        // Still sending until the next page shows, so the button keeps its
+        // waiting words and nothing sends the used link again.
+        await onDone(sent.data.data.email);
         return;
       }
       if (sent.outcome !== "refused") return;

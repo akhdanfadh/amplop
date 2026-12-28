@@ -8,8 +8,9 @@ import {
   type PasswordResetRequestResult,
 } from "@/api/generated/model";
 import { appRouter } from "@/test/app-router";
+import { fakeClock } from "@/test/clock";
 import { focusRingCut } from "@/test/focus-ring";
-import { data, fakeServer, lose, problem, type Server } from "@/test/server";
+import { data, fakeServer, lose, memberSession, problem, type Server } from "@/test/server";
 
 // The tests of a visitor's password reset pages, /forgot-password and
 // /reset-password, through the app's own routes.
@@ -288,6 +289,34 @@ describe("password reset pages", () => {
       .toHaveAccessibleDescription(
         `Use ${redeemPasswordResetLinkBodyPasswordMin} to ${redeemPasswordResetLinkBodyPasswordMax} characters.`,
       );
+  });
+
+  it("keep waiting after a reset until sign-in opens, and send nothing again", async () => {
+    // Given a reset that worked, and sign-in's guard, whose read of the
+    // session gets no answer. The clock stands still, so the router's loading
+    // view never takes the form's place.
+    const clock = fakeClock();
+    const server = resetting();
+    // Without a session the server answers that read a 401 itself.
+    server.session = memberSession;
+    server.on("GET", "/api/v0/sessions/current", () => new Promise<Response>(() => {}));
+    await open("/reset-password#secret=abc", server);
+    await resetWith("a long new password");
+    const sent = (path: string) => server.requests.filter((asked) => asked.path === path);
+    await expect.poll(() => sent("/api/v0/sessions/current")).toHaveLength(1);
+
+    // When the visitor presses Enter in the form: a second click on the
+    // button could count as a double click, which does nothing.
+    const email = page.getByRole("textbox", { name: "Email address" });
+    await userEvent.click(email);
+    await userEvent.keyboard("{Enter}");
+
+    // Then the count comes first: while the button waits, Enter submits
+    // nothing, so after it the count could not fail.
+    await clock.advance(100);
+    expect(sent(redeemPath)).toHaveLength(1);
+    await expect.element(page.getByRole("button", { name: "Changing password..." })).toBeVisible();
+    await expect.element(email).toHaveValue("ana@example.com");
   });
 
   it("give a fault's code for reporting it", async () => {

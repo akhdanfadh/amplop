@@ -52,11 +52,11 @@ export function PasswordFromLinkPage({
   const newLink: OutcomeLink = { to: newLinkPage, label: askForNewLink };
 
   // signIn opens sign-in for email, the account just changed, in place of
-  // this page.
-  function signIn(email: string): void {
+  // this page, and resolves once it shows.
+  function signIn(email: string): Promise<void> {
     // No session is created, so sign-in fills in the email and says why.
     // Replacing the entry keeps Back from returning to a spent link.
-    void navigate({ to: "/sign-in", replace: true, state: signInState(email) });
+    return navigate({ to: "/sign-in", replace: true, state: signInState(email) });
   }
 
   if (!secret)
