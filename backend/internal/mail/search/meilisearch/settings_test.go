@@ -3,18 +3,28 @@ package meilisearch
 import (
 	"testing"
 
+	meili "github.com/meilisearch/meilisearch-go"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/util/memberid"
 )
 
-// [Index.Prepare] applies the index's settings to a member's index that lacks
-// them, and applying them again changes nothing. It keeps the documents.
+// [Index.Prepare] applies the index's settings to a member's index that has
+// others, and applying them again changes nothing. It keeps the documents.
 func TestPrepare(t *testing.T) {
-	// Given a member's index that Meilisearch created bare.
+	// Given a member's index with settings that are neither amplop's nor
+	// Meilisearch's defaults, which would hide one amplop does not send.
 	index := newIndex(t)
 	seed(t, index, owner, map[string]any{"id": "m1"})
+	other, err := member(index, owner).UpdateSettings(t.Context(), &meili.Settings{
+		Pagination: &meili.Pagination{MaxTotalHits: 5000},
+		TypoTolerance: &meili.TypoTolerance{
+			Enabled:             new(false),
+			MinWordSizeForTypos: &meili.MinWordSizeForTypos{OneTypo: 3, TwoTypos: 4},
+		},
+	})
+	require.NoError(t, index.wait(t.Context(), "set other values", other, err))
 
 	// When the settings are applied twice.
 	require.NoError(t, index.Prepare(t.Context()))

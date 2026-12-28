@@ -12,7 +12,7 @@ import (
 
 // indexSettings returns the settings every member's index gets. An update
 // leaves the settings it omits as the index has them, which on a new index
-// are Meilisearch's defaults, e.g. typo tolerance and ranking.
+// are Meilisearch's defaults, e.g. its stop words.
 func indexSettings() meili.Settings {
 	return meili.Settings{
 		// In this order, since Meilisearch ranks a match in an earlier field
@@ -33,16 +33,16 @@ func indexSettings() meili.Settings {
 		// otherwise they come in the order they were written, which a
 		// rebuild shuffles.
 		RankingRules: []string{"words", "typo", "proximity", "attributeRank", "sort", "wordPosition", "exactness", fieldDate + ":desc"},
-		// NOTE: the client sends every typo setting, as none is omitempty,
-		// so this repeats Meilisearch's defaults but for numbers: a number
-		// a typo away, e.g. order 4471828 for 4471829, is another number,
-		// not a misspelling.
+		// Enabled and the word sizes repeat Meilisearch's defaults, since the
+		// API's description of a search promises them. The two lists of
+		// exceptions stay at its default, none: the client leaves an empty list
+		// out (v0.38.1), so sending one resets nothing. Numbers are exact: one a
+		// typo away, e.g. order 4471828 for 4471829, is another number, not a
+		// misspelling.
 		TypoTolerance: &meili.TypoTolerance{
-			Enabled:             true,
-			MinWordSizeForTypos: meili.MinWordSizeForTypos{OneTypo: search.OneTypoWordSize, TwoTypos: search.TwoTyposWordSize},
-			DisableOnWords:      []string{},
-			DisableOnAttributes: []string{},
-			DisableOnNumbers:    true,
+			Enabled:             new(true),
+			MinWordSizeForTypos: &meili.MinWordSizeForTypos{OneTypo: search.OneTypoWordSize, TwoTypos: search.TwoTyposWordSize},
+			DisableOnNumbers:    new(true),
 		},
 	}
 }
