@@ -7,6 +7,7 @@
 import * as zod from 'zod';
 
 export const EmailVerificationResult = zod.object({
+  "email": zod.string().describe('The address that is verified: the one its account signs in with.'),
   "status": zod.enum(['verified'])
 })
 

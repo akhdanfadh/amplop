@@ -8,10 +8,11 @@ import { clearAccountData } from "./account-data";
  * What a tab knows of its pages' member: "here"; "asking", another tab
  * changed the session and the server has not said yet whose it is;
  * "unreached", it was asked and gave no answer, so it is asked again;
- * "gone", the session is another member's, the member signed out there, or
- * the answer did not say whose it is; "signed-out", the member signed out in
- * this tab, and sign-in is opening; "session-ended", the session ended by
- * itself, and sign-in is opening.
+ * "gone", the session is another member's, the member signed out there, the
+ * answer did not say whose it is, or a sign-in or a password reset in this tab
+ * was answered under the page (watchOtherTabs); "signed-out", the member signed
+ * out in this tab, and sign-in is opening; "session-ended", the session ended
+ * by itself, and sign-in is opening.
  */
 export type Presence = "here" | "asking" | "unreached" | "gone" | "signed-out" | "session-ended";
 

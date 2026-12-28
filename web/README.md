@@ -131,19 +131,21 @@ That file is committed so type checking works on a fresh clone.
 Pages sit under layout routes, whose names start with `_` and add nothing to the address.
 Each guard runs in `beforeLoad`, before anything draws; `_app`'s reads the session through `readSession`, or `heldSession` once the app is open, and the guards under it use what it read.
 
-| Layout route           | Pages                                       | Guard                                                                                                                                                 |
-| ---------------------- | ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `_app`                 | Everything signed in                        | No session: `/sign-in?redirect=<address>`, which returns there after sign-in; an administrator without two-factor authentication: `/two-factor-setup` |
-| `_app/_mail`           | `/mail/<place>`, `/mail/outbox`, `/compose` | None; the mail frame (`/compose` opens the compose window and redirects to the Inbox)                                                                 |
-| `_app/settings`        | `/settings/<page>`                          | None; the settings frame                                                                                                                              |
-| `_app/settings/_admin` | Members, Registration, System email         | A member gets Page not found                                                                                                                          |
-| `_auth`                | Signed-out pages                            | None; the logo over one column                                                                                                                        |
-| `_auth/_signed-out`    | Sign-in, Forgot password, Register          | A signed-in member goes to `/`; a failed check shows the page                                                                                         |
+| Route                    | Pages                                       | Guard                                                                                                                                                 |
+| ------------------------ | ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `_app`                   | Everything signed in                        | No session: `/sign-in?redirect=<address>`, which returns there after sign-in; an administrator without two-factor authentication: `/two-factor-setup` |
+| `_app/_mail`             | `/mail/<place>`, `/mail/outbox`, `/compose` | None; the mail frame (`/compose` opens the compose window and redirects to the Inbox)                                                                 |
+| `_app/settings`          | `/settings/<page>`                          | None; the settings frame                                                                                                                              |
+| `_app/settings/_admin`   | Members, Registration, System email         | A member gets Page not found                                                                                                                          |
+| `_auth`                  | Signed-out pages                            | None; the logo over one column                                                                                                                        |
+| `_auth/sign-in`          | Sign-in                                     | A signed-in member goes to `/`, or gets the form with `prompt=login`; a failed check shows the form                                                   |
+| `_auth/two-factor-setup` | Set up two-factor authentication            | No session: `/sign-in`; anyone but an administrator without two-factor authentication: `/`                                                            |
 
 ### Entry addresses
 
 The server links a fixed set of web addresses in emails and redirects; `../AGENTS.md` "API contract" lists them.
-The pages that take an emailed link's secret, e.g. `/verify-email`, are pages under `_auth` with no guard, so they work signed in or out.
+The pages that take an emailed link's secret, e.g. `/verify-email`, are pages under `_auth` with no guard, so they work signed in or out, and so do Register and Forgot password.
+The app's links to sign-in, and the emails', carry `prompt=login` (`signInAsked`, whose comment says why and names the exception).
 `/security` and `/connected-accounts` are routes that only redirect into settings, so the server never follows the settings' layout.
 `src/entry-paths.browser.test.tsx` lists every entry address and fails when one stops being a page.
 
@@ -165,6 +167,7 @@ The browser's tabs share one session, so a tab tells the others when it signs ou
 After a sign-out a signed-in page there is gone, and the tab opens the start page in place of its address (`startOver`).
 After anything else it is covered until the server says who is signed in: the same member gets it back, for another member it is gone, and with nobody signed in the rule above applies (`watchOtherTabs`).
 A tab's own read of the session that names another member does the same, for news that never came.
+A sign-in or a password reset answered only after a signed-in page has opened in its own tab, e.g. from the logo, takes that page away too, whoever is signed in now (`watchOtherTabs`).
 While sign-in opens after the page has gone, there is nothing to cover, so any news but a sign-out starts the load again, and no page opens over another member's session; after a Sign out in this tab no news does anything, since that sign-in does not ask who is signed in.
 A page anyone may open stays with what it reads itself; what else the tab holds of the first member goes once they sign out there, sign-in's way back to their page included, or once a read of the session names another member.
 
@@ -187,12 +190,13 @@ Accepted, and what would reopen each:
 - After a session that ended by itself, sign-in opens the address the tab had for whoever signs in there, so that the member gets their place back, until a member signs out in another tab.
   A sign-in already sent by then, and Back to an older sign-in, still open it.
   Reopened by a report of someone who landed on what another member did.
-- Typed text goes without a question once another tab signs out, or signs in as another member: no answer to a question could keep it.
+- Typed text goes without a question once another tab signs out or signs in as another member, or a sign-in or a password reset in its own tab is answered under it: no answer to a question could keep it.
   Reopened when the server saves a message as a draft.
 - The rule runs inside the failing request, before its caller.
   That is harmless while sign-in's navigation supersedes the failed load.
   Reopened by a caller that must act on a 401 before the rule does.
 - A slow request from a member who just signed out could end a new member's page until the request times out (`requestTimeoutMs`), and signing in again takes longer than that.
+  The new member stays signed in, since a refusal leaves the cookie as it is, so sign-in's guard finds them and opens the start page.
   Reopened when signing in gets faster than that limit.
 
 ## Checks and tests

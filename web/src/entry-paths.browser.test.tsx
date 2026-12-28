@@ -33,6 +33,15 @@ describe("entry addresses", () => {
     expect(router.state.matches.every((match) => match.status === "success")).toBe(true);
   });
 
+  it("opens the form from /sign-in?prompt=login, also for a signed-in member", async () => {
+    // When
+    const router = await appRouter("/sign-in?prompt=login", signedIn());
+
+    // Then
+    expect(router.state.location.href).toBe("/sign-in?prompt=login");
+    expect(router.state.matches.every((match) => match.status === "success")).toBe(true);
+  });
+
   it("opens Security from /security, in place of the entry address", async () => {
     const router = await appRouter("/security", signedIn());
     expect(router.state.location.pathname).toBe("/settings/security");

@@ -140,6 +140,54 @@ func TestStartSignInLockOrder(t *testing.T) {
 	assert.Equal(t, session.MaxSessions, memberRowCount(t, f.conn, "transient.sessions", f.member))
 }
 
+// The session a sign-in replaces goes in one statement with the member's own:
+// deleted before or after them, it or they would hold a connect state, which
+// comes later in the lock order, while the sign-in waits for the next session.
+func TestStartSignInReplacedLockOrder(t *testing.T) {
+	replaced := sessionOf("replaced")
+	expired := session.State{TokenHash: sha256.Sum256([]byte("expired")), CreatedAt: fixtureTime.Add(-time.Hour), LastUsedAt: fixtureTime.Add(-time.Hour), ExpiresAt: fixtureTime.Add(-time.Minute)}
+	for _, c := range []struct {
+		name string
+		// connects is the hash of the session that holds a connect state, and
+		// held that of the one the sign-in waits for.
+		connects, held [sha256.Size]byte
+	}{
+		{"the replaced one connects, the member's is held", replaced.TokenHash, expired.TokenHash},
+		{"the member's connects, the replaced one is held", expired.TokenHash, replaced.TokenHash},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			// Given an administrator's session to replace, and an expired one of
+			// the member's, both to be deleted.
+			f := newMemberAccounts(t)
+			insertSession(t, f.db.pool, memberid.From(f.admin), replaced)
+			insertSession(t, f.db.pool, memberid.From(f.member), expired)
+			_, err := f.conn.Exec(t.Context(), insertConnectState, f.admin, c.connects[:])
+			require.NoError(t, err)
+			holder, err := f.conn.Begin(t.Context())
+			require.NoError(t, err)
+			defer holder.Rollback(t.Context()) //nolint:errcheck // Only cleans up after a failed test; after Commit it reports the transaction closed.
+			_, err = holder.Exec(t.Context(), "SELECT 1 FROM transient.sessions WHERE token_hash = $1 FOR UPDATE", c.held[:])
+			require.NoError(t, err)
+
+			// When the member signs in over the administrator's.
+			signedIn := postgrestest.Blocked(t, f.db.pool, func() error {
+				_, err := f.db.StartSignIn(t.Context(), memberid.From(f.member), func(session.SignInState) (session.SignInChange, error) {
+					return session.SignInChange{Step: session.SignInStepComplete, Session: sessionOf("new"), Expiry: fixtureExpiry, Cutoff: fixtureTime, Replaced: replaced.TokenHash}, nil
+				})
+				return err
+			}, "the sign-in did not wait for the held session")
+
+			// Then the state is still free while the sign-in waits.
+			_, err = holder.Exec(t.Context(), "SELECT 1 FROM transient.connect_states FOR UPDATE NOWAIT")
+			require.NoError(t, err)
+			require.NoError(t, holder.Commit(t.Context()))
+			require.NoError(t, postgrestest.Receive(t, signedIn, "the sign-in did not end"))
+			assert.Zero(t, memberRowCount(t, f.conn, "transient.sessions", f.admin))
+			assert.Equal(t, 1, memberRowCount(t, f.conn, "transient.sessions", f.member))
+		})
+	}
+}
+
 // A session that is used while a sign-in waits to end it still ends, so the
 // member never holds more than [session.MaxSessions].
 func TestStartSignInCapBesideLastUse(t *testing.T) {

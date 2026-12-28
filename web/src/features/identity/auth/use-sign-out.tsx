@@ -117,7 +117,7 @@ export function useSignOut({
         // Sign-in's code, which a tab that never showed sign-in lacks, comes
         // while the member waits anyway, so sign-in opens as the answer comes.
         // Code that fails to load is asked for again then.
-        for (const id of ["/_auth", "/_auth/_signed-out/sign-in"] as const)
+        for (const id of ["/_auth", "/_auth/sign-in"] as const)
           router.loadRouteChunk(router.routesById[id])?.catch(() => undefined);
         onStart?.();
       },

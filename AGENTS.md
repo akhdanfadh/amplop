@@ -152,10 +152,11 @@ The web app reads these from the contract; keep them stable:
   (`watchSessionEnd`), and any other 401 as an ordinary failure. A wrong
   password or code there is a 403 or 422.
 - The server links only these web addresses, in emails and redirects:
-  `/sign-in`, `/verify-email`, `/reset-password`, `/register/complete`,
-  `/security`, and `/connected-accounts`. The web keeps each a page, or a
-  redirect to one, wherever its pages move; a new one joins the list in
-  `web/src/entry-paths.browser.test.tsx`.
+  `/sign-in` (with `prompt=login`, which opens the form also over a
+  session), `/verify-email`, `/reset-password`, `/register/complete`,
+  `/security` (in messages already sent), and `/connected-accounts`. The
+  web keeps each a page, or a redirect to one, wherever its pages move; a
+  new one joins the list in `web/src/entry-paths.browser.test.tsx`.
 
 ## Docs
 

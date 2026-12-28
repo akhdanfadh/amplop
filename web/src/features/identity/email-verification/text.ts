@@ -47,14 +47,9 @@ export function linkInvalid(err: ApiError): boolean {
 }
 
 /**
- * redeemErrorMessage words a failed redeem. verified is whether the
- * signed-in account's address is verified, false when signed out.
+ * redeemErrorMessage words a failed redeem.
  */
-export function redeemErrorMessage(err: ApiError, verified: boolean): string {
-  // A link that expired after it verified the account reads "not valid" on a
-  // later visit.
-  if (linkInvalid(err) && verified)
-    return "This link is no longer valid, but your email address is already verified.";
+export function redeemErrorMessage(err: ApiError): string {
   return failureMessage(err, "Your email address might not have been verified. Try again.");
 }
 

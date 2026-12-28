@@ -31,6 +31,7 @@ describe("CodeForm", () => {
         {/* As the sign-in page shows it: the title takes focus first. */}
         <SignedOutPage title="Verify your sign-in" step="code">
           <CodeForm
+            address="ana@example.com"
             onDone={vi.fn<() => Promise<void>>()}
             onEnded={vi.fn<(err: ApiError) => void>()}
             onRestart={vi.fn<() => void>()}
@@ -58,6 +59,7 @@ describe("CodeForm", () => {
     await render(
       <QueryClientProvider client={testQueryClient()}>
         <CodeForm
+          address="ana@example.com"
           onDone={vi.fn<() => Promise<void>>()}
           onEnded={onEnded}
           onRestart={vi.fn<() => void>()}
@@ -84,6 +86,7 @@ describe("CodeForm", () => {
     await render(
       <QueryClientProvider client={testQueryClient()}>
         <CodeForm
+          address="ana@example.com"
           onDone={vi.fn<() => Promise<void>>()}
           onEnded={vi.fn<(err: ApiError) => void>()}
           onRestart={vi.fn<() => void>()}

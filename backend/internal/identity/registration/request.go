@@ -250,6 +250,8 @@ func (s *Service) linkBody(secret sensitive.Text) sensitive.Text {
 func (s *Service) noticeBody() sensitive.Text {
 	signIn := *s.publicURL
 	signIn.Path = "/sign-in"
+	// The form also opens where this browser is signed in to another account.
+	signIn.RawQuery = "prompt=login"
 	return sensitive.NewText("Someone asked to create an account on amplop at " + s.publicURL.String() + " with this email address. " +
 		"You already have an account there, so no new one was created.\n\n" +
 		"To use your account, sign in here:\n\n" +

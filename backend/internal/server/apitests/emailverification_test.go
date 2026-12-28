@@ -166,9 +166,10 @@ func TestEmailVerificationRequest(t *testing.T) {
 
 // The older of two links verifies the account at the clock's time, from a
 // browser signed in to another account, whose session it leaves as it
-// was; it records one event with no actor and keeps every link. The same
-// link sent again, e.g. after a lost answer, and the other link then
-// succeed, keep the verified time, and record no second event.
+// was; the answer names the verified address, and it records one event with
+// no actor and keeps every link. The same link sent again, e.g. after a lost
+// answer, and the other link then succeed with the same answer, keep the
+// verified time, and record no second event.
 func TestEmailVerificationRedeem(t *testing.T) {
 	t.Parallel()
 	deployment := servertest.NewDeployment(t, servertest.Options{})
@@ -191,7 +192,7 @@ func TestEmailVerificationRedeem(t *testing.T) {
 	got := answerOf(t, memberClient, redeemRequest(t, api, first))
 
 	require.Equal(t, http.StatusOK, got.status, "body: %s", got.body)
-	assert.JSONEq(t, `{"data":{"status":"verified"}}`, string(got.body))
+	assert.JSONEq(t, `{"data":{"status":"verified","email":"`+servertest.AdminEmail+`"}}`, string(got.body))
 	assert.Empty(t, got.header.Values("Set-Cookie"))
 	var memberSession struct{ Data struct{ Email string } }
 	getJSON(t, memberClient, api.URL.JoinPath("/api/v0/sessions/current").String(), http.StatusOK, &memberSession)
@@ -210,7 +211,7 @@ func TestEmailVerificationRedeem(t *testing.T) {
 	for _, secret := range []string{first, second} {
 		status, body := sendRequest(t, visitor, redeemRequest(t, api, secret))
 		require.Equal(t, http.StatusOK, status, "body: %s", body)
-		assert.JSONEq(t, `{"data":{"status":"verified"}}`, string(body))
+		assert.JSONEq(t, `{"data":{"status":"verified","email":"`+servertest.AdminEmail+`"}}`, string(body))
 	}
 	assert.Equal(t, &at, verifiedAt(t, deployment, id))
 	assert.Equal(t, []verifiedEvent{{nil, id, at}}, verifiedEvents(t, deployment))
@@ -446,11 +447,7 @@ func TestEmailVerificationWaits(t *testing.T) {
 		require.NoError(t, holder.Commit(t.Context()))
 		require.NoError(t, postgrestest.Receive(t, sent, "the request did not end"))
 
-		require.Equal(t, http.StatusUnauthorized, got.status, "body: %s", got.body)
-		cookies := answer{Header: got.header}.Cookies()
-		require.Len(t, cookies, 1)
-		assert.Equal(t, sessionCookieName, cookies[0].Name)
-		assert.Negative(t, cookies[0].MaxAge)
+		assertSessionRefused(t, got)
 		assert.Empty(t, savedLinks(t, deployment))
 		assert.Empty(t, mailServer.Messages())
 	})

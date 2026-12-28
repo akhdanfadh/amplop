@@ -1,5 +1,6 @@
 import { useState, type ReactElement } from "react";
 import { Link, useNavigate, type HistoryState } from "@tanstack/react-router";
+import { signInAsked } from "@/features/identity/auth/search";
 import { textLinkClass } from "@/components/link-style";
 import { OutcomeLinks, type OutcomeLink } from "@/components/outcome-links";
 import { SignedOutPage } from "@/components/signed-out-page";
@@ -7,7 +8,7 @@ import type { Ended } from "./end";
 import { PasswordFromLinkForm, type FormWords, type LinkOperation } from "./form";
 
 const askForNewLink = "Ask for a new link";
-const signInLink: OutcomeLink = { to: "/sign-in", label: "Sign in" };
+const signInLink: OutcomeLink = { ...signInAsked, label: "Sign in" };
 
 /**
  * What the page says that differs between the links: title and lead over the
@@ -56,7 +57,7 @@ export function PasswordFromLinkPage({
   function signIn(email: string): Promise<void> {
     // No session is created, so sign-in fills in the email and says why.
     // Replacing the entry keeps Back from returning to a spent link.
-    return navigate({ to: "/sign-in", replace: true, state: signInState(email) });
+    return navigate({ ...signInAsked, replace: true, state: signInState(email) });
   }
 
   if (!secret)

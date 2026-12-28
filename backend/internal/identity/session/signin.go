@@ -2,6 +2,7 @@ package session
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"net/netip"
 	"time"
@@ -11,6 +12,7 @@ import (
 	"amplop/internal/identity/util/passwordhash"
 	"amplop/internal/util/emailaddress"
 	"amplop/internal/util/memberid"
+	"amplop/internal/util/randomsecret"
 	"amplop/internal/util/sensitive"
 )
 
@@ -32,6 +34,16 @@ type SignedIn struct {
 	ExpiresAt time.Time
 }
 
+// SignInInput carries the credentials for [Service.StartSignIn], the device
+// that signs in, and in Replaced the secret of the session its browser holds
+// already, zero without one.
+type SignInInput struct {
+	Email    string
+	Password sensitive.Text
+	Device   Device
+	Replaced sensitive.Text
+}
+
 // SignInState is the current password hash, role, factor, and status, read
 // with the user locked.
 type SignInState struct {
@@ -48,23 +60,43 @@ type SignInChange struct {
 	Expiry    Expiry
 	Challenge Challenge
 	Cutoff    time.Time
+	// Replaced is the hash of the session that Session takes the place of,
+	// whoever owns it. The zero hash, which no session has, ends none.
+	Replaced [sha256.Size]byte
+}
+
+// replacedSession returns the hash of the session with secret, a request's
+// session cookie, or the zero hash when secret is empty or no secret of ours.
+func replacedSession(secret sensitive.Text) [sha256.Size]byte {
+	hash, err := randomsecret.Hash(secret)
+	if err != nil {
+		return [sha256.Size]byte{}
+	}
+	return hash
 }
 
 // StartSignIn checks the password and chooses a session or second-factor challenge.
 // The device's address also identifies the sign-in for throttling.
 // The returned secret is for the browser; storage receives only its hash.
+// A new session ends the one whose secret is input.Replaced, whoever owns it
+// (OWASP ASVS 5.0.0, 7.2.4). A challenge ends none, for the browser is still
+// signed in as before until the code is right, and neither does a refusal.
 // It returns [emailaddress.ErrInvalid] for an invalid email without
 // reserving a throttle attempt, and [account.ErrDeactivated] for the right
 // password of a deactivated account.
-func (s *Service) StartSignIn(ctx context.Context, email string, password sensitive.Text, device Device) (SignedIn, error) {
+//
+// DESIGN: the replaced session ends without a check of who owns it. Whoever
+// sends its cookie can already end it by signing out, so this gives them
+// nothing new.
+func (s *Service) StartSignIn(ctx context.Context, input SignInInput) (SignedIn, error) {
 	// 1. Refuse an invalid email before reserving an attempt.
-	email, err := emailaddress.Parse(email)
+	email, err := emailaddress.Parse(input.Email)
 	if err != nil {
 		return SignedIn{}, err
 	}
 
 	// 2. Check the password under the sign-in limits.
-	credentials, err := s.authenticate(ctx, email, password, device.Addr)
+	credentials, err := s.authenticate(ctx, email, input.Password, input.Device.Addr)
 	if err != nil {
 		return SignedIn{}, err
 	}
@@ -72,6 +104,7 @@ func (s *Service) StartSignIn(ctx context.Context, email string, password sensit
 	// Under the user's lock, check the proof again and issue a session or a code
 	// challenge.
 	var result SignedIn
+	replaced := replacedSession(input.Replaced)
 	ended, err := s.storage.StartSignIn(ctx, credentials.User.ID, func(state SignInState) (SignInChange, error) {
 		// A recovery invalidates password proof even when the plaintext is unchanged.
 		if state.PasswordHash.Reveal() != credentials.PasswordHash.Reveal() {
@@ -91,8 +124,8 @@ func (s *Service) StartSignIn(ctx context.Context, email string, password sensit
 		}
 
 		var saved State
-		result, saved = s.signedIn(state, device)
-		return s.sessionChange(saved), nil
+		result, saved = s.signedIn(state, input.Device)
+		return s.sessionChange(saved, replaced), nil
 	})
 	if err != nil {
 		return SignedIn{}, err
@@ -113,7 +146,8 @@ func (s *Service) StartSignIn(ctx context.Context, email string, password sensit
 // commits, the administrator still exists and signs in as usual.
 func (s *Service) SignInFirstAdmin(ctx context.Context, userID memberid.ID, device Device) (SignedIn, error) {
 	var result SignedIn
-	// An account just saved is far from the cap, so nothing ended.
+	// An account just saved is far from the cap, so nothing ended. No session
+	// is replaced: no account existed before this one to hold a session.
 	_, err := s.storage.StartSignIn(ctx, userID, func(state SignInState) (SignInChange, error) {
 		// Two-factor authentication turned on since setup saved the account: a
 		// session without a code would skip it.
@@ -122,7 +156,7 @@ func (s *Service) SignInFirstAdmin(ctx context.Context, userID memberid.ID, devi
 		}
 		var saved State
 		result, saved = s.signedIn(state, device)
-		return s.sessionChange(saved), nil
+		return s.sessionChange(saved, [sha256.Size]byte{}), nil
 	})
 	if err != nil {
 		return SignedIn{}, err
@@ -203,11 +237,12 @@ func (s *Service) logCapReached(ctx context.Context, userID memberid.ID, ended i
 	}
 }
 
-// sessionChange returns the change that saves the given session and deletes
-// the user's sign-in challenges and sessions that have expired by now.
-func (s *Service) sessionChange(saved State) SignInChange {
+// sessionChange returns the change that saves the given session, ends the one
+// with the hash replaced, and deletes the user's sign-in challenges and
+// sessions that have expired by now.
+func (s *Service) sessionChange(saved State, replaced [sha256.Size]byte) SignInChange {
 	now := s.now()
-	return SignInChange{Step: SignInStepComplete, Session: saved, Expiry: expiryAt(now), Cutoff: now}
+	return SignInChange{Step: SignInStepComplete, Session: saved, Expiry: expiryAt(now), Cutoff: now, Replaced: replaced}
 }
 
 // factorConfirmed reports whether factor exists and is confirmed.

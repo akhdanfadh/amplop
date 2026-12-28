@@ -1,10 +1,10 @@
-import type { ReactElement } from "react";
+import { useEffect, useRef, type ReactElement } from "react";
 import { revalidateLogic, useSelector } from "@tanstack/react-form";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useCreateSession } from "@/api/generated/amplop";
 import { uncertainOutcome } from "@/api/problem";
-import { lookUpSession } from "./look-up";
+import { signedInAs } from "./look-up";
 import { sessionMessage } from "./session-error";
 import { clearAccountData } from "@/api/account-data";
 import { SignInSchema } from "./sign-in-schema";
@@ -19,26 +19,35 @@ const signInFields = ["email", "password"] as const;
 
 /**
  * SignInForm submits credentials and reports the completed sign-in step.
- * email fills in the email field, e.g. for an account just created. onDone
- * opens the next page and returns once it shows; the form waits until then.
+ * email fills in the email field, e.g. for an account just created. shown is
+ * "again" for a form shown again after the code step, with the address typed
+ * before as email, which puts focus in the password field; "first" leaves focus
+ * to the page. onDone opens the next page and returns once it shows; the form
+ * waits until then. onCodeRequired gets the address typed.
  */
 export function SignInForm({
   email = "",
+  shown = "first",
   onDone,
   onCodeRequired,
 }: {
   email?: string;
+  shown?: "first" | "again";
   onDone: () => Promise<void>;
-  onCodeRequired: () => void;
+  onCodeRequired: (address: string) => void;
 }): ReactElement {
   const queryClient = useQueryClient();
+  const fieldsRef = useRef<HTMLDivElement>(null);
   const mounted = useMounted();
   // Release credentials from the mutation cache when the form unmounts.
   const create = useCreateSession({
     mutation: {
       gcTime: 0,
-      // The response may change the cookie even after this form unmounts.
-      onSuccess: () => clearAccountData(queryClient),
+      // The response may change the cookie even after this form unmounts. While
+      // a code is still to come, the session here is the one of before.
+      onSuccess: ({ data: { step } }) => {
+        if (step === "complete") clearAccountData(queryClient);
+      },
       onError: (err) => {
         // A refusal changes no session.
         if (uncertainOutcome(err)) clearAccountData(queryClient);
@@ -60,7 +69,7 @@ export function SignInForm({
       };
       const sent = await request.send(formApi, value, { data: SignInSchema.parse(value) });
       if (sent.outcome === "refused" && uncertainOutcome(sent.error)) {
-        if ((await lookUpSession()) !== "signed-in" || !mounted()) return;
+        if (!(await signedInAs(value.email)) || !mounted()) return;
         await enter();
         return;
       }
@@ -70,7 +79,7 @@ export function SignInForm({
           await enter();
           break;
         case "totp":
-          onCodeRequired();
+          onCodeRequired(value.email);
           break;
       }
     },
@@ -82,10 +91,17 @@ export function SignInForm({
   const submitting = useSelector(form.store, (state) => state.isSubmitting);
   const summary = submitting ? [] : request.summary(sessionMessage);
 
+  // Shown again, the address stays and the password is gone, so that is typed
+  // next. This effect runs after the page's title takes focus.
+  useEffect(() => {
+    if (shown === "again")
+      fieldsRef.current?.querySelector<HTMLInputElement>("input[type=password]")?.focus();
+  }, [shown]);
+
   return (
     <form.AppForm>
       <form.Form label="Sign in">
-        <FieldGroup>
+        <FieldGroup ref={fieldsRef}>
           <form.AppField name="email">
             {(field) => <field.EmailField label="Email address" autoComplete="username" />}
           </form.AppField>

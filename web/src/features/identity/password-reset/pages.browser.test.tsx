@@ -1,5 +1,5 @@
 import { RouterProvider } from "@tanstack/react-router";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser/context";
 import { render } from "vitest-browser-react";
 import {
@@ -7,6 +7,7 @@ import {
   redeemPasswordResetLinkBodyPasswordMin,
   type PasswordResetRequestResult,
 } from "@/api/generated/model";
+import { expectSignInForm } from "@/features/identity/test/helpers";
 import { appRouter } from "@/test/app-router";
 import { fakeClock } from "@/test/clock";
 import { focusRingCut } from "@/test/focus-ring";
@@ -70,10 +71,10 @@ function resetting(): Server {
 }
 
 /**
- * resetWith fills the reset form and sends it.
+ * resetWith fills the reset form, for the account of address, and sends it.
  */
-async function resetWith(password: string) {
-  await userEvent.type(page.getByRole("textbox", { name: "Email address" }), "ana@example.com");
+async function resetWith(password: string, address = "ana@example.com") {
+  await userEvent.type(page.getByRole("textbox", { name: "Email address" }), address);
   await userEvent.type(page.getByLabelText("New password", { exact: true }), password);
   await userEvent.type(page.getByLabelText("Confirm new password", { exact: true }), password);
   await userEvent.click(page.getByRole("button", { name: "Change password" }));
@@ -292,18 +293,18 @@ describe("password reset pages", () => {
   });
 
   it("keep waiting after a reset until sign-in opens, and send nothing again", async () => {
-    // Given a reset that worked, and sign-in's guard, whose read of the
-    // session gets no answer. The clock stands still, so the router's loading
-    // view never takes the form's place.
+    // Given a reset that worked, and sign-in's page not here yet: its guard
+    // asks nothing then, so no answer of the server's can hold it back. The
+    // clock stands still, so the router's loading view never takes the form's
+    // place.
     const clock = fakeClock();
     const server = resetting();
-    // Without a session the server answers that read a 401 itself.
-    server.session = memberSession;
-    server.on("GET", "/api/v0/sessions/current", () => new Promise<Response>(() => {}));
-    await open("/reset-password#secret=abc", server);
+    const router = await open("/reset-password#secret=abc", server);
+    const guard = vi
+      .spyOn(router.routesById["/_auth/sign-in"].options, "beforeLoad")
+      .mockImplementation(() => new Promise<void>(() => {}));
     await resetWith("a long new password");
-    const sent = (path: string) => server.requests.filter((asked) => asked.path === path);
-    await expect.poll(() => sent("/api/v0/sessions/current")).toHaveLength(1);
+    await expect.poll(() => guard.mock.calls.length).toBe(1);
 
     // When the visitor presses Enter in the form: a second click on the
     // button could count as a double click, which does nothing.
@@ -314,7 +315,7 @@ describe("password reset pages", () => {
     // Then the count comes first: while the button waits, Enter submits
     // nothing, so after it the count could not fail.
     await clock.advance(100);
-    expect(sent(redeemPath)).toHaveLength(1);
+    expect(server.requests.filter((asked) => asked.path === redeemPath)).toHaveLength(1);
     await expect.element(page.getByRole("button", { name: "Changing password..." })).toBeVisible();
     await expect.element(email).toHaveValue("ana@example.com");
   });
@@ -391,6 +392,86 @@ describe("password reset pages", () => {
     // Then
     await expect
       .element(page.getByRole("link", { name: "Sign in" }))
-      .toHaveAttribute("href", "/sign-in");
+      .toHaveAttribute("href", "/sign-in?prompt=login");
+  });
+});
+
+/**
+ * inAnasBrowser signs Ana in on server, and returns it.
+ */
+function inAnasBrowser(server: Server): Server {
+  server.session = memberSession;
+  return server;
+}
+
+describe("the password reset pages in a browser signed in to another account", () => {
+  it("open sign-in for the account whose password changed", async () => {
+    // Given
+    const server = inAnasBrowser(resetting());
+    server.on("POST", redeemPath, () => data({ email: "ben@example.com" }));
+    await open("/reset-password#secret=abc", server);
+
+    // When
+    await resetWith("a long new password", "ben@example.com");
+
+    // Then
+    await expectSignInForm();
+    await expect.element(page.getByText(/Your password is changed\./u)).toBeVisible();
+    await expect
+      .element(page.getByRole("textbox", { name: "Email address" }))
+      .toHaveValue("ben@example.com");
+  });
+
+  it("lead from the end of a link to a new one", async () => {
+    // Given
+    await open("/reset-password#secret=abc", inAnasBrowser(linkGone()));
+    await resetWith("a long new password", "ben@example.com");
+
+    // When
+    await userEvent.click(page.getByRole("link", { name: "Ask for a new link" }));
+
+    // Then
+    await expect.element(page.getByRole("heading", { name: "Reset your password" })).toBeVisible();
+  });
+
+  it("lead from the end of a link to sign-in", async () => {
+    // Given
+    await open("/reset-password#secret=abc", inAnasBrowser(linkGone()));
+    await resetWith("a long new password", "ben@example.com");
+
+    // When
+    await userEvent.click(page.getByRole("link", { name: "Sign in" }));
+
+    // Then
+    await expectSignInForm();
+  });
+
+  it("lead from Forgot password back to sign-in", async () => {
+    // Given
+    await open("/forgot-password", inAnasBrowser(requesting()));
+
+    // When
+    await userEvent.click(page.getByRole("link", { name: "Back to sign in" }));
+
+    // Then
+    await expectSignInForm();
+  });
+
+  it("lead Back from sign-in through Forgot password to the form it was pressed on", async () => {
+    // Given
+    const router = await open("/sign-in?prompt=login", inAnasBrowser(requesting()));
+    await userEvent.click(page.getByRole("link", { name: "Forgot password?" }));
+    const forgot = page.getByRole("heading", { name: "Reset your password" });
+    await expect.element(forgot).toBeVisible();
+    await userEvent.click(page.getByRole("link", { name: "Back to sign in" }));
+    await expectSignInForm();
+
+    // When Back is pressed twice.
+    router.history.back();
+    await expect.element(forgot).toBeVisible();
+    router.history.back();
+
+    // Then
+    await expectSignInForm();
   });
 });

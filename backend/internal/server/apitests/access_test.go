@@ -33,9 +33,6 @@ func TestAccess(t *testing.T) {
 	api := deployment.StartCopy(t, servertest.CopyOptions{})
 	_, setupAPI, admin := adminWithoutTOTP(t)
 	spec := servertest.Spec(t)
-	scheme := spec.Components.SecuritySchemes["sessionCookie"]
-	require.NotNil(t, scheme, "the contract names no sessionCookie scheme")
-	sessionCookie := scheme.Value.Name
 	callers := []struct {
 		name   string
 		api    *servertest.Copy
@@ -77,19 +74,13 @@ func TestAccess(t *testing.T) {
 						require.NoError(t, err)
 						require.NoError(t, resp.Body.Close())
 
-						// Then the server refuses it, and clears the session
-						// cookie only when no session is left.
+						// Then the server refuses it, and leaves the browser's
+						// cookies as they are.
 						require.Equal(t, c.status, resp.StatusCode, "%s %s answered: %s", method, path, body)
 						var problem struct{ Type string }
 						require.NoError(t, json.Unmarshal(body, &problem))
 						assert.Equal(t, typ, problem.Type)
-						if c.status != http.StatusUnauthorized {
-							assert.Empty(t, resp.Cookies())
-							return
-						}
-						require.Len(t, resp.Cookies(), 1)
-						assert.Equal(t, sessionCookie, resp.Cookies()[0].Name)
-						assert.Negative(t, resp.Cookies()[0].MaxAge)
+						assert.Empty(t, resp.Cookies())
 					})
 				}
 			}

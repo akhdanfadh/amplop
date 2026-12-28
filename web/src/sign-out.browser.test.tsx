@@ -511,7 +511,7 @@ describe("the page after a Sign out that worked", () => {
     // The guard asks nothing after a Sign out, so no answer of the server's can
     // hold sign-in back.
     const opens = held();
-    vi.spyOn(router.routesById["/_auth/_signed-out"].options, "beforeLoad").mockImplementation(
+    vi.spyOn(router.routesById["/_auth/sign-in"].options, "beforeLoad").mockImplementation(
       () => opens.promise,
     );
 
@@ -539,7 +539,7 @@ describe("Back while sign-in opens after a Sign out", () => {
     // hold sign-in back.
     const opens = held();
     const guard = vi
-      .spyOn(router.routesById["/_auth/_signed-out"].options, "beforeLoad")
+      .spyOn(router.routesById["/_auth/sign-in"].options, "beforeLoad")
       .mockImplementation(() => opens.promise);
     await userEvent.click(button("Sign out of this browser"));
     await expect.poll(() => guard.mock.calls.length).toBe(1);

@@ -37,7 +37,7 @@ type ReadPath = { [P in Path]: "GET" extends Method<P> ? P : never }[Path];
 
 /**
  * VisitorOperation is each operation the contract lets a visitor call,
- * those without the session cookie, as "POST /api/v0/sessions".
+ * those that need no session cookie, as "POST /api/v0/sessions".
  */
 type VisitorOperation = {
   [K in keyof Paths]: {

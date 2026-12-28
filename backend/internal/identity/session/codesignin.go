@@ -2,6 +2,7 @@ package session
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 
 	"amplop/internal/identity/account"
@@ -45,14 +46,29 @@ type CodeSignInChange struct {
 	Expiry       Expiry
 	BackupCodeID int64
 	AttemptID    int64
+	// Replaced is the hash of the session a completed sign-in ends, as
+	// [SignInChange.Replaced].
+	Replaced [sha256.Size]byte
+}
+
+// CodeSignInInput carries the two proofs for [Service.CompleteSignIn], and
+// Device and Replaced as [SignInInput] does.
+type CodeSignInInput struct {
+	Challenge sensitive.Text
+	Code      sensitive.Text
+	Device    Device
+	Replaced  sensitive.Text
 }
 
 // CompleteSignIn returns a session secret only after consuming both proofs commits.
 // The new session keeps the device details of this code request.
 // It deletes a deactivated account's challenge that is still in time and
 // returns [account.ErrDeactivated].
-func (s *Service) CompleteSignIn(ctx context.Context, challenge, code sensitive.Text, device Device) (SignedIn, error) {
-	hash, err := randomsecret.Hash(challenge)
+// A completed sign-in ends the session whose secret is input.Replaced, as
+// [Service.StartSignIn] does, e.g. one made in another tab since the password
+// step.
+func (s *Service) CompleteSignIn(ctx context.Context, input CodeSignInInput) (SignedIn, error) {
+	hash, err := randomsecret.Hash(input.Challenge)
 	if err != nil {
 		return SignedIn{}, ErrInvalidChallenge
 	}
@@ -96,7 +112,7 @@ func (s *Service) CompleteSignIn(ctx context.Context, challenge, code sensitive.
 
 			// 3. Verify the code. A wrong code counts against the challenge, and
 			// the last allowed failure deletes it.
-			factor, backupID, err := verifyCode(ctx, attempt, state, code)
+			factor, backupID, err := verifyCode(ctx, attempt, state, input.Code)
 			if errors.Is(err, totp.ErrInvalidCode) {
 				failures := state.Challenge.Failures + 1
 				if failures >= challengeFailureLimit {
@@ -110,11 +126,11 @@ func (s *Service) CompleteSignIn(ctx context.Context, challenge, code sensitive.
 				return CodeSignInChange{}, err
 			}
 
-			fresh = newSession(device, maxLifetime, s.now)
+			fresh = newSession(input.Device, maxLifetime, s.now)
 			outcome = nil
 			return CodeSignInChange{
 				Action: CodeActionComplete, Factor: factor, Session: fresh.state, Expiry: expiryAt(s.now()),
-				BackupCodeID: backupID, AttemptID: attempt.ID(),
+				BackupCodeID: backupID, AttemptID: attempt.ID(), Replaced: replacedSession(input.Replaced),
 			}, nil
 		})
 		if errors.Is(err, ErrNotFound) {

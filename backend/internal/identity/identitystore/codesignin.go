@@ -108,7 +108,7 @@ func (db *DB) CompleteSignIn(ctx context.Context, userID memberid.ID, hash [sha2
 			return fmt.Errorf("clear code sign-in attempt: %w", err)
 		}
 
-		ended, err = saveSignInSession(ctx, queries, userID, next.Session, next.Expiry)
+		ended, err = saveSignInSession(ctx, queries, userID, next.Session, next.Expiry, next.Replaced)
 		return err
 	})
 	if err != nil {

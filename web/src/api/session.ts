@@ -13,8 +13,7 @@ import { ApiError, saysSessionEnded } from "./transport";
 /**
  * A session read this recent counts as fresh: a page that mounts right
  * after its route guard read the session uses that read instead of
- * sending another, which would show "Checking if you're signed in..." for
- * nothing.
+ * sending another for nothing.
  */
 export const sessionFreshMs = 5_000;
 

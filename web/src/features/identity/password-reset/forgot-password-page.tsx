@@ -2,6 +2,7 @@ import { useState, type ReactElement } from "react";
 import { Link } from "@tanstack/react-router";
 import { RequestForm } from "./request-form";
 import { requested } from "./text";
+import { signInAsked } from "@/features/identity/auth/search";
 import { cn } from "@/lib/cn";
 import { lineLinkClass } from "@/components/link-style";
 import { SignedOutPage } from "@/components/signed-out-page";
@@ -19,7 +20,7 @@ export function ForgotPasswordPage(): ReactElement {
   const [shown, setShown] = useState<Shown>({ step: "form", email: "", shown: "first" });
   const back = (
     // On a line of its own, so 44 px tall (lineLinkClass).
-    <Link to="/sign-in" className={cn(lineLinkClass, "self-center text-sm")}>
+    <Link {...signInAsked} className={cn(lineLinkClass, "self-center text-sm")}>
       Back to sign in
     </Link>
   );
