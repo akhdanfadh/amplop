@@ -325,6 +325,24 @@ describe("Members", () => {
   // row's button.
   const unbreakable = member(5, `${"\u1100".repeat(21)}@example.com`);
 
+  it("breaks a long address in a failure, which stays inside the dialog", async () => {
+    // Given: as long a name before the "@" as RFC 5321 allows (section
+    // 4.5.3.1.1).
+    const long = member(6, `${"a".repeat(64)}@example.com`);
+    const { server } = api([admin, long]);
+    server.once("POST", "/api/v0/members/{id}/deactivate", serverFault);
+    await open(server);
+    await userEvent.click(inRow(long.email, "Deactivate"));
+
+    // When
+    await userEvent.click(dialog().getByRole("button", { name: "Deactivate" }));
+
+    // Then
+    const failure = dialog().getByText(/might not have been deactivated/);
+    await expect.element(failure).toBeVisible();
+    await expect.element(failure).toBeInside(dialog());
+  });
+
   it.each([
     { row: "its own row", email: unbreakable.email },
     { row: "another row", email: jo.email },
