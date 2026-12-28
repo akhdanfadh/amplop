@@ -18,14 +18,14 @@ const (
 	taskPollInterval = 50 * time.Millisecond
 
 	// taskTimeout is how long a write waits for Meilisearch to apply it.
-	// amplop's choice: many times what the largest batch took on a small
-	// machine, since a write also waits behind other members' and, after a
+	// amplop's choice: over four times what the longest write took on a slow
+	// disk, since a write also waits behind other members' and, after a
 	// change of the settings, behind the work on every member's index. A
 	// Meilisearch whose conversion of an older version's data failed answers
 	// every request and applies no write
 	// (https://www.meilisearch.com/docs/resources/migration/updating, step 4),
 	// so without a limit the member's jobs would wait for good.
-	taskTimeout = 10 * time.Minute
+	taskTimeout = 30 * time.Minute
 )
 
 // errIndexMissing is a call that named a member's index which does not
