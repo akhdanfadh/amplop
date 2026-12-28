@@ -161,6 +161,56 @@ func TestRun(t *testing.T) {
 	}
 }
 
+// A new stack is filled before amplop first starts, so the tool makes the
+// tables of an empty database itself. It logs the update, which can wait for
+// another one with no limit, on standard error.
+func TestRunEmptyDatabase(t *testing.T) {
+	// Given a database that nothing has updated.
+	useStack(t)
+	t.Setenv("AMPLOP_DATABASE_URL", postgrestest.Address(postgrestest.Empty(t)))
+	log, err := os.Create(filepath.Join(t.TempDir(), "log"))
+	require.NoError(t, err)
+	defer log.Close()
+	standard := os.Stderr
+	os.Stderr = log
+	defer func() { os.Stderr = standard }()
+
+	// When the tool fills it from a file that is no archive.
+	err = run(t.Context(), []string{"fill", "--size", "laptop"})
+
+	// Then it has made the tables, and gone on to read the archive.
+	require.ErrorContains(t, err, "is not the Enron archive")
+	db, err := postgres.Open(t.Context(), databaseSettings(os.Getenv("AMPLOP_DATABASE_URL")), "amplop test")
+	require.NoError(t, err)
+	defer db.Close()
+	var members int
+	require.NoError(t, db.QueryRow(t.Context(), "SELECT count(*) FROM users").Scan(&members))
+	assert.Zero(t, members)
+	logged, err := os.ReadFile(log.Name())
+	require.NoError(t, err)
+	assert.Contains(t, string(logged), `msg="applied migration"`)
+}
+
+// A database the tool cannot update ends the run with the update's own error,
+// before anything else is tried on it.
+func TestRunFailedUpdate(t *testing.T) {
+	// Given an empty database whose sessions may only read.
+	useStack(t)
+	empty := postgrestest.Empty(t)
+	db, err := pgxpool.New(t.Context(), empty)
+	require.NoError(t, err)
+	defer db.Close()
+	_, err = db.Exec(t.Context(), "DO $$ BEGIN EXECUTE format('ALTER DATABASE %I SET default_transaction_read_only = on', current_database()); END $$")
+	require.NoError(t, err)
+	t.Setenv("AMPLOP_DATABASE_URL", postgrestest.Address(empty))
+
+	// When
+	err = run(t.Context(), []string{"fill", "--size", "laptop"})
+
+	// Then
+	require.ErrorContains(t, err, "in a read-only transaction")
+}
+
 // Two runs never work on one stack: the second would replace the password of
 // the members the first one makes.
 func TestRunRefusedBesideAnother(t *testing.T) {

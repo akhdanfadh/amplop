@@ -1014,20 +1014,19 @@ In PostgreSQL's `pg_stat_activity`, a copy's own connections show as
 `AMPLOP_WORKER_NAME`, e.g. `amplop api` or `amplop all worker`;
 `migrate`'s, `recover-admin`'s, and `clear-limits`'s show as
 `amplop migrate`, `amplop recover-admin`, and `amplop clear-limits`. A
-copy that updates the database at its start shows as `amplop migrate` too. A
-copy's DBOS client's connections show as the copy's own name and
-`dbos client`, e.g. `amplop api dbos client` or
-`amplop all worker dbos client`, and its DBOS worker's, in a copy that
-runs jobs, as the same and `dbos worker`, e.g.
-`amplop all worker dbos worker`; `recover-admin`'s and
-`rebuild-search`'s show as `amplop recover-admin dbos client` and
+copy that updates the database at its start shows as `amplop migrate` too,
+and so does the seeding tool's update. A copy's DBOS client's connections
+show as the copy's own name and `dbos client`, e.g.
+`amplop api dbos client` or `amplop all worker dbos client`, and its DBOS
+worker's, in a copy that runs jobs, as the same and `dbos worker`, e.g.
+`amplop all worker dbos worker`; `recover-admin`'s and `rebuild-search`'s
+show as `amplop recover-admin dbos client` and
 `amplop rebuild-search dbos client`. The connection that holds a copy's
-[lock on its name](#which-worker-resumes-what) shows as
-`amplop name-lock` and the name, e.g. `amplop name-lock worker`.
-`AMPLOP_DATABASE_URL` or `PGAPPNAME` setting `application_name` replaces
-each of these names. PostgreSQL keeps only a name's first bytes
-(`NAMEDATALEN`, less one), so long names that share their start may show
-under one name.
+[lock on its name](#which-worker-resumes-what) shows as `amplop name-lock`
+and the name, e.g. `amplop name-lock worker`. `AMPLOP_DATABASE_URL` or
+`PGAPPNAME` setting `application_name` replaces each of these names.
+PostgreSQL keeps only a name's first bytes (`NAMEDATALEN`, less one), so
+long names that share their start may show under one name.
 
 ### Message content folder
 

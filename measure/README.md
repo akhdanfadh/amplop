@@ -51,7 +51,8 @@ A measurement has its own project name, `amplop-measure`, so its volumes and ima
    ```
 
 4. Build both images, then make the mail.
-   `run` alone would fail: it does not build the image that migrates the database.
+   The tool also creates the database's tables, as amplop does when it starts.
+   `run` alone builds an image only when there is none, so it would use an older one.
 
    ```sh
    docker compose build seed
@@ -91,8 +92,8 @@ The command names the files itself, so that it never means another stack, e.g. i
 docker compose -f deploy/compose.yaml -f measure/compose.yaml --env-file deploy/.env.measure --profile seed down -v
 ```
 
-On a development stack, `make seed SEED="fill --size laptop"` does steps 2 to 4 on the services of `make services-start`, after `make db-migrate`; `make dev` then starts amplop.
-To seed it again, wipe the stack, start it, and migrate it, all with the same `ENV_FILE`.
+On a development stack, `make seed SEED="fill --size laptop"` does steps 2 to 4 on the services of `make services-start`; `make dev` then starts amplop.
+To seed it again, wipe the stack and start it, both with the same `ENV_FILE`.
 The same numbers then replace the old mail's files; for other numbers, the tool asks for the content folder to be deleted too.
 
 ## Use the stack
