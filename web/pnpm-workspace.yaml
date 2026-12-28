@@ -14,8 +14,8 @@ catalog:
   # Linux, the one in Playwright's image of this version, so both packages
   # and that image (scripts/compose.playwright.yaml) move together; make
   # lint checks them.
-  playwright: 1.66.0
-  "@playwright/test": 1.66.0
+  playwright: 1.66.1
+  "@playwright/test": 1.66.1
 overrides:
   vite@*: "catalog:"
   vitest@*: "catalog:"
