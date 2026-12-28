@@ -596,6 +596,8 @@ describe("search", () => {
   it("opens a result from its text while picking, as a place's list does", async () => {
     const router = await open("/mail/search?q=invoice");
     await pickResult(/Invoice from Shop/);
+    // Picking's history entry, added a moment after the pick.
+    await expect.poll(() => router.history.location.state.picking).toBeDefined();
 
     await userEvent.click(
       results()
