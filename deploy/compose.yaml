@@ -7,8 +7,8 @@
 # development.
 #
 # NOTE: The images below are pinned by version and digest, like the
-# Dockerfile's base images; the Dockerfile says how they are updated. The
-# Go tests find their images, meilisearch's environment, and postgres's
+# Dockerfile's base images; the Dockerfile says how they are updated. The Go
+# tests find their images, meilisearch's environment, and postgres's init and
 # POSTGRES_INITDB_ARGS here by service name (postgres, meilisearch):
 # renaming one of those services needs
 # backend/internal/testkit/deployimage's callers changed too, and, for
@@ -22,6 +22,12 @@ services:
   postgres:
     image: postgres:18.7-trixie@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
     restart: unless-stopped
+    # Docker's small init runs first, and PostgreSQL under it. As the
+    # container's first process, PostgreSQL is handed the processes a
+    # killed health check leaves behind, and takes one that ends with an
+    # error for a crash of its own: it then ends every connection
+    # (https://github.com/docker-library/postgres/issues/1349).
+    init: true
     environment:
       POSTGRES_USER: amplop
       POSTGRES_PASSWORD: ${AMPLOP_POSTGRES_PASSWORD:?set it in deploy/.env}

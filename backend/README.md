@@ -2200,8 +2200,8 @@ every feature of the area, for `server` to mount.
   package it tests with `test` added. `server/apitests` holds the tests
   that use it.
 - `deployimage` reads from `deploy/compose.yaml` the images tests start,
-  the options PostgreSQL makes its databases with, and the environment
-  they give Meilisearch.
+  the options PostgreSQL makes its databases with, whether it runs under
+  Docker's init process, and the environment they give Meilisearch.
 - `deployguide` reads the table of limits in `deploy/README.md`, whose
   numbers each limit's test holds to its constants, and the guide's SQL
   statements that list or end database sessions, which tests in `postgres`
