@@ -42,6 +42,8 @@ type Client struct {
 // if [postgres.OpenDBOS] refuses the address or the database, the database
 // does not answer, the workflow tables are missing or older than the SDK
 // needs, which amplop migrate fixes, or DBOS's client cannot take a deadline.
+// ctx's end stops only the opening: a client NewClient has returned stops
+// only through [Client.Close].
 func NewClient(ctx context.Context, settings postgres.Settings, name string, logger *slog.Logger) (*Client, error) {
 	// 1. Open the pool as amplop opens its others.
 	pool, err := postgres.OpenDBOS(ctx, settings, name, clientPoolSize)
@@ -50,16 +52,37 @@ func NewClient(ctx context.Context, settings postgres.Settings, name string, log
 	}
 
 	// 2. Open the DBOS client on it.
-	client, err := dbos.NewClient(ctx, dbos.ClientConfig{
-		SystemDBPool: pool,
-		AppName:      AppName,
-		Logger:       logger,
+	var client dbos.Client
+	err = openTied(ctx, func(opening context.Context) (err error) {
+		client, err = dbos.NewClient(opening, dbos.ClientConfig{
+			SystemDBPool: pool,
+			AppName:      AppName,
+			Logger:       logger,
+		})
+		return err
 	})
-	if err != nil {
-		pool.Close()
-		return nil, fmt.Errorf("open DBOS client: %w", err)
+	if err == nil {
+		return newClient(client, pool)
 	}
-	return newClient(client, pool)
+	err = fmt.Errorf("open DBOS client: %w", err)
+	if client == nil {
+		pool.Close()
+		return nil, err
+	}
+	// It opened just as ctx ended.
+	return nil, errors.Join(err, closeClient(client, pool))
+}
+
+// closeClient shuts DBOS's client down, waiting up to stageTimeout for each
+// stage, then closes pool, which it runs on, and returns DBOS's error.
+func closeClient(client dbos.Client, pool *pgxpool.Pool) error {
+	err := dbos.Shutdown(client, stageTimeout)
+	// DBOS closes only a pool it created: "a pool you supplied
+	// (SystemDBPool or SQLiteSystemDB) is yours to close after Shutdown
+	// returns" (docs.dbos.dev, Go reference, Shutdown), since v1.9.0
+	// ("Shutdown no longer closes a connection pool you supplied").
+	pool.Close()
+	return err
 }
 
 // newClient returns the kit's client on DBOS's client and its pool. It
@@ -73,9 +96,7 @@ func newClient(client dbos.Client, pool *pgxpool.Pool) (*Client, error) {
 	// dbos.NewClient returns is a dbos.Context, which has (v1.11.0).
 	scoped, ok := client.(dbos.Context)
 	if !ok {
-		err := dbos.Shutdown(client, stageTimeout)
-		pool.Close()
-		return nil, errors.Join(errNotScoped, err)
+		return nil, errors.Join(errNotScoped, closeClient(client, pool))
 	}
 	return &Client{client: scoped, pool: pool}, nil
 }
@@ -180,11 +201,5 @@ func (t callerTx) QueryRow(_ context.Context, sql string, args ...any) pgx.Row {
 // Close stops the client, waiting up to stageTimeout for each stage, then
 // closes its pool, and returns DBOS's error.
 func (c *Client) Close() error {
-	err := dbos.Shutdown(c.client, stageTimeout)
-	// DBOS closes only a pool it created: "a pool you supplied
-	// (SystemDBPool or SQLiteSystemDB) is yours to close after Shutdown
-	// returns" (docs.dbos.dev, Go reference, Shutdown), since v1.9.0
-	// ("Shutdown no longer closes a connection pool you supplied").
-	c.pool.Close()
-	return err
+	return closeClient(c.client, c.pool)
 }

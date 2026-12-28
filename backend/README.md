@@ -120,8 +120,8 @@ stage of its shutdown, up to `stageTimeout`
 way is not marked failed: it stays pending. So does one whose worker was
 killed or lost power. Only DBOS's own shutdown leaves a workflow
 pending; DBOS marks one cancelled any other way as `CANCELLED`, which no
-worker resumes, so the worker never hands DBOS a context that a signal
-cancels.
+worker resumes, so once a worker is open, no signal cancels the context
+DBOS runs on.
 
 ### Which worker resumes what
 
@@ -932,6 +932,9 @@ A copy asked to stop before it is ready stops at once, also in the middle of an 
 It exits with an error only when DBOS may have left work running, or when a request still runs after `shutdownTimeout` (`internal/server/listen.go`).
 A database that goes silent during an update, neither answering nor refusing, keeps it waiting with no time limit ([#13](https://github.com/akhdanfadh/amplop/issues/13)).
 PostgreSQL undoes the file it was applying, and the next start goes on from there.
+A copy asked to stop while its background work starts gives that start `Jobs.LaunchWait` (`internal/server/jobs.go`) to end, then shuts DBOS down, also when the database is away.
+Once the update is done, also on a copy that is ready, a database that does not answer can keep a stop waiting for over a minute, while pgx waits for a connection it was checking ([#276](https://github.com/akhdanfadh/amplop/issues/276)).
+Compose kills the copy before that (`stop_grace_period`, `deploy/compose.yaml`), which is safe: unfinished work resumes at the next start.
 An update that fails or is refused ends the copy with an error, as every failed start does.
 
 Stop a copy with Ctrl+C or SIGTERM. After the stop delay, if it has one, it stops accepting connections,

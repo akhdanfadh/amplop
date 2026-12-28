@@ -4,8 +4,11 @@ import (
 	"context"
 	"log/slog"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/infra/postgres"
@@ -40,4 +43,20 @@ func withoutWorkflowTables(t *testing.T) string {
 	_, err = conn.Exec(t.Context(), "DROP SCHEMA dbos CASCADE")
 	require.NoError(t, err)
 	return url
+}
+
+// requireNoSessions waits until no session named name is left in the database
+// at url: PostgreSQL ends one a moment after its connection closes.
+func requireNoSessions(t *testing.T, url, name string) {
+	t.Helper()
+	// Not one connection: when the wait gives up, its last look may still run,
+	// and only a pool's Close waits for it.
+	db, err := pgxpool.New(t.Context(), url)
+	require.NoError(t, err)
+	defer db.Close()
+	require.EventuallyWithT(t, func(collect *assert.CollectT) {
+		var sessions int
+		require.NoError(collect, db.QueryRow(t.Context(), "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND application_name = $1", name).Scan(&sessions))
+		assert.Zero(collect, sessions)
+	}, time.Minute, 5*time.Millisecond, "a session is left")
 }

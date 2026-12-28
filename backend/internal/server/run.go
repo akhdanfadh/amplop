@@ -133,10 +133,11 @@ func run(ctx context.Context, cfg config.Config, jobs Jobs, now func() time.Time
 	}()
 
 	// A lost lock stops the copy at once, without the stop delay: another copy
-	// may run its jobs from now on. They stop within 19 s (a ping's 2 + 10,
-	// then DBOS's 7), before a vanished machine's lock is freed, after about
-	// 35. The first cause wins, so a loss after the work began to stop is not
-	// reported. One during the stop delay is: the jobs still ran.
+	// may run its jobs from now on. They stop within 20 s (a ping's 2 + 10,
+	// [Jobs.LaunchWait]'s 1 while DBOS still launches, then DBOS's 7), before a
+	// vanished machine's lock is freed, after about 35. The first cause wins,
+	// so a loss after the work began to stop is not reported. One during the
+	// stop delay is: the jobs still ran.
 	defer func() {
 		if !errors.Is(context.Cause(work), ErrNameLost) {
 			return
@@ -202,9 +203,9 @@ func runCopy(ctx context.Context, cfg config.Config, jobs Jobs, now func() time.
 	if err != nil {
 		return err
 	}
-	// Not ctx: it ends once the stop begins, while requests drain and
-	// running steps unwind; the client closes after them.
-	client, err := dbosutil.NewClient(context.WithoutCancel(ctx), cfg.Database, poolName(cfg)+dbosClientSuffix, logger)
+	// ctx's end stops only the opening, so requests that drain and steps that
+	// unwind can still use the client, which closes after them.
+	client, err := dbosutil.NewClient(ctx, cfg.Database, poolName(cfg)+dbosClientSuffix, logger)
 	if err != nil {
 		pool.Close()
 		return err
@@ -263,7 +264,7 @@ func runCopy(ctx context.Context, cfg config.Config, jobs Jobs, now func() time.
 		attempts := func(ctx context.Context) (int, bool, error) {
 			return attemptstore.DeleteExpired(ctx, pool, now())
 		}
-		runner, err = startJobs(cfg, jobs, identityArea, mailArea, attempts, logger)
+		runner, err = startJobs(ctx, cfg, jobs, identityArea, mailArea, attempts, logger)
 		if err != nil {
 			return err
 		}

@@ -575,6 +575,7 @@ func testJobs() server.Jobs {
 		retries.Base = 10 * time.Millisecond
 		retries.Ceiling = 50 * time.Millisecond
 	}
+	jobs.LaunchWait = 10 * time.Millisecond
 	jobs.Kit.QueuePoll = 20 * time.Millisecond
 	jobs.Kit.PauseSchedules = true
 	return jobs
