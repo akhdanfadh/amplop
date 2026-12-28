@@ -98,6 +98,27 @@ linters:
             saves, microtime.Now for a deadline or an elapsed time.
             time.Now has digits below the microsecond on Linux, which
             PostgreSQL does not keep.
+        # Opening the database is what checks that this release may run on
+        # it. The rule lists what opens a connection in pgx, database/sql, and
+        # Goose: functions, and pgx's driver with the function that returns it,
+        # whose method Open does. One a later version adds joins the list.
+        # Functions that take an open pool, e.g. stdlib.OpenDBFromPool, are left
+        # out.
+        - pattern: ^(pgx\.Connect(Config|WithOptions)?|pgxpool\.New(WithConfig)?|pgconn\.(Connect(Config|WithOptions)?|Construct)|stdlib\.(OpenDB|GetConnector|GetDefaultDriver|Driver)|sql\.(Open|OpenDB)|goose\.OpenDBWithDriver)$
+          pkg: ^(github\.com/jackc/pgx/v5(/(pgxpool|pgconn|stdlib))?|database/sql|github\.com/pressly/goose/v3)$
+          msg: >-
+            Open the database with postgres.Open or postgres.OpenDBOS: they
+            refuse one this release must not run on. A command that needs
+            another kind of connection adds it to internal/infra/postgres,
+            with the same refusals.
+        # The job library opens a connection of its own when it is given an
+        # address and no pool.
+        - pattern: ^dbos\.(NewContext|NewClient|Migrate)$
+          pkg: ^github\.com/dbos-inc/dbos-transact-golang/dbos$
+          msg: >-
+            Open the job library with dbosutil.NewClient or
+            dbosutil.NewWorker, on a pool that refuses a database this
+            release must not run on.
         # Each of the three gives a clock at the machine's time, which has
         # digits below the microsecond on Linux. FromContext does so only
         # when the context holds no clock.
@@ -321,6 +342,14 @@ linters:
       # found, but for a bare Transport after a dot import of net/http.
       - linters: [forbidigo]
         text: "use of `Transport` forbidden because \"Open a connection"
+      # The database kit holds the check. A test, and the kit that starts a
+      # server for one, opens a database in any state.
+      - path: (internal/infra/postgres/|internal/server/servertest/|_test\.go)
+        linters: [forbidigo]
+        text: "because \"Open the database with postgres.Open"
+      - path: (internal/infra/(postgres|dbosutil)/|_test\.go)
+        linters: [forbidigo]
+        text: "because \"Open the job library with dbosutil.NewClient"
 
 issues:
   # A cap would hide findings until the shown ones are fixed.

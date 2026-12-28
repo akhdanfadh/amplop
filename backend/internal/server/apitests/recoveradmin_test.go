@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
+	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -277,10 +278,20 @@ func TestRecoverAdminNoticeUnknown(t *testing.T) {
 // migration and changes nothing.
 func TestRecoverAdminNotMigrated(t *testing.T) {
 	t.Parallel()
+
+	// Given
+	dbURL := postgrestest.Migrated(t)
+	conn, err := pgx.Connect(t.Context(), dbURL)
+	require.NoError(t, err)
+	defer conn.Close(context.Background())
+	_, err = conn.Exec(t.Context(), "DROP SCHEMA dbos CASCADE")
+	require.NoError(t, err)
 	var output bytes.Buffer
 
-	err := server.RecoverAdmin(t.Context(), databaseAt(postgrestest.Empty(t)), servertest.AdminEmail, strings.NewReader(recoveryPassword+"\n"), &output, nil, microtime.Now)
+	// When
+	err = server.RecoverAdmin(t.Context(), databaseAt(dbURL), servertest.AdminEmail, strings.NewReader(recoveryPassword+"\n"), &output, nil, microtime.Now)
 
+	// Then
 	require.EqualError(t, err, "cannot open background work for recovery; run amplop migrate first")
 	assert.Empty(t, output.String())
 }

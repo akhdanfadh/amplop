@@ -407,11 +407,14 @@ error if anything fails:
 - If the new release does not become healthy, the script prints the
   last lines of amplop's log, which show why amplop failed, if it did:
   starting the previous image replaces that container and its log.
-  Then it starts the previous image, on the migrated database. If the previous image does not start either,
-  the script says so, and `docker compose ps -a` shows which service
-  failed. Messages the new release indexed before it was
-  replaced keep its way of indexing them until the nightly rebuild, or
-  until you run the rebuild.
+  Then it starts the previous image, on the migrated database. If that
+  image is older than the release before the new one, and one of amplop's
+  own migration files came between them, it refuses the database, and
+  `docker compose logs migrate` names the oldest release to start. If the
+  previous image does not start either, the script says so, and
+  `docker compose ps -a` shows which service failed. Messages the new
+  release indexed before it was replaced keep its way of indexing them
+  until the nightly rebuild, or until you run the rebuild.
 - If the rebuild fails, the new release keeps running: the previous image
   would not undo it. Fix the cause, then run the rebuild again.
 
@@ -479,14 +482,14 @@ The second line lists what is left, e.g. a search index from an earlier
 version, which holds a copy of members' mail: delete each with
 `docker volume rm`.
 
-After a migration, the previous release can run on the new schema:
-during an upgrade, and after the rollback above. Every migration must
-therefore keep the previous release working: add tables and columns, and
-remove old ones only in a later release. After a rollback, the previous
-release also runs beside the search settings the new one sent, so those
-too only add what the new release needs, and remove nothing the previous
-one uses. Background work a release left unfinished resumes in the next
-one, so it must keep working across releases too.
+After a migration, the release before the new one can run on the new
+schema, during an upgrade and after the rollback above. Every migration
+must therefore keep the previous release working: add tables and columns,
+and remove old ones only in a later release. After a rollback, the
+previous release also runs beside the search settings the new one sent, so
+those too only add what the new release needs, and remove nothing the
+previous one uses. Background work a release left unfinished resumes in
+the next one, so it must keep working across releases too.
 
 ## Backups
 

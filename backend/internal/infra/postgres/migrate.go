@@ -3,10 +3,8 @@ package postgres
 import (
 	"context"
 	"database/sql"
-	"embed"
 	"errors"
 	"fmt"
-	"io/fs"
 	"log/slog"
 	"time"
 
@@ -15,12 +13,6 @@ import (
 	"github.com/pressly/goose/v3"
 	"github.com/pressly/goose/v3/lock"
 )
-
-// migrations holds the SQL files Goose applies, ordered by their number
-// prefix, e.g. 00002_create_accounts.sql. They are built into the binary.
-//
-//go:embed migrations/*.sql
-var migrations embed.FS
 
 const (
 	// A waiting [Migrate] checks the lock every second for up to 5 minutes:
@@ -61,13 +53,22 @@ const (
 // amplop's own files, then the workflow tables DBOS keeps in the "dbos"
 // schema. It logs what it applied to logger and returns the first error,
 // joined with any error releasing the lock. It changes nothing in a
-// database whose encoding or locale amplop cannot rely on, and returns an
-// error that says what to do.
+// database whose encoding or locale amplop cannot rely on, one that a later
+// release keeps this one out of, one whose first install a release with more
+// migrations began and no release finished, and one that skipped a release it
+// needed first, and returns an error that says what to do. Once all is
+// applied, it saves which release is now the oldest that may run on the
+// database.
 //
 // DESIGN: DBOS takes no lock while migrating its tables, and two runs at once
 // fail on each other's CREATE. One PostgreSQL lock covers both steps, so a
 // second Migrate on the same database waits, then finds nothing to do.
-func Migrate(ctx context.Context, settings Settings, logger *slog.Logger) (err error) {
+func Migrate(ctx context.Context, settings Settings, logger *slog.Logger) error {
+	return thisProgram.migrate(ctx, settings, logger)
+}
+
+// migrate is [Migrate] as p runs it.
+func (p program) migrate(ctx context.Context, settings Settings, logger *slog.Logger) (err error) {
 	// 1. Open a database/sql handle. Goose needs database/sql; the same
 	// settings as Open give it the same connect timeout and a name.
 	cfg, err := poolConfig(settings, migrateName)
@@ -91,11 +92,42 @@ func Migrate(ctx context.Context, settings Settings, logger *slog.Logger) (err e
 	}
 	defer func() { err = errors.Join(err, unlock()) }()
 
-	// 4. Apply amplop's files, then the workflow tables.
-	if err := migrateFiles(ctx, db, logger); err != nil {
+	// 4. Update the database, or refuse it, under the lock: another copy may
+	// have updated it while this one waited.
+	return p.update(ctx, db, settings, logger)
+}
+
+// update refuses a database p may not update and brings any other up to
+// date: db and settings name the same one. The caller holds the migration
+// lock.
+func (p program) update(ctx context.Context, db *sql.DB, settings Settings, logger *slog.Logger) error {
+	// 1. Refuse before anything is written.
+	provider, err := p.newProvider(db)
+	if err != nil {
 		return err
 	}
-	return migrateWorkflowTables(ctx, settings, logger)
+	state, err := readState(ctx, db)
+	if err != nil {
+		return err
+	}
+	if err := checkUpdate(newestMigration(provider), p.installFirst, state); err != nil {
+		return err
+	}
+
+	// 2. Apply amplop's files, then the workflow tables.
+	if err := migrateFiles(ctx, provider, state.applied, logger); err != nil {
+		return err
+	}
+	if err := migrateWorkflowTables(ctx, settings, logger); err != nil {
+		return err
+	}
+
+	// 3. Raise the oldest program last: its row says that a release finished
+	// updating the database.
+	if err := p.raiseOldestProgram(ctx, db); err != nil {
+		return fmt.Errorf("save the oldest release that may run on the database: %w", err)
+	}
+	return nil
 }
 
 // databaseClauses are the clauses of CREATE DATABASE that make a database
@@ -175,20 +207,18 @@ func lockMigrations(ctx context.Context, db *sql.DB) (func() error, error) {
 	}, nil
 }
 
-// migrateFiles applies amplop's pending migration files on db and logs each
-// to logger.
-func migrateFiles(ctx context.Context, db *sql.DB, logger *slog.Logger) error {
-	provider, err := newProvider(db)
-	if err != nil {
-		return err
-	}
-
+// migrateFiles applies the pending migration files of provider and logs each
+// to logger. applied is the number of the newest one the database had.
+func migrateFiles(ctx context.Context, provider *goose.Provider, applied int64, logger *slog.Logger) error {
 	results, err := provider.Up(ctx)
 	if err != nil {
 		return err
 	}
 
-	if len(results) == 0 {
+	switch {
+	case applied > newestMigration(provider):
+		logger.LogAttrs(ctx, slog.LevelInfo, "the database has migrations of a later release, and this release may run on it: nothing to apply")
+	case len(results) == 0:
 		logger.LogAttrs(ctx, slog.LevelInfo, "database up to date")
 	}
 	for _, r := range results {
@@ -210,7 +240,8 @@ func migrateWorkflowTables(ctx context.Context, settings Settings, logger *slog.
 	ctx, cancel := context.WithTimeout(ctx, workflowTablesTimeout)
 	defer cancel()
 
-	pool, err := OpenDBOS(ctx, settings, migrateName, workflowTablesPoolSize)
+	// Not [OpenDBOS], which refuses a database whose update is not finished.
+	pool, err := connectDBOS(ctx, settings, migrateName, workflowTablesPoolSize)
 	if err != nil {
 		return fmt.Errorf("migrate workflow tables: %w", err)
 	}
@@ -256,21 +287,10 @@ func DownTo(ctx context.Context, settings Settings, version int64) error {
 	db := stdlib.OpenDB(*cfg.ConnConfig)
 	defer db.Close() //nolint:errcheck // Only releases the connection; DownTo reports its own result.
 
-	provider, err := newProvider(db)
+	provider, err := thisProgram.newProvider(db)
 	if err != nil {
 		return err
 	}
 	_, err = provider.DownTo(ctx, version)
 	return err
-}
-
-// newProvider reads the embedded migrations. It takes no lock: [Migrate]
-// holds one around it.
-func newProvider(db *sql.DB) (*goose.Provider, error) {
-	dir, err := fs.Sub(migrations, "migrations")
-	if err != nil {
-		return nil, err
-	}
-
-	return goose.NewProvider(goose.DialectPostgres, db, dir)
 }

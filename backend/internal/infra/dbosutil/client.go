@@ -39,9 +39,9 @@ type Client struct {
 // NewClient opens a DBOS client on the database settings names, without
 // migrating it, on a pool of its own whose connections show as name in
 // PostgreSQL's pg_stat_activity, and logs to logger. It returns an error
-// if the address is refused, the database does not answer, the workflow
-// tables are missing or older than the SDK needs, which amplop migrate
-// fixes, or DBOS's client cannot take a deadline.
+// if [postgres.OpenDBOS] refuses the address or the database, the database
+// does not answer, the workflow tables are missing or older than the SDK
+// needs, which amplop migrate fixes, or DBOS's client cannot take a deadline.
 func NewClient(ctx context.Context, settings postgres.Settings, name string, logger *slog.Logger) (*Client, error) {
 	// 1. Open the pool as amplop opens its others.
 	pool, err := postgres.OpenDBOS(ctx, settings, name, clientPoolSize)
@@ -57,7 +57,7 @@ func NewClient(ctx context.Context, settings postgres.Settings, name string, log
 	})
 	if err != nil {
 		pool.Close()
-		return nil, err
+		return nil, fmt.Errorf("open DBOS client: %w", err)
 	}
 	return newClient(client, pool)
 }
@@ -126,7 +126,7 @@ func (c *Client) Scoped(ctx context.Context, limit time.Duration) (dbos.Context,
 func (c *Client) Tx(ctx context.Context, enqueue func(pgx.Tx) error) error {
 	// The pool's connection settings, password included, not pgx.Connect's,
 	// for the reason postgres.HoldLock gives.
-	conn, err := pgx.ConnectConfig(ctx, c.pool.Config().ConnConfig)
+	conn, err := pgx.ConnectConfig(ctx, c.pool.Config().ConnConfig) //nolint:forbidigo // The client's pool, whose settings these are, was opened with the check.
 	if err != nil {
 		return fmt.Errorf("connect: %w", err)
 	}

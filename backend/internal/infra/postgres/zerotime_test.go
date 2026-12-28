@@ -40,7 +40,7 @@ func TestZeroTime(t *testing.T) {
 		// infinity's time is zero too, only its modifier lets it pass.
 		"infinity": pgtype.Timestamptz{Valid: true, InfinityModifier: pgtype.Infinity},
 	}
-	pool, err := Open(t.Context(), databaseSettings(postgrestest.Empty(t)), "amplop test")
+	pool, err := Open(t.Context(), databaseSettings(postgrestest.Migrated(t)), "amplop test")
 	require.NoError(t, err)
 	t.Cleanup(pool.Close)
 
@@ -82,7 +82,7 @@ func TestScanZone(t *testing.T) {
 	at := time.Date(2026, time.December, 9, 10, 0, 0, 0, time.FixedZone("UTC+7", 7*60*60))
 	want := at.UTC()
 	modes := []pgx.QueryExecMode{pgx.QueryExecModeCacheStatement, pgx.QueryExecModeExec, pgx.QueryExecModeSimpleProtocol}
-	pool, err := Open(t.Context(), databaseSettings(postgrestest.Empty(t)), "amplop test")
+	pool, err := Open(t.Context(), databaseSettings(postgrestest.Migrated(t)), "amplop test")
 	require.NoError(t, err)
 	t.Cleanup(pool.Close)
 

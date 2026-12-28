@@ -71,10 +71,10 @@ role saves a workflow with the change that needs it, e.g. a [password
 reset link](#password-reset-emails) with its request, through its area's
 jobs client, e.g. `identityjobs.Client`, so every role needs the
 workflow tables `migrate` creates. DBOS keeps its workflow state in
-PostgreSQL, so amplop runs no message broker. On a database that lacks
-those tables, or has them at an older version than its DBOS needs, a
-copy stops with an error saying the system database is at a lower schema
-version, and `migrate` fixes it.
+PostgreSQL, so amplop runs no message broker. On a database whose
+workflow tables are older than its DBOS needs, e.g. because `migrate`
+failed on them, a copy stops with an error saying the system database is
+at a lower schema version, and `migrate` fixes it.
 
 DBOS's own `DBOS__APPVERSION` and `DBOS__VMID` would replace the version
 and the name that decide which work a worker resumes (see below), so a
@@ -87,7 +87,8 @@ would otherwise name, and run, one hour's run twice.
 
 A copy that runs jobs takes its [name's
 lock](#which-worker-resumes-what) first, so a refused copy changes
-nothing. It then opens the [message content
+nothing. It then opens the database, which [refuses](#migrations) one it
+may not run on, and the [message content
 folder](#message-content-folder), as a copy in the role `api` does, sends
 the [search index](#search-index)'s settings, and launches DBOS, which
 resumes the worker's unfinished workflows before it takes queued and
@@ -923,7 +924,7 @@ neither; other email is sent inside its request.
 | `AMPLOP_ROLE` | `all` | What the copy runs: `all`, `api`, or `worker`; see [Run the server](#run-the-server). Any other value stops startup. |
 | `AMPLOP_HTTP_ADDR` | `127.0.0.1:8080`; the image sets `0.0.0.0:8080` | Address and port to listen on, e.g. `0.0.0.0:8080`, in every role; a copy in the role `worker` answers only its health check there. |
 | `AMPLOP_WORKER_NAME` | `worker` | The name a copy that runs jobs resumes unfinished work under, and amplop refuses a second copy under (see [Which worker resumes what](#which-worker-resumes-what)): letters, digits, `.`, `-`, or `_`, at most `maxWorkerName` (`internal/infra/config/config.go`). A copy in the role `api` ignores a valid name; a malformed one stops every role. |
-| `AMPLOP_DATABASE_URL` | none, required | Where PostgreSQL is and who signs in, as a URL or keyword=value text, without a password, e.g. `postgres://amplop@127.0.0.1:5432/amplop?sslmode=disable`. It may hold only the keys `allowedKeys` lists (`internal/infra/postgres/postgres.go`): pgx's connection keys, its own, and pgxpool's `pool_*`. A `password` or `sslpassword`, any other key, or an `@` in the database name, where a misplaced password lands, stops startup. |
+| `AMPLOP_DATABASE_URL` | none, required | Where PostgreSQL is and who signs in, as a URL or keyword=value text, without a password, e.g. `postgres://amplop@127.0.0.1:5432/amplop?sslmode=disable`. It may hold only the keys `allowedKeys` lists (`internal/infra/postgres/postgres.go`): pgx's connection keys, its own, and pgxpool's `pool_*`. A `password` or `sslpassword`, any other key, or a name `Validate` (the same file) takes to hold a misplaced password, e.g. a PostgreSQL user's with a `:`, stops startup. |
 | `AMPLOP_DATABASE_PASSWORD` | empty, pgx's own sources | That role's password, taken as it is, with no escaping. Empty leaves it to pgx: `PGPASSWORD`, then a password file (`passfile`, `PGPASSFILE`, or `~/.pgpass`), else none is sent, e.g. with a client certificate. A client key's passphrase goes in `PGSSLPASSWORD`. |
 | `AMPLOP_DATABASE_ALLOW_UNSAFE_LOCALE` | empty | `true` or empty; any other value stops startup. Only `migrate` acts on it; see [Migrations](#migrations). |
 | `AMPLOP_PUBLIC_URL` | none, required | The address users open amplop at, e.g. `https://mail.example.com`; see Public URL below. Invalid values stop startup. |
@@ -1850,6 +1851,21 @@ DBOS Go SDK, not as files here, and have no Down part. One PostgreSQL lock
 covers both steps, so a second `migrate` on the same database waits for
 the first.
 
+A program refuses a database that is too new for it, that skipped a
+release, or that lacks one of its migrations or a first finished update,
+and says what to do (`internal/infra/postgres/program.go`). Opening the
+database is the check, so a command has no step of its own to leave out:
+`postgres.Open` and `postgres.OpenDBOS` ask whether the program may use
+the database as it is, and `Migrate` asks, under its lock, whether the
+program may update it. A lint rule says where a connection may be opened
+([`.golangci.yml`](.golangci.yml)); `HoldLock`, which does not check, says
+why. What a release knows of the ones before it is in `release.go`, beside
+the check. Two choices wait for the issue that needs them: a refusal that
+comes before the wait for the lock
+([#13](https://github.com/akhdanfadh/amplop/issues/13)), and a way for a
+command to open a database that is not updated yet
+([#17](https://github.com/akhdanfadh/amplop/issues/17)).
+
 Upgrading the SDK can bring new workflow table migrations. Review them
 like amplop's own: the release before must keep working on the migrated
 tables. `dbos.MigrationStatements("dbos", n)` in Go lists the SQL from
@@ -2041,10 +2057,11 @@ every feature of the area, for `server` to mount.
   saves runs in a caller's transaction), `logging` (how loggers are
   built and tagged with the request, and what stays of Go's standard
   logger), `outbound` (the guard on connections to addresses someone
-  chose), `postgres`, the database kit (the connection pool, the
-  migrations, audit events, `attemptstore`, which saves the attempts that
-  limits count, a session's advisory lock, and `querylint`, the query
-  files' check), `httpapi`, the HTTP kit, and `webapp`.
+  chose), `postgres`, the database kit (the connection pool, the check
+  that this release may run on the database, the migrations, audit events,
+  `attemptstore`, which saves the attempts that limits count, a session's
+  advisory lock, and `querylint`, the query files' check), `httpapi`, the
+  HTTP kit, and `webapp`.
 - `gorules` holds amplop's own lint rules. Only the linter builds it
   (build tag `ruleguard`), so it is in no binary and in no component of
   `.go-arch-lint.yml`.
@@ -2145,8 +2162,8 @@ every feature of the area, for `server` to mount.
   `identity.RecoverAdmin` builds administrator recovery alone, from the
   pool and the job client, and runs `recover-admin` in `identitycli`.
 - `server` runs a copy of amplop in a role. `Run` takes its settings,
-  clock, logger, and listener as values, opens the content folder, the
-  database, and the job client, builds the connectors, builds both areas
+  clock, logger, and listener as values, opens the database, the job
+  client, and the content folder, builds the connectors, builds both areas
   once, and mounts the role's parts. What differs by role stays here: a
   copy that runs jobs takes its name's lock, applies the search index's
   settings at start, then mounts the jobs and runs the worker with the

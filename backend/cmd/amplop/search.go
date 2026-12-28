@@ -33,7 +33,7 @@ func rebuildSearch(ctx context.Context, out io.Writer) error {
 	// DBOS's progress lines would only clutter the command's output.
 	client, err := dbosutil.NewClient(ctx, database, "amplop rebuild-search dbos client", slog.New(slog.DiscardHandler))
 	if err != nil {
-		return fmt.Errorf("open DBOS client: %w", err)
+		return err
 	}
 	defer client.Close() //nolint:errcheck // Only releases its connections; the command reports its own result.
 

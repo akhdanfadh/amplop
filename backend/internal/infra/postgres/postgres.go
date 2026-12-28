@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/jackc/pgx/v5/stdlib"
 
 	"amplop/internal/util/sensitive"
 )
@@ -73,8 +74,12 @@ var secretKeys = []string{"password", "sslpassword"}
 // Validate checks that url is an address pgx reads with only the keys
 // amplop allows, each with a value pgx accepts. It returns
 // [ErrURLPassword] if url holds a password or sslpassword, in any
-// spelling, or a database name with an @, where a misplaced password
-// lands, and [ErrURLShape] if it is otherwise unreadable.
+// spelling, or if a misplaced password may be in it: a database name with
+// an @, a user name with a :, or a host name with an @. A real database
+// name with an @, or a real user name with a :, is refused too. It returns
+// [ErrURLShape] if url is otherwise unreadable. It cannot see a password
+// that is the whole user name or stands after an @ in it, since a real name
+// can look like either.
 //
 // DESIGN: neither error carries pgx's own text: pgx documents its
 // redaction of a password in a parse error as best effort.
@@ -95,6 +100,26 @@ func Validate(url string) error {
 		if strings.Contains(cfg.ConnConfig.Database, "@") {
 			return ErrURLPassword
 		}
+		// A password also stays in the user name, which pgx's errors print,
+		// when pgx does not take the colon before it for the end of the name:
+		// one written %3A in a URL, and any in the keyword user. A real name
+		// with one is rare.
+		if strings.Contains(cfg.ConnConfig.User, ":") {
+			return ErrURLPassword
+		}
+		// Written after an @ in place of the colon, it lands in the host,
+		// which pgx's errors print too (postgres://u@pw@h/db). No host name
+		// holds an @, but the path of a socket's folder may. pgx keeps the
+		// hosts after the first in Fallbacks.
+		hosts := []string{cfg.ConnConfig.Host}
+		for _, fallback := range cfg.ConnConfig.Fallbacks {
+			hosts = append(hosts, fallback.Host)
+		}
+		for _, host := range hosts {
+			if strings.Contains(host, "@") && !strings.HasPrefix(host, "/") {
+				return ErrURLPassword
+			}
+		}
 		return nil
 	}
 
@@ -113,27 +138,50 @@ func Validate(url string) error {
 // unless the address or PGAPPNAME names them already. Each connection
 // also refuses Go's zero time given for a timestamptz value and returns
 // every [time.Time] it reads in UTC. It returns an error from [Validate]
-// for an address it refuses.
+// for an address it refuses, and one that says what to do for a database
+// this release may not use as it is: a later release keeps it out, the
+// database skipped a release it needed first, it lacks one of this
+// release's migrations, or no release has finished updating it. It changes
+// nothing in the database.
 func Open(ctx context.Context, settings Settings, name string) (*pgxpool.Pool, error) {
+	return thisProgram.open(ctx, settings, name)
+}
+
+// open is [Open] as p runs it.
+func (p program) open(ctx context.Context, settings Settings, name string) (*pgxpool.Pool, error) {
 	cfg, err := poolConfig(settings, name)
 	if err != nil {
 		return nil, err
 	}
-	return open(ctx, cfg, prepareConn)
+	pool, err := connect(ctx, cfg, prepareConn)
+	if err != nil {
+		return nil, err
+	}
+	return p.checkPool(ctx, pool)
 }
 
-// OpenDBOS is [Open] for a pool DBOS runs on, of at most size
-// connections, unless the address sets pool_max_conns, which then sizes
-// it as it sizes every pool. Each connection's
+// OpenDBOS is [Open], its refusals included, for a pool DBOS runs on, of at
+// most size connections, unless the address sets pool_max_conns, which then
+// sizes it as it sizes every pool. Each connection's
 // idle_in_transaction_session_timeout is one minute, as on the
 // connections DBOS opens itself, unless the server already gives it a
 // non-zero value.
 func OpenDBOS(ctx context.Context, settings Settings, name string, size int32) (*pgxpool.Pool, error) {
+	pool, err := connectDBOS(ctx, settings, name, size)
+	if err != nil {
+		return nil, err
+	}
+	return thisProgram.checkPool(ctx, pool)
+}
+
+// connectDBOS is [OpenDBOS] for a database in any state, e.g. one whose
+// update is not finished.
+func connectDBOS(ctx context.Context, settings Settings, name string, size int32) (*pgxpool.Pool, error) {
 	cfg, err := sizedPoolConfig(settings, name, size)
 	if err != nil {
 		return nil, err
 	}
-	return open(ctx, cfg, prepareDBOSConn)
+	return connect(ctx, cfg, prepareDBOSConn)
 }
 
 // prepareDBOSConn prepares conn as [prepareConn] does, then gives it
@@ -158,9 +206,23 @@ func prepareDBOSConn(ctx context.Context, conn *pgx.Conn) error {
 	return err
 }
 
-// open opens the pool cfg describes, with prepare run on each new
+// checkPool returns pool if p may use its database as it is. For any other
+// database it closes pool and returns an error that says what to do. It
+// changes nothing in the database.
+func (p program) checkPool(ctx context.Context, pool *pgxpool.Pool) (*pgxpool.Pool, error) {
+	// Closing it leaves the pool open.
+	db := stdlib.OpenDBFromPool(pool)
+	defer db.Close() //nolint:errcheck // Holds no connection of its own.
+	if err := p.checkDatabase(ctx, db); err != nil {
+		pool.Close()
+		return nil, err
+	}
+	return pool, nil
+}
+
+// connect opens the pool cfg describes, with prepare run on each new
 // connection, and checks that the database answers.
-func open(ctx context.Context, cfg *pgxpool.Config, prepare func(context.Context, *pgx.Conn) error) (*pgxpool.Pool, error) {
+func connect(ctx context.Context, cfg *pgxpool.Config, prepare func(context.Context, *pgx.Conn) error) (*pgxpool.Pool, error) {
 	cfg.AfterConnect = prepare
 
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)

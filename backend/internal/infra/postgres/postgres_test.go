@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -174,23 +175,36 @@ func clientCertificate(t *testing.T) (string, string) {
 	return certFile, keyFile
 }
 
-// Open refuses an address that holds a password even when no settings
-// check ran before, e.g. a caller that builds the settings itself, and
-// its error holds no part of the password.
+// openers are the two ways to open the database, by the pool each gives.
+var openers = map[string]func(context.Context, Settings, string) (*pgxpool.Pool, error){
+	"amplop's pool": Open,
+	"DBOS's pool": func(ctx context.Context, settings Settings, name string) (*pgxpool.Pool, error) {
+		return OpenDBOS(ctx, settings, name, 1)
+	},
+}
+
+// Neither pool opens on an address that holds a password, even when no
+// settings check ran before, e.g. a caller that builds the settings itself,
+// and the error holds no part of the password.
 func TestOpenURLPassword(t *testing.T) {
 	address := strings.Replace(postgrestest.Address(postgrestest.Empty(t)), "@", ":"+postgrestest.Password()+"@", 1)
+	for name, open := range openers {
+		t.Run(name+" refuses the address", func(t *testing.T) {
+			// When
+			_, err := open(t.Context(), Settings{URL: address}, "amplop test")
 
-	_, err := Open(t.Context(), Settings{URL: address}, "amplop test")
-
-	require.ErrorIs(t, err, ErrURLPassword)
-	assert.NotContains(t, err.Error(), postgrestest.Password())
+			// Then
+			require.ErrorIs(t, err, ErrURLPassword)
+			assert.NotContains(t, err.Error(), postgrestest.Password())
+		})
+	}
 }
 
 // The password in the settings signs in and a wrong one fails. With the
 // setting empty, PGPASSWORD signs in, and nothing else gives a password:
 // the test kit sets none.
 func TestOpenPassword(t *testing.T) {
-	address := postgrestest.Address(postgrestest.Empty(t))
+	address := postgrestest.Address(postgrestest.Migrated(t))
 	cases := map[string]struct {
 		setting, environment string
 		signsIn              bool
@@ -217,18 +231,27 @@ func TestOpenPassword(t *testing.T) {
 }
 
 // A PostgreSQL setting goes in the address's options, where the server
-// applies it to every connection; a bare one is refused (config's
-// TestParseBadDatabaseURL).
+// applies it to every connection, e.g. to keep amplop's tables in a schema of
+// their own; a bare one is refused (config's TestParseBadDatabaseURL).
 func TestOpenOptions(t *testing.T) {
-	// A space is %20 in a URL: pgx keeps a + as it is.
-	address := postgrestest.Address(postgrestest.Empty(t)) + "&options=-c%20search_path%3Dmail"
-	pool, err := Open(t.Context(), Settings{URL: address, Password: sensitive.NewText(postgrestest.Password())}, "amplop test")
+	// Given amplop's tables in the schema mail. A space is %20 in a URL: pgx
+	// keeps a + as it is.
+	url := postgrestest.Empty(t) + "&options=-c%20search_path%3Dmail"
+	conn, err := pgx.Connect(t.Context(), url)
+	require.NoError(t, err)
+	defer conn.Close(context.Background())
+	_, err = conn.Exec(t.Context(), "CREATE SCHEMA mail")
+	require.NoError(t, err)
+	require.NoError(t, Migrate(t.Context(), databaseSettings(url), discard))
+
+	// When
+	pool, err := Open(t.Context(), databaseSettings(url), "amplop test")
+
+	// Then
 	require.NoError(t, err)
 	t.Cleanup(pool.Close)
-
 	var searchPath string
 	require.NoError(t, pool.QueryRow(t.Context(), "SHOW search_path").Scan(&searchPath))
-
 	assert.Equal(t, "mail", searchPath)
 }
 
@@ -236,11 +259,9 @@ func TestOpenOptions(t *testing.T) {
 // DBOS's own connections do, unless the operator gave the setting a
 // non-zero value; amplop's own pool keeps PostgreSQL's default, off.
 func TestOpenIdleTxTimeout(t *testing.T) {
-	address := postgrestest.Address(postgrestest.Empty(t))
+	address := postgrestest.Address(postgrestest.Migrated(t))
 	operator := address + "&options=-c%20idle_in_transaction_session_timeout%3D5min"
-	openDBOS := func(ctx context.Context, settings Settings, name string) (*pgxpool.Pool, error) {
-		return OpenDBOS(ctx, settings, name, 1)
-	}
+	openDBOS := openers["DBOS's pool"]
 	cases := map[string]struct {
 		open    func(context.Context, Settings, string) (*pgxpool.Pool, error)
 		address string

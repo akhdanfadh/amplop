@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"errors"
 	"io"
 	"regexp"
@@ -9,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -90,23 +92,36 @@ func (failingWriter) Write([]byte) (int, error) { return 0, errOutput }
 
 // An operator whose clear-limits failed reads why.
 func TestClearLimitsFails(t *testing.T) {
+	// Given
 	migrated := databaseSettings(postgrestest.Migrated(t))
+	noAttempts := postgrestest.Migrated(t)
+	conn, err := pgx.Connect(t.Context(), noAttempts)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = conn.Close(context.Background()) })
+	_, err = conn.Exec(t.Context(), "DROP TABLE transient.attempts")
+	require.NoError(t, err)
 	for _, c := range []struct {
 		name     string
 		database postgres.Settings
 		output   io.Writer
-		want     string
+		// wantAs takes an error of the kind wanted, for a failure whose
+		// words are a library's.
+		wantAs any
+		want   string
 	}{
-		{"no database answers", postgres.Settings{URL: "postgres://amplop@127.0.0.1:1/amplop?sslmode=disable"}, io.Discard, "connect to the database: "},
-		{"the database was never migrated", databaseSettings(postgrestest.Empty(t)), io.Discard, "delete attempts: "},
-		{"the output takes nothing", migrated, failingWriter{}, errOutput.Error()},
+		{"no database answers", postgres.Settings{URL: "postgres://amplop@127.0.0.1:1/amplop?sslmode=disable"}, io.Discard, new(*pgconn.ConnectError), ""},
+		{"the attempts cannot be deleted", databaseSettings(noAttempts), io.Discard, nil, "delete attempts: "},
+		{"the output takes nothing", migrated, failingWriter{}, nil, errOutput.Error()},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			// When
 			err := ClearLimits(t.Context(), c.database, c.output, microtime.Now)
 
 			// Then
-			assert.ErrorContains(t, err, c.want)
+			require.ErrorContains(t, err, c.want)
+			if c.wantAs != nil {
+				assert.ErrorAs(t, err, c.wantAs)
+			}
 		})
 	}
 }

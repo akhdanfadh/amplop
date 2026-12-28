@@ -76,9 +76,11 @@ func (e nameHeldError) Unwrap() error {
 // retries, and run times stay on the real clock. logger receives every
 // service's lines and one per request. Run closes listener, also when it
 // fails before serving. It returns the first error, joined with any error
-// stopping DBOS or its client. A copy that runs background work returns an
-// error wrapping [ErrNameHeld] if another copy runs under its name, and one
-// wrapping [ErrNameLost] if it stopped because it lost the name's lock.
+// stopping DBOS or its client. On a database this release may not run on,
+// that is [postgres.Open]'s, and the copy has changed nothing. A copy that
+// runs background work returns an error wrapping [ErrNameHeld] if another
+// copy runs under its name, and one wrapping [ErrNameLost] if it stopped
+// because it lost the name's lock.
 func Run(ctx context.Context, cfg config.Config, jobs Jobs, now func() time.Time, logger *slog.Logger, listener net.Listener) (err error) {
 	defer listener.Close() //nolint:errcheck // Serving closes it too; a second Close only reports that.
 
@@ -133,41 +135,24 @@ func Run(ctx context.Context, cfg config.Config, jobs Jobs, now func() time.Time
 	return runCopy(ctx, cfg, jobs, now, logger, listener)
 }
 
-// runCopy runs steps 2 to 6 of a copy's start, after [Run] took step 1,
+// runCopy runs steps 2 to 7 of a copy's start, after [Run] took step 1,
 // the name's lock, then serves as [Run] says. It returns the first error,
 // joined with any error stopping DBOS or its client.
 func runCopy(ctx context.Context, cfg config.Config, jobs Jobs, now func() time.Time, logger *slog.Logger, listener net.Listener) (err error) {
-	// 2. Open the content folder, before anything else starts: an operator
-	// must mend a folder amplop can't write, e.g. another user's, while a
-	// start is what they watch, not when a member opens a message.
-	content, err := folder.Open(ctx, cfg.ContentFolder, now, logger)
-	if err != nil {
-		return fmt.Errorf("AMPLOP_CONTENT_FOLDER: %w", err)
-	}
-
-	// 3. Begin sending the search index's settings, ahead of the jobs that
-	// write to it (step 5). A copy that runs jobs, the index's main writer,
-	// applies them in the background. A copy in the role api does not ask
-	// the index until a member searches. So a dead index keeps no one from
-	// signing in.
-	index := searchIndex(cfg.Search)
-	if runsJobs(cfg.Role) {
-		stopSettings := applySearchSettings(ctx, index, jobs, logger)
-		defer stopSettings()
-	}
-
-	// Open the database, the DBOS client, and both areas. The pool's
-	// connections show under [poolName], so an operator tells copies apart.
+	// 2. Open the database and the DBOS client on it. Each refuses a database
+	// this release may not run on, before step 3 changes the content folder
+	// and step 4 the search index. The pool's connections show under
+	// [poolName], so an operator tells copies apart.
 	pool, err := postgres.Open(ctx, cfg.Database, poolName(cfg))
 	if err != nil {
-		return fmt.Errorf("open database: %w", err)
+		return err
 	}
 	// Not ctx: it ends once the stop begins, while requests drain and
 	// running steps unwind; the client closes after them.
 	client, err := dbosutil.NewClient(context.WithoutCancel(ctx), cfg.Database, poolName(cfg)+dbosClientSuffix, logger)
 	if err != nil {
 		pool.Close()
-		return fmt.Errorf("open DBOS client: %w", err)
+		return err
 	}
 	defer func() {
 		// A step DBOS left running may hold a connection, and Close would
@@ -178,6 +163,27 @@ func runCopy(ctx context.Context, cfg config.Config, jobs Jobs, now func() time.
 		err = errors.Join(err, client.Close())
 		pool.Close()
 	}()
+
+	// 3. Open the content folder, before the copy serves: an operator must
+	// mend a folder amplop can't write, e.g. another user's, while a start
+	// is what they watch, not when a member opens a message.
+	content, err := folder.Open(ctx, cfg.ContentFolder, now, logger)
+	if err != nil {
+		return fmt.Errorf("AMPLOP_CONTENT_FOLDER: %w", err)
+	}
+
+	// 4. Begin sending the search index's settings, ahead of the jobs that
+	// write to it (step 6). A copy that runs jobs, the index's main writer,
+	// applies them in the background. A copy in the role api does not ask
+	// the index until a member searches. So a dead index keeps no one from
+	// signing in.
+	index := searchIndex(cfg.Search)
+	if runsJobs(cfg.Role) {
+		stopSettings := applySearchSettings(ctx, index, jobs, logger)
+		defer stopSettings()
+	}
+
+	// Build both areas.
 	// The public URL names amplop to mail servers.
 	identityArea := identity.New(pool, client, cfg.Encryption, cfg.HashMemory, cfg.PublicURL, cfg.SetupToken,
 		systemEmailSender(cfg.PublicURL.Hostname(), now, logger), now, logger)
@@ -187,13 +193,13 @@ func runCopy(ctx context.Context, cfg config.Config, jobs Jobs, now func() time.
 		googleClient(cfg.Google, mailapi.GoogleCallbackURL(cfg.PublicURL), now),
 		content, index, now, logger)
 
-	// 4. Look for missing content before step 5 starts the jobs: one may
+	// 5. Look for missing content before step 6 starts the jobs: one may
 	// save content at once, and the folder would no longer look empty.
 	if err := warnContentMissing(ctx, mailArea, cfg.ContentFolder, logger); err != nil {
 		return err
 	}
 
-	// 5. Launch DBOS after step 3 began sending the settings, so they
+	// 6. Launch DBOS after step 4 began sending the settings, so they
 	// usually queue before a job's first write: Meilisearch applies tasks
 	// in the order it received them. A write that comes first is safe, as
 	// [meilisearch.Index.Upsert] sends the settings before its documents.
@@ -208,7 +214,7 @@ func runCopy(ctx context.Context, cfg config.Config, jobs Jobs, now func() time.
 		}
 	}
 
-	// 6. Wire the runner's stop before building the handler, so a build
+	// 7. Wire the runner's stop before building the handler, so a build
 	// that fails still stops DBOS. The runner stops while requests drain,
 	// not after them; backend/README.md, "Timeouts and shutdown", gives the
 	// whole stop.

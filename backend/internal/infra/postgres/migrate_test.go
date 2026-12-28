@@ -70,19 +70,20 @@ func TestMigrate(t *testing.T) {
 }
 
 // A database whose migration stopped after amplop's own files, e.g. when
-// the workflow tables' step failed, gets them from its next [Migrate].
+// the workflow tables' step failed, is refused until its next [Migrate],
+// which makes them.
 func TestMigrateUpgrade(t *testing.T) {
 	// Given a database with amplop's tables but no workflow tables.
 	url := postgrestest.Empty(t)
 	db, err := sql.Open("pgx", url)
 	require.NoError(t, err)
 	defer db.Close()
-	provider, err := newProvider(db)
+	provider, err := thisProgram.newProvider(db)
 	require.NoError(t, err)
 	_, err = provider.Up(t.Context())
 	require.NoError(t, err)
 	err = openWorkflowTables(t.Context(), url)
-	require.ErrorContains(t, err, "is at schema version 0")
+	require.ErrorContains(t, err, "run amplop migrate")
 
 	// When it migrates.
 	err = Migrate(t.Context(), databaseSettings(url), discard)
@@ -551,7 +552,7 @@ func gooseProvider(t *testing.T, url string) *goose.Provider {
 	require.NoError(t, err)
 	t.Cleanup(func() { db.Close() })
 
-	provider, err := newProvider(db)
+	provider, err := thisProgram.newProvider(db)
 	require.NoError(t, err)
 	return provider
 }
