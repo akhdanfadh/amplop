@@ -1,21 +1,21 @@
 import type { ReactElement } from "react";
+import { NoticeBox } from "@/components/notice-box";
 import { useSetup } from "./gate";
-import { setupDone } from "./text";
 
 /**
  * SetupDoneNotice tells the operator who just created the first
- * administrator, in this browser, to remove the setup token. It is the
- * first page after setup: the two-factor setup card, or sign-in when setup's
- * sign-in failed. It reports a result, so it looks like a settings page's
- * notice (SettingsPage).
+ * administrator, in this tab, to remove the setup token. The two-factor
+ * setup card and sign-in, where setup leads, show it until the tab reloads.
  */
 export function SetupDoneNotice(): ReactElement | null {
   const { completedHere } = useSetup();
   if (!completedHere) return null;
   return (
-    <output className="block rounded-md bg-success-tint px-3 py-2 text-sm text-success">
-      <strong className="font-semibold">{setupDone.result}</strong> {setupDone.before}{" "}
-      <code>{setupDone.setting}</code> {setupDone.after}
+    <output className="block">
+      <NoticeBox tone="success">
+        <strong className="font-semibold">amplop is set up.</strong> Remove{" "}
+        <code>AMPLOP_SETUP_TOKEN</code> from the server configuration, then restart the server.
+      </NoticeBox>
     </output>
   );
 }

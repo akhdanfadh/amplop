@@ -1,4 +1,4 @@
-import type { ReactElement } from "react";
+import type { ReactElement, ReactNode } from "react";
 import { CircleAlertIcon, CircleCheckIcon, InfoIcon } from "lucide-react";
 import { cn } from "@/lib/cn";
 
@@ -24,15 +24,17 @@ const noticeLooks = {
 
 /**
  * NoticeBox shows children, a sentence or two, in tone's look: a page's
- * notice, or a note in a section, e.g. that a list is full. It announces
- * nothing: a result goes in an `<output>`, a problem in an alert.
+ * notice, a note in a section, e.g. that a list is full, or a result on a
+ * signed-out card. children is text, a part of it marked where that helps,
+ * e.g. with `<code>`: never a block or a control. It announces nothing: a
+ * result goes in an `<output>`, a problem in an alert.
  */
 export function NoticeBox({
   tone,
   children,
 }: {
   tone: NoticeTone;
-  children: string;
+  children: ReactNode;
 }): ReactElement {
   const { icon: Icon, box } = noticeLooks[tone];
   return (
