@@ -59,12 +59,12 @@ The first answers from the copy's first step on.
 The second answers 200 only while the copy is **ready**, from the end of its start until it is asked to stop, and 503 before and after.
 Neither asks the database.
 
-`amplop check-health` makes the first of these requests to the address `amplop start` listens on
+`amplop check-health` and `amplop check-ready` make the same requests to the address `amplop start` listens on
 (`AMPLOP_HTTP_ADDR`; an all-interfaces address such as `0.0.0.0:8080`
-reaches this machine), within `healthTimeout` (`cmd/amplop/health.go`) and with no proxy. It exits 0 if the
-answer is HTTP 200 and 1 otherwise, printing the reason. It reads no other
-setting, so it needs no secrets. The container image runs it as its health
-check, since the image has no `curl`.
+reaches this machine), within `healthTimeout` (`cmd/amplop/health.go`) and with no proxy. Each exits 0 if the
+answer is HTTP 200 and 1 otherwise, printing the reason. They read no other
+setting, so they need no secrets. The container image runs `check-ready` as its
+health check, since the image has no `curl`.
 
 ## Background work
 
@@ -109,7 +109,7 @@ A copy that runs jobs answers `GET /api/v0/ready` with HTTP 200 once DBOS
 has launched. That says the copy
 started, not that its worker is still making progress: DBOS exposes no
 state of its queue loop to check. A copy in the role `worker` serves
-the two health checks alone. `amplop check-health`, run with the copy's
+the two health checks alone. `amplop check-ready`, run with the copy's
 `AMPLOP_HTTP_ADDR`, checks any role.
 
 Ctrl+C or SIGTERM stops a copy as [Timeouts and

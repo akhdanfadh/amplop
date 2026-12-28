@@ -143,6 +143,7 @@ const wantUsage = `usage:
   amplop start
   amplop migrate
   amplop check-health
+  amplop check-ready
   amplop export-openapi <path>
   amplop recover-admin <email>
   amplop clear-limits

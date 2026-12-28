@@ -47,7 +47,10 @@ var commands = []command{
 		return migrate(ctx, logger)
 	}},
 	{name: "check-health", run: func(ctx context.Context, _ []string, _ *slog.Logger) error {
-		return checkHealth(ctx, healthTimeout)
+		return checkCopy(ctx, healthPath, healthTimeout)
+	}},
+	{name: "check-ready", run: func(ctx context.Context, _ []string, _ *slog.Logger) error {
+		return checkCopy(ctx, readyPath, healthTimeout)
 	}},
 	{name: "export-openapi", args: []string{"path"}, run: func(_ context.Context, args []string, logger *slog.Logger) error {
 		return exportOpenAPI(args[0], logger)

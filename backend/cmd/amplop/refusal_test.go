@@ -31,6 +31,7 @@ func TestCommandsRefuse(t *testing.T) {
 		"start":          {},
 		"migrate":        {},
 		"check-health":   {opensNone: true},
+		"check-ready":    {opensNone: true},
 		"export-openapi": {opensNone: true},
 		"recover-admin":  {args: []string{"admin@example.com"}},
 		"clear-limits":   {},
