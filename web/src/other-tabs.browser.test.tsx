@@ -195,6 +195,9 @@ async function openPublicAfterMail() {
   await expect
     .element(page.getByRole("heading", { name: "Your email address is verified" }))
     .toBeVisible();
+  // The router counts the page as opened a moment after it draws it, and news
+  // before then is still the signed-in page's.
+  await expect.poll(() => router.state.resolvedLocation?.pathname).toBe("/verify-email");
   return router;
 }
 
@@ -714,13 +717,21 @@ describe("a page whose session another tab changed", () => {
   );
 
   it("is gone once opened again from a page anyone may open that heard the news", async () => {
-    // Given Ana's mail in memory, and Ben signed in since.
+    // Given Ana's mail in memory, and Ben signed in since. The page reads the
+    // session again at the news; read before the mail opens, it would only
+    // clear what is Ana's (the test below).
     const router = await openPublicAfterMail();
-    api.server.session = ben;
+    const answered = held();
+    api.server.on("GET", "/api/v0/sessions/current", async () => {
+      await answered.promise;
+      return data(ben);
+    });
     await tell("changed");
 
     // When
-    await router.navigate({ to: "/mail/$place", params: { place: "inbox" } });
+    const opened = router.navigate({ to: "/mail/$place", params: { place: "inbox" } });
+    answered.resolve();
+    await opened;
 
     // Then
     await expect.poll(() => startPageOpens).toEqual([""]);
