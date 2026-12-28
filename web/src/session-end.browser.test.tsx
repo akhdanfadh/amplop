@@ -258,6 +258,25 @@ describe("an ended session", () => {
     expect(router.state.location.search).toEqual({ redirect: "/mail/inbox" });
   });
 
+  it("opens sign-in over an open form with nothing changed", async () => {
+    // Given
+    const router = await open("/settings/system-email", conversation(1), {
+      session: adminSession,
+    });
+    await userEvent.click(page.getByRole("button", { name: "Edit settings" }));
+    await expect.element(page.getByRole("textbox", { name: "From address" })).toBeVisible();
+
+    // When
+    api.signedOut = true;
+    await router.options.context.queryClient.refetchQueries({
+      queryKey: getListConnectedAccountsQueryKey(),
+    });
+
+    // Then
+    await expect.element(page.getByRole("heading", { name: "Sign in to amplop" })).toBeVisible();
+    expect(router.state.location.search).toEqual({ redirect: "/settings/system-email" });
+  });
+
   it("keeps a typed reply to copy, then opens sign-in once it is discarded", async () => {
     const clock = fakeClock();
     const row = conversation(1);
@@ -672,6 +691,25 @@ describe("an ended session", () => {
       .element(page.getByText("You've been signed out. Sign in to continue."))
       .toBeVisible();
     expect(router.state.location.search).toEqual({ redirect: "/settings/security" });
+  });
+
+  it("opens sign-in over new backup codes, which only a signed-in member can make work", async () => {
+    // Given
+    const options = { twoFactor: twoFactorOn };
+    const router = await open("/settings/security/two-factor", conversation(1), options);
+    await enterReplacementCode();
+    await userEvent.click(page.getByRole("button", { name: "Continue" }));
+    await expect.element(page.getByRole("list", { name: "Backup codes" })).toBeVisible();
+
+    // When
+    api.signedOut = true;
+    await router.options.context.queryClient.refetchQueries({ type: "active" });
+
+    // Then
+    await expect
+      .element(page.getByText("You've been signed out. Sign in to continue."))
+      .toBeVisible();
+    expect(router.state.location.search).toEqual({ redirect: "/settings/security/two-factor" });
   });
 
   it("keeps Security with the compose window's message, and says no two-factor check failed", async () => {

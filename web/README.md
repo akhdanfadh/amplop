@@ -154,7 +154,7 @@ These give it:
 
 - `transport` tells each listener registered with `onUnauthorized` of each such 401, before the caller sees the failure.
 - `watchSessionEnd`, which `buildRouter` starts, hears it and acts only while the router shows a page under `_app` or `/two-factor-setup`; its doc comment says what it does with work held or not, and while a Sign out waits for its answer.
-- Work is held (`useHeldWork`) by an active `LeaveWarning` whose `onSessionEnd` is `"stay"`, or by a compose window that would lose its message; `SessionEndedBanner` then says why the page stayed.
+- Work is held (`useUnsentWork`) by an active `LeaveWarning` whose `onSessionEnd` is `"stay"`, or by a compose window that would lose its message; `SessionEndedBanner` then says why the page stayed.
 - A Sign out (`useSignOut`) leaves the page itself, also when its answer was lost and the session turns out to have ended.
   The page goes with its data, and sign-in's guard does not ask who is signed in (`openSignIn`).
 - While work is held, or a Sign out waits, a loader's 401 shows `RouteError`'s signed-out view.

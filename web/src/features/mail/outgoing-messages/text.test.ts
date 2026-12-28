@@ -12,6 +12,8 @@ import {
   readErrorMessage,
   recipientSummary,
   replyErrorMessage,
+  replySignOutText,
+  signOutText,
   sendAgainErrorMessage,
   sendErrorMessage,
   dismissErrorMessage,
@@ -368,6 +370,70 @@ describe("leaveText", () => {
 
   it("says typed input is lost when nothing was saved", () => {
     expect(leaveText("typed")).toMatchObject({ leave: "Discard", leaveVariant: "destructive" });
+  });
+});
+
+describe("signOutText", () => {
+  // The message might be saved while the member signs out, so the question
+  // can't say that it won't be sent.
+  it("says where to look for a message that is still being saved", () => {
+    // Given a message in the compose window, on its way.
+    // When the member signs out.
+    const asked = signOutText("sending");
+
+    // Then
+    expect(asked).toMatchObject({
+      title: "Sign out while sending?",
+      description:
+        "Your message is still being saved. If you sign out, check the Outbox after signing in to see whether it was.",
+      leaveVariant: "default",
+    });
+  });
+
+  it("says that an earlier try might have saved the message", () => {
+    // Given a message whose last try got no answer.
+    // When the member signs out.
+    const asked = signOutText("unconfirmed");
+
+    // Then
+    expect(asked).toMatchObject({
+      title: "Sign out and close your message?",
+      description:
+        "An earlier try might have saved this message, and it might be sent. What you typed won't be kept.",
+      leaveVariant: "default",
+    });
+  });
+});
+
+describe("replySignOutText", () => {
+  it.each([
+    {
+      state: "typed",
+      title: "Sign out and discard your reply?",
+      description: "Your reply hasn't been sent, and it will be lost.",
+      leaveVariant: "destructive",
+    },
+    {
+      state: "sending",
+      title: "Sign out while sending?",
+      description:
+        "Your reply is still being saved. If you sign out, check the Outbox after signing in to see whether it was.",
+      leaveVariant: "default",
+    },
+    {
+      state: "unconfirmed",
+      title: "Sign out and close your reply?",
+      description:
+        "An earlier try might have saved this reply, and it might be sent. What you typed won't be kept.",
+      leaveVariant: "default",
+    },
+  ] as const)("says what signing out does to a reply that is $state", ({ state, ...words }) => {
+    // Given a reply in state.
+    // When the member signs out.
+    const asked = replySignOutText(state);
+
+    // Then
+    expect(asked).toMatchObject(words);
   });
 });
 

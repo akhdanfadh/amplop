@@ -43,6 +43,7 @@ import {
   replyLabels,
   sendAgainErrorMessage,
   replyLeaveText,
+  replySignOutText,
 } from "./text";
 
 /**
@@ -191,6 +192,7 @@ export function ReplyEditor({
         <LeaveWarning
           active={edited || sending || editor.unconfirmed}
           text={replyLeaveText(editor.leaveState(sending))}
+          signOutText={replySignOutText(editor.leaveState(sending))}
           onSessionEnd="stay"
         />
       </form.Form>

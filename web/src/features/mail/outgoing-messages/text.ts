@@ -485,10 +485,37 @@ const signOutSending: LeaveWarningText = {
 const signOutUnconfirmed: LeaveWarningText = {
   title: "Sign out and close your message?",
   description:
-    "An earlier try may have saved this message, and it may be sent. What you typed won't be kept.",
+    "An earlier try might have saved this message, and it might be sent. What you typed won't be kept.",
   stay: "Stay",
   leave: "Sign out",
   leaveVariant: "default",
+};
+
+/**
+ * replySignOutText returns what signing out asks while the reply editor
+ * would lose something in state.
+ */
+export function replySignOutText(state: LeaveState): LeaveWarningText {
+  if (state === "sending") return signOutReplySending;
+  if (state === "unconfirmed") return signOutReplyUnconfirmed;
+  return signOutReplyTyped;
+}
+
+const signOutReplyTyped: LeaveWarningText = {
+  ...signOutTyped,
+  title: "Sign out and discard your reply?",
+  description: "Your reply hasn't been sent, and it will be lost.",
+};
+const signOutReplySending: LeaveWarningText = {
+  ...signOutSending,
+  description:
+    "Your reply is still being saved. If you sign out, check the Outbox after signing in to see whether it was.",
+};
+const signOutReplyUnconfirmed: LeaveWarningText = {
+  ...signOutUnconfirmed,
+  title: "Sign out and close your reply?",
+  description:
+    "An earlier try might have saved this reply, and it might be sent. What you typed won't be kept.",
 };
 
 // What leaving a message editor's page asks, e.g. the reply's: while it

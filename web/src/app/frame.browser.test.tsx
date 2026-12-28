@@ -43,6 +43,13 @@ function Inbox() {
           leave: "Leave",
           leaveVariant: "destructive",
         }}
+        signOutText={{
+          title: "Sign out without sending?",
+          description: "Your message will be lost.",
+          stay: "Keep editing",
+          leave: "Sign out",
+          leaveVariant: "destructive",
+        }}
       />
     </>
   );

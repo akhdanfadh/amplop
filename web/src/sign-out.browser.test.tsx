@@ -4,13 +4,16 @@ import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser/context";
 import { render } from "vitest-browser-react";
 import { getGetCurrentSessionQueryKey } from "@/api/generated/amplop";
-import type { TotpStatus } from "@/api/generated/model";
+import type { TotpStatus, WaitingBackupCodes } from "@/api/generated/model";
 import { firstLoadHiddenMs } from "@/components/route-states";
+import { showError } from "@/components/ui/toast";
+import { codes, toCodes, toQr } from "@/features/identity/totp/test/helpers";
 import { refreshNewest } from "@/features/mail/conversations/mail-data";
 import { appRouter } from "@/test/app-router";
 import { boxOfWords } from "@/test/layout";
 import { conversation, listedAccount, mailApi, message, type MailApi } from "@/test/mail-api";
 import {
+  adminSession,
   atGateway,
   data,
   gatewayLogin,
@@ -20,7 +23,7 @@ import {
   memberSession,
   problem,
 } from "@/test/server";
-import { fullSize, phoneSize } from "@/test/viewport";
+import { fullSize, narrowestWidth, phoneSize } from "@/test/viewport";
 import { twoFrames } from "@/test/wait";
 import { wordsShown } from "@/test/words-shown";
 
@@ -34,6 +37,8 @@ const forbidden = 403;
 const current = "/api/v0/sessions/current";
 
 const twoFactorOff: TotpStatus = { status: "off", backupCodesLeft: 0, backupCodesWaiting: false };
+const twoFactorOn: TotpStatus = { status: "on", backupCodesLeft: 10, backupCodesWaiting: false };
+const waitingCodes: WaitingBackupCodes = { backupCodes: codes, token: "codes-token" };
 
 const inbox = "/mail/inbox";
 const security = "/settings/security";
@@ -425,6 +430,24 @@ describe("the page after a Sign out that worked", () => {
       start: () => openWithUnsent(),
       signOut: () => pressInMenu().then(confirm),
     },
+    {
+      // Over backup codes, which the page under its question shows.
+      from: "a failed one's toast",
+      start: async () => {
+        const router = await open("/settings/security/two-factor");
+        await showSetupCodes();
+        api.server.once("DELETE", current, refused);
+        await pressInMenu();
+        await confirm();
+        await expect.element(button("Try again")).toBeVisible();
+        await expect.element(question()).not.toBeInTheDocument();
+        return router;
+      },
+      signOut: async () => {
+        await userEvent.click(button("Try again"));
+        await confirm();
+      },
+    },
   ])(
     "never shows again before sign-in, whatever amplop still answers, from $from",
     async ({ start, signOut }) => {
@@ -590,6 +613,24 @@ describe("the member menu while a Sign out waits", () => {
 });
 
 /**
+ * typeReply opens the reply on the conversation's page and types in it.
+ */
+async function typeReply(): Promise<void> {
+  await userEvent.click(button("Reply").last());
+  await userEvent.type(page.getByRole("textbox", { name: "Message" }), "See you at nine.");
+}
+
+/**
+ * sendReply types a reply and sends it, and the answer never comes.
+ */
+async function sendReply(): Promise<void> {
+  api.server.on("POST", "/api/v0/messages/{id}/replies", () => held().promise.then(lose));
+  await typeReply();
+  await userEvent.click(button("Send"));
+  await expect.element(button("Sending...")).toBeVisible();
+}
+
+/**
  * sendMessage writes a message in the compose window and sends it, and the
  * answer never comes.
  */
@@ -602,8 +643,102 @@ async function sendMessage(): Promise<void> {
   await expect.element(button("Sending...")).toBeVisible();
 }
 
+/**
+ * openSystemEmailForm changes a value in the system email form.
+ */
+async function openSystemEmailForm(): Promise<void> {
+  await userEvent.click(button("Edit settings"));
+  await userEvent.fill(page.getByRole("textbox", { name: "From address" }), "bo@example.com");
+}
+
+/**
+ * showSetupCodes sets two-factor authentication up to its backup codes.
+ */
+async function showSetupCodes(): Promise<void> {
+  api.server.on("POST", "/api/v0/totp", () =>
+    data(
+      { secret: "JBSWY3DPEHPK3PXP", uri: "otpauth://totp/amplop?secret=JBSWY3DPEHPK3PXP" },
+      created,
+    ),
+  );
+  api.server.on("POST", "/api/v0/totp/enrollment/code", () => data(waitingCodes));
+  await toQr();
+  await toCodes();
+}
+
+/**
+ * showReplacementCodes replaces the backup codes, up to seeing the new ones.
+ */
+async function showReplacementCodes(): Promise<void> {
+  api.server.on("POST", "/api/v0/totp/backup-codes", () => data(waitingCodes));
+  await userEvent.click(button("Replace backup codes"));
+  await userEvent.keyboard("123456");
+  await userEvent.click(button("Continue"));
+  await expect.element(page.getByRole("list", { name: "Backup codes" })).toBeVisible();
+}
+
+/**
+ * loseSavedCodes says the backup codes of a setup are saved, and loses the
+ * answer, with that of every status read after it.
+ */
+async function loseSavedCodes(): Promise<void> {
+  await showSetupCodes();
+  api.server.on("POST", "/api/v0/totp/enrollment/finish", () => {
+    api.server.on("GET", "/api/v0/totp", () => lose());
+    return lose();
+  });
+  await userEvent.click(button("I've saved these codes"));
+  await expect.element(page.getByText(/This might not have worked\./)).toBeVisible();
+}
+
+/**
+ * lookOfSignOut returns the colours of Sign out in the question the member
+ * menu's Sign out asks, which the member then answers with stay.
+ */
+async function lookOfSignOut(stay: string): Promise<{ backgroundColor: string; color: string }> {
+  await pressInMenu();
+  const { backgroundColor, color } = getComputedStyle(
+    question().getByRole("button", { name: "Sign out" }).element(),
+  );
+  await userEvent.click(question().getByRole("button", { name: stay }));
+  await expect.element(question()).not.toBeInTheDocument();
+  return { backgroundColor, color };
+}
+
 describe("Sign out over unsent work", () => {
   it.each([
+    {
+      work: "a typed reply",
+      address: `${inbox}/${row.id}`,
+      options: {},
+      hold: typeReply,
+      title: "Sign out and discard your reply?",
+      stay: "Keep writing",
+    },
+    {
+      work: "changed system email settings",
+      address: "/settings/system-email",
+      options: { session: adminSession },
+      hold: openSystemEmailForm,
+      title: "Sign out and discard your changes?",
+      stay: "Keep editing",
+    },
+    {
+      work: "the backup codes of a setup",
+      address: "/settings/security/two-factor",
+      options: {},
+      hold: showSetupCodes,
+      title: "Sign out before two-factor authentication is on?",
+      stay: "Stay",
+    },
+    {
+      work: "new backup codes",
+      address: "/settings/security/two-factor",
+      options: { twoFactor: twoFactorOn },
+      hold: showReplacementCodes,
+      title: "Sign out without activating the new codes?",
+      stay: "Stay",
+    },
     {
       work: "a message in the compose window",
       address: "/compose",
@@ -613,11 +748,27 @@ describe("Sign out over unsent work", () => {
       stay: "Keep writing",
     },
     {
+      work: "a reply being saved",
+      address: `${inbox}/${row.id}`,
+      options: {},
+      hold: sendReply,
+      title: "Sign out while sending?",
+      stay: "Stay",
+    },
+    {
       work: "a message being saved",
       address: "/compose",
       options: {},
       hold: sendMessage,
       title: "Sign out while sending?",
+      stay: "Stay",
+    },
+    {
+      work: "backup codes that might be on",
+      address: "/settings/security/two-factor",
+      options: {},
+      hold: loseSavedCodes,
+      title: "Sign out without knowing if two-factor authentication is on?",
       stay: "Stay",
     },
   ])("asks first about $work", async ({ address, options, hold, title, stay }) => {
@@ -632,6 +783,22 @@ describe("Sign out over unsent work", () => {
     const asked = page.getByRole("alertdialog", { name: title });
     await expect.element(asked.getByRole("button", { name: stay })).toBeVisible();
     expect(api.server.requests.some(({ method }) => method === "DELETE")).toBe(false);
+  });
+
+  it("signs out past the page's own leave warning once the member chose to", async () => {
+    // Given a typed reply, and a Sign out first thought better of.
+    const router = await open(`${inbox}/${row.id}`);
+    await typeReply();
+    await pressInMenu();
+    await userEvent.click(question().getByRole("button", { name: "Keep writing" }));
+    await expect.element(question()).not.toBeInTheDocument();
+
+    // When
+    await pressInMenu();
+    await confirm();
+
+    // Then
+    await expectSignedOut(router);
   });
 
   it("asks nothing about work that is done with", async () => {
@@ -656,6 +823,134 @@ describe("Sign out over unsent work", () => {
 
     // Then
     await expectSignedOut(router);
+  });
+
+  it("asks nothing over an open form with nothing changed", async () => {
+    // Given
+    const router = await open("/settings/system-email", { session: adminSession });
+    await userEvent.click(button("Edit settings"));
+    await expect.element(page.getByRole("textbox", { name: "From address" })).toBeVisible();
+
+    // When
+    await pressInMenu();
+
+    // Then
+    await expectSignedOut(router);
+  });
+
+  it("asks about an unsent message alone beside an open form with nothing changed", async () => {
+    // Given
+    const router = await openWithUnsent({ session: adminSession });
+    await userEvent.click(button("Minimise"));
+    await router.navigate({ to: "/settings/system-email" });
+    await userEvent.click(button("Edit settings"));
+    await expect.element(page.getByRole("textbox", { name: "From address" })).toBeVisible();
+
+    // When
+    await pressInMenu();
+
+    // Then
+    await expect
+      .element(page.getByRole("alertdialog", { name: "Sign out and discard your message?" }))
+      .toBeVisible();
+  });
+
+  it("says that changed system email settings will be lost", async () => {
+    // Given
+    await open("/settings/system-email", { session: adminSession });
+    await openSystemEmailForm();
+
+    // When
+    await pressInMenu();
+
+    // Then
+    await expect
+      .element(question())
+      .toHaveAccessibleDescription(
+        "Your changes to the system email settings aren't saved, and they will be lost.",
+      );
+  });
+
+  it("asks once about two pieces, saying what becomes of each", async () => {
+    // Given
+    const router = await openWithUnsent();
+    await userEvent.click(button("Minimise"));
+    await router.navigate({ href: `${inbox}/${row.id}` });
+    await typeReply();
+
+    // When
+    await pressInMenu();
+
+    // Then
+    const asked = page.getByRole("alertdialog", { name: "Sign out with unfinished work?" });
+    await expect
+      .element(asked)
+      .toHaveAccessibleDescription(
+        "The message you're writing hasn't been sent, and it will be lost. Your reply hasn't been sent, and it will be lost.",
+      );
+    await expect.element(asked.getByRole("button", { name: "Stay" })).toBeVisible();
+  });
+
+  it("sets Sign out apart over work it loses, not over work that can be made again", async () => {
+    // Given a typed message, which would be lost, then in its place the backup
+    // codes of a setup.
+    const router = await openWithUnsent();
+    const lost = await lookOfSignOut("Keep writing");
+    await discardUnsent();
+    await router.navigate({ to: "/settings/security/two-factor" });
+    await showSetupCodes();
+
+    // When
+    const kept = await lookOfSignOut("Stay");
+
+    // Then
+    expect(kept).not.toEqual(lost);
+  });
+
+  it("sets Sign out apart over changed system email settings, as over a message", async () => {
+    // Given
+    const router = await openWithUnsent({ session: adminSession });
+    const lost = await lookOfSignOut("Keep writing");
+    await discardUnsent();
+    await router.navigate({ to: "/settings/system-email" });
+    await openSystemEmailForm();
+
+    // When
+    const settings = await lookOfSignOut("Keep editing");
+
+    // Then
+    expect(settings).toEqual(lost);
+  });
+
+  it("sets Sign out apart over two pieces of which one is lost", async () => {
+    // Given a typed message, then the backup codes of a setup beside it.
+    const router = await openWithUnsent();
+    const lost = await lookOfSignOut("Keep writing");
+    await userEvent.click(button("Minimise"));
+    await router.navigate({ to: "/settings/security/two-factor" });
+    await showSetupCodes();
+
+    // When
+    const both = await lookOfSignOut("Stay");
+
+    // Then
+    expect(both).toEqual(lost);
+  });
+
+  it("does not set Sign out apart over two pieces of which none is lost", async () => {
+    // Given a message being saved.
+    const router = await open("/compose");
+    await sendMessage();
+    const one = await lookOfSignOut("Stay");
+
+    // When the backup codes of a setup join it.
+    await userEvent.click(button("Minimise"));
+    await router.navigate({ to: "/settings/security/two-factor" });
+    await showSetupCodes();
+    const both = await lookOfSignOut("Stay");
+
+    // Then
+    expect(both).toEqual(one);
   });
 
   it("waits in the question, which can't call it back", async () => {
@@ -690,6 +985,125 @@ describe("Sign out over unsent work", () => {
 
     // Then
     await expect.element(question().getByRole("button", { name: "Keep writing" })).toBeVisible();
+  });
+});
+
+/**
+ * askInToast opens the question of the toast of a failed Sign out, over
+ * changed system email settings.
+ */
+async function askInToast(): Promise<void> {
+  await open("/settings/system-email", { session: adminSession });
+  await expect.element(button("Edit settings")).toBeVisible();
+  api.server.once("DELETE", current, refused);
+  await pressInMenu();
+  await expect.element(stillSignedIn()).toBeVisible();
+  await openSystemEmailForm();
+  await userEvent.click(button("Try again"));
+  await expect.element(question()).toBeVisible();
+}
+
+describe("the question of a failed Sign out's toast", () => {
+  it.each([
+    { when: "is open", action: "Sign out", start: askInToast },
+    {
+      when: "waits for its Sign out",
+      action: "Signing out...",
+      start: async () => {
+        await askInToast();
+        const answered = holdSignOut(refused);
+        onTestFinished(answered.resolve);
+        await confirm();
+      },
+    },
+  ])("is all there is to press, by pointer or key, while it $when", async ({ action, start }) => {
+    // Given
+    await start();
+    await expect.element(question().getByRole("button", { name: action })).toBeVisible();
+
+    // When: F6, which goes round the parts of the page, toasts included.
+    await userEvent.keyboard("{F6}");
+    await twoFrames();
+
+    // Then
+    expect(stillSignedIn().query()?.checkVisibility() ?? false).toBe(false);
+    expect(button("Close").query()).toBeNull();
+    expect(page.getByRole("region", { name: /notification/ }).query()).toBeNull();
+    await expect.element(question()).toContainFocus();
+  });
+
+  it("takes its own toast off the page also beside another one", async () => {
+    // Given
+    await askInToast();
+
+    // When
+    showError("Couldn't archive");
+
+    // Then
+    await expect.element(page.getByText("Couldn't archive")).toBeVisible();
+    expect(stillSignedIn().query()?.checkVisibility() ?? false).toBe(false);
+  });
+
+  it("keeps its words while it closes", async () => {
+    // Given
+    await askInToast();
+    let closing = 0;
+    const watch = new MutationObserver(() => {
+      if (question().query()?.closest("[data-exiting]")) closing += 1;
+    });
+    watch.observe(document.body, { attributes: true, childList: true, subtree: true });
+    onTestFinished(() => watch.disconnect());
+
+    // When
+    await userEvent.click(question().getByRole("button", { name: "Keep editing" }));
+
+    // Then
+    await expect.element(question()).not.toBeInTheDocument();
+    expect(closing).toBeGreaterThan(0);
+  });
+
+  it("has its buttons in reach in a low window", async () => {
+    // Given
+    await askInToast();
+
+    // When
+    await page.viewport(narrowestWidth, 360);
+
+    // Then
+    const stay = question().getByRole("button", { name: "Keep editing" });
+    await expect.element(stay).toBeInTheDocument();
+    await twoFrames();
+    await expect.element(stay).not.toBeCovered();
+    await expect.element(question().getByRole("button", { name: "Sign out" })).not.toBeCovered();
+  });
+
+  it("gives the toast back to a member who stays, at its Try again", async () => {
+    // Given
+    await askInToast();
+
+    // When
+    await userEvent.click(question().getByRole("button", { name: "Keep editing" }));
+
+    // Then
+    await expect.element(stillSignedIn()).toBeVisible();
+    await expect.element(button("Try again")).toHaveFocus();
+  });
+
+  it("gives the toast back with the new reason when that Sign out fails too", async () => {
+    // Given
+    await askInToast();
+    api.server.once("DELETE", current, () =>
+      problem(forbidden, "about:blank", { detail: "Not yet." }),
+    );
+
+    // When
+    await confirm();
+
+    // Then
+    await expect.element(page.getByText("Not yet.")).toBeVisible();
+    await expect.element(question()).not.toBeInTheDocument();
+    await expect.element(button("Try again")).toHaveFocus();
+    expect(stillSignedIn().elements()).toHaveLength(1);
   });
 });
 
