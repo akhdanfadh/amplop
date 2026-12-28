@@ -10,7 +10,8 @@ import { emailAddress } from "@/api/validation";
 export const ResetSchema = RedeemPasswordResetLinkBody.pick({ email: true, password: true })
   .extend({
     email: emailAddress(RedeemPasswordResetLinkBody.shape.email),
-    confirmPassword: z.string().min(1, { error: "Confirm your new password." }),
+    // abort: an empty field is only asked for, not also said to differ.
+    confirmPassword: z.string().min(1, { error: "Confirm your new password.", abort: true }),
   })
   .refine((value) => value.password === value.confirmPassword, {
     path: ["confirmPassword"],

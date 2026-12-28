@@ -32,15 +32,12 @@ describe("ResetSchema", () => {
       change: { password: tooLong, confirmPassword: tooLong },
       issues: [{ path: ["password"], message: "Must be 15 to 128 characters." }],
     },
-    // An empty confirmation also differs from the password: the request for
-    // it comes first, and both are on its field.
+    // An empty confirmation also differs from the password, but is only asked
+    // for.
     {
       name: "no confirmation",
       change: { confirmPassword: "" },
-      issues: [
-        { path: ["confirmPassword"], message: "Confirm your new password." },
-        { path: ["confirmPassword"] },
-      ],
+      issues: [{ path: ["confirmPassword"], message: "Confirm your new password." }],
     },
     {
       name: "a confirmation that differs",

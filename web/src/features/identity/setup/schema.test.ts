@@ -76,8 +76,16 @@ describe("SetupSchema", () => {
     expect(SetupSchema.parse({ ...valid, token: " spaced token " }).token).toBe(" spaced token ");
   });
 
-  it.each(["", "a different password", "a long setup password ", "A long setup password"])(
-    "rejects missing or mismatched confirmation on its own field",
+  it("only asks for a missing confirmation", () => {
+    const result = SetupSchema.safeParse({ ...valid, confirmPassword: "" });
+
+    expect(result.error?.issues).toMatchObject([
+      { path: ["confirmPassword"], message: "Confirm your password." },
+    ]);
+  });
+
+  it.each(["a different password", "a long setup password ", "A long setup password"])(
+    "rejects a mismatched confirmation on its own field",
     (confirmPassword) => {
       const result = SetupSchema.safeParse({ ...valid, confirmPassword });
 
