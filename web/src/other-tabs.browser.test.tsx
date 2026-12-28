@@ -1071,26 +1071,73 @@ describe("a page whose session another tab changed", () => {
       .toBeVisible();
   });
 
-  it("goes on with a read of the session on its way when it changes there", async () => {
-    // Given sign-in opening in a tab whose browser is signed in by now.
-    api.server.session = memberSession;
-    const asked = held();
-    const answered = held();
-    api.server.once("GET", "/api/v0/sessions/current", async (_, earlier) => {
-      asked.resolve();
-      await answered.promise;
-      return earlier();
-    });
-    const opening = appRouter("/sign-in", api.server);
-    await asked.promise;
+  it.each([
+    { signedIn: "the same member", session: memberSession },
+    { signedIn: "another member", session: ben },
+  ])(
+    "opens the mail of $signedIn once they sign in there while sign-in opens",
+    async ({ session }) => {
+      // Given sign-in opening in a tab whose browser is signed in by now.
+      api = mailApi([conversation(1)], [listedAccount(1, "mail@example.com")]);
+      const older = answerOnce(memberSession);
+      const opening = open("/sign-in");
+      await older.asked;
+
+      // When
+      api.server.session = session;
+      await tell("changed");
+      older.resolve();
+
+      // Then
+      await opening;
+      await expect.element(memberButton(session)).toBeVisible();
+      expect(startPageOpens).toEqual([]);
+    },
+  );
+
+  it("opens the mail of another member who signed in there while a page anyone may open asked who is signed in", async () => {
+    // Given the page of an emailed link, open, and its answer on its way.
+    api = mailApi([conversation(1)], [listedAccount(1, "mail@example.com")]);
+    const older = answerOnce(memberSession);
+    const router = await open("/verify-email");
+    await older.asked;
+    await expect.poll(() => router.state.isLoading).toBe(false);
+    api.server.session = ben;
+    await tell("changed");
+    older.resolve();
+    const home = page.getByRole("link", { name: "Go to home" });
+    await expect.element(home).toBeVisible();
+    const words = wordsShown();
 
     // When
-    await tell("changed");
-    answered.resolve();
+    await userEvent.click(home);
 
-    // Then the member is in their mail, not on sign-in.
-    const router = await opening;
-    await expect.poll(() => router.state.resolvedLocation?.pathname).toBe("/mail/inbox");
+    // Then
+    await expect.element(memberButton(ben)).toBeVisible();
+    expect(words.filter((seen) => seen.includes(memberSession.email))).toEqual([]);
+  });
+
+  it("opens the mail of another member who signed in there once sign-in, left while it asked, opens again", async () => {
+    // Given sign-in's guard asking, and Back at a page that asks nothing.
+    api = mailApi([conversation(1)], [listedAccount(1, "mail@example.com")]);
+    const router = await open("/reset-password");
+    const older = answerOnce(memberSession);
+    void router.navigate({ to: "/sign-in" });
+    await older.asked;
+    await router.navigate({ to: "/reset-password" });
+    await expect.poll(() => router.state.isLoading).toBe(false);
+    api.server.session = ben;
+    await tell("changed");
+    older.resolve();
+    await twoFrames();
+    const words = wordsShown();
+
+    // When
+    await router.navigate({ to: "/sign-in" });
+
+    // Then
+    await expect.element(memberButton(ben)).toBeVisible();
+    expect(words.filter((seen) => seen.includes(memberSession.email))).toEqual([]);
   });
 
   it("keeps what a page anyone may open says until the server says who is signed in", async () => {

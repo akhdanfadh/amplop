@@ -165,7 +165,7 @@ The browser's tabs share one session, so a tab tells the others when it signs ou
 After a sign-out a signed-in page there is gone, and the tab opens the start page in place of its address (`startOver`).
 After anything else it is covered until the server says who is signed in: the same member gets it back, for another member it is gone, and with nobody signed in the rule above applies (`watchOtherTabs`).
 A tab's own read of the session that names another member does the same, for news that never came.
-While sign-in opens after the page has gone with a session that ended by itself, there is nothing to cover, so any news but a sign-out starts the load again, and no page opens over another member's session.
+While sign-in opens after the page has gone, there is nothing to cover, so any news but a sign-out starts the load again, and no page opens over another member's session; after a Sign out in this tab no news does anything, since that sign-in does not ask who is signed in.
 A page anyone may open stays with what it reads itself; what else the tab holds of the first member goes once they sign out there, sign-in's way back to their page included, or once a read of the session names another member.
 
 `src/session-end.browser.test.tsx` tests the rule, `src/sign-out.browser.test.tsx` what a Sign out does, and `src/other-tabs.browser.test.tsx` what the other tabs do; `e2e/app.spec.ts` signs out with two real tabs open.

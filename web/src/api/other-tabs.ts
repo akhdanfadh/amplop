@@ -73,9 +73,10 @@ function covered(): boolean {
  *   tab over, also when the news never came.
  *
  * A page anyone may open, e.g. /verify-email, stays with what it reads
- * itself. What else the tab holds of the first member goes once they sign
- * out there, sign-in's way back to their page included, or once a session
- * read names another member.
+ * itself. After any news one that shows who is signed in asks again, and after
+ * any but a sign-out one still opening starts its load again. What else the tab
+ * holds of the first member goes once they sign out there, sign-in's way back
+ * to their page included, or once a session read names another member.
  *
  * Only the latest call's router is watched, as watchSessionEnd's.
  */
@@ -128,9 +129,15 @@ export function watchOtherTabs(client: QueryClient, router: AnyRouter): void {
       // read says whose it is.
       const read = { queryKey: getGetCurrentSessionQueryKey(), exact: true };
       if (news !== "signed-out") {
-        // Marked, not emptied: a read on its way, e.g. sign-in's guard's, goes
-        // on, and the page keeps what it says until the answer.
+        // 1. A read on its way was asked before this news, so its answer goes.
+        void client.cancelQueries(read);
+        // 2. Marked, not emptied: the page keeps what it says until the answer.
+        // After 1, which would stop the new read this starts, and take the mark
+        // off a first one.
         void client.invalidateQueries(read);
+        // 3. A page that is still opening, e.g. sign-in, asks again too. After
+        // 2, so its guard finds the mark.
+        if (router.state.isLoading) void router.invalidate();
         return;
       }
       clearTabAccountData(client, "page-stays");
