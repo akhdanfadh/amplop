@@ -930,7 +930,7 @@ stateDiagram-v2
 
 A copy asked to stop before it is ready stops at once, also in the middle of an update, and exits with code 0: that is what it was asked.
 It exits with an error only when DBOS may have left work running, or when a request still runs after `shutdownTimeout` (`internal/server/listen.go`).
-A database that goes silent during an update, neither answering nor refusing, keeps it waiting with no time limit ([#13](https://github.com/akhdanfadh/amplop/issues/13)).
+When the database has gone silent during the update, neither answering nor refusing, the stop waits until pgx gives up on the connection, which comes before Compose kills the copy.
 PostgreSQL undoes the file it was applying, and the next start goes on from there.
 A copy asked to stop while its background work starts gives that start `Jobs.LaunchWait` (`internal/server/jobs.go`) to end, then shuts DBOS down, also when the database is away.
 Once the update is done, also on a copy that is ready, a database that does not answer can keep a stop waiting for over a minute, while pgx waits for a connection it was checking ([#276](https://github.com/akhdanfadh/amplop/issues/276)).
@@ -1735,8 +1735,9 @@ why.
 
 A test of a wait in code that uses no network, e.g. a limit on checks
 in flight, runs in Go's `testing/synctest`, whose `synctest.Wait`
-returns once every other goroutine of the test is durably blocked. In
-any test, a time limit may only fail the test, never pass it.
+returns once every other goroutine of the test is durably blocked.
+A test of a wait on the database may too: `internal/infra/postgres/migrationlock_test.go` says why.
+In any test, a time limit may only fail the test, never pass it.
 
 A test that sends mail starts a mail server of its own with `smtptest`:
 `smtptest.Server` records the messages it accepts and refuses a step on
@@ -1914,25 +1915,21 @@ yet and records them, before it serves; `amplop migrate` does the same as a
 step of its own. Both then create or
 upgrade the workflow tables [DBOS](https://docs.dbos.dev) keeps
 background work in, in the `dbos` schema. Their migrations ship inside the
-DBOS Go SDK, not as files here, and have no Down part. One PostgreSQL lock
-covers both steps, so of two updates of one database at once, by copies
-or by `migrate`, the second waits for the first.
+DBOS Go SDK, not as files here, and have no Down part.
+One PostgreSQL lock, the migration lock, covers both steps.
+A copy or a `migrate` that finds it held and has something to update waits for it with no limit, and says in the log that it waits; one with nothing to update goes on.
+One whose PostgreSQL stops answering during the wait stops with an error (`lockAnswerTimeout`, `internal/infra/postgres/heldlocks.go`).
 
 A program refuses a database that is too new for it or that skipped a
 release. One that does not update the database, e.g. `amplop recover-admin`,
 also refuses one that lacks one of its migrations or a first finished
-update. It says what to do (`internal/infra/postgres/program.go`). Opening the
-database is the check, so a command has no step of its own to leave out:
-`postgres.Open` and `postgres.OpenDBOS` ask whether the program may use
-the database as it is, and `Migrate` asks, under its lock, whether the
-program may update it. A lint rule says where a connection may be opened
+update. It says what to do (`internal/infra/postgres/program.go`).
+Opening the database is the check, so a command has no step of its own to leave out: `postgres.Open` and `postgres.OpenDBOS` ask whether the program may use the database as it is, and `Migrate` asks before it waits whether a later release keeps the program out, and under the migration lock whether the program may update it.
+A lint rule says where a connection may be opened
 ([`.golangci.yml`](.golangci.yml)); `HoldLock`, which does not check, says
 why. What a release knows of the ones before it is in `release.go`, beside
-the check. Two choices wait for the issue that needs them: a refusal that
-comes before the wait for the lock
-([#13](https://github.com/akhdanfadh/amplop/issues/13)), and a way for a
-command to open a database that is not updated yet
-([#17](https://github.com/akhdanfadh/amplop/issues/17)).
+the check.
+One choice waits for the issue that needs it: a way for a command to open a database that is not updated yet ([#17](https://github.com/akhdanfadh/amplop/issues/17)).
 
 Upgrading the SDK can bring new workflow table migrations. Review them
 like amplop's own: the release before must keep working on the migrated
@@ -1944,9 +1941,9 @@ The role in `AMPLOP_DATABASE_URL` needs the right to create a schema in its
 database. The owner a Docker PostgreSQL creates from `POSTGRES_USER`, as
 in `compose.yaml`, has it.
 
-Your own PostgreSQL must be version 18, and the database made with the
-encoding `UTF8` and PostgreSQL's built-in locale `C.UTF-8`, whose sort
-order no update of the operating system changes. Both are fixed when the
+Your own PostgreSQL must be version 18, on Linux, macOS, or a BSD.
+Make the database with the encoding `UTF8` and PostgreSQL's built-in locale `C.UTF-8`, whose sort order no update of the operating system changes.
+Both are fixed when the
 database is made, and an update refuses another encoding, and a locale
 whose order an update can change unless the setting below accepts it:
 

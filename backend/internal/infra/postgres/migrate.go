@@ -9,30 +9,25 @@ import (
 	"time"
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/pressly/goose/v3"
-	"github.com/pressly/goose/v3/lock"
 )
 
 const (
-	// A waiting [Migrate] checks the lock every second for up to 5 minutes:
-	// longer than the workflow tables may take, plus amplop's files.
-	lockRetrySeconds = 1
-	lockRetries      = 300
-
-	// workflowTablesTimeout bounds the workflow tables' migration, as DBOS
-	// does by default when it migrates at startup. DBOS retries a lost
-	// connection without limit, which would leave a release hanging.
+	// workflowTablesTimeout bounds opening DBOS's context, to migrate or to
+	// check the workflow tables, as DBOS does by default when it migrates at
+	// startup. DBOS retries a lost connection without limit, which would leave
+	// a release hanging.
 	workflowTablesTimeout = 2 * time.Minute
 
-	// migrateName is what migrate's connections show as in
+	// migrateName is what the session of an update shows as in
 	// pg_stat_activity.
 	migrateName = "amplop migrate"
 
-	// workflowTablesPoolSize is the size of the pool DBOS migrates its
-	// tables on, unless the address sets pool_max_conns: DBOS migrates on
-	// one connection at a time.
-	workflowTablesPoolSize = 4
+	// workflowTablesDone is the message logged once the workflow tables are at
+	// the version this release needs, whether that took an update or not.
+	workflowTablesDone = "workflow tables up to date"
 
 	// dbosAppName is the AppName DBOS requires to open a context. It need
 	// not match dbosutil's, which this package cannot import: a context
@@ -51,33 +46,41 @@ const (
 
 // Migrate applies every pending migration to the database settings names:
 // amplop's own files, then the workflow tables DBOS keeps in the "dbos"
-// schema. It logs what it applied to logger and returns the first error,
-// joined with any error releasing the lock. It changes nothing in a
-// database whose encoding or locale amplop cannot rely on, one that a later
-// release keeps this one out of, one whose first install a release with more
-// migrations began and no release finished, and one that skipped a release it
-// needed first, and returns an error that says what to do. Once all is
-// applied, it saves which release is now the oldest that may run on the
-// database.
+// schema. It logs what it applied to logger and returns the first error. It
+// changes nothing in a database whose encoding or locale amplop cannot rely
+// on, one that a later release keeps this one out of, one whose first install
+// a release with more migrations began and no release finished, and one that
+// skipped a release it needed first, and returns an error that says what to
+// do. Once all is applied, it saves which release is now the oldest that may
+// run on the database.
 //
 // DESIGN: DBOS takes no lock while migrating its tables, and two runs at once
 // fail on each other's CREATE. One PostgreSQL lock covers both steps, so a
-// second Migrate on the same database waits, then finds nothing to do.
+// second Migrate on the same database that has something to update waits, with
+// no limit but ctx, then finds nothing to do. It returns an error when
+// PostgreSQL stops answering while it waits. One with nothing to update does
+// not wait: a copy that restarts during a backup, or while the next release's
+// update runs, serves at once.
 func Migrate(ctx context.Context, settings Settings, logger *slog.Logger) error {
 	return thisProgram.migrate(ctx, settings, logger)
 }
 
 // migrate is [Migrate] as p runs it.
-func (p program) migrate(ctx context.Context, settings Settings, logger *slog.Logger) (err error) {
-	// 1. Open a database/sql handle. Goose needs database/sql; the same
-	// settings as Open give it the same connect timeout and a name.
+func (p program) migrate(ctx context.Context, settings Settings, logger *slog.Logger) error {
+	// 1. Open the update's one session: the same settings as Open give it the
+	// same connect timeout and a name. Goose needs a database/sql handle on it.
 	cfg, err := poolConfig(settings, migrateName)
 	if err != nil {
 		return err
 	}
 
-	db := stdlib.OpenDB(*cfg.ConnConfig)
-	defer db.Close() //nolint:errcheck // Only releases the connection; the migration reports its own result.
+	pool, err := openUpdateSession(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+	db := stdlib.OpenDBFromPool(pool)
+	defer db.Close() //nolint:errcheck // Holds no connection of its own.
 
 	// 2. Refuse a database whose encoding or locale amplop cannot rely on,
 	// before anything is written to it.
@@ -85,27 +88,53 @@ func (p program) migrate(ctx context.Context, settings Settings, logger *slog.Lo
 		return err
 	}
 
-	// 3. Take the migration lock, held until both migrations finish.
-	unlock, err := lockMigrations(ctx, db)
-	if err != nil {
-		return err
-	}
-	defer func() { err = errors.Join(err, unlock()) }()
-
-	// 4. Update the database, or refuse it, under the lock: another copy may
-	// have updated it while this one waited.
-	return p.update(ctx, db, settings, logger)
-}
-
-// update refuses a database p may not update and brings any other up to
-// date: db and settings name the same one. The caller holds the migration
-// lock.
-func (p program) update(ctx context.Context, db *sql.DB, settings Settings, logger *slog.Logger) error {
-	// 1. Refuse before anything is written.
+	// 3. Refuse before the wait a release the database's row keeps out: the
+	// row is never lowered, so no update it waits for can let it in.
 	provider, err := p.newProvider(db)
 	if err != nil {
 		return err
 	}
+	newest := newestMigration(provider)
+	state, err := readState(ctx, db)
+	if err != nil {
+		return err
+	}
+	if err := checkOldest(newest, state); err != nil {
+		return err
+	}
+
+	// 4. Take the migration lock, held until the update ends. While
+	// another session holds it, only an update that has work waits.
+	held, err := tryMigrationLock(ctx, db)
+	if err != nil {
+		return err
+	}
+	if !held {
+		upToDate, lookErr := p.upToDate(ctx, pool, newest, state)
+		if upToDate {
+			logUnchanged(ctx, newest, state.applied, logger)
+			logger.LogAttrs(ctx, slog.LevelInfo, workflowTablesDone)
+			return nil
+		}
+		if err := waitForMigrationLock(ctx, db, logger); err != nil {
+			return waitError(err, lookErr)
+		}
+	}
+	defer releaseMigrationLock(db)
+
+	// 5. Update the database, or refuse it, under the lock: another copy may
+	// have updated it while this one waited.
+	return p.update(ctx, pool, provider, logger)
+}
+
+// update refuses a database p may not update and brings any other up to
+// date, on pool, whose one session holds the migration lock. provider is
+// Goose's of p's migrations on pool.
+func (p program) update(ctx context.Context, pool *pgxpool.Pool, provider *goose.Provider, logger *slog.Logger) error {
+	db := stdlib.OpenDBFromPool(pool)
+	defer db.Close() //nolint:errcheck // Holds no connection of its own.
+
+	// 1. Refuse before anything is written.
 	state, err := readState(ctx, db)
 	if err != nil {
 		return err
@@ -118,7 +147,7 @@ func (p program) update(ctx context.Context, db *sql.DB, settings Settings, logg
 	if err := migrateFiles(ctx, provider, state.applied, logger); err != nil {
 		return err
 	}
-	if err := migrateWorkflowTables(ctx, settings, logger); err != nil {
+	if err := migrateWorkflowTables(ctx, pool, logger); err != nil {
 		return err
 	}
 
@@ -181,32 +210,38 @@ func checkLocale(ctx context.Context, db *sql.DB, allowUnsafe bool, logger *slog
 	return nil
 }
 
-// lockMigrations takes Goose's PostgreSQL lock on a connection of db,
-// waiting for another [Migrate] to finish. It returns the function that
-// releases the lock and the connection.
-func lockMigrations(ctx context.Context, db *sql.DB) (func() error, error) {
-	// Goose's default 5-second retry would delay a waiting Migrate
-	// needlessly.
-	locker, err := lock.NewPostgresSessionLocker(lock.WithLockTimeout(lockRetrySeconds, lockRetries))
-	if err != nil {
-		return nil, err
+// upToDate reports whether an update by p, whose newest migration is newest,
+// would change nothing in the database of pool, whose state is state. It
+// changes nothing, and reads what each step of [program.update] would change.
+// A failed look at the workflow tables counts as work, and lookErr is its
+// error: tables of an older version, or e.g. a lost connection.
+//
+// DESIGN: it needs no lock: it reads what each step would change, and no later
+// update undoes one of them. While an update runs, it also lets a release go
+// on that this update is about to keep out, one older than the release before:
+// the row of oldest_program, which keeps it out, is raised last. Within a major
+// version the database only grows, so that release can run on it: a rule that
+// https://github.com/akhdanfadh/amplop/issues/15 will check on each release.
+func (p program) upToDate(ctx context.Context, pool *pgxpool.Pool, newest int64, state databaseState) (upToDate bool, lookErr error) {
+	if checkUse(newest, p.installFirst, state) != nil || state.oldest.newestMigration < p.previous.newestMigration {
+		return false, nil
 	}
+	lookErr = openWorkflowContext(ctx, pool, workflowTablesVerify, slog.New(slog.DiscardHandler))
+	return lookErr == nil, lookErr
+}
 
-	conn, err := db.Conn(ctx)
-	if err != nil {
-		return nil, err
+// waitError returns the error an update ends with when its wait for the
+// migration lock failed with err, after a look at the workflow tables that
+// failed with lookErr, or with nil.
+func waitError(err, lookErr error) error {
+	// PostgreSQL can end the update's session during the look, and then only
+	// the look's error says why. The look can also have failed for tables of an
+	// older version, with the session lost later, so the loss is named too. A
+	// PostgreSQL that went silent instead gives errNoAnswer, which says so.
+	if lookErr != nil && errors.Is(err, errUpdateSessionLost) {
+		return fmt.Errorf("%w: check the workflow tables: %w", err, lookErr)
 	}
-	if err := locker.SessionLock(ctx, conn); err != nil {
-		return nil, errors.Join(err, conn.Close())
-	}
-
-	return func() error {
-		// Not ctx: a cancelled Migrate still releases the lock. It has no time
-		// limit, so a database that goes silent keeps a stop waiting
-		// (https://github.com/akhdanfadh/amplop/issues/13).
-		err := locker.SessionUnlock(context.WithoutCancel(ctx), conn)
-		return errors.Join(err, conn.Close())
-	}, nil
+	return err
 }
 
 // migrateFiles applies the pending migration files of provider and logs each
@@ -217,11 +252,8 @@ func migrateFiles(ctx context.Context, provider *goose.Provider, applied int64, 
 		return err
 	}
 
-	switch {
-	case applied > newestMigration(provider):
-		logger.LogAttrs(ctx, slog.LevelInfo, "the database has migrations of a later release, and this release may run on it: nothing to apply")
-	case len(results) == 0:
-		logger.LogAttrs(ctx, slog.LevelInfo, "database up to date")
+	if len(results) == 0 {
+		logUnchanged(ctx, newestMigration(provider), applied, logger)
 	}
 	for _, r := range results {
 		logger.LogAttrs(ctx, slog.LevelInfo, "applied migration",
@@ -231,25 +263,53 @@ func migrateFiles(ctx context.Context, provider *goose.Provider, applied int64, 
 	return nil
 }
 
+// logUnchanged logs to logger that a program whose newest migration is newest
+// has no file to apply to a database whose newest is applied.
+func logUnchanged(ctx context.Context, newest, applied int64, logger *slog.Logger) {
+	if applied > newest {
+		logger.LogAttrs(ctx, slog.LevelInfo, "the database has migrations of a later release, and this release may run on it: nothing to apply")
+		return
+	}
+	logger.LogAttrs(ctx, slog.LevelInfo, "database up to date")
+}
+
 // migrateWorkflowTables creates or upgrades DBOS's workflow tables in the
-// database settings names, in DBOS's default schema "dbos", to the version
-// the linked SDK needs, on a pool of its own. DBOS logs to logger.
+// database of pool, in DBOS's default schema "dbos", to the version the
+// linked SDK needs. DBOS logs to logger.
+//
+// NOTE: DBOS migrates on one connection at a time (v1.11.0, from its source,
+// not documented), so pool's one session is enough. If it held two at once, it
+// would wait for the second until workflowTablesTimeout.
 //
 // DESIGN: DBOS versions its own tables and ships their migrations inside the
 // SDK, so they are not Goose files. Each SDK upgrade can bring new ones;
 // [Migrate] applies them in the release migration like amplop's own.
-func migrateWorkflowTables(ctx context.Context, settings Settings, logger *slog.Logger) error {
-	ctx, cancel := context.WithTimeout(ctx, workflowTablesTimeout)
-	defer cancel()
-
-	// Not [OpenDBOS], which refuses a database whose update is not finished.
-	pool, err := connectDBOS(ctx, settings, migrateName, workflowTablesPoolSize)
-	if err != nil {
+func migrateWorkflowTables(ctx context.Context, pool *pgxpool.Pool, logger *slog.Logger) error {
+	if err := openWorkflowContext(ctx, pool, workflowTablesMigrate, logger); err != nil {
 		return fmt.Errorf("migrate workflow tables: %w", err)
 	}
-	// DBOS closes only a pool it created (docs.dbos.dev, Go reference,
-	// Shutdown).
-	defer pool.Close()
+
+	// Logged after every run: DBOS does not report what it applied.
+	logger.LogAttrs(ctx, slog.LevelInfo, workflowTablesDone)
+	return nil
+}
+
+// workflowTablesMode is what [openWorkflowContext] does with the workflow
+// tables.
+type workflowTablesMode int
+
+const (
+	workflowTablesMigrate workflowTablesMode = iota
+	workflowTablesVerify
+)
+
+// openWorkflowContext opens a DBOS context on pool, which migrates or checks
+// the workflow tables as mode says, and closes it. pool stays open: DBOS
+// closes only a pool it created (docs.dbos.dev, Go reference, Shutdown). It
+// gives up after workflowTablesTimeout.
+func openWorkflowContext(ctx context.Context, pool *pgxpool.Pool, mode workflowTablesMode, logger *slog.Logger) error {
+	ctx, cancel := context.WithTimeout(ctx, workflowTablesTimeout)
+	defer cancel()
 
 	// NOTE: dbos.Migrate takes only a URL, which would need the password
 	// written into it (v1.11.0). DBOS documents NewContext as the
@@ -261,17 +321,12 @@ func migrateWorkflowTables(ctx context.Context, settings Settings, logger *slog.
 		ApplicationVersion: dbosVersion,
 		SystemDBPool:       pool,
 		Logger:             logger,
+		SkipMigrations:     mode == workflowTablesVerify,
 	})
 	if err != nil {
-		return fmt.Errorf("migrate workflow tables: %w", err)
+		return err
 	}
-	if err := dbos.Shutdown(dbosCtx, dbosShutdownTimeout); err != nil {
-		return fmt.Errorf("migrate workflow tables: %w", err)
-	}
-
-	// Logged after every run: DBOS does not report what it applied.
-	logger.LogAttrs(ctx, slog.LevelInfo, "workflow tables up to date")
-	return nil
+	return dbos.Shutdown(dbosCtx, dbosShutdownTimeout)
 }
 
 // DownTo undoes amplop's migrations above version on the database settings

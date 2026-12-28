@@ -151,8 +151,8 @@ func checkUpdate(newest int64, installFirst []release, state databaseState) erro
 		return nil
 	}
 
-	if newest < state.oldest.newestMigration {
-		return fmt.Errorf("the database %q needs amplop %s or a later release: start one of those. To run this release, restore a backup from before the upgrade", state.name, state.oldest.name)
+	if err := checkOldest(newest, state); err != nil {
+		return err
 	}
 	// Every one still missing, so an operator reads the whole way at once.
 	var missing strings.Builder
@@ -163,6 +163,15 @@ func checkUpdate(newest int64, installFirst []release, state databaseState) erro
 	}
 	if missing.Len() > 0 {
 		return fmt.Errorf("the database %q cannot be updated to this release directly: install amplop %sthis release", state.name, missing.String())
+	}
+	return nil
+}
+
+// checkOldest returns an error that says what to do if the database's row
+// keeps out a program whose newest migration is newest.
+func checkOldest(newest int64, state databaseState) error {
+	if state.oldest != nil && newest < state.oldest.newestMigration {
+		return fmt.Errorf("the database %q needs amplop %s or a later release: start one of those. To run this release, restore a backup from before the upgrade", state.name, state.oldest.name)
 	}
 	return nil
 }
@@ -198,17 +207,11 @@ func (p program) checkDatabase(ctx context.Context, db *sql.DB) error {
 // raiseOldestProgram saves in db that the release before p is the oldest
 // that may run on it, unless the row's number is as high already.
 func (p program) raiseOldestProgram(ctx context.Context, db *sql.DB) error {
-	conn, err := db.Conn(ctx)
-	if err != nil {
-		return err
-	}
-	defer conn.Close() //nolint:errcheck // Only gives the connection back; the statement reports its own result.
-
 	raise := sqlc.RaiseOldestProgramParams{NewestMigration: p.previous.newestMigration}
 	if p.previous.name != "" {
 		raise.Release = &p.previous.name
 	}
-	return conn.Raw(func(driverConn any) error {
-		return sqlc.New(driverConn.(*stdlib.Conn).Conn()).RaiseOldestProgram(ctx, raise)
+	return withQueries(ctx, db, func(queries *sqlc.Queries) error {
+		return queries.RaiseOldestProgram(ctx, raise)
 	})
 }

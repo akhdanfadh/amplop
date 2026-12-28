@@ -288,6 +288,51 @@ func TestStopDuringUpdate(t *testing.T) {
 	assert.False(t, applied, "the migration was kept")
 }
 
+// A copy whose database goes silent while it updates it, neither answering nor
+// refusing, still stops when it is asked to. This takes 15 seconds, for as long
+// as pgx waits for a silent connection to close (v5.13.0, from its source).
+func TestStopDuringSilentUpdate(t *testing.T) {
+	t.Parallel()
+	// Given a copy whose update waits for an answer that never comes.
+	deployment := servertest.NewDeployment(t, servertest.Options{Version: olderVersion})
+	holdUpdate(t, deployment)
+	started := deployment.LaunchCopy(t, servertest.CopyOptions{})
+	waitForUpdate(t, deployment)
+	started.SilenceDatabase(t)
+
+	// When
+	started.Stop(t)
+
+	// Then
+	assert.Contains(t, started.Logs(), `level=INFO msg="stopped before amplop was ready" err=`)
+}
+
+// migrationLockID is the number of PostgreSQL's advisory lock that an update
+// holds. Every release takes the same one, so it never changes.
+const migrationLockID = 4097083626
+
+// A copy with something to update that starts while another session holds the
+// migration lock, e.g. a backup, says in its log that it waits. Once the lock
+// is free, it updates the database and is ready. What it answers meanwhile is
+// in [TestUpdateAnswers].
+func TestUpdateWaitsForLock(t *testing.T) {
+	t.Parallel()
+	// Given a copy that waits.
+	deployment := servertest.NewDeployment(t, servertest.Options{Version: olderVersion})
+	holder := takeLocks(t, deployment, "SELECT pg_advisory_xact_lock_shared($1)", migrationLockID)
+	started := deployment.LaunchCopy(t, servertest.CopyOptions{})
+	require.Eventually(t, func() bool {
+		return strings.Contains(started.Logs(), `level=INFO msg="waiting for the migration lock" held_by="a backup"`)
+	}, time.Minute, 5*time.Millisecond, "the copy did not say that it waits")
+
+	// When
+	require.NoError(t, holder.Rollback(t.Context()))
+
+	// Then
+	started.WaitReady(t)
+	assert.Contains(t, started.Logs(), `msg="applied migration" file=`+nextFile)
+}
+
 // A copy that loses its name's lock while it updates the database stops at
 // once with [server.ErrNameLost]: another copy may take the name.
 func TestNameLostDuringUpdate(t *testing.T) {
