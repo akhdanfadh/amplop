@@ -1,4 +1,3 @@
-import { useEffect } from "react";
 import { describe, expect, it } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser/context";
 import { render } from "vitest-browser-react";
@@ -12,19 +11,22 @@ import {
   createRouter,
 } from "@tanstack/react-router";
 import { ApiError } from "@/api/transport";
+import type { ListedSessions, TotpStatus } from "@/api/generated/model";
+import { appRouter } from "@/test/app-router";
 import { testQueryClient } from "@/test/query-client";
-import { fakeServer, held, lose } from "@/test/server";
+import { data, fakeServer, held, lose, memberSession } from "@/test/server";
 import { SetupGate } from "./gate";
+
+const noContent = 204;
+const twoFactorOff: TotpStatus = { status: "off", backupCodesLeft: 0, backupCodesWaiting: false };
+const noBrowsers: ListedSessions = { maxSessions: 100, sessions: [] };
 
 /**
  * app returns the gate around a home page, as the root route has it;
- * homeCheck is the home page's own beforeLoad, client the query cache.
+ * homeCheck is the home page's own beforeLoad.
  */
-function app(
-  homeCheck: () => void = () => {},
-  client = testQueryClient(),
-  home = () => <h1>Home</h1>,
-) {
+function app(homeCheck: () => void = () => {}) {
+  const client = testQueryClient();
   const root = createRootRoute({
     component: () => (
       <QueryClientProvider client={client}>
@@ -38,7 +40,7 @@ function app(
     getParentRoute: () => root,
     path: "/",
     beforeLoad: homeCheck,
-    component: home,
+    component: () => <h1>Home</h1>,
   });
   return createRouter({
     routeTree: root.addChildren([homeRoute]),
@@ -47,25 +49,27 @@ function app(
 }
 
 describe("SetupGate", () => {
-  it("keeps the page mounted once setup is done, even when every query is reset", async () => {
-    // The fake server's own answer: setup is done.
-    fakeServer().install();
-    const client = testQueryClient();
-    let mounts = 0;
-    function Home() {
-      useEffect(() => {
-        mounts += 1;
-      }, []);
-      return <h1>Home</h1>;
-    }
-    await render(<RouterProvider router={app(() => {}, client, Home)} />);
-    await expect.element(page.getByRole("heading", { name: "Home" })).toBeVisible();
+  it("stays open through a sign-out, which asks nothing of setup again", async () => {
+    // Given a signed-in page, and a setup check that never answers again.
+    const server = fakeServer(memberSession);
+    server.on("GET", "/api/v0/totp", () => data(twoFactorOff));
+    server.on("GET", "/api/v0/sessions", () => data(noBrowsers));
+    server.on("DELETE", "/api/v0/sessions/current", () => {
+      server.session = undefined;
+      return new Response(null, { status: noContent });
+    });
+    await render(<RouterProvider router={await appRouter("/settings/security", server)} />);
+    const signOut = page.getByRole("button", { name: "Sign out of this browser" });
+    await expect.element(signOut).toBeEnabled();
+    server.on("GET", "/api/v0/setup", () => new Promise<Response>(() => {}));
 
-    await client.resetQueries();
+    // When
+    await userEvent.click(signOut);
 
-    await expect.element(page.getByRole("heading", { name: "Home" })).toBeVisible();
-    expect(page.getByRole("status").query()).toBeNull();
-    expect(mounts).toBe(1);
+    // Then
+    await expect.element(page.getByRole("heading", { name: "Sign in to amplop" })).toBeVisible();
+    // Once, as the page opened.
+    expect(server.requests.filter((asked) => asked.path === "/api/v0/setup")).toHaveLength(1);
   });
 
   it("keeps the first load's loading view hidden at first, and leaves focus alone", async () => {
