@@ -1,8 +1,9 @@
 // Package deployimage reads the images deploy/compose.yaml runs, so tests
-// start the PostgreSQL and Meilisearch that a deployment does, and the
-// environment it gives a service, for a test that needs that too.
+// start the PostgreSQL and Meilisearch that a deployment does, the
+// environment it gives a service, and whether it starts one under Docker's
+// init process, for a test that needs those too.
 //
-// DESIGN: Both come from deploy/compose.yaml rather than from a copy written
+// DESIGN: All come from deploy/compose.yaml rather than from a copy written
 // in Go, which would drift when the Compose file changes.
 package deployimage
 
@@ -44,10 +45,19 @@ func Environment(serviceName string) (map[string]string, error) {
 	return service.Environment, nil
 }
 
+// Init reports whether deploy/compose.yaml starts the service serviceName
+// under Docker's init process, false also for a service the file does not
+// have. It returns an error if the file cannot be read or parsed.
+func Init(serviceName string) (bool, error) {
+	service, err := read(composeFile(), serviceName)
+	return service.Init, err
+}
+
 // composeService is what the tests read of a service in a Compose file.
 type composeService struct {
 	Image       string            `yaml:"image"`
 	Environment map[string]string `yaml:"environment"`
+	Init        bool              `yaml:"init"`
 }
 
 // read returns the service serviceName of the Compose file at path, empty if

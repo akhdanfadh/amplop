@@ -2,6 +2,7 @@ package meilisearch
 
 import (
 	"crypto/rand"
+	"maps"
 	"strings"
 	"testing"
 	"time"
@@ -35,12 +36,18 @@ func TestUpgrade(t *testing.T) {
 	// index of the same messages.
 	environment, err := deployimage.Environment("meilisearch")
 	require.NoError(t, err)
+	// The older one runs without this setting, as a volume from before
+	// deploy/compose.yaml had it was written: the new one must work on it.
+	const reduceMemory = "MEILI_EXPERIMENTAL_REDUCE_INDEXING_MEMORY_USAGE"
+	require.Contains(t, environment, reduceMemory)
+	olderEnvironment := maps.Clone(environment)
+	delete(olderEnvironment, reduceMemory)
 	image, err := deployimage.Ref("meilisearch")
 	require.NoError(t, err)
 
 	key := rand.Text()
 	volume := "amplop-test-upgrade-" + strings.ToLower(rand.Text())
-	start := func(t *testing.T, image string) (*Index, testcontainers.Container) {
+	start := func(t *testing.T, image string, environment map[string]string) (*Index, testcontainers.Container) {
 		t.Helper()
 		container, err := tcmeilisearch.Run(t.Context(), image,
 			testcontainers.WithEnv(environment),
@@ -55,7 +62,7 @@ func TestUpgrade(t *testing.T) {
 	}
 
 	documents, searches := upgradeSamples()
-	older, container := start(t, oldestImage)
+	older, container := start(t, oldestImage, olderEnvironment)
 	upsert(t, older, asha, documents...)
 	require.NoError(t, testcontainers.TerminateContainer(container))
 	fresh := newIndex(t)
@@ -65,7 +72,7 @@ func TestUpgrade(t *testing.T) {
 	// test waits for that, as Meilisearch answers searches before it ends,
 	// and would never run a write after a conversion that failed:
 	// https://www.meilisearch.com/docs/resources/migration/updating
-	upgraded, container := start(t, image)
+	upgraded, container := start(t, image, environment)
 	converted := conversions(t, upgraded)
 	require.Len(t, converted, 1)
 	require.NoError(t, upgraded.wait(t.Context(), "convert the data", &meili.TaskInfo{TaskUID: converted[0].UID}, nil))
@@ -103,7 +110,7 @@ func TestUpgrade(t *testing.T) {
 		require.NoError(t, testcontainers.TerminateContainer(container))
 
 		// When
-		again, _ := start(t, image)
+		again, _ := start(t, image, environment)
 
 		// Then
 		assert.Len(t, conversions(t, again), 1)

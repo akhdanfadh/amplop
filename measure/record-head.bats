@@ -14,7 +14,7 @@ setup() {
 
 	FAKE="$BATS_TEST_TMPDIR/fake"
 	mkdir -p "$FAKE/bin"
-	for program in cat date dirname git jq mktemp rm sh tar; do
+	for program in awk cat date dirname git jq mktemp rm sh tar; do
 		path=$(command -v "$program")
 		ln -s "$path" "$FAKE/bin/$program"
 	done
@@ -24,6 +24,7 @@ setup() {
 	cat > "$FAKE/bin/docker" <<-'EOF'
 		#!/bin/sh
 		case $* in
+		"compose exec -T meilisearch du -sk /meili_data") answer=du ;;
 		"info "*) answer=info ;;
 		"compose cp amplop:/var/lib/amplop/content/seed.json -") answer=seed.tar ;;
 		"compose config "*) answer=config ;;
@@ -49,6 +50,7 @@ setup() {
 	chmod +x "$FAKE/bin/docker" "$FAKE/bin/lscpu" "$FAKE/bin/uptime"
 	export FAKE
 
+	printf '276172\t/meili_data\n' > "$FAKE/du"
 	cat > "$FAKE/info" <<-'EOF'
 		{"Name": "my-server", "OperatingSystem": "Ubuntu 26.04.1 LTS", "KernelVersion": "7.0.0", "Architecture": "x86_64",
 		 "NCPU": 4, "MemTotal": 15990562816, "ServerVersion": "29.10.2"}
@@ -130,6 +132,27 @@ bats_require_minimum_version 1.5.0
 	[[ "$output" == *"| Also running | 0 other containers, together using 0% of one core;"* ]]
 }
 
+@test "the search index's size is what it takes, not what its files say" {
+	sed 's/282.8MB/2.199TB/' "$FAKE/volumes" > "$FAKE/said"
+	mv "$FAKE/said" "$FAKE/volumes"
+	printf '18300000\t/meili_data\n' > "$FAKE/du"
+
+	record_head
+
+	[ "$status" -eq 0 ]
+	[[ "$output" == *", search index 18.74GB |"* ]]
+}
+
+@test "nothing is printed when the search index's size cannot be read" {
+	echo du > "$FAKE/fails"
+
+	record_head
+
+	[ "$status" -ne 0 ]
+	[ -z "$output" ]
+	[[ "$stderr" == *"docker cannot tell: du"* ]]
+}
+
 @test "a Mac names its processor and its load too" {
 	# It has no lscpu, and its uptime writes the load its own way.
 	rm "$FAKE/bin/lscpu"
@@ -182,13 +205,13 @@ bats_require_minimum_version 1.5.0
 }
 
 @test "nothing is printed for a stack with a volume missing" {
-	echo '[{"Name": "trial_content", "Size": "1MB"}, {"Name": "trial_postgres", "Size": "1MB"}]' > "$FAKE/volumes"
+	echo '[{"Name": "trial_content", "Size": "1MB"}]' > "$FAKE/volumes"
 
 	record_head
 
 	[ "$status" -ne 0 ]
 	[ -z "$output" ]
-	[[ "$stderr" == *"this stack has no volume trial_meilisearch"* ]]
+	[[ "$stderr" == *"this stack has no volume trial_postgres"* ]]
 }
 
 @test "nothing is printed for a stopped seeding" {

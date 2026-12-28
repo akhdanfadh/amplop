@@ -141,10 +141,11 @@ and every page that needs no mail in Chromium, failing on anything the
 browser blocks; `make check` leaves it out, since it takes minutes.
 `make seed` fills the development stack with made-up mail to measure on
 ([Measuring amplop](measure/README.md)). `make lint` runs the
-linters alone, checks that versions, paths, and Meilisearch's settings
-which must match do, e.g. Go's version in the Dockerfile and
-`backend/go.mod`, checks that no pnpm project weakens pnpm's 7-day wait
-or trust policy, compares the API with the last release's, checks the
+linters alone, checks that versions, paths, and PostgreSQL's and
+Meilisearch's settings which must match do, e.g. Go's version in the
+Dockerfile and `backend/go.mod`, checks that no pnpm project weakens
+pnpm's 7-day wait or trust policy, compares the API with the last
+release's, checks the
 GitHub workflows (`make lint-workflows`), checks which query file may
 write or name which table and that SQL names a collation where it
 changes case, checks that every file starting with `#!` is executable

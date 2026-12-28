@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/json"
+	"errors"
 	"io"
 	"iter"
 	"log"
@@ -37,18 +38,22 @@ var (
 )
 
 // TestMain starts one Meilisearch container for the package, in the image
-// deploy/compose.yaml runs. Docker must be running; without it the tests
-// fail rather than skip.
+// deploy/compose.yaml runs and with the environment it gets there. Docker
+// must be running; without it the tests fail rather than skip.
 func TestMain(m *testing.M) {
 	ctx := context.Background()
 
-	image, err := deployimage.Ref("meilisearch")
-	if err != nil {
+	image, imageErr := deployimage.Ref("meilisearch")
+	environment, environmentErr := deployimage.Environment("meilisearch")
+	if err := errors.Join(imageErr, environmentErr); err != nil {
 		log.Fatal(err)
 	}
 	key := rand.Text()
 	masterKey = sensitive.NewText(key)
-	container, err := tcmeilisearch.Run(ctx, image, tcmeilisearch.WithMasterKey(key))
+	container, err := tcmeilisearch.Run(ctx, image,
+		testcontainers.WithEnv(environment),
+		// After the environment, whose key is not filled in.
+		tcmeilisearch.WithMasterKey(key))
 	if err != nil {
 		log.Fatalf("start Meilisearch (is Docker running?): %v", err)
 	}

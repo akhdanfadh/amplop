@@ -17,6 +17,7 @@ package servertest
 import (
 	"context"
 	"crypto/rand"
+	"errors"
 	"fmt"
 	"log"
 	"log/slog"
@@ -129,12 +130,16 @@ func Main(m *testing.M) {
 // start.
 func startOutside(ctx context.Context) (systems outsideSystems, stop func(), err error) {
 	stop = func() {}
-	image, err := deployimage.Ref("meilisearch")
-	if err != nil {
+	image, imageErr := deployimage.Ref("meilisearch")
+	environment, environmentErr := deployimage.Environment("meilisearch")
+	if err := errors.Join(imageErr, environmentErr); err != nil {
 		return outsideSystems{}, stop, err
 	}
 	key := rand.Text()
-	search, err := tcmeilisearch.Run(ctx, image, tcmeilisearch.WithMasterKey(key))
+	search, err := tcmeilisearch.Run(ctx, image,
+		testcontainers.WithEnv(environment),
+		// After the environment, whose key is not filled in.
+		tcmeilisearch.WithMasterKey(key))
 	if search != nil {
 		stop = func() {
 			if err := testcontainers.TerminateContainer(search); err != nil {
