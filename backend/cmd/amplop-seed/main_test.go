@@ -3,10 +3,13 @@ package main
 import (
 	"bufio"
 	"context"
+	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -19,6 +22,7 @@ import (
 	"amplop/internal/infra/postgres"
 	"amplop/internal/infra/postgres/postgrestest"
 	"amplop/internal/seed"
+	"amplop/internal/util/microtime"
 	"amplop/internal/util/sensitive"
 )
 
@@ -66,12 +70,15 @@ func TestMainUsage(t *testing.T) {
 }
 
 // The numbers come from a named size alone, or from all three options, and
-// gigabytes are the bytes they say, to the last one.
+// gigabytes are the bytes they say, to the last one. The size try alone has
+// made-up words, not its numbers.
 func TestParseNumbers(t *testing.T) {
 	for name, row := range map[string]struct {
 		args []string
 		want seed.Numbers // the zero value for a refusal
 	}{
+		"try is 5 members, each with 300 messages and 0.01 GB": {[]string{"--size", "try"}, seed.Numbers{Members: 5, Messages: 300, Bytes: 10_000_000}},
+		"try's numbers are taken":                              {[]string{"--members", "5", "--messages", "300", "--gigabytes", "0.01"}, seed.Numbers{Members: 5, Messages: 300, Bytes: 10_000_000}},
 		// The two sizes a record names. Another number here makes other mail
 		// under the same name.
 		"laptop is 5 members, each with 2,000 messages and 0.2 GB":  {[]string{"--size", "laptop"}, seed.Numbers{Members: 5, Messages: 2_000, Bytes: 200_000_000}},
@@ -95,7 +102,7 @@ func TestParseNumbers(t *testing.T) {
 		"a word after the options is refused":                       {[]string{"--size", "laptop", "now"}, seed.Numbers{}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			got, err := parseNumbers(row.args)
+			got, words, err := parseNumbers(row.args)
 
 			if row.want == (seed.Numbers{}) {
 				require.ErrorIs(t, err, errUsage)
@@ -103,6 +110,7 @@ func TestParseNumbers(t *testing.T) {
 				require.NoError(t, err)
 			}
 			assert.Equal(t, row.want, got)
+			assert.Equal(t, slices.Contains(row.args, "try"), words == seed.MadeUpWords, "made-up words")
 		})
 	}
 }
@@ -138,7 +146,7 @@ func TestRun(t *testing.T) {
 		want    string
 		printed string
 	}{
-		"fill reads the archive":      {[]string{"fill", "--size", "laptop"}, "is not the Enron archive", "Reading the archive.\n"},
+		"fill reads the archive":      {[]string{"fill", "--size", "laptop"}, "is not the Enron archive", "Reading the texts.\n"},
 		"change-mail reads the stack": {[]string{"change-mail"}, "no finished seeding to change", ""},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -157,6 +165,55 @@ func TestRun(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, c.printed, string(printed))
 			assert.NoFileExists(t, filepath.Join(folder, "seed.json"))
+		})
+	}
+}
+
+// Made-up words need no archive. A fill of them comes as far as the members'
+// password, whose place is taken here, so that no mail is made.
+func TestRunFillWithoutArchive(t *testing.T) {
+	folder := useStack(t)
+	t.Setenv(envArchive, "")
+	require.NoError(t, os.Mkdir(filepath.Join(folder, "seed-password"), 0o700))
+
+	err := run(t.Context(), []string{"fill", "--size", "try"})
+
+	require.ErrorContains(t, err, "seed-password")
+}
+
+// The stack says whether a change needs the archive: made-up words are
+// changed without one, and any other mail names the setting that is missing.
+func TestRunChangeWithoutArchive(t *testing.T) {
+	for name, c := range map[string]struct {
+		words seed.Words
+		want  error
+	}{
+		"made-up words":      {seed.MadeUpWords, nil},
+		"an archive's words": {seed.ArchiveWords, errArchiveUnset},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// Given a small seeding, and no archive named.
+			folder := useStack(t)
+			t.Setenv(envArchive, "")
+			db, err := postgres.Open(t.Context(), databaseSettings(os.Getenv("AMPLOP_DATABASE_URL")), "amplop test")
+			require.NoError(t, err)
+			defer db.Close()
+			texts := make([]seed.Text, 100)
+			for i := range texts {
+				texts[i] = seed.Text{Subject: fmt.Sprint("Subject ", i), Body: fmt.Sprint("letter ", i)}
+			}
+			seeder, err := seed.New(db, seed.Settings{
+				ContentFolder: folder, Commit: "test", Now: microtime.Now, Progress: io.Discard,
+				Archive: seed.Source{SHA256: "of these texts", Read: func() ([]seed.Text, error) { return texts, nil }},
+			})
+			require.NoError(t, err)
+			require.NoError(t, seeder.Fill(t.Context(), seed.Numbers{Members: 1, Messages: 30, Bytes: 1_500_000}, c.words))
+
+			// When its mail is changed.
+			err = run(t.Context(), []string{"change-mail"})
+
+			// Then
+			require.ErrorIs(t, err, c.want)
 		})
 	}
 }
@@ -279,7 +336,7 @@ func TestMainStoppedTwice(t *testing.T) {
 	require.NoError(t, command.Start())
 	printed, err := bufio.NewReader(stdout).ReadString('\n')
 	require.NoError(t, err)
-	require.Equal(t, "Reading the archive.\n", printed)
+	require.Equal(t, "Reading the texts.\n", printed)
 
 	// When it gets the signal again and again: it hears the first a moment
 	// after that arrives, so the second alone could come too soon.

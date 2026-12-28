@@ -72,12 +72,12 @@ setup() {
 	EOF
 }
 
-# facts FINISHED CHANGING packs the facts of a seeding, with those two as
-# they stand in JSON, as docker compose cp gives them.
+# facts FINISHED CHANGING [ARCHIVE] packs the facts of a seeding, the first
+# two as they stand in JSON, as docker compose cp gives them.
 facts() {
 	cat > "$BATS_TEST_TMPDIR/seed.json" <<-EOF
 		{"members": 5, "messagesPerMember": 2000, "bytesPerMember": 200000000, "addresses": ["member1@amplop.example"],
-		 "files": 12980, "archiveSha256": "aaa", "mailSha256": "abc123", "commit": "def456",
+		 "files": 12980, "archiveSha256": "${3-aaa}", "mailSha256": "abc123", "commit": "def456",
 		 "startedAt": "2026-12-27T09:00:00Z", "finishedAt": $1, "changes": 1, "changing": $2}
 	EOF
 	tar -cf "$FAKE/seed.tar" -C "$BATS_TEST_TMPDIR" seed.json
@@ -127,6 +127,15 @@ bats_require_minimum_version 1.5.0
 		[ "$status" -eq 0 ]
 		[[ "$output" == *"| amplop built from | not known |"* ]]
 	done
+}
+
+@test "mail of made-up words is named" {
+	facts '"2026-12-27T10:00:00Z"' false ""
+
+	record_head
+
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"changes since: 1, of made-up words: never for a record |"* ]]
 }
 
 @test "a container that starts or stops meanwhile counts, with no share" {

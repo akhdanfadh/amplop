@@ -27,8 +27,14 @@ const envArchive = "AMPLOP_SEED_ARCHIVE"
 // commit is the commit the tool was built from, which its build sets.
 var commit string
 
+// trySize is the size whose texts are made up.
+const trySize = "try"
+
 // sizes are the numbers with a name.
 var sizes = map[string]seed.Numbers{
+	// Few messages, yet some of every kind: to try the measuring run without
+	// the archive, never to measure.
+	trySize: {Members: 5, Messages: 300, Bytes: 10_000_000},
 	// Small enough to try on a laptop.
 	"laptop": {Members: 5, Messages: 2_000, Bytes: 200_000_000},
 	// The size amplop is built for.
@@ -36,7 +42,7 @@ var sizes = map[string]seed.Numbers{
 }
 
 const usage = `usage:
-  amplop-seed fill --size laptop|target
+  amplop-seed fill --size try|laptop|target
   amplop-seed fill --members <count> --messages <each member's> --gigabytes <each member's>
   amplop-seed change-mail`
 
@@ -60,28 +66,24 @@ func run(ctx context.Context, args []string) error {
 	}
 	switch args[0] {
 	case "fill":
-		numbers, err := parseNumbers(args[1:])
+		numbers, words, err := parseNumbers(args[1:])
 		if err != nil {
 			return err
 		}
-		return withSeeder(ctx, func(ctx context.Context, s *seed.Seeder, read func() ([]seed.Text, error)) error {
-			return s.Fill(ctx, numbers, read)
-		})
+		return withSeeder(ctx, func(ctx context.Context, s *seed.Seeder) error { return s.Fill(ctx, numbers, words) })
 	case "change-mail":
 		if len(args) > 1 {
 			return errUsage
 		}
-		return withSeeder(ctx, func(ctx context.Context, s *seed.Seeder, read func() ([]seed.Text, error)) error {
-			return s.Change(ctx, read)
-		})
+		return withSeeder(ctx, func(ctx context.Context, s *seed.Seeder) error { return s.Change(ctx) })
 	default:
 		return errUsage
 	}
 }
 
-// parseNumbers returns the numbers args give, a named size or all three, or
-// [errUsage].
-func parseNumbers(args []string) (seed.Numbers, error) {
+// parseNumbers returns the numbers args give, a named size or all three, and
+// whose words their mail is made of, or [errUsage].
+func parseNumbers(args []string) (seed.Numbers, seed.Words, error) {
 	flags := flag.NewFlagSet("fill", flag.ContinueOnError)
 	flags.SetOutput(io.Discard) // The usage text says it all.
 	size := flags.String("size", "", "")
@@ -89,21 +91,24 @@ func parseNumbers(args []string) (seed.Numbers, error) {
 	messages := flags.Int("messages", 0, "")
 	gigabytes := flags.String("gigabytes", "", "")
 	if err := flags.Parse(args); err != nil || flags.NArg() > 0 {
-		return seed.Numbers{}, errUsage
+		return seed.Numbers{}, 0, errUsage
 	}
 	own := *members != 0 || *messages != 0 || *gigabytes != ""
 	if *size != "" {
 		numbers, known := sizes[*size]
 		if !known || own {
-			return seed.Numbers{}, errUsage
+			return seed.Numbers{}, 0, errUsage
 		}
-		return numbers, nil
+		if *size == trySize {
+			return numbers, seed.MadeUpWords, nil
+		}
+		return numbers, seed.ArchiveWords, nil
 	}
 	bytes, ok := parseGigabytes(*gigabytes)
 	if !ok || *members < 1 || *messages < 1 {
-		return seed.Numbers{}, errUsage
+		return seed.Numbers{}, 0, errUsage
 	}
-	return seed.Numbers{Members: *members, Messages: *messages, Bytes: bytes}, nil
+	return seed.Numbers{Members: *members, Messages: *messages, Bytes: bytes}, seed.ArchiveWords, nil
 }
 
 // parseGigabytes returns the bytes in text, a decimal count of gigabytes,
@@ -121,6 +126,8 @@ func parseGigabytes(text string) (int64, bool) {
 	return bytes.Num().Int64(), true
 }
 
+var errArchiveUnset = errors.New(envArchive + " is required: the path of the archive measure/fetch-enron.sh downloads")
+
 // lockKey names the lock a run holds on its database, so that two never work
 // on one stack.
 const lockKey = "amplop.seed"
@@ -130,14 +137,10 @@ var (
 	errLockLost = errors.New("the lock that keeps other runs of amplop-seed out was lost: run the same command again, and it goes on")
 )
 
-// withSeeder calls use with a [seed.Seeder] of the stack the settings name,
-// and with what reads the archive they name. It keeps every other run away
-// from that stack meanwhile, and returns errRuns if one works there.
-func withSeeder(ctx context.Context, use func(ctx context.Context, s *seed.Seeder, read func() ([]seed.Text, error)) error) (err error) {
-	archive := os.Getenv(envArchive)
-	if archive == "" {
-		return errors.New(envArchive + " is required: the path of the archive measure/fetch-enron.sh downloads")
-	}
+// withSeeder calls use with a [seed.Seeder] of the stack the settings name.
+// It keeps every other run away from that stack meanwhile, and returns
+// errRuns if one works there.
+func withSeeder(ctx context.Context, use func(ctx context.Context, s *seed.Seeder) error) (err error) {
 	database, err := config.Database()
 	if err != nil {
 		return err
@@ -184,14 +187,22 @@ func withSeeder(ctx context.Context, use func(ctx context.Context, s *seed.Seede
 	}()
 
 	// 3. The stack.
-	seeder, err := seed.New(ctx, pool, seed.Settings{
+	settings := seed.Settings{
 		ContentFolder: contentFolder,
 		Commit:        commit,
 		Now:           microtime.Now,
 		Progress:      os.Stdout,
-	})
+	}
+	if path := os.Getenv(envArchive); path != "" {
+		settings.Archive = seed.Archive(path)
+	}
+	seeder, err := seed.New(pool, settings)
 	if err != nil {
 		return err
 	}
-	return use(ctx, seeder, func() ([]seed.Text, error) { return seed.ReadArchive(archive) })
+	err = use(ctx, seeder)
+	if errors.Is(err, seed.ErrNoArchive) {
+		return errArchiveUnset
+	}
+	return err
 }

@@ -21,8 +21,20 @@ import (
 // https://www.cs.cmu.edu/~enron/enron_mail_20150507.tar.gz
 const archiveSHA256 = "b3da1b3fe0369ec3140bb4fbce94702c33b7da810ec15d718b3fadf5cd748ca7"
 
-// Text is what the tool takes of one message of the archive: its subject
-// and its body as they are, and no other field.
+// Words says whose words a seeding makes its mail of.
+type Words int
+
+const (
+	// ArchiveWords are the texts of [Settings.Archive].
+	ArchiveWords Words = iota
+	// MadeUpWords are for a stack that only tries the measuring run: a search
+	// index of them is not as large as one of real mail, so nothing is
+	// measured on it.
+	MadeUpWords
+)
+
+// Text is a subject and a body to make mail of. Of a message of the archive
+// it is these two as they are, and no other field.
 //
 // DESIGN: The archive is real people's mail. A body still holds what they
 // wrote, names, addresses, and phone numbers included, which no pattern
@@ -33,15 +45,22 @@ type Text struct {
 	Body    string
 }
 
-// ReadArchive returns the text of every message of the archive at path
-// whose body no earlier one has, in the archive's order. It returns an
-// error if the file is not the archive archiveSHA256 names.
-func ReadArchive(path string) ([]Text, error) {
-	return readArchive(path, archiveSHA256)
+// Source is where texts are from.
+type Source struct {
+	SHA256 string // of the archive; empty for made-up words
+	Read   func() ([]Text, error)
 }
 
-// readArchive is [ReadArchive] of the archive whose SHA-256 is want; a test
-// packs its own.
+// Archive returns the source of the text of every message of the archive at
+// path whose body no earlier one has, in the archive's order. Its Read
+// returns an error if the file is not the archive of the Enron mail that
+// measure/fetch-enron.sh downloads.
+func Archive(path string) Source {
+	return Source{SHA256: archiveSHA256, Read: func() ([]Text, error) { return readArchive(path, archiveSHA256) }}
+}
+
+// readArchive reads the archive at path as [Archive] says, whose SHA-256 is
+// want; a test packs its own.
 func readArchive(path, want string) ([]Text, error) {
 	file, err := os.Open(path)
 	if err != nil {
@@ -65,7 +84,7 @@ func readArchive(path, want string) ([]Text, error) {
 func whole(file io.ReaderAt) io.Reader { return io.NewSectionReader(file, 0, math.MaxInt64) }
 
 // readTexts returns the texts of the gzip'd tar archive, as
-// [ReadArchive] does.
+// [Archive] says.
 func readTexts(archive io.Reader) ([]Text, error) {
 	unpacked, err := gzip.NewReader(archive)
 	if err != nil {

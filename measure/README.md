@@ -18,12 +18,14 @@ The same numbers give the same mail on every machine, on any day, so two runs ca
 
 - `--size target` makes the size amplop is built for.
 - `--size laptop` makes as many members with far less mail each, to try a measurement on any machine first.
+- `--size try` makes the least that has mail of every kind, of made-up words: to try the files here, never for a record, since a search index of such words is not as large as one of real mail.
+  It needs no archive, but the tool's service mounts one: with none downloaded, put `AMPLOP_SEED_ARCHIVE=/dev/null` before each command that runs the tool, `change-mail` too.
 - `--members 2 --messages 30000 --gigabytes 3` makes other numbers, the last two for each member; it takes all three options.
 
-`sizes` in [`main.go`](../backend/cmd/amplop-seed/main.go) holds the numbers of the first two.
+`sizes` in [`main.go`](../backend/cmd/amplop-seed/main.go) holds the numbers of the first three.
 Content is counted before amplop compresses it.
 
-The words come from the [Enron mail](https://www.cs.cmu.edu/~enron/), a company's mail that a public investigation published: a search index is only as large as real words make it.
+The words of the others come from the [Enron mail](https://www.cs.cmu.edu/~enron/), a company's mail that a public investigation published: a search index is only as large as real words make it.
 It is real people's mail, and its page asks: "please be sensitive to the privacy of the people involved".
 The tool takes subjects and message text, and makes up every sender and recipient.
 An attached table holds words of that mail too; every other attachment is made-up bytes.
@@ -97,6 +99,7 @@ docker compose -f deploy/compose.yaml -f measure/compose.yaml --env-file deploy/
 ```
 
 On a development stack, `make seed SEED="fill --size laptop"` does steps 3 and 4 on the services of `make services-start`, after `make db-migrate`; `make dev` then starts amplop.
+It downloads the archive for every size, `try` too.
 To seed it again, wipe the stack, start it, and migrate it, all with the same `ENV_FILE`.
 The same numbers then replace the old mail's files; for other numbers, the tool asks for the content folder to be deleted too.
 
@@ -119,7 +122,7 @@ You may add members of your own.
 Each account shows that it needs a reconnect, so amplop never syncs it and nothing can be sent from it: its token is a placeholder under the key ID 0, which is no key.
 The query of [Encryption keys](../backend/README.md#encryption-keys) that lists the key IDs in use therefore lists a 0 here.
 
-`seed.json`, beside the password, holds the facts of the mail: its numbers, the members' addresses, the commit of the tool that makes it, and a checksum of all of the mail as its last change leaves it.
+`seed.json`, beside the password, holds the facts of the mail: its numbers and dates, the members' addresses, when it was last changed, the commit of the tool that makes it, and a checksum of all of the mail as its last change leaves it.
 Two stacks with the same checksum hold the same mail, unless one was stopped on the way or had a backup put back since.
 [`facts.go`](../backend/internal/seed/facts.go) says what each field means.
 A backup made as the self-hosting guide says holds neither file, so a stack restored onto new volumes has no facts and no saved password.

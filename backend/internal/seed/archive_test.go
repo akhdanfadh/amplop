@@ -76,7 +76,7 @@ func TestReadArchiveRefusesPacked(t *testing.T) {
 	var before, after runtime.MemStats
 	runtime.ReadMemStats(&before)
 
-	_, err := ReadArchive(path)
+	_, err := Archive(path).Read()
 
 	runtime.ReadMemStats(&after)
 	require.ErrorContains(t, err, "is not the Enron archive")
@@ -103,13 +103,13 @@ func TestReadArchiveRefused(t *testing.T) {
 	}
 
 	t.Run("no file", func(t *testing.T) {
-		_, err := ReadArchive(filepath.Join(t.TempDir(), "missing"))
+		_, err := Archive(filepath.Join(t.TempDir(), "missing")).Read()
 
 		require.ErrorIs(t, err, os.ErrNotExist)
 	})
 
 	t.Run("a folder", func(t *testing.T) {
-		_, err := ReadArchive(t.TempDir())
+		_, err := Archive(t.TempDir()).Read()
 
 		require.ErrorContains(t, err, "read the archive")
 	})
@@ -138,11 +138,14 @@ func gzipped(t *testing.T, text string) []byte {
 }
 
 // The archive the tool takes is the one measure/fetch-enron.sh downloads,
-// which downloads nothing over a damaged one that is there.
-func TestReadArchiveNamesEnron(t *testing.T) {
+// which downloads nothing over a damaged one that is there. The facts of its
+// mail name it too.
+func TestArchiveNamesEnron(t *testing.T) {
 	raw := pack(t, "Subject: One\r\n\r\nOne")
+	archive := Archive(write(t, raw))
 
-	_, err := ReadArchive(write(t, raw))
+	_, err := archive.Read()
 
+	assert.Equal(t, archiveSHA256, archive.SHA256)
 	require.ErrorContains(t, err, sumOf(raw)+", not "+archiveSHA256+"; delete the file and run measure/fetch-enron.sh again")
 }

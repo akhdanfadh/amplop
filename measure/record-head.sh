@@ -46,7 +46,7 @@ if [ "$changing" != false ]; then
 fi
 mail=$(printf '%s' "$facts" | jq -r '
 	"\(.members) members, each with \(.messagesPerMember) messages and \(.bytesPerMember / 1e9) GB, " +
-	"changes since: \(.changes)"')
+	"changes since: \(.changes)\(if .archiveSha256 == "" then ", of made-up words: never for a record" else "" end)"')
 # The tool of the last change or, with none, of the seeding: it makes all of
 # this mail again.
 tool=$(printf '%s' "$facts" | jq -r '"commit \(.commit), the mail'\''s SHA-256 \(.mailSha256)"')

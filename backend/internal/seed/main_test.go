@@ -25,6 +25,7 @@ import (
 	"amplop/internal/infra/postgres/postgrestest"
 	"amplop/internal/mail/mailsync"
 	"amplop/internal/mail/messagecontent"
+	"amplop/internal/mail/messagecontent/folder"
 	"amplop/internal/util/microtime"
 	"amplop/internal/util/sensitive"
 )
@@ -86,7 +87,7 @@ func seededStack(t *testing.T) stack {
 			if err != nil {
 				return err
 			}
-			return seeder.Fill(context.Background(), little, reading(littleTexts))
+			return seeder.Fill(context.Background(), little, ArchiveWords)
 		})
 	})
 	require.NoError(t, seeded.err)
@@ -114,9 +115,12 @@ func madeUp(n int) []Text {
 	return texts
 }
 
-// reading returns what a [Seeder] calls to read texts.
-func reading(texts []Text) func() ([]Text, error) {
-	return func() ([]Text, error) { return texts, nil }
+// testArchive stands for the SHA-256 of the archive the tests' texts are of.
+const testArchive = "of the tests' texts"
+
+// reading returns an archive of texts.
+func reading(texts []Text) Source {
+	return Source{SHA256: testArchive, Read: func() ([]Text, error) { return texts, nil }}
 }
 
 // stack is what a seeding writes to: a database and a content folder of the
@@ -169,8 +173,8 @@ func openStack(t *testing.T, dbURL, folder string) stack {
 	return s
 }
 
-// seeder returns a [Seeder] of s that saves [testBatch] messages at a time
-// and reads now as its clock.
+// seeder returns a [Seeder] of s that saves [testBatch] messages at a time,
+// reads now as its clock, and has an archive of [littleTexts].
 func (s stack) seeder(t *testing.T, now func() time.Time) *Seeder {
 	t.Helper()
 	seeder, err := newSeeder(s, now)
@@ -180,7 +184,7 @@ func (s stack) seeder(t *testing.T, now func() time.Time) *Seeder {
 
 // newSeeder is [stack.seeder] outside a test.
 func newSeeder(s stack, now func() time.Time) (*Seeder, error) {
-	seeder, err := New(context.Background(), s.db, Settings{ContentFolder: s.folder, Commit: "test", Now: now, Progress: io.Discard})
+	seeder, err := New(s.db, Settings{ContentFolder: s.folder, Archive: reading(littleTexts), Commit: "test", Now: now, Progress: io.Discard})
 	if err == nil {
 		seeder.batch = testBatch
 	}
@@ -203,7 +207,8 @@ type savedPart struct {
 // message ID.
 func (s stack) mail(t *testing.T) map[string]savedMessage {
 	t.Helper()
-	store := s.seeder(t, microtime.Now).content
+	store, err := folder.Open(t.Context(), s.folder, microtime.Now, slog.New(slog.DiscardHandler))
+	require.NoError(t, err)
 	// In the order of the fields of mailsync.Message, which are all here.
 	rows, err := s.db.Query(t.Context(), `
 		SELECT a.email, m.id, m.connected_account_id, m.provider_message_id, m.provider_thread_id, m.internal_date, m.subject,
@@ -290,15 +295,19 @@ func (s stack) ids(t *testing.T) map[string]uuid.UUID {
 	return ids
 }
 
-// state returns a line for all that a run could change in s: each file's
-// name, size, time, and sum, and each member's, account's, and sync
-// state's row.
+// state returns a line for all that a run could change in s: each folder's
+// name, each file's name, size, time, and sum, and each member's, account's,
+// and sync state's row.
 func (s stack) state(t *testing.T) []string {
 	t.Helper()
 	var state []string
 	require.NoError(t, filepath.WalkDir(s.folder, func(name string, entry fs.DirEntry, err error) error {
-		if err != nil || !entry.Type().IsRegular() {
+		if err != nil {
 			return err
+		}
+		if !entry.Type().IsRegular() {
+			state = append(state, name)
+			return nil
 		}
 		info, err := entry.Info()
 		if err != nil {
