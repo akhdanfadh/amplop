@@ -169,7 +169,9 @@ func waitForMigrationLock(ctx context.Context, db *sql.DB, logger *slog.Logger) 
 //
 // DESIGN: the wait has no limit, so without one here an update whose PostgreSQL
 // hangs, or whose network drops every packet, would stand still for many
-// minutes without a log line, and look like one that waits.
+// minutes without a log line, and look like one that waits. The reads before
+// the wait and the update after it have no such limit
+// (https://github.com/akhdanfadh/amplop/issues/276 tracks it).
 func answerInTime(ctx context.Context, ask func(context.Context) (bool, error)) (bool, error) {
 	ctx, cancel := context.WithTimeoutCause(ctx, lockAnswerTimeout, errNoAnswer)
 	defer cancel()
