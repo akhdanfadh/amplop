@@ -57,7 +57,7 @@ func NewClient(ctx context.Context, settings postgres.Settings, name string, log
 	})
 	if err != nil {
 		pool.Close()
-		return nil, err
+		return nil, fmt.Errorf("open DBOS client: %w", err)
 	}
 	return newClient(client, pool)
 }

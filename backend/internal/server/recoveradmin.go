@@ -17,12 +17,12 @@ import (
 // on the database the settings in database name. It reads the new
 // password from input, or with readPassword when set (a terminal, which
 // also asks to continue), writes to output, and dates the recovery by
-// now. It returns the recovery's error, or one saying the database or
-// its workflow tables cannot be opened.
+// now. It returns the recovery's error, the one of [postgres.Open], or one
+// saying the workflow tables cannot be opened.
 func RecoverAdmin(ctx context.Context, database postgres.Settings, email string, input io.Reader, output io.Writer, readPassword func() (sensitive.Text, error), now func() time.Time) error {
 	pool, err := postgres.Open(ctx, database, "amplop recover-admin")
 	if err != nil {
-		return errors.New("cannot connect to database for recovery")
+		return err
 	}
 	defer pool.Close()
 

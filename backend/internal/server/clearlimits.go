@@ -37,7 +37,7 @@ var clearedLimits = []struct {
 func ClearLimits(ctx context.Context, database postgres.Settings, output io.Writer, now func() time.Time) error {
 	pool, err := postgres.Open(ctx, database, "amplop clear-limits")
 	if err != nil {
-		return fmt.Errorf("connect to the database: %w", err)
+		return err
 	}
 	defer pool.Close()
 

@@ -3,6 +3,7 @@ package apitests
 import (
 	"net/http"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -93,21 +94,50 @@ func TestCopyExit(t *testing.T) {
 	assert.Contains(t, unwaited.Messages(), "stopped by itself: "+err.Error())
 }
 
-// A copy started before amplop migrate created the workflow tables stops
-// with an error that names their version, and neither the error nor the
-// copy's log holds the database password.
-func TestCopyUnmigrated(t *testing.T) {
+// A copy on an updated database that lacks the workflow tables stops with an
+// error that says once what failed and names their version, before it opens
+// its content folder, and neither the error nor the copy's log holds the
+// database password.
+func TestCopyNoWorkflowTables(t *testing.T) {
 	t.Parallel()
 	deployment := servertest.NewDeployment(t, servertest.Options{Empty: true})
 	_, err := deployment.DB.Exec(t.Context(), "DROP SCHEMA dbos CASCADE")
 	require.NoError(t, err)
-	started := deployment.LaunchCopy(t, servertest.CopyOptions{Role: servertest.All})
+	// A copy that opened the folder first would stop there instead.
+	started := deployment.LaunchCopy(t, servertest.CopyOptions{Role: servertest.All, Settings: map[string]string{"AMPLOP_CONTENT_FOLDER": noFolder}})
 
 	err = started.WaitExit(t)
 
 	require.ErrorContains(t, err, "is at schema version 0")
+	cause, named := strings.CutPrefix(err.Error(), "open DBOS client: ")
+	assert.True(t, named, "the error starts with other words: %v", err)
+	assert.NotContains(t, cause, "open DBOS client: ")
 	assert.NotContains(t, err.Error(), postgrestest.Password())
 	assert.NotContains(t, started.Logs(), postgrestest.Password())
+}
+
+// A copy that runs jobs opens the database a third time, for its worker. When
+// a later release has kept this one out since the first two, the copy stops
+// with that refusal and nothing before it.
+func TestCopyRefusedDuringStart(t *testing.T) {
+	t.Parallel()
+
+	// Given a copy whose start waits, after the first two opens, to read
+	// whether the database names content, in a table the test holds.
+	deployment := servertest.NewDeployment(t, servertest.Options{Empty: true})
+	var database string
+	require.NoError(t, deployment.DB.QueryRow(t.Context(), "SELECT current_database()").Scan(&database))
+	holder := takeLocks(t, deployment, "LOCK TABLE message_parts IN ACCESS EXCLUSIVE MODE")
+	started := deployment.LaunchCopy(t, servertest.CopyOptions{Role: servertest.All})
+	postgrestest.WaitForLockBy(t, deployment.DB, "amplop all worker", "the copy's start did not wait for the message parts")
+
+	// When a later release keeps this one out, as the table is let go.
+	_, err := holder.Exec(t.Context(), "UPDATE oldest_program SET newest_migration = 1000000, release = 'v9.8.7'")
+	require.NoError(t, err)
+	require.NoError(t, holder.Commit(t.Context()))
+
+	// Then
+	require.EqualError(t, started.WaitExit(t), `the database "`+database+`" needs amplop v9.8.7 or a later release: start one of those. To run this release, restore a backup from before the upgrade`)
 }
 
 // A crash cuts an API copy off from PostgreSQL before it stops: a write

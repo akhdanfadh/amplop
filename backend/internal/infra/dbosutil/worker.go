@@ -121,7 +121,7 @@ func NewWorker(database postgres.Settings, name, id string, settings Settings, l
 	})
 	if err != nil {
 		pool.Close()
-		return nil, err
+		return nil, fmt.Errorf("open DBOS: %w", err)
 	}
 
 	// 4. Listen to no queue until a job adds its own: DBOS reads an empty

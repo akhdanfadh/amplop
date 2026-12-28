@@ -19,15 +19,16 @@ import (
 )
 
 // A worker needs the workflow tables amplop migrate creates; it never
-// creates them itself. Without them its error names the tables' version,
-// and neither the error nor the worker's log, at Debug, holds the
-// database password.
+// creates them itself. Without them its error names what failed and the
+// tables' version, and neither the error nor the worker's log, at Debug,
+// holds the database password.
 func TestWorkerNoWorkflowTables(t *testing.T) {
 	logs := gatedio.NewByteBuffer()
 	logger := slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 
 	_, err := NewWorker(databaseSettings(withoutWorkflowTables(t)), "amplop test", "worker", DefaultSettings(), logger)
 
+	require.ErrorContains(t, err, "open DBOS: ")
 	require.ErrorContains(t, err, "is at schema version 0")
 	assert.NotContains(t, err.Error(), postgrestest.Password())
 	assert.NotContains(t, logs.String(), postgrestest.Password())

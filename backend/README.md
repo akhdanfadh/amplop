@@ -71,10 +71,10 @@ role saves a workflow with the change that needs it, e.g. a [password
 reset link](#password-reset-emails) with its request, through its area's
 jobs client, e.g. `identityjobs.Client`, so every role needs the
 workflow tables `migrate` creates. DBOS keeps its workflow state in
-PostgreSQL, so amplop runs no message broker. On a database that lacks
-those tables, or has them at an older version than its DBOS needs, a
-copy stops with an error saying the system database is at a lower schema
-version, and `migrate` fixes it.
+PostgreSQL, so amplop runs no message broker. On a database whose
+workflow tables are older than its DBOS needs, e.g. because `migrate`
+failed on them, a copy stops with an error saying the system database is
+at a lower schema version, and `migrate` fixes it.
 
 DBOS's own `DBOS__APPVERSION` and `DBOS__VMID` would replace the version
 and the name that decide which work a worker resumes (see below), so a
@@ -87,7 +87,8 @@ would otherwise name, and run, one hour's run twice.
 
 A copy that runs jobs takes its [name's
 lock](#which-worker-resumes-what) first, so a refused copy changes
-nothing. It then opens the [message content
+nothing. It then opens the database, which [refuses](#migrations) one it
+may not run on, and the [message content
 folder](#message-content-folder), as a copy in the role `api` does, sends
 the [search index](#search-index)'s settings, and launches DBOS, which
 resumes the worker's unfinished workflows before it takes queued and
@@ -2146,8 +2147,8 @@ every feature of the area, for `server` to mount.
   `identity.RecoverAdmin` builds administrator recovery alone, from the
   pool and the job client, and runs `recover-admin` in `identitycli`.
 - `server` runs a copy of amplop in a role. `Run` takes its settings,
-  clock, logger, and listener as values, opens the content folder, the
-  database, and the job client, builds the connectors, builds both areas
+  clock, logger, and listener as values, opens the database, the job
+  client, and the content folder, builds the connectors, builds both areas
   once, and mounts the role's parts. What differs by role stays here: a
   copy that runs jobs takes its name's lock, applies the search index's
   settings at start, then mounts the jobs and runs the worker with the
