@@ -1,7 +1,8 @@
 #!/bin/sh
 # Fails if versions that must move together differ, or two paths that must
-# be one, or Meilisearch's settings that must be the same in both Compose
-# files, and prints each problem and how to fix it; never edits files.
+# be one, or PostgreSQL's and Meilisearch's settings that must be the same
+# in both Compose files, and prints each problem and how to fix it; never
+# edits files.
 # Renovate moves Go, pnpm, Playwright, and Meilisearch in one pull request
 # each, but Vite+ only in part (.github/renovate.jsonc), and a change by
 # hand can miss a place, so the checks hold each upgrade to all its places:
@@ -15,8 +16,9 @@
 #   image in scripts/compose.playwright.yaml
 # - PostgreSQL's image, and Meilisearch's, in both Compose files
 # The one path is the content folder's, in config.go and
-# deploy/compose.yaml. Meilisearch's settings are its upgrade option and
-# the volume that holds its data.
+# deploy/compose.yaml. PostgreSQL's setting is its init process;
+# Meilisearch's are its upgrade option, its indexing memory option, and the
+# volume that holds its data.
 # Runs from any folder. Example:
 #   scripts/check-versions.sh
 set -eu
@@ -203,37 +205,54 @@ if [ "${playwright_tag%%-*}" != "$playwright" ] || [ "$playwright_test" != "$pla
 		"  docker buildx imagetools inspect mcr.microsoft.com/playwright:v$playwright-noble"
 fi
 
-# PostgreSQL: development runs the image deploy/compose.yaml does. The Go
-# tests read it there, so nothing else checks compose.yaml's.
-# postgres_image FILE prints the postgres service's image in Compose file
-# FILE, "missing" if it has none, as Compose itself reads the file. Without
-# interpolation Compose needs none of the file's settings.
-postgres_image() {
+# PostgreSQL: development runs the image deploy/compose.yaml does, under an
+# init process as there. The Go tests read both there, so nothing else
+# checks compose.yaml's.
+# postgres FILE prints, with a | between them, the postgres service's image
+# in Compose file FILE and its init, each "missing" if the file has none, as
+# Compose itself reads the file. Without interpolation Compose needs none of
+# the file's settings.
+postgres() {
 	config=$(docker compose -f "$1" config --no-interpolate --format json)
 	printf '%s' "$config" | "$node" -e '
 		let text = "";
 		process.stdin.on("data", (chunk) => (text += chunk));
-		process.stdin.on("end", () => console.log(JSON.parse(text).services.postgres?.image ?? "missing"));'
+		process.stdin.on("end", () => {
+			const service = JSON.parse(text).services.postgres;
+			console.log([service?.image, service?.init].map((field) => field ?? "missing").join("|"));
+		});'
 }
-postgres_dev=$(postgres_image compose.yaml)
-postgres_deploy=$(postgres_image deploy/compose.yaml)
-if [ "$postgres_dev" != "$postgres_deploy" ]; then
-	fail "PostgreSQL differs: compose.yaml runs $postgres_dev, deploy/compose.yaml $postgres_deploy." \
+# Assigned before they are split, so that a failure stops the script.
+postgres_dev=$(postgres compose.yaml)
+postgres_deploy=$(postgres deploy/compose.yaml)
+IFS='|' read -r dev_image dev_init <<EOF
+$postgres_dev
+EOF
+IFS='|' read -r deploy_image deploy_init <<EOF
+$postgres_deploy
+EOF
+if [ "$dev_image" != "$deploy_image" ]; then
+	fail "PostgreSQL differs: compose.yaml runs $dev_image, deploy/compose.yaml $deploy_image." \
 		"Set both to one tag and digest."
+fi
+if [ "$dev_init" != "$deploy_init" ]; then
+	fail "PostgreSQL's init process differs: init is $dev_init in compose.yaml, $deploy_init in deploy/compose.yaml." \
+		"Give both files the same line, init: true: without it, a process a killed health check leaves behind can end every connection."
 fi
 
 # Meilisearch: development runs the image deploy/compose.yaml does, with
-# the same upgrade option. The Go tests read both there, so nothing else
-# checks compose.yaml's. In both files its data is in the volume
-# meilisearch. At another path each new container would start with an empty
-# index, and another volume would start empty once, with nothing said. make
-# services-wipe-search and deploy/README.md also delete the volume by this
-# name.
+# the same upgrade and indexing memory options. The Go tests read all three
+# there, so nothing else checks compose.yaml's. In both files its data is in
+# the volume meilisearch. At another path each new container would start
+# with an empty index, and another volume would start empty once, with
+# nothing said. make services-wipe-search and deploy/README.md also delete
+# the volume by this name.
 # meili FILE prints, with a | between them, the meilisearch service's image
-# in Compose file FILE, its MEILI_UPGRADE_DB, and the volume at /meili_data,
-# where Meilisearch keeps its data, each "missing" if the file has none, as
-# Compose itself reads the file. Without interpolation Compose needs none of
-# the file's settings.
+# in Compose file FILE, its MEILI_UPGRADE_DB, its
+# MEILI_EXPERIMENTAL_REDUCE_INDEXING_MEMORY_USAGE, and the volume at
+# /meili_data, where Meilisearch keeps its data, each "missing" if the file
+# has none, as Compose itself reads the file. Without interpolation Compose
+# needs none of the file's settings.
 meili() {
 	config=$(docker compose -f "$1" config --no-interpolate --format json)
 	printf '%s' "$config" | "$node" -e '
@@ -242,17 +261,18 @@ meili() {
 		process.stdin.on("end", () => {
 			const service = JSON.parse(text).services.meilisearch;
 			const data = service.volumes?.find((volume) => volume.target === "/meili_data");
-			const fields = [service.image, service.environment.MEILI_UPGRADE_DB, data?.source];
+			const { MEILI_UPGRADE_DB: upgrade, MEILI_EXPERIMENTAL_REDUCE_INDEXING_MEMORY_USAGE: memory } = service.environment;
+			const fields = [service.image, upgrade, memory, data?.source];
 			console.log(fields.map((field) => field ?? "missing").join("|"));
 		});'
 }
 # Assigned before they are split, so that a failure stops the script.
 meili_dev=$(meili compose.yaml)
 meili_deploy=$(meili deploy/compose.yaml)
-IFS='|' read -r dev_image dev_option dev_volume <<EOF
+IFS='|' read -r dev_image dev_option dev_memory dev_volume <<EOF
 $meili_dev
 EOF
-IFS='|' read -r deploy_image deploy_option deploy_volume <<EOF
+IFS='|' read -r deploy_image deploy_option deploy_memory deploy_volume <<EOF
 $meili_deploy
 EOF
 if [ "$dev_image" != "$deploy_image" ]; then
@@ -262,6 +282,10 @@ fi
 if [ "$dev_option" != "$deploy_option" ]; then
 	fail "Meilisearch's upgrade option differs: MEILI_UPGRADE_DB is $dev_option in compose.yaml, $deploy_option in deploy/compose.yaml." \
 		"Give both files the same line, MEILI_UPGRADE_DB: \"true\": without it, a newer Meilisearch refuses the data an older one wrote."
+fi
+if [ "$dev_memory" != "$deploy_memory" ]; then
+	fail "Meilisearch's indexing memory option differs: MEILI_EXPERIMENTAL_REDUCE_INDEXING_MEMORY_USAGE is $dev_memory in compose.yaml, $deploy_memory in deploy/compose.yaml." \
+		"Give both files the same line, MEILI_EXPERIMENTAL_REDUCE_INDEXING_MEMORY_USAGE: \"true\": without it, its memory adds up over the members."
 fi
 for place in "compose.yaml $dev_volume" "deploy/compose.yaml $deploy_volume"; do
 	if [ "${place#* }" != meilisearch ]; then

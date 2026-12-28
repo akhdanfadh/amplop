@@ -255,6 +255,12 @@ vite_plus_names() {
 	failed_with "PostgreSQL differs: compose.yaml runs postgres:18"
 }
 
+@test "PostgreSQL runs under an init process in one Compose file only" {
+	replace compose.yaml '^    init: true$' '    init: false'
+	check
+	failed_with "init is false in compose.yaml, true in deploy/compose.yaml"
+}
+
 @test "the Compose files run different Meilisearch images" {
 	replace deploy/compose.yaml 'getmeili/meilisearch:[^@]*' 'getmeili/meilisearch:v0.0.0'
 	check
@@ -265,6 +271,12 @@ vite_plus_names() {
 	replace compose.yaml 'MEILI_UPGRADE_DB: "true"' 'MEILI_OTHER: "true"'
 	check
 	failed_with "MEILI_UPGRADE_DB is missing in compose.yaml, true in deploy/compose.yaml"
+}
+
+@test "the Compose files give Meilisearch different indexing memory options" {
+	replace compose.yaml 'MEILI_EXPERIMENTAL_REDUCE_INDEXING_MEMORY_USAGE: "true"' 'MEILI_OTHER: "true"'
+	check
+	failed_with "MEILI_EXPERIMENTAL_REDUCE_INDEXING_MEMORY_USAGE is missing in compose.yaml, true in deploy/compose.yaml"
 }
 
 @test "Meilisearch's data is outside its volume" {
