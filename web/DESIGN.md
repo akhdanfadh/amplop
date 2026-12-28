@@ -352,7 +352,7 @@ A limit of one feature is in that feature's README.
   Reopened by a member who missed one that way.
 - Buttons repeated per row, e.g. "Disconnect", share one name for a screen reader, and an address is read in parts, e.g. "ana @example.com".
   Reopened by a member who uses a screen reader.
-- On a signed-out page (`SignedOutPage`) and in sign-in's notice a long address may take one more line than its length needs, because it breaks before the "@", a dot, or a hyphen.
+- On a signed-out page (`SignedOutPage`) a long address may take one more line than its length needs, because it breaks before the "@", a dot, or a hyphen.
   Reopened when a member reports it.
 - Quick presses on one spot act once, e.g. archiving row after row by clicking in place.
   With a mouse nothing more acts until a pause as long as the browser's double-click time, mostly the system's own.

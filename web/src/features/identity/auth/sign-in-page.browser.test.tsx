@@ -1,6 +1,6 @@
-import { RouterProvider } from "@tanstack/react-router";
+import { RouterProvider, type HistoryState } from "@tanstack/react-router";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
-import { page, userEvent } from "vite-plus/test/browser/context";
+import { page, userEvent, type Locator } from "vite-plus/test/browser/context";
 import { render } from "vitest-browser-react";
 import type { AccountProviders, CurrentSession, SignInResult } from "@/api/generated/model";
 import { expectNothingOfAna } from "@/features/identity/test/helpers";
@@ -125,6 +125,56 @@ function watchAlerts(): string[] {
   return seen;
 }
 
+/**
+ * What the two pages that create no session hand sign-in, for Ana's account,
+ * and what its notice then says was done.
+ */
+const handedOver = [
+  {
+    after: "a sign-up",
+    state: { registeredEmail: "ana@example.com" },
+    done: "Your account is created.",
+  },
+  {
+    after: "a reset",
+    state: { passwordResetEmail: "ana@example.com" },
+    done: "Your password is changed.",
+  },
+];
+
+// From where "Start sign-in again" leads back to the form, and the title there.
+
+const waysBack = ["the code step", "the end of the attempt"] as const;
+const wayBackTitle = {
+  "the code step": "Verify your sign-in",
+  "the end of the attempt": "This sign-in has ended",
+};
+
+/**
+ * reachWayBack opens the form with state, what the page before handed on, sends
+ * Ben's address in place of what it holds, and returns "Start sign-in again" at
+ * from.
+ */
+async function reachWayBack(
+  from: (typeof waysBack)[number],
+  state: HistoryState | undefined,
+): Promise<Locator> {
+  const server = fakeServer();
+  server.on("POST", "/api/v0/sessions", () => data(codeNext, created));
+  server.on("POST", "/api/v0/sessions/totp", () =>
+    problem(unauthorized, "/api/v0/problems/sign-in-challenge-invalid"),
+  );
+  const router = await appRouter("/sign-in", server);
+  if (state) await router.navigate({ to: "/sign-in", state });
+  await render(<RouterProvider router={router} />);
+  await userEvent.clear(page.getByRole("textbox", { name: "Email address" }));
+  await sendPassword("ben@example.com");
+  await expect.element(page.getByRole("textbox", { name: "Authenticator code" })).toHaveFocus();
+  if (from === "the end of the attempt") await userEvent.keyboard("123456{Enter}");
+  await expect.element(title(wayBackTitle[from])).toBeVisible();
+  return page.getByRole("button", { name: "Start sign-in again" });
+}
+
 const steps = [
   { step: "password", working: "Signing in..." },
   { step: "code", working: "Verifying..." },
@@ -149,33 +199,26 @@ describe("sign-in", () => {
     expect(router.state.location.pathname).toBe("/settings/connected-accounts");
   });
 
-  it.each([
-    {
-      after: "a sign-up",
-      state: { registeredEmail: "ana@example.com" },
-      done: "Your account is created.",
-    },
-    {
-      after: "a password change",
-      state: { passwordResetEmail: "ana@example.com" },
-      done: "Your password is changed.",
-    },
-  ])("names the account in its notice after $after", async ({ state, done }) => {
-    // Given
-    const router = await appRouter("/sign-in", fakeServer());
+  it.each(handedOver)(
+    "says what $after did, and names its address only in the field",
+    async ({ state, done }) => {
+      // Given
+      const router = await appRouter("/sign-in", fakeServer());
 
-    // When
-    await router.navigate({ to: "/sign-in", state });
-    await render(<RouterProvider router={router} />);
+      // When
+      await router.navigate({ to: "/sign-in", state });
+      await render(<RouterProvider router={router} />);
 
-    // Then
-    const notice = page.getByText(`ana@example.com${done} Sign in with your new password.`);
-    await expect.element(notice).toBeVisible();
-    // The address on a line of its own, which getByText does not see.
-    const element = notice.element();
-    if (!(element instanceof HTMLElement)) throw new Error("The notice is no HTML element.");
-    expect(element.innerText).toBe(`ana@example.com\n${done} Sign in with your new password.`);
-  });
+      // Then
+      const notice = `${done} Sign in with your new password.`;
+      await expect.element(page.getByText(notice, { exact: true })).toBeVisible();
+      await expect.element(title("Sign in to amplop")).toHaveAccessibleDescription(notice);
+      await expect
+        .element(page.getByRole("textbox", { name: "Email address" }))
+        .toHaveValue("ana@example.com");
+      expect(page.getByRole("main").element().textContent).not.toContain("ana@example.com");
+    },
+  );
 
   it.each(steps)(
     "enters by itself after a lost $step that signed the member in, and shows no failure meanwhile",
@@ -339,48 +382,43 @@ describe("sign-in", () => {
   // DESIGN.md, "Outcome screens": showing the form again keeps what was typed and
   // puts focus in the field.
   it.each(
-    ["the code step", "the end of the attempt"].flatMap((from) => [
+    waysBack.flatMap((from) => [
       { from, opened: "an empty form", state: undefined },
-      {
-        from,
-        opened: "a form that names a new account",
-        state: { registeredEmail: "ana@example.com" },
-      },
-      {
-        from,
-        opened: "a form that names a reset",
-        state: { passwordResetEmail: "ana@example.com" },
-      },
+      ...handedOver.map(({ after, state }) => ({ from, opened: `the form after ${after}`, state })),
     ]),
   )(
     "starts again from $from with the address typed in $opened, ready for the password",
     async ({ from, state }) => {
       // Given
-      const server = fakeServer();
-      const router = await appRouter("/sign-in", server);
-      if (state) await router.navigate({ to: "/sign-in", state });
-      await render(<RouterProvider router={router} />);
-      const address = page.getByRole("textbox", { name: "Email address" });
-      await userEvent.clear(address);
-      server.on("POST", "/api/v0/sessions", () => data(codeNext, created));
-      server.on("POST", "/api/v0/sessions/totp", () =>
-        problem(unauthorized, "/api/v0/problems/sign-in-challenge-invalid"),
-      );
-      await sendPassword("ben@example.com");
-      const code = page.getByRole("textbox", { name: "Authenticator code" });
-      await expect.element(code).toHaveFocus();
-      if (from === "the end of the attempt") await userEvent.keyboard("123456{Enter}");
+      const again = await reachWayBack(from, state);
 
       // When
-      await userEvent.click(page.getByRole("button", { name: "Start sign-in again" }));
+      await userEvent.click(again);
 
       // Then
       const password = page.getByLabelText("Password", { exact: true });
       await expect.element(password).toHaveFocus();
       await expect.element(password).toHaveValue("");
-      await expect.element(address).toHaveValue("ben@example.com");
+      await expect
+        .element(page.getByRole("textbox", { name: "Email address" }))
+        .toHaveValue("ben@example.com");
     },
   );
+
+  // Another address may be typed by then.
+  it.each(
+    waysBack.flatMap((from) => handedOver.map(({ after, state }) => ({ from, after, state }))),
+  )("says no more what $after did on starting again from $from", async ({ from, state }) => {
+    // Given
+    const again = await reachWayBack(from, state);
+
+    // When
+    await userEvent.click(again);
+
+    // Then
+    await expect.element(title("Sign in to amplop")).toBeVisible();
+    expect(page.getByText(/Sign in with your new password/).query()).toBeNull();
+  });
 
   it("takes no other way on in the code step during the look at the session", async () => {
     // Given

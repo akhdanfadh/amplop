@@ -10,7 +10,6 @@ import { CodeForm } from "./code-form";
 import { SetupDoneNotice } from "@/features/identity/setup/done-notice";
 import { clearAccountData } from "@/api/account-data";
 import { textLinkClass } from "@/components/link-style";
-import { Address } from "@/components/address";
 import { SignedOutPage } from "@/components/signed-out-page";
 
 const noticeId = "sign-in-notice";
@@ -40,14 +39,15 @@ export function SignInPage({ redirect }: { redirect: string | undefined }): Reac
   // A failed read hides the link: sign-in matters more than registering.
   const registration = useGetRegistration();
   const canRegister = step === "password" && registration.data?.data.open;
-  // Naming the email confirms which account the page before changed.
+  // What the page before did, for the account whose address the field holds.
+  // Gone from the form shown again, where another address may be typed.
   const notice =
-    step !== "password"
+    step !== "password" || shown === "again"
       ? undefined
       : registeredEmail
-        ? { address: registeredEmail, done: "Your account is created." }
+        ? "Your account is created."
         : resetEmail
-          ? { address: resetEmail, done: "Your password is changed." }
+          ? "Your password is changed."
           : undefined;
   const saysEnded = step === "password" && !notice && sessionEnded === true;
 
@@ -97,15 +97,7 @@ export function SignInPage({ redirect }: { redirect: string | undefined }): Reac
     >
       <SetupDoneNotice />
       {saysEnded && <p id={noticeId}>You&apos;ve been signed out. Sign in to continue.</p>}
-      {notice && (
-        <p id={noticeId}>
-          {/* The address the page before changed, on a line of its own. */}
-          <span className="block font-medium">
-            <Address email={notice.address} />
-          </span>
-          {notice.done} Sign in with your new password.
-        </p>
-      )}
+      {notice && <p id={noticeId}>{notice} Sign in with your new password.</p>}
       {step === "code" ? (
         <CodeForm
           address={address}
@@ -118,7 +110,7 @@ export function SignInPage({ redirect }: { redirect: string | undefined }): Reac
         />
       ) : (
         <SignInForm
-          // Again, what was typed last wins over the address of a notice.
+          // Again, what was typed last wins over what the page before handed on.
           email={shown === "again" ? address : (registeredEmail ?? resetEmail)}
           shown={shown}
           onDone={finishSignIn}
