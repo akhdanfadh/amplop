@@ -61,8 +61,8 @@ func (i *Index) Search(ctx context.Context, owner memberid.ID, query search.Quer
 		Page:        page,
 		HitsPerPage: &size,
 		// NOTE: with distinct, both count conversations, not messages, which
-		// Meilisearch's docs do not say: v1.56.1's source does it, and the
-		// contract's "one per conversation" test checks it.
+		// Meilisearch's docs do not say: v1.60.2 does it, and the contract's
+		// "one per conversation" test checks it.
 		Distinct: fieldConversation,
 		// Each word narrows a search, as in Gmail: by default Meilisearch
 		// drops the last words until something matches.
@@ -111,10 +111,7 @@ func (i *Index) Search(ctx context.Context, owner memberid.ID, query search.Quer
 			}
 		}
 	}
-	// NOTE: totalHits counts past pagination.maxTotalHits, which only caps
-	// the hits a search can page through.
-	total := min(response.TotalHits, search.MaxTotal)
-	return search.Result{Hits: found, Total: int(total)}, nil
+	return search.Result{Hits: found, Total: int(response.TotalHits)}, nil
 }
 
 // maxTypos is the most typos Meilisearch allows in a word, in its typo
@@ -203,7 +200,7 @@ func unmark(text string) (string, []search.Span) {
 //
 // NOTE: Meilisearch computes (page - 1) * hitsPerPage without checking for
 // overflow, so a far page, e.g. 2^62 + 1 of 4, wraps around to the first
-// page on v1.56.1.
+// page on v1.60.2.
 func pageWithin(query search.Query) (page, size int64) {
 	size = int64(min(query.PageSize, search.MaxTotal))
 	// The first page whose offset is at least MaxTotal, so it has no hits.
@@ -300,7 +297,7 @@ func milliUp(t time.Time) int64 {
 
 // quote returns value as a double-quoted string in a filter.
 //
-// NOTE: Meilisearch's filter docs do not say how to escape. On v1.56.1 a
+// NOTE: Meilisearch's filter docs do not say how to escape. On v1.60.2 a
 // backslash escapes a double quote or a backslash.
 func quote(value string) string {
 	// 1. Double each backslash, before step 2 adds backslashes of its own.

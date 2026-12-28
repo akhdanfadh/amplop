@@ -83,8 +83,9 @@ copy that runs jobs refuses to start while either is set.
 
 Every amplop command, `amplop start` in every role included, runs in UTC whatever the
 machine's time zone, so its log times are UTC. DBOS names each scheduled
-run after its time with the local offset, and workers in different zones
-would otherwise name, and run, one hour's run twice.
+run after its time with the local offset, so workers in different zones
+could otherwise name one hour's run twice, and run it twice when one
+takes over from another.
 
 A copy that runs jobs takes its [name's
 lock](#which-worker-resumes-what) first, so a refused copy changes
@@ -120,9 +121,11 @@ cancels.
 
 Work waiting in a queue belongs to no worker: every worker polls the same
 queue tables, and each workflow goes to exactly one of them. Scheduled
-runs are shared the same way, since each run's workflow ID comes from the
-schedule's name and time. Once a worker starts a workflow, though, the
-workflow belongs to that worker's `AMPLOP_WORKER_NAME` until it finishes.
+runs are shared the same way: one worker, the holder of DBOS's background
+lock, gives each an ID made of its schedule's name and time, and puts it
+on DBOS's internal queue. Once a worker starts a workflow, though, the
+workflow belongs to that worker's `AMPLOP_WORKER_NAME` until it
+finishes.
 
 When a worker starts, it puts every pending workflow of its own name back
 on the queue, and they resume from the first step that had not finished.
@@ -185,7 +188,8 @@ on, the client's, the worker's, and `migrate`'s, end a transaction left
 idle for `idleTxTimeout` (`internal/infra/postgres/postgres.go`,
 `idle_in_transaction_session_timeout`), as DBOS's own pools do, unless
 the server gives that setting a non-zero value, e.g. through
-`ALTER ROLE`.
+`ALTER ROLE`. One worker also holds DBOS's background lock in an open
+transaction on a connection of its pool, with DBOS's own idle limit.
 
 DBOS records a version on every workflow and resumes only workflows of its
 own version. amplop fixes that version at `1` instead of DBOS's default, a
@@ -249,11 +253,14 @@ fewer, and stops after a fixed number of steps (`maxCleanupBatches` in
 run. Rows of its own table that a request is using are skipped, not
 waited for; a deleted session's connect states go with it and are waited
 for. A cleanup that fails logs `cleanup failed` and ends its own run in
-error; the others are not affected, and its next run tries again. No
-cleanup makes up for runs missed while the worker was down. Deleting is
-tidying, not protection: redeeming refuses an expired link whether or not
-its row is still there. While the worker is down, expired rows simply
-stay longer.
+error; the others are not affected, and its next run tries again. amplop
+asks for no run of an interval the worker missed: the next run deletes
+what that one would have. Late runs DBOS starts together
+(`Worker.AddSchedule` in `internal/infra/dbosutil/schedule.go` says when)
+run side by side, which harms nothing (the comment on `AddCleanup` says
+what it does to their counts). Deleting is tidying, not protection:
+redeeming refuses an expired link whether or not its row is still there.
+While the worker is down, expired rows simply stay longer.
 
 The content sweep deletes one batch of blobs a step (`unusedBatch`): what
 a save that failed between storing content and saving its rows left
@@ -406,9 +413,11 @@ and the status it left. How the steps work, and why, is in
 [`internal/mail/mailsync/README.md`](internal/mail/mailsync/README.md).
 
 **The schedule.** The workflow `amplop.sync-schedule` runs at the start
-of every minute, in UTC (the schedule `amplop.sync.minutely`), and does
-not make up for minutes the worker was down. It starts a sync of each
-account whose member is active and which needs no reconnect, and that is
+of every minute, in UTC (the schedule `amplop.sync.minutely`). amplop
+asks for no run of a minute the worker missed, and late runs DBOS starts
+together (the comment on `Worker.AddSchedule` says when) share one check
+of the accounts in each worker. A run starts a sync of each account
+whose member is active and which needs no reconnect, and that is
 `waiting`, `running`, `failed` `mailsync.FailedRetryAfter` ago or
 longer, or `complete` with a failure recorded or a position at Gmail
 (`users.getProfile`, 1 unit) that moved; reading that position is the
@@ -554,11 +563,13 @@ removes them.
 
 Every member's index is rebuilt nightly, at the time `searchRebuildCron`
 gives (`internal/mail/mailjobs/search.go`), by the schedule
-`amplop.search-rebuild.nightly`, when a worker is running then: DBOS
-does not make up a missed night. An operator asks for a rebuild at once
-with the command below, which needs only the database settings and a
-running worker, waits for the rebuild, and prints what it did. Search
-keeps working meanwhile. The nightly run is the workflow
+`amplop.search-rebuild.nightly`, when a worker is running then. amplop
+asks for no run of a night the worker was down; after a machine slept
+through one or more nights with amplop running, one rebuild usually
+starts as it wakes. An operator asks for a rebuild at once with the
+command below, which needs only the database settings and a running
+worker, waits for the rebuild, and prints what it did. Search keeps
+working meanwhile. The nightly run is the workflow
 `amplop.search-rebuild-schedule`, and the command's
 `amplop.search-rebuild`, on a queue of the same name. Each runs one
 member's `amplop.search-member-rebuild` after another. A rebuild of
@@ -1759,6 +1770,10 @@ where a rule deserves a pure-function test of its own.
 `TestAuthenticateUnknownEmailHashes` in `internal/identity/account` sits
 outside them, because the check of an unknown email's password shows in no
 answer, row or log line, only in the time the answer takes.
+So do the tests of one pass of the sync schedule in
+`internal/mail/mailsync`, e.g. `TestScheduleShared`: that runs share a
+pass, when it gives up, and how many accounts it probes at once show in
+no answer or row, so a stand-in for storage holds the pass halfway.
 
 In the Go tests, a stand-in plays only what is outside the build under
 test, e.g. Gmail (the [Google emulator](#google-emulator)), a mail server
@@ -1766,9 +1781,9 @@ test, e.g. Gmail (the [Google emulator](#google-emulator)), a mail server
 ([Server tests](#server-tests)), a failure forced at the edge to an
 outside system, as `Emulator.Hold` forces one at Gmail's, or an older
 build of amplop that left a job run behind
-(`dbosutiltest.LeaveOlderRun`). It never plays this build's own database
-code or services: a test on such a fake passes when the fake agrees, not
-when amplop does.
+(`dbosutiltest.LeaveOlderRun`). But for the tests of the sync schedule's
+pass, it never plays this build's own database code or services: a test on
+such a fake passes when the fake agrees, not when amplop does.
 
 Each promise is tested once, at the boundary that holds it. Before adding
 a test, find what already holds its promise: a test that combines parts
@@ -2389,7 +2404,9 @@ and cron, and pass it to `Worker.AddSchedule`, which pauses it in server
 tests so it fires only when a test fires it by name. Where its job cannot
 run, `Register` removes the schedule with `Worker.RemoveSchedule`, as it
 does the sync's while `connectedaccount.Service.Offers` says Gmail is not
-offered.
+offered. DBOS may start several of its runs at once, as the comment on
+`Worker.AddSchedule` says, so a run must do no harm beside another of its
+kind.
 
 For a job that runs once per request, follow the recovery notice
 (`internal/identity/recovery/notice.go`,

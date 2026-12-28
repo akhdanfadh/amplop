@@ -80,8 +80,8 @@ services:
       # NOTE: Meilisearch warns that a conversion can fail partway and
       # corrupt the data. amplop accepts that for a copy it can rebuild.
       # NOTE: Left on, it does nothing while the version stays, which
-      # Meilisearch's docs do not state; v1.56.1 and v1.58.0 do nothing,
-      # and the Go test TestUpgrade starts one version twice.
+      # Meilisearch's docs do not state; v1.60.2 does nothing, and the
+      # Go test TestUpgrade starts one version twice.
       MEILI_UPGRADE_DB: "true"
 
     volumes:

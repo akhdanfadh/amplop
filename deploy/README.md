@@ -304,9 +304,10 @@ it ends. A rebuild runs:
   release writes, including after a return to an earlier commit;
 - every night at 03:00 UTC, from amplop's background work, which tries
   to repair what it could not keep in step, e.g. while Meilisearch was
-  down for longer than amplop keeps trying; a night amplop was not
-  running is not made up, and a rebuild that fails leaves the repair to
-  a later one;
+  down for longer than amplop keeps trying; a night amplop was stopped
+  is not made up, but when the machine slept through the hour with amplop
+  running, one rebuild usually starts as it wakes, and a rebuild that
+  fails leaves the repair to a later one;
 - when you run it: after a [restore](#backups), as its steps show, or
   whenever search seems to miss mail.
 

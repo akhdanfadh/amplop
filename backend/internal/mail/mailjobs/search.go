@@ -112,6 +112,9 @@ const (
 	// which an operator plans around. DBOS's cron has a seconds field
 	// first.
 	searchRebuildCron = "0 0 3 * * *"
+	// searchRebuildPeriod is the time between two of searchRebuildCron's
+	// runs.
+	searchRebuildPeriod = 24 * time.Hour
 )
 
 // searchRebuildScheduleSpec is the nightly search rebuild's schedule,
@@ -144,11 +147,13 @@ type SearchRebuildOutput struct {
 // the queues and the error saving the schedule.
 //
 // DESIGN: The nightly run tries to repair what live indexing cannot see went
-// wrong, e.g. its runs that gave up while Meilisearch was down. DBOS does not
-// make up a night the worker was down, and a run that fails or waits leaves
-// the repair to a later one. It rewrites every message each night, which a
-// small install's mail makes cheap; at a larger scale, compare first, e.g.
-// counts, and rebuild only the members that differ.
+// wrong, e.g. its runs that gave up while Meilisearch was down. amplop asks
+// for no run of a night the worker was down. A run for a night the next has
+// overtaken lists no owners, so at most one late rebuild works. A run that
+// fails or waits leaves the repair to a later one. The nightly run rewrites
+// every message each night, which a small install's mail makes cheap; at a
+// larger scale, compare first, e.g. counts, and rebuild only the members
+// that differ.
 func registerSearch(w *dbosutil.Worker, searches *search.Service, retries dbosutil.Retries, logger *slog.Logger) error {
 	indexing := func(ctx dbos.Context, input SearchIndexingInput) (int, error) {
 		return runSearchIndexing(ctx, searches, input, retries, logger)
@@ -163,11 +168,20 @@ func registerSearch(w *dbosutil.Worker, searches *search.Service, retries dbosut
 	}
 	dbos.RegisterWorkflow(w.Context(), member, dbos.WithWorkflowName(searchMemberRebuildWorkflow))
 	all := func(ctx dbos.Context, _ struct{}) (SearchRebuildOutput, error) {
-		return runSearchRebuild(ctx, searches, retries, logger)
+		return runSearchRebuild(ctx, searches.OwnersToRebuild, retries, logger)
 	}
 	dbos.RegisterWorkflow(w.Context(), all, dbos.WithWorkflowName(searchRebuildWorkflow))
-	scheduled := func(ctx dbos.Context, _ dbos.ScheduledWorkflowInput) (SearchRebuildOutput, error) {
-		return runSearchRebuild(ctx, searches, retries, logger)
+	scheduled := func(ctx dbos.Context, input dbos.ScheduledWorkflowInput) (SearchRebuildOutput, error) {
+		owners := func(stepCtx context.Context) ([]memberid.ID, error) {
+			// Of the late runs DBOS starts together
+			// (dbosutil.Worker.AddSchedule), only the newest night's lists
+			// owners: its rebuild repairs what the others would.
+			if time.Since(input.ScheduledTime) >= searchRebuildPeriod {
+				return nil, nil
+			}
+			return searches.OwnersToRebuild(stepCtx)
+		}
+		return runSearchRebuild(ctx, owners, retries, logger)
 	}
 	dbos.RegisterWorkflow(w.Context(), scheduled, dbos.WithWorkflowName(searchRebuildScheduleWorkflow))
 
@@ -177,17 +191,18 @@ func registerSearch(w *dbosutil.Worker, searches *search.Service, retries dbosut
 }
 
 // runSearchRebuild rebuilds every member's index: it lists the owners a
-// rebuild covers, retrying as retries says, then, one owner at a time, enqueues
-// their rebuild in their partition of [searchQueue] and waits for it. It returns
-// what they did. When it cannot list the owners or enqueue a member's rebuild, it
-// returns that error at once; when members' rebuilds failed, it returns an
-// error naming them, once every one ended. It logs either to logger, unless
-// the worker is stopping.
+// rebuild covers with ownersToRebuild, which may return none, retrying as
+// retries says, then, one owner at a time, enqueues their rebuild in their
+// partition of [searchQueue] and waits for it. It returns what they did.
+// When it cannot list the owners or enqueue a member's rebuild, it returns
+// that error at once; when members' rebuilds failed, it returns an error
+// naming them, once every one ended. It logs either to logger, unless the
+// worker is stopping.
 //
 // DESIGN: It runs outside every member's partition, so it can wait for
 // the members' runs, which wait their turn behind the members' live
 // indexing.
-func runSearchRebuild(ctx dbos.Context, searches *search.Service, retries dbosutil.Retries, logger *slog.Logger) (SearchRebuildOutput, error) {
+func runSearchRebuild(ctx dbos.Context, ownersToRebuild func(context.Context) ([]memberid.ID, error), retries dbosutil.Retries, logger *slog.Logger) (SearchRebuildOutput, error) {
 	// giveUp logs err, unless the worker is stopping and the run resumes later.
 	giveUp := func(err error) (SearchRebuildOutput, error) {
 		if ctx.Err() == nil {
@@ -198,7 +213,7 @@ func runSearchRebuild(ctx dbos.Context, searches *search.Service, retries dbosut
 
 	// 1. List the owners once: a resumed run keeps what it listed.
 	owners, err := dbos.RunAsStep(ctx, func(stepCtx context.Context) ([]int64, error) {
-		ids, err := searches.OwnersToRebuild(stepCtx)
+		ids, err := ownersToRebuild(stepCtx)
 		if err != nil {
 			return nil, err
 		}

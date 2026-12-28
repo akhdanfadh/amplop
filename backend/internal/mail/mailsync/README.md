@@ -98,12 +98,12 @@ A request after the run's last look finds the run and starts none; the next minu
 An account with a failure recorded whose probes keep failing waits instead for a probe that succeeds or, after a failed full sync, for `FailedRetryAfter`; the provider is failing then anyway.
 amplop does not track when a request is answered: that would take exact bookkeeping across the server's and the worker's clocks.
 
-**The schedule skips minutes.**
-The schedule does not make up for minutes the worker was down (`registerSyncSchedule` in `mailjobs/mailsync.go` says why).
-Its probes run at most `probeConcurrency` at once, each read within `probeTimeout`, all within `probeBudget`, and each run starts at another account (`rotated`), so a long list is probed over several minutes and no run overlaps the next.
+**Runs that overlap.**
+amplop asks DBOS for no run of a minute the worker missed (`registerSyncSchedule` in `mailjobs/mailsync.go`); DBOS may still start late ones together (`Worker.AddSchedule` in `infra/dbosutil/schedule.go` says when).
+Those that overlap in one worker share one pass (`Due`), whose probes run at most `probeConcurrency` at once, each read within `probeTimeout`, all within `probeBudget`; each minute's passes start at another account (`rotated`), so a long list is probed over several minutes.
 
 **A skipped confirmation.**
-A quiet account is confirmed by its own one-row statement right after its probe, under the run's budget, only forward and only while the account is still complete at the probed position with no failure.
+A quiet account is confirmed by its own one-row statement right after its probe, under the pass's budget, only forward and only while the account is still complete at the probed position with no failure.
 A confirmation that fails or that the budget cuts short is logged as `sync confirmation skipped` and skipped: the next minute's probe confirms the account again, and the accounts this run found due still start.
 Failing the run instead would hold back every account's sync for one account's bookkeeping.
 

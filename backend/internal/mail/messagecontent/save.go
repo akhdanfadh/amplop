@@ -11,7 +11,8 @@ import (
 // saveLimit bounds one save, amplop's choice: well inside [unusedAge], so
 // a save whose rows are slow to commit, e.g. behind a lock, does not name
 // a blob the sweep deleted meanwhile. A commit that lands later still, e.g.
-// after a database outage, may; opening the message then repairs it.
+// after a database outage, or on a machine that slept in between, may;
+// opening the message then repairs it.
 const saveLimit = time.Hour
 
 // save stores texts, the content of root's text parts as [Parse] returns

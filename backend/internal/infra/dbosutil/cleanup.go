@@ -65,14 +65,16 @@ type cleanupStep struct {
 // DESIGN: Each cleanup has runs of its own, so one that fails fails only
 // its run. Every schedule starts the one workflow amplop.cleanup with the
 // cleanup's name in its context: DBOS registers at most one closure per
-// function literal. A missed interval is not made up: a run works through
-// the backlog, up to maxCleanupBatches, and the next runs take the rest.
+// function literal. A missed interval needs no run of its own: a run works
+// through the backlog, up to maxCleanupBatches, and the next runs take the
+// rest. Late runs DBOS starts together ([Worker.AddSchedule]) run side by
+// side, which harms nothing, though two can count the same rows as deleted.
 // Keep each name once released: it also names the cleanup's steps, and a
 // run an earlier release started resumes on this code, where DBOS fails a
 // step whose name differs from the one it recorded.
 //
 // NOTE: DBOS documents no end for a run whose workflow the worker that
-// takes it does not register; v1.10.0 leaves it pending for good. So a
+// takes it does not register; v1.11.0 leaves it pending for good. So a
 // workflow name stays registered once released.
 func (w *Worker) AddCleanup(name string, batch Batch, every Interval) error {
 	if w.launched {

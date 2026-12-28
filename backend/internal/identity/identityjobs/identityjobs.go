@@ -74,7 +74,7 @@ func Register(w *dbosutil.Worker, sessions *session.Service, twoFactor *totp.Ser
 // NOTE: DBOS's texts disagree on whether a step's row takes the format too:
 // the doc comment of [dbos.WithPortableWorkflow] says it does, and
 // https://docs.dbos.dev/explanations/portable-workflows says it does not.
-// DBOS v1.10.0 saves it so. If a later DBOS follows that page, a failed
+// DBOS v1.11.0 saves it so. If a later DBOS follows that page, a failed
 // step logs DBOS's warning again, and TestPasswordResetLinkGivesUp,
 // TestPasswordChangedNoticeGivesUp and TestRecoveryNoticeGivesUp fail.
 func portableInTx(ctx context.Context, tx pgx.Tx) []dbos.EnqueueOption {

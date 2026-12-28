@@ -70,7 +70,7 @@ func NewClient(ctx context.Context, settings postgres.Settings, name string, log
 // on such an SDK, rather than fail at the first call that needs a deadline.
 func newClient(client dbos.Client, pool *pgxpool.Pool) (*Client, error) {
 	// NOTE: dbos.Client has no way to derive a context; the client
-	// dbos.NewClient returns is a dbos.Context, which has (v1.10.0).
+	// dbos.NewClient returns is a dbos.Context, which has (v1.11.0).
 	scoped, ok := client.(dbos.Context)
 	if !ok {
 		err := dbos.Shutdown(client, stageTimeout)
@@ -157,7 +157,7 @@ func (c *Client) Tx(ctx context.Context, enqueue func(pgx.Tx) error) error {
 // commits, so a cancelled statement just fails the enqueue and the
 // transaction rolls back. DBOS documents neither the uncancellable context
 // nor a way around it: this relies on its adapter running every statement
-// through Exec, Query, or QueryRow (v1.10.0), which
+// through Exec, Query, or QueryRow (v1.11.0), which
 // TestClientRecoveryCancelled and TestClientRebuildCancelled check on each
 // upgrade.
 type callerTx struct {

@@ -217,9 +217,13 @@ func assertSettings(t *testing.T, index *Index, owner memberid.ID) {
 	assert.Empty(t, settings.SortableAttributes)
 	assert.Equal(t, &meili.Pagination{MaxTotalHits: search.MaxTotal}, settings.Pagination)
 	assert.Equal(t, []string{"words", "typo", "proximity", "attributeRank", "sort", "wordPosition", "exactness", "internal_date:desc"}, settings.RankingRules)
-	assert.True(t, settings.TypoTolerance.Enabled)
-	assert.True(t, settings.TypoTolerance.DisableOnNumbers)
-	assert.Equal(t, meili.MinWordSizeForTypos{OneTypo: 5, TwoTypos: 9}, settings.TypoTolerance.MinWordSizeForTypos)
+	assert.Equal(t, &meili.TypoTolerance{
+		Enabled:             new(true),
+		MinWordSizeForTypos: &meili.MinWordSizeForTypos{OneTypo: 5, TwoTypos: 9},
+		DisableOnWords:      []string{},
+		DisableOnAttributes: []string{},
+		DisableOnNumbers:    new(true),
+	}, settings.TypoTolerance)
 }
 
 // documentsOf returns documents as [Index.Upsert] takes them.

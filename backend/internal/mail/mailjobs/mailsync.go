@@ -111,8 +111,10 @@ func registerSync(w *dbosutil.Worker, syncs *mailsync.Service, retries dbosutil.
 // syncs finds due, and schedules it every minute. It returns DBOS's error
 // saving the schedule.
 //
-// DESIGN: The schedule waits for the next minute instead of making up for
-// minutes the worker was down: one run finds every account that is due.
+// DESIGN: One run finds every account that is due, so automatic backfill
+// is off. Of the late runs DBOS starts together
+// ([dbosutil.Worker.AddSchedule]), those that overlap in one worker share
+// one pass ([mailsync.Service.Due]).
 func registerSyncSchedule(w *dbosutil.Worker, syncs *mailsync.Service) error {
 	run := func(ctx dbos.Context, _ dbos.ScheduledWorkflowInput) (int, error) {
 		return startDueSyncs(ctx, syncs)

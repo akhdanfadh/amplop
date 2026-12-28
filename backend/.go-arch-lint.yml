@@ -51,6 +51,7 @@ vendors:
   prometheus:      { in: github.com/prometheus/client_golang/prometheus }
   protobuf:        { in: google.golang.org/protobuf/** }
   rate:            { in: golang.org/x/time/rate }
+  singleflight:    { in: golang.org/x/sync/singleflight }
   term:            { in: golang.org/x/term }
   testcerts:       { in: github.com/madflojo/testcerts }
   testcontainers:  { in: [github.com/testcontainers/testcontainers-go, github.com/testcontainers/testcontainers-go/**] }
@@ -256,7 +257,7 @@ deps:
     canUse: [otp, useragent]
   mail-rules:
     mayDependOn: [mail-provider, mail-rules, mail-util]
-    canUse: [css-parse, errgroup, go-message, html]
+    canUse: [css-parse, errgroup, go-message, html, singleflight]
 
   identity-util:
     canUse: [password-hash]
