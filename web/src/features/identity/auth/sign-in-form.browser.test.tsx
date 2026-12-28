@@ -49,7 +49,7 @@ async function show() {
     await sent.promise;
     return answer.response ?? refused();
   });
-  const onDone = vi.fn<() => void>();
+  const onDone = vi.fn<() => Promise<void>>();
   const onCodeRequired = vi.fn<() => void>();
   const { client, screen } = await stubRouter(
     <StrictMode>

@@ -5,6 +5,7 @@ import { render } from "vitest-browser-react";
 import type { AccountProviders, SignInResult } from "@/api/generated/model";
 import { appRouter } from "@/test/app-router";
 import { data, fakeServer, held, lose, memberSession, problem, type Server } from "@/test/server";
+import { fakeClock } from "@/test/clock";
 import { twoFrames } from "@/test/wait";
 
 const created = 201;
@@ -76,6 +77,15 @@ function holdLook(server: Server, answer: () => Response) {
   });
   return { asked, answered };
 }
+
+/**
+ * signsIn starts the member's session on server and says so.
+ */
+const signsIn = (server: Server) => () => {
+  server.session = memberSession;
+  const result: SignInResult = { step: "complete" };
+  return data(result, created);
+};
 
 /**
  * signsInThenLost starts the member's session on server and loses the answer
@@ -180,6 +190,73 @@ describe("sign-in", () => {
       await expect.element(connectedAccounts()).toBeVisible();
       expect(router.state.location.pathname).toBe("/settings/connected-accounts");
       expect(alerts).toEqual([]);
+    },
+  );
+
+  it.each(
+    steps.flatMap(({ step, working }) => [
+      { step, working, answer: "that worked", answered: signsIn },
+      { step, working, answer: "whose answer was lost", answered: signsInThenLost },
+    ]),
+  )(
+    "says $working until the page after a $step $answer has loaded",
+    async ({ step, working, answered }) => {
+      // Given a page that waits for a read. The clock stands still, so no
+      // loading view replaces the form.
+      fakeClock();
+      const server = fakeServer();
+      const router = await openSignIn(server);
+      const loaded = held();
+      const providers: AccountProviders = { offered: [] };
+      server.on("GET", "/api/v0/connected-accounts/providers", async () => {
+        await loaded.promise;
+        return data(providers);
+      });
+
+      // When
+      await sendStep(server, step, answered(server));
+
+      // Then
+      await expect.poll(() => router.latestLocation.pathname).toBe("/settings/connected-accounts");
+      await twoFrames();
+      await expect.element(page.getByRole("button", { name: working })).toBeVisible();
+      expect(page.getByRole("alert").query()).toBeNull();
+      loaded.resolve();
+      await expect.element(connectedAccounts()).toBeVisible();
+    },
+  );
+
+  it.each(
+    steps.flatMap(({ step }) => [
+      { step, answer: "that worked", answered: signsIn },
+      { step, answer: "whose answer was lost", answered: signsInThenLost },
+    ]),
+  )(
+    "starts over, empty, after a $step $answer when the session is gone again",
+    async ({ step, answered }) => {
+      // Given a session that ends once the page has heard of it: from the
+      // answer itself, or from the look at the session after a lost one.
+      const server = fakeServer();
+      const router = await openSignIn(server);
+      server.on("GET", current, () => {
+        server.session = undefined;
+        return answered === signsIn ? noSession() : data(memberSession);
+      });
+
+      // When
+      await sendStep(server, step, answered(server));
+
+      // Then
+      await expect
+        .element(page.getByRole("button", { name: /^(Sign in|Verify and sign in)$/ }))
+        .toBeVisible();
+      expect(router.state.location.pathname).toBe("/sign-in");
+      expect(page.getByRole("alert").query()).toBeNull();
+      const field =
+        step === "code"
+          ? page.getByRole("textbox", { name: "Authenticator code" })
+          : page.getByLabelText("Password", { exact: true });
+      await expect.element(field).toHaveValue("");
     },
   );
 

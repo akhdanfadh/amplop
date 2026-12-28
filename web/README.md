@@ -379,8 +379,10 @@ const form = useAppForm({
     const sent = await request.send(formApi, value, { data: SignInSchema.parse(value) });
     // Left out here: a lost answer, after which the form looks the session up.
     if (sent.outcome !== "done") return;
+    // Still submitting until the next page shows.
+    await onDone();
+    create.reset();
     formApi.reset();
-    onDone();
   },
   listeners: { onChange: () => create.reset() },
 });
@@ -403,7 +405,7 @@ const form = useAppForm({
   The schema extends the generated one, e.g. `NewSession`, and adds `emailAddress` to an email field: the contract's `idn-email` gets no generated check.
   `revalidateLogic()` runs the check from the first submit, then on every change, so errors appear after a submit and update as the member types.
 - **Sending.**
-  `request.send` awaits the generated mutation hook's `mutateAsync`, and `onSubmit` awaits `send`, so TanStack Form's `isSubmitting` lasts as long as the request: the fields lock, the button shows its `working` words and ignores presses (React Aria's `isPending`), and `Form` ignores Enter.
+  `request.send` awaits the generated mutation hook's `mutateAsync`, and `onSubmit` awaits `send`, so TanStack Form's `isSubmitting` lasts as long as the request, and on sign-in until the next page shows: the fields lock, the button shows its `working` words and ignores presses (React Aria's `isPending`), and `Form` ignores Enter.
   `Form`'s doc comment says where focus goes on a submit.
 - **Request failures** stay in the mutation (`create.error`), and an edit clears one with `create.reset()`.
   `request.summary` builds what `RequestError` shows, from a function that words the failure.

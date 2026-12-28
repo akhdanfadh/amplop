@@ -19,7 +19,8 @@ const signInFields = ["email", "password"] as const;
 
 /**
  * SignInForm submits credentials and reports the completed sign-in step.
- * email fills in the email field, e.g. for an account just created.
+ * email fills in the email field, e.g. for an account just created. onDone
+ * opens the next page and returns once it shows; the form waits until then.
  */
 export function SignInForm({
   email = "",
@@ -27,7 +28,7 @@ export function SignInForm({
   onCodeRequired,
 }: {
   email?: string;
-  onDone: () => void;
+  onDone: () => Promise<void>;
   onCodeRequired: () => void;
 }): ReactElement {
   const queryClient = useQueryClient();
@@ -50,20 +51,23 @@ export function SignInForm({
     validationLogic: revalidateLogic(),
     validators: { onDynamic: request.check(SignInSchema) },
     onSubmit: async ({ value, formApi }) => {
+      // Still submitting until the next page shows, so the button says so. The
+      // form is there after that only when the browser holds no session.
+      const enter = async () => {
+        await onDone();
+        create.reset();
+        formApi.reset();
+      };
       const sent = await request.send(formApi, value, { data: SignInSchema.parse(value) });
       if (sent.outcome === "refused" && uncertainOutcome(sent.error)) {
         if ((await lookUpSession()) !== "signed-in" || !mounted()) return;
-        // Or its failure shows until the next page draws.
-        create.reset();
-        formApi.reset();
-        onDone();
+        await enter();
         return;
       }
       if (sent.outcome !== "done") return;
-      formApi.reset();
       switch (sent.data.data.step) {
         case "complete":
-          onDone();
+          await enter();
           break;
         case "totp":
           onCodeRequired();

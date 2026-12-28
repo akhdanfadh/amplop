@@ -21,17 +21,18 @@ const codeFields = ["code"] as const;
 
 /**
  * CodeForm finishes a sign-in with the code from the member's authenticator
- * app, or a backup code. onDone reports the session made; onEnded reports
- * a refusal that ends the sign-in attempt, after which only starting again
- * can continue; onRestart goes back to the password step. The challenge
- * stays in its HttpOnly cookie; this form only submits the proof.
+ * app, or a backup code. onDone opens the next page once the session is made
+ * and returns once it shows; the form waits until then. onEnded reports a
+ * refusal that ends the sign-in attempt, after which only starting again can
+ * continue; onRestart goes back to the password step. The challenge stays in
+ * its HttpOnly cookie; this form only submits the proof.
  */
 export function CodeForm({
   onDone,
   onEnded,
   onRestart,
 }: {
-  onDone: () => void;
+  onDone: () => Promise<void>;
   onEnded: (err: ApiError) => void;
   onRestart: () => void;
 }): ReactElement {
@@ -58,18 +59,21 @@ export function CodeForm({
     validationLogic: revalidateLogic(),
     validators: { onDynamic: request.check(schema) },
     onSubmit: async ({ value, formApi }) => {
+      // Still submitting until the next page shows, so the button says so. The
+      // form is there after that only when the browser holds no session.
+      const enter = async () => {
+        await onDone();
+        create.reset();
+        formApi.reset();
+      };
       const sent = await request.send(formApi, value, { data: schema.parse(value) });
       if (sent.outcome === "refused" && uncertainOutcome(sent.error)) {
         if ((await lookUpSession()) !== "signed-in" || !mounted()) return;
-        // Or its failure shows until the next page draws.
-        create.reset();
-        formApi.reset();
-        onDone();
+        await enter();
         return;
       }
       if (sent.outcome === "done") {
-        formApi.reset();
-        onDone();
+        await enter();
         return;
       }
       // No code can finish an ended attempt: the page ends, and the code
