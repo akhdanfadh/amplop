@@ -3,7 +3,8 @@
 // never reaches
 // the real API, the same page size at the start of each test, and the
 // cleanup after each test, so a test file adds none for what it rendered,
-// its query clients, toasts, the connection, or storage.
+// its messages for screen readers, its query clients, toasts, the
+// connection, or storage.
 import "../styles.css";
 import { onlineManager } from "@tanstack/react-query";
 import { afterEach, beforeEach, expect } from "vite-plus/test";
@@ -58,16 +59,23 @@ afterEach(async () => {
   // 1. Unmount what the test rendered, first: a mounted list would read
   // again as its member's data ends.
   await cleanup();
-  // 2. Forget which controls had focus (focus-home): the next test's page is
+  // 2. Take away its messages for screen readers. React Aria keeps them in a
+  // live region of its own under <body>, and takes each away some seconds
+  // later, in the middle of another test. After 1: a page still mounted could
+  // add another, and React fails when it redraws a live region emptied under
+  // it. A file's first message can come 100 ms late (from React Aria's
+  // source, not documented), so it can still appear in the next test.
+  for (const region of document.querySelectorAll("[aria-live]")) region.replaceChildren();
+  // 3. Forget which controls had focus (focus-home): the next test's page is
   // a new one. After 1, as a press on nothing forgets only what has gone.
   // detail: with 0, React Aria takes it for a screen reader's press.
   document.body.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
-  // 3. End the member's data and cancel the reads still running, while
+  // 4. End the member's data and cancel the reads still running, while
   // the fake server still stands in for fetch.
   await endQueryClients();
   // A toast of a test that made no query client.
   closeToasts();
-  // 4. Back online only now: a client still holding a paused request
+  // 5. Back online only now: a client still holding a paused request
   // would send it.
   onlineManager.setOnline(true);
   // Last: whatever the test kept that is not the member's, e.g. a theme.
