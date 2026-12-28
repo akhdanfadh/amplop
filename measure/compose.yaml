@@ -16,6 +16,58 @@ services:
     image: &image ${AMPLOP_IMAGE:-amplop:${COMPOSE_PROJECT_NAME}}
   amplop:
     image: *image
+    environment:
+      # The proxy's address below, whatever the settings file says.
+      AMPLOP_PUBLIC_URL: &url https://localhost:8443
+      # The emulator below. amplop takes only a loopback address for its
+      # Google, hence one network for both. The client is made up.
+      AMPLOP_GOOGLE_BASE_URL: &google http://127.0.0.1:4000
+      AMPLOP_GOOGLE_CLIENT_ID: &client amplop-dev.apps.googleusercontent.com
+      AMPLOP_GOOGLE_CLIENT_SECRET: &secret amplop-dev-secret
+
+  # The proxy below takes its place and its address.
+  caddy:
+    profiles: [caddy]
+
+  # HTTPS for the run and for a browser on this machine, at
+  # https://localhost:8443. Never on another address: the members' mail is
+  # behind one password.
+  proxy:
+    image: caddy:2.11.9@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7
+    ports:
+      - 127.0.0.1:8443:8443
+    volumes:
+      - ../measure/caddy:/etc/caddy:ro
+    depends_on:
+      amplop:
+        condition: service_healthy
+    networks:
+      edge:
+        # The one address deploy/compose.yaml has amplop trust.
+        ipv4_address: 10.83.70.2
+        ipv6_address: fd24:44bd:915f::2
+      published:
+
+  # Google for the members' second accounts, which sync during a run. It
+  # shares amplop's network, so Compose restarts it when it restarts amplop.
+  # When Docker does, after amplop ended by itself, the emulator stays in the
+  # old network, healthy and out of reach, also after up.
+  google-emulator:
+    build: ../google-emulator
+    image: amplop-google-emulator:${COMPOSE_PROJECT_NAME}
+    environment:
+      EMULATE_BASE_URL: *google
+      # The client it knows, and where that one may be sent back to.
+      AMPLOP_PUBLIC_URL: *url
+      AMPLOP_GOOGLE_CLIENT_ID: *client
+      AMPLOP_GOOGLE_CLIENT_SECRET: *secret
+    volumes:
+      - ../measure/emulate.config.mjs:/emulator/emulate.config.mjs:ro
+    network_mode: service:amplop
+    depends_on:
+      amplop:
+        condition: service_healthy
+        restart: true
 
   # Fills the stack with made-up mail, once. The build makes the
   # stack's own image too, which migrate needs first; run --build does not:
@@ -55,3 +107,19 @@ services:
         read_only: true
         bind:
           create_host_path: false
+
+networks:
+  # No way out, so nothing done on the stack can reach a real person:
+  # internal leaves no route to the internet, and isolated none to this
+  # machine's own services, e.g. a mail relay
+  # (https://docs.docker.com/engine/network/port-publishing/#gateway-modes).
+  # deploy/compose.yaml has db internal already.
+  edge:
+    internal: true
+    driver_opts: &isolated
+      com.docker.network.bridge.gateway_mode_ipv4: isolated
+      com.docker.network.bridge.gateway_mode_ipv6: isolated
+  db:
+    driver_opts: *isolated
+  # The proxy alone is on it: a network without a way out publishes no port.
+  published:

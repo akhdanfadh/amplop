@@ -2,8 +2,10 @@
 
 What a measurement of amplop needs: a stack filled with made-up mail, always the same for the same numbers, and a record of each run that says what it ran on.
 
-- `compose.yaml` and `Dockerfile` add the seeding tool, `amplop-seed`, to a stack of [`deploy/compose.yaml`](../deploy/compose.yaml).
-  The tool's code is in `backend/cmd/amplop-seed` and `backend/internal/seed`; no release holds it.
+- `compose.yaml` turns a stack of [`deploy/compose.yaml`](../deploy/compose.yaml) into one to measure: it closes the stack's networks, puts a proxy of its own (`caddy/Caddyfile`) in place of the bundled one, and adds a Google emulator and the seeding tool, `amplop-seed`.
+- `Dockerfile` builds that tool.
+  Its code is in `backend/cmd/amplop-seed` and `backend/internal/seed`; no release holds it.
+- `emulate.config.mjs` is the emulator's mail, for a second account of each member.
 - `fetch-enron.sh` downloads the mail whose words the tool uses.
 - `commit.sh` prints the checkout's commit, for the tool's build and for a record.
 - `record-head.sh` prints the head of a record.
@@ -30,11 +32,13 @@ Never put any of them in the repository, an issue, or a record.
 
 ## Fill a stack
 
-The machine must run no other amplop: `deploy/compose.yaml`'s fixed subnets allow one stack at a time.
+The machine needs what [self-hosting](../deploy/README.md#what-you-need) asks of Docker, and jq.
+It must run no other amplop: `deploy/compose.yaml`'s fixed subnets allow one stack at a time.
 Take another one down first with `docker compose down` in its folder, never with `-v`, which deletes its mail.
 A measurement has its own project name, `amplop-measure`, so its volumes and images are never the other's.
 
 1. Copy `deploy/.env.example` to `deploy/.env.measure`, which git ignores, and fill it in as a [trial on localhost](../deploy/README.md#a-trial-on-localhost) does, without its `COMPOSE_PROJECT_NAME`.
+   `compose.yaml` sets the stack's address and its Google client itself.
 2. In the repository's root, name the files and the commit, once for the shell.
    Every command below then works on the measurement's stack:
 
@@ -50,11 +54,11 @@ A measurement has its own project name, `amplop-measure`, so its volumes and ima
    measure/fetch-enron.sh
    ```
 
-4. Build both images, then make the mail.
+4. Build the images, then make the mail.
    `run` alone would fail: it does not build the image that migrates the database.
 
    ```sh
-   docker compose build seed
+   docker compose build seed google-emulator
    docker compose run --rm seed fill --size laptop
    ```
 
@@ -96,6 +100,10 @@ To seed it again, wipe the stack, start it, and migrate it, all with the same `E
 The same numbers then replace the old mail's files; for other numbers, the tool asks for the content folder to be deleted too.
 
 ## Use the stack
+
+A browser on the same machine opens it at `https://localhost:8443`, once you accept the certificate, which is from the proxy's own authority.
+On another machine, forward the port first: `ssh -L 8443:127.0.0.1:8443 <machine>`.
+Nothing you do there reaches anyone: amplop's networks have no way to the internet or to the machine, so it can't send mail even through a real mail server you enter.
 
 The members are `member1@amplop.example`, `member2@amplop.example`, and so on, all with one password.
 `fill` prints it at its end, and it stays in the content folder, in the file `seed-password`:

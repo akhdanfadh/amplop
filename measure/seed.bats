@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
-# Tests the two ways to run the seeding tool: the service
-# measure/compose.yaml adds to a stack of deploy/compose.yaml, as docker
-# compose config reads both files, and make seed. Neither runs the tool
+# Tests what measure/compose.yaml makes of a stack of deploy/compose.yaml,
+# as docker compose config reads both files, and the two ways to run the
+# seeding tool: that file's service, and make seed. Neither runs the tool
 # here. Needs Docker's CLI and jq. make check-scripts runs it.
 
 load ../scripts/on-failure
@@ -60,12 +60,49 @@ has() {
 	}
 }
 
-@test "up leaves the seeding out" {
+@test "up leaves out the seeding and the bundled proxy" {
 	run compose config --services
 
 	[ "$status" -eq 0 ]
-	[[ "$output" == *amplop* ]]
-	[[ "$output" != *seed* ]]
+	services=$(sort <<< "$output" | tr '\n' ' ')
+	[ "$services" = "amplop google-emulator meilisearch migrate postgres proxy " ]
+}
+
+# Someone may set up real mail on the stack. This sees who is on which
+# network, and that two are set to be closed; make check-measure sees that
+# they are.
+@test "only the proxy has a way out, and only this machine reaches it" {
+	read_stack
+
+	for network in edge db; do
+		has ".networks.$network.internal" true
+		has ".networks.$network.driver_opts | [.[]] | join(\" \")" "isolated isolated"
+	done
+	has '[.services | to_entries[] | select((.value.networks // {}) | keys - ["db", "edge"] != []).key] | join(" ")' proxy
+	has '[.services[].ports // [] | .[] | "\(.host_ip):\(.published)"] | join(" ")' 127.0.0.1:8443
+	has '[.services | to_entries[] | select(.value.network_mode).key + " on " + .value.network_mode] | join(", ")' \
+		"google-emulator on service:amplop"
+}
+
+@test "amplop has the proxy's address, whatever the settings say" {
+	read_stack
+
+	has .services.amplop.environment.AMPLOP_PUBLIC_URL https://localhost:8443
+}
+
+# It lives in amplop's network, which is a new one each time amplop starts.
+@test "the emulator restarts with amplop" {
+	read_stack
+
+	has '.services["google-emulator"].depends_on.amplop.restart' true
+}
+
+# amplop trusts the client's address from one proxy alone.
+@test "the proxy has the address amplop trusts" {
+	read_stack
+
+	value '.services.proxy.networks.edge | "\(.ipv4_address)/32,\(.ipv6_address)/128"'
+	has .services.amplop.environment.AMPLOP_TRUSTED_PROXIES "$VALUE"
 }
 
 @test "the seeding reaches the database and no other network" {

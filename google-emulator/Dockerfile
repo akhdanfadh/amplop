@@ -1,7 +1,8 @@
 # syntax=docker/dockerfile:1
 
-# The Google emulator for amplop's tests and its development and trial
-# stacks: vercel-labs' emulate (https://github.com/vercel-labs/emulate),
+# The Google emulator for amplop's tests, its development and trial
+# stacks, and a measurement's stack, which mounts its own seed
+# (measure/emulate.config.mjs): vercel-labs' emulate (https://github.com/vercel-labs/emulate),
 # a stateful fake of Google OAuth and the Gmail API. emulate publishes
 # only an npm package, so this builds the image. compose.yaml runs it with
 # the entrypoint below, one emulator seeded from emulate.config.mjs.
