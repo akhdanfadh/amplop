@@ -22,10 +22,10 @@ import type { ApiError } from "@/api/transport";
 import { textLinkClass } from "@/components/link-style";
 import { ReadError } from "@/components/read-error";
 import { ChoiceDialog } from "@/components/choice-dialog";
+import { useUnsentWork } from "@/components/leave-warning";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipTrigger } from "@/components/ui/tooltip";
 import { isSessionEnded } from "@/api/session";
-import { useHeldWork } from "@/api/session-end";
 import { SessionEndedBanner } from "@/components/session-ended-banner";
 import { useLayout } from "@/hooks/use-layout";
 import { cn } from "@/lib/cn";
@@ -44,6 +44,7 @@ import {
   noAccountText,
   readErrorMessage,
   replaceText,
+  signOutText,
 } from "./text";
 import { useVisibleArea } from "./use-visible-area";
 
@@ -142,7 +143,7 @@ function OpenWindow({ message }: { message: ComposeMessage }): ReactElement {
 
   const loses = state.loses;
   // A message being written is kept when the session ends, to copy.
-  useHeldWork(loses !== null);
+  useUnsentWork(loses && signOutText(loses), "stay");
   const blocker = useBlocker({
     // The store's state now, not this render's: a Back right after typing
     // comes before the blocker is set again with the render's. Leaving the

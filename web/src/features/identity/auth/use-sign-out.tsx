@@ -1,0 +1,254 @@
+import { useEffect, useState, type ReactElement } from "react";
+import { onlineManager, useIsMutating, useQueryClient } from "@tanstack/react-query";
+import { useRouter } from "@tanstack/react-router";
+import {
+  getDeleteCurrentSessionMutationKey,
+  useDeleteCurrentSession,
+} from "@/api/generated/amplop";
+import { openSignIn } from "@/api/other-tabs";
+import { uncertainOutcome } from "@/api/problem";
+import { isSessionEnded } from "@/api/session";
+import { keptSignedOut, useKeptSignedOut } from "@/api/session-end";
+import type { ApiError } from "@/api/transport";
+import type { ChoiceText } from "@/components/choice-dialog";
+import { ConfirmDialog } from "@/components/confirm-dialog";
+import { signOutQuestion } from "@/components/leave-warning";
+import { errorIcon, showNotice, ToastBody } from "@/components/ui/toast";
+import { useMounted } from "@/hooks/use-mounted";
+import { lookUpSession, type LookedUp } from "./look-up";
+import { signOutFailure, type SignOutFailure } from "./text";
+
+/**
+ * What useSignOut returns.
+ */
+type SignOut = {
+  /**
+   * Signs out, or first asks about the unsent work the page holds. It resolves
+   * once the Sign out has its answer or the question opens, and never rejects.
+   */
+  press: () => Promise<void>;
+  /**
+   * Whether any Sign out waits for its answer, also one another part started.
+   */
+  isPending: boolean;
+  /**
+   * Why this part's last Sign out failed, until the next one is sent or the
+   * page is kept signed out.
+   */
+  failure: SignOutFailure | undefined;
+  /**
+   * The question about unsent work, which the caller draws.
+   */
+  question: ReactElement;
+  /**
+   * Whether that question is open, also while its Sign out waits.
+   */
+  isAsking: boolean;
+};
+
+/**
+ * useSignOut is every Sign out of this browser: the member menu's,
+ * Security's, the two-factor setup card's, and Try again in the toast of a
+ * failed one. A Sign out ends at plain sign-in, past every leave warning, with
+ * the member's data cleared and the browser's other tabs told. One whose
+ * answer is lost looks the session up: when it has ended, that Sign out ends
+ * the same way, also over unsent work; otherwise it failed.
+ *
+ * onStart runs as the request leaves, onAsk as the question opens, and
+ * onFailed with why the Sign out failed, also once the part that asked has
+ * gone. When it has, or another page is already opening, the toast says why
+ * too. A part that stays on the page shows failure itself (SignOutError), or
+ * says why in onFailed; one that leaves later, as the setup card does, shows
+ * the toast itself (showSignOutFailed).
+ *
+ * DESIGN: no Sign out cancels the reads on their way. Their answers find the
+ * data cleared, and a cancel would leave a page whose Sign out then fails
+ * waiting for a read that never comes.
+ */
+export function useSignOut({
+  onStart,
+  onAsk,
+  onFailed,
+}: {
+  onStart?: () => void;
+  onAsk?: () => void;
+  onFailed?: (failure: SignOutFailure) => void;
+} = {}): SignOut {
+  const client = useQueryClient();
+  const router = useRouter();
+  const onPage = useMounted();
+  // The question's words stay while it closes.
+  const [asked, setAsked] = useState<ChoiceText>();
+  const [asking, setAsking] = useState(false);
+  const [failure, setFailure] = useState<SignOutFailure>();
+  // Under the banner that says "You're signed out", a failure from before is
+  // false. Dropped, not hidden, or it would be back once the member signs in
+  // in another tab. Set while rendering, as React's "Adjusting some state when
+  // a prop changes" does.
+  const kept = useKeptSignedOut();
+  if (kept && failure) setFailure(undefined);
+  const isPending = useIsMutating({ mutationKey: getDeleteCurrentSessionMutationKey() }) > 0;
+
+  function done(): void {
+    void openSignIn(client, router);
+  }
+
+  function failed(err: ApiError, found?: Exclude<LookedUp, "signed-out">): void {
+    const why = signOutFailure(err, found, onlineManager.isOnline());
+    setAsking(false);
+    setFailure(why);
+    onFailed?.(why);
+    // Gone, or about to go: a page stays mounted while the next one loads.
+    const leaving = router.latestLocation.pathname !== router.state.resolvedLocation?.pathname;
+    if (!onPage() || leaving) showSignOutFailed(why);
+  }
+
+  const { mutateAsync } = useDeleteCurrentSession({
+    // Once sent, the request outlives the page: the member may close the tab
+    // right after the press. One that still waits for a two-factor setup's last
+    // step (cookieReplacingPaths) is not sent yet, and goes with the tab.
+    //
+    // NOTE: in Chromium and WebKit it also outlives our deadline, so a late
+    // answer can still come (seen, not documented).
+    request: { keepalive: true },
+    mutation: {
+      onMutate: () => {
+        setFailure(undefined);
+        // Sign-in's code, which a tab that never showed sign-in lacks, comes
+        // while the member waits anyway, so sign-in opens as the answer comes.
+        // Code that fails to load is asked for again then.
+        for (const id of ["/_auth", "/_auth/_signed-out/sign-in"] as const)
+          router.loadRouteChunk(router.routesById[id])?.catch(() => undefined);
+        onStart?.();
+      },
+      onSuccess: done,
+      // TanStack Query awaits this before the mutation settles, so the look at
+      // the session is part of the wait, and the session-end rule leaves the
+      // look's 401 to it (watchSessionEnd).
+      onError: async (err) => {
+        // An ended session is signed out all the same, and a page kept signed
+        // out knows already that it has ended. What it knows can be old: a
+        // sign-in in another tab sends no news when, e.g., that tab closes at
+        // once.
+        if (isSessionEnded(err) || keptSignedOut()) {
+          done();
+          return;
+        }
+        // Only a refusal of amplop's own says that the session still stands: a
+        // proxy in front of it can refuse too, with no problem.
+        if (!uncertainOutcome(err) && err.problem) {
+          failed(err);
+          return;
+        }
+        const found = await lookUpSession();
+        if (found === "signed-out") done();
+        else failed(err, found);
+      },
+    },
+  });
+
+  async function run(): Promise<void> {
+    try {
+      await mutateAsync();
+    } catch {
+      // onError has said what the failure means.
+    }
+  }
+
+  return {
+    press: async () => {
+      if (isPending) return;
+      const question = signOutQuestion();
+      if (!question) {
+        await run();
+        return;
+      }
+      setAsked(question);
+      setAsking(true);
+      onAsk?.();
+    },
+    isPending,
+    failure,
+    isAsking: asking,
+    question: (
+      <>
+        {asked && (
+          <ConfirmDialog
+            isOpen={asking}
+            onOpenChange={setAsking}
+            title={asked.title}
+            description={asked.description}
+            cancel={asked.stay}
+            action={asked.leave}
+            tone={asked.leaveVariant}
+            working="Signing out..."
+            pending={isPending}
+            // It closes on a failure, which the caller says.
+            failure={undefined}
+            onConfirm={() => void run()}
+          />
+        )}
+      </>
+    ),
+  };
+}
+
+/**
+ * Closes the toast of the last failed Sign out, if it still shows.
+ */
+let closeLast: (() => void) | undefined;
+
+/**
+ * showSignOutFailed shows failure in a toast with Try again, in place of an
+ * earlier one's. It stays until the member closes it, the page is kept signed
+ * out, or a Sign out works, which closes every toast.
+ */
+export function showSignOutFailed(failure: SignOutFailure): void {
+  closeLast?.();
+  closeLast = showNotice((close) => <SignOutFailed first={failure} close={close} />);
+}
+
+/**
+ * SignOutFailed is that toast: it says first, then why its own Try again
+ * failed. It closes once the page is kept signed out, whose banner says more.
+ * It is off the page while its question is open: it stands above every dialog,
+ * so it could cover the question's buttons, and its Close would take the
+ * question away while that Sign out runs.
+ *
+ * DESIGN: it signs out itself and draws its own question, rather than call
+ * back the menu: a phone unmounts the menu with its drawer, and the frame
+ * changes between mail and settings.
+ */
+function SignOutFailed({
+  first,
+  close,
+}: {
+  first: SignOutFailure;
+  close: () => void;
+}): ReactElement {
+  // How often Try again has failed: the words can be the same as before, and
+  // the fade then says that something happened.
+  const [failures, setFailures] = useState(0);
+  const signOut = useSignOut({ onFailed: () => setFailures((count) => count + 1) });
+  const kept = useKeptSignedOut();
+  useEffect(() => {
+    if (kept) close();
+  }, [kept, close]);
+  const { title, description } = signOut.failure ?? first;
+
+  return (
+    <>
+      <ToastBody
+        icon={errorIcon}
+        title={title}
+        description={description}
+        news={failures}
+        hidden={signOut.isAsking}
+        actions={[
+          { name: "Try again", onPress: signOut.press, working: "Trying again...", stays: true },
+        ]}
+      />
+      {signOut.question}
+    </>
+  );
+}

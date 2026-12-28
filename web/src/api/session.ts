@@ -8,9 +8,7 @@ import {
   useGetCurrentSession,
 } from "@/api/generated/amplop";
 import type { CurrentSession, ResponseCurrentSession } from "@/api/generated/model";
-import { ApiError } from "./transport";
-
-const unauthorized = 401;
+import { ApiError, saysSessionEnded } from "./transport";
 
 /**
  * A session read this recent counts as fresh: a page that mounts right
@@ -21,21 +19,22 @@ const unauthorized = 401;
 export const sessionFreshMs = 5_000;
 
 /**
- * isSessionEnded reports whether err is a request's 401: the browser has no
- * session, on a signed-in page because it ended (the root AGENTS.md, "API
- * contract"). A sign-in's own 401, e.g. a wrong password, says something
- * else: tell it by its problem type.
+ * isSessionEnded reports whether err is a request's 401 from amplop itself
+ * (saysSessionEnded): the browser has no session, on a signed-in page because
+ * it ended (the root AGENTS.md, "API contract"). Any other 401 is an ordinary
+ * failure, e.g. a proxy's, or a sign-in's own after a wrong password, which
+ * its problem type tells.
  */
 export function isSessionEnded(err: unknown): boolean {
-  return err instanceof ApiError && err.status === unauthorized;
+  return err instanceof ApiError && saysSessionEnded(err);
 }
 
 /**
  * readSession returns the signed-in member's session for a route guard,
  * read through cachedRead: the cached one when a page has read it and
  * nothing marked it out of date, e.g. a write or a later read that failed,
- * else a fresh read. Returns undefined when the browser has no session (a
- * 401), and throws any other failure.
+ * else a fresh read. Returns undefined when the browser has no session
+ * (amplop's own 401), and throws any other failure.
  *
  * DESIGN: a cached session can be older than its cookie, e.g. one another
  * tab signed out. The guard lets the page draw; the page's own read then

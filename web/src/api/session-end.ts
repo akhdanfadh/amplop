@@ -39,20 +39,21 @@ onAccountDataClear(() => ended.setState(() => false));
 /**
  * watchSessionEnd applies amplop's one rule for a session that ends while a
  * signed-in page is open (web/README.md "Routes"), whenever a request gets
- * a 401 there: with nothing held (useHeldWork), it clears the member's
- * data and opens sign-in, which says the session ended and returns to the
- * page afterwards; with work held, the page stays and useKeptSignedOut
+ * amplop's own 401 there: with nothing held (useHeldWork), it clears the
+ * member's data and opens sign-in, which says the session ended and returns
+ * to the page afterwards; with work held, the page stays and useKeptSignedOut
  * turns true, for the banner that says to copy it. Once the held work is
  * gone, e.g. discarded, it opens sign-in the same way. While a Sign out
- * waits for its answer the rule does nothing: the member asked to leave,
- * and the Sign out leaves the page. Once one fails, the rule holds again
- * from the next 401. It returns the function that stops it.
+ * waits, for its answer or for the look at the session after a lost one
+ * (useSignOut), the rule does nothing: the member asked to leave, and the
+ * Sign out leaves the page. Once one fails, the rule holds again from the
+ * next 401. It returns the function that stops it.
  *
  * DESIGN: every request passes through transport, so this one listener
- * sees every 401, from reads, writes, mail's actions, and loaders alike,
- * and no page handles one itself. A 401 on a signed-out page, e.g. a wrong
- * password, is that page's own answer. Only the latest call's router is
- * watched: the app has one, and a test makes one per page it renders.
+ * sees each such 401, from reads, writes, mail's actions, and loaders alike,
+ * and no page handles one itself. A 401 on a signed-out page is that page's
+ * own answer. Only the latest call's router is watched: the app has one, and
+ * a test makes one per page it renders.
  */
 export function watchSessionEnd(client: QueryClient, router: AnyRouter): () => void {
   stopWatching?.();

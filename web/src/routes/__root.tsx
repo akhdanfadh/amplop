@@ -203,7 +203,11 @@ function Root(): ReactElement {
       <RouterProvider navigate={navigate} useHref={toHref}>
         {/* A column the height of the window, so a page or the pending
             view can fill it. */}
-        <div className="flex min-h-svh flex-col">{presence !== "gone" && <Outlet />}</div>
+        <div className="flex min-h-svh flex-col">
+          {/* Sign-in is opening, and the page before it has gone. */}
+          {presence === "signed-out" && <RoutePending moment="pane" />}
+          {presence !== "gone" && presence !== "signed-out" && <Outlet />}
+        </div>
         <Toaster />
         {/* Over everything: a part that sets its own visibility, e.g. the
             sidebar's divider, would show through. A layer of its own for

@@ -149,12 +149,14 @@ The pages that take an emailed link's secret, e.g. `/verify-email`, are pages un
 
 ### When a session ends on an open page
 
-One rule answers every 401 a signed-in page gets.
+One rule answers every 401 amplop itself gives a signed-in page.
 These give it:
 
-- `transport` tells each listener registered with `onUnauthorized` of each 401, before the caller sees the failure.
+- `transport` tells each listener registered with `onUnauthorized` of each such 401, before the caller sees the failure.
 - `watchSessionEnd`, which `buildRouter` starts, hears it and acts only while the router shows a page under `_app` or `/two-factor-setup`; its doc comment says what it does with work held or not, and while a Sign out waits for its answer.
 - Work is held (`useHeldWork`) by an active `LeaveWarning` whose `onSessionEnd` is `"stay"`, or by a compose window that would lose its message; `SessionEndedBanner` then says why the page stayed.
+- A Sign out (`useSignOut`) leaves the page itself, also when its answer was lost and the session turns out to have ended.
+  The page goes with its data, and sign-in's guard does not ask who is signed in (`openSignIn`).
 - While work is held, or a Sign out waits, a loader's 401 shows `RouteError`'s signed-out view.
 
 The browser's tabs share one session, so a tab tells the others when it signs out, when a sign-in or a password reset worked or might have, and when it ends with nothing held (`clearAccountData`).
@@ -163,13 +165,13 @@ After anything else it is covered until the server says who is signed in: the sa
 A tab's own read of the session that names another member does the same, for news that never came.
 A page anyone may open stays with what it reads itself; what else the tab holds of the first member goes once they sign out there, sign-in's way back to their page included, or once a read of the session names another member.
 
-`src/session-end.browser.test.tsx` tests the rule, and `src/other-tabs.browser.test.tsx` what the other tabs do; `e2e/app.spec.ts` signs out with two real tabs open.
+`src/session-end.browser.test.tsx` tests the rule, `src/sign-out.browser.test.tsx` what a Sign out does, and `src/other-tabs.browser.test.tsx` what the other tabs do; `e2e/app.spec.ts` signs out with two real tabs open.
 `AGENTS.md` "Reading and writing data" says what a page does with a 401.
 
 Accepted, and what would reopen each:
 
 - Sign-in does not say the session ended when its tab loads anew, e.g. on a reload, or after another tab's sign-out.
-  Every 401 has the same problem type, so a new document cannot tell an ended session from a first visit.
+  Every 401 for a missing session has the same problem type, so a new document cannot tell an ended session from a first visit.
   Reopened when the server gives an ended session its own problem type.
 - While a page is kept signed out, pages the tab already read still open from memory, under the banner.
   A revocation stops new data, not what this tab holds, and closing the tab ends it: every signed-in answer is `no-store`, so nothing stays on disk.
@@ -281,7 +283,8 @@ const router = await appRouter("/mail/inbox", server);
 
 A handler returns a response, e.g. `data(value, status)` or `problem(status, type, more)`, and may await `held()` or call `lose()`.
 `fakeServer(session)` takes the session the API answers with, e.g. `memberSession`.
-The doc comments of `Server`, `fakeServer`, `held` and `lose` say what each does.
+`atGateway` and `keepSilent` stand in front of the server, so they also work while nobody is signed in, when it answers 401 before any route.
+The doc comments of `Server`, `fakeServer`, and each of these helpers say what it does.
 `appRouter` installs its server; another test calls `server.install()`.
 
 Mail pages use `mailApi`, which answers mail's operations as the server does, on a fake server of its own: `appRouter(address, api.server)`.

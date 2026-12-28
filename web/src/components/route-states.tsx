@@ -107,7 +107,8 @@ export const firstLoadHiddenMs = 300;
  * defaultPendingMs, or at once after Try again. moment says which load it is
  * part of: the app's "first-load", the setup check's included, or a "later"
  * one; the router's own says by default. A "pane" that loads by itself, which
- * nothing has timed, hides it for its first 300 ms.
+ * nothing has timed, hides it for its first 300 ms, as does the window while
+ * sign-in opens after a Sign out.
  */
 export function RoutePending({
   moment,
@@ -191,9 +192,9 @@ export function FailedRead({
 /**
  * RouteError replaces a page that failed: a read it needs (an ApiError),
  * with Try again, which runs the page's checks again, or Sign in when the
- * read found the session ended (a 401); an address whose search
- * parameters its route refuses, as Page not found; or its own code, with
- * Reload.
+ * read found the session ended (amplop's own 401); an address whose
+ * search parameters its route refuses, as Page not found; or its own code,
+ * with Reload.
  */
 export function RouteError({ error }: ErrorComponentProps): ReactElement {
   const router = useRouter();

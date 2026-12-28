@@ -34,6 +34,7 @@ import {
   adminSession,
   data,
   fakeServer,
+  gatewayLogin,
   held,
   lose,
   memberSession,
@@ -558,14 +559,15 @@ describe("a page whose session another tab changed", () => {
       asked += 1;
       if (asked === 1) return problem(429);
       if (asked === 2) return problem(500);
-      return asked < 5 ? lose() : data(memberSession);
+      if (asked === 3) return gatewayLogin();
+      return asked < 6 ? lose() : data(memberSession);
     });
 
     // When
     await tell("changed");
 
     // Then
-    for (const times of [1, 2, 3, 4]) {
+    for (const times of [1, 2, 3, 4, 5]) {
       // oxlint-disable-next-line eslint/no-await-in-loop -- one ask after another.
       await expect.poll(() => asked).toBe(times);
       // oxlint-disable-next-line eslint/no-await-in-loop -- as above.

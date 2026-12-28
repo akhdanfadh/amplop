@@ -939,6 +939,8 @@ Your proxy must serve HTTPS, since amplop's cookies are HTTPS-only, and:
 - set `X-Forwarded-For` to the client's address, replacing any value the
   client sent;
 - pass `Origin` and `Sec-Fetch-Site` through unchanged;
+- pass amplop's error responses through unchanged, body included: the web
+  app reads them, e.g. to tell that a session ended;
 - send `Strict-Transport-Security` if you want HSTS, as Caddy does here.
 
 [Reverse proxies](../backend/README.md#reverse-proxies) has an nginx

@@ -15,9 +15,9 @@ import { connectSearch } from "@/features/mail/connected-accounts/search";
  * accounts and the providers they can be connected with, side by side.
  *
  * DESIGN: both reads finish before either failure counts, and an ended
- * session wins: Promise.all would report only the first failure, so a 401
- * answered after the other read's fault would show the failure view
- * instead of the signed-out one.
+ * session wins: Promise.all would report only the first failure, so
+ * amplop's own 401, answered after the other read's fault, would show the
+ * failure view instead of the signed-out one.
  */
 async function connectedAccountsLoader({ context }: { context: { queryClient: QueryClient } }) {
   const client = context.queryClient;

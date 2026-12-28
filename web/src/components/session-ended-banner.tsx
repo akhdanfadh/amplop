@@ -29,6 +29,9 @@ export function SignInAgain({
       search={{ redirect: href }}
       state={{ sessionEnded: true }}
       replace
+      // Sign-in's code comes while amplop can still be reached: without it, a
+      // Sign out from this page opens the browser's error page once offline.
+      preload="render"
       className={className}
     >
       {children}

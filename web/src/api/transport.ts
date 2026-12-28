@@ -1,4 +1,5 @@
 import type { ZodError, ZodType } from "zod";
+import type { ProblemType } from "@/api/generated/model";
 import { ReceivedProblem } from "./received-problem";
 
 const problemType = "application/problem+json";
@@ -22,16 +23,17 @@ export const cookieReplacingPaths: readonly string[] = ["/api/v0/totp/enrollment
  */
 let replacing: Promise<void> | undefined;
 
-const unauthorized = 401;
+const unauthenticatedType: ProblemType = "/api/v0/problems/unauthenticated";
 
 /**
- * Who hears of every 401 (onUnauthorized).
+ * Who hears of every 401 of amplop's own (onUnauthorized).
  */
 const unauthorizedListeners = new Set<() => void>();
 
 /**
- * onUnauthorized has heard run whenever a request gets a 401, before its
- * caller sees the failure, and returns the function that stops it.
+ * onUnauthorized has heard run whenever a request gets a 401 of amplop's own
+ * (saysSessionEnded), before its caller sees the failure, and returns the
+ * function that stops it.
  *
  * DESIGN: a signed-in operation answers 401 only when no session is left
  * (the root AGENTS.md, "API contract"), so this is where the app learns
@@ -96,6 +98,18 @@ export class ApiError extends Error {
     this.retryAfter = facts.retryAfter;
     this.receivedAt = facts.receivedAt;
   }
+}
+
+/**
+ * saysSessionEnded reports whether err is amplop's own 401, told by its
+ * problem type, which comes with no other status: this browser has no session.
+ *
+ * DESIGN: only amplop can say that its session ended. A login page or a proxy
+ * in front of it can answer 401 too, while the session is alive, and a lost
+ * Sign out would then look done.
+ */
+export function saysSessionEnded(err: ApiError): boolean {
+  return err.problem?.type === unauthenticatedType;
 }
 
 /**
@@ -197,8 +211,9 @@ async function send(url: string, init: RequestInit & { schema?: ZodType }): Prom
       const result = ReceivedProblem.safeParse(body);
       if (result.success) facts.problem = result.data;
     }
-    if (res.status === unauthorized) for (const heard of unauthorizedListeners) heard();
-    throw new ApiError("http", facts);
+    const err = new ApiError("http", facts);
+    if (saysSessionEnded(err)) for (const heard of unauthorizedListeners) heard();
+    throw err;
   }
 
   // Orval omits the schema for bodyless operations; accept only 204 there.

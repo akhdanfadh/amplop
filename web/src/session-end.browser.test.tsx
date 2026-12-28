@@ -3,7 +3,11 @@ import { RouterProvider, type AnyRouter } from "@tanstack/react-router";
 import { describe, expect, it } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser/context";
 import { render } from "vitest-browser-react";
-import { getGetCurrentSessionQueryKey, getGetTOTPStatusQueryKey } from "@/api/generated/amplop";
+import {
+  getGetCurrentSessionQueryKey,
+  getGetTOTPStatusQueryKey,
+  getListConnectedAccountsQueryKey,
+} from "@/api/generated/amplop";
 import type {
   ConversationRow,
   CurrentSession,
@@ -13,13 +17,24 @@ import type {
   TotpStatus,
   WaitingBackupCodes,
 } from "@/api/generated/model";
+import { useUnsentWork } from "@/components/leave-warning";
 import { refreshNewest } from "@/features/mail/conversations/mail-data";
 import { appRouter } from "@/test/app-router";
 import { unreadMs } from "@/components/ui/alert-dialog";
 import { fakeClock, type Clock } from "@/test/clock";
 import { conversation, listedAccount, mailApi, message, type MailApi } from "@/test/mail-api";
-import { adminSession, data, fakeServer, held, lose, memberSession, problem } from "@/test/server";
+import {
+  adminSession,
+  atGateway,
+  data,
+  fakeServer,
+  held,
+  lose,
+  memberSession,
+  problem,
+} from "@/test/server";
 import { fullSize, phoneSize } from "@/test/viewport";
+import { twoFrames } from "@/test/wait";
 
 // The tests of the one rule for a session that ends on an open page
 // (watchSessionEnd, web/README.md "Routes"), through the app's own pages.
@@ -136,6 +151,25 @@ async function openWithUnsent(options?: Parameters<typeof open>[2]) {
  * unsent returns the subject of the message in the compose window.
  */
 const unsent = () => page.getByRole("textbox", { name: "Subject" });
+
+/**
+ * What Sign out would ask about UnsentPart's work.
+ */
+const partText = {
+  title: "Sign out and discard this?",
+  description: "It will be lost.",
+  stay: "Stay",
+  leave: "Sign out",
+  leaveVariant: "destructive",
+} as const;
+
+/**
+ * UnsentPart is a part of the page that holds unsent work.
+ */
+function UnsentPart(): null {
+  useUnsentWork(partText, "stay");
+  return null;
+}
 
 /**
  * banner returns the banner that says the session ended. It is in a live
@@ -276,6 +310,26 @@ describe("an ended session", () => {
     // Then
     await expect.element(unsent()).not.toBeInTheDocument();
     expect(router.latestLocation.pathname).toBe("/settings/security");
+  });
+
+  it("keeps the page whose unsent work moves to a part drawn anew", async () => {
+    // Given a page kept for the work of a part beside it.
+    const router = await open("/settings/security", conversation(1));
+    await expect.element(page.getByText("This browser", { exact: true })).toBeVisible();
+    const beside = await render(<UnsentPart key="before" />);
+    api.signedOut = true;
+    await router.options.context.queryClient.refetchQueries({
+      queryKey: getListConnectedAccountsQueryKey(),
+    });
+    await expect.element(banner()).toBeVisible();
+
+    // When another part takes its place, and the work with it.
+    await beside.rerender(<UnsentPart key="after" />);
+    await twoFrames();
+
+    // Then
+    expect(router.latestLocation.pathname).toBe("/settings/security");
+    await expect.element(banner()).toBeVisible();
   });
 
   it("keeps the compose window's message on a phone, saying so in the window", async () => {
@@ -555,7 +609,7 @@ describe("an ended session", () => {
     await expect.element(account).toBeVisible();
   });
 
-  it("keeps an unsent message on Security when two-factor turns out off while a Sign out waits, then fails", async () => {
+  it("leaves an unsent message on Security too when two-factor turns out off while a Sign out waits, whose answer is then lost", async () => {
     // Given a turn-off whose answer is slow, then a Sign out whose answer
     // is, the page's read of the session refused in between, and then the
     // turn-off answered.
@@ -589,10 +643,8 @@ describe("an ended session", () => {
     // When the Sign out's answer is lost.
     answered.resolve();
 
-    // Then the member is on Security, with the message.
-    await expect.element(page.getByText("Couldn't sign out")).toBeVisible();
-    expect(router.state.location.pathname).toBe("/settings/security");
-    await expect.element(unsent()).toHaveValue("Lunch");
+    // Then sign-in opens as after any Sign out, since the session has ended.
+    await expectSignedOut(router);
   });
 
   it("opens sign-in without the message for a visitor who had no session", async () => {
@@ -777,13 +829,15 @@ describe("an ended session", () => {
   });
 
   it("is what the next request finds after a Sign out failed", async () => {
-    // Given a Sign out that ended the session, but whose answer was lost.
+    // Given a Sign out that ended the session, but whose answer was lost, with
+    // that of the look at the session after it.
     const router = await open("/mail/inbox", conversation(1));
+    atGateway("GET", "/api/v0/sessions/current", lose);
     const { answered } = holdSignOut(lose);
     answered.resolve();
     await userEvent.click(page.getByRole("button", { name: "ana@example.com" }));
     await userEvent.click(page.getByRole("button", { name: "Sign out", exact: true }));
-    await expect.element(page.getByText("Couldn't sign out")).toBeVisible();
+    await expect.element(page.getByText("You might still be signed in")).toBeVisible();
 
     // When the list's refresh finds no session.
     await refreshNewest(router.options.context.queryClient);
@@ -837,10 +891,11 @@ describe("an ended session", () => {
 
   it("stays on a kept page whose unsent work is discarded while a Sign out waits", async () => {
     // Given an unsent message on a page kept once the session had ended, and
-    // a Sign out the member chose over it. Only that one read says the
-    // session is gone, since the fake server holds no answer without one.
+    // a Sign out the member chose over it on Security. Only that one read says
+    // the session is gone, since the fake server holds no answer without one.
     const clock = fakeClock();
     const router = await openWithUnsent();
+    await router.navigate({ to: "/settings/security" });
     api.server.once("GET", "/api/v0/conversations", noSession);
     await refreshNewest(router.options.context.queryClient);
     await expect.element(banner()).toBeVisible();
@@ -850,7 +905,10 @@ describe("an ended session", () => {
     await confirm("Sign out", clock);
     await ended.promise;
 
-    // When the member discards the message.
+    // When the member goes Back to mail, which takes the question that waits
+    // with it, and discards the message.
+    router.history.back();
+    await expect.element(page.getByRole("alertdialog")).not.toBeInTheDocument();
     await userEvent.click(page.getByRole("button", { name: "Discard" }));
     await confirm("Discard", clock);
     await expect.element(unsent()).not.toBeInTheDocument();
