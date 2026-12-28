@@ -1004,14 +1004,14 @@ explains rotation and what a lost key breaks.
 ### A trial on localhost
 
 Use a machine with no other amplop stack: the fixed subnets allow one per
-host, and every stack builds the same `amplop:local` image. Copy
-`.env.example` to `.env.trial`, which git ignores, fill it in with
-`AMPLOP_DOMAIN=localhost`, and set `AMPLOP_CADDY_HTTP_PORT` and
-`AMPLOP_CADDY_HTTPS_PORT` if 80 and 443 are taken. With another HTTPS port,
-set `AMPLOP_PUBLIC_URL` to match, e.g. `https://localhost:8443`, or links
-in amplop's emails point at port 443. Add
-`COMPOSE_PROJECT_NAME=amplop-trial` to it, so every command with this file
-works on the trial's own containers and volumes:
+host, and every stack of this file alone builds the same `amplop:local`
+image. Copy `.env.example` to `.env.trial`, which git ignores, fill it
+in with `AMPLOP_DOMAIN=localhost`, and set `AMPLOP_CADDY_HTTP_PORT` and
+`AMPLOP_CADDY_HTTPS_PORT` if 80 and 443 are taken. With another HTTPS
+port, set `AMPLOP_PUBLIC_URL` to match, e.g. `https://localhost:8443`,
+or links in amplop's emails point at port 443. Add
+`COMPOSE_PROJECT_NAME=amplop-trial` to it, so every command with this
+file works on the trial's own containers and volumes:
 
 ```sh
 docker compose --env-file .env.trial up -d --build

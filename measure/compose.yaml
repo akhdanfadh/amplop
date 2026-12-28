@@ -1,0 +1,57 @@
+# What a measurement adds to a stack of deploy/compose.yaml. README.md says
+# how to use it: Compose reads this file after that one, and resolves every
+# relative path here against deploy/ too, the first file's folder:
+# https://docs.docker.com/compose/how-tos/multiple-compose-files/merge/
+
+# Not deploy/compose.yaml's name, so a measurement never meets the volumes
+# of an amplop that runs on the same machine. COMPOSE_PROJECT_NAME replaces
+# it: https://docs.docker.com/compose/how-tos/project-name/
+name: amplop-measure
+
+services:
+  # An image of this project's own: under deploy/compose.yaml's name, the
+  # amplop that runs on the same machine would start the measured code, and
+  # migrate its database with it, at its next up.
+  migrate:
+    image: &image ${AMPLOP_IMAGE:-amplop:${COMPOSE_PROJECT_NAME}}
+  amplop:
+    image: *image
+
+  # Fills the stack with made-up mail, once. The build makes the
+  # stack's own image too, which migrate needs first; run --build does not:
+  #   docker compose build seed
+  #   docker compose run --rm seed fill --size laptop
+  seed:
+    # migrate's database settings, network, and wait for PostgreSQL.
+    extends:
+      file: compose.yaml
+      service: migrate
+    # In a profile, so up never starts it.
+    profiles: [seed]
+    # Each project's own, so a check never replaces a measurement's.
+    image: amplop-seed:${COMPOSE_PROJECT_NAME}
+    build:
+      context: ..
+      dockerfile: measure/Dockerfile
+      # The stack's own image, built first:
+      # https://docs.docker.com/compose/how-tos/dependent-images/
+      additional_contexts:
+        amplop: service:amplop
+      args:
+        # The tool refuses to run without it.
+        COMMIT: ${AMPLOP_SEED_COMMIT:-}
+    command: []
+    environment:
+      AMPLOP_SEED_ARCHIVE: /enron.tar.gz
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    volumes:
+      - content:/var/lib/amplop/content
+      # Where measure/fetch-enron.sh keeps the archive, or another path.
+      - type: bind
+        source: ${AMPLOP_SEED_ARCHIVE:-${HOME}/.cache/amplop/enron_mail_20150507.tar.gz}
+        target: /enron.tar.gz
+        read_only: true
+        bind:
+          create_host_path: false

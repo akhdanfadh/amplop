@@ -6,6 +6,7 @@
 # each, but Vite+ only in part (.github/renovate.jsonc), and a change by
 # hand can miss a place, so the checks hold each upgrade to all its places:
 # - Go in Dockerfile's golang image and backend/go.mod
+# - the golang image in Dockerfile and measure/Dockerfile
 # - pnpm in the devEngines of web's, google-emulator's, and
 #   site/landing's package.json
 # - Vite+ and the Vite and Vitest it bundles in web/pnpm-workspace.yaml's
@@ -31,13 +32,19 @@ fail() {
 	printf '%s\n' "$@" "" >&2
 }
 
-# from_tag FILE IMAGE prints the tag of IMAGE in Dockerfile FILE's FROM
-# line, e.g. 1.27.4-trixie for from_tag Dockerfile golang, or nothing if no
-# FROM line names IMAGE.
-from_tag() {
+# from_image FILE IMAGE prints IMAGE as Dockerfile FILE's FROM line names
+# it, tag and digest included, or nothing if no FROM line names IMAGE.
+from_image() {
 	# Docker has no command that reads a Dockerfile without building it, so
 	# this matches the line: FROM <image>:<tag>[@sha256:<digest>] [AS <stage>]
-	sed -n "s|^FROM $2:\([^@ ]*\).*|\1|p" "$1"
+	sed -n "s|^FROM \($2:[^ ]*\).*|\1|p" "$1"
+}
+
+# from_tag FILE IMAGE prints the tag alone of what from_image prints, e.g.
+# 1.27.4-trixie for from_tag Dockerfile golang.
+from_tag() {
+	image=$(from_image "$1" "$2") || return
+	printf '%s\n' "$image" | sed 's/^[^:]*://; s/@.*//'
 }
 
 # The files are read with the Node that web's packages install, not with
@@ -79,6 +86,14 @@ elif [ "$go_image" != "$go_app" ]; then
 		"Set backend/go.mod's to the image's:" \
 		"  cd backend && go get go@$go_image" \
 		"Or change the image's tag and digest in Dockerfile's FROM line to match it."
+fi
+
+# The seeding tool's image builds the same backend/, so with the same Go.
+go_amplop=$(from_image Dockerfile golang)
+go_seed=$(from_image measure/Dockerfile golang)
+if [ "$go_amplop" != "$go_seed" ]; then
+	fail "Go differs: Dockerfile has ${go_amplop:-no golang image}, measure/Dockerfile ${go_seed:-no golang image}." \
+		"Give measure/Dockerfile's FROM line Dockerfile's tag and digest."
 fi
 
 # pnpm: the three projects name the same pnpm, so one update moves them

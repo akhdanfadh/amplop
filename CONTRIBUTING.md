@@ -131,9 +131,9 @@ out-of-date generated code fails for each stale path a command writes,
 that its shell check reads every shell file, the weekly run's fuzz
 corpus download, when the web tests' browser image is pulled, that
 `make services-wipe-search` deletes only the search index's volume, that
-Make gives each stack a content folder of its own, how `make seed` runs
-the seeding tool, the download of its archive, and the commit it is told;
-the `Makefile` says how to run one file alone.
+Make gives each stack a content folder of its own, how the seeding tool
+is run, the download of its archive, and the commit it is told; the
+`Makefile` says how to run one file alone.
 `make check-app` builds the image, starts it with `deploy/compose.yaml`
 as a stack of its own, runs one background job in it, the search index's
 rebuild, and walks the first administrator's setup, two-factor setup,
@@ -266,10 +266,11 @@ A release adds checks of its own before it is published: upgrades and
 going back, backups, each role, arm64, and the owner's try of the image
 on a real mailbox.
 
-Not checked: speed at the target size, measured by hand; a whole seeding
-from the real archive, which is 443 MB from another server, seen by
-whoever measures; Gmail beyond what the emulator plays, tried by the
-owner at each release; meaning shared by server and web, look and feel, and
+Not checked: speed at the target size, measured by hand; whether the
+seeding tool's image builds and starts, and a whole seeding from the
+real archive, which is 443 MB from another server, both seen by whoever
+measures; Gmail beyond what the emulator plays, tried by the owner at
+each release; meaning shared by server and web, look and feel, and
 assistive tools, left to review and a trial stack; whether a test would
 notice a break; a pull request that changes the checks themselves (the
 workflows, the `Makefile`, and the scripts and settings they run), whose
@@ -311,7 +312,7 @@ On Sunday (UTC) it opens the week's pull requests. Updates that
 rewrite one lockfile come as one pull request: `actions`
 (`actions.lock`), `Go modules` (`go.sum`), `npm packages` (the pnpm
 lockfiles, and the pnpm their devEngines name). So do two sets that
-must name one version: Go's pair, and Playwright's three, which rewrite
+must name one version: Go's three, and Playwright's three, which rewrite
 a lockfile of `npm packages` too (both below).
 Renovate, the Node it runs on, and its pnpm come together, in one pull
 request. Every other update comes alone, e.g. each image and each
@@ -367,15 +368,15 @@ the same lockfile, so it is built on the merged group. After a security
 fix is merged, tick its lockfile's group under Open, so the group is
 rebuilt on top of it.
 
-Go moves as a pair: the Dockerfile's `golang` image and `backend/go.mod`'s
-`go` line, in one pull request, with no wait. A patch release is a
-critical or security fix by Go's release policy, so its pull request
-opens with the first daily run after Docker's image of it exists; until
-then the Dashboard lists it under Group Size Not Met. A Go 1.N waits under
-Pending Approval: tick it once its release notes and golangci-lint
-allow. If a newer patch lands while one is open, the pull request can
-carry its line a day before its image: lint is red until the next
-day's run.
+Go moves as three: the `golang` image of `Dockerfile` and of
+`measure/Dockerfile`, and `backend/go.mod`'s `go` line, in one pull
+request, with no wait. A patch release is a critical or security fix by
+Go's release policy, so its pull request opens with the first daily run
+after Docker's image of it exists; until then the Dashboard lists it
+under Group Size Not Met. A Go 1.N waits under Pending Approval: tick it
+once its release notes and golangci-lint allow. If a newer patch lands
+while one is open, the pull request can carry its line a day before its
+image: lint is red until the next day's run.
 
 Playwright moves as three: `playwright` and `@playwright/test` in
 `web/pnpm-workspace.yaml`, and the image in

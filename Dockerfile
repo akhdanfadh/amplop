@@ -7,7 +7,8 @@
 # Base images are pinned by version and by digest so every build of a
 # commit uses the same bytes. Renovate proposes their updates
 # (.github/renovate.jsonc); make lint checks that the golang image's Go is
-# backend/go.mod's. To look up a digest by hand, e.g.:
+# backend/go.mod's, and that measure/Dockerfile's is the same. To look up a
+# digest by hand, e.g.:
 #   docker buildx imagetools inspect golang:1.27.4-trixie --format '{{.Manifest.Digest}}'
 
 # Web app: install dependencies before copying the sources, so a source

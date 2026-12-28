@@ -25,7 +25,7 @@ setup() {
 	fi
 	for file in scripts/check-versions.sh \
 		backend/go.mod backend/go.sum backend/internal/infra/config/config.go \
-		Dockerfile compose.yaml deploy/compose.yaml scripts/compose.playwright.yaml \
+		Dockerfile measure/Dockerfile compose.yaml deploy/compose.yaml scripts/compose.playwright.yaml \
 		google-emulator/Dockerfile google-emulator/package.json google-emulator/pnpm-lock.yaml \
 		site/landing/package.json site/landing/pnpm-lock.yaml \
 		web/package.json web/pnpm-lock.yaml web/pnpm-workspace.yaml \
@@ -130,6 +130,34 @@ vite_plus_names() {
 	replace Dockerfile '^FROM golang:[^-@]*' 'FROM golang:1.0.0'
 	check
 	failed_with "Go differs: Dockerfile's golang image has 1.0.0"
+}
+
+@test "a golang image whose tag is its version alone agrees" {
+	replace Dockerfile '^\(FROM golang:[^-@]*\)[^@]*' '\1'
+	replace measure/Dockerfile '^\(FROM golang:[^-@]*\)[^@]*' '\1'
+	check
+	[ "$status" -eq 0 ]
+	[ -z "$output" ]
+}
+
+@test "the seeding tool's golang image differs from the Dockerfile's" {
+	replace measure/Dockerfile '^FROM golang:[^-@]*' 'FROM golang:1.0.0'
+	check
+	failed_with "Go differs: Dockerfile has golang:"
+	[[ "$output" == *"measure/Dockerfile golang:1.0.0-"* ]]
+}
+
+@test "the digest of the seeding tool's golang image differs" {
+	replace measure/Dockerfile '^\(FROM golang:[^@]*@sha256:\)[0-9a-f]*' '\11234'
+	check
+	failed_with "Go differs: Dockerfile has golang:"
+	[[ "$output" == *"measure/Dockerfile golang:"*"@sha256:1234."* ]]
+}
+
+@test "the seeding tool's image names no golang image" {
+	replace measure/Dockerfile '^FROM golang:' 'FROM other:'
+	check
+	failed_with "measure/Dockerfile no golang image."
 }
 
 @test "Go in go.mod differs from the image's" {

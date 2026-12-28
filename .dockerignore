@@ -1,13 +1,13 @@
-# The build context holds only what the Dockerfile copies: backend/ and
-# web/. Everything else stays out, e.g. .git, local .env files, and editor
-# folders.
+# The build context holds only what the Dockerfiles copy, this folder's and
+# measure/'s: backend/ and web/. Everything else stays out, e.g. .git,
+# local .env files, and editor folders.
 *
 !backend/
 !web/
 
 # Inside those, leave out what each machine makes for itself: installed
 # packages, build output, binaries, caches, and test results. The
-# Dockerfile builds what it needs.
+# Dockerfiles build what they need.
 **/node_modules
 **/dist
 backend/bin

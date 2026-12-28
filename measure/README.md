@@ -2,8 +2,8 @@
 
 What a measurement of amplop needs: a stack filled with made-up mail, always the same for the same numbers.
 
-- The seeding tool, `amplop-seed`, makes that mail.
-  Its code is in `backend/cmd/amplop-seed` and `backend/internal/seed`; no release holds it.
+- `compose.yaml` and `Dockerfile` add the seeding tool, `amplop-seed`, to a stack of [`deploy/compose.yaml`](../deploy/compose.yaml).
+  The tool's code is in `backend/cmd/amplop-seed` and `backend/internal/seed`; no release holds it.
 - `fetch-enron.sh` downloads the mail whose words the tool uses.
 - `commit.sh` prints the checkout's commit, for the tool's build.
 
@@ -29,26 +29,79 @@ Never put any of them in the repository, an issue, or a record.
 
 ## Fill a stack
 
-On a development stack, after `make services-start` and `make db-migrate`:
+The machine must run no other amplop: `deploy/compose.yaml`'s fixed subnets allow one stack at a time.
+Take another one down first with `docker compose down` in its folder, never with `-v`, which deletes its mail.
+A measurement has its own project name, `amplop-measure`, so its volumes and images are never the other's.
 
-```sh
-make seed SEED="fill --size laptop"
-```
+1. Copy `deploy/.env.example` to `deploy/.env.measure`, which git ignores, and fill it in as a [trial on localhost](../deploy/README.md#a-trial-on-localhost) does, without its `COMPOSE_PROJECT_NAME`.
+2. In the repository's root, name the files and the commit, once for the shell.
+   Every command below then works on the measurement's stack:
 
-It first downloads the archive, 443 MB, into `~/.cache/amplop`; run again after a stop, it goes on.
-Start amplop with `make dev` only once the seeding has ended: an account is marked as needing a reconnect just after it is made, and a sync that started in between would fail.
+   ```sh
+   export COMPOSE_FILE=deploy/compose.yaml:measure/compose.yaml COMPOSE_ENV_FILES=deploy/.env.measure
+   export AMPLOP_SEED_COMMIT=$(measure/commit.sh)
+   ```
+
+3. Download the archive, 443 MB, into `~/.cache/amplop`.
+   Run again after a stop, it goes on:
+
+   ```sh
+   measure/fetch-enron.sh
+   ```
+
+4. Build both images, then make the mail.
+   `run` alone would fail: it does not build the image that migrates the database.
+
+   ```sh
+   docker compose build seed
+   docker compose run --rm seed fill --size laptop
+   ```
+
+5. Start amplop, only now: an account is marked as needing a reconnect just after it is made, and a sync that started in between would fail.
+   Then build the search index, which the tool leaves empty:
+
+   ```sh
+   docker compose up -d --wait
+   docker compose exec -T amplop amplop rebuild-search
+   ```
 
 A seeding that was stopped goes on when the same command runs again.
 The tool writes only to a new stack or to its own mail: it refuses a database with members it did not make, and other numbers than the stack's.
 Only one run works on a stack at a time: a second one is refused until the first has ended.
 
-To seed the stack again, wipe it, start it, and migrate it, all with the same `ENV_FILE`.
+How long a seeding takes and what it leaves on the disk, on an Intel N100 with 4 cores and 16 GB of memory:
+
+| | Time, the archive included | Content | Database | Commit and date |
+|---|---|---|---|---|
+| `--size laptop` | 51 seconds | 0.7 GB | 0.13 GB | amplop at `40a70308`, 28 Dec 2026 |
+| `--size target` | 1 hour 9 minutes | 34 GB | 2.0 GB | amplop at `40a70308`, 28 Dec 2026 |
+
+At the target the disk sets the time: the tool and PostgreSQL together used less than one of the four cores.
+Five other containers, nearly idle, ran beside both seedings.
+The search index comes on top, once `rebuild-search` has built it.
+
+To build the stack again from another commit, e.g. to compare two, set `AMPLOP_SEED_COMMIT` again and run `docker compose build seed`, then `docker compose up -d --wait`.
+Never run `deploy/upgrade.sh` on a measurement's stack: it moves the name `amplop:local`, so it would replace the image of the amplop installed on the machine.
+
+When you are done, delete the stack with its mail, from the repository's root.
+The command names the files itself, so that it never means another stack, e.g. in a new shell without the variables of step 2:
+
+```sh
+docker compose -f deploy/compose.yaml -f measure/compose.yaml --env-file deploy/.env.measure --profile seed down -v
+```
+
+On a development stack, `make seed SEED="fill --size laptop"` does steps 2 to 4 on the services of `make services-start`, after `make db-migrate`; `make dev` then starts amplop.
+To seed it again, wipe the stack, start it, and migrate it, all with the same `ENV_FILE`.
 The same numbers then replace the old mail's files; for other numbers, the tool asks for the content folder to be deleted too.
 
 ## Use the stack
 
 The members are `member1@amplop.example`, `member2@amplop.example`, and so on, all with one password.
-`fill` prints it at its end, and it stays in the stack's content folder, `.content/<project name>`, in the file `seed-password`.
+`fill` prints it at its end, and it stays in the content folder, in the file `seed-password`:
+
+```sh
+docker compose cp amplop:/var/lib/amplop/content/seed-password - | tar -xOf -
+```
 
 There is no administrator: `/setup` makes one, with the setup token, as on any new amplop.
 You may add members of your own.
@@ -64,7 +117,7 @@ A backup made as the self-hosting guide says holds neither file, so a stack rest
 `amplop-seed change-mail` changes every message, for a measurement of what a change costs, e.g. of a rebuild that finds no message as it was:
 
 ```sh
-make seed SEED=change-mail
+docker compose run --rm seed change-mail
 ```
 
 It turns around the words of each line of every message's text and adds a word to its subject, and keeps each message's ID and the size of each of its parts.
