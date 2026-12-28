@@ -1,9 +1,12 @@
+import type { ReactElement } from "react";
+import { hydrateRoot } from "react-dom/client";
 import { onlineManager, type QueryClient } from "@tanstack/react-query";
 import { RouterProvider } from "@tanstack/react-router";
 import { beforeEach, describe, expect, it, onTestFinished } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser/context";
 import { cleanup, render } from "vitest-browser-react";
 import { clearAccountData, type AccountNews } from "@/api/account-data";
+import { usePresence } from "@/api/other-tabs";
 import {
   getGetCurrentSessionQueryKey,
   getGetSetupStatusQueryKey,
@@ -85,6 +88,13 @@ beforeEach(() => {
   api.server.on("POST", "/api/v0/totp/backup-codes", () => data(newCodes));
   startPageOpens = [];
 });
+
+/**
+ * PresenceShown is a shell that draws only what usePresence says.
+ */
+function PresenceShown(): ReactElement {
+  return <p>{usePresence()}</p>;
+}
 
 /**
  * open renders the app at address for the member of session and returns its
@@ -208,6 +218,8 @@ const sidebarLink = (name: string) => page.getByRole("link", { name, exact: true
 const coveredTitle = (name: string) =>
   page.getByRole("heading", { level: 1, name, includeHidden: true });
 
+const signOutButton = () => page.getByRole("button", { name: "Sign out of this browser" });
+
 const isPageShown = () => document.body.checkVisibility({ visibilityProperty: true });
 
 /**
@@ -327,6 +339,29 @@ describe("a page whose session another tab changed", () => {
 
     // Then nothing was on screen as the start page opened.
     await expect.poll(() => startPageOpens).toEqual([""]);
+  });
+
+  it("draws the shell as it was built when the news came before its first render, then follows the news", async () => {
+    // Given the shell, built in Node while a tab is "here", and a tab whose
+    // member signed out elsewhere before React took the shell over.
+    const shell = document.createElement("div");
+    shell.innerHTML = "<p>here</p>";
+    document.body.append(shell);
+    onTestFinished(() => shell.remove());
+    await open("/mail/inbox");
+    await tell("signed-out");
+    await expect.poll(() => startPageOpens.length).toBe(1);
+
+    // When
+    const failures: unknown[] = [];
+    const root = hydrateRoot(shell, <PresenceShown />, {
+      onRecoverableError: (err) => failures.push(err),
+    });
+    onTestFinished(() => root.unmount());
+
+    // Then
+    await expect.poll(() => shell.textContent).toBe("gone");
+    expect(failures).toEqual([]);
   });
 
   it("is gone too on the two-factor setup card", async () => {
@@ -1535,6 +1570,44 @@ describe("a page that comes under the cover", () => {
 
     // Then
     await expect.element(sidebarLink("Registration")).toHaveFocus();
+  });
+});
+
+describe("a session that ends in this tab", () => {
+  it("tells the other tabs once, however many reads find it ended", async () => {
+    // Given
+    const router = await open("/settings/security");
+    await expect.element(signOutButton()).toBeEnabled();
+    const news = anotherTab();
+
+    // When
+    api.signedOut = true;
+    await router.options.context.queryClient.refetchQueries({ type: "active" });
+
+    // Then a last message, heard in the order sent, comes after no other.
+    await expect.element(page.getByRole("heading", { name: "Sign in to amplop" })).toBeVisible();
+    await tell("signed-out");
+    await expect.poll(() => news).toEqual(["changed", "signed-out"]);
+  });
+
+  it("tells them once a member leaves the page it kept for their unsent message", async () => {
+    // Given
+    const router = await openWithUnsent();
+    api.signedOut = true;
+    await router.options.context.queryClient.refetchQueries({
+      queryKey: getGetCurrentSessionQueryKey(),
+    });
+    await expect.element(banner()).toBeVisible();
+    const news = anotherTab();
+
+    // When
+    await userEvent.click(page.getByRole("link", { name: "sign in" }));
+    await userEvent.click(page.getByRole("alertdialog").getByRole("button", { name: "Discard" }));
+
+    // Then
+    await expect.element(page.getByRole("heading", { name: "Sign in to amplop" })).toBeVisible();
+    await tell("signed-out");
+    await expect.poll(() => news).toEqual(["changed", "signed-out"]);
   });
 });
 

@@ -1,6 +1,7 @@
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect } from "react";
 import type { QueryClient } from "@tanstack/react-query";
 import type { AnyRouter, RegisteredRouter, RouteIds } from "@tanstack/react-router";
+import { Store, useSelector } from "@tanstack/react-store";
 import { getDeleteCurrentSessionMutationKey } from "@/api/generated/amplop";
 import { clearAccountData, onAccountDataClear } from "./account-data";
 import { onUnauthorized } from "./transport";
@@ -17,15 +18,11 @@ const signedInRoutes = new Set<RouteIds<RegisteredRouter["routeTree"]>>([
 /**
  * Whether a session ended while the page held work (useKeptSignedOut).
  */
-let ended = false;
+const ended = new Store(false);
 /**
  * The work the page holds now, one entry per useHeldWork that is active.
  */
 const holds = new Set<symbol>();
-/**
- * What useKeptSignedOut's components listen with.
- */
-const listeners = new Set<() => void>();
 /**
  * endNow applies the rule with watchSessionEnd's client and router; unset
  * until it runs.
@@ -37,17 +34,7 @@ let endNow: (() => void) | undefined;
 let stopWatching: (() => void) | undefined;
 
 // A new member starts with no ended session.
-onAccountDataClear(() => setEnded(false));
-
-/**
- * setEnded sets ended to value, telling useKeptSignedOut's components when
- * it changes.
- */
-function setEnded(value: boolean): void {
-  if (ended === value) return;
-  ended = value;
-  for (const listener of listeners) listener();
-}
+onAccountDataClear(() => ended.setState(() => false));
 
 /**
  * watchSessionEnd applies amplop's one rule for a session that ends while a
@@ -107,13 +94,13 @@ export function needsSession(router: AnyRouter, pathname: string): boolean {
 function end(client: QueryClient, router: AnyRouter): void {
   if (client.isMutating({ mutationKey: getDeleteCurrentSessionMutationKey() }) > 0) return;
   if (holds.size > 0) {
-    setEnded(true);
+    ended.setState(() => true);
     return;
   }
   if (!needsSession(router, router.latestLocation.pathname)) {
     // Already on the way to sign-in, e.g. by the banner's link: the data
     // the held work needed goes now.
-    if (ended) clearAccountData(client);
+    if (ended.get()) clearAccountData(client);
     return;
   }
   clearAccountData(client);
@@ -139,11 +126,11 @@ export function useHeldWork(active: boolean): void {
     holds.add(hold);
     return () => {
       holds.delete(hold);
-      if (!ended) return;
       // After the render that let it go, so held work that only moved,
-      // e.g. a component drawn again, keeps the page.
+      // e.g. a component drawn again, keeps the page: end asks what is still
+      // held.
       queueMicrotask(() => {
-        if (ended && holds.size === 0) endNow?.();
+        if (ended.get()) endNow?.();
       });
     };
   }, [active]);
@@ -154,7 +141,7 @@ export function useHeldWork(active: boolean): void {
  * (keptSignedOut), once its member signed in again, e.g. in another tab.
  */
 export function endKeptSignedOut(): void {
-  setEnded(false);
+  ended.setState(() => false);
 }
 
 /**
@@ -164,16 +151,7 @@ export function endKeptSignedOut(): void {
  * cachedRead, which answers from what the page read.
  */
 export function keptSignedOut(): boolean {
-  return ended;
-}
-
-/**
- * subscribe adds listener to what setEnded tells, for useSyncExternalStore,
- * and returns the function that removes it.
- */
-function subscribe(listener: () => void): () => void {
-  listeners.add(listener);
-  return () => listeners.delete(listener);
+  return ended.get();
 }
 
 /**
@@ -182,9 +160,5 @@ function subscribe(listener: () => void): () => void {
  * signs in.
  */
 export function useKeptSignedOut(): boolean {
-  return useSyncExternalStore(
-    subscribe,
-    () => ended,
-    () => false,
-  );
+  return useSelector(ended);
 }

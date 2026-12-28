@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { hashKey, type QueryClient } from "@tanstack/react-query";
 import type { AnyRouter } from "@tanstack/react-router";
+import { Store } from "@tanstack/react-store";
 import { getCurrentSession, getGetCurrentSessionQueryKey } from "@/api/generated/amplop";
 import type { ResponseCurrentSession } from "@/api/generated/model";
 import {
@@ -36,7 +37,7 @@ const askAgainMs = 2_000;
  */
 const askAtMostMs = 60_000;
 
-let presence: Presence = "here";
+const presence = new Store<Presence>("here");
 /**
  * The email of the member whose data this tab holds, from its last session
  * read; undefined once that data is cleared.
@@ -47,10 +48,6 @@ let member: string | undefined;
  */
 let asks = 0;
 /**
- * What usePresence's component listens with.
- */
-const listeners = new Set<() => void>();
-/**
  * Stops the router watchOtherTabs watches now.
  */
 let stopWatching: (() => void) | undefined;
@@ -59,7 +56,7 @@ void onAccountDataClear(() => {
   member = undefined;
   // The page the ask was about is going, e.g. by the session-end rule.
   asks += 1;
-  if (covered()) setPresence("here");
+  if (covered()) presence.setState(() => "here");
 });
 
 /**
@@ -67,15 +64,7 @@ void onAccountDataClear(() => {
  * known yet.
  */
 function covered(): boolean {
-  return presence === "asking" || presence === "unreached";
-}
-
-/**
- * setPresence sets presence to value, telling usePresence's component.
- */
-function setPresence(value: Presence): void {
-  presence = value;
-  for (const listener of listeners) listener();
+  return presence.get() === "asking" || presence.get() === "unreached";
 }
 
 /**
@@ -103,7 +92,7 @@ export function watchOtherTabs(client: QueryClient, router: AnyRouter): void {
   // tabs would keep the build from ever exiting (otherTabs).
   if (typeof window === "undefined") return;
   stopWatching?.();
-  setPresence("here");
+  presence.setState(() => "here");
   // A signed-in page on screen, or on its way there.
   const signedIn = () =>
     showsSignedIn(router) || needsSession(router, router.latestLocation.pathname);
@@ -127,7 +116,7 @@ export function watchOtherTabs(client: QueryClient, router: AnyRouter): void {
 
   const stopNews = onAccountDataClearedElsewhere(async (news) => {
     // Gone is final: the start page is opening.
-    if (presence === "gone") return;
+    if (presence.get() === "gone") return;
     if (!signedIn()) {
       // A page anyone may open, e.g. /verify-email, stays, and reads the
       // session again if it shows it. What the tab holds from the signed-in
@@ -158,7 +147,7 @@ export function watchOtherTabs(client: QueryClient, router: AnyRouter): void {
     const ask = asks;
     // An older ask still unanswered would go on beside this one.
     void client.cancelQueries({ queryKey: [askKey] });
-    setPresence("asking");
+    presence.setState(() => "asking");
     let now: ResponseCurrentSession | undefined;
     let ended = false;
     try {
@@ -171,7 +160,7 @@ export function watchOtherTabs(client: QueryClient, router: AnyRouter): void {
         networkMode: "always",
         retry: (_, err) => {
           if (!unanswered(err)) return false;
-          setPresence("unreached");
+          presence.setState(() => "unreached");
           return true;
         },
         retryDelay: (_, err) =>
@@ -189,7 +178,7 @@ export function watchOtherTabs(client: QueryClient, router: AnyRouter): void {
     // over.
     if (now) client.setQueryData(getGetCurrentSessionQueryKey(), now);
     if (!covered()) return;
-    setPresence("here");
+    presence.setState(() => "here");
     if (!now) return;
     endKeptSignedOut();
     await rereadSession(client);
@@ -236,28 +225,25 @@ function unanswered(err: ApiError): boolean {
  * signs in there.
  */
 function startOver(client: QueryClient): void {
-  setPresence("gone");
+  presence.setState(() => "gone");
   clearTabAccountData(client);
-}
-
-/**
- * subscribe adds listener to what setPresence tells, for
- * useSyncExternalStore, and returns the function that removes it.
- */
-function subscribe(listener: () => void): () => void {
-  listeners.add(listener);
-  return () => listeners.delete(listener);
 }
 
 /**
  * usePresence returns what the tab knows of its pages' member, for the
  * root, which covers the page until it knows and drops it once gone.
+ *
+ * DESIGN: React's own hook, not the store's useSelector, which gives React the
+ * store's value now as the shell's too (from its source, not documented). News
+ * from another tab that comes before the first render would then fail that
+ * render, since the browser must draw first what the shell holds (React's
+ * useSyncExternalStore).
  */
 export function usePresence(): Presence {
   return useSyncExternalStore(
-    subscribe,
-    () => presence,
-    // For the shell, which the build draws in Node.
+    (tell) => presence.subscribe(tell).unsubscribe,
+    () => presence.get(),
+    // What the build draws the shell for, in Node.
     () => "here",
   );
 }

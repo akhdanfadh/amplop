@@ -264,6 +264,20 @@ describe("an ended session", () => {
     expect(router.state.location.search).toEqual({ redirect: `/mail/inbox/${row.id}` });
   });
 
+  it("is not what a member finds who discards their message while the session lives", async () => {
+    // Given
+    const router = await openWithUnsent();
+    await router.navigate({ to: "/settings/security" });
+
+    // When
+    await userEvent.click(page.getByRole("button", { name: "Discard" }));
+    await userEvent.click(page.getByRole("alertdialog").getByRole("button", { name: "Discard" }));
+
+    // Then
+    await expect.element(unsent()).not.toBeInTheDocument();
+    expect(router.latestLocation.pathname).toBe("/settings/security");
+  });
+
   it("keeps the compose window's message on a phone, saying so in the window", async () => {
     const row = conversation(1);
     const router = await open("/compose", row, { width: phoneSize.width });
