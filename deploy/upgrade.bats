@@ -51,6 +51,14 @@ $before_switch
 EOF
 }
 
+@test "a failed build keeps the old image" {
+	FAIL=' build$' run sh "$SCRIPT" -p probe
+	[ "$status" -eq 1 ]
+	calls_are <<'EOF'
+AMPLOP_IMAGE=amplop:candidate [previous] docker compose -p probe build
+EOF
+}
+
 @test "a failed migration keeps the old image" {
 	FAIL='amplop migrate$' run sh "$SCRIPT" -p probe
 	[ "$status" -eq 1 ]
@@ -77,6 +85,7 @@ EOF
 	calls_are <<EOF
 $before_switch
 EOF
+	[[ "$output" == *"a service above is not healthy, so the amplop image is unchanged; docker compose logs <service> shows why"* ]]
 }
 
 @test "a failed service list keeps the old image" {
