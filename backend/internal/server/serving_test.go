@@ -123,9 +123,6 @@ func TestServingStopDelay(t *testing.T) {
 		synctest.Wait()
 		assert.True(t, copied.stopped(), "the copy still serves after the delay")
 		require.Error(t, copied.send(http.MethodGet, "/api/v0/ready").err)
-		// A proxy's checks through the delay are no failure in the log.
-		assert.Contains(t, copied.logs.String(), "status=503")
-		assert.NotContains(t, copied.logs.String(), "level=WARN")
 	})
 }
 
@@ -383,9 +380,8 @@ type readyCopy struct {
 	work    context.Context // of the copy's work
 	askStop context.CancelFunc
 	client  *http.Client
-	dials   atomic.Int64     // how often client connected
-	logs    *strings.Builder // read it only once the copy has stopped
-	done    chan struct{}    // closes once the copy has stopped
+	dials   atomic.Int64  // how often client connected
+	done    chan struct{} // closes once the copy has stopped
 }
 
 // startReady returns a ready copy with the stop delay given. A test calls it
@@ -394,10 +390,8 @@ func startReady(t *testing.T, delay time.Duration) *readyCopy {
 	t.Helper()
 	listener := newPipeListener()
 	ctx, cancel := context.WithCancel(context.Background())
-	logs := &strings.Builder{}
-	logger := slog.New(slog.NewTextHandler(logs, nil))
-	s, work := startServing(ctx, listener, http.NotFoundHandler(), logger)
-	c := &readyCopy{serving: s, work: work, askStop: cancel, logs: logs, done: make(chan struct{})}
+	s, work := startServing(ctx, listener, http.NotFoundHandler(), discard)
+	c := &readyCopy{serving: s, work: work, askStop: cancel, done: make(chan struct{})}
 	c.client = &http.Client{Transport: &http.Transport{
 		MaxConnsPerHost: 1,
 		DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
@@ -405,7 +399,7 @@ func startReady(t *testing.T, delay time.Duration) *readyCopy {
 			return listener.dial(ctx, network, address)
 		},
 	}}
-	api := httpapi.New(logger, nil, httpapi.Options{})
+	api := httpapi.New(discard, nil, httpapi.Options{})
 	huma.Register(api.Public(), huma.Operation{
 		OperationID: "write", Method: http.MethodPost, Path: "/write", Summary: "Write", Tags: []string{"Health"},
 	}, func(context.Context, *struct{}) (*struct{}, error) {

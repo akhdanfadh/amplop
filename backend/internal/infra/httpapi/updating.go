@@ -62,10 +62,12 @@ func newUpdatingPage() (page []byte, policy string) {
 	return []byte(strings.Replace(updatingHTML, "{{script}}", script, 1)), policy
 }
 
+const updatingType = ProblemPrefix + "updating"
+
 // updatingProblem returns the 503 for a request a copy that is not ready did
 // not handle.
 func updatingProblem() *Problem {
-	return Routine(NewProblem(http.StatusServiceUnavailable, ProblemPrefix+"updating", "Updating", "amplop is starting or updating. Nothing was changed. Try again in a moment."))
+	return Routine(NewProblem(http.StatusServiceUnavailable, updatingType, "Updating", "amplop is starting or updating. Nothing was changed. Try again in a moment."))
 }
 
 // handleUpdating answers every address under /api that no operation takes on

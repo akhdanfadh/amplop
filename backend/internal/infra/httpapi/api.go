@@ -72,11 +72,12 @@ type Options struct {
 }
 
 // New returns the kit with its own operations, the two health checks. logger
-// receives one line per request: build it with [logging.New], so lines
-// logged with a request's context carry its request_id. checker decides
-// who may call an operation that needs a session. Register every
-// operation before the first [API.Handler] or [API.OpenAPI] call, which
-// ends registration: a registration after it panics.
+// receives the request lines withRequestLog describes: build it with
+// [logging.New], so lines logged with a request's context carry its
+// request_id. checker decides who may call an operation that needs a
+// session. Register every operation before the first [API.Handler] or
+// [API.OpenAPI] call, which ends registration: a registration after it
+// panics.
 func New(logger *slog.Logger, checker Checker, options Options) *API {
 	timeout := options.RequestTimeout
 	if timeout <= 0 {

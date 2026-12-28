@@ -67,10 +67,12 @@ func registerGetReady(api *API) {
 	}, api.handleGetReady)
 }
 
+const stoppingType = ProblemPrefix + "stopping"
+
 // stoppingProblem returns the 503 of the ready check on a copy that is
 // stopping.
 func stoppingProblem() *Problem {
-	return Routine(NewProblem(http.StatusServiceUnavailable, ProblemPrefix+"stopping", "Stopping", "This copy of amplop is stopping."))
+	return NewProblem(http.StatusServiceUnavailable, stoppingType, "Stopping", "This copy of amplop is stopping.")
 }
 
 // handleGetReady reports that this copy takes requests.

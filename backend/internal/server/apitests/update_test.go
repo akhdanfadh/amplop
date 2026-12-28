@@ -86,8 +86,9 @@ func TestUpdateMakesWorkflowTables(t *testing.T) {
 }
 
 // While a copy updates the database, it says that it is alive and not
-// ready, and that it did not handle any other request, each at info in the
-// log, so an operator's tools and clients wait for it instead of giving up.
+// ready, and that it did not handle any other request, so an operator's
+// tools and clients wait for it instead of giving up. A refused write is
+// logged at info.
 // A page load under /api, e.g. Google sending a member back, gets a page
 // that waits for the copy. A copy in the role worker, which has no
 // other address, answers 404 there as it always does.
@@ -191,9 +192,14 @@ func TestUpdateAnswers(t *testing.T) {
 					if resp.StatusCode == http.StatusServiceUnavailable {
 						assert.Equal(t, retryTime, resp.Header.Get(httpapi.RetryAfterHeader))
 					}
-					// No answer of a copy that is not ready is a failure in its log.
-					line := loggedRequest(t, started, resp.Header.Get("X-Request-ID"))
-					assert.Contains(t, line, "level=INFO msg=request ")
+					// No request a copy that is not ready refused is a failure in its
+					// log. A GET told to wait has no line (TestRequestLogState in
+					// infra/httpapi).
+					told := c.method == http.MethodGet && (wantStatus == http.StatusOK || wantStatus == http.StatusServiceUnavailable)
+					if !told {
+						line := loggedRequest(t, started, resp.Header.Get("X-Request-ID"))
+						assert.Contains(t, line, "level=INFO msg=request ")
+					}
 				})
 			}
 		})

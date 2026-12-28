@@ -1580,16 +1580,20 @@ The Google client's own logging is off, since at
 ## Logs and request IDs
 
 `amplop start` writes text logs to stderr, one line per request with its method,
-path, status, and duration, but none for a message part's download cut
-off midway. A request answered with a problem adds the problem's name, and
-the member's ID when the operation needs a session and one was found. One
+path, status, and duration. A request that was only told the copy's state
+has none: a health check answered 200 or `stopping`, or any `GET` answered
+`updating`, which Docker, a proxy, and a waiting page ask again and again.
+Nor has a message part's download cut off midway. A request answered with a
+problem adds the problem's name, and the member's ID when the operation
+needs a session and one was found. One
 answered with a 5xx or a 499 also holds the error behind it, as `err`. One a
 limit refused (429) also says how long to wait and which client it was. A
 500, which amplop has no answer of its own for, logs at `ERROR`; any other
 5xx, and a 429, logs at `WARN` unless its problem is marked with
-`httpapi.Routine`, as the 503 of a copy that is not ready is. A handler panic returns a 500 Problem Details response,
-whose line has `err="request panicked"`, and logs `msg=panic` before it with
-the panic value and its stack trace; the value never reaches the client. A
+`httpapi.Routine`, as the 503 of a write to a copy that is not ready is. A
+handler panic returns a 500 Problem Details response, whose line has
+`err="request panicked"`, and logs `msg=panic` before it with the panic
+value and its stack trace; the value never reaches the client. A
 handler's answer that cannot be written, or a panic once the answer has
 begun, can leave `msg=panic` too: the request's line then keeps the status of
 the answer that had begun, and its `err` if it has one.
@@ -1599,7 +1603,7 @@ A line's level says how soon someone who runs amplop should look at it:
 - `INFO`: it went as meant, or what stopped it is a member's, a visitor's,
   or a client's matter, e.g. any 4xx but a limit's, an email skipped since
   its account is gone or over its limits, an account its member must
-  reconnect, a limit clients meet in ordinary use, or a request to a copy
+  reconnect, a limit clients meet in ordinary use, or a write to a copy
   that is not ready yet.
 - `WARN`: something failed and amplop has an answer for it: it tries again,
   leaves a part out, or answers with a 502 or a 503. Or a limit refused

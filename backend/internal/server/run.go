@@ -75,16 +75,16 @@ func (e nameHeldError) Unwrap() error {
 // listener. The services and httpapi count expiries and limits by now, and
 // date what they save and send by it; durations, network deadlines, and
 // DBOS's schedules, durable sleeps, retries, and run times stay on the real
-// clock. logger receives every service's lines and one per request. Run
-// closes listener, also when it fails before serving. It returns the first
-// error, joined with any error stopping DBOS or its client. On a database
-// this release may not run on, that is [postgres.Migrate]'s or
-// [postgres.Open]'s, and the copy has changed nothing. It returns nil when
-// ctx is cancelled before the copy is ready, unless DBOS may have left work
-// running or the server failed to stop. A copy that runs background work
-// returns an error wrapping [ErrNameHeld] if another copy runs under its
-// name, and one wrapping [ErrNameLost] if it stopped because it lost the
-// name's lock.
+// clock. logger receives every service's lines and the request lines of
+// httpapi's request log. Run closes listener, also when it fails before
+// serving. It returns the first error, joined with any error stopping DBOS
+// or its client. On a database this release may not run on, that is
+// [postgres.Migrate]'s or [postgres.Open]'s, and the copy has changed
+// nothing. It returns nil when ctx is cancelled before the copy is ready,
+// unless DBOS may have left work running or the server failed to stop. A
+// copy that runs background work returns an error wrapping [ErrNameHeld] if
+// another copy runs under its name, and one wrapping [ErrNameLost] if it
+// stopped because it lost the name's lock.
 func Run(ctx context.Context, cfg config.Config, jobs Jobs, now func() time.Time, logger *slog.Logger, listener net.Listener) error {
 	return run(ctx, cfg, jobs, now, logger, listener, webapp.Files())
 }

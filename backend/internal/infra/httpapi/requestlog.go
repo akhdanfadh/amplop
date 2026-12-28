@@ -19,9 +19,11 @@ import (
 // problem names it, and the member when the operation needs a session and
 // one was found; one answered with a 5xx or a 499 adds the error behind it,
 // as err, and one a limit refused adds [refusalAttrs]. The path excludes the
-// query string, which may carry secrets. An answer its handler cuts off
-// midway, with [http.ErrAbortHandler], has no line (#46 tracks giving it
-// one).
+// query string, which may carry secrets.
+//
+// A request that was only told the copy's state ([toldState]) has no line.
+// Nor has an answer its handler cuts off midway, with [http.ErrAbortHandler]
+// (#46 tracks giving it one).
 func withRequestLog(logger *slog.Logger) gin.HandlerFunc {
 	return func(ctx *gin.Context) {
 		start := microtime.Now()
@@ -29,6 +31,9 @@ func withRequestLog(logger *slog.Logger) gin.HandlerFunc {
 
 		status := ctx.Writer.Status()
 		problem := answeredProblem(ctx)
+		if toldState(ctx.Request.Method, ctx.Request.URL.Path, status, problem) {
+			return
+		}
 		level := slog.LevelInfo
 		switch {
 		case status == http.StatusTooManyRequests && !problem.routine:
@@ -61,6 +66,26 @@ func withRequestLog(logger *slog.Logger) gin.HandlerFunc {
 		}
 		logger.LogAttrs(ctx.Request.Context(), level, "request", attrs...)
 	}
+}
+
+// toldState reports whether a request was only told the copy's state: a
+// health check that got its own answer, or a GET that a copy that is not
+// ready did not handle.
+//
+// DESIGN: Docker, a proxy, and a page that waits ask again and again. A line
+// for each would bury the ones that say why a copy does not serve,
+// and tells nothing new: the copy logs itself when it becomes ready and when
+// it stops. A refused write keeps its line, since a member may ask what
+// became of it. So does any other answer to a health check, e.g. the 405 of
+// a monitor that asks with HEAD.
+func toldState(method, path string, status int, problem Problem) bool {
+	if method != http.MethodGet {
+		return false
+	}
+	if problem.Type == updatingType || problem.Type == stoppingType {
+		return true
+	}
+	return status == http.StatusOK && (path == Prefix+healthPath || path == Prefix+readyPath)
 }
 
 // refusalAttrs returns what an operator needs to act on a request a limit
