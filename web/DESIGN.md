@@ -288,9 +288,9 @@ A limit of one feature is in that feature's README.
 - Until drafts are built, typed text lives only in the page's memory.
   A member on an iPhone can lose it with no warning (a reload, a closed tab, a tab the phone dropped), because iOS Safari lets no page ask before it leaves ([MDN, `beforeunload`](https://developer.mozilla.org/en-US/docs/Web/API/Window/beforeunload_event#browser_compatibility)).
   Ends when saved drafts are built.
-- The words of a Sign out that waits, e.g. "Signing out...", can stand for up to twice `requestTimeoutMs` when amplop is silent: the look at the session after a lost answer (`lookUpSession`) waits as long again.
+- The words of a Sign out or a sign-in that waits, e.g. "Signing out...", can stand for up to twice `requestTimeoutMs` when amplop is silent: the look at the session after a lost answer (`lookUpSession`) waits as long again.
   A Sign out pressed while the last step of a two-factor setup waits for its answer waits for that first (`cookieReplacingPaths`), so up to three times.
-  Reopened by a member who took it for a page that hangs.
+  Reopened by a member who took either for a page that hangs.
 - Text a member starts after they pressed Sign out, while it waits for its answer, goes without a question: the question covers what the page holds at the press.
   The member menu and the question block the page meanwhile, but Security's button, the setup card's, and a toast's Try again do not, nor does the menu once Back or a resized window takes it away.
   Reopened by a member who lost text that way.

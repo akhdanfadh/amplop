@@ -149,6 +149,19 @@ describe("SignInForm", () => {
     expect(page.getByText(/^Code for reporting this problem/).query()).toBeNull();
   });
 
+  it("drops why a sign-in failed as the member changes the password", async () => {
+    // Given
+    const { answer } = await signIn();
+    answer.send(refused());
+    await expect.element(page.getByRole("alert")).toBeVisible();
+
+    // When
+    await userEvent.type(password(), "x");
+
+    // Then
+    await expect.element(page.getByRole("alert")).not.toBeInTheDocument();
+  });
+
   // Each refusal counts toward the server's limit on failed sign-ins.
   it.each([
     ["the password", password],

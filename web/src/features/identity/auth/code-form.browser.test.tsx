@@ -10,6 +10,7 @@ import { CodeForm } from "./code-form";
 import { waitFor } from "@/test/wait";
 
 const unauthorized = 401;
+const tooManyRequests = 429;
 
 /**
  * challengeExpired answers a code with the attempt already expired.
@@ -64,5 +65,35 @@ describe("CodeForm", () => {
 
     await waitFor(() => expect(onEnded).toHaveBeenCalledTimes(1));
     expect(onEnded.mock.calls[0]?.[0].status).toBe(unauthorized);
+  });
+
+  it.each([
+    { what: "changes the code", act: () => userEvent.keyboard("{Backspace}") },
+    {
+      what: "turns to a backup code",
+      act: () => userEvent.click(page.getByRole("button", { name: "Use a backup code" })),
+    },
+  ])("drops why a code failed as the member $what", async ({ act }) => {
+    // Given
+    const server = fakeServer().install();
+    server.on("POST", "/api/v0/sessions/totp", () => problem(tooManyRequests));
+    await render(
+      <QueryClientProvider client={testQueryClient()}>
+        <CodeForm
+          onDone={vi.fn<() => void>()}
+          onEnded={vi.fn<(err: ApiError) => void>()}
+          onRestart={vi.fn<() => void>()}
+        />
+      </QueryClientProvider>,
+    );
+    await userEvent.keyboard("123456{Enter}");
+    await expect.element(page.getByRole("alert")).toBeVisible();
+    await userEvent.click(page.getByRole("textbox", { name: "Authenticator code" }));
+
+    // When
+    await act();
+
+    // Then
+    await expect.element(page.getByRole("alert")).not.toBeInTheDocument();
   });
 });

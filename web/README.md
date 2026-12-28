@@ -377,6 +377,7 @@ const form = useAppForm({
   validators: { onDynamic: request.check(SignInSchema) },
   onSubmit: async ({ value, formApi }) => {
     const sent = await request.send(formApi, value, { data: SignInSchema.parse(value) });
+    // Left out here: a lost answer, after which the form looks the session up.
     if (sent.outcome !== "done") return;
     formApi.reset();
     onDone();
@@ -393,10 +394,7 @@ const form = useAppForm({
       {(field) => <field.PasswordField label="Password" autoComplete="current-password" />}
     </form.AppField>
     <form.SubmitButton working="Signing in...">Sign in</form.SubmitButton>
-    <RequestError
-      errors={request.summary((err) => sessionMessage(err, "sign-in"))}
-      requestId={request.reference}
-    />
+    <RequestError errors={request.summary(sessionMessage)} requestId={request.reference} />
   </form.Form>
 </form.AppForm>;
 ```

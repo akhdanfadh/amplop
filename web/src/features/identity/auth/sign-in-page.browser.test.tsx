@@ -1,12 +1,14 @@
 import { RouterProvider } from "@tanstack/react-router";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser/context";
 import { render } from "vitest-browser-react";
 import type { AccountProviders, SignInResult } from "@/api/generated/model";
 import { appRouter } from "@/test/app-router";
 import { data, fakeServer, held, lose, memberSession, problem, type Server } from "@/test/server";
+import { twoFrames } from "@/test/wait";
 
 const created = 201;
+const unauthorized = 401;
 const fault = 500;
 
 /**
@@ -14,13 +16,22 @@ const fault = 500;
  */
 const codeNext: SignInResult = { step: "totp" };
 
+const current = "/api/v0/sessions/current";
+
 /**
- * openSignIn renders the app at sign-in for a visitor of server.
+ * openSignIn renders the app at sign-in for a visitor of server, on their way
+ * to Connected accounts, and returns its router.
  */
-async function openSignIn(server: Server): Promise<void> {
-  const router = await appRouter("/sign-in", server);
+async function openSignIn(server: Server) {
+  // What Connected accounts reads before it draws.
+  const providers: AccountProviders = { offered: [] };
+  server.on("GET", "/api/v0/connected-accounts/providers", () => data(providers));
+  const router = await appRouter("/sign-in?redirect=%2Fsettings%2Fconnected-accounts", server);
   await render(<RouterProvider router={router} />);
+  return router;
 }
+
+const connectedAccounts = () => page.getByRole("heading", { level: 1, name: "Connected accounts" });
 
 /**
  * sendPassword fills in the password step and presses Sign in.
@@ -32,14 +43,18 @@ async function sendPassword(): Promise<void> {
 }
 
 /**
- * loseStep goes through sign-in up to step, the password or the code after
- * it, and loses that step's answer.
+ * sendStep goes through sign-in up to step, the password or the code after it,
+ * and sends that, which answer answers.
  */
-async function loseStep(server: Server, step: "password" | "code"): Promise<void> {
+async function sendStep(
+  server: Server,
+  step: "password" | "code",
+  answer: () => Response,
+): Promise<void> {
   server.on("POST", "/api/v0/sessions", () =>
-    step === "password" ? lose() : data(codeNext, created),
+    step === "password" ? answer() : data(codeNext, created),
   );
-  server.on("POST", "/api/v0/sessions/totp", () => lose());
+  server.on("POST", "/api/v0/sessions/totp", answer);
   await sendPassword();
   if (step === "password") return;
   await userEvent.click(page.getByRole("textbox", { name: "Authenticator code" }));
@@ -47,11 +62,55 @@ async function loseStep(server: Server, step: "password" | "code"): Promise<void
 }
 
 /**
- * pressCheck presses the button a lost step offers.
+ * holdLook keeps back the answer to the look at the session after a lost
+ * sign-in. It returns asked, which the look's request resolves, and answered,
+ * which the test resolves for it to get answer's answer.
  */
-async function pressCheck(): Promise<void> {
-  await userEvent.click(page.getByRole("button", { name: "Check if I'm signed in" }));
+function holdLook(server: Server, answer: () => Response) {
+  const asked = held();
+  const answered = held();
+  server.once("GET", current, async () => {
+    asked.resolve();
+    await answered.promise;
+    return answer();
+  });
+  return { asked, answered };
 }
+
+/**
+ * signsInThenLost starts the member's session on server and loses the answer
+ * that says so. The fake server answers a look at the session from a route
+ * only while it has one.
+ */
+const signsInThenLost = (server: Server) => () => {
+  server.session = memberSession;
+  return lose();
+};
+
+/**
+ * noSession is the server's answer while nobody is signed in.
+ */
+const noSession = () => problem(unauthorized, "/api/v0/problems/unauthenticated");
+
+/**
+ * watchAlerts returns the text of every alert the page draws from now on, also
+ * of one gone again within a frame.
+ */
+function watchAlerts(): string[] {
+  const seen: string[] = [];
+  const watcher = new MutationObserver(() => {
+    for (const alert of page.getByRole("alert").elements())
+      if (alert.textContent) seen.push(alert.textContent);
+  });
+  watcher.observe(document.body, { subtree: true, childList: true, characterData: true });
+  onTestFinished(() => watcher.disconnect());
+  return seen;
+}
+
+const steps = [
+  { step: "password", working: "Signing in..." },
+  { step: "code", working: "Verifying..." },
+] as const;
 
 describe("sign-in", () => {
   it("returns the member to the page that sent them to sign in", async () => {
@@ -62,22 +121,13 @@ describe("sign-in", () => {
       const result: SignInResult = { step: "complete" };
       return data(result, created);
     });
-    // The page signed in to, Connected accounts, reads the providers
-    // before it draws.
-    const providers: AccountProviders = { offered: [] };
-    server.on("GET", "/api/v0/connected-accounts/providers", () => data(providers));
-    const router = await appRouter("/sign-in?redirect=%2Fsettings%2Fconnected-accounts", server);
-    await render(<RouterProvider router={router} />);
+    const router = await openSignIn(server);
 
-    await userEvent.type(page.getByRole("textbox", { name: "Email address" }), "ana@example.com");
-    await userEvent.type(page.getByLabelText("Password", { exact: true }), "a long password");
-    await userEvent.click(page.getByRole("button", { name: "Sign in" }));
+    await sendPassword();
 
     // The page drawn, its guard and loader passed, not only the address
     // the router is heading to.
-    await expect
-      .element(page.getByRole("heading", { level: 1, name: "Connected accounts" }))
-      .toBeVisible();
+    await expect.element(connectedAccounts()).toBeVisible();
     expect(router.state.location.pathname).toBe("/settings/connected-accounts");
   });
 
@@ -109,98 +159,120 @@ describe("sign-in", () => {
     expect(element.innerText).toBe(`ana@example.com\n${done} Sign in with your new password.`);
   });
 
-  it.each(["password", "code"] as const)(
-    "says after a lost %s that signing in might not have worked, and to check first",
-    async (step) => {
-      // Given
+  it.each(steps)(
+    "enters by itself after a lost $step that signed the member in, and shows no failure meanwhile",
+    async ({ step, working }) => {
+      // Given a step that worked, its answer lost, and the look at the session
+      // on its way.
       const server = fakeServer();
-      await openSignIn(server);
+      const router = await openSignIn(server);
+      const { asked, answered } = holdLook(server, () => data(memberSession));
+      await sendStep(server, step, signsInThenLost(server));
+      await asked.promise;
+      await expect.element(page.getByRole("button", { name: working })).toBeVisible();
+      expect(page.getByRole("alert").query()).toBeNull();
+      const alerts = watchAlerts();
 
       // When
-      await loseStep(server, step);
+      answered.resolve();
+
+      // Then
+      await expect.element(connectedAccounts()).toBeVisible();
+      expect(router.state.location.pathname).toBe("/settings/connected-accounts");
+      expect(alerts).toEqual([]);
+    },
+  );
+
+  it.each(
+    steps.flatMap(({ step }) => [
+      { step, found: "finds no session", look: noSession },
+      { step, found: "is lost too", look: lose },
+      {
+        step,
+        found: "fails",
+        look: () => problem(fault, "/api/v0/problems/internal-error"),
+      },
+    ]),
+  )(
+    "says to try again after a lost $step when the look at the session $found",
+    async ({ step, look }) => {
+      // Given
+      const server = fakeServer();
+      const router = await openSignIn(server);
+      const { answered } = holdLook(server, look);
+      answered.resolve();
+
+      // When
+      await sendStep(server, step, signsInThenLost(server));
 
       // Then
       await expect
-        .element(
-          page.getByRole("alert").filter({
-            hasText:
-              "Signing in might not have worked. Check if you're signed in before trying again.",
-          }),
-        )
-        .toBeVisible();
+        .element(page.getByRole("alert"))
+        .toHaveTextContent("Can't reach amplop. Signing in might not have worked. Try again.");
+      expect(router.state.location.pathname).toBe("/sign-in");
     },
   );
 
-  it.each([
-    ["password", "You're not signed in. Try signing in again."],
-    ["code", "You're not signed in. Try the code again, or start sign-in again."],
-  ] as const)(
-    "says a lost %s left the visitor signed out, once Check if I'm signed in finds no session",
-    async (step, message) => {
-      // Given a step whose request never reached the server.
-      const server = fakeServer();
-      await openSignIn(server);
-      await loseStep(server, step);
+  it("says that the password is wrong, also once another tab has signed in", async () => {
+    // Given another tab of this browser that signs in after this page opened.
+    const server = fakeServer();
+    const router = await openSignIn(server);
 
-      // When the visitor asks whether they are signed in.
-      await pressCheck();
-
-      // Then it says what to do, not that the check failed.
-      await expect.element(page.getByText(message)).toBeVisible();
-    },
-  );
-
-  it.each(["password", "code"] as const)(
-    "says why Check if I'm signed in failed after a lost %s",
-    async (step) => {
-      // Given a step whose answer was lost, and a server that then fails to
-      // read the session.
-      const server = fakeServer();
-      await openSignIn(server);
-      await loseStep(server, step);
+    // When
+    await sendStep(server, "password", () => {
       server.session = memberSession;
-      server.on("GET", "/api/v0/sessions/current", () =>
-        problem(fault, "/api/v0/problems/internal-error", { detail: "The check failed." }),
-      );
+      return problem(unauthorized, "/api/v0/problems/invalid-credentials", {
+        detail: "Wrong password.",
+      });
+    });
 
-      // When
-      await pressCheck();
+    // Then
+    await expect.element(page.getByRole("alert")).toHaveTextContent("Wrong password.");
+    expect(router.state.location.pathname).toBe("/sign-in");
+  });
+
+  it.each(steps)(
+    "leaves a member who went elsewhere during the look after a lost $step where they are",
+    async ({ step }) => {
+      // Given
+      const server = fakeServer();
+      const router = await openSignIn(server);
+      const { asked, answered } = holdLook(server, () => data(memberSession));
+      await sendStep(server, step, signsInThenLost(server));
+      await asked.promise;
+      // Forgot password's own guard finds nobody signed in.
+      server.session = undefined;
+      await router.navigate({ to: "/forgot-password" });
+
+      // When the look, sent before, finds the session.
+      answered.resolve();
+      await twoFrames();
 
       // Then
-      await expect.element(page.getByText("The check failed.")).toBeVisible();
+      expect(router.latestLocation.pathname).toBe("/forgot-password");
     },
   );
 
-  it.each(["password", "code"] as const)(
-    "asks to check again after a lost %s when an earlier sign-in's answer ends the check",
-    async (step) => {
-      // Given a sign-in still unanswered when its form was left, a later one
-      // that lost its step, and the check of that one on its way.
-      const server = fakeServer();
-      await openSignIn(server);
-      const earlier = held();
-      server.once("POST", "/api/v0/sessions", async () => {
-        await earlier.promise;
-        return data(codeNext, created);
-      });
-      await sendPassword();
-      await userEvent.click(page.getByRole("link", { name: "Forgot password?" }));
-      await userEvent.click(page.getByRole("link", { name: "Back to sign in" }));
-      await loseStep(server, step);
-      server.session = memberSession;
-      server.on("GET", "/api/v0/sessions/current", async () => {
-        await held().promise;
-        return data(memberSession);
-      });
-      await pressCheck();
-      await expect.element(page.getByRole("button", { name: "Checking..." })).toBeVisible();
+  it("takes no other way on in the code step during the look at the session", async () => {
+    // Given
+    const server = fakeServer();
+    await openSignIn(server);
+    const { asked, answered } = holdLook(server, noSession);
 
-      // When the earlier sign-in's answer clears what the app read, the
-      // check with it.
-      earlier.resolve();
+    // When
+    await sendStep(server, "code", signsInThenLost(server));
+    await asked.promise;
 
-      // Then
-      await expect.element(page.getByText("Couldn't check. Try again.")).toBeVisible();
-    },
-  );
+    // Then neither way on is there until the look has its answer: one would
+    // drop the failure it may still say.
+    const others = [
+      page.getByRole("button", { name: "Use a backup code" }),
+      page.getByRole("button", { name: "Start sign-in again" }),
+    ];
+    for (const other of others) expect(other.element()).toBeDisabled();
+    answered.resolve();
+    for (const other of others)
+      // oxlint-disable-next-line no-await-in-loop -- one button at a time.
+      await expect.element(other).toBeEnabled();
+  });
 });

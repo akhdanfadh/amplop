@@ -1,9 +1,8 @@
 import { useEffect, useRef, useState, type ReactElement } from "react";
-import { revalidateLogic } from "@tanstack/react-form";
+import { revalidateLogic, useSelector } from "@tanstack/react-form";
 import { useQueryClient } from "@tanstack/react-query";
-import { isSessionEnded } from "@/api/session";
-import { useCreateSessionWithCode, useGetCurrentSession } from "@/api/generated/amplop";
-import { uncertainOutcome, userMessage } from "@/api/problem";
+import { useCreateSessionWithCode } from "@/api/generated/amplop";
+import { uncertainOutcome } from "@/api/problem";
 import type { ApiError } from "@/api/transport";
 import { cn } from "@/lib/cn";
 import { useAppForm } from "@/components/form/app-form";
@@ -12,7 +11,9 @@ import { smallTargetClass } from "@/components/link-style";
 import { RequestError } from "@/components/request-error";
 import { Button } from "@/components/ui/button";
 import { FieldGroup } from "@/components/ui/field";
+import { useMounted } from "@/hooks/use-mounted";
 import { clearAccountData } from "@/api/account-data";
+import { lookUpSession } from "./look-up";
 import { challengeEnded, sessionMessage } from "./session-error";
 import { codeFormats, codePaste, codeSchema, type CodeKind } from "./code-schema";
 
@@ -36,16 +37,10 @@ export function CodeForm({
 }): ReactElement {
   const queryClient = useQueryClient();
   const fieldsRef = useRef<HTMLDivElement>(null);
-  const checkRef = useRef<HTMLButtonElement>(null);
-  const checkRequest = useRef<object | null>(null);
-  const [checking, setChecking] = useState(false);
-  const [checkMessage, setCheckMessage] = useState<string>();
+  const mounted = useMounted();
   const [kind, setKind] = useState<CodeKind>("authenticator");
   const format = codeFormats[kind];
   const schema = codeSchema(kind);
-  const current = useGetCurrentSession({
-    query: { enabled: false, retry: false, gcTime: 0, networkMode: "always" },
-  });
   const create = useCreateSessionWithCode({
     mutation: {
       gcTime: 0,
@@ -63,8 +58,15 @@ export function CodeForm({
     validationLogic: revalidateLogic(),
     validators: { onDynamic: request.check(schema) },
     onSubmit: async ({ value, formApi }) => {
-      if (checkRequest.current) return;
       const sent = await request.send(formApi, value, { data: schema.parse(value) });
+      if (sent.outcome === "refused" && uncertainOutcome(sent.error)) {
+        if ((await lookUpSession()) !== "signed-in" || !mounted()) return;
+        // Or its failure shows until the next page draws.
+        create.reset();
+        formApi.reset();
+        onDone();
+        return;
+      }
       if (sent.outcome === "done") {
         formApi.reset();
         onDone();
@@ -78,61 +80,21 @@ export function CodeForm({
       }
     },
     listeners: {
-      onChange: () => {
-        checkRequest.current = null;
-        setChecking(false);
-        void queryClient.cancelQueries({ queryKey: current.queryKey, exact: true });
-        create.reset();
-        setCheckMessage(undefined);
-      },
+      onChange: () => create.reset(),
     },
   });
-  const summary = request.summary((err) => sessionMessage(err, "sign-in"));
+  // The mutation has failed while the look still runs: its failure waits.
+  const submitting = useSelector(form.store, (state) => state.isSubmitting);
+  const summary = submitting ? [] : request.summary(sessionMessage);
 
   // The code goes in the field: on arrival, a step the member is in the
   // middle of, so typing the code at once works, and after a switch to the
   // other kind. This effect runs after the page's title takes focus.
   useEffect(() => {
     fieldsRef.current?.querySelector("input")?.focus();
-    return () => {
-      checkRequest.current = null;
-    };
   }, [kind]);
 
-  useEffect(() => {
-    if (checkMessage && !checking) checkRef.current?.focus();
-  }, [checkMessage, checking]);
-
-  async function checkSession(): Promise<void> {
-    if (create.isPending || checkRequest.current) return;
-
-    const attempt = {};
-    checkRequest.current = attempt;
-    setChecking(true);
-    setCheckMessage(undefined);
-    const result = await current.refetch();
-    if (checkRequest.current !== attempt) return;
-
-    checkRequest.current = null;
-    setChecking(false);
-    if (result.isSuccess) {
-      onDone();
-      return;
-    }
-    setCheckMessage(
-      isSessionEnded(result.error)
-        ? "You're not signed in. Try the code again, or start sign-in again."
-        : result.error
-          ? userMessage(result.error)
-          : "Couldn't check. Try again.",
-    );
-  }
-
   function changeKind(): void {
-    checkRequest.current = null;
-    setChecking(false);
-    setCheckMessage(undefined);
-    void queryClient.cancelQueries({ queryKey: current.queryKey, exact: true });
     create.reset();
     form.reset();
     setKind(kind === "authenticator" ? "backup" : "authenticator");
@@ -157,7 +119,7 @@ export function CodeForm({
                     type="button"
                     variant="link"
                     className={cn(smallTargetClass, "p-0 font-normal whitespace-normal")}
-                    isDisabled={create.isPending}
+                    isDisabled={submitting}
                     onPress={changeKind}
                   >
                     {kind === "authenticator" ? "Use a backup code" : "Use authenticator app"}
@@ -168,33 +130,14 @@ export function CodeForm({
           </form.AppField>
         </FieldGroup>
 
-        <form.SubmitButton working="Verifying..." isDisabled={checking}>
-          Verify and sign in
-        </form.SubmitButton>
+        <form.SubmitButton working="Verifying...">Verify and sign in</form.SubmitButton>
 
         <RequestError errors={summary} requestId={request.reference} />
-        {create.error && uncertainOutcome(create.error) && (
-          <div className="flex flex-col">
-            <Button
-              ref={checkRef}
-              type="button"
-              variant="outline"
-              className="whitespace-normal"
-              isDisabled={checking}
-              onPress={() => void checkSession()}
-            >
-              {checking ? "Checking..." : "Check if I'm signed in"}
-            </Button>
-            {/* Always present, so a screen reader announces the message that
-                fills it; empty, it takes no space. */}
-            <output className="not-empty:mt-3">{checkMessage}</output>
-          </div>
-        )}
         <Button
           type="button"
           variant="outline"
           className="whitespace-normal"
-          isDisabled={create.isPending || checking}
+          isDisabled={submitting}
           onPress={onRestart}
         >
           Start sign-in again
