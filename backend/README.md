@@ -926,7 +926,7 @@ stateDiagram-v2
   A copy in the role `worker` answers its two health checks, and 404 elsewhere, as when it is ready.
 - **Ready**: the copy handles every request.
 - **Stopping**: with `AMPLOP_STOP_DELAY` set, the copy goes on as before for that long after the stop is asked for, jobs included, but the ready check answers 503 `stopping`.
-  With a delay a little longer than a proxy waits between two checks, the proxy sends new requests to another copy before the port closes.
+  A proxy that asks it meanwhile sends new requests to another copy before the port closes: [Upgrading several copies](../deploy/README.md#upgrading-several-copies) says how long a delay that takes, and what else to raise with it.
 
 A copy asked to stop before it is ready stops at once, also in the middle of an update, and exits with code 0: that is what it was asked.
 It exits with an error only when DBOS may have left work running, or when a request still runs after `shutdownTimeout` (`internal/server/listen.go`).
@@ -958,10 +958,10 @@ the clients guessing at one account, which outlives it for up to
 take as long as the deadline, plus the longest of these overruns, plus
 the lock's release; Air and Compose wait for that before they kill
 (`kill_delay` in `backend/.air.toml`, `stop_grace_period` in
-`deploy/compose.yaml`). A stop delay comes on top: raise
-`stop_grace_period` by as much. When DBOS's shutdown leaves work running, the
-copy keeps the client, the pool, and the lock until the process exits.
-The password
+`deploy/compose.yaml`). A [stop
+delay](../deploy/README.md#upgrading-several-copies) comes on top. When
+DBOS's shutdown leaves work running, the copy keeps the client, the pool,
+and the lock until the process exits. The password
 reset link and the password changed notice are [background
 jobs](#background-work) saved with their request, so stopping loses
 neither; other email is sent inside its request.
