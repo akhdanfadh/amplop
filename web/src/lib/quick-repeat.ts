@@ -157,8 +157,8 @@ function onPointerDown(event: PointerEvent): void {
 }
 
 /**
- * onPointerCancel forgets a touch that turned into a scroll, which ends so,
- * with no click.
+ * onPointerCancel forgets a touch that ends with no click: one that turned
+ * into a scroll, or a swipe whose press dropSwipes ended.
  */
 function onPointerCancel(): void {
   series.down = undefined;

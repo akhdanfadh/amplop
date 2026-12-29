@@ -85,6 +85,7 @@ Two messages need more than they say:
   Once a frame shows its document, call `dropQuickRepeatsIn` with that document, and `hearBackInFrames`.
 - `AlertDialog` alone also takes no press by pointer while it has just come up, and does so by itself (`Unread`).
   `DESIGN.md`, "Feedback", says which questions go there.
+- No control guards itself against a finger that swipes across it: `dropSwipes` keeps React Aria from pressing the control.
 - A control that can go while it has focus sits in a region with `useFocusHome`.
 - A focus ring uses React Aria's `data-focus-visible` and the `focus-ring` utility from `src/styles.css`, never `:focus-visible` on a React Aria part ([shadcn-ui/ui#11258](https://github.com/shadcn-ui/ui/issues/11258)).
   A text field rings on any focus (`data-focused`), a click included.

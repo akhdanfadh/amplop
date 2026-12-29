@@ -10,7 +10,7 @@ import { fakeClock } from "@/test/clock";
 import { dblClickPlaceOf } from "@/test/double-click";
 import { repeatEscape } from "@/test/held-key";
 import { conversation, listedAccount, mailApi, type MailApi } from "@/test/mail-api";
-import { tap } from "@/test/press";
+import { fingerEvent, tap } from "@/test/press";
 import { held, problem } from "@/test/server";
 import { drawerSize, fullSize, phoneSize } from "@/test/viewport";
 import { repeatUntil } from "@/test/wait";
@@ -488,6 +488,51 @@ describe("picking", () => {
     expect(isTaken).toBe(true);
     await expect.element(bar()).not.toBeInTheDocument();
     await expect.element(message).toBeVisible();
+  });
+
+  it("stops picking and opens nothing on Escape just after a swipe across a row", async () => {
+    // Given
+    const clock = fakeClock();
+    const router = await open([conversation(5), conversation(4)]);
+    await pickBox("Subject 5");
+    await expect.element(bar()).toBeVisible();
+    const text = row("Subject 4").getByText("Preview 4").element();
+    text.dispatchEvent(fingerEvent("pointerdown", 1));
+    text.dispatchEvent(fingerEvent("pointerup", 120));
+
+    // When
+    await userEvent.keyboard("{Escape}");
+    await expect.element(bar()).not.toBeInTheDocument();
+
+    // Then: React Aria's own click has come (80 ms, usePress).
+    await clock.advance(100);
+    await settled(router);
+    expect(router.state.location.pathname).toBe("/mail/inbox");
+  });
+
+  // React Aria picks at 500 ms (useLongPress), and presses what a finger let go
+  // of 80 ms later (usePress).
+  it.each([
+    { name: "picks a row a finger is held still on", moved: 0, up: 600, picked: 1 },
+    { name: "picks no row a finger moves slowly across", moved: 60, up: 600, picked: 0 },
+    { name: "picks no row for a swipe up just before 500 ms", moved: 60, up: 450, picked: 0 },
+  ])("$name", async ({ moved, up, picked }) => {
+    // Given
+    const clock = fakeClock();
+    const router = await open([conversation(5), conversation(4)]);
+    const text = row("Subject 4").getByText("Preview 4").element();
+
+    // When
+    text.dispatchEvent(fingerEvent("pointerdown", 1));
+    text.dispatchEvent(fingerEvent("pointermove", 1 + moved));
+    await clock.advance(up);
+    text.dispatchEvent(fingerEvent("pointerup", 1 + moved));
+    await clock.advance(200);
+
+    // Then
+    await settled(router);
+    expect(bar().elements()).toHaveLength(picked);
+    expect(router.state.location.pathname).toBe("/mail/inbox");
   });
 
   it("keeps the picks, and changes nothing else, when the open place is pressed", async () => {

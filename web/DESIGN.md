@@ -424,6 +424,11 @@ A limit of one feature is in that feature's README.
   An ignored press counts as a quick press all the same: with a mouse, clicks that go on after it act only after the pause above; with a finger or a pen, the next tap acts at the latest half a second after it.
   Escape and Enter work at once.
   Reopened when a member reports it.
+- A finger that moves too far for a press, e.g. in a swipe back, presses nothing, unless the browser itself takes it for a tap.
+  On a row that can be picked it must also be down for less than half a second, so a long press that drifts picks nothing.
+  A tap that drifts can be lost while the page is too busy to hear the browser's click in time, and a page blocked for that half second can still pick the row a finger swiped across.
+  What the swipe began on still takes focus.
+  Reopened when a member reports it.
 - The shortcuts for the sidebar and Undo take only the modifier the app names: Cmd on a Mac, Ctrl elsewhere.
   So on a Mac, Ctrl+B and Ctrl+Z run neither.
   Reopened by a member who reports it.
