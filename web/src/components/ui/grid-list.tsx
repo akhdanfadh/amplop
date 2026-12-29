@@ -3,9 +3,10 @@ import {
   useContext,
   useLayoutEffect,
   useMemo,
-  useRef,
   type ComponentProps,
+  type Ref,
 } from "react";
+import { useObjectRef } from "react-aria/useObjectRef";
 import { cn } from "@/lib/cn";
 import {
   GridList as AriaGridList,
@@ -59,7 +60,8 @@ class EveryRowLayout<T> extends ListLayout<T> {
  * row then takes focus, unless a control outside the list has it: the list
  * takes focus by itself when nothing has it, or only an element with
  * tabIndex -1 does, e.g. the place's heading. A control keeps focus, and the
- * row gets it when the list next does. Props go to React Aria's GridList.
+ * row gets it when the list next does. ref is the scrolling box. Props go to
+ * React Aria's GridList.
  *
  * DESIGN: type-to-find is off: a row's text is a whole conversation, and
  * letter keys are left for app keyboard shortcuts. Selection toggles, so a
@@ -72,6 +74,7 @@ function GridList<T extends object>({
   askedRow,
   onAskedRow,
   className,
+  ref,
   ...props
 }: Omit<AriaGridListProps<T>, "className" | "disallowTypeAhead" | "selectionBehavior"> & {
   rowSize: number;
@@ -79,6 +82,7 @@ function GridList<T extends object>({
   askedRow?: Key;
   onAskedRow?: () => void;
   className?: string;
+  ref?: Ref<HTMLDivElement>;
 }) {
   // One object while the sizes stay: a new one has the Virtualizer lay the
   // list out again.
@@ -86,7 +90,7 @@ function GridList<T extends object>({
     () => ({ rowSize, loaderSize: rowSize, headingSize }),
     [rowSize, headingSize],
   );
-  const grid = useRef<HTMLDivElement>(null);
+  const grid = useObjectRef(ref);
   const asked = useMemo(
     () => ({
       row: askedRow,
@@ -102,7 +106,7 @@ function GridList<T extends object>({
         if (active.tabIndex === -1) grid.current?.focus();
       },
     }),
-    [askedRow, onAskedRow],
+    [askedRow, onAskedRow, grid],
   );
   return (
     <AskedRow value={asked}>

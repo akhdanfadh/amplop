@@ -1,6 +1,6 @@
 import { onlineManager } from "@tanstack/react-query";
 import { RouterProvider } from "@tanstack/react-router";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent, type Locator } from "vite-plus/test/browser/context";
 import { cleanup, render } from "vitest-browser-react";
 import { showError, Toaster } from "@/components/ui/toast";
@@ -12,12 +12,12 @@ import { focusRingCut } from "@/test/focus-ring";
 import { boxOf } from "@/test/layout";
 import { conversation, listedAccount, mailApi, type MailApi } from "@/test/mail-api";
 import { pointTo } from "@/test/pointer";
-import { held, noCopy, problem } from "@/test/server";
-import { doubleTextSize } from "@/test/text-size";
+import { data, held, noCopy, problem } from "@/test/server";
+import { doubleTextSize, textSize } from "@/test/text-size";
 import { themeColor } from "@/test/theme-color";
-import { narrowestWidth, phoneSize, railSize } from "@/test/viewport";
+import { fullSize, narrowestWidth, phoneSize, railSize } from "@/test/viewport";
 import { checkingEveryMs, currentMail, refreshNewest } from "./mail-data";
-import { repeatUntil, waitFor } from "@/test/wait";
+import { repeatUntil, twoFrames, waitFor } from "@/test/wait";
 
 const serverError = 500;
 
@@ -136,6 +136,42 @@ async function openOnFirstRow(api: MailApi) {
 }
 
 /**
+ * openScrolled opens the Inbox of api scrolled down by count rows, so with
+ * 5.5 half of the sixth row shows, and returns its query client.
+ */
+async function openScrolled(api: MailApi, count: number) {
+  const client = await openOnFirstRow(api);
+  // The list scrolls the row in focus into view a frame later.
+  await twoFrames();
+  grid().element().scrollTop = count * boxOf(rowOf(api.conversations.length - 1)).height;
+  await anchored(api);
+  return client;
+}
+
+/**
+ * aboveEdge returns how many pixels of row are above the list's upper edge.
+ */
+function aboveEdge(row: Locator): number {
+  return boxOf(grid()).top - boxOf(row).top;
+}
+
+/**
+ * clickPlaceOf clicks where element is, without scrolling it into view first
+ * as a click on a row cut by the list's edge would.
+ */
+async function clickPlaceOf(element: Element): Promise<void> {
+  await userEvent.click(document.documentElement, { position: middleOf(element), force: true });
+}
+
+/**
+ * takesPointer waits until row takes the pointer, which React Aria turns off
+ * for the rows until the list's scroll has ended.
+ */
+async function takesPointer(row: Locator): Promise<void> {
+  await expect.poll(() => row.element()).toHaveStyle("pointer-events: auto");
+}
+
+/**
  * backAtTop waits until the list has scrolled back to its top.
  *
  * DESIGN: it waits for the scroll event, not for a row in sight or in focus:
@@ -151,6 +187,23 @@ function backAtTop(): Promise<void> {
       resolve();
     });
   });
+}
+
+/**
+ * holdScrollEvents keeps the list's scroll events from the page, as a slow
+ * frame does, and returns the function that lets them through again, the last
+ * one with it: the list's box has moved, and nothing has heard of it yet.
+ */
+function holdScrollEvents(): () => void {
+  const box = grid().element();
+  const hold = (event: Event) => {
+    if (event.target === box) event.stopImmediatePropagation();
+  };
+  window.addEventListener("scroll", hold, { capture: true });
+  return () => {
+    window.removeEventListener("scroll", hold, { capture: true });
+    box.dispatchEvent(new Event("scroll"));
+  };
 }
 
 /**
@@ -324,6 +377,24 @@ describe("ConversationList", () => {
     await refreshNewest(client);
     await expect.element(page.getByRole("row", { name: /Subject 2,/ })).toBeVisible();
     expect(page.getByRole("button", { name: /new conversation/ }).query()).toBeNull();
+  });
+
+  it("shows new mail at once after the member scrolled back to the top", async () => {
+    // Given
+    const api = inboxOf(40);
+    const client = await openOnFirstRow(api);
+    await userEvent.keyboard("{End}");
+    await expect.element(rowOf(0)).toHaveFocus();
+    const top = backAtTop();
+    await userEvent.keyboard("{Home}");
+    await top;
+    api.conversations.push(conversation(100));
+
+    // When
+    await refreshNewest(client);
+
+    // Then
+    await expect.element(rowOf(100)).toBeInside(grid());
   });
 
   it("asks for a first account when there is none", async () => {
@@ -509,6 +580,40 @@ describe("the list's rows", () => {
     const usual = boxOf(row).height;
     doubleTextSize();
     await expect.poll(() => boxOf(row).height).toBeCloseTo(2 * usual, 0);
+  });
+
+  it("keep the first one on screen when the text size changes further down", async () => {
+    // Given
+    const api = inboxOf(30);
+    await openScrolled(api, 5.5);
+    const { height } = boxOf(rowOf(24));
+    expect(aboveEdge(rowOf(24))).toBeCloseTo(height / 2, 0);
+
+    // When
+    doubleTextSize();
+    await expect.poll(() => boxOf(rowOf(24)).height).toBeCloseTo(2 * height, 0);
+
+    // Then
+    // The same share of the row, half of it, is above the edge.
+    await expect.poll(() => aboveEdge(rowOf(24))).toBeCloseTo(height, 0);
+  });
+
+  it("keep the first one on screen when the text gets smaller near the list's end", async () => {
+    // Given
+    textSize(125);
+    const api = inboxOf(40);
+    await openScrolled(api, 10);
+    const { height } = boxOf(rowOf(29));
+    grid().element().scrollTop = 28.4 * height;
+    await twoFrames();
+    expect(aboveEdge(rowOf(11))).toBeCloseTo(0.4 * height, 0);
+
+    // When
+    textSize(100);
+    await expect.poll(() => boxOf(rowOf(11)).height).toBeCloseTo(height / 1.25, 0);
+
+    // Then
+    await expect.poll(() => aboveEdge(rowOf(11))).toBeCloseTo((0.4 * height) / 1.25, 0);
   });
 
   it("fit their text at a larger text size, set before the list opens", async () => {
@@ -1256,6 +1361,525 @@ describe("the list's order and refreshes", () => {
     expect(atTop()).toBe(shown);
   });
 
+  it("puts the next row in the first one's place when that one moves to the top", async () => {
+    // Given
+    const api = inboxOf(40);
+    const client = await openScrolled(api, 10.5);
+    const { height } = boxOf(rowOf(29));
+    expect(aboveEdge(rowOf(29))).toBeCloseTo(height / 2, 0);
+    const replied = api.conversations.find((c) => c.subject === "Subject 29");
+    if (replied) replied.date = new Date(Date.UTC(2026, 10, 13, 9, 30)).toISOString();
+
+    // When
+    await refreshNewest(client);
+
+    // Then
+    await expect.element(page.getByRole("button", { name: "1 new conversation" })).toBeVisible();
+    await expect.poll(() => aboveEdge(rowOf(28))).toBeCloseTo(height / 2, 0);
+  });
+
+  it("puts the next row in the first one's place when that one is archived with those above it", async () => {
+    // Given
+    const api = inboxOf(40);
+    await openOnFirstRow(api);
+    await userEvent.keyboard("{ }{ArrowDown}{ }{ArrowDown}{ }{ArrowDown}{ }");
+    const { height } = boxOf(rowOf(36));
+    grid().element().scrollTop = 3.5 * height;
+    await anchored(api);
+    expect(aboveEdge(rowOf(36))).toBeCloseTo(height / 2, 0);
+
+    // When
+    await userEvent.click(
+      page
+        .getByRole("toolbar", { name: "Picked conversations" })
+        .getByRole("button", { name: "Archive" }),
+    );
+
+    // Then
+    await expect.element(rowOf(35)).toHaveFocus();
+    await expect.poll(() => aboveEdge(rowOf(35))).toBeCloseTo(height / 2, 0);
+  });
+
+  it("keeps the first row in place when the one picked row, above it, is archived", async () => {
+    // Given
+    const api = inboxOf(40);
+    await openOnFirstRow(api);
+    await userEvent.keyboard("{ }");
+    const { height } = boxOf(rowOf(36));
+    grid().element().scrollTop = 3.5 * height;
+    await anchored(api);
+    expect(aboveEdge(rowOf(36))).toBeCloseTo(height / 2, 0);
+
+    // When
+    await userEvent.click(
+      page
+        .getByRole("toolbar", { name: "Picked conversations" })
+        .getByRole("button", { name: "Archive" }),
+    );
+
+    // Then
+    await expect.element(rowOf(39)).not.toBeInTheDocument();
+    await expect.element(rowOf(38)).toHaveFocus();
+    await expect.poll(() => aboveEdge(rowOf(36))).toBeCloseTo(height / 2, 0);
+  });
+
+  it("keeps the first row in place when more rows above it leave than are left below the screen", async () => {
+    // Given
+    const api = inboxOf(40);
+    const client = await openOnFirstRow(api);
+    await userEvent.keyboard("{End}");
+    await expect.element(rowOf(0)).toHaveFocus();
+    await anchored(api);
+    const { height } = boxOf(rowOf(0));
+    // One row and a half is left below the screen, less than the three that go.
+    grid().element().scrollTop -= 1.5 * height;
+    await twoFrames();
+    const first = rowOf(39 - Math.floor(grid().element().scrollTop / height));
+    const above = aboveEdge(first);
+    api.conversations.splice(30, 3);
+
+    // When
+    await refreshNewest(client);
+
+    // Then
+    await expect.element(grid()).toHaveAttribute("aria-rowcount", "37");
+    await twoFrames();
+    expect(aboveEdge(first)).toBeCloseTo(above, 0);
+  });
+
+  it("shows the row in focus when the picked rows above it are archived from the toolbar by key", async () => {
+    // Given
+    const api = inboxOf(40);
+    await openOnFirstRow(api);
+    await userEvent.keyboard("{ }{ArrowDown}{ }");
+    grid().element().scrollTop = 3.5 * boxOf(rowOf(38)).height;
+    await anchored(api);
+    const archive = page
+      .getByRole("toolbar", { name: "Picked conversations" })
+      .getByRole("button", { name: "Archive" });
+    archive.element().focus();
+
+    // When
+    await userEvent.keyboard("{Enter}");
+
+    // Then
+    await expect.element(rowOf(37)).toHaveFocus();
+    await twoFrames();
+    await expect.element(rowOf(37)).toBeInside(grid());
+  });
+
+  it("brings the next row whole into view when the first one, cut, is archived by its own button by key", async () => {
+    // Given
+    const api = inboxOf(40);
+    await openScrolled(api, 10);
+    const first = rowOf(28);
+    first.element().focus();
+    await userEvent.keyboard("{ArrowRight}");
+    await expect.element(first.getByRole("button", { name: "Archive" })).toHaveFocus();
+    // The list scrolls what takes focus into view a frame later.
+    await twoFrames();
+    grid().element().scrollTop = 11.5 * boxOf(first).height;
+    await twoFrames();
+
+    // When
+    await userEvent.keyboard("{Enter}");
+
+    // Then
+    await expect.element(rowOf(27)).toHaveFocus();
+    await expect.element(rowOf(27)).toBeInside(grid());
+  });
+
+  it("keeps the row at the upper edge in place when the one above it leaves, at a text size that gives rows a broken height", async () => {
+    // Given
+    // 19 px text: rows of 90.25 px. The browser stops the list at a whole
+    // pixel, so a quarter of a pixel of the row above still shows.
+    textSize(118.75);
+    const api = inboxOf(40);
+    const client = await openOnFirstRow(api);
+    await userEvent.keyboard("{ArrowDown}".repeat(28));
+    await expect.element(rowOf(11)).toHaveFocus();
+    await userEvent.keyboard("{ArrowUp}".repeat(11));
+    await expect.element(rowOf(22)).toHaveFocus();
+    await anchored(api);
+    await expect.element(rowOf(22)).toLineUpWith(grid(), "top");
+    expect(aboveEdge(rowOf(22))).toBeLessThan(0);
+    api.conversations.splice(23, 1);
+
+    // When
+    await refreshNewest(client);
+
+    // Then
+    await expect.element(rowOf(23)).not.toBeInTheDocument();
+    await expect.element(rowOf(22)).toLineUpWith(grid(), "top");
+  });
+
+  it("keeps the first row in place when new mail comes just as the member scrolls", async () => {
+    // Given
+    const api = inboxOf(40);
+    const client = await openOnFirstRow(api);
+    await twoFrames();
+    const { height } = boxOf(rowOf(39));
+    const letThrough = holdScrollEvents();
+    grid().element().scrollTop = 10.5 * height;
+    api.conversations.push(conversation(100));
+
+    // When
+    await refreshNewest(client);
+    letThrough();
+
+    // Then
+    await expect.poll(() => aboveEdge(rowOf(29))).toBeCloseTo(height / 2, 0);
+  });
+
+  it("keeps the first row in place on a phone when one above it leaves while a conversation covers the list", async () => {
+    // Given
+    const api = inboxOf(40);
+    await page.viewport(phoneSize.width, phoneSize.height);
+    const client = await openScrolled(api, 5);
+    const { height } = boxOf(rowOf(34));
+    grid().element().scrollTop = 10.5 * height;
+    await twoFrames();
+    await takesPointer(rowOf(27));
+    await clickPlaceOf(rowOf(27).element());
+    await expect.element(page.getByRole("button", { name: "Back to list" })).toBeVisible();
+    api.conversations.splice(35, 1);
+    await refreshNewest(client);
+
+    // When
+    await userEvent.click(page.getByRole("button", { name: "Back to list" }));
+
+    // Then
+    await expect.poll(() => aboveEdge(rowOf(29))).toBeCloseTo(height / 2, 0);
+  });
+
+  it("keeps the first row in place when a window made wider shows a list again that got shorter than its place", async () => {
+    // Given
+    const api = inboxOf(49);
+    await page.viewport(phoneSize.width, phoneSize.height);
+    const client = await openScrolled(api, 5);
+    const { height } = boxOf(rowOf(43));
+    grid().element().scrollTop = 25.5 * height;
+    await twoFrames();
+    await takesPointer(rowOf(21));
+    await clickPlaceOf(rowOf(21).element());
+    await expect.element(page.getByRole("button", { name: "Back to list" })).toBeVisible();
+    // 18 of the 25 rows above the screen.
+    api.conversations.splice(30, 18);
+    await refreshNewest(client);
+    // The list hears of them while it is hidden.
+    await twoFrames();
+
+    // When
+    // The list shows beside the conversation, and focus stays there.
+    await page.viewport(fullSize.width, fullSize.height);
+
+    // Then
+    await expect.element(rowOf(23)).toBeVisible();
+    await twoFrames();
+    expect(aboveEdge(rowOf(23))).toBeCloseTo(height / 2, 0);
+  });
+
+  it("keeps the first row in place on a phone when the conversation that covers the list is archived, after the list got shorter than its place", async () => {
+    // Given
+    const api = inboxOf(49);
+    await page.viewport(phoneSize.width, phoneSize.height);
+    const client = await openScrolled(api, 5);
+    const { height } = boxOf(rowOf(43));
+    grid().element().scrollTop = 25.5 * height;
+    await twoFrames();
+    await takesPointer(rowOf(21));
+    await clickPlaceOf(rowOf(21).element());
+    await expect.element(page.getByRole("button", { name: "Back to list" })).toBeVisible();
+    // 18 of the 25 rows above the screen.
+    api.conversations.splice(30, 18);
+    await refreshNewest(client);
+    // The list hears of them while it is hidden.
+    await twoFrames();
+
+    // When
+    await userEvent.click(page.getByRole("button", { name: "Archive" }));
+
+    // Then
+    await expect.element(rowOf(23)).toBeVisible();
+    await twoFrames();
+    expect(aboveEdge(rowOf(23))).toBeCloseTo(height / 2, 0);
+  });
+
+  it("stays where the member scrolled just as the window gets lower, after a conversation covered the list", async () => {
+    // Given
+    const api = inboxOf(40);
+    await page.viewport(phoneSize.width, phoneSize.height);
+    await openScrolled(api, 5);
+    const { height } = boxOf(rowOf(34));
+    await takesPointer(rowOf(32));
+    await clickPlaceOf(rowOf(32).element());
+    await userEvent.click(page.getByRole("button", { name: "Back to list" }));
+    await expect.poll(() => aboveEdge(rowOf(34))).toBeCloseTo(0, 0);
+    await twoFrames();
+    const before = boxOf(grid()).height;
+    const letThrough = holdScrollEvents();
+    grid().element().scrollTop = 10.5 * height;
+
+    // When
+    await page.viewport(phoneSize.width, phoneSize.height - height);
+    await expect.poll(() => boxOf(grid()).height).toBeLessThan(before);
+    await twoFrames();
+    letThrough();
+
+    // Then
+    expect(grid().element().scrollTop).toBe(10.5 * height);
+  });
+
+  it("goes on to its place with the next change of rows when a lower window lets a list too short for it scroll further", async () => {
+    // Given
+    const api = inboxOf(40);
+    const client = await openOnFirstRow(api);
+    await userEvent.keyboard("{End}");
+    await expect.element(rowOf(0)).toHaveFocus();
+    await anchored(api);
+    await twoFrames();
+    const { height } = boxOf(rowOf(0));
+    const first = rowOf(39 - Math.floor(grid().element().scrollTop / height));
+    const above = aboveEdge(first);
+    api.conversations.splice(0, 2);
+    await refreshNewest(client);
+    await expect.element(grid()).toHaveAttribute("aria-rowcount", "38");
+    await twoFrames();
+    // Lower by the two rows that left: the list can scroll as far as before.
+    await page.viewport(fullSize.width, fullSize.height - 2 * height);
+    await twoFrames();
+    api.conversations.splice(4, 1, conversation(6, { unread: true }));
+
+    // When
+    await refreshNewest(client);
+
+    // Then
+    await expect.element(rowOf(6)).toHaveAccessibleName(/unread/i);
+    await expect.poll(() => aboveEdge(first)).toBeCloseTo(above, 0);
+  });
+
+  it("keeps its place with no error from React", async () => {
+    // Given
+    const api = inboxOf(40);
+    const client = await openScrolled(api, 10.5);
+    const { height } = boxOf(rowOf(29));
+    const errors = vi.spyOn(console, "error");
+    api.conversations.splice(35, 1);
+
+    // When
+    await refreshNewest(client);
+
+    // Then
+    await expect.element(grid()).toHaveAttribute("aria-rowcount", "39");
+    await expect.poll(() => aboveEdge(rowOf(29))).toBeCloseTo(height / 2, 0);
+    expect(errors).not.toHaveBeenCalled();
+  });
+
+  it("opens a conversation at the first click after the list kept its place", async () => {
+    // Given
+    const api = inboxOf(40);
+    const client = await openScrolled(api, 10.5);
+    const { height } = boxOf(rowOf(29));
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    api.conversations.splice(35, 1);
+    await refreshNewest(client);
+    await expect.poll(() => aboveEdge(rowOf(29))).toBeCloseTo(height / 2, 0);
+    await takesPointer(rowOf(27));
+
+    // When
+    await clickPlaceOf(rowOf(27).element());
+
+    // Then
+    await expect.element(rowOf(27)).toHaveAttribute("aria-current", "page");
+  });
+
+  it("opens a conversation at the first click after one left at the list's end", async () => {
+    // Given
+    const api = inboxOf(40);
+    const client = await openOnFirstRow(api);
+    await userEvent.keyboard("{End}");
+    await expect.element(rowOf(0)).toHaveFocus();
+    await anchored(api);
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    api.conversations.splice(4, 1);
+    await refreshNewest(client);
+    await expect.element(rowOf(4)).not.toBeInTheDocument();
+    await twoFrames();
+    await takesPointer(rowOf(3));
+    // The rows change again, with the list still too short for its place: it
+    // does not move, so a click right after counts.
+    api.conversations.splice(5, 1, conversation(6, { unread: true }));
+    await refreshNewest(client);
+    await expect.element(rowOf(6)).toHaveAccessibleName(/unread/i);
+
+    // When
+    await clickPlaceOf(rowOf(3).element());
+
+    // Then
+    await expect.element(rowOf(3)).toHaveAttribute("aria-current", "page");
+  });
+
+  it("shows new mail at once when the list got short enough to fit", async () => {
+    // Given
+    const api = inboxOf(12);
+    const client = await openOnFirstRow(api);
+    const { height } = boxOf(rowOf(11));
+    // Half a row more than 11 rows and the list's end line take.
+    await page.viewport(fullSize.width, fullSize.height - boxOf(grid()).height + 12.5 * height);
+    grid().element().scrollTop = height / 2;
+    await anchored(api);
+    api.conversations.splice(4, 1);
+    await refreshNewest(client);
+    await expect.element(rowOf(11)).toLineUpWith(grid(), "top");
+
+    // When
+    api.conversations.push(conversation(100));
+    await refreshNewest(client);
+    await expect.element(rowOf(100)).toBeInTheDocument();
+
+    // Then
+    await twoFrames();
+    await expect.element(rowOf(100)).toBeInside(grid());
+  });
+
+  it("does not move a list that stands 1 px before a row when older mail comes below", async () => {
+    // Given
+    const api = inboxOf(80);
+    const secondPage = holdOlderPages(api);
+    await openScrolled(api, 36);
+    const { height } = boxOf(rowOf(43));
+    grid().element().scrollTop = 35 * height - 1;
+    await twoFrames();
+
+    // When
+    secondPage.resolve();
+    await expect.element(grid()).toHaveAttribute("aria-rowcount", "80");
+
+    // Then
+    await twoFrames();
+    expect(grid().element().scrollTop).toBe(35 * height - 1);
+  });
+
+  it("lets a smooth scroll go on when older mail comes below", async () => {
+    // Given
+    const api = inboxOf(80);
+    const secondPage = holdOlderPages(api);
+    await openScrolled(api, 36);
+    const { height } = boxOf(rowOf(43));
+    grid()
+      .element()
+      .scrollTo({ top: 10 * height, behavior: "smooth" });
+    await expect.poll(() => grid().element().scrollTop).toBeLessThan(35 * height);
+
+    // When
+    secondPage.resolve();
+    await expect.element(grid()).toHaveAttribute("aria-rowcount", "80");
+
+    // Then
+    await expect.element(rowOf(69)).toLineUpWith(grid(), "top");
+  });
+
+  it("puts an archived row back in its place when the member undoes it", async () => {
+    // Given
+    const api = inboxOf(40);
+    await openScrolled(api, 10.2);
+    const { height } = boxOf(rowOf(29));
+    const archive = rowOf(29).getByRole("button", { name: "Archive" });
+    // A real mouse, which stays: rows take no pointer until the list's scroll
+    // has ended. Until the row is drawn as hovered, a click there opens it.
+    await userEvent.hover(document.documentElement, {
+      position: middleOf(archive.element()),
+      force: true,
+    });
+    await expect.element(archive).toHaveStyle("pointer-events: auto");
+    await clickPlaceOf(archive.element());
+    await expect.element(rowOf(29)).not.toBeInTheDocument();
+    await expect.poll(() => aboveEdge(rowOf(28))).toBeCloseTo(0.2 * height, 0);
+
+    // When
+    await userEvent.click(page.getByRole("button", { name: "Undo" }));
+
+    // Then
+    await expect.poll(() => aboveEdge(rowOf(29))).toBeCloseTo(0.2 * height, 0);
+  });
+
+  it("shows a row that comes back after the next one was scrolled whole into view", async () => {
+    // Given
+    const api = inboxOf(40);
+    const client = await openScrolled(api, 10.5);
+    const [gone] = api.conversations.splice(29, 1);
+    await refreshNewest(client);
+    const { height } = boxOf(rowOf(28));
+    await expect.poll(() => aboveEdge(rowOf(28))).toBeCloseTo(height / 2, 0);
+    // As the list does for a row that takes focus by key.
+    grid().element().scrollTop = 10 * height;
+    await twoFrames();
+
+    // When
+    if (gone) api.conversations.splice(29, 0, gone);
+    await refreshNewest(client);
+
+    // Then
+    await expect.element(rowOf(29)).toBeInside(grid());
+  });
+
+  it("goes back to its place when every row from the first on screen down leaves and comes back", async () => {
+    // Given
+    const api = inboxOf(40);
+    const client = await openScrolled(api, 20.5);
+    const { height } = boxOf(rowOf(19));
+    const left = api.conversations.splice(0, 20);
+    await refreshNewest(client);
+    await expect.element(rowOf(20)).toBeInside(grid());
+
+    // When
+    api.conversations.unshift(...left);
+    await refreshNewest(client);
+
+    // Then
+    await expect.poll(() => aboveEdge(rowOf(19))).toBeCloseTo(height / 2, 0);
+  });
+
+  it("keeps the first row in place at the list's very end when one comes back above it", async () => {
+    // Given
+    const api = inboxOf(40);
+    const [gone] = api.conversations.splice(35, 1);
+    const client = await openOnFirstRow(api);
+    await userEvent.keyboard("{End}");
+    await expect.element(rowOf(0)).toHaveFocus();
+    await anchored(api);
+    const above = aboveEdge(rowOf(0));
+
+    // When
+    if (gone) api.conversations.splice(35, 0, gone);
+    await refreshNewest(client);
+
+    // Then
+    await expect.element(grid()).toHaveAttribute("aria-rowcount", "40");
+    await expect.poll(() => aboveEdge(rowOf(0))).toBeCloseTo(above, 0);
+  });
+
+  it("puts a row of a page that came since in the first one's place", async () => {
+    // Given
+    const api = inboxOf(80);
+    const secondPage = holdOlderPages(api);
+    const client = await openScrolled(api, 36.5);
+    const { height } = boxOf(rowOf(43));
+    expect(aboveEdge(rowOf(43))).toBeCloseTo(height / 2, 0);
+    secondPage.resolve();
+    await everyPageShown();
+
+    // When
+    // Every row the list had as the member scrolled, from the first on screen
+    // down, and one above it.
+    api.conversations = api.conversations.filter((_, n) => n < 30 || (n > 43 && n !== 70));
+    await refreshNewest(client);
+
+    // Then
+    await expect.element(rowOf(43)).not.toBeInTheDocument();
+    await expect.poll(() => aboveEdge(rowOf(29))).toBeCloseTo(height / 2, 0);
+  });
+
   it("says it shows the new conversations while it reads them, then puts focus on the newest row", async () => {
     // Given
     const { api, button } = await openWithNew();
@@ -1276,6 +1900,47 @@ describe("the list's order and refreshes", () => {
     read.resolve();
     await expect.element(page.getByRole("row", { name: /Subject 100,/ })).toHaveFocus();
     await expect.element(showing).not.toBeInTheDocument();
+  });
+
+  it("shows the new conversations from the list's top", async () => {
+    // Given
+    const api = inboxOf(40);
+    const client = await openScrolled(api, 10.5);
+    api.conversations.push(conversation(100));
+    await refreshNewest(client);
+
+    // When
+    await userEvent.click(page.getByRole("button", { name: "1 new conversation" }));
+
+    // Then
+    await expect.element(rowOf(100)).toHaveFocus();
+    await twoFrames();
+    await expect.element(rowOf(100)).toBeInside(grid());
+  });
+
+  it("stays at its top on a phone after a conversation covered the list, when the new conversation it offered had gone again", async () => {
+    // Given
+    const api = inboxOf(40);
+    await page.viewport(phoneSize.width, phoneSize.height);
+    // One is counted, and has left the place before the list reads it: the
+    // list is drawn anew with the rows it had.
+    api.server.on("GET", "/api/v0/conversations/new-count", () => data({ count: 1 }));
+    await openScrolled(api, 10.5);
+    await userEvent.click(page.getByRole("button", { name: "1 new conversation" }));
+    await expect.element(rowOf(39)).toHaveFocus();
+    await takesPointer(rowOf(38));
+    await clickPlaceOf(rowOf(38).element());
+    await expect.element(page.getByRole("button", { name: "Back to list" })).toBeVisible();
+    // The list hears that it is hidden.
+    await twoFrames();
+
+    // When
+    await userEvent.click(page.getByRole("button", { name: "Back to list" }));
+
+    // Then
+    await expect.element(rowOf(38)).toHaveFocus();
+    await twoFrames();
+    await expect.element(rowOf(39)).toLineUpWith(grid(), "top");
   });
 
   it("offers new conversations again after a read for them failed", async () => {
@@ -1645,5 +2310,38 @@ describe("the row a key moves to", () => {
     // Then
     await expect.element(rowOf(13)).toHaveFocus();
     await expect.element(rowOf(13)).toBeInside(grid());
+  });
+
+  it("End keeps its row in sight when the next page comes before the list hears of the scroll", async () => {
+    // Given
+    // 120: a third page, so the list has heard of an earlier scroll.
+    const api = inboxOf(120);
+    const thirdPage = held();
+    const thirdPageAsked = held();
+    let olderPages = 0;
+    api.server.on("GET", "/api/v0/conversations", async ({ url }, earlier) => {
+      if (url.searchParams.has("before") && ++olderPages === 2) {
+        thirdPageAsked.resolve();
+        await thirdPage.promise;
+      }
+      return earlier();
+    });
+    await openOnFirstRow(api);
+    await userEvent.keyboard("{End}");
+    await anchored(api);
+    await expect.element(rowOf(69)).toBeVisible();
+    const letThrough = holdScrollEvents();
+    await userEvent.keyboard("{End}");
+    // The list asks for the page once End has scrolled near its end.
+    await thirdPageAsked.promise;
+
+    // When
+    thirdPage.resolve();
+    await everyPageShown();
+    letThrough();
+
+    // Then
+    await expect.element(rowOf(20)).toHaveFocus();
+    await expect.element(rowOf(20)).toBeInside(grid());
   });
 });
