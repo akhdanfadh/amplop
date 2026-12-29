@@ -76,7 +76,7 @@ export function SignedOutPage({
               <Address email={address} />
             </p>
           )}
-          {lead && <CardDescription>{lead}</CardDescription>}
+          {lead && <CardDescription className="text-balance">{lead}</CardDescription>}
         </CardHeader>
         {children && (
           <CardContent

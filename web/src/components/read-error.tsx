@@ -1,6 +1,7 @@
 import type { ReactElement } from "react";
 import type { ReadFailure } from "@/api/read-failure";
 import type { ApiError } from "@/api/transport";
+import { cn } from "@/lib/cn";
 import { RequestReference } from "@/components/request-reference";
 import { RetryButton } from "@/components/retry-button";
 
@@ -22,10 +23,23 @@ export function ReadError({
   placement?: "in-page" | "whole-page";
 }): ReactElement {
   return (
-    <div className="flex flex-col gap-3" role={placement === "in-page" ? "alert" : undefined}>
+    <div
+      // Where a whole-page state is a card (StatePage), spaced as the card is.
+      className={cn(
+        "flex flex-col gap-3",
+        placement === "whole-page" && "in-data-[slot=card]:gap-6",
+      )}
+      role={placement === "in-page" ? "alert" : undefined}
+    >
       <p>{message}</p>
       <RequestReference id={failure.error?.requestId} />
-      <RetryButton ownLine retrying={failure.retrying} onRetry={failure.retry} />
+      <RetryButton
+        ownLine
+        // And as wide as the card there.
+        className={placement === "whole-page" ? "in-data-[slot=card]:w-full" : undefined}
+        retrying={failure.retrying}
+        onRetry={failure.retry}
+      />
     </div>
   );
 }

@@ -13,8 +13,12 @@ import {
 } from "@tanstack/react-router";
 import { z } from "zod";
 import { ApiError } from "@/api/transport";
+import { appRouter } from "@/test/app-router";
 import { fakeClock } from "@/test/clock";
 import { focusRingCut } from "@/test/focus-ring";
+import { boxOf } from "@/test/layout";
+import { conversation, listedAccount, mailApi } from "@/test/mail-api";
+import { memberSession, problem } from "@/test/server";
 import { useFocusHome } from "@/lib/focus-home";
 import { NotFound, RouteError, RoutePending, StateRegion, firstLoadHiddenMs } from "./route-states";
 
@@ -122,6 +126,13 @@ function BesideAndPane() {
       )}
     </>
   );
+}
+
+/**
+ * fails is a guard whose read the server fails.
+ */
+function fails(): never {
+  throw new ApiError("http", { method: "GET", status: 500 });
 }
 
 /**
@@ -413,5 +424,71 @@ describe("NotFound", () => {
       .element(page.getByRole("link", { name: "open amplop's start page" }))
       .toHaveAttribute("href", "/");
     expect(document.title).toBe("Page not found - amplop");
+  });
+});
+
+/**
+ * openState opens address in the app for a member with one conversation, and
+ * returns the state's title once it shows. The read of the session fails
+ * with sessionRead "fails".
+ */
+async function openState(address: string, name: string, sessionRead?: "fails") {
+  const { server } = mailApi([conversation(1)], [listedAccount(1, "ana@example.com")]);
+  server.session = memberSession;
+  if (sessionRead) server.on("GET", "/api/v0/sessions/current", () => problem(500));
+  await render(<RouterProvider router={await appRouter(address, server)} />);
+  const title = page.getByRole("heading", { level: 1, name });
+  await expect.element(title).toBeVisible();
+  return title;
+}
+
+/**
+ * cards returns every card on the page.
+ */
+const cards = () => [...document.querySelectorAll("[data-slot=card]")];
+
+describe("a state in place of a whole page", () => {
+  it("is a card under the logo where nothing of amplop's is around it", async () => {
+    // When
+    const title = await openState("/nothing-here", "Page not found");
+
+    // Then the logo is no link: the address the member asked for stays.
+    await expect.element(title).toHaveFocus();
+    expect(cards()).toHaveLength(1);
+    await expect.element(title).toBeInside(() => boxOf(cards()[0]));
+    await expect.element(title).toBeBelow(page.getByText("amplop", { exact: true }));
+    expect(page.getByRole("link", { name: "amplop", exact: true }).query()).toBeNull();
+    expect(document.title).toBe("Page not found - amplop");
+  });
+
+  it.each([
+    { around: "mail", address: "/mail/nothing", name: "Page not found" },
+    { around: "the settings", address: "/settings/members", name: "Page not found" },
+    {
+      around: "a signed-out page",
+      address: "/two-factor-setup",
+      name: "Couldn't load this page",
+      sessionRead: "fails",
+    },
+  ] as const)("is no card inside $around", async ({ address, name, ...state }) => {
+    // When
+    await openState(address, name, "sessionRead" in state ? state.sessionRead : undefined);
+
+    // Then
+    expect(cards()).toEqual([]);
+  });
+
+  it.each([
+    { name: "Try again", check: fails, Page: Inbox },
+    { name: "Reload", check: () => {}, Page: Broken },
+  ])("has $name as wide as the text in the card", async ({ name, check, Page }) => {
+    // When
+    await render(<RouterProvider router={app(check, Page)} />);
+
+    // Then
+    const button = page.getByRole("button", { name });
+    await expect.element(button).toBeVisible();
+    const words = page.getByText(/Nothing you saved is lost\./u);
+    expect(boxOf(button).width).toBe(boxOf(words).width);
   });
 });

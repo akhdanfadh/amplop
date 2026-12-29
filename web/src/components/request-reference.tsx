@@ -9,7 +9,10 @@ export function RequestReference({ id }: { id: string | undefined }): ReactEleme
   if (!id) return null;
   return (
     <p className="text-sm text-muted-foreground">
-      Code for reporting this problem: <code className="break-all">{id}</code>
+      {/* A box of its own, so the code goes whole to the next line, and breaks
+          only where that is too short too. */}
+      Code for reporting this problem:{" "}
+      <code className="inline-block max-w-full break-all">{id}</code>
     </p>
   );
 }

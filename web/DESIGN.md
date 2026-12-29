@@ -216,6 +216,8 @@ When a signed-out page's form gives way to a result, e.g. "Check your email", "T
   A mail list whose first page failed also tries again by itself after the next read of a list, and does not show that it tries.
   A failed refresh keeps what the page shows and says why, e.g. a line above a mail list ("Couldn't refresh. amplop isn't answering; showing mail from 10:42.").
   A failed older page keeps the rows shown and stops loading, with "Couldn't load older conversations." and Try again under the list.
+- **A whole-page state** with neither the app's frame nor the signed-out layout around it, e.g. a first load that failed, is a card under the logo, as on the signed-out pages (`StatePage`).
+  Its logo is no link.
 
 ### Status badges
 
