@@ -182,6 +182,7 @@ Records are public, so the head names no container and not the machine; keep the
 - The search index's size is that of a rebuilt one.
   On a stack that had a run before, it holds the second accounts' mail too: one run took it from 272 MB to 514 MB at the laptop size (December 2026).
   An index that amplop filled message by message, as a real one is, took over twice as much of the disk at the laptop size, and answered as fast (Meilisearch 1.56.1, December 2026).
+  Both were measured before `deploy/compose.yaml` set `MEILI_EXPERIMENTAL_REDUCE_INDEXING_MEMORY_USAGE`, and not again since.
 
 ### Measure something else
 
@@ -200,7 +201,7 @@ Compare two records only of the same machine and the same mail, which have the s
 
 ### The disk a run needs
 
-The target takes about 45 GB beside the images: the content and the database in the table [above](#fill-a-stack), the archive, and the search index.
-The index's part is an estimate, 7 to 8 GB: an index of about as many messages of the same archive took 7.3 GB in Meilisearch alone (version 1.56.1, November 2026).
+The target takes about 57 GB beside the images: the content and the database in the table [above](#fill-a-stack), the archive, and the search index.
+The index took 20 GB of it after `rebuild-search` (Meilisearch 1.60.2, December 2026), over half of it free space that Meilisearch keeps in its files.
 The first run on a stack adds about 0.3 GB, most of it in the search index: the mail that syncs into the second accounts.
 A later run disconnects those accounts and syncs the same mail again.
