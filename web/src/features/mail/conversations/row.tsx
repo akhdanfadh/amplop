@@ -161,8 +161,8 @@ export function ConversationRow({
       // A getter, so replaces runs at the press.
       // NOTE: React Aria documents only that routerOptions reaches the
       // RouterProvider's navigate; that it passes this object on uncopied,
-      // so the getter runs at the press, is what react-aria 3.53 does. The
-      // history test in list.browser.test.tsx fails if that changes.
+      // so the getter runs at the press, is what react-aria's source does.
+      // The history test in list.browser.test.tsx fails if that changes.
       routerOptions={{
         get replace() {
           return replaces();

@@ -40,6 +40,13 @@ function grid() {
 }
 
 /**
+ * rowOf returns the row of the conversation whose subject is "Subject n".
+ */
+function rowOf(n: number) {
+  return page.getByRole("row", { name: new RegExp(`Subject ${n},`) });
+}
+
+/**
  * toLastRow moves keyboard focus to the list's last loaded row, which
  * React Aria scrolls into view, as a member's End does; reaching it loads
  * the next page.
@@ -81,6 +88,16 @@ function toLastRowUntil(reached: () => void): Promise<void> {
 }
 
 /**
+ * everyPageShown waits until the list shows its last page. The list has its
+ * end line in the page only then, in sight or not.
+ */
+async function everyPageShown(): Promise<void> {
+  await expect
+    .element(page.getByText("That's everything amplop has copied.", { exact: false }))
+    .toBeInTheDocument();
+}
+
+/**
  * rounds moves clock on by 100 ms, times over, the page drawing after
  * each. A check that nothing more happens uses it: what follows a read's
  * answer takes the page's turn (the answer) and then the clock's
@@ -94,6 +111,60 @@ async function rounds(clock: Clock, times: number): Promise<void> {
 }
 
 const one = [listedAccount(1, "ana@example.com")];
+
+/**
+ * inboxOf returns the API of an Inbox of count conversations, the newest
+ * "Subject <count - 1>" and the oldest "Subject 0".
+ */
+function inboxOf(count: number): MailApi {
+  return mailApi(
+    Array.from({ length: count }, (_, n) => conversation(n)),
+    one,
+  );
+}
+
+/**
+ * openOnFirstRow opens the Inbox of api with focus on its first row, and
+ * returns its query client.
+ */
+async function openOnFirstRow(api: MailApi) {
+  const { client } = await open(api);
+  const first = rowOf(api.conversations.length - 1);
+  await expect.element(first).toBeVisible();
+  first.element().focus();
+  return client;
+}
+
+/**
+ * backAtTop waits until the list has scrolled back to its top.
+ *
+ * DESIGN: it waits for the scroll event, not for a row in sight or in focus:
+ * the list's own scroll handler runs on it, and until then new mail waits
+ * behind a button.
+ */
+function backAtTop(): Promise<void> {
+  const box = grid().element();
+  return new Promise((resolve) => {
+    box.addEventListener("scroll", function scrolled() {
+      if (box.scrollTop > 0) return;
+      box.removeEventListener("scroll", scrolled);
+      resolve();
+    });
+  });
+}
+
+/**
+ * holdOlderPages keeps back api's answers with the pages after a list's first
+ * one until what it returns is resolved.
+ */
+function holdOlderPages(api: MailApi) {
+  const older = held();
+  api.server.on("GET", "/api/v0/conversations", async ({ url }, earlier) => {
+    if (url.searchParams.has("before")) await older.promise;
+    return earlier();
+  });
+  return older;
+}
 
 const firstPageFailure = () =>
   page.getByRole("alert").filter({ hasText: "Couldn't load these conversations." });
@@ -191,15 +262,14 @@ describe("ConversationList", () => {
     await expect.element(rows.nth(1)).toHaveAccessibleName(/Subject 68/);
 
     const end = page.getByText("That's everything amplop has copied.", { exact: false });
-    // Each move to the last row loads the next page.
-    await toLastRowUntil(() => expect(end.query()).not.toBeNull());
+    // The first page's last row loads the next page.
+    await toLastRow();
+    await everyPageShown();
     await expect.element(end).toBeVisible();
-    // The oldest is the last row once everything is loaded. End again
-    // until it has focus: an End pressed just after another, as a page
-    // arrives, can leave focus a page short, a bug in the list, not the
-    // test.
+    // The oldest is the last row once everything is loaded.
     const oldest = page.getByRole("row", { name: /Subject 0,/ });
-    await toLastRowUntil(() => expect(document.activeElement).toBe(oldest.element()));
+    await toLastRow();
+    await waitFor(() => expect(document.activeElement).toBe(oldest.element()));
     // Every read was a page: none asked for the whole place.
     const reads = api.requests.filter((r) => r.startsWith("/api/v0/conversations?"));
     expect(reads.every((r) => r.includes("limit="))).toBe(true);
@@ -230,6 +300,8 @@ describe("ConversationList", () => {
     // The first page's last row is the last until the next page shows.
     await toLastRowUntil(() => expect(document.activeElement).toBe(last.element()));
     await anchored(api);
+    // The second page shows: before that, new rows would push the last ones out.
+    await everyPageShown();
     api.conversations.push(conversation(100), conversation(101));
     await refreshNewest(client);
 
@@ -1150,15 +1222,7 @@ describe("the list's order and refreshes", () => {
     expect(reads.filter((r) => paged.has(r))).toEqual([]);
   });
 
-  // NOTE: out of the run until a React Aria release's End both stops the
-  // browser's own End scroll and reaches rows a load-more row has just
-  // added. On 3.53 that scroll runs, and a page that arrives during it
-  // drags the list to its end, so the test fails for a fault only the
-  // library can fix; 3.54.0 stops the scroll
-  // (https://github.com/adobe/react-spectrum/issues/10720), but its End
-  // then stops a page short.
-  // oxlint-disable-next-line vitest/no-disabled-tests -- React Aria's End moves the list; back with a release that fixes End.
-  it.skip("keeps the first row in place when one above it moves to the top", async () => {
+  it("keeps the first row in place when one above it moves to the top", async () => {
     const api = mailApi(
       Array.from({ length: 60 }, (_, n) => conversation(n)),
       one,
@@ -1166,6 +1230,8 @@ describe("the list's order and refreshes", () => {
     const { client } = await open(api);
     await expect.element(page.getByRole("row", { name: /Subject 59,/ })).toBeVisible();
     await toLastRowUntil(() => expect(askedNewCount(api)).toBe(true));
+    // The second page shows: before that, new rows would push the last ones out.
+    await everyPageShown();
     const box = grid().element();
     const top = box.getBoundingClientRect().top + 4;
     const atTop = () =>
@@ -1474,5 +1540,85 @@ describe("Check for new mail", () => {
 
     await expect.element(page.getByText("Couldn't check for new mail")).toBeVisible();
     expect(api.syncs).toEqual([]);
+  });
+});
+
+describe("the list's first and last row", () => {
+  it("End reaches the last row of a page that came after Home", async () => {
+    // Given
+    // 56: a second page of 6 rows, shorter than what the list asks for beyond
+    // its ends, so the area it asked for looks large enough for every row.
+    const api = inboxOf(56);
+    const secondPage = holdOlderPages(api);
+    await openOnFirstRow(api);
+    await userEvent.keyboard("{End}");
+    await expect.element(rowOf(6)).toHaveFocus();
+    await userEvent.keyboard("{Home}");
+    await expect.element(rowOf(55)).toHaveFocus();
+    secondPage.resolve();
+    await everyPageShown();
+
+    // When
+    await userEvent.keyboard("{End}");
+
+    // Then
+    await expect.element(rowOf(0)).toHaveFocus();
+  });
+
+  it("End reaches the last row after new conversations came in on top", async () => {
+    // Given
+    const api = inboxOf(40);
+    const client = await openOnFirstRow(api);
+    await userEvent.keyboard("{End}");
+    await expect.element(rowOf(0)).toHaveFocus();
+    const top = backAtTop();
+    await userEvent.keyboard("{Home}");
+    await top;
+    await expect.element(rowOf(39)).toHaveFocus();
+    // 8: enough to push the last rows past where the list ended before.
+    api.conversations.push(...Array.from({ length: 8 }, (_, n) => conversation(100 + n)));
+    await refreshNewest(client);
+    await expect.element(rowOf(107)).toBeVisible();
+
+    // When
+    await userEvent.keyboard("{End}");
+
+    // Then
+    await expect.element(rowOf(0)).toHaveFocus();
+  });
+
+  it("Home reaches the first row after the window changed size further down", async () => {
+    // Given
+    await openOnFirstRow(inboxOf(30));
+    // 13 rows down: far enough that the first rows are outside what the list
+    // asks for anew as its box changes size.
+    await userEvent.keyboard("{ArrowDown}".repeat(13));
+    await expect.element(rowOf(16)).toHaveFocus();
+    const { height } = boxOf(grid());
+    await page.viewport(railSize.width, railSize.height);
+    await expect.poll(() => boxOf(grid()).height).not.toBe(height);
+    await userEvent.keyboard("{ArrowDown}".repeat(16));
+    await expect.element(rowOf(0)).toHaveFocus();
+
+    // When
+    await userEvent.keyboard("{Home}");
+
+    // Then
+    await expect.element(rowOf(29)).toHaveFocus();
+  });
+
+  it("Page Down reaches the last row of a list two windows tall", async () => {
+    // Given
+    // 18: more rows than one window shows, and fewer than two do: a Page Down
+    // goes a window less a row, so the second one reaches the last.
+    await openOnFirstRow(inboxOf(18));
+    await userEvent.keyboard("{PageDown}");
+    await expect.element(rowOf(17)).not.toHaveFocus();
+
+    // When
+    await userEvent.keyboard("{PageDown}");
+
+    // Then
+    await expect.element(rowOf(0)).toHaveFocus();
   });
 });

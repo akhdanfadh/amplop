@@ -14,7 +14,9 @@ import {
   GridListSection,
   GridListLoadMoreItem as AriaGridListLoadMoreItem,
   ListLayout,
+  Rect,
   Virtualizer,
+  type LayoutInfo,
   type GridListItemRenderProps,
   type GridListItemProps as AriaGridListItemProps,
   type Key,
@@ -26,6 +28,26 @@ import {
  * AskedRow is a list's askedRow and onAskedRow, for its rows.
  */
 const AskedRow = createContext<{ row?: Key; onMoved?: () => void }>({});
+
+/**
+ * EveryRowLayout is React Aria's ListLayout with a place for every row, drawn
+ * or not.
+ *
+ * NOTE: a workaround, seen on react-aria 3.54.0
+ * (https://github.com/adobe/react-spectrum/issues/10129). ListLayout gives a
+ * place only to the rows near the window, and End, Home, or a page key can
+ * then move focus to a row without one: it is never drawn, and the next press
+ * does nothing. React Aria's docs describe no layout of one's own;
+ * layoutIfNeeded is a protected method from its types. A place is arithmetic,
+ * so even 2,000 rows cost no time a member notices. It can go, for ListLayout
+ * itself, once the tests of "the list's first and last row" pass without it.
+ */
+class EveryRowLayout<T> extends ListLayout<T> {
+  override getVisibleLayoutInfos(rect: Rect): LayoutInfo[] {
+    this.layoutIfNeeded(new Rect(rect.x, 0, rect.width, Infinity));
+    return super.getVisibleLayoutInfos(rect);
+  }
+}
 
 /**
  * GridList is the message list: React Aria's GridList inside its
@@ -84,7 +106,7 @@ function GridList<T extends object>({
   );
   return (
     <AskedRow value={asked}>
-      <Virtualizer layout={ListLayout} layoutOptions={layoutOptions}>
+      <Virtualizer layout={EveryRowLayout} layoutOptions={layoutOptions}>
         <AriaGridList
           ref={grid}
           data-slot="grid-list"

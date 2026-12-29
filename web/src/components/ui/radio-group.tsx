@@ -28,7 +28,7 @@ function RadioGroup({
  *
  * DESIGN: aria-nova still ships React Aria's deprecated Radio, so this
  * builds on RadioField and RadioButton, which replace it
- * (react-aria-components 1.22).
+ * (since react-aria-components 1.18).
  */
 function RadioGroupItem({
   className,
