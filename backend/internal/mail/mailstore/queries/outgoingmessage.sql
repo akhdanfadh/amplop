@@ -147,3 +147,7 @@ RETURNING id, connected_account_id, from_address, to_addresses, cc_addresses,
     bcc_addresses, subject, body, amplop_message_id, in_reply_to,
     internet_references, status, failure, provider_message_id,
     provider_thread_id, created_at, sent_at, sent_again_as, dismissed_at;
+
+-- name: EndRestoredSends :exec
+-- A message being sent stays: its job only looks for it in Sent from there.
+UPDATE outgoing_messages SET status = 'unknown' WHERE status = 'waiting';

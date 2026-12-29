@@ -46,6 +46,9 @@ var commands = []command{
 	{name: "migrate", run: func(ctx context.Context, _ []string, logger *slog.Logger) error {
 		return migrate(ctx, logger)
 	}},
+	{name: "record-restore", run: func(ctx context.Context, _ []string, _ *slog.Logger) error {
+		return recordRestore(ctx, os.Stdout)
+	}},
 	{name: "check-health", run: func(ctx context.Context, _ []string, _ *slog.Logger) error {
 		return checkCopy(ctx, healthPath, healthTimeout)
 	}},

@@ -1,0 +1,31 @@
+package server
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"time"
+
+	"amplop/internal/infra/postgres"
+)
+
+// RecordRestore runs amplop record-restore on the database the settings in
+// database name: it records at now that the database was restored, so the
+// next update prepares it for use, and writes to output what comes next. It
+// changes nothing and returns an error while a copy of amplop runs on the
+// database, or when it holds nothing of amplop's. It also returns an error when
+// output cannot be written, after the restore is recorded.
+func RecordRestore(ctx context.Context, database postgres.Settings, output io.Writer, now func() time.Time) error {
+	name, err := postgres.ConnectAndRecordRestore(ctx, database, "amplop record-restore", now())
+	if err != nil {
+		return err
+	}
+	_, err = fmt.Fprintf(output, `Done. amplop now knows that the database %q was restored.
+
+Once you start amplop:
+- Everyone has to sign in again.
+- Messages that were waiting to be sent when the backup was made will not
+  go out. Their senders find them in the Outbox and can send them again.
+`, name)
+	return err
+}

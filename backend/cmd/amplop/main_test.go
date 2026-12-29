@@ -142,6 +142,7 @@ func TestRunUsage(t *testing.T) {
 const wantUsage = `usage:
   amplop start
   amplop migrate
+  amplop record-restore
   amplop check-health
   amplop check-ready
   amplop export-openapi <path>

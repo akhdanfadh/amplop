@@ -12,6 +12,16 @@ import (
 	"uuid"
 )
 
+const endRestoredSends = `-- name: EndRestoredSends :exec
+UPDATE outgoing_messages SET status = 'unknown' WHERE status = 'waiting'
+`
+
+// A message being sent stays: its job only looks for it in Sent from there.
+func (q *Queries) EndRestoredSends(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, endRestoredSends)
+	return err
+}
+
 const insertOutgoingMessage = `-- name: InsertOutgoingMessage :one
 INSERT INTO outgoing_messages (connected_account_id, from_address,
     to_addresses, cc_addresses, bcc_addresses, subject, body, amplop_message_id,

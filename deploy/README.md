@@ -109,6 +109,7 @@ docker compose logs amplop | grep -v ' msg=request ' | tail -20
 | `waiting for the migration lock`, again and again | Another session holds the lock that lets one update run at a time. `session` names its connection, e.g. `amplop migrate` for another copy's start or the `migrate` command. | Wait until it ends, or end it, as below. |
 | `amplop failed`, with `AMPLOP_ENCRYPTION_KEYS lacks` | Secrets in the database were encrypted with a key that `.env` does not have, e.g. after a restore onto a new server or a rotation that dropped the old key. | Add the key to the end of the list, and keep the others; [Encryption keys](../backend/README.md#encryption-keys) says how to tell which saved key the error means. If it is lost for good, copy the `AMPLOP_LOST_KEY_IDS` line from the error into `.env`; the same section says what then has to be set up again. Then run `docker compose up -d`. |
 | `amplop failed`, again and again | amplop could not start, and `err` says why. Docker starts it again each time. | Mend the cause, then run `docker compose up -d`: a setting changed in `.env` reaches amplop only so. To stop the tries meanwhile, run `docker compose stop amplop`. |
+| `amplop failed`, with `another copy of amplop is still using this database` in `err` | Another copy of amplop is still running on the database you restored. | Stop amplop on every machine, then start it again. If you can't find the copy, the last query below lists each one with its address. One whose machine crashed drops off by itself after about 35 seconds. |
 | anything else, and nothing new for minutes | amplop waits for something outside it. | List what keeps it waiting, as below. Then check that `postgres` is `healthy` and, with [a content folder of your own](#message-content), that its disk answers. |
 
 An update that is stopped or fails is safe to start again: the next start
@@ -134,6 +135,14 @@ number, which the library amplop migrates with, Goose, makes from its name:
 
 ```sh
 docker compose exec -T postgres psql -U amplop amplop -c "SELECT pg_terminate_backend(pid) FROM pg_locks WHERE locktype = 'advisory' AND granted AND objsubid = 1 AND database = (SELECT oid FROM pg_database WHERE datname = current_database()) AND classid = 0 AND objid = crc32('goose'::bytea);"
+```
+
+This lists each copy of amplop that runs on the database, by the name and
+the address of its connection. Each copy holds a lock for as long as it
+runs, whatever name you gave its connections:
+
+```sh
+docker compose exec -T postgres psql -U amplop amplop -c "SELECT application_name, client_addr FROM pg_stat_activity JOIN pg_locks USING (pid) WHERE locktype = 'advisory' AND objsubid = 1 AND (classid::bigint << 32 | objid::bigint) = hashtextextended('amplop.copy', 0) AND datname = current_database();"
 ```
 
 ## Connecting Gmail
@@ -325,8 +334,9 @@ What you act on there:
 - A connection pooler between amplop and PostgreSQL, e.g. PgBouncer,
   must run in [session
   mode](../backend/README.md#which-worker-resumes-what), which keeps
-  one PostgreSQL session for each of amplop's connections: the name is
-  held by a session.
+  one PostgreSQL session for each of amplop's connections: the locks a
+  copy holds, on its name and as a sign that it runs, each belong to a
+  session.
 - Every copy's connection pools count against PostgreSQL's
   `max_connections`, 100 in this stack; [Scaling](../backend/README.md#scaling)
   gives their sizes.
@@ -397,10 +407,10 @@ it was replaced itself.
    along with Caddy.
 
    What the release did not change stays as it is. A new PostgreSQL makes
-   every copy fail until it is back. Meanwhile the copies that run
-   background work end with `amplop failed` in their log, perhaps more than
-   once, and start again by themselves. A new Caddy closes the site for a
-   moment. While a new Meilisearch starts, only search fails, and until it
+   every copy fail until it is back. Meanwhile every copy ends with
+   `amplop failed` in its log, perhaps more than once, and starts again by
+   itself. A new Caddy closes the site for a moment. While a new
+   Meilisearch starts, only search fails, and until it
    has converted its data, search can miss new mail.
 
    These go before the copies, so that no new copy meets an older
@@ -745,9 +755,10 @@ stored in the database, so a stolen dump alone reveals none of them, and a
 restore needs every key its rows use. Store them elsewhere, e.g. in a
 password manager, and update that copy when you rotate keys.
 
-To restore, stop amplop and Caddy, load the dump, put the content back,
-start amplop without Caddy, [rebuild the search
-index](#the-search-index) from both, and only then start the rest.
+To restore, stop Caddy, and amplop on every machine, load the dump, tell
+amplop about it with `record-restore`, put the content back, start amplop
+without Caddy, [rebuild the search index](#the-search-index) from both, and
+only then start the rest.
 Starting amplop also starts the database and the search index. Stop it
 first in any case: a running amplop keeps using the content folder it
 opened, even after another took its place. Only Caddy reaches amplop from
@@ -757,19 +768,26 @@ proxy's route to amplop before the first step, as the comment in the
 steps says.
 `--single-transaction` makes the restore all or nothing: on any error it
 stops and leaves the database as it was. The dump holds background work
-as it stood when it was taken: work unfinished then runs again after the
-restore, including steps that had finished since.
+as it stood when it was taken, also what ended since. `record-restore`
+tells amplop so, and the next start settles that work: a message that was
+waiting is not sent, since it may have gone out already, and its sender
+finds it in the Outbox; a password reset link that was waiting is not
+mailed; and the rest goes on.
 
 ```sh
 # With your own proxy: first close its route to amplop, e.g. turn off
 # amplop's server block in nginx and reload nginx. Open it again once
 # the last line has succeeded.
-docker compose stop caddy amplop
-docker compose exec -T postgres pg_restore -U amplop -d amplop --clean --if-exists --no-owner --single-transaction < ~/amplop-backups/amplop-2026-11-01.dump
-docker compose cp -a - amplop:/var/lib/amplop/content/amplop-content < ~/amplop-backups/amplop-content-2026-11-01.tar
-docker compose up -d --wait amplop
+docker compose stop caddy amplop &&
+docker compose exec -T postgres pg_restore -U amplop -d amplop --clean --if-exists --no-owner --single-transaction < ~/amplop-backups/amplop-2026-11-01.dump &&
+docker compose run --rm --no-deps amplop record-restore &&
+docker compose cp -a - amplop:/var/lib/amplop/content/amplop-content < ~/amplop-backups/amplop-content-2026-11-01.tar &&
+docker compose up -d --wait amplop &&
 docker compose exec -T amplop amplop rebuild-search && docker compose up -d
 ```
+
+A line that fails ends the steps there: nothing after it runs. Mend the
+cause, then go on from the line that failed.
 
 If the command with `--wait` fails, or does not return, see [When amplop is
 not ready](#when-amplop-is-not-ready). Where that section says
@@ -792,16 +810,19 @@ does not load over a newer release's tables. With your own proxy, close its
 route to amplop first here too.
 
 ```sh
-docker compose up -d --wait postgres
-docker compose exec -T postgres pg_restore -U amplop -d amplop --clean --if-exists --no-owner --single-transaction < ~/amplop-backups/amplop-2026-11-01.dump
+docker compose up -d --wait postgres &&
+docker compose exec -T postgres pg_restore -U amplop -d amplop --clean --if-exists --no-owner --single-transaction < ~/amplop-backups/amplop-2026-11-01.dump &&
+docker compose run --rm --no-deps --build amplop record-restore &&
 docker compose up -d --build --wait amplop
 ```
 
-The last line brings the database up to this release and makes the
-content folder. If it fails, or does not return, see [When amplop is not
-ready](#when-amplop-is-not-ready), with the same change as above. amplop
-then warns that the content folder is empty, which is right at this point.
-Then follow the steps above without the `pg_restore` line.
+A line that fails ends these steps too: mend the cause, then go on from
+that line. The last line brings the database up to this release and
+makes the content folder. If it fails, or does not return, see [When
+amplop is not ready](#when-amplop-is-not-ready), with the same change as
+above. amplop then warns that the content folder is empty, which is
+right at this point. Then follow the steps above without the
+`pg_restore` and `record-restore` lines.
 
 Use the same `AMPLOP_ENCRYPTION_KEYS` as when the dump was made. Without a
 key that the dump's secrets need, amplop refuses to start and names it. The
@@ -821,6 +842,31 @@ the database and the message content. Plain `docker compose down` keeps
 them. Neither deletes [a content folder of your own](#message-content),
 nor the `content` volume whose files you moved there: both hold members'
 mail until you delete them.
+
+### After a restore made another way
+
+A restore by your database host, or a snapshot of the disk, brings back
+sessions and messages that were still waiting to be sent, and amplop
+cannot see that it happened. Stop Caddy and amplop before you restore, on
+every machine, and tell amplop before it starts again. With your own
+proxy, close its route to amplop first.
+
+```sh
+docker compose stop caddy amplop
+# Restore the database here, and start PostgreSQL again if you stopped it.
+docker compose run --rm --no-deps amplop record-restore
+```
+
+Then follow the steps above from `docker compose up -d --wait amplop`.
+That start signs everyone out, ends every link sent before, and sends no
+message that was waiting; the line after it rebuilds the search index
+before Caddy opens the site.
+
+If you forget it, amplop can send such a message a second time, and a
+session someone ended, or a link someone used, works again. Record it as
+soon as you notice, with amplop stopped: the messages already sent stay
+sent, and amplop then takes the time it last ran for the time of the
+backup.
 
 ## Message content
 
@@ -1108,8 +1154,9 @@ docker compose exec -T postgres psql -U amplop amplop -c 'SELECT email FROM user
 
 ## Audit log
 
-amplop records some changes to accounts and instance settings, and each
-run of [`clear-limits`](#limits), in the `audit_events` table, e.g. a
+amplop records some changes to accounts and instance settings, each run of
+[`clear-limits`](#limits), and each [restore](#backups) it prepared the
+database after (`database-restored`), in the `audit_events` table, e.g. a
 member's deactivation or a save of the system email settings. Not every
 change is recorded. An event says what happened and who was involved,
 never the values saved or any credential.
@@ -1119,8 +1166,8 @@ never the values saved or any credential.
 | `id` | The event's number, increasing with each event |
 | `occurred_at` | When it happened |
 | `action` | What happened, e.g. `system-email-saved` |
-| `actor_user_id` | The member who did it; empty for the host operator, e.g. `recover-admin` or `clear-limits`, or someone without a session, e.g. a person following an emailed link |
-| `target_user_id` | The account it was done to; empty for a change to the whole instance, e.g. a setting or `clear-limits` |
+| `actor_user_id` | The member who did it; empty for the host operator, e.g. `recover-admin` or `clear-limits`, for amplop itself, e.g. `database-restored`, or someone without a session, e.g. a person following an emailed link |
+| `target_user_id` | The account it was done to; empty for a change to the whole instance, e.g. a setting, `clear-limits`, or `database-restored` |
 
 To list the newest events:
 

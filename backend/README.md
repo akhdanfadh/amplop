@@ -95,12 +95,14 @@ A copy that runs jobs first answers that it is [not
 ready](#timeouts-and-shutdown). It then takes its [name's
 lock](#which-worker-resumes-what), before it changes anything, so a
 copy refused for its name changes nothing. It updates the database, which
-[refuses](#migrations) one it may not run on, and opens it and the
-[message content folder](#message-content-folder), as a copy in the role
-`api` does, sends the [search index](#search-index)'s settings, checks the
-[encryption keys](#encryption-keys), as every copy does, which can refuse the
-start, and launches DBOS, which resumes the worker's unfinished workflows
-before it takes queued and scheduled ones. Then it is ready.
+[refuses](#migrations) one it may not run on, takes the [copy
+lock](#migrations), and opens the database and the [message content
+folder](#message-content-folder), as a copy in the role `api` does,
+sends the [search index](#search-index)'s settings, checks the
+[encryption keys](#encryption-keys), as every copy does, which can
+refuse the start, and launches DBOS, which resumes the worker's
+unfinished workflows before it takes queued and scheduled ones. Then it
+is ready.
 It does not wait for Meilisearch to apply the settings:
 `applySearchSettings` in
 `internal/server/jobs.go` says how it waits for them in the background,
@@ -138,7 +140,10 @@ When a worker starts, it puts every pending workflow of its own name back
 on the queue, and they resume from the first step that had not finished.
 So a step can run twice when a worker stops during it. DBOS does not check
 whether another worker with that name is still running it, and nothing hands
-a workflow to a worker with another name. Therefore:
+a workflow to a worker with another name, except the update after a
+[recorded restore](#migrations): the worker may never start again, so the
+update settles its pending workflows (`settlePending`,
+`internal/infra/postgres/restore.go`, says how). Therefore:
 
 - Keep the name when restarting or replacing a copy that runs jobs.
 - Never run two copies that run jobs under one name: each start would
@@ -149,10 +154,12 @@ a workflow to a worker with another name. Therefore:
   and a second copy under that name stops at once with an error naming
   it, and is never ready, in the role `all` too. A copy whose connection
   to that lock ends stops at once, without the stop delay, and exits with
-  an error, since another copy may take the name from then on.
+  an error, since another copy may take the name from then on. So does a
+  copy in any role that loses the [copy lock](#migrations): its database
+  may have been replaced under it.
 - Run a connection pooler between amplop and PostgreSQL, if any, in
-  session mode: in transaction mode it hands the lock's PostgreSQL
-  session to other clients.
+  session mode: in transaction mode it hands the PostgreSQL session of
+  either lock to other clients.
 - A worker removed for good leaves its started workflows pending. Start a
   copy in the role `worker` with its name, e.g.
   `AMPLOP_WORKER_NAME=worker-2`, to finish them. That copy also takes
@@ -180,9 +187,10 @@ that yet; the first job that does adds the setting. A worker starting
 keeps a queue's saved settings rather than resetting them, so a change
 to a queue's options in code needs its own update.
 
-Each copy opens three kinds of PostgreSQL connections: amplop's own
-pool, its DBOS client's pool, and, in a copy that runs jobs, the
-worker's DBOS pool and the one connection that holds its name's lock.
+Each copy opens these PostgreSQL connections: amplop's own pool, its
+DBOS client's pool, the one connection that holds the [copy
+lock](#migrations), and, in a copy that runs jobs, the worker's DBOS
+pool and the one connection that holds its name's lock.
 amplop's pool takes pgxpool's default size
 ([`pool_max_conns`](https://pkg.go.dev/github.com/jackc/pgx/v5/pgxpool#ParseConfig)).
 The client's pool takes `clientPoolSize`
@@ -946,7 +954,8 @@ and gives in-flight requests up to `shutdownTimeout`
 DBOS down at the same time, within `shutdownBudget`
 (`internal/infra/dbosutil/dbosutil.go`), so its stop takes the longer of
 the two, not both. It then closes its DBOS client and its pool, and last
-lets go of its [name's lock](#which-worker-resumes-what), within
+lets go of the [copy lock](#migrations) and of its [name's
+lock](#which-worker-resumes-what), each within
 `releaseTimeout` (`internal/infra/postgres/heldlocks.go`). A request
 still running after the drain keeps the pool open until its deadline
 (`requestTimeout`, `internal/infra/httpapi/timeout.go`), and some work
@@ -958,12 +967,12 @@ request for up to `giveBackTimeout`
 the clients guessing at one account, which outlives it for up to
 `guessingTimeout` (`internal/identity/session/guessing.go`). So a stop can
 take as long as the deadline, plus the longest of these overruns, plus
-the lock's release; Air and Compose wait for that before they kill
+the release of both locks; Air and Compose wait for that before they kill
 (`kill_delay` in `backend/.air.toml`, `stop_grace_period` in
 `deploy/compose.yaml`). A [stop
 delay](../deploy/README.md#upgrading-several-copies) comes on top. When
 DBOS's shutdown leaves work running, the copy keeps the client, the pool,
-and the lock until the process exits. The password
+and both locks until the process exits. The password
 reset link and the password changed notice are [background
 jobs](#background-work) saved with their request, so stopping loses
 neither; other email is sent inside its request.
@@ -1015,8 +1024,9 @@ into `AMPLOP_DATABASE_URL` and `AMPLOP_DATABASE_PASSWORD`.
 In PostgreSQL's `pg_stat_activity`, a copy's own connections show as
 `amplop` and its role, then, for a copy that runs jobs, its
 `AMPLOP_WORKER_NAME`, e.g. `amplop api` or `amplop all worker`;
-`migrate`'s, `recover-admin`'s, and `clear-limits`'s show as
-`amplop migrate`, `amplop recover-admin`, and `amplop clear-limits`. A
+`migrate`'s, `record-restore`'s, `recover-admin`'s, and `clear-limits`'s
+show as `amplop migrate`, `amplop record-restore`, `amplop recover-admin`,
+and `amplop clear-limits`. A
 copy that updates the database at its start shows as `amplop migrate` too,
 and so does the seeding tool's update. A copy's DBOS client's connections
 show as the copy's own name and `dbos client`, e.g.
@@ -1026,8 +1036,9 @@ worker's, in a copy that runs jobs, as the same and `dbos worker`, e.g.
 show as `amplop recover-admin dbos client` and
 `amplop rebuild-search dbos client`. The connection that holds a copy's
 [lock on its name](#which-worker-resumes-what) shows as `amplop name-lock`
-and the name, e.g. `amplop name-lock worker`. `AMPLOP_DATABASE_URL` or
-`PGAPPNAME` setting `application_name` replaces each of these names.
+and the name, e.g. `amplop name-lock worker`; the one that holds the
+[copy lock](#migrations) shows as the copy's own. `AMPLOP_DATABASE_URL`
+or `PGAPPNAME` setting `application_name` replaces each of these names.
 PostgreSQL keeps only a name's first bytes (`NAMEDATALEN`, less one), so
 long names that share their start may show under one name.
 
@@ -1958,11 +1969,14 @@ update, or one with a recorded restore it was not prepared after. It says
 what to do (`internal/infra/postgres/program.go`).
 Opening the database is the check, so a command has no step of its own to leave out: `postgres.Open` and `postgres.OpenDBOS` ask whether the program may use the database as it is, and `Migrate` asks before it waits whether a later release keeps the program out, and under the migration lock whether the program may update it.
 A command that works before an update opens the database with `postgres.OpenBeforeUpdate`, which asks only whether the program may update it from the release it is at.
-A recorded restore (`postgres.RecordRestore`) counts as something to update: `Migrate` then prepares the database for use, after the migrations (`internal/infra/postgres/restore.go`).
+`amplop record-restore` does not ask even that: `ConnectAndRecordRestore`'s comment says why.
+A recorded restore counts as something to update: `Migrate` then prepares the database for use, after the migrations (`internal/infra/postgres/restore.go`), with the steps each area hands it.
+`server.Migrate` collects those (`identity.RestoreSteps`, `mail.RestoreSteps`) for `amplop start` and `amplop migrate`; a program that passes none, e.g. the seeding tool, is refused a restored database.
+Neither the command nor the work goes on while a copy runs: every copy, in any role, holds one PostgreSQL lock, the copy lock, for as long as it runs, taken after its update and before it opens the database (`postgres.HoldCopyLock`), and `postgres.CheckCopiesStopped` asks whether anyone holds it.
 A lint rule says where a connection may be opened
-([`.golangci.yml`](.golangci.yml)); `HoldLock`, which does not check, says
-why. What a release knows of the ones before it is in `release.go`, beside
-the check.
+([`.golangci.yml`](.golangci.yml)); `HoldLock` and
+`ConnectAndRecordRestore`, which do not check, say why. What a release
+knows of the ones before it is in `release.go`, beside the check.
 
 Upgrading the SDK can bring new workflow table migrations. Review them
 like amplop's own: the release before must keep working on the migrated
@@ -2284,32 +2298,34 @@ every feature of the area, for `server` to mount.
   pool and the job client, and runs `recover-admin` in `identitycli`.
 - `server` runs a copy of amplop in a role. `Run` takes its settings,
   clock, logger, and listener as values, answers that the copy is not
-  ready, updates the database, opens it, the job
-  client, and the content folder, builds the connectors, builds both areas
-  once, and mounts the role's parts. What differs by role stays here: a
-  copy that runs jobs takes its name's lock before the update, applies the
-  search index's settings, then mounts the jobs and runs the worker with the
-  kit settings, waits, and retries it is given, `DefaultJobs` in
-  production (`jobs.go`). A copy that
-  answers the API mounts the operations, loads `webapp`'s build for
-  `ServeWebApp`, and serves the API; one in the role `worker` serves
-  `httpapi`'s two health checks alone.
-  `Contract` builds both areas with no database and connectors that
-  never connect, for `amplop export-openapi` and the server tests' spec.
-  `RecoverAdmin` opens the database and the job client for
-  `recover-admin` and runs identity's recovery on the console it is
-  handed, for the command and the server tests alike. `ClearLimits`
-  empties the table of attempts for `clear-limits` and records that in the
-  audit log.
+  ready, updates the database, takes the copy lock, opens the database,
+  the job client, and the content folder, builds the connectors, builds
+  both areas once, and mounts the role's parts. What differs by role
+  stays here: a copy that runs jobs takes its name's lock before the
+  update, applies the search index's settings, then mounts the jobs and
+  runs the worker with the kit settings, waits, and retries it is given,
+  `DefaultJobs` in production (`jobs.go`). A copy that answers the API
+  mounts the operations, loads `webapp`'s build for `ServeWebApp`, and
+  serves the API; one in the role `worker` serves
+  `httpapi`'s two health checks alone. `Contract` builds both areas with
+  no database and connectors that never connect, for `amplop
+  export-openapi` and the server tests' spec. `RecoverAdmin` opens the
+  database and the job client for `recover-admin` and runs identity's
+  recovery on the console it is handed, for the command and the server
+  tests alike. `ClearLimits` empties the table of attempts for
+  `clear-limits` and records that in the audit log. `Migrate` updates
+  the database with both areas' steps after a restore, for `amplop
+  migrate` and a copy's start, and `RecordRestore` records a restore for
+  `record-restore`.
 - `config` reads the settings from environment variables, or from any
   lookup a test passes to `config.Parse`. It fills the settings no
   variable sets with amplop's values, e.g. the search index's prefix. It
   holds each secret, e.g. the database password or the setup token, as
   `sensitive.Text`.
 - `cmd/amplop` is the command line: it reads the settings, takes the
-  port, and calls `server` for `amplop start`, for `clear-limits`, and
-  for `recover-admin`, where it keeps only the terminal's echo; the
-  other commands live there.
+  port, and calls `server` for `amplop start`, for `migrate`, for
+  `record-restore`, for `clear-limits`, and for `recover-admin`, where it
+  keeps only the terminal's echo; the other commands live there.
 - `internal/seed` makes the made-up members and mail to measure on, and
   writes them through both areas' stores. `cmd/amplop-seed` is its command
   line. Neither ships.
@@ -2478,6 +2494,12 @@ resumes at the first step without one. The rules every job follows:
   the function keeps lives only in the worker's memory, so its first call
   must be able to start over after a worker stops, and a later call must
   check that what it kept still holds, as `LinkTry` does.
+- A restored backup brings back runs that were pending. Say in the job's
+  row of `mountedJobs` (`internal/server/jobs_test.go`) what a restore does
+  to them: they go on, they are cancelled, or, for a run with a
+  deduplication ID, they are cancelled and a schedule saves them again. One
+  that must not go on, as it would send what is out of date, is cancelled
+  in the area's `RestoreSteps`.
 
 To add work to the [scheduled cleanup](#scheduled-cleanup), e.g. expired
 rows of a new table, as password reset's links were added:

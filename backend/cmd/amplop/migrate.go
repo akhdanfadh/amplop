@@ -5,15 +5,16 @@ import (
 	"log/slog"
 
 	"amplop/internal/infra/config"
-	"amplop/internal/infra/postgres"
+	"amplop/internal/server"
 )
 
-// migrate applies pending database migrations, then exits, as its own step:
-// amplop start applies them too, before it serves.
+// migrate brings the database up to this release, then exits, as its own
+// step: it applies pending migrations and prepares a restored database for
+// use. amplop start does the same before it serves.
 func migrate(ctx context.Context, logger *slog.Logger) error {
 	database, err := config.Database()
 	if err != nil {
 		return err
 	}
-	return postgres.Migrate(ctx, database, nil, logger)
+	return server.Migrate(ctx, database, logger)
 }

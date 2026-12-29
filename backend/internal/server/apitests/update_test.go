@@ -337,7 +337,7 @@ func TestUpdateWaitsForLock(t *testing.T) {
 }
 
 // A copy that loses its name's lock while it updates the database stops at
-// once with [server.ErrNameLost]: another copy may take the name.
+// once with [server.ErrLockLost]: another copy may take the name.
 func TestNameLostDuringUpdate(t *testing.T) {
 	t.Parallel()
 	// Given a copy whose update waits.
@@ -350,7 +350,7 @@ func TestNameLostDuringUpdate(t *testing.T) {
 	loseName(t, deployment, "worker")
 
 	// Then
-	require.ErrorIs(t, started.WaitExit(t), server.ErrNameLost)
+	require.ErrorIs(t, started.WaitExit(t), server.ErrLockLost)
 }
 
 // stopDelayLine is the message a copy logs as its stop delay begins.
@@ -398,7 +398,8 @@ func TestStopDelayJobs(t *testing.T) {
 	deployment.WaitForJobs(t)
 	assert.Equal(t, dbos.WorkflowStatusSuccess, runStatus(t, deployment, resetLinkWorkflow).Status)
 
-	// Only a lost name ends the delay early, which fails the stop.
+	// Only a lost lock ends the delay early, here its name's, which fails the
+	// stop.
 	loseName(t, deployment, "worker")
-	assert.Contains(t, postgrestest.Receive(t, stopped, "the copy went on").Messages(), server.ErrNameLost.Error())
+	assert.Contains(t, postgrestest.Receive(t, stopped, "the copy went on").Messages(), server.ErrLockLost.Error())
 }

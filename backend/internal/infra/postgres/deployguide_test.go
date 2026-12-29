@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"net/netip"
 	"testing"
 
 	"github.com/jackc/pgx/v5"
@@ -103,4 +104,37 @@ func dumpBeforeUpdate(t *testing.T, url string) *pgx.Conn {
 		t.Cleanup(func() { assert.ErrorIs(t, <-waited, context.Canceled) })
 	}
 	return dump
+}
+
+// The operator's guide lists each copy that still runs on a restored database,
+// once, by the name and address of its connection, and no other session.
+func TestDeployGuideListsCopies(t *testing.T) {
+	// Given two copies, one under the operator's own name, a worker's name, a
+	// backup that keeps updates waiting, a copy of another database, and one
+	// that stopped.
+	url := postgrestest.Migrated(t)
+	holdCopyLock(t, url, "amplop api")
+	holdCopyLock(t, url+"&application_name=mail", "amplop worker worker")
+	holdMigrationLock(t, url, "amplop backup", shared)
+	name, err := HoldLock(t.Context(), databaseSettings(url), "amplop name-lock worker", "amplop.worker-name:worker")
+	require.NoError(t, err)
+	defer name.Release()
+	holdCopyLock(t, postgrestest.Migrated(t), "amplop all worker")
+	holdCopyLock(t, url, "amplop all stopped").Release()
+	operator := connectAs(t, url, "psql")
+
+	// When
+	rows, err := operator.Query(t.Context(), deployguide.Statement(t, "amplop.copy"))
+	require.NoError(t, err)
+	listed, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (string, error) {
+		var name string
+		var address netip.Addr
+		err := row.Scan(&name, &address)
+		assert.True(t, address.IsValid())
+		return name, err
+	})
+
+	// Then
+	require.NoError(t, err)
+	assert.ElementsMatch(t, []string{"amplop api", "mail"}, listed)
 }

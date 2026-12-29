@@ -413,6 +413,26 @@ func takeLocks(t *testing.T, deployment *servertest.Deployment, statement string
 	return holder
 }
 
+// noteWriters makes the deployment's database note each session that adds a row
+// to table, and returns the function that reads their application_name.
+func noteWriters(t *testing.T, deployment *servertest.Deployment, table string) func() []string {
+	t.Helper()
+	_, err := deployment.DB.Exec(t.Context(), `CREATE SCHEMA noted; CREATE TABLE noted.writers (name text);
+		CREATE FUNCTION noted.write() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+			INSERT INTO noted.writers VALUES (current_setting('application_name')); RETURN NEW;
+		END $$;
+		CREATE TRIGGER note BEFORE INSERT ON `+table+` FOR EACH ROW EXECUTE FUNCTION noted.write()`)
+	require.NoError(t, err)
+	return func() []string {
+		t.Helper()
+		rows, err := deployment.DB.Query(t.Context(), "SELECT name FROM noted.writers")
+		require.NoError(t, err)
+		names, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		require.NoError(t, err)
+		return names
+	}
+}
+
 // releaseGivenUp rolls holder back once no client session on the
 // deployment's database waits for a lock; waitingSessions in postgrestest
 // says why only clients count. A request answered because its time for a

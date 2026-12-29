@@ -86,7 +86,9 @@ folder's parts fit together. No tool loads a README by itself.
   update function, run in one transaction in the area's database
   package (`identitystore`, `mailstore`). Feature code receives no
   transaction, transaction provider, or transaction in
-  `context.Context`.
+  `context.Context`. The one exception is an area's steps after a restore
+  (`postgres.RestoreSteps`), which the database kit hands the transaction
+  that ends the restore.
 - A transaction that writes runs at READ COMMITTED and takes its locks in
   the order the package comment of `internal/infra/postgres` gives, never
   going back up; a lock that fits no rank is added to that list first.

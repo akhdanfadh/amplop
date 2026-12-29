@@ -45,9 +45,9 @@ func TestStopDuringLaunch(t *testing.T) {
 	}
 }
 
-// launchHeldAtClient launches a copy in the role api, and returns it once its
-// start waits for the database as it opens its DBOS client. The start waits
-// until the test ends.
+// launchHeldAt launches a copy in the role api, and returns it once its start
+// waits for the database as it opens the connections that show as session, e.g.
+// its DBOS client's. The start waits until the test ends.
 //
 // DESIGN: a lock taken before the launch holds an earlier step, as each step
 // that opens the database reads the table oldest_program before it goes on. So
@@ -55,13 +55,13 @@ func TestStopDuringLaunch(t *testing.T) {
 // waits, a new lock queues behind it, and only then is the old one let go.
 // PostgreSQL grants the waiting step first, then the new lock, which the next
 // step meets.
-func launchHeldAtClient(t *testing.T, deployment *servertest.Deployment) *servertest.Copy {
+func launchHeldAt(t *testing.T, deployment *servertest.Deployment, session string) *servertest.Copy {
 	t.Helper()
 	const lock = "LOCK TABLE oldest_program IN ACCESS EXCLUSIVE MODE"
 	held := takeLocks(t, deployment, lock)
 	t.Cleanup(func() { held.Rollback(context.Background()) }) //nolint:errcheck // Its error only says the transaction already ended.
 	started := deployment.LaunchCopy(t, servertest.CopyOptions{})
-	for waitingSession(t, deployment) != "amplop api dbos client" {
+	for waitingSession(t, deployment) != session {
 		var next pgx.Tx
 		locked := postgrestest.Blocked(t, deployment.DB, func() (err error) {
 			if next, err = deployment.DB.Begin(t.Context()); err != nil {
@@ -99,7 +99,7 @@ func TestStopDuringClientOpening(t *testing.T) {
 	t.Parallel()
 	// Given
 	deployment := servertest.NewDeployment(t, servertest.Options{Empty: true})
-	started := launchHeldAtClient(t, deployment)
+	started := launchHeldAt(t, deployment, "amplop api dbos client")
 
 	// When
 	started.Stop(t)
@@ -109,7 +109,7 @@ func TestStopDuringClientOpening(t *testing.T) {
 }
 
 // A copy that loses its name while DBOS launches stops with
-// [server.ErrNameLost], though the database does not answer the launch.
+// [server.ErrLockLost], though the database does not answer the launch.
 func TestNameLostDuringLaunch(t *testing.T) {
 	t.Parallel()
 	// Given a worker whose launch waits for the database.
@@ -122,6 +122,6 @@ func TestNameLostDuringLaunch(t *testing.T) {
 	loseName(t, deployment, "worker")
 
 	// Then it ends by itself, and never launched.
-	require.ErrorIs(t, worker.WaitExit(t), server.ErrNameLost)
+	require.ErrorIs(t, worker.WaitExit(t), server.ErrLockLost)
 	assert.NotContains(t, worker.Logs(), "DBOS launched")
 }
