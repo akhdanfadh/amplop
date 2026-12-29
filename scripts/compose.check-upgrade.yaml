@@ -1,0 +1,33 @@
+# What check-upgrade.sh adds to a stack of deploy/compose.yaml for its case
+# of several copies: amplop becomes the worker copy, and two api copies
+# stand behind Caddy. Compose reads this file after that one, and resolves
+# every relative path here against deploy/, the first file's folder:
+# https://docs.docker.com/compose/how-tos/multiple-compose-files/merge/
+
+services:
+  amplop:
+    environment:
+      AMPLOP_ROLE: worker
+
+  api-1: &api
+    # Every copy has the same settings.
+    extends:
+      file: compose.yaml
+      service: amplop
+    environment:
+      AMPLOP_ROLE: api
+      AMPLOP_STOP_DELAY: ${CHECK_UPGRADE_STOP_DELAY:?check-upgrade.sh sets it}
+    # Longer than deploy/compose.yaml's and the delay together.
+    stop_grace_period: 5m
+
+  api-2: *api
+
+  caddy:
+    volumes:
+      # check-upgrade.sh makes it, with the guide's configuration.
+      - ${CHECK_UPGRADE_CADDY:?check-upgrade.sh sets it}:/etc/caddy:ro
+    depends_on:
+      api-1:
+        condition: service_started
+      api-2:
+        condition: service_started

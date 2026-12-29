@@ -210,6 +210,17 @@ jobs:
           include-hidden-files: true
           if-no-files-found: ignore
 
+  # A job of its own: with check-app's it would share one image build, about
+  # two minutes, and a red job would no longer say which of the two broke.
+  check-upgrade:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - run: make check-upgrade
+
   # The one check a ruleset needs to require: it passes only when
   # every job above passed, so the list of what must pass lives here, in
   # the repository, beside the jobs. A new job is added to needs.
@@ -218,7 +229,7 @@ jobs:
   # no action: it only reads the needed jobs' results.
   checks-passed:
     if: always()
-    needs: [lint, check-backend-race, check-web, check-app]
+    needs: [lint, check-backend-race, check-web, check-app, check-upgrade]
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions: {}

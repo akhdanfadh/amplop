@@ -12,10 +12,10 @@
 # POSTGRES_INITDB_ARGS here by service name (postgres, meilisearch):
 # renaming one of those services needs
 # backend/internal/testkit/deployimage's callers changed too, the files of
-# measure/, and, for postgres, upgrade.sh and scripts/check-measure.sh,
-# which name it. Go's test cache does not see this file, so after changing
-# one of these, run the Go tests uncached, as backend/README.md's "Checks"
-# says.
+# measure/, scripts/check-upgrade.sh, and, for postgres, upgrade.sh and
+# scripts/check-measure.sh, which name it. Go's test cache does not see this
+# file, so after changing one of these, run the Go tests uncached, as
+# backend/README.md's "Checks" says.
 
 name: amplop
 

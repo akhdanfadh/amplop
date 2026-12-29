@@ -1,13 +1,14 @@
 # shellcheck shell=sh
 # A stack of deploy/compose.yaml that lives only as long as the script that
-# reads this file: check-app.sh and check-measure.sh. The script first sets
-# project, the stack's name; image, amplop's; url, amplop's address; and
-# COMPOSE_FILE, its Compose files. It gets back:
+# reads this file: check-app.sh, check-upgrade.sh, and check-measure.sh. The
+# script first sets project, the stack's name; image, amplop's; url,
+# amplop's address; and COMPOSE_FILE, its Compose files. It gets back:
 # - docker compose alone, which means the stack, with fresh secrets;
 #   setup_token is the one the script may need
 # - claim_stack, to call right before the first container
 # - work, a folder for its own files, deleted at the end
-# - an EXIT trap, which removes the stack and work; the script sets no other
+# - an EXIT trap, which ends what the script still runs in the background
+#   and removes the stack and work; the script sets no other
 # - no AMPLOP_ variable of the shell: it exports its own after this file
 project=${project:?} image=${image:?} url=${url:?}
 
@@ -37,11 +38,26 @@ stack_gone() {
 	[ -z "$containers$volumes$networks" ]
 }
 
+# end_background ends what the script still runs in the background, and
+# waits for it: a docker compose up would go on making containers while the
+# stack is removed. Compose itself must be what runs there, not a function
+# that calls it: only the function would end.
+end_background() {
+	# A file, since in $(jobs -p) dash lists none.
+	jobs -p > "$work/jobs"
+	while read -r pid; do
+		kill "$pid" 2> /dev/null || true
+	done < "$work/jobs"
+	wait
+}
+
 # remove_stack removes the stack, and passes if nothing is left of it.
 remove_stack() {
 	# Every profile: down leaves a container of a service in another one,
 	# e.g. of a docker compose run that was killed, and then the volumes.
-	docker compose -p "$project" --profile '*' down --volumes --remove-orphans > /dev/null 2>&1 || true
+	# --timeout: nothing in it is worth a clean stop, and a copy with a stop
+	# delay would take that long.
+	docker compose -p "$project" --profile '*' down --timeout 1 --volumes --remove-orphans > /dev/null 2>&1 || true
 	stack_gone
 }
 
@@ -67,6 +83,7 @@ finish() {
 		if [ "$status" -ne 0 ]; then
 			docker compose logs --no-color --tail 100 >&2 || true
 		fi
+		end_background
 		# NOTE: Compose ends with 0 also when a volume or a network was still
 		# in use and stays, so what is left decides. The second try removes
 		# what a load that was killed still held during the first.
@@ -80,7 +97,8 @@ trap 'exit 130' HUP INT TERM
 
 # Fresh secrets every run, generated as deploy/.env.example says. Only this
 # user may read them. The ports leave a laptop's 80 and 443 and the dev
-# server's 8080 alone.
+# server's 8080 alone, and are open to this computer alone: without an
+# address, Docker opens them to everyone on its network.
 postgres_password=$(openssl rand -hex 32)
 meilisearch_key=$(openssl rand -hex 32)
 encryption_key=$(openssl rand -base64 32)
@@ -91,8 +109,8 @@ setup_token=$(openssl rand -base64 32)
 AMPLOP_IMAGE=$image
 AMPLOP_DOMAIN=localhost
 AMPLOP_PUBLIC_URL=$url
-AMPLOP_CADDY_HTTP_PORT=8088
-AMPLOP_CADDY_HTTPS_PORT=8443
+AMPLOP_CADDY_HTTP_PORT=127.0.0.1:8088
+AMPLOP_CADDY_HTTPS_PORT=127.0.0.1:8443
 AMPLOP_POSTGRES_PASSWORD=$postgres_password
 AMPLOP_MEILISEARCH_KEY=$meilisearch_key
 AMPLOP_ENCRYPTION_KEYS=$encryption_key
@@ -106,7 +124,7 @@ claim_stack() {
 	# A second run would recreate this one's containers on its volumes and
 	# then remove them, and a stack left behind, or only its volumes, fails
 	# the next run the same way: PostgreSQL keeps the old password. A network
-	# left behind keeps the subnets, which the other script's stack needs too.
+	# left behind keeps the subnets, which another script's stack needs too.
 	# So none of them may exist. Asked right before the first container, and
 	# not before the builds, which take minutes: the second of two runs
 	# started together then finds the first one's stack.
