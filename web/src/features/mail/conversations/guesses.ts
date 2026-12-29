@@ -31,7 +31,8 @@ export type Guesses = {
  * subscription reports a row's first change as an insert; and a pending
  * transaction does not keep its collections from the cleanup timer, so show
  * subscribes to both. A second optimistic writer on these collections would
- * have its rollback take these guesses with it.
+ * have its rollback take these guesses with it. The list rests on one more:
+ * isLoadingSubset (useLoading).
  */
 export function createGuesses({
   conversations,

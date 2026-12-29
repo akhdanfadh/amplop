@@ -5,7 +5,9 @@ import {
   type FocusEvent,
   type ReactElement,
   type UIEvent,
+  useCallback,
   useEffectEvent,
+  useSyncExternalStore,
 } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { linkOptions, useRouter } from "@tanstack/react-router";
@@ -148,7 +150,19 @@ export function ConversationList({
   );
   const hidden = list.data.length - rows.length;
   const newest = list.data[0]?.dateMs;
-  const complete = !list.hasNextPage;
+  const loading = useLoading(list.collection);
+  // Whether the place has rows after those loaded.
+  //
+  // NOTE: hasNextPage is false also while such rows are being read, e.g. once
+  // an action took every row loaded, and after that read failed. The last
+  // answer known then stands (more). One case is left: while Try again reads and
+  // no loaded row is left, the page says that the place is empty, since the list
+  // then says neither that it loads nor that it failed
+  // (https://github.com/akhdanfadh/amplop/issues/51).
+  const [more, setMore] = useState(list.hasNextPage);
+  const known = !loading && list.health?.error == null;
+  if (known && more !== list.hasNextPage) setMore(list.hasNextPage);
+  const complete = known ? !list.hasNextPage : !more;
   useEffect(() => onRows(rows, complete), [onRows, rows, complete]);
 
   const { size: rowSize, probe } = useRowSize();
@@ -273,8 +287,9 @@ export function ConversationList({
     void readAgain();
   };
   // A load for older rows failed, e.g. the place's next page; the rows
-  // already shown stay.
-  const olderFailed = list.data.length > 0 && (retrying === "older" || list.health?.error != null);
+  // already shown stay, or none is left of them, after an action on all.
+  const olderFailed =
+    (list.data.length > 0 || more) && (retrying === "older" || list.health?.error != null);
   const refreshing = list.isSyncError && !olderFailed && !keptSignedOut;
   // A list that could not read its rows in order, e.g. as TanStack DB asked
   // for the whole place, which amplop refuses, says so, never that the place
@@ -309,7 +324,8 @@ export function ConversationList({
     );
   }
   if (list.isLoading || list.isIdle || list.isCleanedUp) return <Placeholder />;
-  if (rows.length === 0 && !list.hasNextPage) {
+  if (rows.length === 0 && !complete && loading && online) return <Placeholder />;
+  if (rows.length === 0 && complete) {
     return (
       <EmptyList
         place={place}
@@ -424,19 +440,23 @@ export function ConversationList({
               </Collection>
               {/* After a failed page, nothing loads by itself again: the
               failure below offers Try again. */}
-              {list.hasNextPage && !olderFailed ? (
+              {!complete && online && !olderFailed ? (
                 <GridListLoadMore
-                  isLoading={list.isFetchingNextPage}
-                  onLoadMore={() => {
-                    if (!list.isFetchingNextPage) void list.fetchNextPage();
-                  }}
+                  isLoading={loading}
+                  onLoadMore={() => void list.fetchNextPage()}
                   className="justify-center"
                 >
                   <Spinner />
                   <span className="sr-only">{listLoadingMore}</span>
                 </GridListLoadMore>
               ) : (
-                !olderFailed && <GridListEnd>{listEnd}</GridListEnd>
+                !olderFailed && (
+                  <GridListEnd>
+                    {complete
+                      ? listEnd
+                      : "You're offline. Older conversations load when the connection returns."}
+                  </GridListEnd>
+                )
               )}
             </GridList>
           </PickingContext>
@@ -544,6 +564,27 @@ function EmptyList({
  */
 export function syncing(account: ListedAccountOutput): boolean {
   return account.sync.status === "waiting" || account.sync.status === "running";
+}
+
+/**
+ * RowLoads is what a list's collection says of its reads.
+ */
+type RowLoads = {
+  readonly isLoadingSubset: boolean;
+  on: (event: "loadingSubset:change", heard: () => void) => () => void;
+};
+
+/**
+ * useLoading reports whether loads is reading more rows, also while that read
+ * waits for the connection. Its isLoadingSubset is among what the NOTE of
+ * createGuesses says to check after an upgrade.
+ */
+function useLoading(loads: RowLoads | undefined): boolean {
+  const subscribe = useCallback(
+    (heard: () => void) => loads?.on("loadingSubset:change", heard) ?? (() => undefined),
+    [loads],
+  );
+  return useSyncExternalStore(subscribe, () => loads?.isLoadingSubset ?? false);
 }
 
 /**

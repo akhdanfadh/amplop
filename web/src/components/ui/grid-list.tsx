@@ -237,8 +237,9 @@ function GridListSectionHeader({ children }: { children: string }) {
 }
 
 /**
- * GridListEnd closes a list that has nothing more to load with children,
- * e.g. where the copied mail ends, 12 px under the last row.
+ * GridListEnd closes a list that loads nothing more for now with children,
+ * e.g. where the copied mail ends, or why older rows wait, 12 px under the last
+ * row.
  *
  * DESIGN: it is React Aria's load-more row, shown: the only row a
  * virtualized GridList draws that is not an item, so the keyboard skips
