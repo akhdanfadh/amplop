@@ -3,6 +3,7 @@ import { page, userEvent } from "vite-plus/test/browser/context";
 import { render } from "vitest-browser-react";
 import { dropQuickRepeats } from "@/lib/quick-repeat";
 import { dblClickPlaceOf } from "@/test/double-click";
+import { glidesAfter } from "@/test/glides";
 import { Button } from "./button";
 import {
   Popover,
@@ -90,5 +91,25 @@ describe("Popover", () => {
 
     // Then
     expect(button.getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("moves with its button at once when the window changes", async () => {
+    // Given
+    await render(
+      <div className="fixed right-60">
+        <PopoverTrigger>
+          <Button>Account</Button>
+          <Popover aria-label="Account menu">ana@example.com</Popover>
+        </PopoverTrigger>
+      </div>,
+    );
+    const button = page.getByRole("button", { name: "Account" }).element();
+    await userEvent.click(button);
+
+    // When
+    const glides = await glidesAfter(button, page.getByRole("dialog").element());
+
+    // Then
+    expect(glides).toEqual([]);
   });
 });

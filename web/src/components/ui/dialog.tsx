@@ -53,7 +53,10 @@ function DialogOverlay({
       // as React Aria's iOS scroll lock would have it: the
       // Content-Security-Policy blocks the <style> that lock adds.
       className={cn(
-        "fixed inset-0 isolate z-50 flex overflow-y-auto overscroll-contain bg-scrim p-4 duration-250 ease-standard data-entering:animate-in data-entering:fade-in-0 data-exiting:animate-out data-exiting:fade-out-0",
+        // NOTE: the duration is for opening and closing only: WebKit would
+        // otherwise run a transition of opacity over the opening animation,
+        // which draws the dialog late.
+        "fixed inset-0 isolate z-50 flex overflow-y-auto overscroll-contain bg-scrim p-4 transition-none duration-250 ease-standard data-entering:animate-in data-entering:fade-in-0 data-exiting:animate-out data-exiting:fade-out-0",
         className,
       )}
       {...props}
@@ -94,7 +97,8 @@ function Dialog({
       <ModalPrimitive
         data-slot="dialog-content"
         className={cn(
-          "relative m-auto w-full max-w-sm rounded-2xl bg-popover text-popover-foreground shadow-dialog ring-1 ring-border duration-250 ease-standard outline-none data-entering:animate-in data-entering:fade-in-0 data-entering:zoom-in-95 data-exiting:animate-out data-exiting:fade-out-0 data-exiting:zoom-out-95",
+          // transition-none: as on the overlay.
+          "relative m-auto w-full max-w-sm rounded-2xl bg-popover text-popover-foreground shadow-dialog ring-1 ring-border transition-none duration-250 ease-standard outline-none data-entering:animate-in data-entering:fade-in-0 data-entering:zoom-in-95 data-exiting:animate-out data-exiting:fade-out-0 data-exiting:zoom-out-95",
           className,
         )}
       >

@@ -54,13 +54,15 @@ function AlertDialog({
       // A tall dialog scrolls here; past the end the page behind stays still,
       // as React Aria's iOS scroll lock would have it: the
       // Content-Security-Policy blocks the <style> that lock adds.
-      className="fixed inset-0 isolate z-50 flex overflow-y-auto overscroll-contain bg-scrim p-4 duration-250 ease-standard data-entering:animate-in data-entering:fade-in-0 data-exiting:animate-out data-exiting:fade-out-0"
+      // transition-none: as in DialogOverlay, and for its reason.
+      className="fixed inset-0 isolate z-50 flex overflow-y-auto overscroll-contain bg-scrim p-4 transition-none duration-250 ease-standard data-entering:animate-in data-entering:fade-in-0 data-exiting:animate-out data-exiting:fade-out-0"
       {...props}
     >
       <Modal
         data-slot="alert-dialog-content"
         className={cn(
-          "m-auto w-full max-w-sm rounded-2xl bg-popover text-popover-foreground shadow-dialog ring-1 ring-border duration-250 ease-standard outline-none data-entering:animate-in data-entering:fade-in-0 data-entering:zoom-in-95 data-exiting:animate-out data-exiting:fade-out-0 data-exiting:zoom-out-95",
+          // transition-none: as on the overlay.
+          "m-auto w-full max-w-sm rounded-2xl bg-popover text-popover-foreground shadow-dialog ring-1 ring-border transition-none duration-250 ease-standard outline-none data-entering:animate-in data-entering:fade-in-0 data-entering:zoom-in-95 data-exiting:animate-out data-exiting:fade-out-0 data-exiting:zoom-out-95",
           className,
         )}
       >

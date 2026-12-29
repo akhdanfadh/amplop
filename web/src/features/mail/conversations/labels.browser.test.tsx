@@ -5,6 +5,7 @@ import { render } from "vitest-browser-react";
 import type { ConversationRow, PlaceCount } from "@/api/generated/model";
 import { appRouter } from "@/test/app-router";
 import { contrast, markContrast } from "@/test/contrast";
+import { glidesAfter } from "@/test/glides";
 import { conversation, listedAccount, mailApi, type MailApi } from "@/test/mail-api";
 import { tap } from "@/test/press";
 import { doubleTextSize } from "@/test/text-size";
@@ -262,6 +263,22 @@ describe("Labels", () => {
 
     await expect.element(filter).toHaveValue("");
     await expect.element(page.getByRole("menuitemcheckbox", { name: "Hiring" })).toBeVisible();
+  });
+
+  it("moves with More actions at once when the window changes", async () => {
+    // Given
+    const row = conversation(1, { accountId: 1 });
+    await open([row], `/mail/inbox/${row.id}`);
+    const button = toolbar().getByRole("button", { name: "More actions" }).element();
+    await more("Labels");
+    const picker = page.getByRole("dialog", { name: "Labels" });
+    await expect.element(picker).toBeVisible();
+
+    // When
+    const glides = await glidesAfter(button, picker.element());
+
+    // Then
+    expect(glides).toEqual([]);
   });
 });
 

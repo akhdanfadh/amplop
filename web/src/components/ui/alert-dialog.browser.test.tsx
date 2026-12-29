@@ -15,6 +15,7 @@ import {
 } from "./alert-dialog";
 import { dropQuickRepeats } from "@/lib/quick-repeat";
 import { fakeClock } from "@/test/clock";
+import { cutOffClosing } from "@/test/closing";
 import { middleOf } from "@/test/double-click";
 import { boxOf } from "@/test/layout";
 import { Button } from "./button";
@@ -47,6 +48,14 @@ function Confirm({ onConfirm }: { onConfirm: () => void }) {
  */
 async function settled(): Promise<void> {
   await expect.poll(() => document.querySelector("[data-entering]")).toBeNull();
+}
+
+function Question({ isOpen }: { isOpen: boolean }) {
+  return (
+    <AlertDialog isOpen={isOpen}>
+      <AlertDialogTitle>Disconnect Studio?</AlertDialogTitle>
+    </AlertDialog>
+  );
 }
 
 describe("AlertDialog", () => {
@@ -258,5 +267,32 @@ describe("AlertDialog", () => {
     // exiting, or gone, by the time the press returns.
     expect(page.getByRole("alertdialog").query()).not.toBeNull();
     expect(document.querySelector("[data-exiting]")).toBeNull();
+  });
+
+  it("leaves the page when its closing animation is cut off", async () => {
+    // Given
+    const { rerender } = await render(<Question isOpen />);
+    const dialog = page.getByRole("alertdialog", { name: "Disconnect Studio?" });
+    await expect.element(dialog).toBeVisible();
+    await rerender(<Question isOpen={false} />);
+
+    // When
+    cutOffClosing();
+
+    // Then
+    await expect.element(dialog).not.toBeInTheDocument();
+  });
+
+  it("is fully drawn as soon as its opening animation ends", async () => {
+    // When
+    await render(<Question isOpen />);
+
+    // Then: with a transition WebKit would draw it late. Chromium draws both
+    // the same, so the style stands for it.
+    await expect.element(page.getByRole("alertdialog")).toBeVisible();
+    for (const part of ["alert-dialog-overlay", "alert-dialog-content"])
+      expect(document.querySelector(`[data-slot=${part}]`)).toHaveStyle(
+        "transition-property: none",
+      );
   });
 });

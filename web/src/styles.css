@@ -234,13 +234,13 @@
 }
 
 /* While the theme switches (applyTheme in src/lib/theme.ts), nothing fades
- * from the old colours to the new. Durations of zero, not "none": React
- * Aria removes a closing tooltip or menu when its exit animation finishes,
- * and a cancelled one never finishes, which would leave it on screen. The
- * Undo bar's line (data-countdown) is a clock, not a fade: ended at once,
- * it would close its bar. A toast's is one too, but keeps its duration in
- * its style attribute, which wins over this. Unlayered, so it wins over
- * utilities. */
+ * from the old colours to the new. Durations of zero, not "none": a closing
+ * animation that is running then finishes at once, and what waits for it goes
+ * on, e.g. React Aria taking out a closing tooltip or menu; "none" would
+ * cancel it instead. The Undo bar's line (data-countdown) is a clock, not a
+ * fade: ended at once, it would close its bar. A toast's is one too, but keeps
+ * its duration in its style attribute, which wins over this. Unlayered, so it
+ * wins over utilities. */
 [data-theme-switching] *:not([data-countdown]),
 [data-theme-switching] *::before,
 [data-theme-switching] *::after {

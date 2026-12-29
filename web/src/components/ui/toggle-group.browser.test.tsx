@@ -109,9 +109,7 @@ describe("ToggleGroup in a Popover", () => {
     await expect.element(dialog).not.toBeInTheDocument();
   });
 
-  it("removes a pressed item's tooltip even as the pick switches the theme", async () => {
-    // A theme switch pauses fades (src/styles.css); a cancelled exit
-    // animation would leave the closing tooltip on screen for good.
+  it("removes a pressed item's tooltip", async () => {
     const clock = fakeClock();
     await render(
       <PopoverTrigger>

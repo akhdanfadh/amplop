@@ -3,6 +3,7 @@ import { page, userEvent } from "vite-plus/test/browser/context";
 import { render } from "vitest-browser-react";
 import { Button } from "./button";
 import { fakeClock } from "@/test/clock";
+import { glidesAfter } from "@/test/glides";
 import { pointAway, pointTo } from "@/test/pointer";
 import { Tooltip, TooltipTrigger } from "./tooltip";
 
@@ -74,5 +75,24 @@ describe("Tooltip", () => {
     page.getByRole("button", { name: "Inbox" }).element().focus();
     await clock.advance(0);
     expect(tooltip()).toBe("Inbox");
+  });
+
+  it("moves with its button at once when the window changes", async () => {
+    // Given
+    await render(
+      <div className="fixed right-60">
+        <Rail buttons="drawn" />
+      </div>,
+    );
+    await userEvent.tab();
+    const button = page.getByRole("button", { name: "Inbox" }).element();
+    const inbox = page.getByRole("tooltip", { name: "Inbox" });
+    await expect.element(inbox).toBeVisible();
+
+    // When
+    const glides = await glidesAfter(button, inbox.element());
+
+    // Then
+    expect(glides).toEqual([]);
   });
 });
