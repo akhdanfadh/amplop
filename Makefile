@@ -282,7 +282,7 @@ lint-shell: ## Shell files' mistakes, with ShellCheck
 # Needs web's packages installed, as lint-web does: it reads them with
 # web's Node and checks the Vitest the installed vite-plus bundles. Needs
 # Docker's CLI too: docker compose config reads the Compose files.
-lint-versions: ## Versions, paths, and PostgreSQL's and Meilisearch's settings that must agree, e.g. Go in the Dockerfile and go.mod
+lint-versions: ## Versions, paths, PostgreSQL's and Meilisearch's settings, and GitHub's web jobs that must agree, e.g. Go in the Dockerfile and go.mod
 	scripts/check-versions.sh
 
 # Needs web's packages installed, for yaml, semver, and npm-package-arg,

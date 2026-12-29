@@ -29,7 +29,8 @@ setup() {
 		google-emulator/Dockerfile google-emulator/package.json google-emulator/pnpm-lock.yaml \
 		site/landing/package.json site/landing/pnpm-lock.yaml \
 		web/package.json web/pnpm-lock.yaml web/pnpm-workspace.yaml \
-		.github/renovate/package.json .github/renovate/pnpm-lock.yaml; do
+		.github/renovate/package.json .github/renovate/pnpm-lock.yaml \
+		.github/workflows/checks.yml; do
 		mkdir -p "$WORK/$(dirname "$file")"
 		cp "$ROOT/$file" "$WORK/$file"
 	done
@@ -316,4 +317,28 @@ vite_plus_names() {
 	replace deploy/compose.yaml '^  content:$' '  other:'
 	check
 	failed_with "mounts the content volume at nowhere"
+}
+
+@test "two web jobs run the same shard" {
+	replace .github/workflows/checks.yml 'WEB_SHARD: 3/3' 'WEB_SHARD: 2/3'
+	check
+	failed_with "run the shards 1/3 2/3 2/3, not 1/3 2/3 3/3"
+}
+
+@test "a shard of the web tests has no job" {
+	replace .github/workflows/checks.yml 'WEB_SHARD: \(.\)/3' 'WEB_SHARD: \1/4'
+	check
+	failed_with "run the shards 1/4 2/4 3/4, not 1/3 2/3 3/3"
+}
+
+@test "no web job names a shard" {
+	replace .github/workflows/checks.yml 'WEB_SHARD:' 'SHARD:'
+	check
+	failed_with "No job in .github/workflows/checks.yml sets WEB_SHARD"
+}
+
+@test "checks-passed does not need a job" {
+	replace .github/workflows/checks.yml ' check-web-3, check-app,' ' check-app,'
+	check
+	failed_with "does not need: check-web-3."
 }

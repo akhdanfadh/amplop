@@ -161,7 +161,8 @@ so whoever changes `measure/`, `google-emulator/`, or
 ([Measuring amplop](measure/README.md)). `make lint` runs the
 linters alone, checks that versions, paths, and PostgreSQL's and
 Meilisearch's settings which must match do, e.g. Go's version in the
-Dockerfile and `backend/go.mod`, checks that no pnpm project weakens
+Dockerfile and `backend/go.mod`, that GitHub's web jobs together run every
+test file, checks that no pnpm project weakens
 pnpm's 7-day wait or trust policy, compares the API with the last
 release's, checks the
 GitHub workflows (`make lint-workflows`), checks which query file may
@@ -194,8 +195,8 @@ Docker; `make check-web WEB_SHARD=2/3` repeats that one alone, and without
 its older run. A last job, `checks-passed`, passes
 only when every job before it passed, so `dev`'s ruleset requires only
 that one check, and a pull request without it cannot merge. A new job in
-`.github/workflows/checks.yml` is added to its `needs`, never to the
-ruleset.
+`.github/workflows/checks.yml` is added to its `needs`, which `make lint`
+checks, never to the ruleset.
 
 A pull request need not be on the latest `dev` to merge. Pull requests
 are tested apart, so after a batch of merges, e.g. Monday's Renovate

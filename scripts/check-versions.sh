@@ -1,8 +1,9 @@
 #!/bin/sh
 # Fails if versions that must move together differ, or two paths that must
 # be one, or PostgreSQL's and Meilisearch's settings that must be the same
-# in both Compose files, and prints each problem and how to fix it; never
-# edits files.
+# in both Compose files, or if GitHub's web jobs leave test files out or
+# checks-passed leaves a job out, and prints each problem and how to fix
+# it; never edits files.
 # Renovate moves Go, pnpm, Playwright, and Meilisearch in one pull request
 # each, but Vite+ only in part (.github/renovate.jsonc), and a change by
 # hand can miss a place, so the checks hold each upgrade to all its places:
@@ -312,6 +313,39 @@ mounted=$(printf '%s' "$config" | "$node" -e '
 if [ "$folder" != "$mounted" ]; then
 	fail "The content folder differs: config.go's defaultContentFolder is ${folder:-missing}, deploy/compose.yaml mounts the content volume at $mounted." \
 		"Set both to one path, and Dockerfile's COPY that makes the folder too."
+fi
+
+# GitHub's web jobs: each runs the shard of the test files its WEB_SHARD
+# names, so together they must name every one, 1/n to n/n: the files of a
+# shard no job names would run nowhere, with every check green.
+# checks-passed must need every other job: it is the one check a pull
+# request must pass, so a red job it does not need would not stop a merge.
+# github_jobs prints three lines: the shards the jobs name, those as many
+# jobs must name, and the jobs checks-passed does not need.
+github_jobs() {
+	"$node" -e '
+		const { parse } = require("./web/node_modules/yaml");
+		const { jobs } = parse(require("fs").readFileSync(".github/workflows/checks.yml", "utf8"));
+		const { "checks-passed": gate, ...others } = jobs;
+		const shards = Object.values(others).flatMap((job) => job.env?.WEB_SHARD ?? []);
+		console.log(shards.sort().join(" "));
+		console.log(shards.map((_, i) => i + 1 + "/" + shards.length).sort().join(" "));
+		console.log(Object.keys(others).filter((name) => !gate.needs.includes(name)).join(" "));'
+}
+# Assigned before it is split, so that a failure stops the script.
+jobs=$(github_jobs)
+shards=$(printf '%s\n' "$jobs" | sed -n 1p)
+wanted=$(printf '%s\n' "$jobs" | sed -n 2p)
+not_needed=$(printf '%s\n' "$jobs" | sed -n 3p)
+if [ -z "$shards" ]; then
+	fail "No job in .github/workflows/checks.yml sets WEB_SHARD in its env; this check reads the web tests' shards there."
+elif [ "$shards" != "$wanted" ]; then
+	fail "The web jobs in .github/workflows/checks.yml run the shards $shards, not $wanted, so not every test file runs exactly once." \
+		"Set each job's WEB_SHARD, and its name, to one of $wanted."
+fi
+if [ -n "$not_needed" ]; then
+	fail "checks-passed in .github/workflows/checks.yml does not need: $not_needed. A pull request could merge with it red." \
+		"Add it to checks-passed's needs."
 fi
 
 exit "$failed"
