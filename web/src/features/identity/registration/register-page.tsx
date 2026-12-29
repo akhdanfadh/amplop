@@ -78,7 +78,6 @@ export function RegisterPage(): ReactElement {
         <p>{requested.limit}</p>
         <Button
           variant="outline"
-          className="whitespace-normal"
           onPress={() => setShown({ step: "form", email: shown.email, shown: "again" })}
         >
           Use a different email address

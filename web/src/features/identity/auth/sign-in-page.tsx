@@ -69,9 +69,7 @@ export function SignInPage({ redirect }: { redirect: string | undefined }): Reac
     return (
       <SignedOutPage title="This sign-in has ended" step="ended">
         <p>{userMessage(ended)}</p>
-        <Button className="whitespace-normal" onPress={restart}>
-          Start sign-in again
-        </Button>
+        <Button onPress={restart}>Start sign-in again</Button>
       </SignedOutPage>
     );
 

@@ -6,7 +6,9 @@ import type { ConversationRow, PlaceCount } from "@/api/generated/model";
 import { searchAfterMs } from "@/features/mail/conversations/search-box";
 import { appRouter } from "@/test/app-router";
 import { fakeClock, type Clock } from "@/test/clock";
+import { boxOf } from "@/test/layout";
 import { conversation, listedAccount, mailApi, type MailApi } from "@/test/mail-api";
+import { held } from "@/test/server";
 import { doubleTextSize } from "@/test/text-size";
 import { fullSize, narrowestWidth, phoneSize } from "@/test/viewport";
 
@@ -93,6 +95,29 @@ async function openWithManyPlaces() {
 function toEnd(grid: Element): number {
   grid.scrollTop = grid.scrollHeight;
   return searches().filter((request) => request.includes("page=2")).length;
+}
+
+const moreFailed = () => page.getByText("Couldn't load more results.");
+
+/**
+ * openMany opens a search that finds more than one page of results.
+ */
+async function openMany() {
+  const many = Array.from({ length: 120 }, (_, n) => conversation(n, { subject: `Invoice ${n}` }));
+  await openOver("/mail/search?q=invoice", many);
+  await expect.element(results().getByRole("row").first()).toBeVisible();
+}
+
+/**
+ * toFailure scrolls to the results' end until the page says that more failed.
+ */
+async function toFailure(): Promise<void> {
+  await expect
+    .poll(() => {
+      toEnd(results().element());
+      return moreFailed().query();
+    })
+    .not.toBeNull();
 }
 
 /**
@@ -787,6 +812,56 @@ describe("search", () => {
     api.failSearch = undefined;
     await userEvent.click(page.getByRole("button", { name: "Try again" }));
     await expect.element(results().getByRole("row", { name: /Lunch/ })).toBeVisible();
+  });
+
+  it("keeps its results when more fail", async () => {
+    // Given
+    await openMany();
+    api.failSearch = 500;
+
+    // When
+    await toFailure();
+
+    // Then
+    await expect.element(results().getByRole("row").first()).toBeVisible();
+  });
+
+  it("moves nothing as Try again reads more results again", async () => {
+    // Given
+    await openMany();
+    api.failSearch = 500;
+    await toFailure();
+    const { width } = boxOf(moreFailed());
+    api.failSearch = undefined;
+    const read = held();
+    api.server.on("GET", "/api/v0/conversations/search", async (_, earlier) => {
+      await read.promise;
+      return earlier();
+    });
+
+    // When
+    await userEvent.click(page.getByRole("button", { name: "Try again" }));
+
+    // Then
+    await expect.element(page.getByRole("button", { name: "Trying again..." })).toBeVisible();
+    expect(boxOf(moreFailed()).width).toBe(width);
+  });
+
+  it("has more results in place of why they failed once Try again has read them", async () => {
+    // Given
+    await openMany();
+    api.failSearch = 500;
+    await toFailure();
+    api.failSearch = undefined;
+    const before = Number(results().element().getAttribute("aria-rowcount"));
+
+    // When
+    await userEvent.click(page.getByRole("button", { name: "Try again" }));
+
+    // Then
+    await expect.element(moreFailed()).not.toBeInTheDocument();
+    const after = Number(results().element().getAttribute("aria-rowcount"));
+    expect(after).toBeGreaterThan(before);
   });
 
   it("changes the places from the sentence's menu", async () => {

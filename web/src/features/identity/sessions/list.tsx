@@ -23,11 +23,12 @@ import {
 } from "@/components/ui/alert-dialog";
 import { StatusBadge } from "@/components/status-badge";
 import { RetryButton } from "@/components/retry-button";
+import { KeptPlace } from "@/components/kept-place";
 import { NoticeBox } from "@/components/notice-box";
 import { RequestError } from "@/components/request-error";
 import { RequestReference } from "@/components/request-reference";
 import { SettingsSection } from "@/components/settings-page";
-import { Button } from "@/components/ui/button";
+import { Button, WaitingBox } from "@/components/ui/button";
 import {
   browserName,
   endedOthersMessage,
@@ -39,6 +40,8 @@ import {
   sessionsTitle,
   signOutLimit,
 } from "./text";
+
+const signingOutText = "Signing out...";
 
 /**
  * SessionList is Security's signed-in browsers section: each browser with a
@@ -155,7 +158,7 @@ export function SessionList({
         </p>
       )}
       {sessions && (
-        <ul className="flex w-full flex-col divide-y">
+        <ul className="@container/sessions flex w-full flex-col divide-y">
           {sessions.map((session) => (
             <SessionRow
               key={session.id}
@@ -178,7 +181,7 @@ export function SessionList({
             // closes, and stays while the write runs.
             isDisabled={locked || (pending && !endOthers.isPending)}
             isPending={endOthers.isPending}
-            working="Signing out of other browsers..."
+            working={signingOutText}
           >
             Sign out of all other browsers
           </Button>
@@ -221,11 +224,11 @@ function SessionRow({
 
   return (
     // The button stands under the details where they would keep less than
-    // 8rem beside it. That rests on the row's width and the text's size,
-    // never on the name, whose long words the page breaks (SettingsPage), so
-    // every row does the same.
+    // 8rem beside it as it runs. That rests on the row's width and the text's
+    // size, never on the name, whose long words the page breaks
+    // (SettingsPage), nor on whether it runs, so every row does the same.
     <li className="flex flex-wrap items-center gap-x-4 gap-y-3 py-3 first:pt-0">
-      <div className="flex flex-1 basis-32 flex-col gap-1">
+      <div className="flex flex-1 basis-full flex-col gap-1 @[17.5rem]/sessions:basis-0">
         <p className="flex flex-wrap items-center gap-2 font-medium">
           {name}
           {session.current && (
@@ -241,17 +244,22 @@ function SessionRow({
         <p className="text-sm text-muted-foreground">{lastActive(session.lastActiveAt, now)}</p>
       </div>
       {!session.current && (
-        <Button
-          type="button"
-          variant="outline"
-          aria-describedby={detailsId}
-          isDisabled={disabled && !ending}
-          isPending={ending}
-          working="Signing out..."
-          onPress={onEnd}
+        <KeptPlace
+          className="@[17.5rem]/sessions:justify-items-end"
+          box={<WaitingBox working={signingOutText} />}
         >
-          Sign out
-        </Button>
+          <Button
+            type="button"
+            variant="outline"
+            aria-describedby={detailsId}
+            isDisabled={disabled && !ending}
+            isPending={ending}
+            working={signingOutText}
+            onPress={onEnd}
+          >
+            Sign out
+          </Button>
+        </KeptPlace>
       )}
     </li>
   );

@@ -42,7 +42,7 @@ The values are in `src/styles.css`.
 | `muted-foreground`                                              | Secondary text, meta, snippets                                                                                                       |
 | `read-foreground`                                               | A read row's sender and subject, a step quieter than an unread row's `foreground`                                                    |
 | `border`                                                        | Hairlines; decoration only                                                                                                           |
-| `input`                                                         | Field outlines                                                                                                                       |
+| `input`                                                         | Field outlines, and an outlined button's                                                                                             |
 | `accent`                                                        | Hover surface (shadcn's name; not a brand colour); an item of a menu or a select takes see-through `foreground` instead              |
 | `primary`, `primary-foreground`                                 | Primary buttons, links                                                                                                               |
 | `primary-hover`                                                 | A hovered primary button                                                                                                             |
@@ -161,7 +161,6 @@ The URL holds where the member is, never passing state (picked rows, unsent text
 - A value that is not the member's own, e.g. a mail server's username and password, asks password managers to stay out (`ignoredByManagers`), which not every manager obeys.
   Reopened if a manager fills the member's amplop sign-in into those fields.
 - The form kit shows errors and holds a server's refusal (`useAppForm`, `useFormRequest`).
-- A second submit (`SubmitButton`), e.g. "Save only" beside "Save and send test", comes after the main one.
   A request failure shows through `RequestError` (a reference only for faults): under the button, or just above the bar of buttons that ends a dialog or the compose window.
   Success shows as what the save leads to: the settings view again, with its badge and a note under it naming any next step ("Settings saved. Send a test message to check them."), or an outcome screen; no form stays open to say "Saved".
 - A 429 says when to try again as a clock time (`retryAdvice`), and a limit under a minute in words (`syncNotice`).
@@ -173,6 +172,17 @@ The URL holds where the member is, never passing state (picked rows, unsent text
   Cancel on a form opened in place discards without asking: its name says so, and what it drops is settings, quick to enter again.
   Discard on a reply asks first when it would drop typed text, as leaving would: a reply is a long text.
 - One independent choice, e.g. the theme, applies at once; related fields save together with Save.
+
+### Buttons
+
+- **Place:** where the eye is when it gets to them.
+  Under text or fields, they stand at the left, where the text starts, the main one first, e.g. "Save and send test", "Save only", "Cancel".
+  Beside text, e.g. at the end of a list's row, they stand at the right.
+  Where the row is too narrow, they move under the text, and so to the left.
+  At the end of a dialog or a picker, they stand at the right, the main one last.
+  On a phone a dialog stacks them over its full width, the main one on top.
+- **Width:** as wide as its words, but for the buttons on a signed-out card or a whole-page state's card; the words wrap where their line is too short, e.g. on a phone with large text, and it grows when it is pressed and says what runs.
+  A button beside it may step aside; text and other rows stay where they are, so there its place keeps the room (`KeptPlace`).
 
 ### Outcome screens
 
@@ -329,9 +339,6 @@ A limit of one feature is in that feature's README.
   Reopened by a member of such a browser who has to Tab through the sidebar.
 - After Enter in a field, a screen reader does not say that the form is sending: focus stays in the field, and only the button's words change.
   The new message window on a phone is the exception: focus moves to Send.
-  Reopened when a member reports it.
-- A button that says what runs is at rest at least as wide as those words, e.g. "Try again" for "Trying again...", so nothing moves on the press.
-  With large text in a narrow window it can also be taller than its words need.
   Reopened when a member reports it.
 - A spinner that turns for longer than 5 seconds beside other content can't be paused, which WCAG 2.2.2 (Pause, Stop, Hide) asks for.
   Reopened by a member it disturbs, or by a public claim of WCAG support.

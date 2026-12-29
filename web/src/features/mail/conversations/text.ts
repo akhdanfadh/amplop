@@ -278,7 +278,7 @@ export function newConversations(count: number): string {
 /**
  * What that button says while it reads them.
  */
-export const showingNew = "Showing new conversations...";
+export const showingNew = "Showing...";
 
 // The empty list's words (DESIGN.md "States").
 

@@ -39,7 +39,7 @@ export function SetupPage(): ReactElement {
         </p>
         <Button
           isPending={status.isFetching}
-          working="Checking setup status..."
+          working="Checking..."
           onPress={() => void status.refetch()}
         >
           Check setup status

@@ -382,7 +382,7 @@ describe("System email", () => {
     });
     await open(server);
     await userEvent.click(button("Send test message"));
-    await expect.element(button("Sending test message...")).toBeVisible();
+    await expect.element(button("Sending...")).toBeVisible();
 
     await userEvent.click(button("Edit settings"));
     await userEvent.fill(field("From name"), "amplop team");

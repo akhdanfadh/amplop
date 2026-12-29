@@ -72,7 +72,7 @@ export function EmailVerificationSection({
             // sends, and presses do nothing.
             isDisabled={locked}
             isPending={send.isPending}
-            working="Sending verification link..."
+            working="Sending..."
             onPress={() => {
               if (locked || send.isPending) return;
               send.mutate();

@@ -106,8 +106,8 @@ export function TwoFactorSetupPage({ session }: { session: CurrentSession }): Re
       step={stage}
       after={
         <div className="flex flex-col items-center gap-2 text-center text-sm text-muted-foreground">
-          {/* The question is part of the button, which keeps room for its
-              waiting words: beside it, that room would be a hole in the line. */}
+          {/* The question is part of the button, so the whole line gives way to
+              what the button says while it waits. */}
           <Button
             type="button"
             variant="link"

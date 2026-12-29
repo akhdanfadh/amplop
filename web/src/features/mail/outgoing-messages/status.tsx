@@ -37,7 +37,6 @@ import {
 } from "./text";
 import { lineLinkClass } from "@/components/link-style";
 
-const buttonClass = "w-fit whitespace-normal";
 /**
  * A link in the status, at the 14 px of its text and buttons.
  */
@@ -133,11 +132,10 @@ export function MessageStatus({
       {sendable && (
         <Button
           type="button"
-          className={buttonClass}
           // Pending, not disabled: focus stays here while it sends, and
           // comes back here when the dialog closes.
           isPending={again.isPending}
-          working="Sending again..."
+          working="Sending..."
           onPress={() => {
             // An unknown message may already have gone out, so ask first.
             if (message.status !== "unknown") return sendAgain();
@@ -148,12 +146,7 @@ export function MessageStatus({
         </Button>
       )}
       {steps.offers.includes("edit") && (
-        <Button
-          type="button"
-          className={buttonClass}
-          isDisabled={onEdit === undefined}
-          onPress={onEdit}
-        >
+        <Button type="button" isDisabled={onEdit === undefined} onPress={onEdit}>
           Edit and send
         </Button>
       )}
@@ -164,7 +157,6 @@ export function MessageStatus({
         <Button
           type="button"
           variant="outline"
-          className={buttonClass}
           isPending={dismiss.isPending}
           working="Dismissing..."
           onPress={() => {
@@ -182,7 +174,7 @@ export function MessageStatus({
         <Link
           to="/mail/outbox/$id"
           params={{ id: message.sentAgainAs }}
-          className={cn(buttonVariants(), buttonClass)}
+          className={buttonVariants()}
         >
           See how the new try went
         </Link>

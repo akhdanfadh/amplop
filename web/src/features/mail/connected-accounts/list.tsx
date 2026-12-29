@@ -66,7 +66,6 @@ import {
 } from "./text";
 
 const conflict = 409;
-const buttonClass = "w-fit whitespace-normal";
 const connectId = "connect-gmail";
 
 /**
@@ -237,7 +236,6 @@ export function AccountList({
     <Button
       id={connectId}
       type="button"
-      className={buttonClass}
       isDisabled={starting && !connect.isPending && !connect.isSuccess}
       isPending={connect.isPending || connect.isSuccess}
       working={openingGoogleText}
@@ -439,7 +437,6 @@ function AccountRow({
           <Button
             type="button"
             variant="outline"
-            className={buttonClass}
             isDisabled={locked}
             isPending={checking}
             working={checkingText}
@@ -451,7 +448,6 @@ function AccountRow({
         {showReconnect && (
           <Button
             type="button"
-            className={buttonClass}
             isDisabled={locked && !reconnecting}
             isPending={reconnecting}
             working={openingGoogleText}
@@ -461,13 +457,7 @@ function AccountRow({
           </Button>
         )}
         {allowed.includes("disconnect") && (
-          <Button
-            type="button"
-            variant="outline"
-            className={buttonClass}
-            isDisabled={locked}
-            onPress={onDisconnect}
-          >
+          <Button type="button" variant="outline" isDisabled={locked} onPress={onDisconnect}>
             {disconnectText}
           </Button>
         )}

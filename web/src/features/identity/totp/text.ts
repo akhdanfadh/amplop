@@ -243,7 +243,7 @@ export const showCodesForm = "Show your backup codes";
  */
 export const cancelText = {
   label: "Cancel setup",
-  working: "Cancelling setup...",
+  working: "Cancelling...",
   title: "Cancel setup?",
   description:
     "Once it's cancelled, remove the amplop entry from your authenticator app. You can start again at any time.",

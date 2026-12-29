@@ -108,9 +108,7 @@ export function SetupForm({
             )}
           </form.AppField>
         </FieldGroup>
-        <form.SubmitButton working="Creating administrator...">
-          Create administrator
-        </form.SubmitButton>
+        <form.SubmitButton working="Creating...">Create administrator</form.SubmitButton>
         <RequestError errors={request.summary(userMessage)} requestId={request.reference} />
       </form.Form>
     </form.AppForm>

@@ -36,7 +36,9 @@ export function ReadError({
       <RetryButton
         ownLine
         // And as wide as the card there.
-        className={placement === "whole-page" ? "in-data-[slot=card]:w-full" : undefined}
+        className={
+          placement === "whole-page" ? "in-data-[slot=card]:justify-items-stretch" : undefined
+        }
         retrying={failure.retrying}
         onRetry={failure.retry}
       />

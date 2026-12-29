@@ -3,7 +3,6 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { CircleAlertIcon, DoorClosedIcon, DoorOpenIcon } from "lucide-react";
 import { faultReference } from "@/api/problem";
-import { cn } from "@/lib/cn";
 import {
   getGetRegistrationSettingsQueryKey,
   useSaveRegistrationSettings,
@@ -94,7 +93,6 @@ export function RegistrationSection({
             <Button
               type="button"
               variant={action === "open" ? "default" : "outline"}
-              className="whitespace-normal"
               onPress={() => choose(action)}
             >
               {actionWords(action).action}
@@ -103,11 +101,8 @@ export function RegistrationSection({
           {linkShown && (
             <Link
               to="/settings/system-email"
-              className={cn(
-                // A passing test is what opens or resumes registration.
-                buttonVariants({ variant: "default" }),
-                "whitespace-normal",
-              )}
+              // A passing test is what opens or resumes registration.
+              className={buttonVariants({ variant: "default" })}
             >
               {systemEmailLink}
             </Link>

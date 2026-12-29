@@ -90,7 +90,7 @@ const places: Place[] = [
     },
     method: "DELETE",
     path: "/api/v0/sessions/others",
-    says: "Signing out of other browsers...",
+    says: "Signing out...",
   },
   {
     place: "Check setup status",
@@ -99,7 +99,7 @@ const places: Place[] = [
     press: () => userEvent.click(button("Check setup status")),
     method: "GET",
     path: "/api/v0/setup",
-    says: "Checking setup status...",
+    says: "Checking...",
   },
   {
     place: "Connect Gmail",
@@ -123,7 +123,7 @@ const places: Place[] = [
     press: () => userEvent.click(button("Send again")),
     method: "POST",
     path: "/api/v0/outgoing-messages/{id}/send-again",
-    says: "Sending again...",
+    says: "Sending...",
   },
 ];
 

@@ -71,7 +71,9 @@ Two messages need more than they say:
   Where a confirmation closes at once, the button that opened it gets `isPending`, so focus has a place when the dialog closes.
   A mail action shows its result at once and needs none.
   The pending label says what is running, e.g. "Disconnecting...": React Aria announces the label, not a busy state ([Button, Pending](https://react-aria.adobe.com/Button#pending)).
-  `Button` draws it from `working`, beside a spinner, at the width it has at rest: draw neither by hand.
+  It is the verb alone where the button names its object, "Creating..." for "Create account", unless it says something the button does not, e.g. "Opening Google...".
+  `Button` draws it from `working`, beside a spinner: draw neither by hand.
+  Where its place must keep the room (`DESIGN.md`, "Buttons"), put it in a `KeptPlace` with a `WaitingBox`.
   A button with no words of its own to change, e.g. an icon button, takes `working={null}`.
   Other buttons the write blocks get `isDisabled`.
 - No control guards itself against a double click or a double tap: `dropQuickRepeats` drops the second press for every control that acts on a click.

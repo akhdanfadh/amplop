@@ -130,7 +130,7 @@ export const formText = {
   edit: "Edit settings",
   saveAndTest: "Save and send test",
   saveOnly: "Save only",
-  saving: "Saving settings...",
+  saving: "Saving...",
   cancel: "Cancel",
   untestedNote: "Saving marks the settings as untested until a test message passes again.",
 };
@@ -178,7 +178,7 @@ export const signOutText: LeaveWarningText = {
 export const testText = {
   recipient: { label: "Recipient", description: "Where to send the test message." },
   send: "Send test message",
-  sending: "Sending test message...",
+  sending: "Sending...",
   noSettings: "Save the settings before sending a test message.",
   untested: "These settings haven't passed a test yet.",
   passed: "Last test passed",

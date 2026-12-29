@@ -268,7 +268,7 @@ describe("two-factor setup card", () => {
     await openCard(server);
     await toQr();
     await cancelSetup();
-    await expect.element(page.getByRole("button", { name: "Cancelling setup..." })).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Cancelling..." })).toBeVisible();
     await userEvent.click(codeField());
     await userEvent.keyboard("123456");
 

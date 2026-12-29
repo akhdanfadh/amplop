@@ -45,7 +45,7 @@ export function CompleteRegistrationPage({ secret }: { secret: string }): ReactE
           confirmPassword: "Confirm password",
           confirmToggle: "password confirmation",
           submit: "Create account",
-          submitting: "Creating account...",
+          submitting: "Creating...",
         },
       }}
     />

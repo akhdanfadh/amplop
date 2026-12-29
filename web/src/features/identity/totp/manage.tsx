@@ -322,7 +322,7 @@ function TurnOffForm({
                   <Button
                     type="button"
                     variant="link"
-                    className={cn(smallTargetClass, "p-0 font-normal whitespace-normal")}
+                    className={cn(smallTargetClass, "p-0 font-normal")}
                     isDisabled={disable.isPending}
                     onPress={() => {
                       disable.reset();
