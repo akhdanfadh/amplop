@@ -13,6 +13,7 @@ import { ApiError } from "@/api/transport";
 import { appRouter } from "@/test/app-router";
 import { type Clock, fakeClock } from "@/test/clock";
 import { focusMoves } from "@/test/focus-moves";
+import { boxOf } from "@/test/layout";
 import { mailApi, outgoingMessage } from "@/test/mail-api";
 import { data, held, problem, type Server } from "@/test/server";
 import { doubleTextSize } from "@/test/text-size";
@@ -446,6 +447,34 @@ describe("OutboxPage", () => {
         ),
       )
       .toBeVisible();
+  });
+
+  it("shows a section's heading again when Home brings its first row back", async () => {
+    // Given
+    // 20: more rows than the window shows, so End scrolls the heading away.
+    const messages = Array.from({ length: 20 }, (_, n) => ({
+      ...refused,
+      id: `019a0000-0000-7000-8000-${String(n + 1).padStart(12, "0")}`,
+      subject: `Message ${n}`,
+    }));
+    serve({ messages });
+    await show();
+    const list = page.getByRole("grid", { name: "Messages sent from amplop" });
+    const first = list.getByRole("row", { name: /Message 0,/ });
+    await expect.element(first).toBeVisible();
+    first.element().focus();
+    // The first section's heading fills the room above its first row.
+    const room = () => boxOf(first).top - boxOf(list).top;
+    const heading = room();
+    await userEvent.keyboard("{End}");
+    await expect.element(list.getByRole("row", { name: /Message 19,/ })).toHaveFocus();
+
+    // When
+    await userEvent.keyboard("{Home}");
+
+    // Then
+    await expect.element(first).toHaveFocus();
+    await expect.poll(room).toBe(heading);
   });
 
   it("leaves out a section with no messages, heading and all", async () => {

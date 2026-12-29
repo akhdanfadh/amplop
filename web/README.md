@@ -311,7 +311,7 @@ pnpm exec vp test run src/lib/theme.browser.test.tsx
 A browser test renders with `render` from `vitest-browser-react`, finds elements with `page`, and acts with `userEvent` from `vite-plus/test/browser/context`, which sends real browser input.
 It says where a thing is drawn, or what has focus, with the matchers in `src/test/layout.ts`, and sets the window to a size in `src/test/viewport.ts`.
 
-Scroll a virtualized list with the keyboard, e.g. End, which React Aria scrolls itself.
+Scroll a virtualized list with the keyboard, e.g. End, unless the test is about a member's own scroll, e.g. to half of a row: that one sets the box's `scrollTop`.
 
 ### Which harness a test uses
 

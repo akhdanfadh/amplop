@@ -241,7 +241,9 @@ function sheet() {
  * opened waits until drawer is on screen and React Aria has finished
  * showing it, which can take two frames after it mounts.
  * NOTE: closed sooner, the drawer can stay on screen for good, unseen (React
- * Aria 3.53, adobe/react-spectrum#10772); no person closes it that fast.
+ * Aria 3.54, adobe/react-spectrum#10772); no person closes it that fast.
+ * This wait can go with the first release that has
+ * adobe/react-spectrum#10783.
  */
 async function opened(drawer = sheet()): Promise<void> {
   await expect.element(drawer).toBeVisible();

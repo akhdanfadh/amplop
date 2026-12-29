@@ -616,3 +616,41 @@ describe("row marks", () => {
     await expect.poll(markNames).toEqual(["Inbox", "Hiring"]);
   });
 });
+
+/**
+ * filterOf returns the filter field of the picker named name.
+ */
+function filterOf(name: string) {
+  return page.getByRole("dialog", { name }).getByRole("searchbox", { name: "Filter labels" });
+}
+
+describe.each(["Labels", "Move to"])("%s, opened from More", (name) => {
+  it("takes focus after a click with no pointer behind it, as an assistive tool's", async () => {
+    // Given
+    const row = conversation(1, { accountId: 1 });
+    await open([row], `/mail/inbox/${row.id}`);
+    await userEvent.click(toolbar().getByRole("button", { name: "More actions" }));
+    const item = page.getByRole("menuitem", { name: `${name}…` });
+    await expect.element(item).toBeVisible();
+
+    // When
+    const element = item.element();
+    if (element instanceof HTMLElement) element.click();
+
+    // Then
+    await expect.element(filterOf(name)).toHaveFocus();
+  });
+
+  it("takes focus after the mouse was held from More to it", async () => {
+    // Given
+    const row = conversation(1, { accountId: 1 });
+    await open([row], `/mail/inbox/${row.id}`);
+    const button = toolbar().getByRole("button", { name: "More actions" });
+
+    // When
+    await userEvent.dragAndDrop(button, page.getByRole("menuitem", { name: `${name}…` }));
+
+    // Then
+    await expect.element(filterOf(name)).toHaveFocus();
+  });
+});

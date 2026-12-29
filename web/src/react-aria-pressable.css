@@ -5,7 +5,7 @@
  * The root route links this file with that id, so React Aria skips its own.
  * React Aria's fix (adobe/react-spectrum#8273) is a nonce from
  * <meta property="csp-nonce">, which needs a new value per response; the
- * server sends one static shell. Copied from react-aria 3.53.1's
+ * server sends one static shell. Copied from react-aria 3.54.0's
  * dist/private/interactions/usePress.mjs: after upgrading React Aria,
  * compare the rule and the id.
  *

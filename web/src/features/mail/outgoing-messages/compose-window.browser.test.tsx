@@ -378,6 +378,21 @@ describe("ComposeWindow", () => {
     await expect.element(window.getByRole("button", { name: /From/ })).toHaveFocus();
   });
 
+  it("gives focus to From's list after a click with no pointer behind it, as an assistive tool's", async () => {
+    // Given
+    await open();
+    await userEvent.click(compose());
+    const from = page.getByRole("button", { name: /From/ });
+    await expect.element(from).toHaveFocus();
+
+    // When
+    const element = from.element();
+    if (element instanceof HTMLElement) element.click();
+
+    // Then
+    await expect.element(page.getByRole("listbox")).toContainFocus();
+  });
+
   it("keeps the text while minimised, and comes back to the field it left", async () => {
     await open();
     await userEvent.click(compose());
@@ -1101,6 +1116,21 @@ describe("ComposeWindow", () => {
   describe("on a phone", () => {
     beforeEach(async () => {
       await page.viewport(phoneSize.width, phoneSize.height);
+    });
+
+    it("gives focus to From's list after a click with no pointer behind it, as an assistive tool's", async () => {
+      // Given
+      await open();
+      await composeInDrawer();
+      const from = page.getByRole("button", { name: /From/ });
+      await expect.element(from).toHaveFocus();
+
+      // When
+      const element = from.element();
+      if (element instanceof HTMLElement) element.click();
+
+      // Then
+      await expect.element(page.getByRole("listbox")).toContainFocus();
     });
 
     it("is a full-screen dialog with Send at the top, and Back closes it", async () => {

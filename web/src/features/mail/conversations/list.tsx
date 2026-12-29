@@ -185,7 +185,6 @@ export function ConversationList({
   // with nothing waiting, it is live again.
   const onScroll = (event: UIEvent<HTMLDivElement>) => {
     const box = event.currentTarget;
-    keepPlace.record(box);
     if (box.scrollTop > 0 && anchor === null && newest !== undefined) setAnchor(newest);
     else if (box.scrollTop <= 0 && anchor !== null && hidden === 0) setAnchor(null);
   };
@@ -209,7 +208,6 @@ export function ConversationList({
   const showNew = async () => {
     setShowing(true);
     await refreshNewest(client);
-    keepPlace.forget();
     setAnchor(null);
     setShown((n) => n + 1);
     setShowing(false);
@@ -354,6 +352,7 @@ export function ConversationList({
     <div
       className="flex min-h-0 flex-1 flex-col"
       onFocus={onFocus}
+      onFocusCapture={keepPlace.onFocusCapture}
       onBlur={readAhead.leave}
       {...pickingGrid.boxProps}
     >
@@ -391,6 +390,7 @@ export function ConversationList({
           <PickingContext value={pickingGrid.picks}>
             <GridList
               key={shown}
+              ref={keepPlace.ref}
               aria-label={listName}
               rowSize={rowSize}
               {...asked}

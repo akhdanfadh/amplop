@@ -3,9 +3,10 @@ import {
   useContext,
   useLayoutEffect,
   useMemo,
-  useRef,
   type ComponentProps,
+  type Ref,
 } from "react";
+import { useObjectRef } from "react-aria/useObjectRef";
 import { cn } from "@/lib/cn";
 import {
   GridList as AriaGridList,
@@ -14,7 +15,9 @@ import {
   GridListSection,
   GridListLoadMoreItem as AriaGridListLoadMoreItem,
   ListLayout,
+  Rect,
   Virtualizer,
+  type LayoutInfo,
   type GridListItemRenderProps,
   type GridListItemProps as AriaGridListItemProps,
   type Key,
@@ -28,6 +31,26 @@ import {
 const AskedRow = createContext<{ row?: Key; onMoved?: () => void }>({});
 
 /**
+ * EveryRowLayout is React Aria's ListLayout with a place for every row, drawn
+ * or not.
+ *
+ * NOTE: a workaround, seen on react-aria 3.54.0
+ * (https://github.com/adobe/react-spectrum/issues/10129). ListLayout gives a
+ * place only to the rows near the window, and End, Home, or a page key can
+ * then move focus to a row without one: it is never drawn, and the next press
+ * does nothing. React Aria's docs describe no layout of one's own;
+ * layoutIfNeeded is a protected method from its types. A place is arithmetic,
+ * so even 2,000 rows cost no time a member notices. It can go, for ListLayout
+ * itself, once the tests of "the list's first and last row" pass without it.
+ */
+class EveryRowLayout<T> extends ListLayout<T> {
+  override getVisibleLayoutInfos(rect: Rect): LayoutInfo[] {
+    this.layoutIfNeeded(new Rect(rect.x, 0, rect.width, Infinity));
+    return super.getVisibleLayoutInfos(rect);
+  }
+}
+
+/**
  * GridList is the message list: React Aria's GridList inside its
  * Virtualizer, so only the rows on screen are drawn, each rowSize pixels
  * tall, in its own scrolling box; a section's heading, if the list has
@@ -37,7 +60,8 @@ const AskedRow = createContext<{ row?: Key; onMoved?: () => void }>({});
  * row then takes focus, unless a control outside the list has it: the list
  * takes focus by itself when nothing has it, or only an element with
  * tabIndex -1 does, e.g. the place's heading. A control keeps focus, and the
- * row gets it when the list next does. Props go to React Aria's GridList.
+ * row gets it when the list next does. ref is the scrolling box. Props go to
+ * React Aria's GridList.
  *
  * DESIGN: type-to-find is off: a row's text is a whole conversation, and
  * letter keys are left for app keyboard shortcuts. Selection toggles, so a
@@ -50,6 +74,7 @@ function GridList<T extends object>({
   askedRow,
   onAskedRow,
   className,
+  ref,
   ...props
 }: Omit<AriaGridListProps<T>, "className" | "disallowTypeAhead" | "selectionBehavior"> & {
   rowSize: number;
@@ -57,6 +82,7 @@ function GridList<T extends object>({
   askedRow?: Key;
   onAskedRow?: () => void;
   className?: string;
+  ref?: Ref<HTMLDivElement>;
 }) {
   // One object while the sizes stay: a new one has the Virtualizer lay the
   // list out again.
@@ -64,7 +90,7 @@ function GridList<T extends object>({
     () => ({ rowSize, loaderSize: rowSize, headingSize }),
     [rowSize, headingSize],
   );
-  const grid = useRef<HTMLDivElement>(null);
+  const grid = useObjectRef(ref);
   const asked = useMemo(
     () => ({
       row: askedRow,
@@ -80,11 +106,11 @@ function GridList<T extends object>({
         if (active.tabIndex === -1) grid.current?.focus();
       },
     }),
-    [askedRow, onAskedRow],
+    [askedRow, onAskedRow, grid],
   );
   return (
     <AskedRow value={asked}>
-      <Virtualizer layout={ListLayout} layoutOptions={layoutOptions}>
+      <Virtualizer layout={EveryRowLayout} layoutOptions={layoutOptions}>
         <AriaGridList
           ref={grid}
           data-slot="grid-list"
@@ -96,6 +122,19 @@ function GridList<T extends object>({
           // and the gesture needs touch handling over the Virtualizer's box
           // that only a real phone can check.
           className={cn("h-full overflow-auto overscroll-y-contain outline-none", className)}
+          // Keys move only between rows. This room keeps the next row in sight
+          // on the way down, and shows what no key reaches: the list's end, and
+          // the heading above a section's first row. Below, it is no more than
+          // the row leaves of the box: more would cut the row in a box too low
+          // for two.
+          // NOTE: from React Aria's source (scrollIntoView.ts), not explained in
+          // its docs: it reads the room above by itself, but not a min(). The
+          // room below is left by the browser's own scrollIntoView, which it
+          // calls next.
+          style={{
+            scrollPaddingTop: headingSize,
+            scrollPaddingBottom: `min(${rowSize}px, 100% - ${rowSize}px)`,
+          }}
           {...props}
         />
       </Virtualizer>

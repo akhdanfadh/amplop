@@ -10,7 +10,7 @@ import { CheckIcon, MinusIcon } from "lucide-react";
  *
  * DESIGN: aria-nova still ships React Aria's deprecated Checkbox, so this
  * builds on CheckboxField and CheckboxButton, which replace it
- * (react-aria-components 1.22).
+ * (since react-aria-components 1.18).
  */
 function Checkbox({
   className,

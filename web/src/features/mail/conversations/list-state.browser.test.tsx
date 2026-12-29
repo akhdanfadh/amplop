@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from "vite-plus/test";
-import { renderHook } from "vitest-browser-react";
+import { page } from "vite-plus/test/browser/context";
+import { render, renderHook } from "vitest-browser-react";
+import { GridList, GridListItem } from "@/components/ui/grid-list";
 import { fakeClock } from "@/test/clock";
+import { twoFrames } from "@/test/wait";
 import { useRestIntent } from "./list-state";
 
 describe("useRestIntent", () => {
@@ -25,5 +28,59 @@ describe("useRestIntent", () => {
     result.current.leave();
     await clock.advance(200);
     expect(read).not.toHaveBeenCalled();
+  });
+});
+
+describe("useKeepPlace", () => {
+  // The two tests below say what the scroll event useKeepPlace sends is for.
+  // Once both fail, that event can go.
+
+  it("is needed as a list that got shorter goes to its new end, by its last scroll event's place", async () => {
+    // Given
+    const items = Array.from({ length: 50 }, (_, id) => ({ id, name: `Row ${id}` }));
+    const listOf = (count: number) => (
+      <div className="h-50">
+        <GridList aria-label="Rows" items={items.slice(0, count)} rowSize={40}>
+          {({ name }) => <GridListItem textValue={name}>{name}</GridListItem>}
+        </GridList>
+      </div>
+    );
+    const { rerender } = await render(listOf(50));
+    const list = page.getByRole("grid", { name: "Rows" }).element();
+    list.scrollTop = 1800;
+    await twoFrames();
+
+    // When
+    list.scrollTop = 1000;
+    await rerender(listOf(40));
+
+    // Then
+    await expect.poll(() => list.scrollHeight).toBe(40 * 40);
+    expect(list.scrollTop).toBe(40 * 40 - list.clientHeight);
+  });
+
+  it("is needed as a list that takes focus goes back to its last scroll event's place", async () => {
+    // Given
+    const items = Array.from({ length: 50 }, (_, id) => ({ id, name: `Row ${id}` }));
+    await render(
+      <div className="h-50">
+        <GridList aria-label="Rows" items={items} rowSize={40}>
+          {({ name }) => <GridListItem textValue={name}>{name}</GridListItem>}
+        </GridList>
+      </div>,
+    );
+    const list = page.getByRole("grid", { name: "Rows" }).element();
+    const first = page.getByRole("row", { name: "Row 0" }).element();
+    first.focus();
+    first.blur();
+    list.scrollTop = 400;
+    await twoFrames();
+
+    // When
+    list.scrollTop = 300;
+    list.focus();
+
+    // Then
+    expect(list.scrollTop).toBe(400);
   });
 });
