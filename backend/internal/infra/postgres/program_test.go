@@ -79,7 +79,7 @@ func openAs(t *testing.T, p program, url string) error {
 var checks = map[string]func(*testing.T, program, string) error{
 	"opened": openAs,
 	"migrated": func(t *testing.T, p program, url string) error {
-		return p.migrate(t.Context(), databaseSettings(url), discard)
+		return p.migrate(t.Context(), databaseSettings(url), nil, discard)
 	},
 }
 
@@ -91,7 +91,7 @@ func updateOn(t *testing.T, p program, pool *pgxpool.Pool, logger *slog.Logger) 
 	defer db.Close()
 	provider, err := p.newProvider(db)
 	require.NoError(t, err)
-	return p.update(t.Context(), pool, provider, logger)
+	return p.update(t.Context(), pool, provider, []RestoreSteps{{}}, logger)
 }
 
 // savedState returns what a program reads in the database at url.
@@ -315,7 +315,7 @@ func TestMigrateSharedDatabase(t *testing.T) {
 	require.NoError(t, err)
 
 	// When
-	err = Migrate(t.Context(), databaseSettings(url), discard)
+	err = Migrate(t.Context(), databaseSettings(url), nil, discard)
 
 	// Then
 	require.NoError(t, err)
@@ -402,10 +402,10 @@ func TestMigrateOldestProgram(t *testing.T) {
 	newest := newestOf(t, thisProgram)
 	next := laterProgram(t, release{"v0.1.0", newest}, addFirst)
 	afterNext := laterProgram(t, release{"v0.2.0", newest + 1}, addFirst, addSecond)
-	require.NoError(t, next.migrate(t.Context(), databaseSettings(url), discard))
+	require.NoError(t, next.migrate(t.Context(), databaseSettings(url), nil, discard))
 
 	// When
-	err := afterNext.migrate(t.Context(), databaseSettings(url), discard)
+	err := afterNext.migrate(t.Context(), databaseSettings(url), nil, discard)
 
 	// Then
 	require.NoError(t, err)
@@ -424,11 +424,11 @@ func TestMigrateSameMigration(t *testing.T) {
 	newest := newestOf(t, thisProgram)
 	next := laterProgram(t, release{"next", newest})
 	afterNext := laterProgram(t, release{"after next", newest}, addFirst)
-	require.NoError(t, next.migrate(t.Context(), databaseSettings(url), discard))
+	require.NoError(t, next.migrate(t.Context(), databaseSettings(url), nil, discard))
 	before := savedState(t, url).oldest
 
 	// When
-	err := afterNext.migrate(t.Context(), databaseSettings(url), discard)
+	err := afterNext.migrate(t.Context(), databaseSettings(url), nil, discard)
 
 	// Then
 	require.NoError(t, err)
@@ -444,12 +444,12 @@ func TestMigrateNewerDatabase(t *testing.T) {
 	newest := newestOf(t, thisProgram)
 	next := laterProgram(t, release{"v0.1.0", newest}, addFirst)
 	afterNext := laterProgram(t, release{"v0.2.0", newest + 1}, addFirst, addSecond)
-	require.NoError(t, afterNext.migrate(t.Context(), databaseSettings(url), discard))
+	require.NoError(t, afterNext.migrate(t.Context(), databaseSettings(url), nil, discard))
 	before := savedState(t, url)
 	var logs bytes.Buffer
 
 	// When the next release migrates it.
-	err := next.migrate(t.Context(), databaseSettings(url), slog.New(slog.NewTextHandler(&logs, nil)))
+	err := next.migrate(t.Context(), databaseSettings(url), nil, slog.New(slog.NewTextHandler(&logs, nil)))
 
 	// Then
 	require.NoError(t, err)
@@ -469,7 +469,7 @@ func TestMigrateFailedUpdate(t *testing.T) {
 	broken := laterProgram(t, release{"v0.1.0", newest}, addFirst, fail)
 
 	// When the next release updates it.
-	err := broken.migrate(t.Context(), databaseSettings(url), discard)
+	err := broken.migrate(t.Context(), databaseSettings(url), nil, discard)
 
 	// Then its first migration stays, and the oldest release is the one
 	// before the update.
@@ -478,7 +478,7 @@ func TestMigrateFailedUpdate(t *testing.T) {
 	assert.Equal(t, newest+1, after.applied)
 	assert.Equal(t, before.oldest, after.oldest)
 	require.NoError(t, openAs(t, thisProgram, url))
-	require.NoError(t, thisProgram.migrate(t.Context(), databaseSettings(url), discard))
+	require.NoError(t, thisProgram.migrate(t.Context(), databaseSettings(url), nil, discard))
 }
 
 // A first install that stops at the workflow tables has not finished: no
@@ -493,7 +493,7 @@ func TestMigrateFailedWorkflowTables(t *testing.T) {
 	require.NoError(t, err)
 
 	// When
-	err = Migrate(t.Context(), databaseSettings(url), discard)
+	err = Migrate(t.Context(), databaseSettings(url), nil, discard)
 
 	// Then amplop's own files stay, and the database is not taken for a
 	// finished one.
@@ -515,7 +515,7 @@ func TestMigrateOldestProgramFails(t *testing.T) {
 	require.NoError(t, err)
 
 	// When
-	err = Migrate(t.Context(), databaseSettings(url), discard)
+	err = Migrate(t.Context(), databaseSettings(url), nil, discard)
 
 	// Then
 	require.ErrorContains(t, err, "save the oldest release that may run on the database: ")
@@ -536,7 +536,7 @@ func TestMigrateSkippedRelease(t *testing.T) {
 		before := savedState(t, url)
 
 		// When
-		err := major.migrate(t.Context(), databaseSettings(url), discard)
+		err := major.migrate(t.Context(), databaseSettings(url), nil, discard)
 
 		// Then
 		require.ErrorContains(t, err, "install amplop v0.2.0, then this release")
@@ -557,7 +557,7 @@ func TestMigrateSkippedRelease(t *testing.T) {
 		url := postgrestest.Empty(t)
 
 		// When
-		err := major.migrate(t.Context(), databaseSettings(url), discard)
+		err := major.migrate(t.Context(), databaseSettings(url), nil, discard)
 
 		// Then
 		require.NoError(t, err)
@@ -585,7 +585,7 @@ func TestMigrateAfterWait(t *testing.T) {
 		}})
 
 		// When
-		err := major.migrate(t.Context(), databaseSettings(url), logger)
+		err := major.migrate(t.Context(), databaseSettings(url), nil, logger)
 
 		// Then it updates the database too.
 		require.NoError(t, err)
@@ -609,7 +609,7 @@ func TestMigrateHoldsLock(t *testing.T) {
 	}}
 
 	// When
-	err = Migrate(t.Context(), databaseSettings(url), slog.New(look))
+	err = Migrate(t.Context(), databaseSettings(url), nil, slog.New(look))
 
 	// Then
 	require.NoError(t, err)

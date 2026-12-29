@@ -193,7 +193,7 @@ func runCopy(ctx context.Context, cfg config.Config, jobs Jobs, now func() time.
 	// leave it invalid. DBOS drops it and builds it again at the next start
 	// (v1.11.0, RunMigrations), which it does not document.
 	logger.InfoContext(ctx, "updating the database")
-	if err := postgres.Migrate(ctx, cfg.Database, logger); err != nil {
+	if err := postgres.Migrate(ctx, cfg.Database, nil, logger); err != nil {
 		return err
 	}
 

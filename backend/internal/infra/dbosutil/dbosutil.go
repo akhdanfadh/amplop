@@ -16,13 +16,17 @@
 // prints the address it reads, has no text that holds it.
 package dbosutil
 
-import "time"
+import (
+	"time"
+
+	"amplop/internal/infra/postgres"
+)
 
 const (
-	// AppName labels DBOS's database connections and recorded workflows,
-	// and names the application that owns amplop's schedules and queues: a
-	// DBOS client of amplop's work, e.g. a test's, opens with it.
-	AppName = "amplop"
+	// AppName labels DBOS's recorded workflows, and names the application
+	// that owns amplop's schedules and queues: a DBOS client of amplop's
+	// work, e.g. a test's, opens with it.
+	AppName = postgres.DBOSAppName
 
 	// applicationVersion is the version DBOS records on each workflow. A
 	// worker resumes only workflows of its own version.

@@ -153,7 +153,7 @@ func withSeeder(ctx context.Context, use func(ctx context.Context, s *seed.Seede
 
 	// 1. The update, as amplop's own start does: a new stack is filled before
 	// amplop first starts, so nothing else has made its tables.
-	if err := postgres.Migrate(ctx, database, logging.New(os.Stderr)); err != nil {
+	if err := postgres.Migrate(ctx, database, nil, logging.New(os.Stderr)); err != nil {
 		return err
 	}
 

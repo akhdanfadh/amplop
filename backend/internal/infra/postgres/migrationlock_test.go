@@ -136,7 +136,7 @@ func migrateWithoutWait(t *testing.T, p program, url string, handler slog.Handle
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	stop := lineHandler{slog.DiscardHandler, waitingLine, cancel}
-	return p.migrate(ctx, databaseSettings(url), slog.New(slog.NewMultiHandler(handler, stop)))
+	return p.migrate(ctx, databaseSettings(url), nil, slog.New(slog.NewMultiHandler(handler, stop)))
 }
 
 // A program with something to update waits for the migration lock for as long
@@ -168,7 +168,7 @@ func TestMigrateWaits(t *testing.T) {
 				waiting := lineHandler{slog.DiscardHandler, waitingLine, func() { said = append(said, microtime.Now().Sub(start)) }}
 
 				// When
-				err := Migrate(t.Context(), databaseSettings(url), slog.New(slog.NewMultiHandler(slog.NewTextHandler(&logs, nil), waiting)))
+				err := Migrate(t.Context(), databaseSettings(url), nil, slog.New(slog.NewMultiHandler(slog.NewTextHandler(&logs, nil), waiting)))
 
 				// Then
 				require.NoError(t, err)
@@ -283,7 +283,7 @@ func TestMigrateWaitHeldUp(t *testing.T) {
 		}})
 
 		// When
-		err := Migrate(t.Context(), databaseSettings(url), logger)
+		err := Migrate(t.Context(), databaseSettings(url), nil, logger)
 
 		// Then
 		require.NoError(t, err)
@@ -328,7 +328,7 @@ func TestMigrateWaitsForWork(t *testing.T) {
 				}})
 
 				// When
-				err := c.p.migrate(t.Context(), databaseSettings(url), logger)
+				err := c.p.migrate(t.Context(), databaseSettings(url), []RestoreSteps{{}}, logger)
 
 				// Then
 				require.NoError(t, err)
@@ -362,7 +362,7 @@ func TestMigrateRestoredDuringWait(t *testing.T) {
 		}})
 
 		// When
-		err := Migrate(t.Context(), databaseSettings(url), logger)
+		err := Migrate(t.Context(), databaseSettings(url), []RestoreSteps{{}}, logger)
 
 		// Then
 		require.NoError(t, err)
@@ -392,7 +392,7 @@ func TestMigrateNothingToUpdate(t *testing.T) {
 			t.Run(name+", "+lock, func(t *testing.T) {
 				// Given
 				url := postgrestest.Migrated(t)
-				require.NoError(t, c.updated.migrate(t.Context(), databaseSettings(url), discard))
+				require.NoError(t, c.updated.migrate(t.Context(), databaseSettings(url), nil, discard))
 				before := savedState(t, url)
 				if function != "" {
 					holdMigrationLock(t, url, "another", function)
@@ -447,7 +447,7 @@ func TestMigrateDuringNextUpdate(t *testing.T) {
 				require.NoError(t, openAs(t, thisProgram, url))
 				started = true
 			}})
-			require.NoError(t, next.migrate(t.Context(), databaseSettings(url), logger))
+			require.NoError(t, next.migrate(t.Context(), databaseSettings(url), nil, logger))
 			assert.True(t, started)
 		})
 	}
@@ -459,7 +459,7 @@ func TestMigrateKeptOutWithoutWait(t *testing.T) {
 	// Given a database that two releases after this one updated.
 	url := postgrestest.Migrated(t)
 	last := laterProgram(t, release{"v0.2.0", newestOf(t, thisProgram) + 1}, addFirst, addSecond)
-	require.NoError(t, last.migrate(t.Context(), databaseSettings(url), discard))
+	require.NoError(t, last.migrate(t.Context(), databaseSettings(url), nil, discard))
 	holdMigrationLock(t, url, "amplop backup", shared)
 
 	// When
@@ -569,7 +569,7 @@ func TestMigrateLostDuringWait(t *testing.T) {
 		}})
 
 		// When
-		err := Migrate(t.Context(), databaseSettings(url), logger)
+		err := Migrate(t.Context(), databaseSettings(url), nil, logger)
 
 		// Then
 		require.ErrorContains(t, err, "terminating connection")
@@ -691,7 +691,7 @@ func TestMigrateLongWait(t *testing.T) {
 				defer release.Stop()
 
 				// When
-				err := Migrate(t.Context(), databaseSettings(url+parameters), discard)
+				err := Migrate(t.Context(), databaseSettings(url+parameters), nil, discard)
 
 				// Then
 				require.NoError(t, err)
@@ -782,7 +782,7 @@ func TestUpdateSessionSettings(t *testing.T) {
 	require.NoError(t, err)
 
 	// When
-	err = Migrate(t.Context(), databaseSettings(url), discard)
+	err = Migrate(t.Context(), databaseSettings(url), nil, discard)
 
 	// Then amplop's files and the workflow tables were made on one session.
 	require.NoError(t, err)
@@ -841,7 +841,7 @@ func TestMigrateLostSession(t *testing.T) {
 			require.NoError(t, err)
 			first := make(chan error, 1)
 			go func() {
-				first <- c.p.migrate(t.Context(), databaseSettings(url+"&application_name=first"), discard)
+				first <- c.p.migrate(t.Context(), databaseSettings(url+"&application_name=first"), nil, discard)
 			}()
 			postgrestest.WaitForLockBy(t, conn, "first", "the update did not save a version")
 
@@ -854,7 +854,7 @@ func TestMigrateLostSession(t *testing.T) {
 			require.True(t, ended)
 			second := make(chan error, 1)
 			go func() {
-				second <- c.p.migrate(t.Context(), databaseSettings(url+"&application_name=second"), discard)
+				second <- c.p.migrate(t.Context(), databaseSettings(url+"&application_name=second"), nil, discard)
 			}()
 			require.NoError(t, gate.Rollback(t.Context()))
 
@@ -867,7 +867,7 @@ func TestMigrateLostSession(t *testing.T) {
 			assert.Equal(t, newestOf(t, c.p), savedState(t, url).applied)
 			assert.Equal(t, workflowTables, workflowTablesVersion(t, conn))
 			// And a later start still finds a database it can use.
-			require.NoError(t, c.p.migrate(t.Context(), databaseSettings(url), discard))
+			require.NoError(t, c.p.migrate(t.Context(), databaseSettings(url), nil, discard))
 			require.NoError(t, openAs(t, c.p, url))
 		})
 	}
@@ -900,7 +900,7 @@ func TestMigrateRefusedBySession(t *testing.T) {
 			require.NoError(t, err)
 
 			// When
-			err = thisProgram.migrate(t.Context(), databaseSettings(url), discard)
+			err = thisProgram.migrate(t.Context(), databaseSettings(url), nil, discard)
 
 			// Then
 			require.ErrorContains(t, err, "refused: "+refused)
@@ -926,7 +926,7 @@ func TestMigrateStoppedUnlocks(t *testing.T) {
 	defer stop()
 
 	// When
-	err = next.migrate(ctx, databaseSettings(url), slog.New(lineHandler{slog.DiscardHandler, "applied migration", stop}))
+	err = next.migrate(ctx, databaseSettings(url), nil, slog.New(lineHandler{slog.DiscardHandler, "applied migration", stop}))
 
 	// Then
 	require.ErrorContains(t, err, "context canceled")
@@ -955,7 +955,7 @@ func TestMigrateSlowUnlock(t *testing.T) {
 
 	// When
 	migrated := make(chan error, 1)
-	go func() { migrated <- next.migrate(t.Context(), databaseSettings(url), discard) }()
+	go func() { migrated <- next.migrate(t.Context(), databaseSettings(url), nil, discard) }()
 	postgrestest.WaitForLockBy(t, conn, migrateName, "the update did not ask to let go of the lock")
 
 	// Then

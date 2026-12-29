@@ -243,7 +243,7 @@ func TestOpenOptions(t *testing.T) {
 	defer conn.Close(context.Background())
 	_, err = conn.Exec(t.Context(), "CREATE SCHEMA mail")
 	require.NoError(t, err)
-	require.NoError(t, Migrate(t.Context(), databaseSettings(url), discard))
+	require.NoError(t, Migrate(t.Context(), databaseSettings(url), nil, discard))
 
 	// When
 	pool, err := Open(t.Context(), databaseSettings(url), "amplop test")
@@ -302,7 +302,7 @@ func TestConnectTimeout(t *testing.T) {
 			}
 			return err
 		}},
-		{"Migrate", func(ctx context.Context) error { return Migrate(ctx, Settings{URL: url}, discard) }},
+		{"Migrate", func(ctx context.Context) error { return Migrate(ctx, Settings{URL: url}, nil, discard) }},
 	}
 
 	for _, c := range cases {

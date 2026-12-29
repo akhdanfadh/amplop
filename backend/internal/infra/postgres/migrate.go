@@ -14,11 +14,15 @@ import (
 	"github.com/pressly/goose/v3"
 )
 
+// DBOSAppName is the AppName every DBOS context and client of amplop opens
+// with. DBOS records it on each job, those the work after a restore saves too.
+const DBOSAppName = "amplop"
+
 const (
 	// workflowTablesTimeout bounds opening DBOS's context, to migrate or to
 	// check the workflow tables, as DBOS does by default when it migrates at
 	// startup. DBOS retries a lost connection without limit, which would leave
-	// a release hanging.
+	// a release hanging. The opening in prepareRestored ends only with its ctx.
 	workflowTablesTimeout = 2 * time.Minute
 
 	// migrateName is what the session of an update shows as in
@@ -29,14 +33,9 @@ const (
 	// the version this release needs, whether that took an update or not.
 	workflowTablesDone = "workflow tables up to date"
 
-	// dbosAppName is the AppName DBOS requires to open a context. It need
-	// not match dbosutil's, which this package cannot import: a context
-	// that never launches records no workflow.
-	dbosAppName = "amplop"
-
-	// dbosVersion is any fixed application version: a context that never
-	// launches records no workflow, and without one DBOS reads the whole
-	// binary to compute its own.
+	// dbosVersion is any fixed application version: without one DBOS reads the
+	// whole binary to compute its own. No job is saved under it: dbosutil.InTx
+	// gives each the version a worker resumes.
 	dbosVersion = "1"
 
 	// dbosShutdownTimeout bounds each stage of the shutdown of a DBOS
@@ -52,9 +51,9 @@ const (
 // a release with more migrations began and no release finished, and one that
 // skipped a release it needed first, and returns an error that says what to
 // do. If a restore is recorded in the database ([RecordRestore]), it then
-// prepares the database for use in one transaction: it empties the tables of
-// the schema transient, records the audit event database-restored, gives the
-// database a new generation, and deletes the record. Once all is applied, it
+// prepares the database for use with steps, one for each area, as
+// prepareRestored says; it first refuses, changing nothing, when steps is
+// empty or a copy of amplop still runs on the database. Once all is applied, it
 // saves which release is now the oldest that may run on the database.
 //
 // DESIGN: DBOS takes no lock while migrating its tables, and two runs at once
@@ -64,12 +63,12 @@ const (
 // PostgreSQL stops answering while it waits. One with nothing to update does
 // not wait: a copy that restarts during a backup, or while the next release's
 // update runs, serves at once.
-func Migrate(ctx context.Context, settings Settings, logger *slog.Logger) error {
-	return thisProgram.migrate(ctx, settings, logger)
+func Migrate(ctx context.Context, settings Settings, steps []RestoreSteps, logger *slog.Logger) error {
+	return thisProgram.migrate(ctx, settings, steps, logger)
 }
 
 // migrate is [Migrate] as p runs it.
-func (p program) migrate(ctx context.Context, settings Settings, logger *slog.Logger) error {
+func (p program) migrate(ctx context.Context, settings Settings, steps []RestoreSteps, logger *slog.Logger) error {
 	// 1. Open the update's one session: the same settings as Open give it the
 	// same connect timeout and a name. Goose needs a database/sql handle on it.
 	cfg, err := poolConfig(settings, migrateName)
@@ -127,13 +126,13 @@ func (p program) migrate(ctx context.Context, settings Settings, logger *slog.Lo
 
 	// 5. Update the database, or refuse it, under the lock: another copy may
 	// have updated it while this one waited.
-	return p.update(ctx, pool, provider, logger)
+	return p.update(ctx, pool, provider, steps, logger)
 }
 
 // update refuses a database p may not update and brings any other up to
 // date, on pool, whose one session holds the migration lock. provider is
 // Goose's of p's migrations on pool.
-func (p program) update(ctx context.Context, pool *pgxpool.Pool, provider *goose.Provider, logger *slog.Logger) error {
+func (p program) update(ctx context.Context, pool *pgxpool.Pool, provider *goose.Provider, steps []RestoreSteps, logger *slog.Logger) error {
 	db := stdlib.OpenDBFromPool(pool)
 	defer db.Close() //nolint:errcheck // Holds no connection of its own.
 
@@ -144,6 +143,16 @@ func (p program) update(ctx context.Context, pool *pgxpool.Pool, provider *goose
 	}
 	if err := checkUpdate(newestMigration(provider), p.installFirst, state); err != nil {
 		return err
+	}
+	if state.restoreRecorded {
+		if len(steps) == 0 {
+			return fmt.Errorf("the database %q was restored, and only amplop itself can prepare it for use: run amplop migrate, then this command again", state.name)
+		}
+		// No copy can begin to serve after this look: [Open] refuses the
+		// database until the record is gone.
+		if err := CheckCopiesStopped(ctx, pool); err != nil {
+			return err
+		}
 	}
 
 	// 2. Apply amplop's files, then the workflow tables.
@@ -157,7 +166,7 @@ func (p program) update(ctx context.Context, pool *pgxpool.Pool, provider *goose
 	// 3. Prepare a restored database, after the files: its code is written for
 	// this release's tables.
 	if state.restoreRecorded {
-		if err := prepareRestored(ctx, pool, logger); err != nil {
+		if err := prepareRestored(ctx, pool, steps, logger); err != nil {
 			return err
 		}
 	}
@@ -305,7 +314,7 @@ func migrateWorkflowTables(ctx context.Context, pool *pgxpool.Pool, logger *slog
 	return nil
 }
 
-// workflowTablesMode is what [openWorkflowContext] does with the workflow
+// workflowTablesMode is what [newWorkflowContext] does with the workflow
 // tables.
 type workflowTablesMode int
 
@@ -322,22 +331,29 @@ func openWorkflowContext(ctx context.Context, pool *pgxpool.Pool, mode workflowT
 	ctx, cancel := context.WithTimeout(ctx, workflowTablesTimeout)
 	defer cancel()
 
+	dbosCtx, err := newWorkflowContext(ctx, pool, mode, logger)
+	if err != nil {
+		return err
+	}
+	return dbos.Shutdown(dbosCtx, dbosShutdownTimeout)
+}
+
+// newWorkflowContext opens a DBOS context on pool, which migrates or checks
+// the workflow tables as mode says. It never launches; the caller shuts it
+// down. Its calls end with ctx.
+func newWorkflowContext(ctx context.Context, pool *pgxpool.Pool, mode workflowTablesMode, logger *slog.Logger) (dbos.Context, error) {
 	// NOTE: dbos.Migrate takes only a URL, which would need the password
 	// written into it (v1.11.0). DBOS documents NewContext as the
 	// application's own migration (Go reference, NewClient); that it
 	// migrates on a SystemDBPool is implied, not stated. TestMigrate checks
 	// it on each upgrade.
-	dbosCtx, err := dbos.NewContext(ctx, dbos.Config{
-		AppName:            dbosAppName,
+	return dbos.NewContext(ctx, dbos.Config{
+		AppName:            DBOSAppName,
 		ApplicationVersion: dbosVersion,
 		SystemDBPool:       pool,
 		Logger:             logger,
 		SkipMigrations:     mode == workflowTablesVerify,
 	})
-	if err != nil {
-		return err
-	}
-	return dbos.Shutdown(dbosCtx, dbosShutdownTimeout)
 }
 
 // DownTo undoes amplop's migrations above version on the database settings

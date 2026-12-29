@@ -22,7 +22,8 @@ const (
 	releaseTimeout = time.Second
 )
 
-// ErrLockHeld means another session holds the lock [HoldLock] asked for.
+// ErrLockHeld means another session holds the lock [HoldLock] or
+// [HoldCopyLock] asked for.
 var ErrLockHeld = errors.New("another database session holds the lock")
 
 // HeldLock is a session's advisory lock, held on a connection of its own
@@ -54,6 +55,34 @@ type HeldLock struct {
 // [HeldLock.Release], unlocks and closes. A holder that never releases
 // keeps the lock until the process exits.
 func HoldLock(ctx context.Context, settings Settings, appName, key string) (*HeldLock, error) {
+	return holdLock(ctx, settings, appName, key, heldAlone)
+}
+
+// copyLock is the text of the copy lock, which every running copy holds.
+const copyLock = "amplop.copy"
+
+// HoldCopyLock takes, as [HoldLock] does, the copy lock, which says that a copy
+// of amplop runs on the database settings names. Any number of copies hold it
+// at once: it returns [ErrLockHeld] only if a session holds the lock alone,
+// which nothing of amplop's does. A copy takes it after [Migrate] and before
+// [Open], and keeps it for as long as it uses the database: a restored database
+// is prepared only once no copy holds it ([CheckCopiesStopped]).
+func HoldCopyLock(ctx context.Context, settings Settings, appName string) (*HeldLock, error) {
+	return holdLock(ctx, settings, appName, copyLock, heldShared)
+}
+
+// lockMode says who may hold a lock beside its holder.
+type lockMode int
+
+const (
+	// heldAlone lets no other session hold the lock.
+	heldAlone lockMode = iota + 1
+	// heldShared lets every other session hold the lock too, shared.
+	heldShared
+)
+
+// holdLock is [HoldLock] in mode.
+func holdLock(ctx context.Context, settings Settings, appName, key string, mode lockMode) (*HeldLock, error) {
 	cfg, err := poolConfig(settings, appName)
 	if err != nil {
 		return nil, err
@@ -67,7 +96,7 @@ func HoldLock(ctx context.Context, settings Settings, appName, key string) (*Hel
 		return nil, err
 	}
 
-	held, err := lockSession(ctx, conn, key)
+	held, err := lockSession(ctx, conn, key, mode)
 	if err == nil && !held {
 		err = ErrLockHeld
 	}
@@ -78,13 +107,13 @@ func HoldLock(ctx context.Context, settings Settings, appName, key string) (*Hel
 
 	watchCtx, stop := context.WithCancel(context.Background())
 	l := &HeldLock{lost: make(chan struct{}), stop: stop, done: make(chan struct{})}
-	go l.watch(watchCtx, conn, key)
+	go l.watch(watchCtx, conn, key, mode)
 	return l, nil
 }
 
-// lockSession prepares conn's session and tries the lock on key. It
+// lockSession prepares conn's session and tries the lock on key in mode. It
 // returns whether it got the lock, or conn's error.
-func lockSession(ctx context.Context, conn *pgx.Conn, key string) (bool, error) {
+func lockSession(ctx context.Context, conn *pgx.Conn, key string, mode lockMode) (bool, error) {
 	if err := prepareConn(ctx, conn); err != nil {
 		return false, err
 	}
@@ -94,7 +123,7 @@ func lockSession(ctx context.Context, conn *pgx.Conn, key string) (bool, error) 
 	if err := queries.SetKeepalives(ctx); err != nil {
 		return false, err
 	}
-	return queries.TryLockSession(ctx, key)
+	return queries.TryLockSession(ctx, sqlc.TryLockSessionParams{Shared: mode == heldShared, Key: key})
 }
 
 // Lost returns a channel that closes once a ping of the lock's connection
@@ -111,9 +140,9 @@ func (l *HeldLock) Release() {
 }
 
 // watch pings conn until ctx ends, then unlocks key and closes conn.
-func (l *HeldLock) watch(ctx context.Context, conn *pgx.Conn, key string) {
+func (l *HeldLock) watch(ctx context.Context, conn *pgx.Conn, key string, mode lockMode) {
 	defer close(l.done)
-	defer unlockAndClose(conn, key)
+	defer unlockAndClose(conn, key, mode)
 
 	l.ping(ctx, conn)
 	// A lost lock's connection waits here for Release like a held one.
@@ -147,9 +176,9 @@ func (l *HeldLock) ping(ctx context.Context, conn *pgx.Conn) {
 	}
 }
 
-// unlockAndClose unlocks key on conn, then closes conn, within
-// releaseTimeout.
-func unlockAndClose(conn *pgx.Conn, key string) {
+// unlockAndClose unlocks key on conn, which holds it in mode, then closes conn,
+// within releaseTimeout.
+func unlockAndClose(conn *pgx.Conn, key string, mode lockMode) {
 	// One wait for both: where no pooler stands between, closing frees the
 	// lock too, and pgx closes the socket even when the wait is over, so a
 	// stop waits no longer on a connection that went quiet.
@@ -158,7 +187,7 @@ func unlockAndClose(conn *pgx.Conn, key string) {
 
 	// Unlock first: a pooler may keep PostgreSQL's session open for its
 	// next client after this connection closes.
-	_ = sqlc.New(conn).UnlockSession(ctx, key)
+	_ = sqlc.New(conn).UnlockSession(ctx, sqlc.UnlockSessionParams{Shared: mode == heldShared, Key: key})
 	_ = conn.Close(ctx)
 }
 

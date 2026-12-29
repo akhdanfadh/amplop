@@ -2,7 +2,7 @@
 // a database this release may run on or, for a command that works before an
 // update, may update, applies the migrations, records a restore and prepares
 // the database after it, records audit events, holds a session's advisory
-// lock, and holds the order in which every transaction takes its locks.
+// locks, and holds the order in which every transaction takes its locks.
 //
 // DESIGN: Every transaction that writes runs at READ COMMITTED and closes
 // each gap between a read and the write that depends on it with a lock.
@@ -67,16 +67,19 @@
 //
 // DESIGN: The transaction that prepares a restored database stands outside
 // this order: it empties the schema transient, ranks 5 and 8, table by table,
-// and writes the row of database_generation, which nothing else writes.
-// [Migrate] runs it under the migration lock, and [Open] refuses the database
-// until it has committed. A copy that was left running through the restore can
-// still wait for it, deadlock with it, or save a session it does not see,
-// which then stays (#17 tracks refusing to prepare beside one). PostgreSQL ends
-// one side of a deadlock: the copy's request answers 500, or the update fails,
-// the record stays, and the next update prepares the database. [RecordRestore]
-// writes the record in one statement that takes no other lock. One that meets
-// this transaction waits for it, then records anew, and the next update
-// prepares the database once more.
+// writes the row of database_generation, which nothing else writes, then
+// changes each area's rows, those of outgoing_messages, rank 7, and may save
+// jobs, rank 9. [Migrate] runs it under the migration lock, and refuses beside
+// a copy that holds the copy lock ([HoldCopyLock]), and [Open] refuses the
+// database until it has committed. What holds no copy lock can still wait for it,
+// deadlock with it, or save a row it does not see, e.g. a session, which then
+// stays: a copy that just lost the lock and has not stopped yet, or a command
+// that was open through the restore, e.g. amplop recover-admin. PostgreSQL ends
+// one side of a deadlock: a request answers 500, a command fails, or the update
+// fails, the record stays, and the next update prepares the database.
+// [RecordRestore] writes the record in one statement that takes no other lock.
+// One that meets this transaction waits for it, then records anew, and the next
+// update prepares the database once more.
 //
 // DESIGN: A statement that deletes several sessions can still deadlock with
 // a disconnect. Each takes connect states with it, in an order of its own, so
@@ -96,12 +99,14 @@
 // an account takes it before the member's row, which the account's
 // foreign key takes.
 //
-// DESIGN: A session's advisory lock, which [HoldLock] takes, stands outside
-// this order: no transaction holds it, and it is taken with
-// pg_try_advisory_lock, which never waits, so it joins no deadlock. It
-// shares rank 1's key space, the 64-bit hash of a text; every amplop lock's
-// text starts with amplop. and its purpose, e.g. amplop.attempts: or
-// amplop.worker-name:, so two purposes never lock the same text.
+// DESIGN: A session's advisory locks stand outside this order: [HoldLock]
+// takes one for one session alone, e.g. on a worker's name, and [HoldCopyLock]
+// the copy lock, which every running copy shares. No transaction holds them,
+// and each is taken with pg_try_advisory_lock or its shared form, which never
+// wait, so they join no deadlock. They share rank 1's key space, the 64-bit
+// hash of a text; every amplop lock's text starts with amplop. and its purpose,
+// e.g. amplop.attempts:, amplop.worker-name:, or amplop.copy, so two purposes
+// never lock the same text.
 //
 // DESIGN: The migration lock, which [Migrate] takes, stands outside this
 // order: a session holds it, no transaction, and it is taken with

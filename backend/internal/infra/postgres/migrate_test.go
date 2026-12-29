@@ -55,7 +55,7 @@ func TestMigrate(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(&out, nil))
 	versions := make([]int64, 2)
 	for i := range versions {
-		require.NoError(t, Migrate(t.Context(), databaseSettings(url), logger))
+		require.NoError(t, Migrate(t.Context(), databaseSettings(url), nil, logger))
 		versions[i] = workflowTablesVersion(t, conn)
 	}
 
@@ -89,7 +89,7 @@ func TestMigrateUpgrade(t *testing.T) {
 	require.ErrorContains(t, err, "run amplop migrate")
 
 	// When it migrates.
-	err = Migrate(t.Context(), databaseSettings(url), discard)
+	err = Migrate(t.Context(), databaseSettings(url), nil, discard)
 	require.NoError(t, err)
 
 	// Then DBOS opens it.
@@ -116,7 +116,7 @@ func TestMigrateConcurrent(t *testing.T) {
 	for i := range errs {
 		wg.Go(func() {
 			<-start
-			errs[i] = Migrate(t.Context(), databaseSettings(url), discard)
+			errs[i] = Migrate(t.Context(), databaseSettings(url), nil, discard)
 		})
 	}
 
@@ -165,7 +165,7 @@ func TestMigrateUnfinishedIndex(t *testing.T) {
 	require.False(t, valid())
 
 	// When it migrates.
-	err = Migrate(t.Context(), databaseSettings(url), discard)
+	err = Migrate(t.Context(), databaseSettings(url), nil, discard)
 
 	// Then
 	require.NoError(t, err)
@@ -187,7 +187,7 @@ func TestMigrateNewerWorkflowTables(t *testing.T) {
 	newer := workflowTablesVersion(t, conn)
 
 	// When it migrates.
-	err = Migrate(t.Context(), databaseSettings(url), discard)
+	err = Migrate(t.Context(), databaseSettings(url), nil, discard)
 
 	// Then nothing fails and the version stays.
 	require.NoError(t, err)
@@ -293,7 +293,7 @@ func TestReset(t *testing.T) {
 	// Then no table is left, and amplop migrate makes them all again.
 	require.NoError(t, err)
 	assert.Zero(t, countTables(t, conn))
-	require.NoError(t, Migrate(t.Context(), databaseSettings(url), discard))
+	require.NoError(t, Migrate(t.Context(), databaseSettings(url), nil, discard))
 	requireWorkflowTables(t, url)
 	_, err = conn.Exec(t.Context(), "SELECT FROM users")
 	require.NoError(t, err)
@@ -454,7 +454,7 @@ func TestMigrateOtherLocale(t *testing.T) {
 			settings.AllowUnsafeLocale = c.allowUnsafe
 
 			// When it is migrated.
-			err := Migrate(t.Context(), settings, discard)
+			err := Migrate(t.Context(), settings, nil, discard)
 
 			// Then it is refused, and holds no table.
 			require.ErrorContains(t, err, c.has)
@@ -474,7 +474,7 @@ func TestMigrateNamedCommand(t *testing.T) {
 	dbURL := madeDatabase(t, "named_command", databaseClauses)
 
 	// When it is migrated.
-	err := Migrate(t.Context(), databaseSettings(dbURL), discard)
+	err := Migrate(t.Context(), databaseSettings(dbURL), nil, discard)
 
 	// Then nothing is refused.
 	require.NoError(t, err)
@@ -492,11 +492,11 @@ func TestMigrateOtherLocaleAllowed(t *testing.T) {
 			// Given a database with such a locale, migrated once.
 			settings := databaseSettings(madeDatabase(t, "allowed_locale_"+name, clauses))
 			settings.AllowUnsafeLocale = true
-			require.NoError(t, Migrate(t.Context(), settings, discard))
+			require.NoError(t, Migrate(t.Context(), settings, nil, discard))
 
 			// When it is migrated again.
 			var logs bytes.Buffer
-			err := Migrate(t.Context(), settings, slog.New(slog.NewTextHandler(&logs, nil)))
+			err := Migrate(t.Context(), settings, nil, slog.New(slog.NewTextHandler(&logs, nil)))
 
 			// Then it is accepted, with the warning.
 			require.NoError(t, err)
@@ -515,7 +515,7 @@ func changedLocale(t *testing.T, name, clauses string, version *string) (Setting
 	dbURL := madeDatabase(t, name, clauses)
 	settings := databaseSettings(dbURL)
 	settings.AllowUnsafeLocale = true
-	require.NoError(t, Migrate(t.Context(), settings, discard))
+	require.NoError(t, Migrate(t.Context(), settings, nil, discard))
 	conn, err := pgx.Connect(t.Context(), dbURL)
 	require.NoError(t, err)
 	t.Cleanup(func() { conn.Close(context.Background()) })
@@ -543,7 +543,7 @@ func TestMigrateOtherLocaleChanged(t *testing.T) {
 			settings, _ := changedLocale(t, "changed_locale_"+c.name, c.clauses, c.version)
 
 			// When
-			err := Migrate(t.Context(), settings, discard)
+			err := Migrate(t.Context(), settings, nil, discard)
 
 			// Then
 			require.ErrorContains(t, err, "the sort order of the database")
@@ -566,7 +566,7 @@ func TestMigrateOtherLocaleRepaired(t *testing.T) {
 			require.NoError(t, err)
 
 			// When it is migrated.
-			err = Migrate(t.Context(), settings, discard)
+			err = Migrate(t.Context(), settings, nil, discard)
 
 			// Then it is accepted.
 			require.NoError(t, err)
@@ -588,7 +588,7 @@ func TestMigrateCodePointLocale(t *testing.T) {
 			var logs bytes.Buffer
 
 			// When
-			err := Migrate(t.Context(), settings, slog.New(slog.NewTextHandler(&logs, nil)))
+			err := Migrate(t.Context(), settings, nil, slog.New(slog.NewTextHandler(&logs, nil)))
 
 			// Then
 			require.NoError(t, err)

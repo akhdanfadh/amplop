@@ -9,8 +9,9 @@ CREATE TABLE database_generation (
     -- When the last restore amplop prepared the database after was
     -- recorded. NULL: none was.
     restored_at timestamptz,
-    -- The time the restored data is from. NULL: not known. Nothing fills it
-    -- yet (https://github.com/akhdanfadh/amplop/issues/17).
+    -- The time the restored data is from: when its newest job run was saved,
+    -- which the update after a restore reads. NULL: not known, as the data
+    -- held no run or no restore was recorded.
     data_as_of  timestamptz
 );
 INSERT INTO database_generation (generation) VALUES (gen_random_uuid());

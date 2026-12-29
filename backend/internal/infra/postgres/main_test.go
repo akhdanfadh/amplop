@@ -27,7 +27,7 @@ func TestMain(m *testing.M) {
 	}
 	postgrestest.Main(m, postgrestest.Options{
 		Up: func(ctx context.Context, dbURL string, logger *slog.Logger) error {
-			return Migrate(ctx, databaseSettings(dbURL), logger)
+			return Migrate(ctx, databaseSettings(dbURL), nil, logger)
 		},
 		DownTo: func(ctx context.Context, dbURL string, version int64) error {
 			return DownTo(ctx, databaseSettings(dbURL), version)

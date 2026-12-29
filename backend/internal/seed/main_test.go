@@ -33,7 +33,7 @@ import (
 func TestMain(m *testing.M) {
 	postgrestest.Main(m, postgrestest.Options{
 		Up: func(ctx context.Context, dbURL string, logger *slog.Logger) error {
-			return postgres.Migrate(ctx, databaseSettings(dbURL), logger)
+			return postgres.Migrate(ctx, databaseSettings(dbURL), nil, logger)
 		},
 		// The tests run side by side, each with a pool or two of its own.
 		MaxConnections: 500,
