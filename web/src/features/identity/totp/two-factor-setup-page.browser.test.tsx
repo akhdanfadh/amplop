@@ -452,6 +452,35 @@ describe("two-factor setup card", () => {
     await expect.element(signOut).toHaveFocus();
   });
 
+  it("opens no Security for a member who left by Back while it read the account afresh", async () => {
+    // Given a card that found two-factor turned on elsewhere, and reads the
+    // account afresh before it goes on, which gets no answer.
+    const api = off("admin");
+    const router = await appRouter("/verify-email", api.server);
+    await render(<RouterProvider router={router} />);
+    await router.navigate({ to: "/two-factor-setup" });
+    await expect.element(passwordField()).toHaveFocus();
+    const before = statusReads(api);
+    api.server.on("GET", "/api/v0/totp", async (_, earlier) => {
+      if (statusReads(api) > before + 1) await held().promise;
+      return earlier();
+    });
+    api.totp = on("admin").totp;
+    window.dispatchEvent(new Event("visibilitychange"));
+    await expect.poll(() => statusReads(api)).toBe(before + 2);
+    const opened: string[] = [];
+    router.subscribe("onBeforeNavigate", ({ toLocation }) => opened.push(toLocation.pathname));
+
+    // When
+    router.history.back();
+
+    // Then
+    await expect.poll(() => router.state.resolvedLocation?.pathname).toBe("/verify-email");
+    await expect.poll(() => router.options.context.queryClient.isFetching()).toBe(0);
+    await twoFrames();
+    expect(opened).toEqual(["/verify-email"]);
+  });
+
   it("draws its Sign out as a line of text with one link in it", async () => {
     // Given
     await openCard(off("admin"));

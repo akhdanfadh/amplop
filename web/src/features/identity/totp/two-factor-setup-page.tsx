@@ -10,6 +10,7 @@ import { SignOutError } from "@/features/identity/auth/sign-out-error";
 import type { SignOutFailure } from "@/features/identity/auth/text";
 import { showSignOutFailed, useSignOut } from "@/features/identity/auth/use-sign-out";
 import { SetupDoneNotice } from "@/features/identity/setup/done-notice";
+import { useMounted } from "@/hooks/use-mounted";
 import { useSetupFlow } from "./setup";
 import { adminSetupLead, cardSignOut, changeNotice, setUpName } from "./text";
 
@@ -27,14 +28,7 @@ export function TwoFactorSetupPage({ session }: { session: CurrentSession }): Re
   // finish seen meanwhile, and the card leaves once, so a later answer
   // cannot send it elsewhere.
   const exit = useRef<"staying" | "entering" | "signing-out" | "left">("staying");
-  // Whether the card is still on the page, for answers that come later.
-  const mounted = useRef(false);
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
+  const onPage = useMounted();
 
   const toSecurity = useCallback(() => {
     if (exit.current !== "staying" && exit.current !== "entering") return;
@@ -91,9 +85,9 @@ export function TwoFactorSetupPage({ session }: { session: CurrentSession }): Re
     // Set before the reads, which change the stage and run this again.
     exit.current = "entering";
     void resetSession(client).then(() => {
-      if (mounted.current) toSecurity();
+      if (onPage()) toSecurity();
     });
-  }, [stage, signOut.failure, client, toSecurity]);
+  }, [stage, signOut.failure, client, toSecurity, onPage]);
 
   return (
     <SignedOutPage
