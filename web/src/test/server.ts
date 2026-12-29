@@ -14,6 +14,7 @@ import type { contract } from "./contract";
 const ok = 200;
 const unauthenticated = 401;
 const notFound = 404;
+const badGateway = 502;
 
 type Paths = (typeof contract)["paths"];
 
@@ -438,6 +439,16 @@ export function codeEveryAnswer(requestId: string): void {
     const answer = await amplop();
     answer.headers.set("X-Request-ID", requestId);
     return answer;
+  });
+}
+
+/**
+ * noCopy returns a proxy's own 502, with no copy of amplop behind it.
+ */
+export function noCopy(): Response {
+  return new Response("<html>Bad gateway</html>", {
+    status: badGateway,
+    headers: { "Content-Type": "text/html" },
   });
 }
 
