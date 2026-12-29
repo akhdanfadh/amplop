@@ -225,7 +225,7 @@ async function openWithNew() {
 }
 
 describe("ConversationList", () => {
-  it("brings a row the keyboard reaches to its own lower edge, with a toast showing", async () => {
+  it("shows the row after the one the keyboard reaches at its own lower edge, with a toast showing", async () => {
     // Given
     const api = mailApi(
       Array.from({ length: 40 }, (_, n) => conversation(n)),
@@ -247,7 +247,7 @@ describe("ConversationList", () => {
     await expect.element(page.getByRole("row", { name: /Subject 31,/ })).toHaveFocus();
     const reached = page.getByRole("row", { name: /Subject 31,/ });
     await expect.element(reached).toBeInside(grid());
-    await expect.element(reached).toLineUpWith(grid(), "bottom");
+    await expect.element(rowOf(30)).toLineUpWith(grid(), "bottom");
   });
 
   it("lists a place newest first and ends where the copied mail ends", async () => {
@@ -265,11 +265,11 @@ describe("ConversationList", () => {
     // The first page's last row loads the next page.
     await toLastRow();
     await everyPageShown();
-    await expect.element(end).toBeVisible();
     // The oldest is the last row once everything is loaded.
     const oldest = page.getByRole("row", { name: /Subject 0,/ });
     await toLastRow();
     await waitFor(() => expect(document.activeElement).toBe(oldest.element()));
+    await expect.element(end).toBeInside(grid());
     // Every read was a page: none asked for the whole place.
     const reads = api.requests.filter((r) => r.startsWith("/api/v0/conversations?"));
     expect(reads.every((r) => r.includes("limit="))).toBe(true);
@@ -1620,5 +1620,30 @@ describe("the list's first and last row", () => {
 
     // Then
     await expect.element(rowOf(0)).toHaveFocus();
+  });
+});
+
+describe("the row a key moves to", () => {
+  it("Up brings a row whole into a list too low for two", async () => {
+    // Given
+    // 60: a second page, whose failure takes its room from the list.
+    const api = inboxOf(60);
+    api.failOlder = serverError;
+    // A window of 1280 by 1024 px at 400% zoom (WCAG 2.2, 1.4.10).
+    await page.viewport(narrowestWidth, 256);
+    await openOnFirstRow(api);
+    await userEvent.keyboard("{End}");
+    await expect.element(rowOf(10)).toHaveFocus();
+    await expect
+      .element(page.getByRole("alert").filter({ hasText: "Couldn't load older conversations." }))
+      .toBeVisible();
+    expect(boxOf(grid()).height).toBeLessThan(2 * boxOf(rowOf(10)).height);
+
+    // When
+    await userEvent.keyboard("{ArrowUp}".repeat(3));
+
+    // Then
+    await expect.element(rowOf(13)).toHaveFocus();
+    await expect.element(rowOf(13)).toBeInside(grid());
   });
 });

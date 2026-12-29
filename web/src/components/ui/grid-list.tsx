@@ -118,6 +118,19 @@ function GridList<T extends object>({
           // and the gesture needs touch handling over the Virtualizer's box
           // that only a real phone can check.
           className={cn("h-full overflow-auto overscroll-y-contain outline-none", className)}
+          // Keys move only between rows. This room keeps the next row in sight
+          // on the way down, and shows what no key reaches: the list's end, and
+          // the heading above a section's first row. Below, it is no more than
+          // the row leaves of the box: more would cut the row in a box too low
+          // for two.
+          // NOTE: from React Aria's source (scrollIntoView.ts), not explained in
+          // its docs: it reads the room above by itself, but not a min(). The
+          // room below is left by the browser's own scrollIntoView, which it
+          // calls next.
+          style={{
+            scrollPaddingTop: headingSize,
+            scrollPaddingBottom: `min(${rowSize}px, 100% - ${rowSize}px)`,
+          }}
           {...props}
         />
       </Virtualizer>
