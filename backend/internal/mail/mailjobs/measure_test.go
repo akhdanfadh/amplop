@@ -1,6 +1,7 @@
 package mailjobs
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/stretchr/testify/require"
 )
 
@@ -39,7 +41,7 @@ func saveRuns(t *testing.T, conn *pgx.Conn, runs ...savedRun) {
 }
 
 // answerOf returns what the query in the file name of measure/ answers, with
-// args as its parameters, as measure/run.sh asks it.
+// args as its parameters, as measure/run.sh and measure/rebuild.sh ask it.
 func answerOf(t *testing.T, conn *pgx.Conn, name string, args ...any) string {
 	t.Helper()
 	// From this source file's path, as deployimage finds compose.yaml.
@@ -220,4 +222,98 @@ func TestMeasureJobs(t *testing.T) {
 			require.JSONEq(t, c.want, answer)
 		})
 	}
+}
+
+// A rebuild's record is of the run that measure/rebuild.sh asked for: whether
+// it still goes on, how it ended, and how long it took from when it was
+// queued. Every other job that writes to the index, e.g. the nightly rebuild
+// or new mail's indexing, is named, only when it ran beside that one.
+func TestMeasureRebuild(t *testing.T) {
+	started := time.Date(2026, 1, 10, 9, 0, 0, 250_000_000, time.UTC)
+	after := func(seconds int) time.Time { return started.Add(time.Duration(seconds) * time.Second) }
+	asked := func(created, completed time.Time, status dbos.WorkflowStatusType) savedRun {
+		return savedRun{Name: searchRebuildWorkflow, Queue: searchRebuildQueue, Status: status, Created: created, Began: created, Completed: completed}
+	}
+	nightly := func(created, completed time.Time) savedRun {
+		run := asked(created, completed, dbos.WorkflowStatusSuccess)
+		// DBOS starts a schedule's runs on a queue of its own.
+		run.Name, run.Schedule, run.Queue = searchRebuildScheduleWorkflow, searchRebuildSchedule, "_dbos_internal_queue"
+		return run
+	}
+	job := func(name, queue string) savedRun {
+		return savedRun{Name: name, Queue: queue, Partition: "2", Status: dbos.WorkflowStatusSuccess, Created: after(1), Began: after(1), Completed: after(5)}
+	}
+	var never time.Time
+	ours := asked(started, after(1760), dbos.WorkflowStatusSuccess)
+	running := asked(after(1), never, dbos.WorkflowStatusPending)
+	resumed := asked(after(1), after(8001), dbos.WorkflowStatusSuccess)
+	resumed.Began = after(7000)
+
+	for name, c := range map[string]struct {
+		runs []savedRun
+		want string // what the answer has as its run
+	}{
+		"none was queued":                                {nil, `null`},
+		"one from before is not the one asked for":       {[]savedRun{asked(started.Add(-time.Millisecond), after(5), dbos.WorkflowStatusSuccess)}, `null`},
+		"the nightly one is not the one asked for":       {[]savedRun{nightly(after(1), after(5))}, `null`},
+		"it waits for its turn":                          {[]savedRun{asked(after(1), never, dbos.WorkflowStatusEnqueued)}, `{"running": true, "status": "ENQUEUED", "seconds": null, "beside": null}`},
+		"it runs":                                        {[]savedRun{running}, `{"running": true, "status": "PENDING", "seconds": null, "beside": null}`},
+		"it succeeded":                                   {[]savedRun{ours}, `{"running": false, "status": "SUCCESS", "seconds": 1760, "beside": null}`},
+		"it failed, in whole seconds":                    {[]savedRun{asked(after(1), after(61).Add(400*time.Millisecond), dbos.WorkflowStatusError)}, `{"running": false, "status": "ERROR", "seconds": 60, "beside": null}`},
+		"amplop restarted during it, and it began again": {[]savedRun{resumed}, `{"running": false, "status": "SUCCESS", "seconds": 8000, "beside": null}`},
+		"the nightly one began during it":                {[]savedRun{ours, nightly(after(1700), after(3000))}, `{"running": false, "status": "SUCCESS", "seconds": 1760, "beside": "amplop.search-rebuild.nightly"}`},
+		"the nightly one still runs beside it":           {[]savedRun{running, nightly(after(60), never)}, `{"running": true, "status": "PENDING", "seconds": null, "beside": "amplop.search-rebuild.nightly"}`},
+		"a second one was asked for during it":           {[]savedRun{asked(after(60), after(1800), dbos.WorkflowStatusSuccess), ours}, `{"running": false, "status": "SUCCESS", "seconds": 1760, "beside": "amplop.search-rebuild"}`},
+		"its own members' rebuilds are not beside it":    {[]savedRun{ours, job(searchMemberRebuildWorkflow, searchQueue)}, `{"running": false, "status": "SUCCESS", "seconds": 1760, "beside": null}`},
+		"new mail was indexed during it, twice":          {[]savedRun{ours, job(searchIndexingWorkflow, searchQueue), job(searchIndexingWorkflow, searchQueue)}, `{"running": false, "status": "SUCCESS", "seconds": 1760, "beside": "amplop.search-indexing"}`},
+		"a later job of the index's queue ran during it": {[]savedRun{ours, job("amplop.later", searchQueue)}, `{"running": false, "status": "SUCCESS", "seconds": 1760, "beside": "amplop.later"}`},
+		"other jobs during it wrote nothing":             {[]savedRun{ours, job(syncWorkflow, googleQueue)}, `{"running": false, "status": "SUCCESS", "seconds": 1760, "beside": null}`},
+		"others ended before it and began after it":      {[]savedRun{nightly(after(-900), after(-60)), ours, asked(after(1761), after(1800), dbos.WorkflowStatusSuccess)}, `{"running": false, "status": "SUCCESS", "seconds": 1760, "beside": null}`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			// Given what DBOS saved.
+			_, conn, _ := clientStack(t)
+			saveRuns(t, conn, c.runs...)
+
+			// When the script asks about the rebuild since it started.
+			answer := answerOf(t, conn, "rebuild.sql", started)
+
+			// Then
+			var got struct {
+				Run json.RawMessage `json:"run"`
+			}
+			require.NoError(t, json.Unmarshal([]byte(answer), &got))
+			require.JSONEq(t, c.want, string(got.Run))
+		})
+	}
+}
+
+// The time the script gives back as the rebuild's start is the database's,
+// which dates every run, in a form Meilisearch takes too: RFC 3339, in UTC.
+func TestMeasureRebuildClock(t *testing.T) {
+	// Given a rebuild that has ended, and the time in a session of another
+	// time zone.
+	_, conn, _ := clientStack(t)
+	ended := time.Date(2026, 1, 10, 9, 0, 0, 0, time.UTC)
+	saveRuns(t, conn, savedRun{Name: searchRebuildWorkflow, Queue: searchRebuildQueue, Status: dbos.WorkflowStatusSuccess, Created: ended, Completed: ended})
+	_, err := conn.Exec(t.Context(), "SET TIME ZONE 'Asia/Jakarta'")
+	require.NoError(t, err)
+	var before, after time.Time
+	require.NoError(t, conn.QueryRow(t.Context(), "SELECT clock_timestamp()").Scan(&before))
+
+	// When the script asks for the time alone.
+	answer := answerOf(t, conn, "rebuild.sql", pgtype.Timestamptz{InfinityModifier: pgtype.Infinity, Valid: true})
+
+	// Then
+	require.NoError(t, conn.QueryRow(t.Context(), "SELECT clock_timestamp()").Scan(&after))
+	var got struct {
+		Now time.Time       `json:"now"`
+		Run json.RawMessage `json:"run"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(answer), &got))
+	require.JSONEq(t, `null`, string(got.Run))
+	require.Contains(t, answer, `Z"`)
+	require.WithinRange(t, got.Now, before.Truncate(time.Millisecond), after)
 }

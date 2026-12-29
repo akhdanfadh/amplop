@@ -1,8 +1,8 @@
 # shellcheck shell=sh
 # How the scripts that measure ask the running stack that Compose's own
-# variables name (COMPOSE_FILE, COMPOSE_ENV_FILES): run.sh and record-head.sh
-# read this file. The script first sets folder, the path of measure/. It gets
-# back:
+# variables name (COMPOSE_FILE, COMPOSE_ENV_FILES): run.sh, rebuild.sh, and
+# record-head.sh read this file. The script first sets folder, the path of
+# measure/. It gets back:
 # - ask FILE VALUE ..., the database's answer to a query of measure/
 # - in_meilisearch COMMAND, which runs a command in Meilisearch's container
 # - meilisearch PATH, Meilisearch's own answer

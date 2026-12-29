@@ -6,11 +6,12 @@ What a measurement of amplop needs: a stack filled with made-up mail, always the
 - `Dockerfile` builds that tool.
   Its code is in `backend/cmd/amplop-seed` and `backend/internal/seed`; no release holds it.
 - `run.sh` measures: it asks the database with `index.sql` whether the search index is ready, sends the load of `run.js`, asks with `jobs.sql` what amplop's jobs did meanwhile, and prints the whole record.
+- `rebuild.sh` measures one rebuild of the search index: it asks the database with `index.sql` whether a job still writes to the index, asks with `rebuild.sql` how the rebuild goes, and prints the whole record.
 - `stack.sh` holds how these scripts ask the database and Meilisearch.
 - `emulate.config.mjs` is the emulator's mail, which syncs into a second account of each member during a run.
 - `fetch-enron.sh` downloads the mail whose words the tool uses.
 - `commit.sh` prints the checkout's commit, for the builds and for a record.
-- `record-head.sh` prints the head of a record, for `run.sh` and for any other measurement.
+- `record-head.sh` prints the head of a record, for `run.sh`, `rebuild.sh`, and any other measurement.
 
 ## The mail
 
@@ -175,24 +176,45 @@ At the laptop size, on 4 cores, search caught up 11 minutes after a whole run (D
 `measure/run.sh --quick "Try"` runs the same for a shorter time and holds no time limit: to try the files, never for a record.
 `make check-measure` does so on a stack of its own at `--size try`, and [CONTRIBUTING.md](../CONTRIBUTING.md#make) says when to run it; no other stack of `deploy/compose.yaml` may be up.
 
-A record is a Markdown file, `records/<date>-<what>.md`, which `run.sh` prints whole, its head included; add below it what the numbers mean.
+A record is a Markdown file, `records/<date>-<what>.md`, which `run.sh` or `rebuild.sh` prints whole, its head included; add below it what the numbers mean.
 It is never edited afterwards: a new run gets a new record.
 Records are public, so the head names no container and not the machine; keep the rest of the record so too, with no text of the mail.
 
-- "amplop built from" is the commit step 4 of the filling put on amplop's image, and "Measured with the files of" the one of the folder `run.sh` ran in: for a record, the two are the same, and neither ends in `-dirty`.
+- "amplop built from" is the commit step 4 of the filling put on amplop's image, and "Measured with the files of" the one of the folder the script ran in: for a record, the two are the same, and neither ends in `-dirty`.
 - "Also running" shows whether step 3 was done: it should count 0 other containers, with a low load average.
-- The search index's size is that of a rebuilt one.
+- The search index's size in the head is the one before the measurement.
+  In a record of `run.sh` that is a rebuilt index; in one of `rebuild.sh` it is the index the rebuild found, and the row "Search index on the disk" has the size after it too.
   On a stack that had a run before, it holds the second accounts' mail too: one run took it from 272 MB to 514 MB at the laptop size (December 2026).
   An index that amplop filled message by message, as a real one is, took over twice as much of the disk at the laptop size, and answered as fast (Meilisearch 1.56.1, December 2026).
   Both were measured before `deploy/compose.yaml` set `MEILI_EXPERIMENTAL_REDUCE_INDEXING_MEMORY_USAGE`, and not again since.
 
 ### Measure something else
 
-`record-head.sh` alone makes the head of any other record, e.g. of a rebuild's time.
+`rebuild.sh` rebuilds the search index once and prints the record of it.
+Start it as steps 1, 3, and 4 above say, with this command in place of the one there:
+
+```sh
+measure/rebuild.sh "Rebuild of an empty index at the laptop size" > measure/records/2027-01-10-rebuild-empty-laptop.md
+```
+
+What the index holds before decides what is measured, so the title says it:
+
+- An empty index: run it in place of the plain `rebuild-search` when you [fill a stack](#fill-a-stack).
+- Nothing changed, as on most nights: run it again.
+- Every message changed: run it after `change-mail`.
+
+Before you publish the record of a rebuild, read what `rebuild-search` printed, at its end: it can hold an error of Docker's, with a path or a container's ID.
+
+To measure a server with less memory than the machine has, run the stack in a virtual machine of that size, with its disk opened without the host's cache, `cache=none` in QEMU.
+With the cache, the host's memory holds the files the small server has no room for, and the numbers are too good.
+A memory limit on the containers is no such server either: when memory runs out, Linux then picks among one container's processes, not among all.
+Write below the record that the machine is virtual and how its disk is opened: the head cannot tell.
+
+`record-head.sh` alone makes the head of any other record, e.g. of a backup's time.
 Run it before the measurement, once the stack is at rest and everything else on the machine is stopped, and put your own tables below what it prints:
 
 ```sh
-measure/record-head.sh "A rebuild at the laptop size" > measure/records/2027-01-10-rebuild-laptop.md
+measure/record-head.sh "A backup at the laptop size" > measure/records/2027-01-10-backup-laptop.md
 ```
 
 ### When to measure

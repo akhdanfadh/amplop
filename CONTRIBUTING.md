@@ -134,7 +134,8 @@ corpus download, when the web tests' browser image is pulled, that
 `make services-wipe-search` deletes only the search index's volume, that
 Make gives each stack a content folder of its own, how the seeding tool
 is run, the download of its archive, the commit and the head of a
-measurement's record, and what the measuring run does with each outcome;
+measurement's record, and what the measuring run and the measured rebuild
+of the search index do with each outcome;
 the `Makefile` says how to run one file alone.
 `make check-app` builds the image, starts it with `deploy/compose.yaml`
 as a stack of its own, runs one background job in it, the search index's
@@ -142,11 +143,12 @@ rebuild, and walks the first administrator's setup, two-factor setup,
 and every page that needs no mail in Chromium, failing on anything the
 browser blocks; `make check` leaves it out, since it takes minutes.
 `make check-measure` tries the files that measure amplop, with the
-smallest whole run on a stack of its own: the seeding, the Google
-emulator, the load, and its record, and that the stack reaches neither
-the internet nor the machine. No pull request does a whole measuring run,
-so whoever changes `measure/`, `google-emulator/`, or
-`deploy/compose.yaml` runs it first; it takes a few minutes.
+smallest whole run on a stack of its own: the seeding, a rebuild of the
+search index, the Google emulator, the load, and both records, and that
+the stack reaches neither the internet nor the machine. No pull request
+does a whole measuring run, so whoever changes `measure/`,
+`google-emulator/`, or `deploy/compose.yaml` runs it first; it takes a
+few minutes.
 `make seed` fills the development stack with made-up mail to measure on
 ([Measuring amplop](measure/README.md)). `make lint` runs the
 linters alone, checks that versions, paths, and PostgreSQL's and

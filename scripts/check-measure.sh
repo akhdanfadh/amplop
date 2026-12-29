@@ -1,8 +1,9 @@
 #!/bin/sh
 # Tries the files of measure/ with the smallest whole run: the seeding, the
-# emulator, the proxy, the load, and the record; not fetch-enron.sh, since the
-# seeding's words are made up. No time limit holds, since this machine is not
-# the one a limit is for. CONTRIBUTING.md, "Make", says when to run it.
+# rebuild of the search index, the emulator, the proxy, the load, and both
+# records; not fetch-enron.sh, since the seeding's words are made up. No time
+# limit holds, since this machine is not the one a limit is for.
+# CONTRIBUTING.md, "Make", says when to run it.
 # Removes the stack and its data however it ends.
 # Example:
 #   scripts/check-measure.sh
@@ -26,7 +27,7 @@ claim_stack
 # Its output holds the members' password.
 docker compose run --rm seed fill --size try </dev/null >/dev/null
 docker compose up --detach --no-build --wait --wait-timeout 300
-timeout -k 10s 2m docker compose exec -T amplop amplop rebuild-search </dev/null
+timeout -k 10s 3m measure/rebuild.sh "Check"
 
 # Nothing done on the stack can reach a real person: from amplop's network,
 # which the emulator shares, there is no route out. With a way out this

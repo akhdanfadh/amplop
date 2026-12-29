@@ -393,9 +393,9 @@ check-web: fresh-web ## Generated code, build, format, and tests
 # services-wipe-search with a fake docker, the content folder WITH_ENV
 # gives a stack, make seed with a fake go, measure/compose.yaml as
 # docker compose reads it, measure/fetch-enron.sh with a fake curl,
-# measure/record-head.sh and measure/run.sh with a fake docker, and
-# measure/commit.sh in a throwaway repository. They need what
-# lint-versions needs, and Go, git, Node, and jq. One file alone, e.g.
+# measure/record-head.sh, measure/run.sh, and measure/rebuild.sh with a
+# fake docker, and measure/commit.sh in a throwaway repository. They need
+# what lint-versions needs, and Go, git, Node, and jq. One file alone, e.g.
 # make check-scripts BATS_FILES=scripts/check-api.bats
 BATS_FILES ?= deploy/upgrade.bats $(wildcard measure/*.bats scripts/*.bats)
 
