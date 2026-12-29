@@ -2,6 +2,7 @@ import { RouterProvider } from "@tanstack/react-router";
 import { describe, expect, it } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser/context";
 import { render } from "vitest-browser-react";
+import { getGetCurrentSessionQueryKey } from "@/api/generated/amplop";
 import type { SignInResult } from "@/api/generated/model";
 import { appRouter } from "@/test/app-router";
 import { data, held, lose, memberSession, problem } from "@/test/server";
@@ -9,6 +10,7 @@ import { boxOfWords } from "@/test/layout";
 import { doubleTextSize } from "@/test/text-size";
 import { themeColor } from "@/test/theme-color";
 import { narrowestWidth, railSize } from "@/test/viewport";
+import { twoFrames } from "@/test/wait";
 import {
   codeField,
   offStatus,
@@ -147,6 +149,43 @@ describe("two-factor management", () => {
     await expect.element(page.getByRole("heading", { level: 1, name: "Security" })).toHaveFocus();
   });
 
+  it("goes back to Security as it is turned off, before the status is read again", async () => {
+    // Given a server that no longer answers a status read.
+    const api = on();
+    await open(api);
+    api.server.on("GET", "/api/v0/totp", () => new Promise<Response>(() => {}));
+    const turnOff = page.getByRole("button", { name: "Turn off two-factor authentication" });
+    await userEvent.click(turnOff);
+    await userEvent.keyboard("123456");
+
+    // When
+    await userEvent.click(turnOff);
+
+    // Then
+    await expect.element(page.getByRole("heading", { level: 1, name: "Security" })).toBeVisible();
+    await expect.element(isOff()).toBeVisible();
+  });
+
+  it("goes back to Security when a turn-off is refused since another tab turned it off", async () => {
+    // Given
+    const api = on();
+    await open(api);
+    api.server.once("POST", "/api/v0/totp/disable", () => {
+      api.totp = offStatus;
+      return problem(conflict, "/api/v0/problems/totp-not-on");
+    });
+    const turnOff = page.getByRole("button", { name: "Turn off two-factor authentication" });
+    await userEvent.click(turnOff);
+    await userEvent.keyboard("123456");
+
+    // When
+    await userEvent.click(turnOff);
+
+    // Then
+    await expect.element(page.getByRole("heading", { level: 1, name: "Security" })).toBeVisible();
+    await expect.element(isOff()).toBeVisible();
+  });
+
   it("reports a turn-off whose answer was lost once a status read finds it off", async () => {
     const server = on();
     // The server turns it off; its answer never arrives.
@@ -168,6 +207,33 @@ describe("two-factor management", () => {
       )
       .toBeVisible();
     await expect.element(page.getByRole("heading", { level: 1, name: "Security" })).toBeVisible();
+  });
+
+  it("says on Security that it is off, when its turning off lands after leaving", async () => {
+    // Given a turn-off the member left while it ran, and Security, which read
+    // that it is still on.
+    const api = on();
+    const router = await open(api);
+    const client = router.options.context.queryClient;
+    const answer = held();
+    api.server.once("POST", "/api/v0/totp/disable", async (_, earlier) => {
+      await answer.promise;
+      return earlier();
+    });
+    const turnOff = page.getByRole("button", { name: "Turn off two-factor authentication" });
+    await userEvent.click(turnOff);
+    await userEvent.keyboard("123456");
+    await userEvent.click(turnOff);
+    await expect.element(page.getByRole("button", { name: "Turning off..." })).toBeVisible();
+    await userEvent.click(backLink());
+    await expect.element(page.getByRole("heading", { level: 1, name: "Security" })).toBeVisible();
+    await expect.poll(() => client.isFetching()).toBe(0);
+
+    // When
+    answer.resolve();
+
+    // Then
+    await expect.element(isOff()).toBeVisible();
   });
 
   it("tells an administrator they must keep it on, with no way to turn it off", async () => {
@@ -416,6 +482,38 @@ describe("two-factor management", () => {
 
     // Then
     await expect.element(page.getByText(/New codes were made but not saved yet/)).toBeVisible();
+  });
+
+  it("stays off when a status read from before the turn-off answers while Security still opens", async () => {
+    // Given a status read under way as two-factor is turned off, and
+    // Security's guard, which must read the session again, waiting for it.
+    const api = on();
+    const router = await open(api);
+    const client = router.options.context.queryClient;
+    await userEvent.click(page.getByRole("button", { name: "Turn off two-factor authentication" }));
+    await userEvent.keyboard("123456");
+    const late = await holdOldStatus(api);
+    const guard = held();
+    api.server.on("GET", "/api/v0/sessions/current", async (_, earlier) => {
+      await guard.promise;
+      return earlier();
+    });
+    await client.invalidateQueries({
+      queryKey: getGetCurrentSessionQueryKey(),
+      refetchType: "none",
+    });
+    await userEvent.click(page.getByRole("button", { name: "Turn off two-factor authentication" }));
+    const codesLeft = page.getByText(/backup codes left/);
+    await expect.element(codesLeft).not.toBeInTheDocument();
+
+    // When
+    late();
+
+    // Then the page does not say again that it is on.
+    await twoFrames();
+    expect(codesLeft.query()).toBeNull();
+    guard.resolve();
+    await expect.element(isOff()).toBeVisible();
   });
 
   it("shows the status read after the new codes were saved, not the answer to saving them", async () => {

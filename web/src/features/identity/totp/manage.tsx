@@ -9,12 +9,7 @@ import {
   useGetTOTPStatus,
   useReplaceTOTPBackupCodes,
 } from "@/api/generated/amplop";
-import type {
-  CurrentSession,
-  ResponseTotpStatus,
-  TotpStatus,
-  WaitingBackupCodes,
-} from "@/api/generated/model";
+import type { CurrentSession, TotpStatus, WaitingBackupCodes } from "@/api/generated/model";
 import { uncertainOutcome, userMessage } from "@/api/problem";
 import type { ApiError } from "@/api/transport";
 import { cn } from "@/lib/cn";
@@ -213,19 +208,17 @@ export function BackupCodesSection({
  * TurnOffSection turns two-factor authentication off with a code, which
  * confirms it: no dialog asks again (DESIGN.md "Feedback"). Once off, the
  * status the answer holds takes the page back to Security. Administrators
- * must keep it on, so they see why instead. open, onOpen, and onStale are
- * as for [BackupCodesSection].
+ * must keep it on, so they see why instead. open and onOpen are as for
+ * [BackupCodesSection].
  */
 export function TurnOffSection({
   role,
   open,
   onOpen,
-  onStale,
 }: {
   role: CurrentSession["role"];
   open: OpenSection;
   onOpen: (open: OpenSection) => void;
-  onStale: () => void;
 }): ReactElement {
   const client = useQueryClient();
   const openerRef = useRef<HTMLButtonElement>(null);
@@ -253,7 +246,6 @@ export function TurnOffSection({
             // the page reads it live.
             if (err.status === forbidden)
               void client.invalidateQueries({ queryKey: getGetCurrentSessionQueryKey() });
-            if (err.status === conflict || uncertainOutcome(err)) onStale();
           }}
         />
       ) : (
@@ -288,7 +280,20 @@ function TurnOffForm({
   const [kind, setKind] = useState<CodeKind>("authenticator");
   const format = codeFormats[kind];
   const schema = turnOffSchema(kind);
-  const disable = useDisableTOTP({ mutation: { gcTime: 0 } });
+  const disable = useDisableTOTP({
+    mutation: {
+      gcTime: 0,
+      // Here, not in onSubmit: the member may leave while it runs, and Security
+      // must not go on saying that it is on. After a failure too: a lost answer
+      // may have turned it off, and so may another tab before a refusal.
+      // cancelRefetch as in BackupCodesSection.
+      onSettled: () =>
+        void client.invalidateQueries(
+          { queryKey: getGetTOTPStatusQueryKey() },
+          { cancelRefetch: true },
+        ),
+    },
+  });
   const request = useFormRequest(disable, codeFields);
   const status = useGetTOTPStatus({ query: { networkMode: "always" } });
   const form = useAppForm({
@@ -299,7 +304,8 @@ function TurnOffForm({
       const sent = await request.send(formApi, value, { data: schema.parse(value) });
       if (sent.outcome === "done") {
         formApi.reset();
-        client.setQueryData<ResponseTotpStatus>(getGetTOTPStatusQueryKey(), sent.data);
+        // Before that read answers, so the page goes back to Security at once.
+        client.setQueryData(getGetTOTPStatusQueryKey(), sent.data);
       }
       if (sent.outcome === "refused") onRefused(sent.error);
     },

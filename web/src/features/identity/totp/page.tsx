@@ -164,7 +164,7 @@ function Manage({
         onStale={onStale}
         onReplaced={() => setNotice(backupText.replaced)}
       />
-      <TurnOffSection role={role} open={open} onOpen={openSection} onStale={onStale} />
+      <TurnOffSection role={role} open={open} onOpen={openSection} />
     </SettingsPage>
   );
 }
