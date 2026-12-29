@@ -7,11 +7,16 @@ import { clearAccountData } from "@/api/account-data";
 import { getGetCurrentSessionQueryKey } from "@/api/generated/amplop";
 import type { TotpStatus, WaitingBackupCodes } from "@/api/generated/model";
 import { firstLoadHiddenMs } from "@/components/route-states";
-import { showError } from "@/components/ui/toast";
+import { unreadMs } from "@/components/ui/alert-dialog";
+import { Button } from "@/components/ui/button";
+import { showError, showNotice } from "@/components/ui/toast";
+import { answerMs, asksAfterMs, useSignOut } from "@/features/identity/auth/use-sign-out";
 import { codes, toCodes, toQr } from "@/features/identity/totp/test/helpers";
-import { refreshNewest } from "@/features/mail/conversations/mail-data";
+import { runAction } from "@/features/mail/conversations/actions";
+import { mailData, refreshNewest } from "@/features/mail/conversations/mail-data";
+import { recordAsked, silent } from "@/features/mail/conversations/test/open-mail";
 import { appRouter } from "@/test/app-router";
-import { fakeClock, seconds } from "@/test/clock";
+import { fakeClock, seconds, type Clock } from "@/test/clock";
 import { boxOfWords } from "@/test/layout";
 import { conversation, listedAccount, mailApi, message, type MailApi } from "@/test/mail-api";
 import { ownSignOut } from "@/test/own-sign-out";
@@ -347,6 +352,63 @@ describe("a Sign out while amplop updates", () => {
 });
 
 describe("a Sign out", () => {
+  it("leaves only once the member's last mail change is on its way", async () => {
+    // Given: two changes, the first held and the second never answered, and Sign
+    // out pressed after them.
+    const router = await open(inbox);
+    const asked: string[] = [];
+    const first = held();
+    api.server.on("POST", "/api/v0/conversations/actions", async (_, act) => {
+      asked.push("change");
+      if (asked.length > 1) return new Promise<Response>(() => {});
+      await first.promise;
+      return act();
+    });
+    api.server.on("DELETE", current, (_, signOut) => {
+      asked.push("sign-out");
+      return signOut();
+    });
+    await expect.element(page.getByRole("row", { name: /Subject 1,/ })).toBeVisible();
+    const client = router.options.context.queryClient;
+    const mail = { client, ...mailData(client) };
+    void Promise.allSettled([
+      runAction(mail, { action: "star", ids: [row.id] }),
+      runAction(mail, { action: "archive", ids: [row.id] }),
+    ]);
+    await pressInMenu();
+    await expect.element(menu().getByRole("button", { name: "Signing out..." })).toBeVisible();
+
+    // When
+    first.resolve();
+
+    // Then
+    await expectSignedOut(router);
+    expect(asked).toEqual(["change", "change", "sign-out"]);
+  });
+
+  it("leaves though a mail change before the last one ran out of time", async () => {
+    // Given
+    const clock = fakeClock();
+    const router = await open(inbox);
+    const asked = recordAsked(api, [silent]);
+    await expect.element(page.getByRole("row", { name: /Subject 1,/ })).toBeVisible();
+    const client = router.options.context.queryClient;
+    const mail = { client, ...mailData(client) };
+    const changes = Promise.allSettled([
+      runAction(mail, { action: "star", ids: [row.id] }),
+      runAction(mail, { action: "archive", ids: [row.id] }),
+    ]);
+    await pressInMenu();
+
+    // When
+    await seconds(clock, 16);
+    await changes;
+
+    // Then
+    await expectSignedOut(router);
+    expect(asked).toEqual(["star Subject 1"]);
+  });
+
   it("sends a request that outlives the page, so a tab closed at once still signs out", async () => {
     // Given
     const router = await open(inbox);
@@ -491,6 +553,421 @@ async function failOnSecurity(): Promise<void> {
  * signOutsSent counts the Sign outs the server has got.
  */
 const signOutsSent = () => api.server.requests.filter(({ method }) => method === "DELETE").length;
+
+const overChanges = () => page.getByRole("alertdialog", { name: /mail changes are done/ });
+
+/**
+ * takePresses has the question open on the page take presses (unreadMs).
+ */
+async function takePresses(clock: Clock): Promise<void> {
+  await expect.element(question()).toBeVisible();
+  await clock.advance(0);
+  await clock.advance(unreadMs);
+}
+
+/**
+ * How many mail changes startOverChanges has wait.
+ */
+const changesWaiting = 8;
+
+/**
+ * startOverChanges opens the app by start and has changesWaiting mail changes
+ * wait, as a bulk action's do, each of which amplop takes takesMs for. The clock
+ * is fake. sent returns how many amplop got, and signedOutAt when it got a Sign
+ * out, by that clock.
+ */
+async function startOverChanges({
+  start = () => open(inbox),
+  takesMs = 7_000,
+}: { start?: () => Promise<Router>; takesMs?: number } = {}) {
+  const clock = fakeClock();
+  const router = await start();
+  let sent = 0;
+  let signedOutAt: number | undefined;
+  api.server.on("POST", "/api/v0/conversations/actions", async (_, act) => {
+    sent += 1;
+    await new Promise<void>((done) => setTimeout(done, takesMs));
+    return act();
+  });
+  api.server.on("DELETE", current, (_, signOut) => {
+    signedOutAt = Date.now();
+    return signOut();
+  });
+  const { queryClient: client } = router.options.context;
+  const mail = { client, ...mailData(client) };
+  void Promise.allSettled(
+    Array.from({ length: changesWaiting }, (_, n) =>
+      runAction(mail, { action: n % 2 === 0 ? "star" : "unstar", ids: [row.id] }),
+    ),
+  );
+  return { clock, router, sent: () => sent, signedOutAt: () => signedOutAt };
+}
+
+/**
+ * askOverChanges starts as startOverChanges does, presses Sign out, and returns
+ * once it asks and takes presses.
+ */
+async function askOverChanges(options?: Parameters<typeof startOverChanges>[0]) {
+  const started = await startOverChanges(options);
+  await pressInMenu();
+  const pressedAt = Date.now();
+  await seconds(started.clock, asksAfterMs / 1_000);
+  await expect.element(overChanges()).toBeVisible();
+  await takePresses(started.clock);
+  return { ...started, pressedAt };
+}
+
+/**
+ * SignOutPart is a part of a page that signs out at Leave, and hears by onAsk
+ * that a question opens.
+ */
+function SignOutPart({ onAsk }: { onAsk: () => void }) {
+  const signOut = useSignOut({ onAsk });
+  return (
+    <>
+      <Button onPress={() => void signOut.press()}>Leave</Button>
+      {signOut.question}
+    </>
+  );
+}
+
+describe("a Sign out behind slow mail changes", () => {
+  it("asks nothing at first", async () => {
+    // Given
+    const { clock } = await startOverChanges();
+    await pressInMenu();
+
+    // When
+    await seconds(clock, asksAfterMs / 1_000 - 1);
+
+    // Then
+    expect(question().query()).toBeNull();
+    expect(menu().getByRole("button", { name: "Signing out..." }).element()).toBeVisible();
+  });
+
+  it.each([
+    { on: "a wide window", start: () => open(inbox) },
+    {
+      on: "a phone",
+      start: async () => {
+        const router = await open(inbox, { size: phoneSize });
+        await userEvent.click(button("Open sidebar"));
+        return router;
+      },
+    },
+  ])("asks once it has waited a while, in the menu's place, on $on", async ({ start }) => {
+    // Given
+    const { clock } = await startOverChanges({ start });
+    await pressInMenu();
+
+    // When
+    await seconds(clock, asksAfterMs / 1_000);
+
+    // Then
+    await expect.element(overChanges()).toBeVisible();
+    await expect
+      .element(overChanges().getByRole("button", { name: "Stay signed in" }))
+      .toHaveFocus();
+    await expect.element(menu()).not.toBeInTheDocument();
+  });
+
+  it("counts down to its end", async () => {
+    // Given
+    const { clock } = await askOverChanges();
+
+    // When
+    await seconds(clock, answerMs / 1_000 - 17);
+
+    // Then
+    await expect.element(overChanges().getByText(/in 17 seconds\.$/)).toBeVisible();
+  });
+
+  it("goes by itself when nobody answers", async () => {
+    // Given
+    const { clock, router, pressedAt, sent, signedOutAt } = await askOverChanges();
+
+    // When
+    await seconds(clock, answerMs / 1_000);
+
+    // Then
+    await expectSignedOut(router);
+    expect(signedOutAt()).toBe(pressedAt + asksAfterMs + answerMs);
+    expect(sent()).toBeLessThan(changesWaiting);
+  });
+
+  it("has focus on what says that it goes, as it goes by itself", async () => {
+    // Given
+    const { clock } = await askOverChanges();
+    const answered = holdSignOut(refused);
+
+    // When
+    await seconds(clock, answerMs / 1_000);
+
+    // Then
+    await expect
+      .element(overChanges().getByRole("button", { name: "Signing out..." }))
+      .toHaveFocus();
+    answered.resolve();
+  });
+
+  it("gives focus back to the menu's button when amplop refuses one that went by itself", async () => {
+    // Given
+    const { clock } = await askOverChanges();
+    const answered = holdSignOut(refused);
+    await seconds(clock, answerMs / 1_000);
+    await expect
+      .element(overChanges().getByRole("button", { name: "Signing out..." }))
+      .toBeVisible();
+
+    // When
+    answered.resolve();
+
+    // Then
+    await expect.element(overChanges()).not.toBeInTheDocument();
+    await expect.element(button("ana@example.com")).toHaveFocus();
+  });
+
+  it("goes as soon as the last change is on its way, also while it asks", async () => {
+    // Given: the last is sent some 7 seconds after the press.
+    const { clock, router, sent, signedOutAt, pressedAt } = await askOverChanges({
+      takesMs: 1_000,
+    });
+
+    // When
+    await seconds(clock, 6);
+
+    // Then
+    await expectSignedOut(router);
+    expect(sent()).toBe(changesWaiting);
+    expect(signedOutAt()).toBeLessThan(pressedAt + asksAfterMs + answerMs);
+  });
+
+  it("goes at once at Sign out now, and sends no more of them", async () => {
+    // Given
+    const { clock, router, sent } = await askOverChanges();
+    const before = sent();
+
+    // When
+    await userEvent.click(overChanges().getByRole("button", { name: "Sign out now" }));
+
+    // Then
+    await expectSignedOut(router);
+    await seconds(clock, 10);
+    expect(sent()).toBe(before);
+  });
+
+  it("can't be called back once Sign out now is pressed", async () => {
+    // Given
+    await askOverChanges();
+    const answered = holdSignOut(refused);
+
+    // When
+    await userEvent.click(overChanges().getByRole("button", { name: "Sign out now" }));
+
+    // Then
+    await expect
+      .element(overChanges().getByRole("button", { name: "Signing out..." }))
+      .toBeVisible();
+    await expect
+      .element(overChanges().getByRole("button", { name: "Stay signed in" }))
+      .toBeDisabled();
+    answered.resolve();
+  });
+
+  it("costs none of them when amplop refuses it", async () => {
+    // Given
+    const { clock, sent } = await askOverChanges({ takesMs: 1_000 });
+    api.server.once("DELETE", current, refused);
+
+    // When
+    await userEvent.click(overChanges().getByRole("button", { name: "Sign out now" }));
+
+    // Then
+    await expect.element(stillSignedIn()).toBeVisible();
+    await expect.element(overChanges()).not.toBeInTheDocument();
+    await seconds(clock, 8);
+    expect(sent()).toBe(changesWaiting);
+  });
+
+  it("ends when the member stays, and costs none of them", async () => {
+    // Given
+    const { clock, sent, signedOutAt } = await askOverChanges({ takesMs: 1_000 });
+
+    // When
+    await userEvent.click(overChanges().getByRole("button", { name: "Stay signed in" }));
+
+    // Then
+    await expect.element(overChanges()).not.toBeInTheDocument();
+    await expect.element(button("ana@example.com")).toHaveFocus();
+    await seconds(clock, (asksAfterMs + answerMs) / 1_000);
+    expect(sent()).toBe(changesWaiting);
+    expect(signedOutAt()).toBeUndefined();
+  });
+
+  it("keeps its question while it fades, as the member stays", async () => {
+    // Given
+    await askOverChanges();
+    const words = overChanges().element().textContent;
+    const seen = new Set<string | null>();
+    let closing = 0;
+    const watch = new MutationObserver(() => {
+      const dialog = question().query();
+      if (!dialog) return;
+      seen.add(dialog.textContent);
+      if (dialog.closest("[data-exiting]")) closing += 1;
+    });
+    watch.observe(document.body, {
+      attributes: true,
+      characterData: true,
+      childList: true,
+      subtree: true,
+    });
+    onTestFinished(() => watch.disconnect());
+
+    // When
+    await userEvent.click(overChanges().getByRole("button", { name: "Stay signed in" }));
+
+    // Then
+    await expect.element(overChanges()).not.toBeInTheDocument();
+    expect(closing).toBeGreaterThan(0);
+    expect([...seen]).toEqual([words]);
+  });
+
+  it("can be pressed again after the member stayed", async () => {
+    // Given
+    const { clock, router } = await askOverChanges({ takesMs: 1_000 });
+    await userEvent.click(overChanges().getByRole("button", { name: "Stay signed in" }));
+    await expect.element(overChanges()).not.toBeInTheDocument();
+    await seconds(clock, 8);
+
+    // When
+    await pressInMenu();
+
+    // Then
+    await expectSignedOut(router);
+  });
+
+  it("leaves the next question its own words after the member stayed", async () => {
+    // Given
+    const { clock } = await askOverChanges();
+    await userEvent.click(overChanges().getByRole("button", { name: "Stay signed in" }));
+    await expect.element(overChanges()).not.toBeInTheDocument();
+    await userEvent.click(button("Compose"));
+    await userEvent.type(subject(), "Lunch");
+    await pressInMenu();
+    await expect.element(question().getByRole("button", { name: "Keep writing" })).toBeVisible();
+
+    // When
+    await seconds(clock, 2);
+
+    // Then
+    expect(question().getByRole("button", { name: "Keep writing" }).query()).not.toBeNull();
+    expect(overChanges().query()).toBeNull();
+  });
+
+  it("keeps the member signed in at a second Enter after the question about unsent work", async () => {
+    // Given
+    const { clock, signedOutAt } = await startOverChanges({ start: openWithUnsent });
+    await pressInMenu();
+    await takePresses(clock);
+    await confirm();
+    await seconds(clock, asksAfterMs / 1_000);
+    await expect.element(overChanges()).toBeVisible();
+    await takePresses(clock);
+
+    // When
+    await userEvent.keyboard("{Enter}");
+
+    // Then: neither question is left.
+    await expect.element(question()).not.toBeInTheDocument();
+    expect(signedOutAt()).toBeUndefined();
+    await expect.element(subject()).toHaveValue("Lunch");
+  });
+
+  it("takes a failed Sign out's toast off the page while its Try again asks", async () => {
+    // Given
+    const { clock } = await startOverChanges({
+      start: async () => {
+        const router = await open(inbox);
+        api.server.once("DELETE", current, refused);
+        await pressInMenu();
+        await expect.element(stillSignedIn()).toBeVisible();
+        return router;
+      },
+    });
+    await userEvent.click(button("Try again"));
+
+    // When
+    await seconds(clock, asksAfterMs / 1_000);
+
+    // Then
+    await expect.element(overChanges()).toBeVisible();
+    expect(stillSignedIn().query()?.checkVisibility() ?? false).toBe(false);
+  });
+
+  it("tells the part that asked of its question once, however long it stands", async () => {
+    // Given: a part of the test's own, in a toast of the app's.
+    const onAsk = vi.fn<() => void>();
+    const { clock } = await startOverChanges();
+    showNotice(() => <SignOutPart onAsk={onAsk} />);
+    await userEvent.click(button("Leave"));
+
+    // When
+    await seconds(clock, asksAfterMs / 1_000 + 5);
+
+    // Then
+    await expect.element(overChanges()).toBeVisible();
+    expect(onAsk).toHaveBeenCalledTimes(1);
+  });
+
+  it("goes at the same time once the page that asked has gone", async () => {
+    // Given
+    const { clock, router, signedOutAt } = await startOverChanges({ start: () => open(security) });
+    await userEvent.click(ownSignOut());
+    const pressedAt = Date.now();
+    await router.navigate({ href: inbox });
+    await expect.element(page.getByRole("row", { name: /Subject 1,/ })).toBeVisible();
+
+    // When
+    await seconds(clock, (asksAfterMs + answerMs) / 1_000);
+
+    // Then
+    await expectSignedOut(router);
+    expect(signedOutAt()).toBe(pressedAt + asksAfterMs + answerMs);
+  });
+
+  it.each([
+    { when: "before it asks", after: 1 },
+    { when: "while it asks", after: asksAfterMs / 1_000 + 1 },
+  ])("goes at the same time when the computer's clock is set back $when", async ({ after }) => {
+    // Given
+    const { clock, router } = await startOverChanges();
+    await pressInMenu();
+    await seconds(clock, after);
+    vi.setSystemTime(Date.now() - 3_600_000);
+
+    // When
+    await seconds(clock, (asksAfterMs + answerMs) / 1_000 - after);
+
+    // Then
+    await expectSignedOut(router);
+  });
+
+  it("goes at once as a computer wakes that slept past its end", async () => {
+    // Given: an hour asleep, in which no timer ran.
+    const { clock, router, sent } = await startOverChanges();
+    await pressInMenu();
+    await seconds(clock, 1);
+    vi.setSystemTime(Date.now() + 3_600_000);
+
+    // When
+    await seconds(clock, 1);
+
+    // Then
+    await expectSignedOut(router);
+    expect(sent()).toBe(1);
+  });
+});
 
 describe("the page after a Sign out that worked", () => {
   it.each([

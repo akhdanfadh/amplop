@@ -56,6 +56,19 @@ const htmlProperties = ["innerHTML", "outerHTML", "srcdoc", "insertAdjacentHTML"
   (property) => ({ property, message: "Load a message body from its own address, in its frame." }),
 );
 
+/**
+ * A query collection's own writes, on any object. A row written past storeRows
+ * or removeRows could come back as an older read has it. Test code may write
+ * one to set up a collection.
+ */
+const rowWrites = ["writeInsert", "writeUpdate", "writeUpsert", "writeDelete", "writeBatch"].map(
+  (property) => ({
+    property,
+    message:
+      "Write mail's rows with storeRows or removeRows (src/features/mail/conversations/mail-data.ts).",
+  }),
+);
+
 const globalBans = (apis: string[], message: string) => apis.map((name) => ({ name, message }));
 
 /**
@@ -417,13 +430,14 @@ export const lint = {
       },
     ],
     // Zod's email(); storage, requests and HTML on any object, e.g. one
-    // taken apart from window.
+    // taken apart from window; and mail's rows.
     "no-restricted-properties": [
       "error",
       zodEmail,
       ...storageProperties,
       ...requestProperties,
       ...htmlProperties,
+      ...rowWrites,
     ],
     // A message body in srcDoc or set as HTML would run under the app's
     // policy, which refuses the message's CSS, instead of its own, and in
@@ -655,7 +669,13 @@ export const lint = {
       files: storageHelpers,
       rules: {
         "no-restricted-globals": ["error", { globals: globalBans(requestApis, requestMessage) }],
-        "no-restricted-properties": ["error", zodEmail, ...requestProperties, ...htmlProperties],
+        "no-restricted-properties": [
+          "error",
+          zodEmail,
+          ...requestProperties,
+          ...htmlProperties,
+          ...rowWrites,
+        ],
       },
     },
     // Test code reads what the app stored, clears it, and sends the fake

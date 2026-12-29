@@ -12,8 +12,8 @@ Every source file is under one part.
   `list.tsx`, `list-state.ts`, `row.tsx`, `people.ts`, `dates.ts`, `sender-avatar.tsx`, `focus-request.ts`
 - **Picking.** Choosing several rows and the bar that acts on them.
   `picking.ts`, `picking-bar.tsx`
-- **Actions and undo.** What an action may do and which conversations a place holds, an action's guess, sending it, and taking it back.
-  `rules.ts`, `actions.ts`, `perform.ts`, `act.ts`, `slots.ts`, `undo.tsx`
+- **Actions and undo.** What an action may do and which conversations a place holds, an action's guess and how the lists show it, sending each in its turn, and taking it back.
+  `rules.ts`, `actions.ts`, `guesses.ts`, `perform.ts`, `act.ts`, `slots.ts`, `undo.tsx`
 - **Search.** The box, the filters, and the results in a list's place.
   `search.ts`, `search-box.tsx`, `search-filters.tsx`, `search-dates.tsx`, `search-results.tsx`, `marks.tsx`
 - **Labels.** The member's labels and every way to move, label, make, edit or delete.
@@ -22,7 +22,7 @@ Every source file is under one part.
   `reader.tsx`, `toolbar.tsx`
 - **Data.** Mail's collections and the counts read from them.
   Mail lists, the reading pane, and mail actions read and write TanStack DB collections over the generated client functions; a message's content is read through its generated Query hook, in `useMessageContent`.
-  The rules the collections follow are in the comments of `createConversations`, `loadOne`, `viewFlags`, `ConversationList` and `runAction`.
+  The rules the collections follow are in the comments of `createConversations`, `loadOne`, `viewFlags`, `ConversationList`, `runAction`, and `createGuesses`.
   A paged list's live query joins no other collection; it looks account details up instead.
   `mail-data.ts`, `place-counts.ts`
 - **Words.** What the folder says to a member.
@@ -65,3 +65,6 @@ Reopened by a member who misses a result for it.
 
 A mail action pressed while amplop starts or updates shows its change for a moment before the refusal puts it back.
 Reopened by a member who took the moment for a change that was made.
+
+A change pressed a moment before an iPhone closes the tab can be lost, as it closes one without asking.
+Reopened by a member who lost some.

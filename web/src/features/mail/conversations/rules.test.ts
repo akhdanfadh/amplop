@@ -8,7 +8,6 @@ import {
   targetsOf,
   countChanges,
   guess,
-  guessChanges,
   leavesList,
   placesOf,
   requestOf,
@@ -21,59 +20,50 @@ import {
  */
 const act = (action: Action): Request => ({ action, ids: [] });
 
-describe("guessChanges", () => {
-  it("is false when the conversation already is as the action leaves it", () => {
-    const starred = toConversation(conversation(1, { starred: true }));
-    expect(guessChanges(starred, act("star"))).toBe(false);
-    expect(guessChanges(starred, act("unstar"))).toBe(true);
-  });
-
-  it("counts a trashed conversation's labels", () => {
-    const labelled = toConversation(
-      conversation(1, { trash: true, inbox: false, allMail: false, labelIds: ["work"] }),
-    );
-    expect(guessChanges(labelled, act("trash"))).toBe(true);
-    expect(guessChanges({ ...labelled, labelIds: [] }, act("trash"))).toBe(false);
-  });
-
-  it("leaves Sent with Trash, as the server's rows show it", () => {
-    const sent = toConversation(conversation(1, { inbox: false, sent: true }));
-    expect(guessChanges(sent, act("trash"))).toBe(true);
-    expect(guessChanges({ ...sent, sent: false, allMail: false, trash: true }, act("trash"))).toBe(
-      false,
-    );
-  });
-
-  it("returns an untrashed conversation to the inbox, as the server does", () => {
-    const trashed = toConversation(conversation(1, { trash: true, inbox: false, allMail: false }));
-    expect(guessChanges(trashed, act("untrash"))).toBe(true);
-    expect(
-      guessChanges({ ...trashed, trash: false, allMail: true, inbox: true }, act("untrash")),
-    ).toBe(false);
-    expect(guessChanges({ ...trashed, trash: false, allMail: true }, act("untrash"))).toBe(true);
-  });
-
-  it("is false for spam only in Spam, true for one in a label", () => {
-    const onlySpam = toConversation(conversation(1, { spam: true, inbox: false, allMail: false }));
-    expect(guessChanges(onlySpam, act("spam"))).toBe(false);
-    expect(guessChanges({ ...onlySpam, labelIds: ["work"] }, act("spam"))).toBe(true);
-    expect(guessChanges(onlySpam, act("unspam"))).toBe(true);
-  });
-});
+const inTrash = { trash: true, inbox: false, allMail: false };
+const inSpam = { spam: true, inbox: false, allMail: false };
 
 describe("guess", () => {
-  it("returns the conversation with the action's flags, the rest as it was", () => {
-    const row = toConversation(conversation(1, { unread: true, labelIds: ["work"] }));
-    expect(guess(row, act("archive"))).toEqual({ ...row, inbox: false });
-    expect(guess(row, act("spam"))).toEqual({
-      ...row,
-      spam: true,
-      inbox: false,
-      allMail: false,
-      sent: false,
-      labelIds: [],
-    });
-    expect(row.inbox).toBe(true);
+  it.each([
+    ["Star of a starred one, which stays as it is", "star", { starred: true }, { starred: true }],
+    ["Unstar", "unstar", { starred: true }, { starred: false }],
+    ["Archive, which leaves its label", "archive", { labelIds: ["work"] }, { inbox: false }],
+    [
+      "Delete, which leaves every other place",
+      "trash",
+      { sent: true, labelIds: ["work"] },
+      { ...inTrash, sent: false, labelIds: [] },
+    ],
+    ["Delete of one wholly in Trash, which stays as it is", "trash", inTrash, inTrash],
+    [
+      "Report spam, which leaves every other place",
+      "spam",
+      { sent: true, labelIds: ["work"] },
+      { ...inSpam, sent: false, labelIds: [] },
+    ],
+    ["Report spam of one wholly in Spam, which stays as it is", "spam", inSpam, inSpam],
+    ["Not spam", "unspam", inSpam, { spam: false, inbox: true, allMail: true }],
+    [
+      "Move to Inbox from Trash, as the server does",
+      "untrash",
+      inTrash,
+      { trash: false, inbox: true, allMail: true },
+    ],
+  ] as const)("shows %s", (_, action, before, after) => {
+    // Given
+    const row = toConversation(
+      conversation(1, {
+        unread: true,
+        ...before,
+        labelIds: "labelIds" in before ? [...before.labelIds] : [],
+      }),
+    );
+
+    // When
+    const guessed = guess(row, act(action));
+
+    // Then
+    expect(guessed).toEqual({ ...row, ...after });
   });
 });
 
@@ -143,7 +133,6 @@ describe("guess of a change", () => {
   it("sets and clears marks", () => {
     const marked: Request = { changes: [{ ids: [archived.id], starred: true, unread: true }] };
     expect(guess(archived, marked)).toEqual({ ...archived, starred: true, unread: true });
-    expect(guessChanges(archived, marked)).toBe(true);
   });
 });
 

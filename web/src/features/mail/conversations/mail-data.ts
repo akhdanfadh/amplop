@@ -8,6 +8,7 @@ import {
 } from "@tanstack/db";
 import { queryCollectionOptions } from "@tanstack/query-db-collection";
 import {
+  getGetConversationQueryKey,
   getGetConversationQueryOptions,
   getListConnectedAccountsQueryKey,
   getListPlacesQueryKey,
@@ -197,7 +198,7 @@ type Cursor = { dateMs: number; id?: string };
 /**
  * loadConversations returns the conversations a TanStack DB load asks for,
  * reading the API's pages of at most 100 until it has them all. ties holds
- * dates whose ties a page already read whole.
+ * dates whose ties a page already read whole (keptTies).
  *
  * DESIGN: TanStack DB loads an ordered window as a prefix, then pages
  * after the last date (cursor.whereFrom), plus each page's last date's
@@ -371,10 +372,84 @@ function loadFound(
 }
 
 /**
+ * Each collection's ties kept by its pages since mail last wrote a row
+ * (endOlderReads).
+ */
+const keptTies = new WeakMap<Conversations, Map<string, Ties>>();
+
+/**
+ * The reads of a conversation asked for before mail wrote its row
+ * (endOlderReads), each until it settles.
+ */
+const outdatedReads = new WeakSet<Promise<unknown>>();
+
+/**
+ * readInFlight returns client's read of conversation id that is on its way, if
+ * any: the same promise until it settles, and another for the next read
+ * (Query.promise,
+ * https://tanstack.com/query/latest/docs/framework/react/reference/classes/Query).
+ */
+function readInFlight(client: QueryClient, id: string): Promise<unknown> | undefined {
+  return client.getQueryCache().find({ queryKey: getGetConversationQueryKey(id) })?.promise;
+}
+
+/**
+ * RowStore is where storeRows and removeRows write: a member's conversations
+ * on client.
+ */
+type RowStore = { client: QueryClient; conversations: Conversations };
+
+/**
+ * endOlderReads keeps what was read before amplop's answer about
+ * conversations ids from coming back once that answer is stored.
+ *
+ * DESIGN: TanStack DB keeps a direct write over a load that started before it,
+ * but not over one that starts after it and is served by an older read: a
+ * page's kept ties, or a conversation read ahead. The read itself goes on, as
+ * the conversation's route may wait for it.
+ */
+function endOlderReads({ client, conversations }: RowStore, ids: readonly string[]): void {
+  // A new map: a page in flight keeps its ties in the old one, where no later
+  // load looks.
+  keptTies.set(conversations, new Map());
+  for (const id of ids) {
+    const read = readInFlight(client, id);
+    if (read) outdatedReads.add(read);
+  }
+}
+
+// Mail writes rows only through these two; lint refuses the collection's own
+// writes anywhere else.
+
+/**
+ * storeRows stores rows, conversations as amplop answered them, in store, and
+ * settles once every list has them. No older read puts a row back as it was.
+ */
+export async function storeRows(store: RowStore, rows: Conversation[]): Promise<void> {
+  const ids = rows.map((row) => row.id);
+  endOlderReads(store, ids);
+  // oxlint-disable-next-line eslint/no-restricted-properties -- storeRows is the one way to it.
+  await store.conversations.utils.writeUpsert(rows);
+}
+
+/**
+ * removeRows takes conversations ids, which the provider lost, out of store,
+ * and settles once no list has them. No older read brings one back, not even
+ * one that a list's refresh had already let go.
+ */
+export async function removeRows(store: RowStore, ids: readonly string[]): Promise<void> {
+  endOlderReads(store, ids);
+  const held = ids.filter((id) => store.conversations.base.has(id));
+  // oxlint-disable-next-line eslint/no-restricted-properties -- removeRows is the one way to it.
+  if (held.length > 0) await store.conversations.utils.writeDelete(held);
+}
+
+/**
  * loadOne returns conversation id as Get Conversation reads it through
  * client's cache, so the reading pane's own read of its messages serves;
- * none once the API says it is gone, and held, the collection's confirmed
- * row, if any, when it cannot be read.
+ * none once the API says it is gone, and what held returns, the collection's
+ * confirmed row, if any, when it cannot be read, or was read before mail wrote
+ * the row (outdatedReads).
  *
  * DESIGN: a fetch, not the cache's last answer: an answer read minutes
  * ago, e.g. as the member's pointer rested on the row, would overwrite the
@@ -388,15 +463,18 @@ function loadFound(
 async function loadOne(
   client: QueryClient,
   id: string,
-  held: Conversation | undefined,
+  held: ((id: string) => Conversation | undefined) | undefined,
 ): Promise<Conversation[]> {
   try {
-    const detail = await client.query(getGetConversationQueryOptions(id));
-    return [toConversation(detail.data.conversation)];
+    const answer = client.query(getGetConversationQueryOptions(id));
+    const read = readInFlight(client, id);
+    const detail = await answer;
+    if (!read || !outdatedReads.has(read)) return [toConversation(detail.data.conversation)];
   } catch (err) {
     if (err instanceof ApiError && err.status === notFound) return [];
-    return held ? [held] : [];
   }
+  const row = held?.(id);
+  return row ? [row] : [];
 }
 
 /**
@@ -452,12 +530,12 @@ export function placeKey(accountId: number, place: string): string {
  * open list's newest page.
  */
 function createConversations(client: QueryClient, id: string) {
-  const ties = new Map<string, Ties>();
-  // Reads the collection's confirmed row by ID, and the rows searches
-  // found, once it exists.
+  // Reads the collection's confirmed row by ID, the rows searches found, and
+  // the ties its pages kept, once it exists.
   const rows: {
     held?: (id: string) => Conversation | undefined;
     found?: () => Map<string, Conversation> | undefined;
+    ties?: () => Map<string, Ties> | undefined;
   } = {};
   const conversations = createCollection(
     queryCollectionOptions<Conversation>({
@@ -479,12 +557,12 @@ function createConversations(client: QueryClient, id: string) {
         // The reading pane's row, which no list may own, e.g. from a link.
         const conversationId = idOf(options);
         if (conversationId !== undefined) {
-          return loadOne(client, conversationId, rows.held?.(conversationId));
+          return loadOne(client, conversationId, rows.held);
         }
         // A search's results, which the search read.
         const ids = idsOf(options);
         if (ids !== undefined) return loadFound(ids, rows.found?.(), rows.held);
-        return loadConversations(options, ties, signal);
+        return loadConversations(options, rows.ties?.() ?? new Map(), signal);
       },
     }),
   );
@@ -493,6 +571,8 @@ function createConversations(client: QueryClient, id: string) {
   // put the row back.
   rows.held = (key) => conversations.base.get(key);
   rows.found = () => foundRows.get(conversations);
+  keptTies.set(conversations, new Map());
+  rows.ties = () => keptTies.get(conversations);
   conversations.createIndex((conversation) => conversation.dateMs);
   return conversations;
 }

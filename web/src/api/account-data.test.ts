@@ -4,10 +4,12 @@ import { memberSession } from "@/test/server";
 import { expect, it } from "vite-plus/test";
 import { getGetSetupStatusQueryKey, getGetCurrentSessionQueryKey } from "@/api/generated/amplop";
 import {
+  beforeSignOut,
   clearAccountData,
   clearTabAccountData,
   onAccountDataClear,
   onAccountDataClearedElsewhere,
+  onBeforeSignOut,
 } from "./account-data";
 
 it("clears account data and credentials while retaining public setup status", async () => {
@@ -59,6 +61,21 @@ it("clears what else holds a member's data, until it stops", () => {
   stop();
   clearAccountData(client);
   expect(cleared).toEqual([client]);
+});
+
+it("asks each part before a Sign out, until it stops", async () => {
+  // Given
+  const client = testQueryClient();
+  const asked: QueryClient[] = [];
+  const stop = onBeforeSignOut(async (c) => asked.push(c));
+  await beforeSignOut(client);
+
+  // When
+  stop();
+  await beforeSignOut(client);
+
+  // Then
+  expect(asked).toEqual([client]);
 });
 
 it("tells this browser's other tabs, and hears theirs", async () => {

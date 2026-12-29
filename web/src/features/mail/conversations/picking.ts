@@ -16,19 +16,15 @@ import type { Picks } from "./row";
 /**
  * Picking is the conversations picked in one list, by ID, and what
  * changes them: pick replaces them, and an empty set stops picking;
- * follow unpicks those no longer among rows, the list's, unless held;
- * hold holds some, e.g. an action's, whose guess took them out of the
- * list until it answers, and returns release, which lets them go: each
- * one out of the list is unpicked, but those kept, e.g. the refused,
- * which the list is drawing again; end stops picking and resolves once
- * its history entry is gone, so a navigation after it, e.g. a new search,
- * starts from the page's own entry.
+ * follow unpicks those no longer among rows, the list's, and picks none that
+ * comes back, e.g. by Undo or as its action failed: only the member picks; end
+ * stops picking and resolves once its history entry is gone, so a navigation
+ * after it, e.g. a new search, starts from the page's own entry.
  */
 export type Picking = {
   ids: ReadonlySet<Key>;
   pick: (ids: ReadonlySet<Key>) => void;
   follow: (rows: readonly { id: string }[]) => void;
-  hold: (ids: readonly string[]) => (kept: Iterable<string>) => void;
   end: () => Promise<void>;
 };
 
@@ -73,10 +69,6 @@ export function usePicking(key: string): Picking {
   const session = useRef<number | undefined>(undefined);
   // The number of the entry being added, until history reports its push.
   const pushing = useRef<number | undefined>(undefined);
-  // How many holds each held ID has.
-  const held = useRef(new Map<Key, number>());
-  // The list's rows as follow last had them.
-  const listed = useRef(new Set<Key>());
 
   // Back, or Forward, onto an entry this picking did not add, nor a
   // conversation opened while picking, stops picking.
@@ -146,35 +138,15 @@ export function usePicking(key: string): Picking {
     [key, router],
   );
 
-  // keep keeps the picks test passes, as one change.
-  const keep = useCallback(
-    (test: (id: Key) => boolean) => {
-      const kept = [...latest.current].filter(test);
+  const follow = useCallback(
+    (rows: readonly { id: string }[]) => {
+      const listed = new Set<Key>(rows.map((row) => row.id));
+      const kept = [...latest.current].filter((id) => listed.has(id));
+      // The same set stays while none left: its anchor, where a Shift range
+      // starts, lives on it.
       if (kept.length !== latest.current.size) pick(new Set(kept));
     },
     [pick],
-  );
-  const follow = useCallback(
-    (rows: readonly { id: string }[]) => {
-      listed.current = new Set(rows.map((row) => row.id));
-      keep((id) => listed.current.has(id) || held.current.has(id));
-    },
-    [keep],
-  );
-  const hold = useCallback(
-    (some: readonly string[]) => {
-      for (const id of some) held.current.set(id, (held.current.get(id) ?? 0) + 1);
-      return (kept: Iterable<string>) => {
-        for (const id of some) {
-          const n = (held.current.get(id) ?? 1) - 1;
-          if (n > 0) held.current.set(id, n);
-          else held.current.delete(id);
-        }
-        const back = new Set<Key>(kept);
-        keep((id) => listed.current.has(id) || held.current.has(id) || back.has(id));
-      };
-    },
-    [keep],
   );
   // The wait for picking's entry to be taken back, while Back is under way.
   const leaving = useRef<Promise<void> | undefined>(undefined);
@@ -198,7 +170,7 @@ export function usePicking(key: string): Picking {
     pick(new Set());
     return leaving.current ?? Promise.resolve();
   }, [pick, router]);
-  return useMemo(() => ({ ids, pick, follow, hold, end }), [ids, pick, follow, hold, end]);
+  return useMemo(() => ({ ids, pick, follow, end }), [ids, pick, follow, end]);
 }
 
 /**

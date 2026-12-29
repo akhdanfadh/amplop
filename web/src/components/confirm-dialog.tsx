@@ -1,4 +1,4 @@
-import { useState, type ReactElement, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ReactElement, type ReactNode } from "react";
 import type { Failure } from "@/api/problem";
 import { RequestError } from "@/components/request-error";
 import {
@@ -10,6 +10,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { arriveAt } from "@/lib/focus-home";
 
 /**
  * What a ConfirmDialog asks: the question and its description, action for the
@@ -37,7 +38,9 @@ export type Question = {
  * answers (DESIGN.md "Feedback"); without a question it is closed, and a press
  * while it fades starts nothing. onClose is Cancel or Escape. The caller takes
  * question away on either, and once the change is saved or its failure is said
- * elsewhere. While pending, Cancel and Escape wait.
+ * elsewhere. While pending, Cancel and Escape wait. The change can also start by
+ * itself, with focus on Cancel: focus then goes to the confirming button, which
+ * says what runs.
  */
 export function ConfirmDialog({
   question,
@@ -54,6 +57,15 @@ export function ConfirmDialog({
   const [last, setLast] = useState(question);
   if (question && question !== last) setLast(question);
   const shown = question ?? last;
+
+  const action = useRef<HTMLButtonElement>(null);
+  const runs = pending && question !== undefined;
+  // Cancel is disabled then, and would leave focus nowhere. After the member's
+  // own press the button has focus already, and this does nothing. arriveAt, not
+  // giveFocus: a toast over the dialog can still be in use.
+  useLayoutEffect(() => {
+    if (runs) arriveAt(action.current);
+  }, [runs]);
   if (!shown) return null;
 
   return (
@@ -80,6 +92,7 @@ export function ConfirmDialog({
       <AlertDialogFooter className="sm:items-center">
         <AlertDialogCancel isDisabled={pending}>{shown.cancel ?? "Cancel"}</AlertDialogCancel>
         <AlertDialogAction
+          ref={action}
           type="button"
           closes="by-caller"
           variant={shown.tone ?? "default"}

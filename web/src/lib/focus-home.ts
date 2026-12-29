@@ -1,14 +1,16 @@
 import { useLayoutEffect, useRef, type RefObject } from "react";
 
 // Where focus goes when the member didn't move it there. One watcher, at the
-// end of this file, serves three cases:
+// end of this file, serves four cases:
 //
 // - a control that has focus goes: to the home around it (useFocusHome)
 // - a page opens in the frame: to the page's home (arriveIn, by useArrival)
 // - a title or a field opens, e.g. an error's or a conversation's title: to it
 //   (arriveAt)
+// - a dialog's change starts by itself: to the button that says what runs
+//   (arriveAt)
 //
-// All three give it with giveFocus, which says whether a ring shows and asks
+// All four give it with giveFocus, which says whether a ring shows and asks
 // nothing else.
 
 /**
@@ -334,8 +336,9 @@ export function homeOf(region: Element): HTMLElement | null {
 
 /**
  * arriveAt gives focus to title, of what opened, e.g. an error or a
- * conversation, or to the field where typing is the next step, e.g. a code's. A
- * title has no ring before any press, where the browser would draw one. A
+ * conversation, or to the field where typing is the next step, e.g. a code's, or
+ * to the button that says what runs, of a dialog whose change started by itself.
+ * A title has no ring before any press, where the browser would draw one. A
  * browser that would draw it all the same keeps its own start then, the top of
  * the document.
  *

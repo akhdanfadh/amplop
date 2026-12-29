@@ -1,5 +1,6 @@
 import { failureMessage, faultReference, uncertainOutcome, userMessage } from "@/api/problem";
 import type { ApiError } from "@/api/transport";
+import type { ChoiceText } from "@/components/choice-dialog";
 import type { LookedUp } from "./look-up";
 
 /**
@@ -45,5 +46,19 @@ export function signOutFailure(
     // cause tells the member nothing.
     description: uncertainOutcome(err) ? failureMessage(err, advice) : advice,
     requestId,
+  };
+}
+
+/**
+ * stillChanging is what a Sign out asks that has waited a while for the
+ * member's mail changes, with the seconds left to answer.
+ */
+export function stillChanging(seconds: number): ChoiceText {
+  return {
+    title: "Sign out before your mail changes are done?",
+    description: `amplop is still working on them. Signing out now leaves the rest of that mail as it was. If you don't choose, you'll be signed out in ${seconds === 1 ? "1 second" : `${seconds} seconds`}.`,
+    stay: "Stay signed in",
+    leave: "Sign out now",
+    leaveVariant: "default",
   };
 }

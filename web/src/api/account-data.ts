@@ -23,6 +23,31 @@ export function onAccountDataClear(clear: (client: QueryClient) => void): () => 
 }
 
 /**
+ * What a Sign out waits for.
+ */
+const waits = new Set<(client: QueryClient) => Promise<unknown>>();
+
+/**
+ * onBeforeSignOut has every Sign out wait for what wait returns for its client,
+ * e.g. for mail's changes still to be sent, and returns the function that stops
+ * it. The promise must settle and not reject; a Sign out that waits too long for
+ * it asks the member, and goes without it unless they stay (useSignOut). That
+ * question speaks of mail changes, so another part's wait needs words of its own.
+ */
+export function onBeforeSignOut(wait: (client: QueryClient) => Promise<unknown>): () => void {
+  waits.add(wait);
+  return () => waits.delete(wait);
+}
+
+/**
+ * beforeSignOut returns once nothing is left that client's Sign out waits for
+ * (onBeforeSignOut).
+ */
+export async function beforeSignOut(client: QueryClient): Promise<void> {
+  await Promise.all([...waits].map((wait) => wait(client)));
+}
+
+/**
  * The channel to this browser's other amplop tabs, opened on first use.
  */
 let channel: BroadcastChannel | undefined;

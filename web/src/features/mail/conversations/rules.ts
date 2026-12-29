@@ -183,13 +183,6 @@ export function guessedFields(before: Conversation, after: Conversation): Partia
 }
 
 /**
- * guessChanges reports whether request's guess would change conversation.
- */
-export function guessChanges(conversation: Conversation, request: Request): boolean {
-  return Object.keys(guessedFields(conversation, guess(conversation, request))).length > 0;
-}
-
-/**
  * UnreadChange is how much one account's place's unread count changes.
  */
 export type UnreadChange = { accountId: number; place: Place; by: number };

@@ -181,6 +181,7 @@ Where scrolled content is cut, its edge says that there is more:
   Accepted: a wait under a minute reads as the next minute (only machine-speed bursts reach the flood guard, counted per client address), and the text never turns into "You can try again now" (the limits people meet, under-a-minute ones aside, run 10 minutes or more).
   Reopened if a limit people meet gets a window under a few minutes.
 - A page warns before leaving (`LeaveWarning`) only when leaving loses what can't be redone in moments.
+  The tab also asks as it closes while a mail change is not sent yet (`sendAll`), since it would be lost without a word.
   The compose window comes along between pages, so it asks only as it closes, as the page unloads, as it leaves for sign-in, and on a phone as its history entry is left.
   Sign-in, the code forms, setup, and the pages emailed links open don't warn: what they hold is quick to type again, and an emailed link still works from the email.
   Cancel on a form opened in place discards without asking: its name says so, and what it drops is settings, quick to enter again.
@@ -221,6 +222,7 @@ When a signed-out page's form gives way to a result, e.g. "Check your email", "T
   It asks in an `AlertDialog`: the title asks, the body states the consequence and what is kept, the buttons name the actions ("Disconnect Studio"), focus starts on the safe one.
   A change the server must confirm holds in its dialog until the server answers (`ConfirmDialog`).
   Members, Registration, Disconnect on Connected accounts, a sidebar label's Delete, Sign out of all other browsers, cancelling two-factor setup, and Sign out's question about unsent work do this; Send again closes at once and reports on the page, until it holds its change in the dialog too.
+  A question answers itself only where waiting does harm: a Sign out that still waits for mail's changes goes after `answerMs`, counted down in its words, since the member may have walked away from a shared computer.
   After a lost answer, Sign out of all other browsers and cancelling two-factor setup hold it until a read tells what came of it.
   One that already asks for a code or a password, e.g. turning off two-factor authentication, confirms with it on the page instead: the red button opens the field, the consequence sits above it, the submit is red (`SubmitButton variant="destructive"`), and a way back keeps things as they are.
 - **A failed action** rolls back and shows an error toast that stays until dismissed, with the fix: a reconnect sends the member to Connected accounts.
@@ -336,18 +338,22 @@ A limit of one feature is in that feature's README.
 - The words of a Sign out, a sign-in, or a Cancel setup that waits, e.g. "Signing out...", can stand for up to twice `requestTimeoutMs` when amplop is silent: the look at what came of it after a lost answer (`lookUpSession`, `signedInAs`, the browsers' list in `SessionList`, the status in `useSetupFlow`) waits as long again.
   The last two are tried again when the connection fails (`shouldRetry`), so they can stand longer on one that fails slowly.
   A Sign out pressed while the last step of a two-factor setup waits for its answer waits for that first (`cookieReplacingPaths`), so up to three times.
+  One pressed while mail's changes wait for amplop (`beforeSignOut`) waits for those first: after `asksAfterMs` it asks, and `answerMs` later it goes unless the member stays.
+  A window made narrower or wider than a phone's meanwhile closes that question, and the Sign out goes at the same time all the same.
   Reopened by a member who took any of them for a page that hangs.
 - "Loading...", and the words of a sign-in that worked just before an update, can stand until amplop is ready, under the notice that says why (`README.md`, "While amplop starts or updates").
   Reopened by a member who took that for a page that hangs.
-- Text a member starts after they pressed Sign out, while it waits for its answer, goes without a question: the question covers what the page holds at the press.
+- Text a member starts after they pressed Sign out, while it waits to be sent or for its answer, goes without a question: the question covers what the page holds at the press.
+  A mail change pressed then can be dropped.
   The member menu and the question block the page meanwhile, but Security's button, the setup card's, and a toast's Try again do not, nor does the menu once Back or a resized window takes it away.
-  Reopened by a member who lost text that way.
-- A Sign out whose answer comes after someone signed in again in the same browser signs them out too (`keepalive` in `useSignOut`).
+  Reopened by a member who lost text or a change that way.
+- A Sign out that waits, or whose answer comes, after someone signed in again in the same browser signs them out too (`beforeSignOut` and `keepalive` in `useSignOut`).
   The newer session stays under "Signed-in browsers" until it expires, though nobody can use it.
   Reopened by a member who met it.
 - A member who presses Sign out and closes the tab before the answer is signed out, but the browser's other tabs aren't told: a signed-in page on screen can show what it holds until it next asks amplop, a mail page at its next check for new mail (`newestEveryMs`), any other with the sidebar at the next check of the accounts (`idleRefresh`), and a page with unsent work stays, under the banner.
   The two-factor setup card has no such check: it finds out at its next request.
   A Sign out that still waits for the last step of a two-factor setup (`cookieReplacingPaths`) has not been sent yet: closing the tab drops it, and the member might stay signed in.
+  Nor has one that waits for mail's changes: the browser asks before it closes the tab, but not on an iPhone, and then the member stays signed in.
   A Sign out that waits because amplop is starting or updating has not been sent yet, or was refused: closing the tab leaves the member signed in.
   Reopened by a member who found their mail on screen after closing the tab.
 - No tool checks keyboard reach, and no accessibility checker, e.g. axe, runs in a browser.

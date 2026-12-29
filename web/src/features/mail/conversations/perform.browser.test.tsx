@@ -1,17 +1,25 @@
-import { createLiveQueryCollection } from "@tanstack/react-db";
 import { describe, expect, it } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser/context";
 import { render } from "vitest-browser-react";
+import { clearAccountData } from "@/api/account-data";
 import { Toaster } from "@/components/ui/toast";
-import { fakeClock } from "@/test/clock";
+import { fakeClock, seconds } from "@/test/clock";
 import { conversation, listedAccount, mailApi, type MailApi } from "@/test/mail-api";
 import { testQueryClient } from "@/test/query-client";
-import { held } from "@/test/server";
+import { held, problem } from "@/test/server";
+import { twoFrames } from "@/test/wait";
 import type { ActionMail } from "./actions";
-import { mailData, toConversation, type Conversation } from "./mail-data";
+import { mailData, toConversation } from "./mail-data";
 import { perform } from "./perform";
-import { placeWhere } from "./rules";
-import { UndoBar } from "./undo";
+import {
+  inboxList,
+  openMail,
+  recordAsked,
+  silent,
+  undoButton,
+  type Answer,
+  type OpenMail,
+} from "./test/open-mail";
 import { labelWords, moveWords } from "./words";
 
 // Labels' ids, as List Places gives them.
@@ -20,77 +28,38 @@ const work = "00000000-0000-4000-8000-0000000000a1";
 const travel = "00000000-0000-4000-8000-0000000000a2";
 
 /**
- * openInbox serves api, keeping the nth request to Change Conversations
- * (counting from 0) from the server until released, and returns the mail
- * of a client with an open Inbox list, as a mail page has it, beside the
- * app's toasts.
+ * openInbox serves api and returns the mail of a client with an open Inbox
+ * list, as a mail page has it, beside the app's toasts.
  */
-async function openInbox(api: MailApi, nth: number) {
-  let changes = 0;
-  const gate = held();
+async function openInbox(api: MailApi): Promise<ActionMail> {
   api.server.install();
-  api.server.on("POST", "/api/v0/conversations/changes", async (_asked, earlier) => {
-    if (changes++ === nth) await gate.promise;
-    return earlier();
-  });
   const client = testQueryClient();
   const { conversations, placeCounts } = mailData(client);
-  const list = createLiveQueryCollection((q) =>
-    q
-      .from({ c: conversations })
-      .where(({ c }) => placeWhere(c, "inbox", undefined))
-      .orderBy(({ c }) => c.dateMs, "desc")
-      .limit(50),
-  );
+  const mail = { client, conversations, placeCounts };
+  const list = inboxList(mail);
   list.subscribeChanges(() => {});
   placeCounts.subscribeChanges(() => {});
   await Promise.all([list.preload(), placeCounts.preload()]);
   await render(<Toaster />);
-  const mail: ActionMail = { client, conversations, placeCounts };
-  return { mail, release: gate.resolve, sent: () => changes };
+  return mail;
 }
 
 /**
- * remove runs taking conversations out of labels, named names, as the
- * picking bar's Labels does.
+ * holdNext keeps the next request to path from api's server until release
+ * lets it go, then gives outcome: the answer, or a failure; reached reports
+ * whether that request is held.
  */
-function remove(
-  mail: ActionMail,
-  conversations: Conversation[],
-  labels: string[],
-  names: string[],
-) {
-  return perform({
-    mail,
-    conversations,
-    act: {
-      changes: [{ ids: conversations.map((c) => c.id), remove: labels }],
-      words: labelWords([], names),
-    },
-    from: "picked",
-  });
-}
-
-/**
- * holdLater keeps a request to path, the next one after skip others, from
- * api's server until release lets it go, then gives outcome: the answer,
- * or a failure; reached reports whether that request is held.
- */
-function holdLater(
+function holdNext(
   api: MailApi,
   path: "/api/v0/conversations/actions" | "/api/v0/conversations/changes",
   outcome: "answer" | "fail",
-  skip = 0,
 ): { release: () => void; reached: () => boolean } {
   const gate = held();
   let reached = false;
-  let seen = 0;
-  api.server.on("POST", path, async (_asked, earlier) => {
-    if (!reached && seen++ === skip) {
-      reached = true;
-      await gate.promise;
-      if (outcome === "fail") api.failAction = 500;
-    }
+  api.server.once("POST", path, async (_asked, earlier) => {
+    reached = true;
+    await gate.promise;
+    if (outcome === "fail") api.failAction = 500;
     return earlier();
   });
   return { release: gate.resolve, reached: () => reached };
@@ -107,12 +76,38 @@ function moveTo(id: string) {
   };
 }
 
+/**
+ * archiveBothThenDeleteFirst archives opened's two conversations, in a request
+ * that waits until fail has it fail, and deletes "Subject 1", behind it. ended
+ * settles once both have.
+ */
+function archiveBothThenDeleteFirst(opened: OpenMail) {
+  const { mail } = opened;
+  const { release } = holdNext(opened.api, "/api/v0/conversations/actions", "fail");
+  const both = [opened.row(0), opened.row(1)];
+  const ended = Promise.all([
+    perform({ mail, conversations: both, act: "archive" }),
+    perform({ mail, conversations: [both[0]], act: "trash" }),
+  ]);
+  return { fail: release, ended };
+}
+
+/**
+ * refuse is the Answer of an amplop at fault.
+ */
+const refuse: Answer = () => problem(500);
+
+/**
+ * noAnswer is the reason of each failure shown that got no answer in time.
+ */
+const noAnswer = () => page.getByText(/This might not have worked/);
+
 describe("perform", () => {
   it("says nothing of a slow Archive's failure once a later Move to moved the conversation", async () => {
     const row = conversation(1);
     const api = mailApi([row], [listedAccount(1, "ana@example.com")]);
-    const { mail } = await openInbox(api, -1);
-    const { release } = holdLater(api, "/api/v0/conversations/actions", "fail");
+    const mail = await openInbox(api);
+    const { release } = holdNext(api, "/api/v0/conversations/actions", "fail");
     const shown = toConversation(row);
 
     const archived = perform({ mail, conversations: [shown], act: "archive" });
@@ -127,8 +122,8 @@ describe("perform", () => {
   it("still says a slow Archive's failure after a later label left the Inbox as it was", async () => {
     const row = conversation(1);
     const api = mailApi([row], [listedAccount(1, "ana@example.com")]);
-    const { mail } = await openInbox(api, -1);
-    const { release } = holdLater(api, "/api/v0/conversations/actions", "fail");
+    const mail = await openInbox(api);
+    const { release } = holdNext(api, "/api/v0/conversations/actions", "fail");
     const shown = toConversation(row);
 
     const archived = perform({ mail, conversations: [shown], act: "archive" });
@@ -147,10 +142,10 @@ describe("perform", () => {
   it("says nothing of a slow Move to's failure once a later Delete moved the conversation", async () => {
     const row = conversation(1);
     const api = mailApi([row], [listedAccount(1, "ana@example.com")]);
-    const { mail } = await openInbox(api, -1);
-    const { release } = holdLater(api, "/api/v0/conversations/changes", "fail");
+    const mail = await openInbox(api);
+    const { release } = holdNext(api, "/api/v0/conversations/changes", "fail");
     // Delete's answer waits too, so the Move to's failure lands alone.
-    const { release: answerDelete } = holdLater(api, "/api/v0/conversations/actions", "answer");
+    const { release: answerDelete } = holdNext(api, "/api/v0/conversations/actions", "answer");
     const shown = toConversation(row);
 
     const moved = perform({ mail, conversations: [shown], act: moveTo(row.id) });
@@ -163,93 +158,368 @@ describe("perform", () => {
     expect((await deleted).get(row.id)).toBe("applied");
   });
 
-  it("keeps a newer failure shown when an older batch's late success covers it", async () => {
-    // 26: two requests, the second held.
-    const rows = Array.from({ length: 26 }, (_, n) => conversation(n + 1));
-    const api = mailApi(rows, [listedAccount(1, "ana@example.com")]);
-    const { mail } = await openInbox(api, -1);
-    const { release, reached } = holdLater(api, "/api/v0/conversations/actions", "answer", 1);
-    const shown = rows.map(toConversation);
-
-    const deleted = perform({ mail, conversations: shown, act: "trash", from: "picked" });
-    // The first request answered: its conversations are free to change.
+  it("says nothing of an Undo's failure once a later Delete moved the conversation", async () => {
+    // Given: an Undo on its way, and the Delete behind it.
+    const opened = await openMail([conversation(1)]);
+    const shown = opened.row(0);
+    await perform({ mail: opened.mail, conversations: [shown], act: "archive" });
+    const { release, reached } = holdNext(opened.api, "/api/v0/conversations/changes", "fail");
+    await userEvent.click(undoButton());
     await expect.poll(reached).toBe(true);
-    api.failAction = 500;
-    await perform({
-      mail,
-      conversations: [shown[0]],
-      act: { changes: [{ ids: [rows[0].id], add: [work] }], words: labelWords(["Work"], []) },
-    });
-    await expect
-      .element(page.getByText("Couldn't change labels on the conversation"))
-      .toBeVisible();
+    const deleted = perform({ mail: opened.mail, conversations: [shown], act: "trash" });
+
+    // When
     release();
 
-    expect((await deleted).get(rows[0].id)).toBe("applied");
-    await expect
-      .element(page.getByText("Couldn't change labels on the conversation"))
-      .toBeVisible();
-  });
-
-  it("says nothing of an Undo's late failure once a later action put it right", async () => {
-    const clock = fakeClock();
-    // 26: two requests each way.
-    const rows = Array.from({ length: 26 }, (_, n) => conversation(n + 1));
-    const api = mailApi(rows, [listedAccount(1, "ana@example.com")]);
-    const { mail } = await openInbox(api, -1);
-    await render(<UndoBar />);
-    const shown = rows.map(toConversation);
-    await perform({ mail, conversations: shown, act: "archive", from: "picked" });
-    // The Undo's first request fails, and its second waits.
-    api.failAction = 500;
-    const { release, reached } = holdLater(api, "/api/v0/conversations/changes", "answer", 1);
-
-    await userEvent.click(page.getByRole("button", { name: "Undo" }));
-    await expect.poll(reached).toBe(true);
-    // The member puts the first 25 back by hand.
-    const first = Array.from({ length: 25 }, (_, n) =>
-      toConversation(conversation(n + 1, { inbox: false })),
-    );
-    expect(
-      (await perform({ mail, conversations: first, act: "unarchive", from: "picked" })).get(
-        rows[0].id,
-      ),
-    ).toBe("applied");
-    release();
-
-    await expect.poll(() => api.changes.length).toBe(2);
-    // Two rounds on: the failure, and what it would say, have reached
-    // the page.
-    await clock.advance(100);
-    await clock.advance(100);
+    // Then
+    expect((await deleted).get(shown.id)).toBe("applied");
+    await twoFrames();
     expect(page.getByText("Couldn't undo").query()).toBeNull();
   });
 
-  it("says a slow batch's failure only of what no later action changed again", async () => {
-    // 26 conversations: two requests, the second held.
-    const api = mailApi(
-      Array.from({ length: 26 }, (_, n) => conversation(n + 1, { labelIds: [work, travel] })),
-      [listedAccount(1, "ana@example.com")],
-    );
-    const { mail, release, sent } = await openInbox(api, 1);
-    const all = [...mail.conversations.values()];
-    // In the first request, which answers at once: refused.
-    const [first] = all;
-    api.refuse[first.id] = "failed";
+  it("does not say that a star is undone when its Undo failed, though a later star works", async () => {
+    // Given: an Undo on its way, and behind it a star that shows no Undo bar,
+    // which would hide what is said.
+    const opened = await openMail([conversation(1)]);
+    const shown = { mail: opened.mail, conversations: [opened.row(0)] };
+    await perform({ ...shown, act: "star", from: "picked" });
+    const { release, reached } = holdNext(opened.api, "/api/v0/conversations/changes", "fail");
+    await userEvent.click(undoButton());
+    await expect.poll(reached).toBe(true);
+    const starred = perform({ ...shown, act: "star" });
 
-    const slow = remove(mail, all, [work, travel], ["Work", "Travel"]);
-    await expect.poll(sent).toBe(2);
-    delete api.refuse[first.id];
-    // Taken out of Work again while the second request waits: that works.
-    await remove(mail, [first], [work], ["Work"]);
+    // When
     release();
-    await slow;
-    const error = page.getByText("Couldn't change labels on 1 conversation");
+
+    // Then
+    expect([...(await starred).values()]).toEqual(["applied"]);
+    await twoFrames();
+    expect(page.getByText(/^(Couldn't undo|Undone)/).query()).toBeNull();
+  });
+
+  it("closes a failure once what no later action changed again works too", async () => {
+    // Given: Work and Travel not taken off, and Work then taken off by a later
+    // action, which waited behind the first.
+    const opened = await openMail([conversation(1, { labelIds: [work, travel] })]);
+    const shown = opened.row(0);
+    const remove = (labels: string[], names: string[]) =>
+      perform({
+        mail: opened.mail,
+        conversations: [shown],
+        act: { changes: [{ ids: [shown.id], remove: labels }], words: labelWords([], names) },
+      });
+    const { release } = holdNext(opened.api, "/api/v0/conversations/changes", "fail");
+    const both = remove([work, travel], ["Work", "Travel"]);
+    const again = remove([work], ["Work"]);
+    release();
+    await Promise.all([both, again]);
+    const error = page.getByText("Couldn't change labels on the conversation");
     await expect.element(error).toBeVisible();
 
-    // Travel, the one change still failed, now works too.
-    await remove(mail, [first], [travel], ["Travel"]);
+    // When
+    await remove([travel], ["Travel"]);
 
+    // Then
     await expect.element(error).not.toBeInTheDocument();
+  });
+
+  it("closes a failed Archive's message once Delete of the conversation works", async () => {
+    // Given
+    const opened = await openMail([conversation(1)]);
+    const shown = { mail: opened.mail, conversations: [opened.row(0)] };
+    opened.api.failAction = 500;
+    await perform({ ...shown, act: "archive" });
+    const error = page.getByText("Couldn't archive the conversation");
+    await expect.element(error).toBeVisible();
+
+    // When
+    await perform({ ...shown, act: "trash" });
+
+    // Then
+    await expect.element(error).not.toBeInTheDocument();
+  });
+
+  it("closes a failure to remove a star once Undo of that star works", async () => {
+    // Given
+    const opened = await openMail([conversation(1)]);
+    const star = { mail: opened.mail, conversations: [opened.row(0)] };
+    await perform({ ...star, act: "star", from: "picked" });
+    opened.api.failAction = 500;
+    await perform({ ...star, act: "unstar" });
+    const error = page.getByText("Couldn't remove the star");
+    await expect.element(error).toBeVisible();
+
+    // When
+    await userEvent.click(undoButton());
+
+    // Then
+    await expect.element(error).not.toBeInTheDocument();
+    expect(opened.row(0).starred).toBe(false);
+  });
+
+  it("closes a failed star's message once the star works, though the unstar behind it fails", async () => {
+    // Given
+    const opened = await openMail([conversation(1)]);
+    const shown = { mail: opened.mail, conversations: [opened.row(0)] };
+    recordAsked(opened.api, [refuse, (act) => act(), refuse]);
+    await perform({ ...shown, act: "star" });
+    const error = page.getByText("Couldn't star the conversation");
+    await expect.element(error).toBeVisible();
+
+    // When
+    await Promise.all([perform({ ...shown, act: "star" }), perform({ ...shown, act: "unstar" })]);
+
+    // Then
+    await expect.element(page.getByText("Couldn't remove the star")).toBeVisible();
+    await expect.element(error).not.toBeInTheDocument();
+    expect(opened.row(0).starred).toBe(true);
+  });
+
+  it("closes a failed Mark read's message once it works, though a Mark unread behind it was taken back", async () => {
+    // Given
+    const opened = await openMail([conversation(1, { unread: true })]);
+    const shown = { mail: opened.mail, conversations: [opened.row(0)] };
+    const gate = held();
+    recordAsked(opened.api, [
+      refuse,
+      async (act) => {
+        await gate.promise;
+        return act();
+      },
+    ]);
+    await perform({ ...shown, act: "read" });
+    const error = page.getByText(/^Couldn't mark/);
+    await expect.element(error).toBeVisible();
+    const again = perform({ ...shown, act: "read" });
+    const unread = perform({ ...shown, act: "unread", from: "picked" });
+    await userEvent.click(undoButton());
+    expect([...(await unread).values()]).toEqual(["withdrawn"]);
+
+    // When
+    gate.resolve();
+    await again;
+
+    // Then
+    await expect.element(error).not.toBeInTheDocument();
+    expect(opened.row(0).unread).toBe(false);
+  });
+
+  it("closes a failure to remove a star once Undo of that star works, though a star behind it fails", async () => {
+    // Given
+    const opened = await openMail([conversation(1)]);
+    const shown = { mail: opened.mail, conversations: [opened.row(0)] };
+    await perform({ ...shown, act: "star", from: "picked" });
+    const gate = held();
+    const asked = recordAsked(opened.api, [
+      refuse,
+      async (act) => {
+        await gate.promise;
+        return act();
+      },
+      refuse,
+    ]);
+    await perform({ ...shown, act: "unstar" });
+    const error = page.getByText("Couldn't remove the star");
+    await expect.element(error).toBeVisible();
+    await userEvent.click(undoButton());
+    await expect.poll(() => asked).toHaveLength(2);
+    const star = perform({ ...shown, act: "star" });
+
+    // When
+    gate.resolve();
+    await star;
+
+    // Then
+    await expect.element(page.getByText("Couldn't star the conversation")).toBeVisible();
+    await expect.element(error).not.toBeInTheDocument();
+    expect(opened.row(0).starred).toBe(false);
+  });
+
+  it("takes back what waits at its Undo, says it is undone, and shows no failure", async () => {
+    // Given
+    const opened = await openMail([conversation(1), conversation(2)]);
+    const gate = held();
+    const asked = recordAsked(opened.api, [
+      async (act) => {
+        await gate.promise;
+        return act();
+      },
+    ]);
+    const star = perform({ mail: opened.mail, conversations: [opened.row(1)], act: "star" });
+    const archive = perform({ mail: opened.mail, conversations: [opened.row(0)], act: "archive" });
+    expect(opened.subjects()).toEqual(["Subject 2"]);
+
+    // When
+    await userEvent.click(undoButton());
+
+    // Then
+    expect([...(await archive).values()]).toEqual(["withdrawn"]);
+    expect(opened.subjects()).toEqual(["Subject 2", "Subject 1"]);
+    await expect.element(page.getByText("Undone: Subject 1.")).toBeInTheDocument();
+    gate.resolve();
+    await star;
+    await twoFrames();
+    expect(asked).toEqual(["star Subject 2"]);
+    expect(page.getByText(/^Couldn't/).query()).toBeNull();
+  });
+
+  it("says only the failure of an action on its way at its Undo, which then fails", async () => {
+    // Given
+    const opened = await openMail([conversation(1)]);
+    const gate = held();
+    const asked = recordAsked(opened.api, [
+      async () => {
+        await gate.promise;
+        return problem(500);
+      },
+    ]);
+    const archive = perform({ mail: opened.mail, conversations: [opened.row(0)], act: "archive" });
+    await userEvent.click(undoButton());
+
+    // When
+    gate.resolve();
+
+    // Then
+    expect([...(await archive).values()]).toEqual(["failed"]);
+    await expect.element(page.getByText("Couldn't archive the conversation")).toBeVisible();
+    await twoFrames();
+    expect(page.getByText(/^Undone/).query()).toBeNull();
+    expect(opened.subjects()).toEqual(["Subject 1"]);
+    expect(asked).toEqual(["archive Subject 1"]);
+  });
+
+  it("says of an Undo only what it took back, when the request on its way then fails", async () => {
+    // Given: 26 archived, in two requests (conversationActionBodyIdsMax).
+    const opened = await openMail(Array.from({ length: 26 }, (_, n) => conversation(n + 1)));
+    const gate = held();
+    const asked = recordAsked(opened.api, [
+      async () => {
+        await gate.promise;
+        return problem(500);
+      },
+    ]);
+    const conversations = [...opened.list.values()];
+    const archive = perform({ mail: opened.mail, conversations, act: "archive" });
+    await expect.poll(() => asked).toHaveLength(1);
+    await userEvent.click(undoButton());
+
+    // When
+    gate.resolve();
+    await archive;
+
+    // Then
+    await expect.element(page.getByText("Couldn't archive 25 conversations")).toBeVisible();
+    await expect.element(page.getByText("Undone: Subject 1.")).toBeInTheDocument();
+  });
+
+  it("counts in a failure only what no later action changed again", async () => {
+    // Given
+    const opened = await openMail([conversation(1), conversation(2)]);
+    const { fail, ended } = archiveBothThenDeleteFirst(opened);
+
+    // When
+    fail();
+    await ended;
+
+    // Then
+    await expect.element(page.getByText("Couldn't archive 1 conversation")).toBeVisible();
+  });
+
+  it("names under a failure's Details only what no later action changed again", async () => {
+    // Given
+    const opened = await openMail([conversation(1), conversation(2)]);
+    const { fail, ended } = archiveBothThenDeleteFirst(opened);
+    fail();
+    await ended;
+
+    // When
+    await userEvent.click(page.getByRole("button", { name: "Details" }));
+
+    // Then
+    const names = page.getByRole("list", { name: "Not sent" });
+    await expect.element(names).toHaveTextContent("Subject 2");
+  });
+
+  it("says each that comes back unsent behind one with no answer in time, with the reason", async () => {
+    // Given
+    const clock = fakeClock();
+    const opened = await openMail([conversation(1), conversation(2)]);
+    recordAsked(opened.api, [silent]);
+    const archive = perform({ mail: opened.mail, conversations: [opened.row(0)], act: "archive" });
+    const trash = perform({ mail: opened.mail, conversations: [opened.row(1)], act: "trash" });
+
+    // When
+    await seconds(clock, 16);
+
+    // Then
+    expect([...(await archive).values(), ...(await trash).values()]).toEqual(["failed", "failed"]);
+    await expect.element(page.getByText("Couldn't archive the conversation")).toBeVisible();
+    await expect.element(page.getByText("Couldn't delete the conversation")).toBeVisible();
+    expect(noAnswer().elements()).toHaveLength(2);
+    expect(opened.subjects()).toEqual(["Subject 2", "Subject 1"]);
+  });
+
+  it("says once that two archives failed, the second unsent behind the first", async () => {
+    // Given
+    const clock = fakeClock();
+    const opened = await openMail([conversation(1), conversation(2)]);
+    recordAsked(opened.api, [silent]);
+    const archives = [0, 1].map((i) =>
+      perform({ mail: opened.mail, conversations: [opened.row(i)], act: "archive" }),
+    );
+
+    // When
+    await seconds(clock, 16);
+
+    // Then
+    await Promise.all(archives);
+    await expect.element(page.getByText("Couldn't archive the conversation")).toBeVisible();
+    await twoFrames();
+    expect(page.getByText("Couldn't archive the conversation").elements()).toHaveLength(1);
+    expect(noAnswer().elements()).toHaveLength(1);
+  });
+
+  it("says why an Undo failed that comes back unsent behind one with no answer in time", async () => {
+    // Given
+    const clock = fakeClock();
+    const opened = await openMail([conversation(1), conversation(2)]);
+    await perform({ mail: opened.mail, conversations: [opened.row(0)], act: "archive" });
+    recordAsked(opened.api, [silent]);
+    const star = perform({ mail: opened.mail, conversations: [opened.row(1)], act: "star" });
+    await userEvent.click(undoButton());
+
+    // When
+    await seconds(clock, 16);
+
+    // Then
+    await star;
+    await expect.element(page.getByText("Couldn't undo")).toBeVisible();
+    expect(noAnswer().elements()).toHaveLength(2);
+  });
+
+  it("says nothing on the page the next member sees of an Undo that waited as the session ended", async () => {
+    // Given: 26 archived, in a request on its way and one that Undo took back
+    // (conversationActionBodyIdsMax).
+    const opened = await openMail(Array.from({ length: 26 }, (_, n) => conversation(n + 1)));
+    const gate = held();
+    const asked = recordAsked(opened.api, [
+      async () => {
+        await gate.promise;
+        return problem(500);
+      },
+    ]);
+    const conversations = [...opened.list.values()];
+    const archive = perform({ mail: opened.mail, conversations, act: "archive" });
+    await expect.poll(() => asked).toHaveLength(1);
+    await userEvent.click(undoButton());
+    clearAccountData(opened.mail.client);
+
+    // When
+    gate.resolve();
+    await archive;
+
+    // Then
+    await twoFrames();
+    expect(page.getByText(/^(Undone|Couldn't)/).query()).toBeNull();
   });
 });

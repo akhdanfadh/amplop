@@ -218,8 +218,8 @@ export function SearchResults({
   const complete = !search.hasNextPage;
   useEffect(() => onRows(rows, complete), [onRows, rows, complete]);
   // Whether a result on screen is picked, as the place page decides the
-  // bar's heading by: a pick an action holds while its guess took the
-  // result away doesn't keep the bar in the sentence's place.
+  // bar's heading by: the pick of a result that just left doesn't keep the
+  // bar in the sentence's place.
   const picked = rows.some((row) => picking.ids.has(row.id));
 
   const failure = useReadFailure(search);

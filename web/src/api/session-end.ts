@@ -45,10 +45,10 @@ onAccountDataClear(() => ended.setState(() => false));
  * returns to the page afterwards; with work held, the page stays and
  * useKeptSignedOut turns true, for the banner that says to copy it. Once the
  * held work is gone, e.g. discarded, the page goes the same way. While a Sign
- * out waits, for its answer or for the look at the session after a lost one
- * (useSignOut), the rule does nothing: the member asked to leave, and the
- * Sign out leaves the page. Once one fails, the rule holds again from the
- * next 401. It returns the function that stops it.
+ * out waits, for mail's changes, for its answer, or for the look at the session
+ * after a lost one (useSignOut), the rule does nothing: the member asked to
+ * leave, and the Sign out leaves the page. Once one fails, or the member stays,
+ * the rule holds again from the next 401. It returns the function that stops it.
  *
  * DESIGN: every request passes through transport, so this one listener
  * sees each such 401, from reads, writes, mail's actions, and loaders alike,

@@ -10,13 +10,13 @@ import { fakeClock, type Clock } from "@/test/clock";
 import { middleOf } from "@/test/double-click";
 import { focusRingCut } from "@/test/focus-ring";
 import { boxOf } from "@/test/layout";
-import { conversation, listedAccount, mailApi, type MailApi } from "@/test/mail-api";
+import { conversation, listedAccount, mailApi, message, type MailApi } from "@/test/mail-api";
 import { pointTo } from "@/test/pointer";
-import { data, held, noCopy, problem } from "@/test/server";
+import { connection, data, held, holdReads, noCopy, problem } from "@/test/server";
 import { doubleTextSize, textSize } from "@/test/text-size";
 import { themeColor } from "@/test/theme-color";
 import { fullSize, narrowestWidth, phoneSize, railSize } from "@/test/viewport";
-import { checkingEveryMs, currentMail, refreshNewest } from "./mail-data";
+import { checkingEveryMs, currentMail, mailData, refreshNewest } from "./mail-data";
 import { repeatUntil, twoFrames, waitFor } from "@/test/wait";
 
 const serverError = 500;
@@ -645,6 +645,35 @@ describe("the row's star", () => {
     await expect.element(page.getByRole("row", { name: /Subject 1, .*Starred/ })).toBeVisible();
   });
 
+  it("stays on as the conversation opens while a read ahead from before the star is on its way", async () => {
+    // Given
+    const row = conversation(1);
+    const api = mailApi([row, conversation(2)], one);
+    api.messages[row.id] = [message(row)];
+    const readAhead = held();
+    api.server.on("GET", "/api/v0/conversations/{id}", async (_, earlier) => {
+      const answer = await earlier();
+      await readAhead.promise;
+      return answer;
+    });
+    await open(api);
+    const listed = page.getByRole("row", { name: /Subject 1,/ });
+    await expect.element(listed).toBeVisible();
+    pointTo(listed.element());
+    await waitFor(() => expect(api.requests).toContain(`/api/v0/conversations/${row.id}`));
+    await userEvent.click(starOf(/Subject 1,/));
+    await expect.poll(() => api.conversations[0].starred).toBe(true);
+
+    // When
+    await userEvent.click(listed);
+    await expect.element(page.getByRole("heading", { level: 2, name: "Subject 1" })).toBeVisible();
+    readAhead.resolve();
+
+    // Then
+    await expect.element(page.getByText("<bo@example.com>")).toBeVisible();
+    await expect.element(starOf(/Subject 1,/)).toHaveAttribute("aria-pressed", "true");
+  });
+
   it("is reached from its row with the arrow keys, ← going straight to it", async () => {
     const api = mailApi([conversation(1)], one);
     await open(api);
@@ -1267,6 +1296,245 @@ describe("a failed first page beside other reads", () => {
 
     // Then the list's newest page was read by the poll alone.
     expect(reads.asked).toBe(before + 1);
+  });
+});
+
+/**
+ * archiveShown picks every conversation the list shows and archives them, in
+ * requests of 25 (the contract's conversationActionBodyIdsMax).
+ */
+async function archiveShown() {
+  await expect.element(grid()).toBeVisible();
+  const first = grid().getByRole("row").first().element();
+  if (first instanceof HTMLElement) first.focus();
+  await userEvent.keyboard("{ControlOrMeta>}a{/ControlOrMeta}");
+  await userEvent.click(page.getByRole("button", { name: "Archive" }).first());
+}
+
+/**
+ * archiveLoaded archives every conversation the list has read of an Inbox of
+ * 60, whose next page can't come: the 50 it shows, then the few it read ahead
+ * to know that there are more, which show in their place.
+ */
+async function archiveLoaded() {
+  await archiveShown();
+  await expect.element(page.getByRole("row", { name: /Subject 9,/ })).toBeVisible();
+  await archiveShown();
+  await expect.element(grid().getByRole("row", { name: /Subject/ })).not.toBeInTheDocument();
+}
+
+/**
+ * hoverArchive archives the conversation whose row subject names, by the button
+ * its row shows under the pointer.
+ */
+async function hoverArchive(subject: RegExp) {
+  const row = page.getByRole("row", { name: subject });
+  await userEvent.hover(row);
+  await userEvent.click(row.getByRole("button", { name: "Archive", exact: true }));
+  await expect.element(row).not.toBeInTheDocument();
+}
+
+const everything = () => page.getByText(/^That's everything amplop has copied/);
+const later = () =>
+  page.getByText("You're offline. Older conversations load when the connection returns.");
+
+describe("the list's end", () => {
+  it("says offline that older conversations load later", async () => {
+    // Given
+    await open(inboxOf(60));
+    await expect.element(grid()).toBeVisible();
+    connection().drop();
+
+    // When
+    await toLastRowUntil(() => expect(later().query()).not.toBeNull());
+
+    // Then
+    await expect.element(later()).toBeVisible();
+    expect(everything().query()).toBeNull();
+  });
+
+  it("loads the older conversations by itself once the connection returns", async () => {
+    // Given
+    await open(inboxOf(60));
+    await expect.element(grid()).toBeVisible();
+    const net = connection();
+    net.drop();
+    await toLastRowUntil(() => expect(later().query()).not.toBeNull());
+
+    // When
+    net.restore();
+
+    // Then: the first after the 50 the list had shown.
+    await expect.element(page.getByRole("row", { name: /Subject 9,/ })).toBeInTheDocument();
+    await expect.element(later()).not.toBeInTheDocument();
+  });
+
+  it("is still named offline where nothing older is left", async () => {
+    // Given
+    await open(inboxOf(3));
+    await expect.element(everything()).toBeVisible();
+
+    // When
+    onlineManager.setOnline(false);
+
+    // Then
+    await expect.element(page.getByRole("region", { name: "Offline" })).toBeVisible();
+    await expect.element(everything()).toBeVisible();
+    await expect.element(later()).not.toBeInTheDocument();
+  });
+
+  it("says the same once every loaded conversation was archived, though the browser says offline", async () => {
+    // Given: an amplop the browser still reaches, e.g. on a home network.
+    await open(inboxOf(60));
+    await expect.element(grid()).toBeVisible();
+    onlineManager.setOnline(false);
+
+    // When
+    await archiveLoaded();
+
+    // Then
+    await expect.element(later()).toBeVisible();
+    expect(everything().query()).toBeNull();
+  });
+
+  it("gives way to the next rows while Archive of every one it shows waits for its answer", async () => {
+    // Given
+    const api = inboxOf(60);
+    const answer = held();
+    api.server.on("POST", "/api/v0/conversations/actions", async (_, act) => {
+      await answer.promise;
+      return act();
+    });
+    await open(api);
+
+    // When
+    await archiveShown();
+
+    // Then: the list had not read this one ahead.
+    await expect.element(page.getByRole("row", { name: /Subject 4,/ })).toBeVisible();
+    expect(api.actions).toEqual([]);
+    answer.resolve();
+  });
+
+  it("says that older ones load as they are read after Archive of every one it shows", async () => {
+    // Given
+    const api = inboxOf(60);
+    await open(api);
+    await expect.element(grid()).toBeVisible();
+    const read = holdReads(api.server, "/api/v0/conversations");
+
+    // When: the few read ahead take their place.
+    await archiveShown();
+    await expect.element(page.getByRole("row", { name: /Subject 9,/ })).toBeVisible();
+
+    // Then
+    await expect.element(grid().getByText("Loading older conversations...")).toBeInTheDocument();
+    read.resolve();
+  });
+
+  it("is not named while the next rows are being read after every loaded one was archived", async () => {
+    // Given
+    const api = inboxOf(60);
+    await open(api);
+    await expect.element(grid()).toBeVisible();
+    const read = holdReads(api.server, "/api/v0/conversations");
+
+    // When
+    await archiveLoaded();
+
+    // Then: the rows' placeholder, as while a place is first read.
+    await expect.poll(() => document.querySelector("main [aria-busy='true']")).not.toBeNull();
+    expect(everything().query()).toBeNull();
+    expect(page.getByText("Nothing in Inbox").query()).toBeNull();
+    read.resolve();
+    await expect.element(page.getByRole("row", { name: /Subject 4,/ })).toBeVisible();
+  });
+
+  it("says at once that the place is empty when its last conversations are archived", async () => {
+    // Given
+    const api = inboxOf(3);
+    await open(api);
+    await expect.element(everything()).toBeVisible();
+    const read = holdReads(api.server, "/api/v0/conversations");
+
+    // When
+    await archiveShown();
+
+    // Then
+    await expect.element(page.getByRole("heading", { name: "Nothing in Inbox" })).toBeVisible();
+    read.resolve();
+  });
+
+  it("says that the place is empty once a read of the next ones finds that they left it too", async () => {
+    // Given: every loaded one archived, and the rest archived elsewhere.
+    const api = inboxOf(60);
+    const { client } = await open(api);
+    await expect.element(grid()).toBeVisible();
+    const { conversations } = mailData(client);
+    api.conversations = api.conversations.filter((row) => conversations.has(row.id));
+    const read = holdReads(api.server, "/api/v0/conversations");
+    await archiveLoaded();
+    await expect.poll(() => api.conversations.some((row) => row.inbox)).toBe(false);
+    await expect.poll(() => document.querySelector("main [aria-busy='true']")).not.toBeNull();
+
+    // When
+    read.resolve();
+
+    // Then
+    await expect.element(page.getByRole("heading", { name: "Nothing in Inbox" })).toBeVisible();
+  });
+
+  it("offers Try again when no row is left and the next ones can't be read", async () => {
+    // Given
+    const api = inboxOf(60);
+    await open(api);
+    await expect.element(grid()).toBeVisible();
+    api.server.on("GET", "/api/v0/conversations", () => problem(serverError));
+
+    // When
+    await archiveLoaded();
+    await expect.poll(() => api.actions.length).toBe(3);
+    await twoFrames();
+
+    // Then
+    await expect.element(page.getByText("Couldn't load older conversations.")).toBeVisible();
+    await expect.element(tryAgain()).toBeVisible();
+    expect(everything().query()).toBeNull();
+  });
+});
+
+describe("the rows while changes wait for one before them", () => {
+  it("draw none anew, and keep focus, as the first is answered", async () => {
+    // Given: two archived, the first of which is on its way.
+    await page.viewport(fullSize.width, fullSize.height);
+    const api = mailApi(
+      Array.from({ length: 6 }, (_, n) => conversation(n + 1)),
+      one,
+    );
+    const answer = held();
+    api.server.once("POST", "/api/v0/conversations/actions", async (_, act) => {
+      await answer.promise;
+      return act();
+    });
+    await open(api);
+    await hoverArchive(/Subject 6,/);
+    await hoverArchive(/Subject 5,/);
+    const focused = document.activeElement;
+    const drawn: Node[] = [];
+    const watch = new MutationObserver((records) => {
+      drawn.push(...records.flatMap((record) => [...record.addedNodes]));
+    });
+    watch.observe(grid().element(), { childList: true, subtree: true });
+
+    // When
+    answer.resolve();
+    await expect.poll(() => api.actions.length).toBe(2);
+    await twoFrames();
+    watch.disconnect();
+
+    // Then
+    expect(drawn).toEqual([]);
+    expect(document.activeElement).toBe(focused);
   });
 });
 
@@ -1994,6 +2262,8 @@ describe("the list's order and refreshes", () => {
       return earlier();
     });
 
+    // It slides in from the list's upper edge, which cuts its ring until then.
+    await expect.poll(() => button.element().getAnimations()).toEqual([]);
     // With room at both sides for its focus ring.
     await expect.element(button).toBeInside(grid());
     button.element().focus();

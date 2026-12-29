@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import { ApiError } from "@/api/transport";
-import { signOutFailure } from "./text";
+import { signOutFailure, stillChanging } from "./text";
 
 const forbidden = 403;
 const fault = 500;
@@ -115,5 +115,18 @@ describe("signOutFailure", () => {
 
     // Then
     expect(said).toEqual(words);
+  });
+});
+
+describe("stillChanging", () => {
+  it.each([
+    { left: 1, says: /in 1 second\.$/ },
+    { left: 17, says: /in 17 seconds\.$/ },
+  ])("says how long is left to answer, with $left left", ({ left, says }) => {
+    // When
+    const { description } = stillChanging(left);
+
+    // Then
+    expect(description).toMatch(says);
   });
 });

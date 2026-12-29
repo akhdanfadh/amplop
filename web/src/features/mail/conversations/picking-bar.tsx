@@ -51,9 +51,9 @@ import { actionWords } from "./words";
  * it, and More holds Move to… and Labels… (LabelPicker), the pair's other
  * action when the rows are mixed, and Report spam, shown while it holds
  * any. An action goes to the picked rows it changes, of accounts that take
- * actions (changersOf), the others keeping their pick; rows it takes out of
- * the list stay picked until it is answered, so a refused one comes back
- * picked, and once none is left the bar goes and focus goes to what list
+ * actions (changersOf), the others keeping their pick, as does a row it leaves
+ * in the list; one it takes out is unpicked as it leaves, and stays so when it
+ * comes back. Once none is left the bar goes and focus goes to what list
  * returns: the list, on its next row (focusKey's), or what stands in for a
  * list that has none, e.g. the place's heading. heading keeps the place's
  * name for screen readers, headingRef the page's heading, which takes focus
@@ -116,22 +116,17 @@ export function PickingBar({
   // act runs performed on targets, the picked rows it changes.
   const act = (performed: Performed, targets: readonly Conversation[]) => {
     if (targets.length === 0) return;
-    const ids = targets.map((c) => c.id);
-    const changing = new Set(ids);
     const { conversations, placeCounts } = mailData(client);
+    const changing = new Set(targets.map((c) => c.id));
     const emptied = picked.every(
       (row) => changing.has(row.id) && !staysInList(row, performed, places, account),
     );
-    const release = picking.hold(ids);
     void perform({
       mail: { client, conversations, placeCounts },
       conversations: targets,
       act: performed,
       from: "picked",
       accountName: (id) => names.get(id) ?? "",
-    }).then((outcomes) => {
-      // A refused or failed row is back in the list, or about to be.
-      release(ids.filter((id) => outcomes.get(id) === "refused" || outcomes.get(id) === "failed"));
     });
     // The bar goes with the last picked row, and focus with it: to the row
     // that took the first one's place.

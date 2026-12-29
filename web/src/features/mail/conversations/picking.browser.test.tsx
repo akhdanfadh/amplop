@@ -7,8 +7,10 @@ import { appRouter } from "@/test/app-router";
 import { fakeClock } from "@/test/clock";
 import { dblClickPlaceOf } from "@/test/double-click";
 import { conversation, listedAccount, mailApi, type MailApi } from "@/test/mail-api";
+import { tap } from "@/test/press";
 import { drawerSize, fullSize, phoneSize } from "@/test/viewport";
 import { repeatUntil } from "@/test/wait";
+import { refreshNewest } from "./mail-data";
 
 let api: MailApi;
 
@@ -114,6 +116,58 @@ function bar() {
   return page.getByRole("toolbar", { name: "Picked conversations" });
 }
 
+const undoButton = () =>
+  page.getByRole("region", { name: "Undo" }).getByRole("button", { name: "Undo" });
+
+/**
+ * archiveAll picks each of 120 conversations, more than four requests take,
+ * and presses Archive, whose answers wait.
+ */
+async function archiveAll() {
+  await open(Array.from({ length: 120 }, (_, n) => conversation(n)));
+  // Each move to the last row loads the next page, until the end.
+  const end = page.getByText("That's everything amplop has copied.", { exact: false });
+  await repeatUntil(
+    async () => {
+      const last = list()
+        .getByRole("row", { name: /Subject \d+,/ })
+        .last()
+        .element();
+      if (last instanceof HTMLElement) last.focus();
+      await userEvent.keyboard("{End}");
+    },
+    () => expect(end.query()).not.toBeNull(),
+  );
+  const first = list().getByRole("row").first().element();
+  if (first instanceof HTMLElement) first.focus();
+  // React Aria's select all: Cmd+A on a Mac, Ctrl+A elsewhere.
+  await userEvent.keyboard("{ControlOrMeta>}a{/ControlOrMeta}");
+  await expect.element(count(120, true)).toBeVisible();
+  gated = true;
+  await userEvent.click(bar().getByRole("button", { name: "Archive" }));
+  await expect.poll(() => waiting.length).toBe(1);
+}
+
+/**
+ * archiveWaiting opens the Inbox after Starred, picks the newer two of its
+ * three conversations, and presses Archive, whose answer waits.
+ */
+async function archiveWaiting() {
+  const rows = [conversation(5), conversation(4), conversation(3, { starred: true })];
+  const router = await open(rows, { address: "/mail/starred" });
+  await router.navigate({ to: "/mail/$place", params: { place: "inbox" } });
+  await expect.element(row("Subject 5")).toBeVisible();
+  await pickBox("Subject 5");
+  await pickBox("Subject 4");
+  // Picking's history entry, added a moment after the pick.
+  await expect.poll(() => router.history.location.state.picking).toBeDefined();
+  await settled(router);
+  gated = true;
+  await userEvent.click(bar().getByRole("button", { name: "Archive" }));
+  await expect.element(row("Subject 5")).not.toBeInTheDocument();
+  return { router, rows };
+}
+
 describe("picking", () => {
   it("picks a row by its box, and with Shift every row up to another", async () => {
     await open([conversation(5), conversation(4), conversation(3), conversation(2)]);
@@ -167,9 +221,7 @@ describe("picking", () => {
     await expect.element(bar()).not.toBeInTheDocument();
     // Picking's history entry is taken back before the next picking starts.
     await settled(router);
-    await userEvent.click(
-      page.getByRole("region", { name: "Undo" }).getByRole("button", { name: "Undo" }),
-    );
+    await userEvent.click(undoButton());
     await expect.element(row("Subject 20")).toBeVisible();
     const last = router.history.location.state.picking;
 
@@ -266,10 +318,9 @@ describe("picking", () => {
     await expect
       .element(page.getByText("Archived: 2 conversations. Find them in All mail."))
       .toBeInTheDocument();
-    const undo = page.getByRole("region", { name: "Undo" });
     expect(api.actions).toEqual([{ action: "archive", ids: [rows[0].id, rows[1].id] }]);
 
-    await userEvent.click(undo.getByRole("button", { name: "Undo" }));
+    await userEvent.click(undoButton());
 
     await expect.element(row("Subject 5")).toBeVisible();
     await expect.element(row("Subject 5")).toHaveAttribute("aria-selected", "false");
@@ -277,6 +328,118 @@ describe("picking", () => {
     // Picking starts again as before.
     await pickBox("Subject 4");
     await expect.element(count(1)).toBeVisible();
+  });
+
+  it("unpicks them too while an earlier action on them waits", async () => {
+    // Given
+    await open([conversation(5, { unread: true }), conversation(4)]);
+    await pickBox("Subject 5");
+    gated = true;
+    await userEvent.click(bar().getByRole("button", { name: "Mark read" }));
+    await expect.element(bar().getByRole("button", { name: "Mark unread" })).toBeVisible();
+    await userEvent.click(bar().getByRole("button", { name: "Archive" }));
+    await expect.element(row("Subject 5")).not.toBeInTheDocument();
+
+    // When
+    await userEvent.click(undoButton());
+
+    // Then
+    await expect.element(row("Subject 5")).toHaveAttribute("aria-selected", "false");
+    await expect.element(bar()).not.toBeInTheDocument();
+  });
+
+  it("leaves a refused row that comes back out of the picks made since", async () => {
+    // Given
+    const rows = [conversation(5), conversation(4), conversation(3)];
+    await open(rows);
+    api.refuse[rows[0].id] = "failed";
+    gated = true;
+    await pickBox("Subject 5");
+    await userEvent.click(bar().getByRole("button", { name: "Archive" }));
+    await expect.poll(() => waiting.length).toBe(1);
+    await expect.element(bar()).not.toBeInTheDocument();
+    await pickBox("Subject 4");
+    await pickBox("Subject 3");
+
+    // When
+    waiting.shift()?.();
+
+    // Then
+    await expect.element(page.getByText("Couldn't archive 1 conversation")).toBeVisible();
+    await expect.element(row("Subject 5")).toHaveAttribute("aria-selected", "false");
+    await expect.element(count(2)).toBeVisible();
+  });
+
+  it("keeps a row picked that a refused action left in the list", async () => {
+    // Given
+    const rows = [conversation(5), conversation(4)];
+    await open(rows);
+    api.refuse[rows[0].id] = "failed";
+    await pickBox("Subject 5");
+
+    // When
+    await userEvent.click(bar().getByRole("button", { name: "Star" }));
+
+    // Then
+    await expect.element(page.getByText("Couldn't star 1 conversation")).toBeVisible();
+    await expect.element(row("Subject 5")).toHaveAttribute("aria-selected", "true");
+    await expect.element(count(1)).toBeVisible();
+  });
+
+  it("picks a range from the last row picked, though new mail came since", async () => {
+    // Given
+    const rows = [conversation(5), conversation(4), conversation(3)];
+    const router = await open(rows);
+    await pickBox("Subject 5");
+    api.conversations = [conversation(6), ...rows];
+    await refreshNewest(router.options.context.queryClient);
+    await expect.element(row("Subject 6")).toBeVisible();
+
+    // When
+    await pickBox("Subject 3", { shift: true });
+
+    // Then
+    await expect.element(count(3)).toBeVisible();
+    await expect.element(row("Subject 5")).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("ends with the picked rows an Archive on its way took: a finger's tap opens another", async () => {
+    // Given
+    const { router, rows } = await archiveWaiting();
+
+    // When
+    await tap(row("Subject 3").element());
+
+    // Then
+    await expect.poll(() => router.state.location.pathname).toBe(`/mail/inbox/${rows[2].id}`);
+    await expect.element(bar()).not.toBeInTheDocument();
+    await settled(router);
+  });
+
+  it("ends with the picked rows an Archive on its way took: another has its buttons", async () => {
+    // Given
+    await archiveWaiting();
+
+    // When
+    await userEvent.hover(row("Subject 3"));
+
+    // Then
+    await expect
+      .element(row("Subject 3").getByRole("button", { name: "Archive" }))
+      .toBeInTheDocument();
+  });
+
+  it("ends with the picked rows an Archive on its way took: one Back leaves the list", async () => {
+    // Given
+    const { router } = await archiveWaiting();
+    await settled(router);
+
+    // When
+    router.history.back();
+
+    // Then
+    await expect.poll(() => router.state.location.pathname).toBe("/mail/starred");
+    await settled(router);
   });
 
   it("sends an action only to the picked rows it changes, which stay picked", async () => {
@@ -358,12 +521,16 @@ describe("picking", () => {
 
     await userEvent.click(bar().getByRole("button", { name: "Archive" }));
 
-    await expect.element(row("Subject 5")).toHaveAttribute("aria-selected", "true");
-    await expect.element(bar().getByRole("button", { name: "Archive" })).not.toBeInTheDocument();
-    expect(row("Subject 5").getByRole("button", { name: "Star" }).query()).toBeNull();
+    await expect.element(page.getByText("Couldn't archive 1 conversation")).toBeVisible();
+    await expect
+      .element(row("Subject 5").getByRole("button", { name: "Star" }))
+      .not.toBeInTheDocument();
+    await pickBox("Subject 5");
+    await expect.element(count(1, true)).toBeVisible();
+    expect(bar().getByRole("button", { name: "Archive" }).query()).toBeNull();
   });
 
-  it("keeps a refused row picked and says why in one toast, with details", async () => {
+  it("brings a refused row back unpicked and says why in one toast, with details", async () => {
     const rows = [conversation(5), conversation(4), conversation(3)];
     await open(rows);
     api.refuse[rows[0].id] = "needs-reconnect";
@@ -383,10 +550,9 @@ describe("picking", () => {
         ),
       )
       .toBeVisible();
-    await expect.element(row("Subject 5")).toHaveAttribute("aria-selected", "true");
+    await expect.element(row("Subject 5")).toHaveAttribute("aria-selected", "false");
     await expect.element(row("Subject 4")).not.toBeInTheDocument();
-    // The one row left in the list.
-    await expect.element(count(1, true)).toBeVisible();
+    await expect.element(bar()).not.toBeInTheDocument();
     // The Undo is for the one that changed.
     await expect
       .element(page.getByText("Archived: Subject 3. Find it in All mail."))
@@ -431,6 +597,7 @@ describe("picking", () => {
     await expect.element(page.getByText("Couldn't archive 1 conversation")).toBeVisible();
 
     delete api.refuse[rows[0].id];
+    await pickBox("Subject 5");
     await userEvent.click(bar().getByRole("button", { name: "Archive" }));
 
     await expect.element(page.getByText("Couldn't archive 1 conversation")).not.toBeInTheDocument();
@@ -457,39 +624,13 @@ describe("picking", () => {
   });
 
   it("sends more picked than the contract takes in requests of its limit, one after another", async () => {
+    // Given
     const clock = fakeClock();
-    const rows = Array.from({ length: 120 }, (_, n) => conversation(n));
-    await open(rows);
-    // Each move to the last row loads the next page, until the end.
-    const end = page.getByText("That's everything amplop has copied.", { exact: false });
-    await repeatUntil(
-      async () => {
-        const last = list()
-          .getByRole("row", { name: /Subject \d+,/ })
-          .last()
-          .element();
-        if (last instanceof HTMLElement) last.focus();
-        await userEvent.keyboard("{End}");
-      },
-      () => expect(end.query()).not.toBeNull(),
-    );
-    const first = list().getByRole("row").first().element();
-    if (first instanceof HTMLElement) first.focus();
-    // React Aria's select all: Cmd+A on a Mac, Ctrl+A elsewhere.
-    await userEvent.keyboard("{ControlOrMeta>}a{/ControlOrMeta}");
-    await expect.element(count(120, true)).toBeVisible();
 
-    gated = true;
-    await userEvent.click(bar().getByRole("button", { name: "Archive" }));
-    await expect
-      .element(page.getByText("Archived: 120 conversations. Find them in All mail."))
-      .toBeInTheDocument();
-    // Undo pressed at once waits for every answer, then undoes them all.
-    await userEvent.click(
-      page.getByRole("region", { name: "Undo" }).getByRole("button", { name: "Undo" }),
-    );
+    // When
+    await archiveAll();
 
-    // One request at a time: each waits for the one before to answer.
+    // Then: each request waits for the one before to answer.
     // oxlint-disable no-await-in-loop -- each step needs the one before it answered.
     for (let sent = 1; sent <= 5; sent++) {
       await expect.poll(() => waiting.length).toBe(1);
@@ -501,10 +642,25 @@ describe("picking", () => {
     }
     // oxlint-enable no-await-in-loop
     expect(api.actions.map((a) => a.ids.length)).toEqual([25, 25, 25, 25, 20]);
+  });
+
+  it("sends none of an action's requests that Undo finds waiting, and undoes the one on its way", async () => {
+    // Given
+    await archiveAll();
     await expect
-      .poll(() => api.requests.filter((r) => r === "/api/v0/conversations/changes").length)
-      .toBe(5);
+      .element(page.getByText("Archived: 120 conversations. Find them in All mail."))
+      .toBeInTheDocument();
+
+    // When
+    await userEvent.click(undoButton());
+
+    // Then: the rows of the four not sent are back at once.
+    await expect.element(row("Subject 94")).toBeVisible();
+    waiting.shift()?.();
+    await expect.poll(() => api.changes.length).toBe(1);
     await expect.element(row("Subject 119")).toBeVisible();
+    expect(api.actions.map((a) => a.ids.length)).toEqual([25, 25]);
+    expect(api.conversations.every((c) => c.inbox)).toBe(true);
   });
 
   it("gives an action from the bar its Undo though it changes one picked row", async () => {

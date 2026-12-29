@@ -46,9 +46,10 @@ const rowClass = cn(
  * signed in, the member's places, then Sign out apart. Tab moves between
  * the parts and arrow keys between the themes, each an icon named by its
  * tooltip; the visible "Theme" label names the three icons together. While any
- * Sign out waits, also one Security started, the menu cannot be closed: a
- * request already sent can't be called back, so nothing should look as if it
- * could, and a member back on the page could start text that goes unasked.
+ * Sign out waits, also one Security started, the menu cannot be closed: only
+ * the question of one that waits long calls a Sign out back (useSignOut), so
+ * nothing else should look as if it could, and a member back on the page could
+ * start text that goes unasked.
  */
 export function MemberMenu(): ReactElement {
   const { rail, dismiss } = useSidebar();
