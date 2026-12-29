@@ -1,9 +1,9 @@
 import { useRef, type ReactElement } from "react";
-import { revalidateLogic, type StandardSchemaV1 } from "@tanstack/react-form";
+import type { StandardSchemaV1 } from "@tanstack/react-form";
 import { uncertainOutcome } from "@/api/problem";
 import type { ApiError } from "@/api/transport";
 import { useAppForm } from "@/components/form/app-form";
-import { useFormRequest } from "@/components/form/request";
+import { useFormRequest, type FormMutation } from "@/components/form/request";
 import { RequestError } from "@/components/request-error";
 import { FieldGroup } from "@/components/ui/field";
 import type { EarlierTries, Ended } from "./end";
@@ -21,13 +21,10 @@ type Typed = { email: string; password: string; confirmPassword: string };
  * operation that redeems an emailed link with a password, e.g.
  * useRedeemRegistrationLink()'s. It answers with the account's email.
  */
-type Redeem = {
-  mutateAsync: (variables: {
-    data: { secret: string; email: string; password: string };
-  }) => Promise<{ data: { email: string } }>;
-  error: ApiError | null;
-  reset: () => void;
-};
+type Redeem = FormMutation<
+  { data: { email: string } },
+  { data: { secret: string; email: string; password: string } }
+>;
 
 /**
  * What the form says that differs between the links: the hint under the
@@ -86,8 +83,7 @@ export function PasswordFromLinkForm({
   const request = useFormRequest(redeem, fieldNames);
   const form = useAppForm({
     defaultValues: { email: "", password: "", confirmPassword: "" },
-    validationLogic: revalidateLogic(),
-    validators: { onDynamic: request.check(schema) },
+    ...request.options(schema),
     onSubmit: async ({ value, formApi }) => {
       const sent = await request.send(formApi, value, {
         data: { secret, email: value.email, password: value.password },
@@ -110,12 +106,6 @@ export function PasswordFromLinkForm({
       }
       // 2. Remember a try that may have worked, for the end's wording.
       if (uncertainOutcome(sent.error)) earlier.current = "unknown";
-    },
-    // An idle reset still re-renders the whole form, so only clear an error.
-    listeners: {
-      onChange: () => {
-        if (redeem.error) redeem.reset();
-      },
     },
   });
 

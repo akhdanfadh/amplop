@@ -2,18 +2,23 @@ import { NewCodeSession, totpEnrollmentCodeCodeMax } from "@/api/generated/model
 import { REGEXP_ONLY_DIGITS, REGEXP_ONLY_DIGITS_AND_CHARS } from "input-otp";
 import type { ZodString } from "zod";
 
+/**
+ * What CodeField needs to know of each kind of code.
+ */
 export const codeFormats = {
   authenticator: {
     length: totpEnrollmentCodeCodeMax,
     pattern: REGEXP_ONLY_DIGITS,
     inputMode: "numeric",
     label: "Authenticator code",
+    paste: codePaste,
   },
   backup: {
     length: 10,
     pattern: REGEXP_ONLY_DIGITS_AND_CHARS,
     inputMode: "text",
     label: "Backup code",
+    paste: codePaste,
   },
 } as const;
 

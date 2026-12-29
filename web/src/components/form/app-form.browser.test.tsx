@@ -1,8 +1,9 @@
 import { StrictMode } from "react";
+// oxlint-disable-next-line no-restricted-imports -- the form kit wraps TanStack Form.
 import { revalidateLogic } from "@tanstack/react-form";
 // oxlint-disable-next-line no-restricted-imports -- the kit's test sends through a mutation of its own, as a generated hook would.
 import { QueryClientProvider, useMutation } from "@tanstack/react-query";
-import { stripOf } from "@/test/layout";
+import { boxOf, stripOf } from "@/test/layout";
 import { testQueryClient } from "@/test/query-client";
 import * as z from "zod";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
@@ -71,15 +72,24 @@ function refusingSecret(): Promise<void> {
 
 /**
  * TestForm sends its values with send through a mutation, as a form built
- * on the shared fields does, and calls onDone once an answer comes.
+ * on the shared fields does, and calls onDone once an answer comes, and
+ * onDraw each time React draws it.
  */
-function TestForm({ send, onDone }: { send: Send; onDone: () => void }) {
+function TestForm({
+  send,
+  onDone,
+  onDraw,
+}: {
+  send: Send;
+  onDone: () => void;
+  onDraw?: () => void;
+}) {
+  onDraw?.();
   const mutation = useMutation<void, ApiError, Values>({ mutationFn: send, gcTime: 0 });
   const request = useFormRequest(mutation, fields);
   const form = useAppForm({
     defaultValues: { email: "", password: "" },
-    validationLogic: revalidateLogic(),
-    validators: { onDynamic: request.check(Schema) },
+    ...request.options(Schema),
     onSubmit: async ({ value, formApi }) => {
       const sent = await request.send(formApi, value, value);
       if (sent.outcome === "done") onDone();
@@ -112,20 +122,22 @@ function TestForm({ send, onDone }: { send: Send; onDone: () => void }) {
 
 /**
  * show renders TestForm sending with send in Strict Mode, as the app runs
- * in development, under a crash screen. It returns onDone and the screen.
+ * in development, under a crash screen. It returns onDone, onDraw, and the
+ * screen.
  */
 async function show(send: Send) {
   const onDone = vi.fn<() => void>();
+  const onDraw = vi.fn<() => void>();
   const screen = await render(
     <StrictMode>
       <CatchBoundary getResetKey={() => 0} errorComponent={() => <p>Crashed</p>}>
         <QueryClientProvider client={testQueryClient()}>
-          <TestForm send={send} onDone={onDone} />
+          <TestForm send={send} onDone={onDone} onDraw={onDraw} />
         </QueryClientProvider>
       </CatchBoundary>
     </StrictMode>,
   );
-  return { onDone, screen };
+  return { onDone, onDraw, screen };
 }
 
 /**
@@ -217,6 +229,40 @@ describe("shared form fields", () => {
 
     await userEvent.type(email(), "@example.com");
     await expect.element(email()).not.toHaveAttribute("aria-invalid", "true");
+  });
+
+  it("don't draw the whole form again as the member types before any submit", async () => {
+    // Given
+    const { onDraw } = await show(async () => {});
+    const before = onDraw.mock.calls.length;
+
+    // When
+    await userEvent.type(email(), "ana@example.com");
+
+    // Then: counted, since a member would notice it only as slow typing in a
+    // long form. Clearing an answer that never came would draw it all again.
+    await expect.element(email()).toHaveValue("ana@example.com");
+    expect(onDraw).toHaveBeenCalledTimes(before);
+  });
+
+  it("keep the label, the description, and the input in place as an error comes", async () => {
+    // Given
+    await show(async () => {});
+    await userEvent.type(email(), "ana");
+    const parts = [
+      page.getByText("Email address", { exact: true }),
+      page.getByText("The one you signed up with."),
+      email(),
+    ];
+    const tops = () => parts.map((part) => boxOf(part).top);
+    const before = tops();
+
+    // When
+    await userEvent.click(submit());
+
+    // Then
+    await expect.element(page.getByText(/^Enter an email address/)).toBeVisible();
+    expect(tops()).toEqual(before);
   });
 
   it("move focus to the first invalid field after a submit", async () => {
@@ -887,8 +933,7 @@ function MessageTestForm({
   const request = useFormRequest(mutation, ["connectedAccountId", "to", "body"]);
   const form = useAppForm({
     defaultValues: { connectedAccountId: 0, to: [] as string[], subject: "", body: "" },
-    validationLogic: revalidateLogic(),
-    validators: { onDynamic: request.check(MessageSchema) },
+    ...request.options(MessageSchema),
     onSubmit: async ({ value, formApi }) => {
       await request.send(formApi, value, value);
     },

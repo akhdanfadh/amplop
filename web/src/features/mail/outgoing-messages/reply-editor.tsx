@@ -1,5 +1,5 @@
 import { useState, type ReactElement } from "react";
-import { revalidateLogic, useSelector } from "@tanstack/react-form";
+import { useSelector } from "@tanstack/react-form";
 import { Trash2Icon } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
@@ -88,8 +88,7 @@ export function ReplyEditor({
   const request = edit ? againRequest : createRequest;
   const form = useAppForm({
     defaultValues: initial,
-    validationLogic: revalidateLogic(),
-    validators: { onDynamic: request.check(ReplySchema) },
+    ...request.options(ReplySchema),
     onSubmit: async ({ value, formApi }) => {
       const sent = edit
         ? await againRequest.send(formApi, value, { id: edit.id, data: editRequest(edit, value) })
@@ -100,8 +99,6 @@ export function ReplyEditor({
       client.setQueryData(getGetOutgoingMessageQueryKey(sent.data.data.id), sent.data);
       onSent(sent.data.data);
     },
-    // After an edit, the last request's message no longer describes the form.
-    listeners: { onChange: () => send.reset() },
   });
   const sending = useSelector(form.store, (state) => state.isSubmitting);
   const formEdited = useSelector(form.store, (state) => !state.isDefaultValue);

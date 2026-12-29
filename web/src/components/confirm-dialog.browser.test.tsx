@@ -3,8 +3,10 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser/context";
 import { render } from "vitest-browser-react";
 import { useFocusHome } from "@/lib/focus-home";
+import { holdClosing } from "@/test/hold-closing";
 import { held } from "@/test/server";
-import { ConfirmDialog, type Failure } from "./confirm-dialog";
+import type { Failure } from "@/api/problem";
+import { ConfirmDialog } from "./confirm-dialog";
 
 /**
  * Change is a page's use of ConfirmDialog: a button that opens the dialog,
@@ -39,7 +41,7 @@ function Change({
       },
       (err: Error) => {
         setPending(false);
-        setFailure({ message: err.message, requestId: "req-7" });
+        setFailure({ errors: [{ message: err.message }], requestId: "req-7" });
       },
     );
   }
@@ -55,15 +57,20 @@ function Change({
         Go to System email
       </a>
       <ConfirmDialog
-        isOpen={open}
-        onOpenChange={setOpen}
-        title="Close registration?"
-        description="Sign-up links that haven't been used stop working."
-        action="Close registration"
-        working="Closing..."
+        question={
+          open
+            ? {
+                title: "Close registration?",
+                description: "Sign-up links that haven't been used stop working.",
+                action: "Close registration",
+                working: "Closing...",
+                failure,
+                onConfirm: confirm,
+              }
+            : undefined
+        }
         pending={pending}
-        failure={failure}
-        onConfirm={confirm}
+        onClose={() => setOpen(false)}
       />
     </div>
   );
@@ -71,6 +78,7 @@ function Change({
 
 const dialog = () => page.getByRole("alertdialog");
 const opener = () => page.getByRole("button", { name: "Close registration" });
+const closing = () => dialog().element().closest("[data-exiting]");
 
 describe("ConfirmDialog", () => {
   it("holds the change until it is saved, then returns focus to its button", async () => {
@@ -129,6 +137,48 @@ describe("ConfirmDialog", () => {
     await expect.element(dialog()).not.toBeInTheDocument();
     await expect.element(opener()).toHaveFocus();
     expect(save).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps its question and why the change failed while it fades", async () => {
+    // Given
+    const save = vi
+      .fn<() => Promise<void>>()
+      .mockRejectedValue(new Error("Couldn't close registration."));
+    await render(<Change save={save} />);
+    await userEvent.click(opener());
+    await userEvent.click(dialog().getByRole("button", { name: "Close registration" }));
+    await expect.element(dialog().getByRole("alert")).toBeVisible();
+    const words = dialog().element().textContent;
+    const letGo = holdClosing();
+
+    // When
+    await userEvent.click(dialog().getByRole("button", { name: "Cancel" }));
+
+    // Then
+    await expect.poll(closing).not.toBeNull();
+    expect(dialog().element().textContent).toBe(words);
+    letGo();
+    await expect.element(dialog()).not.toBeInTheDocument();
+  });
+
+  it("starts nothing when its button is pressed while it fades", async () => {
+    // Given
+    const save = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
+    await render(<Change save={save} />);
+    await userEvent.click(opener());
+    const letGo = holdClosing();
+    await userEvent.click(dialog().getByRole("button", { name: "Cancel" }));
+    await expect.poll(closing).not.toBeNull();
+
+    // When: forced, since a click waits for a button that no longer moves.
+    await userEvent.click(dialog().getByRole("button", { name: "Close registration" }), {
+      force: true,
+    });
+
+    // Then
+    letGo();
+    await expect.element(dialog()).not.toBeInTheDocument();
+    expect(save).not.toHaveBeenCalled();
   });
 
   it("gives focus to its section's home when the change took its button away", async () => {

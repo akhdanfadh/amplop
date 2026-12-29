@@ -1,5 +1,6 @@
 import { useRef } from "react";
-import type { FormValidateFn, StandardSchemaV1 } from "@tanstack/react-form";
+// oxlint-disable-next-line no-restricted-imports -- the form kit wraps TanStack Form.
+import { revalidateLogic, type FormValidateFn, type StandardSchemaV1 } from "@tanstack/react-form";
 import { faultReference, formErrors, formSummary } from "@/api/problem";
 import { ApiError } from "@/api/transport";
 import { useMounted } from "@/hooks/use-mounted";
@@ -23,9 +24,11 @@ type Checkable = { validate: (cause: "change") => unknown };
  * The part of a generated mutation hook's result a form request uses, e.g.
  * useCreateSession()'s.
  */
-type Mutation<TData, TVariables> = {
+export type FormMutation<TData, TVariables> = {
   mutateAsync: (variables: TVariables) => Promise<TData>;
   error: ApiError | null;
+  isIdle: boolean;
+  reset: () => void;
 };
 
 /**
@@ -43,12 +46,20 @@ type Sent<TData> =
  */
 type FormRequest<TData, TVariables> = {
   /**
-   * check returns a form check for useAppForm's onDynamic: schema's issues
-   * plus each server refusal while its field still holds the refused value.
+   * options returns what every form gives useAppForm: when it checks its
+   * fields; the check itself, schema's issues plus each server refusal while
+   * its field still holds the refused value; and that an edit clears the last
+   * answer, which no longer describes the form. A form with a rule of its own
+   * for a change gives it to that field's listeners: listeners beside these
+   * options would replace them.
    */
-  check: <TValues extends Values>(
+  options: <TValues extends Values>(
     schema: StandardSchemaV1<TValues, unknown>,
-  ) => FormValidateFn<TValues>;
+  ) => {
+    validationLogic: ReturnType<typeof revalidateLogic>;
+    validators: { onDynamic: FormValidateFn<TValues> };
+    listeners: { onChange: () => void };
+  };
   /**
    * send sends variables, made from the form's values value, and waits for
    * the answer. A refusal's field errors go on form's fields in place of
@@ -85,12 +96,12 @@ type FormRequest<TData, TVariables> = {
  * changes.
  */
 export function useFormRequest<TData, TVariables>(
-  mutation: Mutation<TData, TVariables>,
+  mutation: FormMutation<TData, TVariables>,
   names: readonly string[],
 ): FormRequest<TData, TVariables> {
   const refusals = useRef<Refusal[]>([]);
   const mounted = useMounted();
-  const { mutateAsync, error } = mutation;
+  const { mutateAsync, error, isIdle, reset } = mutation;
 
   // record keeps the refusals err holds, as value sent them, and checks form
   // again to show them; without err it keeps none.
@@ -104,18 +115,27 @@ export function useFormRequest<TData, TVariables>(
   }
 
   return {
-    check:
-      (schema) =>
-      ({ value, formApi }) => {
-        const fields: Record<string, { message: string }[]> = {
-          ...formApi.parseValuesWithSchema(schema)?.fields,
-        };
-        for (const { name, value: refused, message } of refusals.current) {
-          if (!Object.is(value[name], refused)) continue;
-          fields[name] = [...(fields[name] ?? []), { message }];
-        }
-        return Object.keys(fields).length > 0 ? { fields } : undefined;
+    options: (schema) => ({
+      validationLogic: revalidateLogic(),
+      validators: {
+        onDynamic: ({ value, formApi }) => {
+          const fields: Record<string, { message: string }[]> = {
+            ...formApi.parseValuesWithSchema(schema)?.fields,
+          };
+          for (const { name, value: refused, message } of refusals.current) {
+            if (!Object.is(value[name], refused)) continue;
+            fields[name] = [...(fields[name] ?? []), { message }];
+          }
+          return Object.keys(fields).length > 0 ? { fields } : undefined;
+        },
       },
+      listeners: {
+        // An idle reset would still draw the whole form again at each key.
+        onChange: () => {
+          if (!isIdle) reset();
+        },
+      },
+    }),
     send: async (form, value, variables) => {
       try {
         const data = await mutateAsync(variables);

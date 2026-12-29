@@ -3,9 +3,9 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
 import { EllipsisVerticalIcon, PencilIcon, Trash2Icon } from "lucide-react";
 import { getListPlacesQueryKey, listPlaces, useDeleteLabel } from "@/api/generated/amplop";
-import { faultReference, userMessage } from "@/api/problem";
+import { userMessage, writeFailure, type Failure } from "@/api/problem";
 import type { ApiError } from "@/api/transport";
-import { ConfirmDialog, type Failure } from "@/components/confirm-dialog";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 import { DropdownMenu, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { SidebarMenuAction } from "@/components/ui/sidebar";
 import { cn } from "@/lib/cn";
@@ -98,8 +98,8 @@ export function LabelActionsMenu({
 const insideShown = 5;
 
 /**
- * DeleteLabelDialog asks, while isOpen, before deleting label, of labels,
- * the member's, and every label inside it, then deletes them, closing
+ * DeleteLabelDialog asks, while there is a label, before deleting it, of
+ * labels, the member's, and every label inside it, then deletes them, closing
  * with onClose. Their mail stays. Once the open label is gone, it or one it
  * is inside deleted, even by a delete that then failed, its account's Inbox
  * opens in its place, the conversation closed. Screen readers hear that it
@@ -107,12 +107,10 @@ const insideShown = 5;
  * pressing again finishes it; one already gone counts as done.
  */
 export function DeleteLabelDialog({
-  isOpen,
   label,
   labels,
   onClose,
 }: {
-  isOpen: boolean;
   label: Label | undefined;
   labels: readonly Label[];
   onClose: () => void;
@@ -180,7 +178,6 @@ export function DeleteLabelDialog({
   const inside = label
     ? labels.filter((l) => l.accountId === label.accountId && l.path.startsWith(`${label.path}/`))
     : [];
-  const failure = failureOf(remove.error, gone, asked, present);
 
   // close closes the dialog, saying a delete that went through.
   const close = (deleted: boolean) => {
@@ -200,25 +197,26 @@ export function DeleteLabelDialog({
 
   return (
     <ConfirmDialog
-      isOpen={isOpen && !gone}
-      onOpenChange={(open) => {
-        if (!open) close(false);
-      }}
-      title={label ? deleteLabelTitle(label.path) : ""}
-      description={label ? deleteLabelBody(label.name, inside.length) : ""}
-      action={label ? deleteLabelAction(label.name) : ""}
-      working={deletingText}
-      tone="destructive"
+      question={
+        label && !gone
+          ? {
+              title: deleteLabelTitle(label.path),
+              description: deleteLabelBody(label.name, inside.length),
+              action: deleteLabelAction(label.name),
+              working: deletingText,
+              tone: "destructive",
+              details: inside.length > 0 && <InsideList parent={label} inside={inside} />,
+              failure: failureOf(remove.error, asked, present),
+              onConfirm: () => {
+                setAsked([label.place, ...inside.map((l) => l.place)]);
+                remove.mutate({ id: label.place }, { onSuccess: () => close(true) });
+              },
+            }
+          : undefined
+      }
       pending={remove.isPending}
-      failure={failure}
-      onConfirm={() => {
-        if (!label) return;
-        setAsked([label.place, ...inside.map((l) => l.place)]);
-        remove.mutate({ id: label.place }, { onSuccess: () => close(true) });
-      }}
-    >
-      {label && inside.length > 0 && <InsideList parent={label} inside={inside} />}
-    </ConfirmDialog>
+      onClose={() => close(false)}
+    />
   );
 }
 
@@ -240,20 +238,16 @@ async function stillListed(place: string): Promise<boolean> {
 
 /**
  * failureOf returns what a delete's dialog says of err, the delete's
- * failure, if any: nothing once the label is gone; that some labels were
- * deleted when any it asked to delete, of asked, are no longer present;
- * else why it failed.
+ * failure, if any: that some labels were deleted when any it asked to
+ * delete, of asked, are no longer present; else why it failed.
  */
 function failureOf(
   err: ApiError | null,
-  gone: boolean,
   asked: readonly string[],
   present: ReadonlySet<string>,
-): Failure | undefined {
-  if (!err || gone) return undefined;
-  const requestId = faultReference(err);
-  if (asked.some((place) => !present.has(place))) return { message: halfDeleted, requestId };
-  return { message: userMessage(err), requestId };
+): Failure {
+  const partly = asked.some((place) => !present.has(place));
+  return writeFailure(err, partly ? () => halfDeleted : userMessage);
 }
 
 /**

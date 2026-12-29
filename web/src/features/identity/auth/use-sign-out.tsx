@@ -77,9 +77,7 @@ export function useSignOut({
   const client = useQueryClient();
   const router = useRouter();
   const onPage = useMounted();
-  // The question's words stay while it closes.
   const [asked, setAsked] = useState<ChoiceText>();
-  const [asking, setAsking] = useState(false);
   const [failure, setFailure] = useState<SignOutFailure>();
   // Under the banner that says "You're signed out", a failure from before is
   // false. Dropped, not hidden, or it would be back once the member signs in
@@ -95,7 +93,7 @@ export function useSignOut({
 
   function failed(err: ApiError, found?: Exclude<LookedUp, "signed-out">): void {
     const why = signOutFailure(err, found, onlineManager.isOnline());
-    setAsking(false);
+    setAsked(undefined);
     setFailure(why);
     onFailed?.(why);
     // Gone, or about to go: a page stays mounted while the next one loads.
@@ -165,31 +163,28 @@ export function useSignOut({
         return;
       }
       setAsked(question);
-      setAsking(true);
       onAsk?.();
     },
     isPending,
     failure,
-    isAsking: asking,
+    isAsking: asked !== undefined,
     question: (
-      <>
-        {asked && (
-          <ConfirmDialog
-            isOpen={asking}
-            onOpenChange={setAsking}
-            title={asked.title}
-            description={asked.description}
-            cancel={asked.stay}
-            action={asked.leave}
-            tone={asked.leaveVariant}
-            working="Signing out..."
-            pending={isPending}
-            // It closes on a failure, which the caller says.
-            failure={undefined}
-            onConfirm={() => void run()}
-          />
-        )}
-      </>
+      // It closes on a failure, which the caller says.
+      <ConfirmDialog
+        question={
+          asked && {
+            title: asked.title,
+            description: asked.description,
+            cancel: asked.stay,
+            action: asked.leave,
+            tone: asked.leaveVariant,
+            working: "Signing out...",
+            onConfirm: () => void run(),
+          }
+        }
+        pending={isPending}
+        onClose={() => setAsked(undefined)}
+      />
     ),
   };
 }

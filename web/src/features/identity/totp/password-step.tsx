@@ -1,10 +1,9 @@
 import { useId, useRef, type ReactElement } from "react";
-import { revalidateLogic } from "@tanstack/react-form";
 import type { PasswordProof } from "@/api/generated/model";
 import { userMessage } from "@/api/problem";
 import type { ApiError } from "@/api/transport";
 import { useAppForm } from "@/components/form/app-form";
-import { useFormRequest } from "@/components/form/request";
+import { useFormRequest, type FormMutation } from "@/components/form/request";
 import { RequestError } from "@/components/request-error";
 import { FieldGroup } from "@/components/ui/field";
 import { PasswordSchema } from "./schema";
@@ -12,16 +11,6 @@ import { useStepFocus } from "./use-step-focus";
 import { checkingLabel, continueLabel, passwordLabel } from "./text";
 
 const passwordFields = ["password"] as const;
-
-/**
- * The part of a generated mutation hook's result the step sends with, e.g.
- * useStartTOTPEnrollment()'s.
- */
-type PasswordMutation<TData> = {
-  mutateAsync: (variables: { data: PasswordProof }) => Promise<TData>;
-  error: ApiError | null;
-  reset: () => void;
-};
 
 /**
  * PasswordStep asks for the account's password before something secret
@@ -49,7 +38,7 @@ export function PasswordStep<TData>({
   notice?: string | undefined;
   lead: string;
   later: boolean;
-  mutation: PasswordMutation<TData>;
+  mutation: FormMutation<TData, { data: PasswordProof }>;
   onDone: (data: TData) => void;
   onRefused?: (err: ApiError) => void;
 }): ReactElement {
@@ -58,8 +47,7 @@ export function PasswordStep<TData>({
   const request = useFormRequest(mutation, passwordFields);
   const form = useAppForm({
     defaultValues: { password: "" },
-    validationLogic: revalidateLogic(),
-    validators: { onDynamic: request.check(PasswordSchema) },
+    ...request.options(PasswordSchema),
     onSubmit: async ({ value, formApi }) => {
       const sent = await request.send(formApi, value, { data: PasswordSchema.parse(value) });
       if (sent.outcome === "refused") onRefused?.(sent.error);
@@ -67,7 +55,6 @@ export function PasswordStep<TData>({
       formApi.reset();
       onDone(sent.data);
     },
-    listeners: { onChange: () => mutation.reset() },
   });
 
   // The password is what the step wants, so typing it works at once.

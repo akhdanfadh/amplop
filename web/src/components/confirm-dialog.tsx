@@ -1,4 +1,5 @@
-import type { ReactElement, ReactNode } from "react";
+import { useState, type ReactElement, type ReactNode } from "react";
+import type { Failure } from "@/api/problem";
 import { RequestError } from "@/components/request-error";
 import {
   AlertDialog,
@@ -11,87 +12,88 @@ import {
 } from "@/components/ui/alert-dialog";
 
 /**
- * Failure is why a confirmed change failed: the message, and a request
- * reference for a fault.
+ * What a ConfirmDialog asks: the question and its description, action for the
+ * confirming button and working for its label while pending. tone
+ * "destructive" colours that button for a change that takes something away.
+ * cancel names the button that keeps things as they are, "Cancel" when left
+ * out. details follow the description, e.g. a list of what else the change
+ * takes. failure is why the change failed, shown inside, where pressing again
+ * retries. onConfirm starts the change.
  */
-export type Failure = { message: string; requestId?: string };
-
-/**
- * ConfirmDialog asks before a change, then holds it until the server answers
- * (DESIGN.md "Feedback"): action names the confirming button, working
- * its label while pending, and tone "destructive" colours it for a change
- * that takes something away. cancel names the button that keeps things as they
- * are, "Cancel" when left out. children follow the description, e.g. a list
- * of what else the change takes. onConfirm starts the change; the caller closes
- * the dialog through onOpenChange once it is saved, or on a failure it says
- * elsewhere; or it passes failure, shown inside, where pressing again retries.
- * While pending, Cancel and Escape wait.
- */
-export function ConfirmDialog({
-  isOpen,
-  onOpenChange,
-  title,
-  description,
-  action,
-  working,
-  tone = "default",
-  cancel = "Cancel",
-  pending,
-  failure,
-  onConfirm,
-  children,
-}: {
-  isOpen: boolean;
-  onOpenChange: (isOpen: boolean) => void;
+export type Question = {
   title: ReactNode;
   description: string;
   action: string;
   working: string;
   tone?: "default" | "destructive";
   cancel?: string;
-  pending: boolean;
-  failure: Failure | undefined;
+  details?: ReactNode;
+  failure?: Failure;
   onConfirm: () => void;
-  children?: ReactNode;
-}): ReactElement {
+};
+
+/**
+ * ConfirmDialog asks question before a change, then holds it until the server
+ * answers (DESIGN.md "Feedback"); without a question it is closed, and a press
+ * while it fades starts nothing. onClose is Cancel or Escape. The caller takes
+ * question away on either, and once the change is saved or its failure is said
+ * elsewhere. While pending, Cancel and Escape wait.
+ */
+export function ConfirmDialog({
+  question,
+  pending,
+  onClose,
+}: {
+  question: Question | undefined;
+  pending: boolean;
+  onClose: () => void;
+}): ReactElement | null {
+  // The last question, so its words stay while the dialog fades out. Set
+  // during render, React's way to keep what an earlier render saw
+  // (react.dev, "Storing information from previous renders").
+  const [last, setLast] = useState(question);
+  if (question && question !== last) setLast(question);
+  const shown = question ?? last;
+  if (!shown) return null;
+
   return (
     <AlertDialog
-      isOpen={isOpen}
+      isOpen={question !== undefined}
       // A change already sent can't be called back, so the dialog stays
       // until its answer says what happened.
       isKeyboardDismissDisabled={pending}
       onOpenChange={(open) => {
-        if (!open && pending) return;
-        onOpenChange(open);
+        if (!open && !pending) onClose();
       }}
     >
       <AlertDialogHeader>
-        <AlertDialogTitle className="wrap-anywhere">{title}</AlertDialogTitle>
+        <AlertDialogTitle className="wrap-anywhere">{shown.title}</AlertDialogTitle>
         {/* It can name what it acts on, e.g. a label, which wraps. */}
-        <AlertDialogDescription className="wrap-anywhere">{description}</AlertDialogDescription>
+        <AlertDialogDescription className="wrap-anywhere">
+          {shown.description}
+        </AlertDialogDescription>
       </AlertDialogHeader>
-      {children}
-      <RequestError
-        errors={failure ? [{ message: failure.message }] : []}
-        requestId={failure?.requestId}
-      />
+      {shown.details}
+      {shown.failure && <RequestError {...shown.failure} />}
       {/* Side by side, a short Cancel keeps its height beside an action
           whose long label wraps. */}
       <AlertDialogFooter className="sm:items-center">
-        <AlertDialogCancel isDisabled={pending}>{cancel}</AlertDialogCancel>
+        <AlertDialogCancel isDisabled={pending}>{shown.cancel ?? "Cancel"}</AlertDialogCancel>
         <AlertDialogAction
           type="button"
           closes="by-caller"
-          variant={tone}
+          variant={shown.tone ?? "default"}
           // Its label can name what it acts on, e.g. a long account name,
           // which breaks rather than leave the dialog: a button keeps its
           // width by default.
           className="min-w-0 shrink wrap-anywhere"
           isPending={pending}
-          working={working}
-          onPress={onConfirm}
+          working={shown.working}
+          // Not the shown question's: fading, that is the last one, which the
+          // caller has dropped.
+          onPress={() => question?.onConfirm()}
         >
-          {action}
+          {shown.action}
         </AlertDialogAction>
       </AlertDialogFooter>
     </AlertDialog>

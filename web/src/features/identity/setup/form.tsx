@@ -1,5 +1,4 @@
 import type { ReactElement } from "react";
-import { revalidateLogic } from "@tanstack/react-form";
 import { useCreateFirstAdmin } from "@/api/generated/amplop";
 import { newSetupPasswordMax, newSetupPasswordMin, type ProblemType } from "@/api/generated/model";
 import { userMessage } from "@/api/problem";
@@ -49,8 +48,7 @@ export function SetupForm({
   const request = useFormRequest(create, setupFields);
   const form = useAppForm({
     defaultValues: { token: "", email: "", password: "", confirmPassword: "" },
-    validationLogic: revalidateLogic(),
-    validators: { onDynamic: request.check(SetupSchema) },
+    ...request.options(SetupSchema),
     onSubmit: async ({ value, formApi }) => {
       const { token, email, password } = value;
       const sent = await request.send(formApi, value, { data: { token, email, password } });
@@ -58,7 +56,6 @@ export function SetupForm({
       if (sent.outcome === "done" || (sent.outcome === "refused" && setupDone(sent.error)))
         formApi.reset();
     },
-    listeners: { onChange: () => create.reset() },
   });
 
   return (

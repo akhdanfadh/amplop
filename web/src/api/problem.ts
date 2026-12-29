@@ -74,6 +74,22 @@ export function faultReference(err: ApiError): string | undefined {
 }
 
 /**
+ * Failure is why a write failed, as RequestError and ConfirmDialog show it:
+ * its messages, and the code to report a fault with. No messages is no failure.
+ */
+export type Failure = { errors: readonly { message: string }[]; requestId?: string };
+
+/**
+ * writeFailure returns what to show for err, the error of a write that sends
+ * no form, e.g. a mutation's, in the words words gives it; without err, no
+ * failure. A form has useFormRequest.
+ */
+export function writeFailure(err: ApiError | null, words: (err: ApiError) => string): Failure {
+  if (!err) return { errors: [] };
+  return { errors: [{ message: words(err) }], requestId: faultReference(err) };
+}
+
+/**
  * problemExplanation returns the received problem's detail, else its title,
  * trimmed and ended as a sentence, so what follows it does not run on; or
  * undefined when neither has text.

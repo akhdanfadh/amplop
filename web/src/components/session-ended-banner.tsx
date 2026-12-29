@@ -1,7 +1,7 @@
 import type { ReactElement, ReactNode } from "react";
 import { Link, useLocation } from "@tanstack/react-router";
 import { LogOutIcon } from "lucide-react";
-import { Banner } from "./banner";
+import { ConditionBanner } from "./banner";
 import { textLinkClass } from "./link-style";
 import { useKeptSignedOut } from "@/api/session-end";
 
@@ -56,20 +56,15 @@ export function SessionEndedBanner({
   covering: boolean;
 }): ReactElement {
   const ended = useKeptSignedOut();
-  const shown = ended && covering === (place === "window");
 
   return (
-    <output className="contents">
-      {shown && (
-        // A landmark while it shows, so a screen reader that missed the
-        // announcement finds it again (WAI-ARIA APG, "Landmark Regions").
-        <section aria-label={signedOutLabel} className="shrink-0">
-          <Banner tone="warning" icon={LogOutIcon}>
-            You&apos;re signed out, so changes here can&apos;t be saved. Copy what you need, then{" "}
-            <SignInAgain className={textLinkClass}>sign in</SignInAgain>.
-          </Banner>
-        </section>
+    <ConditionBanner tone="warning" label={signedOutLabel} icon={LogOutIcon}>
+      {ended && covering === (place === "window") && (
+        <>
+          You&apos;re signed out, so changes here can&apos;t be saved. Copy what you need, then{" "}
+          <SignInAgain className={textLinkClass}>sign in</SignInAgain>.
+        </>
       )}
-    </output>
+    </ConditionBanner>
   );
 }

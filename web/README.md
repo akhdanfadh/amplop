@@ -97,7 +97,7 @@ Two walks through the code, by file and name.
    The route hands the answer to the page as `loaded`.
 3. **The page.** `SystemEmailPage`, in `src/features/identity/system-email/page.tsx`, reads the same query with `useGetSystemEmail`, so a later save shows in place.
 4. **The form.** `SettingsForm`, in `src/features/identity/system-email/settings-form.tsx`, is built with `useAppForm`.
-   `settingsSchema`, in `src/features/identity/system-email/settings-schema.ts`, adds the rules between fields, and `request.check` runs it.
+   `settingsSchema`, in `src/features/identity/system-email/settings-schema.ts`, adds the rules between fields, and `request.options` runs it.
 5. **The write.** `useSaveSystemEmail` is the generated mutation hook.
    `useFormRequest`, in `src/components/form/request.ts`, wraps it, and `request.send` awaits it and returns the outcome.
    The options `SettingsForm` gives the hook store the answer as the settings read (`setQueryData`), so the page shows the save at once, and mark Registration's status out of date with `invalidateQueries`, so Registration reads it again before it next draws.
@@ -426,8 +426,7 @@ const create = useCreateSession({ mutation: { gcTime: 0 } });
 const request = useFormRequest(create, ["email", "password"]);
 const form = useAppForm({
   defaultValues: { email: "", password: "" },
-  validationLogic: revalidateLogic(),
-  validators: { onDynamic: request.check(SignInSchema) },
+  ...request.options(SignInSchema),
   onSubmit: async ({ value, formApi }) => {
     const sent = await request.send(formApi, value, { data: SignInSchema.parse(value) });
     // Left out here: a lost answer, after which the form looks the session up.
@@ -437,7 +436,6 @@ const form = useAppForm({
     create.reset();
     formApi.reset();
   },
-  listeners: { onChange: () => create.reset() },
 });
 
 <form.AppForm>
@@ -456,11 +454,11 @@ const form = useAppForm({
 
 - **Checks.**
   The schema extends the generated one, e.g. `NewSession`, and adds `emailAddress` to an email field: the contract's `idn-email` gets no generated check.
-  `revalidateLogic()` runs the check from the first submit, then on every change, so errors appear after a submit and update as the member types.
+  `request.options` runs the check from the first submit, then on every change, so errors appear after a submit and update as the member types.
 - **Sending.**
   `request.send` awaits the generated mutation hook's `mutateAsync`, and `onSubmit` awaits `send`, so TanStack Form's `isSubmitting` lasts as long as the request, and on sign-in until the next page shows: the fields lock, the button shows its `working` words and ignores presses (React Aria's `isPending`), and `Form` ignores Enter.
   `Form`'s doc comment says where focus goes on a submit.
-- **Request failures** stay in the mutation (`create.error`), and an edit clears one with `create.reset()`.
+- **Request failures** stay in the mutation (`create.error`), and an edit clears one (`request.options`).
   `request.summary` builds what `RequestError` shows, from a function that words the failure.
 - **Field kinds** are the members of `fieldComponents`.
 - **Several submit buttons**, e.g. "Save and send test" and "Save only", each name an `action`, with `onSubmitMeta` as the default; `Form`'s and `SubmitButton`'s doc comments say how `onSubmit` gets it and which button shows its `working` words.

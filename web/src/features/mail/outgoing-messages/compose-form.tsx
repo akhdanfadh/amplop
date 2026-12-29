@@ -6,7 +6,7 @@ import {
   type ReactElement,
   type ReactNode,
 } from "react";
-import { revalidateLogic, useSelector } from "@tanstack/react-form";
+import { useSelector } from "@tanstack/react-form";
 import { Trash2Icon } from "lucide-react";
 import { useSendMessage, useSendMessageAgain } from "@/api/generated/amplop";
 import type { ListedAccount, OutgoingMessage } from "@/api/generated/model";
@@ -101,8 +101,7 @@ export function ComposeForm({
   const request = edit ? againRequest : createRequest;
   const form = useAppForm({
     defaultValues: initial,
-    validationLogic: revalidateLogic(),
-    validators: { onDynamic: request.check(ComposeSchema) },
+    ...request.options(ComposeSchema),
     onSubmit: async ({ value, formApi }) => {
       // Leaving the field closes a phone's keyboard, so why a send failed
       // shows with the whole message.
@@ -113,8 +112,6 @@ export function ComposeForm({
       if (sent.outcome === "refused") editor.refused(sent.error);
       if (sent.outcome === "done") onSent(sent.data.data);
     },
-    // After an edit, the last request's message no longer describes the form.
-    listeners: { onChange: () => send.reset() },
   });
   const sending = useSelector(form.store, (state) => state.isSubmitting);
   const formEdited = useSelector(form.store, (state) => !state.isDefaultValue);

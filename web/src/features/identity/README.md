@@ -4,7 +4,8 @@ Accounts, sign-in, two-factor authentication, registration, and system email, on
 
 - **Signing in.** `auth/`, `password-reset/`.
   `password-from-link/` holds the page of an emailed link that sets a password, which `password-reset/` and `registration/` share: each brings its own operation, schema, and words.
-  It has a folder of its own since neither of them owns it.
+  `ask-for-link/` holds the form that asks for an emailed link, which the same two share: each page brings its own operation, schema, and words.
+  Each has a folder of its own, since neither feature owns it.
 - **A member's own security.** `security/` puts the Security page together from `email-verification/`, `totp/` and `sessions/`.
 - **This amplop.** `members/`, `registration/`, `system-email/`: the settings only administrators have.
   `registration/` also holds the visitor's `/register` and `/register/complete` pages.

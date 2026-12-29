@@ -1,5 +1,4 @@
 import { useEffect, useRef, type ReactElement } from "react";
-import { revalidateLogic } from "@tanstack/react-form";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   getGetRegistrationSettingsQueryKey,
@@ -62,13 +61,11 @@ export function TestMessageForm({
   const request = useFormRequest(send, recipientFields);
   const form = useAppForm({
     defaultValues: { recipient },
-    validationLogic: revalidateLogic(),
-    validators: { onDynamic: request.check(recipientSchema) },
+    ...request.options(recipientSchema),
     onSubmit: async ({ value, formApi }) => {
       onSend();
       await request.send(formApi, value, { data: value });
     },
-    listeners: { onChange: () => send.reset() },
   });
   // A result describes the settings it tested, so a later save hides it.
   const current = send.submittedAt > savedAt;

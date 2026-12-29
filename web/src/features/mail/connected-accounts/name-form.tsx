@@ -1,5 +1,5 @@
 import { useEffect, useRef, type ReactElement } from "react";
-import { revalidateLogic, useSelector } from "@tanstack/react-form";
+import { useSelector } from "@tanstack/react-form";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   getListConnectedAccountsQueryKey,
@@ -60,16 +60,10 @@ export function NameForm({
   const request = useFormRequest(rename, nameFields);
   const form = useAppForm({
     defaultValues: { name: account.name ?? "" },
-    validationLogic: revalidateLogic(),
-    validators: { onDynamic: request.check(RenameConnectedAccountBody) },
+    ...request.options(RenameConnectedAccountBody),
     onSubmit: async ({ value, formApi }) => {
       const sent = await request.send(formApi, value, { id: account.id, data: value });
       if (sent.outcome === "done") onClose();
-    },
-    listeners: {
-      onChange: () => {
-        if (rename.error) rename.reset();
-      },
     },
   });
   const sending = useSelector(form.store, (state) => state.isSubmitting);

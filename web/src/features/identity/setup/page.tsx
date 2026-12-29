@@ -34,7 +34,16 @@ export function SetupPage(): ReactElement {
           of at least 32 characters, then restart the server.
         </p>
         <p>
-          Generate a token with <code className="whitespace-nowrap">openssl rand -base64 32</code>.
+          Generate a token with{" "}
+          {/* On one line with its full stop, and broken only where that does
+              not fit, e.g. on a phone with large text; never after the hyphen
+              of -base64, which would read as another command. */}
+          <span className="inline-block max-w-full">
+            <code>
+              openssl rand <span className="whitespace-nowrap">-base64</span> 32
+            </code>
+            .
+          </span>{" "}
           Keep it for the next step.
         </p>
         <Button
