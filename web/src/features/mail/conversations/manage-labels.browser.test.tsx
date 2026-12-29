@@ -7,6 +7,7 @@ import { appRouter } from "@/test/app-router";
 import { conversation, listedAccount, mailApi, type MailApi } from "@/test/mail-api";
 import { unreadMs } from "@/components/ui/alert-dialog";
 import { fakeClock, seconds } from "@/test/clock";
+import { holdClosing } from "@/test/hold-closing";
 import { copyThatUpdates, noCopy, problem } from "@/test/server";
 import { refreshMail } from "./mail-data";
 
@@ -286,6 +287,27 @@ describe("a sidebar label's Delete", () => {
     expect(nav().getByRole("link", { name: "Clients" }).elements()).toHaveLength(0);
     // Screen readers hear it, from the Undo bar's live region.
     await expect.element(page.getByText("Clients deleted.", { exact: true })).toBeInTheDocument();
+  });
+
+  it("keeps its question's words and size, the labels inside listed, until it is gone", async () => {
+    // Given
+    await open("/mail/inbox?account=1");
+    await labelAction("Clients", "Delete label…");
+    const dialog = page.getByRole("alertdialog", { name: "Delete Clients?" });
+    await expect.element(dialog.getByRole("list", { name: "Also deleted" })).toBeVisible();
+    const words = dialog.element().textContent;
+    // As laid out, which its opening and closing zoom leave alone.
+    const height = () => getComputedStyle(dialog.element()).height;
+    const heightAsked = height();
+    holdClosing();
+
+    // When
+    await userEvent.click(dialog.getByRole("button", { name: "Delete Clients" }));
+
+    // Then
+    await expect.poll(() => document.querySelector("[data-exiting]")).not.toBeNull();
+    expect(dialog.element().textContent).toBe(words);
+    expect(height()).toBe(heightAsked);
   });
 
   it("gives focus to its account's row once its last label has gone", async () => {
