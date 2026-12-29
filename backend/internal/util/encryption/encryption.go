@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"strings"
 
 	"amplop/internal/util/sensitive"
@@ -21,8 +22,9 @@ const (
 )
 
 var (
-	errKeys = errors.New("it must be a comma-separated list of different keys, each made with: openssl rand -base64 32")
-	errOpen = errors.New("cannot decrypt stored value")
+	errKeys   = errors.New("it must be a comma-separated list of different keys, each made with: openssl rand -base64 32")
+	errKeyIDs = fmt.Errorf("it must be a comma-separated list of key IDs, each %d hexadecimal digits as amplop's error shows it, never a key", hex.EncodedLen(keyIDSize))
+	errOpen   = errors.New("cannot decrypt stored value")
 )
 
 // Keyring keeps the first key active and older keys available for reads.
@@ -95,4 +97,23 @@ func (r *Keyring) Open(sealed Sealed, owner string) (sensitive.Text, error) {
 		return sensitive.Text{}, errOpen
 	}
 	return sensitive.NewText(string(plaintext)), nil
+}
+
+// ParseKeyIDs returns the key IDs of value, a comma-separated list, none for
+// an empty one. It returns an error, without value, which may hold a key by
+// mistake, for any other text.
+func ParseKeyIDs(value string) ([]string, error) {
+	if strings.TrimSpace(value) == "" {
+		return nil, nil
+	}
+	var ids []string
+	for entry := range strings.SplitSeq(value, ",") {
+		id := strings.ToLower(strings.TrimSpace(entry))
+		raw, err := hex.DecodeString(id)
+		if err != nil || len(raw) != keyIDSize {
+			return nil, errKeyIDs
+		}
+		ids = append(ids, id)
+	}
+	return ids, nil
 }

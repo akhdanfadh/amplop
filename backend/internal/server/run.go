@@ -19,6 +19,8 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"slices"
+	"strings"
 	"time"
 
 	"amplop/internal/identity"
@@ -249,8 +251,13 @@ func runCopy(ctx context.Context, cfg config.Config, jobs Jobs, now func() time.
 		googleClient(cfg.Google, mailapi.GoogleCallbackURL(cfg.PublicURL), now),
 		content, index, now, logger)
 
-	// 7. Look for missing content before step 8 starts the jobs: one may
-	// save content at once, and the folder would no longer look empty.
+	// 7. Check the keys and the content before step 8 starts the jobs: with
+	// a key missing, one would give up work that adding the key later does
+	// not bring back, e.g. an email that is due. One may also save content
+	// at once, and the folder would no longer look empty.
+	if err := checkSecrets(ctx, cfg, identityArea, mailArea, logger); err != nil {
+		return err
+	}
 	if err := warnContentMissing(ctx, mailArea, cfg.ContentFolder, logger); err != nil {
 		return err
 	}
@@ -312,6 +319,77 @@ func warnContentMissing(ctx context.Context, mailArea *mail.Area, dir string, lo
 		logger.WarnContext(ctx, "the content folder is empty, but the database names content in it; check that its disk is mounted", "folder", dir)
 	}
 	return nil
+}
+
+// checkSecrets opens the stored secrets of both areas with cfg's keys, and
+// logs what each key opened. It returns an error that names each key a secret
+// needs and the list lacks, unless cfg.LostKeyIDs names it, or if the database
+// can't be asked. It logs a warning for secrets that stay closed under a lost
+// key or under their own, and for a key named as lost that is in the list or
+// that no secret needs any more.
+//
+// DESIGN: a missing key stops the start, since the operator who can add it
+// has almost always just changed the settings or the database. Only the
+// operator knows that a key is lost for good, so a setting says it, by the
+// key's ID: a plain yes would also hide the next key dropped by mistake. What
+// can appear or end with nobody at the server, a damaged secret or a lost key
+// no longer needed, only warns. So does a key both listed and named as lost:
+// the list wins, since a key that was found must not keep the site down.
+func checkSecrets(ctx context.Context, cfg config.Config, identityArea *identity.Area, mailArea *mail.Area, logger *slog.Logger) error {
+	stored, err := identityArea.StoredSecrets(ctx)
+	if err != nil {
+		return fmt.Errorf("check the stored secrets: %w", err)
+	}
+	mailSecrets, err := mailArea.StoredSecrets(ctx)
+	if err != nil {
+		return fmt.Errorf("check the stored secrets: %w", err)
+	}
+
+	var missing, missingIDs, listedIDs, lostIDs []string
+	for _, check := range cfg.Encryption.Check(append(stored, mailSecrets...)) {
+		listed := check.ListPosition > 0
+		if listed {
+			listedIDs = append(listedIDs, check.KeyID)
+			logger.InfoContext(ctx, "stored secrets opened", "key_id", check.KeyID, "list_position", check.ListPosition, "secrets", check.Opened.String())
+		}
+		switch {
+		case len(check.Unopened) == 0:
+		case listed:
+			logger.WarnContext(ctx, "some stored secrets cannot be opened: their key is in AMPLOP_ENCRYPTION_KEYS, so they were changed or damaged in the database",
+				"key_id", check.KeyID, "secrets", check.Unopened.String())
+		case slices.Contains(cfg.LostKeyIDs, check.KeyID):
+			lostIDs = append(lostIDs, check.KeyID)
+			logger.WarnContext(ctx, "some stored secrets cannot be opened: AMPLOP_LOST_KEY_IDS names their key as lost",
+				"key_id", check.KeyID, "secrets", check.Unopened.String())
+		default:
+			missingIDs = append(missingIDs, check.KeyID)
+			missing = append(missing, fmt.Sprintf("%s (%s)", check.KeyID, check.Unopened))
+		}
+	}
+	if len(missing) > 0 {
+		return missingKeysError(missing, append(lostIDs, missingIDs...))
+	}
+
+	for _, id := range cfg.LostKeyIDs {
+		switch {
+		case slices.Contains(listedIDs, id):
+			logger.WarnContext(ctx, "this key for stored secrets is in AMPLOP_ENCRYPTION_KEYS, so it is not lost; remove its ID from AMPLOP_LOST_KEY_IDS", "key_id", id)
+		case !slices.Contains(lostIDs, id):
+			logger.WarnContext(ctx, "no stored secrets need this lost key any more; remove it from AMPLOP_LOST_KEY_IDS", "key_id", id)
+		}
+	}
+	return nil
+}
+
+// missingKeysError is [checkSecrets]'s error for missing, each missing key's
+// ID with what it holds. It gives AMPLOP_LOST_KEY_IDS as it must be if they
+// are all lost, lost, which holds the IDs already named and still needed too.
+func missingKeysError(missing, lost []string) error {
+	setting := "AMPLOP_LOST_KEY_IDS=" + strings.Join(lost, ",")
+	if len(missing) == 1 {
+		return fmt.Errorf("AMPLOP_ENCRYPTION_KEYS lacks a key that stored secrets need: %s. Add the key to the end of the list. If it is lost for good, set %s", missing[0], setting)
+	}
+	return fmt.Errorf("AMPLOP_ENCRYPTION_KEYS lacks %d keys that stored secrets need: %s. Add them to the end of the list. If they are all lost for good, set %s", len(missing), strings.Join(missing, "; "), setting)
 }
 
 // loadWebApp returns the web app files holds, or nil in the role worker,

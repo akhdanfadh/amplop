@@ -31,6 +31,7 @@ const (
 	envStopDelay = "AMPLOP_STOP_DELAY"
 
 	envEncryptionKeys = "AMPLOP_ENCRYPTION_KEYS"
+	envLostKeyIDs     = "AMPLOP_LOST_KEY_IDS"
 
 	envDatabaseURL      = "AMPLOP_DATABASE_URL"
 	envDatabasePassword = "AMPLOP_DATABASE_PASSWORD"
@@ -129,6 +130,7 @@ type Config struct {
 	ContentFolder  string              // where message content is kept
 	Database       postgres.Settings   // where PostgreSQL is and how to sign in
 	Encryption     *encryption.Keyring // validated keys for stored secrets
+	LostKeyIDs     []string            // the IDs of keys lost for good, which a start does without
 	Google         *Google             // nil: Gmail is not offered
 	HashMemory     int64               // KiB the password hashes in progress may use, which identity.New takes; no variable sets it
 	HTTPAddr       string              // host:port the copy listens on, e.g. 0.0.0.0:8080
@@ -219,6 +221,10 @@ func Parse(getenv func(string) string) (Config, error) {
 	cfg.Encryption, err = encryptionKeys(getenv)
 	if err != nil {
 		return Config{}, err
+	}
+	cfg.LostKeyIDs, err = encryption.ParseKeyIDs(getenv(envLostKeyIDs))
+	if err != nil {
+		return Config{}, fmt.Errorf("%s: %w", envLostKeyIDs, err)
 	}
 
 	cfg.ContentFolder, err = contentFolder(getenv)

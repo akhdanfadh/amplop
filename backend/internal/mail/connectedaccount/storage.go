@@ -84,4 +84,11 @@ type Storage interface {
 	// DeleteAccountRemoval deletes removal removalID; deleting one
 	// already gone succeeds.
 	DeleteAccountRemoval(ctx context.Context, removalID int64) error
+
+	// ListAccountTokens returns the token of every member's connected
+	// accounts but those that need a reconnect.
+	ListAccountTokens(ctx context.Context) ([]SealedToken, error)
+
+	// ListAccountRemovalTokens returns the token of every removal.
+	ListAccountRemovalTokens(ctx context.Context) ([]SealedToken, error)
 }

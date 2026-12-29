@@ -161,3 +161,11 @@ DELETE FROM transient.connect_states WHERE state_hash IN (
 -- name: UpdateConnectedAccountEmail :exec
 -- Gmail's address for the account, which a send found changed.
 UPDATE connected_accounts SET email = @email WHERE id = @id;
+
+-- name: ListAccountTokens :many
+SELECT user_id, id AS account_id, refresh_token_key_id, refresh_token_ciphertext
+FROM connected_accounts WHERE needs_reconnect_since IS NULL ORDER BY id;
+
+-- name: ListAccountRemovalTokens :many
+SELECT user_id, account_id, refresh_token_key_id, refresh_token_ciphertext
+FROM account_removals ORDER BY id;

@@ -126,8 +126,7 @@ docker compose cp amplop:/var/lib/amplop/content/seed-password - | tar -xOf -
 There is no administrator: `/setup` makes one, with the setup token, as on any new amplop.
 You may add members of your own.
 
-Each seeded account shows that it needs a reconnect, so amplop never syncs it and nothing can be sent from it: its token is a placeholder under the key ID 0, which is no key.
-The query of [Encryption keys](../backend/README.md#encryption-keys) that lists the key IDs in use therefore lists a 0 here.
+Each seeded account shows that it needs a reconnect, so amplop never syncs it and nothing can be sent from it: its token is a placeholder that no key opens, and a start asks for no key of an account that needs a reconnect.
 
 `seed.json`, beside the password, holds the facts of the mail: its numbers and dates, the members' addresses, when it was last changed, the commit of the tool that makes it, and a checksum of all of the mail as its last change leaves it.
 Two stacks with the same checksum hold the same mail, unless one was stopped on the way or had a backup put back since.

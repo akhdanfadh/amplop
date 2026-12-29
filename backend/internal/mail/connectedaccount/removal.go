@@ -71,8 +71,10 @@ func (s *Service) Revoke(ctx context.Context, removalID int64) (RevokeOutcome, e
 		return RevokeShared, s.storage.DeleteAccountRemoval(ctx, removalID)
 	}
 
-	// 3. Open the token. No key opens it on any later try either, so the
-	// removal goes.
+	// 3. Open the token. One that stays closed has a lost key or is damaged,
+	// so the removal goes: a start refuses while a key is missing (checkSecrets
+	// in internal/server), and a rotation gives every copy a new key before
+	// one encrypts with it (backend/README.md, "Encryption keys").
 	token, err := s.open(removal.UserID, removal.AccountID, removal.Credential)
 	if err != nil {
 		return RevokeUnreadable, s.storage.DeleteAccountRemoval(ctx, removalID)

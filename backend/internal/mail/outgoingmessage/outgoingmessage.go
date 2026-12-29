@@ -126,7 +126,7 @@ const (
 	// FailureNeedsReconnect is Google refusing the account's token.
 	FailureNeedsReconnect Failure = "needs-reconnect"
 	// FailureTokenUnreadable is a token amplop can no longer decrypt, e.g. its
-	// key was removed; reconnecting saves a new one.
+	// key is lost; reconnecting saves a new one.
 	FailureTokenUnreadable Failure = "token-unreadable"
 	// FailureDeactivated is the account's member being deactivated.
 	FailureDeactivated Failure = "deactivated"

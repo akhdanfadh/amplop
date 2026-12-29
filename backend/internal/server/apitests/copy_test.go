@@ -160,9 +160,9 @@ func TestCopyCrash(t *testing.T) {
 	assert.False(t, deactivated, "the write waiting at the crash was saved")
 }
 
-// The database URL and password, the encryption keys, and the public URL
-// stay the kit's: every copy runs on the deployment's database, and the
-// template's secrets and links depend on the keys and the public URL.
+// The database URL and password and the public URL stay the kit's: every
+// copy runs on the deployment's database, and the template's links depend on
+// the public URL.
 func TestSettingsKept(t *testing.T) {
 	t.Parallel()
 	deployment := servertest.NewDeployment(t, servertest.Options{})
@@ -170,7 +170,6 @@ func TestSettingsKept(t *testing.T) {
 	settings := map[string]string{
 		"AMPLOP_DATABASE_URL":      "postgres://amplop@127.0.0.1:1/amplop",
 		"AMPLOP_DATABASE_PASSWORD": "amplop",
-		"AMPLOP_ENCRYPTION_KEYS":   "AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI=",
 		"AMPLOP_PUBLIC_URL":        "https://other.example.com",
 	}
 	for name, value := range settings {

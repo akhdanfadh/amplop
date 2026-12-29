@@ -481,15 +481,16 @@ func TestOutgoingMessageAccountStopped(t *testing.T) {
 	worker := deployment.StartCopy(t, workerOptions)
 	deployment.WaitForJobs(t)
 	worker.Stop(t)
-	var keyID string
-	require.NoError(t, deployment.DB.QueryRow(t.Context(), "SELECT refresh_token_key_id FROM connected_accounts WHERE id = $1", account).Scan(&keyID))
+	var sealedToken string
+	require.NoError(t, deployment.DB.QueryRow(t.Context(), "SELECT encode(refresh_token_ciphertext, 'hex') FROM connected_accounts WHERE id = $1", account).Scan(&sealedToken))
 	accountRow := "UPDATE connected_accounts SET %s WHERE id = $1"
 	memberRow := "UPDATE users SET %s WHERE id = (SELECT user_id FROM connected_accounts WHERE id = $1)"
 	cases := []struct {
 		name, row, set, unset, failure string
 	}{
 		{"Google refused its token", accountRow, "needs_reconnect_since = now()", "needs_reconnect_since = NULL", "needs-reconnect"},
-		{"no key opens its token", accountRow, "refresh_token_key_id = 'lost'", "refresh_token_key_id = '" + keyID + "'", "token-unreadable"},
+		// Damaged, since a worker does not start without a token's key.
+		{"no key opens its token", accountRow, `refresh_token_ciphertext = '\x00'`, `refresh_token_ciphertext = '\x` + sealedToken + "'", "token-unreadable"},
 		{"its member was deactivated", memberRow, "deactivated_at = now()", "deactivated_at = NULL", "deactivated"},
 	}
 

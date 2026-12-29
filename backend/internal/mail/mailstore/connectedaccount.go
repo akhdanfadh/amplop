@@ -448,3 +448,37 @@ func lockMember(ctx context.Context, queries *sqlc.Queries, memberID memberid.ID
 	}
 	return nil
 }
+
+// ListAccountTokens returns the sealed refresh token of every connected
+// account but those that need a reconnect.
+func (db *DB) ListAccountTokens(ctx context.Context) ([]connectedaccount.SealedToken, error) {
+	rows, err := sqlc.New(db.pool).ListAccountTokens(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list connected accounts' tokens: %w", err)
+	}
+	tokens := make([]connectedaccount.SealedToken, len(rows))
+	for i, row := range rows {
+		tokens[i] = connectedaccount.SealedToken{
+			UserID: memberid.From(row.UserID), AccountID: row.AccountID,
+			Credential: encryption.SealedFrom(row.RefreshTokenKeyID, row.RefreshTokenCiphertext),
+		}
+	}
+	return tokens, nil
+}
+
+// ListAccountRemovalTokens returns the sealed refresh token of every
+// account removal.
+func (db *DB) ListAccountRemovalTokens(ctx context.Context) ([]connectedaccount.SealedToken, error) {
+	rows, err := sqlc.New(db.pool).ListAccountRemovalTokens(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list account removals' tokens: %w", err)
+	}
+	tokens := make([]connectedaccount.SealedToken, len(rows))
+	for i, row := range rows {
+		tokens[i] = connectedaccount.SealedToken{
+			UserID: memberid.From(row.UserID), AccountID: row.AccountID,
+			Credential: encryption.SealedFrom(row.RefreshTokenKeyID, row.RefreshTokenCiphertext),
+		}
+	}
+	return tokens, nil
+}

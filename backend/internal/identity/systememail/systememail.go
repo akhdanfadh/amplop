@@ -122,6 +122,16 @@ func (s *Service) Settings(ctx context.Context) (*Settings, error) {
 	return &settings, nil
 }
 
+// StoredSecrets returns the saved password, if there is one, for a check of
+// the keys. It returns the storage's error.
+func (s *Service) StoredSecrets(ctx context.Context) ([]encryption.StoredSecret, error) {
+	record, err := s.storage.ReadSystemEmail(ctx)
+	if err != nil || record == nil || record.Password.IsZero() {
+		return nil, err
+	}
+	return []encryption.StoredSecret{{Kind: "system email password", Owner: passwordOwner(record.Server), Sealed: record.Password}}, nil
+}
+
 // Save replaces the settings, records actorID as the administrator who saved
 // them, clears their tested time, and returns them. Every successful save is
 // audited, even one that changes nothing. It returns
