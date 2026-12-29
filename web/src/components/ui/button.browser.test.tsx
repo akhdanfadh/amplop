@@ -2,9 +2,10 @@ import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { cdp, page, userEvent } from "vite-plus/test/browser/context";
 import { render } from "vitest-browser-react";
 import { PlusIcon } from "lucide-react";
-import { Button } from "./button";
+import { Button, buttonVariants } from "./button";
 import { Popover, PopoverTrigger } from "./popover";
 import { boxOfWords } from "@/test/layout";
+import { themeColor } from "@/test/theme-color";
 
 /**
  * looksOf returns the fill and the text colour element has once its
@@ -82,15 +83,14 @@ describe("Button", () => {
     expect(onPress).not.toHaveBeenCalled();
   });
 
-  it("says what runs beside a spinner while pending, as wide as at rest", async () => {
+  it("says what runs beside a spinner while pending, and grows for it but never shrinks", async () => {
     // Given
     const { rerender } = await render(<Waiting />);
     await expect.element(page.getByRole("button", { name: "Try again" })).toBeVisible();
-    const spinner = page.getByRole("button").first().element().querySelector("svg");
-    if (!spinner) throw new Error("no spinner");
-    await expect.element(spinner).not.toBeVisible();
-    expect(spinner.getAnimations()).toHaveLength(0);
-    const atRest = buttonWidths();
+    const [short, long] = buttonWidths();
+
+    // At rest it holds its words alone.
+    expect(document.querySelector("button svg")).toBeNull();
 
     // When
     await rerender(<Waiting isPending />);
@@ -98,8 +98,12 @@ describe("Button", () => {
     // Then
     await expect.element(page.getByRole("button", { name: "Trying again..." })).toBeVisible();
     await expect.element(page.getByRole("button", { name: "Signing out..." })).toBeVisible();
+    const spinner = page.getByRole("button").first().element().querySelector("svg");
+    if (!spinner) throw new Error("no spinner");
     await expect.element(spinner).toBeVisible();
-    expect(buttonWidths()).toEqual(atRest);
+    const [grown, kept] = buttonWidths();
+    expect(grown).toBeGreaterThan(short);
+    expect(kept).toBe(long);
     // On one line, as there is room for one.
     const { lineHeight, columnGap } = getComputedStyle(page.getByRole("button").first().element());
     expect(boxOfWords("Trying again...").height).toBeLessThanOrEqual(Number.parseFloat(lineHeight));
@@ -108,7 +112,7 @@ describe("Button", () => {
     expect(apart).toBeCloseTo(Number.parseFloat(columnGap), 0);
   });
 
-  it("keeps its hidden spinner still with reduced motion too", async () => {
+  it("keeps the hidden spinner of a pause still with reduced motion too", async () => {
     // Given
     const session = cdp();
     onTestFinished(async () => {
@@ -120,10 +124,10 @@ describe("Button", () => {
     expect(matchMedia("(prefers-reduced-motion: reduce)").matches).toBe(true);
 
     // When
-    await render(<Waiting />);
+    await render(<Waiting isPending paused="Waits." />);
 
     // Then
-    const button = page.getByRole("button", { name: "Try again" });
+    const button = page.getByRole("button", { name: "Waits." }).first();
     await expect.element(button).toBeVisible();
     const spinner = button.element().querySelector("svg");
     if (!spinner) throw new Error("no spinner");
@@ -147,7 +151,7 @@ describe("Button", () => {
     expect(buttons).toHaveLength(3);
   });
 
-  it("says plainly that what runs is paused, as large as at rest", async () => {
+  it("says plainly that what runs is paused, as large as while it ran", async () => {
     // Given
     const { rerender } = await render(<Waiting isPending />);
     const trying = page.getByRole("button", { name: "Trying again..." });
@@ -231,7 +235,7 @@ describe("Button", () => {
 
   it("wraps what it says while pending rather than leave a narrow row", async () => {
     // Given
-    const says = "Signing out of other browsers...";
+    const says = "Opening Google...";
 
     // When
     const { container } = await render(
@@ -439,3 +443,29 @@ describe("Button", () => {
     await expect.element(button).toHaveStyle("scale: none");
   });
 });
+
+// DESIGN.md "Colour": an outlined button's border is the theme's input.
+it.each([
+  { variant: "outline", border: "the input's", token: "input" },
+  { variant: "default", border: "no", token: undefined },
+] as const)(
+  "a link drawn as a button of variant $variant has $border colour on its border, as the button has",
+  async ({ variant, token }) => {
+    // When
+    await render(
+      <>
+        <a href="/settings" className={buttonVariants({ variant })}>
+          Settings
+        </a>
+        <Button variant={variant}>Save</Button>
+      </>,
+    );
+
+    // Then
+    const link = page.getByRole("link").element();
+    const { borderColor, borderWidth } = getComputedStyle(link);
+    const button = getComputedStyle(page.getByRole("button").element());
+    expect([borderColor, borderWidth]).toEqual([button.borderColor, button.borderWidth]);
+    expect(borderColor).toBe(token ? themeColor(token) : "rgba(0, 0, 0, 0)");
+  },
+);

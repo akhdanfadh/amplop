@@ -33,7 +33,7 @@ import { linkInvalid, redeemErrorMessage } from "./text";
 export function VerifyEmailPage({ secret }: { secret: string }): ReactElement {
   const client = useQueryClient();
   // Also tried offline: a verified address waits for this read, and one whose
-  // connection dropped would else wait for its return, at "Verifying email...".
+  // connection dropped would else wait for its return, at "Verifying...".
   const current = useGetCurrentSession({ query: { networkMode: "always" } });
   // Signed out is a normal state here: amplop's own 401 only means no account.
   const account = isSessionEnded(current.error) ? undefined : current.data?.data;
@@ -114,7 +114,7 @@ export function VerifyEmailPage({ secret }: { secret: string }): ReactElement {
       </p>
       <form.AppForm>
         <form.Form label="Verify email">
-          <form.SubmitButton working="Verifying email...">Verify email</form.SubmitButton>
+          <form.SubmitButton working="Verifying...">Verify email</form.SubmitButton>
           <RequestError
             errors={request.summary(redeemErrorMessage)}
             requestId={request.reference}

@@ -2,12 +2,12 @@ import { useCallback, useEffect, useRef, useState, type ReactElement } from "rea
 import { useQueryClient } from "@tanstack/react-query";
 import { getGetReadyQueryOptions } from "@/api/generated/amplop";
 import { onReady, useReadiness } from "@/api/updating";
+import { LoadingLine } from "@/components/loading-line";
 import { RetryButton } from "@/components/retry-button";
 import { cn } from "@/lib/cn";
 import { useFocusHome } from "@/lib/focus-home";
 import { watch, type FrameState } from "./frame";
-import { MessageLoading } from "./loading";
-import { bodyFailed } from "./text";
+import { bodyFailed, loadingMessage } from "./text";
 
 /**
  * HtmlBody shows the HTML body at url, which the server sends sanitized
@@ -78,7 +78,7 @@ export function HtmlBody({ url, title }: { url: string; title: string }): ReactE
 
   return (
     <div ref={box} className="relative flex flex-col gap-3">
-      {state === "loading" && !retrying && <MessageLoading />}
+      {state === "loading" && !retrying && <LoadingLine>{loadingMessage}</LoadingLine>}
       {(state === "failed" || retrying) && (
         <div className="flex flex-col items-start gap-3" role="alert">
           <p>{bodyFailed}</p>

@@ -907,6 +907,32 @@ describe("the list's failures", () => {
     );
   });
 
+  it("leaves the words beside Try again where they are as it reads an older page again", async () => {
+    // Given
+    const api = mailApi(
+      Array.from({ length: 300 }, (_, n) => conversation(n)),
+      one,
+    );
+    await open(api);
+    api.failOlder = serverError;
+    const words = page.getByText("Couldn't load older conversations.");
+    await toLastRowUntil(() => expect(words.query()).not.toBeNull());
+    const { width } = boxOf(words);
+    const read = held();
+    api.server.on("GET", "/api/v0/conversations", async (_, earlier) => {
+      await read.promise;
+      return earlier();
+    });
+
+    // When
+    await userEvent.click(page.getByRole("button", { name: "Try again" }));
+
+    // Then
+    await expect.element(page.getByRole("button", { name: "Trying again..." })).toBeVisible();
+    expect(boxOf(words).width).toBe(width);
+    read.resolve();
+  });
+
   it("keeps its rows when a refresh finds the session ended", async () => {
     const clock = fakeClock();
     const api = mailApi([conversation(1)], one);
@@ -1178,7 +1204,7 @@ describe("the list's order and refreshes", () => {
     await userEvent.keyboard("{Enter}");
 
     // Then
-    const showing = page.getByRole("button", { name: "Showing new conversations..." });
+    const showing = page.getByRole("button", { name: "Showing..." });
     await expect.element(showing).toHaveFocus();
     expect(page.getByRole("row", { name: /Subject 100,/ }).query()).toBeNull();
     read.resolve();
@@ -1195,7 +1221,7 @@ describe("the list's order and refreshes", () => {
       return problem(serverError);
     });
     await userEvent.click(button);
-    const showing = page.getByRole("button", { name: "Showing new conversations..." });
+    const showing = page.getByRole("button", { name: "Showing..." });
     await expect.element(showing).toBeVisible();
 
     // When
@@ -1243,7 +1269,7 @@ describe("the list's order and refreshes", () => {
     await userEvent.click(button);
 
     // Then
-    const showing = page.getByRole("button", { name: "Showing new conversations..." });
+    const showing = page.getByRole("button", { name: "Showing..." });
     await expect.element(showing).toBeVisible();
     expect(boxOf(grid()).top).toBeCloseTo(list.top, 0);
     expect(boxOf(showing).width).toBeCloseTo(atRest.width, 0);

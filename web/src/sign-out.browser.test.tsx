@@ -687,6 +687,8 @@ describe("the member menu while a Sign out waits", () => {
     // Then
     await expect.element(menu().getByRole("button", { name: "Signing out..." })).toBeVisible();
     await expect.element(menu().getByText("Settings")).toHaveAttribute("aria-disabled", "true");
+    // Its words start where the menu's others do.
+    expect(boxOfWords("Signing out...")).toLineUpWith(boxOfWords("Settings"), "left");
     expect(router.state.location.pathname).toBe(inbox);
     answered.resolve();
   });
@@ -1316,11 +1318,12 @@ describe("the toast of a failed Sign out", () => {
     // When
     await pressInMenu();
 
-    // Then: an icon that is no button's, as Close's X is.
+    // Then: an icon that shows, which the spinner whose room Try again keeps
+    // does not, and that is no button's, as Close's X is.
     const toast = page.getByRole("alertdialog", { name: "You're still signed in" });
     await expect.element(toast).toBeVisible();
     const icons = [...toast.element().querySelectorAll("svg")].filter(
-      (icon) => !icon.closest("button"),
+      (icon) => !icon.closest("button") && getComputedStyle(icon).visibility === "visible",
     );
     expect(icons.map((icon) => icon.getAttribute("aria-hidden"))).toEqual(["true"]);
   });

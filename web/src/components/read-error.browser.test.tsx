@@ -3,7 +3,7 @@ import { page } from "vite-plus/test/browser/context";
 import { render } from "vitest-browser-react";
 import type { Retrying } from "@/api/read-failure";
 import { ApiError } from "@/api/transport";
-import { boxOfWords } from "@/test/layout";
+import { boxOf, boxOfWords } from "@/test/layout";
 import { doubleTextSize } from "@/test/text-size";
 import { fullSize, narrowestWidth, railSize } from "@/test/viewport";
 import { ReadError } from "./read-error";
@@ -12,7 +12,7 @@ const waits = "Tries again when you're back online.";
 
 /**
  * Failed is a ReadError in a page's column, which in a narrow window is
- * narrower than the window by the page's edges.
+ * narrower than the window by the page's edges, with text below it.
  */
 function Failed({ retrying }: { retrying: Retrying }) {
   return (
@@ -25,6 +25,7 @@ function Failed({ retrying }: { retrying: Retrying }) {
           retry: () => {},
         }}
       />
+      <p>Sent today</p>
     </div>
   );
 }
@@ -43,24 +44,31 @@ describe("ReadError", () => {
   });
 
   it.each([
-    { room: "a wide window", width: fullSize.width, large: false },
-    { room: "a narrow window with large text", width: narrowestWidth, large: true },
-  ])("moves nothing below it as Try again starts to wait, in $room", async ({ width, large }) => {
-    // Given
-    await page.viewport(width, railSize.height);
-    if (large) doubleTextSize();
-    const { rerender } = await render(<Failed retrying={false} />);
-    await expect.element(page.getByRole("button", { name: "Try again" })).toBeVisible();
-    const { height } = boxOfButton();
+    { how: "runs", retrying: "running", says: "Trying again...", width: fullSize.width },
+    { how: "waits", retrying: "paused", says: waits, width: fullSize.width },
+    { how: "runs", retrying: "running", says: "Trying again...", width: narrowestWidth },
+    { how: "waits", retrying: "paused", says: waits, width: narrowestWidth },
+  ] as const)(
+    "moves nothing below it as Try again $how, in a $width px window",
+    async ({ retrying, says, width }) => {
+      // Given
+      await page.viewport(width, railSize.height);
+      // Where the button's words then take more lines than at rest.
+      if (width === narrowestWidth) doubleTextSize();
+      const { rerender } = await render(<Failed retrying={false} />);
+      await expect.element(page.getByRole("button", { name: "Try again" })).toBeVisible();
+      const below = page.getByText("Sent today");
+      const { top } = boxOf(below);
 
-    // When
-    await rerender(<Failed retrying="paused" />);
+      // When
+      await rerender(<Failed retrying={retrying} />);
 
-    // Then
-    await expect.element(page.getByRole("button", { name: waits })).toBeVisible();
-    expect(boxOfButton().height).toBe(height);
-    expect(boxOfButton().right).toBeLessThanOrEqual(width);
-  });
+      // Then
+      await expect.element(page.getByRole("button", { name: says })).toBeVisible();
+      expect(boxOf(below).top).toBe(top);
+      expect(boxOfButton().right).toBeLessThanOrEqual(width);
+    },
+  );
 
   it("starts what Try again says while it waits under the message", async () => {
     // When

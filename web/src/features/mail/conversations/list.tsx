@@ -445,7 +445,7 @@ export function ConversationList({
       {olderFailed && !keptSignedOut && (
         <div role="alert" className="flex flex-wrap items-center gap-3 border-t px-4 py-2 text-sm">
           <p className="flex-1">{olderFailedText}</p>
-          <RetryButton size="sm" retrying={retryState} onRetry={retry} />
+          <RetryButton size="sm" besideText retrying={retryState} onRetry={retry} />
         </div>
       )}
     </div>

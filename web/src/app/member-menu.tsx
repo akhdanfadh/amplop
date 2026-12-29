@@ -150,9 +150,7 @@ export function MemberMenu(): ReactElement {
               <Button
                 variant="ghost"
                 size="sm"
-                // Starts where Settings does: words with a waiting label are
-                // centred in the room of the longer of the two.
-                className={cn(rowClass, "*:justify-items-start")}
+                className={rowClass}
                 isPending={signOut.isPending}
                 working="Signing out..."
                 onPress={() => void signOut.press()}

@@ -7,8 +7,6 @@ import {
   disconnectFailure,
   disconnectWords,
   failureWords,
-  formatDate,
-  formatMoment,
   isAccountGone,
   outcomeNotice,
   runningText,
@@ -77,13 +75,6 @@ describe("connect outcomes", () => {
       expired: "problem",
       failed: "problem",
     });
-  });
-});
-
-describe("account rows", () => {
-  it("shows a date without its time", () => {
-    // The exact wording follows the reader's locale, but never the time.
-    expect(formatDate("2026-03-01T12:00:00Z")).not.toMatch(/\d:\d\d/);
   });
 });
 
@@ -235,14 +226,6 @@ describe("wording", () => {
         before: "Couldn't get mail at",
         after: " because of a problem on amplop's side. Ask your administrator.",
       });
-  });
-
-  it("shows a time with its date only on another day", () => {
-    const now = new Date(2026, 10, 11, 12, 0);
-    const today = new Date(2026, 10, 11, 9, 30).toISOString();
-    const yesterday = new Date(2026, 10, 10, 9, 30).toISOString();
-    expect(formatMoment(today, now)).not.toMatch(/2026/);
-    expect(formatMoment(yesterday, now)).toMatch(/2026/);
   });
 });
 

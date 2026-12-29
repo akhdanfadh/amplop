@@ -316,7 +316,7 @@ describe("password reset pages", () => {
     // nothing, so after it the count could not fail.
     await clock.advance(100);
     expect(server.requests.filter((asked) => asked.path === redeemPath)).toHaveLength(1);
-    await expect.element(page.getByRole("button", { name: "Changing password..." })).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Changing..." })).toBeVisible();
     await expect.element(email).toHaveValue("ana@example.com");
   });
 

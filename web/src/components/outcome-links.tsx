@@ -1,6 +1,5 @@
 import type { ReactElement } from "react";
 import { Link, type LinkProps } from "@tanstack/react-router";
-import { cn } from "@/lib/cn";
 import { buttonVariants } from "@/components/ui/button";
 
 /**
@@ -24,10 +23,7 @@ export function OutcomeLinks({ links }: { links: readonly OutcomeLink[] }): Reac
           // Exact, or the router marks /register current on
           // /register/complete and a screen reader says so.
           activeOptions={{ exact: true }}
-          className={cn(
-            buttonVariants({ variant: index === 0 ? "default" : "outline" }),
-            "whitespace-normal",
-          )}
+          className={buttonVariants({ variant: index === 0 ? "default" : "outline" })}
         >
           {label}
         </Link>

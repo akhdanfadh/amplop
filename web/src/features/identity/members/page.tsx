@@ -1,10 +1,8 @@
 import type { ReactElement } from "react";
-import { isSessionEnded } from "@/api/session";
 import { useListMembers, type ListMembersQueryResult } from "@/api/generated/amplop";
 import type { CurrentSession } from "@/api/generated/model";
-import { userMessage } from "@/api/problem";
 import { useReadFailure } from "@/api/read-failure";
-import { ReadError } from "@/components/read-error";
+import { RefreshError } from "@/components/refresh-error";
 import { loadedFreshMs } from "@/api/cached-read";
 import { MemberTable } from "./table";
 import { accountsAbout, accountsTitle, listReadFailed, membersLead, membersName } from "./text";
@@ -29,16 +27,7 @@ export function MembersPage({
 
   return (
     <SettingsPage title={membersName} lead={membersLead} height="fill">
-      {/* A failed refresh keeps the list and says why (DESIGN.md "States");
-          amplop's own 401 is the session-end rule's. */}
-      {failure.error && !isSessionEnded(failure.error) && (
-        <div className="py-6 text-sm">
-          <ReadError
-            message={`${listReadFailed} ${userMessage(failure.error)}`}
-            failure={failure}
-          />
-        </div>
-      )}
+      <RefreshError message={listReadFailed} failure={failure} />
       <SettingsSection title={accountsTitle} about={accountsAbout} layout="fill">
         <MemberTable members={members} yourEmail={session.email} />
       </SettingsSection>

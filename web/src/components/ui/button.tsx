@@ -30,8 +30,8 @@ const pressedClass =
  * but a text link scales when pressed. The transition lists scale, which
  * Tailwind's scale-* sets, not transform.
  */
-const buttonVariants = cva(
-  "group/button inline-flex shrink-0 items-center justify-center rounded-lg border border-transparent bg-clip-padding text-sm font-medium whitespace-nowrap transition-[color,background-color,border-color,scale] outline-none select-none not-data-rac:focus-visible:focus-ring aria-invalid:border-destructive data-focus-visible:focus-ring data-pending:cursor-progress data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+const buttonLooks = cva(
+  "group/button inline-flex max-w-full shrink-0 items-center justify-center rounded-lg border border-transparent bg-clip-padding text-sm font-medium transition-[color,background-color,border-color,scale] outline-none select-none not-data-rac:focus-visible:focus-ring aria-invalid:border-destructive data-focus-visible:focus-ring data-pending:cursor-progress data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
   {
     variants: {
       variant: {
@@ -42,8 +42,8 @@ const buttonVariants = cva(
         link: "text-primary underline underline-offset-4 hover:decoration-2",
       },
       size: {
-        // A minimum, not a height, so a page can let a long label wrap
-        // with whitespace-normal.
+        // A minimum, not a height: a label too long for its line wraps, e.g.
+        // on a phone with large text.
         default:
           "min-h-9 gap-1.5 px-3 py-1.5 has-data-[icon=inline-end]:pr-2.5 has-data-[icon=inline-start]:pl-2.5 pointer-coarse:min-h-11",
         sm: "min-h-8 gap-1 px-2.5 py-1 has-data-[icon=inline-end]:pr-2 has-data-[icon=inline-start]:pl-2 pointer-coarse:min-h-11",
@@ -57,6 +57,16 @@ const buttonVariants = cva(
     },
   },
 );
+
+/**
+ * buttonVariants returns the classes of a Button of that variant and size, for
+ * a link that looks like one. They are merged here (cn), since a variant's
+ * class can clash with the base's, e.g. border-input with border-transparent,
+ * and the browser would not pick the variant's.
+ */
+function buttonVariants(looks?: VariantProps<typeof buttonLooks>): string {
+  return cn(buttonLooks(looks));
+}
 
 /**
  * Waiting is how a button waits: isPending comes with working, what runs,
@@ -86,8 +96,13 @@ type ButtonProps = Omit<ButtonPrimitiveProps, "className" | "children" | "isPend
  * Button is React Aria's button: isDisabled takes it out of the tab order,
  * isPending keeps it focusable while it blocks presses and is announced.
  * Given working, what runs, e.g. "Signing in...", it then says that beside
- * a spinner, at the width it has at rest. Given paused too, its words stand
- * there as plain text, since nothing runs and a press does nothing.
+ * a spinner, and grows where that needs more room than its words at rest,
+ * which it never gets narrower than. Given paused too, its words stand there
+ * as plain text, since nothing runs and a press does nothing.
+ *
+ * DESIGN: at rest it keeps no room for what it says while it waits: a button
+ * half empty for good costs more than one that grows at the press. Where
+ * growing would move text or other rows, KeptPlace keeps the room around it.
  *
  * DESIGN: shadcn's LinkButton is left out: a link that looks like a button
  * takes buttonVariants itself, since most are TanStack Router's Link, which
@@ -111,9 +126,6 @@ function Button({
       data-size={size}
       className={cn(
         buttonVariants({ variant, size }),
-        // What it says while it waits can be longer, so it wraps where a line
-        // has no room for it.
-        working !== null && "max-w-full whitespace-normal",
         isPaused &&
           "relative border-transparent bg-transparent text-muted-foreground hover:bg-transparent data-pending:cursor-default",
         // The same padding at both sizes, so the words stand as far inside.
@@ -124,24 +136,24 @@ function Button({
       )}
       {...props}
     >
-      {working === null ? (
+      {working === null || !waits ? (
         children
       ) : (
         // The words at rest and what runs share one cell, as wide as the
-        // wider, so nothing moves as they change; what is hidden is out of
-        // the accessible name.
+        // wider, so the button only grows; what is hidden is out of the
+        // accessible name.
         // Each is a row with the button's own gap, for an icon in children.
         <span className="grid justify-items-center gap-[inherit] *:col-start-1 *:row-start-1 *:flex *:items-center *:gap-[inherit]">
-          <span className={cn(waits && "invisible")}>{children}</span>
+          <span className="invisible">{children}</span>
           {/* The spinner stands above the words only where their longest word
               has no room beside it, and would leave the button's box. So the
               words ask for that word's width (basis), not for a line of all
               of them, and then take the room there is (grow). Where the page
               breaks any word (wrap-anywhere), a letter counts as the longest
               word, so the spinner stays beside them. */}
-          <span className={cn("flex-wrap justify-center", (!waits || isPaused) && "invisible")}>
+          <span className={cn("flex-wrap justify-center", isPaused && "invisible")}>
             {/* Unseen, it also stands still, with reduced motion too. */}
-            <Spinner className={cn((!waits || isPaused) && "animate-none!")} />
+            <Spinner className={cn(isPaused && "animate-none!")} />
             <span className="grow basis-[min-content]">{working}</span>
           </span>
           {/* Two lines of it make no row taller: it is laid over the button's
@@ -162,4 +174,22 @@ function Button({
   );
 }
 
-export { Button, buttonVariants, type ButtonProps };
+/**
+ * WaitingBox is as large as a Button of that look while it waits saying
+ * working, for KeptPlace to keep the room of.
+ */
+function WaitingBox({
+  variant,
+  size,
+  working,
+  className,
+}: VariantProps<typeof buttonVariants> & { working: string; className?: string }) {
+  return (
+    <span className={cn(buttonVariants({ variant, size }), className)}>
+      <Spinner className="animate-none!" />
+      {working}
+    </span>
+  );
+}
+
+export { Button, WaitingBox, buttonVariants, type ButtonProps };

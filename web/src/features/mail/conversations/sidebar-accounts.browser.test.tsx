@@ -7,7 +7,7 @@ import { clearAccountData } from "@/api/account-data";
 import { getListConnectedAccountsQueryKey } from "@/api/generated/amplop";
 import type { ListedAccount, PlaceCount } from "@/api/generated/model";
 import { appRouter } from "@/test/app-router";
-import { boxOfWords } from "@/test/layout";
+import { boxOf, boxOfWords } from "@/test/layout";
 import { conversation, listedAccount, mailApi, type MailApi } from "@/test/mail-api";
 import { held } from "@/test/server";
 import { fullSize, phoneSize, railSize } from "@/test/viewport";
@@ -172,6 +172,30 @@ describe("the sidebar's accounts", () => {
     await userEvent.click(retry);
 
     await expect.element(nav().getByRole("link", { name: /^Personal/ })).toBeInTheDocument();
+  });
+
+  it("puts the rail's icon where the accounts then come, with nothing that scrolls sideways", async () => {
+    // Given
+    await open("/mail/inbox", railSize.width, (fake) => {
+      fake.failAccounts = 500;
+    });
+
+    const retry = nav().getByRole("button", { name: "Try again" });
+    await expect.element(retry).toBeVisible();
+    const box = retry.element().closest("[data-slot=sidebar-content]");
+    if (!box) throw new Error("no box that scrolls");
+    expect(box).not.toScrollSideways();
+    // The button with words, hidden here, keeps no room beside or above it.
+    const { left, top } = boxOf(retry);
+    api.failAccounts = undefined;
+
+    // When
+    await userEvent.click(retry);
+
+    // Then
+    const first = nav().getByRole("link", { name: "All accounts" });
+    await expect.element(first).toBeVisible();
+    expect(boxOf(first)).toMatchObject({ left, top });
   });
 
   it("keeps the accounts when a later read of them fails", async () => {

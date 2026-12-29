@@ -22,6 +22,10 @@ Three places outside the window open it: the sidebar's Compose (`MailNav`, in `c
 
 ## Known limits
 
+With large text on a phone, pressing Check now or Reconnect on Connected accounts can move the rows under it: what the button then says leaves no room for Disconnect beside it.
+Room kept for those words would leave a gap between the two buttons at every size.
+Reopened by a member who pressed the wrong thing as the rows moved.
+
 The docked compose window lies over the lower right of the page, and the member minimises it to reach what is under it.
 Reopened when a member reports they cannot reach something under it.
 

@@ -9,7 +9,10 @@ import {
   type SystemEmailTestMessageResult,
 } from "@/api/generated/model";
 import { appRouter } from "@/test/app-router";
+import { boxOfWords } from "@/test/layout";
 import { adminSession, data, fakeServer, held, problem, type Server } from "@/test/server";
+import { doubleTextSize } from "@/test/text-size";
+import { narrowestWidth, railSize } from "@/test/viewport";
 
 const conflict = 409;
 const fault = 500;
@@ -134,6 +137,22 @@ function frames(): Promise<void> {
 }
 
 describe("Registration", () => {
+  // WCAG 2.2, 1.4.4: text at 200% loses nothing.
+  it("keeps its button's words inside the page in the narrowest window with large text", async () => {
+    // Given
+    await page.viewport(narrowestWidth, railSize.height);
+    doubleTextSize();
+
+    // When
+    await open(api("closed", "tested").server);
+
+    // Then
+    const says = "Open registration";
+    await expect.element(button(says)).toBeVisible();
+    expect(button(says)).toBeInside(page.getByRole("region", { name: "Sign-up" }));
+    expect(boxOfWords(says)).toBeInside(button(says));
+  });
+
   it("holds the change in its dialog until it is saved", async () => {
     const save = held();
     const { server } = api("closed", "tested");

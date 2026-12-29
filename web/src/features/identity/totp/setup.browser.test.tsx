@@ -529,7 +529,7 @@ describe("two-factor setup", () => {
     const router = await open(server);
     await toQr();
     await cancelSetup();
-    await expect.element(page.getByRole("button", { name: "Cancelling setup..." })).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Cancelling..." })).toBeVisible();
     await comeBack(server, router);
     await toQr();
 

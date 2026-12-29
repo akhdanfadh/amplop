@@ -181,7 +181,7 @@ describe("the verify-email page", () => {
       await asked.promise;
       await expect.poll(() => server.requests.map((sent) => sent.path)).toContain(redeemPath);
       await twoFrames();
-      await expect.element(page.getByRole("button", { name: "Verifying email..." })).toBeVisible();
+      await expect.element(page.getByRole("button", { name: "Verifying..." })).toBeVisible();
 
       // When
       answered.resolve();

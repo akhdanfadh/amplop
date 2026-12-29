@@ -18,7 +18,9 @@ import { appRouter } from "@/test/app-router";
 import { focusRingCut } from "@/test/focus-ring";
 import { data, fakeServer, held, lose, memberSession, problem, type Server } from "@/test/server";
 import { doubleTextSize } from "@/test/text-size";
-import { narrowestWidth, phoneSize, railSize } from "@/test/viewport";
+import { themeColor } from "@/test/theme-color";
+import { boxOf } from "@/test/layout";
+import { fullSize, narrowestWidth, phoneSize, railSize } from "@/test/viewport";
 
 const conflict = 409;
 const tooManyRequests = 429;
@@ -102,6 +104,36 @@ async function openBrowserRow(width: number, name = chrome.browser) {
       .element()
       .getBoundingClientRect(),
     button: button.element().getBoundingClientRect(),
+  };
+}
+
+/**
+ * openThree opens Security in a window of width, with two browsers beside this
+ * one. press signs out the first of them, whose button is then running, until
+ * fail ends that as a server fault. places returns where each row and its
+ * details stand in the list, and their heights.
+ */
+async function openThree(width: number) {
+  await page.viewport(width, railSize.height);
+  const safari = { ...chrome, id: "0193c8a0-0000-7000-8000-000000000003", browser: "Safari" };
+  const { server } = await openSecurity({
+    ...browsers,
+    sessions: [...browsers.sessions, chrome, safari],
+  });
+  const answered = held();
+  server.on("DELETE", "/api/v0/sessions/{id}", () => answered.promise.then(serverFault));
+  const list = page.getByRole("list").filter({ hasText: "Chrome on macOS" });
+  const row = list.getByRole("listitem").filter({ hasText: "Chrome on macOS" });
+  return {
+    press: () => userEvent.click(row.getByRole("button", { name: "Sign out" })),
+    running: row.getByRole("button", { name: "Signing out..." }),
+    fail: answered.resolve,
+    places: () => {
+      const parts = [list.getByRole("listitem"), list.getByText(/^Signed in/)];
+      return parts
+        .flatMap((part) => part.elements())
+        .map((part) => [boxOf(part).top - boxOf(list).top, boxOf(part).height]);
+    },
   };
 }
 
@@ -347,9 +379,45 @@ describe("Security", () => {
 
     // Then
     expect(details).toBeLeftOf(button);
+    expect(button).toLineUpWith(row, "right");
     // Level with the middle of the row, whose padding is even.
     expect(button).toLineUpWith(row, "middle");
   });
+
+  it.each([fullSize.width, narrowestWidth])(
+    "moves nothing in its list as a Sign out starts at %i px",
+    async (width) => {
+      // Given
+      const { press, running, places } = await openThree(width);
+      const atRest = places();
+
+      // When
+      await press();
+
+      // Then
+      await expect.element(running).toBeVisible();
+      expect(places()).toEqual(atRest);
+    },
+  );
+
+  // What it says of the end stands above the list, so the list alone holds still.
+  it.each([fullSize.width, narrowestWidth])(
+    "moves nothing in its list as a Sign out ends, failed, at %i px",
+    async (width) => {
+      // Given
+      const { press, running, places, fail } = await openThree(width);
+      await press();
+      await expect.element(running).toBeVisible();
+      const whileRunning = places();
+
+      // When
+      fail();
+
+      // Then
+      await expect.element(page.getByRole("alert")).toBeVisible();
+      expect(places()).toEqual(whileRunning);
+    },
+  );
 
   it("gives another browser's details the whole row in a phone's window with large text", async () => {
     // Given
@@ -360,8 +428,9 @@ describe("Security", () => {
 
     // Then
     expect(details.width).toBe(row.width);
-    // Under them, with space between.
+    // Under them, with space between, from where they start.
     expect(button.top).toBeGreaterThan(lastLine.bottom);
+    expect(button).toLineUpWith(details, "left");
   });
 
   it("focuses the section's heading once another browser is signed out", async () => {
@@ -488,7 +557,7 @@ describe("Security", () => {
     const send = page.getByRole("button", { name: "Send verification link" });
     await userEvent.click(send);
 
-    const sending = page.getByRole("button", { name: "Sending verification link..." });
+    const sending = page.getByRole("button", { name: "Sending..." });
     await expect.element(sending).toHaveFocus();
     // Pressing again while it sends sends nothing more.
     await userEvent.keyboard("{Enter}");
@@ -498,9 +567,12 @@ describe("Security", () => {
     expect(sends).toHaveLength(1);
 
     link.resolve();
-    await expect
-      .element(page.getByText("Check your inbox at ana@example.com. The link expires in 24 hours."))
-      .toBeVisible();
+    const said = page.getByText(
+      "Check your inbox at ana@example.com. The link expires in 24 hours.",
+    );
+    await expect.element(said).toBeVisible();
+    // No success: the address is still not verified (DESIGN.md "Feedback").
+    expect(getComputedStyle(said.element()).color).toBe(themeColor("foreground"));
     await expect.element(send).toHaveFocus();
   });
 

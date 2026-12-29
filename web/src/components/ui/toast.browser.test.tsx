@@ -7,7 +7,7 @@ import { RouterProvider } from "react-aria-components";
 import { clearAccountData } from "@/api/account-data";
 import { useFocusHome } from "@/lib/focus-home";
 import { focusMoves } from "@/test/focus-moves";
-import { boxOf } from "@/test/layout";
+import { boxOf, boxOfWords } from "@/test/layout";
 import { testQueryClient } from "@/test/query-client";
 import { doubleTextSize } from "@/test/text-size";
 import { withFinger } from "@/test/touch";
@@ -1912,6 +1912,33 @@ describe("a toast's actions", () => {
     expect(steps).toHaveLength(3);
   });
 
+  it("take no more height for one that can wait than for one that can't", async () => {
+    // Given
+    await render(<Toaster />);
+
+    // When
+    showNotice(() => (
+      <ToastBody title="Plain" actions={[{ name: "Dismiss", onPress: () => undefined }]} />
+    ));
+    showNotice(() => (
+      <ToastBody
+        title="Waits"
+        actions={[
+          {
+            name: "Try again",
+            stays: true,
+            onPress: () => new Promise<void>(() => undefined),
+            working: "Trying again...",
+          },
+        ]}
+      />
+    ));
+
+    // Then
+    await expect.element(page.getByRole("button", { name: "Try again" })).toBeVisible();
+    expect(boxOf(toastNamed("Waits")).height).toBe(boxOf(toastNamed("Plain")).height);
+  });
+
   it("stay where they are as one says it waits", async () => {
     // Given
     await render(<Toaster />);
@@ -1934,7 +1961,7 @@ describe("a toast's actions", () => {
     await expect.element(next).toBeVisible();
     const { left, top } = boxOf(next.element());
     const again = page.getByRole("button", { name: "Try again" });
-    expect(page.getByText("Try again", { exact: true })).toLineUpWith(
+    expect(boxOfWords("Try again")).toLineUpWith(
       page.getByText("Couldn't check for new mail"),
       "left",
     );

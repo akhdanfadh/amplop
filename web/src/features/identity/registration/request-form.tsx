@@ -71,7 +71,7 @@ export function RequestForm({
             {(field) => <field.EmailField label="Email address" autoComplete="email" />}
           </form.AppField>
         </div>
-        <form.SubmitButton working="Sending sign-up link...">Send sign-up link</form.SubmitButton>
+        <form.SubmitButton working="Sending...">Send sign-up link</form.SubmitButton>
         <RequestError errors={request.summary(requestErrorMessage)} requestId={request.reference} />
       </form.Form>
     </form.AppForm>

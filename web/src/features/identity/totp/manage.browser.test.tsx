@@ -5,7 +5,10 @@ import { render } from "vitest-browser-react";
 import type { SignInResult } from "@/api/generated/model";
 import { appRouter } from "@/test/app-router";
 import { data, held, lose, memberSession, problem } from "@/test/server";
+import { boxOfWords } from "@/test/layout";
+import { doubleTextSize } from "@/test/text-size";
 import { themeColor } from "@/test/theme-color";
+import { narrowestWidth, railSize } from "@/test/viewport";
 import {
   codeField,
   offStatus,
@@ -85,6 +88,25 @@ function answerSavingLate(api: TotpApi): () => void {
 const isOff = () => page.getByText("Off. Signing in needs only your password.");
 
 describe("two-factor management", () => {
+  // WCAG 2.2, 1.4.4: text at 200% loses nothing.
+  it("keeps its buttons' words inside the page in the narrowest window with large text", async () => {
+    // Given
+    await page.viewport(narrowestWidth, railSize.height);
+    doubleTextSize();
+
+    // When
+    await open(on());
+
+    // Then
+    for (const name of ["Replace backup codes", "Turn off two-factor authentication"]) {
+      const button = page.getByRole("button", { name });
+      // oxlint-disable-next-line no-await-in-loop -- one button at a time.
+      await expect.element(button).toBeVisible();
+      expect(button).toBeInside(page.getByRole("main"));
+      expect(boxOfWords(name)).toBeInside(button);
+    }
+  });
+
   it("turns off with a code on the page, after the red button opens the field", async () => {
     await open(on());
     const turnOff = page.getByRole("button", { name: "Turn off two-factor authentication" });

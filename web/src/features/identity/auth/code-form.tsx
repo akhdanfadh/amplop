@@ -125,7 +125,7 @@ export function CodeForm({
                   <Button
                     type="button"
                     variant="link"
-                    className={cn(smallTargetClass, "p-0 font-normal whitespace-normal")}
+                    className={cn(smallTargetClass, "p-0 font-normal")}
                     isDisabled={submitting}
                     onPress={changeKind}
                   >
@@ -140,13 +140,7 @@ export function CodeForm({
         <form.SubmitButton working="Verifying...">Verify and sign in</form.SubmitButton>
 
         <RequestError errors={summary} requestId={request.reference} />
-        <Button
-          type="button"
-          variant="outline"
-          className="whitespace-normal"
-          isDisabled={submitting}
-          onPress={onRestart}
-        >
+        <Button type="button" variant="outline" isDisabled={submitting} onPress={onRestart}>
           Start sign-in again
         </Button>
       </form.Form>

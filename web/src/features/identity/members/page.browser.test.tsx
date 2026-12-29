@@ -14,6 +14,7 @@ import {
   type Asked,
   type Server,
 } from "@/test/server";
+import { textSize } from "@/test/text-size";
 import { fullSize, narrowestWidth, phoneSize } from "@/test/viewport";
 import { waitFor } from "@/test/wait";
 
@@ -300,6 +301,26 @@ describe("Members", () => {
     // A row's action still answers a press.
     await userEvent.click(inRow("member19@example.com", "Deactivate"));
     await expect.element(dialog()).toBeVisible();
+  });
+
+  // The list scrolls in its own box, so nothing goes under the heading.
+  it("draws no line under its heading as the page scrolls in a short window with large text", async () => {
+    // Given: as low as the heading still stays at the top (SettingsSection).
+    textSize(125);
+    const many = Array.from({ length: 20 }, (_, i) => member(10 + i, `member${i}@example.com`));
+    await open(api([admin, ...many]).server, { width: phoneSize.width, height: 400 });
+    const heading = page.getByRole("heading", { name: "Accounts" });
+    await expect.element(heading).toBeInTheDocument();
+    const bar = heading.element().closest("[data-slot=section-title]");
+    const frame = document.querySelector("[data-slot=page]");
+    if (!bar || !frame) throw new Error("no page");
+
+    // When
+    frame.scrollTop = frame.scrollHeight;
+
+    // Then
+    await expect.poll(() => bar.hasAttribute("data-stuck")).toBe(true);
+    expect(getComputedStyle(bar, "::after").display).toBe("none");
   });
 
   it("takes a Tab stop only while the list scrolls", async () => {

@@ -278,7 +278,7 @@ export function newConversations(count: number): string {
 /**
  * What that button says while it reads them.
  */
-export const showingNew = "Showing new conversations...";
+export const showingNew = "Showing...";
 
 // The empty list's words (DESIGN.md "States").
 
@@ -453,7 +453,7 @@ export const syncFailedWords = "Sync failed";
 
 export const syncWaitingDetail = "Getting ready to copy the last 90 days of mail.";
 export const needsReconnectDetail =
-  "Google stopped accepting amplop's access. Reconnect it in Connected accounts.";
+  "Google stopped accepting amplop's access to this account. Reconnect it in Connected accounts.";
 export const tokenUnreadableDetail =
   "amplop can no longer use the access it saved. Reconnect it in Connected accounts.";
 

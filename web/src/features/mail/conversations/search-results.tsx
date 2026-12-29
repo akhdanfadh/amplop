@@ -405,6 +405,7 @@ export function SearchResults({
             <p className="flex-1">{olderResultsFailed}</p>
             <RetryButton
               size="sm"
+              besideText
               retrying={failure.retrying}
               onRetry={() => void search.fetchNextPage()}
             />

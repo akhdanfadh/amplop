@@ -238,7 +238,7 @@ Accepted, and what would reopen each:
   Reopened by a member who took it for an outage.
 - A write pressed just after amplop became ready, before the tab's next question, is refused.
   Reopened by a member who took the refusal for a fault.
-- A refusal stays once amplop is ready, under its form until the next press or in a mail action's toast until it is closed, so it can still say that amplop is updating.
+- A refusal stays once amplop is ready, under its form or its button, until its next press at the latest, or in a mail action's toast until it is closed, so it can still say that amplop is updating.
   It also says that nothing was changed, and a form that lost it would look saved.
   Reopened by a member who went on waiting because of one.
 - A write that worked just before an update lets its button go once the banner shows, and the page keeps the old state until amplop is ready, e.g. a message that still offers Dismiss.

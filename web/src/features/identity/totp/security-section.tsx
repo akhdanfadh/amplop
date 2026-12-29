@@ -4,7 +4,6 @@ import { ShieldCheckIcon } from "lucide-react";
 import { useGetTOTPStatus } from "@/api/generated/amplop";
 import { userMessage } from "@/api/problem";
 import { useReadFailure } from "@/api/read-failure";
-import { cn } from "@/lib/cn";
 import { ReadError } from "@/components/read-error";
 import { StatusBadge } from "@/components/status-badge";
 import { buttonVariants } from "@/components/ui/button";
@@ -71,7 +70,7 @@ export function TwoFactorSection(): ReactElement {
           <p>{codesLeft(current)}</p>
           <Link
             to="/settings/security/two-factor"
-            className={cn(buttonVariants({ variant: "outline" }), "whitespace-normal")}
+            className={buttonVariants({ variant: "outline" })}
           >
             {manageLink}
           </Link>
@@ -82,7 +81,7 @@ export function TwoFactorSection(): ReactElement {
           <p>{offState}</p>
           <Link
             to="/settings/security/two-factor"
-            className={cn(buttonVariants({ variant: "default" }), "whitespace-normal")}
+            className={buttonVariants({ variant: "default" })}
           >
             {setUpName}
           </Link>

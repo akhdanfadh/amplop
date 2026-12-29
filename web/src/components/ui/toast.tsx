@@ -25,7 +25,8 @@ import {
 import { CatchBoundary } from "@tanstack/react-router";
 import { ChevronRightIcon, CircleAlertIcon, XIcon } from "lucide-react";
 import { onAccountDataClear } from "@/api/account-data";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { KeptPlace } from "@/components/kept-place";
+import { Button, WaitingBox, buttonVariants } from "@/components/ui/button";
 import { Tooltip, TooltipTrigger } from "@/components/ui/tooltip";
 import { useTabHidden } from "@/hooks/use-tab-hidden";
 import { cn } from "@/lib/cn";
@@ -663,7 +664,7 @@ function TimeLeft({ ms }: { ms: number }): ReactElement {
  * room.
  */
 const lowButtonClass =
-  "relative -my-0.5 min-h-7 max-w-full shrink justify-start py-0.5 text-left whitespace-normal before:absolute before:-inset-x-px before:-inset-y-0.75 before:-z-1 data-focus-visible:focus-ring-inset pointer-coarse:my-0 pointer-coarse:min-h-6 pointer-coarse:py-px pointer-coarse:before:-inset-y-2.75";
+  "relative -my-0.5 min-h-7 shrink justify-start py-0.5 text-left before:absolute before:-inset-x-px before:-inset-y-0.75 before:-z-1 data-focus-visible:focus-ring-inset pointer-coarse:my-0 pointer-coarse:min-h-6 pointer-coarse:py-px pointer-coarse:before:-inset-y-2.75";
 
 /**
  * Action is one of a toast's steps, a link where it opens a page, drawn
@@ -673,7 +674,7 @@ function Action({ action }: { action: ToastAction }): ReactElement {
   const closeToast = useContext(CloseContext);
   const close = action.stays ? undefined : closeToast;
   const [waits, setWaits] = useState(false);
-  const step =
+  let step =
     action.href !== undefined ? (
       <Link
         href={action.href}
@@ -690,8 +691,7 @@ function Action({ action }: { action: ToastAction }): ReactElement {
       <Button
         variant="ghost"
         size="sm"
-        // Starts where the words above do, also while it waits.
-        className={cn(lowButtonClass, "text-primary *:justify-items-start")}
+        className={cn(lowButtonClass, "text-primary")}
         isPending={waits}
         working={action.working ?? null}
         onPress={() => {
@@ -705,6 +705,22 @@ function Action({ action }: { action: ToastAction }): ReactElement {
       >
         {action.name}
       </Button>
+    );
+  // The steps beside and below it stay where they are as it grows.
+  if (action.working !== undefined)
+    step = (
+      <KeptPlace
+        box={
+          <WaitingBox
+            variant="ghost"
+            size="sm"
+            className={lowButtonClass}
+            working={action.working}
+          />
+        }
+      >
+        {step}
+      </KeptPlace>
     );
   if (action.tip === undefined) return step;
   return (

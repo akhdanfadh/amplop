@@ -58,7 +58,7 @@ export function ResetPasswordPage({ secret }: { secret: string }): ReactElement 
           confirmPassword: "Confirm new password",
           confirmToggle: "new password confirmation",
           submit: "Change password",
-          submitting: "Changing password...",
+          submitting: "Changing...",
         },
       }}
     />

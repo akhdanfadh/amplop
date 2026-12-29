@@ -221,7 +221,7 @@ export function OpenMessage({
                 // details button stays on top where their targets meet. It
                 // wraps, breaking a long address anywhere, rather than run
                 // past the pane.
-                className="relative min-h-0 max-w-full shrink justify-start p-0 text-left font-normal wrap-anywhere whitespace-normal text-muted-foreground pointer-coarse:min-h-0 pointer-coarse:before:absolute pointer-coarse:before:inset-x-0 pointer-coarse:before:-inset-y-3"
+                className="relative min-h-0 shrink justify-start p-0 text-left font-normal wrap-anywhere text-muted-foreground pointer-coarse:min-h-0 pointer-coarse:before:absolute pointer-coarse:before:inset-x-0 pointer-coarse:before:-inset-y-3"
               >
                 {/* One run of text, so its underline is one line; bdi: a
                     right-to-left name keeps "on" and the date after it,
