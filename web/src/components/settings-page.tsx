@@ -150,7 +150,7 @@ export function SettingsSection({
           </h2>
           {aside}
         </div>
-        <p className="text-sm text-muted-foreground">{about}</p>
+        <p className="text-sm text-pretty text-muted-foreground">{about}</p>
       </div>
       <div
         className={cn(
