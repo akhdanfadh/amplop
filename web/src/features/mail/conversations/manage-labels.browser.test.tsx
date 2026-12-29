@@ -86,6 +86,20 @@ async function labelAction(path: string, item: string) {
 }
 
 /**
+ * failedDelete opens the app, asks to delete the label Hiring, which fails,
+ * and returns the question, which says so.
+ */
+async function failedDelete() {
+  await open("/mail/inbox?account=1");
+  api.refuseLabel = 500;
+  await labelAction("Hiring", "Delete label…");
+  const dialog = page.getByRole("alertdialog", { name: "Delete Hiring?" });
+  await userEvent.click(dialog.getByRole("button", { name: "Delete Hiring" }));
+  await expect.element(dialog.getByRole("alert")).toBeVisible();
+  return dialog;
+}
+
+/**
  * toolbar returns the reading pane's toolbar.
  */
 function toolbar() {
@@ -329,6 +343,32 @@ describe("a sidebar label's Delete", () => {
     // Then
     await expect.element(dialog.getByRole("alert")).toBeVisible();
     expect(dialog.getByText(/^Code for reporting this problem/).elements()).toHaveLength(codes);
+  });
+
+  it("keeps the label, the question gone, on Cancel after a delete failed", async () => {
+    // Given
+    const dialog = await failedDelete();
+
+    // When
+    await userEvent.click(dialog.getByRole("button", { name: "Cancel" }));
+
+    // Then
+    await expect.element(dialog).not.toBeInTheDocument();
+    await expect.element(nav().getByRole("link", { name: "Hiring" })).toBeVisible();
+  });
+
+  it("asks again without the failure of an earlier try", async () => {
+    // Given
+    const dialog = await failedDelete();
+    await userEvent.click(dialog.getByRole("button", { name: "Cancel" }));
+    await expect.element(dialog).not.toBeInTheDocument();
+
+    // When
+    await labelAction("Hiring", "Delete label…");
+
+    // Then
+    await expect.element(dialog).toBeVisible();
+    expect(dialog.getByRole("alert").elements()).toHaveLength(0);
   });
 
   it("leaves the member where they went meanwhile when its answer was lost to an update", async () => {

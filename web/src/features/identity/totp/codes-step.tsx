@@ -1,6 +1,6 @@
 import { useRef, useState, type ReactElement, type ReactNode } from "react";
 import type { ProblemType, WaitingBackupCodes } from "@/api/generated/model";
-import { faultReference } from "@/api/problem";
+import { writeFailure } from "@/api/problem";
 import type { ApiError } from "@/api/transport";
 import { LeaveWarning } from "@/components/leave-warning";
 import type { NoticeTone } from "@/components/notice-box";
@@ -132,13 +132,10 @@ export function CodesStep({
         >
           {codesText.saved}
         </Button>
-        {error && (
-          <RequestError
-            errors={[{ message: savedErrorMessage(error, kind) }]}
-            requestId={faultReference(error)}
-            className="w-full"
-          />
-        )}
+        <RequestError
+          {...writeFailure(error, (err) => savedErrorMessage(err, kind))}
+          className="w-full"
+        />
         {children}
       </div>
     </div>

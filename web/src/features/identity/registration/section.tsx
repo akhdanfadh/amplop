@@ -2,7 +2,7 @@ import { useRef, useState, type ReactElement } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { CircleAlertIcon, DoorClosedIcon, DoorOpenIcon } from "lucide-react";
-import { faultReference } from "@/api/problem";
+import { writeFailure } from "@/api/problem";
 import {
   getGetRegistrationSettingsQueryKey,
   useSaveRegistrationSettings,
@@ -39,9 +39,7 @@ export function RegistrationSection({
 }): ReactElement {
   const client = useQueryClient();
   const actionsRef = useRef<HTMLDivElement>(null);
-  // The change the dialog asks about, kept while it closes so its words stay.
-  const [asked, setAsked] = useState<RegistrationAction>("open");
-  const [open, setOpen] = useState(false);
+  const [asked, setAsked] = useState<RegistrationAction>();
   const save = useSaveRegistrationSettings({
     mutation: {
       // A read that started before the save could land after it and show the
@@ -59,22 +57,17 @@ export function RegistrationSection({
   const action = offeredAction(settings);
   const blocked = settings.status === "closed" && !action && !settings.systemEmailTested;
   const linkShown = blocked || settings.status === "paused";
-  const words = actionWords(asked);
-  const failure = save.error
-    ? { message: saveErrorMessage(save.error, asked), requestId: faultReference(save.error) }
-    : undefined;
 
   // choose opens the dialog that confirms next.
   function choose(next: RegistrationAction): void {
     save.reset();
     setAsked(next);
-    setOpen(true);
   }
 
-  // confirm saves the change the dialog asks about.
-  function confirm(): void {
+  // confirm saves next, the change the dialog asks about.
+  function confirm(next: RegistrationAction): void {
     if (save.isPending) return;
-    save.mutate({ data: { open: asked === "open" } }, { onSuccess: () => setOpen(false) });
+    save.mutate({ data: { open: next === "open" } }, { onSuccess: () => setAsked(undefined) });
   }
 
   return (
@@ -110,16 +103,16 @@ export function RegistrationSection({
         </div>
       )}
       <ConfirmDialog
-        isOpen={open}
-        onOpenChange={setOpen}
-        title={words.title}
-        description={words.description}
-        action={words.action}
-        working={words.working}
-        tone={asked === "close" ? "destructive" : "default"}
+        question={
+          asked && {
+            ...actionWords(asked),
+            tone: asked === "close" ? "destructive" : "default",
+            failure: writeFailure(save.error, (err) => saveErrorMessage(err, asked)),
+            onConfirm: () => confirm(asked),
+          }
+        }
         pending={save.isPending}
-        failure={failure}
-        onConfirm={confirm}
+        onClose={() => setAsked(undefined)}
       />
     </SettingsSection>
   );

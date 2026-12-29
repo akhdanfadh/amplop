@@ -9,6 +9,7 @@ import {
   type SystemEmailTestMessageResult,
 } from "@/api/generated/model";
 import { appRouter } from "@/test/app-router";
+import { holdClosing } from "@/test/hold-closing";
 import { boxOfWords } from "@/test/layout";
 import { adminSession, data, fakeServer, held, problem, type Server } from "@/test/server";
 import { doubleTextSize } from "@/test/text-size";
@@ -175,6 +176,27 @@ describe("Registration", () => {
     await expect.element(dialog()).not.toBeInTheDocument();
     await expect.element(page.getByText("Open", { exact: true })).toBeVisible();
     await expect.element(button("Close registration")).toHaveFocus();
+  });
+
+  it("sends no second change when its button is pressed again as the dialog fades", async () => {
+    // Given
+    const state = api("closed", "tested");
+    await open(state.server);
+    await userEvent.click(button("Open registration"));
+    const letGo = holdClosing();
+    await userEvent.click(dialog().getByRole("button", { name: "Open registration" }));
+    await expect.poll(() => dialog().element().closest("[data-exiting]")).not.toBeNull();
+
+    // When: by the keyboard, since a second click on one place counts as a
+    // double click's.
+    await expect.element(dialog().getByRole("button", { name: "Open registration" })).toHaveFocus();
+    await userEvent.keyboard("{Enter}");
+
+    // Then
+    letGo();
+    await expect.element(dialog()).not.toBeInTheDocument();
+    expect(state.server.requests.filter(({ method }) => method === "PUT")).toHaveLength(1);
+    expect(state.opened).toBe(true);
   });
 
   it("explains a missing Open and leads to System email", async () => {

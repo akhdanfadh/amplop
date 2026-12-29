@@ -11,9 +11,9 @@ import {
 } from "@/api/generated/amplop";
 import type { ListedSession } from "@/api/generated/model";
 import type { ApiError } from "@/api/transport";
-import { faultReference, uncertainOutcome, userMessage } from "@/api/problem";
+import { uncertainOutcome, userMessage, writeFailure, type Failure } from "@/api/problem";
 import { useReadFailure } from "@/api/read-failure";
-import { ConfirmDialog, type Failure } from "@/components/confirm-dialog";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 import { KeptPlace } from "@/components/kept-place";
 import { textLinkClass } from "@/components/link-style";
 import { NoticeBox } from "@/components/notice-box";
@@ -228,26 +228,24 @@ export function SessionList({
             </Button>
           </KeptPlace>
           <ConfirmDialog
-            isOpen={confirming}
-            onOpenChange={setConfirming}
-            title="Sign out of all other browsers?"
-            description="Every browser except this one will need to sign in again."
-            action="Sign out of other browsers"
-            working={signingOutText}
-            pending={endOthers.isPending}
-            // It closes once the page knows that there is no other browser, also
-            // after a lost answer, whose failure must not show while it fades.
-            failure={
-              endOthers.error && !alone
+            question={
+              confirming
                 ? {
-                    message: endMessage(endOthers.error, {
-                      stillListed: list.dataUpdatedAt > endOthers.submittedAt,
-                    }),
-                    requestId: faultReference(endOthers.error),
+                    title: "Sign out of all other browsers?",
+                    description: "Every browser except this one will need to sign in again.",
+                    action: "Sign out of other browsers",
+                    working: signingOutText,
+                    failure: writeFailure(endOthers.error, (err) =>
+                      endMessage(err, {
+                        stillListed: list.dataUpdatedAt > endOthers.submittedAt,
+                      }),
+                    ),
+                    onConfirm: endOtherSessions,
                   }
                 : undefined
             }
-            onConfirm={endOtherSessions}
+            pending={endOthers.isPending}
+            onClose={() => setConfirming(false)}
           />
         </>
       )}
@@ -275,15 +273,13 @@ export function SessionList({
                 }
                 disabled={signingOut || pending || (session.current && sending)}
                 failure={
-                  last?.error
-                    ? {
-                        message: endMessage(last.error, {
-                          stillListed: list.dataUpdatedAt > last.at,
-                          name: browserName(session),
-                        }),
-                        requestId: faultReference(last.error),
-                      }
-                    : undefined
+                  last &&
+                  writeFailure(last.error, (err) =>
+                    endMessage(err, {
+                      stillListed: list.dataUpdatedAt > last.at,
+                      name: browserName(session),
+                    }),
+                  )
                 }
                 signedOut={signedOut.includes(session)}
                 placeTaken={() => rowAt(index)}
@@ -390,9 +386,7 @@ function SessionRow({
       below={
         <>
           {children}
-          {failure && !signedOut && !ending && (
-            <RequestError errors={[{ message: failure.message }]} requestId={failure.requestId} />
-          )}
+          {failure && !signedOut && !ending && <RequestError {...failure} />}
         </>
       }
     >

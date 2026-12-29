@@ -117,7 +117,8 @@ export function MailNav(): ReactElement {
   const listed = accounts.data?.data.accounts ?? [];
   const labels = useMemo(() => labelsOf(counts), [counts]);
   // What the member asked to do to their labels, whose dialog shows while
-  // tasking; kept while it closes, so it keeps its words as it fades.
+  // tasking; kept while LabelDialog closes, so it keeps its words as it
+  // fades; DeleteLabelDialog keeps its own.
   const [task, setTask] = useState<LabelTask | null>(null);
   const [tasking, setTasking] = useState(false);
   const startTask = (ask: LabelAsk | "new") => {
@@ -208,8 +209,7 @@ export function MailNav(): ReactElement {
         onDone={(label) => unfold(foldsTo(label, labels))}
       />
       <DeleteLabelDialog
-        isOpen={tasking && task?.kind === "delete"}
-        label={task?.kind === "delete" ? task.label : undefined}
+        label={tasking && task?.kind === "delete" ? task.label : undefined}
         labels={labels}
         onClose={() => setTasking(false)}
       />

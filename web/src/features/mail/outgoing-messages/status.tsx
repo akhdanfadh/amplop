@@ -8,7 +8,7 @@ import {
   useSendMessageAgain,
 } from "@/api/generated/amplop";
 import type { ListedAccount, OutgoingMessage, OutgoingMessageSummary } from "@/api/generated/model";
-import { faultReference } from "@/api/problem";
+import { writeFailure } from "@/api/problem";
 import { RequestError } from "@/components/request-error";
 import {
   AlertDialog,
@@ -107,7 +107,10 @@ export function MessageStatus({
   const dismissible = message.allowedActions.includes("dismiss");
   // A Dismiss whose answer was lost but which the reread shows done needs
   // no word: its advice, to try again, has no button left.
-  const dismissFailure = dismissed ? null : dismiss.error;
+  const failures = [
+    writeFailure(again.error, sendAgainErrorMessage),
+    writeFailure(dismissed ? null : dismiss.error, dismissErrorMessage),
+  ];
   // A button goes with its step, e.g. Dismiss once dismissed, or Send again
   // as a reread finds the copy saved: the status, which says so, takes focus.
   useFocusHome(sectionRef);
@@ -269,14 +272,8 @@ export function MessageStatus({
 
       <div className="px-4 pb-4 empty:hidden">
         <RequestError
-          errors={[
-            ...(again.error ? [{ message: sendAgainErrorMessage(again.error) }] : []),
-            ...(dismissFailure ? [{ message: dismissErrorMessage(dismissFailure) }] : []),
-          ]}
-          requestId={
-            (again.error && faultReference(again.error)) ??
-            (dismissFailure ? faultReference(dismissFailure) : undefined)
-          }
+          errors={failures.flatMap((failure) => failure.errors)}
+          requestId={failures.find((failure) => failure.requestId)?.requestId}
         />
       </div>
 

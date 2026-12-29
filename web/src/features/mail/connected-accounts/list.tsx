@@ -15,11 +15,11 @@ import type {
   ResponseAuthorization,
   ResponseConnectedAccounts,
 } from "@/api/generated/model";
-import { faultReference } from "@/api/problem";
+import { faultReference, writeFailure, type Failure } from "@/api/problem";
 import type { ApiError } from "@/api/transport";
 import { accountDot, accountName } from "@/components/account-mark";
 import { Address } from "@/components/address";
-import { ConfirmDialog, type Failure } from "@/components/confirm-dialog";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 import { tryAgainText } from "@/components/retry-button";
 import { StatusBadge } from "@/components/status-badge";
 import { Button } from "@/components/ui/button";
@@ -92,10 +92,8 @@ export function AccountList({
   onSyncStarted: () => void;
 }): ReactElement {
   const client = useQueryClient();
-  // The account the dialog asks about, kept while it closes so its words
-  // stay.
+  // The account the dialog asks about.
   const [confirming, setConfirming] = useState<ListedAccount>();
-  const [dialogOpen, setDialogOpen] = useState(false);
   // Where focus goes once a disconnect took the row away: the next row's
   // pencil, else the previous row's, else Connect Gmail.
   const focusAfter = useRef<string>(undefined);
@@ -129,17 +127,7 @@ export function AccountList({
     connect.isPending || reconnect.isPending || connect.isSuccess || reconnect.isSuccess;
   const disconnectError =
     disconnect.error && !isAccountGone(disconnect.error) ? disconnect.error : null;
-  const failure: Failure | undefined =
-    disconnectError && confirming
-      ? {
-          message: disconnectFailure(disconnectError, accountName(confirming)),
-          requestId: faultReference(disconnectError),
-        }
-      : undefined;
   const role = admin ? "admin" : "member";
-  const words = confirming
-    ? disconnectWords(accountName(confirming), confirming.status === "token-unreadable")
-    : undefined;
 
   const resetConnect = connect.reset;
   const resetReconnect = reconnect.reset;
@@ -223,12 +211,10 @@ export function AccountList({
     begin();
     disconnect.reset();
     setConfirming(account);
-    setDialogOpen(true);
   }
 
-  function confirmDisconnect(): void {
-    if (!confirming || disconnect.isPending) return;
-    const account = confirming;
+  function confirmDisconnect(account: ListedAccount): void {
+    if (disconnect.isPending) return;
     const at = accounts.findIndex((a) => a.id === account.id);
     const next = accounts[at + 1] ?? accounts[at - 1];
     focusAfter.current = next ? renameId(next.id) : connectId;
@@ -237,12 +223,12 @@ export function AccountList({
       {
         onSuccess: () => {
           onNotice(disconnectedNotice(accountName(account)));
-          setDialogOpen(false);
+          setConfirming(undefined);
         },
         onError: (err) => {
           if (!isAccountGone(err)) return;
           onNotice(alreadyDisconnectedNotice(accountName(account)));
-          setDialogOpen(false);
+          setConfirming(undefined);
         },
       },
     );
@@ -325,30 +311,26 @@ export function AccountList({
           )}
         </>
       )}
-      {connectFailure && (
-        <RequestError
-          errors={[{ message: connectFailure.message }]}
-          requestId={connectFailure.requestId}
-        />
-      )}
+      {connectFailure && <RequestError {...connectFailure} />}
       <ConfirmDialog
-        isOpen={dialogOpen}
-        onOpenChange={setDialogOpen}
-        title={
-          confirming && (
-            <>
-              {disconnectTitle.before}
-              <AccountNameText account={confirming} after={disconnectTitle.after} />
-            </>
-          )
+        question={
+          confirming && {
+            ...disconnectWords(accountName(confirming), confirming.status === "token-unreadable"),
+            title: (
+              <>
+                {disconnectTitle.before}
+                <AccountNameText account={confirming} after={disconnectTitle.after} />
+              </>
+            ),
+            tone: "destructive",
+            failure: writeFailure(disconnectError, (err) =>
+              disconnectFailure(err, accountName(confirming)),
+            ),
+            onConfirm: () => confirmDisconnect(confirming),
+          }
         }
-        description={words?.description ?? ""}
-        action={words?.action ?? disconnectText}
-        working={words?.working ?? ""}
-        tone="destructive"
         pending={disconnect.isPending}
-        failure={failure}
-        onConfirm={confirmDisconnect}
+        onClose={() => setConfirming(undefined)}
       />
     </SettingsSection>
   );
@@ -361,7 +343,7 @@ export function AccountList({
  */
 function startFailure(err: ApiError | null): Failure | undefined {
   if (!err || isAccountGone(err)) return undefined;
-  return { message: startErrorMessage(err), requestId: faultReference(err) };
+  return writeFailure(err, startErrorMessage);
 }
 
 /**
@@ -533,10 +515,7 @@ function AccountRow({
             errors={refused?.why.tone === "problem" ? [{ message: refused.why.text }] : []}
             requestId={refused?.requestId}
           />
-          <RequestError
-            errors={reconnectFailure ? [{ message: reconnectFailure.message }] : []}
-            requestId={reconnectFailure?.requestId}
-          />
+          {reconnectFailure && <RequestError {...reconnectFailure} />}
         </>
       }
     >

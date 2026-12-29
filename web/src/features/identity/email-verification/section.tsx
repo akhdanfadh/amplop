@@ -2,7 +2,7 @@ import type { ReactElement } from "react";
 import { CircleCheckIcon, CircleDashedIcon } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { getGetCurrentSessionQueryKey, useRequestEmailVerification } from "@/api/generated/amplop";
-import { faultReference } from "@/api/problem";
+import { writeFailure } from "@/api/problem";
 import { Address } from "@/components/address";
 import { StatusBadge } from "@/components/status-badge";
 import { ResultLine } from "@/components/result-line";
@@ -82,12 +82,7 @@ export function EmailVerificationSection({
           >
             Send verification link
           </Button>
-          {send.error && (
-            <RequestError
-              errors={[{ message: sendErrorMessage(send.error) }]}
-              requestId={faultReference(send.error)}
-            />
-          )}
+          <RequestError {...writeFailure(send.error, sendErrorMessage)} />
         </>
       )}
       <ResultLine tone="neutral">{notice}</ResultLine>

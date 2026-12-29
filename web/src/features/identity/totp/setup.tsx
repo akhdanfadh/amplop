@@ -11,12 +11,12 @@ import {
   useStartTOTPEnrollment,
 } from "@/api/generated/amplop";
 import type { TotpEnrollment, TotpStatus, WaitingBackupCodes } from "@/api/generated/model";
-import { faultReference, uncertainOutcome, userMessage } from "@/api/problem";
+import { uncertainOutcome, userMessage, writeFailure, type Failure } from "@/api/problem";
 import { loadedFreshMs } from "@/api/cached-read";
 import { useReadFailure } from "@/api/read-failure";
 import type { ApiError } from "@/api/transport";
 import { isShown, useReadiness } from "@/api/updating";
-import { ConfirmDialog, type Failure } from "@/components/confirm-dialog";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 import { lineLinkClass } from "@/components/link-style";
 import { LoadingLine } from "@/components/loading-line";
 import type { NoticeTone } from "@/components/notice-box";
@@ -235,19 +235,13 @@ export function useSetupFlow({
     <CancelSetup
       isDisabled={finish.isPending || check.isPending}
       pending={cancelRuns}
-      failure={
-        cancel.error && !cancelRuns
-          ? {
-              // This step still shows, so a status read since says that the
-              // setup is still there.
-              message:
-                uncertainOutcome(cancel.error) && lostCancel === undefined
-                  ? cancelText.stillThere
-                  : userMessage(cancel.error),
-              requestId: faultReference(cancel.error),
-            }
-          : undefined
-      }
+      failure={writeFailure(cancelRuns ? null : cancel.error, (err) =>
+        // This step still shows, so a status read since says that the setup is
+        // still there.
+        uncertainOutcome(err) && lostCancel === undefined
+          ? cancelText.stillThere
+          : userMessage(err),
+      )}
       onOpen={() => cancel.reset()}
       onConfirm={cancelSetup}
     />
@@ -402,7 +396,7 @@ function CancelSetup({
 }: {
   isDisabled: boolean;
   pending: boolean;
-  failure: Failure | undefined;
+  failure: Failure;
   onOpen: () => void;
   onConfirm: () => void;
 }): ReactElement {
@@ -422,17 +416,22 @@ function CancelSetup({
         {cancelText.label}
       </Button>
       <ConfirmDialog
-        isOpen={asking}
-        onOpenChange={setAsking}
-        title={cancelText.title}
-        description={cancelText.description}
-        action={cancelText.label}
-        working={cancelText.working}
-        tone="destructive"
-        cancel={cancelText.keep}
+        question={
+          asking
+            ? {
+                title: cancelText.title,
+                description: cancelText.description,
+                action: cancelText.label,
+                working: cancelText.working,
+                tone: "destructive",
+                cancel: cancelText.keep,
+                failure,
+                onConfirm,
+              }
+            : undefined
+        }
         pending={pending}
-        failure={failure}
-        onConfirm={onConfirm}
+        onClose={() => setAsking(false)}
       />
     </>
   );
