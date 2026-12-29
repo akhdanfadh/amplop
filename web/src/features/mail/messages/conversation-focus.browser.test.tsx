@@ -9,6 +9,7 @@ import { focusRingCut } from "@/test/focus-ring";
 import { boxOf } from "@/test/layout";
 import { conversation, listedAccount, mailApi, message, outgoingMessage } from "@/test/mail-api";
 import { messagePath } from "@/test/message-server";
+import { renderWithQueries } from "@/test/render-with-queries";
 import { data, problem } from "@/test/server";
 import { fullSize, phoneSize } from "@/test/viewport";
 import { twoFrames } from "@/test/wait";
@@ -638,7 +639,7 @@ describe("the reading pane's pinned toolbar", () => {
     // The pane alone: the test server's emails are not at the API's address,
     // the only one a conversation shows an email from.
     await page.viewport(fullSize.width, fullSize.height);
-    await render(
+    await renderWithQueries(
       <div className="h-dvh">
         <ReadingPane
           title="News"

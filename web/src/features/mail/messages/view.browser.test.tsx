@@ -6,6 +6,7 @@ import { ApiError } from "@/api/transport";
 import { usePageShortcut } from "@/hooks/use-page-shortcut";
 import { useFocusHome } from "@/lib/focus-home";
 import { bodySandbox, messagePath } from "@/test/message-server";
+import { renderWithQueries } from "@/test/render-with-queries";
 import { doubleTextSize } from "@/test/text-size";
 import { phoneSize } from "@/test/viewport";
 import { Attachments, type Attachment } from "./attachments";
@@ -50,7 +51,7 @@ function Reader({ open }: { open: boolean }): ReactElement {
 
 describe("MessageContentView", () => {
   it("shows images from the web only once the member asks", async () => {
-    await render(
+    await renderWithQueries(
       <MessageContentView
         content={loaded({
           remote: "blocked",
@@ -149,7 +150,7 @@ describe("MessageContentView", () => {
 
   it("fits a phone's width without scrolling the page sideways", async () => {
     await page.viewport(phoneSize.width, phoneSize.height);
-    await render(
+    await renderWithQueries(
       <MessageContentView
         content={loaded({
           bodies: [
@@ -340,7 +341,7 @@ describe("HtmlBody", () => {
   it("runs a page shortcut pressed in the body, once while held", async () => {
     // Given
     const run = vi.fn<() => void>();
-    await render(<BodyPage run={run} />);
+    await renderWithQueries(<BodyPage run={run} />);
     const body = page.getByTitle("Message body");
     await expect.element(body).toBeVisible();
     await userEvent.click(body);
@@ -354,7 +355,7 @@ describe("HtmlBody", () => {
   });
 
   it("shows a body that loads on Try again, and gives it focus", async () => {
-    await render(
+    await renderWithQueries(
       <HtmlBody url={`${messagePath}flaky?key=${crypto.randomUUID()}`} title="Message body" />,
     );
     const retry = page.getByRole("button", { name: "Try again" });
@@ -371,7 +372,7 @@ describe("HtmlBody", () => {
 
   it("keeps focus on Try again while the body loads again, and says so", async () => {
     // Given
-    await render(
+    await renderWithQueries(
       <HtmlBody
         url={`${messagePath}flaky-stall?key=${crypto.randomUUID()}`}
         title="Message body"
@@ -389,7 +390,7 @@ describe("HtmlBody", () => {
 
   it("moves nothing below it while the body loads again, as wide as it will show", async () => {
     // Given
-    await render(
+    await renderWithQueries(
       <div style={{ width: "10rem" }}>
         <HtmlBody
           url={`${messagePath}flaky-stall?key=${crypto.randomUUID()}`}
@@ -415,7 +416,7 @@ describe("HtmlBody", () => {
 
   it("shows a body that loads on Try again as one that loads at once, clear of what is below", async () => {
     // Given
-    await render(
+    await renderWithQueries(
       <div style={{ width: "10rem" }}>
         <HtmlBody url={`${messagePath}fluid`} title="At once" />
         <HtmlBody url={`${messagePath}flaky?key=${crypto.randomUUID()}`} title="On Try again" />
@@ -439,7 +440,7 @@ describe("HtmlBody", () => {
   });
 
   it("keeps focus on Try again when the body fails again", async () => {
-    await render(<HtmlBody url={`${messagePath}error`} title="Message body" />);
+    await renderWithQueries(<HtmlBody url={`${messagePath}error`} title="Message body" />);
     const retry = page.getByRole("button", { name: "Try again" });
     await expect.element(retry).toBeVisible();
 
@@ -451,7 +452,7 @@ describe("HtmlBody", () => {
 
   it("gives focus to its region's home when it goes with focus in it, wherever focus was before", async () => {
     // Given
-    const { rerender } = await render(<Reader open />);
+    const { rerender } = await renderWithQueries(<Reader open />);
     const frame = page.getByTitle("Message");
     // The body is shown once the frame, first 0 px tall, is as tall as it.
     await expect.poll(() => frame.element().clientHeight).toBeGreaterThan(0);
@@ -470,7 +471,7 @@ describe("HtmlBody", () => {
     "leaves focus alone when it goes after the member left it by a press of the %s button on nothing",
     async (mouseButton) => {
       // Given
-      const { rerender } = await render(<Reader open />);
+      const { rerender } = await renderWithQueries(<Reader open />);
       const frame = page.getByTitle("Message");
       await expect.poll(() => frame.element().clientHeight).toBeGreaterThan(0);
       await userEvent.click(frame);
@@ -489,7 +490,7 @@ describe("HtmlBody", () => {
   // A change to the frame's or the fake server's sandbox fails here by
   // name, rather than as a body that never shows.
   it("repeats the body's own sandbox on its frame", async () => {
-    await render(<HtmlBody url={`${messagePath}fluid`} title="Message body" />);
+    await renderWithQueries(<HtmlBody url={`${messagePath}fluid`} title="Message body" />);
 
     await expect.element(page.getByTitle("Message body")).toHaveAttribute("sandbox", bodySandbox);
   });

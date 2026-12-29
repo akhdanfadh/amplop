@@ -215,6 +215,7 @@ These give one behaviour, so no page handles an update itself:
   Where no layout is drawn yet, `RoutePending` draws `UpdatingPage` instead, and so does the root's cover after another tab's news.
 - `cachedRead` answers from memory, so a page already read still opens.
   One opened from outside the signed-in app waits where the session may be another member's by now (`readSession`).
+- `HtmlBody` starts no frame until amplop is ready, and a body that failed asks the ready check; its comments say why.
 - `watchReadiness`, which `buildRouter` starts, reads again what failed before the app knew, once amplop is ready.
 
 `src/updating.browser.test.tsx` tests the behaviour through the app's pages, `src/api/updating.test.ts` when it starts, changes, and ends, and `src/sign-out.browser.test.tsx` what a Sign out does then.
@@ -315,7 +316,7 @@ Scroll a virtualized list with the keyboard, e.g. End, which React Aria scrolls 
 ### Which harness a test uses
 
 `AGENTS.md` "Which harness a test uses" says which a test takes; the doc comments of `appRouter`, `stubRouter` and `testQueryClient` say how to use each.
-A component's test that needs no router renders it with `render`, inside a `QueryClientProvider` when it reads the API.
+A component's test that needs no router renders it with `render`, or with `renderWithQueries` when it reads the API.
 Only the transport's own tests build a `QueryClient` themselves, from the options they test.
 
 ### Faking the API

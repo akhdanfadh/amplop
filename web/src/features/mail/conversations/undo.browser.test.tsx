@@ -9,6 +9,7 @@ import { applyTheme } from "@/lib/theme";
 import { fakeClock } from "@/test/clock";
 import { messagePath } from "@/test/message-server";
 import { pointAway, pointTo } from "@/test/pointer";
+import { renderWithQueries } from "@/test/render-with-queries";
 import { doubleTextSize } from "@/test/text-size";
 import { phoneSize } from "@/test/viewport";
 import { closeUndo, sayUndone, showUndo, UndoBar } from "./undo";
@@ -172,7 +173,7 @@ describe("UndoBar", () => {
   it("runs Undo with Ctrl+Z pressed in an email, where focus stays", async () => {
     // Given
     const onUndo = vi.fn<() => void>();
-    await render(
+    await renderWithQueries(
       <>
         <Bar />
         <HtmlBody url={`${messagePath}fluid`} title="Message body" />
