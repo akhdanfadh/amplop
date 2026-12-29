@@ -1,7 +1,7 @@
 import type { ReactElement } from "react";
 import { MailXIcon } from "lucide-react";
 import { useGetCurrentSession, useListConnectedAccounts } from "@/api/generated/amplop";
-import { Banner } from "@/components/banner";
+import { ConditionBanner } from "@/components/banner";
 import { loadedFreshMs } from "@/api/cached-read";
 import { idleRefresh } from "./sync";
 import { syncStoppedText } from "./text";
@@ -24,19 +24,11 @@ export function SyncStopped(): ReactElement {
   const list = useListConnectedAccounts({
     query: { staleTime: loadedFreshMs, refetchInterval: idleRefresh },
   });
-  const stopped = list.data?.data.syncStopped ?? false;
 
   return (
-    <output className="contents">
-      {stopped && (
-        // A landmark while it shows, so a screen reader that missed the
-        // announcement finds it again (WAI-ARIA APG, "Landmark Regions").
-        <section aria-label={syncStoppedText.label} className="shrink-0">
-          <Banner tone="warning" icon={MailXIcon}>
-            {session?.role === "admin" ? syncStoppedText.admin : syncStoppedText.member}
-          </Banner>
-        </section>
-      )}
-    </output>
+    <ConditionBanner tone="warning" label={syncStoppedText.label} icon={MailXIcon}>
+      {list.data?.data.syncStopped &&
+        (session?.role === "admin" ? syncStoppedText.admin : syncStoppedText.member)}
+    </ConditionBanner>
   );
 }

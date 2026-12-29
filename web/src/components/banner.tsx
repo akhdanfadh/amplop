@@ -1,4 +1,4 @@
-import type { ReactElement, ReactNode } from "react";
+import type { ComponentProps, ReactElement, ReactNode } from "react";
 import type { LucideIcon } from "lucide-react";
 import { cn } from "@/lib/cn";
 
@@ -32,5 +32,29 @@ export function Banner({
       <Icon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
       <span>{children}</span>
     </p>
+  );
+}
+
+/**
+ * ConditionBanner is a Banner that comes and goes with its condition: it is
+ * there while children is not empty, as a landmark named label. children is one
+ * expression, e.g. `{!online && "You're offline."}`: two make a list, which is
+ * never empty.
+ */
+export function ConditionBanner({
+  label,
+  ...banner
+}: ComponentProps<typeof Banner> & { label: string }): ReactElement {
+  return (
+    // Stays mounted, so a screen reader announces the text as it appears.
+    <output className="contents">
+      {banner.children && (
+        // A landmark while it shows, so a screen reader that missed the
+        // announcement finds it again (WAI-ARIA APG, "Landmark Regions").
+        <section aria-label={label} className="shrink-0">
+          <Banner {...banner} />
+        </section>
+      )}
+    </output>
   );
 }

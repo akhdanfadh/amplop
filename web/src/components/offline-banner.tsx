@@ -1,6 +1,6 @@
 import type { ReactElement } from "react";
 import { WifiOffIcon } from "lucide-react";
-import { Banner } from "@/components/banner";
+import { ConditionBanner } from "@/components/banner";
 import { useOnline } from "@/hooks/use-online";
 
 /**
@@ -11,18 +11,9 @@ export function OfflineBanner(): ReactElement {
   const online = useOnline();
 
   return (
-    // Stays mounted, so a screen reader announces the text as it appears.
-    <output className="contents">
-      {!online && (
-        // A landmark while it shows, so a screen reader that missed the
-        // announcement finds it again (WAI-ARIA APG, "Landmark Regions").
-        <section aria-label="Offline" className="shrink-0">
-          <Banner tone="warning" icon={WifiOffIcon}>
-            You&apos;re offline. amplop shows what it already loaded and catches up when the
-            connection returns.
-          </Banner>
-        </section>
-      )}
-    </output>
+    <ConditionBanner tone="warning" label="Offline" icon={WifiOffIcon}>
+      {!online &&
+        "You're offline. amplop shows what it already loaded and catches up when the connection returns."}
+    </ConditionBanner>
   );
 }
