@@ -1,7 +1,8 @@
 // Package postgres is amplop's database kit: it opens the connection pool, on
-// a database this release may run on, applies the migrations, records audit
-// events, holds a session's advisory lock, and holds the order in which every
-// transaction takes its locks.
+// a database this release may run on or, for a command that works before an
+// update, may update, applies the migrations, records a restore and prepares
+// the database after it, records audit events, holds a session's advisory
+// lock, and holds the order in which every transaction takes its locks.
 //
 // DESIGN: Every transaction that writes runs at READ COMMITTED and closes
 // each gap between a read and the write that depends on it with a lock.
@@ -64,18 +65,32 @@
 // [Migrate] writes it, under the migration lock, in a transaction that takes
 // no other lock.
 //
-// DESIGN: One pair can still deadlock: a statement that deletes several
-// sessions, and a disconnect. Each takes connect states with it, in an
-// order of its own, so when two of the sessions hold a state for the
-// account, each can wait for the other's. PostgreSQL then ends one of the
-// two, which saves nothing: a request answers 500, and a cleanup deletes
-// the rows at its next run (#178 tracks closing it).
+// DESIGN: The transaction that prepares a restored database stands outside
+// this order: it empties the schema transient, ranks 5 and 8, table by table,
+// and writes the row of database_generation, which nothing else writes.
+// [Migrate] runs it under the migration lock, and [Open] refuses the database
+// until it has committed. A copy that was left running through the restore can
+// still wait for it, deadlock with it, or save a session it does not see,
+// which then stays (#17 tracks refusing to prepare beside one). PostgreSQL ends
+// one side of a deadlock: the copy's request answers 500, or the update fails,
+// the record stays, and the next update prepares the database. [RecordRestore]
+// writes the record in one statement that takes no other lock. One that meets
+// this transaction waits for it, then records anew, and the next update
+// prepares the database once more.
 //
-// DESIGN: A second pair could: two sign-ins, each in a browser signed in to
-// the other's account, when each of those two sessions is also expired or
-// beyond its owner's cap, so that each sign-in deletes both. PostgreSQL
-// promises no order for the rows of one statement. Nothing depends on it:
-// one of the two would answer 500 and save nothing, and the next try works.
+// DESIGN: A statement that deletes several sessions can still deadlock with
+// a disconnect. Each takes connect states with it, in an order of its own, so
+// when two of the sessions hold a state for the account, each can wait for the
+// other's. PostgreSQL then ends one of the two, which saves nothing: a request
+// answers 500, and a cleanup deletes the rows at its next run (#178 tracks
+// closing it).
+//
+// DESIGN: Two sign-ins can still deadlock with each other, each in a browser
+// signed in to the other's account, when each of those two sessions is also
+// expired or beyond its owner's cap, so that each sign-in deletes both.
+// PostgreSQL promises no order for the rows of one statement. Nothing depends
+// on it: one of the two would answer 500 and save nothing, and the next try
+// works.
 //
 // DESIGN: Mail's colour lock is an advisory lock of rank 1, so connecting
 // an account takes it before the member's row, which the account's

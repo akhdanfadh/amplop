@@ -44,9 +44,11 @@ var tableRules = rules{
 		"outgoing_messages":        mailQueries + "outgoingmessage.sql",
 		"outgoing_message_keys":    mailQueries + "outgoingmessage.sql",
 
-		"transient.attempts": kitQueries + "attempts.sql",
-		"audit_events":       kitQueries + "auditevents.sql",
-		"oldest_program":     kitQueries + "oldestprogram.sql",
+		"transient.attempts":  kitQueries + "attempts.sql",
+		"audit_events":        kitQueries + "auditevents.sql",
+		"oldest_program":      kitQueries + "oldestprogram.sql",
+		"database_generation": kitQueries + "restore.sql",
+		"recorded_restore":    kitQueries + "restore.sql",
 	},
 
 	// The tables that hold one row an administrator sets.

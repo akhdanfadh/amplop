@@ -22,8 +22,11 @@ import (
 	"amplop/internal/infra/postgres/postgrestest"
 )
 
-// checkViolation is PostgreSQL's error code for a failed CHECK.
-const checkViolation = "23514"
+// PostgreSQL's error codes for a failed CHECK and for a key that is taken.
+const (
+	checkViolation  = "23514"
+	uniqueViolation = "23505"
+)
 
 var discard = slog.New(slog.DiscardHandler)
 
@@ -349,7 +352,8 @@ func TestMigrateNoTimeDefaults(t *testing.T) {
 // The schema transient holds what a backup leaves out; the comment above
 // its CREATE SCHEMA says which tables those are. The database shows part
 // of it, so a table in the wrong place fails here: a restore would lose
-// one that lasts, and bring back one whose rows ended.
+// one that lasts, and bring back one whose rows ended. So does a reference
+// that emptying the schema after a restore would fail on.
 func TestTransientTables(t *testing.T) {
 	const tables = `SELECT c.oid::regclass::text FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
 		LEFT JOIN pg_attribute ends ON ends.attrelid = c.oid AND ends.attname = 'expires_at'
@@ -372,6 +376,13 @@ func TestTransientTables(t *testing.T) {
 				JOIN pg_class here ON here.oid = f.conrelid JOIN pg_class there ON there.oid = f.confrelid
 				WHERE f.contype = 'f' AND there.relnamespace = 'transient'::regnamespace AND here.relnamespace <> there.relnamespace`,
 			"refers to a table in transient: a restore without its rows would fail",
+		},
+		{
+			"a reference inside transient cascades", `SELECT f.conrelid::regclass::text || ' to ' || f.confrelid::regclass::text FROM pg_constraint f
+				JOIN pg_class here ON here.oid = f.conrelid JOIN pg_class there ON there.oid = f.confrelid
+				WHERE f.contype = 'f' AND there.relnamespace = 'transient'::regnamespace AND here.relnamespace = there.relnamespace
+				AND f.confdeltype <> 'c'`,
+			"refers to another table in transient without ON DELETE CASCADE: preparing a restored database empties them in any order, and would fail",
 		},
 	} {
 		t.Run(c.name, func(t *testing.T) {

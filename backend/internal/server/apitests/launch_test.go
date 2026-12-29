@@ -50,8 +50,8 @@ func TestStopDuringLaunch(t *testing.T) {
 // until the test ends.
 //
 // DESIGN: a lock taken before the launch holds an earlier step, as each step
-// that opens the database first reads the table oldest_program. So the test
-// holds that table and lets the start go on one step at a time: while a step
+// that opens the database reads the table oldest_program before it goes on. So
+// the test holds that table and lets the start go on one step at a time: while a step
 // waits, a new lock queues behind it, and only then is the old one let go.
 // PostgreSQL grants the waiting step first, then the new lock, which the next
 // step meets.

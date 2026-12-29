@@ -108,9 +108,17 @@ linters:
           pkg: ^(github\.com/jackc/pgx/v5(/(pgxpool|pgconn|stdlib))?|database/sql|github\.com/pressly/goose/v3)$
           msg: >-
             Open the database with postgres.Open or postgres.OpenDBOS: they
-            refuse one this release must not run on. A command that needs
-            another kind of connection adds it to internal/infra/postgres,
-            with the same refusals.
+            refuse one this release must not run on. A command that works
+            before an update opens it with postgres.OpenBeforeUpdate, which
+            refuses only one this release may not update. A command that
+            needs another kind of connection adds it to
+            internal/infra/postgres, with the same refusals.
+        - pattern: ^postgres\.OpenBeforeUpdate$
+          pkg: ^amplop/internal/infra/postgres$
+          msg: >-
+            Only a command that works on a database before its update opens
+            it with postgres.OpenBeforeUpdate: its tables may be an older
+            release's. Every other one uses postgres.Open.
         # The job library opens a connection of its own when it is given an
         # address and no pool.
         - pattern: ^dbos\.(NewContext|NewClient|Migrate)$
@@ -346,10 +354,12 @@ linters:
       - linters: [forbidigo]
         text: "use of `Transport` forbidden because \"Open a connection"
       # The database kit holds the check. A test, and the kit that starts a
-      # server for one, opens a database in any state.
+      # server for one, opens a database in any state, also with
+      # postgres.OpenBeforeUpdate. Each command that works before an update
+      # gets an exception of its own for that function, naming its file.
       - path: (internal/infra/postgres/|internal/server/servertest/|_test\.go)
         linters: [forbidigo]
-        text: "because \"Open the database with postgres.Open"
+        text: "because \"(Open the database with postgres\\.Open|Only a command that works on a database before its update)"
       - path: (internal/infra/(postgres|dbosutil)/|_test\.go)
         linters: [forbidigo]
         text: "because \"Open the job library with dbosutil.NewClient"

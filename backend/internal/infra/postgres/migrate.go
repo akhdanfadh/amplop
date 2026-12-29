@@ -51,8 +51,11 @@ const (
 // on, one that a later release keeps this one out of, one whose first install
 // a release with more migrations began and no release finished, and one that
 // skipped a release it needed first, and returns an error that says what to
-// do. Once all is applied, it saves which release is now the oldest that may
-// run on the database.
+// do. If a restore is recorded in the database ([RecordRestore]), it then
+// prepares the database for use in one transaction: it empties the tables of
+// the schema transient, records the audit event database-restored, gives the
+// database a new generation, and deletes the record. Once all is applied, it
+// saves which release is now the oldest that may run on the database.
 //
 // DESIGN: DBOS takes no lock while migrating its tables, and two runs at once
 // fail on each other's CREATE. One PostgreSQL lock covers both steps, so a
@@ -151,7 +154,15 @@ func (p program) update(ctx context.Context, pool *pgxpool.Pool, provider *goose
 		return err
 	}
 
-	// 3. Raise the oldest program last: its row says that a release finished
+	// 3. Prepare a restored database, after the files: its code is written for
+	// this release's tables.
+	if state.restoreRecorded {
+		if err := prepareRestored(ctx, pool, logger); err != nil {
+			return err
+		}
+	}
+
+	// 4. Raise the oldest program last: its row says that a release finished
 	// updating the database.
 	if err := p.raiseOldestProgram(ctx, db); err != nil {
 		return fmt.Errorf("save the oldest release that may run on the database: %w", err)
