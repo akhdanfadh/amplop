@@ -347,7 +347,7 @@ Its factories build the values several test files need: `conversation(n)`, `list
 ### Setup and cleanup
 
 Cleanup is central (`AGENTS.md` "Setup and cleanup").
-Four test files are the exception: each calls `vi.restoreAllMocks()` or `vi.unstubAllGlobals()` itself, to put a real global or method back before its test ends, because something reads it before the next test: `src/lib/local-store.browser.test.tsx` (the cleanup after each test, in `src/test/browser-setup.ts`, clears the real `Storage`), `src/root.browser.test.tsx` (React Aria rereads the browser's language), `src/features/mail/conversations/folds.browser.test.tsx` (the page gets its real `sessionStorage` back before the test goes on), and `src/components/ui/alert-dialog.browser.test.tsx` (the fake clock waits for a real frame).
+Four test files are the exception: each calls `vi.restoreAllMocks()` or `vi.unstubAllGlobals()` itself, to put a real global or method back before its test ends, because something reads it before the next test: `src/lib/local-store.browser.test.tsx` (the cleanup after each test, in `src/test/browser-setup.ts`, clears the real `Storage`), `src/root.browser.test.tsx` (React Aria rereads the browser's language), `src/features/mail/conversations/folds.browser.test.tsx` (the same cleanup clears the real `sessionStorage`), and `src/components/ui/alert-dialog.browser.test.tsx` (the fake clock waits for a real frame).
 
 ### Time
 

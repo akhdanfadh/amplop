@@ -1,5 +1,5 @@
 import { testQueryClient } from "@/test/query-client";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { renderHook } from "vitest-browser-react";
 import { clearAccountData } from "@/api/account-data";
 // Only its type: fresh loads the module itself, anew each time.
@@ -12,6 +12,11 @@ const tabKey = "amplop-sidebar-folds";
 const lastKey = "amplop-sidebar-last-folds";
 
 let loads = 0;
+
+afterEach(() => {
+  // The browser's own storage again, before the setup's cleanup clears it.
+  vi.unstubAllGlobals();
+});
 
 /**
  * fresh returns the folds module as a new page load gets it, so it reads
@@ -28,14 +33,14 @@ async function fresh(): Promise<typeof Folds> {
 /**
  * TabStorage is what the folds module uses of sessionStorage.
  */
-type TabStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
+type TabStorage = Pick<Storage, "getItem" | "setItem">;
 
 /**
- * tabStore returns a tab storage holding saved as this tab's folds, and
+ * refusableStorage returns a tab storage holding saved as this tab's folds, and
  * refuse, which makes one of its methods throw from then on, as a browser
  * that refuses storage does.
  */
-function tabStore(saved: readonly string[] = []): {
+function refusableStorage(saved: readonly string[] = []): {
   storage: TabStorage;
   refuse: (method: keyof TabStorage) => void;
 } {
@@ -55,10 +60,6 @@ function tabStore(saved: readonly string[] = []): {
         check("setItem");
         store.set(key, value);
       },
-      removeItem: (key) => {
-        check("removeItem");
-        store.delete(key);
-      },
     },
     refuse: (method) => void refused.add(method),
   };
@@ -68,34 +69,27 @@ function tabStore(saved: readonly string[] = []): {
  * freshWith returns the folds module as a new page load gets it, with
  * storage as this tab's sessionStorage.
  *
- * NOTE: the page gets its real sessionStorage back before the test goes
- * on: replacing Storage's methods for the whole page across a test's
- * awaits froze the browser test run.
+ * NOTE: it replaces the global, not the methods of Storage: that, for the
+ * whole page across a test's awaits, froze the browser test run.
  */
 async function freshWith(storage: TabStorage): Promise<typeof Folds> {
   vi.stubGlobal("sessionStorage", storage);
-  try {
-    return await fresh();
-  } finally {
-    vi.unstubAllGlobals();
-  }
+  return fresh();
 }
 
 /**
  * snapshot returns storage's text holding keys, as a tab writes it.
  */
 function snapshot(keys: readonly string[]): string {
-  return JSON.stringify(
-    Object.fromEntries(keys.map((key) => [`s:${key}`, { versionKey: key, data: { key } }])),
-  );
+  return JSON.stringify(keys);
 }
 
 /**
  * stored returns the keys kept for this tab.
  */
 function stored(): Set<string> {
-  const text = sessionStorage.getItem(tabKey) ?? "";
-  return new Set([...text.matchAll(/"data":\{"key":"([^"]+)"\}/g)].map((match) => match[1]));
+  const parsed: unknown = JSON.parse(sessionStorage.getItem(tabKey) ?? "[]");
+  return new Set(Array.isArray(parsed) ? parsed.map(String) : []);
 }
 
 /**
@@ -129,6 +123,32 @@ describe("the sidebar's folds", () => {
     expect(stored()).toEqual(new Set(["account:1", "label:x"]));
   });
 
+  it("take only text from the member's last choice", async () => {
+    // Given
+    localStorage.setItem(lastKey, JSON.stringify(["account:6", 7, "label:x"]));
+
+    // When
+    const folds = await fresh();
+
+    // Then
+    const { result } = await renderHook(() => folds.useUnfolded());
+
+    expect(result.current).toEqual(new Set(["account:6", "label:x"]));
+  });
+
+  it("start from the last choice when the tab kept what an older amplop wrote", async () => {
+    // Given: the tab's folds as one object, a key each.
+    sessionStorage.setItem(tabKey, JSON.stringify({ "s:account:1": { data: "account:1" } }));
+    localStorage.setItem(lastKey, JSON.stringify(["account:9"]));
+
+    // When
+    const folds = await fresh();
+
+    // Then
+    const { result } = await renderHook(() => folds.useUnfolded());
+    expect(result.current).toEqual(new Set(["account:9"]));
+  });
+
   it("are kept for this tab's next load as the member unfolds and folds", async () => {
     const folds = await fresh();
 
@@ -137,6 +157,18 @@ describe("the sidebar's folds", () => {
     expect(stored()).toEqual(new Set(["account:2", "label:y"]));
     folds.setUnfolded(folds.accountFold(2), false);
     expect(stored()).toEqual(new Set(["label:y"]));
+  });
+
+  it("leave the rest unfolded as the way to a place unfolds", async () => {
+    // Given
+    const folds = await fresh();
+    folds.setUnfolded(folds.accountFold(2), true);
+
+    // When
+    folds.unfold([folds.labelFold("y")]);
+
+    // Then
+    expect(stored()).toEqual(new Set(["account:2", "label:y"]));
   });
 
   it("keep the tab's folds for a new tab only as the member chooses", async () => {
@@ -153,7 +185,8 @@ describe("the sidebar's folds", () => {
     folds.setUnfolded(folds.accountFold(1), true);
     const { result } = await renderHook(() => folds.useUnfolded());
 
-    // The other tab writes; this one hears the browser's storage event.
+    // The other tab writes, and the browser tells this one, whose folds don't
+    // listen.
     const written = JSON.stringify(["account:3"]);
     localStorage.setItem(lastKey, written);
     window.dispatchEvent(
@@ -174,27 +207,6 @@ describe("the sidebar's folds", () => {
     expect(stored()).toEqual(new Set(["account:4"]));
   });
 
-  it("keep only the rows they wrote", async () => {
-    sessionStorage.setItem(
-      tabKey,
-      JSON.stringify({ ...JSON.parse(snapshot(["account:5"])), "s:odd": { data: 7 } }),
-    );
-    const folds = await fresh();
-
-    const { result } = await renderHook(() => folds.useUnfolded());
-
-    expect(result.current).toEqual(new Set(["account:5"]));
-  });
-
-  it("take only fold keys from the last choice", async () => {
-    localStorage.setItem(lastKey, JSON.stringify(["account:6", 7, "account:x", "label:z"]));
-    const folds = await fresh();
-
-    const { result } = await renderHook(() => folds.useUnfolded());
-
-    expect(result.current).toEqual(new Set(["account:6", "label:z"]));
-  });
-
   it("keep a tab's empty folds over another tab's later choice", async () => {
     await fresh();
     expect(sessionStorage.getItem(tabKey)).not.toBeNull();
@@ -210,7 +222,7 @@ describe("the sidebar's folds", () => {
   it.each(["getItem", "setItem"] as const)(
     "keep a press for the page when storage refuses %s from the start",
     async (method) => {
-      const tab = tabStore();
+      const tab = refusableStorage();
       tab.refuse(method);
       const folds = await freshWith(tab.storage);
       const { result } = await renderHook(() => folds.useUnfolded());
@@ -225,7 +237,7 @@ describe("the sidebar's folds", () => {
   it.each(["getItem", "setItem"] as const)(
     "keep saved folds and later presses when storage starts refusing %s",
     async (method) => {
-      const tab = tabStore(["account:3", "label:x"]);
+      const tab = refusableStorage(["account:3", "label:x"]);
       const folds = await freshWith(tab.storage);
       const { result } = await renderHook(() => folds.useUnfolded());
       expect(result.current).toEqual(new Set(["account:3", "label:x"]));
@@ -241,14 +253,14 @@ describe("the sidebar's folds", () => {
   );
 
   it("clear the page's folds at sign-out after storage refused", async () => {
-    const tab = tabStore(["account:3"]);
+    const tab = refusableStorage(["account:3"]);
     const folds = await freshWith(tab.storage);
     const { result } = await renderHook(() => folds.useUnfolded());
     tab.refuse("setItem");
     folds.setUnfolded(folds.accountFold(4), true);
     await expect.poll(() => result.current.size).toBe(2);
 
-    // Only this load's own clearing reaches its rows: once refused, they
+    // Only this load's own clearing reaches its folds: once refused, they
     // live in its memory alone.
     clearAccountData(testQueryClient());
 

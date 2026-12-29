@@ -114,14 +114,12 @@ type PageAfterClear = "page-goes" | "page-stays";
  * watches.
  */
 export function clearTabAccountData(client: QueryClient, page: PageAfterClear = "page-goes"): void {
-  // 1. What else holds the member's data, e.g. the folds' collection,
-  // which writes its storage key again as it empties.
+  // 1. What else holds the member's data, e.g. mail's collections.
   for (const clear of clearers) clear(client);
 
-  // 2. Then the stored values, so no such write outlives them.
   forgetMemberValues();
 
-  // 3. The reads, after 1, which stops mail's collections from watching
+  // 2. The reads, after 1, which stops mail's collections from watching
   // theirs. On a page that stays, those still watched are its own, e.g.
   // whether registration is open: a removed read still on its way would leave
   // the page waiting for ever.
