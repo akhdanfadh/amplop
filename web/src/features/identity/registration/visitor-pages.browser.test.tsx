@@ -9,7 +9,7 @@ import {
 } from "@/api/generated/model";
 import { expectSignInForm } from "@/features/identity/test/helpers";
 import { appRouter } from "@/test/app-router";
-import { data, fakeServer, lose, memberSession, problem, type Server } from "@/test/server";
+import { data, fakeServer, held, lose, memberSession, problem, type Server } from "@/test/server";
 
 // The tests of a visitor's registration pages, /register and
 // /register/complete, through the app's own routes.
@@ -44,6 +44,22 @@ function registration(availability: RegistrationAvailability): Server {
 }
 
 /**
+ * checking returns a visitor's server on which registration is open, and
+ * answer, which lets it say so: until then it doesn't answer.
+ */
+function checking(): { server: Server; answer: () => void } {
+  const check = held();
+  const server = registration({ open: true });
+  server.on("GET", "/api/v0/registration", async (_, earlier) => {
+    await check.promise;
+    return earlier();
+  });
+  return { server, answer: check.resolve };
+}
+
+const checkingWords = () => page.getByText("Checking whether registration is open...");
+
+/**
  * fillCompleteForm types email and a password, twice, into the form that
  * creates an account.
  */
@@ -65,6 +81,31 @@ async function sendLinkRequest(email: string) {
 }
 
 describe("registration's visitor pages", () => {
+  it("say that they check whether registration is open", async () => {
+    // Given
+    const { server } = checking();
+
+    // When
+    await open("/register", server);
+
+    // Then
+    await expect.element(checkingWords()).toBeVisible();
+  });
+
+  it("have the form in place of the words on the check once registration is known to be open", async () => {
+    // Given
+    const { server, answer } = checking();
+    await open("/register", server);
+    await expect.element(checkingWords()).toBeVisible();
+
+    // When
+    answer();
+
+    // Then
+    await expect.element(page.getByRole("textbox", { name: "Email address" })).toBeVisible();
+    expect(checkingWords().query()).toBeNull();
+  });
+
   it("send a sign-up link, say to check the inbox, and say that messages a day are limited", async () => {
     const server = registration({ open: true });
     server.on("POST", linksPath, () => data({ status: "requested" }));

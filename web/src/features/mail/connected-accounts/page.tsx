@@ -9,9 +9,8 @@ import {
 } from "@/api/generated/amplop";
 import { loadedFreshMs } from "@/api/cached-read";
 import type { ConnectOutcome, CurrentSession } from "@/api/generated/model";
-import { userMessage } from "@/api/problem";
 import { joinFailures, useReadFailure } from "@/api/read-failure";
-import { ReadError } from "@/components/read-error";
+import { RefreshError } from "@/components/refresh-error";
 import { AccountList } from "./list";
 import { refreshInterval, syncNowRefresh } from "./sync";
 import {
@@ -58,7 +57,7 @@ export function ConnectedAccountsPage({
   const accounts = (list.data ?? loadedList).data.accounts;
   const listFailure = useReadFailure(list);
   const providersFailure = useReadFailure(providers);
-  // A failed refresh of either read, amplop's own 401 aside, which the
+  // Of two failed refreshes, the one that is not amplop's own 401, which the
   // session-end rule answers (watchSessionEnd).
   const refreshFailed = [listFailure.error, providersFailure.error].find(
     (err) => err && !isSessionEnded(err),
@@ -82,17 +81,10 @@ export function ConnectedAccountsPage({
       notice={notice?.text}
       noticeTone={notice?.tone}
     >
-      {/* A failed refresh keeps the page and says why (DESIGN.md
-          "States"); amplop's own 401 is the session-end rule's. Try again
-          rereads what failed. */}
-      {refreshFailed && (
-        <div className="py-6 text-sm">
-          <ReadError
-            message={`${listReadFailed} ${userMessage(refreshFailed)}`}
-            failure={{ ...joinFailures(listFailure, providersFailure), error: refreshFailed }}
-          />
-        </div>
-      )}
+      <RefreshError
+        message={listReadFailed}
+        failure={{ ...joinFailures(listFailure, providersFailure), error: refreshFailed ?? null }}
+      />
       <AccountList
         accounts={accounts}
         offered={offered}

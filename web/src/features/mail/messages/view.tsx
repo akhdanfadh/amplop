@@ -2,6 +2,7 @@ import { Fragment, useRef, useState, type ReactElement } from "react";
 import { userMessage } from "@/api/problem";
 import type { ReadFailure } from "@/api/read-failure";
 import type { ApiError } from "@/api/transport";
+import { LoadingLine } from "@/components/loading-line";
 import { ReadError } from "@/components/read-error";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -9,13 +10,13 @@ import { textLinkClass } from "@/components/link-style";
 import { useFocusHome } from "@/lib/focus-home";
 import { Attachments, type Attachment } from "./attachments";
 import { HtmlBody } from "./html-body";
-import { MessageLoading } from "./loading";
 import { TextBody } from "./text-body";
 import {
   contentFailed,
   downloadText,
   imagesHidden,
   imagesShown,
+  loadingMessage,
   noText,
   showImages,
   textClipped,
@@ -60,7 +61,7 @@ export type MessageContent =
  * Give it a key per message, so the next message starts afresh.
  */
 export function MessageContentView({ content }: { content: MessageContent }): ReactElement {
-  if (content.status === "pending") return <MessageLoading />;
+  if (content.status === "pending") return <LoadingLine>{loadingMessage}</LoadingLine>;
   if (content.status === "error")
     return (
       <ReadError message={`${contentFailed} ${userMessage(content.error)}`} failure={content} />

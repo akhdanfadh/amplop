@@ -5,6 +5,7 @@ import { render } from "vitest-browser-react";
 import { ApiError } from "@/api/transport";
 import { usePageShortcut } from "@/hooks/use-page-shortcut";
 import { useFocusHome } from "@/lib/focus-home";
+import { boxOf } from "@/test/layout";
 import { bodySandbox, messagePath } from "@/test/message-server";
 import { renderWithQueries } from "@/test/render-with-queries";
 import { doubleTextSize } from "@/test/text-size";
@@ -50,6 +51,26 @@ function Reader({ open }: { open: boolean }): ReactElement {
 }
 
 describe("MessageContentView", () => {
+  // DESIGN.md "States": a quick load shows nothing.
+  it("says that a message loads only after a moment, and holds its room from the start", async () => {
+    // When
+    await render(<MessageContentView content={{ status: "pending" }} />);
+
+    // Then: rewound to the moment it was drawn, so a slow machine reads the
+    // same (pending-delay in `src/styles.css`).
+    const loading = page.getByRole("status");
+    await expect.element(loading).toHaveTextContent("Loading message...");
+    const [delay] = loading.element().getAnimations();
+    if (!delay) throw new Error("no delay");
+    delay.pause();
+    delay.currentTime = 0;
+    await expect.element(loading).toHaveStyle("opacity: 0");
+    const { height } = boxOf(loading);
+    delay.finish();
+    await expect.element(loading).toHaveStyle("opacity: 1");
+    expect(boxOf(loading).height).toBe(height);
+  });
+
   it("shows images from the web only once the member asks", async () => {
     await renderWithQueries(
       <MessageContentView

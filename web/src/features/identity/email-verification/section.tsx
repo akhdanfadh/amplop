@@ -4,6 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { getGetCurrentSessionQueryKey, useRequestEmailVerification } from "@/api/generated/amplop";
 import { faultReference } from "@/api/problem";
 import { StatusBadge } from "@/components/status-badge";
+import { ResultLine } from "@/components/result-line";
 import { RequestError } from "@/components/request-error";
 import { SettingsSection } from "@/components/settings-page";
 import { Button } from "@/components/ui/button";
@@ -88,10 +89,7 @@ export function EmailVerificationSection({
           )}
         </>
       )}
-      {/* Stay mounted so screen readers announce changed text. */}
-      <output aria-atomic="true" className={notice ? undefined : "sr-only"}>
-        {notice}
-      </output>
+      <ResultLine tone="neutral">{notice}</ResultLine>
     </SettingsSection>
   );
 }

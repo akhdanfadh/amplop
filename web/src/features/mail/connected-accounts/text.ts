@@ -5,7 +5,6 @@ import type { ApiError } from "@/api/transport";
 import type { NoticeTone } from "@/components/notice-box";
 import { formatCount } from "@/lib/count";
 import type { FailedStatus, SyncFailure } from "./sync";
-import { clockTime, dayAndTime, dayDate } from "@/lib/datetime";
 
 const notFound = 404;
 const conflict = 409;
@@ -100,14 +99,6 @@ export const notOfferedText = {
   admin:
     "Gmail isn't set up on this amplop, so accounts can't be connected or reconnected. Add a Google client, as the self-hosting guide's \"Connecting Gmail\" explains.",
 };
-
-/**
- * formatDate shows the calendar date of iso as amplop writes one, in the
- * reader's time zone.
- */
-export function formatDate(iso: string): string {
-  return dayDate.format(new Date(iso));
-}
 
 /**
  * startErrorMessage describes a connect or reconnect that could not open
@@ -213,15 +204,6 @@ export const checkedAtText = "Up to date, checked at";
 export const upToDateAsOfText = "Your mail here is up to date as of";
 export const checkNowText = "Check now";
 export const checkingText = "Checking...";
-
-/**
- * formatMoment shows iso as a clock time as amplop writes one, in the
- * reader's time zone, with its date unless it falls on the same day as now.
- */
-export function formatMoment(iso: string, now: Date = new Date()): string {
-  const at = new Date(iso);
-  return at.toDateString() === now.toDateString() ? clockTime.format(at) : dayAndTime.format(at);
-}
 
 /**
  * runningText says how far a running full sync has copied.

@@ -39,7 +39,7 @@ Two messages need more than they say:
 - A page never handles a 503 `updating` itself: `transport` holds its reads, and a write's refusal reads as any refusal (`README.md` "While amplop starts or updates").
   After a write, use its own answer, not what its callback stored; a reread you await outside a generated hook goes through `orShown`, and a direct read a member waits for passes `patience: "until-shown"`.
 - A page shows a read's failure from `useReadFailure`, never from `read.error`, unless the whole page gives way to "Loading..." or the read already has data; the hook's doc comment says why.
-  `ReadError` takes the hook's result as its `failure`; a failure drawn another way has `RetryButton`.
+  `ReadError` takes the hook's result as its `failure`, and so does `RefreshError`, which draws it above a settings page's sections; a failure drawn another way has `RetryButton`.
   Two reads under one Try again join their failures with `joinFailures`.
 - `ApiError.status` is the actual HTTP status.
   Its optional `problem` is received data; use `status` for request decisions, also beside a problem's type (only `saysSessionEnded` and `challengeEnded` ask a type alone, each saying why), and preserve missing problems as missing.

@@ -18,6 +18,7 @@ import { appRouter } from "@/test/app-router";
 import { focusRingCut } from "@/test/focus-ring";
 import { data, fakeServer, held, lose, memberSession, problem, type Server } from "@/test/server";
 import { doubleTextSize } from "@/test/text-size";
+import { themeColor } from "@/test/theme-color";
 import { boxOf } from "@/test/layout";
 import { fullSize, narrowestWidth, phoneSize, railSize } from "@/test/viewport";
 
@@ -566,9 +567,12 @@ describe("Security", () => {
     expect(sends).toHaveLength(1);
 
     link.resolve();
-    await expect
-      .element(page.getByText("Check your inbox at ana@example.com. The link expires in 24 hours."))
-      .toBeVisible();
+    const said = page.getByText(
+      "Check your inbox at ana@example.com. The link expires in 24 hours.",
+    );
+    await expect.element(said).toBeVisible();
+    // No success: the address is still not verified (DESIGN.md "Feedback").
+    expect(getComputedStyle(said.element()).color).toBe(themeColor("foreground"));
     await expect.element(send).toHaveFocus();
   });
 

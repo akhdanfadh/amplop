@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { clockTime, dayAndTime, dayDate, hourCycle } from "./datetime";
+import { clockTime, dayAndTime, dayDate, formatMoment, hourCycle } from "./datetime";
 
 const twelve = hourCycle === "h12" || hourCycle === "h11";
 const afternoon = new Date(2026, 10, 14, 14, 32);
@@ -15,5 +15,15 @@ describe("amplop's dates and times", () => {
     expect(dayAndTime.format(afternoon)).toBe(
       twelve ? "14 Nov 2026, 2:32 pm" : "14 Nov 2026, 14:32",
     );
+  });
+});
+
+describe("formatMoment", () => {
+  it("shows a time with its date only on another day", () => {
+    const now = new Date(2026, 10, 11, 12, 0);
+    const today = new Date(2026, 10, 11, 9, 30).toISOString();
+    const yesterday = new Date(2026, 10, 10, 9, 30).toISOString();
+    expect(formatMoment(today, now)).not.toMatch(/2026/);
+    expect(formatMoment(yesterday, now)).toMatch(/2026/);
   });
 });

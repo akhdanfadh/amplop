@@ -39,3 +39,20 @@ export const dayAndTime = new Intl.DateTimeFormat("en-GB", {
   minute: "2-digit",
   hourCycle,
 });
+
+/**
+ * isToday reports whether at falls on the same day as now, in the reader's
+ * time zone.
+ */
+export function isToday(at: Date, now: Date = new Date()): boolean {
+  return at.toDateString() === now.toDateString();
+}
+
+/**
+ * formatMoment shows iso as a clock time, with its date unless it falls on
+ * the same day as now.
+ */
+export function formatMoment(iso: string, now: Date = new Date()): string {
+  const at = new Date(iso);
+  return isToday(at, now) ? clockTime.format(at) : dayAndTime.format(at);
+}

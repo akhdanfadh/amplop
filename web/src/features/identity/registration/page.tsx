@@ -1,12 +1,10 @@
 import type { ReactElement } from "react";
-import { isSessionEnded } from "@/api/session";
 import {
   useGetRegistrationSettings,
   type GetRegistrationSettingsQueryResult,
 } from "@/api/generated/amplop";
-import { userMessage } from "@/api/problem";
 import { useReadFailure } from "@/api/read-failure";
-import { ReadError } from "@/components/read-error";
+import { RefreshError } from "@/components/refresh-error";
 import { loadedFreshMs } from "@/api/cached-read";
 import { RegistrationBadge, RegistrationSection } from "./section";
 import { readFailed, registrationLead, registrationName } from "./text";
@@ -31,13 +29,7 @@ export function RegistrationPage({
       aside={<RegistrationBadge status={settings.status} />}
       lead={registrationLead}
     >
-      {/* A failed refresh keeps the section and says why (DESIGN.md
-          "States"); amplop's own 401 is the session-end rule's. */}
-      {failure.error && !isSessionEnded(failure.error) && (
-        <div className="py-6 text-sm">
-          <ReadError message={`${readFailed} ${userMessage(failure.error)}`} failure={failure} />
-        </div>
-      )}
+      <RefreshError message={readFailed} failure={failure} />
       <RegistrationSection settings={settings} />
     </SettingsPage>
   );

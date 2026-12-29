@@ -21,7 +21,9 @@ import {
   type Asked,
   type Server,
 } from "@/test/server";
-import { waitFor } from "@/test/wait";
+import { dayAndTime } from "@/lib/datetime";
+import { themeColor } from "@/test/theme-color";
+import { twoFrames, waitFor } from "@/test/wait";
 
 const fault = 500;
 
@@ -85,13 +87,25 @@ const button = (name: string) => page.getByRole("button", { name, exact: true })
 const field = (name: string) => page.getByRole("textbox", { name, exact: true });
 const summary = () => page.getByRole("definition");
 
+/**
+ * answer returns the line in the section named name that answers a press.
+ */
+const answer = (name: string) => page.getByRole("region", { name }).getByRole("status");
+
+/**
+ * colourOf returns the colour of text on the page.
+ */
+const colourOf = (text: string) => getComputedStyle(page.getByText(text).element()).color;
+
 describe("System email", () => {
   it("shows the saved settings and opens the form in their place", async () => {
     await open(api(saved));
 
     await expect.element(page.getByText("Tested", { exact: true })).toBeVisible();
     await expect.element(page.getByText("amplop <amplop@example.com>")).toBeVisible();
-    await expect.element(page.getByText(/Last test passed/)).toBeVisible();
+    await expect
+      .element(page.getByText(/^Last test passed/))
+      .toHaveTextContent(`Last test passed ${dayAndTime.format(new Date(saved.testedAt!))}.`);
 
     await userEvent.click(button("Edit settings"));
 
@@ -137,6 +151,49 @@ describe("System email", () => {
       expect.objectContaining({ port: 465, password: "", fromName: "amplop team" }),
     ]);
     expect(sent(server.requests)).not.toContain("POST /api/v0/system-email/test-message");
+  });
+
+  it("no longer asks for a test once one is sent, whatever it says", async () => {
+    // Given
+    await open(api(saved, { status: "failed", reason: "auth" }));
+    await userEvent.click(button("Edit settings"));
+    await userEvent.click(button("Save only"));
+    await expect
+      .element(answer("Mail server"))
+      .toHaveTextContent("Settings saved. Send a test message to check them.");
+
+    // When
+    await userEvent.click(button("Send test message"));
+
+    // Then
+    await expect
+      .element(answer("Test message"))
+      .toHaveTextContent("The mail server rejected the sign-in. Check the username and password.");
+    expect(answer("Mail server")).toHaveTextContent("Settings saved.");
+  });
+
+  it("answers a save and a test message in green, and a screen reader announces both", async () => {
+    // Given: statuses that are there before their words, or they may be missed.
+    await open(api(saved));
+    await expect.element(button("Edit settings")).toBeVisible();
+    const [server, test] = ["Mail server", "Test message"].map((name) => answer(name).element());
+    await userEvent.click(button("Edit settings"));
+
+    // When
+    await userEvent.click(button("Save and send test"));
+
+    // Then
+    const [savedText, passedText] = [
+      "Settings saved.",
+      "The mail server accepted the test message. Check the inbox of ana@example.com.",
+    ];
+    await expect.element(answer("Test message")).toHaveTextContent(passedText);
+    expect(answer("Test message").element()).toBe(test);
+    await expect.element(answer("Mail server")).toHaveTextContent(savedText);
+    expect(answer("Mail server").element()).toBe(server);
+    // Both changes are in effect (DESIGN.md "Feedback").
+    expect(colourOf(savedText)).toBe(themeColor("success"));
+    expect(colourOf(passedText)).toBe(themeColor("success"));
   });
 
   it("saves and sends a test, from the button or Enter in a field", async () => {
@@ -300,6 +357,25 @@ describe("System email", () => {
     expect(router.state.location.state.sessionEnded).toBe(true);
   });
 
+  // AGENTS.md "Reading and writing data": the banner says it.
+  it("says nothing of a refresh that fails as the session has ended, on a page kept for typed settings", async () => {
+    // Given
+    const server = api(saved);
+    const router = await open(server);
+    await userEvent.click(button("Edit settings"));
+    await userEvent.fill(field("From name"), "amplop team");
+    server.session = undefined;
+    await userEvent.click(button("Save only"));
+    await expect.element(page.getByRole("region", { name: "Signed out" })).toBeVisible();
+
+    // When
+    await router.options.context.queryClient.refetchQueries();
+
+    // Then
+    await twoFrames();
+    expect(page.getByText(/Could not check the system email settings\./).query()).toBeNull();
+  });
+
   it("opens sign-in when the session ended before the page first drew", async () => {
     // The guard's session read passes; the settings read finds it ended,
     // as when another tab signed out between the two. The loader's 401
@@ -342,11 +418,11 @@ describe("System email", () => {
 
     await userEvent.click(button("Send test message"));
 
-    await expect
-      .element(
-        page.getByText("The mail server rejected the sign-in. Check the username and password."),
-      )
-      .toBeVisible();
+    const why = "The mail server rejected the sign-in. Check the username and password.";
+    await expect.element(answer("Test message")).toHaveTextContent(why);
+    expect(colourOf(why)).toBe(themeColor("destructive"));
+    // Nothing was saved, so nothing says so.
+    expect(answer("Mail server")).toHaveTextContent("");
     await expect.element(page.getByText("These settings haven't passed a test yet.")).toBeVisible();
     await expect.element(page.getByText("Not confirmed", { exact: true })).toBeVisible();
   });

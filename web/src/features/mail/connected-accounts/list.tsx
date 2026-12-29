@@ -27,6 +27,7 @@ import { Empty, EmptyContent, EmptyDescription, EmptyTitle } from "@/components/
 import { Tooltip, TooltipTrigger } from "@/components/ui/tooltip";
 import { isSessionEnded } from "@/api/session";
 import { SettingsSection } from "@/components/settings-page";
+import { When } from "@/components/when";
 import { cn } from "@/lib/cn";
 import { useFocusHome } from "@/lib/focus-home";
 import { NameForm } from "./name-form";
@@ -45,8 +46,6 @@ import {
   emptyText,
   emptyTitle,
   failureWords,
-  formatDate,
-  formatMoment,
   isAccountGone,
   notOfferedStep,
   notOfferedText,
@@ -592,10 +591,7 @@ function StatusLine({
     return (
       <>
         Google stopped accepting amplop&apos;s access on{" "}
-        <time dateTime={account.needsReconnectSince} className="whitespace-nowrap">
-          {formatDate(account.needsReconnectSince)}
-        </time>
-        .{reconnect}
+        <When iso={account.needsReconnectSince} show="day" />.{reconnect}
       </>
     );
   }
@@ -605,12 +601,12 @@ function StatusLine({
     const words = failureWords(view.failure, view.status);
     return (
       <>
-        {words.before} <Moment iso={view.failedAt} />
+        {words.before} <When iso={view.failedAt} show="time-today" />
         {words.after}
         {view.upToDateAt !== null && (
           <>
             {" "}
-            {upToDateAsOfText} <Moment iso={view.upToDateAt} />.
+            {upToDateAsOfText} <When iso={view.upToDateAt} show="time-today" />.
           </>
         )}
       </>
@@ -619,19 +615,8 @@ function StatusLine({
   if (view.checkedAt === null) return <>{upToDateText}</>;
   return (
     <>
-      {checkedAtText} <Moment iso={view.checkedAt} />.
+      {checkedAtText} <When iso={view.checkedAt} show="time-today" />.
     </>
-  );
-}
-
-/**
- * Moment shows iso as a time, with its date unless it is today.
- */
-function Moment({ iso }: { iso: string }): ReactElement {
-  return (
-    <time dateTime={iso} className="whitespace-nowrap">
-      {formatMoment(iso)}
-    </time>
   );
 }
 

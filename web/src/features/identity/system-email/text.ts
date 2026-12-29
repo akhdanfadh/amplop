@@ -136,8 +136,8 @@ export const formText = {
 };
 
 /**
- * What the section says once a save closed the form: with a test on its
- * way, or with the test still to send.
+ * What the section says once a save closed the form: once a test was sent, or
+ * with the test still to send.
  */
 export const savedNotice = {
   testing: "Settings saved.",

@@ -1,12 +1,11 @@
 import { useRef, useState, type ReactElement } from "react";
-import { isSessionEnded } from "@/api/session";
 import { useGetSystemEmail, type GetSystemEmailQueryResult } from "@/api/generated/amplop";
 import type { CurrentSession } from "@/api/generated/model";
-import { userMessage } from "@/api/problem";
 import { useReadFailure } from "@/api/read-failure";
-import { ReadError } from "@/components/read-error";
+import { RefreshError } from "@/components/refresh-error";
 import { Button } from "@/components/ui/button";
 import { loadedFreshMs } from "@/api/cached-read";
+import { ResultLine } from "@/components/result-line";
 import { SettingsPage, SettingsSection } from "@/components/settings-page";
 import { SettingsForm } from "./settings-form";
 import { Summary, SystemEmailBadge } from "./summary";
@@ -60,13 +59,7 @@ export function SystemEmailPage({
       aside={<SystemEmailBadge settings={settings} />}
       lead={systemEmailLead}
     >
-      {/* A failed refresh keeps the sections and says why (DESIGN.md
-          "States"); amplop's own 401 is the session-end rule's. */}
-      {failure.error && !isSessionEnded(failure.error) && (
-        <div className="py-6 text-sm">
-          <ReadError message={`${readFailed} ${userMessage(failure.error)}`} failure={failure} />
-        </div>
-      )}
+      <RefreshError message={readFailed} failure={failure} />
       <SettingsSection title={mailServerTitle} about={mailServerAbout} home={() => editRef.current}>
         {editing || !settings ? (
           <SettingsForm
@@ -102,11 +95,7 @@ export function SystemEmailPage({
             </Button>
           </>
         )}
-        {/* Always present, so a screen reader announces the notice that
-            fills it. */}
-        <output aria-atomic="true" className="text-sm empty:hidden">
-          {!editing && notice}
-        </output>
+        <ResultLine>{!editing && notice}</ResultLine>
       </SettingsSection>
 
       <SettingsSection title={testTitle} about={testAbout}>
@@ -117,6 +106,8 @@ export function SystemEmailPage({
           editing={editing || !settings}
           savedAt={savedAt}
           sendRequests={testRequests}
+          // The notice then no longer asks for the test that is on its way.
+          onSend={() => setNotice((said) => said && savedNotice.testing)}
         />
       </SettingsSection>
     </SettingsPage>

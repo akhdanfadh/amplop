@@ -3,7 +3,8 @@ import type { ListedAccount } from "@/api/generated/model";
 import type { StatusIcon, Tone } from "@/components/status-badge";
 import { Spinner } from "@/components/ui/spinner";
 import { syncView } from "@/features/mail/connected-accounts/sync";
-import { failureWords, formatMoment } from "@/features/mail/connected-accounts/text";
+import { failureWords } from "@/features/mail/connected-accounts/text";
+import { formatMoment } from "@/lib/datetime";
 import {
   needsReconnectDetail,
   reconnectWords,

@@ -1,10 +1,8 @@
 import { useEffect, useState, type ReactElement } from "react";
 import { useLocation, useNavigate } from "@tanstack/react-router";
-import { isSessionEnded } from "@/api/session";
 import { useGetCurrentSession, useGetTOTPStatus } from "@/api/generated/amplop";
-import { userMessage } from "@/api/problem";
 import { useReadFailure } from "@/api/read-failure";
-import { ReadError } from "@/components/read-error";
+import { RefreshError } from "@/components/refresh-error";
 import { Button } from "@/components/ui/button";
 import { SignOutError } from "@/features/identity/auth/sign-out-error";
 import { useSignOut } from "@/features/identity/auth/use-sign-out";
@@ -70,16 +68,7 @@ export function SecurityPage(): ReactElement {
       {current.isFetching && !current.data && (
         <output className="block py-6">Checking if you&apos;re signed in...</output>
       )}
-      {/* A failed refresh keeps the sections, whose writes wait for a
-          successful read, and says why (DESIGN.md "States"). */}
-      {failure.error && !isSessionEnded(failure.error) && (
-        <div className="py-6">
-          <ReadError
-            message={`Couldn't check if you're signed in. ${userMessage(failure.error)}`}
-            failure={failure}
-          />
-        </div>
-      )}
+      <RefreshError message="Couldn't check if you're signed in." failure={failure} />
       {current.data && (
         <>
           <EmailVerificationSection

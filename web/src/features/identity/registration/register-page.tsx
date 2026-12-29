@@ -9,7 +9,7 @@ import { RequestError } from "@/components/request-error";
 import { textLinkClass } from "@/components/link-style";
 import { SignedOutPage } from "@/components/signed-out-page";
 import { Button } from "@/components/ui/button";
-import { Spinner } from "@/components/ui/spinner";
+import { LoadingLine } from "@/components/loading-line";
 import { RequestForm } from "./request-form";
 import { requested } from "./visitor-text";
 
@@ -100,12 +100,7 @@ export function RegisterPage(): ReactElement {
           onSent={(email) => setShown({ step: "sent", email })}
         />
       ) : (
-        // Shown after 300 ms, so a quick check shows nothing
-        // (pending-delay).
-        <output className="flex pending-delay items-center gap-2 text-muted-foreground">
-          <Spinner />
-          Checking whether registration is open...
-        </output>
+        <LoadingLine>Checking whether registration is open...</LoadingLine>
       )}
     </SignedOutPage>
   );

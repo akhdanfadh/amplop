@@ -174,7 +174,7 @@ Where scrolled content is cut, its edge says that there is more:
   Reopened if a manager fills the member's amplop sign-in into those fields.
 - The form kit shows errors and holds a server's refusal (`useAppForm`, `useFormRequest`).
   A request failure shows through `RequestError` (a reference only for faults): under the button, or just above the bar of buttons that ends a dialog or the compose window.
-  Success shows as what the save leads to: the settings view again, with its badge and a note under it naming any next step ("Settings saved. Send a test message to check them."), or an outcome screen; no form stays open to say "Saved".
+  Success shows as what the save leads to: the settings view again, with its badge and a note under it (`ResultLine`) naming any next step ("Settings saved. Send a test message to check them."), or an outcome screen; no form stays open to say "Saved".
 - A 429 says when to try again as a clock time (`retryAdvice`), and a limit under a minute in words (`syncNotice`).
   Accepted: a wait under a minute reads as the next minute (only machine-speed bursts reach the flood guard, counted per client address), and the text never turns into "You can try again now" (the limits people meet, under-a-minute ones aside, run 10 minutes or more).
   Reopened if a limit people meet gets a window under a few minutes.
@@ -227,19 +227,24 @@ When a signed-out page's form gives way to a result, e.g. "Check your email", "T
   Ends when the server records failed sends and the step follows them.
   Signed-out pages show only offline and updating.
   A limit one section has reached, e.g. a full list of signed-in browsers, is said in that section, in a neutral `NoticeBox`.
+- **The answer to a press** in a section or a row is a line with an icon, under what was pressed: `ResultLine`, or `RequestError` when the request failed.
+  A request that worked and brings bad news, e.g. a test message the mail server refused, is a `ResultLine` too.
+  Green says that a change is now in effect, so a sent link, which has verified nothing yet, is neutral.
+  A message that stands on its own, e.g. a page's notice, is a `NoticeBox`.
 
 ### States
 
 - **Loading:** a slow load keeps the page before it, then shows the router's pending view (`pendingAfterMs`, `pendingAtLeastMs`); the first load, with no page before it, shows that sooner (`firstLoadHiddenMs`), as does sign-in after a Sign out or an ended session, whose page has gone (`openSignIn`).
   While amplop starts or updates, a view that waits with no layout around it, and so no banner above, is the updating card (`UpdatingPage`) in place of "Loading...".
-  A list shows its own placeholder rows.
+  Inside a page, the first load of something whose shape is known, e.g. a list or a section, shows a `Skeleton` that holds its room, and of anything else a spinner with words (`LoadingLine`): a shape that turns out wrong would move the page all the same.
+  Both show only after a moment (`pending-delay`), so a quick load shows nothing.
   Background re-reads show nothing.
 - **Empty:** words only, the cause and one next step: "Connect your first account" with Connect Gmail, or, with no Google client, "Gmail can't be connected yet" with a next step for whoever reads it (a member asks their administrator; an administrator adds the client); "Nothing in Inbox", also under an account filter, whose header already names the account; "Nothing in Projects", a label by its own name, its parents in the header; "Studio is still syncing. Its mail appears here as it is copied."; "No spam"; "Trash is empty".
 - **Failure:** what failed, that nothing was lost, Try again, a reference for faults.
   In a page the failure stays until Try again is answered, its button saying "Trying again...", or, while the read waits for the connection, "Tries again when you're back online." as plain text in the button's place; only a whole page that failed gives way to "Loading...".
   A mail list whose first page failed also tries again by itself after the next read of a list, and does not show that it tries.
   A message's body tries again by itself once, and once more when amplop is ready after an update.
-  A failed refresh keeps what the page shows and says why, e.g. a line above a mail list ("Couldn't refresh. amplop isn't answering; showing mail from 10:42.").
+  A failed refresh keeps what the page shows and says why, above the sections of a settings page (`RefreshError`), or e.g. in a line above a mail list ("Couldn't refresh. amplop isn't answering; showing mail from 10:42.").
   A failed older page keeps the rows shown and stops loading, with "Couldn't load older conversations." and Try again under the list.
 - **A whole-page state** with neither the app's frame nor the signed-out layout around it, e.g. a first load that failed, is a card under the logo, as on the signed-out pages (`StatePage`, `UpdatingPage`).
   Its logo is no link.
@@ -344,6 +349,14 @@ A limit of one feature is in that feature's README.
   WCAG 4.1.3 (Status Messages) is not met for them.
   Nobody checks the app with a screen reader.
   Reopened by a member who uses a screen reader, or by a public claim of WCAG support.
+- Security and two-factor setup say in plain words, and at once, that they load, not as "States" asks ([#50](https://github.com/akhdanfadh/amplop/issues/50)).
+  Ends when each has its `Skeleton` or `LoadingLine`.
+- A conversation's messages show at once that they load, not after a moment as "States" asks ([#51](https://github.com/akhdanfadh/amplop/issues/51)).
+  Ends when they have a `LoadingLine`.
+- The compose window and a reply say in plain words, and at once, that the accounts load, not as "States" asks ([#52](https://github.com/akhdanfadh/amplop/issues/52)).
+  Ends when each follows it.
+- Some answers to a press on two-factor's pages and in Security's list of browsers are not as "Feedback" asks ([#50](https://github.com/akhdanfadh/amplop/issues/50)): they are plain text, or stand at the top instead of under what was pressed.
+  Ends when each is a `ResultLine` or a `RequestError` under what was pressed.
 - A load that ends just after "Loading..." came up keeps it there for the rest of `pendingAtLeastMs`, longer than the load needed.
   On a phone, a place picked in the drawer that loads slowly leaves the page before it on the screen for up to `pendingAfterMs`, with no sign that the tap counted.
   Reopened by a member who took either for a page that hangs.

@@ -1,7 +1,6 @@
 import { useEffect, useRef, type ReactElement } from "react";
 import { revalidateLogic } from "@tanstack/react-form";
 import { useQueryClient } from "@tanstack/react-query";
-import { CircleAlertIcon } from "lucide-react";
 import {
   getGetRegistrationSettingsQueryKey,
   getGetSystemEmailQueryKey,
@@ -11,10 +10,11 @@ import { SystemEmailTestMessageRecipient, type SystemEmailSettings } from "@/api
 import { emailAddress } from "@/api/validation";
 import { useAppForm } from "@/components/form/app-form";
 import { useFormRequest } from "@/components/form/request";
+import { ResultLine } from "@/components/result-line";
+import { When } from "@/components/when";
 import { RequestError } from "@/components/request-error";
 import { testErrorMessage, testResultMessage } from "./test-result";
 import { testText } from "./text";
-import { dayAndTime } from "@/lib/datetime";
 
 const recipientFields = ["recipient"] as const;
 const recipientSchema = SystemEmailTestMessageRecipient.extend({
@@ -28,7 +28,8 @@ const recipientSchema = SystemEmailTestMessageRecipient.extend({
  * saved settings, not the ones shown. savedAt is when a save last may have
  * replaced the settings, in milliseconds, which hides an older result.
  * sendRequests counts the times "Save and send test" asked for a test:
- * each new count sends one, as pressing Send test message would.
+ * each new count sends one, as pressing Send test message would. onSend runs
+ * as either sends one.
  */
 export function TestMessageForm({
   settings,
@@ -36,12 +37,14 @@ export function TestMessageForm({
   editing,
   savedAt,
   sendRequests,
+  onSend,
 }: {
   settings: SystemEmailSettings | undefined;
   recipient: string;
   editing: boolean;
   savedAt: number;
   sendRequests: number;
+  onSend: () => void;
 }): ReactElement {
   const client = useQueryClient();
   const ref = useRef<HTMLDivElement>(null);
@@ -62,6 +65,7 @@ export function TestMessageForm({
     validationLogic: revalidateLogic(),
     validators: { onDynamic: request.check(recipientSchema) },
     onSubmit: async ({ value, formApi }) => {
+      onSend();
       await request.send(formApi, value, { data: value });
     },
     listeners: { onChange: () => send.reset() },
@@ -109,19 +113,9 @@ export function TestMessageForm({
             errors={current ? request.summary(testErrorMessage) : []}
             requestId={current ? request.reference : undefined}
           />
-          <output aria-atomic="true" className="text-sm empty:hidden">
-            {result &&
-              (failed ? (
-                // Not ErrorLine, a div: an output holds only text and
-                // elements within text (HTML, "The output element").
-                <span className="flex gap-1.5 text-destructive">
-                  <CircleAlertIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-                  {testResultMessage(result, result.recipient)}
-                </span>
-              ) : (
-                testResultMessage(result, result.recipient)
-              ))}
-          </output>
+          <ResultLine tone={failed ? "problem" : "success"}>
+            {result && testResultMessage(result, result.recipient)}
+          </ResultLine>
         </form.Form>
       </form.AppForm>
     </div>
@@ -136,8 +130,7 @@ function TestedStatus({ settings }: { settings: SystemEmailSettings | undefined 
   if (!settings.testedAt) return <>{testText.untested}</>;
   return (
     <>
-      {testText.passed}{" "}
-      <time dateTime={settings.testedAt}>{dayAndTime.format(new Date(settings.testedAt))}</time>.
+      {testText.passed} <When iso={settings.testedAt} show="day-and-time" />.
     </>
   );
 }
