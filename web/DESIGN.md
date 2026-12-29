@@ -161,7 +161,7 @@ Where scrolled content is cut, its edge says that there is more:
 | Where                                                                                          | Edge                                                                      |
 | ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
 | amplop's own content under a bar or a heading that stays, on a settings page                   | a line and a short fade, while something is under it (`barEdgeClass`)     |
-| a scrolling box with nothing drawn at its edge, e.g. the sidebar, or a settings page's own top | a fade alone (`scroll-fade-y`, `SettingsPage`)                            |
+| a scrolling box with nothing drawn at its edge, e.g. the sidebar, or a settings page's own top | a fade alone (`edge-fade-y`, `SettingsPage`)                              |
 | an open email under its toolbar                                                                | a line alone: an email brings its own colours, on which a fade is a smear |
 
 ## Patterns

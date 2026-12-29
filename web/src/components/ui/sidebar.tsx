@@ -10,6 +10,7 @@ import { PanelLeftIcon } from "lucide-react";
 
 import { useLayout } from "@/hooks/use-layout";
 import { usePageShortcut } from "@/hooks/use-page-shortcut";
+import { useScrolls } from "@/hooks/use-scrolls";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
@@ -435,16 +436,20 @@ function SidebarSeparator({ className, ...props }: React.ComponentProps<typeof S
  * SidebarContent is the sidebar's scrolling middle, between header and
  * footer.
  */
-function SidebarContent({ className, ...props }: React.ComponentProps<"div">) {
+function SidebarContent({ className, ...props }: React.ComponentPropsWithoutRef<"div">) {
+  // The props take no ref: a caller's would replace this one.
+  const { ref, scrolls } = useScrolls();
   // Scrolling past its end stops there, so in the drawer the page behind
   // never moves: the part of React Aria's iOS scroll lock the
   // Content-Security-Policy blocks. Its edge fades while more is there
-  // to scroll (scroll-fade-y, styles.css).
+  // to scroll (edge-fade-y, styles.css).
   return (
     <div
+      ref={ref}
       data-slot="sidebar-content"
       className={cn(
-        "flex min-h-0 flex-1 scroll-fade-y flex-col gap-0 overflow-auto overscroll-contain group-data-[collapsible=icon]:overflow-hidden",
+        "flex min-h-0 flex-1 flex-col gap-0 overflow-auto overscroll-contain group-data-[collapsible=icon]:overflow-hidden",
+        scrolls && "edge-fade-y",
         className,
       )}
       {...props}

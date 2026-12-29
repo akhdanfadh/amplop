@@ -508,6 +508,13 @@ export const lint = {
             message:
               "Use the status's tint token, e.g. bg-destructive-tint: its strength is set once for each theme, in src/styles.css.",
           },
+          // shadcn's fade, which its components may arrive with. Not caught:
+          // a class in an object's value (see settings).
+          {
+            pattern: "^(.*:)?scroll-fade(-.*)?$",
+            message:
+              "Use edge-fade-y, whose comment in src/styles.css says what is wrong with shadcn's.",
+          },
         ],
       },
     ],

@@ -28,6 +28,7 @@ import { onAccountDataClear } from "@/api/account-data";
 import { KeptPlace } from "@/components/kept-place";
 import { Button, WaitingBox, buttonVariants } from "@/components/ui/button";
 import { Tooltip, TooltipTrigger } from "@/components/ui/tooltip";
+import { useScrolls } from "@/hooks/use-scrolls";
 import { useTabHidden } from "@/hooks/use-tab-hidden";
 import { cn } from "@/lib/cn";
 import { useFocusHome } from "@/lib/focus-home";
@@ -744,6 +745,7 @@ const detailsName = "Details";
 function Details({ details }: { details: readonly ToastDetail[] }): ReactElement {
   const id = useId();
   const panel = useRef<HTMLDivElement>(null);
+  const { ref: list, scrolls } = useScrolls();
   const [open, setOpen] = useState(false);
   useEffect(() => {
     // Under other toasts, an opened list can end below them.
@@ -781,9 +783,13 @@ function Details({ details }: { details: readonly ToastDetail[] }): ReactElement
         {/* A quarter of the window, but 9rem at least: on a phone on its side
             a quarter is three lines. */}
         <div
+          ref={list}
           // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- Safari gives a scrolling box no Tab stop of its own, and the keyboard could not scroll it.
           tabIndex={0}
-          className="flex max-h-[max(9rem,25dvh)] scroll-fade-y flex-col gap-2 overflow-y-auto px-11 pt-2 pb-3 outline-none @max-xs:gap-3"
+          className={cn(
+            "flex max-h-[max(9rem,25dvh)] flex-col gap-2 overflow-y-auto px-11 pt-2 pb-3 outline-none @max-xs:gap-3",
+            scrolls && "edge-fade-y",
+          )}
         >
           {details.map((group, at) => (
             // oxlint-disable-next-line react/no-array-index-key -- two headings may be the same, e.g. of accounts with one name, and a group keeps no state.
