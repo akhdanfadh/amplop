@@ -164,6 +164,8 @@ export function PlacePage({
       onChange={box.onChange}
       onEnter={box.onEnter}
       onLeave={box.onLeave}
+      // Escape also closes the box in the top bar.
+      takesEscape={box.leaves || inBar}
     />
   );
   // The picking bar, in the list header's place, or the top bar's.

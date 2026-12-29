@@ -22,3 +22,17 @@ export async function repeatEnter(held: "Enter" | "Control+Enter" = "Enter"): Pr
     modifiers: held === "Control+Enter" ? control : 0,
   });
 }
+
+/**
+ * repeatEscape sends one repeat of an Escape the member is holding down to the
+ * element in focus, through the browser's protocol as repeatEnter does.
+ */
+export async function repeatEscape(): Promise<void> {
+  await cdp().send("Input.dispatchKeyEvent", {
+    type: "rawKeyDown",
+    key: "Escape",
+    code: "Escape",
+    windowsVirtualKeyCode: 27,
+    autoRepeat: true,
+  });
+}

@@ -28,9 +28,10 @@ export const searchAfterMs = 200;
 
 /**
  * SearchBox is the "Search mail" box: value is its text, placeholder the
- * places it searches. Typing calls onChange; Enter, onEnter; Escape and its
- * clear button, onLeave. A spinner shows while a search runs. It holds words
- * only: every filter is in the sentence under it (SearchSentence).
+ * places it searches. Typing calls onChange; Enter, onEnter; its clear
+ * button, onLeave, as does Escape while takesEscape is true: else that key
+ * is the page's. A spinner shows while a search runs. It holds words only:
+ * every filter is in the sentence under it (SearchSentence).
  */
 export function SearchBox({
   inputRef,
@@ -39,6 +40,7 @@ export function SearchBox({
   onChange,
   onEnter,
   onLeave,
+  takesEscape,
   className,
 }: {
   inputRef: RefObject<HTMLInputElement | null>;
@@ -47,6 +49,7 @@ export function SearchBox({
   onChange: (value: string) => void;
   onEnter: () => void;
   onLeave: () => void;
+  takesEscape: boolean;
   className?: string;
 }): ReactElement {
   const running = useIsFetching({ queryKey: searchResultsKey }) > 0;
@@ -54,7 +57,7 @@ export function SearchBox({
     if (event.key === "Enter") {
       event.preventDefault();
       onEnter();
-    } else if (event.key === "Escape") {
+    } else if (event.key === "Escape" && takesEscape) {
       event.preventDefault();
       onLeave();
     }
@@ -107,6 +110,10 @@ export type SearchBoxState = {
   onChange: (value: string) => void;
   onEnter: () => void;
   onLeave: () => void;
+  /**
+   * Whether onLeave has words to empty or a search to leave.
+   */
+  leaves: boolean;
 };
 
 /**
@@ -215,6 +222,7 @@ export function useSearchBox({
       typed.current = true;
       setText(value);
     },
+    leaves: text !== "" || search !== undefined,
     onEnter: () => searchFor(text),
     onLeave: () => {
       typed.current = false;

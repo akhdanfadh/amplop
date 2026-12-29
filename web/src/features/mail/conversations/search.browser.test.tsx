@@ -680,6 +680,20 @@ describe("search", () => {
     await expect.element(box()).toHaveFocus();
   });
 
+  it("leaves a search that has only filters on Escape", async () => {
+    // Given
+    const router = await open(`/mail/search?place=${encodeURIComponent(JSON.stringify([label]))}`);
+    await expect.element(results()).toBeVisible();
+    await userEvent.click(box());
+    await expect.element(box()).toHaveValue("");
+
+    // When
+    await userEvent.keyboard("{Escape}");
+
+    // Then
+    await expect.poll(() => router.state.location.pathname).toBe(`/mail/${label}`);
+  });
+
   it("returns to the place with the box focused after its clear button", async () => {
     const clock = fakeClock();
     const router = await open("/mail/inbox");
@@ -957,6 +971,21 @@ describe("search", () => {
     await userEvent.keyboard("{Enter}");
 
     // Then
+    await expect.element(opener).toHaveFocus();
+  });
+
+  it("closes the phone's box, unused, on Escape", async () => {
+    // Given
+    await open("/mail/inbox", phoneSize.width);
+    const opener = page.getByRole("button", { name: "Search", exact: true });
+    await userEvent.click(opener);
+    await expect.element(box()).toHaveFocus();
+
+    // When
+    await userEvent.keyboard("{Escape}");
+
+    // Then
+    await expect.element(box()).not.toBeInTheDocument();
     await expect.element(opener).toHaveFocus();
   });
 

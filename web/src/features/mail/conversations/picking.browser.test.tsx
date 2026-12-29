@@ -3,11 +3,12 @@ import { afterEach, describe, expect, it } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser/context";
 import { render } from "vitest-browser-react";
 import { getListConnectedAccountsQueryKey } from "@/api/generated/amplop";
-import type { ConversationRow } from "@/api/generated/model";
+import type { ConversationRow, PlaceCount } from "@/api/generated/model";
 import { androidBack } from "@/test/android-back";
 import { appRouter } from "@/test/app-router";
 import { fakeClock } from "@/test/clock";
 import { dblClickPlaceOf } from "@/test/double-click";
+import { repeatEscape } from "@/test/held-key";
 import { conversation, listedAccount, mailApi, type MailApi } from "@/test/mail-api";
 import { tap } from "@/test/press";
 import { held, problem } from "@/test/server";
@@ -30,7 +31,7 @@ let waiting: (() => void)[] = [];
 
 /**
  * open renders the app width wide at address over rows, one account's, or
- * accounts', and returns its router once the list shows.
+ * accounts', with places, and returns its router once the list shows.
  */
 async function open(
   rows: ConversationRow[],
@@ -38,10 +39,12 @@ async function open(
     address = "/mail/inbox",
     width = fullSize.width,
     accounts = [listedAccount(1, "ana@example.com")],
+    places = [] as PlaceCount[],
   } = {},
 ) {
   await page.viewport(width, fullSize.height);
   api = mailApi(rows, accounts);
+  if (places.length > 0) api.places = places;
   api.server.on("POST", "/api/v0/conversations/actions", async (_, earlier) => {
     if (gated) await new Promise<void>((done) => waiting.push(done));
     return earlier();
@@ -385,6 +388,26 @@ describe("picking", () => {
 
     // Then
     expect(isTaken).toBe(false);
+    await settled(router);
+  });
+
+  it("shows the picks again on Back from a conversation on a phone, also after Escape there", async () => {
+    // Given
+    const rows = [conversation(5), conversation(4)];
+    const router = await open(rows, { width: phoneSize.width });
+    await pickBox("Subject 5");
+    row("Subject 4").element().focus();
+    await userEvent.keyboard("{Enter}");
+    await expect.poll(() => router.state.location.pathname).toBe(`/mail/inbox/${rows[1].id}`);
+    await expect.element(bar()).not.toBeInTheDocument();
+    await settled(router);
+    await userEvent.keyboard("{Escape}");
+
+    // When
+    router.history.back();
+
+    // Then
+    await expect.element(count(1)).toBeVisible();
     await settled(router);
   });
 
@@ -898,6 +921,120 @@ describe("picking", () => {
 
     await expect.element(bar()).not.toBeInTheDocument();
     await expect.element(row("Subject 4")).toHaveFocus();
+  });
+
+  it("stops picking on Escape from the open place's link", async () => {
+    // Given
+    const router = await open([conversation(5), conversation(4)]);
+    await pickBox("Subject 5");
+    const inbox = page.getByRole("link", { name: /^Inbox/ });
+    await userEvent.click(inbox);
+    await settled(router);
+    await expect.element(inbox).toHaveFocus();
+
+    // When
+    await userEvent.keyboard("{Escape}");
+
+    // Then
+    await expect.element(bar()).not.toBeInTheDocument();
+    await settled(router);
+  });
+
+  it("closes only More's menu on an Escape held down", async () => {
+    // Given
+    await open([conversation(5), conversation(4)]);
+    await pickBox("Subject 5");
+    bar().getByRole("button", { name: "More actions" }).element().focus();
+    await userEvent.keyboard("{Enter}");
+    const menu = page.getByRole("menu");
+    await expect.element(menu).toBeVisible();
+
+    // When: the browser repeats a held key.
+    await userEvent.keyboard("{Escape}");
+    await expect.element(menu).not.toBeInTheDocument();
+    // The first closes the tooltip of the button focus came back to.
+    await repeatEscape();
+    await repeatEscape();
+
+    // Then
+    await expect.element(bar()).toBeVisible();
+    await expect.element(count(1)).toBeVisible();
+  });
+
+  it("keeps the picks on Escape while a question over the page is being answered", async () => {
+    // Given: a label's delete that has been sent, which Escape can't take back.
+    const label = "00000000-0000-4000-8000-0000000000d3";
+    const router = await open([conversation(5), conversation(4)], {
+      address: "/mail/inbox?account=1",
+      places: [{ accountId: 1, place: label, name: "Hiring", parent: null, unread: 0 }],
+    });
+    const answer = held();
+    api.server.on("DELETE", "/api/v0/labels/{id}", async (_, earlier) => {
+      await answer.promise;
+      return earlier();
+    });
+    await pickBox("Subject 5");
+    await userEvent.click(page.getByRole("button", { name: "Actions for Hiring" }));
+    await userEvent.click(page.getByRole("menuitem", { name: "Delete label…" }));
+    const question = page.getByRole("alertdialog", { name: "Delete Hiring?" });
+    await userEvent.click(question.getByRole("button", { name: "Delete Hiring" }));
+    await expect.element(question.getByRole("button", { name: "Cancel" })).toBeDisabled();
+
+    // When
+    await userEvent.keyboard("{Escape}");
+
+    // Then
+    answer.resolve();
+    await expect.element(question).not.toBeInTheDocument();
+    await expect.element(count(1)).toBeVisible();
+    await settled(router);
+  });
+
+  it("keeps the picks on Escape in a message being written beside the list", async () => {
+    // Given
+    const router = await open([conversation(5), conversation(4)]);
+    await pickBox("Subject 5");
+    router.options.context.compose.open();
+    const subject = page
+      .getByRole("region", { name: "New message" })
+      .getByRole("textbox", { name: "Subject" });
+    await userEvent.click(subject);
+
+    // When
+    await userEvent.keyboard("{Escape}");
+
+    // Then
+    await expect.element(subject).toHaveFocus();
+    await expect.element(count(1)).toBeVisible();
+  });
+
+  it("empties the search box on Escape before it stops picking", async () => {
+    // Given: a letter, too short to search.
+    await open([conversation(5), conversation(4)]);
+    await pickBox("Subject 5");
+    const search = page.getByRole("searchbox");
+    await userEvent.fill(search, "l");
+
+    // When
+    await userEvent.keyboard("{Escape}");
+
+    // Then
+    await expect.element(search).toHaveValue("");
+    await expect.element(count(1)).toBeVisible();
+  });
+
+  it("stops picking on Escape from the empty search box, which has nothing to leave", async () => {
+    // Given
+    const router = await open([conversation(5), conversation(4)]);
+    await pickBox("Subject 5");
+    await userEvent.click(page.getByRole("searchbox"));
+
+    // When
+    await userEvent.keyboard("{Escape}");
+
+    // Then
+    await expect.element(bar()).not.toBeInTheDocument();
+    await settled(router);
   });
 
   it("reports the picked rows as spam from More, focus going to the next row", async () => {

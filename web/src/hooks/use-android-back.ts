@@ -19,7 +19,8 @@ import { useEffect, useEffectEvent } from "react";
  * (https://html.spec.whatwg.org/multipage/interaction.html#close-requests-and-close-watchers).
  * Escape is a close request too, but one that doesn't say so, and it would close
  * this also where a tooltip, a dialog that is sending, or the compose window
- * has the key. So Escape stays with who hears the key, e.g. React Aria.
+ * has the key. So Escape stays with who hears the key: React Aria, and
+ * usePageEscape.
  */
 export function useAndroidBack(
   isOpen: boolean,
