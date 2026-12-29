@@ -9,7 +9,7 @@ import {
 } from "react";
 import { linkOptions, useLocation, useMatch } from "@tanstack/react-router";
 import { cn } from "@/lib/cn";
-import { useFocusHome } from "@/lib/focus-home";
+import { canHoldFocus, useFocusHome } from "@/lib/focus-home";
 import { formatCount } from "@/lib/count";
 import { Disclosure, DisclosurePanel } from "react-aria-components";
 import {
@@ -442,10 +442,25 @@ function AccountItem({
   );
   const detail = accountDetail(name, nameCut, status);
   const StatusIcon = status?.icon;
-  // A label's row can go, e.g. with the label it deleted or moved, and with
-  // it the button that opened the dialog: the account's row takes focus.
+  // The last label's row can go, with the button that opened its dialog: the
+  // account's row takes focus.
   const itemRef = useRef<HTMLLIElement>(null);
   useFocusHome(itemRef, () => itemRef.current?.querySelector<HTMLElement>("a") ?? null);
+  // rowNear is what RowNear says: the label's own menu, which opened the dialog,
+  // where the label still shows, e.g. moved under another; else the next label
+  // that shows, else the last one before it. A label that has gone asks with
+  // the labels it was last drawn among, so it finds its place there.
+  const rowNear: RowNear = (place) => {
+    const places = placesOf(labels);
+    const at = places.indexOf(place);
+    // oxlint-disable-next-line unicorn/no-array-reverse -- a new array; tsconfig's lib has no toReversed.
+    const nearest = [...places.slice(at), ...places.slice(0, at).reverse()];
+    const selectors = [
+      `[data-label="${place}"] [data-label-menu]`,
+      ...nearest.map((near) => `[data-label="${near}"] a`),
+    ];
+    return selectors.map((one) => itemRef.current?.querySelector(one)).find(canHoldFocus) ?? null;
+  };
   const row = (
     <SidebarMenuButton
       href={href}
@@ -520,12 +535,21 @@ function AccountItem({
               pathname={pathname}
               onPress={onPress}
               onTask={onTask}
+              rowNear={rowNear}
             />
           </DisclosurePanel>
         </Disclosure>
       )}
     </SidebarMenuItem>
   );
+}
+
+/**
+ * placesOf returns the places of labels and of those under them, in the
+ * sidebar's order.
+ */
+function placesOf(labels: readonly LabelNode[]): string[] {
+  return labels.flatMap((label) => [label.place, ...placesOf(label.children)]);
 }
 
 /**
@@ -557,10 +581,16 @@ function FoldButton({
 }
 
 /**
+ * RowNear returns what takes focus once a control of place's row has gone, in
+ * that row or in one near it, or null while no label of its account shows.
+ */
+type RowNear = (place: string) => HTMLElement | null;
+
+/**
  * LabelList lists labels, each with its unread count and its own labels
  * under it, nested is true for a list under a label. A label opens in its
  * account, accountId, its filter; onTask, when given, gives each its
- * menu.
+ * menu; rowNear is what takes focus once a label's row has gone.
  */
 function LabelList({
   labels,
@@ -568,6 +598,7 @@ function LabelList({
   pathname,
   onPress,
   onTask,
+  rowNear,
   nested = false,
 }: {
   labels: LabelNode[];
@@ -575,6 +606,7 @@ function LabelList({
   pathname: string;
   onPress: () => void;
   onTask: ((ask: LabelAsk) => void) | undefined;
+  rowNear: RowNear;
   nested?: boolean;
 }): ReactElement {
   return (
@@ -591,6 +623,7 @@ function LabelList({
           pathname={pathname}
           onPress={onPress}
           onTask={onTask}
+          rowNear={rowNear}
         />
       ))}
     </SidebarMenuSub>
@@ -600,7 +633,8 @@ function LabelList({
 /**
  * LabelItem is one label: its name and unread count, opening it, with the
  * labels under it folded behind the chevron at the row's end, and its menu
- * of Edit and Delete when onTask is given (LabelActionsMenu). A name cut
+ * of Edit and Delete when onTask is given (LabelActionsMenu). Once a control
+ * of its row has gone with focus, what rowNear returns takes it. A name cut
  * short is said in full, with its parents', on hover or focus.
  *
  * DESIGN: no tag icon: every label would show the same one, and its place
@@ -612,17 +646,21 @@ function LabelItem({
   pathname,
   onPress,
   onTask,
+  rowNear,
 }: {
   label: LabelNode;
   accountId: number;
   pathname: string;
   onPress: () => void;
   onTask: ((ask: LabelAsk) => void) | undefined;
+  rowNear: RowNear;
 }): ReactElement {
   const [nameRef, nameCut] = useOverflow(label.name);
   const unfolded = useUnfolded();
   const fold = labelFold(label.place);
   const parent = label.children.length > 0;
+  const itemRef = useRef<HTMLLIElement>(null);
+  useFocusHome(itemRef, () => rowNear(label.place));
   const row = (
     <SidebarMenuSubButton
       href={linkOptions({
@@ -669,7 +707,7 @@ function LabelItem({
   );
 
   return (
-    <SidebarMenuSubItem>
+    <SidebarMenuSubItem ref={itemRef} data-label={label.place}>
       {parent ? (
         <Disclosure
           isExpanded={unfolded.has(fold)}
@@ -692,6 +730,7 @@ function LabelItem({
               pathname={pathname}
               onPress={onPress}
               onTask={onTask}
+              rowNear={rowNear}
               nested
             />
           </DisclosurePanel>

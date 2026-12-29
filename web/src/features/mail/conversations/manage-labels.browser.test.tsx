@@ -52,12 +52,17 @@ function accounts(): ListedAccount[] {
 let api: MailApi;
 
 /**
- * open renders the app at address over rows, with accounts and places,
- * and returns its router.
+ * open renders the app at address over rows, with accounts, places, and more
+ * places when given, and returns its router.
  */
-async function open(address: string, rows: ConversationRow[] = [], listed = accounts()) {
+async function open(
+  address: string,
+  rows: ConversationRow[] = [],
+  listed = accounts(),
+  more: PlaceCount[] = [],
+) {
   api = mailApi(rows, listed);
-  api.places = places();
+  api.places = [...places(), ...more];
   const router = await appRouter(address, api.server);
   await render(<RouterProvider router={router} />);
   return router;
@@ -283,21 +288,21 @@ describe("a sidebar label's Delete", () => {
     await expect.element(page.getByText("Clients deleted.", { exact: true })).toBeInTheDocument();
   });
 
-  it("gives focus to its account's row once the label's own row has gone", async () => {
+  it("gives focus to its account's row once its last label has gone", async () => {
     // Given
     await open("/mail/inbox");
-    await userEvent.click(nav().getByRole("button", { name: "Labels of Work" }));
-    await labelAction("Hiring", "Delete label…");
-    const dialog = page.getByRole("alertdialog", { name: "Delete Hiring?" });
+    await userEvent.click(nav().getByRole("button", { name: "Labels of Home" }));
+    await labelAction("Family", "Delete label…");
+    const dialog = page.getByRole("alertdialog", { name: "Delete Family?" });
     await expect.element(dialog).toBeVisible();
 
     // When
-    await userEvent.click(dialog.getByRole("button", { name: "Delete Hiring" }));
+    await userEvent.click(dialog.getByRole("button", { name: "Delete Family" }));
 
     // Then
     await expect.element(dialog).not.toBeInTheDocument();
-    await expect.element(nav().getByRole("link", { name: "Hiring" })).not.toBeInTheDocument();
-    await expect.element(nav().getByRole("link", { name: /^Work/ })).toHaveFocus();
+    await expect.element(nav().getByRole("link", { name: "Family" })).not.toBeInTheDocument();
+    await expect.element(nav().getByRole("link", { name: /^Home/ })).toHaveFocus();
   });
 
   it("leaves the open label once a delete that then failed took it", async () => {
@@ -425,6 +430,70 @@ describe("a sidebar label's Delete", () => {
     await userEvent.click(dialog.getByRole("button", { name: "Delete Clients" }));
     await expect.element(dialog).not.toBeInTheDocument();
     expect(placeOf(1, "Clients")).toBeUndefined();
+  });
+});
+
+describe("focus once a sidebar label's row has gone", () => {
+  // With it, the next label is not also the last.
+  const afterHiring = label(1, "00000000-0000-4000-8000-0000000000d5", "Taxes");
+  it.each([
+    {
+      at: acme,
+      path: "Clients",
+      next: "Hiring",
+      rule: "the next, past those deleted with it",
+      more: [afterHiring],
+    },
+    {
+      at: clients,
+      path: "Clients",
+      next: "Hiring",
+      rule: "the next, after the open one",
+      more: [afterHiring],
+    },
+    {
+      at: acme,
+      path: "Clients/Acme",
+      next: "Hiring",
+      rule: "the next, after a nested one",
+      more: [afterHiring],
+    },
+    { at: "inbox", path: "Hiring", next: "Clients", rule: "the one before, never one folded away" },
+    { at: acme, path: "Hiring", next: "Acme", rule: "the one before, nested, while it shows" },
+  ])("goes to $rule: $next after $path", async ({ at, path, next, more = [] }) => {
+    // Given
+    await open(`/mail/${at}?account=1`, [], accounts(), more);
+    await labelAction(path, "Delete label…");
+    const dialog = page.getByRole("alertdialog", { name: `Delete ${path}?` });
+    await expect.element(dialog).toBeVisible();
+
+    // When
+    await userEvent.click(dialog.getByRole("button", { name: /^Delete/ }));
+
+    // Then
+    await expect.element(dialog).not.toBeInTheDocument();
+    await expect
+      .element(nav().getByRole("button", { name: `Actions for ${path}`, exact: true }))
+      .not.toBeInTheDocument();
+    await expect.element(nav().getByRole("link", { name: next })).toHaveFocus();
+  });
+
+  it("goes to the menu it was moved from, in the label's new place", async () => {
+    // Given
+    await open("/mail/inbox?account=1");
+    await labelAction("Hiring", "Edit…");
+    const dialog = page.getByRole("dialog", { name: "Edit label" });
+    await userEvent.click(dialog.getByRole("button", { name: /Nest under/ }));
+    await userEvent.click(page.getByRole("option", { name: "Clients", exact: true }));
+
+    // When
+    await userEvent.click(dialog.getByRole("button", { name: "Save" }));
+
+    // Then
+    await expect.element(dialog).not.toBeInTheDocument();
+    await expect
+      .element(nav().getByRole("button", { name: "Actions for Clients/Hiring" }))
+      .toHaveFocus();
   });
 });
 

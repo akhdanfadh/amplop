@@ -60,6 +60,8 @@ export function LabelActionsMenu({
     <DropdownMenuTrigger>
       <SidebarMenuAction
         aria-label={labelActionsName(path)}
+        // For the sidebar, which gives it focus back once its label moved.
+        data-label-menu
         // Before the chevron's column; on a touch's 44 px row, centred, as
         // the chevron is.
         className={cn(
