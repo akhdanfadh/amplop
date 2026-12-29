@@ -151,6 +151,18 @@ The list has a fluid width and no divider to drag.
 
 The URL holds where the member is, never passing state (picked rows, unsent text, the compose window).
 
+On a settings page every section has its heading at the left and its values, forms, or list at the right.
+A form that needs the width, e.g. a step with a QR code, takes the whole page while it is open (`SettingsSection`).
+The heading and the sentence under it stay in sight while their section scrolls: beside it, or, on a phone, at the top, unless large text or a low window leaves too little room.
+
+Where scrolled content is cut, its edge says that there is more:
+
+| Where                                                                                          | Edge                                                                      |
+| ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| amplop's own content under a bar or a heading that stays, on a settings page                   | a line and a short fade, while something is under it (`barEdgeClass`)     |
+| a scrolling box with nothing drawn at its edge, e.g. the sidebar, or a settings page's own top | a fade alone (`scroll-fade-y`, `SettingsPage`)                            |
+| an open email under its toolbar                                                                | a line alone: an email brings its own colours, on which a fade is a smear |
+
 ## Patterns
 
 ### Forms

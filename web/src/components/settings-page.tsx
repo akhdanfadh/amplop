@@ -1,4 +1,5 @@
 import { useId, useRef, type ReactElement, type ReactNode } from "react";
+import { barEdgeClass, useStuck } from "@/components/bar-edge";
 import { NoticeBox, type NoticeTone } from "@/components/notice-box";
 import { cn } from "@/lib/cn";
 import { canHoldFocus, useFocusHome } from "@/lib/focus-home";
@@ -38,6 +39,7 @@ export function SettingsPage({
   const titleRef = useRef<HTMLHeadingElement>(null);
   // A control outside every section can go, e.g. a failed reread's Try again.
   useFocusHome(page, () => titleRef.current);
+  const edge = useStuck();
 
   return (
     // A container, so a section lays itself out by the page's width, not
@@ -51,6 +53,19 @@ export function SettingsPage({
         height === "fill" && "flex min-h-0 flex-1 flex-col pb-6",
       )}
     >
+      {/* A fade alone: what stands above the page, e.g. the frame's top bar,
+          has a line of its own. The bar of a section's title covers it. */}
+      <span ref={edge.mark} aria-hidden="true" className="absolute top-0 h-px" />
+      <div
+        data-slot="page-edge"
+        data-stuck={edge.stuck || undefined}
+        className={cn(
+          barEdgeClass,
+          // At the page's own top, not under its padding, or the fade would
+          // lie over the title until that has scrolled away.
+          "sticky top-0 z-5 -mx-4 -mt-6 mb-6 h-0 after:border-t-0 sm:-mx-6 sm:-mt-8 sm:mb-8",
+        )}
+      />
       {back}
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <h1 ref={titleRef} tabIndex={-1} className="text-2xl font-semibold">
@@ -84,15 +99,17 @@ export function SettingsPage({
 }
 
 /**
- * SettingsSection is one section of a SettingsPage: the heading, aside, e.g.
- * a status badge, and about, one sentence on what the section is for, on the
- * left, and the controls on the right. layout "stacked" puts the heading
- * over the controls so they get the whole width, e.g. for a step with a QR
- * code; below 512 px of page every section stacks. layout "fill" stacks too
- * and takes the height a SettingsPage of height "fill" leaves, for controls
- * that scroll inside it. home returns what takes focus when a control of
- * the section goes, e.g. the button that opened a form; else, or while that
- * can't take focus, its heading does.
+ * SettingsSection is one section of a SettingsPage: the heading, aside, e.g. a
+ * status badge, and about, one sentence on what the section is for, on the
+ * left, and the controls on the right. All of the left stays in sight while
+ * longer controls scroll. layout "stacked" puts it over the controls so they
+ * get the whole width, e.g. for a step with a QR code, and it then stays at the
+ * top, unless large text or a low window leaves too little room; below 512 px
+ * of page every section stacks. layout "fill" stacks too and takes the height a
+ * SettingsPage of height "fill" leaves, for controls that scroll inside it.
+ * home returns what takes focus when a control of the section
+ * goes, e.g. the button that opened a form; else, or while that can't take
+ * focus, its heading does.
  */
 export function SettingsSection({
   title,
@@ -113,17 +130,41 @@ export function SettingsSection({
   const section = useRef<HTMLElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   useFocusHome(section, () => [home?.(), heading.current].find(canHoldFocus) ?? null);
+  const { mark, stuck } = useStuck();
+  const columns = layout === "columns";
   return (
     <section
       ref={section}
       aria-labelledby={id}
       className={cn(
         "grid gap-4 py-6",
-        layout === "columns" && "@lg:grid-cols-[minmax(0,13rem)_minmax(0,1fr)] @lg:gap-8",
+        columns && "@lg:grid-cols-[minmax(0,13rem)_minmax(0,1fr)] @lg:gap-8",
         layout === "fill" && "flex min-h-0 flex-1 flex-col pb-0",
       )}
     >
-      <div className="flex flex-col gap-1">
+      <span ref={mark} aria-hidden="true" className="absolute h-px" />
+      <div
+        data-slot="section-title"
+        data-stuck={stuck || undefined}
+        className={cn(
+          barEdgeClass,
+          // z-20: above what a control draws over itself, e.g. a code field's
+          // active box. Under 17em, as large text makes a phone's page, or in
+          // a window under 25em high, e.g. a laptop's at 400% zoom, it would
+          // take too much of the screen, so it scrolls away, as the reading
+          // pane's toolbar does under a width of its own. Its edge goes too:
+          // placed by a box around it, it would cross the page.
+          "sticky top-0 z-20 -mx-4 -my-2 flex flex-col gap-1 bg-background px-4 py-2 sm:-mx-6 sm:px-6 @max-[17em]:static @max-[17em]:after:hidden",
+          // Beside the controls it takes no height from them, so it stays in a
+          // low window too. Nothing scrolls under it there, so it has no edge,
+          // though the mark, which does not stay with it, scrolls away.
+          columns
+            ? "@lg:top-6 @lg:m-0 @lg:self-start @lg:p-0 @lg:after:hidden @max-lg:[@media(height<25em)]:static @max-lg:[@media(height<25em)]:after:hidden"
+            : "[@media(height<25em)]:static [@media(height<25em)]:after:hidden",
+          // Nothing scrolls under it: the controls have a box of their own.
+          layout === "fill" && "after:hidden",
+        )}
+      >
         <div className="flex flex-wrap items-center gap-2">
           <h2 id={id} ref={heading} tabIndex={-1} className="font-semibold">
             {title}
@@ -134,8 +175,15 @@ export function SettingsSection({
       </div>
       <div
         className={cn(
-          "flex min-w-0 flex-col items-start gap-4 text-sm",
-          layout === "fill" && "min-h-0 flex-1 items-stretch",
+          // What takes focus scrolls clear of the title and sentence above it,
+          // at most 28 spacing units high, as two-factor's with its badge in a
+          // 320 px window. A length set here, not a query on each: a list in it
+          // is a container of its own.
+          "flex min-w-0 flex-col items-start gap-4 text-sm [--title-space:--spacing(30)] **:scroll-mt-(--title-space) @max-[17em]:[--title-space:0px]",
+          columns
+            ? "@lg:[--title-space:--spacing(6)] @max-lg:[@media(height<25em)]:[--title-space:0px]"
+            : "[@media(height<25em)]:[--title-space:0px]",
+          layout === "fill" && "min-h-0 flex-1 items-stretch [--title-space:0px]",
         )}
       >
         {children}
