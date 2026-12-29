@@ -13,6 +13,7 @@ import type {
   SentEmailVerification,
   TotpStatus,
 } from "@/api/generated/model";
+import { resetSession } from "@/api/session";
 import { checkingStatus } from "@/features/identity/totp/text";
 import { clockTime, dayDate } from "@/lib/datetime";
 import { appRouter } from "@/test/app-router";
@@ -312,6 +313,27 @@ describe("Security", () => {
       expect(drawn.join("\n")).not.toContain(words);
     },
   );
+
+  // DESIGN.md "States": a failure stays until Try again is answered.
+  it("keeps the failure of its first check of the session in place while Try again runs", async () => {
+    // Given a page whose session could not be read again as its cookie was
+    // replaced.
+    const { server, queryClient } = await openSecurity();
+    server.on("GET", "/api/v0/sessions/current", serverFault);
+    await resetSession(queryClient);
+    const again = page.getByRole("button", { name: "Try again" });
+    await expect.element(again).toBeVisible();
+    const { top } = boxOf(again);
+    server.on("GET", "/api/v0/sessions/current", () => new Promise<Response>(() => {}));
+
+    // When
+    await userEvent.click(again);
+
+    // Then
+    const trying = page.getByRole("button", { name: "Trying again..." });
+    await expect.element(trying).toBeVisible();
+    expect(boxOf(trying).top).toBe(top);
+  });
 
   it("keeps focus on the browsers' Try again while it reads, and says so", async () => {
     // Given

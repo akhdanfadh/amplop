@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactElement } from "react";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import { useGetCurrentSession, useGetTOTPStatus } from "@/api/generated/amplop";
 import { useReadFailure } from "@/api/read-failure";
+import { isSessionEnded } from "@/api/session";
 import { RefreshError } from "@/components/refresh-error";
 import { Button } from "@/components/ui/button";
 import { SignOutError } from "@/features/identity/auth/sign-out-error";
@@ -63,9 +64,10 @@ export function SecurityPage(): ReactElement {
       notice={notice?.text}
       noticeTone={notice?.tone}
     >
-      {/* Only a first check says so: DESIGN.md has background re-reads
-          show nothing, and the text would push the page down and back. */}
-      {current.isFetching && !current.data && (
+      {/* Only a first check says so, and not above its own failure while Try
+          again runs: DESIGN.md has background re-reads show nothing, and the text
+          would push the page down and back. */}
+      {current.isFetching && !current.data && (!failure.error || isSessionEnded(failure.error)) && (
         <output className="block py-6">Checking if you&apos;re signed in...</output>
       )}
       <RefreshError message="Couldn't check if you're signed in." failure={failure} />
