@@ -151,7 +151,7 @@ Five members use amplop at once: they open lists and messages, and search, while
 The comments in `run.js` say what is opened and searched for, how often, and why; `run.sh` holds how long a run takes, and its limits.
 
 A run fails when fewer than 95 of 100 requests of one kind answer within its limit, each kind counted apart, or when anything goes wrong: one answer that is not the expected one, a part of the load that was not sent, an account that stopped syncing, or a background job that ended in an error.
-A failed run prints its record too, with the reason, once its load ran to its end.
+A failed run prints its record too, with the reason, once its load ran to its end and the stack answered the questions after it.
 
 1. Fill a stack at `--size laptop` or `--size target`, as above.
 2. For the time of the daily sweep of the content folder, let the stack stand until the first 02:00 UTC that is over 24 hours after its mail was made or changed: a sweep checks only files that old.

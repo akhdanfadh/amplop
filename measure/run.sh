@@ -2,8 +2,9 @@
 # Puts the load of measure/run.js on the running stack that Compose's own
 # variables name (COMPOSE_FILE, COMPOSE_ENV_FILES), and prints the record of
 # it, a Markdown file for measure/records. Progress goes to standard error.
-# It fails when a limit was exceeded or something else went wrong; every run
-# whose load ran to its end prints its record, with why it failed.
+# It fails when a limit was exceeded or something else went wrong, and the
+# record then says why. There is no record when the load did not run to its
+# end, or when the stack does not answer the questions after it.
 # With --quick it takes under a minute and holds no time limit: to try the
 # files, never for a record.
 # README.md says what must stand first. Needs jq. Example:
