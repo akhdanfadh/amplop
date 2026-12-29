@@ -1,13 +1,19 @@
 // The page the Go server sends for a page load on a copy that is not ready.
-// It is not the app's, but it copies the app's look and theme rule, and
-// only a browser can run its script, so its test sits here. What the server
+// It is not the app's, but it copies the app's look, words, and theme rule,
+// and only a browser can run its script, so its test sits here. What the server
 // sends with it is held by TestUpdatingPage (backend/internal/server/apitests).
 import { formatHex } from "culori";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vite-plus/test";
-import { cdp } from "vite-plus/test/browser/context";
+import { cdp, page as screen } from "vite-plus/test/browser/context";
+import { ApiError } from "@/api/transport";
+import { heardUpdating } from "@/api/updating";
+import type { ProblemType } from "@/api/generated/model";
+import { RoutePending } from "@/components/route-states";
 import logo from "@/components/logo.svg?raw";
 import { applyTheme, themeKey } from "@/lib/theme";
-import { fakeClock } from "@/test/clock";
+import { fakeClock, seconds } from "@/test/clock";
+import { problem, updating } from "@/test/server";
+import { stubRouter } from "@/test/stub-router";
 import { themeColor } from "@/test/theme-color";
 import page from "../../backend/internal/infra/httpapi/updating.html?raw";
 import source from "../../backend/internal/infra/httpapi/updating.js?raw";
@@ -23,11 +29,31 @@ const waitMs = 1000;
  * The address the page asks, which the server fills in too.
  */
 const readyAddress = "/ready-check";
+const updatingType: ProblemType = "/api/v0/problems/updating";
+const stoppingType: ProblemType = "/api/v0/problems/stopping";
+const notFoundType: ProblemType = "/api/v0/problems/not-found";
 const script = source
   .replaceAll("{{seconds}}", String(waitMs / 1000))
-  .replaceAll("{{ready}}", readyAddress);
+  .replaceAll("{{ready}}", readyAddress)
+  .replaceAll("{{updating}}", updatingType)
+  .replaceAll("{{stopping}}", stoppingType)
+  .replaceAll("{{notFound}}", notFoundType);
 
-const notReady = () => Promise.resolve(new Response(null, { status: 503 }));
+/**
+ * How long the app waits before its words change (longAfterMs in
+ * api/updating.ts), which the page copies.
+ */
+const longSeconds = 5 * 60;
+
+const notReady = () => Promise.resolve(updating());
+const stopping = () => Promise.resolve(problem(503, stoppingType));
+const olderRelease = () => Promise.resolve(problem(404, notFoundType));
+
+/**
+ * proxyPage is a proxy's own answer, with no amplop behind it.
+ */
+const proxyPage = (status: number) => () =>
+  Promise.resolve(new Response("<html>No server</html>", { status }));
 const ready = () => Promise.resolve(new Response(null, { status: 200 }));
 const noServer = () => Promise.reject(new TypeError("Failed to fetch"));
 
@@ -44,13 +70,45 @@ afterEach(() => root.classList.remove("dark"));
 /**
  * runPage runs the page's script as the browser does when it opens the
  * page. The server and the browser's reload are stand-ins: ask answers the
- * page's questions, and the returned reload counts its loads.
+ * page's questions, and the returned reload counts its loads. shown is the
+ * document it changes, the test's own when left out.
  */
-function runPage(ask: typeof fetch) {
+function runPage(ask: typeof fetch, shown = document) {
   const reload = vi.fn<() => void>();
   // oxlint-disable-next-line typescript/no-implied-eval -- the script is our own file.
-  new Function("location", "fetch", script)({ reload }, ask);
+  new Function("location", "fetch", "document", script)({ reload }, ask, shown);
   return reload;
+}
+
+/**
+ * openPage runs the script on the server's page, whose questions ask answers,
+ * and returns that page.
+ */
+function openPage(ask: typeof fetch): Document {
+  const shown = parsed(page, "text/html");
+  runPage(ask, shown);
+  return shown;
+}
+
+/**
+ * refusal returns the failure the app makes of a 503 whose problem has type,
+ * or of a proxy's own without one.
+ */
+function refusal(type?: string): ApiError {
+  return new ApiError("http", { status: 503, problem: type ? { type } : undefined });
+}
+
+/**
+ * wordsOf returns what shown says: its tab's title, and the heading and text
+ * a screen reader reads out as they change.
+ */
+function wordsOf(shown: Document) {
+  const status = shown.querySelector("[role=status]");
+  return {
+    tab: shown.title,
+    heading: status?.querySelector("h1")?.textContent ?? "",
+    text: status?.querySelector("p")?.textContent ?? "",
+  };
 }
 
 /**
@@ -74,14 +132,16 @@ describe("the page of a copy that is not ready", () => {
     const ask = vi
       .fn<typeof fetch>(notReady)
       .mockImplementationOnce(notReady)
-      .mockImplementationOnce(noServer);
+      .mockImplementationOnce(noServer)
+      .mockImplementationOnce(proxyPage(503))
+      .mockImplementationOnce(proxyPage(404));
     const reload = runPage(ask);
 
     // When
-    await clock.advance(5 * waitMs);
+    await seconds(clock, 6);
 
     // Then
-    expect(ask).toHaveBeenCalledTimes(5);
+    expect(ask).toHaveBeenCalledTimes(6);
     expect(ask).toHaveBeenLastCalledWith(readyAddress, expect.anything());
     expect(reload).not.toHaveBeenCalled();
   });
@@ -93,12 +153,106 @@ describe("the page of a copy that is not ready", () => {
     const reload = runPage(ask);
 
     // When
-    await clock.advance(10 * waitMs);
+    await seconds(clock, 10);
 
     // Then an address that answers with a download, which leaves the page
     // open, is not loaded each second.
     expect(reload).toHaveBeenCalledTimes(1);
     expect(ask).toHaveBeenCalledTimes(2);
+  });
+
+  it("loads its address again on a release from before the ready check", async () => {
+    // Given
+    const clock = fakeClock();
+    const reload = runPage(olderRelease);
+
+    // When
+    await seconds(clock, 1);
+
+    // Then
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    { stage: "takes over 5 minutes", ask: notReady, last: updatingType },
+    { stage: "stops for over 5 minutes", ask: stopping, last: stoppingType },
+    { stage: "is not heard of for 5 minutes", ask: proxyPage(503), last: undefined },
+  ])("says what the app's own page says, also once amplop $stage", async ({ ask, last }) => {
+    // Given the server's page and the app's, opened at the same moment.
+    const clock = fakeClock();
+    const shown = openPage(ask);
+    await stubRouter(<RoutePending />);
+    heardUpdating(refusal(updatingType), async () => refusal(last));
+    const expectSame = async () => {
+      const { tab, heading, text } = wordsOf(shown);
+      expect(tab).toBe(heading);
+      await expect
+        .element(screen.getByRole("heading", { name: heading, exact: true }))
+        .toBeVisible();
+      await expect.element(screen.getByText(text, { exact: true })).toBeVisible();
+      return heading;
+    };
+    await clock.advance((longSeconds - 5) * 1000);
+    await seconds(clock, 4);
+    const first = await expectSame();
+
+    // When
+    await seconds(clock, 1);
+
+    // Then
+    expect(await expectSame()).not.toBe(first);
+  });
+
+  it("changes its words once, so a screen reader reads them out once", async () => {
+    // Given
+    const clock = fakeClock();
+    const shown = openPage(notReady);
+    await clock.advance((longSeconds - 5) * 1000);
+    await seconds(clock, 5);
+    expect(wordsOf(shown).heading).toBe("amplop is taking longer than usual");
+    const changed = vi.fn<MutationCallback>();
+    new MutationObserver(changed).observe(shown, {
+      subtree: true,
+      childList: true,
+      characterData: true,
+    });
+
+    // When
+    await seconds(clock, 5);
+
+    // Then
+    expect(changed).not.toHaveBeenCalled();
+  });
+
+  it("keeps its words while the browser is offline", async () => {
+    // Given
+    const clock = fakeClock();
+    const shown = openPage(noServer);
+    const first = wordsOf(shown);
+    vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+
+    // When
+    await clock.advance((longSeconds - 5) * 1000);
+    await seconds(clock, 10);
+
+    // Then
+    expect(wordsOf(shown)).toEqual(first);
+  });
+
+  it("does not take its own time offline for amplop's silence", async () => {
+    // Given a page that has been offline for over 5 minutes.
+    const clock = fakeClock();
+    const shown = openPage(noServer);
+    const online = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+    await clock.advance((longSeconds - 5) * 1000);
+    await seconds(clock, 10);
+
+    // When
+    online.mockReturnValue(true);
+    await seconds(clock, 1);
+
+    // Then
+    expect(wordsOf(shown).heading).toBe("amplop is taking longer than usual");
   });
 
   it("gives up a question that nothing answers, and asks again", async () => {

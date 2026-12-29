@@ -20,7 +20,8 @@ import (
 const notReadyRetry = time.Second
 
 // updatingPage is the page a page load under /api gets on a copy that is not
-// ready: it asks the ready check, then loads its address again.
+// ready: it asks the ready check, then loads its address again. Its words
+// change when that takes long.
 //
 // DESIGN: it is the server's own, with a copy of the web app's card, logo,
 // and theme rule. The app itself would need its files first. After an
@@ -40,6 +41,9 @@ func newUpdatingPage() (page []byte, policy string) {
 	script := strings.NewReplacer(
 		"{{seconds}}", RetryAfterSeconds(notReadyRetry),
 		"{{ready}}", Prefix+readyPath,
+		"{{updating}}", updatingType,
+		"{{stopping}}", stoppingType,
+		"{{notFound}}", notFoundType,
 	).Replace(updatingScript)
 	sum := sha256.Sum256([]byte(script))
 	policy = "" +

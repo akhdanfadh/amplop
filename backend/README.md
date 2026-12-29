@@ -922,7 +922,7 @@ stateDiagram-v2
 ```
 
 - **Not ready**: the web app's files are served, and every address under `/api` but the health check answers 503 `updating`, which says that the request was not handled, so any client may send it again (`internal/infra/httpapi/updating.go`).
-  A page load of any address under `/api` but the two health checks', e.g. Google sending a member back, gets a page in the look of the web app's signed-out pages, which asks the ready check and loads the address again once it says yes (`updating.html` and `updating.js` there).
+  A page load of any address under `/api` but the two health checks', e.g. Google sending a member back, gets a page in the look of the web app's signed-out pages, which asks the ready check, says so when that takes long, and loads the address again once it says yes (`updating.html` and `updating.js` there).
   A copy in the role `worker` answers its two health checks, and 404 elsewhere, as when it is ready.
 - **Ready**: the copy handles every request.
 - **Stopping**: with `AMPLOP_STOP_DELAY` set, the copy goes on as before for that long after the stop is asked for, jobs included, but the ready check answers 503 `stopping`.

@@ -13,6 +13,8 @@ const (
 	ProblemContentType = "application/problem+json"
 	// ProblemPrefix starts every problem type amplop defines.
 	ProblemPrefix = Prefix + "/problems/"
+	// notFoundType is the type of the 404 for an address no operation takes.
+	notFoundType = ProblemPrefix + "not-found"
 )
 
 // InputError identifies rejected input without storing its value.
@@ -78,7 +80,7 @@ func requestProblem(status int) *Problem {
 	case http.StatusBadRequest:
 		return NewProblem(status, ProblemPrefix+"invalid-request", "Invalid request", "The request could not be read. Check its format.")
 	case http.StatusNotFound:
-		return NewProblem(status, ProblemPrefix+"not-found", "Not found", "The requested route or resource was not found.")
+		return NewProblem(status, notFoundType, "Not found", "The requested route or resource was not found.")
 	case http.StatusMethodNotAllowed:
 		return NewProblem(status, ProblemPrefix+"method-not-allowed", "Method not allowed", "This route does not support that request method.")
 	case http.StatusNotAcceptable:

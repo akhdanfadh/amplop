@@ -218,6 +218,8 @@ These give one behaviour, so no page handles an update itself:
 - `HtmlBody` starts no frame until amplop is ready, and a body that failed asks the ready check; its comments say why.
 - `watchReadiness`, which `buildRouter` starts, reads again what failed before the app knew, once amplop is ready.
 
+The Go server sends a page of its own for a page load under `/api` meanwhile, with a copy of `UpdatingPage`'s look, words, and time (`src/updating-page.browser.test.tsx` compares them).
+
 `src/updating.browser.test.tsx` tests the behaviour through the app's pages, `src/api/updating.test.ts` when it starts, changes, and ends, and `src/sign-out.browser.test.tsx` what a Sign out does then.
 
 Accepted, and what would reopen each:
