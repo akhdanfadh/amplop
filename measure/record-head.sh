@@ -15,6 +15,8 @@ title=${1:?give the record a title}
 # the script and never leaves a hole in a record.
 date=$(date -u +%Y-%m-%d)
 folder=$(dirname "$0")
+# shellcheck source=measure/stack.sh
+. "$folder/stack.sh"
 commit=$("$folder/commit.sh")
 
 info=$(docker info --format json)
@@ -66,14 +68,8 @@ size() {
 }
 content=$(size content)
 database=$(size postgres)
-# Not through size: the files of the index say 2 TiB each, whatever they take
-# (MEILI_EXPERIMENTAL_REDUCE_INDEXING_MEMORY_USAGE in deploy/compose.yaml).
-usage=$(docker compose exec -T meilisearch du -sk /meili_data < /dev/null)
-# In kilobytes, printed here as docker system df prints the sizes beside it.
-index=$(printf '%s' "$usage" | awk '{
-	bytes = $1 * 1024
-	if (bytes < 1e9) printf "%.4gMB", bytes / 1e6; else printf "%.4gGB", bytes / 1e9
-}')
+# Not through size, which would say 2 TiB for each member.
+index=$(index_size)
 
 # The commit amplop's image was built from: its build in compose.yaml labels
 # it, and one built another way has no label.

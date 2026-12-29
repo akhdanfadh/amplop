@@ -14,10 +14,10 @@ setup() {
 	# A pipeline fails when any command in it fails, not only its last.
 	set -o pipefail
 
-	# run.sh beside a fake record-head.sh.
+	# run.sh and stack.sh beside a fake record-head.sh.
 	FAKE="$BATS_TEST_TMPDIR/fake"
 	mkdir -p "$FAKE/bin"
-	cp "$BATS_TEST_DIRNAME/run.sh" "$BATS_TEST_DIRNAME/index.sql" "$BATS_TEST_DIRNAME/jobs.sql" "$FAKE"
+	cp "$BATS_TEST_DIRNAME/run.sh" "$BATS_TEST_DIRNAME/stack.sh" "$BATS_TEST_DIRNAME/index.sql" "$BATS_TEST_DIRNAME/jobs.sql" "$FAKE"
 	cat > "$FAKE/record-head.sh" <<-'EOF'
 		#!/bin/sh
 		[ ! -e "$FAKE/no-head" ] || { echo "the seeding was stopped" >&2; exit 1; }
@@ -56,11 +56,12 @@ setup() {
 		*) echo "unexpected: docker $*" >&2; exit 1 ;;
 		esac
 	EOF
-	# curl answers as Meilisearch does, once a header it reads from standard
-	# input or its command line has the key.
+	# curl answers as Meilisearch does at /stats, once a header it reads from
+	# standard input or its command line has the key.
 	cat > "$FAKE/bin/curl" <<-'EOF'
 		#!/bin/sh
 		printf '%s\n' "$*" > "$FAKE/curl"
+		case $* in *" http://127.0.0.1:7700/stats") ;; *) exit 22 ;; esac
 		case "$* $(cat)" in
 		*"Authorization: Bearer the-key"*) cat "$FAKE/stats" ;;
 		*) exit 22 ;;

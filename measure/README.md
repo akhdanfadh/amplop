@@ -6,6 +6,7 @@ What a measurement of amplop needs: a stack filled with made-up mail, always the
 - `Dockerfile` builds that tool.
   Its code is in `backend/cmd/amplop-seed` and `backend/internal/seed`; no release holds it.
 - `run.sh` measures: it asks the database with `index.sql` whether the search index is ready, sends the load of `run.js`, asks with `jobs.sql` what amplop's jobs did meanwhile, and prints the whole record.
+- `stack.sh` holds how these scripts ask the database and Meilisearch.
 - `emulate.config.mjs` is the emulator's mail, which syncs into a second account of each member during a run.
 - `fetch-enron.sh` downloads the mail whose words the tool uses.
 - `commit.sh` prints the checkout's commit, for the builds and for a record.

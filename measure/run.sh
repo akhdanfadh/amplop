@@ -33,20 +33,11 @@ else
 fi
 
 folder=$(dirname "$0")
+# shellcheck source=measure/stack.sh
+. "$folder/stack.sh"
 stop() {
 	echo "run.sh: $1" >&2
 	exit 1
-}
-# ask FILE VALUE ... prints the database's answer to the query in FILE,
-# whose parameters $1, $2, and so on are the VALUEs.
-ask() {
-	query=$(cat "$folder/$1")
-	shift
-	{
-		printf '\\bind'
-		printf " '%s'" "$@"
-		printf '\n%s\n' "$query"
-	} | docker compose exec -T postgres psql -U amplop -d amplop -v ON_ERROR_STOP=1 -At
 }
 
 # 1. The head, which also refuses a stack that was not seeded whole. Before
@@ -77,12 +68,8 @@ writing=$(printf '%s' "$index" | jq -r .writing)
 rebuild="run docker compose exec -T amplop amplop rebuild-search first"
 stale=$(printf '%s' "$index" | jq -r .stale)
 [ "$stale" = 0 ] || stop "the search index of $stale members is older than their mail: $rebuild"
-# The database cannot tell whether the index is still there. The key goes to
-# curl on standard input: other programs can read a command line.
-# shellcheck disable=SC2016 # The container's shell reads the key.
-stats=$(docker compose exec -T meilisearch sh -c \
-	'printf "Authorization: Bearer %s" "$MEILI_MASTER_KEY" |
-		curl --fail --silent --show-error -H @- http://127.0.0.1:7700/stats' </dev/null)
+# The database cannot tell whether the index is still there.
+stats=$(meilisearch /stats)
 # Each member has an index of their own; one somebody added may have no mail.
 whole=$(jq -n --argjson facts "$facts" --argjson stats "$stats" '
 	[$stats.indexes[] | select(.numberOfDocuments >= $facts.messagesPerMember)] | length >= $facts.members')
