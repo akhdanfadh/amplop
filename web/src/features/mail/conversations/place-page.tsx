@@ -79,8 +79,8 @@ export function PlacePage({
   const barBox = searching || barOpen;
   const focusKey = listKey(place, account?.id);
   // The rows the list shows, and whether it has reached its end, for the
-  // picking bar; picks follow them, so a row that leaves the list leaves
-  // the picks, unless an action holds it until it is answered.
+  // picking bar; picks follow them, so a row that leaves the list is
+  // unpicked.
   const picking = usePicking(focusKey);
   const box = useSearchBox({
     place,
