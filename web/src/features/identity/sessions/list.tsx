@@ -29,13 +29,13 @@ import { RequestError } from "@/components/request-error";
 import { RequestReference } from "@/components/request-reference";
 import { SettingsSection } from "@/components/settings-page";
 import { Button, WaitingBox } from "@/components/ui/button";
+import { When } from "@/components/when";
 import {
   browserName,
   endedOthersMessage,
   endMessage,
-  formatTime,
   fullMessage,
-  lastActive,
+  recentlyActive,
   sessionsAbout,
   sessionsTitle,
   signOutLimit,
@@ -164,6 +164,7 @@ export function SessionList({
               key={session.id}
               session={session}
               now={list.dataUpdatedAt}
+              delaySeconds={listed.lastActiveDelaySeconds}
               ending={end.isPending && end.variables?.id === session.id}
               disabled={locked || pending}
               onEnd={() => endSession(session)}
@@ -209,12 +210,14 @@ export function SessionList({
 function SessionRow({
   session,
   now,
+  delaySeconds,
   ending,
   disabled,
   onEnd,
 }: {
   session: ListedSession;
   now: number;
+  delaySeconds: number;
   ending: boolean;
   disabled: boolean;
   onEnd: () => void;
@@ -238,10 +241,16 @@ function SessionRow({
           )}
         </p>
         <p id={detailsId} className="text-sm text-muted-foreground">
-          Signed in <time dateTime={session.signedInAt}>{formatTime(session.signedInAt)}</time>
+          Signed in <When iso={session.signedInAt} show="day-and-time" />
           {session.signedInFrom && ` from ${session.signedInFrom}`}
         </p>
-        <p className="text-sm text-muted-foreground">{lastActive(session.lastActiveAt, now)}</p>
+        <p className="text-sm text-muted-foreground">
+          {recentlyActive(session.lastActiveAt, now, delaySeconds) ?? (
+            <>
+              Last active <When iso={session.lastActiveAt} show="day-and-time" />
+            </>
+          )}
+        </p>
       </div>
       {!session.current && (
         <KeptPlace

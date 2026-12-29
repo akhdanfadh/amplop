@@ -32,12 +32,12 @@ func registerReplaceTOTPBackupCodes(api *httpapi.API, handler totpHandler) {
 }
 
 func (h totpHandler) handleReplaceTOTPBackupCodes(ctx context.Context, in *struct{ Body totpReplacementCode }) (*httpapi.Output[waitingBackupCodes], error) {
-	user := currentFrom(ctx).Identity.User
-	codes, err := h.service.ReplaceBackupCodes(ctx, user.ID, in.Body.Code.Text)
+	current := currentFrom(ctx)
+	codes, err := h.service.ReplaceBackupCodes(ctx, current.Identity.User.ID, in.Body.Code.Text)
 	if err != nil {
 		return nil, backupReplacementProblem(err)
 	}
-	return httpapi.Data(shownCodes(codes)), nil
+	return httpapi.Data(shownCodes(codes, current.Session)), nil
 }
 
 func replaceTOTPBackupCodesResponses(api *httpapi.API) map[string]*huma.Response {

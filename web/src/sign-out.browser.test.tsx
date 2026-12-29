@@ -44,7 +44,11 @@ const current = "/api/v0/sessions/current";
 
 const twoFactorOff: TotpStatus = { status: "off", backupCodesLeft: 0, backupCodesWaiting: false };
 const twoFactorOn: TotpStatus = { status: "on", backupCodesLeft: 10, backupCodesWaiting: false };
-const waitingCodes: WaitingBackupCodes = { backupCodes: codes, token: "codes-token" };
+const waitingCodes: WaitingBackupCodes = {
+  backupCodes: codes,
+  token: "codes-token",
+  expiresAt: "2026-11-02T10:15:00Z",
+};
 
 const inbox = "/mail/inbox";
 const security = "/settings/security";
@@ -66,7 +70,9 @@ async function open(
   api.server.session = session;
   api.messages[row.id] = [message(row)];
   api.server.on("GET", "/api/v0/totp", () => data(twoFactor));
-  api.server.on("GET", "/api/v0/sessions", () => data({ sessions: [], maxSessions: 100 }));
+  api.server.on("GET", "/api/v0/sessions", () =>
+    data({ sessions: [], maxSessions: 100, lastActiveDelaySeconds: 3600 }),
+  );
   api.server.on("DELETE", current, () => {
     api.signedOut = true;
     return new Response(null, { status: noContent });

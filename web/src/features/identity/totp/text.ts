@@ -3,6 +3,7 @@ import { failureMessage, userMessage } from "@/api/problem";
 import type { ApiError } from "@/api/transport";
 import type { LeaveWarningText } from "@/components/leave-warning";
 import type { NoticeTone } from "@/components/notice-box";
+import { clockTime } from "@/lib/datetime";
 
 /**
  * Two-factor authentication's name: Security's section and its own page.
@@ -124,7 +125,7 @@ export const waitingLead = "Enter your password to see the backup codes you have
  * What an expired setup says before the password step that starts again.
  */
 export const expiredNotice =
-  "This setup expired after 15 minutes. Remove the amplop entry from your authenticator app, then start again.";
+  "This setup expired. Remove the amplop entry from your authenticator app, then start again.";
 
 /**
  * What the password step says above its field when the setup this page
@@ -146,9 +147,14 @@ const leaveButtons = { stay: "Stay", leave: "Leave anyway", leaveVariant: "defau
 /**
  * leaveText returns what leaving the backup codes step asks, in a setup or
  * in a replacement (kind). inDoubt says "I've saved these codes" was
- * pressed and may have worked.
+ * pressed and may have worked. expiresAt is until when a setup's codes can be
+ * shown again.
  */
-export function leaveText(kind: "setup" | "replace", inDoubt: boolean): LeaveWarningText {
+export function leaveText(
+  kind: "setup" | "replace",
+  inDoubt: boolean,
+  expiresAt: string,
+): LeaveWarningText {
   // Neither text says which state holds: each names what to keep to be
   // safe in both.
   if (inDoubt)
@@ -171,8 +177,7 @@ export function leaveText(kind: "setup" | "replace", inDoubt: boolean): LeaveWar
   if (kind === "setup")
     return {
       title: "Leave before two-factor authentication is on?",
-      description:
-        "It turns on when you confirm you've saved your backup codes. You can come back in this browser within 15 minutes.",
+      description: `It turns on when you confirm you've saved your backup codes. You can come back in this browser until ${clockTime.format(new Date(expiresAt))}.`,
       ...leaveButtons,
     };
   // Only the answer that made the new codes held them.
@@ -256,7 +261,7 @@ export const cancelText = {
  */
 export const qrText = {
   scan: "1. Scan this QR code with your authenticator app",
-  enter: "2. Enter the six-digit code the app shows",
+  enter: "2. Enter the code the app shows",
   image: "QR code that adds amplop to an authenticator app",
   // A phone cannot scan its own screen: its authenticator app opens the
   // code's address instead.

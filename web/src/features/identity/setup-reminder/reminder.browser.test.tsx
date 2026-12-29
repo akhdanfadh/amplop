@@ -319,7 +319,9 @@ describe("the signed-in app's loader", () => {
     server.on("GET", "/api/v0/totp", () =>
       data({ status: "off", backupCodesLeft: 0, backupCodesWaiting: false }),
     );
-    server.on("GET", "/api/v0/sessions", () => data({ sessions: [], maxSessions: 100 }));
+    server.on("GET", "/api/v0/sessions", () =>
+      data({ sessions: [], maxSessions: 100, lastActiveDelaySeconds: 3600 }),
+    );
     await render(<RouterProvider router={router} />);
     await expect.element(page.getByRole("heading", { level: 1, name: "Security" })).toBeVisible();
     expect(page.getByText(/Finish setting up/).query()).toBeNull();

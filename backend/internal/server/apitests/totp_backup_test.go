@@ -51,6 +51,7 @@ func TestTOTPBackupReplacement(t *testing.T) {
 		assert.Len(t, hashes, len(shown.BackupCodes))
 		assert.False(t, kept)
 		assert.Equal(t, m.deployment.Clock.Now().Add(enrollmentLifetime), expiresAt.UTC())
+		assert.Equal(t, expiresAt.UTC(), shown.ExpiresAt)
 		assertTOTPStatus(t, m.api, m.client, totpStatusBody("on", len(m.backupCodes), true))
 
 		// And the code cannot be used again, only the wrong one counts, and

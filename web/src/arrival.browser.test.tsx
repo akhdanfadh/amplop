@@ -36,7 +36,7 @@ const deck = outgoingMessage({ subject: "Q4 deck" });
 
 const twoFactorOff: TotpStatus = { status: "off", backupCodesLeft: 0, backupCodesWaiting: false };
 const twoFactorOn: TotpStatus = { ...twoFactorOff, status: "on", backupCodesLeft: 10 };
-const browsers: ListedSessions = { sessions: [], maxSessions: 100 };
+const browsers: ListedSessions = { sessions: [], maxSessions: 100, lastActiveDelaySeconds: 3600 };
 
 /**
  * renderAt renders the app at address over rows and accounts, one by

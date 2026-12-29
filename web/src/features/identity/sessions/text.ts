@@ -1,15 +1,12 @@
 import type { ListedSession, ProblemType } from "@/api/generated/model";
 import { failureMessage } from "@/api/problem";
 import type { ApiError } from "@/api/transport";
-import { formatCount } from "@/lib/count";
-import { dayAndTime } from "@/lib/datetime";
+import { countOf, formatCount } from "@/lib/count";
 
 const notFound = 404;
+const minuteSeconds = 60;
+const hourSeconds = 60 * minuteSeconds;
 const sessionNotFoundType: ProblemType = "/api/v0/problems/session-not-found";
-/**
- * The server records activity at most once an hour.
- */
-const activityWindowMs = 60 * 60 * 1000;
 
 /**
  * browserName names a session by its browser and operating system, when known.
@@ -21,20 +18,27 @@ export function browserName(session: Pick<ListedSession, "browser" | "os">): str
 }
 
 /**
- * formatTime shows a timestamp as amplop writes one, in the reader's time
- * zone.
+ * recentlyActive says that a session was used within the last delaySeconds, by
+ * which lastActiveAt can be behind. It returns undefined where lastActiveAt is
+ * older; the last use can then be up to delaySeconds later than it says.
  */
-export function formatTime(iso: string): string {
-  return dayAndTime.format(new Date(iso));
+export function recentlyActive(
+  lastActiveAt: string,
+  now: number,
+  delaySeconds: number,
+): string | undefined {
+  if (now - Date.parse(lastActiveAt) >= delaySeconds * 1000) return undefined;
+  return `Active in the last ${span(delaySeconds)}`;
 }
 
 /**
- * lastActive describes when a session was last used, without an exact time
- * within the last hour.
+ * span words seconds after "the last", e.g. "hour", "2 hours", "45 minutes".
  */
-export function lastActive(lastActiveAt: string, now: number): string {
-  if (now - Date.parse(lastActiveAt) < activityWindowMs) return "Active in the last hour";
-  return `Last active ${formatTime(lastActiveAt)}`;
+function span(seconds: number): string {
+  const [size, unit] =
+    seconds % hourSeconds === 0 ? [hourSeconds, "hour"] : [minuteSeconds, "minute"];
+  const count = Math.ceil(seconds / size);
+  return count === 1 ? unit : countOf(count, unit, `${unit}s`);
 }
 
 /**

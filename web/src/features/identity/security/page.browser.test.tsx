@@ -1,5 +1,5 @@
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
-import { page, userEvent } from "vite-plus/test/browser/context";
+import { page, userEvent, type Locator } from "vite-plus/test/browser/context";
 import { render } from "vitest-browser-react";
 import { RouterProvider } from "@tanstack/react-router";
 import {
@@ -14,6 +14,7 @@ import type {
   TotpStatus,
 } from "@/api/generated/model";
 import { checkingStatus } from "@/features/identity/totp/text";
+import { clockTime, dayDate } from "@/lib/datetime";
 import { appRouter } from "@/test/app-router";
 import { focusRingCut } from "@/test/focus-ring";
 import { data, fakeServer, held, lose, memberSession, problem, type Server } from "@/test/server";
@@ -30,6 +31,7 @@ const twoFactorOff: TotpStatus = { status: "off", backupCodesLeft: 0, backupCode
 
 const browsers: ListedSessions = {
   maxSessions: 100,
+  lastActiveDelaySeconds: 3600,
   sessions: [
     {
       id: "0193c8a0-0000-7000-8000-000000000001",
@@ -135,6 +137,33 @@ async function openThree(width: number) {
         .map((part) => [boxOf(part).top - boxOf(list).top, boxOf(part).height]);
     },
   };
+}
+
+/**
+ * rowOf returns the row of the browser called name.
+ */
+const rowOf = (name: string) => page.getByRole("listitem").filter({ hasText: `${name} on` });
+
+/**
+ * momentText writes at as a row does. Not with dayAndTime, which says "at"
+ * between the two in Safari, where a row has a comma (When).
+ */
+const momentText = (at: Date) => `${dayDate.format(at)}, ${clockTime.format(at)}`;
+
+/**
+ * linesOf returns over how many lines words, a part of place's text, are drawn.
+ */
+function linesOf(place: Locator, words: string): number {
+  const texts = document.createTreeWalker(place.element(), NodeFilter.SHOW_TEXT);
+  while (texts.nextNode()) {
+    const start = texts.currentNode.textContent?.indexOf(words) ?? -1;
+    if (start < 0) continue;
+    const range = document.createRange();
+    range.setStart(texts.currentNode, start);
+    range.setEnd(texts.currentNode, start + words.length);
+    return new Set([...range.getClientRects()].map((box) => box.top)).size;
+  }
+  throw new Error(`no ${words} in one piece`);
 }
 
 /**
@@ -433,6 +462,42 @@ describe("Security", () => {
     expect(button).toLineUpWith(details, "left");
   });
 
+  it("keeps the time a browser was last active on one line in a phone's window", async () => {
+    // Given the longest day and time, as the reader's own clock writes them.
+    const at = new Date(2026, 9, 28, 22, 58);
+    await page.viewport(phoneSize.width, phoneSize.height);
+
+    // When
+    await openSecurity({
+      ...browsers,
+      sessions: [...browsers.sessions, { ...chrome, lastActiveAt: at.toISOString() }],
+    });
+
+    // Then
+    const line = rowOf("Chrome").getByText(`Last active ${momentText(at)}`, { exact: true });
+    await expect.element(line).toBeVisible();
+    expect(linesOf(line, clockTime.format(at))).toBe(1);
+  });
+
+  it("says that a browser was active within the time the server can be behind", async () => {
+    // Given a server that can be two hours behind.
+    const { server, queryClient } = await openSecurity();
+    const lastActiveAt = new Date(Date.now() - 90 * 60_000).toISOString();
+    server.on("GET", "/api/v0/sessions", () =>
+      data({
+        ...browsers,
+        lastActiveDelaySeconds: 7200,
+        sessions: [...browsers.sessions, { ...chrome, lastActiveAt }],
+      }),
+    );
+
+    // When
+    await queryClient.refetchQueries({ queryKey: getListSessionsQueryKey() });
+
+    // Then
+    await expect.element(rowOf("Chrome").getByText("Active in the last 2 hours")).toBeVisible();
+  });
+
   it("focuses the section's heading once another browser is signed out", async () => {
     // Given
     const { server, queryClient } = await openSecurity();
@@ -596,7 +661,7 @@ describe("Security", () => {
     // Given an account with as many signed-in browsers as the server lets it have.
     const { server, queryClient } = await openSecurity();
     let sessions = [...browsers.sessions, chrome];
-    server.on("GET", "/api/v0/sessions", () => data({ sessions, maxSessions: 2 }));
+    server.on("GET", "/api/v0/sessions", () => data({ ...browsers, sessions, maxSessions: 2 }));
     server.on("DELETE", "/api/v0/sessions/{id}", () => {
       sessions = browsers.sessions;
       return data({ ended: 1 });
@@ -626,7 +691,7 @@ describe("Security", () => {
     }));
 
     // When
-    server.on("GET", "/api/v0/sessions", () => data({ sessions, maxSessions: 2 }));
+    server.on("GET", "/api/v0/sessions", () => data({ ...browsers, sessions, maxSessions: 2 }));
     await queryClient.refetchQueries({ queryKey: getListSessionsQueryKey() });
 
     // Then

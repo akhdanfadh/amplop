@@ -79,5 +79,5 @@ func (s *Service) Current(ctx context.Context, secret sensitive.Text) (Authentic
 		}
 	}
 
-	return Authenticated{Identity: identity, Session: Reference{hash: hash, id: state.Session.ID}}, nil
+	return Authenticated{Identity: identity, Session: Reference{hash: hash, id: state.Session.ID, expiresAt: state.Session.ExpiresAt}}, nil
 }

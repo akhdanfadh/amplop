@@ -172,6 +172,7 @@ func assertProblem(t *testing.T, want string, got awayAnswer) {
 type shownCodes struct {
 	BackupCodes []string `json:"backupCodes"`
 	Token       string
+	ExpiresAt   time.Time `json:"expiresAt"`
 }
 
 // shownCodesOf returns the backup codes got shows, which waits for the

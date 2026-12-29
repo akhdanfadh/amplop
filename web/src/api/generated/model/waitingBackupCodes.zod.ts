@@ -12,6 +12,7 @@ export const waitingBackupCodesBackupCodesMax = 10;
 
 export const WaitingBackupCodes = zod.object({
   "backupCodes": zod.array(zod.string()).min(waitingBackupCodesBackupCodesMin).max(waitingBackupCodesBackupCodesMax).describe('Not active yet. Save these codes, then send the token to Finish.'),
+  "expiresAt": zod.iso.datetime({"offset":true}).describe('Until when this session can finish with these codes.'),
   "token": zod.string().describe('One-time token that activates these codes. Keep private; showing the codes again replaces it.')
 })
 

@@ -3,6 +3,7 @@ package totp
 import (
 	"context"
 	"errors"
+	"time"
 
 	"amplop/internal/util/memberid"
 	"amplop/internal/util/sensitive"
@@ -22,6 +23,7 @@ var ErrNotOn = errors.New("TOTP is not on")
 // them. The new codes appear only in the first step's answer.
 func (s *Service) ReplaceBackupCodes(ctx context.Context, userID memberid.ID, code sensitive.Text) (Codes, error) {
 	var set waitingSet
+	var expiresAt time.Time
 	// 1. Reserve an attempt before any code is verified.
 	err := s.verifier.Reserve(ctx, userID, func(attempt *Attempt) error {
 		// 2. Make the codes before taking the member's write lock: salted
@@ -42,8 +44,9 @@ func (s *Service) ReplaceBackupCodes(ctx context.Context, userID memberid.ID, co
 			if err != nil {
 				return Change{}, err
 			}
+			expiresAt = s.now().Add(EnrollmentLifetime)
 			return Change{
-				Factor: &next, Waiting: set.waiting(s.now().Add(EnrollmentLifetime)),
+				Factor: &next, Waiting: set.waiting(expiresAt),
 				AttemptID: attempt.ID(),
 			}, nil
 		})
@@ -54,7 +57,7 @@ func (s *Service) ReplaceBackupCodes(ctx context.Context, userID memberid.ID, co
 
 	// 5. Return the codes and token only after they are saved. A lost answer
 	// loses them; a fresh code makes another set.
-	return set.codes(), nil
+	return set.codes(expiresAt), nil
 }
 
 // FinishReplacement activates the waiting set token belongs to, replacing

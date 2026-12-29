@@ -6,6 +6,7 @@ import { render } from "vitest-browser-react";
 import { appRouter } from "@/test/app-router";
 import { focusRingCut } from "@/test/focus-ring";
 import type { TotpStatus } from "@/api/generated/model";
+import { clockTime } from "@/lib/datetime";
 import { data, held, lose, problem } from "@/test/server";
 import { themeColor } from "@/test/theme-color";
 import { fullSize, phoneSize } from "@/test/viewport";
@@ -13,6 +14,7 @@ import {
   cancelSetup,
   codeField,
   codes,
+  codesExpireAt,
   comeBack,
   off,
   offStatus,
@@ -197,6 +199,22 @@ describe("two-factor setup", () => {
     await expect.poll(() => focusRingCut(heading.element())).toBeUndefined();
   });
 
+  it("says until when the member can come back to the backup codes, as the server gave it", async () => {
+    // Given
+    await open(off());
+    await toQr();
+    await toCodes();
+
+    // When
+    await userEvent.click(backLink());
+
+    // Then
+    const until = clockTime.format(new Date(codesExpireAt));
+    await expect
+      .element(page.getByRole("alertdialog"))
+      .toMatchTextContent(`You can come back in this browser until ${until}.`);
+  });
+
   it("asks before leaving the codes step, and Stay keeps the codes", async () => {
     await open(off());
     await toQr();
@@ -228,7 +246,7 @@ describe("two-factor setup", () => {
   it("says an expired setup expired and starts again from the password", async () => {
     await open(totpApi({ status: "expired", backupCodesLeft: 0, backupCodesWaiting: false }));
 
-    await expect.element(page.getByText(/This setup expired after 15 minutes\./)).toBeVisible();
+    await expect.element(page.getByText(/This setup expired\./)).toBeVisible();
     await expect.element(passwordField()).toHaveFocus();
   });
 
@@ -291,7 +309,7 @@ describe("two-factor setup", () => {
     await toQr();
     await toCodes();
     await userEvent.click(page.getByRole("button", { name: "I've saved these codes" }));
-    await expect.element(page.getByText(/This setup expired after 15 minutes\./)).toBeVisible();
+    await expect.element(page.getByText(/This setup expired\./)).toBeVisible();
 
     // When the member sets it up again, up to the codes.
     await toQr();
@@ -396,7 +414,7 @@ describe("two-factor setup", () => {
     await userEvent.keyboard("123456");
     await userEvent.click(page.getByRole("button", { name: "Continue" }));
 
-    await expect.element(page.getByText(/This setup expired after 15 minutes\./)).toBeVisible();
+    await expect.element(page.getByText(/This setup expired\./)).toBeVisible();
     expect(endedNotice().query()).toBeNull();
   });
 

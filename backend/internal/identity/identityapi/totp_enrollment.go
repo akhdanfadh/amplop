@@ -138,7 +138,7 @@ func (h totpHandler) handleCheckTOTPEnrollmentCode(ctx context.Context, in *stru
 	if err != nil {
 		return nil, checkTOTPEnrollmentCodeProblem(err)
 	}
-	return httpapi.Data(shownCodes(codes)), nil
+	return httpapi.Data(shownCodes(codes, current.Session)), nil
 }
 
 func checkTOTPEnrollmentCodeResponses(api *httpapi.API) map[string]*huma.Response {
@@ -250,7 +250,7 @@ func (h totpHandler) handleShowWaitingTOTPBackupCodes(ctx context.Context, in *p
 	if err != nil {
 		return nil, totpEnrollmentProblem(err)
 	}
-	return httpapi.Data(shownCodes(codes)), nil
+	return httpapi.Data(shownCodes(codes, current.Session)), nil
 }
 
 func showWaitingTOTPBackupCodesResponses(api *httpapi.API) map[string]*huma.Response {

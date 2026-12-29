@@ -19,7 +19,9 @@ export async function openFirst(address: string) {
   server.on("GET", "/api/v0/totp", () =>
     data({ status: "off", backupCodesLeft: 0, backupCodesWaiting: false }),
   );
-  server.on("GET", "/api/v0/sessions", () => data({ maxSessions: 100, sessions: [] }));
+  server.on("GET", "/api/v0/sessions", () =>
+    data({ maxSessions: 100, lastActiveDelaySeconds: 3600, sessions: [] }),
+  );
   const router = await appRouter(address, server);
   await render(<RouterProvider router={router} />);
   return { router, server };

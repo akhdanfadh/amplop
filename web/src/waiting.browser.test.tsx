@@ -133,7 +133,7 @@ describe("a button whose request runs", () => {
     await page.viewport(fullSize.width, fullSize.height);
     const { server } = mailApi([], [old]);
     server.on("GET", "/api/v0/sessions", () =>
-      data({ sessions: [laptop, phone], maxSessions: 100 }),
+      data({ sessions: [laptop, phone], maxSessions: 100, lastActiveDelaySeconds: 3600 }),
     );
     server.on("GET", "/api/v0/totp", () =>
       data({ status: "off", backupCodesLeft: 0, backupCodesWaiting: false }),

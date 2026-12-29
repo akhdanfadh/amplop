@@ -165,7 +165,7 @@ export function BackupCodesSection({
           kind="replace"
           // Under this section's heading.
           headingLevel={3}
-          codes={codes.backupCodes}
+          codes={codes}
           saving={finish.isPending}
           error={finish.error}
           // In doubt after a refusal too: it may follow a press whose answer

@@ -41,6 +41,11 @@ export const codes = [
 ];
 
 /**
+ * Until when the server says this session can finish with those codes.
+ */
+export const codesExpireAt = "2026-11-02T10:15:00Z";
+
+/**
  * What Security says once two-factor authentication turned on.
  */
 export const onNotice = "Two-factor authentication is on. Your other browsers are signed out.";
@@ -85,7 +90,7 @@ const otherBrowser: ListedSessions["sessions"][number] = {
  * finish with.
  */
 function waiting(token: string): WaitingBackupCodes {
-  return { backupCodes: codes, token };
+  return { backupCodes: codes, token, expiresAt: codesExpireAt };
 }
 
 /**
@@ -126,6 +131,7 @@ export function totpApi(totp: TotpStatus, role: CurrentSession["role"] = "member
   server.on("GET", "/api/v0/sessions", () =>
     data({
       maxSessions: 100,
+      lastActiveDelaySeconds: 3600,
       // Turning on signs out the other browsers.
       sessions: api.totp.status === "on" ? [thisBrowser] : [thisBrowser, otherBrowser],
     } satisfies ListedSessions),

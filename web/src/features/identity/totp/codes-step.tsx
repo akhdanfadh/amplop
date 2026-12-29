@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactElement, type ReactNode } from "react";
-import type { ProblemType } from "@/api/generated/model";
+import type { ProblemType, WaitingBackupCodes } from "@/api/generated/model";
 import { faultReference } from "@/api/problem";
 import type { ApiError } from "@/api/transport";
 import { LeaveWarning } from "@/components/leave-warning";
@@ -37,7 +37,7 @@ export function CodesStep({
   onSaved,
   children,
 }: {
-  codes: readonly string[];
+  codes: WaitingBackupCodes;
   kind: "setup" | "replace";
   headingLevel: 2 | 3;
   saving: boolean;
@@ -58,7 +58,7 @@ export function CodesStep({
 
   async function copyCodes(): Promise<void> {
     try {
-      await navigator.clipboard.writeText(codes.join("\n"));
+      await navigator.clipboard.writeText(codes.backupCodes.join("\n"));
       setMessage(codesText.copied);
     } catch {
       setMessage(codesText.copyFailed);
@@ -66,7 +66,7 @@ export function CodesStep({
   }
 
   function downloadCodes(): void {
-    const file = new Blob([codesText.fileHeader, codes.join("\n"), "\n"], {
+    const file = new Blob([codesText.fileHeader, codes.backupCodes.join("\n"), "\n"], {
       type: "text/plain;charset=utf-8",
     });
     const url = URL.createObjectURL(file);
@@ -83,7 +83,7 @@ export function CodesStep({
     <div className="flex w-full flex-col items-start gap-4" aria-busy={saving}>
       <LeaveWarning
         active
-        text={leaveText(kind, inDoubt)}
+        text={leaveText(kind, inDoubt, codes.expiresAt)}
         signOutText={signOutText(kind, inDoubt)}
         // The codes work only once a signed-in Finish makes them active.
         // Once the session is gone a setup's codes are no use, since the next
@@ -104,7 +104,7 @@ export function CodesStep({
         aria-label={codesText.list}
         className="grid w-full max-w-md grid-cols-2 gap-x-6 gap-y-2 rounded-md border bg-muted/50 p-4 font-mono text-sm tabular-nums"
       >
-        {codes.map((code) => (
+        {codes.backupCodes.map((code) => (
           <li key={code} className="select-all">
             {code}
           </li>

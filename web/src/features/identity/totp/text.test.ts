@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import { ApiError } from "@/api/transport";
+import { clockTime } from "@/lib/datetime";
 import { codesLeft, leaveText, savedErrorMessage, signOutText } from "./text";
 
 describe("codesLeft", () => {
@@ -65,6 +66,8 @@ describe("savedErrorMessage", () => {
 });
 
 describe("leaveText", () => {
+  const expiresAt = "2026-11-02T10:15:00Z";
+
   // In doubt the page cannot tell which codes work, or whether two-factor
   // is on, so the words claim neither and name what to keep.
   it.each([
@@ -73,8 +76,7 @@ describe("leaveText", () => {
       kind: "setup",
       inDoubt: false,
       title: "Leave before two-factor authentication is on?",
-      description:
-        "It turns on when you confirm you've saved your backup codes. You can come back in this browser within 15 minutes.",
+      description: `It turns on when you confirm you've saved your backup codes. You can come back in this browser until ${clockTime.format(new Date(expiresAt))}.`,
     },
     {
       name: "a setup in doubt might be on, so its codes and entry stay",
@@ -102,7 +104,7 @@ describe("leaveText", () => {
   ] as const)("$name", ({ kind, inDoubt, title, description }) => {
     // Given the backup codes step of kind, in doubt or not.
     // When the member leaves it.
-    const asked = leaveText(kind, inDoubt);
+    const asked = leaveText(kind, inDoubt, expiresAt);
 
     // Then the question says no more than the page knows.
     expect(asked).toMatchObject({ title, description });

@@ -30,6 +30,8 @@ type listedSession struct {
 type listedSessions struct {
 	Sessions    []listedSession `json:"sessions" nullable:"false" doc:"Live sessions, newest sign-in first."`
 	MaxSessions int             `json:"maxSessions" minimum:"1" doc:"The most live sessions an account keeps."`
+	// LastActiveDelaySeconds is [session.TouchInterval].
+	LastActiveDelaySeconds int `json:"lastActiveDelaySeconds" minimum:"1" doc:"How far, at most, a session's lastActiveAt is behind its last request, in seconds."`
 }
 
 func registerListSessions(api *httpapi.API, handler sessionHandler) {
@@ -51,7 +53,10 @@ func (h sessionHandler) handleListSessions(ctx context.Context, _ *struct{}) (*h
 	if err != nil {
 		return nil, err
 	}
-	listed := listedSessions{Sessions: make([]listedSession, 0, len(sessions)), MaxSessions: session.MaxSessions}
+	listed := listedSessions{
+		Sessions: make([]listedSession, 0, len(sessions)), MaxSessions: session.MaxSessions,
+		LastActiveDelaySeconds: int(session.TouchInterval / time.Second),
+	}
 	for _, l := range sessions {
 		item := listedSession{
 			ID: l.ID, Browser: l.Browser, OS: l.OS,

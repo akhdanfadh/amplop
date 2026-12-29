@@ -57,6 +57,7 @@ const twoFactorOn: TotpStatus = { status: "on", backupCodesLeft: 10, backupCodes
 const newCodes: WaitingBackupCodes = {
   // Ten, as the contract asks.
   backupCodes: Array.from({ length: 10 }, (_, n) => `AAAA-BBBB${n}`),
+  expiresAt: "2026-11-02T10:15:00Z",
   token: "replace-token",
 };
 
@@ -71,6 +72,7 @@ const setupSession: CurrentSession = { ...adminSession, totpRequired: true };
  */
 const browsers: ListedSessions = {
   maxSessions: 100,
+  lastActiveDelaySeconds: 3600,
   sessions: [
     {
       id: "0193c8a0-0000-7000-8000-000000000001",

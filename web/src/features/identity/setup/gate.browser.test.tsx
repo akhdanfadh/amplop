@@ -19,7 +19,7 @@ import { SetupGate } from "./gate";
 
 const noContent = 204;
 const twoFactorOff: TotpStatus = { status: "off", backupCodesLeft: 0, backupCodesWaiting: false };
-const noBrowsers: ListedSessions = { maxSessions: 100, sessions: [] };
+const noBrowsers: ListedSessions = { maxSessions: 100, lastActiveDelaySeconds: 3600, sessions: [] };
 
 /**
  * app returns the gate around a home page, as the root route has it;

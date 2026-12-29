@@ -43,17 +43,25 @@ func registerTOTP(api *httpapi.API, sessions *session.Service, service *totp.Ser
 }
 
 type waitingBackupCodes struct {
-	BackupCodes []string `json:"backupCodes" nullable:"false" minItems:"10" maxItems:"10" doc:"Not active yet. Save these codes, then send the token to Finish."`
-	Token       string   `json:"token" doc:"One-time token that activates these codes. Keep private; showing the codes again replaces it."`
+	BackupCodes []string  `json:"backupCodes" nullable:"false" minItems:"10" maxItems:"10" doc:"Not active yet. Save these codes, then send the token to Finish."`
+	Token       string    `json:"token" doc:"One-time token that activates these codes. Keep private; showing the codes again replaces it."`
+	ExpiresAt   time.Time `json:"expiresAt" doc:"Until when this session can finish with these codes."`
 }
 
-// shownCodes returns the answer that shows codes.
-func shownCodes(codes totp.Codes) waitingBackupCodes {
+// shownCodes returns the answer that shows codes to the session of ref.
+func shownCodes(codes totp.Codes, ref session.Reference) waitingBackupCodes {
 	shown := make([]string, len(codes.Codes))
 	for i, code := range codes.Codes {
 		shown[i] = code.Reveal()
 	}
-	return waitingBackupCodes{BackupCodes: shown, Token: codes.Token.Reveal()}
+	// The earlier of two ends: a setup can be finished only by the session that
+	// started it, and an administrator's session for setting up ends before the
+	// setup does.
+	expiresAt := codes.ExpiresAt
+	if ref.ExpiresAt().Before(expiresAt) {
+		expiresAt = ref.ExpiresAt()
+	}
+	return waitingBackupCodes{BackupCodes: shown, Token: codes.Token.Reveal(), ExpiresAt: expiresAt}
 }
 
 type backupCodesToken struct {

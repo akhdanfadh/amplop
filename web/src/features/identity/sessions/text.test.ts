@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import { ApiError } from "@/api/transport";
-import { browserName, endedOthersMessage, endMessage, fullMessage, lastActive } from "./text";
+import { browserName, endedOthersMessage, endMessage, fullMessage, recentlyActive } from "./text";
 
 const httpStatus = { ok: 200, notFound: 404, conflict: 409, internalServerError: 500 };
 const sessionNotFound = {
@@ -17,13 +17,30 @@ describe("session rows", () => {
     expect(browserName({ browser: " ", os: "" })).toBe("Unknown browser");
   });
 
+  it.each([
+    { delay: 60, words: "minute" },
+    // Up, never less than the time the server can be behind.
+    { delay: 90, words: "2 minutes" },
+    { delay: 2700, words: "45 minutes" },
+    { delay: 3600, words: "hour" },
+    { delay: 7200, words: "2 hours" },
+  ])("words a delay of $delay seconds as $words", ({ delay, words }) => {
+    // Given a session used just now.
+    const lastActiveAt = "2026-10-30T09:00:00Z";
+
+    // When
+    const said = recentlyActive(lastActiveAt, Date.parse(lastActiveAt), delay);
+
+    // Then
+    expect(said).toBe(`Active in the last ${words}`);
+  });
+
   it("hides the exact time while activity may be unrecorded", () => {
     const lastActiveAt = "2026-10-30T09:00:00Z";
 
-    expect(lastActive(lastActiveAt, at("09:00:00"))).toBe("Active in the last hour");
-    expect(lastActive(lastActiveAt, at("09:59:59"))).toBe("Active in the last hour");
-    // The exact wording follows the reader's locale.
-    expect(lastActive(lastActiveAt, at("10:00:00"))).toMatch(/^Last active \S/);
+    expect(recentlyActive(lastActiveAt, at("09:00:00"), 3600)).toBe("Active in the last hour");
+    expect(recentlyActive(lastActiveAt, at("09:59:59"), 3600)).toBe("Active in the last hour");
+    expect(recentlyActive(lastActiveAt, at("10:00:00"), 3600)).toBeUndefined();
   });
 });
 

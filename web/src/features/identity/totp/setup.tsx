@@ -317,7 +317,7 @@ export function useSetupFlow({
         kind="setup"
         // The steps sit straight under the page's title.
         headingLevel={2}
-        codes={shown.codes.backupCodes}
+        codes={shown.codes}
         saving={finish.isPending}
         error={finish.error}
         isDisabled={cancel.isPending}

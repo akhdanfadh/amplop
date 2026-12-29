@@ -349,7 +349,9 @@ describe("the verify-email page", () => {
     server.on("GET", "/api/v0/totp", () =>
       data({ status: "off", backupCodesLeft: 0, backupCodesWaiting: false }),
     );
-    server.on("GET", "/api/v0/sessions", () => data({ sessions: [], maxSessions: 100 }));
+    server.on("GET", "/api/v0/sessions", () =>
+      data({ sessions: [], maxSessions: 100, lastActiveDelaySeconds: 3600 }),
+    );
     const router = await openRefused(server);
     await userEvent.click(link("Ask for a new link"));
     await expect.element(title("Sign in to amplop")).toBeVisible();

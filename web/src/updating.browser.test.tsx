@@ -101,7 +101,9 @@ function serve(who: CurrentSession | null = memberSession): MailApi {
   const api = mailApi([conversation(1), conversation(2)], [listedAccount(1, "ana@example.com")]);
   api.server.session = who ?? undefined;
   api.server.on("GET", "/api/v0/totp", () => data(twoFactorOff));
-  api.server.on("GET", "/api/v0/sessions", () => data({ sessions: [firefox], maxSessions: 100 }));
+  api.server.on("GET", "/api/v0/sessions", () =>
+    data({ sessions: [firefox], maxSessions: 100, lastActiveDelaySeconds: 3600 }),
+  );
   api.server.on("GET", "/api/v0/members", () => data(members));
   return api;
 }

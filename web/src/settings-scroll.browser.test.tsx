@@ -45,7 +45,9 @@ async function open(width: number, height: number, totp = twoFactorOff) {
   let sessions = [thisBrowser, ...others];
   const server = fakeServer(memberSession);
   server.on("GET", "/api/v0/totp", () => data(totp));
-  server.on("GET", "/api/v0/sessions", () => data({ sessions, maxSessions: 100 }));
+  server.on("GET", "/api/v0/sessions", () =>
+    data({ sessions, maxSessions: 100, lastActiveDelaySeconds: 3600 }),
+  );
   const router = await appRouter("/settings/security", server);
   await render(<RouterProvider router={router} />);
   await expect.element(signOuts().last()).toBeInTheDocument();

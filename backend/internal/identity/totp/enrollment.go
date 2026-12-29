@@ -184,6 +184,8 @@ func (s *Service) StartEnrollment(ctx context.Context, user account.User, sessio
 type Codes struct {
 	Codes []sensitive.Text
 	Token sensitive.Text
+	// ExpiresAt is when the set stops waiting.
+	ExpiresAt time.Time
 }
 
 // VerifyEnrollmentCode verifies a code from the authenticator of the
@@ -194,6 +196,7 @@ type Codes struct {
 // [ErrInvalidCode], or the attempt limit's error.
 func (s *Service) VerifyEnrollmentCode(ctx context.Context, userID memberid.ID, sessionID uuid.UUID, code sensitive.Text) (Codes, error) {
 	var set waitingSet
+	var expiresAt time.Time
 	// 1. Reserve an attempt before any code is verified.
 	err := s.verifier.Reserve(ctx, userID, func(attempt *Attempt) error {
 		// 2. Make the codes and seal their display copy before taking the
@@ -228,8 +231,9 @@ func (s *Service) VerifyEnrollmentCode(ctx context.Context, userID memberid.ID, 
 			if err != nil {
 				return Change{}, err
 			}
+			expiresAt = factor.StartedAt.Add(EnrollmentLifetime)
 			return Change{
-				Factor: &next, Waiting: set.waiting(factor.StartedAt.Add(EnrollmentLifetime)),
+				Factor: &next, Waiting: set.waiting(expiresAt),
 				AttemptID: attempt.ID(),
 			}, nil
 		})
@@ -240,7 +244,7 @@ func (s *Service) VerifyEnrollmentCode(ctx context.Context, userID memberid.ID, 
 
 	// 5. Return the codes and token only after they are saved, so a lost
 	// response can be shown again.
-	return set.codes(), nil
+	return set.codes(expiresAt), nil
 }
 
 // ShowWaitingCodes checks user's password, then returns the waiting backup
@@ -264,6 +268,7 @@ func (s *Service) ShowWaitingCodes(ctx context.Context, user account.User, sessi
 
 	token, tokenHash := randomsecret.New()
 	var codes []sensitive.Text
+	var expiresAt time.Time
 	err := s.storage.UpdateTOTP(ctx, user.ID, func(current Record) (Change, error) {
 		// 2. Under the member's lock, refuse a confirmed factor, an expired
 		// enrollment, or a set that ended.
@@ -291,12 +296,13 @@ func (s *Service) ShowWaitingCodes(ctx context.Context, user account.User, sessi
 		}
 		next := *waiting
 		next.TokenHash = tokenHash
+		expiresAt = waiting.ExpiresAt
 		return Change{Waiting: &next}, nil
 	})
 	if err != nil {
 		return Codes{}, err
 	}
-	return Codes{Codes: codes, Token: token}, nil
+	return Codes{Codes: codes, Token: token, ExpiresAt: expiresAt}, nil
 }
 
 // CancelEnrollment discards an unfinished enrollment, whichever session
