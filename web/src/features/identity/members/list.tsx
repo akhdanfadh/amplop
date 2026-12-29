@@ -1,5 +1,6 @@
 import { useState, type ReactElement } from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { faultReference } from "@/api/problem";
 import {
   getListMembersQueryKey,
@@ -9,6 +10,7 @@ import {
 import type { Member, ResponseChangedMember, ResponseListedMembers } from "@/api/generated/model";
 import { ConfirmDialog, type Failure } from "@/components/confirm-dialog";
 import { Address } from "@/components/address";
+import { textLinkClass } from "@/components/link-style";
 import { SettingsList } from "@/components/settings-list";
 import { MemberRow } from "./row";
 import { actionWords, changeErrorMessage, type MemberAction } from "./text";
@@ -16,7 +18,8 @@ import { actionWords, changeErrorMessage, type MemberAction } from "./text";
 /**
  * MemberList lists every account and deactivates or reactivates members,
  * each change confirmed and held in a dialog until the server answers.
- * yourEmail is the signed-in account's address, marked You.
+ * yourEmail is the signed-in account's address, marked You. Under a list of
+ * one, a line leads to Registration.
  *
  * DESIGN: not paged: an amplop is a household or a team.
  */
@@ -96,6 +99,15 @@ export function MemberList({
           />
         ))}
       </SettingsList>
+      {members.length === 1 && (
+        <p className="text-muted-foreground">
+          Nobody else has joined yet. Choose in{" "}
+          <Link to="/settings/registration" className={textLinkClass}>
+            Registration
+          </Link>{" "}
+          whether people can create their own member account.
+        </p>
+      )}
       <ConfirmDialog
         isOpen={open}
         onOpenChange={setOpen}

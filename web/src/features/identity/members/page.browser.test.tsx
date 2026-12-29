@@ -13,6 +13,7 @@ import {
   held,
   holdReads,
   problem,
+  registrationClosed,
   type Asked,
   type Server,
 } from "@/test/server";
@@ -653,6 +654,33 @@ describe("Members", () => {
       });
     },
   );
+
+  it("leads a lone administrator from the list to Registration", async () => {
+    // Given
+    const { server } = api([admin]);
+    server.on("GET", "/api/v0/registration/settings", () => data(registrationClosed));
+    await open(server);
+    const line = page.getByText(/^Nobody else has joined yet\./);
+    await expect.element(line).toBeVisible();
+    await expect.element(line).toBeBelow(memberList());
+
+    // When
+    await userEvent.click(line.getByRole("link", { name: "Registration" }));
+
+    // Then
+    await expect
+      .element(page.getByRole("heading", { name: "Registration", level: 1 }))
+      .toBeVisible();
+  });
+
+  it("says nothing of joining once there is another member", async () => {
+    // When
+    await open(api([admin, jo]).server);
+
+    // Then
+    await expect.element(rowOf(jo.email)).toBeVisible();
+    expect(page.getByText(/^Nobody else has joined yet/).elements()).toHaveLength(0);
+  });
 
   it("keeps an address with no break point inside its row", async () => {
     // Given
