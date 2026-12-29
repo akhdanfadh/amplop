@@ -80,7 +80,7 @@ type Shown =
  * and its content, for the page to place, e.g. in a settings page; step,
  * which names what content shows and is undefined until the status is read;
  * later, whether the page showed something before it, e.g. that it reads the
- * status; and isOff, whether the status last read is off.
+ * status; and isOff, whether the status it goes by is off.
  * onFinished runs once two-factor is on here, after the session cookie it
  * replaced is cleared from the cache; onCanceled once the setup is
  * canceled; onError, where given, receives every request's failure, the
@@ -140,8 +140,15 @@ export function useSetupFlow({
       networkMode: "always",
     },
   });
+  // The status a step's own answer brought, which counts for as long as the
+  // cache still holds the one it replaces: React draws what the answer
+  // changed here before useShowStatus has written the status. The step the
+  // answer opens, held against the old status, would be the password again.
+  const [answered, setAnswered] = useState<{ status: TotpStatus; replaces: unknown }>();
+  const current =
+    answered && answered.replaces === status.data ? answered.status : status.data?.data;
   const failure = useReadFailure(status);
-  const stage = setupStage(status.data?.data, failure.error, shown);
+  const stage = setupStage(current, failure.error, shown);
   // A read fails as a write does, e.g. with a 401 once the session ended,
   // also when an earlier read's status is still shown.
   useEffect(() => {
@@ -151,15 +158,15 @@ export function useSetupFlow({
   // expired, makes what this page holds stale: drop it. One that reads off
   // means the setup can't go on here, which the password step then says
   // (endedNotice), unless a cancel here may be what ended it. Only a change
-  // counts: a step's own answer reaches this page a render before the status
-  // it writes. Set while rendering, as React's "Adjusting some state when a
-  // prop changes" does, so no render shows it.
+  // counts: the password step that says so stays until the next one. Set
+  // while rendering, as React's "Adjusting some state when a prop changes"
+  // does, so no render shows it.
   const canceling = cancel.isPending || lostCancel !== undefined;
   const [seen, setSeen] = useState(status.data);
   if (status.data !== seen) {
     setSeen(status.data);
-    if (shown && setupStage(status.data?.data, null, shown) === "password")
-      setShown(status.data?.data.status === "off" && !canceling ? { kind: "ended" } : undefined);
+    if (shown && stage === "password")
+      setShown(current?.status === "off" && !canceling ? { kind: "ended" } : undefined);
   }
   // The first status written since a cancel was lost settles what it did.
   // This render has just read that status above, still with the doubt; one
@@ -173,7 +180,7 @@ export function useSetupFlow({
   const step =
     stage === "loading" || stage === "error"
       ? undefined
-      : `${stage} ${status.data?.data.status} ${status.data?.data.backupCodesWaiting}`;
+      : `${stage} ${current?.status} ${current?.backupCodesWaiting}`;
   const [first] = useState(step);
   const [later, setLater] = useState(false);
   if (!later && step !== first) setLater(true);
@@ -183,6 +190,14 @@ export function useSetupFlow({
   // changed it. A refused password or code, or a wait, changed nothing.
   function recheck(err: ApiError): void {
     if (err.status === conflict || uncertainOutcome(err)) void status.refetch();
+  }
+
+  // showAnswered goes on with the status a step's own answer brought. Call it
+  // with the setShown that goes with it, so one render shows both.
+  function showAnswered(next: TotpStatus): void {
+    // Read here: the last render may be older than what the cache now holds.
+    setAnswered({ status: next, replaces: client.getQueryData(getGetTOTPStatusQueryKey()) });
+    void showStatus(next);
   }
 
   function showCodes(codes: WaitingBackupCodes): void {
@@ -195,7 +210,7 @@ export function useSetupFlow({
     cancel.mutate(undefined, {
       onSuccess: (result) => {
         setShown(undefined);
-        void showStatus(result.data);
+        showAnswered(result.data);
         onCanceled();
       },
       onError: (err) => {
@@ -239,7 +254,6 @@ export function useSetupFlow({
   );
 
   let content: ReactNode = null;
-  const current = status.data?.data;
   // The password step's words, with what became of an earlier setup if this
   // page can tell.
   let notice: string | undefined;
@@ -294,7 +308,7 @@ export function useSetupFlow({
           // Nor may the answer to an earlier setup's Cancel close this one.
           cancel.reset();
           setShown({ kind: "secret", enrollment: result.data });
-          void showStatus({ status: "pending", backupCodesLeft: 0, backupCodesWaiting: false });
+          showAnswered({ status: "pending", backupCodesLeft: 0, backupCodesWaiting: false });
         }}
         onRefused={recheck}
       />
@@ -310,7 +324,7 @@ export function useSetupFlow({
           mutation={check}
           onDone={(result) => {
             showCodes(result.data);
-            void showStatus({ status: "pending", backupCodesLeft: 0, backupCodesWaiting: true });
+            showAnswered({ status: "pending", backupCodesLeft: 0, backupCodesWaiting: true });
           }}
           onRefused={recheck}
         />
@@ -356,7 +370,7 @@ export function useSetupFlow({
 }
 
 /**
- * setupStage returns where the setup stands: the status as read, and what
+ * setupStage returns where the setup stands: the status it goes by, and what
  * this page was shown after the password, which reaches a step only while
  * the status still allows it.
  */
