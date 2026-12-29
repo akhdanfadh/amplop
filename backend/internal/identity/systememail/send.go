@@ -21,7 +21,7 @@ var (
 	// and the message asked for tested settings with [Outgoing.RequireTested].
 	ErrNotTested = errors.New("system email has not passed a test")
 	// ErrPasswordUnreadable means the saved password cannot be decrypted, e.g.
-	// after its key was removed.
+	// its key is lost.
 	ErrPasswordUnreadable = errors.New("the saved system email password cannot be decrypted")
 
 	// errReplyWithheld stands in a private message's [SendError] for the

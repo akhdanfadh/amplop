@@ -85,12 +85,10 @@ type CopyOptions struct {
 	// Settings are environment variables, e.g. AMPLOP_SETUP_TOKEN or
 	// AMPLOP_WORKER_NAME, read as amplop reads its own, over the kit's, e.g.
 	// the program's Meilisearch. AMPLOP_DATABASE_URL,
-	// AMPLOP_DATABASE_PASSWORD, AMPLOP_PUBLIC_URL, and
-	// AMPLOP_ENCRYPTION_KEYS stay the kit's: every copy runs on the
-	// deployment's database, and the template's secrets and links depend on
-	// the keys and the public URL. AMPLOP_ROLE is [CopyOptions.Role]. The
-	// search index prefix, which no variable sets, is always the
-	// deployment's.
+	// AMPLOP_DATABASE_PASSWORD, and AMPLOP_PUBLIC_URL stay the kit's: every
+	// copy runs on the deployment's database, and the template's links depend
+	// on the public URL. AMPLOP_ROLE is [CopyOptions.Role]. The search index
+	// prefix, which no variable sets, is always the deployment's.
 	Settings map[string]string
 	// RequestTimeout, if set, is each request's time, which the copy's
 	// settings carry to its API, e.g. for a test of a request that runs out

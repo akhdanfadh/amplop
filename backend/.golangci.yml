@@ -253,6 +253,8 @@ linters:
         - folder
         - held_by
         - host
+        - key_id
+        - list_position
         - message_id
         - method
         - outcome
@@ -267,6 +269,7 @@ linters:
         - request_id
         - retry_in
         - rule
+        - secrets
         - security
         - session
         - source

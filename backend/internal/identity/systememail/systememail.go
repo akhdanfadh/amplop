@@ -72,7 +72,7 @@ type Settings struct {
 	HasPassword bool
 	FromAddress string
 	FromName    string
-	TestedAt    *time.Time // nil: the current settings have not passed a test
+	TestedAt    *time.Time // nil: the current settings have not passed a test, or no longer would
 }
 
 // Record is the saved configuration. Username is empty, and Password the
@@ -107,7 +107,8 @@ type Service struct {
 
 // New returns a [Service] that keeps the settings in storage, seals and
 // opens the password with keys, delivers each message through sender, dates
-// saves and passed tests by now, and logs failed sends to logger.
+// saves and passed tests by now, and logs failed sends and unreadable settings
+// to logger.
 func New(storage Storage, keys *encryption.Keyring, sender Sender, now func() time.Time, logger *slog.Logger) *Service {
 	return &Service{storage: storage, keys: keys, sender: sender, now: now, logger: logger}
 }
@@ -120,6 +121,39 @@ func (s *Service) Settings(ctx context.Context) (*Settings, error) {
 	}
 	settings := settingsOf(*record)
 	return &settings, nil
+}
+
+// StoredSecrets returns the saved password, if there is one, for a check of
+// the keys. It returns the storage's error.
+func (s *Service) StoredSecrets(ctx context.Context) ([]encryption.StoredSecret, error) {
+	record, err := s.storage.ReadSystemEmail(ctx)
+	if err != nil || record == nil || record.Password.IsZero() {
+		return nil, err
+	}
+	return []encryption.StoredSecret{{Kind: "system email password", Owner: passwordOwner(record.Server), Sealed: record.Password}}, nil
+}
+
+// MarkUntestedIfUnreadable clears the tested time of the saved settings if no
+// key opens their password, as the first [Service.Send] with them would, and
+// logs a warning. A test message that passes sets the time again, once the
+// password is saved again or its key is back. It changes nothing otherwise,
+// and returns the storage's error.
+//
+// DESIGN: the mark is saved, not worked out at each read, since registration
+// and amplop recover-admin read it without keys.
+func (s *Service) MarkUntestedIfUnreadable(ctx context.Context) error {
+	record, err := s.storage.ReadSystemEmail(ctx)
+	if err != nil || record == nil || record.Password.IsZero() || record.TestedAt == nil {
+		return err
+	}
+	if _, err := s.keys.Open(record.Password, passwordOwner(record.Server)); err == nil {
+		return nil
+	}
+	if err := s.storage.UpdateSystemEmailTestedAt(ctx, record.Revision, nil); err != nil {
+		return err
+	}
+	s.logger.WarnContext(ctx, "system email is marked as untested, since its saved password cannot be opened; save the password again and send a test message")
+	return nil
 }
 
 // Save replaces the settings, records actorID as the administrator who saved

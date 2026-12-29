@@ -477,9 +477,11 @@ func (s *Seeder) makeMembers(ctx context.Context, boxes []*mailbox, password sen
 	return nil
 }
 
-// noToken stands where an account's encrypted refresh token would. No key
-// has the ID 0 ([encryption.New]), so nothing ever opens it.
-var noToken = encryption.SealedFrom("0", []byte("seeded, no token"))
+// noToken stands where an account's encrypted refresh token would. Its key ID
+// has the form of one but is no key's ([encryption.New]), so nothing ever
+// opens it. A start asks for no such key, since each account it is given to
+// needs a reconnect.
+var noToken = encryption.SealedFrom("0000000000000000", []byte("seeded, no token"))
 
 // ensureAccount returns the ID of owner's connected account, made if there
 // is none, and marks it as needing a reconnect, so no schedule syncs it.

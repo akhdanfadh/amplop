@@ -99,6 +99,82 @@ func (q *Queries) InsertTOTPBackupCode(ctx context.Context, arg InsertTOTPBackup
 	return err
 }
 
+const listTOTPFactors = `-- name: ListTOTPFactors :many
+SELECT user_id, key_id, secret_ciphertext, confirmed_at, last_step, started_at, session_id
+FROM user_totp ORDER BY user_id
+`
+
+type ListTOTPFactorsRow struct {
+	UserID           int64
+	KeyID            string
+	SecretCiphertext []byte
+	ConfirmedAt      *time.Time
+	LastStep         int64
+	StartedAt        time.Time
+	SessionID        uuid.UUID
+}
+
+func (q *Queries) ListTOTPFactors(ctx context.Context) ([]ListTOTPFactorsRow, error) {
+	rows, err := q.db.Query(ctx, listTOTPFactors)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListTOTPFactorsRow
+	for rows.Next() {
+		var i ListTOTPFactorsRow
+		if err := rows.Scan(
+			&i.UserID,
+			&i.KeyID,
+			&i.SecretCiphertext,
+			&i.ConfirmedAt,
+			&i.LastStep,
+			&i.StartedAt,
+			&i.SessionID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listTOTPWaitingCopies = `-- name: ListTOTPWaitingCopies :many
+SELECT user_id, key_id::text AS key_id, codes_ciphertext
+FROM transient.totp_waiting_backup_codes
+WHERE key_id IS NOT NULL AND expires_at > $1
+ORDER BY user_id
+`
+
+type ListTOTPWaitingCopiesRow struct {
+	UserID          int64
+	KeyID           string
+	CodesCiphertext []byte
+}
+
+func (q *Queries) ListTOTPWaitingCopies(ctx context.Context, now time.Time) ([]ListTOTPWaitingCopiesRow, error) {
+	rows, err := q.db.Query(ctx, listTOTPWaitingCopies, now)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListTOTPWaitingCopiesRow
+	for rows.Next() {
+		var i ListTOTPWaitingCopiesRow
+		if err := rows.Scan(&i.UserID, &i.KeyID, &i.CodesCiphertext); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const readTOTPBackupCodes = `-- name: ReadTOTPBackupCodes :many
 SELECT id, code_hash FROM totp_backup_codes
 WHERE user_id = $1 ORDER BY id

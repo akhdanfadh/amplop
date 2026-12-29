@@ -372,7 +372,7 @@ func TestClientSearchAccountRemoval(t *testing.T) {
 	require.NotEqual(t, member, account.ID, "a run keyed by the account would pass")
 
 	// When the member disconnects it.
-	_, err = db.DeleteConnectedAccount(t.Context(), account.UserID, account.ID)
+	_, err = db.DeleteConnectedAccount(t.Context(), account.UserID, account.ID, keepCredential)
 	require.NoError(t, err)
 
 	// Then one removal is saved in the member's partition.

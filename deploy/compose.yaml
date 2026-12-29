@@ -148,6 +148,7 @@ services:
       # The keys also decrypt the saved SMTP password amplop sends its
       # email with, and links in that email start with the public URL.
       AMPLOP_ENCRYPTION_KEYS: ${AMPLOP_ENCRYPTION_KEYS:?set it in deploy/.env}
+      AMPLOP_LOST_KEY_IDS: ${AMPLOP_LOST_KEY_IDS:-}
       AMPLOP_PUBLIC_URL: ${AMPLOP_PUBLIC_URL:?set it in deploy/.env}
       AMPLOP_SETUP_TOKEN: ${AMPLOP_SETUP_TOKEN:-}
       # Both empty: Gmail is not offered. The client also synchronizes

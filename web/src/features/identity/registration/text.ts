@@ -68,8 +68,8 @@ const words: Record<RegistrationAction, Words> = {
 const statuses: Record<RegistrationSettings["status"], string> = {
   closed: "Closed. Visitors can't create accounts.",
   open: "Open. Anyone who can reach this amplop can create a member account.",
-  // A save or a failed test clears the tested time, so "changed" would be
-  // wrong after a failed test.
+  // A save, a failed test, or an unreadable password clears the tested time,
+  // so "changed" would be wrong after a failed test.
   paused:
     "Paused. Registration is open, but visitors can't ask for a sign-up link until a test message passes with the system email settings in use. Links already sent still work.",
 };

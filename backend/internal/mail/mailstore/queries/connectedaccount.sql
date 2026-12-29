@@ -58,7 +58,8 @@ RETURNING id, user_id, provider, email, oauth_subject, needs_reconnect_since, cr
     refresh_token_key_id, refresh_token_ciphertext;
 
 -- name: DeleteConnectedAccount :one
--- Returns the credential too, which the disconnect keeps for revocation.
+-- Returns the credential too, so the service can tell whether the disconnect
+-- keeps it for revocation.
 DELETE FROM connected_accounts WHERE id = @id AND user_id = @user_id
 RETURNING id, user_id, provider, email, oauth_subject, needs_reconnect_since, created_at, name, color,
     refresh_token_key_id, refresh_token_ciphertext;
@@ -161,3 +162,11 @@ DELETE FROM transient.connect_states WHERE state_hash IN (
 -- name: UpdateConnectedAccountEmail :exec
 -- Gmail's address for the account, which a send found changed.
 UPDATE connected_accounts SET email = @email WHERE id = @id;
+
+-- name: ListAccountTokens :many
+SELECT user_id, id AS account_id, refresh_token_key_id, refresh_token_ciphertext
+FROM connected_accounts WHERE needs_reconnect_since IS NULL ORDER BY id;
+
+-- name: ListAccountRemovalTokens :many
+SELECT user_id, account_id, refresh_token_key_id, refresh_token_ciphertext
+FROM account_removals ORDER BY id;

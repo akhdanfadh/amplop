@@ -113,7 +113,7 @@ func TestConnectedAccountSearchRemoval(t *testing.T) {
 	c := newConnectedAccountsTest(t)
 	account, _ := c.connectAlex(t)
 
-	_, err := c.db.DeleteConnectedAccount(t.Context(), memberid.From(c.member), account.ID)
+	_, err := c.db.DeleteConnectedAccount(t.Context(), memberid.From(c.member), account.ID, keepCredential)
 	require.NoError(t, err)
 
 	assert.Equal(t, 1, savedJobs(t, c.conn, "amplop.search-account-removal"))
@@ -125,7 +125,7 @@ func TestConnectedAccountSearchRemovalFails(t *testing.T) {
 	account, _ := c.connectAlex(t)
 	refuseJob(t, c.conn, "amplop.search-account-removal")
 
-	_, err := c.db.DeleteConnectedAccount(t.Context(), memberid.From(c.member), account.ID)
+	_, err := c.db.DeleteConnectedAccount(t.Context(), memberid.From(c.member), account.ID, keepCredential)
 	accounts, listErr := c.db.ListConnectedAccounts(t.Context(), memberid.From(c.member))
 
 	require.ErrorContains(t, err, "job refused")

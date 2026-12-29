@@ -58,7 +58,8 @@ func TestConnectedAccountList(t *testing.T) {
 
 	// A token no configured key opens, e.g. after a key was lost, shows as
 	// unreadable, syncs without marking the account as needing a
-	// reconnect, and is dropped at disconnect without reaching Google.
+	// reconnect, and is dropped by the disconnect's job without reaching
+	// Google.
 	t.Run("token unreadable", func(t *testing.T) {
 		blair := listAccounts(t, api, member)[1].ID
 		_, err := deployment.DB.Exec(t.Context(), "UPDATE connected_accounts SET refresh_token_key_id = 'lost' WHERE id = $1", blair)
@@ -83,5 +84,6 @@ func TestConnectedAccountList(t *testing.T) {
 		assert.Equal(t, "token-unreadable", synced.Status)
 		assert.Nil(t, synced.NeedsReconnectSince)
 		assert.Equal(t, revokes, deployment.Gmail.Requests(http.MethodPost, revokePath))
+		assert.Contains(t, api.Logs(), "outcome=unreadable", "the job judges the token, not the disconnect")
 	})
 }

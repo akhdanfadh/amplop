@@ -12,11 +12,12 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"amplop/internal/testkit/deployimage"
 	"amplop/internal/util/sensitive"
 )
 
 const (
-	testEncryptionKeys = "1:AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE="
+	testEncryptionKeys = "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE="
 	testPublicURL      = "https://mail.example.com"
 
 	testDatabaseURL = "postgres://u@db:5432/amplop"
@@ -353,7 +354,7 @@ func TestParseBadUnsafeLocale(t *testing.T) {
 }
 
 func TestParseEncryptionKeys(t *testing.T) {
-	for _, value := range []string{"", "invalid-private-key", "1:bad-base64"} {
+	for _, value := range []string{"", "invalid-private-key", "bad-base64"} {
 		t.Run(value, func(t *testing.T) {
 			e := validEnv()
 			e[envEncryptionKeys] = value
@@ -372,8 +373,70 @@ func TestParseEncryptionKeys(t *testing.T) {
 		require.NoError(t, err)
 
 		require.NotNil(t, cfg.Encryption)
-		assert.Equal(t, "1", cfg.Encryption.Seal(sensitive.NewText("secret"), "totp:1").KeyID())
+		assert.Equal(t, "72cd6e8422c407fb", cfg.Encryption.Seal(sensitive.NewText("secret"), "totp:1").KeyID())
 	})
+}
+
+// The IDs of lost keys are read as an operator may copy them.
+func TestParseLostKeyIDs(t *testing.T) {
+	for _, c := range []struct {
+		name, value string
+		want        []string
+	}{
+		{"none", "", nil},
+		{"spaces alone are none", "  ", nil},
+		{"one", "72cd6e8422c407fb", []string{"72cd6e8422c407fb"}},
+		{"several, with spaces and capitals", " 72CD6E8422C407FB, 75877bb41d393b5f ", []string{"72cd6e8422c407fb", "75877bb41d393b5f"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			// Given
+			e := validEnv()
+			e[envLostKeyIDs] = c.value
+
+			// When
+			cfg, err := Parse(e.get)
+
+			// Then
+			require.NoError(t, err)
+			assert.Equal(t, c.want, cfg.LostKeyIDs)
+		})
+	}
+}
+
+// The deployment's Compose file hands amplop the IDs of lost keys, which
+// deploy/.env may leave out. Without that line, setting them there would
+// change nothing.
+func TestLostKeyIDsDeployed(t *testing.T) {
+	// When
+	environment, err := deployimage.Environment("amplop")
+
+	// Then
+	require.NoError(t, err)
+	assert.Equal(t, "${"+envLostKeyIDs+":-}", environment[envLostKeyIDs])
+}
+
+// Anything but IDs stops Parse with an error that names the setting and not
+// the value, which may be a key pasted there by mistake.
+func TestParseBadLostKeyIDs(t *testing.T) {
+	for _, c := range []struct{ name, value string }{
+		{"a key is refused", testEncryptionKeys},
+		{"a yes is refused", "true"},
+		{"half an ID is refused", "72cd6e84"},
+		{"an ID with an empty one is refused", "72cd6e8422c407fb,"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			// Given
+			e := validEnv()
+			e[envLostKeyIDs] = c.value
+
+			// When
+			_, err := Parse(e.get)
+
+			// Then
+			require.ErrorContains(t, err, envLostKeyIDs+": ")
+			assert.NotContains(t, err.Error(), c.value)
+		})
+	}
 }
 
 func TestParsePublicURL(t *testing.T) {

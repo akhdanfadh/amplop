@@ -53,6 +53,13 @@ type Storage interface {
 	// sets of any member that expired at or before expiredBy, and returns how
 	// many. It skips sets another transaction holds.
 	DeleteExpiredTOTPWaitingCodes(ctx context.Context, expiredBy time.Time, limit int) (int, error)
+
+	// ListTOTPFactors returns every member's saved factor.
+	ListTOTPFactors(ctx context.Context) ([]MemberFactor, error)
+
+	// ListTOTPWaitingCopies returns every sealed display copy of backup
+	// codes that still wait at now.
+	ListTOTPWaitingCopies(ctx context.Context, now time.Time) ([]MemberCopy, error)
 }
 
 // Factor is the encrypted factor, the last accepted step, and when and by

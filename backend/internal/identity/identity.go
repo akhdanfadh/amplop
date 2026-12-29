@@ -35,12 +35,15 @@ import (
 )
 
 // Area is the identity area, built: its operations and its jobs, each
-// ready to be mounted, its access check, and first-administrator setup.
+// ready to be mounted, its access check, first-administrator setup, and
+// its stored secrets.
 type Area struct {
-	mountAPI  func(api *httpapi.API)
-	mountJobs func(w *dbosutil.Worker, waits identityjobs.Waits) error
-	checker   httpapi.Checker
-	setup     *setup.Service
+	mountAPI   func(api *httpapi.API)
+	mountJobs  func(w *dbosutil.Worker, waits identityjobs.Waits) error
+	checker    httpapi.Checker
+	setup      *setup.Service
+	twoFactor  *totp.Service
+	systemMail *systememail.Service
 }
 
 // New builds the identity area on the database behind pool, saving its
@@ -81,8 +84,10 @@ func New(pool *pgxpool.Pool, client *dbosutil.Client, keys *encryption.Keyring, 
 		mountJobs: func(w *dbosutil.Worker, waits identityjobs.Waits) error {
 			return identityjobs.Register(w, sessions, twoFactor, verification, registrations, passwordResets, recoveries, waits, logger)
 		},
-		checker: identityapi.Checker(sessions),
-		setup:   setups,
+		checker:    identityapi.Checker(sessions),
+		setup:      setups,
+		twoFactor:  twoFactor,
+		systemMail: systemMail,
 	}
 }
 
@@ -125,4 +130,23 @@ func (a *Area) MountJobs(w *dbosutil.Worker, waits identityjobs.Waits) error {
 func (a *Area) SetupDone(ctx context.Context) (bool, error) {
 	status, err := a.setup.Status(ctx)
 	return status == setup.StatusDone, err
+}
+
+// StoredSecrets returns the area's stored secrets that a check of the keys
+// counts, as each feature's StoredSecrets chooses them. It returns the
+// storage's error.
+func (a *Area) StoredSecrets(ctx context.Context) ([]encryption.StoredSecret, error) {
+	factors, err := a.twoFactor.StoredSecrets(ctx)
+	if err != nil {
+		return nil, err
+	}
+	password, err := a.systemMail.StoredSecrets(ctx)
+	return append(factors, password...), err
+}
+
+// MarkEmailUntestedIfUnreadable marks system email as untested if no key
+// opens its password, which pauses open registration. It returns the
+// storage's error.
+func (a *Area) MarkEmailUntestedIfUnreadable(ctx context.Context) error {
+	return a.systemMail.MarkUntestedIfUnreadable(ctx)
 }

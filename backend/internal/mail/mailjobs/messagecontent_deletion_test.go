@@ -178,7 +178,7 @@ func TestClientAccountContent(t *testing.T) {
 	store := newContentFolder(t, append(s.refs(), kept)...)
 	var member int64
 	require.NoError(t, s.conn.QueryRow(t.Context(), "SELECT user_id FROM connected_accounts WHERE id = $1", s.account).Scan(&member))
-	_, err := s.db.DeleteConnectedAccount(t.Context(), memberid.From(member), s.account)
+	_, err := s.db.DeleteConnectedAccount(t.Context(), memberid.From(member), s.account, keepCredential)
 	require.NoError(t, err)
 
 	// When a worker runs.
@@ -214,7 +214,7 @@ func newContentStack(t *testing.T) contentStack {
 	db, conn, url := clientStack(t)
 	var member int64
 	require.NoError(t, conn.QueryRow(t.Context(), "SELECT id FROM users WHERE email = 'admin@example.com'").Scan(&member))
-	ring, err := encryption.New("1:AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=")
+	ring, err := encryption.New("AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=")
 	require.NoError(t, err)
 	account, err := connectAccount(t, db, ring, member,
 		connectedaccount.Identity{Subject: "100000000000000000001", Email: "alex@example.com"}, "refresh-secret-1")

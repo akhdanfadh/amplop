@@ -215,7 +215,7 @@ func TestCodeLimits(t *testing.T) {
 // saved secret that is none, or a clock before 1970, is the server's fault.
 // Once an attempt found a code wrong, nothing makes it free again.
 func TestAttemptVerifyMismatch(t *testing.T) {
-	keys, err := encryption.New("1:" + base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{1}, 32)))
+	keys, err := encryption.New(base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{1}, 32)))
 	require.NoError(t, err)
 	member := memberid.From(42)
 	at := time.Unix(90, 0)

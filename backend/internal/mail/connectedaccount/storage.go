@@ -37,12 +37,13 @@ type Storage interface {
 	// or [ErrNotFound] when userID has no such account.
 	RenameConnectedAccount(ctx context.Context, userID memberid.ID, accountID int64, name string) (StoredAccount, error)
 
-	// DeleteConnectedAccount deletes userID's account accountID, keeps its
-	// credential as a removal, and saves the jobs that revoke it, delete its
-	// stored content, and remove its messages from the search index, in one
-	// transaction. It returns the deleted account with its credential, or
-	// [ErrNotFound] when userID has no such account.
-	DeleteConnectedAccount(ctx context.Context, userID memberid.ID, accountID int64) (StoredAccount, error)
+	// DeleteConnectedAccount deletes userID's account accountID, calls
+	// keepCredential with it, keeps its credential as a removal with the job
+	// that revokes it if that returns true, and saves the jobs that delete
+	// its stored content and remove its messages from the search index, in
+	// one transaction. It returns the deleted account with its credential,
+	// or [ErrNotFound] when userID has no such account.
+	DeleteConnectedAccount(ctx context.Context, userID memberid.ID, accountID int64, keepCredential func(StoredAccount) bool) (StoredAccount, error)
 
 	// InsertConnectState locks userID, then session sessionID, then userID's
 	// account accountID unless that is 0, calls create with when each of
@@ -84,4 +85,11 @@ type Storage interface {
 	// DeleteAccountRemoval deletes removal removalID; deleting one
 	// already gone succeeds.
 	DeleteAccountRemoval(ctx context.Context, removalID int64) error
+
+	// ListAccountTokens returns the token of every member's connected
+	// accounts but those that need a reconnect.
+	ListAccountTokens(ctx context.Context) ([]SealedToken, error)
+
+	// ListAccountRemovalTokens returns the token of every removal.
+	ListAccountRemovalTokens(ctx context.Context) ([]SealedToken, error)
 }

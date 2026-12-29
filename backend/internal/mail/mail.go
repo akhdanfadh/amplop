@@ -28,11 +28,13 @@ import (
 )
 
 // Area is the mail area, built: its operations and its jobs, each ready to
-// be mounted, and its check for missing content.
+// be mounted, its check for missing content, and the accounts whose stored
+// tokens a check of the keys reads.
 type Area struct {
 	mountAPI       func(api *httpapi.API)
 	mountJobs      func(w *dbosutil.Worker, waits mailjobs.Waits) error
 	messageContent *messagecontent.Service
+	accounts       *connectedaccount.Service
 }
 
 // New builds the mail area on the database behind pool, saving its jobs
@@ -64,6 +66,7 @@ func New(pool *pgxpool.Pool, client *dbosutil.Client, keys *encryption.Keyring, 
 			return mailjobs.Register(w, accounts, syncs, outgoingMessages, messageContent, searches, content, waits, logger)
 		},
 		messageContent: messageContent,
+		accounts:       accounts,
 	}
 }
 
@@ -81,4 +84,11 @@ func (a *Area) MountAPI(api *httpapi.API) { a.mountAPI(api) }
 // returns the error [mailjobs.Register] returns.
 func (a *Area) MountJobs(w *dbosutil.Worker, waits mailjobs.Waits) error {
 	return a.mountJobs(w, waits)
+}
+
+// StoredSecrets returns the area's stored secrets that a check of the keys
+// counts, as each feature's StoredSecrets chooses them. It returns the
+// storage's error.
+func (a *Area) StoredSecrets(ctx context.Context) ([]encryption.StoredSecret, error) {
+	return a.accounts.StoredSecrets(ctx)
 }

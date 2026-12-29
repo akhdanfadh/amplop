@@ -49,7 +49,7 @@ func (c connectedAccountsTest) syncStatus(t *testing.T, accountID int64) string 
 func newConnectedAccountsTest(t *testing.T) connectedAccountsTest {
 	t.Helper()
 	db, conn := setupStorage(t)
-	ring, err := encryption.New("1:AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=")
+	ring, err := encryption.New("AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=")
 	require.NoError(t, err)
 	return connectedAccountsTest{
 		db:          db,
@@ -365,7 +365,7 @@ func TestConnectedAccountColor(t *testing.T) {
 		accounts = append(accounts, account)
 		colors = append(colors, account.Color)
 	}
-	_, err := c.db.DeleteConnectedAccount(t.Context(), memberid.From(c.member), accounts[1].ID)
+	_, err := c.db.DeleteConnectedAccount(t.Context(), memberid.From(c.member), accounts[1].ID, keepCredential)
 	require.NoError(t, err)
 
 	colors = append(colors, connect(c.member, 3).Color, connect(c.otherMember, 4).Color)
@@ -460,7 +460,7 @@ func TestConnectedAccountDisconnect(t *testing.T) {
 	require.NoError(t, err)
 	credential := c.storedCredential(t, account.ID)
 
-	disconnected, err := c.db.DeleteConnectedAccount(t.Context(), memberid.From(c.member), account.ID)
+	disconnected, err := c.db.DeleteConnectedAccount(t.Context(), memberid.From(c.member), account.ID, keepCredential)
 	require.NoError(t, err)
 
 	assert.Equal(t, account, disconnected.Account)
@@ -477,7 +477,7 @@ func TestConnectedAccountDisconnect(t *testing.T) {
 	assert.Equal(t, 1, savedJobs(t, c.conn, "amplop.account-content-deletion"))
 
 	t.Run("again", func(t *testing.T) {
-		_, err := c.db.DeleteConnectedAccount(t.Context(), memberid.From(c.member), account.ID)
+		_, err := c.db.DeleteConnectedAccount(t.Context(), memberid.From(c.member), account.ID, keepCredential)
 
 		require.ErrorIs(t, err, connectedaccount.ErrNotFound)
 		assert.Equal(t, 1, savedJobs(t, c.conn, "amplop.account-removal"))
@@ -489,7 +489,7 @@ func TestConnectedAccountDisconnectOtherMembersAccount(t *testing.T) {
 	account, err := c.insert(t, c.member, alexIdentity, "refresh-1")
 	require.NoError(t, err)
 
-	_, err = c.db.DeleteConnectedAccount(t.Context(), memberid.From(c.otherMember), account.ID)
+	_, err = c.db.DeleteConnectedAccount(t.Context(), memberid.From(c.otherMember), account.ID, keepCredential)
 
 	require.ErrorIs(t, err, connectedaccount.ErrNotFound)
 	assert.Equal(t, int64(1), c.countConnectedAccounts(t))
@@ -511,7 +511,7 @@ func TestDisconnectRollback(t *testing.T) {
 			refuseJob(t, c.conn, refused)
 
 			// When the member disconnects it.
-			_, err = c.db.DeleteConnectedAccount(t.Context(), memberid.From(c.member), account.ID)
+			_, err = c.db.DeleteConnectedAccount(t.Context(), memberid.From(c.member), account.ID, keepCredential)
 
 			// Then nothing of the disconnect is saved.
 			require.ErrorContains(t, err, "job refused")
@@ -524,6 +524,28 @@ func TestDisconnectRollback(t *testing.T) {
 			assert.Equal(t, int64(0), removals)
 		})
 	}
+}
+
+// A disconnect whose removal can't be saved keeps the account and its token.
+func TestDisconnectRemovalRefused(t *testing.T) {
+	// Given an account whose removal the database refuses.
+	c := newConnectedAccountsTest(t)
+	account, err := c.insert(t, c.member, alexIdentity, "refresh-1")
+	require.NoError(t, err)
+	credential := c.storedCredential(t, account.ID)
+	_, err = c.conn.Exec(t.Context(), `CREATE FUNCTION refuse_removal() RETURNS trigger LANGUAGE plpgsql AS
+		$$ BEGIN RAISE EXCEPTION 'removal refused'; END $$;
+		CREATE TRIGGER refuse_removal BEFORE INSERT ON account_removals FOR EACH ROW EXECUTE FUNCTION refuse_removal()`)
+	require.NoError(t, err)
+
+	// When the member disconnects it.
+	_, err = c.db.DeleteConnectedAccount(t.Context(), memberid.From(c.member), account.ID, keepCredential)
+
+	// Then nothing of the disconnect is saved.
+	require.ErrorContains(t, err, "insert account removal: ")
+	assert.Zero(t, savedJobs(t, c.conn, "amplop.account-content-deletion"))
+	assert.Equal(t, int64(1), c.countConnectedAccounts(t))
+	assert.Equal(t, credential, c.storedCredential(t, account.ID))
 }
 
 // Deleting a member deletes their accounts and tokens with them.
@@ -657,7 +679,7 @@ func TestTokenReplace(t *testing.T) {
 	t.Run("gone", func(t *testing.T) {
 		c := newConnectedAccountsTest(t)
 		account, read := c.connectAlex(t)
-		_, err := c.db.DeleteConnectedAccount(t.Context(), memberid.From(c.member), account.ID)
+		_, err := c.db.DeleteConnectedAccount(t.Context(), memberid.From(c.member), account.ID, keepCredential)
 		require.NoError(t, err)
 
 		err = c.db.ReplaceConnectedAccountToken(t.Context(), account.ID, read, c.seal(t, c.member, account.ID, "refresh-2"))
@@ -886,7 +908,7 @@ func TestConnectStateDeletedWithItsRows(t *testing.T) {
 	// When the first session signs out and the account is disconnected.
 	_, err = c.conn.Exec(t.Context(), "DELETE FROM transient.sessions WHERE id = $1", session)
 	require.NoError(t, err)
-	_, err = c.db.DeleteConnectedAccount(t.Context(), memberid.From(c.member), account.ID)
+	_, err = c.db.DeleteConnectedAccount(t.Context(), memberid.From(c.member), account.ID, keepCredential)
 	require.NoError(t, err)
 
 	// Then both states are gone.
@@ -1096,7 +1118,7 @@ func TestConnectStateWaitsForAccount(t *testing.T) {
 
 		// When the account is disconnected meanwhile, and the start ends.
 		disconnected := postgrestest.Blocked(t, c.conn, func() error {
-			_, err := c.db.DeleteConnectedAccount(t.Context(), memberid.From(c.member), account.ID)
+			_, err := c.db.DeleteConnectedAccount(t.Context(), memberid.From(c.member), account.ID, keepCredential)
 			return err
 		}, "the disconnect waits for the start")
 		require.NoError(t, finish())

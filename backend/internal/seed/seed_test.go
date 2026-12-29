@@ -1108,3 +1108,14 @@ func TestWithoutContentFolder(t *testing.T) {
 		})
 	}
 }
+
+// The key ID saved with a seeded account's placeholder token is one that
+// AMPLOP_LOST_KEY_IDS takes, as every ID a database holds.
+func TestNoTokenKeyID(t *testing.T) {
+	// When
+	ids, err := encryption.ParseKeyIDs(noToken.KeyID())
+
+	// Then
+	require.NoError(t, err)
+	assert.Equal(t, []string{noToken.KeyID()}, ids)
+}

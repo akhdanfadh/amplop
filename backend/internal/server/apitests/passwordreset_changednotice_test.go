@@ -178,40 +178,59 @@ func TestPasswordChangedNoticeSignInRefused(t *testing.T) {
 		identityjobs.DefaultWaits().NoticeRetries.Attempts+1)
 }
 
-// A try that cannot read the account or the email settings is a failed one,
-// so a notice whose every try fails so ends its job in error, not in an
-// outcome.
-func TestPasswordChangedNoticeUnreadable(t *testing.T) {
+// A try that cannot read the account is a failed one, so a notice whose every
+// try fails so ends its job in error, not in an outcome.
+func TestPasswordChangedNoticeAccountUnreadable(t *testing.T) {
 	t.Parallel()
-	for _, c := range []struct{ name, table, err string }{
-		{"account", "users", "read password changed notice"},
-		{"email settings", "system_email", "read system email"},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			t.Parallel()
 
-			// Given a completed reset whose notice no worker has taken, and a
-			// table the notice reads gone since.
-			deployment := servertest.NewDeployment(t, servertest.Options{})
-			api := deployment.StartCopy(t, servertest.CopyOptions{})
-			worker := deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.Worker})
-			secret := sendResetLink(t, deployment, api, useMailServer(t, api, deployment.Admin(t)))
-			worker.Stop(t)
-			status, body := sendRequest(t, deployment.Client, resetCompletion(t, api, secret, servertest.MemberEmail, chosenPassword))
-			require.Equal(t, http.StatusOK, status, "body: %s", body)
-			_, err := deployment.DB.Exec(t.Context(), "ALTER TABLE "+c.table+" RENAME TO gone")
-			require.NoError(t, err)
+	// Given a completed reset whose notice no worker has taken, and the
+	// accounts gone since.
+	deployment := servertest.NewDeployment(t, servertest.Options{})
+	api := deployment.StartCopy(t, servertest.CopyOptions{})
+	worker := deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.Worker})
+	secret := sendResetLink(t, deployment, api, useMailServer(t, api, deployment.Admin(t)))
+	worker.Stop(t)
+	status, body := sendRequest(t, deployment.Client, resetCompletion(t, api, secret, servertest.MemberEmail, chosenPassword))
+	require.Equal(t, http.StatusOK, status, "body: %s", body)
+	_, err := deployment.DB.Exec(t.Context(), "ALTER TABLE users RENAME TO gone")
+	require.NoError(t, err)
 
-			// When a worker runs the job.
-			deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.Worker})
-			deployment.WaitForJobs(t, changedNoticeWorkflow)
+	// When a worker runs the job.
+	deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.Worker})
+	deployment.WaitForJobs(t, changedNoticeWorkflow)
 
-			// Then the run ended in storage's error, after every try.
-			require.ErrorContains(t, failedRun(t, deployment, changedNoticeWorkflow).Error, c.err)
-			assert.Len(t, logLines(deployment.Logs(), `msg="password changed notice not sent; trying again later"`),
-				identityjobs.DefaultWaits().NoticeRetries.Attempts)
-		})
-	}
+	// Then the run ended in storage's error, after every try.
+	assertNoticeUnread(t, deployment, "read password changed notice")
+}
+
+// A try that cannot read the email settings is a failed one too.
+func TestPasswordChangedNoticeSettingsUnreadable(t *testing.T) {
+	t.Parallel()
+
+	// Given a member's reset link, and the email settings gone since. The
+	// worker already runs, since a start reads them to check the keys.
+	deployment := servertest.NewDeployment(t, servertest.Options{})
+	api := deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.All})
+	secret := sendResetLink(t, deployment, api, useMailServer(t, api, deployment.Admin(t)))
+	_, err := deployment.DB.Exec(t.Context(), "ALTER TABLE system_email RENAME TO gone")
+	require.NoError(t, err)
+
+	// When the member completes the reset.
+	status, body := sendRequest(t, deployment.Client, resetCompletion(t, api, secret, servertest.MemberEmail, chosenPassword))
+	require.Equal(t, http.StatusOK, status, "body: %s", body)
+	deployment.WaitForJobs(t, changedNoticeWorkflow)
+
+	// Then the run ended in storage's error, after every try.
+	assertNoticeUnread(t, deployment, "read system email")
+}
+
+// assertNoticeUnread checks that the notice's job ended in an error holding
+// want, after every try.
+func assertNoticeUnread(t *testing.T, deployment *servertest.Deployment, want string) {
+	t.Helper()
+	require.ErrorContains(t, failedRun(t, deployment, changedNoticeWorkflow).Error, want)
+	assert.Len(t, logLines(deployment.Logs(), `msg="password changed notice not sent; trying again later"`),
+		identityjobs.DefaultWaits().NoticeRetries.Attempts)
 }
 
 // A worker stopped during a send leaves the notice to the next worker,

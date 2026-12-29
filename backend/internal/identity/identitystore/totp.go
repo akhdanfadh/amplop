@@ -254,3 +254,32 @@ func (db *DB) DeleteExpiredTOTPWaitingCodes(ctx context.Context, expiredBy time.
 	}
 	return int(deleted), nil
 }
+
+// ListTOTPFactors implements [totp.Storage.ListTOTPFactors].
+func (db *DB) ListTOTPFactors(ctx context.Context) ([]totp.MemberFactor, error) {
+	rows, err := sqlc.New(db.pool).ListTOTPFactors(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list TOTP factors: %w", err)
+	}
+	factors := make([]totp.MemberFactor, len(rows))
+	for i, row := range rows {
+		factors[i] = totp.MemberFactor{UserID: memberid.From(row.UserID), Factor: totp.Factor{
+			Secret: encryption.SealedFrom(row.KeyID, row.SecretCiphertext), ConfirmedAt: row.ConfirmedAt,
+			LastStep: row.LastStep, StartedAt: row.StartedAt, SessionID: row.SessionID,
+		}}
+	}
+	return factors, nil
+}
+
+// ListTOTPWaitingCopies implements [totp.Storage.ListTOTPWaitingCopies].
+func (db *DB) ListTOTPWaitingCopies(ctx context.Context, now time.Time) ([]totp.MemberCopy, error) {
+	rows, err := sqlc.New(db.pool).ListTOTPWaitingCopies(ctx, now)
+	if err != nil {
+		return nil, fmt.Errorf("list waiting backup-code copies: %w", err)
+	}
+	copies := make([]totp.MemberCopy, len(rows))
+	for i, row := range rows {
+		copies[i] = totp.MemberCopy{UserID: memberid.From(row.UserID), Copy: encryption.SealedFrom(row.KeyID, row.CodesCiphertext)}
+	}
+	return copies, nil
+}

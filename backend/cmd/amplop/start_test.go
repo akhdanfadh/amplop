@@ -89,7 +89,7 @@ func setStartEnv(t *testing.T, addr, url, name string) {
 		"AMPLOP_DATABASE_URL":         postgrestest.Address(url),
 		"AMPLOP_DATABASE_PASSWORD":    postgrestest.Password(),
 		"AMPLOP_PUBLIC_URL":           "https://mail.example.com",
-		"AMPLOP_ENCRYPTION_KEYS":      "1:AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=",
+		"AMPLOP_ENCRYPTION_KEYS":      "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=",
 		"AMPLOP_MEILISEARCH_URL":      search,
 		"AMPLOP_MEILISEARCH_KEY":      "a-test-master-key",
 		"AMPLOP_CONTENT_FOLDER":       t.TempDir(),
@@ -131,7 +131,7 @@ func searchStandIn(t *testing.T) string {
 func TestStartSettings(t *testing.T) {
 	const (
 		url  = "postgres://u@127.0.0.1:1/amplop"
-		keys = "1:AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE="
+		keys = "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE="
 		site = "https://mail.example.com"
 		// Nothing listens on port 1, so a copy that went on would fail
 		// there instead.
@@ -219,7 +219,7 @@ func TestStartPublicURL(t *testing.T) {
 			t.Setenv("AMPLOP_SETUP_TOKEN", "")
 			t.Setenv("AMPLOP_TRUSTED_PROXIES", "")
 			t.Setenv("AMPLOP_DATABASE_URL", "")
-			t.Setenv("AMPLOP_ENCRYPTION_KEYS", "1:AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=")
+			t.Setenv("AMPLOP_ENCRYPTION_KEYS", "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=")
 			t.Setenv("AMPLOP_PUBLIC_URL", value)
 
 			err := run(context.Background(), []string{"start"}, discard)
@@ -258,7 +258,7 @@ func TestStartTimeZone(t *testing.T) {
 		"AMPLOP_HTTP_ADDR=127.0.0.1:0",
 		"AMPLOP_DATABASE_URL=postgres://u@127.0.0.1:1/amplop",
 		"AMPLOP_PUBLIC_URL=https://mail.example.com",
-		"AMPLOP_ENCRYPTION_KEYS=1:AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=",
+		"AMPLOP_ENCRYPTION_KEYS=AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=",
 		"AMPLOP_MEILISEARCH_URL=http://127.0.0.1:1",
 		"AMPLOP_MEILISEARCH_KEY=a-test-master-key",
 		"AMPLOP_CONTENT_FOLDER=" + t.TempDir(),

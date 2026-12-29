@@ -75,7 +75,8 @@ type DeleteConnectedAccountRow struct {
 	RefreshTokenCiphertext []byte
 }
 
-// Returns the credential too, which the disconnect keeps for revocation.
+// Returns the credential too, so the service can tell whether the disconnect
+// keeps it for revocation.
 func (q *Queries) DeleteConnectedAccount(ctx context.Context, arg DeleteConnectedAccountParams) (DeleteConnectedAccountRow, error) {
 	row := q.db.QueryRow(ctx, deleteConnectedAccount, arg.ID, arg.UserID)
 	var i DeleteConnectedAccountRow
@@ -246,6 +247,80 @@ func (q *Queries) InsertConnectedAccount(ctx context.Context, arg InsertConnecte
 		&i.Color,
 	)
 	return i, err
+}
+
+const listAccountRemovalTokens = `-- name: ListAccountRemovalTokens :many
+SELECT user_id, account_id, refresh_token_key_id, refresh_token_ciphertext
+FROM account_removals ORDER BY id
+`
+
+type ListAccountRemovalTokensRow struct {
+	UserID                 int64
+	AccountID              int64
+	RefreshTokenKeyID      string
+	RefreshTokenCiphertext []byte
+}
+
+func (q *Queries) ListAccountRemovalTokens(ctx context.Context) ([]ListAccountRemovalTokensRow, error) {
+	rows, err := q.db.Query(ctx, listAccountRemovalTokens)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListAccountRemovalTokensRow
+	for rows.Next() {
+		var i ListAccountRemovalTokensRow
+		if err := rows.Scan(
+			&i.UserID,
+			&i.AccountID,
+			&i.RefreshTokenKeyID,
+			&i.RefreshTokenCiphertext,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listAccountTokens = `-- name: ListAccountTokens :many
+SELECT user_id, id AS account_id, refresh_token_key_id, refresh_token_ciphertext
+FROM connected_accounts WHERE needs_reconnect_since IS NULL ORDER BY id
+`
+
+type ListAccountTokensRow struct {
+	UserID                 int64
+	AccountID              int64
+	RefreshTokenKeyID      string
+	RefreshTokenCiphertext []byte
+}
+
+func (q *Queries) ListAccountTokens(ctx context.Context) ([]ListAccountTokensRow, error) {
+	rows, err := q.db.Query(ctx, listAccountTokens)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListAccountTokensRow
+	for rows.Next() {
+		var i ListAccountTokensRow
+		if err := rows.Scan(
+			&i.UserID,
+			&i.AccountID,
+			&i.RefreshTokenKeyID,
+			&i.RefreshTokenCiphertext,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listConnectStateTimes = `-- name: ListConnectStateTimes :many

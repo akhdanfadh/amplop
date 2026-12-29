@@ -94,12 +94,13 @@ takes over from another.
 A copy that runs jobs first answers that it is [not
 ready](#timeouts-and-shutdown). It then takes its [name's
 lock](#which-worker-resumes-what), before it changes anything, so a
-refused copy changes nothing. It updates the database, which
+copy refused for its name changes nothing. It updates the database, which
 [refuses](#migrations) one it may not run on, and opens it and the
 [message content folder](#message-content-folder), as a copy in the role
-`api` does, sends the [search index](#search-index)'s settings, and
-launches DBOS, which resumes the worker's unfinished workflows before it
-takes queued and scheduled ones. Then it is ready.
+`api` does, sends the [search index](#search-index)'s settings, checks the
+[encryption keys](#encryption-keys), as every copy does, which can refuse the
+start, and launches DBOS, which resumes the worker's unfinished workflows
+before it takes queued and scheduled ones. Then it is ready.
 It does not wait for Meilisearch to apply the settings:
 `applySearchSettings` in
 `internal/server/jobs.go` says how it waits for them in the background,
@@ -327,7 +328,8 @@ when `AMPLOP_GOOGLE_CLIENT_ID` and `AMPLOP_GOOGLE_CLIENT_SECRET` are set
 DBOS would otherwise claim a removal it cannot run for that worker, and
 no other worker could take it. Removals saved while the settings were set
 wait in the queue, with their sealed tokens, until a worker that has them
-runs; one that never does leaves them there.
+runs; one that never does leaves them there. While they wait, a start needs
+the key of each.
 
 ### Content deletion
 
@@ -982,7 +984,8 @@ neither; other email is sent inside its request.
 | `AMPLOP_PUBLIC_URL` | none, required | The address users open amplop at, e.g. `https://mail.example.com`; see Public URL below. Invalid values stop startup. |
 | `AMPLOP_TRUSTED_PROXIES` | empty, trust none | Comma-separated proxy network ranges in CIDR notation. Invalid entries stop startup. |
 | `AMPLOP_SETUP_TOKEN` | empty, setup unavailable | Operator-generated first-admin setup token. If nonempty, at least 32 Unicode code points. |
-| `AMPLOP_ENCRYPTION_KEYS` | none, required | Keys that encrypt stored TOTP secrets, the backup codes shown during a two-factor enrollment, the system email password, and connected Gmail accounts' refresh tokens; see Encryption keys below. Invalid entries stop startup. |
+| `AMPLOP_ENCRYPTION_KEYS` | none, required | Keys that encrypt stored TOTP secrets, the backup codes shown during a two-factor enrollment, the system email password, and connected Gmail accounts' refresh tokens; see Encryption keys below. Invalid entries stop startup. So does a list without a key that stored secrets need. |
+| `AMPLOP_LOST_KEY_IDS` | empty | The IDs, separated by commas, of encryption keys lost for good, which a start then does without; see Encryption keys below. Anything but IDs stops startup. |
 | `AMPLOP_GOOGLE_CLIENT_ID` | empty, Gmail not offered | The Google OAuth client members connect Gmail accounts with, and the worker's [account removal](#account-removal), [send](#sending-a-message), and [sync](#synchronization) jobs use; without it the worker runs none of them and leaves them queued. Set it and the secret together, or neither. |
 | `AMPLOP_GOOGLE_CLIENT_SECRET` | empty, Gmail not offered | That client's secret. Surrounding spaces are removed from both. |
 | `AMPLOP_GOOGLE_BASE_URL` | empty, Google itself | For development, tests, and a measurement's stack (`measure/compose.yaml`) only: one server on this machine that answers for Google, e.g. `http://127.0.0.1:4000`; see [Google emulator](#google-emulator). Any other host, or no client, stops startup. |
@@ -1072,64 +1075,87 @@ brackets, e.g. `[192.0.2.10]`.
 
 ### Encryption keys
 
-`AMPLOP_ENCRYPTION_KEYS` is a comma-separated list of `<id>:<key>` entries,
-e.g. `2:<base64 key>,1:<base64 key>`. Each ID is a positive whole number
-without leading zeros; each key is 32 random bytes in standard base64, from
-`openssl rand -base64 32`. Startup fails, without printing key material, if
-the list is empty or an entry is malformed or repeated.
+`AMPLOP_ENCRYPTION_KEYS` is a comma-separated list of keys, e.g.
+`<new key>,<old key>`. Each is 32 random bytes in standard base64, from
+`openssl rand -base64 32`; never make one up. Startup fails, without
+printing key material, if the list is empty or a key is malformed or
+repeated, or if a stored secret needs a key that is not in it.
 
-The first entry encrypts new TOTP secrets, the copy of a two-factor
+The first key encrypts new TOTP secrets, the copy of a two-factor
 enrollment's backup codes that wait to be saved, a newly entered system
 email password, and the refresh token of a newly connected or
-reconnected Gmail account with AES-256-GCM. Every entry can decrypt.
-Each stored secret records its key ID and is bound to what it belongs
-to: a TOTP secret and a backup-code copy to their user; the system email
-password to its mail server host, port, and username; a refresh token to
-its member and connected account. A ciphertext copied elsewhere does not
+reconnected Gmail account with AES-256-GCM. Every key can decrypt.
+Each stored secret records its key's ID, which is made from the key
+(`encryption.New`), so two keys never share one, and is bound to what it
+belongs to: a TOTP secret and a backup-code copy to their user; the system
+email password to its mail server host, port, and username; a refresh token
+to its member and connected account. A ciphertext copied elsewhere does not
 decrypt. Backup codes and account passwords use Argon2id hashes and do
 not depend on these keys.
 
-To rotate, generate a key, put it first under an unused ID, keep the old
-entries, and restart every copy with the same list.
-If a system email password was saved while copies restarted, send a test message afterwards.
+To rotate, generate a key, put it first, keep the old ones, and restart.
+With several copies, restart them all twice: first with the new key last in
+the list, then with it first. A copy still on the old list could otherwise
+not open what a restarted one encrypts (Kubernetes rotates its keys the same
+way, https://kubernetes.io/docs/tasks/administer-cluster/encrypt-data/#rotating-a-decryption-key).
 Existing secrets are not re-encrypted; each keeps its original key until
 that factor is removed and enrolled again, and the system email password
 keeps its key until an administrator saves a new password, and a refresh
 token until its account is reconnected or connected again. A disconnected
 account's token keeps its key while it waits for the [account
-removal](#account-removal) job; without that key the job drops it without
-revoking. Administrators cannot turn TOTP off, so their factors can need an
-old key indefinitely. Remove an old key only when no query lists its ID:
-
-```sql
-SELECT key_id, count(*) FROM user_totp GROUP BY key_id;
-SELECT key_id, count(*) FROM transient.totp_waiting_backup_codes WHERE key_id IS NOT NULL GROUP BY key_id;
-SELECT password_key_id FROM system_email WHERE password_key_id IS NOT NULL;
-SELECT refresh_token_key_id, count(*) FROM connected_accounts GROUP BY refresh_token_key_id;
-SELECT refresh_token_key_id, count(*) FROM account_removals GROUP BY refresh_token_key_id;
-```
+removal](#account-removal) job; under a key named as lost, the job drops it
+without revoking. Administrators cannot turn TOTP off, so their factors can
+need an old key indefinitely. Each start opens every stored secret that
+amplop would still use, so not an expired setup, nor the token of an account
+that needs a reconnect, which only a disconnect still tries (`checkSecrets`
+in `internal/server/run.go`), and logs a line `stored secrets opened` for
+each key: its position in the list, its ID, and what it opened. Remove an old
+key only when that line says `secrets=none` and no warning names its ID. A
+database backup made before still needs the key.
 
 Back up the key list separately from database backups, so one stolen backup
 does not contain both the encrypted secrets and their keys, and so the keys
 survive losing the database host. A database restore needs every key its
-rows use. If a key is lost, authenticator codes for its users fail with
-HTTP 500. Their unused backup codes still sign in, and members can use one to
-turn TOTP off and enroll again. Administrators cannot remove the factor
-themselves; use [administrator
-recovery](../deploy/README.md#administrator-recovery). A lost key also
-makes the system email password unreadable: every send fails, with
-HTTP 500 where a request sent it, and clears the settings' tested time,
-which pauses registration until an administrator enters the password
-again, saves, and a test message passes. The web app shows that 500 as a
-lost test result. A lost key also makes the Gmail refresh tokens it
-sealed unreadable: Gmail work
-for those accounts fails with `connectedaccount.ErrTokenUnreadable` until
-each member reconnects the account, which seals a new token with the first
-key. Listing accounts opens each token to tell (`token-unreadable`), so
+rows use. To find the key an error names among saved ones, print a key's ID:
+run `openssl base64 -d -A | openssl dgst -sha256 -r | cut -c1-16`, paste the
+key, and press Enter, then Ctrl+D.
+
+If a key is lost for good, name its ID in `AMPLOP_LOST_KEY_IDS`, as the
+error says, and amplop starts without what it encrypted. Each start then
+warns of what it cannot open, and says when the ID can go from the setting.
+
+Authenticator codes for its users then fail with HTTP 500. Unused backup
+codes still sign in, and each works once. A member needs two: one to sign
+in, and one to turn two-factor off before setting it up again. An
+administrator can sign in with one, but cannot turn two-factor off: use
+[administrator recovery](../deploy/README.md#administrator-recovery). A
+deactivated member's secrets stay. The warning can't say who is affected,
+so tell everyone.
+
+The system email password is unreadable too. The start marks the settings
+as untested, which pauses registration, and every send fails, e.g. a
+password reset link, until an administrator enters the password again and
+saves. A test message that passes then resumes registration. If the key is
+found and added back, that test message alone is enough. A test message
+sent before either answers HTTP 500, which the web app shows as a lost
+result.
+
+First get one administrator in, with a backup code or with administrator
+recovery: they save the system email password and send a test message, so
+the notices of what follows can go out.
+
+A lost key also makes the Gmail refresh tokens it sealed unreadable: Gmail
+work for those accounts fails with `connectedaccount.ErrTokenUnreadable`
+until each member reconnects the account, which seals a new token with the
+first key. Listing accounts opens each token to tell (`token-unreadable`), so
 the Connected accounts page marks such an account and offers Reconnect,
-and sending refuses it. Nothing is saved about it, since a server started
-with a wrong key list would otherwise mark every account: restoring the
-key makes the accounts usable again at the next read.
+and sending refuses it. Nothing is saved about it, since the key may be
+found again: restoring the key makes the accounts usable again at the next
+read.
+
+If a lost key is found, add it to the end of the list and remove its ID
+from `AMPLOP_LOST_KEY_IDS`. While the ID stays there, amplop starts even if
+the key is missing again.
 
 ### Google emulator
 
@@ -1445,12 +1471,13 @@ the page would use up a state.
 
 `DELETE /api/v0/connected-accounts/{id}` answers 200 with the deleted
 account. In one transaction it deletes the account, and with it the
-account's connect states and everything synchronized for it, moves the
-refresh token to `account_removals`, and saves the
-[account removal](#account-removal) job and the job that deletes the
-account's stored content ([Content deletion](#content-deletion)).
-Jobs already running for the
-account stop when `connectedaccount.Service.Token` finds it gone.
+account's connect states and everything synchronized for it, and saves the
+job that deletes the account's stored content ([Content
+deletion](#content-deletion)). In the same transaction it moves the refresh
+token to `account_removals` and saves the [account
+removal](#account-removal) job, unless Google had refused the token and no
+key opens it. Jobs already running for the account stop when
+`connectedaccount.Service.Token` finds it gone.
 
 ### Synchronized mail
 
@@ -1913,7 +1940,8 @@ public write more than 20 times gets 429s.
 The database schema changes through numbered SQL files, called
 migrations, in `backend/internal/infra/postgres/migrations`. Each
 file has an `Up` part that applies the change and a `Down` part that
-undoes it. `amplop start` applies the files the database has not seen
+undoes it. A column that holds a sealed secret ends in `ciphertext`.
+`amplop start` applies the files the database has not seen
 yet and records them, before it serves; `amplop migrate` does the same as a
 step of its own. Both then create or
 upgrade the workflow tables [DBOS](https://docs.dbos.dev) keeps
@@ -2209,7 +2237,7 @@ every feature of the area, for `server` to mount.
   that use it.
 - `deployimage` reads from `deploy/compose.yaml` the images tests start,
   the options PostgreSQL makes its databases with, whether it runs under
-  Docker's init process, and the environment they give Meilisearch.
+  Docker's init process, and the environment it gives a service.
 - `deployguide` reads the table of limits in `deploy/README.md`, whose
   numbers each limit's test holds to its constants, and the guide's SQL
   statements that list or end database sessions, which tests in `postgres`

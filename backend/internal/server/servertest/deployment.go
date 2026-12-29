@@ -30,21 +30,21 @@ import (
 	"amplop/internal/util/sensitive"
 )
 
-// The settings every copy of the server in a test program shares, so the
-// "with users" template's saved secrets and links stay valid in every
-// test.
+// The settings a copy of the server has in every test, the keys unless its
+// [CopyOptions.Settings] give others, so the "with users" template's saved
+// secrets and links stay valid in every test.
 const (
 	// PublicURL is where members would open amplop: links in emails start
 	// with it, and Google sends a browser back to it. Tests reach a copy at
 	// [Copy.URL] instead.
 	PublicURL      = "https://mail.example.com"
-	encryptionKeys = "1:AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE="
+	encryptionKeys = "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE="
 )
 
 // fixedSettings are the environment variables a copy's settings may not
 // set: the kit sets them for every copy, for the reason
 // [CopyOptions.Settings] gives.
-var fixedSettings = []string{"AMPLOP_DATABASE_URL", "AMPLOP_DATABASE_PASSWORD", "AMPLOP_PUBLIC_URL", "AMPLOP_ENCRYPTION_KEYS"}
+var fixedSettings = []string{"AMPLOP_DATABASE_URL", "AMPLOP_DATABASE_PASSWORD", "AMPLOP_PUBLIC_URL"}
 
 // deleteIndexesWait bounds the deletion of a test's search indexes, each
 // of which takes Meilisearch milliseconds.

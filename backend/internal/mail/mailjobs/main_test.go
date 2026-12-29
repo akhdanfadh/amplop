@@ -154,7 +154,7 @@ func newAccountStack(t *testing.T, mail mailsync.Connector) *accountStack {
 	db, conn, url := clientStack(t)
 	var member int64
 	require.NoError(t, conn.QueryRow(t.Context(), "SELECT id FROM users WHERE email = 'admin@example.com'").Scan(&member))
-	ring, err := encryption.New("1:AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=")
+	ring, err := encryption.New("AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=")
 	require.NoError(t, err)
 	account, err := connectAccount(t, db, ring, member,
 		connectedaccount.Identity{Subject: "100000000000000000001", Email: "alex@example.com"}, "refresh-secret-1")
@@ -203,3 +203,8 @@ func quick(policy dbosutil.Retries) dbosutil.Retries {
 	policy.Base, policy.Ceiling = time.Millisecond, time.Millisecond
 	return policy
 }
+
+// keepCredential has a disconnect keep any account's token for the job that
+// revokes it, as [connectedaccount.Service.Disconnect] does for one a key
+// opens.
+func keepCredential(connectedaccount.StoredAccount) bool { return true }

@@ -107,6 +107,7 @@ docker compose logs amplop | grep -v ' msg=request ' | tail -20
 |---|---|---|
 | `updating the database`, or a `waiting for the migration lock` that no longer repeats, and nothing new for minutes | The update runs, or waits, e.g. for a table that a `pg_dump` still running keeps locked. amplop names the migrations it applied only once all of them have finished. | List what keeps it waiting, as below. If that prints no rows, wait: a migration that rewrites a large table can take long. |
 | `waiting for the migration lock`, again and again | Another session holds the lock that lets one update run at a time. `session` names its connection, e.g. `amplop migrate` for another copy's start or the `migrate` command. | Wait until it ends, or end it, as below. |
+| `amplop failed`, with `AMPLOP_ENCRYPTION_KEYS lacks` | Secrets in the database were encrypted with a key that `.env` does not have, e.g. after a restore onto a new server or a rotation that dropped the old key. | Add the key to the end of the list, and keep the others; [Encryption keys](../backend/README.md#encryption-keys) says how to tell which saved key the error means. If it is lost for good, copy the `AMPLOP_LOST_KEY_IDS` line from the error into `.env`; the same section says what then has to be set up again. Then run `docker compose up -d`. |
 | `amplop failed`, again and again | amplop could not start, and `err` says why. Docker starts it again each time. | Mend the cause, then run `docker compose up -d`: a setting changed in `.env` reaches amplop only so. To stop the tries meanwhile, run `docker compose stop amplop`. |
 | anything else, and nothing new for minutes | amplop waits for something outside it. | List what keeps it waiting, as below. Then check that `postgres` is `healthy` and, with [a content folder of your own](#message-content), that its disk answers. |
 
@@ -785,9 +786,10 @@ again. When it says that it stopped waiting, [the rebuild goes
 on](#the-search-index): run the line again. It rebuilds every member's
 index once more, and starts the rest when that succeeds.
 
-On a new server, load the dump before amplop first starts: a dump of an
-older release does not load over a newer release's tables. With your own
-proxy, close its route to amplop first here too.
+On a new server, put the old server's `AMPLOP_ENCRYPTION_KEYS` in `.env`,
+and load the dump before amplop first starts: a dump of an older release
+does not load over a newer release's tables. With your own proxy, close its
+route to amplop first here too.
 
 ```sh
 docker compose up -d --wait postgres
@@ -801,7 +803,8 @@ ready](#when-amplop-is-not-ready), with the same change as above. amplop
 then warns that the content folder is empty, which is right at this point.
 Then follow the steps above without the `pg_restore` line.
 
-Use the same `AMPLOP_ENCRYPTION_KEYS` as when the dump was made. The
+Use the same `AMPLOP_ENCRYPTION_KEYS` as when the dump was made. Without a
+key that the dump's secrets need, amplop refuses to start and names it. The
 `caddy-data` volume needs no backup: Caddy requests new certificates if
 it is empty. Nor does Meilisearch's: the rebuild above refills it. Leave it
 out of any copy: each member's file in it reads as 2 TiB, however little

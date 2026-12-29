@@ -70,3 +70,13 @@ RETURNING id;
 
 -- name: DeleteTOTPBackupCodes :exec
 DELETE FROM totp_backup_codes WHERE user_id = @user_id;
+
+-- name: ListTOTPFactors :many
+SELECT user_id, key_id, secret_ciphertext, confirmed_at, last_step, started_at, session_id
+FROM user_totp ORDER BY user_id;
+
+-- name: ListTOTPWaitingCopies :many
+SELECT user_id, key_id::text AS key_id, codes_ciphertext
+FROM transient.totp_waiting_backup_codes
+WHERE key_id IS NOT NULL AND expires_at > @now
+ORDER BY user_id;

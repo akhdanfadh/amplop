@@ -30,7 +30,7 @@ var (
 	// provider work runs for it.
 	ErrDeactivated = errors.New("connected account's member is deactivated")
 	// ErrTokenUnreadable means the saved refresh token cannot be decrypted,
-	// e.g. its key is no longer in AMPLOP_ENCRYPTION_KEYS.
+	// e.g. its key is lost.
 	ErrTokenUnreadable = errors.New("connected account's refresh token is unreadable")
 	// ErrCredentialChanged means the account's credential changed, or the
 	// account went, after it was read: storage returns it for a write
@@ -249,8 +249,8 @@ func (s *Service) token(ctx context.Context, connector Connector, accountID int6
 	}
 
 	// 2. Open the refresh token. An unreadable one is not recorded as
-	// needing a reconnect: a worker started with a wrong key list would
-	// mark every account.
+	// needing a reconnect: its key may be found again, or be on another
+	// copy's list already.
 	refreshToken, err := s.open(state.UserID, accountID, state.Credential)
 	if err != nil {
 		return AccessToken{}, err
