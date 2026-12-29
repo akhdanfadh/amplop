@@ -1,7 +1,9 @@
 // Package server runs amplop: [Run] runs one process, a copy, in a role,
 // which answers the API and serves the web app, runs background work, or
-// does both. [RecoverAdmin] runs amplop recover-admin on a console it is
-// handed, and [ClearLimits] runs amplop clear-limits.
+// does both. [Migrate] updates the database, for a copy's start and for amplop
+// migrate. [RecordRestore] runs amplop record-restore, [RecoverAdmin] amplop
+// recover-admin on a console it is handed, and [ClearLimits] amplop
+// clear-limits.
 //
 // DESIGN: Run takes its settings, clock, logger, and listener as values,
 // and amplop's code under it reads the process's environment only to
@@ -55,9 +57,10 @@ const dbosWorkerSuffix = " dbos worker"
 // refused to start.
 var ErrNameHeld = errors.New("the copy's name is held")
 
-// ErrNameLost means the copy lost its name's lock while running, so it
-// stopped: another copy may take the name.
-var ErrNameLost = errors.New("lost the database session holding this copy's name")
+// ErrLockLost means the copy lost, while running, the lock on its name or the
+// copy lock, so it stopped: another copy may take the name, or the database may
+// have been replaced under it.
+var ErrLockLost = errors.New("lost the database session holding a lock of this copy")
 
 // nameHeldError is [ErrNameHeld] for the name.
 type nameHeldError struct{ name string }
@@ -81,12 +84,13 @@ func (e nameHeldError) Unwrap() error {
 // httpapi's request log. Run closes listener, also when it fails before
 // serving. It returns the first error, joined with any error stopping DBOS
 // or its client. On a database this release may not run on, that is
-// [postgres.Migrate]'s or [postgres.Open]'s, and the copy has changed
-// nothing. It returns nil when ctx is cancelled before the copy is ready,
-// unless DBOS may have left work running or the server failed to stop. A
-// copy that runs background work returns an error wrapping [ErrNameHeld] if
-// another copy runs under its name, and one wrapping [ErrNameLost] if it
-// stopped because it lost the name's lock.
+// [Migrate]'s or [postgres.Open]'s, and the copy has changed nothing. It
+// returns nil when ctx is cancelled before the copy is ready, unless DBOS
+// may have left work running or the server failed to stop. It returns an
+// error wrapping [ErrLockLost] if the copy stopped because it lost a lock it
+// holds: the copy lock, or for a copy that runs background work the one on
+// its name. Such a copy returns one wrapping [ErrNameHeld] if another copy
+// runs under its name.
 func Run(ctx context.Context, cfg config.Config, jobs Jobs, now func() time.Time, logger *slog.Logger, listener net.Listener) error {
 	return run(ctx, cfg, jobs, now, logger, listener, webapp.Files())
 }
@@ -113,6 +117,20 @@ func run(ctx context.Context, cfg config.Config, jobs Jobs, now func() time.Time
 		}
 	}()
 
+	defer func() {
+		if !errors.Is(context.Cause(work), ErrLockLost) {
+			return
+		}
+		// The loss alone when nothing else failed, so a caller can tell
+		// it from a joined failure.
+		lost := fmt.Errorf("copy %q: %w", poolName(cfg), ErrLockLost)
+		if err == nil {
+			err = lost
+			return
+		}
+		err = errors.Join(err, lost)
+	}()
+
 	if !runsJobs(cfg.Role) {
 		return runCopy(work, cfg, jobs, now, logger, build, s)
 	}
@@ -134,34 +152,30 @@ func run(ctx context.Context, cfg config.Config, jobs Jobs, now func() time.Time
 		}
 	}()
 
-	// A lost lock stops the copy at once, without the stop delay: another copy
-	// may run its jobs from now on. They stop within 20 s (a ping's 2 + 10,
-	// [Jobs.LaunchWait]'s 1 while DBOS still launches, then DBOS's 7), before a
-	// vanished machine's lock is freed, after about 35. The first cause wins,
-	// so a loss after the work began to stop is not reported. One during the
-	// stop delay is: the jobs still ran.
-	defer func() {
-		if !errors.Is(context.Cause(work), ErrNameLost) {
-			return
-		}
-		// The loss alone when nothing else failed, so a caller can tell
-		// it from a joined failure.
-		lost := fmt.Errorf("copy %q: %w", cfg.WorkerName, ErrNameLost)
-		if err == nil {
-			err = lost
-			return
-		}
-		err = errors.Join(err, lost)
-	}()
+	stopWhenLost(work, s, lock)
+
+	return runCopy(work, cfg, jobs, now, logger, build, s)
+}
+
+// stopWhenLost ends the work of s with [ErrLockLost] once lock is lost, until
+// work ends.
+//
+// DESIGN: the copy stops at once, without the stop delay. Once its name's lock
+// is lost, another copy may run its jobs. Once the copy lock is, the database
+// may have been replaced under it, and a restore could begin that does not see
+// this copy. The jobs stop within 20 s (a ping's 2 + 10,
+// [Jobs.LaunchWait]'s 1 while DBOS still launches, then DBOS's 7), before a
+// vanished machine's lock is freed, after about 35. The first cause wins, so a
+// loss after the work began to stop is not reported. One during the stop delay
+// is: the jobs still ran.
+func stopWhenLost(work context.Context, s *serving, lock *postgres.HeldLock) {
 	go func() {
 		select {
 		case <-lock.Lost():
-			s.end(ErrNameLost)
+			s.end(ErrLockLost)
 		case <-work.Done():
 		}
 	}()
-
-	return runCopy(work, cfg, jobs, now, logger, build, s)
 }
 
 // startCutShort reports whether a copy whose work ended with cause, and whose
@@ -179,12 +193,12 @@ func startCutShort(cause, err error) (bool, []slog.Attr) {
 	return true, []slog.Attr{slog.Any("err", err)}
 }
 
-// runCopy runs steps 3 to 9 of a copy's start, after [Run] took steps 1 and
+// runCopy runs steps 3 to 10 of a copy's start, after [Run] took steps 1 and
 // 2, then serves on s as [Run] says, with build, the web app, if the copy has
 // one. ctx is the work's, from [startServing]. It returns the first error,
 // joined with any error stopping DBOS or its client.
 func runCopy(ctx context.Context, cfg config.Config, jobs Jobs, now func() time.Time, logger *slog.Logger, build *webapp.Build, s *serving) (err error) {
-	// 3. Update the database before step 4 opens it, which refuses one that
+	// 3. Update the database before step 5 opens it, which refuses one that
 	// is not updated. After the name's lock, so a refused copy updates nothing.
 	// Migrate names a file only once all are applied, so say first what the
 	// copy is doing.
@@ -193,13 +207,28 @@ func runCopy(ctx context.Context, cfg config.Config, jobs Jobs, now func() time.
 	// leave it invalid. DBOS drops it and builds it again at the next start
 	// (v1.11.0, RunMigrations), which it does not document.
 	logger.InfoContext(ctx, "updating the database")
-	if err := postgres.Migrate(ctx, cfg.Database, logger); err != nil {
+	if err := Migrate(ctx, cfg.Database, logger); err != nil {
 		return err
 	}
 
-	// 4. Open the database and the DBOS client on it. Each refuses a database
-	// this release may not run on, before step 5 changes the content folder
-	// and step 6 the search index. The pool's connections show under
+	// 4. Take the copy lock, which says that this copy runs. After the update,
+	// which refuses a restored database while a copy runs, this one included.
+	// Before step 5 opens the database: a copy that opened it first could use it
+	// unseen while another start prepares it. Let go last, as the name's lock is.
+	copyLock, err := postgres.HoldCopyLock(ctx, cfg.Database, poolName(cfg))
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if !errors.Is(err, dbosutil.ErrShutdownUnfinished) {
+			copyLock.Release()
+		}
+	}()
+	stopWhenLost(ctx, s, copyLock)
+
+	// 5. Open the database and the DBOS client on it. Each refuses a database
+	// this release may not run on, before step 6 changes the content folder
+	// and step 7 the search index. The pool's connections show under
 	// [poolName], so an operator tells copies apart.
 	pool, err := postgres.Open(ctx, cfg.Database, poolName(cfg))
 	if err != nil {
@@ -222,7 +251,7 @@ func runCopy(ctx context.Context, cfg config.Config, jobs Jobs, now func() time.
 		pool.Close()
 	}()
 
-	// 5. Open the content folder, before the copy serves: an operator must
+	// 6. Open the content folder, before the copy serves: an operator must
 	// mend a folder amplop can't write, e.g. another user's, while a start
 	// is what they watch, not when a member opens a message.
 	content, err := folder.Open(ctx, cfg.ContentFolder, now, logger)
@@ -230,8 +259,8 @@ func runCopy(ctx context.Context, cfg config.Config, jobs Jobs, now func() time.
 		return fmt.Errorf("AMPLOP_CONTENT_FOLDER: %w", err)
 	}
 
-	// 6. Begin sending the search index's settings, ahead of the jobs that
-	// write to it (step 8). A copy that runs jobs, the index's main writer,
+	// 7. Begin sending the search index's settings, ahead of the jobs that
+	// write to it (step 9). A copy that runs jobs, the index's main writer,
 	// applies them in the background. A copy in the role api does not ask
 	// the index until a member searches. So a dead index keeps no one from
 	// signing in.
@@ -251,7 +280,7 @@ func runCopy(ctx context.Context, cfg config.Config, jobs Jobs, now func() time.
 		googleClient(cfg.Google, mailapi.GoogleCallbackURL(cfg.PublicURL), now),
 		content, index, now, logger)
 
-	// 7. Check the keys and the content before step 8 starts the jobs: with
+	// 8. Check the keys and the content before step 9 starts the jobs: with
 	// a key missing, one would give up work that adding the key later does
 	// not bring back, e.g. an email that is due. One may also save content
 	// at once, and the folder would no longer look empty.
@@ -267,7 +296,7 @@ func runCopy(ctx context.Context, cfg config.Config, jobs Jobs, now func() time.
 		return err
 	}
 
-	// 8. Launch DBOS after step 6 began sending the settings, so they
+	// 9. Launch DBOS after step 7 began sending the settings, so they
 	// usually queue before a job's first write: Meilisearch applies tasks
 	// in the order it received them. A write that comes first is safe, as
 	// [meilisearch.Index.Upsert] sends the settings before its documents.
@@ -282,7 +311,7 @@ func runCopy(ctx context.Context, cfg config.Config, jobs Jobs, now func() time.
 		}
 	}
 
-	// 9. Wire the runner's stop before building the handler, so a build
+	// 10. Wire the runner's stop before building the handler, so a build
 	// that fails still stops DBOS. The runner stops while requests drain,
 	// not after them; backend/README.md, "Timeouts and shutdown", gives the
 	// whole stop.

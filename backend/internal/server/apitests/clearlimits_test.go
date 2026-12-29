@@ -100,11 +100,13 @@ func TestClearLimitsEmpty(t *testing.T) {
 	t.Parallel()
 	// Given a deployment whose limits have counted nothing.
 	deployment := servertest.NewDeployment(t, servertest.Options{})
+	writers := noteWriters(t, deployment, "audit_events")
 
 	// When
 	output := deployment.ClearLimits(t)
 
 	// Then
+	assert.Equal(t, []string{"amplop clear-limits"}, writers())
 	assert.Equal(t, clearLimitsOutput([7]int{}), output)
 	rows, err := deployment.DB.Query(t.Context(), "SELECT occurred_at FROM audit_events WHERE action = 'limits-cleared'")
 	require.NoError(t, err)

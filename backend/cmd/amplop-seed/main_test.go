@@ -40,7 +40,7 @@ func TestMain(m *testing.M) {
 	}
 	postgrestest.Main(m, postgrestest.Options{
 		Up: func(ctx context.Context, dbURL string, logger *slog.Logger) error {
-			return postgres.Migrate(ctx, databaseSettings(postgrestest.Address(dbURL)), logger)
+			return postgres.Migrate(ctx, databaseSettings(postgrestest.Address(dbURL)), nil, logger)
 		},
 	})
 }
@@ -309,6 +309,27 @@ func TestRunRefusesLaterRelease(t *testing.T) {
 			assert.NoDirExists(t, filepath.Join(folder, "amplop-content"))
 		})
 	}
+}
+
+// The tool does not know what the areas do after a restore, so it refuses a
+// restored database that amplop has not prepared, and leaves it as it is.
+func TestRunRefusesRestoredDatabase(t *testing.T) {
+	// Given
+	folder := useStack(t)
+	db, err := postgres.Open(t.Context(), databaseSettings(os.Getenv("AMPLOP_DATABASE_URL")), "amplop test")
+	require.NoError(t, err)
+	defer db.Close()
+	require.NoError(t, postgres.RecordRestore(t.Context(), db, microtime.Now()))
+
+	// When
+	err = run(t.Context(), []string{"fill", "--size", "laptop"})
+
+	// Then
+	require.ErrorContains(t, err, "was restored, and only amplop itself can prepare it for use")
+	assert.NoDirExists(t, filepath.Join(folder, "amplop-content"))
+	var waiting int
+	require.NoError(t, db.QueryRow(t.Context(), "SELECT count(*) FROM recorded_restore").Scan(&waiting))
+	assert.Equal(t, 1, waiting)
 }
 
 // lockMembers keeps the table of members locked until the test ends, so a

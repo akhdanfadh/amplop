@@ -182,7 +182,6 @@ deps:
       - dbosutil
       - logging
       - mailjobs
-      - postgres
       - server
     canUse: [term]
   # The seeding tool, which no release holds. Nothing else may import it.
@@ -230,6 +229,7 @@ deps:
       - identitycli
       - identityjobs
       - identitystore
+      - postgres # only RestoreSteps and Restore, for its steps after a restore
       - smtp
     canUse: [pgx]
   mail:
@@ -243,6 +243,7 @@ deps:
       - mailjobs
       - mailstore
       - meilisearch
+      - postgres # only RestoreSteps and Restore, for its steps after a restore
     canUse: [pgx]
   config:
     mayDependOn: [postgres]

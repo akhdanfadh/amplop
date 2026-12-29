@@ -8,8 +8,9 @@ SELECT EXISTS (SELECT FROM recorded_restore);
 -- name: DeleteRecordedRestore :one
 DELETE FROM recorded_restore RETURNING recorded_at;
 
--- name: RenewDatabaseGeneration :exec
-UPDATE database_generation SET generation = gen_random_uuid(), restored_at = @restored_at;
+-- name: RenewDatabaseGeneration :one
+UPDATE database_generation SET generation = gen_random_uuid(), restored_at = @restored_at, data_as_of = @data_as_of
+RETURNING generation;
 
 -- name: GetDatabaseGeneration :one
 SELECT generation FROM database_generation;

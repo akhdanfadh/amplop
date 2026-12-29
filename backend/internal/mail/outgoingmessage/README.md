@@ -15,6 +15,7 @@ stateDiagram-v2
     [*] --> waiting: saved with its job, in one transaction
     waiting --> sending: send message marks it, then calls Gmail
     waiting --> failed: the account or member stopped, Gmail names another address, or give up
+    waiting --> unknown: a restore was recorded
     sending --> sent: Gmail answered, or check sent found it
     sending --> failed: Gmail refused it, or its sending limit is reached
     sending --> waiting: Gmail said it was not sent, and the step runs again
@@ -25,6 +26,10 @@ stateDiagram-v2
 ```
 
 A disconnect deletes the account's messages, one being sent included, and Gmail keeps what it sent.
+
+After a recorded restore, a message that was waiting at the backup may have reached Gmail since, and nothing in the database says so: the update ends it `unknown`, and its job then sends nothing (`mailstore.EndRestoredSends`).
+One that was `sending` needs no such step, as its job looks for it in Sent from the position it noted before the send.
+The change is one fixed statement in the update's transaction and not a method of `Service`, which would decide nothing.
 
 ## Sent at most once
 

@@ -55,11 +55,19 @@ func (q *Queries) RecordRestore(ctx context.Context, recordedAt time.Time) error
 	return err
 }
 
-const renewDatabaseGeneration = `-- name: RenewDatabaseGeneration :exec
-UPDATE database_generation SET generation = gen_random_uuid(), restored_at = $1
+const renewDatabaseGeneration = `-- name: RenewDatabaseGeneration :one
+UPDATE database_generation SET generation = gen_random_uuid(), restored_at = $1, data_as_of = $2
+RETURNING generation
 `
 
-func (q *Queries) RenewDatabaseGeneration(ctx context.Context, restoredAt *time.Time) error {
-	_, err := q.db.Exec(ctx, renewDatabaseGeneration, restoredAt)
-	return err
+type RenewDatabaseGenerationParams struct {
+	RestoredAt *time.Time
+	DataAsOf   *time.Time
+}
+
+func (q *Queries) RenewDatabaseGeneration(ctx context.Context, arg RenewDatabaseGenerationParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, renewDatabaseGeneration, arg.RestoredAt, arg.DataAsOf)
+	var generation uuid.UUID
+	err := row.Scan(&generation)
+	return generation, err
 }

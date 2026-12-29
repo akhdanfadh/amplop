@@ -4,10 +4,13 @@ import (
 	"bytes"
 	"context"
 	"log/slog"
+	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 	"uuid"
 
+	"github.com/dbos-inc/dbos-transact-golang/dbos"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -81,6 +84,7 @@ func restoredDatabase(t *testing.T) (string, *pgxpool.Pool) {
 type restoreState struct {
 	Generation uuid.UUID
 	RestoredAt *time.Time
+	DataAsOf   *time.Time
 	// Records holds the time of each recorded restore that waits.
 	Records []time.Time
 	// Events holds the time of each event database-restored that names nobody.
@@ -98,11 +102,11 @@ func readRestoreState(t *testing.T, pool *pgxpool.Pool) restoreState {
 	var err error
 	state.Generation, err = Generation(t.Context(), pool)
 	require.NoError(t, err)
-	require.NoError(t, pool.QueryRow(t.Context(), `SELECT restored_at,
+	require.NoError(t, pool.QueryRow(t.Context(), `SELECT restored_at, data_as_of,
 		ARRAY(SELECT recorded_at FROM recorded_restore),
 		ARRAY(SELECT occurred_at FROM audit_events WHERE action = 'database-restored' AND actor_user_id IS NULL AND target_user_id IS NULL ORDER BY id),
 		(SELECT count(*) FROM users), (SELECT count(*) FROM mailboxes)
-		FROM database_generation`).Scan(&state.RestoredAt, &state.Records, &state.Events, &state.Users, &state.Mailboxes))
+		FROM database_generation`).Scan(&state.RestoredAt, &state.DataAsOf, &state.Records, &state.Events, &state.Users, &state.Mailboxes))
 
 	rows, err := pool.Query(t.Context(), "SELECT tablename FROM pg_catalog.pg_tables WHERE schemaname = 'transient'")
 	require.NoError(t, err)
@@ -124,6 +128,7 @@ func requirePrepared(t *testing.T, before restoreState, pool *pgxpool.Pool) {
 	after := readRestoreState(t, pool)
 	assert.NotEqual(t, before.Generation, after.Generation)
 	assert.Equal(t, &recordedAt, after.RestoredAt)
+	assert.Nil(t, after.DataAsOf, "the database holds no job run that would say it")
 	assert.Empty(t, after.Records)
 	assert.Equal(t, []time.Time{recordedAt}, after.Events)
 	for table, rows := range after.Transient {
@@ -184,7 +189,7 @@ func TestOpenBeforeUpdate(t *testing.T) {
 		// Given
 		url := postgrestest.Migrated(t)
 		last := laterProgram(t, release{"v0.2.0", newestOf(t, thisProgram) + 1}, addFirst, addSecond)
-		require.NoError(t, last.migrate(t.Context(), databaseSettings(url), discard))
+		require.NoError(t, last.migrate(t.Context(), databaseSettings(url), []RestoreSteps{{}}, discard))
 
 		// When
 		_, err := OpenBeforeUpdate(t.Context(), databaseSettings(url), "amplop test")
@@ -213,7 +218,7 @@ func TestOpenBeforeUpdate(t *testing.T) {
 func TestMigrateRestored(t *testing.T) {
 	for name, c := range map[string]struct {
 		p program
-		// change is made to the restored database before the update.
+		// change is made to the database before it is backed up.
 		change string
 	}{
 		"a backup of this release is prepared": {thisProgram, "SELECT 1"},
@@ -224,15 +229,21 @@ func TestMigrateRestored(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			// Given
-			url, pool := restoredDatabase(t)
+			// Given a file that backed the release's database up, loaded after all
+			// was lost.
+			url, pool := filledDatabase(t)
 			before := readRestoreState(t, pool)
 			_, err := pool.Exec(t.Context(), c.change)
 			require.NoError(t, err)
+			restore := postgrestest.Backup(t, url)
+			_, err = pool.Exec(t.Context(), "TRUNCATE users CASCADE")
+			require.NoError(t, err)
+			restore(t)
+			require.NoError(t, RecordRestore(t.Context(), pool, recordedAt))
 			var logs bytes.Buffer
 
 			// When
-			err = c.p.migrate(t.Context(), databaseSettings(url), slog.New(slog.NewTextHandler(&logs, nil)))
+			err = c.p.migrate(t.Context(), databaseSettings(url), []RestoreSteps{{}}, slog.New(slog.NewTextHandler(&logs, nil)))
 
 			// Then
 			require.NoError(t, err)
@@ -249,13 +260,13 @@ func TestMigrateRestored(t *testing.T) {
 func TestMigrateRestoredAgain(t *testing.T) {
 	// Given
 	url, pool := restoredDatabase(t)
-	require.NoError(t, Migrate(t.Context(), databaseSettings(url), discard))
+	require.NoError(t, Migrate(t.Context(), databaseSettings(url), []RestoreSteps{{}}, discard))
 	before := readRestoreState(t, pool)
 	later := recordedAt.Add(24 * time.Hour)
 	require.NoError(t, RecordRestore(t.Context(), pool, later))
 
 	// When
-	err := Migrate(t.Context(), databaseSettings(url), discard)
+	err := Migrate(t.Context(), databaseSettings(url), []RestoreSteps{{}}, discard)
 
 	// Then
 	require.NoError(t, err)
@@ -275,8 +286,8 @@ func TestMigrateRestoredSameBackup(t *testing.T) {
 	require.Equal(t, readRestoreState(t, one).Generation, readRestoreState(t, other).Generation)
 
 	// When
-	require.NoError(t, Migrate(t.Context(), databaseSettings(oneURL), discard))
-	require.NoError(t, Migrate(t.Context(), databaseSettings(otherURL), discard))
+	require.NoError(t, Migrate(t.Context(), databaseSettings(oneURL), []RestoreSteps{{}}, discard))
+	require.NoError(t, Migrate(t.Context(), databaseSettings(otherURL), []RestoreSteps{{}}, discard))
 
 	// Then
 	assert.NotEqual(t, readRestoreState(t, one).Generation, readRestoreState(t, other).Generation)
@@ -290,7 +301,7 @@ func TestMigrateFirstGeneration(t *testing.T) {
 	url := postgrestest.Empty(t)
 
 	// When
-	err := Migrate(t.Context(), databaseSettings(url), discard)
+	err := Migrate(t.Context(), databaseSettings(url), []RestoreSteps{{}}, discard)
 
 	// Then
 	require.NoError(t, err)
@@ -321,7 +332,7 @@ func TestMigrateNotRestored(t *testing.T) {
 	var logs bytes.Buffer
 
 	// When
-	err := Migrate(t.Context(), databaseSettings(url), slog.New(slog.NewTextHandler(&logs, nil)))
+	err := Migrate(t.Context(), databaseSettings(url), []RestoreSteps{{}}, slog.New(slog.NewTextHandler(&logs, nil)))
 
 	// Then
 	require.NoError(t, err)
@@ -337,12 +348,12 @@ func TestMigrateRestoredNewerDatabase(t *testing.T) {
 	// Given a database that the next release updated, restored since.
 	url, pool := filledDatabase(t)
 	next := laterProgram(t, release{"v0.1.0", newestOf(t, thisProgram)}, addFirst)
-	require.NoError(t, next.migrate(t.Context(), databaseSettings(url), discard))
+	require.NoError(t, next.migrate(t.Context(), databaseSettings(url), []RestoreSteps{{}}, discard))
 	require.NoError(t, RecordRestore(t.Context(), pool, recordedAt))
 	before := readRestoreState(t, pool)
 
 	// When this release migrates it.
-	err := Migrate(t.Context(), databaseSettings(url), discard)
+	err := Migrate(t.Context(), databaseSettings(url), []RestoreSteps{{}}, discard)
 
 	// Then
 	require.NoError(t, err)
@@ -383,7 +394,7 @@ func TestMigrateRestoredFails(t *testing.T) {
 			var logs bytes.Buffer
 
 			// When
-			err = p.migrate(t.Context(), databaseSettings(url), slog.New(slog.NewTextHandler(&logs, nil)))
+			err = p.migrate(t.Context(), databaseSettings(url), []RestoreSteps{{}}, slog.New(slog.NewTextHandler(&logs, nil)))
 
 			// Then
 			require.ErrorContains(t, err, "prepare the restored database: ")
@@ -395,10 +406,245 @@ func TestMigrateRestoredFails(t *testing.T) {
 			// And once the reason is gone, the next update prepares it.
 			_, err = pool.Exec(t.Context(), "DROP SCHEMA trap CASCADE")
 			require.NoError(t, err)
-			require.NoError(t, p.migrate(t.Context(), databaseSettings(url), discard))
+			require.NoError(t, p.migrate(t.Context(), databaseSettings(url), []RestoreSteps{{}}, discard))
 			requirePrepared(t, before, pool)
 		})
 	}
+}
+
+// Only a program that knows what the areas do after a restore prepares the
+// database: any other is refused, and changes nothing.
+func TestMigrateRestoredNoSteps(t *testing.T) {
+	// Given an update with a file to apply.
+	url, pool := restoredDatabase(t)
+	next := laterProgram(t, release{"v0.1.0", newestOf(t, thisProgram)}, addFirst)
+	before, saved := readRestoreState(t, pool), savedState(t, url)
+
+	// When
+	err := next.migrate(t.Context(), databaseSettings(url), nil, discard)
+
+	// Then
+	require.EqualError(t, err, `the database "`+pool.Config().ConnConfig.Database+`" was restored, and only amplop itself can prepare it for use: run amplop migrate, then this command again`)
+	assert.Equal(t, before, readRestoreState(t, pool))
+	assert.Equal(t, saved, savedState(t, url))
+}
+
+// copyRunsText is what a refusal tells the operator while a copy runs.
+const copyRunsText = "another copy of amplop is still using this database. Stop amplop on every machine, then try again"
+
+// holdCopyLock takes the copy lock on the database at url, as a copy whose
+// connections show as name. The test ends with it let go.
+func holdCopyLock(t *testing.T, url, name string) *HeldLock {
+	t.Helper()
+	lock, err := HoldCopyLock(t.Context(), databaseSettings(url), name)
+	require.NoError(t, err)
+	t.Cleanup(lock.Release)
+	return lock
+}
+
+// While a copy runs on a restored database, an update refuses before it changes
+// anything, its files included: the copy could still use what the update
+// deletes, and run a job the update hands to another.
+func TestMigrateRestoredWhileCopyRuns(t *testing.T) {
+	// Given two copies that run, one that runs on another database, and an
+	// update with a file to apply.
+	url, pool := restoredDatabase(t)
+	holdCopyLock(t, postgrestest.Migrated(t), "amplop api")
+	first, second := holdCopyLock(t, url, "amplop api"), holdCopyLock(t, url, "amplop api")
+	next := laterProgram(t, release{"v0.1.0", newestOf(t, thisProgram)}, addFirst)
+	before, saved := readRestoreState(t, pool), savedState(t, url)
+	migrate := func() error { return next.migrate(t.Context(), databaseSettings(url), []RestoreSteps{{}}, discard) }
+
+	// When
+	whileBoth := migrate()
+	first.Release()
+	whileOne := migrate()
+
+	// Then
+	require.EqualError(t, whileBoth, copyRunsText)
+	require.EqualError(t, whileOne, copyRunsText)
+	assert.Equal(t, before, readRestoreState(t, pool))
+	assert.Equal(t, saved, savedState(t, url))
+
+	// And once the last one stopped, the update prepares it, beside another
+	// program that holds a lock of two numbers, the halves of the copy lock's.
+	second.Release()
+	_, err := connectAs(t, url, "another program").Exec(t.Context(),
+		"SELECT pg_advisory_lock((key >> 32)::integer, ((key << 32) >> 32)::integer) FROM hashtextextended($1, 0) key", copyLock)
+	require.NoError(t, err)
+	require.NoError(t, migrate())
+	requirePrepared(t, before, pool)
+}
+
+// Copies that run keep no update waiting or refused that has no restore to
+// prepare for: a second copy starts beside the first.
+func TestMigrateWhileCopyRuns(t *testing.T) {
+	// Given
+	url := postgrestest.Migrated(t)
+	holdCopyLock(t, url, "amplop api")
+	next := laterProgram(t, release{"v0.1.0", newestOf(t, thisProgram)}, addFirst)
+
+	// When
+	err := next.migrate(t.Context(), databaseSettings(url), []RestoreSteps{{}}, discard)
+
+	// Then
+	require.NoError(t, err)
+}
+
+// amplop record-restore saves nothing while a copy runs, whatever name the
+// operator gave its connections.
+func TestConnectAndRecordRestoreWhileCopyRuns(t *testing.T) {
+	for name, parameters := range map[string]string{
+		"a copy under amplop's own name is seen":   "",
+		"a copy under the operator's name is seen": "&application_name=amplop%20prod",
+	} {
+		t.Run(name, func(t *testing.T) {
+			// Given
+			url, pool := filledDatabase(t)
+			copied := holdCopyLock(t, url+parameters, "amplop api")
+			before := readRestoreState(t, pool)
+
+			// When
+			_, err := ConnectAndRecordRestore(t.Context(), databaseSettings(url+parameters), "amplop record-restore", recordedAt)
+
+			// Then
+			require.EqualError(t, err, "nothing was saved: "+copyRunsText)
+			assert.Equal(t, before, readRestoreState(t, pool))
+
+			// And once it stopped, the restore is recorded.
+			copied.Release()
+			database, err := ConnectAndRecordRestore(t.Context(), databaseSettings(url+parameters), "amplop record-restore", recordedAt)
+			require.NoError(t, err)
+			assert.Equal(t, pool.Config().ConnConfig.Database, database)
+			assert.Equal(t, []time.Time{recordedAt}, readRestoreState(t, pool).Records)
+		})
+	}
+}
+
+// A release that may not run on the database records the restore all the same.
+// Its start then refuses and names the release that may, which finds the record
+// and prepares the database.
+func TestConnectAndRecordRestoreOtherRelease(t *testing.T) {
+	// Given a restored database this release is too old for.
+	url, pool := filledDatabase(t)
+	later := laterProgram(t, release{"v0.2.0", newestOf(t, thisProgram) + 1}, addFirst, addSecond)
+	require.NoError(t, later.migrate(t.Context(), databaseSettings(url), nil, discard))
+	before := readRestoreState(t, pool)
+
+	// When this release records the restore.
+	_, err := ConnectAndRecordRestore(t.Context(), databaseSettings(url), "amplop record-restore", recordedAt)
+
+	// Then
+	require.NoError(t, err)
+	assert.Equal(t, []time.Time{recordedAt}, readRestoreState(t, pool).Records)
+	require.ErrorContains(t, Migrate(t.Context(), databaseSettings(url), []RestoreSteps{{}}, discard), "needs amplop v0.2.0 or a later release")
+
+	// And the release that may run on it prepares it.
+	require.NoError(t, later.migrate(t.Context(), databaseSettings(url), []RestoreSteps{{}}, discard))
+	requirePrepared(t, before, pool)
+}
+
+// amplop record-restore says why it could not ask the database: a restore
+// nobody recorded would let waiting messages go out twice.
+func TestConnectAndRecordRestoreFails(t *testing.T) {
+	url := postgrestest.Migrated(t)
+	// address is what the command is given, and change is made to the database.
+	for name, c := range map[string]struct{ address, change, want string }{
+		"an address that is none is refused":        {"postgres://%", "SELECT 1", "the database address is malformed"},
+		"a database that is not there is named":     {strings.Replace(postgrestest.Address(url), "/test_", "/gone_", 1), "SELECT 1", "does not exist"},
+		"a failed look for running copies is named": {postgrestest.Address(url), trapped("CREATE TABLE trap.pg_locks ()"), `nothing was saved: ERROR: column "locktype" does not exist`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// Given
+			conn := connectAs(t, url, "test")
+			_, err := conn.Exec(t.Context(), c.change)
+			require.NoError(t, err)
+			settings := databaseSettings(url)
+			settings.URL = c.address
+
+			// When
+			_, err = ConnectAndRecordRestore(t.Context(), settings, "amplop record-restore", recordedAt)
+
+			// Then
+			require.ErrorContains(t, err, c.want)
+			var records int
+			require.NoError(t, conn.QueryRow(t.Context(), "SELECT count(*) FROM recorded_restore").Scan(&records))
+			assert.Zero(t, records)
+		})
+	}
+}
+
+// The preparing says so when it cannot open the job library, here since the
+// update was stopped, and changes nothing.
+func TestPrepareRestoredStopped(t *testing.T) {
+	// Given
+	url, pool := restoredDatabase(t)
+	before := readRestoreState(t, pool)
+	session := updateSession(t, url)
+	ctx, stop := context.WithCancel(t.Context())
+	stop()
+
+	// When
+	err := prepareRestored(ctx, session, []RestoreSteps{{}}, discard)
+
+	// Then
+	require.ErrorContains(t, err, "prepare the restored database: open the job library: ")
+	require.ErrorContains(t, err, "context canceled")
+	assert.Equal(t, before, readRestoreState(t, pool))
+}
+
+// The job library an area's steps were handed has ended once the update
+// returned: a copy that starts goes on for as long as its process, and would
+// keep it open.
+func TestMigrateRestoredEndsJobs(t *testing.T) {
+	// Given
+	url, _ := restoredDatabase(t)
+	var handed dbos.Context
+	steps := []RestoreSteps{{Runs: func(_ context.Context, jobs dbos.Context) error {
+		handed = jobs
+		return jobs.Err()
+	}}}
+
+	// When
+	err := Migrate(t.Context(), databaseSettings(url), steps, discard)
+
+	// Then
+	require.NoError(t, err)
+	require.ErrorIs(t, handed.Err(), context.Canceled)
+}
+
+// An area that calls the job library inside the transaction for more than a
+// save would wait for the update's one session for ever: the call ends after
+// rowsJobsLimit, and the update with it.
+//
+// NOTE: DBOS's calls on one connection are from a run, not documented: this
+// test and dbosutil's TestRestoreSettlesRuns go red when that changes.
+func TestMigrateRestoredCallInRows(t *testing.T) {
+	// Given
+	url, pool := restoredDatabase(t)
+	before := readRestoreState(t, pool)
+	synctest.Test(t, func(t *testing.T) {
+		var waited time.Duration
+		var idleLimit time.Duration
+		steps := []RestoreSteps{{Rows: func(ctx context.Context, tx pgx.Tx, jobs dbos.Context, _ Restore) error {
+			if err := tx.QueryRow(ctx, "SELECT current_setting('idle_in_transaction_session_timeout')::interval").Scan(&idleLimit); err != nil {
+				return err
+			}
+			began := time.Now() //nolint:forbidigo // The bubble's clock.
+			_, err := dbos.ListWorkflows(jobs)
+			waited = time.Since(began)
+			return err
+		}}}
+
+		// When
+		err := Migrate(t.Context(), databaseSettings(url), steps, discard)
+
+		// Then
+		require.ErrorContains(t, err, "prepare the restored database: ")
+		assert.Equal(t, rowsJobsLimit, waited)
+		assert.Less(t, rowsJobsLimit, idleLimit, "PostgreSQL would end the session first, and the error would not name the call")
+	})
+	assert.Equal(t, before, readRestoreState(t, pool))
 }
 
 // A restore recorded while an earlier record waits takes its place: that one
@@ -428,7 +674,7 @@ func TestRecordRestoreDuringPreparing(t *testing.T) {
 		CREATE TRIGGER wait_for_test BEFORE DELETE ON transient.sessions FOR EACH ROW EXECUTE FUNCTION wait_for_test();
 		SELECT pg_advisory_lock(1)`)
 	require.NoError(t, err)
-	migrated := postgrestest.Blocked(t, holder, func() error { return Migrate(t.Context(), databaseSettings(url), discard) }, "the update did not stop")
+	migrated := postgrestest.Blocked(t, holder, func() error { return Migrate(t.Context(), databaseSettings(url), []RestoreSteps{{}}, discard) }, "the update did not stop")
 	later := recordedAt.Add(24 * time.Hour)
 
 	// When
@@ -443,7 +689,7 @@ func TestRecordRestoreDuringPreparing(t *testing.T) {
 	require.ErrorContains(t, openAs(t, thisProgram, url), "was restored, and amplop has not prepared it for use yet")
 
 	// And the next update prepares it.
-	require.NoError(t, Migrate(t.Context(), databaseSettings(url), discard))
+	require.NoError(t, Migrate(t.Context(), databaseSettings(url), []RestoreSteps{{}}, discard))
 	assert.Equal(t, &later, readRestoreState(t, pool).RestoredAt)
 	require.NoError(t, openAs(t, thisProgram, url))
 }

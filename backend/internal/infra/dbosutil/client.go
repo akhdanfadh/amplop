@@ -32,7 +32,8 @@ type Client struct {
 	// from.
 	client dbos.Context
 	// pool is the client's own, which [Client.Close] closes, and whose
-	// settings the transactions the client opens itself connect with.
+	// settings the transactions the client opens itself connect with. It is
+	// nil on the update's session ([RestoreSteps]).
 	pool *pgxpool.Pool
 }
 
@@ -145,6 +146,9 @@ func (c *Client) Scoped(ctx context.Context, limit time.Duration) (dbos.Context,
 // holds an insert, as callerTx explains; DBOS's own transaction would wait
 // for the lock however long it is held.
 func (c *Client) Tx(ctx context.Context, enqueue func(pgx.Tx) error) error {
+	if c.pool == nil {
+		return errOnUpdate
+	}
 	// The pool's connection settings, password included, not pgx.Connect's,
 	// for the reason postgres.HoldLock gives.
 	conn, err := pgx.ConnectConfig(ctx, c.pool.Config().ConnConfig) //nolint:forbidigo // The client's pool, whose settings these are, was opened with the check.
@@ -167,6 +171,10 @@ func (c *Client) Tx(ctx context.Context, enqueue func(pgx.Tx) error) error {
 	}
 	return tx.Commit(ctx)
 }
+
+// errOnUpdate means a step after a restore asked for a transaction of its
+// own, on a connection that does not hold the update's lock.
+var errOnUpdate = errors.New("a step after a restore saves its jobs in the transaction it is handed")
 
 // callerTx is a transaction whose statements run with ctx, whatever context
 // they are given.

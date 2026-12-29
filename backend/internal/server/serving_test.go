@@ -164,12 +164,12 @@ func TestServingNameLostInDelay(t *testing.T) {
 		began := microtime.Now()
 
 		// When it loses its name.
-		copied.serving.end(ErrNameLost)
+		copied.serving.end(ErrLockLost)
 		<-copied.done
 
 		// Then
 		assert.Zero(t, time.Since(began), "the copy waited on")
-		assert.ErrorIs(t, context.Cause(copied.work), ErrNameLost)
+		assert.ErrorIs(t, context.Cause(copied.work), ErrLockLost)
 	})
 }
 
@@ -225,7 +225,7 @@ func TestServingEndedEarly(t *testing.T) {
 		var logs strings.Builder
 		s, work := startServing(t.Context(), newPipeListener(), http.NotFoundHandler(), slog.New(slog.NewTextHandler(&logs, nil)))
 		notReady := s.handler.Load()
-		s.end(ErrNameLost)
+		s.end(ErrLockLost)
 
 		// When its start comes to its end all the same.
 		s.untilStopped(httpapi.New(discard, nil, httpapi.Options{}), 0)
@@ -233,7 +233,7 @@ func TestServingEndedEarly(t *testing.T) {
 		// Then
 		assert.Same(t, notReady, s.handler.Load(), "the copy answered as a ready one")
 		assert.NotContains(t, logs.String(), "amplop is ready")
-		assert.ErrorIs(t, context.Cause(work), ErrNameLost)
+		assert.ErrorIs(t, context.Cause(work), ErrLockLost)
 	})
 }
 
@@ -357,7 +357,7 @@ func TestStartCutShort(t *testing.T) {
 		"a stop before ready that left work running is a failure":    {errStoppedEarly, unfinished, false, nil},
 		"a stop after ready was not cut short":                       {context.Canceled, nil, false, nil},
 		"a start that failed by itself was not cut short":            {context.Canceled, errAccept, false, nil},
-		"a lost name was not cut short":                              {ErrNameLost, context.Canceled, false, nil},
+		"a lost name was not cut short":                              {ErrLockLost, context.Canceled, false, nil},
 	} {
 		t.Run(name, func(t *testing.T) {
 			// When

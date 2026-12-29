@@ -48,7 +48,7 @@ func TestMain(m *testing.M) {
 	}
 	postgrestest.Main(m, postgrestest.Options{
 		Up: func(ctx context.Context, dbURL string, logger *slog.Logger) error {
-			return postgres.Migrate(ctx, databaseSettings(dbURL), logger)
+			return postgres.Migrate(ctx, databaseSettings(dbURL), nil, logger)
 		},
 		DownTo: func(ctx context.Context, dbURL string, version int64) error {
 			return postgres.DownTo(ctx, databaseSettings(dbURL), version)
@@ -142,6 +142,7 @@ func TestRunUsage(t *testing.T) {
 const wantUsage = `usage:
   amplop start
   amplop migrate
+  amplop record-restore
   amplop check-health
   amplop check-ready
   amplop export-openapi <path>

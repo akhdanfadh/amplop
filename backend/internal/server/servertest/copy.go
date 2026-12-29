@@ -18,6 +18,7 @@ import (
 	toxiproxy "github.com/Shopify/toxiproxy/v2"
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
 	"github.com/hashicorp/go-gatedio"
+	"github.com/jackc/pgx/v5"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/rs/zerolog"
 	"github.com/stretchr/testify/assert"
@@ -41,13 +42,13 @@ const readyWait = 30 * time.Second
 const readyPoll = 10 * time.Millisecond
 
 // stopWait bounds the wait for a copy to stop. It outlasts the time a copy
-// gives requests to finish and, for a copy that runs jobs, the time it
-// gives DBOS to shut down and its name lock to be let go.
+// gives requests to finish, for a copy that runs jobs the time it gives DBOS
+// to shut down, and the time its locks take to be let go.
 const stopWait = 20 * time.Second
 
-// nameFreePoll is the wait between two looks at whether a stopped copy's
-// name lock is free.
-const nameFreePoll = 5 * time.Millisecond
+// locksFreePoll is the wait between two looks at whether a stopped copy's
+// locks are free.
+const locksFreePoll = 5 * time.Millisecond
 
 // errByItself reports a run that returned before it was asked to stop.
 var errByItself = errors.New("stopped by itself")
@@ -181,8 +182,8 @@ func (d *Deployment) LaunchCopy(t testing.TB, options CopyOptions) *Copy {
 		c.workerName = cfg.WorkerName
 	}
 	d.mu.Lock()
-	d.copies++
-	c.number = d.copies
+	d.copies = append(d.copies, c)
+	c.number = len(d.copies)
 	d.mu.Unlock()
 
 	// 2. Run, stopping before the deployment's cleanups run.
@@ -254,8 +255,9 @@ func (c *Copy) WaitExit(t testing.TB) error {
 }
 
 // Stop stops the copy as a signal stops it, and fails the test unless its
-// run returns nil, or if it had stopped already. For a copy that runs jobs,
-// Stop returns once its name's lock is free.
+// run returns nil, or if it had stopped already. It returns once PostgreSQL
+// has freed the copy's locks: the copy lock, and for a copy that runs jobs the
+// one on its name.
 func (c *Copy) Stop(t testing.TB) {
 	t.Helper()
 	require.NoError(t, c.stop(false))
@@ -274,9 +276,9 @@ func (c *Copy) Stop(t testing.TB) {
 // runs on past the cancel, e.g. a Gmail send saving Gmail's answer, still
 // writes, as does a request still being served; after a crash it can send
 // nothing more, though a statement PostgreSQL received before the cut may
-// still commit. A copy that runs jobs whose name lock's connection the
-// cut reaches before the cancel returns the loss, wrapping
-// [server.ErrNameLost], instead of nil; that alone passes too.
+// still commit. A copy that notices the cut at a lock's connection before
+// the cancel reaches it returns the loss, wrapping [server.ErrLockLost],
+// instead of nil; that alone passes too.
 func (c *Copy) Crash(t testing.TB) {
 	t.Helper()
 	require.NoError(t, c.stop(true))
@@ -315,11 +317,11 @@ func (c *Copy) stop(crash bool) error {
 		c.run.relay.Stop()
 	}
 	err := c.run.stop()
-	// The cut may reach a copy's name lock before the cancel does, and
+	// The cut may reach a copy's lock before the cancel does, and
 	// that loss alone is a clean crash. errors.Unwrap sees only a single
 	// wrapped loss, so a joined error or a run that stopped by itself
 	// still fails.
-	if crash && errors.Is(errors.Unwrap(err), server.ErrNameLost) {
+	if crash && errors.Is(errors.Unwrap(err), server.ErrLockLost) {
 		err = nil
 	}
 	switch {
@@ -329,57 +331,100 @@ func (c *Copy) stop(crash bool) error {
 		return fmt.Errorf("%s did not stop cleanly: %w", c.describe(), err)
 	}
 
-	// PostgreSQL frees the lock when the lock's session ends, which may
+	// PostgreSQL frees a lock when the lock's session ends, which may
 	// come a moment after the run returned, e.g. after a cut or a ping
 	// the stop cancelled: until then a new copy under the name would be
-	// refused, and a supervisor would start it again.
-	if c.workerName == "" {
-		return nil
-	}
-	return c.waitNameFree()
+	// refused, and so would a command that asks for every copy to be
+	// stopped. An operator would start either again.
+	return c.waitLocksFree()
 }
 
-// waitNameFree waits until no session holds the lock on the copy's
-// worker name, and returns an error naming the copy if one still does
-// after stopWait.
-func (c *Copy) waitNameFree() error {
+// waitLocksFree waits until no session holds the lock on the copy's worker
+// name, if it has one, or the copy's own hold on the copy lock. It returns
+// an error naming the copy if one still does after stopWait.
+func (c *Copy) waitLocksFree() error {
 	ctx, cancel := context.WithTimeout(context.Background(), stopWait)
 	defer cancel()
-	ticker := time.NewTicker(nameFreePoll)
+	ticker := time.NewTicker(locksFreePoll)
 	defer ticker.Stop()
 
 	for {
-		held, err := c.nameHeld(ctx)
+		held, err := c.locksHeld(ctx)
 		if err != nil {
-			return fmt.Errorf("%s: look up its name lock: %w", c.describe(), err)
+			return fmt.Errorf("%s: look up its locks: %w", c.describe(), err)
 		}
 		if !held {
 			return nil
 		}
 		select {
 		case <-ctx.Done():
-			return fmt.Errorf("%s still holds its name lock %s after it stopped", c.describe(), stopWait)
+			return fmt.Errorf("%s still holds a lock %s after it stopped", c.describe(), stopWait)
 		case <-ticker.C:
 		}
 	}
 }
 
-// nameHeld returns whether a session holds the lock on the copy's worker
-// name, whose key server hashes from "amplop.worker-name:" and the name.
-func (c *Copy) nameHeld(ctx context.Context) (bool, error) {
+// locksHeld returns whether a session still holds one of the copy's locks.
+// server hashes the name lock's key from "amplop.worker-name:" and the name.
+func (c *Copy) locksHeld(ctx context.Context) (bool, error) {
+	if c.workerName != "" {
+		names, err := c.deployment.lockHolders(ctx, "amplop.worker-name:"+c.workerName)
+		if len(names) > 0 || err != nil {
+			return len(names) > 0, err
+		}
+	}
+
+	// Copies may show under one name, e.g. two in the role api, so the copy
+	// lock's sessions of that name are counted against the copies that still run.
+	name := strings.TrimSpace(fmt.Sprintf("amplop %s %s", c.Config.Role, c.workerName))
+	running := c.runningBeside()
+	names, err := c.deployment.lockHolders(ctx, copyLock)
+	holds := 0
+	for _, holder := range names {
+		if holder == name {
+			holds++
+		}
+	}
+	return holds > running, err
+}
+
+// copyLock is the text postgres hashes the copy lock's key from.
+const copyLock = "amplop.copy"
+
+// lockHolders returns the application_name of each session of the deployment's
+// database that holds amplop's advisory lock on text.
+func (d *Deployment) lockHolders(ctx context.Context, text string) ([]string, error) {
 	// pg_locks shows an advisory lock's bigint key with its high half in
 	// classid and its low half in objid (PostgreSQL manual, "pg_locks").
 	const query = `
-WITH lock AS (SELECT hashtextextended($1, 0) AS key)
-SELECT EXISTS (
-    SELECT 1 FROM pg_locks, lock
-    WHERE pg_locks.locktype = 'advisory' AND pg_locks.objsubid = 1
-      AND pg_locks.database = (SELECT oid FROM pg_database WHERE datname = current_database())
-      AND pg_locks.classid::bigint = (lock.key >> 32) & 4294967295
-      AND pg_locks.objid::bigint = lock.key & 4294967295)`
-	var held bool
-	err := c.deployment.DB.QueryRow(ctx, query, "amplop.worker-name:"+c.workerName).Scan(&held)
-	return held, err
+SELECT application_name FROM pg_locks JOIN pg_stat_activity USING (pid)
+WHERE locktype = 'advisory' AND objsubid = 1 AND datname = current_database()
+  AND (classid::bigint << 32 | objid::bigint) = hashtextextended($1, 0)`
+	rows, err := d.DB.Query(ctx, query, text)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[string])
+}
+
+// runningBeside returns how many other copies of the deployment run in the
+// copy's role and under its worker name.
+func (c *Copy) runningBeside() int {
+	d := c.deployment
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	running := 0
+	for _, other := range d.copies {
+		if other == c || other.Config.Role != c.Config.Role || other.workerName != c.workerName {
+			continue
+		}
+		select {
+		case <-other.run.done:
+		default:
+			running++
+		}
+	}
+	return running
 }
 
 // observe records that the test has seen, or was told, that the run ended,

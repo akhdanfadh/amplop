@@ -70,7 +70,7 @@ func (s *serving) untilStopped(api *httpapi.API, delay time.Duration) {
 	if s.asked.Err() != nil {
 		s.end(errStoppedEarly)
 	}
-	// The work can also have ended by itself, e.g. as the name's lock was
+	// The work can also have ended by itself, e.g. as a lock of the copy was
 	// lost, while the start still came to its end. The first cause stays.
 	if s.work.Err() != nil {
 		return
@@ -90,8 +90,8 @@ func (s *serving) untilStopped(api *httpapi.API, delay time.Duration) {
 	// 1. Say "not ready" first, so a proxy sends its next requests elsewhere.
 	api.BeginStop()
 	s.logger.InfoContext(s.work, "not ready from now on; stopping after the stop delay", "wait", delay)
-	// 2. Serve on meanwhile, jobs included, unless the name's lock is lost:
-	// another copy may run the jobs from then on.
+	// 2. Serve on meanwhile, jobs included, unless a lock of the copy is
+	// lost: another copy may run the jobs from then on, or a restore may begin.
 	select {
 	case <-s.work.Done():
 	case <-time.After(delay):

@@ -175,7 +175,7 @@ func startDueBodies(ctx dbos.Context, messageContent *messagecontent.Service, lo
 	started := 0
 	for _, accountID := range accounts {
 		_, err := dbos.Enqueue[MessageBodiesOutput](ctx, googleQueue, messageBodiesWorkflow, MessageBodiesInput{AccountID: accountID},
-			dbos.WithEnqueueDeduplicationID(messageBodiesDeduplication(accountID)),
+			dbos.WithEnqueueDeduplicationID(messageBodiesDeduplication(accountID)), //nolint:forbidigo // After a restore the schedule saves it again.
 			dbos.WithEnqueueDeduplicationPolicy(dbos.DeduplicationPolicyReturnExisting))
 		if ctx.Err() != nil {
 			return started, ctx.Err()

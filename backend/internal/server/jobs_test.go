@@ -39,31 +39,52 @@ const (
 	compared held = "compared"
 )
 
+// restored says what a restore does to a job's runs that a stopped worker left
+// pending.
+type restored string
+
+const (
+	// Any worker goes on with the run, from its first unfinished step.
+	goesOn restored = "goes on"
+	// The run is cancelled, as what it was for is out of date.
+	cancelled restored = "cancelled"
+	// The run has a deduplication ID, so it is cancelled, and the job's
+	// schedule saves it again.
+	savedAgain restored = "saved again"
+)
+
+// mountedJob is what must hold for a job's saved runs.
+type mountedJob struct {
+	held     held
+	restored restored
+}
+
 // mountedJobs lists every job a copy registers, by the name DBOS saves its
 // runs under.
-var mountedJobs = map[string]held{
-	"amplop.password-reset-link":      resumed,
-	"amplop.password-changed-notice":  resumed,
-	"amplop.recovery-notice":          resumed,
-	"amplop.cleanup":                  compared,
-	"amplop.outgoing-message":         resumed,
-	"amplop.account-removal":          resumed,
-	"amplop.sync":                     compared,
-	"amplop.sync-schedule":            compared,
-	"amplop.message-bodies":           compared,
-	"amplop.message-bodies-schedule":  compared,
-	"amplop.content-deletion":         compared,
-	"amplop.account-content-deletion": compared,
-	"amplop.search-indexing":          compared,
-	"amplop.search-account-removal":   compared,
-	"amplop.search-rebuild":           compared,
-	"amplop.search-rebuild-schedule":  compared,
-	"amplop.search-member-rebuild":    compared,
+var mountedJobs = map[string]mountedJob{
+	"amplop.password-reset-link":      {resumed, cancelled},
+	"amplop.password-changed-notice":  {resumed, goesOn},
+	"amplop.recovery-notice":          {resumed, goesOn},
+	"amplop.cleanup":                  {compared, goesOn},
+	"amplop.outgoing-message":         {resumed, goesOn},
+	"amplop.account-removal":          {resumed, goesOn},
+	"amplop.sync":                     {compared, savedAgain},
+	"amplop.sync-schedule":            {compared, goesOn},
+	"amplop.message-bodies":           {compared, savedAgain},
+	"amplop.message-bodies-schedule":  {compared, goesOn},
+	"amplop.content-deletion":         {compared, goesOn},
+	"amplop.account-content-deletion": {compared, goesOn},
+	"amplop.search-indexing":          {compared, goesOn},
+	"amplop.search-account-removal":   {compared, goesOn},
+	"amplop.search-rebuild":           {compared, goesOn},
+	"amplop.search-rebuild-schedule":  {compared, goesOn},
+	"amplop.search-member-rebuild":    {compared, goesOn},
 }
 
 // A copy registers exactly the jobs in mountedJobs. A run outlives the build
 // that saved it, so a new or renamed job gets its row here with the test
-// that holds what it saves. Nothing here checks that a mark is true.
+// that holds what it saves. Nothing here checks that the first mark is true;
+// [TestRestoreSettlesJobs] checks the second.
 func TestMountJobs(t *testing.T) {
 	// Given a worker with both areas' jobs, as a copy mounts them, with
 	// Gmail offered.
@@ -85,13 +106,14 @@ func TestMountJobs(t *testing.T) {
 	names := map[string]bool{}
 	for _, job := range registered {
 		names[job.Name] = true
-		assert.Contains(t, mountedJobs, job.Name, "a job is new or renamed: add its row, and the test that holds what it saves (a resumed older run, or its names and shapes against literal text)")
+		assert.Contains(t, mountedJobs, job.Name, "a job is new or renamed: add its row, with what a restore does to its runs, and the test that holds what it saves (a resumed older run, or its names and shapes against literal text)")
 	}
 	for name := range mountedJobs {
 		assert.True(t, names[name], "%s is in the table and no longer registered: a run an older build saved under it would never be taken", name)
 	}
-	for name, mark := range mountedJobs {
-		assert.Contains(t, []held{resumed, compared}, mark, "%s: say how its saved names and shapes are held", name)
+	for name, job := range mountedJobs {
+		assert.Contains(t, []held{resumed, compared}, job.held, "%s: say how its saved names and shapes are held", name)
+		assert.Contains(t, []restored{goesOn, cancelled, savedAgain}, job.restored, "%s: say what a restore does to its runs", name)
 	}
 }
 

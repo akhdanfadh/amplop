@@ -27,31 +27,44 @@ SELECT
 // (https://www.postgresql.org/docs/18/runtime-config-connection.html). So on
 // macOS and a BSD a session whose machine vanished before it acknowledged data
 // can last about a quarter of an hour, and with it the lock it holds: a
-// worker's name or the migration lock.
+// worker's name, the copy lock, or the migration lock.
 func (q *Queries) SetKeepalives(ctx context.Context) error {
 	_, err := q.db.Exec(ctx, setKeepalives)
 	return err
 }
 
 const tryLockSession = `-- name: TryLockSession :one
-SELECT pg_try_advisory_lock(hashtextextended($1::text, 0))
+SELECT CASE WHEN $1::boolean THEN pg_try_advisory_lock_shared(hashtextextended($2::text, 0))
+    ELSE pg_try_advisory_lock(hashtextextended($2::text, 0)) END::boolean AS locked
 `
 
+type TryLockSessionParams struct {
+	Shared bool
+	Key    string
+}
+
 // TryLockSession takes the session's advisory lock on key without waiting,
-// and returns whether it got it.
-func (q *Queries) TryLockSession(ctx context.Context, key string) (bool, error) {
-	row := q.db.QueryRow(ctx, tryLockSession, key)
-	var pg_try_advisory_lock bool
-	err := row.Scan(&pg_try_advisory_lock)
-	return pg_try_advisory_lock, err
+// shared or alone, and returns whether it got it.
+func (q *Queries) TryLockSession(ctx context.Context, arg TryLockSessionParams) (bool, error) {
+	row := q.db.QueryRow(ctx, tryLockSession, arg.Shared, arg.Key)
+	var locked bool
+	err := row.Scan(&locked)
+	return locked, err
 }
 
 const unlockSession = `-- name: UnlockSession :exec
-SELECT pg_advisory_unlock(hashtextextended($1::text, 0))
+SELECT CASE WHEN $1::boolean THEN pg_advisory_unlock_shared(hashtextextended($2::text, 0))
+    ELSE pg_advisory_unlock(hashtextextended($2::text, 0)) END
 `
 
-// UnlockSession lets go of the session's advisory lock on key.
-func (q *Queries) UnlockSession(ctx context.Context, key string) error {
-	_, err := q.db.Exec(ctx, unlockSession, key)
+type UnlockSessionParams struct {
+	Shared bool
+	Key    string
+}
+
+// UnlockSession lets go of the session's advisory lock on key, which it
+// holds shared or alone.
+func (q *Queries) UnlockSession(ctx context.Context, arg UnlockSessionParams) error {
+	_, err := q.db.Exec(ctx, unlockSession, arg.Shared, arg.Key)
 	return err
 }

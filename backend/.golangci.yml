@@ -127,6 +127,14 @@ linters:
             Open the job library with dbosutil.NewClient or
             dbosutil.NewWorker, on a pool that refuses a database this
             release must not run on.
+        # A restore cancels the pending runs that have a deduplication ID, since
+        # DBOS forgets it when a run resumes (postgres.settlePending).
+        - pattern: ^dbos\.With(Enqueue)?DeduplicationID$
+          pkg: ^github\.com/dbos-inc/dbos-transact-golang/dbos$
+          msg: >-
+            A restore cancels a pending run that has a deduplication ID. Make
+            something save the run again, then name it in an exception on
+            this line.
         # Each of the three gives a clock at the machine's time, which has
         # digits below the microsecond on Linux. FromContext does so only
         # when the context holds no clock.

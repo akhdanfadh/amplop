@@ -27,9 +27,13 @@ func TestCommandsRefuse(t *testing.T) {
 		args []string
 		// opensNone marks a command that opens no database.
 		opensNone bool
+		// refusesNone marks record-restore, whose reason is at
+		// [postgres.ConnectAndRecordRestore].
+		refusesNone bool
 	}{
 		"start":          {},
 		"migrate":        {},
+		"record-restore": {refusesNone: true},
 		"check-health":   {opensNone: true},
 		"check-ready":    {opensNone: true},
 		"export-openapi": {opensNone: true},
@@ -43,7 +47,7 @@ func TestCommandsRefuse(t *testing.T) {
 	}
 	require.ElementsMatch(t, names, slices.Collect(maps.Keys(cases)), "this test's table does not name every command, and only those")
 	for name, c := range cases {
-		if c.opensNone {
+		if c.opensNone || c.refusesNone {
 			continue
 		}
 		t.Run(name+" refuses", func(t *testing.T) {

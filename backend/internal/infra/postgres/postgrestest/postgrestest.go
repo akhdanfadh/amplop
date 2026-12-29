@@ -19,6 +19,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"log/slog"
 	"net/url"
@@ -32,6 +33,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/require"
 	"github.com/testcontainers/testcontainers-go"
+	tcexec "github.com/testcontainers/testcontainers-go/exec"
 	tcpostgres "github.com/testcontainers/testcontainers-go/modules/postgres"
 
 	"amplop/internal/testkit/deployimage"
@@ -90,6 +92,8 @@ var (
 	options  Options
 	// password is the PostgreSQL superuser's, which [Password] returns.
 	password string
+	// server is the container PostgreSQL runs in.
+	server *tcpostgres.PostgresContainer
 )
 
 // Main starts PostgreSQL in the image deploy/compose.yaml runs, migrates
@@ -100,7 +104,7 @@ var (
 //		postgrestest.Main(m, postgrestest.Options{
 //			Up: func(ctx context.Context, dbURL string, logger *slog.Logger) error {
 //				settings := postgres.Settings{URL: postgrestest.Address(dbURL), Password: sensitive.NewText(postgrestest.Password())}
-//				return postgres.Migrate(ctx, settings, logger)
+//				return postgres.Migrate(ctx, settings, nil, logger)
 //			},
 //		})
 //	}
@@ -146,6 +150,7 @@ func Main(m *testing.M, given Options) {
 	if err != nil {
 		log.Fatalf("start PostgreSQL (is Docker running?): %v", err)
 	}
+	server = container
 	stop := func() {
 		if err := testcontainers.TerminateContainer(container); err != nil {
 			log.Printf("stop PostgreSQL: %v", err)
@@ -256,6 +261,38 @@ func MigratedTo(t testing.TB, version int64) string {
 	dbURL := Migrated(t)
 	require.NoError(t, options.DownTo(t.Context(), dbURL, version))
 	return dbURL
+}
+
+// Backup dumps the database at dbURL with pg_dump and returns the function that
+// loads the dump over the same database with pg_restore, as deploy/README.md,
+// "Backups", does, so what was saved in between is gone. Either fails the test
+// with the tool's output. Every copy of amplop must have stopped before the
+// load, which waits for any session that uses a table.
+//
+// Unlike the guide's, the dump holds the schema transient: a database host's
+// own backup does too, and an update after a restore must cope with it.
+func Backup(t testing.TB, dbURL string) (restore func(t testing.TB)) {
+	t.Helper()
+	u, err := url.Parse(dbURL)
+	require.NoError(t, err)
+	name := strings.TrimPrefix(u.Path, "/")
+	file := "/tmp/" + newName() + ".dump"
+	runTool(t, "pg_dump", "-U", u.User.Username(), "--format=custom", "--file="+file, name)
+	return func(t testing.TB) {
+		t.Helper()
+		runTool(t, "pg_restore", "-U", u.User.Username(), "-d", name, "--clean", "--if-exists", "--no-owner", "--single-transaction", file)
+	}
+}
+
+// runTool runs one of PostgreSQL's own tools beside the server, and fails the
+// test with its output if it does.
+func runTool(t testing.TB, command ...string) {
+	t.Helper()
+	code, output, err := server.Exec(t.Context(), command, tcexec.Multiplexed())
+	require.NoError(t, err)
+	said, err := io.ReadAll(output)
+	require.NoError(t, err)
+	require.Zero(t, code, "%s: %s", command[0], said)
 }
 
 // Template is a database tests copy, made by [NewTemplate] from the

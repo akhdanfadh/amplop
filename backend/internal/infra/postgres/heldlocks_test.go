@@ -60,7 +60,7 @@ func TestHoldLockSettings(t *testing.T) {
 			conn := connectAs(t, url, "holder")
 
 			// When
-			held, err := lockSession(t.Context(), conn, "amplop.test")
+			held, err := lockSession(t.Context(), conn, "amplop.test", heldAlone)
 
 			// Then
 			require.NoError(t, err)
@@ -82,9 +82,54 @@ func TestHoldLockRefusedSettings(t *testing.T) {
 	require.NoError(t, err)
 
 	// When
-	held, err := lockSession(t.Context(), connectAs(t, url, "holder"), "amplop.test")
+	held, err := lockSession(t.Context(), connectAs(t, url, "holder"), "amplop.test", heldAlone)
 
 	// Then
 	require.ErrorContains(t, err, "refused by the test")
 	assert.False(t, held)
+}
+
+// A holder that lets its lock go asks PostgreSQL for it, in the form it took
+// the lock in: behind a pooler PostgreSQL's session, and the lock with it, can
+// outlive the holder's connection.
+func TestHeldLockReleaseUnlocks(t *testing.T) {
+	for name, c := range map[string]struct {
+		hold func(Settings) (*HeldLock, error)
+		want string
+	}{
+		"a name's lock is let go as one held alone": {
+			func(settings Settings) (*HeldLock, error) {
+				return HoldLock(t.Context(), settings, "holder", "amplop.test")
+			}, "pg_advisory_unlock",
+		},
+		"a copy's lock is let go as one held shared": {
+			func(settings Settings) (*HeldLock, error) {
+				return HoldCopyLock(t.Context(), settings, "holder")
+			}, "pg_advisory_unlock_shared",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// Given a database that notes each call that let go of a lock.
+			url := postgrestest.Migrated(t)
+			conn := connectAs(t, url, "test")
+			_, err := conn.Exec(t.Context(), trapped(`CREATE TABLE trap.unlocked (function text);
+				CREATE FUNCTION trap.pg_advisory_unlock(id bigint) RETURNS boolean LANGUAGE plpgsql AS $$ BEGIN
+					IF pg_catalog.pg_advisory_unlock(id) THEN INSERT INTO trap.unlocked VALUES ('pg_advisory_unlock'); END IF; RETURN true;
+				END $$;
+				CREATE FUNCTION trap.pg_advisory_unlock_shared(id bigint) RETURNS boolean LANGUAGE plpgsql AS $$ BEGIN
+					IF pg_catalog.pg_advisory_unlock_shared(id) THEN INSERT INTO trap.unlocked VALUES ('pg_advisory_unlock_shared'); END IF; RETURN true;
+				END $$`))
+			require.NoError(t, err)
+			lock, err := c.hold(databaseSettings(url))
+			require.NoError(t, err)
+
+			// When
+			lock.Release()
+
+			// Then
+			var unlocked []string
+			require.NoError(t, conn.QueryRow(t.Context(), "SELECT array_agg(function) FROM trap.unlocked").Scan(&unlocked))
+			assert.Equal(t, []string{c.want}, unlocked)
+		})
+	}
 }

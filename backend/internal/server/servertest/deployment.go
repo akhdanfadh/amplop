@@ -120,7 +120,7 @@ type Deployment struct {
 	// mu guards the bookkeeping below, which copies and checks running on
 	// other goroutines change.
 	mu       sync.Mutex
-	copies   int             // copies launched so far, which numbers the next
+	copies   []*Copy         // copies launched so far, in their order
 	accepted map[string]bool // failed job runs already reported or expected
 
 	jobsOnce   sync.Once

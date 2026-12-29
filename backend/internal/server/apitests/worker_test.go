@@ -236,8 +236,9 @@ func TestWorkerAnswers(t *testing.T) {
 }
 
 // A worker whose stop left DBOS work running, here a Gmail send whose
-// reply is held past DBOS's wait for it, keeps its name: the stop fails,
-// and amplop refuses a new worker under the name while the send goes on.
+// reply is held past DBOS's wait for it, keeps its name and the copy lock: the
+// stop fails, and amplop refuses a new worker under the name, and to record a
+// restore, while the send goes on.
 func TestNameHeldAfterUnfinishedStop(t *testing.T) {
 	t.Parallel()
 
@@ -258,13 +259,16 @@ func TestNameHeldAfterUnfinishedStop(t *testing.T) {
 	stopped := record(t, func(t testing.TB) { worker.Stop(t) })
 	restarted := deployment.LaunchCopy(t, workerOptions)
 	err := restarted.WaitExit(t)
+	api.Stop(t)
+	_, errRestore := deployment.RecordRestore(t)
 	held.Release(t)
 
 	// Then the stop fails, as DBOS left the send running, and amplop
-	// refuses the new worker.
+	// refuses the new worker and the restore.
 	assert.True(t, stopped.Failed(), "the stop passed with the send still running")
 	assert.Contains(t, stopped.Messages(), dbosutil.ErrShutdownUnfinished.Error())
-	assert.ErrorIs(t, err, server.ErrNameHeld)
+	require.ErrorIs(t, err, server.ErrNameHeld)
+	require.EqualError(t, errRestore, "nothing was saved: "+copyRunsText)
 }
 
 // loseName ends the database session that holds the lock on the worker name
@@ -278,7 +282,7 @@ func loseName(t *testing.T, deployment *servertest.Deployment, name string) {
 }
 
 // A worker whose name's lock session ends stops by itself with
-// [server.ErrNameLost]: another copy may take the name from then on.
+// [server.ErrLockLost]: another copy may take the name from then on.
 func TestNameLost(t *testing.T) {
 	t.Parallel()
 	deployment := servertest.NewDeployment(t, servertest.Options{})
@@ -287,7 +291,7 @@ func TestNameLost(t *testing.T) {
 	loseName(t, deployment, "worker")
 	err := worker.WaitExit(t)
 
-	require.ErrorIs(t, err, server.ErrNameLost)
+	require.ErrorIs(t, err, server.ErrLockLost)
 }
 
 // A worker runs the jobs a request saved, and once stopped, its run having

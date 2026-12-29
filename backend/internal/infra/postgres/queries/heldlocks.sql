@@ -9,7 +9,7 @@
 -- (https://www.postgresql.org/docs/18/runtime-config-connection.html). So on
 -- macOS and a BSD a session whose machine vanished before it acknowledged data
 -- can last about a quarter of an hour, and with it the lock it holds: a
--- worker's name or the migration lock.
+-- worker's name, the copy lock, or the migration lock.
 SELECT
     set_config('tcp_keepalives_idle', '20', false),
     set_config('tcp_keepalives_interval', '5', false),
@@ -18,9 +18,12 @@ SELECT
 
 -- name: TryLockSession :one
 -- TryLockSession takes the session's advisory lock on key without waiting,
--- and returns whether it got it.
-SELECT pg_try_advisory_lock(hashtextextended(@key::text, 0));
+-- shared or alone, and returns whether it got it.
+SELECT CASE WHEN @shared::boolean THEN pg_try_advisory_lock_shared(hashtextextended(@key::text, 0))
+    ELSE pg_try_advisory_lock(hashtextextended(@key::text, 0)) END::boolean AS locked;
 
 -- name: UnlockSession :exec
--- UnlockSession lets go of the session's advisory lock on key.
-SELECT pg_advisory_unlock(hashtextextended(@key::text, 0));
+-- UnlockSession lets go of the session's advisory lock on key, which it
+-- holds shared or alone.
+SELECT CASE WHEN @shared::boolean THEN pg_advisory_unlock_shared(hashtextextended(@key::text, 0))
+    ELSE pg_advisory_unlock(hashtextextended(@key::text, 0)) END;

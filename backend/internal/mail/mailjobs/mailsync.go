@@ -141,7 +141,7 @@ func startDueSyncs(ctx dbos.Context, syncs *mailsync.Service) (int, error) {
 	// 2. Enqueue each, which DBOS records as a step of this run.
 	for _, accountID := range accounts {
 		_, err := dbos.Enqueue[SyncOutput](ctx, googleQueue, syncWorkflow, SyncInput{AccountID: accountID},
-			dbos.WithEnqueueDeduplicationID(syncDeduplication(accountID)),
+			dbos.WithEnqueueDeduplicationID(syncDeduplication(accountID)), //nolint:forbidigo // After a restore the schedule saves it again.
 			dbos.WithEnqueueDeduplicationPolicy(dbos.DeduplicationPolicyReturnExisting),
 		)
 		if err != nil {
@@ -542,7 +542,7 @@ func (c *Client) EnqueueSync(ctx context.Context, tx pgx.Tx, accountID int64) (b
 	// 2. Enqueue in it.
 	input := SyncInput{AccountID: accountID}
 	_, err = dbos.Enqueue[SyncOutput](c.client.DBOS(), googleQueue, syncWorkflow, input,
-		append(dbosutil.InTx(ctx, savepoint), dbos.WithEnqueueDeduplicationID(syncDeduplication(accountID)))...)
+		append(dbosutil.InTx(ctx, savepoint), dbos.WithEnqueueDeduplicationID(syncDeduplication(accountID)))...) //nolint:forbidigo // After a restore the schedule saves it again.
 
 	// 3. Undo only the savepoint on a duplicate, which leaves tx usable.
 	if errors.Is(err, dbos.ErrQueueDeduplicated) {
