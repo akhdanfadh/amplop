@@ -5,7 +5,9 @@ import { render } from "vitest-browser-react";
 import type { ConversationRow, ListedAccount, PlaceCount } from "@/api/generated/model";
 import { appRouter } from "@/test/app-router";
 import { conversation, listedAccount, mailApi, type MailApi } from "@/test/mail-api";
-import { problem } from "@/test/server";
+import { unreadMs } from "@/components/ui/alert-dialog";
+import { fakeClock, seconds } from "@/test/clock";
+import { copyThatUpdates, noCopy, problem } from "@/test/server";
 import { refreshMail } from "./mail-data";
 
 // Labels' ids, as List Places gives them.
@@ -288,6 +290,43 @@ describe("a sidebar label's Delete", () => {
     // Then
     await expect.element(dialog.getByRole("alert")).toBeVisible();
     expect(dialog.getByText(/^Code for reporting this problem/).elements()).toHaveLength(codes);
+  });
+
+  it("leaves the member where they went meanwhile when its answer was lost to an update", async () => {
+    // Given Connected accounts read before, so it opens from memory, and a
+    // delete that worked, whose answer was lost as the old copy stopped.
+    const clock = fakeClock();
+    const router = await open(`/mail/${hiring}?account=1`);
+    await router.navigate({ to: "/settings/connected-accounts" });
+    await router.navigate({
+      to: "/mail/$place",
+      params: { place: hiring },
+      search: { account: 1 },
+    });
+    const copy = copyThatUpdates();
+    api.server.once("DELETE", "/api/v0/labels/{id}", () => {
+      api.places = api.places.filter((one) => one.place !== hiring);
+      copy.state = "updating";
+      return noCopy();
+    });
+    await labelAction("Hiring", "Delete label…");
+    const dialog = page.getByRole("alertdialog", { name: "Delete Hiring?" });
+    await clock.advance(unreadMs);
+    await userEvent.click(dialog.getByRole("button", { name: "Delete Hiring" }));
+    await seconds(clock, 4);
+    await userEvent.click(dialog.getByRole("button", { name: "Cancel" }));
+    await router.navigate({ to: "/settings/connected-accounts" });
+
+    // When the update ends minutes later.
+    await seconds(clock, 60);
+    copy.state = "ready";
+    await seconds(clock, 3);
+
+    // Then
+    await expect
+      .element(page.getByRole("heading", { level: 1, name: "Connected accounts" }))
+      .toBeVisible();
+    expect(router.state.location.pathname).toBe("/settings/connected-accounts");
   });
 
   it("says a delete stopped part way, and finishes it when pressed again", async () => {

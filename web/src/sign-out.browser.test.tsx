@@ -11,11 +11,13 @@ import { showError } from "@/components/ui/toast";
 import { codes, toCodes, toQr } from "@/features/identity/totp/test/helpers";
 import { refreshNewest } from "@/features/mail/conversations/mail-data";
 import { appRouter } from "@/test/app-router";
+import { fakeClock, seconds } from "@/test/clock";
 import { boxOfWords } from "@/test/layout";
 import { conversation, listedAccount, mailApi, message, type MailApi } from "@/test/mail-api";
 import {
   adminSession,
   atGateway,
+  copyThatUpdates,
   data,
   gatewayLogin,
   held,
@@ -23,7 +25,9 @@ import {
   keepSilent,
   lose,
   memberSession,
+  noCopy,
   problem,
+  updatingDetail,
 } from "@/test/server";
 import { fullSize, narrowestWidth, phoneSize } from "@/test/viewport";
 import { twoFrames } from "@/test/wait";
@@ -289,6 +293,49 @@ describe("a Sign out whose answer is lost", () => {
     // Then
     await expectSignedOut(router);
     late.resolve();
+  });
+});
+
+describe("a Sign out while amplop updates", () => {
+  it("says after about 2 seconds that the member is still signed in, and is not sent later", async () => {
+    // Given
+    const clock = fakeClock();
+    const router = await open(inbox);
+    const copy = copyThatUpdates("updating");
+
+    // When
+    await pressInMenu();
+    await seconds(clock, 2);
+
+    // Then
+    await expect.element(stillSignedIn()).toBeVisible();
+    await expect.element(page.getByText(updatingDetail)).toBeVisible();
+    copy.state = "ready";
+    await seconds(clock, 5);
+    expect(api.signedOut).toBe(false);
+    expect(router.state.location.pathname).toBe(inbox);
+  });
+
+  it("waits no longer than that to say that a lost one might not have worked", async () => {
+    // Given a Sign out that ends the session as the old copy stops.
+    const clock = fakeClock();
+    await open(inbox);
+    const copy = copyThatUpdates();
+    api.server.once("DELETE", current, () => {
+      api.signedOut = true;
+      copy.state = "updating";
+      return noCopy();
+    });
+
+    // When
+    await pressInMenu();
+    await seconds(clock, 3);
+
+    // Then
+    await expect
+      .element(page.getByText("You might still be signed in", { exact: true }))
+      .toBeVisible();
+    await expect.element(page.getByText("Signing out...")).not.toBeInTheDocument();
   });
 });
 

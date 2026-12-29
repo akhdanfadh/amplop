@@ -36,6 +36,8 @@ Two messages need more than they say:
   TanStack DB ships agent guides for its installed version in `node_modules/@tanstack/db/skills`.
 - A page never handles a 401 itself: `transport` tells the one session-end rule (`watchSessionEnd`, `README.md` "Routes").
   amplop's own 401 to a read, which `isSessionEnded` tells, is left out of what the page shows; a write the member pressed says why it failed, as any failure does, where the page stays.
+- A page never handles a 503 `updating` itself: `transport` holds its reads, and a write's refusal reads as any refusal (`README.md` "While amplop starts or updates").
+  After a write, use its own answer, not what its callback stored; a reread you await outside a generated hook goes through `orShown`, and a direct read a member waits for passes `patience: "until-shown"`.
 - A page shows a read's failure from `useReadFailure`, never from `read.error`, unless the whole page gives way to "Loading..." or the read already has data; the hook's doc comment says why.
   `ReadError` takes the hook's result as its `failure`; a failure drawn another way has `RetryButton`.
   Two reads under one Try again join their failures with `joinFailures`.

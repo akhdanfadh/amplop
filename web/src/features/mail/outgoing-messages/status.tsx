@@ -90,7 +90,8 @@ export function MessageStatus({
   const dismiss = useDismissOutgoingMessage({
     mutation: {
       // Returned, so the button stays pending until the reads show the
-      // message dismissed; a refusal can mean the status changed.
+      // message dismissed; a refusal can mean the status changed. While amplop
+      // updates, only until the page says so (writeOptions).
       onSettled: () =>
         Promise.all([
           client.invalidateQueries({ queryKey: getGetOutgoingMessageQueryKey(message.id) }),

@@ -63,7 +63,7 @@ Lint holds what may import what, and its settings say why (`config/lint.ts`).
 
 ```text
 src/
-  api/          the generated client, the transport, errors, retries, the session
+  api/          the generated client, the transport, errors, retries, the session, amplop's updates
   app/          what is drawn round every page: the shell, the signed-in frame, the settings sidebar
   components/   shared components; ui/ holds the shadcn components, form/ the form kit
   features/
@@ -168,6 +168,7 @@ After a sign-out a signed-in page there is gone, and the tab opens the start pag
 After anything else it is covered until the server says who is signed in: the same member gets it back, for another member it is gone, and with nobody signed in the rule above applies (`watchOtherTabs`).
 A tab's own read of the session that names another member does the same, for news that never came.
 A sign-in or a password reset answered only after a signed-in page has opened in its own tab, e.g. from the logo, takes that page away too, whoever is signed in now (`watchOtherTabs`).
+One that amplop refused because it is starting or updating changed no session, so it leaves that page.
 While sign-in opens after the page has gone, there is nothing to cover, so any news but a sign-out starts the load again, and no page opens over another member's session; after a Sign out in this tab no news does anything, since that sign-in does not ask who is signed in.
 A page anyone may open stays with what it reads itself; what else the tab holds of the first member goes once they sign out there, sign-in's way back to their page included, or once a read of the session names another member.
 
@@ -198,6 +199,20 @@ Accepted, and what would reopen each:
 - A slow request from a member who just signed out could end a new member's page until the request times out (`requestTimeoutMs`), and signing in again takes longer than that.
   The new member stays signed in, since a refusal leaves the cookie as it is, so sign-in's guard finds them and opens the start page.
   Reopened when signing in gets faster than that limit.
+
+### While amplop starts or updates
+
+A copy of amplop that is starting or updating answers what the app asks of the API, the health check aside, with the problem `updating`, which says that it did not handle the request (`../deploy/README.md`, "When amplop is not ready").
+The app only follows that answer and never decides by itself that amplop is updating.
+These give one behaviour, so no page handles an update itself:
+
+- `transport` hears the answer and tells `src/api/updating.ts`, which holds what the tab knows and asks the ready check until amplop is ready.
+  Meanwhile a read waits in `transport`, and a write waits only until the page says that amplop is updating, or for about as long after its own first refusal (`shownAfterMs`), then fails with amplop's refusal; a look that a member waits for, e.g. at the session after a lost Sign out, waits as long as a write.
+  Both go out by themselves if amplop is ready by then, so nobody notices an ordinary restart.
+- `writeOptions` lets a write stop waiting for its callbacks' rereads once the page says so, and keeps the error of an earlier try that was lost.
+  A mail action, which is no hook, does the first with `orShown` in `send` (`src/features/mail/conversations/actions.ts`).
+- `cachedRead` answers from memory, so a page already read still opens.
+- `watchReadiness`, which `buildRouter` starts, reads again what failed before the app knew, once amplop is ready.
 
 ## Checks and tests
 
@@ -288,7 +303,7 @@ const router = await appRouter("/mail/inbox", server);
 
 A handler returns a response, e.g. `data(value, status)` or `problem(status, type, more)`, and may await `held()` or call `lose()`.
 `fakeServer(session)` takes the session the API answers with, e.g. `memberSession`.
-`atGateway`, `keepSilent`, and `codeEveryAnswer` stand in front of the server, so they also work while nobody is signed in, when it answers 401 before any route.
+`atGateway`, `keepSilent`, `codeEveryAnswer`, and `copyThatUpdates`, a copy of amplop that starts or updates, stand in front of the server, so they also work while nobody is signed in, when it answers 401 before any route.
 The doc comments of `Server`, `fakeServer`, and each of these helpers say what it does.
 `appRouter` installs its server; another test calls `server.install()`.
 
@@ -362,7 +377,7 @@ A failed call throws `ApiError`; its doc comment, `ErrorFacts` and `ApiErrorKind
 
 Components call the API through generated [TanStack Query](https://tanstack.com/query) hooks, e.g. `useGetHealth()`.
 Query sends the request, caches the result, tracks loading and errors, and by default refetches a read that is out of date when the browser tab regains focus, unless the read sets `refetchOnWindowFocus: false`.
-Transport sends each attempt once; `retryOptions`, `writeOptions` and `requestTimeoutMs` say how a read and a write are tried again, and these tests hold the waits and limits: `src/api/retry.test.ts`, `src/api/timeout.test.ts`, `src/api/offline.test.ts`.
+Transport sends each attempt once, but one that amplop did not handle because it was starting or updating, which it sends again; `retryOptions`, `writeOptions` and `requestTimeoutMs` say how a read and a write are tried again, and these tests hold the waits and limits: `src/api/retry.test.ts`, `src/api/timeout.test.ts`, `src/api/offline.test.ts`.
 
 Under `pnpm dev`, a page sends each read twice and cancels the first: React's development mode mounts every component twice to expose bugs.
 The `pnpm build` output sends it once.

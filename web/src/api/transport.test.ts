@@ -1,8 +1,16 @@
 import { describe, expect, it, vi, type MockInstance } from "vite-plus/test";
-import { getFinishTOTPEnrollmentUrl, requestPasswordResetLink } from "./generated/amplop";
+import { fakeClock } from "@/test/clock";
+import {
+  getFinishTOTPEnrollmentUrl,
+  getGetReadyUrl,
+  requestPasswordResetLink,
+} from "./generated/amplop";
 import { ResponseHealthStatus } from "./generated/model";
 import { userMessage } from "./problem";
-import { ApiError, cookieReplacingPaths, onUnauthorized, transport } from "./transport";
+import { ApiError, cookieReplacingPaths, onUnauthorized, readyPath, transport } from "./transport";
+import { data, noCopy, updating } from "@/test/server";
+import { settled } from "@/test/settled";
+import { currentReadiness, shownAfterMs } from "./updating";
 
 const url = "/api/v0/health";
 const init = { schema: ResponseHealthStatus };
@@ -416,6 +424,302 @@ describe("received error facts", () => {
         ),
     );
     await expect(transport(url, { ...init, signal: caller.signal })).rejects.toBe(cancelled);
+  });
+});
+
+/**
+ * serveUpdating stands in for a copy of amplop that is updating until the test
+ * sets ready, and answers with onceReady from then on. It numbers its answers
+ * in X-Request-ID. sent holds the address of every request.
+ */
+function serveUpdating(onceReady: (address: string) => Response | Promise<Response> = noContent) {
+  const copy = { ready: false, sent: [] as string[] };
+  vi.stubGlobal("fetch", async (address: string) => {
+    copy.sent.push(address);
+    const requestId = `request-${copy.sent.length}`;
+    let res = updating();
+    if (copy.ready) {
+      res = address === readyPath ? data({ status: "ready" }) : await onceReady(address);
+    }
+    res.headers.set("X-Request-ID", requestId);
+    return res;
+  });
+  return copy;
+}
+
+const healthy = () => Response.json({ data: { status: "ok" } });
+const noContent = () => new Response(null, { status: 204 });
+const labels = "/api/v0/labels";
+
+describe("the readiness check", () => {
+  it("is asked at the contract's address", () => {
+    // Given
+    const inContract = getGetReadyUrl();
+
+    // Then
+    expect(readyPath).toBe(inContract);
+  });
+
+  it("is given up after 5 s with no answer, and asked again", async () => {
+    // Given a copy that says it is updating, and then answers no question.
+    const clock = fakeClock();
+    let asked = 0;
+    vi.stubGlobal("fetch", async (address: string, { signal }: RequestInit) => {
+      if (address !== readyPath) return updating();
+      asked++;
+      return new Promise<Response>((_, reject) =>
+        signal?.addEventListener("abort", () => reject(signal.reason)),
+      );
+    });
+    void transport(url, init);
+
+    // When the first question, asked after 1 s, has waited its 5 s, and the
+    // second one its 1 s.
+    await clock.advance(6_999);
+    expect(asked).toBe(1);
+    await clock.advance(1);
+
+    // Then
+    expect(asked).toBe(2);
+  });
+});
+
+/**
+ * serveTwoCopies stands in for two copies of amplop behind a proxy that hands
+ * the question to the one that is ready and all else to the one that updates,
+ * until the test sets ready. sent holds the address of every request but the
+ * questions.
+ */
+function serveTwoCopies() {
+  const copies = { ready: false, sent: [] as string[] };
+  vi.stubGlobal("fetch", async (address: string) => {
+    if (address === readyPath) return data({ status: "ready" });
+    copies.sent.push(address);
+    return copies.ready ? healthy() : updating();
+  });
+  return copies;
+}
+
+describe("a read while amplop updates", () => {
+  it("waits, with nothing but the question sent, and is answered once amplop is ready", async () => {
+    // Given
+    const clock = fakeClock();
+    const copy = serveUpdating(healthy);
+    const first = settled(transport(url, init));
+    await clock.advance(0);
+
+    // When a second read comes, and the update takes ten minutes.
+    const second = settled(transport("/api/v0/health?again", init));
+    await clock.advance(10 * 60_000);
+
+    // Then
+    expect([first.as, second.as]).toEqual(["pending", "pending"]);
+    expect(copy.sent.filter((address) => address !== readyPath)).toEqual([url]);
+    copy.ready = true;
+    await clock.advance(1_000);
+    expect([first.as, second.as]).toEqual(["done", "done"]);
+  });
+
+  it("stays held through a proxy's 502 between two tries of the update", async () => {
+    // Given
+    const clock = fakeClock();
+    let state: "updating" | "gone" | "ready" = "updating";
+    vi.stubGlobal("fetch", async () => {
+      if (state === "ready") return healthy();
+      return state === "gone" ? noCopy() : updating();
+    });
+    const read = settled(transport(url, init));
+    await clock.advance(1_000);
+
+    // When
+    state = "gone";
+    await clock.advance(30_000);
+
+    // Then
+    expect(read.as).toBe("pending");
+    state = "ready";
+    await clock.advance(1_000);
+    expect(read.as).toBe("done");
+  });
+
+  it("goes only after a request that began to replace the session cookie meanwhile", async () => {
+    // Given a held read, then the write that replaces the cookie, held too.
+    const clock = fakeClock();
+    const finish = cookieReplacingPaths[0];
+    let answerFinish: (() => void) | undefined;
+    const copy = serveUpdating((address) =>
+      address === finish
+        ? new Promise((resolve) => (answerFinish = () => resolve(noContent())))
+        : healthy(),
+    );
+    const read = settled(transport(url, init));
+    await clock.advance(100);
+    const write = settled(transport(finish, { method: "POST" }));
+
+    // When amplop is ready, the write's answer still to come.
+    copy.ready = true;
+    copy.sent.length = 0;
+    await clock.advance(1_000);
+
+    // Then the read would carry the cookie being replaced.
+    expect(copy.sent).toEqual([readyPath, finish]);
+    answerFinish?.();
+    await clock.advance(0);
+    expect(copy.sent).toEqual([readyPath, finish, url]);
+    expect([write.as, read.as]).toEqual(["done", "done"]);
+  });
+
+  it("stays held when the update begins again before that request has gone", async () => {
+    // Given a held read, then the write that replaces the cookie, held too, and
+    // a question that reaches a copy that is ready just before it stops.
+    const clock = fakeClock();
+    const finish = cookieReplacingPaths[0];
+    const sent: string[] = [];
+    let state: "updating" | "ready" | "gone" = "updating";
+    vi.stubGlobal("fetch", async (address: string) => {
+      if (address !== readyPath) sent.push(address);
+      if (state === "gone") return noCopy();
+      if (state === "updating") return updating();
+      if (address === readyPath) state = "updating";
+      return data({ status: "ready" });
+    });
+    const read = settled(transport(url, init));
+    await clock.advance(100);
+    const write = settled(transport(finish, { method: "POST" }));
+    state = "ready";
+    sent.length = 0;
+
+    // When the write is refused as the update shows, and no copy answers then.
+    await clock.advance(1_500);
+    state = "gone";
+    await clock.advance(10_000);
+
+    // Then
+    expect(currentReadiness()).toBe("shown");
+    expect(write.as).toBeInstanceOf(ApiError);
+    expect(sent).toEqual([finish]);
+    expect(read.as).toBe("pending");
+  });
+
+  it("ends with its caller's reason as the caller gives up", async () => {
+    // Given
+    const clock = fakeClock();
+    serveUpdating();
+    const caller = new AbortController();
+    const read = settled(transport(url, { ...init, signal: caller.signal }));
+    await clock.advance(3_000);
+    expect(read.as).toBe("pending");
+
+    // When
+    const reason = new Error("left the page");
+    caller.abort(reason);
+    await clock.advance(0);
+
+    // Then
+    expect(read.as).toBe(reason);
+  });
+
+  it("waits on while copies of amplop disagree, until the one it reaches is ready", async () => {
+    // Given
+    const clock = fakeClock();
+    const copies = serveTwoCopies();
+    const read = settled(transport(url, init));
+    await clock.advance(60_000);
+    expect(read.as).toBe("pending");
+
+    // When
+    copies.ready = true;
+    await clock.advance(5_000);
+
+    // Then
+    expect(read.as).toBe("done");
+  });
+
+  it("is refused once the update shows when its caller waits no longer", async () => {
+    // Given
+    const clock = fakeClock();
+    serveUpdating();
+
+    // When
+    const read = settled(transport(url, { ...init, patience: "until-shown" }));
+    await clock.advance(shownAfterMs - 1);
+    expect(read.as).toBe("pending");
+    await clock.advance(1);
+
+    // Then
+    expect(read.as).toMatchObject({ status: 503, method: "GET" });
+  });
+});
+
+describe("a write while amplop updates", () => {
+  it("is refused after about 2 seconds also while copies of amplop disagree", async () => {
+    // Given
+    const clock = fakeClock();
+    const { sent } = serveTwoCopies();
+
+    // When
+    const write = settled(transport(labels, { method: "POST" }));
+    await clock.advance(shownAfterMs - 1);
+    expect(write.as).toBe("pending");
+    await clock.advance(1);
+
+    // Then, and nothing goes out later.
+    expect(write.as).toMatchObject({ method: "POST", status: 503 });
+    const tries = sent.length;
+    await clock.advance(60_000);
+    expect(sent).toHaveLength(tries);
+  });
+
+  it("is sent again by itself when amplop is ready before the update shows", async () => {
+    // Given a restart with nothing to update.
+    const clock = fakeClock();
+    const copy = serveUpdating();
+    const write = settled(transport(labels, { method: "POST" }));
+    await clock.advance(200);
+
+    // When
+    copy.ready = true;
+    await clock.advance(800);
+
+    // Then
+    expect(write.as).toBe("done");
+    expect(copy.sent).toEqual([labels, readyPath, labels]);
+  });
+
+  it("is refused with amplop's own answer to it once the update shows", async () => {
+    // Given
+    const clock = fakeClock();
+    serveUpdating();
+
+    // When
+    const write = settled(transport(labels, { method: "POST" }));
+    await clock.advance(shownAfterMs);
+
+    // Then
+    expect(write.as).toMatchObject({ method: "POST", status: 503, requestId: "request-1" });
+  });
+
+  it("is refused unsent while the update shows, with no request code", async () => {
+    // Given
+    const clock = fakeClock();
+    const copy = serveUpdating();
+    void transport(url, init);
+    await clock.advance(shownAfterMs);
+    copy.sent.length = 0;
+
+    // When
+    const write = settled(transport(labels, { method: "POST" }));
+    await clock.advance(0);
+
+    // Then
+    expect(copy.sent).toEqual([]);
+    expect(write.as).toMatchObject({
+      method: "POST",
+      status: 503,
+      retryAfter: "1",
+      problem: { type: "/api/v0/problems/updating" },
+      requestId: undefined,
+    });
   });
 });
 

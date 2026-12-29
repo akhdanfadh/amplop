@@ -42,6 +42,8 @@ export function VerifyEmailPage({ secret }: { secret: string }): ReactElement {
       gcTime: 0,
       // Awaited before the answer reaches the form, so the result shows once
       // the session says whose browser this is, which decides where it leads.
+      // While amplop updates, only until the page says so (writeOptions): "Go
+      // to home" then replaces "Sign in" once the read is answered.
       onSuccess: () => client.invalidateQueries({ queryKey: getGetCurrentSessionQueryKey() }),
       // Read again too, since a lost answer may have verified the address, but
       // not awaited: a failure says the same whoever is signed in.

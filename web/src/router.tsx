@@ -8,6 +8,7 @@ import { NotFound, RouteError, RoutePending } from "@/components/route-states";
 import { sessionFreshMs } from "@/api/session";
 import { watchOtherTabs } from "@/api/other-tabs";
 import { watchSessionEnd } from "@/api/session-end";
+import { watchReadiness } from "@/api/updating";
 import { ComposeStore } from "@/features/mail/outgoing-messages/compose-store";
 import { captureLinkSecret } from "@/lib/link-secret";
 import { routeTree } from "./routeTree.gen";
@@ -81,6 +82,8 @@ export function buildRouter(history?: RouterHistory) {
   // One rule for every 401 amplop itself gives a signed-in page, for the
   // app's life.
   watchSessionEnd(queryClient, router);
+  // And one for what failed while amplop updated.
+  watchReadiness(queryClient, router);
   // And one for what the browser's other tabs do to the session.
   watchOtherTabs(queryClient, router);
 

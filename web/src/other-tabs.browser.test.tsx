@@ -5,7 +5,7 @@ import { RouterProvider } from "@tanstack/react-router";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser/context";
 import { cleanup, render } from "vitest-browser-react";
-import { clearAccountData, type AccountNews } from "@/api/account-data";
+import { clearAccountData } from "@/api/account-data";
 import { usePresence } from "@/api/presence";
 import {
   getGetCurrentSessionQueryKey,
@@ -34,6 +34,7 @@ import { appRouter } from "@/test/app-router";
 import { conversation, listedAccount, mailApi, message, type MailApi } from "@/test/mail-api";
 import {
   adminSession,
+  copyThatUpdates,
   data,
   fakeServer,
   gatewayLogin,
@@ -43,9 +44,11 @@ import {
   memberSession,
   problem,
   registrationClosed,
+  updatingDetail,
   type Handler,
 } from "@/test/server";
-import { fakeClock } from "@/test/clock";
+import { fakeClock, seconds } from "@/test/clock";
+import { tell } from "@/test/tell";
 import { fullSize, railSize } from "@/test/viewport";
 import { twoFrames } from "@/test/wait";
 import { wordsShown } from "@/test/words-shown";
@@ -118,23 +121,6 @@ async function open(address: string, session = memberSession) {
   router.options.context.openStartPage = () => startPageOpens.push(document.body.innerText.trim());
   await render(<RouterProvider router={router} />);
   return router;
-}
-
-/**
- * tell sends news as another tab of this browser does, and returns once a
- * tab that listened last has heard it, so the app has too.
- */
-async function tell(news: AccountNews): Promise<void> {
-  const otherTab = new BroadcastChannel("amplop-account");
-  const lastTab = new BroadcastChannel("amplop-account");
-  const heard = new Promise((resolve) => {
-    lastTab.addEventListener("message", resolve, { once: true });
-  });
-  // oxlint-disable-next-line unicorn/require-post-message-target-origin -- a BroadcastChannel takes no origin.
-  otherTab.postMessage(news);
-  await heard;
-  otherTab.close();
-  lastTab.close();
 }
 
 /**
@@ -2326,6 +2312,25 @@ describe("a password reset", () => {
     expect(sessionStorage.getItem("amplop-test")).toBe(kept);
     await tell("signed-out");
     await expect.poll(() => news).toEqual([...told, "signed-out"]);
+  });
+
+  it("that amplop refuses while it updates changes nothing here or in the other tabs", async () => {
+    // Given
+    const clock = fakeClock();
+    await openReset(passwordChanged);
+    copyThatUpdates("updating");
+    sessionStorage.setItem("amplop-test", "Ana's");
+    const news = anotherTab();
+
+    // When
+    await sendReset();
+    await seconds(clock, 2);
+    await expect.element(page.getByRole("alert")).toMatchTextContent(updatingDetail);
+
+    // Then
+    expect(sessionStorage.getItem("amplop-test")).toBe("Ana's");
+    await tell("signed-out");
+    await expect.poll(() => news).toEqual(["signed-out"]);
   });
 
   it("tells the other tabs also when its page was left before the answer", async () => {

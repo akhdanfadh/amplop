@@ -140,8 +140,9 @@ function LabelForm({
   const ref = useRef<HTMLDivElement>(null);
   // Here, not in the form, so the lists read the change even if the form
   // closed, after a refusal too: Gmail may have made the label before
-  // failing, or renamed some labels before refusing an edit. Returned, so the form waits for the read: once it
-  // closes, the label shows wherever labels do.
+  // failing, or renamed some labels before refusing an edit. Returned, so the
+  // form waits for the read: once it closes, the label shows wherever labels
+  // do. While amplop updates, only until the page says so (writeOptions).
   const reread = {
     onSettled: () => client.invalidateQueries({ queryKey: getListPlacesQueryKey() }),
   };

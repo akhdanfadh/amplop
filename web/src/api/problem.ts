@@ -1,5 +1,6 @@
 import { retryAfterTime } from "./retry-after";
 import type { ApiError } from "./transport";
+import { saysUpdating } from "./updating";
 import { clockTime } from "@/lib/datetime";
 
 // ===============================================
@@ -45,16 +46,16 @@ const weekday = new Intl.DateTimeFormat("en-GB", { weekday: "long" });
 /**
  * uncertainOutcome reports whether err leaves it unknown whether its write
  * took effect: a write that got no status, a 5xx, or a success whose result
- * could not be read. Reads and received rejections are never uncertain; an
- * error without a method counts as a write.
+ * could not be read. Reads and received rejections, a 503 `updating` among
+ * them, are never uncertain; an error without a method counts as a write.
  */
 export function uncertainOutcome(err: ApiError): boolean {
+  // amplop did not handle the request (root AGENTS.md, "API contract").
+  if (saysUpdating(err)) return false;
   // An unknown method might be a write, so it counts as one.
   if (err.method !== undefined && !writeMethods.has(err.method)) return false;
   // Neither a missing response, a 5xx, nor an unreadable success shows the
-  // write was rolled back. A 503 `updating` does show that the write was not
-  // handled, but counts as unknown until the web part of
-  // https://github.com/akhdanfadh/amplop/issues/13.
+  // write was rolled back.
   return (
     err.kind === "response" ||
     err.status === undefined ||

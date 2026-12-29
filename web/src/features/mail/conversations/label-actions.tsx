@@ -226,11 +226,12 @@ export function DeleteLabelDialog({
  * stillListed reports whether List Places still has place, read without
  * the cache, so the screen's labels change only once the page has left a
  * deleted one. A read that fails counts as listed: the page then follows
- * the next read (useFollowLabel).
+ * the next read (useFollowLabel). So does one that waits as amplop's update
+ * shows: an answer minutes later would take the member off another page.
  */
 async function stillListed(place: string): Promise<boolean> {
   try {
-    const { data } = await listPlaces();
+    const { data } = await listPlaces({ patience: "until-shown" });
     return data.places.some((p) => p.place === place);
   } catch {
     return true;
