@@ -134,7 +134,8 @@ that its shell check reads every shell file, that `make check-app`,
 `make check-upgrade`, and `make check-measure` clean up after
 themselves, the weekly run's fuzz corpus download, that the name of
 GitHub's saved Go files changes with each file the Go tests read outside
-`backend/`, when the web tests' browser image is pulled, that
+`backend/`, when the web tests' browser image is pulled, that a
+shard of the web tests runs alone, that
 `make services-wipe-search` deletes only the search index's volume, that
 Make gives each stack a content folder of its own, how the seeding tool
 is run, the download of its archive, the commit and the head of a
@@ -186,8 +187,11 @@ Chromium, set up as `web/README.md`, "Checks and tests", says.
 Every pull request and every push to `dev` runs jobs on GitHub, side by
 side, each named after the `make` target it runs: `lint`,
 `check-backend-race`, `check-web`, `check-app`, and `check-upgrade`.
-`make <job>` repeats a red job on a machine with Docker. A new push to a
-pull request cancels its older run. A last job, `checks-passed`, passes
+`check-web` is several jobs, each with a part of the web's test files,
+e.g. `check-web (2/3)`. `make <job>` repeats a red job on a machine with
+Docker; `make check-web WEB_SHARD=2/3` repeats that one alone, and without
+`WEB_SHARD` it runs every web test. A new push to a pull request cancels
+its older run. A last job, `checks-passed`, passes
 only when every job before it passed, so `dev`'s ruleset requires only
 that one check, and a pull request without it cannot merge. A new job in
 `.github/workflows/checks.yml` is added to its `needs`, never to the

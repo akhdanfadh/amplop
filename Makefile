@@ -316,10 +316,13 @@ FRESH := scripts/check-fresh.sh
 # its timer runs on that page, so the run is stopped here instead; -k
 # force-kills the test runner if it does not stop. The stop loses Vitest's
 # summary, which says why each test failed, so a slow run must not meet
-# it. On GitHub's runner a run that passed took 211 to 296 s (December
-# 2026). 13 minutes is 2.5 times the slowest, rounded up, and still comes
-# before the job's timeout-minutes in .github/workflows/checks.yml.
-WEB_TESTS := cd web && timeout -k 10s 13m pnpm test
+# it. On GitHub's runner a whole run that passed took 279 to 356 s, and a
+# third of it 83 to 147 s (December 2026). 13 minutes is over twice the
+# slowest whole run, and still comes before the job's timeout-minutes in
+# .github/workflows/checks.yml.
+# WEB_SHARD=2/3 runs the second third of the test files alone, as GitHub's
+# check-web jobs do; without it, every test runs.
+WEB_TESTS := cd web && timeout -k 10s 13m pnpm test $(if $(WEB_SHARD),--shard=$(WEB_SHARD))
 
 # Pulls the image the browser tests run in on Linux, about 1 GB, when it
 # is missing: before the tests, so a slow line does not use up their
@@ -334,7 +337,8 @@ PULL_TEST_BROWSER = $(if $(filter Linux:,$(shell uname -s):$(TEST_BROWSER)),dock
 # vet, and the type check fail with confusing errors, and a broken rule
 # fails in seconds. lint, check-backend-race, check-web, check-app, and
 # check-upgrade are also the names of the jobs in
-# .github/workflows/checks.yml; rename both together.
+# .github/workflows/checks.yml, check-web's with its shard; rename both
+# together.
 check: fresh-backend fresh-web lint check-backend check-web check-scripts ## Everything a commit must pass
 
 fresh-backend:
@@ -395,8 +399,8 @@ check-web: fresh-web ## Generated code, build, format, and tests
 # repository with tags, scripts/check-fresh.sh with a fake generator,
 # scripts/check-shell.sh and scripts/check-stack.sh with a fake docker,
 # scripts/fuzz-corpus.sh with a fake gh and go, scripts/go-save-name.sh
-# in a throwaway repository, PULL_TEST_BROWSER's lines in this file with
-# a fake uname, docker, and pnpm,
+# in a throwaway repository, PULL_TEST_BROWSER's and WEB_TESTS' lines in
+# this file with a fake uname, docker, and pnpm,
 # services-wipe-search with a fake docker, the content folder WITH_ENV
 # gives a stack, make seed with a fake go, measure/compose.yaml as
 # docker compose reads it, measure/fetch-enron.sh with a fake curl,
@@ -406,7 +410,7 @@ check-web: fresh-web ## Generated code, build, format, and tests
 # make check-scripts BATS_FILES=scripts/check-api.bats
 BATS_FILES ?= deploy/upgrade.bats $(wildcard measure/*.bats scripts/*.bats)
 
-check-scripts: ## The shell scripts' own tests: the upgrade script, the version, pnpm policy, API, freshness, and shell checks, the throwaway stack, the fuzz corpus, the name of GitHub's saved Go files, the browser image's pull, the search index's wipe, the content folder, and measure's scripts
+check-scripts: ## The shell scripts' own tests: the upgrade script, the version, pnpm policy, API, freshness, and shell checks, the throwaway stack, the fuzz corpus, the name of GitHub's saved Go files, the browser image's pull, the web tests' shard, the search index's wipe, the content folder, and measure's scripts
 	OASDIFF='$(OASDIFF)' $(BATS) $(BATS_FILES)
 
 # Not in check: it builds the image and starts the whole stack, minutes

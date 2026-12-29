@@ -1,8 +1,9 @@
 # The checks for every pull request, every push to dev, and the weekly
 # run (weekly.yml), as jobs side by side. Each job sets up its tools and
 # runs the make target it is named after, so `make <job>` repeats a red
-# job on a laptop with Docker; the last, checks-passed, only gathers
-# their results.
+# job on a laptop with Docker, and `make check-web WEB_SHARD=2/3` the red
+# job check-web (2/3); the last, checks-passed, only gathers their
+# results.
 # CONTRIBUTING.md, "Checks on GitHub", says how long a run may take.
 name: checks
 
@@ -46,8 +47,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       # No Go cache here: it would add a second Go cache of about 850 MB,
-      # beside the race job's, to the repository's 10 GB for a job that is
-      # not the slowest.
+      # beside the race job's, to the repository's 10 GB.
       - uses: actions/setup-go@v7.1.0
         with:
           go-version-file: backend/go.mod
@@ -133,10 +133,23 @@ jobs:
           # never overwritten.
           key: ${{ steps.save-name.outputs.same-files }}${{ github.run_id }}-${{ github.run_attempt }}
 
-  check-web:
+  # The web tests in three shards, side by side: each job runs make
+  # check-web with a third of the test files. Vitest divides them by their
+  # number, not their time
+  # (https://vitest.dev/guide/improving-performance#sharding). Three,
+  # because the slower of two took 219 to 290 s, longer than check-app and
+  # lint in two of three runs (December 2026).
+  # DESIGN: three jobs that share their steps, not one job with a matrix:
+  # checks-passed reads each job's result, and GitHub does not say what the
+  # result of a job that runs several times is
+  # (https://docs.github.com/en/actions/reference/workflows-and-actions/contexts#needs-context).
+  check-web-1:
+    name: check-web (1/3)
     runs-on: ubuntu-26.04
     timeout-minutes: 30
-    steps:
+    env:
+      WEB_SHARD: 1/3
+    steps: &check-web-steps
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
@@ -160,12 +173,28 @@ jobs:
       - if: failure()
         uses: actions/upload-artifact@v7.0.2
         with:
-          name: web-failure-screenshots
+          name: web-failure-screenshots-${{ github.job }}
           path: web/.vitest/attachments/
           # The action skips files in a folder whose name starts with a
           # dot, as .vitest does, unless told to keep them.
           include-hidden-files: true
           if-no-files-found: ignore
+
+  check-web-2:
+    name: check-web (2/3)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    env:
+      WEB_SHARD: 2/3
+    steps: *check-web-steps
+
+  check-web-3:
+    name: check-web (3/3)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    env:
+      WEB_SHARD: 3/3
+    steps: *check-web-steps
 
   check-app:
     runs-on: ubuntu-26.04
@@ -185,8 +214,8 @@ jobs:
           working-directory: web
           require-lockfile: true
       # For check-scripts' version and API tests. A Go cache here would add
-      # another Go cache of about 850 MB (see lint's comment) to save their
-      # build of oasdiff, about 30 s in a job that is not the slowest.
+      # another of about 850 MB (see lint's comment) to save their build of
+      # oasdiff, about 30 s.
       - uses: actions/setup-go@v7.1.0
         with:
           go-version-file: backend/go.mod
@@ -229,7 +258,7 @@ jobs:
   # no action: it only reads the needed jobs' results.
   checks-passed:
     if: always()
-    needs: [lint, check-backend-race, check-web, check-app, check-upgrade]
+    needs: [lint, check-backend-race, check-web-1, check-web-2, check-web-3, check-app, check-upgrade]
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions: {}
