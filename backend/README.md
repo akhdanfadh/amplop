@@ -985,7 +985,7 @@ neither; other email is sent inside its request.
 | `AMPLOP_ENCRYPTION_KEYS` | none, required | Keys that encrypt stored TOTP secrets, the backup codes shown during a two-factor enrollment, the system email password, and connected Gmail accounts' refresh tokens; see Encryption keys below. Invalid entries stop startup. |
 | `AMPLOP_GOOGLE_CLIENT_ID` | empty, Gmail not offered | The Google OAuth client members connect Gmail accounts with, and the worker's [account removal](#account-removal), [send](#sending-a-message), and [sync](#synchronization) jobs use; without it the worker runs none of them and leaves them queued. Set it and the secret together, or neither. |
 | `AMPLOP_GOOGLE_CLIENT_SECRET` | empty, Gmail not offered | That client's secret. Surrounding spaces are removed from both. |
-| `AMPLOP_GOOGLE_BASE_URL` | empty, Google itself | For development and tests only: one server on this machine that answers for Google, e.g. `http://127.0.0.1:4000`; see [Google emulator](#google-emulator). Any other host, or no client, stops startup. |
+| `AMPLOP_GOOGLE_BASE_URL` | empty, Google itself | For development, tests, and a measurement's stack (`measure/compose.yaml`) only: one server on this machine that answers for Google, e.g. `http://127.0.0.1:4000`; see [Google emulator](#google-emulator). Any other host, or no client, stops startup. |
 | `AMPLOP_CONTENT_FOLDER` | `/var/lib/amplop/content` | The folder that holds message content; see [Message content folder](#message-content-folder). |
 | `AMPLOP_MEILISEARCH_URL` | none, required | Where Meilisearch answers: `http` or `https`, a host, and an optional port, e.g. `http://127.0.0.1:7700`. The API [searches](internal/mail/search/README.md#a-search) it, and a search answers 503 while it is down; a copy that runs jobs applies the [search index](#search-index)'s settings and keeps the index in step. A copy starts without asking it. |
 | `AMPLOP_MEILISEARCH_KEY` | none, required | Meilisearch's master key, which signs every request. |
@@ -1168,6 +1168,9 @@ permission asked. `google-emulator/emulate.config.mjs` holds the seed:
 | `casey@example.com` | one message |
 | `unverified@example.com` | empty; its ID token says the address is not verified |
 | `testuser@gmail.com` | emulate's own: a few messages and a draft |
+
+A measurement's stack runs it with a seed of its own,
+`measure/emulate.config.mjs` ([Measuring amplop](../measure/README.md)).
 
 The emulator keeps everything in memory. Restarting it, e.g. with
 `make services-stop` and `make services-start`, empties the mailboxes
@@ -1683,8 +1686,9 @@ Meilisearch.
 Go's test cache does not see files outside `backend`, such as
 `deploy/compose.yaml`, `deploy/README.md`, whose table of limits and some
 of whose SQL statements the tests read with
-`internal/testkit/deployguide`, or `google-emulator/`: after changing one,
-run `go test -count=1 ./...` so cached results are not reused.
+`internal/testkit/deployguide`, `google-emulator/`, or the queries of
+`measure/`: after changing one, run `go test -count=1 ./...` so cached
+results are not reused.
 `make test-backend-race` runs the Go tests under Go's race detector;
 `make check` does not.
 

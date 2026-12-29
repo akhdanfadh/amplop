@@ -1,0 +1,242 @@
+#!/usr/bin/env bats
+# Tests scripts/check-stack.sh, the throwaway stack of check-app.sh and
+# check-measure.sh: what it refuses, what it leaves behind however the script
+# that reads it ends, and what its settings hold. A fake docker, first on
+# PATH, keeps each call that changes or prints something. make check-scripts
+# runs it.
+
+load on-failure
+
+bats_require_minimum_version 1.5.0
+
+setup() {
+	FAKE="$BATS_TEST_TMPDIR/fake"
+	mkdir -p "$FAKE/bin" "$FAKE/tmp"
+	: > "$FAKE/calls"
+	cat > "$FAKE/bin/docker" <<-'EOF'
+		#!/bin/sh
+		case $* in
+		"ps --all --quiet --filter label=com.docker.compose.project=trial")
+			[ ! -e "$FAKE/docker-gone" ] || exit 1
+			cat "$FAKE/containers" 2>/dev/null || true
+			;;
+		"volume ls --quiet --filter label=com.docker.compose.project=trial")
+			[ ! -e "$FAKE/docker-gone" ] && [ ! -e "$FAKE/volumes-untold" ] || exit 1
+			cat "$FAKE/volumes" 2>/dev/null || true
+			;;
+		"network ls --quiet --filter label=com.docker.compose.project=trial")
+			[ ! -e "$FAKE/docker-gone" ] && [ ! -e "$FAKE/networks-untold" ] || exit 1
+			cat "$FAKE/networks" 2>/dev/null || true
+			;;
+		"compose up")
+			echo "$*" >> "$FAKE/calls"
+			# What the stack would be made of.
+			echo "$COMPOSE_FILE $COMPOSE_PROJECT_NAME" > "$FAKE/stack"
+			env | grep '^AMPLOP_' > "$FAKE/shell" || true
+			cp "$COMPOSE_ENV_FILES" "$FAKE/settings"
+			ls -l "$COMPOSE_ENV_FILES" > "$FAKE/mode"
+			echo abc | tee "$FAKE/containers" "$FAKE/volumes" > "$FAKE/networks"
+			;;
+		"compose build") echo "$*" >> "$FAKE/calls" ;;
+		"compose logs "*) echo "$*" >> "$FAKE/calls"; echo "a service's own log" ;;
+		"compose -p trial --profile * down "*)
+			echo "$*" >> "$FAKE/calls"
+			[ ! -e "$FAKE/down-stopped" ] || kill -TERM "$PPID"
+			[ ! -e "$FAKE/down-fails" ] && [ ! -e "$FAKE/docker-gone" ] || exit 1
+			rm -f "$FAKE/containers"
+			[ -e "$FAKE/network-stays" ] || rm -f "$FAKE/networks"
+			# Compose ends with 0 also when a volume was in use and stays.
+			if [ -e "$FAKE/volume-in-use" ]; then rm "$FAKE/volume-in-use"; exit 0; fi
+			[ -e "$FAKE/volume-stays" ] || rm -f "$FAKE/volumes"
+			;;
+		*) echo "unexpected: docker $*" >&2; exit 1 ;;
+		esac
+	EOF
+	# macOS's own ignores TMPDIR, and the tests look for what is left.
+	cat > "$FAKE/bin/mktemp" <<-'EOF'
+		#!/bin/sh
+		mkdir "$FAKE/tmp/work" && echo "$FAKE/tmp/work"
+	EOF
+	chmod +x "$FAKE/bin/docker" "$FAKE/bin/mktemp"
+	export FAKE
+}
+
+# check runs a script that reads check-stack.sh, then the lines $1. Its
+# standard error is in $stderr.
+check() {
+	cat > "$FAKE/check.sh" <<-EOF
+		set -eu
+		project=trial image=amplop:trial url=https://localhost:8443
+		COMPOSE_FILE=trial.yaml
+		. '$BATS_TEST_DIRNAME/check-stack.sh'
+		$1
+	EOF
+	run --separate-stderr env PATH="$FAKE/bin:$PATH" sh "$FAKE/check.sh"
+}
+
+# calls_are passes if docker got the calls on stdin.
+calls_are() {
+	diff -u - "$FAKE/calls"
+}
+
+# secrets_gone passes if the settings, with the stack's secrets, are deleted.
+secrets_gone() {
+	left=$(find "$FAKE/tmp" -mindepth 1)
+	[ -z "$left" ]
+}
+
+down="compose -p trial --profile * down --volumes --remove-orphans"
+
+# says_removal passes if standard error ends with $1 and the commands that
+# remove what is left: first the containers, one of a docker compose run too,
+# which the second passes over and which would keep the volumes. With no
+# container left the first would end in an error, so it is not there.
+says_removal() {
+	expected="$1 Remove it with:"
+	if [ -e "$FAKE/containers" ]; then
+		expected+="
+  docker rm --force \$(docker ps --all --quiet --filter label=com.docker.compose.project=trial)"
+	fi
+	expected+="
+  docker compose -p trial down --volumes"
+	[[ "$stderr" == *"$expected" ]]
+}
+
+@test "a stack left behind is refused and left alone, also when only its volumes or networks are" {
+	for left in containers volumes networks; do
+		rm -f "${FAKE:?}"/{containers,volumes,networks}
+		echo abc > "$FAKE/$left"
+
+		check 'claim_stack; docker compose up'
+
+		[ "$status" -eq 1 ]
+		says_removal "The trial stack is running or was left behind."
+		calls_are < /dev/null
+		secrets_gone
+	done
+}
+
+@test "a script that passes leaves no stack, no secrets, and no logs" {
+	check 'claim_stack; docker compose up'
+
+	[ "$status" -eq 0 ]
+	calls_are <<-EOF
+		compose up
+		$down
+	EOF
+	secrets_gone
+}
+
+@test "a script that fails shows the services' logs, then leaves nothing" {
+	check 'claim_stack; docker compose up; exit 3'
+
+	[ "$status" -eq 3 ]
+	[ "$stderr" = "a service's own log" ]
+	calls_are <<-EOF
+		compose up
+		compose logs --no-color --tail 100
+		$down
+	EOF
+	secrets_gone
+}
+
+@test "a script that fails before it claims its stack touches none" {
+	check 'exit 3; claim_stack'
+
+	[ "$status" -eq 3 ]
+	calls_are < /dev/null
+	secrets_gone
+}
+
+@test "of two scripts started together, the second leaves the first one's stack alone" {
+	# Both build first. The first makes its containers while the second does.
+	check "docker compose build; echo abc > '$FAKE/containers'; claim_stack; docker compose up"
+
+	[ "$status" -eq 1 ]
+	[[ "$stderr" == *"The trial stack is running or was left behind."* ]]
+	calls_are <<< "compose build"
+	secrets_gone
+}
+
+@test "a volume that was still in use is removed by a second try" {
+	touch "$FAKE/volume-in-use"
+
+	check 'claim_stack; docker compose up'
+
+	[ "$status" -eq 0 ]
+	[ -z "$stderr" ]
+	calls_are <<-EOF
+		compose up
+		$down
+		$down
+	EOF
+	secrets_gone
+}
+
+@test "a stack that cannot be removed is named, with the commands for what is left" {
+	# Docker may also fail to say what is left, e.g. when it is gone by then.
+	for reason in down-fails volume-stays network-stays volumes-untold networks-untold docker-gone; do
+		rm -f "${FAKE:?}"/{containers,volumes,networks,down-fails,{volume,network}-stays,{volumes,networks}-untold}
+
+		check "claim_stack; docker compose up; touch '$FAKE/$reason'"
+
+		[ "$status" -eq 0 ]
+		says_removal "Could not remove the trial stack."
+		secrets_gone
+	done
+}
+
+@test "a script that is stopped leaves no stack" {
+	for signal in HUP INT TERM; do
+		: > "$FAKE/calls"
+
+		check "claim_stack; docker compose up; kill -$signal \$\$; docker compose up"
+
+		[ "$status" -eq 130 ]
+		calls_are <<-EOF
+			compose up
+			compose logs --no-color --tail 100
+			$down
+		EOF
+		secrets_gone
+	done
+}
+
+@test "a second stop, while the stack is removed, still deletes the secrets" {
+	touch "$FAKE/down-stopped"
+
+	check 'claim_stack; docker compose up'
+
+	[ "$status" -eq 130 ]
+	secrets_gone
+}
+
+@test "a setting of the shell never reaches the stack" {
+	export AMPLOP_POSTGRES_PASSWORD=mine AMPLOP_GOOGLE_CLIENT_ID=mine
+
+	check 'claim_stack; docker compose up'
+
+	[ "$status" -eq 0 ]
+	[ ! -s "$FAKE/shell" ]
+	run grep mine "$FAKE/settings"
+	[ "$status" -eq 1 ]
+}
+
+@test "docker compose alone means the script's stack, with secrets of its own" {
+	check 'claim_stack; docker compose up'
+	mv "$FAKE/settings" "$FAKE/first"
+	check 'claim_stack; docker compose up'
+
+	[ "$status" -eq 0 ]
+	grep -qx "trial.yaml trial" "$FAKE/stack"
+	grep -q "^-rw-------" "$FAKE/mode"
+	grep -qx "AMPLOP_IMAGE=amplop:trial" "$FAKE/settings"
+	grep -qx "AMPLOP_PUBLIC_URL=https://localhost:8443" "$FAKE/settings"
+	for secret in POSTGRES_PASSWORD MEILISEARCH_KEY ENCRYPTION_KEYS SETUP_TOKEN; do
+		now=$(grep -E "^AMPLOP_$secret=.{32,}" "$FAKE/settings")
+		if grep -qxF "$now" "$FAKE/first"; then
+			echo "AMPLOP_$secret is the same in both stacks"
+			return 1
+		fi
+	done
+}

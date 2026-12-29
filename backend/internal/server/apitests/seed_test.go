@@ -31,12 +31,13 @@ func TestSeededMail(t *testing.T) {
 	for i := range 100 {
 		texts = append(texts, seed.Text{Subject: fmt.Sprint("Subject ", i), Body: strings.Repeat(fmt.Sprintf("word%d and more\n", i), 1+i%20)})
 	}
-	seeder, err := seed.New(t.Context(), deployment.DB, seed.Settings{
+	seeder, err := seed.New(deployment.DB, seed.Settings{
 		ContentFolder: contentFolder, Commit: "test", Now: deployment.Clock.Now, Progress: io.Discard,
+		Archive: seed.Source{SHA256: "of these texts", Read: func() ([]seed.Text, error) { return texts, nil }},
 	})
 	require.NoError(t, err)
 	numbers := seed.Numbers{Members: 1, Messages: 40, Bytes: 5_000_000}
-	require.NoError(t, seeder.Fill(t.Context(), numbers, func() ([]seed.Text, error) { return texts, nil }))
+	require.NoError(t, seeder.Fill(t.Context(), numbers, seed.ArchiveWords))
 	jobs := savedRows(t, deployment, "SELECT count(*) FROM dbos.workflow_status")
 	password, err := os.ReadFile(filepath.Join(contentFolder, "seed-password"))
 	require.NoError(t, err)

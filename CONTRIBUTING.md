@@ -18,8 +18,8 @@ contract, and docs, for people and coding agents alike.
 - A C compiler, e.g. gcc, for SQLC, which `make generate` and
   `make check` run, and for the query files' check `make lint` runs
 - GNU Make
-- [jq](https://jqlang.org), for a test `make check` runs and for
-  `make services-wipe-search`
+- [jq](https://jqlang.org), for tests `make check` runs, for
+  `make services-wipe-search`, and for `make check-measure`
 
 ## Quick start
 
@@ -128,17 +128,25 @@ rollback, that each rule of `make lint`'s version and pnpm policy checks
 still fails on what it guards against, that its API check picks the
 right release and catches each kind of change, that the check for
 out-of-date generated code fails for each stale path a command writes,
-that its shell check reads every shell file, the weekly run's fuzz
+that its shell check reads every shell file, that `make check-app` and
+`make check-measure` clean up after themselves, the weekly run's fuzz
 corpus download, when the web tests' browser image is pulled, that
 `make services-wipe-search` deletes only the search index's volume, that
 Make gives each stack a content folder of its own, how the seeding tool
-is run, the download of its archive, and the commit and the head of a
-measurement's record; the `Makefile` says how to run one file alone.
+is run, the download of its archive, the commit and the head of a
+measurement's record, and what the measuring run does with each outcome;
+the `Makefile` says how to run one file alone.
 `make check-app` builds the image, starts it with `deploy/compose.yaml`
 as a stack of its own, runs one background job in it, the search index's
 rebuild, and walks the first administrator's setup, two-factor setup,
 and every page that needs no mail in Chromium, failing on anything the
 browser blocks; `make check` leaves it out, since it takes minutes.
+`make check-measure` tries the files that measure amplop, with the
+smallest whole run on a stack of its own: the seeding, the Google
+emulator, the load, and its record, and that the stack reaches neither
+the internet nor the machine. No pull request does a whole measuring run,
+so whoever changes `measure/`, `google-emulator/`, or
+`deploy/compose.yaml` runs it first; it takes a few minutes.
 `make seed` fills the development stack with made-up mail to measure on
 ([Measuring amplop](measure/README.md)). `make lint` runs the
 linters alone, checks that versions, paths, and PostgreSQL's and
@@ -205,11 +213,12 @@ the run on `dev`.
 
 Every Sunday (UTC) the weekly run
 (`.github/workflows/weekly.yml`) checks what can break with no change of
-ours. Its `checks` job runs the jobs above again, every Go test
-included; the others are named after the `make` target they run:
-`audit-backend` and `audit-web` (known vulnerabilities in the
-dependencies, Renovate's own included), and `fuzz-backend` (the HTML
-sanitizer fed generated input, starting from the inputs the newest run
+ours, and does what no pull request does: a whole measuring run. Its
+`checks` job runs the jobs above again, every Go test included; the
+others are named after the `make` target they run: `check-measure`
+([Make](#make)), `audit-backend` and `audit-web` (known vulnerabilities
+in the dependencies, Renovate's own included), and `fuzz-backend` (the
+HTML sanitizer fed generated input, starting from the inputs the newest run
 kept). A failed scheduled run is
 listed in the repository's Actions tab, and GitHub notifies the
 workflow's creator of it, or whoever last changed its schedule or
@@ -267,10 +276,11 @@ A release adds checks of its own before it is published: upgrades and
 going back, backups, each role, arm64, and the owner's try of the image
 on a real mailbox.
 
-Not checked: speed at the target size, measured by hand; whether the
-seeding tool's image builds and starts, and a whole seeding from the
-real archive, which is 443 MB from another server, both seen by whoever
-measures; Gmail beyond what the emulator plays, tried by the owner at
+Not checked: speed at the target size,
+[measured by hand](measure/README.md); a seeding from the real archive,
+which is 443 MB from another server, seen by whoever measures; whether a
+pull request breaks a whole measuring run, which the weekly run then
+finds; Gmail beyond what the emulator plays, tried by the owner at
 each release; meaning shared by server and web, look and feel, and
 assistive tools, left to review and a trial stack; whether a test would
 notice a break; a pull request that changes the checks themselves (the

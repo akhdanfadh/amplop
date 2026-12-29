@@ -36,7 +36,7 @@ type content struct {
 	size  int64
 }
 
-// original returns the mailbox's text n as the archive has it.
+// original returns the mailbox's text n as its source has it.
 func (b *mailbox) original(n int) Text { return b.texts[(b.offset+n)%len(b.texts)] }
 
 // text returns the mailbox's text n as its round has it.

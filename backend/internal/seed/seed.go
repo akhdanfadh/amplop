@@ -60,6 +60,7 @@ func (noJobs) EnqueueSearchIndexing(context.Context, pgx.Tx, memberid.ID, []uuid
 // Settings are what a [Seeder] works with beside the database.
 type Settings struct {
 	ContentFolder string
+	Archive       Source // of the texts of [ArchiveWords]; the zero value when there is none
 	Commit        string // the tool's, for the facts of the mail
 	Now           func() time.Time
 	Progress      io.Writer // a line for each step
@@ -73,7 +74,7 @@ type Seeder struct {
 	files      ownFiles
 	identities *identitystore.DB
 	mail       *mailstore.DB
-	content    *folder.Store
+	content    *folder.Store // from openContent on
 	hashes     *passwordhash.Budget
 	// batch is how many messages one transaction saves; a test makes it
 	// smaller, so that it needs fewer messages for several.
@@ -85,26 +86,25 @@ type Seeder struct {
 }
 
 // New returns a [Seeder] of the database of pool, with settings.
-func New(ctx context.Context, pool *pgxpool.Pool, settings Settings) (*Seeder, error) {
+func New(pool *pgxpool.Pool, settings Settings) (*Seeder, error) {
 	if settings.Commit == "" {
 		return nil, errNoCommit
-	}
-	content, err := folder.Open(ctx, settings.ContentFolder, settings.Now, slog.New(slog.DiscardHandler))
-	if err != nil {
-		return nil, err
 	}
 	return &Seeder{
 		settings:   settings,
 		files:      ownFiles{folder: settings.ContentFolder, sync: (*os.File).Sync},
 		identities: identitystore.New(pool, nil), // Making a member asks for no job.
 		mail:       mailstore.New(pool, noJobs{}),
-		content:    content,
 		hashes:     passwordhash.NewBudget(0), //nolint:forbidigo // The tool is a process of its own, with no identity.New.
 		batch:      500,
 	}, nil
 }
 
 var errNoCommit = errors.New("this build does not know its commit, which the facts of the mail need: build it as measure/README.md says")
+
+// ErrNoArchive means that mail of the archive's words is asked for, and
+// [Settings.Archive] is not set.
+var ErrNoArchive = errors.New("no archive to take the words of the mail from")
 
 var (
 	// Errors for a stack that is not the tool's, or holds other mail of it: a
@@ -121,6 +121,28 @@ var (
 	// change stand side by side: it would end with facts of whole mail.
 	errMidChange = errors.New("a change of the mail was stopped: ask for it again first, and it goes on")
 )
+
+// source returns where the texts of words are from, or [ErrNoArchive].
+func (s *Seeder) source(words Words) (Source, error) {
+	if words == MadeUpWords {
+		return madeUpWords(), nil
+	}
+	if s.settings.Archive.Read == nil {
+		return Source{}, ErrNoArchive
+	}
+	return s.settings.Archive, nil
+}
+
+// openContent opens amplop's own folder in the content folder, and makes it
+// where it is missing.
+func (s *Seeder) openContent(ctx context.Context) error {
+	content, err := folder.Open(ctx, s.settings.ContentFolder, s.settings.Now, slog.New(slog.DiscardHandler))
+	if err != nil {
+		return err
+	}
+	s.content = content
+	return nil
+}
 
 // check returns the facts of the mail the stack holds, nil for a new stack,
 // and only the numbers, the sum, and the sum's round of mail whose database
@@ -162,15 +184,20 @@ func (s *Seeder) check(ctx context.Context) (*mailFacts, error) {
 	return facts, nil
 }
 
-// Fill makes the mail of numbers from the texts read returns. It goes on
-// where an earlier Fill with the same numbers was stopped. Once that one
-// finished it changes nothing, unless the database is older than the facts:
-// it then brings the mail to the changes they count. A stack that holds
-// anything else it refuses, and changes nothing there: members no seeding
-// made, mail of other numbers, or a stopped change before it calls read;
-// other mail of the same numbers, a password that is not the members', or a
-// member who joined a new stack meanwhile, after.
-func (s *Seeder) Fill(ctx context.Context, numbers Numbers, read func() ([]Text, error)) error {
+// Fill makes the mail of numbers from words, or returns [ErrNoArchive]
+// before it makes anything. It goes on where an earlier Fill with the same
+// numbers was stopped. Once that one finished it changes nothing, unless the
+// database is older than the facts: it then brings the mail to the changes
+// they count. A stack that holds anything else it refuses, and changes
+// nothing there: members no seeding made, mail of other numbers, or a
+// stopped change before it reads the texts; other mail of the same numbers,
+// a password that is not the members', or a member who joined a new stack
+// meanwhile, after.
+func (s *Seeder) Fill(ctx context.Context, numbers Numbers, words Words) error {
+	from, err := s.source(words)
+	if err != nil {
+		return err
+	}
 	facts, err := s.check(ctx)
 	if err != nil {
 		return err
@@ -181,7 +208,7 @@ func (s *Seeder) Fill(ctx context.Context, numbers Numbers, read func() ([]Text,
 	if facts != nil && facts.Changing {
 		return errMidChange
 	}
-	boxes, made, err := s.plan(numbers, read)
+	boxes, made, err := s.plan(numbers, from)
 	if err != nil {
 		return err
 	}
@@ -191,7 +218,8 @@ func (s *Seeder) Fill(ctx context.Context, numbers Numbers, read func() ([]Text,
 		}
 	}
 	var password sensitive.Text
-	if facts == nil || facts.StartedAt.IsZero() {
+	starts := facts == nil || facts.StartedAt.IsZero()
+	if starts {
 		made.MailSHA256, err = sumMail(ctx, boxes, 0)
 		if err != nil {
 			return err
@@ -205,6 +233,17 @@ func (s *Seeder) Fill(ctx context.Context, numbers Numbers, read func() ([]Text,
 		if len(members) > 0 {
 			return errHasMembers
 		}
+	} else {
+		password, err = s.password(ctx)
+		if err != nil {
+			return err
+		}
+	}
+	// Only once nothing refuses the stack any more: it makes a folder there.
+	if err := s.openContent(ctx); err != nil {
+		return err
+	}
+	if starts {
 		made.StartedAt = s.settings.Now().UTC()
 		facts = &made
 		// 1. Before the first member: a stopped seeding is then told from
@@ -216,11 +255,6 @@ func (s *Seeder) Fill(ctx context.Context, numbers Numbers, read func() ([]Text,
 		// open none of those made before it. It is not read back from the
 		// folder, where others may be able to put a file of theirs.
 		password, err = s.files.newPassword()
-		if err != nil {
-			return err
-		}
-	} else {
-		password, err = s.password(ctx)
 		if err != nil {
 			return err
 		}
@@ -248,12 +282,13 @@ func (s *Seeder) Fill(ctx context.Context, numbers Numbers, read func() ([]Text,
 // to the subject, another on each call, and turns around the words of each
 // line of the text, which the next call turns back. Each message keeps its
 // ID and each part its size. A rebuild of the search index then has every
-// message to do again. A call after a stopped one finishes that one. Any
-// other stack it refuses, and changes nothing there: members no seeding made,
-// no finished seeding, or a saved password that is not the members' before it
-// calls read; mail, or a stopped change, that this tool makes in another way,
-// after.
-func (s *Seeder) Change(ctx context.Context, read func() ([]Text, error)) error {
+// message to do again. A call after a stopped one finishes that one. The
+// words are the seeding's: [ErrNoArchive] means that those are the archive's.
+// Any other stack it refuses, and changes nothing there: members no seeding
+// made, no finished seeding, or a saved password that is not the members'
+// before it reads the texts; mail, or a stopped change, that this tool makes
+// in another way, after.
+func (s *Seeder) Change(ctx context.Context) error {
 	facts, err := s.check(ctx)
 	if err != nil {
 		return err
@@ -276,7 +311,11 @@ func (s *Seeder) Change(ctx context.Context, read func() ([]Text, error)) error 
 	} else if !errors.Is(err, errNoPassword) {
 		return err
 	}
-	boxes, _, err := s.plan(facts.Numbers, read)
+	from, err := s.source(facts.words())
+	if err != nil {
+		return err
+	}
+	boxes, _, err := s.plan(facts.Numbers, from)
 	if err != nil {
 		return err
 	}
@@ -285,6 +324,10 @@ func (s *Seeder) Change(ctx context.Context, read func() ([]Text, error)) error 
 		return err
 	}
 	if err := facts.verify(ctx, boxes); err != nil {
+		return err
+	}
+	// Only once nothing refuses the stack any more: it can make a folder.
+	if err := s.openContent(ctx); err != nil {
 		return err
 	}
 
@@ -303,20 +346,22 @@ func (s *Seeder) Change(ctx context.Context, read func() ([]Text, error)) error 
 	}
 
 	// 3. After the last write.
+	ended := s.settings.Now().UTC()
+	facts.ChangedAt = &ended
 	facts.Changes++
 	facts.Changing = false
 	return s.files.saveFacts(*facts)
 }
 
-// plan returns the mail of numbers, and the facts it makes true but for its
-// sum.
-func (s *Seeder) plan(numbers Numbers, read func() ([]Text, error)) ([]*mailbox, mailFacts, error) {
-	fmt.Fprintln(s.settings.Progress, "Reading the archive.") //nolint:errcheck // Progress alone.
-	texts, err := read()
+// plan returns the mail of numbers from the texts of from, and the facts it
+// makes true but for its sum.
+func (s *Seeder) plan(numbers Numbers, from Source) ([]*mailbox, mailFacts, error) {
+	fmt.Fprintln(s.settings.Progress, "Reading the texts.") //nolint:errcheck // Progress alone.
+	texts, err := from.Read()
 	if err != nil {
 		return nil, mailFacts{}, err
 	}
-	facts := mailFacts{Numbers: numbers, ArchiveSHA256: archiveSHA256, Commit: s.settings.Commit}
+	facts := mailFacts{Numbers: numbers, ArchiveSHA256: from.SHA256, FirstDay: firstDay, LastDay: lastDay, Commit: s.settings.Commit}
 	boxes := make([]*mailbox, numbers.Members)
 	for member := range boxes {
 		box, err := newMailbox(member, numbers, texts)
@@ -336,7 +381,7 @@ func newMailbox(member int, numbers Numbers, texts []Text) (*mailbox, error) {
 		member: member,
 		plan:   planMailbox(member, numbers.Messages),
 		texts:  texts,
-		// Members share as few texts as the archive allows.
+		// Members share as few texts as their number allows.
 		offset: member * (len(texts) / numbers.Members),
 	}
 	// The texts' bytes decide what is left for the attachments.

@@ -14,11 +14,89 @@ services:
   # update its database with it, at its next up.
   amplop:
     image: ${AMPLOP_IMAGE:-amplop:${COMPOSE_PROJECT_NAME}}
+    build:
+      labels:
+        # What a record says was measured (record-head.sh).
+        org.opencontainers.image.revision: ${AMPLOP_SEED_COMMIT:-}
+    environment:
+      # The proxy's address below, whatever the settings file says.
+      AMPLOP_PUBLIC_URL: &url https://localhost:8443
+      # The emulator below. amplop takes only a loopback address for its
+      # Google, hence one network for both. The client is made up.
+      AMPLOP_GOOGLE_BASE_URL: &google http://127.0.0.1:4000
+      AMPLOP_GOOGLE_CLIENT_ID: &client amplop-dev.apps.googleusercontent.com
+      AMPLOP_GOOGLE_CLIENT_SECRET: &secret amplop-dev-secret
+
+  # The proxy below takes its place and its address.
+  caddy:
+    profiles: [caddy]
+
+  # HTTPS for the run and for a browser on this machine, at
+  # https://localhost:8443. Never on another address: the members' mail is
+  # behind one password.
+  proxy:
+    image: caddy:2.11.9@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7
+    ports:
+      - 127.0.0.1:8443:8443
+    volumes:
+      - ../measure/caddy:/etc/caddy:ro
+    depends_on:
+      amplop:
+        condition: service_healthy
+    networks:
+      edge:
+        # The one address deploy/compose.yaml has amplop trust.
+        ipv4_address: 10.83.70.2
+        ipv6_address: fd24:44bd:915f::2
+      published:
+
+  # Google for the members' second accounts, which sync during a run. It
+  # shares amplop's network, so Compose restarts it when it restarts amplop.
+  # When Docker does, after amplop ended by itself, the emulator stays in the
+  # old network, healthy and out of reach, also after up: run.js then refuses.
+  google-emulator:
+    build: ../google-emulator
+    image: amplop-google-emulator:${COMPOSE_PROJECT_NAME}
+    environment:
+      EMULATE_BASE_URL: *google
+      # The client it knows, and where that one may be sent back to.
+      AMPLOP_PUBLIC_URL: *url
+      AMPLOP_GOOGLE_CLIENT_ID: *client
+      AMPLOP_GOOGLE_CLIENT_SECRET: *secret
+    volumes:
+      - ../measure/emulate.config.mjs:/emulator/emulate.config.mjs:ro
+    network_mode: service:amplop
+    depends_on:
+      amplop:
+        condition: service_healthy
+        restart: true
+
+  # The load, which run.sh starts.
+  k6:
+    # In a profile, so up never starts it.
+    profiles: [k6]
+    image: grafana/k6:2.4.0@sha256:d41bb79cd8de5a7ad619b53570e3712633e8bff0937010a5c6c57a4747e7a276
+    # The content folder's owner, who alone may read the members' password.
+    user: "65532"
+    # The proxy's network, so https://localhost:8443 is the proxy here as it
+    # is in a browser.
+    network_mode: service:proxy
+    environment:
+      # Where it finds amplop, and the start of the address amplop sends a
+      # browser to for Google.
+      AMPLOP_PUBLIC_URL: *url
+      AMPLOP_GOOGLE_BASE_URL: *google
+      # Else each run reports to k6's makers:
+      # https://grafana.com/docs/k6/latest/set-up/usage-collection/
+      K6_NO_USAGE_REPORT: "true"
+    volumes:
+      - ../measure/run.js:/run.js:ro
+      - content:/content:ro
 
   # Fills the stack with made-up mail, once, before amplop first starts, so
   # it creates the database's tables itself. The build makes the stack's own
   # image too:
-  #   docker compose build seed
+  #   AMPLOP_SEED_COMMIT=$(measure/commit.sh) docker compose build seed
   #   docker compose run --rm seed fill --size laptop
   seed:
     # In a profile, so up never starts it.
@@ -59,3 +137,20 @@ services:
         read_only: true
         bind:
           create_host_path: false
+
+networks:
+  # No way out, so nothing done on the stack can reach a real person:
+  # internal leaves no route to the internet, and isolated none to this
+  # machine's own services, e.g. a mail relay
+  # (https://docs.docker.com/engine/network/port-publishing/#gateway-modes).
+  # deploy/compose.yaml has db internal already.
+  edge:
+    internal: true
+    driver_opts: &isolated
+      com.docker.network.bridge.gateway_mode_ipv4: isolated
+      com.docker.network.bridge.gateway_mode_ipv6: isolated
+  db:
+    driver_opts: *isolated
+  # Only the proxy is on it, and k6, which shares the proxy's network: a
+  # network without a way out publishes no port.
+  published:

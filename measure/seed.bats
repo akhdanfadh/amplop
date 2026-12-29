@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
-# Tests the two ways to run the seeding tool: the service
-# measure/compose.yaml adds to a stack of deploy/compose.yaml, as docker
-# compose config reads both files, and make seed. Neither runs the tool
+# Tests what measure/compose.yaml makes of a stack of deploy/compose.yaml,
+# as docker compose config reads both files, and the two ways to run the
+# seeding tool: that file's service, and make seed. Neither runs the tool
 # here. Needs Docker's CLI and jq. make check-scripts runs it.
 
 load ../scripts/on-failure
@@ -39,10 +39,10 @@ compose() {
 	docker compose -f "$ROOT/deploy/compose.yaml" -f "$ROOT/measure/compose.yaml" --env-file "$BATS_TEST_TMPDIR/settings.env" "$@"
 }
 
-# read_stack puts the stack as Compose reads it, the seeding included, in
-# $CONFIG.
+# read_stack puts the stack as Compose reads it, the seeding and the load
+# included, in $CONFIG.
 read_stack() {
-	CONFIG=$(compose --profile seed config --format json)
+	CONFIG=$(compose --profile seed --profile k6 config --format json)
 }
 
 # value puts what the jq filter $1 finds in $CONFIG in $VALUE.
@@ -60,12 +60,56 @@ has() {
 	}
 }
 
-@test "up leaves the seeding out" {
+@test "up leaves out the seeding, the load, and the bundled proxy" {
 	run compose config --services
 
 	[ "$status" -eq 0 ]
-	[[ "$output" == *amplop* ]]
-	[[ "$output" != *seed* ]]
+	services=$(sort <<< "$output" | tr '\n' ' ')
+	[ "$services" = "amplop google-emulator meilisearch postgres proxy " ]
+}
+
+# Someone may set up real mail on the stack. This sees who is on which
+# network, and that two are set to be closed; make check-measure sees that
+# they are.
+@test "only the proxy and k6, on its network, have a way out, and only this machine reaches them" {
+	read_stack
+
+	for network in edge db; do
+		has ".networks.$network.internal" true
+		has ".networks.$network.driver_opts | [.[]] | join(\" \")" "isolated isolated"
+	done
+	has '[.services | to_entries[] | select((.value.networks // {}) | keys - ["db", "edge"] != []).key] | join(" ")' proxy
+	has '[.services[].ports // [] | .[] | "\(.host_ip):\(.published)"] | join(" ")' 127.0.0.1:8443
+	has '[.services | to_entries[] | select(.value.network_mode).key + " on " + .value.network_mode] | join(", ")' \
+		"google-emulator on service:amplop, k6 on service:proxy"
+}
+
+@test "amplop and the load have the proxy's address, whatever the settings say" {
+	read_stack
+
+	has .services.amplop.environment.AMPLOP_PUBLIC_URL https://localhost:8443
+	has .services.k6.environment.AMPLOP_PUBLIC_URL https://localhost:8443
+}
+
+@test "a run reports nothing to k6's makers" {
+	read_stack
+
+	has .services.k6.environment.K6_NO_USAGE_REPORT true
+}
+
+# It lives in amplop's network, which is a new one each time amplop starts.
+@test "the emulator restarts with amplop" {
+	read_stack
+
+	has '.services["google-emulator"].depends_on.amplop.restart' true
+}
+
+# amplop trusts the client's address from one proxy alone.
+@test "the proxy has the address amplop trusts" {
+	read_stack
+
+	value '.services.proxy.networks.edge | "\(.ipv4_address)/32,\(.ipv6_address)/128"'
+	has .services.amplop.environment.AMPLOP_TRUSTED_PROXIES "$VALUE"
 }
 
 @test "the seeding reaches the database and no other network" {
@@ -113,6 +157,14 @@ has() {
 	has "$mount | .source" /srv/archive
 }
 
+@test "amplop's image says which commit it is built from" {
+	export AMPLOP_SEED_COMMIT=abc123
+
+	read_stack
+
+	has '.services.amplop.build.labels["org.opencontainers.image.revision"]' abc123
+}
+
 @test "the seeding's image is built from this checkout, on the stack's own" {
 	export AMPLOP_SEED_COMMIT=abc123
 
@@ -148,7 +200,7 @@ has() {
 # In a shell without the variables of its steps, a command that names no
 # stack would delete the development stack's data, or an installed amplop's.
 @test "the README's command to delete a stack names the measurement's" {
-	command=$(grep -e '^docker compose .* down -v$' "$ROOT/measure/README.md")
+	command=$(grep -e '^docker compose .* down -v --remove-orphans$' "$ROOT/measure/README.md")
 	# One command, in the root of a checkout whose stacks all have settings.
 	[[ "$command" != *$'\n'* ]]
 	checkout="$BATS_TEST_TMPDIR/checkout"
@@ -160,11 +212,14 @@ has() {
 	cp "$BATS_TEST_TMPDIR/settings.env" "$checkout/deploy/.env.measure"
 
 	# The same command, but it only prints what it would work on.
-	CONFIG=$(cd "$checkout" && sh -c "${command% down -v} config --format json")
+	CONFIG=$(cd "$checkout" && sh -c "${command% down -v --remove-orphans} config --format json")
 
 	has .name amplop-measure
 	has '.volumes | map(.name | startswith("amplop-measure_")) | all' true
-	has '.services | has("seed")' true
+	# The services of every profile too, and with the command's --remove-orphans
+	# also what docker compose run made of one, e.g. a load that was
+	# interrupted: a container left behind would keep the volumes.
+	has '.services | has("seed") and has("k6") and has("caddy")' true
 }
 
 @test "make seed runs the tool on the development stack, with its commit and the archive" {

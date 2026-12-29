@@ -1,12 +1,15 @@
 # Measuring amplop
 
-What a measurement of amplop needs: a stack filled with made-up mail, always the same for the same numbers, and a record of each run that says what it ran on.
+What a measurement of amplop needs: a stack filled with made-up mail, always the same for the same numbers, a load of members who read and search it, and a record of each run that says what it ran on.
 
-- `compose.yaml` and `Dockerfile` add the seeding tool, `amplop-seed`, to a stack of [`deploy/compose.yaml`](../deploy/compose.yaml).
-  The tool's code is in `backend/cmd/amplop-seed` and `backend/internal/seed`; no release holds it.
+- `compose.yaml` turns a stack of [`deploy/compose.yaml`](../deploy/compose.yaml) into one to measure: it closes the stack's networks, puts a proxy of its own (`caddy/Caddyfile`) in place of the bundled one, and adds a Google emulator, k6, which sends the load, and the seeding tool, `amplop-seed`.
+- `Dockerfile` builds that tool.
+  Its code is in `backend/cmd/amplop-seed` and `backend/internal/seed`; no release holds it.
+- `run.sh` measures: it asks the database with `index.sql` whether the search index is ready, sends the load of `run.js`, asks with `jobs.sql` what amplop's jobs did meanwhile, and prints the whole record.
+- `emulate.config.mjs` is the emulator's mail, which syncs into a second account of each member during a run.
 - `fetch-enron.sh` downloads the mail whose words the tool uses.
-- `commit.sh` prints the checkout's commit, for the tool's build and for a record.
-- `record-head.sh` prints the head of a record.
+- `commit.sh` prints the checkout's commit, for the builds and for a record.
+- `record-head.sh` prints the head of a record, for `run.sh` and for any other measurement.
 
 ## The mail
 
@@ -16,12 +19,14 @@ The same numbers give the same mail on every machine, on any day, so two runs ca
 
 - `--size target` makes the size amplop is built for.
 - `--size laptop` makes as many members with far less mail each, to try a measurement on any machine first.
+- `--size try` makes the least that has mail of every kind, of made-up words: to try the files here, never for a record, since a search index of such words is not as large as one of real mail.
+  It needs no archive, but the tool's service mounts one: with none downloaded, put `AMPLOP_SEED_ARCHIVE=/dev/null` before each command that runs the tool, `change-mail` too.
 - `--members 2 --messages 30000 --gigabytes 3` makes other numbers, the last two for each member; it takes all three options.
 
-`sizes` in [`main.go`](../backend/cmd/amplop-seed/main.go) holds the numbers of the first two.
+`sizes` in [`main.go`](../backend/cmd/amplop-seed/main.go) holds the numbers of the first three.
 Content is counted before amplop compresses it.
 
-The words come from the [Enron mail](https://www.cs.cmu.edu/~enron/), a company's mail that a public investigation published: a search index is only as large as real words make it.
+The words of the others come from the [Enron mail](https://www.cs.cmu.edu/~enron/), a company's mail that a public investigation published: a search index is only as large as real words make it.
 It is real people's mail, and its page asks: "please be sensitive to the privacy of the people involved".
 The tool takes subjects and message text, and makes up every sender and recipient.
 An attached table holds words of that mail too; every other attachment is made-up bytes.
@@ -30,17 +35,18 @@ Never put any of them in the repository, an issue, or a record.
 
 ## Fill a stack
 
-The machine must run no other amplop: `deploy/compose.yaml`'s fixed subnets allow one stack at a time.
+The machine needs what [self-hosting](../deploy/README.md#what-you-need) asks of Docker, and jq.
+It must run no other amplop: `deploy/compose.yaml`'s fixed subnets allow one stack at a time.
 Take another one down first with `docker compose down` in its folder, never with `-v`, which deletes its mail.
 A measurement has its own project name, `amplop-measure`, so its volumes and images are never the other's.
 
 1. Copy `deploy/.env.example` to `deploy/.env.measure`, which git ignores, and fill it in as a [trial on localhost](../deploy/README.md#a-trial-on-localhost) does, without its `COMPOSE_PROJECT_NAME`.
-2. In the repository's root, name the files and the commit, once for the shell.
+   `compose.yaml` sets the stack's address and its Google client itself.
+2. In the repository's root, name the files, once for the shell.
    Every command below then works on the measurement's stack:
 
    ```sh
    export COMPOSE_FILE=deploy/compose.yaml:measure/compose.yaml COMPOSE_ENV_FILES=deploy/.env.measure
-   export AMPLOP_SEED_COMMIT=$(measure/commit.sh)
    ```
 
 3. Download the archive, 443 MB, into `~/.cache/amplop`.
@@ -50,12 +56,14 @@ A measurement has its own project name, `amplop-measure`, so its volumes and ima
    measure/fetch-enron.sh
    ```
 
-4. Build both images, then make the mail.
-   The tool also creates the database's tables, as amplop does when it starts.
+4. Build the images, then make the mail.
+   The tool also creates the database's tables.
    `run` alone builds an image only when there is none, so it would use an older one.
+   The commit goes into the tool, and onto amplop's image as a label that a record reads.
+   Always name it in the command that builds: a value left in the shell would name an old commit on new code.
 
    ```sh
-   docker compose build seed
+   AMPLOP_SEED_COMMIT=$(measure/commit.sh) docker compose build seed google-emulator
    docker compose run --rm seed fill --size laptop
    ```
 
@@ -70,7 +78,8 @@ A measurement has its own project name, `amplop-measure`, so its volumes and ima
    If the first command fails, or does not return, see [When amplop is not ready](../deploy/README.md#when-amplop-is-not-ready).
 
 A seeding that was stopped goes on when the same command runs again.
-The tool writes only to a new stack or to its own mail: it refuses a database with members it did not make, and other numbers than the stack's.
+The tool first updates the tables of whatever database it is given, as amplop does when it starts.
+After that it writes only to a new stack or to its own mail: it refuses a database with members it did not make, and other numbers than the stack's.
 Only one run works on a stack at a time: a second one is refused until the first has ended.
 
 How long a seeding takes and what it leaves on the disk, on an Intel N100 with 4 cores and 16 GB of memory:
@@ -84,21 +93,28 @@ At the target the disk sets the time: the tool and PostgreSQL together used less
 Five other containers, nearly idle, ran beside both seedings.
 The search index comes on top, once `rebuild-search` has built it.
 
-To build the stack again from another commit, e.g. to compare two, set `AMPLOP_SEED_COMMIT` again and run `docker compose build seed`, then `docker compose up -d --wait`.
+To build the stack again from another commit, e.g. to compare two, run the build of step 4 again, then `docker compose up -d --wait`, as in step 5; the mail stays.
 Never run `deploy/upgrade.sh` on a measurement's stack: it moves the name `amplop:local`, so it would replace the image of the amplop installed on the machine.
 
 When you are done, delete the stack with its mail, from the repository's root.
 The command names the files itself, so that it never means another stack, e.g. in a new shell without the variables of step 2:
 
 ```sh
-docker compose -f deploy/compose.yaml -f measure/compose.yaml --env-file deploy/.env.measure --profile seed down -v
+docker compose -f deploy/compose.yaml -f measure/compose.yaml --env-file deploy/.env.measure --profile '*' down -v --remove-orphans
 ```
 
-On a development stack, `make seed SEED="fill --size laptop"` does steps 2 to 4 on the services of `make services-start`; `make dev` then starts amplop.
+When it says that a volume is "still in use", run it again: the container of a load that was interrupted was still going.
+
+On a development stack, `make seed SEED="fill --size laptop"` does steps 3 and 4 on the services of `make services-start`; `make dev` then starts amplop.
+It downloads the archive for every size, `try` too.
 To seed it again, wipe the stack and start it, both with the same `ENV_FILE`.
 The same numbers then replace the old mail's files; for other numbers, the tool asks for the content folder to be deleted too.
 
 ## Use the stack
+
+A browser on the same machine opens it at `https://localhost:8443`, once you accept the certificate, which is from the proxy's own authority.
+On another machine, forward the port first: `ssh -L 8443:127.0.0.1:8443 <machine>`.
+Nothing you do there reaches anyone: amplop's networks have no way to the internet or to the machine, so it can't send mail even through a real mail server you enter.
 
 The members are `member1@amplop.example`, `member2@amplop.example`, and so on, all with one password.
 `fill` prints it at its end, and it stays in the content folder, in the file `seed-password`:
@@ -110,39 +126,82 @@ docker compose cp amplop:/var/lib/amplop/content/seed-password - | tar -xOf -
 There is no administrator: `/setup` makes one, with the setup token, as on any new amplop.
 You may add members of your own.
 
-Each account shows that it needs a reconnect, so amplop never syncs it and nothing can be sent from it: its token is a placeholder under the key ID 0, which is no key.
+Each seeded account shows that it needs a reconnect, so amplop never syncs it and nothing can be sent from it: its token is a placeholder under the key ID 0, which is no key.
 The query of [Encryption keys](../backend/README.md#encryption-keys) that lists the key IDs in use therefore lists a 0 here.
 
-`seed.json`, beside the password, holds the facts of the mail: its numbers, the members' addresses, the commit of the tool that makes it, and a checksum of all of the mail as its last change leaves it.
+`seed.json`, beside the password, holds the facts of the mail: its numbers and dates, the members' addresses, when it was last changed, the commit of the tool that makes it, and a checksum of all of the mail as its last change leaves it.
 Two stacks with the same checksum hold the same mail, unless one was stopped on the way or had a backup put back since.
 [`facts.go`](../backend/internal/seed/facts.go) says what each field means.
 A backup made as the self-hosting guide says holds neither file, so a stack restored onto new volumes has no facts and no saved password.
 
-`amplop-seed change-mail` changes every message, for a measurement of what a change costs, e.g. of a rebuild that finds no message as it was:
+`amplop-seed change-mail` changes every message, for a measurement of what a change costs, e.g. of a rebuild that finds no message as it was.
+The search index still holds the mail as it was, so rebuild it before a run:
 
 ```sh
 docker compose run --rm seed change-mail
+docker compose exec -T amplop amplop rebuild-search
 ```
 
 It turns around the words of each line of every message's text and adds a word to its subject, and keeps each message's ID and the size of each of its parts.
 Stopped, it goes on when it runs again; until it ends, `fill` and `record-head.sh` refuse the stack.
 
-## Record a run
+## Run the measurement
 
-A record is a Markdown file, `records/<date>-<what>.md`, e.g. `records/2027-01-10-lists-and-searches-laptop.md`: the head, then the run's own tables and what they mean.
-It is never edited afterwards: a new run gets a new record.
+Five members use amplop at once: they open lists and messages, and search, while mail syncs into a second account of each.
+The comments in `run.js` say what is opened and searched for, how often, and why; `run.sh` holds how long a run takes, and its limits.
 
-1. Stop everything else on the machine, other containers and heavy programs.
-2. Wait until the stack is at rest.
-   A seeding or a rebuild just before leaves its own load in the load average.
-3. Make the head, before the run:
+A run fails when fewer than 95 of 100 requests of one kind answer within its limit, each kind counted apart, or when anything goes wrong: one answer that is not the expected one, a part of the load that was not sent, an account that stopped syncing, or a background job that ended in an error.
+A failed run prints its record too, with the reason, once its load ran to its end.
+
+1. Fill a stack at `--size laptop` or `--size target`, as above.
+2. For the time of the daily sweep of the content folder, let the stack stand until the first 02:00 UTC that is over 24 hours after its mail was made or changed: a sweep checks only files that old.
+   Without one, the record says that the sweep is not measured.
+3. Stop everything else on the machine, other containers and heavy programs.
+4. Start the run, well clear of 02:00 to 04:00 UTC, when amplop's nightly work would run beside the load:
 
    ```sh
    mkdir -p measure/records
-   measure/record-head.sh "Lists and searches at the laptop size" > measure/records/2027-01-10-lists-and-searches-laptop.md
+   measure/run.sh "Lists and searches at the laptop size" > measure/records/2027-01-10-lists-and-searches-laptop.md
    ```
 
-The row "Also running" shows whether step 1 was done: it should count 0 other containers, with a low load average.
+`run.sh` starts nothing on a stack that is not ready, and says what to do.
+A run connects the second accounts anew, so their mail syncs again each time.
+It is refused while search still catches up with an earlier run's mail.
+Search falls behind only once the texts of that mail are fetched, some minutes after the accounts were connected: wait about a quarter of an hour after a whole run, while right after a quick one the next starts.
+At the laptop size, on 4 cores, search caught up 11 minutes after a whole run (December 2026); [#278](https://github.com/akhdanfadh/amplop/issues/278) is about how far it falls behind.
+
+`measure/run.sh --quick "Try"` runs the same for a shorter time and holds no time limit: to try the files, never for a record.
+`make check-measure` does so on a stack of its own at `--size try`, and [CONTRIBUTING.md](../CONTRIBUTING.md#make) says when to run it; no other stack of `deploy/compose.yaml` may be up.
+
+A record is a Markdown file, `records/<date>-<what>.md`, which `run.sh` prints whole, its head included; add below it what the numbers mean.
+It is never edited afterwards: a new run gets a new record.
 Records are public, so the head names no container and not the machine; keep the rest of the record so too, with no text of the mail.
-The row "Checkout" is the commit of the folder the script runs in.
-amplop's image does not say which commit it was built from, so build it from that checkout.
+
+- "amplop built from" is the commit step 4 of the filling put on amplop's image, and "Measured with the files of" the one of the folder `run.sh` ran in: for a record, the two are the same, and neither ends in `-dirty`.
+- "Also running" shows whether step 3 was done: it should count 0 other containers, with a low load average.
+- The search index's size is that of a rebuilt one.
+  On a stack that had a run before, it holds the second accounts' mail too: one run took it from 272 MB to 514 MB at the laptop size (December 2026).
+  An index that amplop filled message by message, as a real one is, took over twice as much of the disk at the laptop size, and answered as fast (Meilisearch 1.56.1, December 2026).
+  Both were measured before `deploy/compose.yaml` set `MEILI_EXPERIMENTAL_REDUCE_INDEXING_MEMORY_USAGE`, and not again since.
+
+### Measure something else
+
+`record-head.sh` alone makes the head of any other record, e.g. of a rebuild's time.
+Run it before the measurement, once the stack is at rest and everything else on the machine is stopped, and put your own tables below what it prints:
+
+```sh
+measure/record-head.sh "A rebuild at the laptop size" > measure/records/2027-01-10-rebuild-laptop.md
+```
+
+### When to measure
+
+At the target size, before the first release, and before each later one that changes how mail is stored, listed, or searched, or moves to another version of PostgreSQL or Meilisearch.
+Never on a schedule: a run needs a small machine for itself, and hours to fill the stack first.
+Compare two records only of the same machine and the same mail, which have the same checksum.
+
+### The disk a run needs
+
+The target takes about 57 GB beside the images: the content and the database in the table [above](#fill-a-stack), the archive, and the search index.
+The index took 20 GB of it after `rebuild-search` (Meilisearch 1.60.2, December 2026), over half of it free space that Meilisearch keeps in its files.
+The first run on a stack adds about 0.3 GB, most of it in the search index: the mail that syncs into the second accounts.
+A later run disconnects those accounts and syncs the same mail again.

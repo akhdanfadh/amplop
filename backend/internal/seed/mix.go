@@ -117,7 +117,7 @@ const (
 	// two in different ways.
 	plainShare = 20
 
-	// mostTexts is how many of the archive's texts a notice holds at most. A
+	// mostTexts is how many of the member's texts a notice holds at most. A
 	// pick: a newsletter has several items.
 	mostTexts = 3
 

@@ -22,13 +22,16 @@ type mailFacts struct {
 	Numbers
 	Addresses     []string   `json:"addresses"`     // of the members, who sign in with them
 	Files         int        `json:"files"`         // content files, of every member
-	ArchiveSHA256 string     `json:"archiveSha256"` // of the archive the text is from
+	ArchiveSHA256 string     `json:"archiveSha256"` // of the archive the text is from; empty for [MadeUpWords]
 	MailSHA256    string     `json:"mailSha256"`    // of the mail as its last change leaves it, also while that one is unfinished ([sumMail])
 	Commit        string     `json:"commit"`        // the tool's that made the last change, or the seeding when there is none; it makes all of this mail
 	StartedAt     time.Time  `json:"startedAt"`     // in UTC, as finishedAt
 	FinishedAt    *time.Time `json:"finishedAt"`    // null while unfinished
 	Changes       int        `json:"changes"`       // how often every message changed since
+	ChangedAt     *time.Time `json:"changedAt"`     // when the last change ended; null without one
 	Changing      bool       `json:"changing"`      // while the next change is unfinished
+	FirstDay      time.Time  `json:"firstDay"`      // of the mail's dates
+	LastDay       time.Time  `json:"lastDay"`
 }
 
 // round returns the round of the mail that f's sum is of.
@@ -37,6 +40,14 @@ func (f *mailFacts) round() int {
 		return f.Changes + 1
 	}
 	return f.Changes
+}
+
+// words returns whose words the mail is made of.
+func (f *mailFacts) words() Words {
+	if f.ArchiveSHA256 == "" {
+		return MadeUpWords
+	}
+	return ArchiveWords
 }
 
 // verify returns [errOtherMail] unless boxes make the mail f's sum is of.

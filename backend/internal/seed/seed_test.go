@@ -40,8 +40,8 @@ func nth(n int, stop func()) func() {
 }
 
 // counted returns the machine's clock, which calls count at each reading.
-// [New] reads its clock once, and a seeding before each write of a time, e.g.
-// a member's, and for each file it stores.
+// A seeding reads its clock once as it opens the content folder, before each
+// write of a time, e.g. a member's, and for each file it stores.
 func counted(count func()) func() time.Time {
 	return func() time.Time {
 		count()
@@ -54,7 +54,6 @@ func counted(count func()) func() time.Time {
 // seeding only once the mail is whole.
 func TestFillStopped(t *testing.T) {
 	t.Parallel()
-	texts := reading(littleTexts)
 	whole := seededStack(t)
 	want := whole.mail(t)
 
@@ -110,7 +109,7 @@ func TestFillStopped(t *testing.T) {
 			stops, accounts := 0, 0
 			for {
 				ctx, stop := context.WithCancel(t.Context())
-				err := test.seeder(t, s, stops, stop).Fill(ctx, little, texts)
+				err := test.seeder(t, s, stops, stop).Fill(ctx, little, ArchiveWords)
 				stop()
 				s.answered.call.Store(nil)
 				if err == nil {
@@ -159,7 +158,7 @@ func TestFillStopped(t *testing.T) {
 // errNotRead is the error of [notRead], an archive that cannot be read.
 var errNotRead = errors.New("no archive")
 
-func notRead() ([]Text, error) { return nil, errNotRead }
+var notRead = Source{SHA256: testArchive, Read: func() ([]Text, error) { return nil, errNotRead }}
 
 // otherTexts make other mail of the same numbers than [littleTexts].
 var otherTexts = madeUp(210)[10:]
@@ -174,7 +173,7 @@ func fillUntil(last int) func(t *testing.T, s stack) {
 		t.Helper()
 		ctx, stop := context.WithCancel(t.Context())
 		defer stop()
-		require.ErrorIs(t, s.seeder(t, counted(nth(last, stop))).Fill(ctx, little, reading(littleTexts)), context.Canceled)
+		require.ErrorIs(t, s.seeder(t, counted(nth(last, stop))).Fill(ctx, little, ArchiveWords), context.Canceled)
 	}
 }
 
@@ -196,50 +195,50 @@ func TestFillRefused(t *testing.T) {
 		on      func(*testing.T) stack
 		given   func(t *testing.T, s stack)
 		numbers Numbers
-		read    func() ([]Text, error)
+		from    Source
 		want    error
 	}{
 		"members and no facts": {
 			on: newStack, given: func(t *testing.T, s stack) { s.addMember(t, "someone@example.com") },
-			numbers: little, read: notRead, want: errHasMembers,
+			numbers: little, from: notRead, want: errHasMembers,
 		},
 		"the facts of another database beside its members": {
 			on:      func(t *testing.T) stack { return newStackOn(t, seededStack(t).folder) },
 			given:   func(t *testing.T, s stack) { s.addMember(t, "someone@example.com") },
-			numbers: little, read: notRead, want: errHasMembers,
+			numbers: little, from: notRead, want: errHasMembers,
 		},
 		"facts that can't be read": {
 			on: newStack, given: func(t *testing.T, s stack) {
 				require.NoError(t, os.Symlink(factsFile, filepath.Join(s.folder, factsFile)))
 			},
-			numbers: little, read: notRead, want: syscall.ELOOP,
+			numbers: little, from: notRead, want: syscall.ELOOP,
 		},
 		"other numbers, with members": {
-			on: seededStack, given: nothing, numbers: other, read: notRead, want: errOtherMail,
+			on: seededStack, given: nothing, numbers: other, from: notRead, want: errOtherMail,
 		},
 		"other numbers, before the first member": {
-			on: newStack, given: fillUntil(2), numbers: other, read: notRead, want: errOtherMail,
+			on: newStack, given: fillUntil(2), numbers: other, from: notRead, want: errOtherMail,
 		},
 		"other mail of the same numbers, with members": {
-			on: seededStack, given: nothing, numbers: little, read: reading(otherTexts), want: errOtherMail,
+			on: seededStack, given: nothing, numbers: little, from: reading(otherTexts), want: errOtherMail,
 		},
 		"other mail of the same numbers, before the first member": {
-			on: newStack, given: fillUntil(2), numbers: little, read: reading(otherTexts), want: errOtherMail,
+			on: newStack, given: fillUntil(2), numbers: little, from: reading(otherTexts), want: errOtherMail,
 		},
 		"mail this tool changes in another way": {
-			on: seededStack, given: changedOtherwise(1, false), numbers: little, read: reading(littleTexts), want: errOtherMail,
+			on: seededStack, given: changedOtherwise(1, false), numbers: little, from: reading(littleTexts), want: errOtherMail,
 		},
 		"an archive that is not the one": {
-			on: newStack, given: nothing, numbers: little, read: notRead, want: errNotRead,
+			on: newStack, given: nothing, numbers: little, from: notRead, want: errNotRead,
 		},
 		"numbers no mailbox can have": {
-			on: newStack, given: nothing, numbers: Numbers{Members: 1, Messages: 30, Bytes: 1}, read: reading(littleTexts), want: errTextAlone,
+			on: newStack, given: nothing, numbers: Numbers{Members: 1, Messages: 30, Bytes: 1}, from: reading(littleTexts), want: errTextAlone,
 		},
 		"no password, after a finished seeding": {
 			on: seededStack, given: func(t *testing.T, s stack) {
 				require.NoError(t, os.Remove(filepath.Join(s.folder, passwordFile)))
 			},
-			numbers: little, read: reading(littleTexts), want: errNoPassword,
+			numbers: little, from: reading(littleTexts), want: errNoPassword,
 		},
 		// The member that is missing must not get the short one.
 		"a password one character short, between two members": {
@@ -251,7 +250,7 @@ func TestFillRefused(t *testing.T) {
 				require.NoError(t, err)
 				require.NoError(t, os.Truncate(password, saved.Size()-1))
 			},
-			numbers: little, read: reading(littleTexts), want: errNoPassword,
+			numbers: little, from: reading(littleTexts), want: errNoPassword,
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -259,9 +258,10 @@ func TestFillRefused(t *testing.T) {
 			s := c.on(t)
 			c.given(t, s)
 			seeder := s.seeder(t, microtime.Now)
+			seeder.settings.Archive = c.from
 			before := s.state(t)
 
-			err := seeder.Fill(t.Context(), c.numbers, c.read)
+			err := seeder.Fill(t.Context(), c.numbers, ArchiveWords)
 
 			require.ErrorIs(t, err, c.want)
 			assert.Equal(t, before, s.state(t))
@@ -274,12 +274,13 @@ func TestFillRefused(t *testing.T) {
 func TestFillMemberMeanwhile(t *testing.T) {
 	t.Parallel()
 	s := newStack(t)
-	read := func() ([]Text, error) {
+	seeder := s.seeder(t, microtime.Now)
+	seeder.settings.Archive.Read = func() ([]Text, error) {
 		s.addMember(t, "someone@example.com")
 		return littleTexts, nil
 	}
 
-	err := s.seeder(t, microtime.Now).Fill(t.Context(), little, read)
+	err := seeder.Fill(t.Context(), little, ArchiveWords)
 
 	require.ErrorIs(t, err, errHasMembers)
 	assert.Equal(t, []string{"someone@example.com"}, s.column(t, "SELECT email FROM users"))
@@ -296,15 +297,16 @@ func TestFillDatabaseGone(t *testing.T) {
 			t.Parallel()
 			s := on(t)
 			before := namesIn(t, s.folder)
-			read := func() ([]Text, error) {
+			seeder := s.seeder(t, microtime.Now)
+			seeder.settings.Archive.Read = func() ([]Text, error) {
 				s.db.Close()
 				return littleTexts, nil
 			}
 
-			err := s.seeder(t, microtime.Now).Fill(t.Context(), little, read)
+			err := seeder.Fill(t.Context(), little, ArchiveWords)
 
 			require.ErrorContains(t, err, "closed pool")
-			assert.Subset(t, append(before, "amplop-content"), namesIn(t, s.folder))
+			assert.Equal(t, before, namesIn(t, s.folder))
 		})
 	}
 }
@@ -333,7 +335,7 @@ func TestFillPasswordReplaced(t *testing.T) {
 	seeder.settings.Progress = &printed
 
 	// When the stack is seeded.
-	require.NoError(t, seeder.Fill(t.Context(), little, reading(littleTexts)))
+	require.NoError(t, seeder.Fill(t.Context(), little, ArchiveWords))
 
 	// Then theirs opens no member, and the printed one does.
 	require.NotEmpty(t, made)
@@ -439,7 +441,7 @@ func TestFillContentFails(t *testing.T) {
 	require.NoError(t, err)
 
 	// When the seeding goes on.
-	err = s.seeder(t, microtime.Now).Fill(t.Context(), little, reading(littleTexts))
+	err = s.seeder(t, microtime.Now).Fill(t.Context(), little, ArchiveWords)
 
 	// Then it ends with the store's error.
 	require.ErrorContains(t, err, "rename")
@@ -455,13 +457,13 @@ func TestChangeContentFails(t *testing.T) {
 	block(t, s)
 	seeder := s.seeder(t, microtime.Now)
 
-	err := seeder.Change(t.Context(), reading(littleTexts))
+	err := seeder.Change(t.Context())
 
 	require.ErrorContains(t, err, "rename")
 	at, err := s.position(t.Context())
 	require.NoError(t, err)
 	assert.Equal(t, position{saved: little.Messages}.String(), at, "messages are saved as changed")
-	require.ErrorIs(t, seeder.Fill(t.Context(), little, reading(littleTexts)), errMidChange)
+	require.ErrorIs(t, seeder.Fill(t.Context(), little, ArchiveWords), errMidChange)
 }
 
 // A finished seeding asked for again changes nothing, whoever joined since
@@ -492,7 +494,7 @@ func TestFillTwice(t *testing.T) {
 		}
 		count := nth(stops, stop)
 		s.answered.call.Store(&count)
-		err := seeder.Fill(ctx, little, reading(littleTexts))
+		err := seeder.Fill(ctx, little, ArchiveWords)
 		stop()
 		s.answered.call.Store(nil)
 		if err == nil {
@@ -508,7 +510,7 @@ func TestFillTwice(t *testing.T) {
 }
 
 // written is what a run on [little] prints of the mail.
-var written = fmt.Sprintf("Reading the archive.\n%s: %d messages.\n%s: %d messages.\n", address(0), little.Messages, address(1), little.Messages)
+var written = fmt.Sprintf("Reading the texts.\n%s: %d messages.\n%s: %d messages.\n", address(0), little.Messages, address(1), little.Messages)
 
 // filled returns what a [Seeder.Fill] of [little] by seeder prints to its
 // end: whoever fills a stack then has the password that opens it.
@@ -524,7 +526,6 @@ func filled(t *testing.T, seeder *Seeder) string {
 // from the start, over them.
 func TestFillAfterWipe(t *testing.T) {
 	t.Parallel()
-	texts := reading(littleTexts)
 
 	// Given the content folder of mail whose change was stopped, at its fifth
 	// reading of the clock: some of its texts are changed.
@@ -532,7 +533,7 @@ func TestFillAfterWipe(t *testing.T) {
 	ctx, stop := context.WithCancel(t.Context())
 	defer stop()
 	seeder := old.seeder(t, counted(nth(5, stop)))
-	require.ErrorIs(t, seeder.Change(ctx, texts), context.Canceled)
+	require.ErrorIs(t, seeder.Change(ctx), context.Canceled)
 	oldPassword, err := seeder.files.password()
 	require.NoError(t, err)
 
@@ -541,7 +542,7 @@ func TestFillAfterWipe(t *testing.T) {
 	seeder = wiped.seeder(t, microtime.Now)
 	var printed strings.Builder
 	seeder.settings.Progress = &printed
-	require.NoError(t, seeder.Fill(t.Context(), little, texts))
+	require.NoError(t, seeder.Fill(t.Context(), little, ArchiveWords))
 
 	// Then it is whole and not changed, under a password that signs its
 	// members in and that the tool printed.
@@ -569,16 +570,15 @@ func TestFillAfterWipe(t *testing.T) {
 // say, or straight to the change after that.
 func TestAfterRestore(t *testing.T) {
 	t.Parallel()
-	texts := reading(littleTexts)
 	for name, c := range map[string]struct {
 		run     func(ctx context.Context, s *Seeder) error
 		changes int // of the mail it ends with
 	}{
 		"fill makes the change the facts count": {
-			run: func(ctx context.Context, s *Seeder) error { return s.Fill(ctx, little, texts) }, changes: 1,
+			run: func(ctx context.Context, s *Seeder) error { return s.Fill(ctx, little, ArchiveWords) }, changes: 1,
 		},
 		"change-mail makes the one after it": {
-			run: func(ctx context.Context, s *Seeder) error { return s.Change(ctx, texts) }, changes: 2,
+			run: func(ctx context.Context, s *Seeder) error { return s.Change(ctx) }, changes: 2,
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -587,7 +587,7 @@ func TestAfterRestore(t *testing.T) {
 			// Given the content folder of changed mail with the database from
 			// before, its accounts and members the same.
 			changed := seededStack(t)
-			require.NoError(t, changed.seeder(t, microtime.Now).Change(t.Context(), texts))
+			require.NoError(t, changed.seeder(t, microtime.Now).Change(t.Context()))
 			restored := seededStack(t)
 			restored.folder = changed.folder
 
@@ -597,7 +597,7 @@ func TestAfterRestore(t *testing.T) {
 			// Then the mail is as after so many changes, one after the other.
 			want := seededStack(t)
 			for range c.changes {
-				require.NoError(t, want.seeder(t, microtime.Now).Change(t.Context(), texts))
+				require.NoError(t, want.seeder(t, microtime.Now).Change(t.Context()))
 			}
 			assert.Equal(t, want.mail(t), restored.mail(t))
 		})
@@ -659,15 +659,17 @@ func requireStored(t *testing.T, boxes []*mailbox, round int, saved map[string]s
 // of the search index finds none it can skip, and keeps all the rest: its
 // ID, the size of each part, and the name of each file. The second turns
 // the words back. Each gives a message a higher version, as a provider does
-// with each change. Neither prints a password.
+// with each change. Neither prints a password. The facts say when the last
+// one ended, in UTC: the age of the content folder's files counts from it
+// (measure/run.sh).
 func TestChange(t *testing.T) {
 	t.Parallel()
 
 	// Given seeded mail whose password is gone, which a change does not need.
-	texts := reading(littleTexts)
+	clock := abroad()
 	const eachVersion = "SELECT DISTINCT provider_version::text FROM messages"
 	s := seededStack(t)
-	seeder := s.seeder(t, microtime.Now)
+	seeder := s.seeder(t, func() time.Time { return clock })
 	var printed strings.Builder
 	seeder.settings.Progress = &printed
 	first, ids := s.mail(t), s.ids(t)
@@ -676,16 +678,18 @@ func TestChange(t *testing.T) {
 	require.NoError(t, os.Remove(filepath.Join(s.folder, passwordFile)))
 
 	// When every message is changed, and again.
-	require.NoError(t, seeder.Change(t.Context(), texts))
+	require.NoError(t, seeder.Change(t.Context()))
 	second := s.mail(t)
 	versions = append(versions, s.column(t, eachVersion)...)
-	require.NoError(t, seeder.Change(t.Context(), texts))
+	changedOnce := clock
+	clock = clock.Add(time.Hour)
+	require.NoError(t, seeder.Change(t.Context()))
 	third := s.mail(t)
 	versions = append(versions, s.column(t, eachVersion)...)
 	assert.Equal(t, written+written, printed.String())
 
 	// Then what is stored is what the mail's sum is of, each time.
-	boxes, _, err := seeder.plan(little, texts)
+	boxes, _, err := seeder.plan(little, reading(littleTexts))
 	require.NoError(t, err)
 	for round, saved := range []map[string]savedMessage{first, second, third} {
 		requireStored(t, boxes, round, saved)
@@ -719,10 +723,60 @@ func TestChange(t *testing.T) {
 			assert.Equal(t, isText, part.Content != changed.Parts[i].Content, "%s: %s", name, part.Path)
 		}
 	}
+
+	// And the facts count both, with the time the later one ended.
 	facts, err := seeder.files.readFacts()
 	require.NoError(t, err)
 	assert.Equal(t, 2, facts.Changes)
 	assert.False(t, facts.Changing)
+	require.NotNil(t, facts.ChangedAt)
+	assert.Equal(t, clock.UTC(), *facts.ChangedAt)
+	assert.True(t, facts.ChangedAt.After(changedOnce), "the first change ended at %s, the second at %s", changedOnce, facts.ChangedAt)
+}
+
+// Made-up words are the same on each read, so a stopped seeding of them goes
+// on. Its facts name no archive.
+func TestFillMadeUpWords(t *testing.T) {
+	t.Parallel()
+
+	// Given a seeding of made-up words, stopped after its first messages.
+	s := newStack(t)
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+	require.ErrorIs(t, s.seeder(t, counted(nth(15, stop))).Fill(ctx, little, MadeUpWords), context.Canceled)
+
+	// When it is asked for again.
+	seeder := s.seeder(t, microtime.Now)
+	err := seeder.Fill(t.Context(), little, MadeUpWords)
+
+	// Then the stack holds the mail of those words, whole.
+	require.NoError(t, err)
+	boxes, _, err := seeder.plan(little, madeUpWords())
+	require.NoError(t, err)
+	requireStored(t, boxes, 0, s.mail(t))
+	facts, err := seeder.files.readFacts()
+	require.NoError(t, err)
+	assert.Empty(t, facts.ArchiveSHA256)
+}
+
+// A change takes the words the mail is made of: made-up ones, though the
+// settings name an archive.
+func TestChangeMadeUpWords(t *testing.T) {
+	t.Parallel()
+
+	// Given a seeding of made-up words.
+	s := newStack(t)
+	seeder := s.seeder(t, microtime.Now)
+	require.NoError(t, seeder.Fill(t.Context(), little, MadeUpWords))
+
+	// When its mail is changed.
+	err := seeder.Change(t.Context())
+
+	// Then it is still of those words, all of it changed.
+	require.NoError(t, err)
+	boxes, _, err := seeder.plan(little, madeUpWords())
+	require.NoError(t, err)
+	requireStored(t, boxes, 1, s.mail(t))
 }
 
 // changedOtherwise returns what leaves the facts of a stack as a tool does
@@ -748,17 +802,17 @@ func TestChangeRefused(t *testing.T) {
 	for name, c := range map[string]struct {
 		on    func(*testing.T) stack
 		given func(t *testing.T, s stack)
-		read  func() ([]Text, error)
+		from  Source
 		want  error
 	}{
-		"a new stack":       {on: newStack, given: nothing, read: notRead, want: errNotSeeded},
-		"a stopped seeding": {on: newStack, given: fillUntil(15), read: notRead, want: errNotSeeded},
+		"a new stack":       {on: newStack, given: nothing, from: notRead, want: errNotSeeded},
+		"a stopped seeding": {on: newStack, given: fillUntil(15), from: notRead, want: errNotSeeded},
 		"a seeding stopped before its first account": {
-			on: newStack, given: fillUntil(5), read: notRead, want: errNotSeeded,
+			on: newStack, given: fillUntil(5), from: notRead, want: errNotSeeded,
 		},
 		"members no seeding made": {
 			on: newStack, given: func(t *testing.T, s stack) { s.addMember(t, "someone@example.com") },
-			read: notRead, want: errHasMembers,
+			from: notRead, want: errHasMembers,
 		},
 		// The database of an earlier seeding of the same numbers, e.g. a backup
 		// restored since: only the password tells.
@@ -766,7 +820,7 @@ func TestChangeRefused(t *testing.T) {
 			on: seededStack, given: func(t *testing.T, s stack) {
 				require.NoError(t, os.WriteFile(filepath.Join(s.folder, passwordFile), []byte("of a later seeding"), 0o600))
 			},
-			read: notRead, want: errOtherMail,
+			from: notRead, want: errOtherMail,
 		},
 		"a password that can't be read": {
 			on: seededStack, given: func(t *testing.T, s stack) {
@@ -774,15 +828,15 @@ func TestChangeRefused(t *testing.T) {
 				require.NoError(t, os.Remove(password))
 				require.NoError(t, os.Mkdir(password, 0o700))
 			},
-			read: notRead, want: syscall.EISDIR,
+			from: notRead, want: syscall.EISDIR,
 		},
-		"an archive that is not the one": {on: seededStack, given: nothing, read: notRead, want: errNotRead},
-		"other mail":                     {on: seededStack, given: nothing, read: reading(otherTexts), want: errOtherMail},
+		"an archive that is not the one": {on: seededStack, given: nothing, from: notRead, want: errNotRead},
+		"other mail":                     {on: seededStack, given: nothing, from: reading(otherTexts), want: errOtherMail},
 		"mail this tool changes in another way": {
-			on: seededStack, given: changedOtherwise(1, false), read: reading(littleTexts), want: errOtherMail,
+			on: seededStack, given: changedOtherwise(1, false), from: reading(littleTexts), want: errOtherMail,
 		},
 		"a stopped change this tool makes in another way": {
-			on: seededStack, given: changedOtherwise(0, true), read: reading(littleTexts), want: errOtherMail,
+			on: seededStack, given: changedOtherwise(0, true), from: reading(littleTexts), want: errOtherMail,
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -790,9 +844,10 @@ func TestChangeRefused(t *testing.T) {
 			s := c.on(t)
 			c.given(t, s)
 			seeder := s.seeder(t, microtime.Now)
+			seeder.settings.Archive = c.from
 			before := s.state(t)
 
-			err := seeder.Change(t.Context(), c.read)
+			err := seeder.Change(t.Context())
 
 			require.ErrorIs(t, err, c.want)
 			assert.Equal(t, before, s.state(t))
@@ -819,13 +874,13 @@ func TestChangeStoppedEarly(t *testing.T) {
 			defer stop()
 			count := nth(answers, stop)
 			s.answered.call.Store(&count)
-			read := func() ([]Text, error) {
+			seeder.settings.Archive.Read = func() ([]Text, error) {
 				assert.Zero(t, answers, "it goes on to the archive")
 				stop()
 				return littleTexts, nil
 			}
 
-			err := seeder.Change(ctx, read)
+			err := seeder.Change(ctx)
 
 			s.answered.call.Store(nil)
 			require.ErrorIs(t, err, context.Canceled)
@@ -839,9 +894,8 @@ func TestChangeStoppedEarly(t *testing.T) {
 // the facts say so and a seeding refuses.
 func TestChangeStopped(t *testing.T) {
 	t.Parallel()
-	texts := reading(littleTexts)
 	whole := seededStack(t)
-	require.NoError(t, whole.seeder(t, microtime.Now).Change(t.Context(), texts))
+	require.NoError(t, whole.seeder(t, microtime.Now).Change(t.Context()))
 	want := whole.mail(t)
 
 	for name, at := range map[string]string{
@@ -866,7 +920,7 @@ func TestChangeStopped(t *testing.T) {
 			}
 			stopped := s.seeder(t, clock)
 			stopped.settings.Commit = "another"
-			require.ErrorIs(t, stopped.Change(ctx, texts), context.Canceled)
+			require.ErrorIs(t, stopped.Change(ctx), context.Canceled)
 			position, err := s.position(t.Context())
 			require.NoError(t, err)
 			require.Equal(t, at, position)
@@ -874,9 +928,9 @@ func TestChangeStopped(t *testing.T) {
 
 			// When a seeding is asked for, and then the change again.
 			seeder := s.seeder(t, microtime.Now)
-			refused := seeder.Fill(t.Context(), little, texts)
+			refused := seeder.Fill(t.Context(), little, ArchiveWords)
 			halfway, factsErr := seeder.files.readFacts()
-			err = seeder.Change(t.Context(), texts)
+			err = seeder.Change(t.Context())
 
 			// Then the seeding is refused, and the change ends as one that never
 			// stopped. The facts name the tool of the last run, which makes the
@@ -892,7 +946,7 @@ func TestChangeStopped(t *testing.T) {
 			assert.Equal(t, 1, facts.Changes)
 			assert.False(t, facts.Changing)
 			assert.Equal(t, "test", facts.Commit)
-			require.NoError(t, seeder.Fill(t.Context(), little, texts))
+			require.NoError(t, seeder.Fill(t.Context(), little, ArchiveWords))
 		})
 	}
 }
@@ -922,8 +976,9 @@ func TestFacts(t *testing.T) {
 	assert.Equal(t, map[string]any{
 		"members": float64(little.Members), "messagesPerMember": float64(little.Messages), "bytesPerMember": float64(little.Bytes),
 		"addresses": []any{"member1@amplop.example", "member2@amplop.example"},
-		"files":     float64(len(s.contentFiles(t))), "archiveSha256": archiveSHA256, "mailSha256": sum, "commit": "test",
-		"changes": float64(0), "changing": false,
+		"files":     float64(len(s.contentFiles(t))), "archiveSha256": testArchive, "mailSha256": sum, "commit": "test",
+		"changes": float64(0), "changedAt": nil, "changing": false,
+		"firstDay": firstDay.Format(time.RFC3339), "lastDay": lastDay.Format(time.RFC3339),
 	}, facts)
 }
 
@@ -932,7 +987,6 @@ func TestFacts(t *testing.T) {
 func TestDiskFails(t *testing.T) {
 	t.Parallel()
 	broken := errors.New("input/output error")
-	texts := reading(littleTexts)
 	for name, c := range map[string]struct {
 		on    func(*testing.T) stack
 		run   func(ctx context.Context, s *Seeder) error
@@ -941,9 +995,9 @@ func TestDiskFails(t *testing.T) {
 	}{
 		// The first five of a run that saves the facts, the password, and the
 		// finished facts, then the last of one that saves only those.
-		"seeding": {on: newStack, ended: true, fails: []int{1, 2, 3, 4, 5, 2}, run: func(ctx context.Context, s *Seeder) error { return s.Fill(ctx, little, texts) }},
+		"seeding": {on: newStack, ended: true, fails: []int{1, 2, 3, 4, 5, 2}, run: func(ctx context.Context, s *Seeder) error { return s.Fill(ctx, little, ArchiveWords) }},
 		// The facts of a change that started, then of one that finished.
-		"change": {on: seededStack, fails: []int{1, 2, 3}, run: func(ctx context.Context, s *Seeder) error { return s.Change(ctx, texts) }},
+		"change": {on: seededStack, fails: []int{1, 2, 3}, run: func(ctx context.Context, s *Seeder) error { return s.Change(ctx) }},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -988,7 +1042,7 @@ func TestFillForeignRows(t *testing.T) {
 			_, err := s.db.Exec(t.Context(), c.change)
 			require.NoError(t, err)
 
-			err = s.seeder(t, microtime.Now).Fill(t.Context(), little, reading(littleTexts))
+			err = s.seeder(t, microtime.Now).Fill(t.Context(), little, ArchiveWords)
 
 			require.ErrorContains(t, err, c.want)
 		})
@@ -1024,12 +1078,33 @@ func TestFillRefusedMessage(t *testing.T) {
 	assert.Zero(t, parts)
 }
 
-// A content folder amplop could not keep mail in ends the tool at once.
-func TestNewWithoutFolder(t *testing.T) {
-	file := filepath.Join(t.TempDir(), "file")
-	require.NoError(t, os.WriteFile(file, nil, 0o600))
+// A content folder amplop can't keep mail in ends each command before it
+// writes anything.
+func TestWithoutContentFolder(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		on  func(*testing.T) stack
+		run func(context.Context, *Seeder) error
+	}{
+		"a seeding": {newStack, func(ctx context.Context, s *Seeder) error { return s.Fill(ctx, little, ArchiveWords) }},
+		"a change":  {seededStack, func(ctx context.Context, s *Seeder) error { return s.Change(ctx) }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 
-	_, err := New(t.Context(), nil, Settings{ContentFolder: filepath.Join(file, "content"), Commit: "test", Now: microtime.Now})
+			// Given a file where amplop's own folder should be.
+			s := c.on(t)
+			own := filepath.Join(s.folder, "amplop-content")
+			require.NoError(t, os.RemoveAll(own))
+			require.NoError(t, os.WriteFile(own, nil, 0o600))
+			before := s.state(t)
 
-	require.ErrorContains(t, err, "open content folder")
+			// When
+			err := c.run(t.Context(), s.seeder(t, microtime.Now))
+
+			// Then
+			require.ErrorContains(t, err, "amplop-content is no folder")
+			assert.Equal(t, before, s.state(t))
+		})
+	}
 }

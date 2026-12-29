@@ -29,6 +29,8 @@ setup() {
 		"compose cp amplop:/var/lib/amplop/content/seed.json -") answer=seed.tar ;;
 		"compose config "*) answer=config ;;
 		"compose ps -q") answer=ps ;;
+		"compose ps -q amplop") answer=amplop ;;
+		"inspect ours1") answer=container ;;
 		"system df -v "*) answer=volumes ;;
 		"stats --no-stream --no-trunc "*) answer=stats ;;
 		*) echo "unexpected: docker $*" >&2; exit 1 ;;
@@ -58,6 +60,8 @@ setup() {
 	facts '"2026-12-27T10:00:00Z"' false
 	echo '{"name": "trial"}' > "$FAKE/config"
 	printf '%s\n' ours1 ours2 > "$FAKE/ps"
+	echo ours1 > "$FAKE/amplop"
+	echo '[{"Config": {"Labels": {"org.opencontainers.image.revision": "abc789"}}}]' > "$FAKE/container"
 	cat > "$FAKE/volumes" <<-'EOF'
 		[{"Name": "trial_content", "Size": "689.2MB"}, {"Name": "trial_postgres", "Size": "126.5MB"},
 		 {"Name": "trial_meilisearch", "Size": "282.8MB"}, {"Name": "blog_postgres", "Size": "9GB"}]
@@ -70,12 +74,12 @@ setup() {
 	EOF
 }
 
-# facts FINISHED CHANGING packs the facts of a seeding, with those two as
-# they stand in JSON, as docker compose cp gives them.
+# facts FINISHED CHANGING [ARCHIVE] packs the facts of a seeding, the first
+# two as they stand in JSON, as docker compose cp gives them.
 facts() {
 	cat > "$BATS_TEST_TMPDIR/seed.json" <<-EOF
 		{"members": 5, "messagesPerMember": 2000, "bytesPerMember": 200000000, "addresses": ["member1@amplop.example"],
-		 "files": 12980, "archiveSha256": "aaa", "mailSha256": "abc123", "commit": "def456",
+		 "files": 12980, "archiveSha256": "${3-aaa}", "mailSha256": "abc123", "commit": "def456",
 		 "startedAt": "2026-12-27T09:00:00Z", "finishedAt": $1, "changes": 1, "changing": $2}
 	EOF
 	tar -cf "$FAKE/seed.tar" -C "$BATS_TEST_TMPDIR" seed.json
@@ -103,14 +107,46 @@ bats_require_minimum_version 1.5.0
 		| | |
 		|---|---|
 		| Date | today |
-		| Checkout | $commit |
+		| amplop built from | abc789 |
+		| Measured with the files of | $commit |
 		| Machine | Ubuntu 26.04.1 LTS, Linux 7.0.0, x86_64, 4 cores, 16 GB of memory, Docker 29.10.2 |
 		| Processor | Fast(R) Chip |
 		| Mail | 5 members, each with 2000 messages and 0.2 GB, changes since: 1 |
 		| Seeding tool | commit def456, the mail's SHA-256 abc123 |
-		| On the disk | content 689.2MB in 12980 files, database 126.5MB, search index 282.8MB |
+		| On the disk | content 689.2MB, 12980 files of it from the seeding, database 126.5MB, search index 282.8MB |
 		| Also running | 2 other containers, together using 2% of one core; load average 0.28, 0.31, 0.30 |
 	EOF
+}
+
+@test "an image that does not say its commit is told from one that does" {
+	# The label is empty when AMPLOP_SEED_COMMIT was not set for the build, and
+	# missing from an image compose.yaml did not build, e.g. a release's.
+	for labels in '{"org.opencontainers.image.revision": ""}' '{}' null; do
+		echo "[{\"Config\": {\"Labels\": $labels}}]" > "$FAKE/container"
+
+		record_head
+
+		[ "$status" -eq 0 ]
+		[[ "$output" == *"| amplop built from | not known |"* ]]
+	done
+}
+
+@test "mail of made-up words is named" {
+	facts '"2026-12-27T10:00:00Z"' false ""
+
+	record_head
+
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"changes since: 1, of made-up words: never for a record |"* ]]
+}
+
+@test "a container that starts or stops meanwhile counts, with no share" {
+	echo '{"ID": "other3", "Name": "my-backup", "CPUPerc": "--"}' >> "$FAKE/stats"
+
+	record_head
+
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"| Also running | 3 other containers, together using 2% of one core;"* ]]
 }
 
 @test "neither the machine nor another container is named" {
@@ -174,7 +210,7 @@ bats_require_minimum_version 1.5.0
 }
 
 @test "nothing is printed when docker cannot answer" {
-	for answer in info seed.tar config ps volumes stats; do
+	for answer in info seed.tar config ps amplop container volumes stats; do
 		echo "$answer" > "$FAKE/fails"
 
 		record_head
