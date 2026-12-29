@@ -319,7 +319,7 @@ FRESH := scripts/check-fresh.sh
 # it. On GitHub's runner a run that passed took 211 to 296 s (December
 # 2026). 13 minutes is 2.5 times the slowest, rounded up, and still comes
 # before the job's timeout-minutes in .github/workflows/checks.yml.
-WEB_TESTS := cd web && timeout -k 10s 13m pnpm test
+WEB_TESTS := cd web && timeout -k 10s 13m pnpm test $(WEB_TEST_ARGS)
 
 # Pulls the image the browser tests run in on Linux, about 1 GB, when it
 # is missing: before the tests, so a slow line does not use up their
