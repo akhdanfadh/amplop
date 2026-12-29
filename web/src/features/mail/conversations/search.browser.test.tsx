@@ -1002,4 +1002,24 @@ describe("search", () => {
     await expect.poll(() => router.state.location.pathname).toBe("/mail/inbox");
     await expect.element(page.getByRole("button", { name: "Search", exact: true })).toHaveFocus();
   });
+
+  it("closes the phone's box, focus on its button, when Back leaves the results", async () => {
+    // Given
+    const clock = fakeClock();
+    const router = await open("/mail/inbox", phoneSize.width);
+    const opener = page.getByRole("button", { name: "Search", exact: true });
+    await userEvent.click(opener);
+    await expect.element(box()).toHaveFocus();
+    await userEvent.keyboard("lunch");
+    await clock.advance(searchAfterMs);
+    await expect.element(results()).toBeVisible();
+
+    // When
+    router.history.back();
+
+    // Then
+    await expect.poll(() => router.state.location.pathname).toBe("/mail/inbox");
+    await expect.element(box()).not.toBeInTheDocument();
+    await expect.element(opener).toHaveFocus();
+  });
 });

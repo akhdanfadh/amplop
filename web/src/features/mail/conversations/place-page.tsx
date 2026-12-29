@@ -117,9 +117,11 @@ export function PlacePage({
   useEffect(() => follow(shown.rows), [follow, shown.rows]);
   const picked = shown.rows.filter((row) => picking.ids.has(row.id));
   const anyPicked = picked.length > 0;
-  // Picking takes the top bar from an open search box, which stays closed
-  // once picking stops: opening again would take focus from the list.
-  if (anyPicked && barOpen) setBarOpen(false);
+  // The box no longer counts as opened by its button in two cases. While
+  // picking, the picking bar has its place, and the box opening again after
+  // would take focus from the list. A search's results show the box by
+  // themselves, and Back from them brings back the place's header.
+  if ((anyPicked || searching) && barOpen) setBarOpen(false);
   // A control of the page goes, e.g. Archive in the reading pane as the pane
   // closes, or the picking bar's: the list takes focus, on the row it was
   // last on or the one that took its place (React Aria's grid); with no row,
