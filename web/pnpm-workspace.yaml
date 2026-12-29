@@ -56,6 +56,26 @@ minimumReleaseAgeIgnoreMissingTime: false
 # lockfile.
 patchedDependencies:
   "@tanstack/db@1.0.0-rc.1.4": patches/@tanstack__db@1.0.0-rc.1.4.patch
+  # NOTE: react-aria 3.53.0 to 3.54.0 never takes a closing layer, e.g. a
+  # dialog or the sidebar's drawer, out of the page when its closing
+  # animation is cancelled: the upstream report
+  # https://github.com/adobe/react-spectrum/issues/10772. React Aria itself
+  # cancels the drawer's, a CSS transition, when it closes just as it
+  # opens, on a touch screen or just after the window got much lower (from
+  # its source, not documented), and WebKit cancels a dialog's when it
+  # closes while a transition runs over its opening animation. The patch
+  # is upstream's own fix, merged 2026-12-16 and in no release yet:
+  # https://github.com/adobe/react-spectrum/pull/10783. Tested 2026-12-30
+  # at react-aria@3.54.0 in Chromium, Firefox, and WebKit. pnpm applies it
+  # on install and fails if it no longer applies: move it on every
+  # react-aria upgrade, as for @tanstack/db above, editing useAnimation in
+  # dist/private/utils/animation.mjs, .cjs, and .js. The web tests named
+  # "leaves the page when its closing animation is cut off" fail without
+  # it, and "plays its closing animation to the end when it closes, opens,
+  # and closes at once" fails without its currentRun check. Drop it, and
+  # its rule in .github/renovate.jsonc, with the first release whose
+  # animation.mjs waits with Promise.allSettled.
+  react-aria@3.54.0: patches/react-aria@3.54.0.patch
 
 # A release with less proof of where it was built than an earlier one of
 # the same package, e.g. no provenance or trusted publisher after

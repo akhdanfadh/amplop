@@ -1,0 +1,108 @@
+diff --git a/dist/private/utils/animation.cjs b/dist/private/utils/animation.cjs
+index d1d39f1d01864649688fc18a7b95d08cc7210908..38a6791b289354ac44312b20e127e50265f06f34 100644
+--- a/dist/private/utils/animation.cjs
++++ b/dist/private/utils/animation.cjs
+@@ -80,6 +80,7 @@ function $f77f64616fa97613$export$45fda7c47f93fd48(ref, isOpen, onExit) {
+ }
+ function $f77f64616fa97613$var$useAnimation(ref, isActive, onStart, onEnd) {
+     let isActiveRef = (0, $9Rk9E$react.useRef)(null);
++    let currentRun = (0, $9Rk9E$react.useRef)(null);
+     let start = (0, $d6e22460ce4d6b26$exports.useEffectEvent)(onStart);
+     (0, $429333cab433657c$exports.useLayoutEffect)(()=>{
+         if (isActive && ref.current && isActiveRef.current !== isActive) {
+@@ -95,15 +96,20 @@ function $f77f64616fa97613$var$useAnimation(ref, isActive, onStart, onEnd) {
+                 onEnd();
+                 return;
+             }
+-            Promise.all([
++            // amplop: adobe/react-spectrum#10783. A cancelled animation rejects, so
++            // wait for every one to settle, and end only the latest run.
++            let run = {};
++            currentRun.current = run;
++            Promise.allSettled([
+                 startPromise,
+                 ...animations.map((a)=>a.finished)
+             ]).then(()=>{
+-                (0, $9Rk9E$reactdom.flushSync)(()=>{
++                if (currentRun.current === run) (0, $9Rk9E$reactdom.flushSync)(()=>{
+                     onEnd();
+                 });
+-            }).catch(()=>{});
++            });
+         }
++        if (!isActive) currentRun.current = null;
+         isActiveRef.current = isActive;
+     }, [
+         ref,
+diff --git a/dist/private/utils/animation.js b/dist/private/utils/animation.js
+index fd68f6ee38d80041dda176f276a428a90c817da6..ebdff8e760d09b452763d4ae59d231199a4c5504 100644
+--- a/dist/private/utils/animation.js
++++ b/dist/private/utils/animation.js
+@@ -73,6 +73,7 @@ function $3c19e3d939575a21$export$45fda7c47f93fd48(ref, isOpen, onExit) {
+ }
+ function $3c19e3d939575a21$var$useAnimation(ref, isActive, onStart, onEnd) {
+     let isActiveRef = (0, $7ueWv$useRef)(null);
++    let currentRun = (0, $7ueWv$useRef)(null);
+     let start = (0, $85567ef950781b7d$export$7f54fc3180508a52)(onStart);
+     (0, $53fed047b798be36$export$e5c5a5f917a5871c)(()=>{
+         if (isActive && ref.current && isActiveRef.current !== isActive) {
+@@ -88,15 +89,20 @@ function $3c19e3d939575a21$var$useAnimation(ref, isActive, onStart, onEnd) {
+                 onEnd();
+                 return;
+             }
+-            Promise.all([
++            // amplop: adobe/react-spectrum#10783. A cancelled animation rejects, so
++            // wait for every one to settle, and end only the latest run.
++            let run = {};
++            currentRun.current = run;
++            Promise.allSettled([
+                 startPromise,
+                 ...animations.map((a)=>a.finished)
+             ]).then(()=>{
+-                (0, $7ueWv$flushSync)(()=>{
++                if (currentRun.current === run) (0, $7ueWv$flushSync)(()=>{
+                     onEnd();
+                 });
+-            }).catch(()=>{});
++            });
+         }
++        if (!isActive) currentRun.current = null;
+         isActiveRef.current = isActive;
+     }, [
+         ref,
+diff --git a/dist/private/utils/animation.mjs b/dist/private/utils/animation.mjs
+index 19ec347e71c6fdd6a7a1ed6a71212d485f77c945..2f2afc36eba240e362af3d9e07a9a548e2e502c8 100644
+--- a/dist/private/utils/animation.mjs
++++ b/dist/private/utils/animation.mjs
+@@ -73,6 +73,7 @@ function $fcc7165e876206c6$export$45fda7c47f93fd48(ref, isOpen, onExit) {
+ }
+ function $fcc7165e876206c6$var$useAnimation(ref, isActive, onStart, onEnd) {
+     let isActiveRef = (0, $5MIG0$useRef)(null);
++    let currentRun = (0, $5MIG0$useRef)(null);
+     let start = (0, $fe16bffc7a557bf0$export$7f54fc3180508a52)(onStart);
+     (0, $c4867b2f328c2698$export$e5c5a5f917a5871c)(()=>{
+         if (isActive && ref.current && isActiveRef.current !== isActive) {
+@@ -88,15 +89,20 @@ function $fcc7165e876206c6$var$useAnimation(ref, isActive, onStart, onEnd) {
+                 onEnd();
+                 return;
+             }
+-            Promise.all([
++            // amplop: adobe/react-spectrum#10783. A cancelled animation rejects, so
++            // wait for every one to settle, and end only the latest run.
++            let run = {};
++            currentRun.current = run;
++            Promise.allSettled([
+                 startPromise,
+                 ...animations.map((a)=>a.finished)
+             ]).then(()=>{
+-                (0, $5MIG0$flushSync)(()=>{
++                if (currentRun.current === run) (0, $5MIG0$flushSync)(()=>{
+                     onEnd();
+                 });
+-            }).catch(()=>{});
++            });
+         }
++        if (!isActive) currentRun.current = null;
+         isActiveRef.current = isActive;
+     }, [
+         ref,

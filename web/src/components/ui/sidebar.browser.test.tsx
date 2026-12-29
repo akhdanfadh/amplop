@@ -238,19 +238,6 @@ function sheet() {
 }
 
 /**
- * opened waits until drawer is on screen and React Aria has finished
- * showing it, which can take two frames after it mounts.
- * NOTE: closed sooner, the drawer can stay on screen for good, unseen (React
- * Aria 3.54, adobe/react-spectrum#10772); no person closes it that fast.
- * This wait can go with the first release that has
- * adobe/react-spectrum#10783.
- */
-async function opened(drawer = sheet()): Promise<void> {
-  await expect.element(drawer).toBeVisible();
-  await frame();
-}
-
-/**
  * expandButton is the sidebar's own trigger while it is collapsed.
  */
 function expandButton() {
@@ -390,11 +377,11 @@ describe("Sidebar", () => {
     await userEvent.click(sheet().getByRole("button", { name: "Collapse sidebar" }));
     await expect.element(sheet()).not.toBeInTheDocument();
     await userEvent.click(expandButton());
-    await opened();
+    await expect.element(sheet()).toBeVisible();
     await userEvent.keyboard("{Escape}");
     await expect.element(sheet()).not.toBeInTheDocument();
     await userEvent.click(expandButton());
-    await opened();
+    await expect.element(sheet()).toBeVisible();
     const scrim = document.querySelector("[data-slot=sheet-overlay]");
     if (!scrim) throw new Error("no scrim");
     await userEvent.click(page.elementLocator(scrim), { position: { x: 700, y: 400 } });
@@ -406,13 +393,12 @@ describe("Sidebar", () => {
     await render(<Frame />);
     await userEvent.click(page.getByText("The list"));
     await userEvent.keyboard("{ControlOrMeta>}b{/ControlOrMeta}");
-    await opened();
     await expect.element(sheet()).toContainFocus();
     await userEvent.keyboard("{ControlOrMeta>}b{/ControlOrMeta}");
     await expect.element(sheet()).not.toBeInTheDocument();
 
     await userEvent.keyboard("{ControlOrMeta>}b{/ControlOrMeta}");
-    await opened();
+    await expect.element(sheet()).toBeVisible();
     await userEvent.keyboard("{Escape}");
     await expect.element(sheet()).not.toBeInTheDocument();
   });
@@ -434,7 +420,6 @@ describe("Sidebar", () => {
     await page.viewport(railSize.width, railSize.height);
     await render(<Frame />);
     await userEvent.click(expandButton());
-    await opened();
     await userEvent.click(sheet().getByRole("button", { name: "Member menu" }));
     const popover = page.getByRole("dialog", { name: "Member menu" });
     await expect.element(popover).toBeVisible();
@@ -562,7 +547,6 @@ describe("Sidebar", () => {
     await page.viewport(railSize.width, railSize.height);
     await render(<Frame />);
     await userEvent.click(expandButton());
-    await opened();
     await expect.element(sheet()).toContainFocus();
     await page.viewport(fullSize.width, fullSize.height);
     await expect.element(sheet()).not.toBeInTheDocument();
@@ -606,7 +590,7 @@ describe("Sidebar", () => {
 
     // A press on the scrim beside it closes it too.
     await userEvent.click(page.getByRole("button", { name: "Open sidebar" }));
-    await opened(drawer);
+    await expect.element(drawer).toBeVisible();
     const scrim = document.querySelector("[data-slot=sheet-overlay]");
     if (!scrim) throw new Error("no scrim");
     await userEvent.click(page.elementLocator(scrim), { position: { x: 360, y: 400 } });
@@ -614,7 +598,7 @@ describe("Sidebar", () => {
 
     await page.viewport(drawerSize.width, drawerSize.height);
     await userEvent.click(page.getByRole("button", { name: "Open sidebar" }));
-    await opened(drawer);
+    await expect.element(drawer).toBeVisible();
     await page.viewport(fullSize.width, fullSize.height);
     await expect.element(drawer).not.toBeInTheDocument();
     await page.viewport(drawerSize.width, drawerSize.height);
@@ -825,21 +809,21 @@ describe("Sidebar", () => {
     await page.viewport(drawerSize.width, drawerSize.height);
     await render(<TopBarFrame />);
     await userEvent.click(page.getByRole("button", { name: "Open sidebar" }));
-    await opened();
+    await expect.element(sheet()).toBeVisible();
     await page.viewport(fullSize.width, fullSize.height);
     await expect.element(sheet()).not.toBeInTheDocument();
     await expect.element(sidebarButton("Collapse sidebar")).toHaveFocus();
 
     await page.viewport(drawerSize.width, drawerSize.height);
     await userEvent.click(page.getByRole("button", { name: "Open sidebar" }));
-    await opened();
+    await expect.element(sheet()).toBeVisible();
     // The rail shows the drawer beside it, not alone, so it closes too.
     await page.viewport(railSize.width, railSize.height);
     await expect.element(sheet()).not.toBeInTheDocument();
     await expect.element(sidebarButton("Expand sidebar")).toHaveFocus();
 
     await userEvent.keyboard("{Enter}");
-    await opened();
+    await expect.element(sheet()).toBeVisible();
     await page.viewport(drawerSize.width, drawerSize.height);
     await expect.element(sheet()).not.toBeInTheDocument();
     await expect.element(page.getByRole("button", { name: "Open sidebar" })).toHaveFocus();

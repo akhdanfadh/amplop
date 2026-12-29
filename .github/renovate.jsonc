@@ -323,6 +323,17 @@
         "`emulate` is patched at one exact version, so this lockfile is not updated yet: google-emulator/pnpm-workspace.yaml says how to move the patch."
       ]
     },
+    // react-aria-components names one exact react-aria, so they move
+    // together.
+    {
+      "matchPackageNames": ["react-aria", "react-aria-components"],
+      "groupName": "React Aria",
+      "dependencyDashboardApproval": true,
+      "dependencyDashboardCategory": "Patched: the patch moves by hand",
+      "prBodyNotes": [
+        "`react-aria` is patched at one exact version, so this lockfile is not updated yet: web/pnpm-workspace.yaml says how to move the patch, and when it goes."
+      ]
+    },
 
     // Vite+: an upgrade can change config and code, and sets which Vite
     // and Vitest it bundles, so only vite-plus is proposed and the three

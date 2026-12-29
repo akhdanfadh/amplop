@@ -415,7 +415,7 @@ A limit of one feature is in that feature's README.
   Reopened when a member reports it.
 - A dialog that asks a question takes no press by mouse, finger, or pen in the first half second it shows, and gives no sign that it ignored one.
   An ignored press counts as a quick press all the same: with a mouse, clicks that go on after it act only after the pause above; with a finger or a pen, the next tap acts at the latest half a second after it.
-  Escape and Enter work at once, except in WebKit, Safari's engine: there one pressed in the first half second leaves the dialog up, with its buttons still working.
+  Escape and Enter work at once.
   Reopened when a member reports it.
 - The shortcuts for the sidebar and Undo take only the modifier the app names: Cmd on a Mac, Ctrl elsewhere.
   So on a Mac, Ctrl+B and Ctrl+Z run neither.
