@@ -66,6 +66,9 @@ type databaseState struct {
 	// oldest is the oldest release that may run on the database, nil when no
 	// release has finished updating it.
 	oldest *release
+	// restoreRecorded is true when a restore was recorded that amplop has not
+	// prepared the database after.
+	restoreRecorded bool
 }
 
 // readState reads db's state and changes nothing.
@@ -86,7 +89,8 @@ func queryState(ctx context.Context, db *sql.DB) (databaseState, error) {
 	}
 	defer conn.Close() //nolint:errcheck // Only gives the connection back; each read reports its own result.
 
-	// Read the name, which tables there are, and amplop's row.
+	// Read the name, which tables there are, whether a restore is recorded, and
+	// amplop's row.
 	var state databaseState
 	var hasGooseTable bool
 	err = conn.Raw(func(driverConn any) error {
@@ -96,6 +100,12 @@ func queryState(ctx context.Context, db *sql.DB) (databaseState, error) {
 			return err
 		}
 		state.name, hasGooseTable = tables.Name, tables.HasGooseTable
+		if tables.HasRecordedRestore {
+			state.restoreRecorded, err = queries.IsRestoreRecorded(ctx)
+			if err != nil {
+				return err
+			}
+		}
 		if !tables.HasOldestProgram {
 			return nil
 		}
@@ -178,7 +188,8 @@ func checkOldest(newest int64, state databaseState) error {
 
 // checkUse returns an error that says what to do if a program whose newest
 // migration is newest may not use the database as it is: it may not update
-// it, or has not updated it yet.
+// it, has not updated it yet, or has not prepared it after a recorded
+// restore.
 func checkUse(newest int64, installFirst []release, state databaseState) error {
 	// First, so an operator who skipped a release reads which one to start,
 	// not to run a migrate that refuses.
@@ -188,11 +199,19 @@ func checkUse(newest int64, installFirst []release, state databaseState) error {
 	if state.oldest == nil || state.applied < newest {
 		return fmt.Errorf("the database %q is not updated for this release yet: run amplop migrate, then this command again", state.name)
 	}
+	if state.restoreRecorded {
+		return fmt.Errorf("the database %q was restored, and amplop has not prepared it for use yet: run amplop migrate, then this command again", state.name)
+	}
 	return nil
 }
 
-// checkDatabase returns [checkUse]'s error for p and db.
-func (p program) checkDatabase(ctx context.Context, db *sql.DB) error {
+// databaseCheck returns an error that says what to do if a program whose
+// newest migration is newest may not go on with a database in state:
+// [checkUpdate] or [checkUse].
+type databaseCheck func(newest int64, installFirst []release, state databaseState) error
+
+// checkDatabase returns check's error for p and db.
+func (p program) checkDatabase(ctx context.Context, db *sql.DB, check databaseCheck) error {
 	provider, err := p.newProvider(db)
 	if err != nil {
 		return err
@@ -201,7 +220,7 @@ func (p program) checkDatabase(ctx context.Context, db *sql.DB) error {
 	if err != nil {
 		return err
 	}
-	return checkUse(newestMigration(provider), p.installFirst, state)
+	return check(newestMigration(provider), p.installFirst, state)
 }
 
 // raiseOldestProgram saves in db that the release before p is the oldest

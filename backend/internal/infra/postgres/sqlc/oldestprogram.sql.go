@@ -13,18 +13,20 @@ const getDatabaseTables = `-- name: GetDatabaseTables :one
 SELECT
     current_database()::text AS name,
     (to_regclass(quote_ident(current_schema()) || '.oldest_program') IS NOT NULL)::boolean AS has_oldest_program,
+    (to_regclass(quote_ident(current_schema()) || '.recorded_restore') IS NOT NULL)::boolean AS has_recorded_restore,
     (to_regclass(quote_ident(current_schema()) || '.' || quote_ident($1::text)) IS NOT NULL)::boolean AS has_goose_table
 `
 
 type GetDatabaseTablesRow struct {
-	Name             string
-	HasOldestProgram bool
-	HasGooseTable    bool
+	Name               string
+	HasOldestProgram   bool
+	HasRecordedRestore bool
+	HasGooseTable      bool
 }
 
 // GetDatabaseTables returns the database's name, and whether it holds the
-// table oldest_program and Goose's table of applied migrations. Where no
-// schema of the search path exists, it finds neither.
+// tables oldest_program and recorded_restore and Goose's table of applied
+// migrations. Where no schema of the search path exists, it finds none.
 //
 // NOTE: it looks only in the first schema of the path that exists, as Goose
 // does (goose v3.28.0, from its source, not documented): one further down
@@ -33,7 +35,12 @@ type GetDatabaseTablesRow struct {
 func (q *Queries) GetDatabaseTables(ctx context.Context, gooseTable string) (GetDatabaseTablesRow, error) {
 	row := q.db.QueryRow(ctx, getDatabaseTables, gooseTable)
 	var i GetDatabaseTablesRow
-	err := row.Scan(&i.Name, &i.HasOldestProgram, &i.HasGooseTable)
+	err := row.Scan(
+		&i.Name,
+		&i.HasOldestProgram,
+		&i.HasRecordedRestore,
+		&i.HasGooseTable,
+	)
 	return i, err
 }
 

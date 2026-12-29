@@ -12,6 +12,7 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+	"uuid"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -307,6 +308,7 @@ func TestMigrateWaitsForWork(t *testing.T) {
 		"a first install that never finished is work":     {thisProgram, "DELETE FROM oldest_program"},
 		"workflow tables of an older version are work":    {thisProgram, "UPDATE dbos.dbos_migrations SET version = version - 1"},
 		"workflow tables that are not there yet are work": {thisProgram, "DROP SCHEMA dbos CASCADE"},
+		"a recorded restore is work":                      {thisProgram, "INSERT INTO recorded_restore (recorded_at) VALUES (now())"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			// Given
@@ -335,9 +337,40 @@ func TestMigrateWaitsForWork(t *testing.T) {
 			state := savedState(t, url)
 			assert.Equal(t, newestOf(t, c.p), state.applied)
 			assert.Equal(t, &c.p.previous, state.oldest)
+			assert.False(t, state.restoreRecorded)
 			assert.Equal(t, workflowTables, workflowTablesVersion(t, conn))
 		})
 	}
+}
+
+// A copy that waited while another one prepared the restored database finds
+// that done: it neither fails nor prepares the database a second time.
+func TestMigrateRestoredDuringWait(t *testing.T) {
+	// Given a restored database, and another copy that holds the lock, prepares
+	// the database while this one waits, and lets go.
+	url, pool := restoredDatabase(t)
+	var generation uuid.UUID
+	synctest.Test(t, func(t *testing.T) {
+		holder := holdMigrationLock(t, url, "amplop migrate", exclusive)
+		logger := slog.New(lineHandler{slog.DiscardHandler, waitingLine, func() {
+			session := updateSession(t, url)
+			require.NoError(t, updateOn(t, thisProgram, session, discard))
+			var err error
+			generation, err = Generation(t.Context(), session)
+			require.NoError(t, err)
+			letGo(t, holder)
+		}})
+
+		// When
+		err := Migrate(t.Context(), databaseSettings(url), logger)
+
+		// Then
+		require.NoError(t, err)
+	})
+	after := readRestoreState(t, pool)
+	assert.Equal(t, generation, after.Generation)
+	assert.Equal(t, []time.Time{recordedAt}, after.Events)
+	assert.Empty(t, after.Records)
 }
 
 // A program with nothing to update does not wait for the migration lock, and

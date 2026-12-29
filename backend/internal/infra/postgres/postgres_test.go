@@ -175,7 +175,8 @@ func clientCertificate(t *testing.T) (string, string) {
 	return certFile, keyFile
 }
 
-// openers are the two ways to open the database, by the pool each gives.
+// openers are the two ways to open the database for use, by the pool each
+// gives.
 var openers = map[string]func(context.Context, Settings, string) (*pgxpool.Pool, error){
 	"amplop's pool": Open,
 	"DBOS's pool": func(ctx context.Context, settings Settings, name string) (*pgxpool.Pool, error) {

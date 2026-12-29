@@ -141,14 +141,29 @@ func Validate(url string) error {
 // for an address it refuses, and one that says what to do for a database
 // this release may not use as it is: a later release keeps it out, the
 // database skipped a release it needed first, it lacks one of this
-// release's migrations, or no release has finished updating it. It changes
-// nothing in the database.
+// release's migrations, no release has finished updating it, or a restore was
+// recorded that amplop has not prepared it after. It changes nothing in the
+// database.
 func Open(ctx context.Context, settings Settings, name string) (*pgxpool.Pool, error) {
-	return thisProgram.open(ctx, settings, name)
+	return thisProgram.open(ctx, settings, name, checkUse)
 }
 
-// open is [Open] as p runs it.
-func (p program) open(ctx context.Context, settings Settings, name string) (*pgxpool.Pool, error) {
+// OpenBeforeUpdate is [Open] for a command that works on a database
+// [Migrate] may not have updated yet, or one just restored. It refuses only
+// a database this release may not update either: a later release keeps it
+// out, the database skipped a release it needed first, or a release with
+// more migrations began its first install and none finished it. The tables
+// may be an older release's, or missing: on this pool a command uses only
+// this package's functions made for such a database, e.g. [RecordRestore],
+// and PostgreSQL's own commands. Code that reads or writes amplop's rows
+// itself uses [Open].
+func OpenBeforeUpdate(ctx context.Context, settings Settings, name string) (*pgxpool.Pool, error) {
+	return thisProgram.open(ctx, settings, name, checkUpdate)
+}
+
+// open is [Open], or [OpenBeforeUpdate], as p runs it: check says which
+// database p may go on with.
+func (p program) open(ctx context.Context, settings Settings, name string, check databaseCheck) (*pgxpool.Pool, error) {
 	cfg, err := poolConfig(settings, name)
 	if err != nil {
 		return nil, err
@@ -157,7 +172,7 @@ func (p program) open(ctx context.Context, settings Settings, name string) (*pgx
 	if err != nil {
 		return nil, err
 	}
-	return p.checkPool(ctx, pool)
+	return p.checkPool(ctx, pool, check)
 }
 
 // OpenDBOS is [Open], its refusals included, for a pool DBOS runs on, of at
@@ -175,7 +190,7 @@ func OpenDBOS(ctx context.Context, settings Settings, name string, size int32) (
 	if err != nil {
 		return nil, err
 	}
-	return thisProgram.checkPool(ctx, pool)
+	return thisProgram.checkPool(ctx, pool, checkUse)
 }
 
 // prepareDBOSConn prepares conn as [prepareConn] does, then gives it
@@ -200,14 +215,14 @@ func prepareDBOSConn(ctx context.Context, conn *pgx.Conn) error {
 	return err
 }
 
-// checkPool returns pool if p may use its database as it is. For any other
-// database it closes pool and returns an error that says what to do. It
+// checkPool returns pool if check lets p go on with its database. For any
+// other database it closes pool and returns an error that says what to do. It
 // changes nothing in the database.
-func (p program) checkPool(ctx context.Context, pool *pgxpool.Pool) (*pgxpool.Pool, error) {
+func (p program) checkPool(ctx context.Context, pool *pgxpool.Pool, check databaseCheck) (*pgxpool.Pool, error) {
 	// Closing it leaves the pool open.
 	db := stdlib.OpenDBFromPool(pool)
 	defer db.Close() //nolint:errcheck // Holds no connection of its own.
-	if err := p.checkDatabase(ctx, db); err != nil {
+	if err := p.checkDatabase(ctx, db, check); err != nil {
 		pool.Close()
 		return nil, err
 	}

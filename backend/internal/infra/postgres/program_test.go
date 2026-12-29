@@ -66,7 +66,7 @@ const (
 // It returns p's refusal.
 func openAs(t *testing.T, p program, url string) error {
 	t.Helper()
-	pool, err := p.open(t.Context(), databaseSettings(url), "amplop test")
+	pool, err := p.open(t.Context(), databaseSettings(url), "amplop test", checkUse)
 	if err != nil {
 		return err
 	}
@@ -111,6 +111,7 @@ func TestCheckState(t *testing.T) {
 	const (
 		notUpdated = `the database "amplop" is not updated for this release yet: run amplop migrate, then this command again`
 		tooNew     = `the database "amplop" needs amplop v0.3.0 or a later release: start one of those. To run this release, restore a backup from before the upgrade`
+		restored   = `the database "amplop" was restored, and amplop has not prepared it for use yet: run amplop migrate, then this command again`
 		unfinished = `no release has finished updating the database "amplop", which has migration 12, and this release's newest is 9: start the release that began the update, or give this one an empty database`
 	)
 	// The releases a major release needs on the way to it.
@@ -120,6 +121,7 @@ func TestCheckState(t *testing.T) {
 		installFirst []release
 		applied      int64
 		oldest       *release
+		restored     bool // a restore is recorded
 		// The refusals' whole texts, empty for none.
 		update, use string
 	}{
@@ -177,10 +179,16 @@ func TestCheckState(t *testing.T) {
 		"a database with every release on the way is updated": {
 			newest: 31, installFirst: major, applied: 30, oldest: &release{"v0.5.0", 20}, use: notUpdated,
 		},
+		"a restored database is not used until it is prepared": {
+			newest: 9, applied: 9, oldest: &release{"v0.1.0", 8}, restored: true, use: restored,
+		},
+		"a restored database of an older release is only updated": {
+			newest: 9, applied: 8, oldest: &release{"v0.1.0", 7}, restored: true, use: notUpdated,
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			// Given
-			state := databaseState{name: "amplop", applied: c.applied, oldest: c.oldest}
+			state := databaseState{name: "amplop", applied: c.applied, oldest: c.oldest, restoreRecorded: c.restored}
 
 			// When
 			update := checkUpdate(c.newest, c.installFirst, state)
@@ -266,6 +274,7 @@ func TestUnreadableState(t *testing.T) {
 	for name, c := range map[string]struct{ change, want string }{
 		"a failed look for the tables is named":  {trapped("CREATE FUNCTION trap.current_schema() RETURNS name LANGUAGE plpgsql AS $$ BEGIN RAISE 'refused by the test'; END $$"), "refused by the test"},
 		"a failed read of amplop's row is named": {"ALTER TABLE oldest_program DROP COLUMN release", `column "release" does not exist`},
+		"a failed read of the record is named":   {"DROP TABLE recorded_restore; CREATE FUNCTION refuse() RETURNS boolean LANGUAGE plpgsql AS $$ BEGIN RAISE 'refused by the test'; END $$; CREATE VIEW recorded_restore AS SELECT true AS id WHERE refuse()", "refused by the test"},
 		"a missing version of Goose's is named":  {"TRUNCATE goose_db_version", "latest version"},
 	} {
 		for action, check := range checks {
@@ -294,14 +303,15 @@ func TestUnreadableState(t *testing.T) {
 func TestMigrateSharedDatabase(t *testing.T) {
 	// Given an empty schema of amplop's own, first in the path, with a name
 	// SQL must quote, and in public tables of the names the check looks for,
-	// with higher numbers than this release has.
+	// with higher numbers than this release has and a recorded restore.
 	url := postgrestest.Empty(t) + "&options=-c%20search_path%3D%22App%22,public"
 	conn, err := pgx.Connect(t.Context(), url)
 	require.NoError(t, err)
 	defer conn.Close(context.Background())
 	_, err = conn.Exec(t.Context(), `CREATE SCHEMA "App";
 		CREATE TABLE public.goose_db_version AS SELECT 1000000::bigint AS version_id;
-		CREATE TABLE public.oldest_program AS SELECT 1000000::bigint AS newest_migration, 'v9.8.7' AS release`)
+		CREATE TABLE public.oldest_program AS SELECT 1000000::bigint AS newest_migration, 'v9.8.7' AS release;
+		CREATE TABLE public.recorded_restore AS SELECT now() AS recorded_at`)
 	require.NoError(t, err)
 
 	// When

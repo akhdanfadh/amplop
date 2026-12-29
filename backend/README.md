@@ -1920,15 +1920,17 @@ A copy or a `migrate` that finds it held and has something to update waits for i
 One whose PostgreSQL stops answering during the wait stops with an error (`lockAnswerTimeout`, `internal/infra/postgres/heldlocks.go`).
 
 A program refuses a database that is too new for it or that skipped a
-release. One that does not update the database, e.g. `amplop recover-admin`,
+release. One that uses the database as it is, e.g. `amplop recover-admin`,
 also refuses one that lacks one of its migrations or a first finished
-update. It says what to do (`internal/infra/postgres/program.go`).
+update, or one with a recorded restore it was not prepared after. It says
+what to do (`internal/infra/postgres/program.go`).
 Opening the database is the check, so a command has no step of its own to leave out: `postgres.Open` and `postgres.OpenDBOS` ask whether the program may use the database as it is, and `Migrate` asks before it waits whether a later release keeps the program out, and under the migration lock whether the program may update it.
+A command that works before an update opens the database with `postgres.OpenBeforeUpdate`, which asks only whether the program may update it from the release it is at.
+A recorded restore (`postgres.RecordRestore`) counts as something to update: `Migrate` then prepares the database for use, after the migrations (`internal/infra/postgres/restore.go`).
 A lint rule says where a connection may be opened
 ([`.golangci.yml`](.golangci.yml)); `HoldLock`, which does not check, says
 why. What a release knows of the ones before it is in `release.go`, beside
 the check.
-One choice waits for the issue that needs it: a way for a command to open a database that is not updated yet ([#17](https://github.com/akhdanfadh/amplop/issues/17)).
 
 Upgrading the SDK can bring new workflow table migrations. Review them
 like amplop's own: the release before must keep working on the migrated
@@ -2058,8 +2060,9 @@ its tables, and only that file writes them. Another feature reaches an
 owner's write through the owner's query, or a function in the owner's
 store file, inside a transaction, and through the owner's service outside
 one. The seeding tool, `internal/seed`, calls the stores directly: it
-writes mail nobody sent, which no service allows. Which query file may
-write or name which table is checked by `make lint`, with the program in
+writes mail nobody sent, which no service allows.
+The database kit empties the schema `transient` after a recorded restore, with SQL built from the catalog (`emptyTransient`), which the check below does not see.
+Which query file may write or name which table is checked by `make lint`, with the program in
 `internal/infra/postgres/querylint`, whose `rules.go` lists each table's
 owner. The same program refuses SQL that changes or ignores case without
 a collation. A query names every column it reads or returns, never `*`,
@@ -2141,7 +2144,8 @@ every feature of the area, for `server` to mount.
   built and tagged with the request, and what stays of Go's standard
   logger), `outbound` (the guard on connections to addresses someone
   chose), `postgres`, the database kit (the connection pool, the check
-  that this release may run on the database, the migrations, audit events,
+  that this release may run on the database, the migrations, the record of
+  a restore and what the update does after it, audit events,
   `attemptstore`, which saves the attempts that limits count, a session's
   advisory lock, and `querylint`, the query files' check), `httpapi`, the
   HTTP kit, and `webapp`.
