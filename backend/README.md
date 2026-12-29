@@ -1132,11 +1132,13 @@ administrator can sign in with one, but cannot turn two-factor off: use
 deactivated member's secrets stay. The warning can't say who is affected,
 so tell everyone.
 
-The system email password is unreadable too: every send fails, with HTTP 500
-where a request sent it, e.g. for a password reset link, and clears the
-settings' tested time, which pauses registration until an administrator
-enters the password again, saves, and a test message passes. The web app
-shows that 500 as a lost test result.
+The system email password is unreadable too. The start marks the settings
+as untested, which pauses registration, and every send fails, e.g. a
+password reset link, until an administrator enters the password again and
+saves. A test message that passes then resumes registration. If the key is
+found and added back, that test message alone is enough. A test message
+sent before either answers HTTP 500, which the web app shows as a lost
+result.
 
 First get one administrator in, with a backup code or with administrator
 recovery: they save the system email password and send a test message, so

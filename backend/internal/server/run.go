@@ -258,6 +258,11 @@ func runCopy(ctx context.Context, cfg config.Config, jobs Jobs, now func() time.
 	if err := checkSecrets(ctx, cfg, identityArea, mailArea, logger); err != nil {
 		return err
 	}
+	// Only after the check: a start it refuses leaves system email as it is,
+	// since the missing key may still be added.
+	if err := identityArea.MarkEmailUntestedIfUnreadable(ctx); err != nil {
+		return fmt.Errorf("mark unreadable system email: %w", err)
+	}
 	if err := warnContentMissing(ctx, mailArea, cfg.ContentFolder, logger); err != nil {
 		return err
 	}

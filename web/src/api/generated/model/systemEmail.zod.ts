@@ -14,7 +14,7 @@ export const SystemEmail = zod.object({
   "host": zod.string(),
   "port": zod.int(),
   "security": zod.enum(['tls', 'starttls', 'none']),
-  "testedAt": zod.iso.datetime({"offset":true}).nullable().describe('When these settings last passed a test message; null if they have not.'),
+  "testedAt": zod.iso.datetime({"offset":true}).nullable().describe('When these settings last passed a test message; null if they have not, or if a later test failed or their password can\'t be read.'),
   "username": zod.string().describe('Empty when the server needs no sign-in.')
 }).optional().describe('Absent until an administrator saves settings.')
 })

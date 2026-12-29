@@ -27,7 +27,7 @@ export const testAbout = "Sends a message with the saved settings, to check that
 export const badgeText = {
   tested: "Tested",
   // True after a failed test as before any: Go clears the tested time
-  // when a test fails.
+  // when a test fails, or when no key opens the saved password.
   untested: "Not confirmed",
   none: "Not set up",
 } satisfies Record<SystemEmailState, string>;

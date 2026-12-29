@@ -111,9 +111,9 @@ func allowedActions(record Record) []Action {
 
 // statusOf returns whether visitors can register with record in place.
 //
-// DESIGN: An administrator saving new system email settings clears their tested
-// time. Registration then pauses rather than closing, so a passing test
-// resumes it without anyone reopening it.
+// DESIGN: Saving new system email settings clears their tested time, and so
+// does a password no key opens. Registration then pauses rather than closing,
+// so a passing test resumes it without anyone reopening it.
 func statusOf(record Record) Status {
 	if !record.Open {
 		return StatusClosed

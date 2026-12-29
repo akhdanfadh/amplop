@@ -54,7 +54,7 @@ type systemEmailSettings struct {
 	HasPassword bool                 `json:"hasPassword" doc:"Whether a password is saved. The password itself is never returned."`
 	FromAddress string               `json:"fromAddress"`
 	FromName    string               `json:"fromName"`
-	TestedAt    *time.Time           `json:"testedAt" nullable:"true" doc:"When these settings last passed a test message; null if they have not."`
+	TestedAt    *time.Time           `json:"testedAt" nullable:"true" doc:"When these settings last passed a test message; null if they have not, or if a later test failed or their password can't be read."`
 }
 
 func registerGetSystemEmail(api *httpapi.API, handler systemEmailHandler) {

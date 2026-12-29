@@ -39,9 +39,14 @@ const everySecret = "authenticator secrets: 2, unconfirmed backup codes: 1, syst
 const (
 	launchedLine   = "DBOS launched"
 	unneededLine   = "no stored secrets need this lost key any more"
+	untestedLine   = "system email is marked as untested"
 	checkFailed    = "check the stored secrets: "
 	keyMissingText = "AMPLOP_ENCRYPTION_KEYS lacks a key that stored secrets need: "
 )
+
+// damagePassword changes one byte of the saved system email password, as a
+// failing disk could, so no key opens it.
+const damagePassword = "UPDATE system_email SET password_ciphertext = set_byte(password_ciphertext, 20, get_byte(password_ciphertext, 20) # 1)"
 
 // openedLine returns what a start logs for a key at position in the list,
 // which opened secrets, as the log writes them.
@@ -449,6 +454,93 @@ func TestDisconnectRefused(t *testing.T) {
 	// Then Google is asked once.
 	assert.Equal(t, 1, deployment.Gmail.Requests(http.MethodPost, revokePath))
 	assert.Contains(t, c.Logs(), "outcome=revoked")
+}
+
+// A start with no key that opens the system email password marks the tested
+// settings as untested, which pauses open registration before a visitor
+// meets it, and says so once. A start that is refused leaves them as they
+// are.
+func TestSystemEmailUnreadableAtStart(t *testing.T) {
+	t.Parallel()
+	server := systememail.Server{Host: "smtp.example.com", Port: 587, Security: systememail.SecuritySTARTTLS}
+	for _, c := range []struct {
+		name       string
+		settings   map[string]any
+		change     string // what happens to the database before the start
+		keys, lost string
+		refused    string // what the start's error holds, empty if it is ready
+		status     string // registration's, after the start
+	}{
+		{"password with its key: open", signInSettings(server), "", firstKey, "", "", "open"},
+		{"key missing: start refused, still open", signInSettings(server), "", otherKey, "", keyMissingText, "open"},
+		{"key named as lost: paused", signInSettings(server), "", otherKey, firstKeyID, "", "paused"},
+		{"password damaged: paused", signInSettings(server), damagePassword, firstKey, "", "", "paused"},
+		{"no password: open", plainSettings(server), "", otherKey, firstKeyID, "", "open"},
+		{"key named as lost, mark not saved: start fails", signInSettings(server),
+			refuseWrites + "CREATE TRIGGER refuse_write BEFORE UPDATE ON system_email FOR EACH ROW EXECUTE FUNCTION refuse_write()",
+			otherKey, firstKeyID, "mark unreadable system email: ", "open"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			// Given system email settings that passed a test, and open
+			// registration.
+			deployment := servertest.NewDeployment(t, servertest.Options{})
+			before := deployment.StartCopy(t, withKeys(servertest.API, firstKey, ""))
+			admin := deployment.Admin(t)
+			status, body := saveSystemEmail(t, before, admin, c.settings)
+			require.Equal(t, http.StatusOK, status, "body: %s", body)
+			markTested(t, deployment)
+			status, body = sendRequest(t, admin, settingsSave(t, before, openBody))
+			require.Equal(t, http.StatusOK, status, "body: %s", body)
+			_, err := deployment.DB.Exec(t.Context(), c.change)
+			require.NoError(t, err)
+
+			// When a copy starts.
+			started := deployment.LaunchCopy(t, withKeys(servertest.API, c.keys, c.lost))
+			if c.refused != "" {
+				require.ErrorContains(t, started.WaitExit(t), c.refused)
+			} else {
+				started.WaitReady(t)
+			}
+
+			// Then registration is as the row says, and only a start that
+			// paused it says so, not the next one.
+			assert.Equal(t, c.status, readRegistration(t, before, admin).Status)
+			if c.status != "paused" {
+				assert.NotContains(t, started.Logs(), untestedLine)
+				return
+			}
+			assert.Len(t, logLines(started.Logs(), untestedLine), 1)
+			assert.NotContains(t, deployment.StartCopy(t, withKeys(servertest.API, c.keys, c.lost)).Logs(), untestedLine)
+		})
+	}
+}
+
+// A start stops when it can't read the system email settings again, once the
+// check of the keys has read them, rather than leave them marked as tested.
+func TestSystemEmailUnreadAtMark(t *testing.T) {
+	t.Parallel()
+	// Given saved settings that can be read once: a view stands in the table's
+	// place, and counts the reads.
+	deployment := servertest.NewDeployment(t, servertest.Options{})
+	_, err := deployment.DB.Exec(t.Context(), `
+ALTER TABLE system_email RENAME TO saved_system_email;
+CREATE SEQUENCE system_email_reads;
+CREATE FUNCTION first_read() RETURNS boolean LANGUAGE plpgsql AS $$ BEGIN
+    IF nextval('system_email_reads') > 1 THEN RAISE EXCEPTION 'second read refused'; END IF;
+    RETURN true;
+END $$;
+CREATE VIEW system_email AS
+SELECT host, port, security, username, password_key_id, password_ciphertext, from_address, from_name, tested_at, revision
+FROM saved_system_email WHERE first_read()`)
+	require.NoError(t, err)
+
+	// When a copy starts.
+	err = deployment.LaunchCopy(t, servertest.CopyOptions{}).WaitExit(t)
+
+	// Then it stops, saying at which step.
+	require.ErrorContains(t, err, "mark unreadable system email: ")
+	assert.ErrorContains(t, err, "second read refused")
 }
 
 // A start that can't read one of the stored secrets' tables stops, rather

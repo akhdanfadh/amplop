@@ -143,3 +143,10 @@ func (a *Area) StoredSecrets(ctx context.Context) ([]encryption.StoredSecret, er
 	password, err := a.systemMail.StoredSecrets(ctx)
 	return append(factors, password...), err
 }
+
+// MarkEmailUntestedIfUnreadable marks system email as untested if no key
+// opens its password, which pauses open registration. It returns the
+// storage's error.
+func (a *Area) MarkEmailUntestedIfUnreadable(ctx context.Context) error {
+	return a.systemMail.MarkUntestedIfUnreadable(ctx)
+}
