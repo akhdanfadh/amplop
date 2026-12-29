@@ -1,29 +1,8 @@
 import { expect, it } from "vite-plus/test";
 import { cdp, page } from "vite-plus/test/browser/context";
 import { render } from "vitest-browser-react";
+import { boxesOf } from "@/test/layout";
 import { Address } from "./address";
-
-/**
- * boxAt returns the box of the character at index in node.
- */
-function boxAt(node: Text, index: number): DOMRect {
-  const range = document.createRange();
-  range.setStart(node, index);
-  range.setEnd(node, index + 1);
-  return range.getBoundingClientRect();
-}
-
-/**
- * boxesOf returns the box of each character shown in element, in order.
- */
-function boxesOf(element: Element): DOMRect[] {
-  const boxes: DOMRect[] = [];
-  const texts = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
-  for (let node = texts.nextNode(); node; node = texts.nextNode())
-    if (node instanceof Text)
-      for (let index = 0; index < node.length; index++) boxes.push(boxAt(node, index));
-  return boxes;
-}
 
 /**
  * newLinesOf returns the index of each character in element's text that
@@ -108,26 +87,6 @@ it("wraps a long run of hyphens, each new line starting on one", async () => {
   const starts = newLinesOf(address).map((index) => address.textContent[index]);
   expect(starts).toContain("-");
   expect(starts.filter((start) => !/[.@-]/.test(start))).toEqual([]);
-});
-
-// In such a line Chromium holds two inline blocks together, as the halves
-// of an address are, unless a break opportunity stands between them.
-it("breaks before its @ in a line that does not wrap, e.g. a table cell's", async () => {
-  // Given
-  const { container } = await render(
-    <p className="whitespace-nowrap">
-      <Address email="bartholomew@example.com" />
-    </p>,
-  );
-
-  // When: a line that holds each half, not both.
-  container.style.width = "130px";
-
-  // Then
-  const boxes = boxesOf(container);
-  const at = "bartholomew".length;
-  expect(boxes[at]).toBeBelow(boxes[at - 1]);
-  await expect.element(container).not.toBeCutOff();
 });
 
 it.each(["foo-@example.org", "-a--.b-@x-y.example", "ana.maria@example.org"])(

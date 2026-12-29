@@ -1,7 +1,6 @@
 import type { Member } from "@/api/generated/model";
 import { failureMessage } from "@/api/problem";
 import type { ApiError } from "@/api/transport";
-import { dayDate } from "@/lib/datetime";
 
 /**
  * MemberAction is a change an administrator can ask of an account, as the
@@ -58,24 +57,12 @@ const words: Record<MemberAction, Words> = {
   },
 };
 
-// The page's name, in the settings sidebar and as its title, its lead,
-// and its section.
+// The page's name, in the settings sidebar and as its title, its lead, and
+// what it says when its list can't be read again.
 
 export const membersName = "Members";
 export const membersLead = "Everyone with an account on this amplop.";
-export const accountsTitle = "Accounts";
-export const accountsAbout =
-  "Deactivating a member signs them out and stops them signing in. Administrators can't be deactivated.";
-export const listTitle = "Member list";
 export const listReadFailed = "Couldn't refresh the member list.";
-
-/**
- * formatDate shows the calendar date of iso as amplop writes one, in the
- * reader's time zone.
- */
-export function formatDate(iso: string): string {
-  return dayDate.format(new Date(iso));
-}
 
 /**
  * actionWords returns how the page names action.

@@ -364,8 +364,6 @@ A limit of one feature is in that feature's README.
   Ends when each follows it.
 - Some answers to a press on two-factor's pages and in Security's list of browsers are not as "Feedback" asks ([#50](https://github.com/akhdanfadh/amplop/issues/50)): they are plain text, or stand at the top instead of under what was pressed.
   Ends when each is a `ResultLine` or a `RequestError` under what was pressed.
-- Members is not yet as "Layout" and "Buttons" ask ([#50](https://github.com/akhdanfadh/amplop/issues/50)): its heading stands above its list, the list scrolls in a box of its own, whose head has a line at all times and no fade, and Deactivate is not red.
-  Ends when the list is a `SettingsList`.
 - A load that ends just after "Loading..." came up keeps it there for the rest of `pendingAtLeastMs`, longer than the load needed.
   On a phone, a place picked in the drawer that loads slowly leaves the page before it on the screen for up to `pendingAfterMs`, with no sign that the tap counted.
   Reopened by a member who took either for a page that hangs.
@@ -400,7 +398,7 @@ A limit of one feature is in that feature's README.
 - A toast that fails as it draws closes by itself, and nothing tells the member that a message is missing.
   One whose code fails as the toast goes, e.g. in an effect's cleanup, still takes the page down.
   Reopened by a member who missed one that way.
-- Buttons repeated per row, e.g. "Deactivate", share one name for a screen reader, which hears the row's name as their description only on Connected accounts, and an address is read in parts, e.g. "ana @example.com".
+- Buttons repeated per row, e.g. "Deactivate", share one name for a screen reader, which hears the row's name as their description only on Connected accounts and Members, and an address is read in parts, e.g. "ana @example.com".
   Reopened by a member who uses a screen reader.
 - On a signed-out page (`SignedOutPage`) a long address may take one more line than its length needs, because it breaks before the "@", a dot, or a hyphen.
   Reopened when a member reports it.

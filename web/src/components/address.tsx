@@ -7,7 +7,7 @@ import { Fragment, type ReactElement, type ReactNode } from "react";
  * inside a run of more than eight: "dubois-" at a line's end reads like a
  * split word, whose hyphen is not part of the address. A piece too long for
  * its line still breaks anywhere but inside those eight, rather than
- * spilling under the next column.
+ * spilling under what stands beside it.
  * after, e.g. "?" in a question, stays on the address's last line.
  */
 export function Address({ email, after }: { email: string; after?: string }): ReactElement {
@@ -20,7 +20,6 @@ export function Address({ email, after }: { email: string; after?: string }): Re
   return (
     <span translate="no" className="wrap-anywhere">
       <span className={halfClass}>{seamed(email.slice(0, split))}</span>
-      <wbr />
       <span className={halfClass}>
         {seamed(email.slice(split))}
         {after}
@@ -44,8 +43,8 @@ const graphemes = new Intl.Segmenter("en", { granularity: "grapheme" });
 function seamed(text: string): ReactNode[] {
   // Runs of dots and hyphens sit at the odd places, each before its word.
   // Eight is amplop's own choice: more than an ordinary address has in a
-  // row, and narrower than any column. A run held whole at any length would
-  // spill over what stands beside the address, e.g. a button.
+  // row, and narrower than any line it stands on. A run held whole at any
+  // length would spill over what stands beside the address, e.g. a button.
   const parts = text.split(/([.-]{1,8})/);
   const shown: ReactNode[] = [parts[0]];
   for (let at = 1; at < parts.length; at += 2) {
@@ -54,8 +53,8 @@ function seamed(text: string): ReactNode[] {
     shown.push(
       <Fragment key={at}>
         {/* Hidden: Chromium puts a space for a <wbr> into the name a screen
-            reader reads. Hiding the one before the "@" changes nothing: the
-            two inline blocks around it bring a space of their own. */}
+            reader reads. The address's two halves are inline blocks, which
+            still bring a space of their own, before the "@". */}
         <wbr aria-hidden="true" />
         {/* Held to the character after it: a browser may otherwise break
             right after a hyphen. */}

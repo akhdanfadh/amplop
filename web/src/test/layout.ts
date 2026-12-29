@@ -107,6 +107,30 @@ export function boxOfWords(text: string): DOMRect {
 }
 
 /**
+ * boxAt returns the box of the character at index in node.
+ */
+function boxAt(node: Text, index: number): DOMRect {
+  const range = document.createRange();
+  range.setStart(node, index);
+  range.setEnd(node, index + 1);
+  return range.getBoundingClientRect();
+}
+
+/**
+ * boxesOf returns the box of each character of element's text, in order. A
+ * character that is not drawn, e.g. a space at a line's end, has an empty box.
+ * It sees no text in a message's frame.
+ */
+export function boxesOf(element: Element): DOMRect[] {
+  const boxes: DOMRect[] = [];
+  const texts = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+  for (let node = texts.nextNode(); node; node = texts.nextNode())
+    if (node instanceof Text)
+      for (let index = 0; index < node.length; index++) boxes.push(boxAt(node, index));
+  return boxes;
+}
+
+/**
  * stripOf returns the strip across the window as high as place, for a test that
  * another element is in the same row, e.g. a label and the link at its end:
  * `expect(label).toBeInside(() => stripOf(link))`.
