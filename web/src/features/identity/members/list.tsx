@@ -107,7 +107,7 @@ export function MemberList({
           )
         }
         description={words.consequence}
-        action={words.action}
+        action={words.confirm}
         working={words.working}
         tone={asked?.action === "deactivate" ? "destructive" : "default"}
         pending={write.isPending}

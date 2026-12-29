@@ -266,7 +266,7 @@ describe("Members", () => {
     await expect
       .element(dialog().getByRole("heading"))
       .toHaveTextContent("Deactivate jo@example.com?");
-    await userEvent.click(dialog().getByRole("button", { name: "Deactivate" }));
+    await userEvent.click(dialog().getByRole("button", { name: "Deactivate member" }));
     await expect.element(button("Deactivating...")).toBeVisible();
     await expect.element(button("Cancel")).toBeDisabled();
 
@@ -276,6 +276,53 @@ describe("Members", () => {
     await expect.element(rowOf(jo.email).getByText("Deactivated", { exact: true })).toBeVisible();
   });
 
+  it.each([
+    {
+      action: "Deactivate",
+      of: jo,
+      facts: [
+        /signed out of every browser/,
+        /won't be able to sign in/,
+        /connected accounts will stop syncing/,
+        /messages still waiting to be sent will fail/,
+        /member account, .*will be kept/,
+        /their connected accounts, .*will be kept/,
+        /the mail already here will be kept/,
+        /you can reactivate them later/,
+      ],
+    },
+    {
+      action: "Reactivate",
+      of: sam,
+      facts: [
+        /able to sign in as before/,
+        /connected accounts will sync again/,
+        /Messages that failed .* stay unsent until they send them again/,
+      ],
+    },
+  ])("$action says what it changes and what it leaves, before it asks", async (row) => {
+    // Given
+    await open(api([admin, jo, sam]).server);
+
+    // When
+    await userEvent.click(inRow(row.of.email, row.action));
+
+    // Then
+    await expect.element(dialog()).toBeVisible();
+    for (const fact of row.facts) expect(dialog().getByText(fact).elements()).toHaveLength(1);
+  });
+
+  it("says over the list what a deactivation stops, and for whom there is none", async () => {
+    // When
+    await open(api([admin, jo]).server);
+
+    // Then
+    const section = page.getByRole("region", { name: "Member list" });
+    await expect.element(section.getByText(/can't sign in/)).toBeVisible();
+    await expect.element(section.getByText(/mail stops syncing and sending/)).toBeVisible();
+    await expect.element(section.getByText(/Administrators can't be deactivated/)).toBeVisible();
+  });
+
   it("reactivates a member once the dialog's button is pressed", async () => {
     // Given
     const state = api([admin, sam]);
@@ -283,7 +330,7 @@ describe("Members", () => {
     await userEvent.click(inRow(sam.email, "Reactivate"));
 
     // When
-    await userEvent.click(dialog().getByRole("button", { name: "Reactivate" }));
+    await userEvent.click(dialog().getByRole("button", { name: "Reactivate member" }));
 
     // Then
     await expect.element(dialog()).not.toBeInTheDocument();
@@ -297,7 +344,7 @@ describe("Members", () => {
     await open(state.server);
 
     await userEvent.click(inRow("jo@example.com", "Deactivate"));
-    await userEvent.click(dialog().getByRole("button", { name: "Deactivate" }));
+    await userEvent.click(dialog().getByRole("button", { name: "Deactivate member" }));
     await expect
       .element(dialog().getByRole("alert"))
       .toHaveTextContent(
@@ -320,7 +367,7 @@ describe("Members", () => {
     holdReads(server, membersPath);
 
     // When
-    await userEvent.click(dialog().getByRole("button", { name: "Deactivate" }));
+    await userEvent.click(dialog().getByRole("button", { name: "Deactivate member" }));
 
     // Then
     await expect.element(dialog()).not.toBeInTheDocument();
@@ -336,7 +383,7 @@ describe("Members", () => {
     });
     await open(server);
     await userEvent.click(inRow(jo.email, "Deactivate"));
-    await userEvent.click(dialog().getByRole("button", { name: "Deactivate" }));
+    await userEvent.click(dialog().getByRole("button", { name: "Deactivate member" }));
     await expect.element(dialog().getByRole("alert")).toBeVisible();
 
     // When
@@ -353,7 +400,7 @@ describe("Members", () => {
     server.once("POST", "/api/v0/members/{id}/deactivate", serverFault);
     await open(server);
     await userEvent.click(inRow(jo.email, "Deactivate"));
-    await userEvent.click(dialog().getByRole("button", { name: "Deactivate" }));
+    await userEvent.click(dialog().getByRole("button", { name: "Deactivate member" }));
     await expect.element(dialog().getByText(/might not have been deactivated/)).toBeVisible();
     await userEvent.click(button("Cancel"));
     await expect.element(dialog()).not.toBeInTheDocument();
@@ -485,7 +532,7 @@ describe("Members", () => {
     await userEvent.click(pressed);
 
     // Then: once the row's button has faded back, no longer under the pointer.
-    const confirm = dialog().getByRole("button", { name: "Deactivate" });
+    const confirm = dialog().getByRole("button", { name: "Deactivate member" });
     await expect.element(confirm).toBeVisible();
     await expect.poll(() => fillOf(pressed)).toBe(fillOf(confirm.element()));
   });
@@ -498,7 +545,7 @@ describe("Members", () => {
     await userEvent.click(inRow(sam.email, "Reactivate"));
 
     // Then
-    const confirm = dialog().getByRole("button", { name: "Reactivate" });
+    const confirm = dialog().getByRole("button", { name: "Reactivate member" });
     await expect.element(confirm).toBeVisible();
     expect(fillOf(confirm.element())).not.toBe(fillOf(inRow(jo.email, "Deactivate").element()));
   });
@@ -579,7 +626,7 @@ describe("Members", () => {
         {
           step: "waits for the server",
           before: () => userEvent.click(inRow(jo.email, "Deactivate")),
-          act: () => userEvent.click(dialog().getByRole("button", { name: "Deactivate" })),
+          act: () => userEvent.click(dialog().getByRole("button", { name: "Deactivate member" })),
           after: () => expect.element(button("Deactivating...")).toBeVisible(),
         },
       ])("moves no row as a row's button $step", async ({ before, act, after }) => {
@@ -649,7 +696,7 @@ describe("Members", () => {
     await userEvent.click(inRow(long.email, "Deactivate"));
 
     // When
-    await userEvent.click(dialog().getByRole("button", { name: "Deactivate" }));
+    await userEvent.click(dialog().getByRole("button", { name: "Deactivate member" }));
 
     // Then
     const failure = dialog().getByText(/might not have been deactivated/);

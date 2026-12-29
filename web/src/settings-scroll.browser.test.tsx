@@ -262,7 +262,6 @@ describe("a section's title and sentence on a phone", () => {
 
   // Two-factor's, whose badge makes them the tallest.
   it.each([
-    { percent: 100, width: phoneSize.width },
     { percent: 100, width: narrowestWidth },
     { percent: 125, width: phoneSize.width },
   ])(

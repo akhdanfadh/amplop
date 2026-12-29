@@ -340,7 +340,7 @@ describe("the page of a session that ended by itself", () => {
     });
     await userEvent.click(page.getByRole("button", { name: "Deactivate" }));
     const dialog = page.getByRole("alertdialog");
-    await userEvent.click(dialog.getByRole("button", { name: "Deactivate" }));
+    await userEvent.click(dialog.getByRole("button", { name: "Deactivate member" }));
     await expect.element(dialog.getByRole("button", { name: "Deactivating..." })).toBeVisible();
     const who = keepSilent("/api/v0/sessions/current");
     api.signedOut = true;
@@ -670,7 +670,7 @@ describe("an ended session", () => {
       press: async () => {
         await userEvent.click(page.getByRole("button", { name: "Deactivate" }));
         await userEvent.click(
-          page.getByRole("alertdialog").getByRole("button", { name: "Deactivate" }),
+          page.getByRole("alertdialog").getByRole("button", { name: "Deactivate member" }),
         );
       },
     },

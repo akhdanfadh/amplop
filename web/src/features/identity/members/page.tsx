@@ -29,7 +29,7 @@ export function MembersPage({
       <RefreshError message={listReadFailed} failure={failure} />
       <SettingsSection
         title="Member list"
-        about="Deactivating a member signs them out and stops them signing in. Administrators can't be deactivated."
+        about="A deactivated member can't sign in, and their mail stops syncing and sending. Administrators can't be deactivated."
       >
         <MemberList members={members} yourEmail={session.email} />
       </SettingsSection>

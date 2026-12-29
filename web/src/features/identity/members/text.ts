@@ -13,9 +13,13 @@ export type MemberAction = Member["allowedActions"][number];
  */
 type Words = {
   /**
-   * The button, the dialog's title verb, and its confirming button.
+   * The row's button and the dialog's title verb. The row names the member.
    */
   action: string;
+  /**
+   * The dialog's confirming button.
+   */
+  confirm: string;
   /**
    * The verb, for a failure: "Couldn't deactivate jo@example.com."
    */
@@ -42,18 +46,21 @@ type Words = {
 const words: Record<MemberAction, Words> = {
   deactivate: {
     action: "Deactivate",
+    confirm: "Deactivate member",
     verb: "deactivate",
     working: "Deactivating...",
     done: "deactivated",
     consequence:
-      "They are signed out of every browser now and can't sign in until you reactivate them. Their account and sign-in details are kept.",
+      "They will be signed out of every browser and won't be able to sign in. Their connected accounts will stop syncing, and messages still waiting to be sent will fail. Their member account, their connected accounts, and the mail already here will be kept, and you can reactivate them later.",
   },
   reactivate: {
     action: "Reactivate",
+    confirm: "Reactivate member",
     verb: "reactivate",
     working: "Reactivating...",
     done: "reactivated",
-    consequence: "They can sign in again as before.",
+    consequence:
+      "They will be able to sign in as before, and their connected accounts will sync again. Messages that failed while they were deactivated stay unsent until they send them again.",
   },
 };
 
@@ -61,7 +68,7 @@ const words: Record<MemberAction, Words> = {
 // what it says when its list can't be read again.
 
 export const membersName = "Members";
-export const membersLead = "Everyone with an account on this amplop.";
+export const membersLead = "Everyone with a member account on this amplop.";
 export const listReadFailed = "Couldn't refresh the member list.";
 
 /**
