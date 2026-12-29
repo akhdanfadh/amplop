@@ -27,6 +27,7 @@ import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipTrigger } from "@/components/ui/tooltip";
 import { isSessionEnded } from "@/api/session";
 import { SessionEndedBanner } from "@/components/session-ended-banner";
+import { UpdatingBanner } from "@/components/updating-banner";
 import { useLayout } from "@/hooks/use-layout";
 import { cn } from "@/lib/cn";
 import { canHoldFocus, useFocusHome } from "@/lib/focus-home";
@@ -412,10 +413,15 @@ function MessageContent({
     return () => clearTimeout(timer);
   }, [done, holding, onClose]);
 
-  // Where the frame's signed-out banner is hidden, under the window
-  // covering the page. The store's covering, which the frame's banner
-  // reads too: the window's own reaches the store a render later.
-  const signedOut = <SessionEndedBanner place="window" covering={state.covering} />;
+  // Where the frame's banners are hidden, under the window covering the page.
+  // The store's covering, which the frame's banners read too: the window's
+  // own reaches the store a render later.
+  const banners = (
+    <>
+      <SessionEndedBanner place="window" covering={state.covering} />
+      <UpdatingBanner place="window" covering={state.covering} />
+    </>
+  );
   // The editor's height while docked, which the status, shorter, doesn't take.
   const dockedHeight = look === "window" && size === "docked" && "h-[min(36rem,calc(100dvh-4rem))]";
 
@@ -428,7 +434,7 @@ function MessageContent({
           sizes: "no-full-screen",
           mark: sentMessage && <MessageStatusMark message={sentMessage} />,
         })}
-        {signedOut}
+        {banners}
         <div hidden={minimised} className="min-h-0 overflow-y-auto">
           {sentMessage && (
             <MessageStatus
@@ -468,7 +474,7 @@ function MessageContent({
           accounts={list}
           edit={message.edit}
           initial={composeValues(message.edit)}
-          note={signedOut}
+          note={banners}
           look={look}
           header={({ title, send }) => header({ title, send, sizes: "all" })}
           collapsed={minimised}
@@ -488,7 +494,7 @@ function MessageContent({
   return (
     <>
       {header({ title: newMessageTitle, send: null, sizes: "all" })}
-      {signedOut}
+      {banners}
       {!(accountsEnded && !list) && (
         <div hidden={minimised} className="p-4">
           <WindowState accounts={list} failure={accountsFailure} />

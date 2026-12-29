@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useLayoutEffect, type ReactElement, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useState,
+  type ReactElement,
+  type ReactNode,
+} from "react";
 import type { QueryClient } from "@tanstack/react-query";
 import {
   HeadContent,
@@ -15,9 +22,11 @@ import pressableCss from "../react-aria-pressable.css?url";
 import inputOtpCss from "../components/ui/input-otp.css?url";
 import { AppShell } from "@/app/app-shell";
 import { RoutePending } from "@/components/route-states";
+import { UpdatingPage } from "@/components/updating-page";
 import { Toaster } from "@/components/ui/toast";
 import { onAccountDataClear } from "@/api/account-data";
 import { usePresence } from "@/api/presence";
+import { isShown, useReadiness } from "@/api/updating";
 import type { ComposeStore } from "@/features/mail/outgoing-messages/compose-store";
 import { themeScript } from "@/lib/theme";
 
@@ -133,9 +142,16 @@ function RootDocument({ children }: { children: ReactNode }) {
 
 /**
  * useCovered hides everything on screen while covered, dialogs and toasts
- * included, which are drawn outside the page, and gives focus back after.
+ * included, which are drawn outside the page, and gives focus back after. It
+ * returns whether the page is hidden, so the cover may be drawn.
+ *
+ * DESIGN: in two steps, so what had focus is noted before a title on the cover
+ * takes it. React draws a state set in a layout effect before the browser
+ * paints (https://react.dev/reference/react/useLayoutEffect), so no frame shows
+ * the page.
  */
-function useCovered(covered: boolean): void {
+function useCovered(covered: boolean): boolean {
+  const [hidden, setHidden] = useState(false);
   useLayoutEffect(() => {
     if (!covered) return undefined;
     const focused = document.activeElement;
@@ -144,12 +160,16 @@ function useCovered(covered: boolean): void {
     // and show it too late to take focus.
     html.toggleAttribute("data-covered", true);
     document.body.classList.add("invisible");
+    // oxlint-disable-next-line react/set-state-in-effect -- the cover is to come only after this step.
+    setHidden(true);
     return () => {
+      setHidden(false);
       document.body.classList.remove("invisible");
       if (focused instanceof HTMLElement) focused.focus({ preventScroll: true });
       html.removeAttribute("data-covered");
     };
   }, [covered]);
+  return covered && hidden;
 }
 
 /**
@@ -168,8 +188,8 @@ function Root(): ReactElement {
   useEffect(() => {
     if (presence === "gone") router.options.context.openStartPage();
   }, [presence, router]);
-  const covered = presence === "asking" || presence === "unreached";
-  useCovered(covered);
+  const readiness = useReadiness();
+  const covered = useCovered(presence === "asking" || presence === "unreached");
   const signInOpens = presence === "signed-out" || presence === "session-ended";
   // React Aria components with an href, e.g. a sidebar item, open it in the
   // app instead of loading the page again.
@@ -215,14 +235,19 @@ function Root(): ReactElement {
             useFocusHome: "Loading..." takes focus when nothing has it, once the
             member has pressed something, and in the page's layer it would take
             the place of the control that focus goes back to, e.g. once the
-            compose window closes. */}
+            compose window closes. While amplop updates, the card says so, in
+            place of words that amplop can't be reached. The grid's one row
+            fills the window and grows with a taller card, whose layout, with a
+            minimum height of its own, would else end with the window. */}
         {covered && (
           <div
             data-layer=""
-            className="visible fixed inset-0 z-70 flex pending-delay bg-background"
+            className="visible fixed inset-0 z-70 grid pending-delay auto-rows-[minmax(max-content,1fr)] overflow-auto bg-background"
           >
             {presence === "asking" ? (
               <RoutePending />
+            ) : isShown(readiness) ? (
+              <UpdatingPage stage={readiness} />
             ) : (
               <p role="alert" className="m-auto max-w-prose p-8 text-center text-muted-foreground">
                 Can&apos;t reach amplop to check who&apos;s signed in. Keep this tab open: it tries

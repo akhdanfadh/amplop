@@ -211,8 +211,40 @@ These give one behaviour, so no page handles an update itself:
   Both go out by themselves if amplop is ready by then, so nobody notices an ordinary restart.
 - `writeOptions` lets a write stop waiting for its callbacks' rereads once the page says so, and keeps the error of an earlier try that was lost.
   A mail action, which is no hook, does the first with `orShown` in `send` (`src/features/mail/conversations/actions.ts`).
+- `UpdatingBanner` says it above every page: in the app's frame, the signed-out layout, and a compose window that covers the page.
+  Where no layout is drawn yet, `RoutePending` draws `UpdatingPage` instead, and so does the root's cover after another tab's news.
 - `cachedRead` answers from memory, so a page already read still opens.
 - `watchReadiness`, which `buildRouter` starts, reads again what failed before the app knew, once amplop is ready.
+
+`src/updating.browser.test.tsx` tests the behaviour through the app's pages, `src/api/updating.test.ts` when it starts, changes, and ends, and `src/sign-out.browser.test.tsx` what a Sign out does then.
+
+Accepted, and what would reopen each:
+
+- A proxy that keeps the ready check from amplop holds an open page under the banner until it is loaded again, which works once amplop is ready.
+  `../deploy/README.md` asks a proxy to pass it on.
+  Reopened by a report of a banner that stayed.
+- Behind a proxy with several copies of amplop, a read waits with nothing said for as long as its own request reaches a copy that updates and the ready check one that is ready.
+  A proxy set up as `../deploy/README.md`, "Upgrading several copies", says does that only until its next check.
+  Reopened by a member whose page went on loading through an update.
+- A first load whose first read meets no amplop at all, e.g. between two tries of an update that fails, shows "Couldn't load this page": only amplop's own answer says that it is updating.
+  Reopened by a member who met it during an update.
+- After amplop is switched off for good during an update, an open tab goes on saying that it is starting or updating for as long as `longAfterMs`.
+  Reopened by a member who waited for one.
+- A laptop or a phone that wakes between two tries of an update that fails can say that amplop isn't answering until amplop's next answer.
+  Reopened by a member who took it for an outage.
+- A write pressed just after amplop became ready, before the tab's next question, is refused.
+  Reopened by a member who took the refusal for a fault.
+- A refusal stays once amplop is ready, under its form until the next press or in a mail action's toast until it is closed, so it can still say that amplop is updating.
+  It also says that nothing was changed, and a form that lost it would look saved.
+  Reopened by a member who went on waiting because of one.
+- A write that worked just before an update lets its button go once the banner shows, and the page keeps the old state until amplop is ready, e.g. a message that still offers Dismiss.
+  Reopened by a member who pressed twice.
+- A conversation opened during an update stays unread, with nothing said: marking it read is a write that nobody pressed, and it is not tried again.
+  Reopened by a member who looked for mail they had read.
+- Security's buttons that write stay disabled while its read of the session waits, e.g. after a refused Sign out: they wait for a successful read, and come back by themselves once amplop is ready.
+  Reopened by a member who took them for broken.
+- "Try again" on a Sign out whose answer was lost says "You're still signed in" while amplop is updating, though the first try may have worked.
+  Reopened by a member who found that they were signed out.
 
 ## Checks and tests
 

@@ -26,6 +26,7 @@ import {
   useFocusHome,
 } from "@/lib/focus-home";
 import { userMessage } from "@/api/problem";
+import { isShown, useReadiness } from "@/api/updating";
 import { ApiError } from "@/api/transport";
 import { ReadError } from "@/components/read-error";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -33,6 +34,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { textLinkClass } from "@/components/link-style";
 import { InsideLayout, SignedOutLayout } from "@/components/signed-out-layout";
 import { SignedOutPage } from "@/components/signed-out-page";
+import { UpdatingPage } from "@/components/updating-page";
 import { isSessionEnded } from "@/api/session";
 import { SignInAgain } from "./session-ended-banner";
 
@@ -127,7 +129,8 @@ export const firstLoadHiddenMs = 300;
  * part of: the app's "first-load", the setup check's included, or a "later"
  * one; the router's own says by default. A "pane" that loads by itself, which
  * nothing has timed, hides it for its first 300 ms, as does the window while
- * sign-in opens after a Sign out or an ended session.
+ * sign-in opens after a Sign out or an ended session. Once amplop's update
+ * shows, it is the UpdatingPage where no layout's banner says so.
  */
 export function RoutePending({
   moment,
@@ -163,6 +166,10 @@ export function RoutePending({
     if (firstLoad || untouched()) return;
     if (statusRef.current && !canHoldFocus(document.activeElement)) giveFocus(statusRef.current);
   }, [firstLoad]);
+
+  const insideLayout = use(InsideLayout);
+  const readiness = useReadiness();
+  if (!insideLayout && isShown(readiness)) return <UpdatingPage stage={readiness} />;
 
   return (
     <div className="flex flex-1 items-center justify-center p-8 text-muted-foreground">
