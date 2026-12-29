@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import type { Member } from "@/api/generated/model";
 import { ApiError } from "@/api/transport";
-import { changeErrorMessage, formatDate, offeredAction } from "./text";
+import { changeErrorMessage, offeredAction } from "./text";
 
 const httpStatus = { ok: 200, notFound: 404, conflict: 409, internalServerError: 500 };
 const email = "member@example.com";
@@ -24,11 +24,6 @@ function member(changes: Partial<Member> = {}): Member {
 }
 
 describe("member rows", () => {
-  it("shows a date without its time", () => {
-    // The exact wording follows the reader's locale, but never the time.
-    expect(formatDate("2026-03-01T12:00:00Z")).not.toMatch(/\d:\d\d/);
-  });
-
   it("offers the action that changes the status", () => {
     expect(offeredAction(member())).toBe("deactivate");
     expect(offeredAction(member({ deactivatedAt: "2026-11-02T09:30:00Z" }))).toBe("reactivate");

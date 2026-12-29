@@ -14,6 +14,10 @@ import { Dialog, DialogTitle } from "@/components/ui/dialog";
 import { appRouter } from "@/test/app-router";
 import { listedAccount, mailApi } from "@/test/mail-api";
 import { contrast, markContrast, textContrast } from "@/test/contrast";
+import { edgeFade } from "@/test/edge-fade";
+import { boxOf } from "@/test/layout";
+import { twoFrames } from "@/test/wait";
+import styles from "./styles.css?inline";
 
 /**
  * The surfaces any text or mark may be drawn on. A surface that only its
@@ -394,4 +398,76 @@ describe("with reduced motion", () => {
     await expect.poll(motion).toBeDefined();
     expect(motion()?.first.toJSON()).toEqual(motion()?.last.toJSON());
   });
+});
+
+it("edge-fade-y hides nothing in a browser without scroll-driven animations", async () => {
+  // Given: a page whose stylesheet names a property no browser has, which
+  // it skips as an older one skips animation-timeline.
+  const frame = document.createElement("iframe");
+  document.body.append(frame);
+  onTestFinished(() => frame.remove());
+  const inside = frame.contentDocument;
+  if (!inside) throw new Error("the frame has no document");
+  const style = inside.createElement("style");
+  style.textContent = styles.replaceAll("animation-timeline", "unknown-timeline");
+  inside.head.append(style);
+
+  // When: a box that scrolls, at its start.
+  const box = inside.createElement("div");
+  box.className = "h-20 edge-fade-y overflow-y-auto";
+  box.innerHTML = '<div style="height: 500px"></div>';
+  inside.body.append(box);
+
+  // Then
+  expect(box.scrollHeight).toBeGreaterThan(box.clientHeight);
+  expect(edgeFade(box)).toEqual({ top: 0, bottom: 0 });
+});
+
+it("edge-fade-y draws its mask by how far the box is scrolled", async () => {
+  // Given
+  await render(
+    <div className="h-40 edge-fade-y overflow-y-auto" data-testid="box">
+      <div className="h-dvh" />
+    </div>,
+  );
+  const box = page.getByTestId("box").element();
+  // edgeFade can't tell whether a mask uses what it reads.
+  const maskAt = async (top: number) => {
+    box.scrollTop = top;
+    await twoFrames();
+    return getComputedStyle(box).maskImage;
+  };
+
+  // When
+  const end = box.scrollHeight - box.clientHeight;
+  const drawn = [await maskAt(0), await maskAt(end / 2), await maskAt(end)];
+
+  // Then: the top changes the mask as the box leaves its start, the bottom as
+  // it reaches its end.
+  expect(new Set(drawn).size).toBe(drawn.length);
+});
+
+it.each([
+  { way: "down", from: 0, to: "Row 10", edge: "bottom" },
+  { way: "up", from: 9999, to: "Row 5", edge: "top" },
+] as const)("edge-fade-y leaves a row it scrolls $way to clear of its fades", async (row) => {
+  // Given
+  await render(
+    <div className="h-40 edge-fade-y overflow-y-auto" data-testid="box">
+      {Array.from({ length: 20 }, (_, i) => (
+        <p key={i} className="h-10">{`Row ${i}`}</p>
+      ))}
+    </div>,
+  );
+  const box = page.getByTestId("box").element();
+  box.scrollTop = row.from;
+  const target = page.getByText(row.to, { exact: true }).element();
+
+  // When
+  target.scrollIntoView({ block: "nearest" });
+
+  // Then
+  await expect.poll(() => edgeFade(box)[row.edge]).toBeGreaterThan(0);
+  expect(boxOf(target).top - boxOf(box).top).toBeGreaterThanOrEqual(edgeFade(box).top);
+  expect(boxOf(box).bottom - boxOf(target).bottom).toBeGreaterThanOrEqual(edgeFade(box).bottom);
 });

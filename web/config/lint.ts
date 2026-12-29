@@ -359,8 +359,8 @@ export const lint = {
       // Besides className, cn(...) and cva(...): the plugin reads a string
       // only where its place says it holds classes, so a class string is
       // kept under a name ending in Class, Classes, or ClassName, e.g.
-      // buttonClass or containerClassName. An object's value, e.g. a
-      // column's meta.cellClassName, and an array's item are not read.
+      // buttonClass or containerClassName. An object's value and an
+      // array's item are not read.
       selectors: {
         extends: [
           { kind: "attribute", name: "^\\w+Class(es|Name)?$" },
@@ -507,6 +507,13 @@ export const lint = {
             pattern: "^(.*:)?bg-(destructive|success|warning|info)/.+$",
             message:
               "Use the status's tint token, e.g. bg-destructive-tint: its strength is set once for each theme, in src/styles.css.",
+          },
+          // shadcn's fade, which its components may arrive with. Not caught:
+          // a class in an object's value (see settings).
+          {
+            pattern: "^(.*:)?scroll-fade(-.*)?$",
+            message:
+              "Use edge-fade-y, whose comment in src/styles.css says what is wrong with shadcn's.",
           },
         ],
       },

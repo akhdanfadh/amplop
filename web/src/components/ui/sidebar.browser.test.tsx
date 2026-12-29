@@ -6,6 +6,7 @@ import { InboxIcon, PlusIcon } from "lucide-react";
 import { useLayout } from "@/hooks/use-layout";
 import { shortcutModifier } from "@/lib/shortcut";
 import { fakeClock } from "@/test/clock";
+import { edgeFade } from "@/test/edge-fade";
 import { shortcutHeld } from "@/test/shortcut";
 import { drawerSize, fullSize, phoneSize, railSize } from "@/test/viewport";
 import { AlertDialog, AlertDialogCancel, AlertDialogTitle } from "./alert-dialog";
@@ -781,6 +782,41 @@ describe("Sidebar", () => {
     const content = document.querySelector("[data-slot=sidebar-content]");
     if (!content) throw new Error("no sidebar content");
     expect(content).toHaveStyle("overscroll-behavior-y: contain");
+  });
+
+  it("fades at each edge that hides more of it", async () => {
+    // Given: a window too low for the sidebar's items.
+    await page.viewport(fullSize.width, 200);
+    await render(<Frame />);
+    const content = document.querySelector("[data-slot=sidebar-content]");
+    if (!content) throw new Error("the sidebar has no content");
+    expect(content.scrollHeight).toBeGreaterThan(content.clientHeight);
+    await expect.poll(() => edgeFade(content).bottom).toBeGreaterThan(0);
+    expect(edgeFade(content).top).toBe(0);
+
+    // When
+    content.scrollTo(0, content.scrollHeight);
+
+    // Then
+    await expect.poll(() => edgeFade(content).top).toBeGreaterThan(0);
+    expect(edgeFade(content).bottom).toBe(0);
+  });
+
+  it("keeps no fade once all of it fits after a scroll to its end", async () => {
+    // Given
+    await page.viewport(fullSize.width, 200);
+    await render(<Frame />);
+    const content = document.querySelector("[data-slot=sidebar-content]");
+    if (!content) throw new Error("the sidebar has no content");
+    content.scrollTo(0, content.scrollHeight);
+    await expect.poll(() => edgeFade(content).top).toBeGreaterThan(0);
+
+    // When: the window grows in one jump, e.g. to full screen.
+    await page.viewport(fullSize.width, fullSize.height);
+
+    // Then
+    await expect.poll(() => content.scrollHeight).toBe(content.clientHeight);
+    await expect.poll(() => edgeFade(content)).toEqual({ top: 0, bottom: 0 });
   });
 
   it("closes the drawer when the window moves it, focus on the sidebar's button shown now", async () => {

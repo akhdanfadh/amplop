@@ -1,22 +1,25 @@
 import { describe, expect, it } from "vite-plus/test";
-import { page, userEvent } from "vite-plus/test/browser/context";
+import { page, userEvent, type Locator } from "vite-plus/test/browser/context";
 import { render } from "vitest-browser-react";
 import { RouterProvider } from "@tanstack/react-router";
 import type { ListedMembers, Member } from "@/api/generated/model";
+import { dayDate } from "@/lib/datetime";
 import { appRouter } from "@/test/app-router";
-import { boxOf } from "@/test/layout";
+import { boxesOf, boxOf } from "@/test/layout";
 import {
   adminSession,
   data,
   fakeServer,
   held,
+  holdReads,
   problem,
+  registrationClosed,
   type Asked,
   type Server,
 } from "@/test/server";
-import { textSize } from "@/test/text-size";
+import { doubleTextSize } from "@/test/text-size";
 import { fullSize, narrowestWidth, phoneSize } from "@/test/viewport";
-import { waitFor } from "@/test/wait";
+import { twoFrames } from "@/test/wait";
 
 const notFound = 404;
 const fault = 500;
@@ -127,7 +130,7 @@ const dialog = () => page.getByRole("alertdialog");
  * rowOf returns the row of the member with email.
  */
 const rowOf = (email: string) =>
-  page.getByRole("row").filter({ has: page.getByText(email, { exact: true }) });
+  page.getByRole("listitem").filter({ has: page.getByText(email, { exact: true }) });
 
 /**
  * inRow returns the button named exactly name in the row of the member
@@ -137,29 +140,78 @@ const inRow = (email: string, name: string) =>
   rowOf(email).getByRole("button", { name, exact: true });
 
 /**
- * fade returns the member list's fade on side, "right" or "below", if shown.
+ * addressOf returns the line of the address of the member with email, in
+ * their row.
  */
-function fade(side: "right" | "below"): HTMLElement | null {
-  return document.querySelector<HTMLElement>(`[data-slot=more-${side}]`);
+function addressOf(email: string): Element {
+  const line = rowOf(email).element().querySelector("p");
+  if (!line) throw new Error("the row has no address");
+  return line;
+}
+
+const memberList = () => page.getByRole("region", { name: "Member list" }).getByRole("list");
+const listHeading = () => page.getByRole("heading", { name: "Member list" });
+
+/**
+ * frame returns the box that scrolls the page.
+ */
+const frame = () => page.getByRole("region", { name: "Settings page" });
+
+/**
+ * scrollersOf returns what scrolls element up and down: each box around it
+ * that has more inside than it shows.
+ */
+function scrollersOf(element: Element): Element[] {
+  const found: Element[] = [];
+  for (let box = element.parentElement; box; box = box.parentElement)
+    if (box.scrollHeight > box.clientHeight) found.push(box);
+  return found;
 }
 
 /**
- * scrollsTo scrolls box until it stands at left and top: a scroll set while
- * the page still settles can stop short.
+ * contentOf returns the box around all that row holds, words and button.
  */
-function scrollsTo(box: Element, left: number, top: number): Promise<void> {
-  return waitFor(() => {
-    box.scrollTo(left, top);
-    expect(box.scrollLeft).toBeCloseTo(left, 0);
-    expect(box.scrollTop).toBeCloseTo(top, 0);
-  });
+function contentOf(row: Element): DOMRect {
+  const content = document.createRange();
+  content.selectNodeContents(row);
+  return content.getBoundingClientRect();
 }
 
 /**
- * frames waits for the browser to draw twice, e.g. after a scroll.
+ * expectWhole expects all of the row of the member with email to be in it,
+ * and nothing of their address cut.
  */
-function frames(): Promise<void> {
-  return new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())));
+function expectWhole(email: string): void {
+  const row = rowOf(email).element();
+  expect(contentOf(row)).toBeInside(row);
+  expect(addressOf(email)).not.toBeCutOff();
+}
+
+/**
+ * colorOf returns the colour of element's words.
+ */
+const colorOf = (element: Element) => getComputedStyle(element).color;
+
+/**
+ * fillOf returns the colour element is filled with.
+ */
+const fillOf = (element: Element) => getComputedStyle(element).backgroundColor;
+
+/**
+ * day returns the day of iso as amplop writes one.
+ */
+const day = (iso: string) => dayDate.format(new Date(iso));
+
+/**
+ * spaceText gives the text of the list the widest spacing a reader may set
+ * and lose nothing (WCAG 2.2, 1.4.12, Text Spacing).
+ */
+function spaceText(): void {
+  for (const element of memberList().element().querySelectorAll<HTMLElement>("*")) {
+    element.style.letterSpacing = "0.12em";
+    element.style.wordSpacing = "0.16em";
+    element.style.lineHeight = "1.5";
+  }
 }
 
 describe("Members", () => {
@@ -167,6 +219,13 @@ describe("Members", () => {
   const sam = member(3, "sam@example.com", {
     deactivatedAt: "2026-11-02T09:30:00Z",
     emailVerified: false,
+  });
+  // The widest a date gets, in both places.
+  const september = "2026-09-28T10:00:00Z";
+  const away = member(7, "away@example.com", {
+    joinedAt: september,
+    deactivatedAt: september,
+    totpEnabled: true,
   });
   // The server, not the page, decides whom an administrator can change.
   const kept = member(4, "kept@example.com", { allowedActions: [] });
@@ -178,11 +237,12 @@ describe("Members", () => {
     await expect.element(page.getByText("You", { exact: true })).toBeVisible();
     await expect.element(page.getByText("Admin", { exact: true })).toBeVisible();
     await expect.element(page.getByText("Not verified", { exact: true })).toBeVisible();
-    await expect.element(page.getByText("Deactivated", { exact: true })).toBeVisible();
+    await expect.element(rowOf(sam.email).getByText("Deactivated", { exact: true })).toBeVisible();
     await expect.element(inRow("jo@example.com", "Deactivate")).toBeVisible();
     await expect.element(inRow("sam@example.com", "Reactivate")).toBeVisible();
+    expect(rowOf(jo.email).getByText("Active", { exact: true }).elements()).toHaveLength(0);
     // The page uses what its loader just read rather than reading it again.
-    await frames();
+    await twoFrames();
     expect(
       sent(server.requests).filter((request) => request === `GET ${membersPath}`),
     ).toHaveLength(1);
@@ -207,14 +267,76 @@ describe("Members", () => {
     await expect
       .element(dialog().getByRole("heading"))
       .toHaveTextContent("Deactivate jo@example.com?");
-    await userEvent.click(dialog().getByRole("button", { name: "Deactivate" }));
+    await userEvent.click(dialog().getByRole("button", { name: "Deactivate member" }));
     await expect.element(button("Deactivating...")).toBeVisible();
     await expect.element(button("Cancel")).toBeDisabled();
 
     save.resolve();
     await expect.element(dialog()).not.toBeInTheDocument();
     await expect.element(inRow("jo@example.com", "Reactivate")).toHaveFocus();
-    await expect.element(page.getByText("Deactivated", { exact: true })).toBeVisible();
+    await expect.element(rowOf(jo.email).getByText("Deactivated", { exact: true })).toBeVisible();
+  });
+
+  it.each([
+    {
+      action: "Deactivate",
+      of: jo,
+      facts: [
+        /signed out of every browser/,
+        /won't be able to sign in/,
+        /connected accounts will stop syncing/,
+        /messages still waiting to be sent will fail/,
+        /member account, .*will be kept/,
+        /their connected accounts, .*will be kept/,
+        /the mail already here will be kept/,
+        /you can reactivate them later/,
+      ],
+    },
+    {
+      action: "Reactivate",
+      of: sam,
+      facts: [
+        /able to sign in as before/,
+        /connected accounts will sync again/,
+        /Messages that failed .* stay unsent until they send them again/,
+      ],
+    },
+  ])("$action says what it changes and what it leaves, before it asks", async (row) => {
+    // Given
+    await open(api([admin, jo, sam]).server);
+
+    // When
+    await userEvent.click(inRow(row.of.email, row.action));
+
+    // Then
+    await expect.element(dialog()).toBeVisible();
+    for (const fact of row.facts) expect(dialog().getByText(fact).elements()).toHaveLength(1);
+  });
+
+  it("says over the list what a deactivation stops, and for whom there is none", async () => {
+    // When
+    await open(api([admin, jo]).server);
+
+    // Then
+    const section = page.getByRole("region", { name: "Member list" });
+    await expect.element(section.getByText(/can't sign in/)).toBeVisible();
+    await expect.element(section.getByText(/mail stops syncing and sending/)).toBeVisible();
+    await expect.element(section.getByText(/Administrators can't be deactivated/)).toBeVisible();
+  });
+
+  it("reactivates a member once the dialog's button is pressed", async () => {
+    // Given
+    const state = api([admin, sam]);
+    await open(state.server);
+    await userEvent.click(inRow(sam.email, "Reactivate"));
+
+    // When
+    await userEvent.click(dialog().getByRole("button", { name: "Reactivate member" }));
+
+    // Then
+    await expect.element(dialog()).not.toBeInTheDocument();
+    await expect.element(inRow(sam.email, "Deactivate")).toHaveFocus();
+    expect(state.members.find((m) => m.id === sam.id)?.deactivatedAt).toBeNull();
   });
 
   it("shows a failure in the dialog, where pressing again retries", async () => {
@@ -223,7 +345,7 @@ describe("Members", () => {
     await open(state.server);
 
     await userEvent.click(inRow("jo@example.com", "Deactivate"));
-    await userEvent.click(dialog().getByRole("button", { name: "Deactivate" }));
+    await userEvent.click(dialog().getByRole("button", { name: "Deactivate member" }));
     await expect
       .element(dialog().getByRole("alert"))
       .toHaveTextContent(
@@ -238,6 +360,64 @@ describe("Members", () => {
     expect(state.members.find((m) => m.id === jo.id)?.deactivatedAt).not.toBeNull();
   });
 
+  it("shows a change at once, before the list is read again", async () => {
+    // Given
+    const { server } = api([admin, jo]);
+    await open(server);
+    await userEvent.click(inRow(jo.email, "Deactivate"));
+    holdReads(server, membersPath);
+
+    // When
+    await userEvent.click(dialog().getByRole("button", { name: "Deactivate member" }));
+
+    // Then
+    await expect.element(dialog()).not.toBeInTheDocument();
+    await expect.element(inRow(jo.email, "Reactivate")).toBeVisible();
+  });
+
+  it("shows a change whose answer was lost", async () => {
+    // Given: a server that makes the change, then fails.
+    const { server } = api([admin, jo]);
+    server.on("POST", "/api/v0/members/{id}/deactivate", async (_, earlier) => {
+      await earlier();
+      return serverFault();
+    });
+    await open(server);
+    await userEvent.click(inRow(jo.email, "Deactivate"));
+    await userEvent.click(dialog().getByRole("button", { name: "Deactivate member" }));
+    await expect.element(dialog().getByRole("alert")).toBeVisible();
+
+    // When
+    await userEvent.click(button("Cancel"));
+
+    // Then
+    await expect.element(inRow(jo.email, "Reactivate")).toBeVisible();
+  });
+
+  it("says nothing of an earlier failure when asked about another member", async () => {
+    // Given
+    const ana = member(5, "ana@example.com");
+    const { server } = api([admin, jo, ana]);
+    server.once("POST", "/api/v0/members/{id}/deactivate", serverFault);
+    await open(server);
+    await userEvent.click(inRow(jo.email, "Deactivate"));
+    await userEvent.click(dialog().getByRole("button", { name: "Deactivate member" }));
+    await expect.element(dialog().getByText(/might not have been deactivated/)).toBeVisible();
+    await userEvent.click(button("Cancel"));
+    await expect.element(dialog()).not.toBeInTheDocument();
+
+    // When
+    await userEvent.click(inRow(ana.email, "Deactivate"));
+
+    // Then
+    await expect.element(dialog()).toBeVisible();
+    expect(
+      dialog()
+        .getByText(/might not have been deactivated/)
+        .elements(),
+    ).toHaveLength(0);
+  });
+
   it("keeps the list and says so when a refresh fails", async () => {
     const { server } = api([admin, jo]);
     await open(server);
@@ -250,107 +430,289 @@ describe("Members", () => {
     await expect.element(inRow("jo@example.com", "Deactivate")).toBeVisible();
   });
 
-  it("scrolls the list in its own box, header and member column held", async () => {
-    const many = Array.from({ length: 20 }, (_, i) => member(10 + i, `member${i}@example.com`));
-    const { server } = api([admin, ...many]);
-    await open(server, { width: narrowestWidth, height: 640 });
-    await expect.element(inRow("member19@example.com", "Deactivate")).toBeInTheDocument();
-    // With the refresh banner above it, the list keeps the height left.
-    server.on("GET", "/api/v0/members", serverFault);
-    await reread();
-    await expect.element(page.getByText(/Couldn't refresh the member list/)).toBeVisible();
-    const region = page.getByRole("region", { name: "Member list" });
-    await expect.element(region).toHaveAttribute("tabindex", "0");
-    const box = region.element();
-    const memberHead = page.getByRole("columnheader", { name: "Member" }).element();
-    const statusHead = page.getByRole("columnheader", { name: "Status" }).element();
-    const firstRow = page.getByRole("rowheader").first().element();
-    const statusBefore = statusHead.getBoundingClientRect().left;
-    // The page fits the frame: the list overflows its box, not the page.
-    expect(box.scrollHeight).toBeGreaterThan(box.clientHeight);
-    // The test's own scrolls would also move a box that hides its overflow.
-    expect(box).toHaveStyle("overflow-y: auto");
-    await expect.element(box).toScrollSideways();
+  it.each([fullSize.width, phoneSize.width, narrowestWidth])(
+    "shows all about a member beside their button in a window of %i px",
+    async (width) => {
+      // When
+      await open(api([admin, away, jo]).server, { width, height: phoneSize.height });
 
-    await scrollsTo(box, 120, 200);
-    // The header row stays at the box's top and the member column at its
-    // left, while the other columns move.
-    await expect.element(memberHead).toLineUpWith(box, "top");
-    await expect.element(statusHead).toLineUpWith(box, "top");
-    await expect.element(memberHead).toLineUpWith(box, "left");
-    await expect.element(firstRow).toLineUpWith(box, "left");
-    expect(boxOf(statusHead).left).toBeCloseTo(statusBefore - 120, 0);
-    // The pinned column's edge shows only while the columns are scrolled.
-    await expect.element(region).toHaveAttribute("data-scrolled");
-    // Fades mark the columns to the right and the rows below until the
-    // last of each is in view.
-    await expect.poll(() => fade("right")).not.toBeNull();
-    await expect.poll(() => fade("below")).not.toBeNull();
-    // Scrolling down to a button stops above the bottom fade.
-    await scrollsTo(box, 120, 0);
-    const later = inRow("member15@example.com", "Deactivate");
-    later.element().scrollIntoView({ block: "nearest" });
-    await expect.element(fade("below")).toBeBelow(later);
-    await scrollsTo(box, box.scrollWidth - box.clientWidth, box.scrollHeight - box.clientHeight);
-    await expect.poll(() => fade("right")).toBeNull();
-    await expect.poll(() => fade("below")).toBeNull();
-    // Scrolling back up to a button stops below the header, not under it.
-    const earlier = inRow("member3@example.com", "Deactivate");
-    earlier.element().scrollIntoView({ block: "nearest" });
-    await expect.element(earlier).toBeBelow(memberHead);
-    // A row's action still answers a press.
-    await userEvent.click(inRow("member19@example.com", "Deactivate"));
-    await expect.element(dialog()).toBeVisible();
-  });
+      // Then
+      const about = rowOf(away.email);
+      await expect.element(about.getByText("Deactivated", { exact: true })).toBeVisible();
+      await expect.element(about.getByText("Two-factor on", { exact: true })).toBeVisible();
+      await expect.element(about.getByText(/^Joined/)).toBeVisible();
+      await expect
+        .element(rowOf(jo.email).getByText("Two-factor off", { exact: true }))
+        .toBeVisible();
+      const joined = rowOf(away.email).getByText(/^Joined/);
+      expect(inRow(away.email, "Reactivate")).not.toBeBelow(joined);
+      for (const { email } of [admin, away, jo]) expectWhole(email);
+    },
+  );
 
-  // The list scrolls in its own box, so nothing goes under the heading.
-  it("draws no line under its heading as the page scrolls in a short window with large text", async () => {
-    // Given: as low as the heading still stays at the top (SettingsSection).
-    textSize(125);
-    const many = Array.from({ length: 20 }, (_, i) => member(10 + i, `member${i}@example.com`));
-    await open(api([admin, ...many]).server, { width: phoneSize.width, height: 400 });
-    const heading = page.getByRole("heading", { name: "Accounts" });
-    await expect.element(heading).toBeInTheDocument();
-    const bar = heading.element().closest("[data-slot=section-title]");
-    const frame = document.querySelector("[data-slot=page]");
-    if (!bar || !frame) throw new Error("no page");
+  it("says when a member joined and when they were deactivated", async () => {
+    // Given
+    const joinedAt = "2026-03-01T12:00:00Z";
+    const deactivatedAt = "2026-09-28T12:00:00Z";
+    const gone = member(8, "gone@example.com", { joinedAt, deactivatedAt });
 
     // When
-    frame.scrollTop = frame.scrollHeight;
+    await open(api([admin, gone]).server);
 
     // Then
-    await expect.poll(() => bar.hasAttribute("data-stuck")).toBe(true);
-    expect(getComputedStyle(bar, "::after").display).toBe("none");
+    const row = rowOf(gone.email);
+    await expect.element(row.getByText(`Joined ${day(joinedAt)}`, { exact: true })).toBeVisible();
+    await expect.element(row.getByText(day(deactivatedAt), { exact: true })).toBeVisible();
   });
 
-  it("takes a Tab stop only while the list scrolls", async () => {
-    await open(api([admin, jo]).server, fullSize);
-    await expect.element(inRow("jo@example.com", "Deactivate")).toBeVisible();
-    const box = document.querySelector("[data-slot=table-container]");
+  it.each([phoneSize.width, narrowestWidth])(
+    "cuts no word of a member, nor their button, at twice the text size in a window of %i px",
+    async (width) => {
+      // Given: every badge a member can have, and each of the two buttons.
+      const unverified = { ...away, emailVerified: false };
+      doubleTextSize();
 
-    // Wide and short enough to fit: nothing to scroll, so no Tab stop, no
-    // region of its own, and no fade.
-    expect(box?.hasAttribute("tabindex")).toBe(false);
-    expect(box?.getAttribute("role")).toBeNull();
-    expect(fade("right")).toBeNull();
-    expect(fade("below")).toBeNull();
+      // When
+      await open(api([admin, unverified, jo]).server, { width, height: phoneSize.height });
+
+      // Then
+      await expect.element(rowOf(jo.email)).toBeVisible();
+      for (const { email } of [admin, unverified, jo]) expectWhole(email);
+      for (const shown of [inRow(unverified.email, "Reactivate"), inRow(jo.email, "Deactivate")]) {
+        shown.element().scrollIntoView({ block: "nearest" });
+        expect(shown).toBeInside(frame());
+        expect(shown).not.toBeCovered();
+      }
+    },
+  );
+
+  it("tells Deactivate from Reactivate by more than the word", async () => {
+    // When
+    await open(api([admin, jo, sam]).server);
+
+    // Then
+    await expect.element(inRow(jo.email, "Deactivate")).toBeVisible();
+    expect(fillOf(inRow(jo.email, "Deactivate").element())).not.toBe(
+      fillOf(inRow(sam.email, "Reactivate").element()),
+    );
   });
 
-  it("keeps an address with no break point inside its column", async () => {
+  it("tells two-factor on from off by more than the word", async () => {
+    // When
+    await open(api([admin, jo]).server);
+
+    // Then
+    const on = rowOf(admin.email).getByText("Two-factor on", { exact: true });
+    const off = rowOf(jo.email).getByText("Two-factor off", { exact: true });
+    await expect.element(on).toBeVisible();
+    expect(on.element().querySelector("svg")).toBeVisible();
+    expect(off.element().querySelector("svg")).toBeNull();
+    expect(colorOf(on.element())).not.toBe(colorOf(off.element()));
+  });
+
+  it("says whose button each is, for a screen reader", async () => {
+    // When
+    await open(api([admin, jo, sam]).server);
+
+    // Then: with the space that Address puts before the "@".
+    await expect
+      .element(inRow(jo.email, "Deactivate"))
+      .toHaveAccessibleDescription(/^jo ?@example\.com$/);
+    await expect
+      .element(inRow(sam.email, "Reactivate"))
+      .toHaveAccessibleDescription(/^sam ?@example\.com$/);
+  });
+
+  it("asks about a deactivation with a button of the same colour as the row's", async () => {
+    // Given
+    await open(api([admin, jo]).server);
+    await expect.element(inRow(jo.email, "Deactivate")).toBeVisible();
+    const pressed = inRow(jo.email, "Deactivate").element();
+
+    // When
+    await userEvent.click(pressed);
+
+    // Then: once the row's button has faded back, no longer under the pointer.
+    const confirm = dialog().getByRole("button", { name: "Deactivate member" });
+    await expect.element(confirm).toBeVisible();
+    await expect.poll(() => fillOf(pressed)).toBe(fillOf(confirm.element()));
+  });
+
+  it("asks about a reactivation with a button that is not red", async () => {
+    // Given
+    await open(api([admin, jo, sam]).server);
+
+    // When
+    await userEvent.click(inRow(sam.email, "Reactivate"));
+
+    // Then
+    const confirm = dialog().getByRole("button", { name: "Reactivate member" });
+    await expect.element(confirm).toBeVisible();
+    expect(fillOf(confirm.element())).not.toBe(fillOf(inRow(jo.email, "Deactivate").element()));
+  });
+
+  // A row's button goes under its words where the list is narrower than 17.5rem
+  // (SettingsRow), which on this page is just after the heading moves beside it.
+  it.each([
+    {
+      place: "under its words",
+      width: 551,
+      expectPlace: (pressed: Locator, words: Locator) => expect(pressed).toBeBelow(words),
+    },
+    {
+      place: "beside its words, with the least room",
+      width: 552,
+      expectPlace: (pressed: Locator, words: Locator) => expect(pressed).not.toBeBelow(words),
+    },
+  ])(
+    "keeps all of a row in it with the widest text spacing, its button $place",
+    async ({ width, expectPlace }) => {
+      // Given: each of the two buttons.
+      await open(api([admin, away, jo]).server, { width, height: phoneSize.height });
+      const pressed = inRow(away.email, "Reactivate");
+      await expect.element(pressed).toBeVisible();
+      expectPlace(pressed, rowOf(away.email).getByText(/^Joined/));
+
+      // When
+      spaceText();
+
+      // Then
+      for (const { email } of [away, jo]) expectWhole(email);
+    },
+  );
+
+  describe.each([fullSize, phoneSize, { ...phoneSize, width: narrowestWidth }])(
+    "in a window of $width px",
+    (size) => {
+      const many = Array.from({ length: 20 }, (_, i) => member(10 + i, `member${i}@example.com`));
+      const last = rowOf("member19@example.com");
+
+      it("scrolls a long list with the page, not in a box of its own", async () => {
+        // When
+        await open(api([admin, ...many]).server, size);
+
+        // Then
+        await expect.element(last).toBeInTheDocument();
+        expect(scrollersOf(last.element())).toEqual([frame().element()]);
+      });
+
+      it("keeps the list's heading in sight while the list scrolls", async () => {
+        // Given
+        await open(api([admin, ...many]).server, size);
+        await expect.element(last).toBeInTheDocument();
+
+        // When
+        last.element().scrollIntoView({ block: "end" });
+
+        // Then
+        await expect.element(last).toBeInside(frame());
+        expect(rowOf(admin.email)).not.toBeInside(frame());
+        expect(listHeading()).toBeInside(frame());
+        expect(listHeading()).not.toBeCovered();
+      });
+
+      it.each([
+        {
+          step: "asks its question",
+          before: async () => {},
+          act: () => userEvent.click(inRow(jo.email, "Deactivate")),
+          after: () => expect.element(dialog()).toBeVisible(),
+        },
+        {
+          step: "is cancelled",
+          before: () => userEvent.click(inRow(jo.email, "Deactivate")),
+          act: () => userEvent.click(button("Cancel")),
+          after: () => expect.element(dialog()).not.toBeInTheDocument(),
+        },
+        {
+          step: "waits for the server",
+          before: () => userEvent.click(inRow(jo.email, "Deactivate")),
+          act: () => userEvent.click(dialog().getByRole("button", { name: "Deactivate member" })),
+          after: () => expect.element(button("Deactivating...")).toBeVisible(),
+        },
+      ])("moves no row as a row's button $step", async ({ before, act, after }) => {
+        // Given
+        const { server } = api([admin, jo, sam, kept]);
+        const answer = held();
+        server.on("POST", "/api/v0/members/{id}/deactivate", async (_, earlier) => {
+          await answer.promise;
+          return earlier();
+        });
+        await open(server, size);
+        await expect.element(inRow(jo.email, "Deactivate")).toBeVisible();
+        const rows = memberList().getByRole("listitem").elements();
+        const places = () => rows.map((row) => boxOf(row).top);
+        const atRest = places();
+        await before();
+
+        // When
+        await act();
+
+        // Then
+        await after();
+        expect(places()).toEqual(atRest);
+      });
+    },
+  );
+
+  it("leads a lone administrator from the list to Registration", async () => {
+    // Given
+    const { server } = api([admin]);
+    server.on("GET", "/api/v0/registration/settings", () => data(registrationClosed));
+    await open(server);
+    const line = page.getByText(/^Nobody else has joined yet\./);
+    await expect.element(line).toBeVisible();
+    await expect.element(line).toBeBelow(memberList());
+
+    // When
+    await userEvent.click(line.getByRole("link", { name: "Registration" }));
+
+    // Then
+    await expect
+      .element(page.getByRole("heading", { name: "Registration", level: 1 }))
+      .toBeVisible();
+  });
+
+  it("says nothing of joining once there is another member", async () => {
+    // When
+    await open(api([admin, jo]).server);
+
+    // Then
+    await expect.element(rowOf(jo.email)).toBeVisible();
+    expect(page.getByText(/^Nobody else has joined yet/).elements()).toHaveLength(0);
+  });
+
+  it("keeps an address with no break point inside its row", async () => {
+    // Given
     const long = member(5, `${"w".repeat(64)}@${"x".repeat(63)}.com`);
-    await open(api([admin, long]).server);
-    const cell = page.getByRole("rowheader").last();
-    await expect.element(cell).toBeVisible();
 
-    const element = cell.element();
-    await expect.element(element).not.toBeCutOff();
+    // When
+    await open(api([admin, long]).server);
+
+    // Then
+    await expect.element(rowOf(long.email)).toBeVisible();
+    expectWhole(long.email);
   });
 
   // An address of 21 Korean consonants, which every browser draws as one
   // character: 63 octets before the "@", the most that fit in the 64 RFC
-  // 5321 allows (section 4.5.3.1.1), and enough to reach the middle of the
-  // row's button.
+  // 5321 allows (section 4.5.3.1.1).
   const unbreakable = member(5, `${"\u1100".repeat(21)}@example.com`);
+
+  it("cuts an address that cannot break before the button", async () => {
+    // When
+    await open(api([admin, unbreakable, jo]).server, {
+      width: narrowestWidth,
+      height: phoneSize.height,
+    });
+
+    // Then
+    await expect.element(rowOf(unbreakable.email)).toBeVisible();
+    const address = addressOf(unbreakable.email);
+    expect(address).toBeCutOff();
+    expect(address).toBeLeftOf(inRow(unbreakable.email, "Deactivate"));
+    expect(frame()).not.toScrollSideways();
+  });
 
   it("breaks a long address in a failure, which stays inside the dialog", async () => {
     // Given: as long a name before the "@" as RFC 5321 allows (section
@@ -362,7 +724,7 @@ describe("Members", () => {
     await userEvent.click(inRow(long.email, "Deactivate"));
 
     // When
-    await userEvent.click(dialog().getByRole("button", { name: "Deactivate" }));
+    await userEvent.click(dialog().getByRole("button", { name: "Deactivate member" }));
 
     // Then
     const failure = dialog().getByText(/might not have been deactivated/);
@@ -370,17 +732,21 @@ describe("Members", () => {
     await expect.element(failure).toBeInside(dialog());
   });
 
-  it.each([
-    { row: "its own row", email: unbreakable.email },
-    { row: "another row", email: jo.email },
-  ])("leaves the button of $row free beside an address that cannot break", async ({ email }) => {
-    // Given
-    await open(api([admin, unbreakable, jo]).server, { width: narrowestWidth, height: 640 });
+  it.each([1280, phoneSize.width, narrowestWidth])(
+    "keeps the question mark on a long address's last line in a window of %i px",
+    async (width) => {
+      // Given: a domain longer than a line of the dialog.
+      const long = member(6, `ana@${"studio.".repeat(12)}example.com`);
+      await open(api([admin, long]).server, { width, height: phoneSize.height });
 
-    // When: a click lands on the button's middle.
-    await userEvent.click(inRow(email, "Deactivate"));
+      // When
+      await userEvent.click(inRow(long.email, "Deactivate"));
 
-    // Then
-    await expect.element(dialog().getByRole("heading")).toHaveTextContent(`Deactivate ${email}?`);
-  });
+      // Then
+      const title = dialog().getByRole("heading");
+      await expect.element(title).toBeVisible();
+      const [last, mark] = boxesOf(title.element()).slice(-2);
+      expect(mark).not.toBeBelow(last);
+    },
+  );
 });

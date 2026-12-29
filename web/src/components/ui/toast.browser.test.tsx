@@ -6,6 +6,7 @@ import { CircleAlertIcon } from "lucide-react";
 import { RouterProvider } from "react-aria-components";
 import { clearAccountData } from "@/api/account-data";
 import { useFocusHome } from "@/lib/focus-home";
+import { edgeFade } from "@/test/edge-fade";
 import { focusMoves } from "@/test/focus-moves";
 import { boxOf, boxOfWords } from "@/test/layout";
 import { testQueryClient } from "@/test/query-client";
@@ -608,6 +609,48 @@ describe("Toaster", () => {
     await expect.element(last).toBeInside(toast);
     expect(boxOf(title.element()).top).toBe(at);
     await expect.element(page.getByRole("button", { name: "Close" })).toBeInViewport({ ratio: 1 });
+  });
+
+  it("fades long details at each edge that hides more of them", async () => {
+    // Given
+    await render(<Toaster />);
+    const items = Array.from({ length: 60 }, (_, n) => ({ key: `${n}`, text: `Subject ${n}` }));
+    showError("Couldn't archive 60 conversations", undefined, { details: [{ items }] });
+    const details = page.getByRole("button", { name: "Details" });
+    await userEvent.click(details);
+    await userEvent.keyboard("{Tab}");
+    await expect.element(details).not.toHaveFocus();
+    const list = document.activeElement;
+    if (!list) throw new Error("nothing has focus");
+    await expect.poll(() => edgeFade(list).bottom).toBeGreaterThan(0);
+    expect(edgeFade(list).top).toBe(0);
+
+    // When
+    list.scrollTo(0, list.scrollHeight);
+
+    // Then
+    await expect.poll(() => edgeFade(list).top).toBeGreaterThan(0);
+    expect(edgeFade(list).bottom).toBe(0);
+  });
+
+  it("keeps no fade on details that all fit after a scroll to their end", async () => {
+    // Given: a window whose quarter is too low for the details.
+    await page.viewport(fullSize.width, 400);
+    await render(<Toaster />);
+    const items = Array.from({ length: 8 }, (_, n) => ({ key: `${n}`, text: `Subject ${n}` }));
+    showError("Couldn't archive 8 conversations", undefined, { details: [{ items }] });
+    await userEvent.click(page.getByRole("button", { name: "Details" }));
+    const list = page.getByRole("group", { name: "Details" }).element().querySelector("[tabindex]");
+    if (!list) throw new Error("the details have no list");
+    list.scrollTo(0, list.scrollHeight);
+    await expect.poll(() => edgeFade(list).top).toBeGreaterThan(0);
+
+    // When: the window grows in one jump, e.g. to full screen.
+    await page.viewport(fullSize.width, 1200);
+
+    // Then
+    await expect.poll(() => list.scrollHeight).toBe(list.clientHeight);
+    await expect.poll(() => edgeFade(list)).toEqual({ top: 0, bottom: 0 });
   });
 
   it.each([

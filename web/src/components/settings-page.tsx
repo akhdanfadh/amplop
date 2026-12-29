@@ -10,9 +10,7 @@ import { canHoldFocus, useFocusHome } from "@/lib/focus-home";
  * lead, notice, a result to report, e.g. "Two-factor authentication is
  * on.", in noticeTone's look, success by default, where a problem is an
  * alert, then the sections, divided by hairlines with no card around them,
- * capped at 720 px. height "fill" keeps the page to the window and gives
- * its last section, laid out "fill", the height left, e.g. for a table that
- * scrolls inside it. The title is the page's home (useFocusHome): the frame
+ * capped at 720 px. The title is the page's home (useFocusHome): the frame
  * starts the keyboard there as the page opens (useArrival), unless content
  * takes focus itself, e.g. the field of a step shown with the page.
  */
@@ -23,7 +21,6 @@ export function SettingsPage({
   back,
   notice,
   noticeTone = "success",
-  height = "content",
   children,
 }: {
   title: string;
@@ -32,7 +29,6 @@ export function SettingsPage({
   back?: ReactNode;
   notice?: string;
   noticeTone?: NoticeTone;
-  height?: "content" | "fill";
   children: ReactNode;
 }): ReactElement {
   const page = useRef<HTMLElement>(null);
@@ -46,12 +42,7 @@ export function SettingsPage({
     // the window's: the settings sidebar takes part of a wide window.
     <main
       ref={page}
-      className={cn(
-        "@container mx-auto w-full max-w-180 px-4 pt-6 pb-12 wrap-anywhere sm:px-6 sm:pt-8",
-        // Shrinks to the frame's height; below its last section's floor the
-        // frame scrolls as for any page.
-        height === "fill" && "flex min-h-0 flex-1 flex-col pb-6",
-      )}
+      className="@container mx-auto w-full max-w-180 px-4 pt-6 pb-12 wrap-anywhere sm:px-6 sm:pt-8"
     >
       {/* A fade alone: what stands above the page, e.g. the frame's top bar,
           has a line of its own. The bar of a section's title covers it. */}
@@ -86,14 +77,7 @@ export function SettingsPage({
           <NoticeBox tone="problem">{notice}</NoticeBox>
         </div>
       )}
-      <div
-        className={cn(
-          "mt-6 divide-y border-t",
-          height === "fill" && "flex min-h-0 flex-1 flex-col",
-        )}
-      >
-        {children}
-      </div>
+      <div className="mt-6 divide-y border-t">{children}</div>
     </main>
   );
 }
@@ -105,11 +89,9 @@ export function SettingsPage({
  * longer controls scroll. layout "stacked" puts it over the controls so they
  * get the whole width, e.g. for a step with a QR code, and it then stays at the
  * top, unless large text or a low window leaves too little room; below 512 px
- * of page every section stacks. layout "fill" stacks too and takes the height a
- * SettingsPage of height "fill" leaves, for controls that scroll inside it.
- * home returns what takes focus when a control of the section
- * goes, e.g. the button that opened a form; else, or while that can't take
- * focus, its heading does.
+ * of page every section stacks. home returns what takes focus when a control of
+ * the section goes, e.g. the button that opened a form; else, or while that
+ * can't take focus, its heading does.
  */
 export function SettingsSection({
   title,
@@ -122,7 +104,7 @@ export function SettingsSection({
   title: string;
   about: string;
   aside?: ReactNode;
-  layout?: "columns" | "stacked" | "fill";
+  layout?: "columns" | "stacked";
   home?: () => HTMLElement | null;
   children: ReactNode;
 }): ReactElement {
@@ -139,7 +121,6 @@ export function SettingsSection({
       className={cn(
         "grid gap-4 py-6",
         columns && "@lg:grid-cols-[minmax(0,13rem)_minmax(0,1fr)] @lg:gap-8",
-        layout === "fill" && "flex min-h-0 flex-1 flex-col pb-0",
       )}
     >
       <span ref={mark} aria-hidden="true" className="absolute h-px" />
@@ -161,8 +142,6 @@ export function SettingsSection({
           columns
             ? "@lg:top-6 @lg:m-0 @lg:self-start @lg:p-0 @lg:after:hidden @max-lg:[@media(height<25em)]:static @max-lg:[@media(height<25em)]:after:hidden"
             : "[@media(height<25em)]:static [@media(height<25em)]:after:hidden",
-          // Nothing scrolls under it: the controls have a box of their own.
-          layout === "fill" && "after:hidden",
         )}
       >
         <div className="flex flex-wrap items-center gap-2">
@@ -171,7 +150,7 @@ export function SettingsSection({
           </h2>
           {aside}
         </div>
-        <p className="text-sm text-muted-foreground">{about}</p>
+        <p className="text-sm text-pretty text-muted-foreground">{about}</p>
       </div>
       <div
         className={cn(
@@ -183,7 +162,6 @@ export function SettingsSection({
           columns
             ? "@lg:[--title-space:--spacing(6)] @max-lg:[@media(height<25em)]:[--title-space:0px]"
             : "[@media(height<25em)]:[--title-space:0px]",
-          layout === "fill" && "min-h-0 flex-1 items-stretch [--title-space:0px]",
         )}
       >
         {children}
