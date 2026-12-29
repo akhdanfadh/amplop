@@ -3,6 +3,7 @@ import { CircleCheckIcon, CircleDashedIcon } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { getGetCurrentSessionQueryKey, useRequestEmailVerification } from "@/api/generated/amplop";
 import { faultReference } from "@/api/problem";
+import { Address } from "@/components/address";
 import { StatusBadge } from "@/components/status-badge";
 import { ResultLine } from "@/components/result-line";
 import { RequestError } from "@/components/request-error";
@@ -50,7 +51,9 @@ export function EmailVerificationSection({
   return (
     <SettingsSection title={emailTitle} about={emailAbout}>
       <p className="flex flex-wrap items-center gap-2">
-        <span className="font-medium">{email}</span>
+        <span className="font-medium">
+          <Address email={email} />
+        </span>
         {verified ? (
           <StatusBadge tone="success" icon={CircleCheckIcon}>
             Verified

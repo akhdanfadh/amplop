@@ -106,7 +106,7 @@ test("the first administrator sets up the app and two-factor, every page that ne
   // section says so once it has read the status. The round trip delivers
   // the page's block reports before the next page replaces it.
   await expect(page).toHaveURL(/\/settings\/security$/);
-  await expect(page.getByText("Two-factor on")).toBeVisible();
+  await expect(page.getByText("On", { exact: true })).toBeVisible();
   await page.evaluate(() => undefined);
 
   // The site's address opens the inbox, which has read the member's
@@ -130,7 +130,7 @@ test("the first administrator sets up the app and two-factor, every page that ne
   // The settings index opens Security.
   await open(page, "/settings", "Security");
   await expect(page).toHaveURL(/\/settings\/security$/);
-  await expect(page.getByText("Two-factor on")).toBeVisible();
+  await expect(page.getByText("On", { exact: true })).toBeVisible();
 
   // A page kept signed out, for its unsaved work, gets sign-in's code with the
   // link its banner shows, so a Sign out there opens sign-in also offline. In

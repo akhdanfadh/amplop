@@ -12,7 +12,7 @@ import { securityName } from "@/features/identity/security/text";
 import { BackupCodesSection, TurnOffSection, type OpenSection } from "./manage";
 import { TwoFactorBadge } from "./security-section";
 import { useSetupFlow } from "./setup";
-import { backupText, setUpName, setupLead, twoFactorAbout, twoFactorTitle } from "./text";
+import { setUpName, setupLead, twoFactorAbout, twoFactorTitle } from "./text";
 
 /**
  * TwoFactorPage is two-factor authentication's own page, under Security:
@@ -124,8 +124,7 @@ function Setup({
 
 /**
  * Manage is the page while two-factor authentication is on, with one
- * section open at a time. status is the one to show. Its notice reports
- * replaced backup codes.
+ * section open at a time. status is the one to show.
  */
 function Manage({
   status,
@@ -138,33 +137,20 @@ function Manage({
   back: ReactElement;
   onStale: () => void;
 }): ReactElement {
-  const [notice, setNotice] = useState("");
   const [open, setOpen] = useState<OpenSection>("none");
   // Turning off is a member's; a role changed to administrator closes its
   // form, so the other section opens again.
   if (role !== "member" && open === "turnOff") setOpen("none");
 
-  function openSection(next: OpenSection): void {
-    setOpen(next);
-    if (next !== "none") setNotice("");
-  }
-
   return (
     <SettingsPage
       title={twoFactorTitle}
-      aside={<TwoFactorBadge />}
+      aside={<TwoFactorBadge on />}
       lead={twoFactorAbout}
       back={back}
-      notice={notice}
     >
-      <BackupCodesSection
-        status={status}
-        open={open}
-        onOpen={openSection}
-        onStale={onStale}
-        onReplaced={() => setNotice(backupText.replaced)}
-      />
-      <TurnOffSection role={role} open={open} onOpen={openSection} />
+      <BackupCodesSection status={status} open={open} onOpen={setOpen} onStale={onStale} />
+      <TurnOffSection role={role} open={open} onOpen={setOpen} />
     </SettingsPage>
   );
 }

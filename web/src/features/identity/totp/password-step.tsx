@@ -99,8 +99,9 @@ export function PasswordStep<TData>({
             )}
           </form.AppField>
         </FieldGroup>
-        {/* A wrapper keeps the button its own width in the column. */}
-        <div>
+        {/* A wrapper keeps the button its own width in the column, but for a
+            signed-out card, whose width it takes. */}
+        <div className="in-data-[slot=card]:grid">
           <form.SubmitButton working={checkingLabel}>{continueLabel}</form.SubmitButton>
         </div>
         <RequestError errors={request.summary(userMessage)} requestId={request.reference} />

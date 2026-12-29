@@ -3,6 +3,7 @@ import { useLocation, useNavigate } from "@tanstack/react-router";
 import { useGetCurrentSession, useGetTOTPStatus } from "@/api/generated/amplop";
 import { useReadFailure } from "@/api/read-failure";
 import { isSessionEnded } from "@/api/session";
+import { LoadingLine } from "@/components/loading-line";
 import { RefreshError } from "@/components/refresh-error";
 import { useSignOut } from "@/features/identity/auth/use-sign-out";
 import { EmailVerificationSection } from "@/features/identity/email-verification/section";
@@ -68,7 +69,9 @@ export function SecurityPage(): ReactElement {
           again runs: DESIGN.md has background re-reads show nothing, and the text
           would push the page down and back. */}
       {current.isFetching && !current.data && (!failure.error || isSessionEnded(failure.error)) && (
-        <output className="block py-6">Checking if you&apos;re signed in...</output>
+        <div className="py-6 text-sm">
+          <LoadingLine>Checking if you're signed in...</LoadingLine>
+        </div>
       )}
       <RefreshError message="Couldn't check if you're signed in." failure={failure} />
       {current.data && (

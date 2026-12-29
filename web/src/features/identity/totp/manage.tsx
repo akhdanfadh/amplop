@@ -18,6 +18,7 @@ import { useAppForm } from "@/components/form/app-form";
 import { useFormRequest } from "@/components/form/request";
 import { smallTargetClass } from "@/components/link-style";
 import { RequestError } from "@/components/request-error";
+import { ResultLine } from "@/components/result-line";
 import { Button } from "@/components/ui/button";
 import { FieldGroup } from "@/components/ui/field";
 import { codeFormats, codePaste, type CodeKind } from "@/features/identity/auth/code-schema";
@@ -56,27 +57,29 @@ type Replacing = "idle" | "code" | "codes";
  * old one still works, until "I've saved these codes". The new codes show
  * only in that answer; leaving them unsaved means making another set.
  * status is the read status, and onStale asks for it again; open says
- * which section is open, onOpen opens or closes this one; onReplaced reports
- * the new set active.
+ * which section is open, onOpen opens or closes this one. Once the new set is
+ * active it says so, until a section opens.
  */
 export function BackupCodesSection({
   status,
   open,
   onOpen,
   onStale,
-  onReplaced,
 }: {
   status: TotpStatus;
   open: OpenSection;
   onOpen: (open: OpenSection) => void;
   onStale: () => void;
-  onReplaced: () => void;
 }): ReactElement {
   const client = useQueryClient();
   const showStatus = useShowStatus();
   const openerRef = useRef<HTMLButtonElement>(null);
   const [replacing, setReplacing] = useState<Replacing>("idle");
   const [codes, setCodes] = useState<WaitingBackupCodes>();
+  const [replaced, setReplaced] = useState(false);
+  // Set while rendering, as React's "Adjusting some state when a prop changes"
+  // does.
+  if (replaced && open !== "none") setReplaced(false);
   const replace = useReplaceTOTPBackupCodes({ mutation: { gcTime: 0 } });
   const finish = useFinishTOTPBackupCodeReplacement({
     mutation: {
@@ -130,7 +133,7 @@ export function BackupCodesSection({
     >
       {step === "idle" && (
         <>
-          <p>{codesLeft(status)}</p>
+          <p className="text-muted-foreground">{codesLeft(status)}</p>
           <Button
             ref={openerRef}
             type="button"
@@ -175,7 +178,6 @@ export function BackupCodesSection({
           // while they still wait the careful question is true too.
           inDoubt={finish.isPending || finish.isError}
           onSaved={() => {
-            if (finish.isPending) return;
             finish.mutate(
               { data: { token: codes.token } },
               {
@@ -186,7 +188,7 @@ export function BackupCodesSection({
                   // before the finish.
                   client.setQueryData(getGetTOTPStatusQueryKey(), result);
                   close();
-                  onReplaced();
+                  setReplaced(true);
                 },
                 onError: (err) => {
                   // Another tab made new codes, which replaced this token.
@@ -200,6 +202,7 @@ export function BackupCodesSection({
           }}
         />
       )}
+      <ResultLine>{replaced && backupText.replaced}</ResultLine>
     </SettingsSection>
   );
 }

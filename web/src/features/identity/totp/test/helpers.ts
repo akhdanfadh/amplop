@@ -22,7 +22,10 @@ const unprocessable = 422;
  */
 export const password = "correct horse battery staple";
 
-const secret = "JBSWY3DPEHPK3PXP";
+/**
+ * The setup key every started setup answers.
+ */
+export const secret = "JBSWY3DPEHPK3PXP";
 
 /**
  * The backup codes every code check and replacement answers.

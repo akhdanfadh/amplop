@@ -3,6 +3,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import type { CurrentSession } from "@/api/generated/model";
 import type { ApiError } from "@/api/transport";
+import { ResultLine } from "@/components/result-line";
 import { SignedOutPage } from "@/components/signed-out-page";
 import { Button } from "@/components/ui/button";
 import { isSessionEnded, resetSession } from "@/api/session";
@@ -128,7 +129,9 @@ export function TwoFactorSetupPage({ session }: { session: CurrentSession }): Re
       <SetupDoneNotice />
       {/* Not while a setup from another tab runs: the authenticator app
           must keep that one's entry. */}
-      {canceled && isOff && <output>{changeNotice.canceled.text}</output>}
+      <ResultLine tone={changeNotice.canceled.tone}>
+        {canceled && isOff && changeNotice.canceled.text}
+      </ResultLine>
       {content}
     </SignedOutPage>
   );

@@ -1,7 +1,7 @@
 import { onlineManager } from "@tanstack/react-query";
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
 import { describe, expect, it } from "vite-plus/test";
-import { page, userEvent } from "vite-plus/test/browser/context";
+import { page, userEvent, type Locator } from "vite-plus/test/browser/context";
 import { render } from "vitest-browser-react";
 import {
   getCurrentSession,
@@ -16,6 +16,7 @@ import type {
   TotpStatus,
 } from "@/api/generated/model";
 import { unreadMs } from "@/components/ui/alert-dialog";
+import { toQr, totpApi } from "@/features/identity/totp/test/helpers";
 import { sessionFreshMs } from "@/api/session";
 import { buildRouter } from "@/router";
 import { appRouter } from "@/test/app-router";
@@ -156,6 +157,30 @@ async function showUpdate(clock: Clock, copy: Copy): Promise<void> {
   startUpdate(copy);
   await seconds(clock, 3);
   await expect.element(banner()).toBeVisible();
+}
+
+/**
+ * loseCancel presses Cancel setup, whose answer is lost as amplop stops for
+ * an update.
+ */
+async function loseCancel(): Promise<{ clock: Clock; question: Locator }> {
+  const api = totpApi({ status: "off", backupCodesLeft: 0, backupCodesWaiting: false });
+  const clock = fakeClock();
+  const router = await appRouter("/settings/security/two-factor", api.server);
+  const copy = copyThatUpdates();
+  await render(<RouterProvider router={router} />);
+  await clock.advance(0);
+  await toQr();
+  api.server.on("DELETE", "/api/v0/totp/enrollment", () => {
+    copy.state = "updating";
+    return lose();
+  });
+  await userEvent.click(button("Cancel setup"));
+  await clock.advance(0);
+  await clock.advance(unreadMs);
+  const question = page.getByRole("alertdialog", { name: "Cancel setup?" });
+  await userEvent.click(question.getByRole("button", { name: "Cancel setup" }));
+  return { clock, question };
 }
 
 describe("an open page while amplop updates", () => {
@@ -387,6 +412,30 @@ describe("an open page while amplop updates", () => {
       await expect.element(banner()).toBeVisible();
     },
   );
+
+  it("says in the question of Cancel setup that a lost answer might not have worked", async () => {
+    // Given
+    const { clock, question } = await loseCancel();
+
+    // When the update shows
+    await seconds(clock, 3);
+
+    // Then
+    await expect.element(question.getByText(/This might not have worked\./)).toBeVisible();
+    await expect.element(banner()).toBeVisible();
+  });
+
+  it("lets the question of Cancel setup be left while a lost answer can't be looked up", async () => {
+    // Given
+    const { clock, question } = await loseCancel();
+    await seconds(clock, 3);
+
+    // When
+    await userEvent.click(question.getByRole("button", { name: "Keep setting up" }));
+
+    // Then
+    await expect.element(question).not.toBeInTheDocument();
+  });
 
   it.each([
     { marked: "its read", queryKey: getListMembersQueryKey() },

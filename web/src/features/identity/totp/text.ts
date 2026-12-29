@@ -20,7 +20,7 @@ export const twoFactorAbout =
 /**
  * Security's two-factor row while it is off.
  */
-export const offState = "Off. Signing in needs only your password.";
+export const offState = "Anyone who knows your password can sign in.";
 
 /**
  * Prompt replacement before the last backup codes run out.
@@ -51,15 +51,16 @@ export function codesLeft({
 }
 
 /**
- * The badge for two-factor authentication on.
+ * The badges for whether two-factor authentication is on.
  */
-export const onBadge = "Two-factor on";
+export const onBadge = "On";
+export const offBadge = "Off";
 
 // Security's two-factor row while its status is read, and before the reason
 // a read failed.
 
 export const checkingStatus = "Checking two-factor authentication...";
-export const statusReadFailed = "Could not check two-factor authentication.";
+export const statusReadFailed = "Couldn't check two-factor authentication.";
 
 /**
  * Security's two-factor row's way in while it is on.
@@ -249,6 +250,7 @@ export const showCodesForm = "Show your backup codes";
 export const cancelText = {
   label: "Cancel setup",
   working: "Cancelling...",
+  stillThere: "Your setup wasn't cancelled. Try again.",
   title: "Cancel setup?",
   description:
     "Once it's cancelled, remove the amplop entry from your authenticator app. You can start again at any time.",
@@ -269,7 +271,7 @@ export const qrText = {
   keyLead: "Can't scan it? Enter the setup key instead:",
   copy: "Copy setup key",
   copied: "Setup key copied.",
-  copyFailed: "Could not copy. Select the setup key and copy it yourself.",
+  copyFailed: "Couldn't copy. Select the setup key and copy it yourself.",
   form: "Check the code",
 } as const;
 
@@ -287,7 +289,7 @@ export const codesText = {
   list: "Backup codes",
   copy: "Copy codes",
   copied: "Backup codes copied.",
-  copyFailed: "Could not copy. Download the codes or select and copy them yourself.",
+  copyFailed: "Couldn't copy. Download the codes or select and copy them yourself.",
   download: "Download codes",
   fileHeader: "amplop backup codes\nEach code signs you in once. Keep them private.\n\n",
   saved: "I've saved these codes",
@@ -321,7 +323,7 @@ export function downloadingMessage(file: string): string {
 /**
  * The backup codes section while two-factor is on: its heading and what it
  * is for, the replacement's lead and form names, the ways in and out, and
- * what the page reports once replaced.
+ * what the section says once they are replaced.
  */
 export const backupText = {
   title: "Backup codes",

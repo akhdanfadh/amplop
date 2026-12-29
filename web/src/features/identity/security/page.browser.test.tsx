@@ -478,23 +478,50 @@ describe("Security", () => {
     await expect.element(failure).not.toBeInTheDocument();
   });
 
+  it.each([
+    { status: "on", badge: "On", says: "10 of 10 backup codes left." },
+    { status: "off", badge: "Off", says: "Anyone who knows your password can sign in." },
+  ] as const)(
+    "says $badge above what it means that two-factor authentication is $status",
+    async ({ status, badge, says }) => {
+      // Given
+      const { server, queryClient } = await openSecurity();
+      server.on("GET", "/api/v0/totp", () =>
+        data({ ...twoFactorOff, status, backupCodesLeft: 10 }),
+      );
+
+      // When
+      await queryClient.refetchQueries({ queryKey: getGetTOTPStatusQueryKey() });
+
+      // Then
+      const section = page.getByRole("region", { name: "Two-factor authentication" });
+      await expect
+        .element(section.getByText(says))
+        .toBeBelow(section.getByText(badge, { exact: true }));
+    },
+  );
+
   it("says a failed two-factor refresh failed and keeps the row's last state", async () => {
     const { server, queryClient } = await openSecurity();
-    await expect.element(page.getByText("Off. Signing in needs only your password.")).toBeVisible();
+    await expect
+      .element(page.getByText("Anyone who knows your password can sign in."))
+      .toBeVisible();
 
     server.on("GET", "/api/v0/totp", serverFault);
     await queryClient.refetchQueries({ queryKey: getGetTOTPStatusQueryKey() });
 
     await expect
-      .element(page.getByText(/Could not check two-factor authentication\./))
+      .element(page.getByText(/Couldn't check two-factor authentication\./))
       .toBeVisible();
-    await expect.element(page.getByText("Off. Signing in needs only your password.")).toBeVisible();
+    await expect
+      .element(page.getByText("Anyone who knows your password can sign in."))
+      .toBeVisible();
 
     server.on("GET", "/api/v0/totp", () => data(twoFactorOff));
     await userEvent.click(page.getByRole("button", { name: "Try again" }));
 
     await expect
-      .element(page.getByText(/Could not check two-factor authentication\./))
+      .element(page.getByText(/Couldn't check two-factor authentication\./))
       .not.toBeInTheDocument();
   });
 
@@ -552,7 +579,7 @@ describe("Security", () => {
       // Given both sections, and another answer from now on.
       const { server, queryClient } = await openSecurity();
       await expect
-        .element(page.getByText("Off. Signing in needs only your password."))
+        .element(page.getByText("Anyone who knows your password can sign in."))
         .toBeVisible();
       server.on("GET", path, () => data(answer));
       // Every text put in the page, also one gone again before it is painted.
@@ -594,7 +621,28 @@ describe("Security", () => {
     expect(boxOf(trying).top).toBe(top);
   });
 
+  // DESIGN.md "States": a quick load shows nothing, and what loads keeps its room.
+  it("says that it checks the session for the first time only after a moment", async () => {
+    // Given a page open as its session's cookie is replaced.
+    const { server, queryClient } = await openSecurity();
+    server.on("GET", "/api/v0/sessions/current", () => new Promise<Response>(() => {}));
+
+    // When
+    void resetSession(queryClient);
+
+    // Then
+    const checking = page.getByRole("status").filter({ hasText: "Checking if you're signed in" });
+    await expect.element(checking).toBeInTheDocument();
+    const moment = rewindMoment(checking.element());
+    await expect.element(checking).toHaveStyle("opacity: 0");
+    const { height } = boxOf(checking);
+    moment.pass();
+    await expect.element(checking).toHaveStyle("opacity: 1");
+    expect(boxOf(checking).height).toBe(height);
+  });
+
   it.each([
+    { section: "two-factor authentication", path: "/api/v0/totp", words: checkingStatus },
     {
       section: "the signed-in browsers",
       path: "/api/v0/sessions",
@@ -623,6 +671,38 @@ describe("Security", () => {
       moment.pass();
       await expect.element(shapes).toHaveStyle("opacity: 1");
       expect(boxOf(shapes).height).toBe(height);
+    },
+  );
+
+  it.each([
+    { status: "on", width: fullSize.width },
+    { status: "on", width: phoneSize.width },
+    { status: "off", width: fullSize.width },
+    { status: "off", width: phoneSize.width },
+  ] as const)(
+    "moves no section as two-factor authentication turns out to be $status at $width px",
+    async ({ status, width }) => {
+      // Given
+      await page.viewport(width, wholePageHeight);
+      const server = fakeServer(memberSession);
+      const read = held();
+      server.on("GET", "/api/v0/sessions", () => data(browsers));
+      server.on("GET", "/api/v0/totp", async () => {
+        await read.promise;
+        return data({ ...twoFactorOff, status, backupCodesLeft: status === "on" ? 10 : 0 });
+      });
+      const router = await appRouter("/settings/security", server);
+      await render(<RouterProvider router={router} />);
+      await expect.element(page.getByText(checkingStatus)).toBeInTheDocument();
+      const next = page.getByRole("heading", { name: "Signed-in browsers" });
+      const { top } = boxOf(next);
+
+      // When
+      read.resolve();
+
+      // Then
+      await expect.element(page.getByRole("link", { name: /two-factor/ })).toBeVisible();
+      expect(boxOf(next).top).toBe(top);
     },
   );
 
@@ -1695,6 +1775,25 @@ describe("Security", () => {
 
     // Then
     await expect.element(ownSignOut()).toBeBelow(rowOf("Chrome"));
+  });
+
+  it("breaks an address too long for a phone's line before its @", async () => {
+    // Given
+    await page.viewport(narrowestWidth, phoneSize.height);
+    const email = "anastasia.of.the.long.name@mail.example.com";
+    const server = fakeServer({ ...memberSession, email });
+    server.on("GET", "/api/v0/totp", () => data(twoFactorOff));
+    server.on("GET", "/api/v0/sessions", () => data(browsers));
+
+    // When
+    const router = await appRouter("/settings/security", server);
+    await render(<RouterProvider router={router} />);
+
+    // Then
+    const address = page.getByRole("region", { name: "Email address" });
+    await expect
+      .element(address.getByText("@mail.example.com", { exact: true }))
+      .toBeBelow(address.getByText("anastasia.of.the.long.name", { exact: true }));
   });
 
   it("focuses the section's heading when the address turns out verified", async () => {

@@ -262,12 +262,12 @@ describe("a section's title and sentence on a phone", () => {
     },
   );
 
-  // Two-factor's, whose badge makes them the tallest.
+  // Two-factor's, which take a line more than the browsers'.
   it.each([
     { percent: 100, width: narrowestWidth },
     { percent: 125, width: phoneSize.width },
   ])(
-    "leave room for what takes focus under the tallest at $width px with text at $percent%",
+    "leave room for what takes focus under two-factor's at $width px with text at $percent%",
     async ({ percent, width }) => {
       // Given a link that the top edge cuts, and focus on the one after it.
       textSize(percent);

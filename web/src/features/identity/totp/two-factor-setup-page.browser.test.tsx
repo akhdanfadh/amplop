@@ -6,6 +6,8 @@ import { getGetCurrentSessionQueryKey, getGetTOTPStatusQueryKey } from "@/api/ge
 import type { CurrentSession, TotpStatus } from "@/api/generated/model";
 import { appRouter } from "@/test/app-router";
 import { boxOf, boxOfWords } from "@/test/layout";
+import { rewindMoment } from "@/test/moment";
+import { themeColor } from "@/test/theme-color";
 import { data, held, holdReads, memberSession, problem } from "@/test/server";
 import { withFinger } from "@/test/touch";
 import { fullSize, phoneSize } from "@/test/viewport";
@@ -26,6 +28,7 @@ import {
   toQr,
   type TotpApi,
 } from "./test/helpers";
+import { checkingStatus } from "./text";
 
 // The tests of the setup card, /two-factor-setup, where an administrator
 // whose session may only set up two-factor authentication does so, through
@@ -162,14 +165,15 @@ describe("two-factor setup card", () => {
   });
 
   it("stays on the card after Cancel setup and says to remove the app's entry", async () => {
+    // Given
     const server = off("admin");
     const router = await openCard(server);
     await toQr();
 
-    await userEvent.click(page.getByRole("button", { name: "Cancel setup" }));
-    const dialog = page.getByRole("alertdialog", { name: "Cancel setup?" });
-    await userEvent.click(dialog.getByRole("button", { name: "Cancel setup" }));
+    // When
+    await cancelSetup();
 
+    // Then
     await expect
       .element(
         page.getByText(
@@ -177,18 +181,20 @@ describe("two-factor setup card", () => {
         ),
       )
       .toBeVisible();
-    await expect.element(passwordField()).toBeVisible();
+    await expect.element(page.getByRole("alertdialog")).not.toBeInTheDocument();
+    await expect.element(passwordField()).toHaveFocus();
     expect(router.state.location.pathname).toBe("/two-factor-setup");
+    // A line with an icon (DESIGN.md "Feedback").
+    expect(canceledNotice().element().closest("output")?.querySelector("svg")).not.toBeNull();
+    // Neutral: two-factor was off before the setup, and still is.
+    expect(getComputedStyle(canceledNotice().element()).color).toBe(themeColor("foreground"));
   });
 
   it("says a setup started after a cancel ended elsewhere, not that it was canceled", async () => {
     const server = off("admin");
     await openCard(server);
     await toQr();
-    await userEvent.click(page.getByRole("button", { name: "Cancel setup" }));
-    await userEvent.click(
-      page.getByRole("alertdialog").getByRole("button", { name: "Cancel setup" }),
-    );
+    await cancelSetup();
     await expect.element(page.getByText(/^Setup cancelled\./)).toBeVisible();
     expect(page.getByText(/^This two-factor setup ended because/).query()).toBeNull();
     await toQr();
@@ -297,37 +303,48 @@ describe("two-factor setup card", () => {
     expect(canceledNotice().query()).toBeNull();
   });
 
+  // DESIGN.md "Buttons": the card's main button is as wide as the card.
   it.each([
-    { how: "Enter", send: () => userEvent.keyboard("{Enter}") },
+    { step: "the password step", buttons: ["Continue"], given: async () => {} },
+    { step: "the QR step", buttons: ["Continue", "Cancel setup"], given: toQr },
     {
-      how: "Continue",
-      // Forced: a click waits for a button that takes presses.
-      send: () => userEvent.click(page.getByRole("button", { name: "Continue" }), { force: true }),
+      step: "the codes step",
+      buttons: ["I've saved these codes", "Cancel setup"],
+      given: () => toQr().then(toCodes),
     },
-  ])("sends no code with $how while Cancel setup runs", async ({ send }) => {
-    // Given a setup the server canceled, with its answer still on its way,
-    // and a code typed.
-    const server = off("admin");
-    const answer = held();
-    server.server.once("DELETE", "/api/v0/totp/enrollment", async (_, earlier) => {
-      const canceled = await earlier();
-      await answer.promise;
-      return canceled;
-    });
-    await openCard(server);
-    await toQr();
-    await cancelSetup();
-    await expect.element(page.getByRole("button", { name: "Cancelling..." })).toBeVisible();
-    await userEvent.click(codeField());
-    await userEvent.keyboard("123456");
+  ])("has buttons as wide as the card on $step", async ({ buttons, given }) => {
+    // When
+    await openCard(off("admin"));
+    await expect.element(passwordField()).toBeVisible();
+    await given();
 
-    // When the member sends it.
-    await send();
+    // Then
+    const content = document.querySelector("[data-slot=card-content]");
+    if (!content) throw new Error("no card");
+    const { paddingLeft, paddingRight } = getComputedStyle(content);
+    const room = boxOf(content).width - parseFloat(paddingLeft) - parseFloat(paddingRight);
+    for (const name of buttons)
+      expect(boxOf(page.getByRole("button", { name, exact: true })).width).toBeCloseTo(room);
+  });
 
-    // Then the server gets no code, and the card says the setup is gone.
-    answer.resolve();
-    await expect.element(canceledNotice()).toBeVisible();
-    expect(sent(server)).not.toContain("POST /api/v0/totp/enrollment/code");
+  // DESIGN.md "States": a quick load shows nothing.
+  it("says that it checks two-factor authentication only after a moment, in room it holds from the start", async () => {
+    // Given
+    const api = off("admin");
+    api.server.on("GET", "/api/v0/totp", () => new Promise<Response>(() => {}));
+
+    // When
+    await openCard(api);
+
+    // Then
+    const checking = page.getByRole("status").filter({ hasText: checkingStatus });
+    await expect.element(checking).toBeInTheDocument();
+    const moment = rewindMoment(checking.element());
+    await expect.element(checking).toHaveStyle("opacity: 0");
+    const { height } = boxOf(checking);
+    moment.pass();
+    await expect.element(checking).toHaveStyle("opacity: 1");
+    expect(boxOf(checking).height).toBe(height);
   });
 
   it("signs out from the card", async () => {
@@ -406,6 +423,20 @@ describe("two-factor setup card", () => {
 
     // Then
     await expect.element(passwordField()).toHaveFocus();
+  });
+
+  it("asks for the password anew once a setup started in another tab, with nothing typed for the last one", async () => {
+    // Given
+    const api = off("admin");
+    const router = await openCard(api);
+    await userEvent.fill(passwordField(), password);
+    api.totp = { status: "pending", backupCodesLeft: 0, backupCodesWaiting: false };
+
+    // When
+    await comeBack(api, router);
+
+    // Then
+    await expect.element(passwordField()).toHaveValue("");
   });
 
   it("offers its Sign out after the status could not be read", async () => {

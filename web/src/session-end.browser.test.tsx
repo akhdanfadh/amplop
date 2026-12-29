@@ -1016,7 +1016,7 @@ describe("an ended session", () => {
     api.server.on("GET", "/api/v0/sessions", () => data(browsers));
     await userEvent.type(page.getByRole("textbox", { name: "Subject" }), "Lunch");
     await router.navigate({ to: "/settings/security" });
-    const state = page.getByText("Off. Signing in needs only your password.");
+    const state = page.getByText("Anyone who knows your password can sign in.");
     await expect.element(state).toBeVisible();
 
     // When
@@ -1031,7 +1031,7 @@ describe("an ended session", () => {
     // the clock is well past.
     await clock.advance(1000);
     await expect.element(state).toBeVisible();
-    expect(page.getByText(/Could not check two-factor authentication\./).query()).toBeNull();
+    expect(page.getByText(/Couldn't check two-factor authentication\./).query()).toBeNull();
   });
 
   // Who ended the session is what nobody knows: it can be someone else.

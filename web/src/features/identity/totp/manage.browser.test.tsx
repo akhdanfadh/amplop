@@ -6,7 +6,7 @@ import { getGetCurrentSessionQueryKey } from "@/api/generated/amplop";
 import type { SignInResult } from "@/api/generated/model";
 import { appRouter } from "@/test/app-router";
 import { data, held, lose, memberSession, problem } from "@/test/server";
-import { boxOfWords } from "@/test/layout";
+import { boxOfWords, stripOf } from "@/test/layout";
 import { ownSignOut } from "@/test/own-sign-out";
 import { doubleTextSize } from "@/test/text-size";
 import { themeColor } from "@/test/theme-color";
@@ -58,6 +58,15 @@ async function replaceCodes(): Promise<void> {
 }
 
 /**
+ * codesReplaced is what the backup codes' section says once new ones are saved.
+ */
+const codesReplaced = () =>
+  page
+    .getByRole("region", { name: "Backup codes" })
+    .getByRole("status")
+    .filter({ hasText: "New backup codes are active." });
+
+/**
  * leaveWhileSaving presses "I've saved these codes" and leaves for Security
  * before the answer, which the test's server must still hold.
  */
@@ -106,7 +115,7 @@ async function holdOldStatus(api: TotpApi): Promise<() => void> {
 /**
  * isOff returns what Security says while two-factor authentication is off.
  */
-const isOff = () => page.getByText("Off. Signing in needs only your password.");
+const isOff = () => page.getByText("Anyone who knows your password can sign in.");
 
 describe("two-factor management", () => {
   // WCAG 2.2, 1.4.4: text at 200% loses nothing.
@@ -228,6 +237,7 @@ describe("two-factor management", () => {
     await expect.element(page.getByRole("button", { name: "Turning off..." })).toBeVisible();
     await userEvent.click(backLink());
     await expect.element(page.getByRole("heading", { level: 1, name: "Security" })).toBeVisible();
+    await expect.element(page.getByText("On", { exact: true })).toBeVisible();
     await expect.poll(() => client.isFetching()).toBe(0);
 
     // When
@@ -271,6 +281,47 @@ describe("two-factor management", () => {
       .element(page.getByText("New backup codes are active. The old ones no longer work."))
       .toBeVisible();
     await expect.element(page.getByText(/10 of 10 backup codes left\./)).toBeVisible();
+  });
+
+  it("says On beside the page's title", async () => {
+    // When
+    await open(on());
+
+    // Then
+    const title = page.getByRole("heading", { level: 1, name: "Two-factor authentication" });
+    await expect.element(page.getByText("On", { exact: true })).toBeInside(() => stripOf(title));
+  });
+
+  // DESIGN.md "Feedback": under what was pressed, as a line with an icon.
+  it("says in the backup codes' section that the new ones are active", async () => {
+    // Given
+    await open(on());
+    await replaceCodes();
+
+    // When
+    await userEvent.click(page.getByRole("button", { name: "I've saved these codes" }));
+
+    // Then
+    await expect
+      .element(codesReplaced())
+      .toBeBelow(page.getByRole("button", { name: "Replace backup codes" }));
+    expect(codesReplaced().element().querySelector("svg")).not.toBeNull();
+    const words = codesReplaced().getByText(/^New backup codes are active\./);
+    expect(getComputedStyle(words.element()).color).toBe(themeColor("success"));
+  });
+
+  it("says no more that the new codes are active once a section opens", async () => {
+    // Given
+    await open(on());
+    await replaceCodes();
+    await userEvent.click(page.getByRole("button", { name: "I've saved these codes" }));
+    await expect.element(codesReplaced()).toBeVisible();
+
+    // When
+    await userEvent.click(page.getByRole("button", { name: "Turn off two-factor authentication" }));
+
+    // Then
+    await expect.element(codesReplaced()).not.toBeInTheDocument();
   });
 
   it("gives focus back to the button that replaces the codes once the new ones are saved", async () => {
@@ -572,7 +623,7 @@ describe("two-factor management", () => {
 
     // Then it still says what the server has.
     await expect.element(isOff()).toBeVisible();
-    expect(page.getByText("Two-factor on").query()).toBeNull();
+    expect(page.getByText("On", { exact: true }).query()).toBeNull();
   });
 
   it("shows another member their own status when the answer to saving the last member's codes comes late", async () => {
@@ -607,7 +658,7 @@ describe("two-factor management", () => {
 
     // Then it still speaks of the member who signed in.
     await expect.element(isOff()).toBeVisible();
-    expect(page.getByText("Two-factor on").query()).toBeNull();
+    expect(page.getByText("On", { exact: true }).query()).toBeNull();
   });
 
   it("opens sign-in when a write finds the session ended", async () => {
