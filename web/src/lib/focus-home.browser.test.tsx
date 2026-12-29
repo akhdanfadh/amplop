@@ -1436,6 +1436,33 @@ describe("a home in a browser that rings unless told", () => {
   });
 });
 
+/**
+ * Loading is a tall region whose home is First home, or, once loaded, Next home
+ * at its top. The page stays as either takes focus, e.g. once Go is gone.
+ */
+function Loading({ gone, loaded }: { gone: boolean; loaded: boolean }): ReactElement {
+  const region = useRef<HTMLDivElement>(null);
+  const first = useRef<HTMLHeadingElement>(null);
+  const next = useRef<HTMLHeadingElement>(null);
+  useFocusHome(region, () => next.current ?? first.current, { preventScroll: true });
+  return (
+    <div ref={region} style={{ position: "relative" }}>
+      {loaded && (
+        <h2 ref={next} tabIndex={-1} style={{ position: "absolute", top: 0 }}>
+          Next home
+        </h2>
+      )}
+      <div style={{ height: 3000 }} />
+      <h2 ref={first} tabIndex={-1}>
+        First home
+      </h2>
+      {!gone && <button type="button">Go</button>}
+      {!loaded && <p aria-busy="true">Loading</p>}
+      <div style={{ height: 3000 }} />
+    </div>
+  );
+}
+
 describe("hasGoneOn", () => {
   it.each([
     {
@@ -1475,6 +1502,22 @@ describe("hasGoneOn", () => {
 });
 
 describe("a home that stands in for what still loads", () => {
+  it("leaves the page where it is as the next home comes, where the region asks that", async () => {
+    // Given
+    const { rerender } = await render(<Loading gone={false} loaded={false} />);
+    await userEvent.click(page.getByRole("button", { name: "Go" }));
+    const before = window.scrollY;
+    await rerender(<Loading gone loaded={false} />);
+    await expect.element(page.getByText("First home")).toHaveFocus();
+
+    // When
+    await rerender(<Loading gone loaded />);
+
+    // Then
+    await expect.element(page.getByText("Next home")).toHaveFocus();
+    expect(window.scrollY).toBe(before);
+  });
+
   it.each(["hidden", "inert"] as const)(
     "gives focus to the home around it as its section is %s",
     async (gone) => {

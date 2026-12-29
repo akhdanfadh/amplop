@@ -49,6 +49,7 @@ import {
   type Handler,
 } from "@/test/server";
 import { fakeClock, seconds } from "@/test/clock";
+import { ownSignOut } from "@/test/own-sign-out";
 import { tell } from "@/test/tell";
 import { fullSize, railSize } from "@/test/viewport";
 import { twoFrames } from "@/test/wait";
@@ -234,7 +235,7 @@ const sidebarLink = (name: string) => page.getByRole("link", { name, exact: true
 const coveredTitle = (name: string) =>
   page.getByRole("heading", { level: 1, name, includeHidden: true });
 
-const signOutButton = () => page.getByRole("button", { name: "Sign out of this browser" });
+const signOutButton = () => ownSignOut();
 
 const isPageShown = () => document.body.checkVisibility({ visibilityProperty: true });
 
@@ -446,7 +447,7 @@ describe("a page whose session another tab changed", () => {
       place: "on Security",
       address: "/settings/security",
       session: memberSession,
-      name: "Sign out of this browser",
+      name: "Sign out",
     },
     {
       place: "on the two-factor setup card",
@@ -545,7 +546,7 @@ describe("a page whose session another tab changed", () => {
     // Given Security scrolled to its top, with focus on its last button.
     await open("/settings/security");
     await page.viewport(fullSize.width, 300);
-    const button = page.getByRole("button", { name: "Sign out of this browser" });
+    const button = ownSignOut();
     button.element().focus();
     page.getByRole("main").element().scrollIntoView();
     await expect.element(button).not.toBeInViewport();

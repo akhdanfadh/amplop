@@ -58,7 +58,7 @@ async function open(width: number, height: number, totp = twoFactorOff) {
       sessions = [thisBrowser];
       const { queryClient } = router.options.context;
       await queryClient.refetchQueries({ queryKey: getListSessionsQueryKey() });
-      await expect.element(signOuts().first()).not.toBeInTheDocument();
+      await expect.poll(() => signOuts().elements()).toHaveLength(1);
     },
   };
 }
@@ -269,12 +269,12 @@ describe("a section's title and sentence on a phone", () => {
   ])(
     "leave room for what takes focus under the tallest at $width px with text at $percent%",
     async ({ percent, width }) => {
-      // Given a link that the top edge cuts, and focus on the button after it.
+      // Given a link that the top edge cuts, and focus on the one after it.
       textSize(percent);
       await open(width, phoneSize.height, twoFactorOn);
       const link = page.getByRole("link", { name: /two-factor/ });
-      const next = signOuts().first().element();
-      if (!(next instanceof HTMLElement)) throw new Error("no button");
+      const next = page.getByRole("link", { name: "reset your password" }).element();
+      if (!(next instanceof HTMLElement)) throw new Error("no link");
       await scrollTo(boxOf(link).top - boxOf(frameBox()).top + 5);
       next.focus();
 

@@ -184,7 +184,11 @@ test("the first administrator sets up the app and two-factor, every page that ne
     if (route.request().method() === "DELETE") await signInCode;
     await route.continue();
   });
-  await otherTab.getByRole("button", { name: "Sign out of this browser" }).click();
+  await otherTab
+    .getByRole("listitem")
+    .filter({ hasText: "This browser" })
+    .getByRole("button", { name: "Sign out" })
+    .click();
   await expect(otherTab).toHaveURL(/\/sign-in$/);
   await newDocument;
   await expect(otherTab.getByRole("heading", signIn)).toBeVisible();

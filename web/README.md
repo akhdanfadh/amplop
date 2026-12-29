@@ -245,8 +245,6 @@ Accepted, and what would reopen each:
   Reopened by a member who pressed twice.
 - A conversation opened during an update stays unread, with nothing said: marking it read is a write that nobody pressed, and it is not tried again.
   Reopened by a member who looked for mail they had read.
-- Security's buttons that write stay disabled while its read of the session waits, e.g. after a refused Sign out: they wait for a successful read, and come back by themselves once amplop is ready.
-  Reopened by a member who took them for broken.
 - "Try again" on a Sign out whose answer was lost says "You're still signed in" while amplop is updating, though the first try may have worked.
   Reopened by a member who found that they were signed out.
 

@@ -1,5 +1,5 @@
 import type { ListedSession, ProblemType } from "@/api/generated/model";
-import { failureMessage } from "@/api/problem";
+import { failureMessage, uncertainOutcome } from "@/api/problem";
 import type { ApiError } from "@/api/transport";
 import { countOf, formatCount } from "@/lib/count";
 
@@ -42,28 +42,32 @@ function span(seconds: number): string {
 }
 
 /**
- * endMessage describes a failed sign-out of one browser, when named, or of all others.
+ * alreadyEnded reports whether signing out one browser failed because its
+ * session is gone. Only the API's own 404 says so; a missing route says nothing.
  */
-export function endMessage(err: ApiError, name?: string): string {
-  // Only the API's own 404 says the session is gone; a missing route says nothing.
-  if (name && err.status === notFound && err.problem?.type === sessionNotFoundType)
-    return `${name} was already signed out.`;
-  // The list is read again after every try. Two of its rows can share a name,
-  // so the advice for one tells the member to look for the row they pressed.
-  return failureMessage(
-    err,
-    name
-      ? `${name} might still be signed in. If the one you signed out is still in the list, try again.`
-      : "Other browsers might still be signed in. If any are still in the list, try again.",
-  );
+export function alreadyEnded(err: ApiError): boolean {
+  return err.status === notFound && err.problem?.type === sessionNotFoundType;
 }
 
 /**
- * endedOthersMessage reports how many other browsers a sign-out ended.
+ * endMessage describes a failed sign-out of the browser called name, or of all
+ * others without one. stillListed says that a list read since the press still
+ * names it, or another one: after a lost answer that settles what the press did.
  */
-export function endedOthersMessage(ended: number): string {
-  if (ended === 0) return "No other browsers were signed in.";
-  return `Signed out of ${ended} other ${ended === 1 ? "browser" : "browsers"}.`;
+export function endMessage(
+  err: ApiError,
+  { stillListed, name }: { stillListed: boolean; name?: string },
+): string {
+  if (stillListed && uncertainOutcome(err))
+    return name
+      ? `${name} is still signed in. Try again.`
+      : "Other browsers are still signed in. Try again.";
+  return failureMessage(
+    err,
+    name
+      ? `${name} might still be signed in. Try again.`
+      : "Other browsers might still be signed in. Try again.",
+  );
 }
 
 /**
@@ -73,11 +77,3 @@ export function endedOthersMessage(ended: number): string {
 export function fullMessage(max: number): string {
   return `You have ${formatCount(max)} signed-in browsers, the most an account can have. Each new sign-in signs out the one used longest ago.`;
 }
-
-// Security's signed-in browsers section: its heading, what it is for, and
-// what signing out cannot do.
-
-export const sessionsTitle = "Signed-in browsers";
-export const sessionsAbout = "The browsers signed in to your account.";
-export const signOutLimit =
-  "Signing out a browser doesn't stop someone who knows your password from signing in.";

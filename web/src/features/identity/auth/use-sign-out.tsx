@@ -21,7 +21,7 @@ import { signOutFailure, type SignOutFailure } from "./text";
 /**
  * What useSignOut returns.
  */
-type SignOut = {
+export type SignOut = {
   /**
    * Signs out, or first asks about the unsent work the page holds. It resolves
    * once the Sign out has its answer or the question opens, and never rejects.

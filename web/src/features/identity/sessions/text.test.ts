@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import { ApiError } from "@/api/transport";
-import { browserName, endedOthersMessage, endMessage, fullMessage, recentlyActive } from "./text";
+import { alreadyEnded, browserName, endMessage, fullMessage, recentlyActive } from "./text";
 
 const httpStatus = { ok: 200, notFound: 404, conflict: 409, internalServerError: 500 };
 const sessionNotFound = {
@@ -51,38 +51,21 @@ describe("the note on a full list", () => {
 });
 
 describe("session end messages", () => {
-  it("reports a session the API says is gone", () => {
-    const err = new ApiError("http", {
-      status: httpStatus.notFound,
-      method: "DELETE",
-      problem: sessionNotFound,
-    });
-    expect(endMessage(err, "Firefox on Linux")).toBe("Firefox on Linux was already signed out.");
-  });
-
-  it("does not read a 404 from elsewhere as a sign-out", () => {
+  it("takes only the API's own 404 for a browser signed out already", () => {
     const missingRoute = new ApiError("http", { status: httpStatus.notFound, method: "DELETE" });
-    expect(endMessage(missingRoute, "Firefox on Linux")).not.toContain("signed out");
-    const endAll = new ApiError("http", {
+    expect(alreadyEnded(missingRoute)).toBe(false);
+    const gone = new ApiError("http", {
       status: httpStatus.notFound,
       method: "DELETE",
       problem: sessionNotFound,
     });
-    expect(endMessage(endAll)).toBe("Session not found.");
+    expect(alreadyEnded(gone)).toBe(true);
   });
 
   it.each([
-    [
-      "one browser",
-      "Firefox on Linux",
-      "Firefox on Linux might still be signed in. If the one you signed out is still in the list, try again.",
-    ],
-    [
-      "all others",
-      undefined,
-      "Other browsers might still be signed in. If any are still in the list, try again.",
-    ],
-  ])("says what to look for in the list when signing out %s is uncertain", (_, name, uncertain) => {
+    ["one browser", "Firefox on Linux", "Firefox on Linux might still be signed in. Try again."],
+    ["all others", undefined, "Other browsers might still be signed in. Try again."],
+  ])("says to try again when signing out %s is uncertain", (_, name, uncertain) => {
     // Given sign-outs whose answers were lost, and one the server explained.
     const lost = [
       new ApiError("network", { method: "DELETE" }),
@@ -97,8 +80,8 @@ describe("session end messages", () => {
     });
 
     // When each is worded.
-    const saidLost = lost.map((err) => endMessage(err, name));
-    const saidExplained = endMessage(explained, name);
+    const saidLost = lost.map((err) => endMessage(err, { stillListed: false, name }));
+    const saidExplained = endMessage(explained, { stillListed: false, name });
 
     // Then
     for (const said of saidLost) expect(said).toContain(uncertain);
@@ -111,12 +94,9 @@ describe("session end messages", () => {
       method: "DELETE",
       problem: { detail: "Sign out to end this browser's session." },
     });
-    expect(endMessage(err, "Firefox on Linux")).toBe("Sign out to end this browser's session.");
-  });
-
-  it("counts the other browsers signed out", () => {
-    expect(endedOthersMessage(0)).toBe("No other browsers were signed in.");
-    expect(endedOthersMessage(1)).toBe("Signed out of 1 other browser.");
-    expect(endedOthersMessage(3)).toBe("Signed out of 3 other browsers.");
+    // The list is read after a rejection too, and still names the browser.
+    expect(endMessage(err, { stillListed: true, name: "Firefox on Linux" })).toBe(
+      "Sign out to end this browser's session.",
+    );
   });
 });

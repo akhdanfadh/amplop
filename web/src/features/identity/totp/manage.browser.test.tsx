@@ -7,6 +7,7 @@ import type { SignInResult } from "@/api/generated/model";
 import { appRouter } from "@/test/app-router";
 import { data, held, lose, memberSession, problem } from "@/test/server";
 import { boxOfWords } from "@/test/layout";
+import { ownSignOut } from "@/test/own-sign-out";
 import { doubleTextSize } from "@/test/text-size";
 import { themeColor } from "@/test/theme-color";
 import { narrowestWidth, railSize } from "@/test/viewport";
@@ -591,7 +592,7 @@ describe("two-factor management", () => {
       const result: SignInResult = { step: "complete" };
       return data(result, created);
     });
-    await userEvent.click(page.getByRole("button", { name: "Sign out of this browser" }));
+    await userEvent.click(ownSignOut());
     await expect.element(page.getByRole("heading", { name: "Sign in to amplop" })).toBeVisible();
     await router.navigate({ to: "/sign-in", search: { redirect: "/settings/security" } });
     await userEvent.type(page.getByRole("textbox", { name: "Email address" }), ben.email);

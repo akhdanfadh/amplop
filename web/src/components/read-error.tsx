@@ -11,16 +11,19 @@ import { RetryButton } from "@/components/retry-button";
  * from useReadFailure, or two reads' from joinFailures. placement says where
  * it shows: "in-page", the default, as an alert, which a screen reader reads
  * at once; or as the "whole-page" state, whose focused heading already
- * announces it.
+ * announces it. isDisabled holds Try again, e.g. while a write of the page
+ * runs.
  */
 export function ReadError({
   message,
   failure,
   placement = "in-page",
+  isDisabled,
 }: {
   message: string;
   failure: ReadFailure<ApiError>;
   placement?: "in-page" | "whole-page";
+  isDisabled?: boolean;
 }): ReactElement {
   return (
     <div
@@ -39,6 +42,7 @@ export function ReadError({
         className={
           placement === "whole-page" ? "in-data-[slot=card]:justify-items-stretch" : undefined
         }
+        isDisabled={isDisabled}
         retrying={failure.retrying}
         onRetry={failure.retry}
       />

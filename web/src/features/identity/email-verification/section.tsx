@@ -12,18 +12,19 @@ import { alreadyVerified, emailAbout, emailTitle, sendErrorMessage, sentMessage 
 
 /**
  * EmailVerificationSection shows the account's address and whether it is
- * verified, and sends a verification link while it is not. locked disables
- * sending; onWritingChange receives whether a send is running.
+ * verified, and sends a verification link while it is not. signingOut says
+ * that a Sign out of this browser runs, which holds sending; onWritingChange
+ * receives whether a send is running.
  */
 export function EmailVerificationSection({
   email,
   verified,
-  locked,
+  signingOut,
   onWritingChange,
 }: {
   email: string;
   verified: boolean;
-  locked: boolean;
+  signingOut: boolean;
   onWritingChange: (pending: boolean) => void;
 }): ReactElement {
   const client = useQueryClient();
@@ -71,13 +72,10 @@ export function EmailVerificationSection({
             variant="outline"
             // Pending, not disabled: focus stays on the button while it
             // sends, and presses do nothing.
-            isDisabled={locked}
+            isDisabled={signingOut}
             isPending={send.isPending}
             working="Sending..."
-            onPress={() => {
-              if (locked || send.isPending) return;
-              send.mutate();
-            }}
+            onPress={() => send.mutate()}
           >
             Send verification link
           </Button>
