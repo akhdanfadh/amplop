@@ -1994,6 +1994,8 @@ describe("the list's order and refreshes", () => {
       return earlier();
     });
 
+    // It slides in from the list's upper edge, which cuts its ring until then.
+    await expect.poll(() => button.element().getAnimations()).toEqual([]);
     // With room at both sides for its focus ring.
     await expect.element(button).toBeInside(grid());
     button.element().focus();

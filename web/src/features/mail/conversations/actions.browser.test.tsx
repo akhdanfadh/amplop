@@ -38,7 +38,64 @@ async function openInbox(api: MailApi): Promise<ActionMail> {
 // These tests run runAction as a module, with no page: each arranges an
 // order of answers and reads, then reads the collections a page draws
 // from and the requests the server got.
+/**
+ * holdNextAction keeps the next action from api's server until release, which
+ * can have it fail, and reports whether it was reached.
+ */
+function holdNextAction(api: MailApi, outcome: "answer" | "fail" = "answer") {
+  const gate = held();
+  let reached = false;
+  api.server.once("POST", "/api/v0/conversations/actions", async (_, earlier) => {
+    reached = true;
+    await gate.promise;
+    if (outcome === "fail") api.failAction = 500;
+    return earlier();
+  });
+  return { release: gate.resolve, reached: () => reached };
+}
+
 describe("runAction", () => {
+  it("sends an action on one conversation though the one before it, on another, failed", async () => {
+    // Given
+    const rows = [conversation(2), conversation(1)];
+    const api = mailApi(rows, [listedAccount(1, "ana@example.com")]);
+    const mail = await openInbox(api);
+    const gate = holdNextAction(api, "fail");
+    const first = runAction(mail, { action: "archive", ids: [rows[0].id] });
+    const second = runAction(mail, { action: "star", ids: [rows[1].id] });
+
+    // When
+    gate.release();
+
+    // Then
+    await expect(first).rejects.toMatchObject({ status: 500 });
+    await second;
+    expect(mail.conversations.get(rows[0].id)?.inbox).toBe(true);
+    expect(mail.conversations.get(rows[1].id)?.starred).toBe(true);
+  });
+
+  it("sends a Move to pressed while a slow Archive of the conversation fails", async () => {
+    // Given
+    const work = "00000000-0000-4000-8000-0000000000a1";
+    const row = conversation(1);
+    const api = mailApi([row], [listedAccount(1, "ana@example.com")]);
+    const mail = await openInbox(api);
+    const gate = holdNextAction(api, "fail");
+    const archived = runAction(mail, { action: "archive", ids: [row.id] });
+
+    // When
+    const moved = runAction(mail, {
+      changes: [{ ids: [row.id], add: [work], remove: ["inbox"] }],
+    });
+    gate.release();
+
+    // Then
+    await expect(archived).rejects.toMatchObject({ status: 500 });
+    await moved;
+    expect(api.conversations[0]).toMatchObject({ inbox: false, labelIds: [work] });
+    expect(mail.conversations.get(row.id)).toMatchObject({ inbox: false, labelIds: [work] });
+  });
+
   it("keeps the answer over a list's refresh that read the conversation before it", async () => {
     const row = conversation(1, { unread: true });
     const api = mailApi([row], [listedAccount(1, "ana@example.com")]);
