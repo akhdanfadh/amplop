@@ -362,6 +362,22 @@ describe("a page opened by keyboard", () => {
     await expect.element(subject).toHaveFocus();
   });
 
+  it("leaves the caret in the compose window when two-factor's setup opens", async () => {
+    // Given
+    const { router } = await open(fullSize.width);
+    await openCompose();
+    const subject = page.getByRole("textbox", { name: "Subject" });
+    await userEvent.fill(subject, "Lunch");
+
+    // When
+    await router.navigate({ to: "/settings/security/two-factor" });
+
+    // Then
+    await expect.element(page.getByLabelText("Password", { exact: true })).toBeVisible();
+    await twoFrames();
+    await expect.element(subject).toHaveFocus();
+  });
+
   it("leaves focus in the sidebar when the open page only runs its checks again", async () => {
     // Given
     const { router } = await open(fullSize.width);

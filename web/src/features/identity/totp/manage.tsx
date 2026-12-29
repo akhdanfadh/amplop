@@ -18,6 +18,7 @@ import type {
 import { uncertainOutcome, userMessage } from "@/api/problem";
 import type { ApiError } from "@/api/transport";
 import { cn } from "@/lib/cn";
+import { arriveAt } from "@/lib/focus-home";
 import { useAppForm } from "@/components/form/app-form";
 import { useFormRequest } from "@/components/form/request";
 import { smallTargetClass } from "@/components/link-style";
@@ -301,7 +302,7 @@ function TurnOffForm({
   // The member asked for this form, and on a switch to the other kind the
   // code goes in the new field.
   useEffect(() => {
-    fieldsRef.current?.querySelector("input")?.focus();
+    arriveAt(fieldsRef.current?.querySelector("input") ?? null);
   }, [kind]);
 
   return (

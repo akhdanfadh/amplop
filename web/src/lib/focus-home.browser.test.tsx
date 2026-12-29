@@ -18,7 +18,7 @@ import { render } from "vitest-browser-react";
 import { focusRingCut, ringUnlessTold } from "@/test/focus-ring";
 import { rightPress, tap } from "@/test/press";
 import { twoFrames } from "@/test/wait";
-import { useFocusHome } from "./focus-home";
+import { hasGoneOn, useFocusHome } from "./focus-home";
 
 /**
  * Section is a page's section whose heading is its focus home, around a button
@@ -1433,6 +1433,44 @@ describe("a home in a browser that rings unless told", () => {
     const first = page.getByRole("button", { name: "First" });
     await expect.element(first).toHaveFocus();
     expect(first.element().matches(":focus-visible")).toBe(ring);
+  });
+});
+
+describe("hasGoneOn", () => {
+  it.each([
+    {
+      on: "a button",
+      role: "button",
+      element: <button type="button">There</button>,
+      told: true,
+    },
+    { on: "a link", role: "link", element: <a href="#there">There</a>, told: true },
+    { on: "a text field", role: "textbox", element: <input aria-label="There" />, told: true },
+    {
+      on: "a title that code gave focus",
+      role: "heading",
+      element: <h1 tabIndex={-1}>There</h1>,
+      told: false,
+    },
+  ] as const)("tells $told of $on with focus", async ({ role, element, told }) => {
+    // Given
+    await render(element);
+
+    // When
+    page.getByRole(role, { name: "There" }).element().focus();
+
+    // Then
+    expect(document.activeElement).not.toBe(document.body);
+    expect(hasGoneOn()).toBe(told);
+  });
+
+  it("tells false while nothing has focus", async () => {
+    // When
+    await render(<button type="button">There</button>);
+
+    // Then
+    expect(document.activeElement).toBe(document.body);
+    expect(hasGoneOn()).toBe(false);
   });
 });
 

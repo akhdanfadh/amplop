@@ -29,7 +29,7 @@ import {
   totpApi,
   type TotpApi,
 } from "./test/helpers";
-import { waitFor } from "@/test/wait";
+import { twoFrames, waitFor } from "@/test/wait";
 
 // The tests of setting up two-factor authentication on its page under
 // Security, through the app's own routes.
@@ -48,7 +48,13 @@ const endedText =
   "This two-factor setup ended because you signed in again, or because one was started or cancelled in another browser or tab. If that wasn't you, sign out and reset your password.";
 const endedNotice = () => page.getByText(endedText, { exact: true });
 
+/**
+ * Why the page asks for the password while backup codes wait.
+ */
+const waitingText = "Enter your password to see the backup codes you haven't saved yet.";
+
 const backLink = () => page.getByRole("link", { name: "Back to Security" });
+const sidebarLink = () => page.getByRole("link", { name: "Connected accounts" });
 
 /**
  * Lets a held answer go. The transport holds every later request behind
@@ -138,6 +144,20 @@ describe("two-factor setup", () => {
     expect(getComputedStyle(frame()).backgroundColor).toBe(fill);
   });
 
+  // Only a later step leaves alone a member who is elsewhere.
+  it("starts in the password when it opens while the sidebar has focus", async () => {
+    // Given
+    const router = await open(off(), "/settings/security");
+    await expect.element(page.getByRole("heading", { level: 1, name: "Security" })).toBeVisible();
+    sidebarLink().element().focus();
+
+    // When
+    await router.navigate({ to: "/settings/security/two-factor" });
+
+    // Then
+    await expect.element(passwordField()).toHaveFocus();
+  });
+
   it("asks for the password, shows the QR code and the codes, and turns on at I've saved", async () => {
     const server = off();
     await open(server);
@@ -198,6 +218,85 @@ describe("two-factor setup", () => {
     // The step slides in, and the ring with it.
     await expect.poll(() => focusRingCut(heading.element())).toBeUndefined();
   });
+
+  // Each step comes once its answer does, by when the member may have gone on.
+  it.each([
+    {
+      step: "the QR code",
+      given: async () => {},
+      path: "/api/v0/totp",
+      method: "POST",
+      press: async () => {
+        await userEvent.fill(passwordField(), password);
+        await userEvent.keyboard("{Enter}");
+      },
+      shown: () => page.getByRole("heading", { name: /Scan this QR code/ }),
+    },
+    {
+      step: "the backup codes",
+      given: toQr,
+      path: "/api/v0/totp/enrollment/code",
+      method: "POST",
+      press: async () => {
+        await userEvent.click(codeField());
+        await userEvent.keyboard("123456{Enter}");
+      },
+      shown: () => page.getByRole("heading", { name: "Save your backup codes" }),
+    },
+  ] as const)(
+    "leaves a member who went on to the sidebar there when $step comes",
+    async ({ given, method, path, press, shown }) => {
+      // Given a step whose answer is still on its way.
+      const api = off();
+      const router = await open(api);
+      await given();
+      const answer = held();
+      release = answer.resolve;
+      api.server.once(method, path, async (_, earlier) => {
+        await answer.promise;
+        return earlier();
+      });
+      await press();
+      await expect.poll(() => sent(api)).toContain(`${method} ${path}`);
+      sidebarLink().element().focus();
+
+      // When
+      answer.resolve();
+
+      // Then
+      await expect.element(shown()).toBeVisible();
+      await expect.poll(() => router.options.context.queryClient.isFetching()).toBe(0);
+      await twoFrames();
+      await expect.element(sidebarLink()).toHaveFocus();
+    },
+  );
+
+  it.each([
+    { change: "the setup ended elsewhere", read: offStatus, shown: endedNotice },
+    {
+      change: "another tab got the backup codes",
+      read: { status: "pending", backupCodesLeft: 0, backupCodesWaiting: true },
+      shown: () => page.getByText(waitingText),
+    },
+  ] as const)(
+    "leaves a member who went on to the sidebar there when $change",
+    async ({ read, shown }) => {
+      // Given
+      const api = off();
+      await open(api);
+      await toQr();
+      const answer = await holdStatusRead(api, read);
+      sidebarLink().element().focus();
+
+      // When
+      answer();
+
+      // Then
+      await expect.element(shown()).toBeVisible();
+      await twoFrames();
+      await expect.element(sidebarLink()).toHaveFocus();
+    },
+  );
 
   it("says until when the member can come back to the backup codes, as the server gave it", async () => {
     // Given
@@ -262,9 +361,7 @@ describe("two-factor setup", () => {
     await userEvent.click(page.getByRole("button", { name: "I've saved these codes" }));
 
     await expect.element(passwordField()).toHaveFocus();
-    await expect
-      .element(page.getByText("Enter your password to see the backup codes you haven't saved yet."))
-      .toBeVisible();
+    await expect.element(page.getByText(waitingText)).toBeVisible();
     await userEvent.fill(passwordField(), password);
     await userEvent.click(page.getByRole("button", { name: "Continue" }));
     await expect
@@ -804,9 +901,7 @@ describe("two-factor setup", () => {
     await userEvent.fill(passwordField(), password);
     await userEvent.click(page.getByRole("button", { name: "Continue" }));
 
-    await expect
-      .element(page.getByText("Enter your password to see the backup codes you haven't saved yet."))
-      .toBeVisible();
+    await expect.element(page.getByText(waitingText)).toBeVisible();
   });
 
   it("rereads the status after a lost code check and shows the codes after the password", async () => {
@@ -824,9 +919,7 @@ describe("two-factor setup", () => {
     await userEvent.click(page.getByRole("button", { name: "Continue" }));
 
     await expect.element(passwordField()).toHaveFocus();
-    await expect
-      .element(page.getByText("Enter your password to see the backup codes you haven't saved yet."))
-      .toBeVisible();
+    await expect.element(page.getByText(waitingText)).toBeVisible();
     await userEvent.fill(passwordField(), password);
     await userEvent.click(page.getByRole("button", { name: "Continue" }));
     await expect

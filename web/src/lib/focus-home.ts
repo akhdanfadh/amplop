@@ -199,10 +199,22 @@ export function focusHolder(): HTMLElement | null {
 /**
  * nothingHasFocus reports whether no control has focus: what had it has gone,
  * or only the page's box has it, where a page starts before any press
- * (arriveIn).
+ * (arriveIn). A step that takes another's place asks hasGoneOn instead: a title
+ * that has focus does not hold it back.
  */
 export function nothingHasFocus(): boolean {
   return focusHolder()?.matches(pageSelector) ?? true;
+}
+
+/**
+ * hasGoneOn reports whether the member went on to a control: one that Tab goes
+ * to has focus. It is false while focus is on a place to read from, e.g. the
+ * title a page started at, which takes no Tab (tabIndex -1). Ask it in a layout
+ * effect: a region's home that is a control can take focus right after it
+ * (useFocusHome), and would count.
+ */
+export function hasGoneOn(): boolean {
+  return (focusHolder()?.tabIndex ?? -1) >= 0;
 }
 
 /**

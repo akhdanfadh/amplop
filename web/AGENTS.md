@@ -58,6 +58,7 @@ Two messages need more than they say:
   Without one the whole page box takes focus.
   What stands for rows that are still loading has `aria-busy`, so focus goes on to them when they come; `aria-busy` anywhere else in the page keeps that wait open too.
 - What opens inside a page later than the press that asked for it, e.g. a step once its answer came, takes focus on its title or its one field with `arriveAt`, never `focus()`, so it leaves alone a member who types elsewhere meanwhile.
+  A step that takes the place of another asks `hasGoneOn` first, as `useStepFocus` does, so it also leaves alone a member who moved on to a link or a button.
 
 ## Components and styling
 

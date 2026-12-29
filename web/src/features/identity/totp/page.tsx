@@ -10,7 +10,7 @@ import { SettingsPage } from "@/components/settings-page";
 import { securityName } from "@/features/identity/security/text";
 import { BackupCodesSection, TurnOffSection, type OpenSection } from "./manage";
 import { TwoFactorBadge } from "./security-section";
-import { useSetupFlow, type SetupStage } from "./setup";
+import { useSetupFlow } from "./setup";
 import { backupText, setUpName, setupLead, twoFactorAbout, twoFactorTitle } from "./text";
 
 /**
@@ -98,15 +98,9 @@ function Setup({
   onFinished: () => void;
   onCanceled: () => void;
 }): ReactElement {
-  const { stage, content } = useSetupFlow({ email, onFinished, onCanceled });
+  const { stage, step, later, content } = useSetupFlow({ email, onFinished, onCanceled });
   // Until the status is read, the page may yet be the one for managing it.
   const reading = stage === "loading" || stage === "error";
-  // The first step shown after the read, and whether a later one has come.
-  // Set while rendering, React's way to keep what an earlier render saw.
-  const [first, setFirst] = useState<SetupStage>();
-  const [stepped, setStepped] = useState(false);
-  if (!reading && first === undefined) setFirst(stage);
-  if (!reading && first !== undefined && !stepped && stage !== first) setStepped(true);
   return (
     <SettingsPage
       title={reading ? twoFactorTitle : setUpName}
@@ -114,7 +108,7 @@ function Setup({
       back={back}
     >
       {/* Keyed by step, so each step enters afresh. */}
-      <div key={stage} className={cn("py-6", stepped && stepEnterClass)}>
+      <div key={step} className={cn("py-6", later && stepEnterClass)}>
         {content}
       </div>
     </SettingsPage>

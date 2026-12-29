@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState, type ReactElement, type ReactNode } from "react";
 import { cn } from "@/lib/cn";
 import { Address } from "@/components/address";
-import { arriveAt } from "@/lib/focus-home";
+import { arriveAt, hasGoneOn } from "@/lib/focus-home";
 import { stepEnterClass } from "@/components/step-change";
 import { Card, CardContent, CardDescription, CardHeader } from "@/components/ui/card";
 
@@ -10,9 +10,10 @@ import { Card, CardContent, CardDescription, CardHeader } from "@/components/ui/
  * title, address on a line of its own when the page is about one, e.g.
  * "Check your email", a one-line lead, and children, the form or message,
  * then after, e.g. a link out of the flow, under the card. The title takes
- * focus when the page opens and again when step changes, e.g. from the form
- * to its outcome; describedBy names an element it reads with it, e.g. a
- * notice above the form.
+ * focus when the page opens, and again when step changes, e.g. from the form
+ * to its outcome, unless the member went on to another control meanwhile;
+ * describedBy names an element it reads with it, e.g. a notice above the
+ * form.
  */
 export function SignedOutPage({
   title,
@@ -49,10 +50,13 @@ export function SignedOutPage({
   // A new page, or a new step on it, replaces what had focus, so a screen
   // reader starts from its title. A layout effect runs before the content's
   // own effects, so content may move focus on afterwards, e.g. to the field
-  // of a form shown again.
+  // of a form shown again. A later step leaves alone a member who went on
+  // elsewhere while its answer was on its way, e.g. to the two-factor setup
+  // card's Sign out.
   useLayoutEffect(() => {
+    if (stepped && hasGoneOn()) return;
     arriveAt(titleRef.current);
-  }, [step]);
+  }, [step, stepped]);
 
   return (
     <main className="flex flex-col gap-6 wrap-anywhere">

@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState, type ReactElement, type ReactNode } from "react";
+import { useRef, useState, type ReactElement, type ReactNode } from "react";
 import type { ProblemType, WaitingBackupCodes } from "@/api/generated/model";
 import { faultReference } from "@/api/problem";
 import type { ApiError } from "@/api/transport";
 import { LeaveWarning } from "@/components/leave-warning";
 import { RequestError } from "@/components/request-error";
 import { Button } from "@/components/ui/button";
+import { useStepFocus } from "./use-step-focus";
 import { codesText, downloadingMessage, leaveText, savedErrorMessage, signOutText } from "./text";
 
 const fileName = "amplop-backup-codes.txt";
@@ -52,9 +53,7 @@ export function CodesStep({
   const Heading = headingLevel === 2 ? "h2" : "h3";
 
   // A new step: a screen reader starts from its heading.
-  useEffect(() => {
-    headingRef.current?.focus();
-  }, []);
+  useStepFocus(() => headingRef.current, { later: true });
 
   async function copyCodes(): Promise<void> {
     try {

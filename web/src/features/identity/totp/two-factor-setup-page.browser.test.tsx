@@ -97,6 +97,39 @@ async function showWaitingCodes(): Promise<void> {
   await expect.element(page.getByRole("list", { name: "Backup codes" })).toBeVisible();
 }
 
+/**
+ * statusComes are the ways a card's first step comes after the card has opened:
+ * open opens one, which waits for its status until the test calls resolve.
+ */
+const statusComes = [
+  {
+    when: "the status is read",
+    open: async () => {
+      const api = off("admin");
+      const status = holdReads(api.server, "/api/v0/totp");
+      await openCard(api);
+      await expect.element(page.getByRole("heading", { level: 1 })).toHaveFocus();
+      return status;
+    },
+  },
+  {
+    when: "the status is read again after it failed",
+    open: async () => {
+      const api = off("admin");
+      api.server.once("GET", "/api/v0/totp", () =>
+        problem(fault, "/api/v0/problems/internal-error"),
+      );
+      await openCard(api);
+      const again = page.getByRole("button", { name: "Try again" });
+      await expect.element(again).toBeVisible();
+      const status = holdReads(api.server, "/api/v0/totp");
+      await userEvent.click(again);
+      await expect.element(page.getByRole("button", { name: "Trying again..." })).toHaveFocus();
+      return status;
+    },
+  },
+];
+
 describe("two-factor setup card", () => {
   it("sets up two-factor authentication on the card, then opens Security", async () => {
     const server = off("admin");
@@ -310,13 +343,14 @@ describe("two-factor setup card", () => {
     await expect.element(signIn()).toBeVisible();
   });
 
-  it("goes on to the password after a Sign out that failed while it was loading", async () => {
+  it("goes on to the password after a Sign out that failed while it was loading, and leaves focus on Sign out", async () => {
     // Given
     const api = off("admin");
     api.server.once("DELETE", "/api/v0/sessions/current", refusedSignOut);
     const status = holdReads(api.server, "/api/v0/totp");
     await openCard(api);
-    await userEvent.click(page.getByRole("button", { name: "Not now? Sign out" }));
+    const signOut = page.getByRole("button", { name: "Not now? Sign out" });
+    await userEvent.click(signOut);
     await expect.element(stillSignedIn()).toBeVisible();
 
     // When
@@ -324,6 +358,69 @@ describe("two-factor setup card", () => {
 
     // Then
     await expect.element(passwordField()).toBeVisible();
+    await twoFrames();
+    await expect.element(signOut).toHaveFocus();
+  });
+
+  it.each(statusComes)(
+    "leaves a member on its Sign out as the first step comes, once $when",
+    async ({ open }) => {
+      // Given
+      const status = await open();
+      const signOut = page.getByRole("button", { name: "Not now? Sign out" });
+      await userEvent.tab();
+      await expect.element(signOut).toHaveFocus();
+
+      // When
+      status.resolve();
+
+      // Then
+      await expect.element(passwordField()).toBeVisible();
+      await twoFrames();
+      await expect.element(signOut).toHaveFocus();
+    },
+  );
+
+  it.each(statusComes)("starts in the password once $when", async ({ open }) => {
+    // Given
+    const status = await open();
+
+    // When
+    status.resolve();
+
+    // Then
+    await expect.element(passwordField()).toHaveFocus();
+  });
+
+  it("leaves a member on its Sign out when the backup codes come", async () => {
+    // Given a card whose status the tab had read, so that its first step is
+    // the password, which a setup passes again on its way to the codes.
+    const api = off("admin");
+    const router = await appRouter("/two-factor-setup", api.server, (client) =>
+      client.setQueryData(getGetTOTPStatusQueryKey(), { data: offStatus }),
+    );
+    await render(<RouterProvider router={router} />);
+    await toQr();
+    const answer = held();
+    api.server.once("POST", "/api/v0/totp/enrollment/code", async (_, earlier) => {
+      await answer.promise;
+      return earlier();
+    });
+    await userEvent.click(codeField());
+    await userEvent.keyboard("123456{Enter}");
+    await expect.element(page.getByRole("button", { name: "Checking..." })).toBeVisible();
+    const signOut = page.getByRole("button", { name: "Not now? Sign out" });
+    signOut.element().focus();
+
+    // When
+    answer.resolve();
+
+    // Then
+    await expect
+      .element(page.getByRole("heading", { name: "Save your backup codes" }))
+      .toBeVisible();
+    await twoFrames();
+    await expect.element(signOut).toHaveFocus();
   });
 
   it("draws its Sign out as a line of text with one link in it", async () => {

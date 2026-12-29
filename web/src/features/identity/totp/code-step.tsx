@@ -6,6 +6,7 @@ import { useAppForm } from "@/components/form/app-form";
 import { useFormRequest } from "@/components/form/request";
 import { RequestError } from "@/components/request-error";
 import { FieldGroup } from "@/components/ui/field";
+import { arriveAt } from "@/lib/focus-home";
 import { codeFormats, codePaste } from "@/features/identity/auth/code-schema";
 import type { EnrollmentCodeSchema } from "./schema";
 
@@ -72,7 +73,7 @@ export function CodeStep<TData>({
   });
 
   useEffect(() => {
-    if (focusOnShow) fieldsRef.current?.querySelector("input")?.focus();
+    if (focusOnShow) arriveAt(fieldsRef.current?.querySelector("input") ?? null);
   }, [focusOnShow]);
 
   return (

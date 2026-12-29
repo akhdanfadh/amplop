@@ -227,7 +227,6 @@ function endStepEntrance(): void {
  * toQr enters the password on the setup's password step.
  */
 export async function toQr(): Promise<void> {
-  await expect.element(passwordField()).toHaveFocus();
   await userEvent.fill(passwordField(), password);
   await userEvent.click(page.getByRole("button", { name: "Continue" }));
   await expect.element(page.getByRole("heading", { name: /Scan this QR code/ })).toHaveFocus();

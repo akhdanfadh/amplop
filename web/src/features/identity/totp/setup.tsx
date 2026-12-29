@@ -39,6 +39,7 @@ import { CodeStep } from "./code-step";
 import { CodesStep, notWaitingType } from "./codes-step";
 import { PasswordStep } from "./password-step";
 import { EnrollmentCodeSchema } from "./schema";
+import { useStepFocus } from "./use-step-focus";
 import {
   cancelText,
   checkingLabel,
@@ -66,7 +67,7 @@ const qrQuietZone = 4;
  * the password before a secret shows, the QR code and the code check, the
  * backup codes waiting for "I've saved these codes", or done.
  */
-export type SetupStage = "loading" | "error" | "password" | "qr" | "codes" | "done";
+type SetupStage = "loading" | "error" | "password" | "qr" | "codes" | "done";
 
 /**
  * What this page holds that the server shows only after the password: the
@@ -85,8 +86,10 @@ type Shown =
  * "I've saved these codes" turns it on. It follows the server's status, so
  * a reload, or another tab, lands on the step the setup is at; only what
  * the server shows after the password is held here. It returns the stage
- * and its content, for the page to place, e.g. in a settings page, and
- * isOff, whether the status last read is off.
+ * and its content, for the page to place, e.g. in a settings page; step,
+ * which names what content shows and is undefined until the status is read;
+ * later, whether the page showed something before it, e.g. that it reads the
+ * status; and isOff, whether the status last read is off.
  * onFinished runs once two-factor is on here, after the session cookie it
  * replaced is cleared from the cache; onCanceled once the setup is
  * canceled; onError, where given, receives every request's failure, the
@@ -104,7 +107,13 @@ export function useSetupFlow({
   onFinished: () => void;
   onCanceled: () => void;
   onError?: ((err: ApiError) => void) | undefined;
-}): { stage: SetupStage; content: ReactNode; isOff: boolean } {
+}): {
+  stage: SetupStage;
+  step: string | undefined;
+  later: boolean;
+  content: ReactNode;
+  isOff: boolean;
+} {
   const client = useQueryClient();
   const [shown, setShown] = useState<Shown>();
   // While the answer to a cancel here stays lost, when the status then held
@@ -159,6 +168,18 @@ export function useSetupFlow({
   // This render has just read that status above, still with the doubt; one
   // that ends the setup later has another cause.
   if (lostCancel !== undefined && status.dataUpdatedAt > lostCancel) setLostCancel(undefined);
+
+  // What the page opened with is there at once; what comes after it comes with
+  // an answer, also the first step where the page read the status before it.
+  // Kept once something came: Cancel setup goes back to a step like the first.
+  // Set while rendering, as above.
+  const step =
+    stage === "loading" || stage === "error"
+      ? undefined
+      : `${stage} ${status.data?.data.status} ${status.data?.data.backupCodesWaiting}`;
+  const [first] = useState(step);
+  const [later, setLater] = useState(false);
+  if (!later && step !== first) setLater(true);
 
   // showStatus puts a write's known result in the cache, so the step moves
   // on at once instead of after a read. A read sent before the write may
@@ -259,6 +280,7 @@ export function useSetupFlow({
         email={email}
         label={showCodesForm}
         lead={waitingLead}
+        later={later}
         mutation={reveal}
         onDone={(result) => {
           // Another tab may have started this setup after a Cancel here,
@@ -281,6 +303,7 @@ export function useSetupFlow({
         // notice above it, which PasswordStep ties to it.
         notice={notice}
         lead={lead}
+        later={later}
         mutation={start}
         onDone={(result) => {
           // An earlier setup's Cancel says nothing about this one, and its
@@ -348,7 +371,7 @@ export function useSetupFlow({
       </CodesStep>
     );
 
-  return { stage, content, isOff: current?.status === "off" };
+  return { stage, step, later, content, isOff: current?.status === "off" };
 }
 
 /**
@@ -384,9 +407,7 @@ function QrStep({
 
   // A new step: a screen reader starts from its first instruction. The code
   // field waits until the member has scanned.
-  useEffect(() => {
-    headingRef.current?.focus();
-  }, []);
+  useStepFocus(() => headingRef.current, { later: true });
 
   async function copySecret(): Promise<void> {
     try {

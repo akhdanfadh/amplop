@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, type ReactElement } from "react";
+import { useId, useRef, type ReactElement } from "react";
 import { revalidateLogic } from "@tanstack/react-form";
 import type { PasswordProof } from "@/api/generated/model";
 import { userMessage } from "@/api/problem";
@@ -8,6 +8,7 @@ import { useFormRequest } from "@/components/form/request";
 import { RequestError } from "@/components/request-error";
 import { FieldGroup } from "@/components/ui/field";
 import { PasswordSchema } from "./schema";
+import { useStepFocus } from "./use-step-focus";
 import { checkingLabel, continueLabel, passwordLabel } from "./text";
 
 const passwordFields = ["password"] as const;
@@ -27,16 +28,18 @@ type PasswordMutation<TData> = {
  * shows, e.g. the setup's QR code: a session cookie alone must not reveal
  * it. lead says why, as the field's description, so a screen reader reads
  * it with the field that takes focus. notice, where given, is what happened
- * before, shown above the field and read before lead. mutation sends the
- * password; onDone receives its answer, and onRefused a failure, after a
- * wrong password shows on the field. email fills a hidden username, so a
- * password manager offers the password saved for this account.
+ * before, shown above the field and read before lead. later says that the page
+ * showed something before it (useStepFocus). mutation sends the password;
+ * onDone receives its answer, and onRefused a failure, after a wrong password
+ * shows on the field. email fills a hidden username, so a password manager
+ * offers the password saved for this account.
  */
 export function PasswordStep<TData>({
   email,
   label,
   notice,
   lead,
+  later,
   mutation,
   onDone,
   onRefused,
@@ -45,6 +48,7 @@ export function PasswordStep<TData>({
   label: string;
   notice?: string | undefined;
   lead: string;
+  later: boolean;
   mutation: PasswordMutation<TData>;
   onDone: (data: TData) => void;
   onRefused?: (err: ApiError) => void;
@@ -66,11 +70,8 @@ export function PasswordStep<TData>({
     listeners: { onChange: () => mutation.reset() },
   });
 
-  // The password is what the step wants, so typing it works at once. This
-  // runs after a signed-out page's title takes focus.
-  useEffect(() => {
-    fieldsRef.current?.querySelector("input")?.focus();
-  }, []);
+  // The password is what the step wants, so typing it works at once.
+  useStepFocus(() => fieldsRef.current?.querySelector("input"), { later });
 
   return (
     <form.AppForm>
