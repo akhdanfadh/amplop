@@ -302,7 +302,7 @@ lint-workflows: ## GitHub Actions workflows: mistakes and security holes, with j
 
 ##@ Checks
 
-.PHONY: check check-backend check-backend-race go-save-name check-web check-scripts check-app check-measure fresh-backend fresh-web
+.PHONY: check check-backend check-backend-race go-save-name check-web check-scripts check-app check-upgrade check-measure fresh-backend fresh-web
 
 # The Go tests need Docker running. On Linux the web's browser tests and
 # check-app's browser do too.
@@ -332,9 +332,9 @@ PULL_TEST_BROWSER = $(if $(filter Linux:,$(shell uname -s):$(TEST_BROWSER)),dock
 
 # Fresh generated code, then lint, then the tests: stale code makes lint,
 # vet, and the type check fail with confusing errors, and a broken rule
-# fails in seconds. lint, check-backend-race, check-web, and check-app are
-# also the names of the jobs in .github/workflows/checks.yml; rename both
-# together.
+# fails in seconds. lint, check-backend-race, check-web, check-app, and
+# check-upgrade are also the names of the jobs in
+# .github/workflows/checks.yml; rename both together.
 check: fresh-backend fresh-web lint check-backend check-web check-scripts ## Everything a commit must pass
 
 fresh-backend:
@@ -416,6 +416,17 @@ check-scripts: ## The shell scripts' own tests: the upgrade script, the version,
 # too.
 check-app: check-scripts ## The built image in Chromium: setup, then every page that needs no mail
 	scripts/check-app.sh
+
+# Not in check: it builds two images and starts three stacks, minutes in
+# all. The two are this checkout's until a release exists to upgrade from
+# (https://github.com/akhdanfadh/amplop/issues/34 tracks passing one).
+# Once they are built, one case alone is one of the last three lines.
+check-upgrade: ## An older image upgraded to a newer one: in one command, database first, and several copies
+	docker build --tag amplop:check-older .
+	scripts/build-newer-image.sh amplop:check-newer
+	scripts/check-upgrade.sh amplop:check-older amplop:check-newer start
+	scripts/check-upgrade.sh amplop:check-older amplop:check-newer step
+	scripts/check-upgrade.sh amplop:check-older amplop:check-newer copies
 
 # Not in check, and no pull request runs it: it takes minutes, and a
 # measuring run is made a few times a year. The weekly run does.

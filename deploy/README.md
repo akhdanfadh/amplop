@@ -365,9 +365,10 @@ all copies at once. That holds too when a copy fails and you start it
 again.
 
 Before you stop or replace a copy that answers requests, give your proxy
-time to find the others ready: its interval times the good checks it wants.
-Until then it sends nothing to a copy that was just replaced, nor to any if
-it was replaced itself.
+time to find the others ready: its interval times the good checks it wants,
+and the time it gives a copy to answer, 2 seconds with the Caddy lines
+below. Until then it may send nothing to a copy that was just replaced, and
+a proxy that was replaced itself may not know yet which copies are ready.
 
 1. Take a [backup](#backups).
 2. Get the new release on every machine that runs a part of amplop, and
@@ -437,8 +438,9 @@ it was replaced itself.
    work a new one saved. Copies in the role `all` run background work and
    answer requests, so without a copy in the role `api` nobody can use the
    site meanwhile.
-5. Replace the `api` copies one at a time, each after the wait for the
-   proxy:
+5. Replace the `api` copies one at a time, each once `docker compose ps`,
+   on every machine that runs one, shows the others `healthy`, and after
+   the wait for the proxy:
 
    ```sh
    docker compose up -d --wait api-1
@@ -470,12 +472,44 @@ For no request to fail but in step 3, the proxy in front of the copies that
 answer requests does what [any proxy of your own
 must](#using-your-own-proxy-instead-of-caddy), and also must:
 
-- ask each copy for `/api/v0/ready` every few seconds, and send requests
-  only to a copy that answers 200;
+- ask each copy for `/api/v0/ready` every few seconds, send requests only
+  to a copy that answers 200, and judge a copy by nothing else: a visitor
+  can make requests fail on purpose;
 - send a request to another copy when it cannot connect to the first;
 - keep each browser on one copy, e.g. by a cookie, for as long as that
   copy is ready. Each copy serves only its own release's web app, so a
   page from a new copy does not find its files on an old one.
+
+The free edition of nginx cannot do the first: it learns that a copy is not
+ready only from requests that fail, so some can fail during an upgrade.
+
+Caddy does all three with this in place of the line
+`reverse_proxy amplop:8080` in its [Caddyfile](#changing-the-caddyfile),
+where `api-1` and `api-2` are the names or addresses it reaches your copies
+at:
+
+```caddyfile
+	reverse_proxy api-1:8080 api-2:8080 {
+		# Asks each copy every second whether it is ready, and leaves out one
+		# that is not, or takes over a second to say so.
+		health_uri /api/v0/ready
+		health_interval 1s
+		health_timeout 1s
+		# Keeps a request that cannot reach its copy until a check has found
+		# that copy gone, then sends it to another.
+		lb_try_duration 5s
+		# Keeps each browser on one copy.
+		lb_policy cookie
+	}
+```
+
+So leave out Caddy's `fail_duration`, which its documentation offers for
+leaving out a copy that fails: with it, one failed request takes a copy out
+for a while.
+
+When every copy has failed its last check, e.g. while all copies start
+together, Caddy keeps each request for up to 5 seconds, and then answers
+with an error of its own, 502 or 503, if no copy became ready.
 
 A copy that stops finishes the requests it has and closes every other
 connection at once. Something a member saves at that moment can reach a
@@ -483,12 +517,12 @@ closed connection and fail, since a proxy must not send it twice. To close
 that gap, set `AMPLOP_STOP_DELAY` in the `environment` of each copy that
 answers requests, since `.env` alone does not reach the container. Make it a
 little more than your proxy needs to notice that a copy is not ready: its
-interval times the failed checks it wants, e.g. `15s` when it asks every 10
-seconds and goes by one. A copy told to stop then answers 503 at
-`/api/v0/ready` and serves on for that long, before the stop itself. The
-delay comes on top of the time a stop takes: raise `stop_grace_period` by
-as much, or Docker kills the copy while it still answers. With one copy, or
-on a `worker`, a delay gains nothing.
+interval times the failed checks it wants, and the time it gives a copy to
+answer, e.g. `5s` with the Caddy lines above. A copy told to stop then
+answers 503 at `/api/v0/ready` and serves on for that long, before the stop
+itself. The delay comes on top of the time a stop takes: raise
+`stop_grace_period` by as much, or Docker kills the copy while it still
+answers. With one copy, or on a `worker`, a delay gains nothing.
 
 ## The search index
 

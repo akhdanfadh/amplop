@@ -1,9 +1,9 @@
 #!/usr/bin/env bats
-# Tests scripts/check-stack.sh, the throwaway stack of check-app.sh and
-# check-measure.sh: what it refuses, what it leaves behind however the script
-# that reads it ends, and what its settings hold. A fake docker, first on
-# PATH, keeps each call that changes or prints something. make check-scripts
-# runs it.
+# Tests scripts/check-stack.sh, the throwaway stack of check-app.sh,
+# check-upgrade.sh, and check-measure.sh: what it refuses, what it leaves
+# behind however the script that reads it ends, and what its settings hold.
+# A fake docker, first on PATH, keeps each call that changes or prints
+# something. make check-scripts runs it.
 
 load on-failure
 
@@ -36,6 +36,15 @@ setup() {
 			cp "$COMPOSE_ENV_FILES" "$FAKE/settings"
 			ls -l "$COMPOSE_ENV_FILES" > "$FAKE/mode"
 			echo abc | tee "$FAKE/containers" "$FAKE/volumes" > "$FAKE/networks"
+			;;
+		"compose up --detach")
+			# It works until the stack is removed, and makes a container then.
+			# Told to stop, it first makes the one it has begun, and gives a
+			# script that does not wait for it a moment to go on.
+			trap 'sleep 0.3; echo abc > "$FAKE/containers"; echo "compose up stopped" >> "$FAKE/calls"; exit 1' TERM
+			echo "$*" >> "$FAKE/calls"
+			until grep -q " down " "$FAKE/calls"; do sleep 0.01; done
+			echo abc > "$FAKE/containers"
 			;;
 		"compose build") echo "$*" >> "$FAKE/calls" ;;
 		"compose logs "*) echo "$*" >> "$FAKE/calls"; echo "a service's own log" ;;
@@ -85,7 +94,7 @@ secrets_gone() {
 	[ -z "$left" ]
 }
 
-down="compose -p trial --profile * down --volumes --remove-orphans"
+down="compose -p trial --profile * down --timeout 1 --volumes --remove-orphans"
 
 # says_removal passes if standard error ends with $1 and the commands that
 # remove what is left: first the containers, one of a docker compose run too,
@@ -200,6 +209,20 @@ says_removal() {
 		EOF
 		secrets_gone
 	done
+}
+
+@test "a script that is stopped while it starts the stack in the background leaves no stack" {
+	check "claim_stack; docker compose up --detach & until [ -s '$FAKE/calls' ]; do sleep 0.01; done; kill -TERM \$\$"
+
+	[ "$status" -eq 130 ]
+	calls_are <<-EOF
+		compose up --detach
+		compose logs --no-color --tail 100
+		compose up stopped
+		$down
+	EOF
+	[ ! -e "$FAKE/containers" ]
+	secrets_gone
 }
 
 @test "a second stop, while the stack is removed, still deletes the secrets" {
