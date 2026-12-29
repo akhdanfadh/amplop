@@ -119,6 +119,16 @@ describe("registration's visitor pages", () => {
     await expect.element(page.getByText(/^amplop sends only a few messages a day/u)).toBeVisible();
   });
 
+  it("let the browser fill in the visitor's email address on the sign-up form", async () => {
+    // When
+    await open("/register", registration({ open: true }));
+
+    // Then
+    await expect
+      .element(page.getByRole("textbox", { name: "Email address" }))
+      .toHaveAttribute("autocomplete", "email");
+  });
+
   it("say when to ask again after too many requests", async () => {
     const server = registration({ open: true });
     server.on("POST", linksPath, () =>
@@ -173,6 +183,30 @@ describe("registration's visitor pages", () => {
     await expect
       .element(page.getByRole("heading", { name: "Registration is closed" }))
       .toBeVisible();
+  });
+
+  it("say nothing of an earlier refusal once registration opens again", async () => {
+    // Given: a request that found registration closed.
+    const availability = { open: true };
+    const server = registration(availability);
+    const refusal = "Registration is not open right now.";
+    server.on("POST", linksPath, () => {
+      availability.open = false;
+      return problem(conflict, "/api/v0/problems/registration-closed", { detail: refusal });
+    });
+    const router = await open("/register", server);
+    await sendLinkRequest("ana@example.com");
+    await expect
+      .element(page.getByRole("heading", { name: "Registration is closed" }))
+      .toBeVisible();
+
+    // When
+    availability.open = true;
+    await router.options.context.queryClient.invalidateQueries();
+
+    // Then
+    await expect.element(page.getByRole("button", { name: "Send sign-up link" })).toBeVisible();
+    expect(page.getByText(refusal).elements()).toHaveLength(0);
   });
 
   it("land on sign-in with the new account's email once it is created", async () => {

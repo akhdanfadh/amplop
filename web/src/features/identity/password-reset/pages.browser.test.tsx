@@ -248,6 +248,16 @@ describe("password reset pages", () => {
     expect(server.requests.filter((asked) => asked.path === redeemPath)).toHaveLength(0);
   });
 
+  it("let a password manager fill in the address the account signs in with", async () => {
+    // When
+    await open("/forgot-password");
+
+    // Then
+    await expect
+      .element(page.getByRole("textbox", { name: "Email address" }))
+      .toHaveAttribute("autocomplete", "username");
+  });
+
   it("take a failure away once the visitor edits the form", async () => {
     // Given
     const server = resetting();

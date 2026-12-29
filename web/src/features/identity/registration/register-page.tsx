@@ -1,6 +1,14 @@
 import { useState, type ReactElement } from "react";
 import { Link } from "@tanstack/react-router";
-import { useGetRegistration } from "@/api/generated/amplop";
+import { useQueryClient } from "@tanstack/react-query";
+import {
+  getGetRegistrationQueryKey,
+  useGetRegistration,
+  useRequestRegistrationLink,
+} from "@/api/generated/amplop";
+import { NewRegistrationRequest } from "@/api/generated/model";
+import { emailAddress } from "@/api/validation";
+import { AskForLinkForm } from "@/features/identity/ask-for-link/form";
 import { signInAsked } from "@/features/identity/auth/search";
 import { userMessage } from "@/api/problem";
 import { useReadFailure } from "@/api/read-failure";
@@ -10,8 +18,11 @@ import { textLinkClass } from "@/components/link-style";
 import { SignedOutPage } from "@/components/signed-out-page";
 import { Button } from "@/components/ui/button";
 import { LoadingLine } from "@/components/loading-line";
-import { RequestForm } from "./request-form";
-import { requested } from "./visitor-text";
+import { registrationClosed, requested, requestErrorMessage } from "./visitor-text";
+
+const RequestSchema = NewRegistrationRequest.extend({
+  email: emailAddress(NewRegistrationRequest.shape.email),
+});
 
 /**
  * What the page shows once registration is open: the form, first or
@@ -27,6 +38,17 @@ export function RegisterPage(): ReactElement {
   const open = availability.data?.data.open;
   const failure = useReadFailure(availability);
   const [shown, setShown] = useState<Shown>({ step: "form", email: "", shown: "first" });
+  const client = useQueryClient();
+  const ask = useRequestRegistrationLink({
+    mutation: {
+      gcTime: 0,
+      // This page reads availability again and shows registration closed.
+      onError: (err) => {
+        if (registrationClosed(err))
+          void client.invalidateQueries({ queryKey: getGetRegistrationQueryKey() });
+      },
+    },
+  });
   const signIn = (
     <p className="text-center text-sm text-muted-foreground">
       Already have an account?{" "}
@@ -94,7 +116,13 @@ export function RegisterPage(): ReactElement {
       after={signIn}
     >
       {open ? (
-        <RequestForm
+        <AskForLinkForm
+          ask={ask}
+          schema={RequestSchema}
+          errorMessage={requestErrorMessage}
+          label="Ask for a sign-up link"
+          action="Send sign-up link"
+          autoComplete="email"
           email={shown.email}
           shown={shown.step === "form" ? shown.shown : "first"}
           onSent={(email) => setShown({ step: "sent", email })}
