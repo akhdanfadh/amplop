@@ -15,6 +15,7 @@ import { appRouter } from "@/test/app-router";
 import { focusRingCut, ringUnlessTold } from "@/test/focus-ring";
 import { mostWords } from "@/features/mail/conversations/search";
 import { conversation, listedAccount, mailApi, message, outgoingMessage } from "@/test/mail-api";
+import { ownSignOut } from "@/test/own-sign-out";
 import { pressTextAbove } from "@/test/press-text";
 import { adminSession, data, held, holdReads, problem, registrationClosed } from "@/test/server";
 import { drawerSize, fullSize, phoneSize } from "@/test/viewport";
@@ -36,7 +37,7 @@ const deck = outgoingMessage({ subject: "Q4 deck" });
 
 const twoFactorOff: TotpStatus = { status: "off", backupCodesLeft: 0, backupCodesWaiting: false };
 const twoFactorOn: TotpStatus = { ...twoFactorOff, status: "on", backupCodesLeft: 10 };
-const browsers: ListedSessions = { sessions: [], maxSessions: 100 };
+const browsers: ListedSessions = { sessions: [], maxSessions: 100, lastActiveDelaySeconds: 3600 };
 
 /**
  * renderAt renders the app at address over rows and accounts, one by
@@ -362,6 +363,22 @@ describe("a page opened by keyboard", () => {
     await expect.element(subject).toHaveFocus();
   });
 
+  it("leaves the caret in the compose window when two-factor's setup opens", async () => {
+    // Given
+    const { router } = await open(fullSize.width);
+    await openCompose();
+    const subject = page.getByRole("textbox", { name: "Subject" });
+    await userEvent.fill(subject, "Lunch");
+
+    // When
+    await router.navigate({ to: "/settings/security/two-factor" });
+
+    // Then
+    await expect.element(page.getByLabelText("Password", { exact: true })).toBeVisible();
+    await twoFrames();
+    await expect.element(subject).toHaveFocus();
+  });
+
   it("leaves focus in the sidebar when the open page only runs its checks again", async () => {
     // Given
     const { router } = await open(fullSize.width);
@@ -517,7 +534,10 @@ describe("a page opened by keyboard", () => {
     const { router, server } = await open(fullSize.width);
     await router.navigate({ to: "/settings/security" });
     const accounts = holdConnectedAccounts({ router, server });
-    page.getByRole("button", { name: "Sign out of this browser" }).element().focus();
+    const pressed = ownSignOut();
+    // It comes with the list of browsers.
+    await expect.element(pressed).toBeVisible();
+    pressed.element().focus();
     await userEvent.keyboard("{Shift}");
 
     // When
@@ -533,7 +553,10 @@ describe("a page opened by keyboard", () => {
     const { router, server } = await open(fullSize.width);
     await router.navigate({ to: "/settings/security" });
     const accounts = holdConnectedAccounts({ router, server });
-    page.getByRole("button", { name: "Sign out of this browser" }).element().focus();
+    const pressed = ownSignOut();
+    // It comes with the list of browsers.
+    await expect.element(pressed).toBeVisible();
+    pressed.element().focus();
     void router.navigate({ to: "/settings/connected-accounts" });
     await expect.element(page.getByText("Loading...")).toHaveFocus();
 
@@ -1208,7 +1231,7 @@ describe("the page behind the compose window", () => {
     await openCompose();
     await router.navigate({ to: "/settings/security" });
     await page.viewport(fullSize.width, 420);
-    const signOut = page.getByRole("button", { name: "Sign out of this browser" });
+    const signOut = ownSignOut();
     await expect.element(signOut).toBeInTheDocument();
     const box = page.getByRole("region", { name: "Settings page" }).element();
     box.scrollTop = box.scrollHeight;
@@ -1437,17 +1460,17 @@ describe("a page opened by mouse", () => {
     // Given
     const { router } = await open(fullSize.width);
     await router.navigate({ to: "/settings/security" });
-    const signOut = page.getByRole("button", { name: "Sign out of this browser" });
-    await expect.element(signOut).toBeVisible();
+    const link = page.getByRole("link", { name: "reset your password" });
+    await expect.element(link).toBeVisible();
 
-    // When
-    await pressTextAbove(signOut.element());
+    // When: the words before the link.
+    await pressTextAbove(link.element());
 
     // Then
     await userEvent.keyboard("{ArrowUp}");
     expect(document.activeElement).toBe(document.body);
     await userEvent.keyboard("{Tab}");
-    await expect.element(signOut).toHaveFocus();
+    await expect.element(link).toHaveFocus();
   });
 
   it("goes on from plain text of a search's sentence the member pressed, with no ring round it", async () => {

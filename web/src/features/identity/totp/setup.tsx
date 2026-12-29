@@ -10,28 +10,18 @@ import {
   useShowWaitingTOTPBackupCodes,
   useStartTOTPEnrollment,
 } from "@/api/generated/amplop";
-import type {
-  ResponseTotpStatus,
-  TotpEnrollment,
-  TotpStatus,
-  WaitingBackupCodes,
-} from "@/api/generated/model";
+import type { TotpEnrollment, TotpStatus, WaitingBackupCodes } from "@/api/generated/model";
 import { faultReference, uncertainOutcome, userMessage } from "@/api/problem";
+import { loadedFreshMs } from "@/api/cached-read";
 import { useReadFailure } from "@/api/read-failure";
 import type { ApiError } from "@/api/transport";
+import { isShown, useReadiness } from "@/api/updating";
+import { ConfirmDialog, type Failure } from "@/components/confirm-dialog";
 import { lineLinkClass } from "@/components/link-style";
+import { LoadingLine } from "@/components/loading-line";
+import type { NoticeTone } from "@/components/notice-box";
 import { ReadError } from "@/components/read-error";
-import { RequestError } from "@/components/request-error";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  AlertDialogTrigger,
-} from "@/components/ui/alert-dialog";
+import { ResultLine } from "@/components/result-line";
 import { Button } from "@/components/ui/button";
 import { resetSession } from "@/api/session";
 import { cn } from "@/lib/cn";
@@ -39,6 +29,8 @@ import { CodeStep } from "./code-step";
 import { CodesStep, notWaitingType } from "./codes-step";
 import { PasswordStep } from "./password-step";
 import { EnrollmentCodeSchema } from "./schema";
+import { useShowStatus } from "./show-status";
+import { useStepFocus } from "./use-step-focus";
 import {
   cancelText,
   checkingLabel,
@@ -66,7 +58,7 @@ const qrQuietZone = 4;
  * the password before a secret shows, the QR code and the code check, the
  * backup codes waiting for "I've saved these codes", or done.
  */
-export type SetupStage = "loading" | "error" | "password" | "qr" | "codes" | "done";
+type SetupStage = "loading" | "error" | "password" | "qr" | "codes" | "done";
 
 /**
  * What this page holds that the server shows only after the password: the
@@ -85,8 +77,10 @@ type Shown =
  * "I've saved these codes" turns it on. It follows the server's status, so
  * a reload, or another tab, lands on the step the setup is at; only what
  * the server shows after the password is held here. It returns the stage
- * and its content, for the page to place, e.g. in a settings page, and
- * isOff, whether the status last read is off.
+ * and its content, for the page to place, e.g. in a settings page; step,
+ * which names what content shows and is undefined until the status is read;
+ * later, whether the page showed something before it, e.g. that it reads the
+ * status; and isOff, whether the status last read is off.
  * onFinished runs once two-factor is on here, after the session cookie it
  * replaced is cleared from the cache; onCanceled once the setup is
  * canceled; onError, where given, receives every request's failure, the
@@ -104,8 +98,15 @@ export function useSetupFlow({
   onFinished: () => void;
   onCanceled: () => void;
   onError?: ((err: ApiError) => void) | undefined;
-}): { stage: SetupStage; content: ReactNode; isOff: boolean } {
+}): {
+  stage: SetupStage;
+  step: string | undefined;
+  later: boolean;
+  content: ReactNode;
+  isOff: boolean;
+} {
   const client = useQueryClient();
+  const showStatus = useShowStatus();
   const [shown, setShown] = useState<Shown>();
   // While the answer to a cancel here stays lost, when the status then held
   // was written: that cancel may be what ends the setup.
@@ -132,7 +133,12 @@ export function useSetupFlow({
   });
   const cancel = useCancelTOTPEnrollment({ mutation: { gcTime: 0, onError } });
   const status = useGetTOTPStatus({
-    query: { enabled: !finish.isPending, networkMode: "always" },
+    query: {
+      // As TwoFactorPage reads it, whose route's loader read it first.
+      staleTime: loadedFreshMs,
+      refetchOnWindowFocus: "always",
+      networkMode: "always",
+    },
   });
   const failure = useReadFailure(status);
   const stage = setupStage(status.data?.data, failure.error, shown);
@@ -160,15 +166,17 @@ export function useSetupFlow({
   // that ends the setup later has another cause.
   if (lostCancel !== undefined && status.dataUpdatedAt > lostCancel) setLostCancel(undefined);
 
-  // showStatus puts a write's known result in the cache, so the step moves
-  // on at once instead of after a read. A read sent before the write may
-  // still be on its way with the status from before it, so it is canceled
-  // first. That puts back what the cache held before the read, and is done
-  // once the promise resolves (TanStack Query, cancelQueries).
-  async function showStatus(next: TotpStatus): Promise<void> {
-    await client.cancelQueries({ queryKey: getGetTOTPStatusQueryKey() });
-    client.setQueryData<ResponseTotpStatus>(getGetTOTPStatusQueryKey(), { data: next });
-  }
+  // What the page opened with is there at once; what comes after it comes with
+  // an answer, also the first step where the page read the status before it.
+  // Kept once something came: Cancel setup goes back to a step like the first.
+  // Set while rendering, as above.
+  const step =
+    stage === "loading" || stage === "error"
+      ? undefined
+      : `${stage} ${status.data?.data.status} ${status.data?.data.backupCodesWaiting}`;
+  const [first] = useState(step);
+  const [later, setLater] = useState(false);
+  if (!later && step !== first) setLater(true);
 
   // recheck reads the status after a refusal that says the setup moved,
   // e.g. it expired, or after an answer that never came, which may have
@@ -184,7 +192,6 @@ export function useSetupFlow({
   }
 
   function cancelSetup(): void {
-    if (cancel.isPending) return;
     cancel.mutate(undefined, {
       onSuccess: (result) => {
         setShown(undefined);
@@ -199,42 +206,36 @@ export function useSetupFlow({
     });
   }
 
-  // Canceling throws away a secret the app may already hold, so it asks
-  // first (DESIGN.md "Feedback"). It must not race a code check or a finish,
-  // which need the setup it ends: while one of them runs, this button waits,
-  // and theirs wait while it runs.
+  // After a lost answer the status read next tells, so it counts as running
+  // until then. Not while the page says that amplop updates: that read then
+  // waits for as long as the update does, and the question must be left.
+  const updating = isShown(useReadiness());
+  const cancelRuns =
+    cancel.isPending ||
+    (cancel.isError && lostCancel !== undefined && status.isFetching && !updating);
+
+  // It must not race a code check or a finish, which need the setup it ends:
+  // while one of them runs, this button waits.
   const cancelButton = (
-    <div className="flex flex-col items-start gap-2">
-      <AlertDialogTrigger>
-        <Button
-          type="button"
-          variant="outline"
-          isPending={cancel.isPending}
-          working={cancelText.working}
-          isDisabled={finish.isPending || check.isPending}
-        >
-          {cancelText.label}
-        </Button>
-        <AlertDialog>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{cancelText.title}</AlertDialogTitle>
-            <AlertDialogDescription>{cancelText.description}</AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>{cancelText.keep}</AlertDialogCancel>
-            <AlertDialogAction type="button" variant="destructive" onPress={cancelSetup}>
-              {cancelText.label}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialog>
-      </AlertDialogTrigger>
-      {cancel.error && (
-        <RequestError
-          errors={[{ message: userMessage(cancel.error) }]}
-          requestId={faultReference(cancel.error)}
-        />
-      )}
-    </div>
+    <CancelSetup
+      isDisabled={finish.isPending || check.isPending}
+      pending={cancelRuns}
+      failure={
+        cancel.error && !cancelRuns
+          ? {
+              // This step still shows, so a status read since says that the
+              // setup is still there.
+              message:
+                uncertainOutcome(cancel.error) && lostCancel === undefined
+                  ? cancelText.stillThere
+                  : userMessage(cancel.error),
+              requestId: faultReference(cancel.error),
+            }
+          : undefined
+      }
+      onOpen={() => cancel.reset()}
+      onConfirm={cancelSetup}
+    />
   );
 
   let content: ReactNode = null;
@@ -248,7 +249,12 @@ export function useSetupFlow({
     notice = endedNotice;
     lead = endedLead;
   }
-  if (stage === "loading") content = <output>{checkingStatus}</output>;
+  if (stage === "loading")
+    content = (
+      <div className="text-sm">
+        <LoadingLine>{checkingStatus}</LoadingLine>
+      </div>
+    );
   if (stage === "error" && failure.error)
     content = (
       <ReadError message={`${statusReadFailed} ${userMessage(failure.error)}`} failure={failure} />
@@ -259,10 +265,11 @@ export function useSetupFlow({
         email={email}
         label={showCodesForm}
         lead={waitingLead}
+        later={later}
         mutation={reveal}
         onDone={(result) => {
-          // Another tab may have started this setup after a Cancel here,
-          // which says nothing about it.
+          // Another tab may have started this setup after a Cancel here, whose
+          // answer, if still on its way, must not close it.
           cancel.reset();
           showCodes(result.data);
         }}
@@ -281,10 +288,10 @@ export function useSetupFlow({
         // notice above it, which PasswordStep ties to it.
         notice={notice}
         lead={lead}
+        later={later}
         mutation={start}
         onDone={(result) => {
-          // An earlier setup's Cancel says nothing about this one, and its
-          // answer, if still on its way, must not close it.
+          // Nor may the answer to an earlier setup's Cancel close this one.
           cancel.reset();
           setShown({ kind: "secret", enrollment: result.data });
           void showStatus({ status: "pending", backupCodesLeft: 0, backupCodesWaiting: false });
@@ -301,7 +308,6 @@ export function useSetupFlow({
           working={checkingLabel}
           schema={EnrollmentCodeSchema}
           mutation={check}
-          isDisabled={cancel.isPending}
           onDone={(result) => {
             showCodes(result.data);
             void showStatus({ status: "pending", backupCodesLeft: 0, backupCodesWaiting: true });
@@ -317,17 +323,15 @@ export function useSetupFlow({
         kind="setup"
         // The steps sit straight under the page's title.
         headingLevel={2}
-        codes={shown.codes.backupCodes}
+        codes={shown.codes}
         saving={finish.isPending}
         error={finish.error}
-        isDisabled={cancel.isPending}
         // In doubt after a refusal too: it may follow a press whose answer
         // was lost. A status read since the press that still shows this step
         // ends the doubt, since two-factor is then not on. A press the server
         // still works on could turn it on later, which no read can tell.
         inDoubt={finish.isPending || (finish.isError && status.dataUpdatedAt <= finish.submittedAt)}
         onSaved={() => {
-          if (finish.isPending || cancel.isPending) return;
           finish.mutate(
             { data: { token: shown.codes.token } },
             {
@@ -348,7 +352,7 @@ export function useSetupFlow({
       </CodesStep>
     );
 
-  return { stage, content, isOff: current?.status === "off" };
+  return { stage, step, later, content, isOff: current?.status === "off" };
 }
 
 /**
@@ -369,6 +373,58 @@ function setupStage(
 }
 
 /**
+ * CancelSetup is the button that cancels the setup. Canceling throws away a
+ * secret the app may already hold, so it asks first (DESIGN.md "Feedback"):
+ * onOpen runs as the question opens, and onConfirm once the member says yes.
+ * The question stays until the step around it goes with the setup, or says
+ * failure.
+ */
+function CancelSetup({
+  isDisabled,
+  pending,
+  failure,
+  onOpen,
+  onConfirm,
+}: {
+  isDisabled: boolean;
+  pending: boolean;
+  failure: Failure | undefined;
+  onOpen: () => void;
+  onConfirm: () => void;
+}): ReactElement {
+  const [asking, setAsking] = useState(false);
+  return (
+    <>
+      <Button
+        type="button"
+        variant="outline"
+        className="in-data-[slot=card]:w-full"
+        isDisabled={isDisabled}
+        onPress={() => {
+          onOpen();
+          setAsking(true);
+        }}
+      >
+        {cancelText.label}
+      </Button>
+      <ConfirmDialog
+        isOpen={asking}
+        onOpenChange={setAsking}
+        title={cancelText.title}
+        description={cancelText.description}
+        action={cancelText.label}
+        working={cancelText.working}
+        tone="destructive"
+        cancel={cancelText.keep}
+        pending={pending}
+        failure={failure}
+        onConfirm={onConfirm}
+      />
+    </>
+  );
+}
+
+/**
  * QrStep shows the setup's QR code and setup key, then children, the form
  * for the first code from the app. Checking it leaves two-factor off.
  */
@@ -380,20 +436,18 @@ function QrStep({
   children: ReactNode;
 }): ReactElement {
   const headingRef = useRef<HTMLHeadingElement>(null);
-  const [message, setMessage] = useState("");
+  const [answer, setAnswer] = useState<{ tone: NoticeTone; text: string }>();
 
   // A new step: a screen reader starts from its first instruction. The code
   // field waits until the member has scanned.
-  useEffect(() => {
-    headingRef.current?.focus();
-  }, []);
+  useStepFocus(() => headingRef.current, { later: true });
 
   async function copySecret(): Promise<void> {
     try {
       await navigator.clipboard.writeText(enrollment.secret);
-      setMessage(qrText.copied);
+      setAnswer({ tone: "success", text: qrText.copied });
     } catch {
-      setMessage(qrText.copyFailed);
+      setAnswer({ tone: "problem", text: qrText.copyFailed });
     }
   }
 
@@ -434,9 +488,9 @@ function QrStep({
           <Button type="button" variant="outline" onPress={() => void copySecret()}>
             {qrText.copy}
           </Button>
-          {/* Always present, so a screen reader announces the message that
-              fills it; empty, it takes no space. */}
-          <output className="block text-sm not-empty:mt-2">{message}</output>
+          <ResultLine tone={answer?.tone} className="block not-empty:mt-2">
+            {answer?.text}
+          </ResultLine>
         </div>
       </div>
       <div className="flex w-full flex-col items-start gap-3">

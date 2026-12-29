@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"amplop/internal/identity/session"
 	"amplop/internal/infra/postgres/postgrestest"
 	"amplop/internal/server/servertest"
 )
@@ -612,6 +613,85 @@ func TestTOTPEnrollmentShowWaiting(t *testing.T) {
 	assertProblem(t, notWaitingProblem, answerOf(t, client, finishRequest(t, api, token)))
 	status, body := sendRequest(t, client, finishRequest(t, api, shown.Token))
 	assert.Equal(t, http.StatusOK, status, "body: %s", body)
+}
+
+// The answer that shows an enrollment's backup codes, the first time and
+// again, says until when this session can finish with them: until the
+// enrollment ends, or the session does, which for an administrator still
+// setting up two-factor comes first.
+func TestTOTPEnrollmentCodesExpiry(t *testing.T) {
+	t.Parallel()
+	member := func(t *testing.T) (*servertest.Deployment, *servertest.Copy, *http.Client) {
+		m := newMember(t)
+		return m.deployment, m.api, m.client
+	}
+	for _, c := range []struct {
+		name, password string
+		// given returns a deployment whose account is signed in on the client
+		// since now, without two-factor authentication.
+		given func(t *testing.T) (*servertest.Deployment, *servertest.Copy, *http.Client)
+		// again says that the codes were shown once before.
+		again bool
+		// lifetime counts from the start of the enrollment, or, with
+		// fromSignIn, from the sign-in.
+		lifetime   time.Duration
+		fromSignIn bool
+	}{
+		{
+			name:     "a member's end with the enrollment",
+			password: servertest.MemberPassword,
+			given:    member,
+			lifetime: enrollmentLifetime,
+		},
+		{
+			name:     "a member's shown again end with the enrollment",
+			password: servertest.MemberPassword,
+			given:    member,
+			again:    true,
+			lifetime: enrollmentLifetime,
+		},
+		{
+			name:       "an administrator's end with their session",
+			password:   firstAdminPassword,
+			given:      adminWithoutTOTP,
+			lifetime:   session.EnrollmentSessionLifetime,
+			fromSignIn: true,
+		},
+		{
+			name:       "an administrator's shown again end with their session",
+			password:   firstAdminPassword,
+			given:      adminWithoutTOTP,
+			again:      true,
+			lifetime:   session.EnrollmentSessionLifetime,
+			fromSignIn: true,
+		},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			// Given an account that started an enrollment two minutes after it
+			// signed in, and, for codes shown again, saw them a minute ago.
+			deployment, api, client := c.given(t)
+			from := deployment.Clock.Now()
+			deployment.Clock.Advance(2 * time.Minute)
+			if !c.fromSignIn {
+				from = deployment.Clock.Now()
+			}
+			secret := startEnrollment(t, api, client, c.password)
+			deployment.Clock.Advance(time.Minute)
+			request := totpRequest(t, api, enrollmentCodePath, "code", deployment.AuthenticatorCode(t, secret))
+			if c.again {
+				shownCodesOf(t, answerOf(t, client, request))
+				deployment.Clock.Advance(time.Minute)
+				request = totpRequest(t, api, waitingCodesPath, "password", c.password)
+			}
+
+			// When it is shown the codes.
+			shown := shownCodesOf(t, answerOf(t, client, request))
+
+			// Then the answer gives that end.
+			assert.Equal(t, from.Add(c.lifetime), shown.ExpiresAt)
+		})
+	}
 }
 
 // No backup codes are shown to someone who does not know the password, to

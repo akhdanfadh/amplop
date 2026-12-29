@@ -9,25 +9,23 @@ import {
   useGetTOTPStatus,
   useReplaceTOTPBackupCodes,
 } from "@/api/generated/amplop";
-import type {
-  CurrentSession,
-  ResponseTotpStatus,
-  TotpStatus,
-  WaitingBackupCodes,
-} from "@/api/generated/model";
+import type { CurrentSession, TotpStatus, WaitingBackupCodes } from "@/api/generated/model";
 import { uncertainOutcome, userMessage } from "@/api/problem";
 import type { ApiError } from "@/api/transport";
 import { cn } from "@/lib/cn";
+import { arriveAt } from "@/lib/focus-home";
 import { useAppForm } from "@/components/form/app-form";
 import { useFormRequest } from "@/components/form/request";
 import { smallTargetClass } from "@/components/link-style";
 import { RequestError } from "@/components/request-error";
+import { ResultLine } from "@/components/result-line";
 import { Button } from "@/components/ui/button";
 import { FieldGroup } from "@/components/ui/field";
 import { codeFormats, codePaste, type CodeKind } from "@/features/identity/auth/code-schema";
 import { SettingsSection } from "@/components/settings-page";
 import { CodeStep } from "./code-step";
 import { CodesStep, notWaitingType } from "./codes-step";
+import { useShowStatus } from "./show-status";
 import { ReplacementCodeSchema, turnOffSchema } from "./schema";
 import {
   backupText,
@@ -59,26 +57,29 @@ type Replacing = "idle" | "code" | "codes";
  * old one still works, until "I've saved these codes". The new codes show
  * only in that answer; leaving them unsaved means making another set.
  * status is the read status, and onStale asks for it again; open says
- * which section is open, onOpen opens or closes this one; onReplaced reports
- * the new set active.
+ * which section is open, onOpen opens or closes this one. Once the new set is
+ * active it says so, until a section opens.
  */
 export function BackupCodesSection({
   status,
   open,
   onOpen,
   onStale,
-  onReplaced,
 }: {
   status: TotpStatus;
   open: OpenSection;
   onOpen: (open: OpenSection) => void;
   onStale: () => void;
-  onReplaced: () => void;
 }): ReactElement {
   const client = useQueryClient();
+  const showStatus = useShowStatus();
   const openerRef = useRef<HTMLButtonElement>(null);
   const [replacing, setReplacing] = useState<Replacing>("idle");
   const [codes, setCodes] = useState<WaitingBackupCodes>();
+  const [replaced, setReplaced] = useState(false);
+  // Set while rendering, as React's "Adjusting some state when a prop changes"
+  // does.
+  if (replaced && open !== "none") setReplaced(false);
   const replace = useReplaceTOTPBackupCodes({ mutation: { gcTime: 0 } });
   const finish = useFinishTOTPBackupCodeReplacement({
     mutation: {
@@ -86,8 +87,13 @@ export function BackupCodesSection({
       // Here, not on mutate(): the member may leave while it runs, and the
       // status they then see must not still speak of codes that wait. Read
       // again, not written from the answer: by then the status may be newer
-      // than it, or another member's.
-      onSuccess: () => void client.invalidateQueries({ queryKey: getGetTOTPStatusQueryKey() }),
+      // than it, or another member's. cancelRefetch cancels a read from before
+      // the finish, whose answer would be the old one.
+      onSuccess: () =>
+        void client.invalidateQueries(
+          { queryKey: getGetTOTPStatusQueryKey() },
+          { cancelRefetch: true },
+        ),
       onError: recheck,
     },
   });
@@ -115,9 +121,7 @@ export function BackupCodesSection({
     finish.reset();
     setCodes(next);
     go("codes");
-    client.setQueryData<ResponseTotpStatus>(getGetTOTPStatusQueryKey(), {
-      data: { ...status, backupCodesWaiting: true },
-    });
+    void showStatus({ ...status, backupCodesWaiting: true });
   }
 
   return (
@@ -129,7 +133,7 @@ export function BackupCodesSection({
     >
       {step === "idle" && (
         <>
-          <p>{codesLeft(status)}</p>
+          <p className="text-muted-foreground">{codesLeft(status)}</p>
           <Button
             ref={openerRef}
             type="button"
@@ -165,7 +169,7 @@ export function BackupCodesSection({
           kind="replace"
           // Under this section's heading.
           headingLevel={3}
-          codes={codes.backupCodes}
+          codes={codes}
           saving={finish.isPending}
           error={finish.error}
           // In doubt after a refusal too: it may follow a press whose answer
@@ -174,16 +178,17 @@ export function BackupCodesSection({
           // while they still wait the careful question is true too.
           inDoubt={finish.isPending || finish.isError}
           onSaved={() => {
-            if (finish.isPending) return;
             finish.mutate(
               { data: { token: codes.token } },
               {
                 onSuccess: (result) => {
                   // Before that read answers, or the section would show the
-                  // old count until then.
-                  client.setQueryData<ResponseTotpStatus>(getGetTOTPStatusQueryKey(), result);
+                  // old count until then. Not with showStatus, which would
+                  // cancel that read too: the hook has just cancelled any from
+                  // before the finish.
+                  client.setQueryData(getGetTOTPStatusQueryKey(), result);
                   close();
-                  onReplaced();
+                  setReplaced(true);
                 },
                 onError: (err) => {
                   // Another tab made new codes, which replaced this token.
@@ -197,6 +202,7 @@ export function BackupCodesSection({
           }}
         />
       )}
+      <ResultLine>{replaced && backupText.replaced}</ResultLine>
     </SettingsSection>
   );
 }
@@ -205,19 +211,17 @@ export function BackupCodesSection({
  * TurnOffSection turns two-factor authentication off with a code, which
  * confirms it: no dialog asks again (DESIGN.md "Feedback"). Once off, the
  * status the answer holds takes the page back to Security. Administrators
- * must keep it on, so they see why instead. open, onOpen, and onStale are
- * as for [BackupCodesSection].
+ * must keep it on, so they see why instead. open and onOpen are as for
+ * [BackupCodesSection].
  */
 export function TurnOffSection({
   role,
   open,
   onOpen,
-  onStale,
 }: {
   role: CurrentSession["role"];
   open: OpenSection;
   onOpen: (open: OpenSection) => void;
-  onStale: () => void;
 }): ReactElement {
   const client = useQueryClient();
   const openerRef = useRef<HTMLButtonElement>(null);
@@ -245,7 +249,6 @@ export function TurnOffSection({
             // the page reads it live.
             if (err.status === forbidden)
               void client.invalidateQueries({ queryKey: getGetCurrentSessionQueryKey() });
-            if (err.status === conflict || uncertainOutcome(err)) onStale();
           }}
         />
       ) : (
@@ -280,7 +283,20 @@ function TurnOffForm({
   const [kind, setKind] = useState<CodeKind>("authenticator");
   const format = codeFormats[kind];
   const schema = turnOffSchema(kind);
-  const disable = useDisableTOTP({ mutation: { gcTime: 0 } });
+  const disable = useDisableTOTP({
+    mutation: {
+      gcTime: 0,
+      // Here, not in onSubmit: the member may leave while it runs, and Security
+      // must not go on saying that it is on. After a failure too: a lost answer
+      // may have turned it off, and so may another tab before a refusal.
+      // cancelRefetch as in BackupCodesSection.
+      onSettled: () =>
+        void client.invalidateQueries(
+          { queryKey: getGetTOTPStatusQueryKey() },
+          { cancelRefetch: true },
+        ),
+    },
+  });
   const request = useFormRequest(disable, codeFields);
   const status = useGetTOTPStatus({ query: { networkMode: "always" } });
   const form = useAppForm({
@@ -291,7 +307,8 @@ function TurnOffForm({
       const sent = await request.send(formApi, value, { data: schema.parse(value) });
       if (sent.outcome === "done") {
         formApi.reset();
-        client.setQueryData<ResponseTotpStatus>(getGetTOTPStatusQueryKey(), sent.data);
+        // Before that read answers, so the page goes back to Security at once.
+        client.setQueryData(getGetTOTPStatusQueryKey(), sent.data);
       }
       if (sent.outcome === "refused") onRefused(sent.error);
     },
@@ -301,7 +318,7 @@ function TurnOffForm({
   // The member asked for this form, and on a switch to the other kind the
   // code goes in the new field.
   useEffect(() => {
-    fieldsRef.current?.querySelector("input")?.focus();
+    arriveAt(fieldsRef.current?.querySelector("input") ?? null);
   }, [kind]);
 
   return (

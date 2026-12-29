@@ -6,11 +6,14 @@
  */
 import * as zod from 'zod';
 
+export const responseListedSessionsDataLastActiveDelaySecondsMin = 1;
+
 export const responseListedSessionsDataMaxSessionsMin = 1;
 
 
 export const ResponseListedSessions = zod.object({
   "data": zod.object({
+  "lastActiveDelaySeconds": zod.int().min(responseListedSessionsDataLastActiveDelaySecondsMin).describe('How far, at most, a session\'s lastActiveAt is behind its last request, in seconds.'),
   "maxSessions": zod.int().min(responseListedSessionsDataMaxSessionsMin).describe('The most live sessions an account keeps.'),
   "sessions": zod.array(zod.object({
   "browser": zod.string(),

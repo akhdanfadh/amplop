@@ -44,10 +44,11 @@ export const pageSelector = "[data-slot=page]";
 const besideSelector = "[data-layer]";
 
 /**
- * Each region's home. A region that has gone keeps its own while a control
- * that sat in it is held, so what replaced the region can still take focus.
+ * Each region's home, and whether the page stays as it takes focus. A region
+ * that has gone keeps its own while a control that sat in it is held, so what
+ * replaced the region can still take focus.
  */
-const homes = new WeakMap<Element, Home>();
+const homes = new WeakMap<Element, { home: Home } & Scrolling>();
 
 /**
  * The control that last took focus in each layer (see useFocusHome), the
@@ -199,10 +200,22 @@ export function focusHolder(): HTMLElement | null {
 /**
  * nothingHasFocus reports whether no control has focus: what had it has gone,
  * or only the page's box has it, where a page starts before any press
- * (arriveIn).
+ * (arriveIn). A step that takes another's place asks hasGoneOn instead: a title
+ * that has focus does not hold it back.
  */
 export function nothingHasFocus(): boolean {
   return focusHolder()?.matches(pageSelector) ?? true;
+}
+
+/**
+ * hasGoneOn reports whether the member went on to a control: one that Tab goes
+ * to has focus. It is false while focus is on a place to read from, e.g. the
+ * title a page started at, which takes no Tab (tabIndex -1). Ask it in a layout
+ * effect: a region's home that is a control can take focus right after it
+ * (useFocusHome), and would count.
+ */
+export function hasGoneOn(): boolean {
+  return (focusHolder()?.tabIndex ?? -1) >= 0;
 }
 
 /**
@@ -291,17 +304,22 @@ export function giveFocus(
  * last. A home does, into view, unless the member had scrolled away from the
  * control that went: they then read something else, which stays where it is. A
  * React Aria list still brings its focused row into sight itself, inside the
- * list.
+ * list. preventScroll leaves the page where it is all the same, also as the next
+ * home takes focus from one that stood in while region loaded: for a home that
+ * is in sight, at least in part, whenever its control is, e.g. the row the
+ * control sat in. As a page opens, its own home comes into view whatever
+ * preventScroll says (arriveIn).
  */
 export function useFocusHome(
   region: RefObject<HTMLElement | null>,
   home: Home = () => region.current,
+  { preventScroll }: Scrolling = {},
 ): void {
   const latest = useRef(home);
   // On every render: region's element can be a new one.
   useLayoutEffect(() => {
     latest.current = home;
-    if (region.current) homes.set(region.current, () => latest.current());
+    if (region.current) homes.set(region.current, { home: () => latest.current(), preventScroll });
   });
 }
 
@@ -310,7 +328,7 @@ export function useFocusHome(
  * focus.
  */
 export function homeOf(region: Element): HTMLElement | null {
-  const home = homes.get(region)?.();
+  const home = homes.get(region)?.home();
   return canHoldFocus(home) ? home : null;
 }
 
@@ -423,7 +441,7 @@ function arrive(): void {
   const home = homeOf(region);
   if (!home) return;
   // This does nothing while home still has focus.
-  giveFocus(home);
+  giveFocus(home, { preventScroll: homes.get(region)?.preventScroll });
   standInFor(region, home);
 }
 
@@ -575,7 +593,12 @@ function placeForFocus(): {
       return { element: control, preventScroll: true };
     for (const element of within) {
       const home = homeOf(element);
-      if (home) return { element: home, region: element, preventScroll: hasReadOn(shown) };
+      if (home)
+        return {
+          element: home,
+          region: element,
+          preventScroll: homes.get(element)?.preventScroll || hasReadOn(shown),
+        };
     }
   }
   // Nothing in the page had focus, e.g. as its address opened the compose

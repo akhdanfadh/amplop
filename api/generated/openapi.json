@@ -1429,6 +1429,12 @@
       "ListedSessions": {
         "additionalProperties": false,
         "properties": {
+          "lastActiveDelaySeconds": {
+            "description": "How far, at most, a session's lastActiveAt is behind its last request, in seconds.",
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          },
           "maxSessions": {
             "description": "The most live sessions an account keeps.",
             "format": "int64",
@@ -1445,7 +1451,8 @@
         },
         "required": [
           "sessions",
-          "maxSessions"
+          "maxSessions",
+          "lastActiveDelaySeconds"
         ],
         "type": "object"
       },
@@ -3499,6 +3506,11 @@
             "minItems": 10,
             "type": "array"
           },
+          "expiresAt": {
+            "description": "Until when this session can finish with these codes.",
+            "format": "date-time",
+            "type": "string"
+          },
           "token": {
             "description": "One-time token that activates these codes. Keep private; showing the codes again replaces it.",
             "type": "string"
@@ -3506,7 +3518,8 @@
         },
         "required": [
           "backupCodes",
-          "token"
+          "token",
+          "expiresAt"
         ],
         "type": "object"
       }

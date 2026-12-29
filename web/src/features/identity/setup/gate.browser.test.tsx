@@ -13,13 +13,15 @@ import {
 import { ApiError } from "@/api/transport";
 import type { ListedSessions, TotpStatus } from "@/api/generated/model";
 import { appRouter } from "@/test/app-router";
+import { rewindMoment } from "@/test/moment";
+import { ownSignOut } from "@/test/own-sign-out";
 import { testQueryClient } from "@/test/query-client";
 import { data, fakeServer, held, lose, memberSession } from "@/test/server";
 import { SetupGate } from "./gate";
 
 const noContent = 204;
 const twoFactorOff: TotpStatus = { status: "off", backupCodesLeft: 0, backupCodesWaiting: false };
-const noBrowsers: ListedSessions = { maxSessions: 100, sessions: [] };
+const noBrowsers: ListedSessions = { maxSessions: 100, lastActiveDelaySeconds: 3600, sessions: [] };
 
 /**
  * app returns the gate around a home page, as the root route has it;
@@ -59,7 +61,7 @@ describe("SetupGate", () => {
       return new Response(null, { status: noContent });
     });
     await render(<RouterProvider router={await appRouter("/settings/security", server)} />);
-    const signOut = page.getByRole("button", { name: "Sign out of this browser" });
+    const signOut = ownSignOut();
     await expect.element(signOut).toBeEnabled();
     server.on("GET", "/api/v0/setup", () => new Promise<Response>(() => {}));
 
@@ -79,14 +81,9 @@ describe("SetupGate", () => {
     await render(<RouterProvider router={app()} />);
     const loading = page.getByRole("status");
     await expect.element(loading).toHaveTextContent("Loading...");
-    // Hidden by CSS at first, then shown (pending-delay in `src/styles.css`):
-    // rewound to the moment it was drawn, so a slow machine reads the same.
-    const [delay] = loading.element().getAnimations();
-    if (!delay) throw new Error("no delay");
-    delay.pause();
-    delay.currentTime = 0;
+    const moment = rewindMoment(loading.element());
     await expect.element(loading).toHaveStyle("opacity: 0");
-    delay.play();
+    moment.pass();
     await expect.element(loading).toHaveStyle("opacity: 1");
     expect(document.activeElement).not.toBe(loading.element());
   });

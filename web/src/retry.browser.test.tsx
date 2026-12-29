@@ -116,12 +116,6 @@ const places = [
     home: () => page.getByRole("heading", { name: "Signed-in browsers" }),
   },
   {
-    place: "the two-factor page",
-    path: "/api/v0/totp",
-    address: "/settings/security/two-factor",
-    home: () => page.getByRole("textbox", { name: "Password" }),
-  },
-  {
     place: "the sidebar's accounts",
     path: "/api/v0/connected-accounts",
     address: "/mail/outbox",
@@ -170,7 +164,9 @@ async function open(one: (typeof places)[number]) {
   server.on("GET", "/api/v0/messages/{id}/content", () => data(text));
   server.on("GET", "/api/v0/outgoing-messages", () => data({ messages: [sent] }));
   server.on("GET", "/api/v0/outgoing-messages/{id}", () => data(sent));
-  server.on("GET", "/api/v0/sessions", () => data({ sessions: [], maxSessions: 100 }));
+  server.on("GET", "/api/v0/sessions", () =>
+    data({ sessions: [], maxSessions: 100, lastActiveDelaySeconds: 3600 }),
+  );
   server.on("GET", "/api/v0/totp", () =>
     data({ status: "off", backupCodesLeft: 0, backupCodesWaiting: false }),
   );

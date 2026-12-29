@@ -1,7 +1,7 @@
 import { onlineManager } from "@tanstack/react-query";
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
 import { describe, expect, it } from "vite-plus/test";
-import { page, userEvent } from "vite-plus/test/browser/context";
+import { page, userEvent, type Locator } from "vite-plus/test/browser/context";
 import { render } from "vitest-browser-react";
 import {
   getCurrentSession,
@@ -15,6 +15,8 @@ import type {
   ListedSession,
   TotpStatus,
 } from "@/api/generated/model";
+import { unreadMs } from "@/components/ui/alert-dialog";
+import { toQr, totpApi } from "@/features/identity/totp/test/helpers";
 import { sessionFreshMs } from "@/api/session";
 import { buildRouter } from "@/router";
 import { appRouter } from "@/test/app-router";
@@ -27,12 +29,14 @@ import {
   outgoingMessage,
   type MailApi,
 } from "@/test/mail-api";
+import { ownSignOut } from "@/test/own-sign-out";
 import { rememberQueryClient } from "@/test/query-client";
 import {
   adminSession,
   atGateway,
   copyThatUpdates,
   data,
+  lose,
   memberSession,
   noCopy,
   problem,
@@ -101,7 +105,9 @@ function serve(who: CurrentSession | null = memberSession): MailApi {
   const api = mailApi([conversation(1), conversation(2)], [listedAccount(1, "ana@example.com")]);
   api.server.session = who ?? undefined;
   api.server.on("GET", "/api/v0/totp", () => data(twoFactorOff));
-  api.server.on("GET", "/api/v0/sessions", () => data({ sessions: [firefox], maxSessions: 100 }));
+  api.server.on("GET", "/api/v0/sessions", () =>
+    data({ sessions: [firefox], maxSessions: 100, lastActiveDelaySeconds: 3600 }),
+  );
   api.server.on("GET", "/api/v0/members", () => data(members));
   return api;
 }
@@ -151,6 +157,30 @@ async function showUpdate(clock: Clock, copy: Copy): Promise<void> {
   startUpdate(copy);
   await seconds(clock, 3);
   await expect.element(banner()).toBeVisible();
+}
+
+/**
+ * loseCancel presses Cancel setup, whose answer is lost as amplop stops for
+ * an update.
+ */
+async function loseCancel(): Promise<{ clock: Clock; question: Locator }> {
+  const api = totpApi({ status: "off", backupCodesLeft: 0, backupCodesWaiting: false });
+  const clock = fakeClock();
+  const router = await appRouter("/settings/security/two-factor", api.server);
+  const copy = copyThatUpdates();
+  await render(<RouterProvider router={router} />);
+  await clock.advance(0);
+  await toQr();
+  api.server.on("DELETE", "/api/v0/totp/enrollment", () => {
+    copy.state = "updating";
+    return lose();
+  });
+  await userEvent.click(button("Cancel setup"));
+  await clock.advance(0);
+  await clock.advance(unreadMs);
+  const question = page.getByRole("alertdialog", { name: "Cancel setup?" });
+  await userEvent.click(question.getByRole("button", { name: "Cancel setup" }));
+  return { clock, question };
 }
 
 describe("an open page while amplop updates", () => {
@@ -306,25 +336,105 @@ describe("an open page while amplop updates", () => {
     expect(banner().elements()).toHaveLength(1);
   });
 
-  it("frees Security's buttons once amplop is ready, after a Sign out it refused", async () => {
-    // Given a refusal, after which the page reads the session again, as it does
-    // once its last read is no longer fresh.
+  it("lets Sign out on Security be pressed again after it was refused, while the checks of the session and of the browsers' list wait", async () => {
+    // Given a last read of the session that is no longer fresh.
     const { clock, copy } = await open("/settings/security");
-    const signOut = button("Sign out of this browser");
+    const signOut = ownSignOut();
     await expect.element(signOut).toBeEnabled();
     await clock.advance(sessionFreshMs);
     startUpdate(copy);
-    await userEvent.click(signOut);
-    await seconds(clock, 3);
-    await expect.element(page.getByText(/^You're still signed in/u)).toBeVisible();
-    await expect.element(signOut).toBeDisabled();
 
     // When
-    copy.state = "ready";
-    await seconds(clock, 1);
+    await userEvent.click(signOut);
+    await seconds(clock, 3);
 
     // Then
+    await expect.element(page.getByText(/^You're still signed in/u)).toBeVisible();
+    await expect.element(banner()).toBeVisible();
     await expect.element(signOut).toBeEnabled();
+  });
+
+  it.each([
+    {
+      which: "one other browser",
+      path: "/api/v0/sessions/{id}",
+      place: () => page.getByRole("listitem").filter({ hasText: "Chrome on macOS" }),
+      ask: async () => {},
+      press: "Sign out",
+      says: /Chrome on macOS might still be signed in\. Try again\./,
+    },
+    {
+      which: "all other browsers",
+      path: "/api/v0/sessions/others",
+      place: () => page.getByRole("alertdialog", { name: "Sign out of all other browsers?" }),
+      ask: async (clock: Clock) => {
+        await userEvent.click(button("Sign out of all other browsers"));
+        await clock.advance(0);
+        await clock.advance(unreadMs);
+      },
+      press: "Sign out of other browsers",
+      says: /Other browsers might still be signed in\. Try again\./,
+    },
+  ] as const)(
+    "says once the update shows, not before, that signing out $which might not have worked",
+    async ({ path, place, ask, press, says }) => {
+      // Given a sign-out whose answer is lost as amplop stops.
+      const api = serve();
+      const chrome = {
+        ...firefox,
+        id: "0193c8a0-0000-7000-8000-000000000002",
+        browser: "Chrome",
+        os: "macOS",
+        current: false,
+      };
+      api.server.on("GET", "/api/v0/sessions", () =>
+        data({ sessions: [firefox, chrome], maxSessions: 100, lastActiveDelaySeconds: 3600 }),
+      );
+      const { clock, copy } = await open("/settings/security", api);
+      await expect.element(button("Sign out of all other browsers")).toBeEnabled();
+      api.server.on("DELETE", path, () => {
+        copy.state = "updating";
+        return lose();
+      });
+      await ask(clock);
+      const pressed = place().getByRole("button", { name: press, exact: true });
+
+      // When
+      await userEvent.click(pressed);
+      await seconds(clock, 1);
+
+      // Then
+      await expect.element(place().getByRole("button", { name: "Signing out..." })).toBeVisible();
+      expect(place().getByRole("alert").query()).toBeNull();
+      await seconds(clock, 2);
+      await expect.element(place().getByText(says)).toBeVisible();
+      await expect.element(pressed).toBeEnabled();
+      await expect.element(banner()).toBeVisible();
+    },
+  );
+
+  it("says in the question of Cancel setup that a lost answer might not have worked", async () => {
+    // Given
+    const { clock, question } = await loseCancel();
+
+    // When the update shows
+    await seconds(clock, 3);
+
+    // Then
+    await expect.element(question.getByText(/This might not have worked\./)).toBeVisible();
+    await expect.element(banner()).toBeVisible();
+  });
+
+  it("lets the question of Cancel setup be left while a lost answer can't be looked up", async () => {
+    // Given
+    const { clock, question } = await loseCancel();
+    await seconds(clock, 3);
+
+    // When
+    await userEvent.click(question.getByRole("button", { name: "Keep setting up" }));
+
+    // Then
+    await expect.element(question).not.toBeInTheDocument();
   });
 
   it.each([

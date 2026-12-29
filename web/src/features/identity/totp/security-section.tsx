@@ -1,18 +1,20 @@
 import type { ReactElement } from "react";
 import { Link } from "@tanstack/react-router";
-import { ShieldCheckIcon } from "lucide-react";
+import { ShieldCheckIcon, ShieldOffIcon } from "lucide-react";
 import { useGetTOTPStatus } from "@/api/generated/amplop";
 import { userMessage } from "@/api/problem";
 import { useReadFailure } from "@/api/read-failure";
 import { ReadError } from "@/components/read-error";
 import { StatusBadge } from "@/components/status-badge";
 import { buttonVariants } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
 import { isSessionEnded } from "@/api/session";
 import { SettingsSection } from "@/components/settings-page";
 import {
   checkingStatus,
   codesLeft,
   manageLink,
+  offBadge,
   offState,
   onBadge,
   setUpName,
@@ -22,12 +24,17 @@ import {
 } from "./text";
 
 /**
- * TwoFactorBadge is the status badge for two-factor authentication on.
+ * TwoFactorBadge is the status badge for whether two-factor authentication is
+ * on.
  */
-export function TwoFactorBadge(): ReactElement {
-  return (
+export function TwoFactorBadge({ on }: { on: boolean }): ReactElement {
+  return on ? (
     <StatusBadge tone="success" icon={ShieldCheckIcon}>
       {onBadge}
+    </StatusBadge>
+  ) : (
+    <StatusBadge tone="neutral" icon={ShieldOffIcon}>
+      {offBadge}
     </StatusBadge>
   );
 }
@@ -48,16 +55,10 @@ export function TwoFactorSection(): ReactElement {
   const ended = isSessionEnded(failure.error);
 
   return (
-    <SettingsSection
-      title={twoFactorTitle}
-      about={twoFactorAbout}
-      aside={on ? <TwoFactorBadge /> : undefined}
-    >
+    <SettingsSection title={twoFactorTitle} about={twoFactorAbout}>
       {/* Only a first read says so, or one after an ended session, whose
           failure shows nothing here: background re-reads show nothing. */}
-      {!current && status.isFetching && (!failure.error || ended) && (
-        <output>{checkingStatus}</output>
-      )}
+      {!current && status.isFetching && (!failure.error || ended) && <StatusPlaceholder />}
       {/* A failed refresh keeps the last state shown and says it may be old. */}
       {failure.error && !ended && (
         <ReadError
@@ -67,7 +68,8 @@ export function TwoFactorSection(): ReactElement {
       )}
       {current && on && (
         <>
-          <p>{codesLeft(current)}</p>
+          <TwoFactorBadge on />
+          <p className="text-muted-foreground">{codesLeft(current)}</p>
           <Link
             to="/settings/security/two-factor"
             className={buttonVariants({ variant: "outline" })}
@@ -78,7 +80,8 @@ export function TwoFactorSection(): ReactElement {
       )}
       {current && !on && (
         <>
-          <p>{offState}</p>
+          <TwoFactorBadge on={false} />
+          <p className="text-muted-foreground">{offState}</p>
           <Link
             to="/settings/security/two-factor"
             className={buttonVariants({ variant: "default" })}
@@ -88,5 +91,25 @@ export function TwoFactorSection(): ReactElement {
         </>
       )}
     </SettingsSection>
+  );
+}
+
+/**
+ * StatusPlaceholder stands for the badge, its sentence, and the button while the
+ * status is read for the first time, and tells a screen reader so. On and off
+ * have the same shape.
+ */
+function StatusPlaceholder(): ReactElement {
+  return (
+    <>
+      <output className="sr-only">{checkingStatus}</output>
+      <div aria-hidden="true" className="flex w-full pending-delay flex-col gap-4">
+        <Skeleton className="h-5 w-12 rounded-4xl" />
+        <div className="flex h-5 items-center">
+          <Skeleton className="h-3 w-64 max-w-full" />
+        </div>
+        <Skeleton className="h-9 w-60 max-w-full pointer-coarse:h-11" />
+      </div>
+    </>
   );
 }

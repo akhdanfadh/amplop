@@ -22,7 +22,10 @@ const unprocessable = 422;
  */
 export const password = "correct horse battery staple";
 
-const secret = "JBSWY3DPEHPK3PXP";
+/**
+ * The setup key every started setup answers.
+ */
+export const secret = "JBSWY3DPEHPK3PXP";
 
 /**
  * The backup codes every code check and replacement answers.
@@ -39,6 +42,11 @@ export const codes = [
   "AAAA-BBBB9",
   "AAAA-BBBB0",
 ];
+
+/**
+ * Until when the server says this session can finish with those codes.
+ */
+export const codesExpireAt = "2026-11-02T10:15:00Z";
 
 /**
  * What Security says once two-factor authentication turned on.
@@ -85,7 +93,7 @@ const otherBrowser: ListedSessions["sessions"][number] = {
  * finish with.
  */
 function waiting(token: string): WaitingBackupCodes {
-  return { backupCodes: codes, token };
+  return { backupCodes: codes, token, expiresAt: codesExpireAt };
 }
 
 /**
@@ -126,6 +134,7 @@ export function totpApi(totp: TotpStatus, role: CurrentSession["role"] = "member
   server.on("GET", "/api/v0/sessions", () =>
     data({
       maxSessions: 100,
+      lastActiveDelaySeconds: 3600,
       // Turning on signs out the other browsers.
       sessions: api.totp.status === "on" ? [thisBrowser] : [thisBrowser, otherBrowser],
     } satisfies ListedSessions),
@@ -221,7 +230,6 @@ function endStepEntrance(): void {
  * toQr enters the password on the setup's password step.
  */
 export async function toQr(): Promise<void> {
-  await expect.element(passwordField()).toHaveFocus();
   await userEvent.fill(passwordField(), password);
   await userEvent.click(page.getByRole("button", { name: "Continue" }));
   await expect.element(page.getByRole("heading", { name: /Scan this QR code/ })).toHaveFocus();

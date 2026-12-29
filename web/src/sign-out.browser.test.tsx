@@ -14,6 +14,7 @@ import { appRouter } from "@/test/app-router";
 import { fakeClock, seconds } from "@/test/clock";
 import { boxOfWords } from "@/test/layout";
 import { conversation, listedAccount, mailApi, message, type MailApi } from "@/test/mail-api";
+import { ownSignOut } from "@/test/own-sign-out";
 import {
   adminSession,
   atGateway,
@@ -44,7 +45,11 @@ const current = "/api/v0/sessions/current";
 
 const twoFactorOff: TotpStatus = { status: "off", backupCodesLeft: 0, backupCodesWaiting: false };
 const twoFactorOn: TotpStatus = { status: "on", backupCodesLeft: 10, backupCodesWaiting: false };
-const waitingCodes: WaitingBackupCodes = { backupCodes: codes, token: "codes-token" };
+const waitingCodes: WaitingBackupCodes = {
+  backupCodes: codes,
+  token: "codes-token",
+  expiresAt: "2026-11-02T10:15:00Z",
+};
 
 const inbox = "/mail/inbox";
 const security = "/settings/security";
@@ -66,7 +71,9 @@ async function open(
   api.server.session = session;
   api.messages[row.id] = [message(row)];
   api.server.on("GET", "/api/v0/totp", () => data(twoFactor));
-  api.server.on("GET", "/api/v0/sessions", () => data({ sessions: [], maxSessions: 100 }));
+  api.server.on("GET", "/api/v0/sessions", () =>
+    data({ sessions: [], maxSessions: 100, lastActiveDelaySeconds: 3600 }),
+  );
   api.server.on("DELETE", current, () => {
     api.signedOut = true;
     return new Response(null, { status: noContent });
@@ -272,7 +279,7 @@ describe("a Sign out whose answer is lost", () => {
   it("does not wait for a read of the session sent before it, whose answer is old", async () => {
     // Given a read that found the member signed in, its answer on its way.
     const router = await open(security);
-    await expect.element(button("Sign out of this browser")).toBeEnabled();
+    await expect.element(ownSignOut()).toBeEnabled();
     const late = held();
     const asked = held();
     api.server.once("GET", current, async (_, earlier) => {
@@ -476,7 +483,7 @@ async function failOnSecurity(): Promise<void> {
   await pressInMenu();
   await expect.element(button("Try again")).toBeVisible();
   api.server.once("DELETE", current, refused);
-  await userEvent.click(button("Sign out of this browser"));
+  await userEvent.click(ownSignOut());
   await expect.element(page.getByRole("main").getByRole("alert")).toBeVisible();
 }
 
@@ -515,10 +522,10 @@ describe("the page after a Sign out that worked", () => {
       from: "Security",
       start: async () => {
         const router = await open(security);
-        await expect.element(button("Sign out of this browser")).toBeEnabled();
+        await expect.element(ownSignOut()).toBeEnabled();
         return router;
       },
-      signOut: () => userEvent.click(button("Sign out of this browser")),
+      signOut: () => userEvent.click(ownSignOut()),
     },
     {
       from: "the two-factor setup card",
@@ -580,7 +587,7 @@ describe("Back while sign-in opens after a Sign out", () => {
     // Given Security, opened from the Inbox, and sign-in's page not here yet.
     const router = await open(inbox);
     await router.navigate({ to: security });
-    await expect.element(button("Sign out of this browser")).toBeEnabled();
+    await expect.element(ownSignOut()).toBeEnabled();
     const news = anotherTab();
     // The guard asks nothing after a Sign out, so no answer of the server's can
     // hold sign-in back.
@@ -588,7 +595,7 @@ describe("Back while sign-in opens after a Sign out", () => {
     const guard = vi
       .spyOn(router.routesById["/_auth/sign-in"].options, "beforeLoad")
       .mockImplementation(() => opens.promise);
-    await userEvent.click(button("Sign out of this browser"));
+    await userEvent.click(ownSignOut());
     await expect.poll(() => guard.mock.calls.length).toBe(1);
 
     // When the Inbox's guard finds that nobody is signed in.
@@ -612,7 +619,7 @@ describe("a Sign out after one that failed", () => {
     const answered = holdSignOut(refused);
 
     // When
-    await userEvent.click(button("Sign out of this browser"));
+    await userEvent.click(ownSignOut());
 
     // Then
     await expect.element(button("Signing out...")).toBeVisible();
@@ -625,7 +632,7 @@ describe("a Sign out after one that failed", () => {
     await failOnSecurity();
     const before = signOutsSent();
     const answered = holdSignOut(refused);
-    await userEvent.click(button("Sign out of this browser"));
+    await userEvent.click(ownSignOut());
     await expect.element(button("Signing out...")).toBeVisible();
 
     // When
@@ -743,7 +750,7 @@ describe("the member menu while a Sign out waits", () => {
     // Given
     await open(security);
     const answered = holdSignOut(refused);
-    await userEvent.click(button("Sign out of this browser"));
+    await userEvent.click(ownSignOut());
 
     // When
     await userEvent.click(button("ana@example.com"));
@@ -1115,7 +1122,7 @@ describe("Sign out over unsent work", () => {
     const router = await openWithUnsent();
     await router.navigate({ href: security });
     api.server.once("DELETE", current, refused);
-    await userEvent.click(button("Sign out of this browser"));
+    await userEvent.click(ownSignOut());
 
     // When
     await confirm();
@@ -1272,7 +1279,7 @@ describe("a Sign out that fails once its page has gone", () => {
     // Given
     const router = await open(security);
     const answered = holdSignOut(refused);
-    await userEvent.click(button("Sign out of this browser"));
+    await userEvent.click(ownSignOut());
     await router.navigate({ href: inbox });
     await expect.element(page.getByRole("row", { name: /Subject 1,/ })).toBeVisible();
 
@@ -1287,9 +1294,9 @@ describe("a Sign out that fails once its page has gone", () => {
   it("says so in a toast too while the page the member went to still loads", async () => {
     // Given Security, left for a page whose loader waits.
     const router = await open(security);
-    await expect.element(button("Sign out of this browser")).toBeEnabled();
+    await expect.element(ownSignOut()).toBeEnabled();
     const answered = holdSignOut(refused);
-    await userEvent.click(button("Sign out of this browser"));
+    await userEvent.click(ownSignOut());
     await router.options.context.queryClient.invalidateQueries({ refetchType: "none" });
     const loaded = holdReads(api.server, "/api/v0/connected-accounts");
     const arrived = router.navigate({ to: "/settings/connected-accounts" });
@@ -1442,7 +1449,7 @@ describe("a Sign out over a page kept signed out", () => {
     const router = await openWithUnsent();
     await router.navigate({ href: security });
     api.server.once("DELETE", current, refused);
-    await userEvent.click(button("Sign out of this browser"));
+    await userEvent.click(ownSignOut());
     await confirm();
     await expect.element(stillSignedIn()).toBeVisible();
     api.signedOut = true;
@@ -1459,7 +1466,7 @@ describe("a Sign out over a page kept signed out", () => {
 
     // Then
     await expect.element(banner()).not.toBeInTheDocument();
-    await expect.element(button("Sign out of this browser")).toBeEnabled();
+    await expect.element(ownSignOut()).toBeEnabled();
     expect(stillSignedIn().query()).toBeNull();
   });
 });

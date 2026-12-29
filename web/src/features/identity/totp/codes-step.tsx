@@ -1,10 +1,13 @@
-import { useEffect, useRef, useState, type ReactElement, type ReactNode } from "react";
-import type { ProblemType } from "@/api/generated/model";
+import { useRef, useState, type ReactElement, type ReactNode } from "react";
+import type { ProblemType, WaitingBackupCodes } from "@/api/generated/model";
 import { faultReference } from "@/api/problem";
 import type { ApiError } from "@/api/transport";
 import { LeaveWarning } from "@/components/leave-warning";
+import type { NoticeTone } from "@/components/notice-box";
 import { RequestError } from "@/components/request-error";
+import { ResultLine } from "@/components/result-line";
 import { Button } from "@/components/ui/button";
+import { useStepFocus } from "./use-step-focus";
 import { codesText, downloadingMessage, leaveText, savedErrorMessage, signOutText } from "./text";
 
 const fileName = "amplop-backup-codes.txt";
@@ -16,15 +19,14 @@ const fileName = "amplop-backup-codes.txt";
 export const notWaitingType: ProblemType = "/api/v0/problems/backup-codes-not-waiting";
 
 /**
- * CodesStep shows ten backup codes that wait until the member says they
+ * CodesStep shows a set of backup codes that waits until the member says they
  * saved them: in a setup, saying so turns two-factor authentication on; in
  * a replacement, it swaps the new codes in for the old. headingLevel keeps
  * the step's heading one below the heading it sits under. saving says the
- * request runs; error is its failure; isDisabled holds the saved button,
- * e.g. while the setup is being canceled. Leaving while the step shows
- * asks first, and inDoubt says a press of the saved button may have made
- * the codes active, which the page can't tell. children follow the saved
- * button, e.g. Cancel setup.
+ * request runs; error is its failure. Leaving while the step shows asks
+ * first, and inDoubt says a press of the saved button may have made the codes
+ * active, which the page can't tell. children follow the saved button, e.g.
+ * Cancel setup.
  */
 export function CodesStep({
   codes,
@@ -32,41 +34,37 @@ export function CodesStep({
   headingLevel,
   saving,
   error,
-  isDisabled = false,
   inDoubt,
   onSaved,
   children,
 }: {
-  codes: readonly string[];
+  codes: WaitingBackupCodes;
   kind: "setup" | "replace";
   headingLevel: 2 | 3;
   saving: boolean;
   error: ApiError | null;
-  isDisabled?: boolean;
   inDoubt: boolean;
   onSaved: () => void;
   children?: ReactNode;
 }): ReactElement {
   const headingRef = useRef<HTMLHeadingElement>(null);
-  const [message, setMessage] = useState("");
+  const [answer, setAnswer] = useState<{ tone: NoticeTone; text: string }>();
   const Heading = headingLevel === 2 ? "h2" : "h3";
 
   // A new step: a screen reader starts from its heading.
-  useEffect(() => {
-    headingRef.current?.focus();
-  }, []);
+  useStepFocus(() => headingRef.current, { later: true });
 
   async function copyCodes(): Promise<void> {
     try {
-      await navigator.clipboard.writeText(codes.join("\n"));
-      setMessage(codesText.copied);
+      await navigator.clipboard.writeText(codes.backupCodes.join("\n"));
+      setAnswer({ tone: "success", text: codesText.copied });
     } catch {
-      setMessage(codesText.copyFailed);
+      setAnswer({ tone: "problem", text: codesText.copyFailed });
     }
   }
 
   function downloadCodes(): void {
-    const file = new Blob([codesText.fileHeader, codes.join("\n"), "\n"], {
+    const file = new Blob([codesText.fileHeader, codes.backupCodes.join("\n"), "\n"], {
       type: "text/plain;charset=utf-8",
     });
     const url = URL.createObjectURL(file);
@@ -76,14 +74,15 @@ export function CodesStep({
     link.click();
     // Leave time for the browser to start reading the download.
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-    setMessage(downloadingMessage(fileName));
+    // Not a success: whether the file is kept is the browser's to say.
+    setAnswer({ tone: "neutral", text: downloadingMessage(fileName) });
   }
 
   return (
     <div className="flex w-full flex-col items-start gap-4" aria-busy={saving}>
       <LeaveWarning
         active
-        text={leaveText(kind, inDoubt)}
+        text={leaveText(kind, inDoubt, codes.expiresAt)}
         signOutText={signOutText(kind, inDoubt)}
         // The codes work only once a signed-in Finish makes them active.
         // Once the session is gone a setup's codes are no use, since the next
@@ -104,7 +103,7 @@ export function CodesStep({
         aria-label={codesText.list}
         className="grid w-full max-w-md grid-cols-2 gap-x-6 gap-y-2 rounded-md border bg-muted/50 p-4 font-mono text-sm tabular-nums"
       >
-        {codes.map((code) => (
+        {codes.backupCodes.map((code) => (
           <li key={code} className="select-all">
             {code}
           </li>
@@ -119,28 +118,29 @@ export function CodesStep({
             {codesText.download}
           </Button>
         </div>
-        {/* Always present, so a screen reader announces the message that
-            fills it; empty, it takes no space, not even the gap a flex item
-            would. */}
-        <output className="block text-sm not-empty:mt-2">{message}</output>
+        <ResultLine tone={answer?.tone} className="block not-empty:mt-2">
+          {answer?.text}
+        </ResultLine>
       </div>
-      <Button
-        type="button"
-        isPending={saving}
-        working={kind === "setup" ? codesText.turningOn : codesText.replacing}
-        isDisabled={isDisabled}
-        onPress={onSaved}
-      >
-        {codesText.saved}
-      </Button>
-      {error && (
-        <RequestError
-          errors={[{ message: savedErrorMessage(error, kind) }]}
-          requestId={faultReference(error)}
-          className="w-full"
-        />
-      )}
-      {children}
+      <div className="flex w-full flex-col items-start gap-3">
+        <Button
+          type="button"
+          isPending={saving}
+          working={kind === "setup" ? codesText.turningOn : codesText.replacing}
+          className="in-data-[slot=card]:w-full"
+          onPress={onSaved}
+        >
+          {codesText.saved}
+        </Button>
+        {error && (
+          <RequestError
+            errors={[{ message: savedErrorMessage(error, kind) }]}
+            requestId={faultReference(error)}
+            className="w-full"
+          />
+        )}
+        {children}
+      </div>
     </div>
   );
 }

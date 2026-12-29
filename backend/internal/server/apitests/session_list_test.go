@@ -17,8 +17,8 @@ import (
 
 // The list holds the account's live sessions, newest sign-in first, each
 // with the browser and address it was started from, where known, and which
-// one is asking, and the most an account keeps. It leaves out expired ones,
-// without deleting them.
+// one is asking, the most an account keeps, and how far a last use can be
+// behind. It leaves out expired ones, without deleting them.
 func TestSessionList(t *testing.T) {
 	t.Parallel()
 	// Given a member with a session saved without details, one from a
@@ -57,6 +57,7 @@ func TestSessionList(t *testing.T) {
 		{ID: ids[unknownAt], SignedInAt: unknownAt, LastActiveAt: unknownAt},
 	}, got.Sessions)
 	assert.Equal(t, session.MaxSessions, got.MaxSessions)
+	assert.Equal(t, session.TouchInterval, time.Duration(got.LastActiveDelaySeconds)*time.Second)
 	assert.Equal(t, 3+expiredSessions, rowsOf(t, deployment, "transient.sessions", member), "a list deletes nothing")
 }
 
@@ -258,8 +259,9 @@ type listedSession struct {
 
 // listedSessions is the answer of the list.
 type listedSessions struct {
-	Sessions    []listedSession
-	MaxSessions int `json:"maxSessions"`
+	Sessions               []listedSession
+	MaxSessions            int `json:"maxSessions"`
+	LastActiveDelaySeconds int `json:"lastActiveDelaySeconds"`
 }
 
 // listSessions returns what api lists to client.

@@ -2,9 +2,9 @@ import { useEffect, useState, type ReactElement } from "react";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import { useGetCurrentSession, useGetTOTPStatus } from "@/api/generated/amplop";
 import { useReadFailure } from "@/api/read-failure";
+import { isSessionEnded } from "@/api/session";
+import { LoadingLine } from "@/components/loading-line";
 import { RefreshError } from "@/components/refresh-error";
-import { Button } from "@/components/ui/button";
-import { SignOutError } from "@/features/identity/auth/sign-out-error";
 import { useSignOut } from "@/features/identity/auth/use-sign-out";
 import { EmailVerificationSection } from "@/features/identity/email-verification/section";
 import { SessionList } from "@/features/identity/sessions/list";
@@ -38,14 +38,16 @@ export function SecurityPage(): ReactElement {
     change && (nowOn === undefined || nowOn === (change === "on"))
       ? changeNotice[change]
       : undefined;
-  const [ending, setEnding] = useState(false);
   const [sending, setSending] = useState(false);
   const signOut = useSignOut();
   const current = useGetCurrentSession({
+    // Not beside a Sign out: a 401 then is left to that Sign out
+    // (watchSessionEnd). While the session was never read, no section shows, so
+    // SessionList can't find out that it has ended: as a Sign out fails, this
+    // read, switched on again, does.
     query: { enabled: !signOut.isPending, networkMode: "always" },
   });
   const failure = useReadFailure(current);
-  const ready = current.isSuccess && !current.isFetching && !current.isPaused;
 
   useEffect(() => {
     if (!handedOver) return;
@@ -63,10 +65,13 @@ export function SecurityPage(): ReactElement {
       notice={notice?.text}
       noticeTone={notice?.tone}
     >
-      {/* Only a first check says so: DESIGN.md has background re-reads
-          show nothing, and the text would push the page down and back. */}
-      {current.isFetching && !current.data && (
-        <output className="block py-6">Checking if you&apos;re signed in...</output>
+      {/* Only a first check says so, and not above its own failure while Try
+          again runs: DESIGN.md has background re-reads show nothing, and the text
+          would push the page down and back. */}
+      {current.isFetching && !current.data && (!failure.error || isSessionEnded(failure.error)) && (
+        <div className="py-6 text-sm">
+          <LoadingLine>Checking if you're signed in...</LoadingLine>
+        </div>
       )}
       <RefreshError message="Couldn't check if you're signed in." failure={failure} />
       {current.data && (
@@ -75,28 +80,15 @@ export function SecurityPage(): ReactElement {
             key={current.data.data.email}
             email={current.data.data.email}
             verified={current.data.data.emailVerified}
-            locked={!ready || signOut.isPending}
+            signingOut={signOut.isPending}
             onWritingChange={setSending}
           />
           <TwoFactorSection />
           <SessionList
-            locked={!ready || signOut.isPending}
-            paused={signOut.isPending}
-            onWritingChange={setEnding}
-          >
-            <Button
-              type="button"
-              variant="outline"
-              isDisabled={!ready || ending || sending}
-              isPending={signOut.isPending}
-              working="Signing out..."
-              onPress={() => void signOut.press()}
-            >
-              Sign out of this browser
-            </Button>
-            <SignOutError failure={signOut.failure} />
-            {signOut.question}
-          </SessionList>
+            signOut={signOut}
+            sending={sending}
+            verified={current.data.data.emailVerified}
+          />
         </>
       )}
     </SettingsPage>

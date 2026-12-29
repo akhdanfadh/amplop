@@ -65,9 +65,10 @@ func (w waitingSet) waiting(expiresAt time.Time) *Waiting {
 	}
 }
 
-// codes returns what the member sees: the codes and the token.
-func (w waitingSet) codes() Codes {
-	return Codes{Codes: w.set.Codes, Token: w.token}
+// codes returns what the member sees: the codes, the token, and expiresAt, when
+// they stop waiting.
+func (w waitingSet) codes(expiresAt time.Time) Codes {
+	return Codes{Codes: w.set.Codes, Token: w.token, ExpiresAt: expiresAt}
 }
 
 // codesOwner binds a sealed display copy to its member, apart from the

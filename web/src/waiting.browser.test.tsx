@@ -5,6 +5,7 @@ import { render } from "vitest-browser-react";
 import type { ListedSession } from "@/api/generated/model";
 import { appRouter } from "@/test/app-router";
 import { listedAccount, mailApi, outgoingMessage } from "@/test/mail-api";
+import { ownSignOut } from "@/test/own-sign-out";
 import { data, held, type Method, type Path, type Server } from "@/test/server";
 import { fullSize } from "@/test/viewport";
 
@@ -66,7 +67,7 @@ const places: Place[] = [
   {
     place: "Sign out of this browser",
     address: "/settings/security",
-    press: () => userEvent.click(button("Sign out of this browser")),
+    press: () => userEvent.click(ownSignOut()),
     method: "DELETE",
     path: "/api/v0/sessions/current",
     says: "Signing out...",
@@ -74,22 +75,9 @@ const places: Place[] = [
   {
     place: "Sign out beside another browser",
     address: "/settings/security",
-    press: () => userEvent.click(button("Sign out")),
+    press: () => userEvent.click(button("Sign out").last()),
     method: "DELETE",
     path: "/api/v0/sessions/{id}",
-    says: "Signing out...",
-  },
-  {
-    place: "Sign out of all other browsers",
-    address: "/settings/security",
-    press: async () => {
-      await userEvent.click(button("Sign out of all other browsers"));
-      await userEvent.click(
-        page.getByRole("alertdialog").getByRole("button", { name: /^Sign out/ }),
-      );
-    },
-    method: "DELETE",
-    path: "/api/v0/sessions/others",
     says: "Signing out...",
   },
   {
@@ -133,7 +121,7 @@ describe("a button whose request runs", () => {
     await page.viewport(fullSize.width, fullSize.height);
     const { server } = mailApi([], [old]);
     server.on("GET", "/api/v0/sessions", () =>
-      data({ sessions: [laptop, phone], maxSessions: 100 }),
+      data({ sessions: [laptop, phone], maxSessions: 100, lastActiveDelaySeconds: 3600 }),
     );
     server.on("GET", "/api/v0/totp", () =>
       data({ status: "off", backupCodesLeft: 0, backupCodesWaiting: false }),

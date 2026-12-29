@@ -3,6 +3,7 @@ import { page, userEvent } from "vite-plus/test/browser/context";
 import { openFirst, openFirstSignedOut } from "@/test/first-page";
 import { ringAlways } from "@/test/focus-ring";
 import { conversation } from "@/test/mail-api";
+import { ownSignOut } from "@/test/own-sign-out";
 import { holdReads, problem } from "@/test/server";
 import { twoFrames } from "@/test/wait";
 
@@ -73,7 +74,7 @@ describe("the first page", () => {
   it("has focus with no ring while the page after it loads, its pressed control gone", async () => {
     // Given
     const { router, server } = await openFirst("/settings/security");
-    const signOut = page.getByRole("button", { name: "Sign out of this browser" });
+    const signOut = ownSignOut();
     await expect.element(signOut).toBeVisible();
     router.update({ ...router.options, defaultPendingMs: 0 });
     const accounts = holdReads(server, "/api/v0/connected-accounts");

@@ -151,7 +151,7 @@ The list has a fluid width and no divider to drag.
 
 The URL holds where the member is, never passing state (picked rows, unsent text, the compose window).
 
-On a settings page every section has its heading at the left and its values, forms, or list at the right.
+On a settings page every section has its heading at the left and its values, forms, or list at the right, and a section's state stands with its values, e.g. "On" as a badge.
 A form that needs the width, e.g. a step with a QR code, takes the whole page while it is open (`SettingsSection`).
 The heading and the sentence under it stay in sight while their section scrolls: beside it, or, on a phone, at the top, unless large text or a low window leaves too little room.
 A list there (`SettingsList`) scrolls with the page, never in a box of its own, so only one thing scrolls.
@@ -194,7 +194,7 @@ Where scrolled content is cut, its edge says that there is more:
   Where the row is too narrow, they move under the text, and so to the left.
   At the end of a dialog or a picker, they stand at the right, the main one last.
   On a phone a dialog stacks them over its full width, the main one on top.
-- **Width:** as wide as its words, but for the buttons on a signed-out card or a whole-page state's card; the words wrap where their line is too short, e.g. on a phone with large text, and it grows when it is pressed and says what runs.
+- **Width:** as wide as its words, but for the main button on a signed-out card and those under it, and the buttons on a whole-page state's card, which are as wide as the card; the words wrap where their line is too short, e.g. on a phone with large text, and it grows when it is pressed and says what runs.
   A button beside it may step aside; text and other rows stay where they are, so there its place keeps the room (`KeptPlace`).
 - **Colour:** a button that opens a question is outlined, unless it is the way on, e.g. Open registration, which is blue.
   It is red where the answer destroys something saved, e.g. Disconnect, or where its opposite stands in the same list, e.g. Deactivate beside Reactivate.
@@ -219,7 +219,8 @@ When a signed-out page's form gives way to a result, e.g. "Check your email", "T
   A form that says above its button what else changes does not ask again, e.g. System email.
   It asks in an `AlertDialog`: the title asks, the body states the consequence and what is kept, the buttons name the actions ("Disconnect Studio"), focus starts on the safe one.
   A change the server must confirm holds in its dialog until the server answers (`ConfirmDialog`).
-  Members, Registration, Disconnect on Connected accounts, a sidebar label's Delete, and Sign out's question about unsent work do this; signing out other browsers on Security, Send again, and cancelling two-factor setup close at once and report on the page, until they hold their change in the dialog too.
+  Members, Registration, Disconnect on Connected accounts, a sidebar label's Delete, Sign out of all other browsers, cancelling two-factor setup, and Sign out's question about unsent work do this; Send again closes at once and reports on the page, until it holds its change in the dialog too.
+  After a lost answer, Sign out of all other browsers and cancelling two-factor setup hold it until a read tells what came of it.
   One that already asks for a code or a password, e.g. turning off two-factor authentication, confirms with it on the page instead: the red button opens the field, the consequence sits above it, the submit is red (`SubmitButton variant="destructive"`), and a way back keeps things as they are.
 - **A failed action** rolls back and shows an error toast that stays until dismissed, with the fix: a reconnect sends the member to Connected accounts.
 - **Toasts:** form results stay inline.
@@ -235,6 +236,7 @@ When a signed-out page's form gives way to a result, e.g. "Check your email", "T
   Signed-out pages show only offline and updating.
   A limit one section has reached, e.g. a full list of signed-in browsers, is said in that section, in a neutral `NoticeBox`.
 - **The answer to a press** in a section or a row is a line with an icon, under what was pressed: `ResultLine`, or `RequestError` when the request failed.
+  A result that takes the pressed button's place, e.g. "Signed out" in a browser's row (`SessionList`), stands there without that line.
   A request that worked and brings bad news, e.g. a test message the mail server refused, is a `ResultLine` too.
   Green says that a change is now in effect, so a sent link, which has verified nothing yet, is neutral.
   A message that stands on its own, e.g. a page's notice, is a `NoticeBox`.
@@ -252,6 +254,7 @@ When a signed-out page's form gives way to a result, e.g. "Check your email", "T
   A mail list whose first page failed also tries again by itself after the next read of a list, and does not show that it tries.
   A message's body tries again by itself once, and once more when amplop is ready after an update.
   A failed refresh keeps what the page shows and says why, above the sections of a settings page (`RefreshError`), or e.g. in a line above a mail list ("Couldn't refresh. amplop isn't answering; showing mail from 10:42.").
+  What nobody can know after it gives way: on Security, "No other browsers are signed in." to the button that signs them out (`SessionList`).
   A failed older page keeps the rows shown and stops loading, with "Couldn't load older conversations." and Try again under the list.
 - **A whole-page state** with neither the app's frame nor the signed-out layout around it, e.g. a first load that failed, is a card under the logo, as on the signed-out pages (`StatePage`, `UpdatingPage`).
   Its logo is no link.
@@ -260,15 +263,16 @@ When a signed-out page's form gives way to a result, e.g. "Check your email", "T
 
 A status shows with `StatusBadge`, or `StatusWord` in a line with no room for a pill, in the tone (`Tone`) of what it asks of the member:
 
-| Tone        | Used for                                                                                           |
-| ----------- | -------------------------------------------------------------------------------------------------- |
-| Neutral     | Waiting, Tried again, Dismissed, Not verified, Admin, You, Deactivated, This browser, Open, Closed |
-| Info        | Sending, Syncing (spinner)                                                                         |
-| Success     | Sent, Verified, Two-factor on, Tested                                                              |
-| Warning     | Not confirmed, Needs reconnecting, Reconnect, Not set up, Paused                                   |
-| Destructive | Not sent, Sync failed                                                                              |
+| Tone        | Used for                                                                                                            |
+| ----------- | ------------------------------------------------------------------------------------------------------------------- |
+| Neutral     | Waiting, Tried again, Dismissed, Not verified, Admin, You, Deactivated, This browser, Signed out, Open, Closed, Off |
+| Info        | Sending, Syncing (spinner)                                                                                          |
+| Success     | Sent, Verified, On, Two-factor on, Tested                                                                           |
+| Warning     | Not confirmed, Needs reconnecting, Reconnect, Not set up, Paused                                                    |
+| Destructive | Not sent, Sync failed                                                                                               |
 
 Deactivated, Open, and Closed are an admin's choice, not a fault, so neutral; Paused (registration opened, but system email untested) asks for a look.
+On and Off are two-factor authentication's, and stand where its name does; elsewhere the words name it, e.g. "Two-factor on" in the list of members.
 Up to date shows only on the page whose job is that status (Connected accounts); elsewhere the usual state shows nothing.
 
 ## Wording
@@ -328,9 +332,10 @@ A limit of one feature is in that feature's README.
 - Until drafts are built, typed text lives only in the page's memory.
   A member on an iPhone can lose it with no warning (a reload, a closed tab, a tab the phone dropped), because iOS Safari lets no page ask before it leaves ([MDN, `beforeunload`](https://developer.mozilla.org/en-US/docs/Web/API/Window/beforeunload_event#browser_compatibility)).
   Ends when saved drafts are built.
-- The words of a Sign out or a sign-in that waits, e.g. "Signing out...", can stand for up to twice `requestTimeoutMs` when amplop is silent: the look at the session after a lost answer (`lookUpSession`, `signedInAs`) waits as long again.
+- The words of a Sign out, a sign-in, or a Cancel setup that waits, e.g. "Signing out...", can stand for up to twice `requestTimeoutMs` when amplop is silent: the look at what came of it after a lost answer (`lookUpSession`, `signedInAs`, the browsers' list in `SessionList`, the status in `useSetupFlow`) waits as long again.
+  The last two are tried again when the connection fails (`shouldRetry`), so they can stand longer on one that fails slowly.
   A Sign out pressed while the last step of a two-factor setup waits for its answer waits for that first (`cookieReplacingPaths`), so up to three times.
-  Reopened by a member who took either for a page that hangs.
+  Reopened by a member who took any of them for a page that hangs.
 - "Loading...", and the words of a sign-in that worked just before an update, can stand until amplop is ready, under the notice that says why (`README.md`, "While amplop starts or updates").
   Reopened by a member who took that for a page that hangs.
 - Text a member starts after they pressed Sign out, while it waits for its answer, goes without a question: the question covers what the page holds at the press.
@@ -356,14 +361,10 @@ A limit of one feature is in that feature's README.
   WCAG 4.1.3 (Status Messages) is not met for them.
   Nobody checks the app with a screen reader.
   Reopened by a member who uses a screen reader, or by a public claim of WCAG support.
-- Security and two-factor setup say in plain words, and at once, that they load, not as "States" asks ([#50](https://github.com/akhdanfadh/amplop/issues/50)).
-  Ends when each has its `Skeleton` or `LoadingLine`.
 - A conversation's messages show at once that they load, not after a moment as "States" asks ([#51](https://github.com/akhdanfadh/amplop/issues/51)).
   Ends when they have a `LoadingLine`.
 - The compose window and a reply say in plain words, and at once, that the accounts load, not as "States" asks ([#52](https://github.com/akhdanfadh/amplop/issues/52)).
   Ends when each follows it.
-- Some answers to a press on two-factor's pages and in Security's list of browsers are not as "Feedback" asks ([#50](https://github.com/akhdanfadh/amplop/issues/50)): they are plain text, or stand at the top instead of under what was pressed.
-  Ends when each is a `ResultLine` or a `RequestError` under what was pressed.
 - A load that ends just after "Loading..." came up keeps it there for the rest of `pendingAtLeastMs`, longer than the load needed.
   On a phone, a place picked in the drawer that loads slowly leaves the page before it on the screen for up to `pendingAfterMs`, with no sign that the tap counted.
   Reopened by a member who took either for a page that hangs.
@@ -398,7 +399,7 @@ A limit of one feature is in that feature's README.
 - A toast that fails as it draws closes by itself, and nothing tells the member that a message is missing.
   One whose code fails as the toast goes, e.g. in an effect's cleanup, still takes the page down.
   Reopened by a member who missed one that way.
-- Buttons repeated per row, e.g. "Deactivate", share one name for a screen reader, which hears the row's name as their description only on Connected accounts and Members, and an address is read in parts, e.g. "ana @example.com".
+- Buttons repeated per row, e.g. "Deactivate", share one name for a screen reader, which hears the row's name as their description only on Connected accounts, Members, and Security, and an address is read in parts, e.g. "ana @example.com".
   Reopened by a member who uses a screen reader.
 - On a signed-out page (`SignedOutPage`) a long address may take one more line than its length needs, because it breaks before the "@", a dot, or a hyphen.
   Reopened when a member reports it.

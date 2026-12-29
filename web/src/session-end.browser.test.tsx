@@ -7,6 +7,7 @@ import {
   getGetCurrentSessionQueryKey,
   getGetTOTPStatusQueryKey,
   getListConnectedAccountsQueryKey,
+  getListSessionsQueryKey,
 } from "@/api/generated/amplop";
 import type {
   ConversationRow,
@@ -19,6 +20,7 @@ import type {
   TotpStatus,
   WaitingBackupCodes,
 } from "@/api/generated/model";
+import { resetSession } from "@/api/session";
 import { onUnauthorized } from "@/api/transport";
 import { useUnsentWork } from "@/components/leave-warning";
 import { cancelSetup, toCodes, toQr } from "@/features/identity/totp/test/helpers";
@@ -57,6 +59,7 @@ const twoFactorOn: TotpStatus = { status: "on", backupCodesLeft: 10, backupCodes
 const newCodes: WaitingBackupCodes = {
   // Ten, as the contract asks.
   backupCodes: Array.from({ length: 10 }, (_, n) => `AAAA-BBBB${n}`),
+  expiresAt: "2026-11-02T10:15:00Z",
   token: "replace-token",
 };
 
@@ -71,6 +74,7 @@ const setupSession: CurrentSession = { ...adminSession, totpRequired: true };
  */
 const browsers: ListedSessions = {
   maxSessions: 100,
+  lastActiveDelaySeconds: 3600,
   sessions: [
     {
       id: "0193c8a0-0000-7000-8000-000000000001",
@@ -243,6 +247,7 @@ const pagesBeforeSignIn = (words: string[]) =>
 const created = 201;
 const noContent = 204;
 const unauthorized = 401;
+const fault = 500;
 
 /**
  * noSession is the server's answer to a request without a session.
@@ -592,6 +597,21 @@ describe("an ended session", () => {
     await expect.element(page.getByRole("textbox", { name: "Subject" })).toHaveValue("Lunch");
   });
 
+  it("says the two-factor page can't load when its first read finds the session ended", async () => {
+    // Given a page kept for the message in the compose window.
+    const router = await openWithUnsent();
+    api.server.on("GET", "/api/v0/totp", noSession);
+
+    // When
+    await router.navigate({ to: "/settings/security/two-factor" });
+
+    // Then
+    await expect.element(banner()).toBeVisible();
+    await expect.element(page.getByRole("heading", { name: "You're signed out" })).toBeVisible();
+    expect(page.getByRole("button", { name: "Try again" }).query()).toBeNull();
+    await expect.element(unsent()).toHaveValue("Lunch");
+  });
+
   it.each([
     ["Registration", "/settings/registration", "Open registration"],
     ["System email", "/settings/system-email", "Tested"],
@@ -695,7 +715,8 @@ describe("an ended session", () => {
       write: "Sign out of another browser",
       address: "/settings/security",
       options: {},
-      press: () => userEvent.click(page.getByRole("button", { name: "Sign out", exact: true })),
+      press: () =>
+        userEvent.click(page.getByRole("button", { name: "Sign out", exact: true }).last()),
     },
     {
       write: "Sign out of all other browsers",
@@ -995,7 +1016,7 @@ describe("an ended session", () => {
     api.server.on("GET", "/api/v0/sessions", () => data(browsers));
     await userEvent.type(page.getByRole("textbox", { name: "Subject" }), "Lunch");
     await router.navigate({ to: "/settings/security" });
-    const state = page.getByText("Off. Signing in needs only your password.");
+    const state = page.getByText("Anyone who knows your password can sign in.");
     await expect.element(state).toBeVisible();
 
     // When
@@ -1010,7 +1031,85 @@ describe("an ended session", () => {
     // the clock is well past.
     await clock.advance(1000);
     await expect.element(state).toBeVisible();
-    expect(page.getByText(/Could not check two-factor authentication\./).query()).toBeNull();
+    expect(page.getByText(/Couldn't check two-factor authentication\./).query()).toBeNull();
+  });
+
+  // Who ended the session is what nobody knows: it can be someone else.
+  it("doesn't say on Security, kept with a message, that no other browsers are signed in once the list's reads failed", async () => {
+    // Given this browser alone, and a read of the list that failed later: equal
+    // times would count as one that worked.
+    const clock = fakeClock();
+    const router = await openWithUnsent();
+    await router.navigate({ to: "/settings/security" });
+    const none = page.getByText("No other browsers are signed in.");
+    await expect.element(none).toBeVisible();
+    await clock.advance(1000);
+    api.server.once("GET", "/api/v0/sessions", () =>
+      problem(fault, "/api/v0/problems/internal-error"),
+    );
+    const { queryClient } = router.options.context;
+    await queryClient.refetchQueries({ queryKey: getListSessionsQueryKey() });
+    await expect.element(none).not.toBeInTheDocument();
+
+    // When
+    api.signedOut = true;
+    await queryClient.refetchQueries({ queryKey: getListSessionsQueryKey() });
+
+    // Then
+    await expect.element(banner()).toBeVisible();
+    await expect
+      .element(page.getByText(/Couldn't load signed-in browsers\./))
+      .not.toBeInTheDocument();
+    expect(none.query()).toBeNull();
+  });
+
+  it.each([
+    { how: "is refused", answer: noSession, says: "It failed." },
+    {
+      how: "gets no answer",
+      answer: () => lose(),
+      says: "Other browsers might still be signed in. Try again.",
+    },
+  ])(
+    "keeps the question of all other browsers, with why, when it $how on a kept page that never read the list",
+    async ({ answer, says }) => {
+      // Given a page kept for an unsent message, whose list can't be read, and a
+      // session that has ended since.
+      const router = await openWithUnsent();
+      await userEvent.click(page.getByRole("button", { name: "Minimise" }));
+      api.server.on("GET", "/api/v0/sessions", () =>
+        problem(fault, "/api/v0/problems/internal-error"),
+      );
+      await router.navigate({ to: "/settings/security" });
+      const unread = page.getByText(/Couldn't load signed-in browsers\./);
+      await expect.element(unread).toBeVisible();
+      api.signedOut = true;
+      atGateway("DELETE", "/api/v0/sessions/others", answer);
+      await userEvent.click(page.getByRole("button", { name: "Sign out of all other browsers" }));
+      const question = page.getByRole("alertdialog", { name: "Sign out of all other browsers?" });
+
+      // When
+      await userEvent.click(question.getByRole("button", { name: "Sign out of other browsers" }));
+
+      // Then, also once the list's next read finds that the session has ended.
+      await expect.element(unread).not.toBeInTheDocument();
+      await expect.element(question.getByRole("alert")).toMatchTextContent(says);
+    },
+  );
+
+  it("offers Sign out of this browser on a kept page that never read the list", async () => {
+    // Given
+    const router = await openWithUnsent();
+    api.server.on("GET", "/api/v0/sessions", noSession);
+
+    // When
+    await router.navigate({ to: "/settings/security" });
+
+    // Then
+    await expect.element(banner()).toBeVisible();
+    await expect
+      .element(page.getByRole("button", { name: "Sign out of this browser" }))
+      .toBeVisible();
   });
 
   it("opens sign-in from the Outbox, which says why and returns there", async () => {
@@ -1040,7 +1139,7 @@ describe("an ended session", () => {
       address: "/settings/security",
       session: memberSession,
       menu: undefined,
-      signOut: "Sign out of this browser",
+      signOut: "Sign out",
     },
     {
       place: "on the two-factor setup card",
@@ -1083,7 +1182,7 @@ describe("an ended session", () => {
       address: "/settings/security",
       session: memberSession,
       menu: undefined,
-      signOut: "Sign out of this browser",
+      signOut: "Sign out",
       ask: (client: QueryClient) => client.refetchQueries({ type: "active" }),
     },
     {
@@ -1164,6 +1263,68 @@ describe("an ended session", () => {
     expect(router.state.location.search).toEqual({ redirect: "/mail/inbox" });
   });
 
+  it("is what Security finds by itself after a Sign out failed", async () => {
+    // Given a Sign out that ended the session, a return to the tab meanwhile,
+    // and nothing that says how the Sign out went.
+    const router = await open("/settings/security", conversation(1));
+    const { ended, answered } = holdSignOut(lose);
+    await userEvent.click(page.getByRole("button", { name: "Sign out", exact: true }));
+    await ended.promise;
+    window.dispatchEvent(new Event("visibilitychange"));
+    await expect.poll(() => router.options.context.queryClient.isFetching()).toBe(0);
+    atGateway("GET", "/api/v0/sessions/current", lose);
+
+    // When
+    answered.resolve();
+
+    // Then
+    await expectSessionEnded(router, "/settings/security");
+  });
+
+  it.each(["still runs", "failed"])(
+    "is what Security finds by itself after a Sign out failed, where its first check of the session %s",
+    async (check) => {
+      // Given Security reading its session afresh (resetSession), a Sign out that
+      // ended the session, that check's 401 meanwhile, and nothing that says how
+      // the Sign out went.
+      const router = await open("/settings/security", conversation(1));
+      const client = router.options.context.queryClient;
+      await expect
+        .element(page.getByRole("button", { name: "Sign out", exact: true }))
+        .toBeVisible();
+      await userEvent.click(page.getByRole("button", { name: "ana@example.com" }));
+      const read = held();
+      api.server.once("GET", "/api/v0/sessions/current", async () => {
+        if (check === "failed") return problem(fault, "/api/v0/problems/internal-error");
+        await read.promise;
+        return noSession();
+      });
+      void resetSession(client);
+      await expect
+        .element(
+          page.getByText(
+            check === "failed"
+              ? /Couldn't check if you're signed in\./
+              : "Checking if you're signed in...",
+          ),
+        )
+        .toBeInTheDocument();
+      const { ended, answered } = holdSignOut(lose);
+      await userEvent.click(page.getByRole("button", { name: "Sign out", exact: true }));
+      await ended.promise;
+      if (check === "failed") window.dispatchEvent(new Event("visibilitychange"));
+      read.resolve();
+      await expect.poll(() => client.isFetching()).toBe(0);
+      atGateway("GET", "/api/v0/sessions/current", lose);
+
+      // When
+      answered.resolve();
+
+      // Then
+      await expectSessionEnded(router, "/settings/security");
+    },
+  );
+
   it("keeps a page opened while a Sign out waits, which says it can't load", async () => {
     // Given a Sign out that ended the session and still waits for its answer.
     const router = await open("/mail/inbox", conversation(1));
@@ -1216,7 +1377,7 @@ describe("an ended session", () => {
     await expect.element(banner()).toBeVisible();
     const { ended, answered } = holdSignOut(noSession);
     await userEvent.click(page.getByRole("button", { name: "ana@example.com" }));
-    await userEvent.click(page.getByRole("button", { name: "Sign out", exact: true }));
+    await userEvent.click(page.getByRole("button", { name: "Sign out", exact: true }).last());
     await confirm("Sign out", clock);
     await ended.promise;
 

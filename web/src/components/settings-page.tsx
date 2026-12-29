@@ -83,27 +83,24 @@ export function SettingsPage({
 }
 
 /**
- * SettingsSection is one section of a SettingsPage: the heading, aside, e.g. a
- * status badge, and about, one sentence on what the section is for, on the
- * left, and the controls on the right. All of the left stays in sight while
- * longer controls scroll. layout "stacked" puts it over the controls so they
- * get the whole width, e.g. for a step with a QR code, and it then stays at the
- * top, unless large text or a low window leaves too little room; below 512 px
- * of page every section stacks. home returns what takes focus when a control of
- * the section goes, e.g. the button that opened a form; else, or while that
- * can't take focus, its heading does.
+ * SettingsSection is one section of a SettingsPage: the heading and about, one
+ * sentence on what the section is for, on the left, and the controls on the
+ * right. The left stays in sight while longer controls scroll. layout "stacked"
+ * puts it over the controls so they get the whole width, e.g. for a step with a
+ * QR code, and it then stays at the top, unless large text or a low window
+ * leaves too little room; below 512 px of page every section stacks. home
+ * returns what takes focus when a control of the section goes, e.g. the button
+ * that opened a form; else, or while that can't take focus, its heading does.
  */
 export function SettingsSection({
   title,
   about,
-  aside,
   layout = "columns",
   home,
   children,
 }: {
   title: string;
   about: string;
-  aside?: ReactNode;
   layout?: "columns" | "stacked";
   home?: () => HTMLElement | null;
   children: ReactNode;
@@ -144,20 +141,17 @@ export function SettingsSection({
             : "[@media(height<25em)]:static [@media(height<25em)]:after:hidden",
         )}
       >
-        <div className="flex flex-wrap items-center gap-2">
-          <h2 id={id} ref={heading} tabIndex={-1} className="font-semibold">
-            {title}
-          </h2>
-          {aside}
-        </div>
+        <h2 id={id} ref={heading} tabIndex={-1} className="font-semibold">
+          {title}
+        </h2>
         <p className="text-sm text-pretty text-muted-foreground">{about}</p>
       </div>
       <div
         className={cn(
           // What takes focus scrolls clear of the title and sentence above it,
-          // at most 28 spacing units high, as two-factor's with its badge in a
-          // 320 px window. A length set here, not a query on each: a list in it
-          // is a container of its own.
+          // at most 26 spacing units high, as the members' in a 320 px window.
+          // A length set here, not a query on each: a list in it is a container
+          // of its own.
           "flex min-w-0 flex-col items-start gap-4 text-sm [--title-space:--spacing(30)] **:scroll-mt-(--title-space) @max-[17em]:[--title-space:0px]",
           columns
             ? "@lg:[--title-space:--spacing(6)] @max-lg:[@media(height<25em)]:[--title-space:0px]"

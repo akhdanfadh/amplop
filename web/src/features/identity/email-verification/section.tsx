@@ -3,6 +3,7 @@ import { CircleCheckIcon, CircleDashedIcon } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { getGetCurrentSessionQueryKey, useRequestEmailVerification } from "@/api/generated/amplop";
 import { faultReference } from "@/api/problem";
+import { Address } from "@/components/address";
 import { StatusBadge } from "@/components/status-badge";
 import { ResultLine } from "@/components/result-line";
 import { RequestError } from "@/components/request-error";
@@ -12,18 +13,19 @@ import { alreadyVerified, emailAbout, emailTitle, sendErrorMessage, sentMessage 
 
 /**
  * EmailVerificationSection shows the account's address and whether it is
- * verified, and sends a verification link while it is not. locked disables
- * sending; onWritingChange receives whether a send is running.
+ * verified, and sends a verification link while it is not. signingOut says
+ * that a Sign out of this browser runs, which holds sending; onWritingChange
+ * receives whether a send is running.
  */
 export function EmailVerificationSection({
   email,
   verified,
-  locked,
+  signingOut,
   onWritingChange,
 }: {
   email: string;
   verified: boolean;
-  locked: boolean;
+  signingOut: boolean;
   onWritingChange: (pending: boolean) => void;
 }): ReactElement {
   const client = useQueryClient();
@@ -49,7 +51,9 @@ export function EmailVerificationSection({
   return (
     <SettingsSection title={emailTitle} about={emailAbout}>
       <p className="flex flex-wrap items-center gap-2">
-        <span className="font-medium">{email}</span>
+        <span className="font-medium">
+          <Address email={email} />
+        </span>
         {verified ? (
           <StatusBadge tone="success" icon={CircleCheckIcon}>
             Verified
@@ -71,13 +75,10 @@ export function EmailVerificationSection({
             variant="outline"
             // Pending, not disabled: focus stays on the button while it
             // sends, and presses do nothing.
-            isDisabled={locked}
+            isDisabled={signingOut}
             isPending={send.isPending}
             working="Sending..."
-            onPress={() => {
-              if (locked || send.isPending) return;
-              send.mutate();
-            }}
+            onPress={() => send.mutate()}
           >
             Send verification link
           </Button>

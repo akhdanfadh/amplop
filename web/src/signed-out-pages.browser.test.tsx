@@ -1,6 +1,6 @@
 import { RouterProvider } from "@tanstack/react-router";
 import { describe, expect, it } from "vite-plus/test";
-import { page } from "vite-plus/test/browser/context";
+import { page, userEvent } from "vite-plus/test/browser/context";
 import { render } from "vitest-browser-react";
 import { showError } from "@/components/ui/toast";
 import { appRouter } from "@/test/app-router";
@@ -15,6 +15,20 @@ describe("signed-out pages", () => {
     await render(<RouterProvider router={router} />);
 
     await expect.element(page.getByRole("heading", { name: "Reset your password" })).toHaveFocus();
+  });
+
+  // The logo above the card stays from page to page, and keeps focus by itself.
+  it("take focus from the logo that opened them", async () => {
+    // Given
+    const router = await appRouter("/forgot-password");
+    await render(<RouterProvider router={router} />);
+    await expect.element(page.getByRole("heading", { level: 1 })).toHaveFocus();
+
+    // When
+    await userEvent.click(page.getByRole("link", { name: "amplop" }));
+
+    // Then
+    await expect.element(page.getByRole("heading", { name: "Sign in to amplop" })).toHaveFocus();
   });
 
   it("leave focus on a toast the member is in", async () => {

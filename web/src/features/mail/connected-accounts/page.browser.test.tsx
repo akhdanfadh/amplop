@@ -44,7 +44,7 @@ const reconnectPath = "/api/v0/connected-accounts/{id}/reconnect";
 // What Security, another signed-in page, reads.
 
 const twoFactorOff: TotpStatus = { status: "off", backupCodesLeft: 0, backupCodesWaiting: false };
-const browsers: ListedSessions = { sessions: [], maxSessions: 100 };
+const browsers: ListedSessions = { sessions: [], maxSessions: 100, lastActiveDelaySeconds: 3600 };
 
 /**
  * Api is the fake server and what it holds: accounts as the list shows

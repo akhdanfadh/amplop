@@ -49,6 +49,7 @@ import {
   type Handler,
 } from "@/test/server";
 import { fakeClock, seconds } from "@/test/clock";
+import { ownSignOut } from "@/test/own-sign-out";
 import { tell } from "@/test/tell";
 import { fullSize, railSize } from "@/test/viewport";
 import { twoFrames } from "@/test/wait";
@@ -64,6 +65,7 @@ const twoFactorOff: TotpStatus = { status: "off", backupCodesLeft: 0, backupCode
 const newCodes: WaitingBackupCodes = {
   // Ten, as the contract asks.
   backupCodes: Array.from({ length: 10 }, (_, n) => `AAAA-BBBB${n}`),
+  expiresAt: "2026-11-02T10:15:00Z",
   token: "replace-token",
 };
 const ben: CurrentSession = { ...memberSession, email: "ben@example.com" };
@@ -99,7 +101,9 @@ let startPageOpens: string[];
 beforeEach(() => {
   api = mailApi([conversation(1)], [listedAccount(1, "ana@example.com")]);
   api.server.on("GET", "/api/v0/totp", () => data(twoFactorOn));
-  api.server.on("GET", "/api/v0/sessions", () => data({ sessions: [firefox], maxSessions: 100 }));
+  api.server.on("GET", "/api/v0/sessions", () =>
+    data({ sessions: [firefox], maxSessions: 100, lastActiveDelaySeconds: 3600 }),
+  );
   api.server.on("POST", "/api/v0/totp/backup-codes", () => data(newCodes));
   startPageOpens = [];
 });
@@ -231,7 +235,7 @@ const sidebarLink = (name: string) => page.getByRole("link", { name, exact: true
 const coveredTitle = (name: string) =>
   page.getByRole("heading", { level: 1, name, includeHidden: true });
 
-const signOutButton = () => page.getByRole("button", { name: "Sign out of this browser" });
+const signOutButton = () => ownSignOut();
 
 const isPageShown = () => document.body.checkVisibility({ visibilityProperty: true });
 
@@ -443,7 +447,7 @@ describe("a page whose session another tab changed", () => {
       place: "on Security",
       address: "/settings/security",
       session: memberSession,
-      name: "Sign out of this browser",
+      name: "Sign out",
     },
     {
       place: "on the two-factor setup card",
@@ -542,7 +546,7 @@ describe("a page whose session another tab changed", () => {
     // Given Security scrolled to its top, with focus on its last button.
     await open("/settings/security");
     await page.viewport(fullSize.width, 300);
-    const button = page.getByRole("button", { name: "Sign out of this browser" });
+    const button = ownSignOut();
     button.element().focus();
     page.getByRole("main").element().scrollIntoView();
     await expect.element(button).not.toBeInViewport();
@@ -1438,6 +1442,7 @@ describe("a page whose session another tab changed", () => {
       data({
         sessions: [{ ...firefox, id: "0193c8a0-0000-7000-8000-000000000002", os: "macOS" }],
         maxSessions: 100,
+        lastActiveDelaySeconds: 3600,
       }),
     );
     await tell("changed");
@@ -1882,7 +1887,9 @@ async function endWhileSignInOpens() {
 async function openSecurityOfAna() {
   api = mailApi([conversation(1)], [listedAccount(1, "mail@example.com")]);
   api.server.on("GET", "/api/v0/totp", () => data(twoFactorOn));
-  api.server.on("GET", "/api/v0/sessions", () => data({ sessions: [firefox], maxSessions: 100 }));
+  api.server.on("GET", "/api/v0/sessions", () =>
+    data({ sessions: [firefox], maxSessions: 100, lastActiveDelaySeconds: 3600 }),
+  );
   const router = await open("/settings/security");
   await expect.element(signOutButton()).toBeEnabled();
   return router;

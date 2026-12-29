@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactElement } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { ChevronLeftIcon } from "lucide-react";
+import { loadedFreshMs } from "@/api/cached-read";
 import { useGetCurrentSession, useGetTOTPStatus } from "@/api/generated/amplop";
 import type { CurrentSession, TotpStatus } from "@/api/generated/model";
 import { cn } from "@/lib/cn";
@@ -10,8 +11,8 @@ import { SettingsPage } from "@/components/settings-page";
 import { securityName } from "@/features/identity/security/text";
 import { BackupCodesSection, TurnOffSection, type OpenSection } from "./manage";
 import { TwoFactorBadge } from "./security-section";
-import { useSetupFlow, type SetupStage } from "./setup";
-import { backupText, setUpName, setupLead, twoFactorAbout, twoFactorTitle } from "./text";
+import { useSetupFlow } from "./setup";
+import { setUpName, setupLead, twoFactorAbout, twoFactorTitle } from "./text";
 
 /**
  * TwoFactorPage is two-factor authentication's own page, under Security:
@@ -21,7 +22,13 @@ import { backupText, setUpName, setupLead, twoFactorAbout, twoFactorTitle } from
  */
 export function TwoFactorPage({ session }: { session: CurrentSession }): ReactElement {
   const navigate = useNavigate();
-  const status = useGetTOTPStatus({ query: { networkMode: "always" } });
+  // Read by the loader first. Not passed on as a prop: a finish drops the
+  // status on purpose (resetSession), and a copy would show the password
+  // step again. "always": a return to the tab reads it also while it counts as
+  // fresh, e.g. right after a cancel in another tab.
+  const status = useGetTOTPStatus({
+    query: { staleTime: loadedFreshMs, refetchOnWindowFocus: "always", networkMode: "always" },
+  });
   // The live role: a refused turn-off rereads it, e.g. for a member made an
   // administrator since the page opened.
   const reader = useGetCurrentSession({ query: { networkMode: "always" } });
@@ -98,15 +105,9 @@ function Setup({
   onFinished: () => void;
   onCanceled: () => void;
 }): ReactElement {
-  const { stage, content } = useSetupFlow({ email, onFinished, onCanceled });
+  const { stage, step, later, content } = useSetupFlow({ email, onFinished, onCanceled });
   // Until the status is read, the page may yet be the one for managing it.
   const reading = stage === "loading" || stage === "error";
-  // The first step shown after the read, and whether a later one has come.
-  // Set while rendering, React's way to keep what an earlier render saw.
-  const [first, setFirst] = useState<SetupStage>();
-  const [stepped, setStepped] = useState(false);
-  if (!reading && first === undefined) setFirst(stage);
-  if (!reading && first !== undefined && !stepped && stage !== first) setStepped(true);
   return (
     <SettingsPage
       title={reading ? twoFactorTitle : setUpName}
@@ -114,7 +115,7 @@ function Setup({
       back={back}
     >
       {/* Keyed by step, so each step enters afresh. */}
-      <div key={stage} className={cn("py-6", stepped && stepEnterClass)}>
+      <div key={step} className={cn("py-6", later && stepEnterClass)}>
         {content}
       </div>
     </SettingsPage>
@@ -123,8 +124,7 @@ function Setup({
 
 /**
  * Manage is the page while two-factor authentication is on, with one
- * section open at a time. status is the one to show. Its notice reports
- * replaced backup codes.
+ * section open at a time. status is the one to show.
  */
 function Manage({
   status,
@@ -137,33 +137,20 @@ function Manage({
   back: ReactElement;
   onStale: () => void;
 }): ReactElement {
-  const [notice, setNotice] = useState("");
   const [open, setOpen] = useState<OpenSection>("none");
   // Turning off is a member's; a role changed to administrator closes its
   // form, so the other section opens again.
   if (role !== "member" && open === "turnOff") setOpen("none");
 
-  function openSection(next: OpenSection): void {
-    setOpen(next);
-    if (next !== "none") setNotice("");
-  }
-
   return (
     <SettingsPage
       title={twoFactorTitle}
-      aside={<TwoFactorBadge />}
+      aside={<TwoFactorBadge on />}
       lead={twoFactorAbout}
       back={back}
-      notice={notice}
     >
-      <BackupCodesSection
-        status={status}
-        open={open}
-        onOpen={openSection}
-        onStale={onStale}
-        onReplaced={() => setNotice(backupText.replaced)}
-      />
-      <TurnOffSection role={role} open={open} onOpen={openSection} onStale={onStale} />
+      <BackupCodesSection status={status} open={open} onOpen={setOpen} onStale={onStale} />
+      <TurnOffSection role={role} open={open} onOpen={setOpen} />
     </SettingsPage>
   );
 }
