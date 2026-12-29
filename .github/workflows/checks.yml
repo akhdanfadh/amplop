@@ -14,11 +14,6 @@ on:
   push:
     branches: [dev]
   workflow_call:
-    inputs:
-      # Whether check-backend-race expires Go's cached test results first.
-      fresh-test-cache:
-        type: boolean
-        default: false
 
 # A new push to a pull request cancels its older run. Each push to dev
 # gets a group of its own: a group holds one waiting run, and a newer one
@@ -80,32 +75,63 @@ jobs:
   check-backend-race:
     runs-on: ubuntu-26.04
     timeout-minutes: 30
-    env:
-      # Empty outside workflow_call.
-      FRESH_TEST_CACHE: ${{ inputs.fresh-test-cache }}
     steps:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-      # The cache also holds test results. The Go tests read
-      # deploy/compose.yaml (internal/testkit/deployimage),
-      # deploy/README.md (internal/testkit/deployguide), google-emulator/
-      # (internal/mail/provider/google/googleemulator), and the queries of
-      # measure/ (internal/mail/mailjobs) from outside the module, which
-      # Go's test cache cannot see, so a change to any of them starts a
-      # fresh cache; each update of an image deploy/compose.yaml names
-      # starts one too. A tool's new version in the Makefile does not, so
-      # sqlc builds anew in each run until go.sum changes.
-      - uses: actions/setup-go@v7.1.0
+      - id: go
+        uses: actions/setup-go@v7.1.0
         with:
           go-version-file: backend/go.mod
-          cache-dependency-path: |
-            backend/go.sum
-            deploy/compose.yaml
-            deploy/README.md
-            google-emulator/**
-            measure/*.sql
+          cache: false
+      # The starts of a save's name: scripts/go-save-name.sh says what
+      # same-go and same-files hold. The outside files, below, are those the
+      # Go tests read outside the module.
+      - id: save-name
+        run: make go-save-name
+        env:
+          GO_VERSION: ${{ steps.go.outputs.go-version }}
+      # A pull request starts from the newest save of a run on dev with its
+      # version of Go, one with the same outside files first: the modules
+      # Go downloaded, the code it built, and its test results. Go builds
+      # again what a new C compiler changes, but does not see the system's C
+      # libraries (go help cache), so a pull request that changes the
+      # runner's Ubuntu may reuse code built against the old one's.
+      - id: saved-go
+        # A run on dev starts from nothing: a save built on the last one
+        # would grow by tens of MB with each merge that changes Go (December
+        # 2026), since Go keeps what is unused for days.
+        if: github.event_name == 'pull_request'
+        uses: actions/cache/restore@v6.1.0
+        with:
+          path: |
+            ${{ steps.go.outputs.GOMODCACHE }}
+            ${{ steps.go.outputs.GOCACHE }}
+          # The name this run would save under, which no save has yet, so
+          # restore-keys decide.
+          key: ${{ steps.save-name.outputs.same-files }}${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            ${{ steps.save-name.outputs.same-files }}
+            ${{ steps.save-name.outputs.same-go }}
+      # Go does not compare the outside files when it reuses a test result
+      # (go help test), so the results of a save made with others expire.
       - run: make check-backend-race
+        env:
+          FRESH_TEST_CACHE: ${{ !startsWith(steps.saved-go.outputs.cache-matched-key, steps.save-name.outputs.same-files) }}
+      # Only on dev, whose saves every pull request reads (see push at the
+      # top): saves of pull requests too would push dev's out of the
+      # repository's 10 GB (lint's comment gives the size).
+      - if: github.ref == 'refs/heads/dev'
+        uses: actions/cache/save@v6.1.0
+        with:
+          # The restore step's paths, in the same order: a save is found
+          # only under the paths it was made with.
+          path: |
+            ${{ steps.go.outputs.GOMODCACHE }}
+            ${{ steps.go.outputs.GOCACHE }}
+          # The run's ID and attempt end the name because a saved name is
+          # never overwritten.
+          key: ${{ steps.save-name.outputs.same-files }}${{ github.run_id }}-${{ github.run_attempt }}
 
   check-web:
     runs-on: ubuntu-26.04

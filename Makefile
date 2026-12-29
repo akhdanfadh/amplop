@@ -70,7 +70,7 @@ OASDIFF := go -C backend run github.com/oasdiff/oasdiff@$(OASDIFF_VERSION)
 # ported from zizmor's audits). It reads no network. Its shellcheck and
 # pyflakes passes are off: they run only where those are installed, so
 # lint would differ by machine, and the workflows' run lines only call
-# make or set up a tool.
+# make or fail the job.
 # renovate: datasource=go depName=github.com/jdx/jactionlint/v2
 JACTIONLINT_VERSION := v2.7.0
 JACTIONLINT := go -C backend run github.com/jdx/jactionlint/v2/cmd/jactionlint@$(JACTIONLINT_VERSION) --shellcheck= --pyflakes=
@@ -302,7 +302,7 @@ lint-workflows: ## GitHub Actions workflows: mistakes and security holes, with j
 
 ##@ Checks
 
-.PHONY: check check-backend check-backend-race check-web check-scripts check-app check-measure fresh-backend fresh-web
+.PHONY: check check-backend check-backend-race go-save-name check-web check-scripts check-app check-measure fresh-backend fresh-web
 
 # The Go tests need Docker running. On Linux the web's browser tests and
 # check-app's browser do too.
@@ -366,11 +366,17 @@ check-backend: fresh-backend ## Generated code, format, vet, dependencies, and t
 GO_TEST_RACE := go -C backend test -race -timeout=15m ./...
 
 # FRESH_TEST_CACHE=true expires Go's cached test results first, so every
-# test runs again and its result is cached anew, as the weekly run does.
+# test runs again. .github/workflows/checks.yml sets it unless the save it
+# restored was made with the same files the tests read outside the module.
 check-backend-race: fresh-backend ## check-backend with the Go tests under the race detector
 	$(GO_CHECKS)
 	$(if $(filter true,$(FRESH_TEST_CACHE)),go -C backend clean -testcache)
 	$(GO_TEST_RACE)
+
+# The name under which GitHub's check-backend-race job saves Go's files,
+# for its step in .github/workflows/checks.yml.
+go-save-name:
+	@scripts/go-save-name.sh
 
 # web-build also regenerates the route tree.
 fresh-web:
@@ -388,8 +394,9 @@ check-web: fresh-web ## Generated code, build, format, and tests
 # it reads with one value changed, each rule of lint-api in a throwaway
 # repository with tags, scripts/check-fresh.sh with a fake generator,
 # scripts/check-shell.sh and scripts/check-stack.sh with a fake docker,
-# scripts/fuzz-corpus.sh with a fake gh and go, PULL_TEST_BROWSER's
-# lines in this file with a fake uname, docker, and pnpm,
+# scripts/fuzz-corpus.sh with a fake gh and go, scripts/go-save-name.sh
+# in a throwaway repository, PULL_TEST_BROWSER's lines in this file with
+# a fake uname, docker, and pnpm,
 # services-wipe-search with a fake docker, the content folder WITH_ENV
 # gives a stack, make seed with a fake go, measure/compose.yaml as
 # docker compose reads it, measure/fetch-enron.sh with a fake curl,
@@ -399,7 +406,7 @@ check-web: fresh-web ## Generated code, build, format, and tests
 # make check-scripts BATS_FILES=scripts/check-api.bats
 BATS_FILES ?= deploy/upgrade.bats $(wildcard measure/*.bats scripts/*.bats)
 
-check-scripts: ## The shell scripts' own tests: the upgrade script, the version, pnpm policy, API, freshness, and shell checks, the throwaway stack, the fuzz corpus, the browser image's pull, the search index's wipe, the content folder, and measure's scripts
+check-scripts: ## The shell scripts' own tests: the upgrade script, the version, pnpm policy, API, freshness, and shell checks, the throwaway stack, the fuzz corpus, the name of GitHub's saved Go files, the browser image's pull, the search index's wipe, the content folder, and measure's scripts
 	OASDIFF='$(OASDIFF)' $(BATS) $(BATS_FILES)
 
 # Not in check: it builds the image and starts the whole stack, minutes

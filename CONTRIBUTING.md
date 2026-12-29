@@ -130,12 +130,14 @@ right release and catches each kind of change, that the check for
 out-of-date generated code fails for each stale path a command writes,
 that its shell check reads every shell file, that `make check-app` and
 `make check-measure` clean up after themselves, the weekly run's fuzz
-corpus download, when the web tests' browser image is pulled, that
-`make services-wipe-search` deletes only the search index's volume, that
-Make gives each stack a content folder of its own, how the seeding tool
-is run, the download of its archive, the commit and the head of a
-measurement's record, and what the measuring run does with each outcome;
-the `Makefile` says how to run one file alone.
+corpus download, that the name of GitHub's saved Go files changes with
+each file the Go tests read outside `backend/`, when the web tests'
+browser image is pulled, that `make services-wipe-search` deletes only
+the search index's volume, that Make gives each stack a content folder
+of its own, how the seeding tool is run, the download of its archive,
+the commit and the head of a measurement's record, and what the
+measuring run does with each outcome; the `Makefile` says how to run one
+file alone.
 `make check-app` builds the image, starts it with `deploy/compose.yaml`
 as a stack of its own, runs one background job in it, the search index's
 rebuild, and walks the first administrator's setup, two-factor setup,

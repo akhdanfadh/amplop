@@ -21,17 +21,11 @@ permissions:
   contents: read
 
 jobs:
-  # The Go cache restored from dev also holds test results, and this run
-  # exists to catch what breaks with no change of ours, so they expire
-  # first and every Go test runs again. Expired, not skipped (-count=1):
-  # once the race job's cache has expired, this run saves the next one,
-  # which is never replaced, and it must hold the new results. A job that
-  # calls a workflow takes no runner, timeout, or steps: checks.yml's jobs
-  # set their own.
+  # Outside a pull request, check-backend-race starts from nothing, so
+  # every Go test runs again. A job that calls a workflow takes no runner,
+  # timeout, or steps: checks.yml's jobs set their own.
   checks:
     uses: $/.github/workflows/checks.yml
-    with:
-      fresh-test-cache: true
 
   # Here and not on pull requests, which it would hold up: the measuring
   # files are used a few times a year, so a break may wait a week.
