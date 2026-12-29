@@ -141,7 +141,7 @@ let letGo = false;
 let arriving: HTMLElement | undefined;
 
 /**
- * The title that takes focus once the page shows again (arriveAt).
+ * The title under a cover that takes focus once the page shows again (arriveAt).
  */
 let opened: { title: HTMLElement; options: Scrolling | undefined } | undefined;
 
@@ -189,7 +189,7 @@ function isPageHidden(): boolean {
  * the one that gets it back; null while there is none.
  */
 export function focusHolder(): HTMLElement | null {
-  // The cover's own "Loading..." may have focus meanwhile, and is not hidden.
+  // What the cover itself draws may have focus meanwhile, and is not hidden.
   const holder = isPageHidden()
     ? held.find(({ control }) => !control.checkVisibility({ visibilityProperty: true }))?.control
     : document.activeElement;
@@ -324,11 +324,18 @@ export function homeOf(region: Element): HTMLElement | null {
  * A title can come late. It leaves alone a member who went on beside the page,
  * e.g. to a message being written, or in a text field. One that comes while the
  * whole page is hidden waits until it shows; the member's next press ends the
- * wait.
+ * wait. What hides the page has a title that shows meanwhile: that one takes
+ * focus at once, also from a text field, which gets it back after (useCovered).
  */
 export function arriveAt(title: HTMLElement | null, options?: Scrolling): void {
   if (untouched() && !readsFocusVisible()) return;
-  if (!title || isBesidePage() || isInTextField()) return;
+  if (!title) return;
+  if (isPageHidden() && title.checkVisibility({ visibilityProperty: true })) {
+    giveFocus(title, { ...options, opening: true });
+    return;
+  }
+
+  if (isBesidePage() || isInTextField()) return;
   if (isPageHidden()) {
     opened = { title, options };
     return;

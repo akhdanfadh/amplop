@@ -26,11 +26,15 @@ import {
   useFocusHome,
 } from "@/lib/focus-home";
 import { userMessage } from "@/api/problem";
+import { isShown, useReadiness } from "@/api/updating";
 import { ApiError } from "@/api/transport";
 import { ReadError } from "@/components/read-error";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { textLinkClass } from "@/components/link-style";
+import { InsideLayout, SignedOutLayout } from "@/components/signed-out-layout";
+import { SignedOutPage } from "@/components/signed-out-page";
+import { UpdatingPage } from "@/components/updating-page";
 import { isSessionEnded } from "@/api/session";
 import { SignInAgain } from "./session-ended-banner";
 
@@ -44,7 +48,9 @@ export const StateRegion = createContext<"page" | "pane">("page");
 /**
  * StatePage is the body of a state that replaces a page, or a pane in one:
  * title as the tab's title and as a heading, where its keyboard starts, then
- * children, e.g. a feature's own not found, such as a label gone.
+ * children, e.g. a feature's own not found, such as a label gone. A whole
+ * page with no layout around it is a card of the signed-out pages, its text
+ * centred and its button as wide as the card.
  */
 export function StatePage({
   title,
@@ -54,6 +60,7 @@ export function StatePage({
   children: ReactNode;
 }): ReactElement {
   const region = use(StateRegion);
+  const insideLayout = use(InsideLayout);
   const headingId = useId();
   const headingRef = useRef<HTMLHeadingElement>(null);
   const stateRef = useRef<HTMLElement>(null);
@@ -75,6 +82,20 @@ export function StatePage({
     tabIndex: -1,
     className: "text-2xl font-semibold",
   };
+  // With nothing of amplop's around it, the card says whose page this is. With
+  // no link on its logo, a crash's card does not need the router.
+  if (region === "page" && !insideLayout) {
+    return (
+      <SignedOutLayout logoLinks={false}>
+        <title>{`${title} - amplop`}</title>
+        <div className="text-center text-balance">
+          {/* Its title takes focus as the card opens, and no control of the
+              card goes while it stays, so the card needs no home for focus. */}
+          <SignedOutPage title={title}>{children}</SignedOutPage>
+        </div>
+      </SignedOutLayout>
+    );
+  }
   // A page has one main landmark and one h1, which a pane's page holds.
   if (region === "pane") {
     return (
@@ -108,7 +129,8 @@ export const firstLoadHiddenMs = 300;
  * part of: the app's "first-load", the setup check's included, or a "later"
  * one; the router's own says by default. A "pane" that loads by itself, which
  * nothing has timed, hides it for its first 300 ms, as does the window while
- * sign-in opens after a Sign out or an ended session.
+ * sign-in opens after a Sign out or an ended session. Once amplop's update
+ * shows, it is the UpdatingPage where no layout's banner says so.
  */
 export function RoutePending({
   moment,
@@ -144,6 +166,10 @@ export function RoutePending({
     if (firstLoad || untouched()) return;
     if (statusRef.current && !canHoldFocus(document.activeElement)) giveFocus(statusRef.current);
   }, [firstLoad]);
+
+  const insideLayout = use(InsideLayout);
+  const readiness = useReadiness();
+  if (!insideLayout && isShown(readiness)) return <UpdatingPage stage={readiness} />;
 
   return (
     <div className="flex flex-1 items-center justify-center p-8 text-muted-foreground">
@@ -225,7 +251,8 @@ export function CrashScreen(): ReactElement {
       <Button
         type="button"
         variant="outline"
-        className="w-fit"
+        // As wide as the card where the state is one (StatePage).
+        className="w-fit in-data-[slot=card]:w-full"
         onPress={() => window.location.reload()}
       >
         Reload

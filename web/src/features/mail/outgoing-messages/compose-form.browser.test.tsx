@@ -7,9 +7,10 @@ import {
 import type { ListedAccount, OutgoingMessage } from "@/api/generated/model";
 import { retryDelay } from "@/api/retry";
 import { ApiError } from "@/api/transport";
-import { fakeClock } from "@/test/clock";
+import { fakeClock, seconds } from "@/test/clock";
 import { listedAccount, outgoingMessage } from "@/test/mail-api";
 import {
+  copyThatUpdates,
   type Asked,
   type Server,
   data,
@@ -391,6 +392,49 @@ describe("ComposeForm", () => {
     expect(sends).toHaveLength(3);
     expect(new Set(sends.map((asked) => asked.headers.get("Idempotency-Key"))).size).toBe(1);
     expect(sends[2].body).toEqual(sends[0].body);
+  });
+
+  it("says a send lost to a 502 and then refused while amplop updates might not have been sent", async () => {
+    // Given a copy that stops as it takes the send.
+    const clock = fakeClock();
+    const server = serve([accepted]);
+    const { client, loses } = await show();
+    const copy = copyThatUpdates("gone");
+    await write();
+    await userEvent.click(page.getByRole("button", { name: "Send" }));
+    await expect.poll(() => client.getMutationCache().getAll().at(-1)?.state.failureCount).toBe(1);
+
+    // When its second try meets the update, and is held until that shows.
+    copy.state = "updating";
+    await seconds(clock, 4);
+
+    // Then
+    const failure = page.getByRole("alert");
+    await expect.element(failure).toMatchTextContent("it won't be sent twice");
+    await expect.element(failure).not.toMatchTextContent("Nothing was changed");
+    expect(loses.last).toBe("unconfirmed");
+    expect(posts(server)).toHaveLength(0);
+  });
+
+  it("sends a message once, with nothing said, when a lost send meets an update that ends at once", async () => {
+    // Given
+    const clock = fakeClock();
+    const server = serve([accepted]);
+    const { client } = await show();
+    const copy = copyThatUpdates("gone");
+    await write();
+    await userEvent.click(page.getByRole("button", { name: "Send" }));
+    await expect.poll(() => client.getMutationCache().getAll().at(-1)?.state.failureCount).toBe(1);
+
+    // When the update takes a second.
+    copy.state = "updating";
+    await seconds(clock, 1);
+    copy.state = "ready";
+    await seconds(clock, 2);
+
+    // Then
+    await expect.poll(() => posts(server)).toHaveLength(1);
+    expect(page.getByRole("alert").query()).toBeNull();
   });
 
   it("keeps the key through edits after a lost send, so the server decides", async () => {

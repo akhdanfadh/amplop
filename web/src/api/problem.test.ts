@@ -21,6 +21,7 @@ const httpStatus = {
 };
 
 const serviceBusyType: ProblemType = "/api/v0/problems/service-busy";
+const updatingType: ProblemType = "/api/v0/problems/updating";
 
 describe("uncertainOutcome", () => {
   it.each([
@@ -50,6 +51,14 @@ describe("uncertainOutcome", () => {
     [
       "a read's 5xx",
       new ApiError("http", { method: "GET", status: httpStatus.internalServerError }),
+    ],
+    [
+      "a write amplop did not handle because it is updating",
+      new ApiError("http", {
+        method: "POST",
+        status: httpStatus.unavailable,
+        problem: { type: updatingType },
+      }),
     ],
   ])("is false for %s", (_, err) => {
     expect(uncertainOutcome(err)).toBe(false);

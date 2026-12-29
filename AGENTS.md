@@ -144,6 +144,10 @@ The web app reads these from the contract; keep them stable:
   comment (`infra/httpapi/idempotent.go`) says which writes qualify.
 - A 503 `updating` means the request was not handled: a client may send any
   request again after it.
+- The web reads the types `updating` and `stopping`, and asks
+  `GET /api/v0/ready` until a 2xx, whatever its body, or amplop's own 404
+  (the type `not-found`), which a release without that check answers, ends
+  the wait.
 - Every operation lists one tag its area's `Register` adds, or one of the
   kit's two (`infra/httpapi/tags.go`), and a summary that is a Title Case
   title of at most five words, e.g. "Sign In with Code"; what it does in

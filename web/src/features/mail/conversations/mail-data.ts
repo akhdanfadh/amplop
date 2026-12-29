@@ -631,6 +631,22 @@ export async function refreshNewest(client: QueryClient): Promise<void> {
   });
 }
 
+/**
+ * onListRead runs run each time a page of a list is read on client, or gets
+ * the rows an action was answered with, and returns the function that stops
+ * it.
+ */
+export function onListRead(client: QueryClient, run: () => void): () => void {
+  return client.getQueryCache().subscribe((event) => {
+    if (event.type !== "updated" || event.action.type !== "success") return;
+    const options = (event.query.meta as { loadSubsetOptions?: LoadSubsetOptions } | undefined)
+      ?.loadSubsetOptions;
+    // Only a list's pages have a limit. A read by ID has none, and succeeds
+    // also when amplop did not answer it (loadOne).
+    if (options?.limit !== undefined) run();
+  });
+}
+
 const mailByClient = new WeakMap<QueryClient, MailData>();
 let created = 0;
 

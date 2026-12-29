@@ -403,9 +403,18 @@ export function checkFailures(refused: readonly { name: string; refusal: CheckRe
     sentences.push(
       `Couldn't tell whether amplop checked ${uncertain.length} accounts: ${names.format(uncertain)}. Their mail still arrives within a minute.`,
     );
+  // The reason is what amplop said, e.g. to every account while it updates.
+  const failed = new Map<string, string[]>();
   for (const { name, refusal } of refused) {
     if (refusal.kind === "failed")
-      sentences.push(`amplop couldn't check ${name}. ${refusal.message}`);
+      failed.set(refusal.message, [...(failed.get(refusal.message) ?? []), name]);
+  }
+  for (const [message, accounts] of failed) {
+    const which =
+      accounts.length === 1
+        ? accounts[0]
+        : `${accounts.length} accounts: ${names.format(accounts)}`;
+    sentences.push(`amplop couldn't check ${which}. ${message}`);
   }
   return sentences.join(" ");
 }

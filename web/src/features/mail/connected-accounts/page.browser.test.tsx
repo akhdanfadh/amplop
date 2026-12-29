@@ -598,6 +598,37 @@ describe("Connected accounts", () => {
     await expect.element(dialog).not.toBeInTheDocument();
   });
 
+  it.each([
+    {
+      what: "a code for a fault",
+      answer: () => problem(500, "/api/v0/problems/internal-error"),
+      codes: 1,
+    },
+    {
+      what: "no code for a refusal, which says itself what to do",
+      answer: () => problem(429, "/api/v0/problems/too-many-requests", { retryAfter: 600 }),
+      codes: 0,
+    },
+  ])("shows $what when a disconnect fails", async ({ answer, codes }) => {
+    // Given
+    const { server } = api([work]);
+    server.on("DELETE", "/api/v0/connected-accounts/{id}", () => {
+      const failed = answer();
+      failed.headers.set("X-Request-ID", "req-7");
+      return failed;
+    });
+    await open(server);
+    await userEvent.click(inRow("ana@work.example", "Disconnect"));
+    const dialog = page.getByRole("alertdialog");
+
+    // When
+    await userEvent.click(dialog.getByRole("button", { name: "Disconnect Work" }));
+
+    // Then
+    await expect.element(dialog.getByRole("alert")).toBeVisible();
+    expect(dialog.getByText(/^Code for reporting this problem/).elements()).toHaveLength(codes);
+  });
+
   it("keeps a long account's name inside the disconnect dialog", async () => {
     const long = listedAccount(
       4,

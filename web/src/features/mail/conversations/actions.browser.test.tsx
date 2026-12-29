@@ -5,7 +5,8 @@ import type { PlaceCount } from "@/api/generated/model";
 import { clearAccountData } from "@/api/account-data";
 import { conversation, listedAccount, mailApi, type MailApi } from "@/test/mail-api";
 import { testQueryClient } from "@/test/query-client";
-import { data, held } from "@/test/server";
+import { fakeClock, seconds } from "@/test/clock";
+import { copyThatUpdates, data, held } from "@/test/server";
 import { runAction, type ActionMail } from "./actions";
 import { mailData, placeKey, refreshNewest, toConversation } from "./mail-data";
 import { placeWhere } from "./rules";
@@ -163,6 +164,34 @@ describe("runAction", () => {
     await first;
 
     expect(mail.placeCounts.get(placeKey(1, "inbox"))?.unread).toBe(0);
+  });
+
+  it("refuses an action that waits behind one, rather than send it after amplop's update", async () => {
+    // Given an action answered with no counts just before amplop updates, so
+    // it reads them again, and the next one on its conversation waits.
+    const clock = fakeClock();
+    const row = conversation(1, { unread: true });
+    const api = mailApi([row], [listedAccount(1, "ana@example.com")]);
+    const mail = await openInbox(api);
+    const copy = copyThatUpdates();
+    api.server.once("POST", "/api/v0/conversations/actions", async (_, earlier) => {
+      const answer = await earlier();
+      copy.state = "updating";
+      return answer;
+    });
+    const first = runAction(mail, { action: "read", ids: [row.id] });
+    const second = runAction(mail, { action: "star", ids: [row.id] });
+    const refusal = second.catch((err: unknown) => err);
+
+    // When
+    await seconds(clock, 3);
+
+    // Then
+    await first;
+    await expect(refusal).resolves.toMatchObject({ status: 503 });
+    copy.state = "ready";
+    await seconds(clock, 3);
+    expect(api.actions.map((asked) => asked.action)).toEqual(["read"]);
   });
 
   it("puts a conversation back where it was by the answer's undo, though Move to Inbox would not", async () => {

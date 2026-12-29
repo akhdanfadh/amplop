@@ -14,6 +14,8 @@ import type { contract } from "./contract";
 const ok = 200;
 const unauthenticated = 401;
 const notFound = 404;
+const badGateway = 502;
+const unavailable = 503;
 
 type Paths = (typeof contract)["paths"];
 
@@ -177,10 +179,10 @@ let installed: Server[] = [];
  * fakeServer returns a Server that answers as a quiet amplop does, one
  * with nothing to report: setup is done, the session read answers
  * session, or a 401 without one, the member has no connected account and
- * syncing runs, system email is saved and tested, and registration is
- * closed. Those are the reads the app's frame and sign-in make on their
- * own, so a test adds only its page's routes; its own route for any of
- * them replaces the quiet answer.
+ * syncing runs, system email is saved and tested, registration is closed,
+ * and amplop is ready. Those are the reads the app's frame, sign-in, and a
+ * failed message body make on their own, so a test adds only its page's
+ * routes; its own route for any of them replaces the quiet answer.
  */
 export function fakeServer(session?: CurrentSession): Server {
   const routes: Route[] = [];
@@ -250,6 +252,8 @@ export function fakeServer(session?: CurrentSession): Server {
   server.on("GET", "/api/v0/system-email", () => data({ settings: testedSystemEmail }));
   // Sign-in asks whether to offer registration.
   server.on("GET", "/api/v0/registration", () => data(closed));
+  // A message body that failed asks whether amplop is updating.
+  server.on("GET", "/api/v0/ready", () => data({ status: "ready" }));
   return server;
 }
 
@@ -439,6 +443,54 @@ export function codeEveryAnswer(requestId: string): void {
     answer.headers.set("X-Request-ID", requestId);
     return answer;
   });
+}
+
+/**
+ * What amplop answers a request it did not handle because it is starting or
+ * updating (updatingProblem, backend/internal/infra/httpapi/updating.go).
+ */
+export const updatingDetail =
+  "amplop is starting or updating. Nothing was changed. Try again in a moment.";
+
+/**
+ * updating returns amplop's 503 `updating`, with the wait it asks for.
+ */
+export function updating(): Response {
+  return problem(unavailable, "/api/v0/problems/updating", {
+    title: "Updating",
+    detail: updatingDetail,
+    retryAfter: 1,
+  });
+}
+
+/**
+ * noCopy returns a proxy's own 502, with no copy of amplop behind it.
+ */
+export function noCopy(): Response {
+  return new Response("<html>Bad gateway</html>", {
+    status: badGateway,
+    headers: { "Content-Type": "text/html" },
+  });
+}
+
+/**
+ * Copy is a copy of amplop behind a proxy. Its state, which the test sets,
+ * says what it answers: "ready" as the server does, "updating" with its 503,
+ * and "gone", between two tries of an update that fails, with the proxy's 502.
+ */
+export type Copy = { state: "ready" | "updating" | "gone" };
+
+/**
+ * copyThatUpdates puts a copy, in state, in front of the server installed by
+ * then, and returns it. What it refuses never reaches the server's requests.
+ */
+export function copyThatUpdates(state: Copy["state"] = "ready"): Copy {
+  const copy: Copy = { state };
+  inFront((amplop) => {
+    if (copy.state === "updating") return updating();
+    return copy.state === "gone" ? noCopy() : amplop();
+  });
+  return copy;
 }
 
 /**

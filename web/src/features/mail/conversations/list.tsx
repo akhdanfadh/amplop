@@ -5,6 +5,7 @@ import {
   type FocusEvent,
   type ReactElement,
   type UIEvent,
+  useEffectEvent,
 } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { linkOptions, useRouter } from "@tanstack/react-router";
@@ -14,6 +15,7 @@ import { Collection, Link } from "react-aria-components";
 import { ArrowUpIcon } from "lucide-react";
 import { useCountNewConversations, useListConnectedAccounts } from "@/api/generated/amplop";
 import type { ListedAccountOutput } from "@/api/generated/model/listedAccount.zod";
+import type { ReadFailure } from "@/api/read-failure";
 import { ApiError } from "@/api/transport";
 import { accountName } from "@/components/account-mark";
 import { useOnline } from "@/hooks/use-online";
@@ -26,7 +28,13 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import { useKeptSignedOut } from "@/api/session-end";
 import { cn } from "@/lib/cn";
-import { WholePlaceRefused, mailData, refreshNewest, type Conversation } from "./mail-data";
+import {
+  WholePlaceRefused,
+  mailData,
+  onListRead,
+  refreshNewest,
+  type Conversation,
+} from "./mail-data";
 import { useAct } from "./act";
 import { useToday } from "./dates";
 import { listKey, nextRow, useAskedRow } from "./focus-request";
@@ -230,11 +238,16 @@ export function ConversationList({
   // first page's rows come just before this clears, and must not show the
   // older page's failure.
   const [retrying, setRetrying] = useState<"first" | "older">();
+  // Whether the latest try was the list's own, which shows nothing: the
+  // failure and its Try again stay as they are until it works, since
+  // "Trying again..." at each poll would come and go, and be read out, with
+  // nobody pressing.
+  const [quiet, setQuiet] = useState(false);
   // NOTE: TanStack DB doesn't tell React as its read starts to wait, so the
   // list asks the connection, not useReadFailure. A read already sent as the
   // connection drops is then said to wait until it fails.
   const online = useOnline();
-  const retryState = retrying !== undefined && (online ? "running" : "paused");
+  const retryState = retrying !== undefined && !quiet && (online ? "running" : "paused");
   // The failure, the rows, and the member's place in them stay until the
   // new read answers (reload).
   //
@@ -244,7 +257,7 @@ export function ConversationList({
   // fetchNextPage asks for the next page alone. It can go once
   // https://github.com/TanStack/db/issues/2165 is fixed, or with TanStack
   // DB's paging (https://github.com/akhdanfadh/amplop/issues/3).
-  const retry = async () => {
+  const readAgain = async () => {
     const failed = list.data.length > 0 ? "older" : "first";
     setRetrying(failed);
     try {
@@ -254,6 +267,12 @@ export function ConversationList({
       // The list's health holds the new failure, as it held the last.
     }
     setRetrying(undefined);
+  };
+  // What Try again does. Pressed while the list's own try runs, it joins that
+  // one, which then shows.
+  const retry = () => {
+    setQuiet(false);
+    void readAgain();
   };
   // A load for older rows failed, e.g. the place's next page; the rows
   // already shown stay.
@@ -265,18 +284,30 @@ export function ConversationList({
   // kept to copy from.
   const unordered = error instanceof WholePlaceRefused;
   const firstPageFailed = list.isLoadingError && error instanceof ApiError;
+  // The list tries again itself once a page of a list is read, e.g. by the
+  // next poll: amplop answers again. Not during a try, nor for a failed older
+  // page: a reload reads every page shown, each of which would start the next
+  // try.
+  //
+  // NOTE: TanStack DB keeps a failed first page's error when a later read of
+  // its query succeeds (seen in a run). If that changes, the list needs
+  // no try of its own.
+  const waits = retrying === undefined && firstPageFailed;
+  const retryQuietly = useEffectEvent(() => {
+    setQuiet(true);
+    void readAgain();
+  });
+  useEffect(() => (waits ? onListRead(client, () => retryQuietly()) : undefined), [client, waits]);
   if ((firstPageFailed || unordered) && list.data.length === 0) {
     return (
-      <div className="p-4">
-        <ReadError
-          message={listFailed}
-          failure={{
-            error: error instanceof ApiError ? error : null,
-            retrying: retryState,
-            retry: () => void retry(),
-          }}
-        />
-      </div>
+      <FirstPageFailure
+        quiet={quiet}
+        failure={{
+          error: error instanceof ApiError ? error : null,
+          retrying: retryState,
+          retry,
+        }}
+      />
     );
   }
   if (list.isLoading || list.isIdle || list.isCleanedUp) return <Placeholder />;
@@ -414,9 +445,30 @@ export function ConversationList({
       {olderFailed && !keptSignedOut && (
         <div role="alert" className="flex flex-wrap items-center gap-3 border-t px-4 py-2 text-sm">
           <p className="flex-1">{olderFailedText}</p>
-          <RetryButton size="sm" retrying={retryState} onRetry={() => void retry()} />
+          <RetryButton size="sm" retrying={retryState} onRetry={retry} />
         </div>
       )}
+    </div>
+  );
+}
+
+/**
+ * FirstPageFailure says that the list's first page failed, failure. Once the
+ * list has tried again by itself (quiet), it keeps the request reference it
+ * showed, until a press.
+ */
+function FirstPageFailure({
+  failure,
+  quiet,
+}: {
+  failure: ReadFailure<ApiError>;
+  quiet: boolean;
+}): ReactElement {
+  const [shown, setShown] = useState(failure.error);
+  if (!quiet && shown !== failure.error) setShown(failure.error);
+  return (
+    <div className="p-4">
+      <ReadError message={listFailed} failure={{ ...failure, error: shown }} />
     </div>
   );
 }

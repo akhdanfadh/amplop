@@ -26,7 +26,7 @@ Two messages need more than they say:
 ## Reading and writing data
 
 - `useQuery` is for GET operations, through the operation's generated hook, e.g. `useGetHealth()`, or its generated query options.
-- A route's guard or loader reads through `cachedRead`: the cached answer, until a write or a failed read marks it out of date; a loader that reads another way says why, as the conversation route's does.
+- A route's guard or loader reads through `cachedRead`: the cached answer, until a write or a failed read marks it out of date; one that reads another way says why, as `readSession` and the conversation route's loader do.
   A page that cannot draw without a read takes it from its route's loader, made with `cachedLoader`, as its `loaded` prop, and gives its own query `staleTime: loadedFreshMs`, so it does not send the read again as it opens.
   A route with two such reads runs both with `cachedRead` side by side and throws an ended session's 401 before any other failure, as `connectedAccountsLoader` does.
 - A write that changes what another read returns marks that read out of date with `invalidateQueries`, and need not read it again itself: the next visit waits for that read.
@@ -36,6 +36,8 @@ Two messages need more than they say:
   TanStack DB ships agent guides for its installed version in `node_modules/@tanstack/db/skills`.
 - A page never handles a 401 itself: `transport` tells the one session-end rule (`watchSessionEnd`, `README.md` "Routes").
   amplop's own 401 to a read, which `isSessionEnded` tells, is left out of what the page shows; a write the member pressed says why it failed, as any failure does, where the page stays.
+- A page never handles a 503 `updating` itself: `transport` holds its reads, and a write's refusal reads as any refusal (`README.md` "While amplop starts or updates").
+  After a write, use its own answer, not what its callback stored; a reread you await outside a generated hook goes through `orShown`, and a direct read a member waits for passes `patience: "until-shown"`.
 - A page shows a read's failure from `useReadFailure`, never from `read.error`, unless the whole page gives way to "Loading..." or the read already has data; the hook's doc comment says why.
   `ReadError` takes the hook's result as its `failure`; a failure drawn another way has `RetryButton`.
   Two reads under one Try again join their failures with `joinFailures`.

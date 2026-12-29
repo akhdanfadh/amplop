@@ -1,6 +1,7 @@
 import type { DefaultOptions } from "@tanstack/react-query";
 import { retryAfterDelay } from "./retry-after";
 import { ApiError } from "./transport";
+import { saysUpdating } from "./updating";
 
 const httpStatus = {
   firstSuccess: 200,
@@ -38,6 +39,13 @@ export const retryOptions = {
  */
 export function shouldRetry(failures: number, err: unknown): boolean {
   if (failures >= maxRetries || !(err instanceof ApiError)) return false;
+  // An idempotent write's refusal, for which transport has waited already: each
+  // further try would wait as long again. The update may not show then, which
+  // stops a retry by itself (writeOptions): two copies behind a proxy can
+  // disagree. One whose earlier try was lost fails with that try's error in
+  // place of the refusal (keepingLost), so it does wait twice. A read through
+  // Query never gets a refusal, as transport holds it.
+  if (saysUpdating(err)) return false;
   // Repeating the same waiting limit does not help a consistently slow response.
   if (err.kind === "timeout") return false;
   if (err.kind === "response") return false;

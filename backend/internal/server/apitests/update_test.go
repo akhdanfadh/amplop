@@ -256,6 +256,9 @@ func TestUpdatingPage(t *testing.T) {
 	script, _, found := strings.Cut(rest, "</script>")
 	require.True(t, found, "the page has no script")
 	assert.Contains(t, script, "setTimeout(ask, "+resp.Header.Get(httpapi.RetryAfterHeader)+" * 1000)")
+	for name, typ := range map[string]string{"updating": "updating", "stopping": "stopping", "notFound": "not-found"} {
+		assert.Contains(t, script, "var "+name+` = "`+httpapi.ProblemPrefix+typ+`";`)
+	}
 	assert.NotContains(t, string(body), "{{")
 	// A browser runs an inline script only when the policy holds the hash of
 	// its exact text (CSP Level 3, "script-src").

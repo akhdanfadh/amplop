@@ -6,6 +6,8 @@ import { Logo } from "@/components/logo";
 import { MemberMenu } from "./member-menu";
 import { useArrival } from "./use-arrival";
 import { OfflineBanner } from "@/components/offline-banner";
+import { InsideLayout } from "@/components/signed-out-layout";
+import { UpdatingBanner } from "@/components/updating-banner";
 import { arriveIn, canHoldFocus, homeOf, useFocusHome } from "@/lib/focus-home";
 import { ProvideTopBarSlot } from "@/components/top-bar-slot";
 import { SessionEndedBanner } from "@/components/session-ended-banner";
@@ -99,6 +101,7 @@ export function Frame({
             owed, an ended session first: nothing here can be saved. */}
         <SessionEndedBanner place="frame" covering={covering} />
         <OfflineBanner />
+        <UpdatingBanner place="frame" covering={covering} />
         <SyncStopped />
         <SetupReminder />
         {/* Relative, so what is placed absolutely in a page, e.g. a
@@ -110,7 +113,9 @@ export function Frame({
           data-slot="page"
           className="relative flex min-h-0 flex-1 flex-col overflow-auto outline-none focus-visible:focus-ring-inset"
         >
-          <ProvideTopBarSlot box={slot}>{children}</ProvideTopBarSlot>
+          <InsideLayout value={true}>
+            <ProvideTopBarSlot box={slot}>{children}</ProvideTopBarSlot>
+          </InsideLayout>
         </div>
       </SidebarInset>
     </SidebarProvider>

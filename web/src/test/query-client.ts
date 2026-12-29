@@ -1,4 +1,4 @@
-import { QueryClient } from "@tanstack/react-query";
+import { QueryClient, type DefaultOptions } from "@tanstack/react-query";
 import { clearTabAccountData } from "@/api/account-data";
 
 /**
@@ -11,10 +11,13 @@ const made: QueryClient[] = [];
  * testQueryClient returns a new query cache for one test. A failed read
  * is not tried again, which would wait 1 s and then 2 s in a test of a
  * failure, as TanStack Query's testing guide sets it
- * (https://tanstack.com/query/latest/docs/framework/react/guides/testing).
+ * (https://tanstack.com/query/latest/docs/framework/react/guides/testing),
+ * unless defaults, e.g. the app's own retryOptions, say otherwise.
  */
-export function testQueryClient(): QueryClient {
-  return rememberQueryClient(new QueryClient({ defaultOptions: { queries: { retry: false } } }));
+export function testQueryClient(
+  defaults: DefaultOptions = { queries: { retry: false } },
+): QueryClient {
+  return rememberQueryClient(new QueryClient({ defaultOptions: defaults }));
 }
 
 /**

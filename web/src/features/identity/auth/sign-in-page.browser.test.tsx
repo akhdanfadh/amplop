@@ -6,8 +6,18 @@ import type { AccountProviders, CurrentSession, SignInResult } from "@/api/gener
 import { expectNothingOfAna } from "@/features/identity/test/helpers";
 import { appRouter } from "@/test/app-router";
 import { conversation, listedAccount, mailApi } from "@/test/mail-api";
-import { data, fakeServer, held, lose, memberSession, problem, type Server } from "@/test/server";
-import { fakeClock } from "@/test/clock";
+import {
+  copyThatUpdates,
+  data,
+  fakeServer,
+  held,
+  lose,
+  memberSession,
+  problem,
+  updating,
+  type Server,
+} from "@/test/server";
+import { fakeClock, seconds } from "@/test/clock";
 import { twoFrames } from "@/test/wait";
 
 const created = 201;
@@ -654,6 +664,71 @@ async function openCodeStep() {
   expectNothingOfAna();
   return { router, server };
 }
+
+describe("a sign-in that meets amplop's update", () => {
+  it.each(steps)(
+    "says once the update shows that a lost $step might not have worked, and waits no longer",
+    async ({ step, working }) => {
+      // Given
+      const clock = fakeClock();
+      const server = fakeServer();
+      await openSignIn(server);
+      const copy = copyThatUpdates();
+
+      // When the sign-in works, and the old copy stops before it says so.
+      await sendStep(server, step, () => {
+        copy.state = "updating";
+        return signsInThenLost(server)();
+      });
+      await seconds(clock, 1);
+      await expect.element(page.getByRole("button", { name: working })).toBeVisible();
+      await seconds(clock, 3);
+
+      // Then
+      await expect
+        .element(page.getByRole("alert"))
+        .toMatchTextContent(/Signing in might not have worked\. Try again\./u);
+      await expect.element(page.getByRole("button", { name: working })).not.toBeInTheDocument();
+    },
+  );
+
+  it.each(steps)(
+    "leaves the mail the logo opened when the $step is refused after that",
+    async ({ step }) => {
+      // Given Ben's sign-in with no answer yet, and Ana's mail.
+      const clock = fakeClock();
+      const { router, server } = await openPressed(ana);
+      const copy = copyThatUpdates();
+      const asked = held();
+      const answered = held();
+      await sendStep(
+        server,
+        step,
+        async () => {
+          asked.resolve();
+          await answered.promise;
+          return updating();
+        },
+        ben.email,
+      );
+      await asked.promise;
+      await userEvent.click(page.getByRole("link", { name: "amplop" }));
+      await expectMailOf(ana.email);
+      let startPageOpens = 0;
+      router.options.context.openStartPage = () => startPageOpens++;
+
+      // When
+      copy.state = "updating";
+      answered.resolve();
+      await seconds(clock, 4);
+
+      // Then
+      await expect.element(page.getByRole("region", { name: "Updating" })).toBeVisible();
+      await expectMailOf(ana.email);
+      expect(startPageOpens).toBe(0);
+    },
+  );
+});
 
 describe("the code step where someone is signed in already", () => {
   it("leaves them signed in: the logo opens their mail", async () => {

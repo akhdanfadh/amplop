@@ -552,6 +552,28 @@ describe("an ended session", () => {
     await expect.element(page.getByRole("textbox", { name: "Subject" })).toHaveValue("Lunch");
   });
 
+  it("asks nothing about the session as a kept page reads a conversation ahead", async () => {
+    // Given a page whose own read of the session found it ended.
+    const row = conversation(1);
+    const clock = fakeClock();
+    const router = await openWithUnsent();
+    api.signedOut = true;
+    await router.options.context.queryClient.refetchQueries({
+      queryKey: getGetCurrentSessionQueryKey(),
+    });
+    await expect.element(banner()).toBeVisible();
+    const before = api.server.requests.length;
+
+    // When the pointer rests on its row (useRestIntent's restMs).
+    await userEvent.hover(page.getByRole("row", { name: /Subject 1,/ }));
+    await clock.advance(100);
+
+    // Then another read of the session could only get a 401.
+    const asked = () => api.server.requests.slice(before).map(({ path }) => path);
+    await expect.poll(asked).toContain(`/api/v0/conversations/${row.id}`);
+    expect(asked()).not.toContain("/api/v0/sessions/current");
+  });
+
   it("says a page can't load while the compose window keeps its message", async () => {
     const row = conversation(1);
     const router = await open("/compose", row);

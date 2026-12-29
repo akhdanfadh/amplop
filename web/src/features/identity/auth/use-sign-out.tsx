@@ -106,7 +106,8 @@ export function useSignOut({
   const { mutateAsync } = useDeleteCurrentSession({
     // Once sent, the request outlives the page: the member may close the tab
     // right after the press. One that still waits for a two-factor setup's last
-    // step (cookieReplacingPaths) is not sent yet, and goes with the tab.
+    // step (cookieReplacingPaths), or for amplop to finish updating, is not
+    // sent yet, and goes with the tab.
     //
     // NOTE: in Chromium and WebKit it also outlives our deadline, so a late
     // answer can still come (seen, not documented).

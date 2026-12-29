@@ -62,3 +62,6 @@ Reopened by a member who meets it.
 
 A search match past where a result's subject or snippet is cut short shows only once the row is opened, as in Gmail's list.
 Reopened by a member who misses a result for it.
+
+A mail action pressed while amplop starts or updates shows its change for a moment before the refusal puts it back.
+Reopened by a member who took the moment for a change that was made.

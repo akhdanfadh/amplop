@@ -79,6 +79,37 @@ describe("checkFailures", () => {
       "Couldn't tell whether amplop checked 2 accounts: Work and Home. Their mail still arrives within a minute.",
     );
   });
+
+  it("says once what amplop said of several accounts, e.g. while it updates", () => {
+    // Given
+    const updating = checkRefusal(refused(503, "/api/v0/problems/updating"));
+    if (!updating) throw new Error("no refusal");
+
+    // When
+    const said = checkFailures([
+      { name: "Work", refusal: updating },
+      { name: "Home", refusal: updating },
+    ]);
+
+    // Then
+    expect(said).toBe("amplop couldn't check 2 accounts: Work and Home. Refused.");
+  });
+
+  it("says apart what amplop said of each account alone", () => {
+    // Given
+    const refusals = [
+      { name: "Work", refusal: { kind: "failed", message: "Gmail is busy." } },
+      { name: "Home", refusal: { kind: "failed", message: "It took too long." } },
+    ] as const;
+
+    // When
+    const said = checkFailures(refusals);
+
+    // Then
+    expect(said).toBe(
+      "amplop couldn't check Work. Gmail is busy. amplop couldn't check Home. It took too long.",
+    );
+  });
 });
 
 describe("syncingDetail", () => {

@@ -9,6 +9,7 @@ import {
 } from "@/api/generated/amplop";
 import type { ConversationActionResultOutput } from "@/api/generated/model/conversationActionResult.zod";
 import type { ResponsePlacesOutput } from "@/api/generated/model/responsePlaces.zod";
+import { orShown } from "@/api/updating";
 import {
   currentMail,
   placeKey,
@@ -143,8 +144,10 @@ const inFlight = new WeakMap<PlaceCounts, { running: number; overlapped: boolean
  * again. A conversation refused as needs-reconnect reads the accounts
  * again, so one that broke since they were read takes no more actions
  * (its allowedActions lose change-mail) and the sidebar offers Reconnect.
- * It throws MailEnded, sending nothing, once mail has ended, and an answer
- * that comes after that stores nothing.
+ * It throws MailEnded, sending nothing, when mail has ended before it hands
+ * the request to transport, and an answer that comes after mail ended stores
+ * nothing. A request handed over can still go out after that, since transport
+ * holds a write for about 2 seconds while amplop starts or updates.
  *
  * DESIGN: each answer's counts are the whole of List Places as the server
  * had them then, and answers arrive in any order, so an older answer's
@@ -152,8 +155,8 @@ const inFlight = new WeakMap<PlaceCounts, { running: number; overlapped: boolean
  *
  * DESIGN: the session can end during any wait, and the query client then
  * holds the next member's reads under the same keys, so it checks that
- * mail is current (isCurrent) before sending and after every wait, before
- * it touches a collection or the query cache.
+ * mail is current (isCurrent) before it hands the request over and after
+ * every wait, before it touches a collection or the query cache.
  */
 async function send(mail: ActionMail, request: Request): Promise<ActionResult> {
   const { client, conversations, placeCounts } = mail;
@@ -204,7 +207,10 @@ async function send(mail: ActionMail, request: Request): Promise<ActionResult> {
     const places: ResponsePlacesOutput = { data: { places: result.places } };
     client.setQueryData(getListPlacesQueryKey(), places);
   } else if (counts !== "drop") {
-    await client.refetchQueries({ queryKey: getListPlacesQueryKey(), type: "active" });
+    // Held while amplop updates, this read would keep a conversation's next
+    // action queued, to be sent after the update, so it is waited for only
+    // until the state shows.
+    await orShown(client.refetchQueries({ queryKey: getListPlacesQueryKey(), type: "active" }));
   }
   return result;
 }
@@ -240,8 +246,8 @@ const pending = new WeakMap<Conversations, Map<string, Promise<unknown>>>();
  * before it. It returns the answer, whose refused rows are back as they
  * were, and throws, every row back, when the request fails. Once it
  * settles, an open conversation's messages are read again, for their own
- * flags, while mail is current. A request still waiting when mail ends is
- * never sent: it throws MailEnded.
+ * flags, while mail is current. A request still waiting for the one before
+ * it when mail ends is never sent: it throws MailEnded.
  *
  * DESIGN: a conversation's requests reach the API one after another, each
  * once the one before is answered, so a quick star and unstar end as the

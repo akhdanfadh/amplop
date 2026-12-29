@@ -15,7 +15,8 @@ export async function lookUpSession(): Promise<LookedUp> {
   try {
     // Not through the cache: a read already on its way may have left before
     // the session changed, and this one would join it.
-    await getCurrentSession();
+    // A member who waits for this reads an answer once the update shows.
+    await getCurrentSession({ patience: "until-shown" });
     return "signed-in";
   } catch (err) {
     return isSessionEnded(err) ? "signed-out" : "unknown";
@@ -30,8 +31,9 @@ export async function lookUpSession(): Promise<LookedUp> {
  */
 export async function signedInAs(address: string): Promise<boolean> {
   try {
-    // Not through the cache, as in lookUpSession.
-    const { email } = (await getCurrentSession()).data;
+    // Not through the cache, and no longer than until the update shows, both as
+    // in lookUpSession.
+    const { email } = (await getCurrentSession({ patience: "until-shown" })).data;
     return lowerAtoZ(email) === lowerAtoZ(address);
   } catch {
     return false;

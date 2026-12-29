@@ -8,6 +8,7 @@ import {
   useSendMessageAgain,
 } from "@/api/generated/amplop";
 import type { ListedAccount, OutgoingMessage, OutgoingMessageSummary } from "@/api/generated/model";
+import { faultReference } from "@/api/problem";
 import { RequestError } from "@/components/request-error";
 import {
   AlertDialog,
@@ -89,7 +90,8 @@ export function MessageStatus({
   const dismiss = useDismissOutgoingMessage({
     mutation: {
       // Returned, so the button stays pending until the reads show the
-      // message dismissed; a refusal can mean the status changed.
+      // message dismissed; a refusal can mean the status changed. While amplop
+      // updates, only until the page says so (writeOptions).
       onSettled: () =>
         Promise.all([
           client.invalidateQueries({ queryKey: getGetOutgoingMessageQueryKey(message.id) }),
@@ -279,7 +281,10 @@ export function MessageStatus({
             ...(again.error ? [{ message: sendAgainErrorMessage(again.error) }] : []),
             ...(dismissFailure ? [{ message: dismissErrorMessage(dismissFailure) }] : []),
           ]}
-          requestId={again.error?.requestId ?? dismissFailure?.requestId}
+          requestId={
+            (again.error && faultReference(again.error)) ??
+            (dismissFailure ? faultReference(dismissFailure) : undefined)
+          }
         />
       </div>
 

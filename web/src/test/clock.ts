@@ -112,6 +112,18 @@ export function fakeClock(): Clock {
 }
 
 /**
+ * seconds moves clock by count seconds, one at a time: a timer that an answer
+ * sets, e.g. the next question while amplop updates, comes due in its second,
+ * where one long move would pass it before the answer landed.
+ */
+export async function seconds(clock: Clock, count: number): Promise<void> {
+  for (let second = 0; second < count; second++) {
+    // oxlint-disable-next-line no-await-in-loop -- one second at a time.
+    await clock.advance(1_000);
+  }
+}
+
+/**
  * dropZeroDelays clears the zero-delay timers the running test's fake
  * clock left pending, so none runs in the next test.
  */

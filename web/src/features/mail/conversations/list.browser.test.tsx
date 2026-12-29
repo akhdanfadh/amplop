@@ -12,7 +12,7 @@ import { focusRingCut } from "@/test/focus-ring";
 import { boxOf } from "@/test/layout";
 import { conversation, listedAccount, mailApi, type MailApi } from "@/test/mail-api";
 import { pointTo } from "@/test/pointer";
-import { held, problem } from "@/test/server";
+import { held, noCopy, problem } from "@/test/server";
 import { doubleTextSize } from "@/test/text-size";
 import { themeColor } from "@/test/theme-color";
 import { narrowestWidth, phoneSize, railSize } from "@/test/viewport";
@@ -94,6 +94,45 @@ async function rounds(clock: Clock, times: number): Promise<void> {
 }
 
 const one = [listedAccount(1, "ana@example.com")];
+
+const firstPageFailure = () =>
+  page.getByRole("alert").filter({ hasText: "Couldn't load these conversations." });
+const tryAgain = () => page.getByRole("button", { name: "Try again" });
+
+/**
+ * openFailing opens an Inbox, or address in it, whose every read fails, each
+ * with a request code that says its number, "request-1" the first. reads counts
+ * them, and its hold keeps back the answers from then on until resolved.
+ * readAnotherPage has the page read another list, after which this one tries
+ * again by itself.
+ */
+async function openFailing(address?: string) {
+  const api = mailApi([conversation(1)], one);
+  let answers = Promise.resolve();
+  const reads = {
+    asked: 0,
+    hold: () => {
+      const answer = held();
+      answers = answer.promise;
+      return answer;
+    },
+  };
+  api.server.on("GET", "/api/v0/conversations", async () => {
+    reads.asked++;
+    const answer = problem(serverError);
+    answer.headers.set("X-Request-ID", `request-${reads.asked}`);
+    await answers;
+    return answer;
+  });
+  const { client } = await open(api, address);
+  const readAnotherPage = () =>
+    client.query({
+      queryKey: ["another list", reads.asked],
+      queryFn: () => null,
+      meta: { loadSubsetOptions: { limit: 1 } },
+    });
+  return { client, readAnotherPage, reads };
+}
 
 /**
  * openWithNew opens an Inbox of 60 conversations, scrolls down in it, and
@@ -899,6 +938,132 @@ describe("the list's failures", () => {
       .element(page.getByRole("status").filter({ hasText: "Couldn't refresh." }))
       .toBeVisible();
     await expect.element(row).toBeVisible();
+  });
+
+  it("loads a first page that failed at the next check for new mail, with no press", async () => {
+    // Given
+    const api = mailApi([conversation(1)], one);
+    let answers = false;
+    api.server.on("GET", "/api/v0/conversations", (_, earlier) => (answers ? earlier() : noCopy()));
+    const { client } = await open(api);
+    await expect.element(firstPageFailure()).toBeVisible();
+
+    // When amplop answers again as the newest page is refreshed, as at each poll.
+    answers = true;
+    await refreshNewest(client);
+
+    // Then
+    await expect.element(page.getByRole("row", { name: /Subject 1,/ })).toBeVisible();
+    await expect.element(firstPageFailure()).not.toBeInTheDocument();
+  });
+
+  it("reads only the newest page at each refresh while an older page fails", async () => {
+    // Given rows shown, and an older page that failed.
+    const clock = fakeClock();
+    const api = mailApi(
+      Array.from({ length: 300 }, (_, n) => conversation(n)),
+      one,
+    );
+    const { client } = await open(api);
+    await expect.element(page.getByRole("row", { name: /Subject 299,/ })).toBeVisible();
+    api.failOlder = serverError;
+    const failed = page
+      .getByRole("alert")
+      .filter({ hasText: "Couldn't load older conversations." });
+    await toLastRowUntil(() => expect(failed.query()).not.toBeNull());
+    await rounds(clock, 15);
+    const before = api.requests.length;
+
+    // When the newest page is refreshed, as at each poll.
+    for (let polls = 0; polls < 4; polls++) {
+      // oxlint-disable-next-line eslint/no-await-in-loop -- one refresh at a time.
+      await refreshNewest(client);
+      // oxlint-disable-next-line eslint/no-await-in-loop -- as above.
+      await rounds(clock, 3);
+    }
+
+    // Then each read one page, and the failure still waits for a press.
+    const reads = api.requests.slice(before).filter((r) => r.startsWith("/api/v0/conversations?"));
+    expect(reads).toHaveLength(4);
+    await expect.element(failed).toBeVisible();
+  });
+
+  it("changes nothing on the page while a failed first page tries again by itself", async () => {
+    // Given
+    const clock = fakeClock();
+    const { readAnotherPage, reads } = await openFailing();
+    await expect.element(firstPageFailure()).toMatchTextContent("request-1");
+
+    // When
+    const answer = reads.hold();
+    await readAnotherPage();
+    await waitFor(() => expect(reads.asked).toBe(2));
+
+    // Then, while that try runs and after it failed with a code of its own.
+    await expect.element(tryAgain()).toBeVisible();
+    answer.resolve();
+    await rounds(clock, 3);
+    await expect.element(tryAgain()).toBeVisible();
+    await expect.element(firstPageFailure()).toMatchTextContent("request-1");
+  });
+
+  it("shows the try of a failed first page once the member presses Try again", async () => {
+    // Given the list's own try on its way.
+    fakeClock();
+    const { readAnotherPage, reads } = await openFailing();
+    await expect.element(firstPageFailure()).toMatchTextContent("request-1");
+    const answer = reads.hold();
+    await readAnotherPage();
+    await waitFor(() => expect(reads.asked).toBe(2));
+
+    // When
+    await userEvent.click(tryAgain());
+
+    // Then that try shows, and how it failed, with no second one beside it.
+    await expect.element(page.getByRole("button", { name: "Trying again..." })).toBeVisible();
+    answer.resolve();
+    await expect.element(firstPageFailure()).toMatchTextContent("request-2");
+    expect(reads.asked).toBe(2);
+  });
+});
+
+describe("a failed first page beside other reads", () => {
+  it("still says Trying again... after a press, as another list is read", async () => {
+    // Given
+    const clock = fakeClock();
+    const { readAnotherPage, reads } = await openFailing();
+    await expect.element(firstPageFailure()).toBeVisible();
+    const answer = reads.hold();
+    await userEvent.click(tryAgain());
+    const running = page.getByRole("button", { name: "Trying again..." });
+    await expect.element(running).toBeVisible();
+
+    // When
+    await readAnotherPage();
+    await rounds(clock, 3);
+
+    // Then
+    await expect.element(running).toBeVisible();
+    answer.resolve();
+    await expect.element(tryAgain()).toBeVisible();
+  });
+
+  it("starts no try of its own when only the open conversation was read", async () => {
+    // Given a conversation open beside the failure.
+    const clock = fakeClock();
+    const row = conversation(1);
+    const { client, reads } = await openFailing(`/mail/inbox/${row.id}`);
+    await expect.element(firstPageFailure()).toBeVisible();
+    await expect.element(page.getByRole("heading", { name: "Subject 1" })).toBeVisible();
+    await rounds(clock, 3);
+    const before = reads.asked;
+
+    // When the pages open are refreshed, as at each poll.
+    await refreshNewest(client);
+    await rounds(clock, 3);
+
+    // Then the list's newest page was read by the poll alone.
+    expect(reads.asked).toBe(before + 1);
   });
 });
 

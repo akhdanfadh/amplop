@@ -5,7 +5,7 @@ import { RouterProvider } from "@tanstack/react-router";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser/context";
 import { cleanup, render } from "vitest-browser-react";
-import { clearAccountData, type AccountNews } from "@/api/account-data";
+import { clearAccountData } from "@/api/account-data";
 import { usePresence } from "@/api/presence";
 import {
   getGetCurrentSessionQueryKey,
@@ -34,6 +34,7 @@ import { appRouter } from "@/test/app-router";
 import { conversation, listedAccount, mailApi, message, type MailApi } from "@/test/mail-api";
 import {
   adminSession,
+  copyThatUpdates,
   data,
   fakeServer,
   gatewayLogin,
@@ -41,11 +42,14 @@ import {
   keepSilent,
   lose,
   memberSession,
+  noCopy,
   problem,
   registrationClosed,
+  updatingDetail,
   type Handler,
 } from "@/test/server";
-import { fakeClock } from "@/test/clock";
+import { fakeClock, seconds } from "@/test/clock";
+import { tell } from "@/test/tell";
 import { fullSize, railSize } from "@/test/viewport";
 import { twoFrames } from "@/test/wait";
 import { wordsShown } from "@/test/words-shown";
@@ -118,23 +122,6 @@ async function open(address: string, session = memberSession) {
   router.options.context.openStartPage = () => startPageOpens.push(document.body.innerText.trim());
   await render(<RouterProvider router={router} />);
   return router;
-}
-
-/**
- * tell sends news as another tab of this browser does, and returns once a
- * tab that listened last has heard it, so the app has too.
- */
-async function tell(news: AccountNews): Promise<void> {
-  const otherTab = new BroadcastChannel("amplop-account");
-  const lastTab = new BroadcastChannel("amplop-account");
-  const heard = new Promise((resolve) => {
-    lastTab.addEventListener("message", resolve, { once: true });
-  });
-  // oxlint-disable-next-line unicorn/require-post-message-target-origin -- a BroadcastChannel takes no origin.
-  otherTab.postMessage(news);
-  await heard;
-  otherTab.close();
-  lastTab.close();
 }
 
 /**
@@ -897,6 +884,82 @@ describe("a page whose session another tab changed", () => {
     await opened;
 
     // Then
+    await expect.poll(() => startPageOpens).toEqual([""]);
+  });
+
+  it.each([
+    {
+      while: "amplop updates",
+      stop: () => {
+        const copy = copyThatUpdates("updating");
+        return () => {
+          copy.state = "ready";
+        };
+      },
+      says: "amplop is starting or updating",
+    },
+    {
+      while: "the browser is offline",
+      stop: () => {
+        const { server } = api;
+        const session = "/api/v0/sessions/current";
+        server.on("GET", session, () => lose());
+        onlineManager.setOnline(false);
+        onTestFinished(() => onlineManager.setOnline(true));
+        return () => {
+          server.on("GET", session, () => data(ben));
+          onlineManager.setOnline(true);
+        };
+      },
+      says: "Loading...",
+    },
+  ])(
+    "shows none of the first member's mail to the next one who opens it while $while",
+    async ({ stop, says }) => {
+      // Given Ana's mail in memory, and Ben signed in since, of whom the page's
+      // own read, also once it has given up, has not heard.
+      const clock = fakeClock();
+      await openPublicAfterMail();
+      api.server.session = ben;
+      const goOn = stop();
+      await tell("changed");
+      await seconds(clock, 4);
+
+      // When
+      await userEvent.click(page.getByRole("link", { name: "amplop" }));
+      await seconds(clock, 1);
+
+      // Then the app waits for whose session it is, and starts over.
+      await expect.element(page.getByText(says, { exact: true })).toBeVisible();
+      await expect.element(page.getByText("Subject 1")).not.toBeInTheDocument();
+      goOn();
+      await seconds(clock, 2);
+      await expect.poll(() => startPageOpens).toEqual([""]);
+    },
+  );
+
+  it("shows none of the first member's mail to the next one after Try again on a page that could not load", async () => {
+    // Given Ana's mail in memory, Ben signed in since, and an app that could
+    // not open, since no read of the session is answered.
+    const clock = fakeClock();
+    await openPublicAfterMail();
+    api.server.on("GET", "/api/v0/sessions/current", () => noCopy());
+    await tell("changed");
+    await seconds(clock, 5);
+    await userEvent.click(page.getByRole("link", { name: "amplop" }));
+    await seconds(clock, 5);
+    const again = page.getByRole("button", { name: "Try again" });
+
+    // When
+    await userEvent.click(again);
+    await seconds(clock, 5);
+
+    // Then it still can't, and starts over once it hears of Ben.
+    await expect.element(page.getByText("Subject 1")).not.toBeInTheDocument();
+    await expect.element(again).toBeVisible();
+    api.server.on("GET", "/api/v0/sessions/current", () => data(ben));
+    await userEvent.click(again);
+    await seconds(clock, 5);
     await expect.poll(() => startPageOpens).toEqual([""]);
   });
 
@@ -2326,6 +2389,25 @@ describe("a password reset", () => {
     expect(sessionStorage.getItem("amplop-test")).toBe(kept);
     await tell("signed-out");
     await expect.poll(() => news).toEqual([...told, "signed-out"]);
+  });
+
+  it("that amplop refuses while it updates changes nothing here or in the other tabs", async () => {
+    // Given
+    const clock = fakeClock();
+    await openReset(passwordChanged);
+    copyThatUpdates("updating");
+    sessionStorage.setItem("amplop-test", "Ana's");
+    const news = anotherTab();
+
+    // When
+    await sendReset();
+    await seconds(clock, 2);
+    await expect.element(page.getByRole("alert")).toMatchTextContent(updatingDetail);
+
+    // Then
+    expect(sessionStorage.getItem("amplop-test")).toBe("Ana's");
+    await tell("signed-out");
+    await expect.poll(() => news).toEqual(["signed-out"]);
   });
 
   it("tells the other tabs also when its page was left before the answer", async () => {

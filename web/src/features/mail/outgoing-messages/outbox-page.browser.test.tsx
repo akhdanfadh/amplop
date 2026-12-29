@@ -283,11 +283,18 @@ function titled(name: string) {
 
 /**
  * show renders the app at path, an Outbox address, through its real routes,
- * at the window's width. It returns the router.
+ * at the window's width, once adjust has changed its server. It returns the
+ * router.
  */
-async function show(path = "/mail/outbox", width = fullSize.width) {
+async function show(
+  path = "/mail/outbox",
+  width = fullSize.width,
+  adjust: (server: Server) => void = () => {},
+) {
   await page.viewport(width, railSize.height);
-  const router = await appRouter(path, withOutbox(mailApi([], api.accounts).server));
+  const server = withOutbox(mailApi([], api.accounts).server);
+  adjust(server);
+  const router = await appRouter(path, server);
   await render(<RouterProvider router={router} />);
   return router;
 }
@@ -728,6 +735,48 @@ describe("OutboxPage", () => {
     await expect
       .element(page.getByRole("alert"))
       .toHaveTextContent("This message can't be dismissed: its status has changed.");
+  });
+
+  describe.each([
+    { button: "Send again", path: "/api/v0/outgoing-messages/{id}/send-again" },
+    { button: "Dismiss", path: "/api/v0/outgoing-messages/{id}/dismiss" },
+  ] as const)("$button, when it fails,", ({ button, path }) => {
+    it.each([
+      {
+        what: "a code for a fault",
+        answer: () => problem(500, "/api/v0/problems/internal-error"),
+        codes: 1,
+      },
+      {
+        what: "no code for a refusal, which says itself what to do",
+        answer: () => problem(429, "/api/v0/problems/too-many-requests", { retryAfter: 600 }),
+        codes: 0,
+      },
+    ])("shows $what", async ({ answer, codes }) => {
+      // Given
+      const message: OutgoingMessage = {
+        ...refused,
+        failure: "gave-up",
+        allowedActions: ["send-again", "dismiss"],
+      };
+      serve({ messages: [message] });
+      await show(undefined, undefined, (server) =>
+        server.on("POST", path, () => {
+          const failed = answer();
+          failed.headers.set("X-Request-ID", "req-7");
+          return failed;
+        }),
+      );
+      await userEvent.click(page.getByRole("row", { name: /Q4 deck/ }));
+      const status = page.getByRole("region", { name: "Status" });
+
+      // When
+      await userEvent.click(status.getByRole("button", { name: button }));
+
+      // Then
+      await expect.element(status.getByRole("alert")).toBeVisible();
+      expect(status.getByText(/^Code for reporting this problem/).elements()).toHaveLength(codes);
+    });
   });
 
   it("gives focus to the status when a refused Dismiss takes its button away", async () => {

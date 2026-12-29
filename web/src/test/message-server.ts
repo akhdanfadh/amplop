@@ -106,15 +106,16 @@ const bodies: Record<string, string> = {
  * - never.png: an image whose answer never comes;
  * - late.svg: the banner, held back until release-late is asked for;
  * - error: a JSON problem refused a frame, as every API error is;
- * - flaky?key=...: error the first time for each key, then fluid;
+ * - flaky?key=...&fails=2: error the first 2 times for each key, once without
+ *   fails, then fluid;
  * - stall: a body that starts and never ends;
- * - flaky-stall?key=...: error the first time for each key, then stall.
+ * - flaky-stall?key=...: as flaky, then stall.
  * Anything after a body's name and a "?" is ignored, so tests can give one
  * body two URLs.
  */
 export function messageServer(): Plugin {
-  // The flaky keys asked for once.
-  const flakyKeys = new Set<string>();
+  // How often each flaky key was asked for.
+  const flakyKeys = new Map<string, number>();
   // The late.svg answers held back.
   const late: ServerResponse[] = [];
   return {
@@ -126,8 +127,9 @@ export function messageServer(): Plugin {
         if (name === "flaky" || name === "flaky-stall") {
           const key = url.searchParams.get("key") ?? "";
           const later = name === "flaky" ? "fluid" : "stall";
-          name = flakyKeys.has(key) ? later : "error";
-          flakyKeys.add(key);
+          const asked = flakyKeys.get(key) ?? 0;
+          name = asked < Number(url.searchParams.get("fails") ?? 1) ? "error" : later;
+          flakyKeys.set(key, asked + 1);
         }
         if (name === "image.png") {
           const cookie = req.headers.cookie ?? "";

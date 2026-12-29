@@ -1,13 +1,17 @@
 import { CancelledError, MutationObserver, QueryClient } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import {
+  getDismissOutgoingMessageMutationOptions,
   getGetHealthQueryOptions,
   getRequestPasswordResetLinkMutationOptions,
   getSendMessageAgainMutationOptions,
   getSendMessageMutationOptions,
 } from "./generated/amplop";
 import type { ProblemType } from "./generated/model";
+import { updating } from "@/test/server";
 import { retryOptions } from "./retry";
+import { readyPath } from "./transport";
+import { currentReadiness, shownAfterMs } from "./updating";
 
 const serviceBusyType: ProblemType = "/api/v0/problems/service-busy";
 const clients: QueryClient[] = [];
@@ -376,6 +380,32 @@ describe("idempotent write retries", () => {
 
     await expect(result).resolves.toMatchObject({ status: httpStatus.unavailable });
     expect(fetch).toHaveBeenCalledTimes(3);
+  });
+
+  it("never repeats a refusal while amplop updates, for which transport has waited", async () => {
+    // Given two copies of amplop behind a proxy: the question reaches the one
+    // that is ready, and the write the one that updates, so no update shows.
+    let sent = 0;
+    vi.stubGlobal("fetch", async (address: string) => {
+      if (address === readyPath) return Response.json({ data: { status: "ready" } });
+      sent += 1;
+      return updating();
+    });
+    const mutation = new MutationObserver(client(), getDismissOutgoingMessageMutationOptions());
+
+    // When
+    let failure: unknown;
+    mutation
+      .mutate({ id: "0b9f3a52-5f1d-4a8e-9a43-5f0c2b6b1c11" })
+      .catch((err: unknown) => (failure = err));
+    await vi.advanceTimersByTimeAsync(shownAfterMs);
+
+    // Then
+    expect(currentReadiness()).toBe("waiting");
+    expect(failure).toMatchObject({ status: httpStatus.unavailable });
+    const tries = sent;
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(sent).toBe(tries);
   });
 
   it("never repeats a refusal, e.g. a reused key", async () => {

@@ -3,8 +3,8 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
 import { EllipsisVerticalIcon, PencilIcon, Trash2Icon } from "lucide-react";
 import { getListPlacesQueryKey, listPlaces, useDeleteLabel } from "@/api/generated/amplop";
-import { userMessage } from "@/api/problem";
-import { ApiError } from "@/api/transport";
+import { faultReference, userMessage } from "@/api/problem";
+import type { ApiError } from "@/api/transport";
 import { ConfirmDialog, type Failure } from "@/components/confirm-dialog";
 import { DropdownMenu, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { SidebarMenuAction } from "@/components/ui/sidebar";
@@ -226,11 +226,12 @@ export function DeleteLabelDialog({
  * stillListed reports whether List Places still has place, read without
  * the cache, so the screen's labels change only once the page has left a
  * deleted one. A read that fails counts as listed: the page then follows
- * the next read (useFollowLabel).
+ * the next read (useFollowLabel). So does one that waits as amplop's update
+ * shows: an answer minutes later would take the member off another page.
  */
 async function stillListed(place: string): Promise<boolean> {
   try {
-    const { data } = await listPlaces();
+    const { data } = await listPlaces({ patience: "until-shown" });
     return data.places.some((p) => p.place === place);
   } catch {
     return true;
@@ -250,7 +251,7 @@ function failureOf(
   present: ReadonlySet<string>,
 ): Failure | undefined {
   if (!err || gone) return undefined;
-  const requestId = err instanceof ApiError ? err.requestId : undefined;
+  const requestId = faultReference(err);
   if (asked.some((place) => !present.has(place))) return { message: halfDeleted, requestId };
   return { message: userMessage(err), requestId };
 }

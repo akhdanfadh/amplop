@@ -73,9 +73,12 @@ header.
 ## When amplop is not ready
 
 amplop answers from the moment it starts, but serves only once its
-database is updated. Until then the website's pages open, and what they
-load from amplop fails with the answer that amplop is starting or
-updating. Two addresses tell whether amplop runs, and whether it serves:
+database is updated. Until then the website says that amplop is starting
+or updating: nothing can be loaded or saved, what a page already shows
+stays, and each page goes on by itself once amplop serves. After some
+minutes it says that this takes longer than usual, or that amplop isn't
+answering, and to ask the administrator to check amplop's log. Two
+addresses tell whether amplop runs, and whether it serves:
 
 | Address | Answers 200 | Otherwise |
 |---|---|---|
@@ -88,12 +91,13 @@ and `docker compose up -d --wait` returns once it serves. It has no limit
 of its own, so a start that hangs keeps it waiting. Ctrl-C ends the wait,
 not amplop.
 
-If the site keeps saying that amplop is starting or updating, look at the
-container first: `docker compose ps amplop`. If it reads `healthy`, amplop
-serves: look at what stands in front of it, e.g. your proxy. If it lists
-nothing, amplop does not run: `docker compose ps -a` shows which service
-failed, and `docker compose logs <service>` why. Otherwise amplop's log
-says why. This leaves out the requests, e.g. of a page someone loads:
+If the site keeps saying one of these, look at the container first:
+`docker compose ps amplop`. If it reads `healthy`, amplop serves: look at
+what stands in front of it, e.g. a proxy of yours that does not pass
+`/api/v0/ready` on. If it lists nothing, amplop does not run:
+`docker compose ps -a` shows which service failed, and
+`docker compose logs <service>` why. Otherwise amplop's log says why. This
+leaves out the requests, e.g. of a page someone loads:
 
 ```sh
 docker compose logs amplop | grep -v ' msg=request ' | tail -20
@@ -1163,6 +1167,9 @@ Your proxy must serve HTTPS, since amplop's cookies are HTTPS-only, and:
 - pass `Origin` and `Sec-Fetch-Site` through unchanged;
 - pass amplop's error responses through unchanged, body included: the web
   app reads them, e.g. to tell that a session ended;
+- pass `/api/v0/ready` on as every other address: a page that was told that
+  amplop is updating asks it, and says so until amplop answers there, or
+  until the page is loaded again;
 - send `Strict-Transport-Security` if you want HSTS, as Caddy does here.
 
 [Reverse proxies](../backend/README.md#reverse-proxies) has an nginx
