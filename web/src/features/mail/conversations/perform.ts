@@ -2,7 +2,14 @@ import { conversationActionBodyIdsMax } from "@/api/generated/model/conversation
 import { userMessage } from "@/api/problem";
 import { ApiError } from "@/api/transport";
 import { closeAbout, showError, shownAbout, type ToastDetail } from "@/components/ui/toast";
-import { isCurrent, runAction, type ActionMail, type ActionResult } from "./actions";
+import {
+  isCurrent,
+  NotSent,
+  runAction,
+  Withdrawn,
+  type ActionMail,
+  type ActionResult,
+} from "./actions";
 import { removeRows, type Conversation } from "./mail-data";
 import { requestOf, type Action, type ConversationChange } from "./rules";
 import {
@@ -19,10 +26,10 @@ import { actionWords, type ActionWords } from "./words";
 
 /**
  * Outcome is how an action ended for one conversation: applied; refused,
- * back as it was; gone, refused as not found and removed; or failed, the
- * request with it.
+ * back as it was; gone, refused as not found and removed; failed, the
+ * request with it; or withdrawn, by its Undo before it was sent.
  */
-export type Outcome = "applied" | "refused" | "gone" | "failed";
+export type Outcome = "applied" | "refused" | "gone" | "failed" | "withdrawn";
 
 /**
  * Failure is why one conversation was not changed: the API's refusal, or
@@ -39,26 +46,16 @@ type Failure =
 export type From = "one" | "picked";
 
 // The actions run so far, which numbers each, and the latest to reach each
-// conversation for each thing it changes (actionKind): an answer speaks for
-// a conversation only while no later action changed the same thing on it,
-// so a slow batch's failure, or its closing of older toasts, never
-// overrides a newer result, while a newer Star leaves an older Mark read's
-// failure to be said. A later action is also the latest for each earlier
-// key its own cover (covers): Delete's `"<id> place"` takes an older
-// Move to's `"<id> place inbox"` and `"<id> place <label>"`, whose late
-// failure no longer holds once the conversation moved.
+// conversation for each thing it changes (actionKind): a failure is said of a
+// conversation only while no later action changed the same thing on it, so a
+// slow batch leaves its failure to that action's answer, while a newer Star
+// leaves an older Mark read's failure to be said. A later action is also the
+// latest for each earlier key its own cover (covers): Delete's `"<id> place"`
+// takes an older Move to's `"<id> place inbox"` and `"<id> place <label>"`,
+// whose late failure no longer holds once the conversation moved.
 
 let actions = 0;
 const latestAction = new Map<string, number>();
-
-/**
- * The action that said each failure still shown, by its key: a success
- * closes only failures an older action said, so an older batch's late
- * success never closes a newer failure under a key it covers. A key no
- * toast shows any more, closed by the member or at sign-out, is let go at
- * the next close (closeOlder).
- */
-const saidBy = new Map<string, number>();
 
 /**
  * What each action changes on a conversation: where it is, whether it is
@@ -118,8 +115,8 @@ function covers(cover: string, key: string): boolean {
 
 /**
  * slotsFor returns the keys of kinds on the conversation id: what an
- * action is the latest to change on it, and what an error toast about it
- * is about, so a newer answer closes only the failures it changed again.
+ * action changes on it, and what an error toast about it is about, so an
+ * answer that worked closes only the failures it changed again.
  */
 function slotsFor(id: string, kinds: readonly string[]): string[] {
   return kinds.map((kind) => `${id} ${kind}`);
@@ -149,7 +146,7 @@ function beginTurn(slotsOf: ReadonlyMap<string, readonly string[]>): Turn {
 
 /**
  * ownKeys returns, of turn's own keys on each conversation in slotsOf,
- * those no later action took since: what its answer still speaks for.
+ * those no later action took since: what its failure is still said of.
  */
 function ownKeys(
   turn: Turn,
@@ -173,26 +170,23 @@ function endTurn(turn: Turn): void {
 }
 
 /**
- * closeOlder closes the failures still shown that keys cover and an
- * action older than turn said, each by its exact key (closeAbout).
+ * closeOlder closes the failures still shown that keys, which an action has
+ * just changed, cover, each by its exact key (closeAbout). An older action said
+ * each: the member's changes are answered in the order pressed (runAction).
  */
-function closeOlder(turn: Turn, keys: readonly string[]): void {
-  const shown = shownAbout();
-  for (const key of saidBy.keys()) if (!shown.has(key)) saidBy.delete(key);
-  const older = [...saidBy].filter(
-    ([key, by]) => by < turn.self && keys.some((cover) => covers(cover, key)),
-  );
-  for (const [key] of older) saidBy.delete(key);
-  closeAbout(older.map(([key]) => key));
+function closeOlder(keys: readonly string[]): void {
+  closeAbout([...shownAbout()].filter((key) => keys.some((cover) => covers(cover, key))));
 }
 
 /**
- * sayFailed shows turn's error toast, title over what said returns, and
- * records which keys turn said.
+ * failureWords returns the words of err, why a request failed, if any. One that
+ * was never sent (NotSent) has those of the one before it, which got no answer
+ * in time: "This might not have worked" says less than is known of it, but
+ * nothing false, and two that failed together are then one message.
  */
-function sayFailed(turn: Turn, title: string, words: ReturnType<typeof said>): void {
-  for (const key of words[1].about) saidBy.set(key, turn.self);
-  showError(title, ...words);
+function failureWords(err: unknown): string | undefined {
+  const cause = err instanceof NotSent ? err.cause : err;
+  return cause instanceof ApiError ? userMessage(cause) : undefined;
 }
 
 /**
@@ -208,15 +202,15 @@ type Run = { batch: readonly Conversation[]; answer: Promise<ActionResult> };
  * provider calls stay within the server's own limit. An action that moves
  * conversations, or acts on several, shows its Undo in the Undo bar at
  * once (UndoBar), as does every action from the picking bar (from) and
- * one whose words ask for it always (alwaysUndo); its Undo waits for the
- * answers and sends their undo, putting back what
- * changed. A refusal or failure lowers that Undo's count, closing it when
- * nothing changed, and one error toast says why: for several, one
- * sentence per reason and the conversations by reason under Show
- * details, each with its account's name from accountName. An older error
- * toast closes once newer answers changed again what failed on each
- * conversation it names, e.g. that label (closeOlder). Feedback about a
- * conversation a later action reached is left to that action. A refusal
+ * one whose words ask for it always (alwaysUndo); its Undo takes back what
+ * was not sent yet, waits for the other answers, and sends their undo,
+ * putting back what changed. A refusal or failure lowers that Undo's
+ * count, closing it when nothing changed, and one error toast says why:
+ * for several, one sentence per reason and the conversations by reason
+ * under Details, each with its account's name from accountName. An
+ * older error toast closes once newer answers changed again what failed on
+ * each conversation it names, e.g. that label (closeOlder). A failure on
+ * what a later action changed again is left to that action's answer. A refusal
  * as not found also removes the row. Nothing shows once the member's mail
  * has ended, e.g. after sign-out.
  */
@@ -251,15 +245,13 @@ export async function perform({
   );
   const turn = beginTurn(slotsOf);
   const runs: Run[] = [];
-  let before: Promise<unknown> = Promise.resolve();
+  const withdrawal = new AbortController();
   for (const batch of chunks(conversations, conversationActionBodyIdsMax)) {
     const request = requestOf(
       act,
       batch.map((c) => c.id),
     );
-    const answer = runAction(mail, request, before);
-    runs.push({ batch, answer });
-    before = answer;
+    runs.push({ batch, answer: runAction(mail, request, withdrawal.signal) });
   }
 
   // What the Undo bar names, lowered as refusals come in.
@@ -271,7 +263,10 @@ export async function perform({
       subject: subjectOf(conversations),
       count: conversations.length,
       where: words.where,
-      onUndo: () => void undo({ mail, runs, named: () => named, accountName, current }),
+      onUndo: () => {
+        withdrawal.abort();
+        void undo({ mail, runs, named: () => named, accountName, current });
+      },
     });
   }
 
@@ -283,7 +278,11 @@ export async function perform({
     const answer = answers[i];
     if (answer.status === "rejected") {
       const err: unknown = answer.reason;
-      const message = err instanceof ApiError ? userMessage(err) : undefined;
+      if (err instanceof Withdrawn) {
+        for (const conversation of batch) outcomes.set(conversation.id, "withdrawn");
+        continue;
+      }
+      const message = failureWords(err);
       for (const conversation of batch) {
         outcomes.set(conversation.id, "failed");
         failures.push({ conversation, reason: "error", message });
@@ -303,22 +302,22 @@ export async function perform({
   }
 
   const applied = conversations.filter((c) => outcomes.get(c.id) === "applied");
-  named = applied;
-  if (applied.length === 0) bar?.close();
-  else if (applied.length < conversations.length) bar?.change(subjectOf(applied), applied.length);
-  // What this answer still speaks for on each conversation: a later
-  // action's answer speaks for what it changed again.
+  // One taken back was undone too.
+  named = conversations.filter((c) => ["applied", "withdrawn"].includes(outcomes.get(c.id) ?? ""));
+  if (named.length === 0) bar?.close();
+  else if (named.length < conversations.length) bar?.change(subjectOf(named), named.length);
+  // What a failure is still said of on each conversation: a later action's
+  // answer speaks for what it changed again.
   const own = ownKeys(turn, slotsOf);
   const ownOf = (c: Conversation) => own.get(c.id) ?? [];
   const ours = failures.filter((f) => ownOf(f.conversation).length > 0);
   endTurn(turn);
   if (!current()) return outcomes;
-  closeOlder(turn, applied.flatMap(ownOf));
+  closeOlder(applied.flatMap((c) => slotsOf.get(c.id) ?? []));
   if (ours.length > 0) {
-    sayFailed(
-      turn,
+    showError(
       words.failed(many ? ours.length : undefined),
-      said(ours, many, accountName, ownOf),
+      ...said(ours, many, accountName, ownOf),
     );
   }
   if (failures.length === 0) return outcomes;
@@ -331,13 +330,13 @@ export async function perform({
 
 /**
  * undo puts back what runs changed, by the changes their answers name for
- * their own conversations, once each has answered, in requests that go
- * one after another, and tells screen readers it did, naming the
- * conversations named returns; it does nothing when nothing changed, and
- * says so when the undo fails, as perform does: it takes its turn as its
- * requests are queued, and speaks only for what no later action changed
- * again. Nothing shows once current says the member's mail has ended, e.g.
- * after sign-out.
+ * their own conversations, once each has answered or was taken back
+ * unsent, in requests that go one after another, and tells screen readers
+ * it did, naming the conversations named returns; it does nothing when no
+ * request changed anything and none was taken back, and says so when the undo
+ * fails, as perform does: it takes its turn as its requests are queued, and
+ * says a failure only of what no later action changed again. Nothing shows once
+ * current says the member's mail has ended, e.g. after sign-out.
  */
 async function undo({
   mail,
@@ -356,18 +355,25 @@ async function undo({
   // others with them. One request each: an answer names at most as many
   // conversations as Change Conversations takes.
   const requests: { batch: readonly Conversation[]; changes: ConversationChange[] }[] = [];
-  const results = await Promise.all(runs.map((run) => run.answer.catch(() => undefined)));
+  const results = await Promise.allSettled(runs.map((run) => run.answer));
   for (const [i, { batch }] of runs.entries()) {
+    const result = results[i];
+    if (result.status === "rejected") continue;
     const own = new Set(batch.map((c) => c.id));
     const changes: ConversationChange[] = [];
-    for (const change of results[i]?.undo ?? []) {
+    for (const change of result.value.undo) {
       const ids = change.ids.filter((id) => own.has(id));
       if (ids.length > 0) changes.push({ ...change, ids });
     }
     if (changes.length > 0) requests.push({ batch, changes });
   }
-  if (requests.length === 0 || !current()) return;
+  if (!current()) return;
   const shown = named();
+  if (requests.length === 0) {
+    const takenBack = results.some((r) => r.status === "rejected" && r.reason instanceof Withdrawn);
+    if (takenBack) sayUndone(subjectOf(shown));
+    return;
+  }
   // What each request's changes change on its conversations.
   const slotsOf = new Map<string, string[]>();
   for (const { changes } of requests) {
@@ -377,12 +383,7 @@ async function undo({
   }
   const turn = beginTurn(slotsOf);
 
-  let before: Promise<unknown> = Promise.resolve();
-  const answers = requests.map(({ changes }) => {
-    const answer = runAction(mail, { changes }, before);
-    before = answer;
-    return answer;
-  });
+  const answers = requests.map(({ changes }) => runAction(mail, { changes }));
   const settled = await Promise.allSettled(answers);
   const failures: Failure[] = [];
   const undone: Conversation[] = [];
@@ -400,7 +401,7 @@ async function undo({
       continue;
     }
     const err: unknown = answer.reason;
-    const message = err instanceof ApiError ? userMessage(err) : undefined;
+    const message = failureWords(err);
     for (const conversation of reached) failures.push({ conversation, reason: "error", message });
   }
   const own = ownKeys(turn, slotsOf);
@@ -408,9 +409,8 @@ async function undo({
   const ours = failures.filter((f) => ownOf(f.conversation).length > 0);
   endTurn(turn);
   if (!current()) return;
-  closeOlder(turn, undone.flatMap(ownOf));
-  if (ours.length > 0)
-    sayFailed(turn, undoFailed, said(ours, shown.length > 1, accountName, ownOf));
+  closeOlder(undone.flatMap((c) => slotsOf.get(c.id) ?? []));
+  if (ours.length > 0) showError(undoFailed, ...said(ours, shown.length > 1, accountName, ownOf));
   else if (failures.length === 0) sayUndone(subjectOf(shown));
 }
 

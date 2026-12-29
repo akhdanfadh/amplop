@@ -117,7 +117,8 @@ Mail's actions take another path (`AGENTS.md` "Reading and writing data" has the
    Archive calls the list's `rowAction`, the `act` that `useAct`, in `src/features/mail/conversations/act.ts`, returns.
 5. **The action.** `useAct` calls `perform`, in `src/features/mail/conversations/perform.ts`, which shows the Undo and says why a refused action failed.
 6. **The write.** `perform` calls `runAction`, in `src/features/mail/conversations/actions.ts`.
-   It changes the rows and the unread counts at once, by `guess` and `countChanges` in `src/features/mail/conversations/rules.ts`, then sends the request and keeps the rows the server answers with.
+   It shows the change in the rows and the unread counts at once, through `createGuesses` in `src/features/mail/conversations/guesses.ts`, which draws what `guess` and `countChanges` in `src/features/mail/conversations/rules.ts` work out.
+   It sends the request once every change of the member's before it is settled, and keeps the rows the server answers with.
 7. **The API operation.** `send`, in the same file, calls `applyConversationAction` in `src/api/generated/amplop.ts`, which sends `POST /api/v0/conversations/actions` (Apply Conversation Action) through `transport`.
 8. **The test.** `src/features/mail/conversations/list.browser.test.tsx` opens the Inbox with `appRouter` on `mailApi`.
    Its test "archive a row with an Undo, focus going to the row that took its place" follows this path.
@@ -210,7 +211,6 @@ These give one behaviour, so no page handles an update itself:
   Meanwhile a read waits in `transport`, and a write waits only until the page says that amplop is updating, or for about as long after its own first refusal (`shownAfterMs`), then fails with amplop's refusal; a look that a member waits for, e.g. at the session after a lost Sign out, waits as long as a write.
   Both go out by themselves if amplop is ready by then, so nobody notices an ordinary restart.
 - `writeOptions` lets a write stop waiting for its callbacks' rereads once the page says so, and keeps the error of an earlier try that was lost.
-  A mail action, which is no hook, does the first with `orShown` in `send` (`src/features/mail/conversations/actions.ts`).
 - `UpdatingBanner` says it above every page: in the app's frame, the signed-out layout, and a compose window that covers the page.
   Where no layout is drawn yet, `RoutePending` draws `UpdatingPage` instead, and so does the root's cover after another tab's news.
 - `cachedRead` answers from memory, so a page already read still opens.
@@ -337,7 +337,7 @@ const router = await appRouter("/mail/inbox", server);
 
 A handler returns a response, e.g. `data(value, status)` or `problem(status, type, more)`, and may await `held()` or call `lose()`.
 `fakeServer(session)` takes the session the API answers with, e.g. `memberSession`.
-`atGateway`, `keepSilent`, `codeEveryAnswer`, and `copyThatUpdates`, a copy of amplop that starts or updates, stand in front of the server, so they also work while nobody is signed in, when it answers 401 before any route.
+`atGateway`, `keepSilent`, `codeEveryAnswer`, `connection`, the browser's connection to it, and `copyThatUpdates`, a copy of amplop that starts or updates, stand in front of the server, so they also work while nobody is signed in, when it answers 401 before any route.
 The doc comments of `Server`, `fakeServer`, and each of these helpers say what it does.
 `appRouter` installs its server; another test calls `server.install()`.
 

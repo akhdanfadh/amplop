@@ -1,5 +1,4 @@
 import type { QueryClient } from "@tanstack/react-query";
-import { createOptimisticAction } from "@tanstack/db";
 import {
   applyConversationAction,
   changeConversations,
@@ -9,16 +8,17 @@ import {
 } from "@/api/generated/amplop";
 import type { ConversationActionResultOutput } from "@/api/generated/model/conversationActionResult.zod";
 import type { ResponsePlacesOutput } from "@/api/generated/model/responsePlaces.zod";
-import { orShown } from "@/api/updating";
+import { onAccountDataClear } from "@/api/account-data";
+import { ApiError } from "@/api/transport";
+import { createGuesses, type Guesses } from "./guesses";
 import {
   currentMail,
-  placeKey,
   storeRows,
   toConversation,
   type Conversations,
   type PlaceCounts,
 } from "./mail-data";
-import { countChanges, guess, guessChanges, guessedFields, idsOf, type Request } from "./rules";
+import { idsOf, type Request } from "./rules";
 
 /**
  * ActionResult is the API's answer to an action or changes: the
@@ -48,141 +48,248 @@ export function isCurrent(mail: ActionMail): boolean {
 }
 
 /**
- * MailEnded is the error of a request not sent because its mail ended
- * while it waited (isCurrent).
+ * MailEnded is the error of a change never sent, because its mail ended
+ * (isCurrent) before its turn.
  */
 export class MailEnded extends Error {
   constructor() {
-    super("The member's mail ended before the action was sent.");
+    super("The member's mail ended before the change was sent.");
     this.name = "MailEnded";
   }
 }
 
 /**
- * What one run takes: the request, what it waits for before sending, and
- * where its answer goes.
+ * Withdrawn is the error of a change never sent, because its signal took it
+ * back before its turn.
  */
-type Run = {
-  request: Request;
-  before: Promise<unknown>;
-  onResult: (result: ActionResult) => void;
-};
-
-type Act = ReturnType<typeof createOptimisticAction<Run>>;
-
-/**
- * One optimistic action per collection, for each member's mail.
- */
-const actions = new WeakMap<Conversations, Act>();
-
-/**
- * actionOn returns the optimistic action over mail: it shows the guess
- * and the unread counts it changes at once, sends the request, and stores
- * the rows and counts the API answers with; a refused row has none, so it
- * returns to its last synced state, and a failed request returns every row
- * and count.
- */
-function actionOn(mail: ActionMail) {
-  const { conversations, placeCounts } = mail;
-  let act = actions.get(conversations);
-  if (!act) {
-    act = createOptimisticAction<Run>({
-      onMutate: ({ request }) => {
-        const shown = idsOf(request).flatMap((id) => conversations.get(id) ?? []);
-        const guessed = new Map(shown.map((row) => [row.id, guess(row, request)]));
-        const by = new Map<string, number>();
-        for (const conversation of shown) {
-          for (const change of countChanges(
-            conversation,
-            guessed.get(conversation.id) ?? conversation,
-          )) {
-            const key = placeKey(change.accountId, change.place);
-            by.set(key, (by.get(key) ?? 0) + change.by);
-          }
-        }
-        conversations.update(
-          shown.map((conversation) => conversation.id),
-          (drafts) => {
-            for (const draft of drafts) {
-              const after = guessed.get(draft.id);
-              if (after) Object.assign(draft, guessedFields(draft, after));
-            }
-          },
-        );
-        const counted = [...by].filter(([key, n]) => n !== 0 && placeCounts.has(key));
-        if (counted.length === 0) return;
-        placeCounts.update(
-          counted.map(([key]) => key),
-          (drafts) => {
-            for (const draft of drafts) {
-              const n = by.get(placeKey(draft.accountId, draft.place)) ?? 0;
-              draft.unread = Math.max(0, draft.unread + n);
-            }
-          },
-        );
-      },
-      mutationFn: async ({ request, before, onResult }) => {
-        await before;
-        const result = await send(mail, request);
-        onResult(result);
-      },
-    });
-    actions.set(conversations, act);
+export class Withdrawn extends Error {
+  constructor() {
+    super("The change was taken back before it was sent.");
+    this.name = "Withdrawn";
   }
-  return act;
 }
 
 /**
- * Requests in flight, per member's counts, and whether two have been in
- * flight at once since none was.
+ * NotSent is the error of a change never sent, because one before it got no
+ * answer in time. Its cause is that one's ApiError.
  */
-const inFlight = new WeakMap<PlaceCounts, { running: number; overlapped: boolean }>();
+export class NotSent extends Error {
+  constructor(cause: ApiError) {
+    super("The change was not sent, as the one before it got no answer in time.", { cause });
+    this.name = "NotSent";
+  }
+}
+
+/**
+ * Change is one request of a mail action that is not answered yet.
+ */
+type Change = {
+  request: Request;
+  signal: AbortSignal | undefined;
+  /**
+   * On its way now, so it can't be taken back: handed to transport, which may
+   * still hold it while amplop updates (send).
+   */
+  sent: boolean;
+  /**
+   * What runAction returned, which resolve and reject settle.
+   */
+  answer: Promise<ActionResult>;
+  resolve: (result: ActionResult) => void;
+  reject: (err: unknown) => void;
+};
+
+/**
+ * Queue is one member's changes, in the order pressed.
+ *
+ * DESIGN: one list is the order, what can be taken back, and what the guesses
+ * are drawn from. TanStack Query's own queue (a mutation's scope) would be a
+ * second record of the order beside it: the guesses need the list anyway
+ * (createGuesses).
+ */
+type Queue = {
+  mail: ActionMail;
+  /**
+   * The first is on its way.
+   */
+  changes: Change[];
+  guesses: Guesses;
+  sending: boolean;
+};
+
+/**
+ * Each member's queue, by their client, until their mail ends.
+ */
+const queues = new WeakMap<QueryClient, Queue>();
+
+/**
+ * runAction applies request, an action or changes, to its conversations in
+ * mail: every list and unread count shows it at once, and it is sent once
+ * every change of the member's before it is settled. It returns the answer,
+ * whose refused rows are back as they were, and throws, every row back, the
+ * request's own error when it failed. A change not sent yet throws Withdrawn
+ * as signal aborts, MailEnded as its mail ends, and NotSent as one before it
+ * gets no answer in time. An abort after it was sent does nothing.
+ *
+ * DESIGN: one at a time, so a quick star and unstar end as the member left
+ * them, and each answer's unread counts, which are the whole of List Places,
+ * are newer than those stored before. A refusal stops nothing behind it. But a
+ * request with no answer takes all of requestTimeoutMs to fail, so what waited
+ * behind it fails with it, rather than each in its turn.
+ */
+export function runAction(
+  mail: ActionMail,
+  request: Request,
+  signal?: AbortSignal,
+): Promise<ActionResult> {
+  if (!isCurrent(mail)) return Promise.reject(new MailEnded());
+  // An aborted signal never tells of it again.
+  if (signal?.aborted) return Promise.reject(new Withdrawn());
+
+  const queue = queueOf(mail);
+  let settle!: Pick<Change, "resolve" | "reject">;
+  const answer = new Promise<ActionResult>((resolve, reject) => {
+    settle = { resolve, reject };
+  });
+  const change: Change = { request, signal, sent: false, answer, ...settle };
+  queue.changes.push(change);
+  draw(queue);
+  signal?.addEventListener("abort", () => withdraw(queue, signal), { once: true });
+  if (!queue.sending) void sendAll(queue);
+  return answer;
+}
+
+/**
+ * queueOf returns the queue of mail's client, made as its first change comes.
+ */
+function queueOf(mail: ActionMail): Queue {
+  let queue = queues.get(mail.client);
+  if (!queue) {
+    queue = { mail, changes: [], guesses: createGuesses(mail), sending: false };
+    queues.set(mail.client, queue);
+  }
+  return queue;
+}
+
+/**
+ * draw shows the guesses of queue's changes in the lists and the unread
+ * counts.
+ */
+function draw(queue: Queue): void {
+  if (queue.changes.length === 0) queue.guesses.clear();
+  else queue.guesses.show(queue.changes.map((change) => change.request));
+}
+
+/**
+ * sendAll sends queue's changes one at a time, in order, until none is left.
+ * Once one settles, an open conversation's messages are read again, for their
+ * own flags. Closing the tab asks first, in the browser's own words, while one
+ * is not sent yet, as it would be lost without a word.
+ */
+async function sendAll(queue: Queue): Promise<void> {
+  const { mail } = queue;
+  queue.sending = true;
+  const askFirst = (event: BeforeUnloadEvent) => {
+    if (queue.changes.some((change) => !change.sent)) event.preventDefault();
+  };
+  window.addEventListener("beforeunload", askFirst);
+  while (queue.changes.length > 0) {
+    const [change] = queue.changes;
+    change.sent = true;
+    try {
+      // oxlint-disable-next-line eslint/no-await-in-loop -- one change at a time, in order.
+      const result = await send(mail, change.request);
+      take(queue, change);
+      change.resolve(result);
+    } catch (err) {
+      // 1. The change and its guess go, as after an answer.
+      take(queue, change);
+      // 2. Its own failure is said, before those behind it: it has the reason.
+      change.reject(err);
+      // 3. Those behind it fail, when it got no answer in time.
+      if (ranOut(err)) giveUp(queue, () => new NotSent(err));
+    }
+    if (!isCurrent(mail)) continue;
+    // Only a conversation open in the reading pane is read now.
+    for (const id of idsOf(change.request))
+      void mail.client.invalidateQueries({ queryKey: getGetConversationQueryKey(id) });
+  }
+  window.removeEventListener("beforeunload", askFirst);
+  queue.sending = false;
+}
+
+/**
+ * ranOut reports whether err is a request's that got no answer in time. One
+ * whose connection was cut normally fails at once, so those behind it are
+ * still tried.
+ */
+function ranOut(err: unknown): err is ApiError {
+  return err instanceof ApiError && err.kind === "timeout";
+}
+
+/**
+ * take takes change out of queue, and its guess off the page.
+ */
+function take(queue: Queue, change: Change): void {
+  queue.changes = queue.changes.filter((other) => other !== change);
+  draw(queue);
+}
+
+/**
+ * withdraw takes back every change of signal's that is not sent yet, all in one
+ * draw: a bulk action waits as many changes.
+ */
+function withdraw(queue: Queue, signal: AbortSignal): void {
+  const back = queue.changes.filter((change) => change.signal === signal && !change.sent);
+  queue.changes = queue.changes.filter((change) => !back.includes(change));
+  draw(queue);
+  for (const change of back) change.reject(new Withdrawn());
+}
+
+/**
+ * giveUp empties queue, and fails each change not sent yet with an error of
+ * why. One on its way settles by its own answer.
+ */
+function giveUp(queue: Queue, why: () => Error): void {
+  const { changes } = queue;
+  queue.changes = [];
+  draw(queue);
+  for (const change of changes) if (!change.sent) change.reject(why());
+}
+
+// One member's changes end with their session, and their guesses with them:
+// TanStack DB keeps a pending transaction, the member's rows in it, for as long
+// as the page lives.
+// The module lives as long as the page, so it never stops listening.
+void onAccountDataClear((client) => {
+  const queue = queues.get(client);
+  if (!queue) return;
+  queues.delete(client);
+  giveUp(queue, () => new MailEnded());
+});
 
 /**
  * send asks the API for request, stores the rows it changed and the
- * unread counts it answered with, and returns its answer. Requests in
- * flight at once keep no answer's counts: the last to settle reads them
- * again. A conversation refused as needs-reconnect reads the accounts
- * again, so one that broke since they were read takes no more actions
- * (its allowedActions lose change-mail) and the sidebar offers Reconnect.
- * It throws MailEnded, sending nothing, when mail has ended before it hands
- * the request to transport, and an answer that comes after mail ended stores
- * nothing. A request handed over can still go out after that, since transport
- * holds a write for about 2 seconds while amplop starts or updates.
- *
- * DESIGN: each answer's counts are the whole of List Places as the server
- * had them then, and answers arrive in any order, so an older answer's
- * would overwrite a newer one's.
+ * unread counts it answered with, and returns its answer. A conversation
+ * refused as needs-reconnect reads the accounts again, so one that broke since
+ * they were read takes no more actions (its allowedActions lose change-mail)
+ * and the sidebar offers Reconnect. An answer that comes after mail ended
+ * stores nothing. A request handed to transport can still go out after that,
+ * since transport holds a write for about 2 seconds while amplop starts or
+ * updates.
  *
  * DESIGN: the session can end during any wait, and the query client then
  * holds the next member's reads under the same keys, so it checks that
- * mail is current (isCurrent) before it hands the request over and after
- * every wait, before it touches a collection or the query cache.
+ * mail is current (isCurrent) after every wait, before it touches a
+ * collection or the query cache.
  */
 async function send(mail: ActionMail, request: Request): Promise<ActionResult> {
-  const { client, placeCounts } = mail;
-  if (!isCurrent(mail)) throw new MailEnded();
-  let flight = inFlight.get(placeCounts);
-  if (!flight) {
-    flight = { running: 0, overlapped: false };
-    inFlight.set(placeCounts, flight);
-  }
-  flight.running++;
-  if (flight.running > 1) flight.overlapped = true;
-  let result: ActionResult;
-  try {
-    result = (
-      "action" in request
-        ? await applyConversationAction(request)
-        : await changeConversations({ changes: request.changes })
-    ).data;
-  } catch (err) {
-    if (settle(flight) === "read" && isCurrent(mail)) {
-      void client.refetchQueries({ queryKey: getListPlacesQueryKey(), type: "active" });
-    }
-    throw err;
-  }
-  const counts = settle(flight);
+  const { client } = mail;
+  const result = (
+    "action" in request
+      ? await applyConversationAction(request)
+      : await changeConversations({ changes: request.changes })
+  ).data;
   if (!isCurrent(mail)) return result;
   if (result.refused.some((r) => r.reason === "needs-reconnect")) {
     void client.invalidateQueries({ queryKey: getListConnectedAccountsQueryKey() });
@@ -201,121 +308,14 @@ async function send(mail: ActionMail, request: Request): Promise<ActionResult> {
     predicate: (query) => query.state.data !== undefined,
   });
   if (!isCurrent(mail)) return result;
-  // 2. Store the answer's counts, alone in flight; else the last to settle
-  // reads them again, as does one whose counting failed, so the guessed
-  // ones give way to the server's rather than to the old ones.
-  if (counts === "store" && result.places) {
+  // 2. Store the answer's counts. One whose counting failed has none, and they
+  // are read again. No change waits for that read: until it lands, the sidebar
+  // shows the counts from before the action.
+  if (result.places) {
     const places: ResponsePlacesOutput = { data: { places: result.places } };
     client.setQueryData(getListPlacesQueryKey(), places);
-  } else if (counts !== "drop") {
-    // Held while amplop updates, this read would keep a conversation's next
-    // action queued, to be sent after the update, so it is waited for only
-    // until the state shows.
-    await orShown(client.refetchQueries({ queryKey: getListPlacesQueryKey(), type: "active" }));
+  } else {
+    void client.refetchQueries({ queryKey: getListPlacesQueryKey(), type: "active" });
   }
   return result;
-}
-
-/**
- * Counts is what becomes of an answer's counts: stored; dropped, as
- * another request was in flight with it; or read again, by the last of
- * those to settle.
- */
-type Counts = "store" | "drop" | "read";
-
-/**
- * settle ends one of flight's requests, and returns what becomes of its
- * answer's counts.
- */
-function settle(flight: { running: number; overlapped: boolean }): Counts {
-  flight.running--;
-  if (!flight.overlapped) return "store";
-  if (flight.running > 0) return "drop";
-  flight.overlapped = false;
-  return "read";
-}
-
-/**
- * Each conversation's last request not yet answered, per collection.
- */
-const pending = new WeakMap<Conversations, Map<string, Promise<unknown>>>();
-
-/**
- * runAction applies request, an action or changes, to its conversations in
- * mail: every list and unread count shows it at once, and the API's answer
- * settles it, sent once after, when given, has settled, e.g. the batch
- * before it. It returns the answer, whose refused rows are back as they
- * were, and throws, every row back, when the request fails. Once it
- * settles, an open conversation's messages are read again, for their own
- * flags, while mail is current. A request still waiting for the one before
- * it when mail ends is never sent: it throws MailEnded.
- *
- * DESIGN: a conversation's requests reach the API one after another, each
- * once the one before is answered, so a quick star and unstar end as the
- * member left them, and an Undo pressed at once waits for the answer it
- * undoes; each guess still shows at once.
- */
-export async function runAction(
-  mail: ActionMail,
-  request: Request,
-  after: Promise<unknown> = Promise.resolve(),
-): Promise<ActionResult> {
-  const { client, conversations } = mail;
-  const ids = idsOf(request);
-  let queue = pending.get(conversations);
-  if (!queue) {
-    queue = new Map();
-    pending.set(conversations, queue);
-  }
-  const before = Promise.allSettled([
-    after,
-    ...ids.map((id) => queue.get(id) ?? Promise.resolve()),
-  ]);
-  const run = runAfter(mail, request, before);
-  for (const id of ids) queue.set(id, run);
-  try {
-    return await run;
-  } finally {
-    const reading = isCurrent(mail);
-    for (const id of ids) {
-      if (queue.get(id) === run) queue.delete(id);
-      // Only a conversation open in the reading pane is read now.
-      if (reading) void client.invalidateQueries({ queryKey: getGetConversationQueryKey(id) });
-    }
-  }
-}
-
-/**
- * runAfter shows request's guess at once, and sends it once before
- * settles.
- */
-async function runAfter(
-  mail: ActionMail,
-  request: Request,
-  before: Promise<unknown>,
-): Promise<ActionResult> {
-  // A guess that changes nothing records no change, and TanStack DB then
-  // never runs the request, e.g. a row starred elsewhere since this one drew:
-  // send it directly.
-  const changing = idsOf(request).some((id) => {
-    const conversation = mail.conversations.get(id);
-    return conversation !== undefined && guessChanges(conversation, request);
-  });
-  if (!changing) {
-    await before;
-    return send(mail, request);
-  }
-
-  let answer: ActionResult | undefined;
-  const transaction = actionOn(mail)({
-    request,
-    before,
-    onResult: (result) => {
-      answer = result;
-    },
-  });
-  // Rejects with the request's error, after TanStack DB put every row back.
-  await transaction.when("settled");
-  if (!answer) throw new Error("The action ended without an answer.");
-  return answer;
 }

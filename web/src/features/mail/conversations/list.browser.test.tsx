@@ -1299,6 +1299,52 @@ describe("a failed first page beside other reads", () => {
   });
 });
 
+/**
+ * hoverArchive archives the conversation whose row subject names, by the button
+ * its row shows under the pointer.
+ */
+async function hoverArchive(subject: RegExp) {
+  const row = page.getByRole("row", { name: subject });
+  await userEvent.hover(row);
+  await userEvent.click(row.getByRole("button", { name: "Archive", exact: true }));
+  await expect.element(row).not.toBeInTheDocument();
+}
+
+describe("the rows while changes wait for one before them", () => {
+  it("draw none anew, and keep focus, as the first is answered", async () => {
+    // Given: two archived, the first of which is on its way.
+    await page.viewport(fullSize.width, fullSize.height);
+    const api = mailApi(
+      Array.from({ length: 6 }, (_, n) => conversation(n + 1)),
+      one,
+    );
+    const answer = held();
+    api.server.once("POST", "/api/v0/conversations/actions", async (_, act) => {
+      await answer.promise;
+      return act();
+    });
+    await open(api);
+    await hoverArchive(/Subject 6,/);
+    await hoverArchive(/Subject 5,/);
+    const focused = document.activeElement;
+    const drawn: Node[] = [];
+    const watch = new MutationObserver((records) => {
+      drawn.push(...records.flatMap((record) => [...record.addedNodes]));
+    });
+    watch.observe(grid().element(), { childList: true, subtree: true });
+
+    // When
+    answer.resolve();
+    await expect.poll(() => api.actions.length).toBe(2);
+    await twoFrames();
+    watch.disconnect();
+
+    // Then
+    expect(drawn).toEqual([]);
+    expect(document.activeElement).toBe(focused);
+  });
+});
+
 describe("the list's order and refreshes", () => {
   it("lists tied dates across a page's end in the server's order", async () => {
     // Groups of seven on one date, some with a fraction Go would write

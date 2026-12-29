@@ -181,6 +181,7 @@ Where scrolled content is cut, its edge says that there is more:
   Accepted: a wait under a minute reads as the next minute (only machine-speed bursts reach the flood guard, counted per client address), and the text never turns into "You can try again now" (the limits people meet, under-a-minute ones aside, run 10 minutes or more).
   Reopened if a limit people meet gets a window under a few minutes.
 - A page warns before leaving (`LeaveWarning`) only when leaving loses what can't be redone in moments.
+  The tab also asks as it closes while a mail change is not sent yet (`sendAll`), since it would be lost without a word.
   The compose window comes along between pages, so it asks only as it closes, as the page unloads, as it leaves for sign-in, and on a phone as its history entry is left.
   Sign-in, the code forms, setup, and the pages emailed links open don't warn: what they hold is quick to type again, and an emailed link still works from the email.
   Cancel on a form opened in place discards without asking: its name says so, and what it drops is settings, quick to enter again.

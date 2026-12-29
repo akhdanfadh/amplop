@@ -1,3 +1,4 @@
+import { onlineManager } from "@tanstack/react-query";
 import { vi } from "vite-plus/test";
 import type {
   ConnectedAccounts,
@@ -491,6 +492,26 @@ export function copyThatUpdates(state: Copy["state"] = "ready"): Copy {
     return copy.state === "gone" ? noCopy() : amplop();
   });
   return copy;
+}
+
+/**
+ * Connection is the browser's connection to the server installed by then. drop
+ * loses every request from then on and has the browser report it, as in a
+ * tunnel; restore brings it back.
+ */
+export type Connection = { drop: () => void; restore: () => void };
+
+/**
+ * connection returns the page's Connection, up until the test drops it.
+ */
+export function connection(): Connection {
+  let up = true;
+  inFront((amplop) => (up ? amplop() : lose()));
+  const set = (now: boolean) => {
+    up = now;
+    onlineManager.setOnline(now);
+  };
+  return { drop: () => set(false), restore: () => set(true) };
 }
 
 /**

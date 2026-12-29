@@ -120,6 +120,35 @@ const undoButton = () =>
   page.getByRole("region", { name: "Undo" }).getByRole("button", { name: "Undo" });
 
 /**
+ * archiveAll picks each of 120 conversations, more than four requests take,
+ * and presses Archive, whose answers wait.
+ */
+async function archiveAll() {
+  await open(Array.from({ length: 120 }, (_, n) => conversation(n)));
+  // Each move to the last row loads the next page, until the end.
+  const end = page.getByText("That's everything amplop has copied.", { exact: false });
+  await repeatUntil(
+    async () => {
+      const last = list()
+        .getByRole("row", { name: /Subject \d+,/ })
+        .last()
+        .element();
+      if (last instanceof HTMLElement) last.focus();
+      await userEvent.keyboard("{End}");
+    },
+    () => expect(end.query()).not.toBeNull(),
+  );
+  const first = list().getByRole("row").first().element();
+  if (first instanceof HTMLElement) first.focus();
+  // React Aria's select all: Cmd+A on a Mac, Ctrl+A elsewhere.
+  await userEvent.keyboard("{ControlOrMeta>}a{/ControlOrMeta}");
+  await expect.element(count(120, true)).toBeVisible();
+  gated = true;
+  await userEvent.click(bar().getByRole("button", { name: "Archive" }));
+  await expect.poll(() => waiting.length).toBe(1);
+}
+
+/**
  * archiveWaiting opens the Inbox after Starred, picks the newer two of its
  * three conversations, and presses Archive, whose answer waits.
  */
@@ -299,6 +328,24 @@ describe("picking", () => {
     // Picking starts again as before.
     await pickBox("Subject 4");
     await expect.element(count(1)).toBeVisible();
+  });
+
+  it("unpicks them too while an earlier action on them waits", async () => {
+    // Given
+    await open([conversation(5, { unread: true }), conversation(4)]);
+    await pickBox("Subject 5");
+    gated = true;
+    await userEvent.click(bar().getByRole("button", { name: "Mark read" }));
+    await expect.element(bar().getByRole("button", { name: "Mark unread" })).toBeVisible();
+    await userEvent.click(bar().getByRole("button", { name: "Archive" }));
+    await expect.element(row("Subject 5")).not.toBeInTheDocument();
+
+    // When
+    await userEvent.click(undoButton());
+
+    // Then
+    await expect.element(row("Subject 5")).toHaveAttribute("aria-selected", "false");
+    await expect.element(bar()).not.toBeInTheDocument();
   });
 
   it("leaves a refused row that comes back out of the picks made since", async () => {
@@ -577,39 +624,13 @@ describe("picking", () => {
   });
 
   it("sends more picked than the contract takes in requests of its limit, one after another", async () => {
+    // Given
     const clock = fakeClock();
-    const rows = Array.from({ length: 120 }, (_, n) => conversation(n));
-    await open(rows);
-    // Each move to the last row loads the next page, until the end.
-    const end = page.getByText("That's everything amplop has copied.", { exact: false });
-    await repeatUntil(
-      async () => {
-        const last = list()
-          .getByRole("row", { name: /Subject \d+,/ })
-          .last()
-          .element();
-        if (last instanceof HTMLElement) last.focus();
-        await userEvent.keyboard("{End}");
-      },
-      () => expect(end.query()).not.toBeNull(),
-    );
-    const first = list().getByRole("row").first().element();
-    if (first instanceof HTMLElement) first.focus();
-    // React Aria's select all: Cmd+A on a Mac, Ctrl+A elsewhere.
-    await userEvent.keyboard("{ControlOrMeta>}a{/ControlOrMeta}");
-    await expect.element(count(120, true)).toBeVisible();
 
-    gated = true;
-    await userEvent.click(bar().getByRole("button", { name: "Archive" }));
-    await expect
-      .element(page.getByText("Archived: 120 conversations. Find them in All mail."))
-      .toBeInTheDocument();
-    // Undo pressed at once waits for every answer, then undoes them all.
-    await userEvent.click(
-      page.getByRole("region", { name: "Undo" }).getByRole("button", { name: "Undo" }),
-    );
+    // When
+    await archiveAll();
 
-    // One request at a time: each waits for the one before to answer.
+    // Then: each request waits for the one before to answer.
     // oxlint-disable no-await-in-loop -- each step needs the one before it answered.
     for (let sent = 1; sent <= 5; sent++) {
       await expect.poll(() => waiting.length).toBe(1);
@@ -621,10 +642,25 @@ describe("picking", () => {
     }
     // oxlint-enable no-await-in-loop
     expect(api.actions.map((a) => a.ids.length)).toEqual([25, 25, 25, 25, 20]);
+  });
+
+  it("sends none of an action's requests that Undo finds waiting, and undoes the one on its way", async () => {
+    // Given
+    await archiveAll();
     await expect
-      .poll(() => api.requests.filter((r) => r === "/api/v0/conversations/changes").length)
-      .toBe(5);
+      .element(page.getByText("Archived: 120 conversations. Find them in All mail."))
+      .toBeInTheDocument();
+
+    // When
+    await userEvent.click(undoButton());
+
+    // Then: the rows of the four not sent are back at once.
+    await expect.element(row("Subject 94")).toBeVisible();
+    waiting.shift()?.();
+    await expect.poll(() => api.changes.length).toBe(1);
     await expect.element(row("Subject 119")).toBeVisible();
+    expect(api.actions.map((a) => a.ids.length)).toEqual([25, 25]);
+    expect(api.conversations.every((c) => c.inbox)).toBe(true);
   });
 
   it("gives an action from the bar its Undo though it changes one picked row", async () => {
