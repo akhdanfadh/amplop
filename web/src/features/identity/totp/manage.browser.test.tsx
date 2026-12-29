@@ -83,6 +83,24 @@ function answerSavingLate(api: TotpApi): () => void {
 }
 
 /**
+ * holdOldStatus has the page send a status read, as a return to the tab does,
+ * whose answer, the status api has now, stays on its way until the returned
+ * function is called.
+ */
+async function holdOldStatus(api: TotpApi): Promise<() => void> {
+  const answer = held();
+  const old = api.totp;
+  api.server.once("GET", "/api/v0/totp", async () => {
+    await answer.promise;
+    return data(old);
+  });
+  const before = statusReads(api);
+  window.dispatchEvent(new Event("visibilitychange"));
+  await expect.poll(() => statusReads(api)).toBeGreaterThan(before);
+  return answer.resolve;
+}
+
+/**
  * isOff returns what Security says while two-factor authentication is off.
  */
 const isOff = () => page.getByText("Off. Signing in needs only your password.");
@@ -370,6 +388,50 @@ describe("two-factor management", () => {
 
     // Then Security still counts the new codes, with none waiting.
     await expect.element(page.getByText("10 of 10 backup codes left.")).toBeVisible();
+  });
+
+  it("still says that new codes wait when a status read from before them answers after them", async () => {
+    // Given a status read under way as the new codes are made.
+    const api = on();
+    const router = await open(api);
+    await userEvent.click(page.getByRole("button", { name: "Replace backup codes" }));
+    await expect.element(codeField()).toHaveFocus();
+    await userEvent.keyboard("123456");
+    const late = await holdOldStatus(api);
+    await userEvent.click(page.getByRole("button", { name: "Continue" }));
+    await expect.element(page.getByRole("list", { name: "Backup codes" })).toBeVisible();
+
+    // When its answer comes, and the member leaves for Security, whose own
+    // read has no answer yet.
+    late();
+    await expect.poll(() => router.options.context.queryClient.isFetching()).toBe(0);
+    api.server.on("GET", "/api/v0/totp", async (_, earlier) => {
+      await held().promise;
+      return earlier();
+    });
+    await userEvent.click(backLink());
+    await userEvent.click(
+      page.getByRole("alertdialog").getByRole("button", { name: "Leave anyway" }),
+    );
+
+    // Then
+    await expect.element(page.getByText(/New codes were made but not saved yet/)).toBeVisible();
+  });
+
+  it("shows the status read after the new codes were saved, not the answer to saving them", async () => {
+    // Given new codes, and a server that has used one of them by the next read.
+    const api = totpApi({ status: "on", backupCodesLeft: 3, backupCodesWaiting: false });
+    await open(api);
+    await replaceCodes();
+    api.server.on("GET", "/api/v0/totp", () =>
+      data({ status: "on", backupCodesLeft: 9, backupCodesWaiting: false }),
+    );
+
+    // When
+    await userEvent.click(page.getByRole("button", { name: "I've saved these codes" }));
+
+    // Then
+    await expect.element(page.getByText("9 of 10 backup codes left.")).toBeVisible();
   });
 
   it("counts the new codes at once, before the status is read again", async () => {

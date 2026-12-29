@@ -10,12 +10,7 @@ import {
   useShowWaitingTOTPBackupCodes,
   useStartTOTPEnrollment,
 } from "@/api/generated/amplop";
-import type {
-  ResponseTotpStatus,
-  TotpEnrollment,
-  TotpStatus,
-  WaitingBackupCodes,
-} from "@/api/generated/model";
+import type { TotpEnrollment, TotpStatus, WaitingBackupCodes } from "@/api/generated/model";
 import { faultReference, uncertainOutcome, userMessage } from "@/api/problem";
 import { useReadFailure } from "@/api/read-failure";
 import type { ApiError } from "@/api/transport";
@@ -39,6 +34,7 @@ import { CodeStep } from "./code-step";
 import { CodesStep, notWaitingType } from "./codes-step";
 import { PasswordStep } from "./password-step";
 import { EnrollmentCodeSchema } from "./schema";
+import { useShowStatus } from "./show-status";
 import { useStepFocus } from "./use-step-focus";
 import {
   cancelText,
@@ -115,6 +111,7 @@ export function useSetupFlow({
   isOff: boolean;
 } {
   const client = useQueryClient();
+  const showStatus = useShowStatus();
   const [shown, setShown] = useState<Shown>();
   // While the answer to a cancel here stays lost, when the status then held
   // was written: that cancel may be what ends the setup.
@@ -180,16 +177,6 @@ export function useSetupFlow({
   const [first] = useState(step);
   const [later, setLater] = useState(false);
   if (!later && step !== first) setLater(true);
-
-  // showStatus puts a write's known result in the cache, so the step moves
-  // on at once instead of after a read. A read sent before the write may
-  // still be on its way with the status from before it, so it is canceled
-  // first. That puts back what the cache held before the read, and is done
-  // once the promise resolves (TanStack Query, cancelQueries).
-  async function showStatus(next: TotpStatus): Promise<void> {
-    await client.cancelQueries({ queryKey: getGetTOTPStatusQueryKey() });
-    client.setQueryData<ResponseTotpStatus>(getGetTOTPStatusQueryKey(), { data: next });
-  }
 
   // recheck reads the status after a refusal that says the setup moved,
   // e.g. it expired, or after an answer that never came, which may have

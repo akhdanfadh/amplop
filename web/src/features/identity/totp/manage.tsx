@@ -29,6 +29,7 @@ import { codeFormats, codePaste, type CodeKind } from "@/features/identity/auth/
 import { SettingsSection } from "@/components/settings-page";
 import { CodeStep } from "./code-step";
 import { CodesStep, notWaitingType } from "./codes-step";
+import { useShowStatus } from "./show-status";
 import { ReplacementCodeSchema, turnOffSchema } from "./schema";
 import {
   backupText,
@@ -77,6 +78,7 @@ export function BackupCodesSection({
   onReplaced: () => void;
 }): ReactElement {
   const client = useQueryClient();
+  const showStatus = useShowStatus();
   const openerRef = useRef<HTMLButtonElement>(null);
   const [replacing, setReplacing] = useState<Replacing>("idle");
   const [codes, setCodes] = useState<WaitingBackupCodes>();
@@ -87,8 +89,13 @@ export function BackupCodesSection({
       // Here, not on mutate(): the member may leave while it runs, and the
       // status they then see must not still speak of codes that wait. Read
       // again, not written from the answer: by then the status may be newer
-      // than it, or another member's.
-      onSuccess: () => void client.invalidateQueries({ queryKey: getGetTOTPStatusQueryKey() }),
+      // than it, or another member's. cancelRefetch cancels a read from before
+      // the finish, whose answer would be the old one.
+      onSuccess: () =>
+        void client.invalidateQueries(
+          { queryKey: getGetTOTPStatusQueryKey() },
+          { cancelRefetch: true },
+        ),
       onError: recheck,
     },
   });
@@ -116,9 +123,7 @@ export function BackupCodesSection({
     finish.reset();
     setCodes(next);
     go("codes");
-    client.setQueryData<ResponseTotpStatus>(getGetTOTPStatusQueryKey(), {
-      data: { ...status, backupCodesWaiting: true },
-    });
+    void showStatus({ ...status, backupCodesWaiting: true });
   }
 
   return (
@@ -181,8 +186,10 @@ export function BackupCodesSection({
               {
                 onSuccess: (result) => {
                   // Before that read answers, or the section would show the
-                  // old count until then.
-                  client.setQueryData<ResponseTotpStatus>(getGetTOTPStatusQueryKey(), result);
+                  // old count until then. Not with showStatus, which would
+                  // cancel that read too: the hook has just cancelled any from
+                  // before the finish.
+                  client.setQueryData(getGetTOTPStatusQueryKey(), result);
                   close();
                   onReplaced();
                 },
