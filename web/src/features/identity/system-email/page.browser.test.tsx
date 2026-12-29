@@ -153,6 +153,32 @@ describe("System email", () => {
     expect(sent(server.requests)).not.toContain("POST /api/v0/system-email/test-message");
   });
 
+  // DESIGN.md "Feedback", "Asking first": the form says what else a save changes.
+  it("says above its buttons that a save pauses an open registration", async () => {
+    // Given
+    await open(api(saved));
+
+    // When
+    await userEvent.click(button("Edit settings"));
+
+    // Then
+    const note = page.getByText(/Until then, registration is paused if it's open\.$/);
+    await expect.element(note).toBeVisible();
+    expect(button("Save only")).toBeBelow(note);
+  });
+
+  it("says nothing of a pause where the settings have no passed test to lose", async () => {
+    // Given
+    await open(api({ ...saved, testedAt: null }));
+
+    // When
+    await userEvent.click(button("Edit settings"));
+
+    // Then
+    await expect.element(button("Save only")).toBeVisible();
+    expect(page.getByText(/registration is paused/).query()).toBeNull();
+  });
+
   it("no longer asks for a test once one is sent, whatever it says", async () => {
     // Given
     await open(api(saved, { status: "failed", reason: "auth" }));

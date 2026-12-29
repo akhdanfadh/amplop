@@ -216,6 +216,7 @@ When a signed-out page's form gives way to a result, e.g. "Check your email", "T
 - **Asking first:** a change with no Undo asks first when it loses something the member can't get back, when it changes what somebody else can do, or when one press acts on many things at once.
   So signing out one browser does not ask, and signing out all others does.
   Send again on a message that might have been sent asks for a reason of its own: it might arrive twice.
+  A form that says above its button what else changes does not ask again, e.g. System email.
   It asks in an `AlertDialog`: the title asks, the body states the consequence and what is kept, the buttons name the actions ("Disconnect Studio"), focus starts on the safe one.
   A change the server must confirm holds in its dialog until the server answers (`ConfirmDialog`).
   Members, Registration, Disconnect on Connected accounts, a sidebar label's Delete, and Sign out's question about unsent work do this; signing out other browsers on Security, Send again, and cancelling two-factor setup close at once and report on the page, until they hold their change in the dialog too.

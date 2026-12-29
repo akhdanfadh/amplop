@@ -132,7 +132,8 @@ export const formText = {
   saveOnly: "Save only",
   saving: "Saving...",
   cancel: "Cancel",
-  untestedNote: "Saving marks the settings as untested until a test message passes again.",
+  untestedNote:
+    "Saving marks the settings as untested until a test message passes again. Until then, registration is paused if it's open.",
 };
 
 /**
