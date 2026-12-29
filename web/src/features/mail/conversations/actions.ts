@@ -13,6 +13,7 @@ import { orShown } from "@/api/updating";
 import {
   currentMail,
   placeKey,
+  storeRows,
   toConversation,
   type Conversations,
   type PlaceCounts,
@@ -159,7 +160,7 @@ const inFlight = new WeakMap<PlaceCounts, { running: number; overlapped: boolean
  * every wait, before it touches a collection or the query cache.
  */
 async function send(mail: ActionMail, request: Request): Promise<ActionResult> {
-  const { client, conversations, placeCounts } = mail;
+  const { client, placeCounts } = mail;
   if (!isCurrent(mail)) throw new MailEnded();
   let flight = inFlight.get(placeCounts);
   if (!flight) {
@@ -189,7 +190,7 @@ async function send(mail: ActionMail, request: Request): Promise<ActionResult> {
   // NOTE: a list's read in flight never lands over these rows: TanStack DB
   // keeps a direct write over a read that started before it.
   if (result.conversations.length > 0) {
-    await conversations.utils.writeUpsert(result.conversations.map(toConversation));
+    await storeRows(mail, result.conversations.map(toConversation));
     if (!isCurrent(mail)) return result;
   }
   // 1. Drop the counts' reads in flight, which the query cache would let

@@ -1,6 +1,6 @@
-import { createLiveQueryCollection } from "@tanstack/react-db";
+import { createLiveQueryCollection, eq } from "@tanstack/react-db";
 import { describe, expect, it } from "vite-plus/test";
-import { getListPlacesQueryKey } from "@/api/generated/amplop";
+import { getGetConversationQueryOptions, getListPlacesQueryKey } from "@/api/generated/amplop";
 import type { PlaceCount } from "@/api/generated/model";
 import { clearAccountData } from "@/api/account-data";
 import { conversation, listedAccount, mailApi, type MailApi } from "@/test/mail-api";
@@ -9,7 +9,8 @@ import { fakeClock, seconds } from "@/test/clock";
 import { copyThatUpdates, data, held } from "@/test/server";
 import { runAction, type ActionMail } from "./actions";
 import { mailData, placeKey, refreshNewest, toConversation } from "./mail-data";
-import { placeWhere } from "./rules";
+import { perform } from "./perform";
+import { inboxList, receive } from "./test/open-mail";
 import { waitFor } from "@/test/wait";
 
 const inbox: PlaceCount = { accountId: 1, name: null, parent: null, place: "inbox", unread: 1 };
@@ -22,17 +23,12 @@ async function openInbox(api: MailApi): Promise<ActionMail> {
   api.server.install();
   const client = testQueryClient();
   const { conversations, placeCounts } = mailData(client);
-  const list = createLiveQueryCollection((q) =>
-    q
-      .from({ c: conversations })
-      .where(({ c }) => placeWhere(c, "inbox", undefined))
-      .orderBy(({ c }) => c.dateMs, "desc")
-      .limit(50),
-  );
+  const mail = { client, conversations, placeCounts };
+  const list = inboxList(mail);
   list.subscribeChanges(() => {});
   placeCounts.subscribeChanges(() => {});
   await Promise.all([list.preload(), placeCounts.preload()]);
-  return { client, conversations, placeCounts };
+  return mail;
 }
 
 // These tests run runAction as a module, with no page: each arranges an
@@ -53,6 +49,59 @@ function holdNextAction(api: MailApi, outcome: "answer" | "fail" = "answer") {
   });
   return { release: gate.resolve, reached: () => reached };
 }
+
+/**
+ * recordInboxReads returns each read of the Inbox that api's server gets from
+ * then on: "newest" for its first page, "older" for one further down. The
+ * server holds its answer to read number hold, as it is then, until release.
+ */
+function recordInboxReads(api: MailApi, hold?: number) {
+  const gate = held();
+  const reads: string[] = [];
+  api.server.on("GET", "/api/v0/conversations", async ({ url }, earlier) => {
+    if (url.searchParams.get("place") !== "inbox") return earlier();
+    const number = reads.push(url.searchParams.has("before") ? "older" : "newest");
+    const answer = await earlier();
+    if (number === hold) await gate.promise;
+    return answer;
+  });
+  return { reads, release: gate.resolve };
+}
+
+/**
+ * readAhead has mail read conversation id, as the pointer resting on its row
+ * does, and api's server hold the answer, as it is then. openPane opens the
+ * conversation, as the reading pane does, while that read is on its way, has it
+ * answered after first, if given, and returns once the conversation shows.
+ */
+async function readAhead(api: MailApi, mail: ActionMail, id: string) {
+  const gate = held();
+  const path = "/api/v0/conversations/{id}";
+  api.server.once("GET", path, async (_, earlier) => {
+    const answer = await earlier();
+    await gate.promise;
+    return answer;
+  });
+  void mail.client.query(getGetConversationQueryOptions(id)).catch(() => undefined);
+  await expect.poll(() => api.requests).toContain(path.replace("{id}", id));
+  return {
+    openPane: async (first?: Promise<unknown>) => {
+      const pane = createLiveQueryCollection((q) =>
+        q.from({ c: mail.conversations }).where(({ c }) => eq(c.id, id)),
+      );
+      pane.subscribeChanges(() => {});
+      const opened = pane.preload();
+      await first;
+      gate.resolve();
+      await opened;
+      await expect.poll(() => mail.client.isFetching()).toBe(0);
+    },
+  };
+}
+
+// These tests run runAction as a module, with no page: each arranges an
+// order of answers and reads, then reads the collections a page draws
+// from and the requests the server got.
 
 describe("runAction", () => {
   it("sends an action on one conversation though the one before it, on another, failed", async () => {
@@ -113,6 +162,62 @@ describe("runAction", () => {
     await refreshed;
 
     expect(mail.conversations.get(row.id)?.unread).toBe(false);
+  });
+
+  it("keeps a star on the list's last row, which the list was reading again before the answer", async () => {
+    // Given: newer mail in the last row, which the refresh finds; the list then
+    // reads its page once more, with the row not starred.
+    const row = conversation(1);
+    const api = mailApi([row, conversation(2)], [listedAccount(1, "ana@example.com")]);
+    const mail = await openInbox(api);
+    receive(api, row.id);
+    const { reads, release } = recordInboxReads(api, 2);
+    void refreshNewest(mail.client);
+    await expect.poll(() => reads).toEqual(["newest", "newest"]);
+    await runAction(mail, { action: "star", ids: [row.id] });
+
+    // When
+    release();
+
+    // Then: also once the list has read on from its last row.
+    await expect.poll(() => reads).toContain("older");
+    await expect.poll(() => mail.client.isFetching()).toBe(0);
+    expect(mail.conversations.get(row.id)?.starred).toBe(true);
+  });
+
+  it("brings back no conversation the provider lost as it opens on a read from before the answer", async () => {
+    // Given
+    const row = conversation(1);
+    const api = mailApi([row, conversation(2)], [listedAccount(1, "ana@example.com")]);
+    const mail = await openInbox(api);
+    const { openPane } = await readAhead(api, mail, row.id);
+    api.refuse[row.id] = "not-found";
+    api.conversations = api.conversations.filter((c) => c.id !== row.id);
+    await perform({ mail, conversations: [toConversation(row)], act: "star" });
+
+    // When
+    await openPane();
+
+    // Then
+    expect(mail.conversations.has(row.id)).toBe(false);
+  });
+
+  it("shows an open conversation as the next refresh finds it, once it opened on a read from before a star", async () => {
+    // Given: archived and unstarred elsewhere since, so no list reads its row.
+    const row = conversation(1);
+    const api = mailApi([row, conversation(2)], [listedAccount(1, "ana@example.com")]);
+    const mail = await openInbox(api);
+    const { openPane } = await readAhead(api, mail, row.id);
+    await runAction(mail, { action: "star", ids: [row.id] });
+    await openPane();
+    expect(mail.conversations.get(row.id)?.starred).toBe(true);
+    api.conversations = [conversation(1, { inbox: false }), conversation(2)];
+
+    // When
+    await refreshNewest(mail.client);
+
+    // Then
+    await expect.poll(() => mail.conversations.get(row.id)?.starred).toBe(false);
   });
 
   it("answers a later change by its own request, though an earlier one on the row failed", async () => {

@@ -10,7 +10,7 @@ import { fakeClock, type Clock } from "@/test/clock";
 import { middleOf } from "@/test/double-click";
 import { focusRingCut } from "@/test/focus-ring";
 import { boxOf } from "@/test/layout";
-import { conversation, listedAccount, mailApi, type MailApi } from "@/test/mail-api";
+import { conversation, listedAccount, mailApi, message, type MailApi } from "@/test/mail-api";
 import { pointTo } from "@/test/pointer";
 import { data, held, noCopy, problem } from "@/test/server";
 import { doubleTextSize, textSize } from "@/test/text-size";
@@ -643,6 +643,35 @@ describe("the row's star", () => {
     await expect.element(star).toHaveAttribute("aria-pressed", "true");
     expect(api.actions).toEqual([{ action: "star", ids: [conversation(1).id] }]);
     await expect.element(page.getByRole("row", { name: /Subject 1, .*Starred/ })).toBeVisible();
+  });
+
+  it("stays on as the conversation opens while a read ahead from before the star is on its way", async () => {
+    // Given
+    const row = conversation(1);
+    const api = mailApi([row, conversation(2)], one);
+    api.messages[row.id] = [message(row)];
+    const readAhead = held();
+    api.server.on("GET", "/api/v0/conversations/{id}", async (_, earlier) => {
+      const answer = await earlier();
+      await readAhead.promise;
+      return answer;
+    });
+    await open(api);
+    const listed = page.getByRole("row", { name: /Subject 1,/ });
+    await expect.element(listed).toBeVisible();
+    pointTo(listed.element());
+    await waitFor(() => expect(api.requests).toContain(`/api/v0/conversations/${row.id}`));
+    await userEvent.click(starOf(/Subject 1,/));
+    await expect.poll(() => api.conversations[0].starred).toBe(true);
+
+    // When
+    await userEvent.click(listed);
+    await expect.element(page.getByRole("heading", { level: 2, name: "Subject 1" })).toBeVisible();
+    readAhead.resolve();
+
+    // Then
+    await expect.element(page.getByText("<bo@example.com>")).toBeVisible();
+    await expect.element(starOf(/Subject 1,/)).toHaveAttribute("aria-pressed", "true");
   });
 
   it("is reached from its row with the arrow keys, ← going straight to it", async () => {

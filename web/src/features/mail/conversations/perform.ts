@@ -3,7 +3,7 @@ import { userMessage } from "@/api/problem";
 import { ApiError } from "@/api/transport";
 import { closeAbout, showError, shownAbout, type ToastDetail } from "@/components/ui/toast";
 import { isCurrent, runAction, type ActionMail, type ActionResult } from "./actions";
-import type { Conversation } from "./mail-data";
+import { removeRows, type Conversation } from "./mail-data";
 import { requestOf, type Action, type ConversationChange } from "./rules";
 import {
   conversationCount,
@@ -324,10 +324,8 @@ export async function perform({
   if (failures.length === 0) return outcomes;
 
   // Gone at the provider: the next sync removes them too.
-  const gone = failures
-    .filter((f) => f.reason === "not-found" && mail.conversations.has(f.conversation.id))
-    .map((f) => f.conversation.id);
-  if (gone.length > 0) await mail.conversations.utils.writeDelete(gone);
+  const gone = failures.filter((f) => f.reason === "not-found").map((f) => f.conversation.id);
+  if (gone.length > 0) await removeRows(mail, gone);
   return outcomes;
 }
 
