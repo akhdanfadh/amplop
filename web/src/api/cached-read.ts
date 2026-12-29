@@ -12,13 +12,14 @@ import { currentReadiness } from "./updating";
  * the read's failure.
  *
  * DESIGN: guards and loaders read this one way (web/AGENTS.md "Reading
- * and writing data"). A staleTime of Infinity, not "static": TanStack Query
- * serves a "static" answer even once it is marked out of date, which would
- * draw a page from what the member's own write just changed. Offline, though,
- * a marked read would wait for the connection, so the page shows what it has
- * under the offline banner instead of loading until then. While amplop
- * updates, transport would hold the read as long, under the updating banner.
- * Kept signed out, a marked read could only get a 401.
+ * and writing data"), but where one says why, as readSession does. A
+ * staleTime of Infinity, not "static": TanStack Query serves a "static"
+ * answer even once it is marked out of date, which would draw a page from
+ * what the member's own write just changed. Offline, though, a marked read
+ * would wait for the connection, so the page shows what it has under the
+ * offline banner instead of loading until then. While amplop updates,
+ * transport would hold the read as long, under the updating banner. Kept
+ * signed out, a marked read could only get a 401.
  * Three costs are accepted. A visit after a write waits for one request, so
  * a slow connection can show the loading view. A connection lost during the
  * read waits for its return. A read that began before the write and is still

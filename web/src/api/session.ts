@@ -29,29 +29,39 @@ export function isSessionEnded(err: unknown): boolean {
 }
 
 /**
- * readSession returns the signed-in member's session for a route guard,
- * read through cachedRead: the cached one when a page has read it and
- * nothing marked it out of date, e.g. a write or a later read that failed,
+ * readSession returns the signed-in member's session for the guard of a page
+ * opened from outside the signed-in app: the cached one when a page has read
+ * it and nothing marked it out of date, e.g. a write or another tab's news,
  * else a fresh read. Returns undefined when the browser has no session
- * (amplop's own 401), and throws any other failure.
+ * (amplop's own 401), and throws any other failure, having dropped the cached
+ * session when the request failed.
  *
- * DESIGN: a cached session can be older than its cookie, e.g. one another
- * tab signed out. The guard lets the page draw; the page's own read then
- * gets the 401, and the session-end rule (watchSessionEnd) acts on it.
+ * DESIGN: not through cachedRead, which answers with a marked session while
+ * amplop updates or the browser is offline. Such a session may be of the
+ * member before, whose mail the tab still holds: the guard waits for the read
+ * instead, offline under "Loading..." until the connection is back.
+ *
+ * A cached session can be older than its cookie, e.g. one another tab signed
+ * out. The guard lets the page draw; the page's own read then gets the 401,
+ * and the session-end rule (watchSessionEnd) acts on it.
  */
 export async function readSession(client: QueryClient): Promise<CurrentSession | undefined> {
+  const options = getGetCurrentSessionQueryOptions();
   try {
-    const response = await cachedRead(client, getGetCurrentSessionQueryOptions());
-    return response.data;
+    return await sessionOf(client.query({ ...options, staleTime: Infinity }));
   } catch (err) {
-    if (isSessionEnded(err)) return undefined;
+    // Try again on the page that says so runs the guard as a step inside the
+    // app, whose heldSession would fall back on a session that this read could
+    // not confirm. Only a request's failure: a cancelled read gave way to a
+    // newer one, whose answer stays.
+    if (err instanceof ApiError) client.removeQueries({ queryKey: options.queryKey, exact: true });
     throw err;
   }
 }
 
 /**
  * heldSession returns the session for the guard of the signed-in app while
- * the app is open: as readSession reads it, else, where that finds none or
+ * the app is open: the one cachedRead finds, else, where that finds none or
  * fails, the one still cached. It returns undefined when there is neither,
  * and throws a failure that leaves none.
  *
@@ -66,10 +76,25 @@ export async function heldSession(client: QueryClient): Promise<CurrentSession |
   const cached = () =>
     client.getQueryData<ResponseCurrentSession>(getGetCurrentSessionQueryKey())?.data;
   try {
-    return (await readSession(client)) ?? cached();
+    return (await sessionOf(cachedRead(client, getGetCurrentSessionQueryOptions()))) ?? cached();
   } catch (err) {
     const session = cached();
     if (session) return session;
+    throw err;
+  }
+}
+
+/**
+ * sessionOf returns the session that read answers, or undefined where the
+ * browser has none. It throws any other failure.
+ */
+async function sessionOf(
+  read: Promise<ResponseCurrentSession>,
+): Promise<CurrentSession | undefined> {
+  try {
+    return (await read).data;
+  } catch (err) {
+    if (isSessionEnded(err)) return undefined;
     throw err;
   }
 }

@@ -214,6 +214,7 @@ These give one behaviour, so no page handles an update itself:
 - `UpdatingBanner` says it above every page: in the app's frame, the signed-out layout, and a compose window that covers the page.
   Where no layout is drawn yet, `RoutePending` draws `UpdatingPage` instead, and so does the root's cover after another tab's news.
 - `cachedRead` answers from memory, so a page already read still opens.
+  One opened from outside the signed-in app waits where the session may be another member's by now (`readSession`).
 - `watchReadiness`, which `buildRouter` starts, reads again what failed before the app knew, once amplop is ready.
 
 `src/updating.browser.test.tsx` tests the behaviour through the app's pages, `src/api/updating.test.ts` when it starts, changes, and ends, and `src/sign-out.browser.test.tsx` what a Sign out does then.

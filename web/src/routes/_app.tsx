@@ -15,8 +15,9 @@ import { ComposeProvider, useCompose } from "@/features/mail/outgoing-messages/c
 export const Route = createFileRoute("/_app")({
   component: SignedIn,
   beforeLoad: async ({ cause, context, location }) => {
-    // Only once the app is open can a message be lost by turning away.
-    const session = await (cause === "stay" ? heldSession : readSession)(context.queryClient);
+    // Only once the app is open can a message be lost by turning away. A
+    // preload draws nothing, and only the open app asks for one.
+    const session = await (cause === "enter" ? readSession : heldSession)(context.queryClient);
     if (!session)
       throw redirect({ to: "/sign-in", search: { redirect: location.href }, replace: true });
     if (session.totpRequired) throw redirect({ to: "/two-factor-setup", replace: true });
