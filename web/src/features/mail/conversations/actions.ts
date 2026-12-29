@@ -8,7 +8,7 @@ import {
 } from "@/api/generated/amplop";
 import type { ConversationActionResultOutput } from "@/api/generated/model/conversationActionResult.zod";
 import type { ResponsePlacesOutput } from "@/api/generated/model/responsePlaces.zod";
-import { onAccountDataClear } from "@/api/account-data";
+import { onAccountDataClear, onBeforeSignOut } from "@/api/account-data";
 import { ApiError } from "@/api/transport";
 import { createGuesses, type Guesses } from "./guesses";
 import {
@@ -267,6 +267,20 @@ void onAccountDataClear((client) => {
   queues.delete(client);
   giveUp(queue, () => new MailEnded());
 });
+
+// A Sign out waits for the changes before the last to settle, for as long as
+// useSignOut lets it, so that the last is on its way, as it would end those not
+// sent. It never waits for the last: the member may close the tab, which asks
+// only while one is not sent. Nor does it wait for one pressed after it, which
+// can be dropped.
+//
+// An Undo pressed while its action is still on its way joins the queue only once
+// that action is answered (undo in perform.ts). Until then no Sign out waits for
+// it, and the closing tab doesn't ask, so it can be lost
+// (https://github.com/akhdanfadh/amplop/issues/51).
+void onBeforeSignOut((client) =>
+  Promise.allSettled((queues.get(client)?.changes ?? []).slice(0, -1).map(({ answer }) => answer)),
+);
 
 /**
  * send asks the API for request, stores the rows it changed and the

@@ -1,10 +1,14 @@
 import { RouterProvider } from "@tanstack/react-router";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser/context";
 import { render } from "vitest-browser-react";
+import { onBeforeSignOut } from "@/api/account-data";
 import { getGetCurrentSessionQueryKey, getGetTOTPStatusQueryKey } from "@/api/generated/amplop";
 import type { CurrentSession, TotpStatus } from "@/api/generated/model";
+import { unreadMs } from "@/components/ui/alert-dialog";
+import { asksAfterMs } from "@/features/identity/auth/use-sign-out";
 import { appRouter } from "@/test/app-router";
+import { fakeClock, seconds } from "@/test/clock";
 import { boxOf, boxOfWords } from "@/test/layout";
 import { rewindMoment } from "@/test/moment";
 import { themeColor } from "@/test/theme-color";
@@ -132,6 +136,29 @@ const statusComes = [
     },
   },
 ];
+
+/**
+ * askOnCard opens the card and presses its Sign out, which waits without end,
+ * e.g. for mail's changes, and returns once it asks. stay answers "Stay signed
+ * in". The clock is fake.
+ */
+async function askOnCard() {
+  const clock = fakeClock();
+  const server = off("admin");
+  onTestFinished(onBeforeSignOut(() => new Promise(() => {})));
+  const router = await openCard(server);
+  await userEvent.click(page.getByRole("button", { name: "Not now? Sign out" }));
+  await seconds(clock, asksAfterMs / 1_000);
+  const asked = page.getByRole("alertdialog");
+  await expect.element(asked).toBeVisible();
+  await clock.advance(0);
+  await clock.advance(unreadMs);
+  const stay = async () => {
+    await userEvent.click(asked.getByRole("button", { name: "Stay signed in" }));
+    await expect.element(asked).not.toBeInTheDocument();
+  };
+  return { server, router, stay };
+}
 
 describe("two-factor setup card", () => {
   it("sets up two-factor authentication on the card, then opens Security", async () => {
@@ -671,6 +698,34 @@ describe("two-factor setup card", () => {
     expect(router.state.location.pathname).toBe("/settings/security");
   });
 
+  it("still opens Security when two-factor is turned on in another tab after the member stayed", async () => {
+    // Given
+    const { server, router, stay } = await askOnCard();
+    await stay();
+
+    // When
+    server.totp = on("admin").totp;
+    await comeBack(server, router);
+
+    // Then
+    await expect.element(page.getByText(onNotice)).toBeVisible();
+    expect(router.state.location.pathname).toBe("/settings/security");
+  });
+
+  it("opens Security as the member stays when two-factor was turned on in another tab while it asked", async () => {
+    // Given
+    const { server, router, stay } = await askOnCard();
+    server.totp = on("admin").totp;
+    await comeBack(server, router);
+
+    // When
+    await stay();
+
+    // Then
+    await expect.element(page.getByText(onNotice)).toBeVisible();
+    expect(router.state.location.pathname).toBe("/settings/security");
+  });
+
   it("says in a toast that Sign out failed once the member left the card by Back", async () => {
     // Given
     const server = off("admin");
@@ -819,5 +874,32 @@ describe("two-factor setup card", () => {
     await expect.element(signIn()).toBeVisible();
     expect(router.state.location.pathname).toBe("/sign-in");
     expect(visited).not.toContain("/settings/security");
+  });
+
+  it("lets Sign out win over two-factor turned on in another tab also while it waits to be sent", async () => {
+    // Given: the account read afresh, slowly, and a Sign out that waits, e.g. for
+    // mail's changes.
+    const server = on("admin");
+    const status = held();
+    server.server.on("GET", "/api/v0/totp", async (_, earlier) => {
+      if (statusReads(server) > 1) await status.promise;
+      return earlier();
+    });
+    const changes = held();
+    onTestFinished(onBeforeSignOut(() => changes.promise));
+    const router = await openCard(server, "stale-session");
+    await expect.poll(() => statusReads(server)).toBe(2);
+    await userEvent.click(page.getByRole("button", { name: "Not now? Sign out" }));
+
+    // When
+    status.resolve();
+    await expect.poll(() => router.options.context.queryClient.isFetching()).toBe(0);
+    await twoFrames();
+
+    // Then
+    expect(sent(server)).not.toContain("DELETE /api/v0/sessions/current");
+    expect(router.latestLocation.pathname).toBe("/two-factor-setup");
+    changes.resolve();
+    await expect.element(signIn()).toBeVisible();
   });
 });

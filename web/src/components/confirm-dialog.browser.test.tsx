@@ -98,6 +98,28 @@ describe("ConfirmDialog", () => {
     await expect.element(opener()).toHaveFocus();
   });
 
+  it("has focus on its button once the change starts by itself", async () => {
+    // Given
+    const question = {
+      title: "Close registration?",
+      description: "Sign-up links that haven't been used stop working.",
+      action: "Close registration",
+      working: "Closing...",
+      onConfirm: () => undefined,
+    };
+    const asks = (pending: boolean) => (
+      <ConfirmDialog question={question} pending={pending} onClose={() => undefined} />
+    );
+    const { rerender } = await render(asks(false));
+    await expect.element(dialog().getByRole("button", { name: "Cancel" })).toHaveFocus();
+
+    // When
+    await rerender(asks(true));
+
+    // Then
+    await expect.element(dialog().getByRole("button", { name: "Closing..." })).toHaveFocus();
+  });
+
   it("shows a failure inside, with its reference, where pressing again retries", async () => {
     const save = vi
       .fn<() => Promise<void>>()

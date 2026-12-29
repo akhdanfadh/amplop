@@ -156,7 +156,7 @@ One rule answers every 401 amplop itself gives a signed-in page.
 These give it:
 
 - `transport` tells each listener registered with `onUnauthorized` of each such 401, before the caller sees the failure.
-- `watchSessionEnd`, which `buildRouter` starts, hears it and acts only while the router shows a page under `_app` or `/two-factor-setup`; its doc comment says what it does with work held or not, and while a Sign out waits for its answer.
+- `watchSessionEnd`, which `buildRouter` starts, hears it and acts only while the router shows a page under `_app` or `/two-factor-setup`; its doc comment says what it does with work held or not, and while a Sign out waits.
 - Work is held (`useUnsentWork`) by an active `LeaveWarning` whose `onSessionEnd` is `"stay"`, or by a compose window that would lose its message; `SessionEndedBanner` then says why the page stayed.
   The same call gives every Sign out what it asks about that work (`signOutQuestion`).
 - A Sign out (`useSignOut`) leaves the page itself, also when its answer was lost and the session turns out to have ended.

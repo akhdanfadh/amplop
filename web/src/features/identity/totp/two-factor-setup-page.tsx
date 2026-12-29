@@ -54,6 +54,9 @@ export function TwoFactorSetupPage({ session }: { session: CurrentSession }): Re
     onStart: () => {
       exit.current = "signing-out";
     },
+    onStayed: () => {
+      exit.current = "staying";
+    },
     onFailed: () => {
       exit.current = "staying";
     },
@@ -79,7 +82,8 @@ export function TwoFactorSetupPage({ session }: { session: CurrentSession }): Re
   // was lost. The cached session still says it may only set it up, which
   // would send the app's guard straight back here, so what describes the
   // session is read afresh first. A card gone meanwhile goes nowhere.
-  // failure too: onFailed only sets a ref, which draws nothing.
+  // Run again also as a Sign out ends: onStayed and onFailed only set a ref,
+  // which draws nothing.
   useEffect(() => {
     if (stage !== "done" || exit.current !== "staying") return;
     if (signOut.failure) showSignOutFailed(signOut.failure);
@@ -88,7 +92,7 @@ export function TwoFactorSetupPage({ session }: { session: CurrentSession }): Re
     void resetSession(client).then(() => {
       if (onPage()) toSecurity();
     });
-  }, [stage, signOut.failure, client, toSecurity, onPage]);
+  }, [stage, signOut.isPending, signOut.failure, client, toSecurity, onPage]);
 
   return (
     <SignedOutPage

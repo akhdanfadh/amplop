@@ -1,7 +1,7 @@
 import { onlineManager } from "@tanstack/react-query";
 import { TransactionScope } from "@tanstack/db";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { clearAccountData } from "@/api/account-data";
+import { beforeSignOut, clearAccountData } from "@/api/account-data";
 import { getListPlacesQueryKey } from "@/api/generated/amplop";
 import { fakeClock, seconds, type Clock } from "@/test/clock";
 import { conversation } from "@/test/mail-api";
@@ -766,5 +766,60 @@ describe("leaving while changes wait", () => {
 
     // Then
     await expect.poll(listeners).toHaveLength(0);
+  });
+
+  it("has a Sign out wait until the last one is on its way", async () => {
+    // Given
+    const opened = await inbox(2);
+    const { asked, gates } = holdAnswers(opened, 2);
+    const all = [run(opened, "archive", 0), run(opened, "star", 1)];
+    let left = false;
+
+    // When
+    const leaving = beforeSignOut(opened.mail.client).then(() => (left = true));
+
+    // Then
+    await twoFrames();
+    expect(left).toBe(false);
+    gates[0].resolve();
+    await leaving;
+    expect(asked).toEqual(["archive Subject 1", "star Subject 2"]);
+    gates[1].resolve();
+    await Promise.all(all);
+  });
+
+  it("has a Sign out wait for none pressed after it", async () => {
+    // Given
+    const opened = await inbox(3);
+    const { asked, gates } = holdAnswers(opened, 3);
+    const all = [run(opened, "star", 0), run(opened, "star", 1)];
+    let left = false;
+    const leaving = beforeSignOut(opened.mail.client).then(() => (left = true));
+    all.push(run(opened, "star", 2));
+
+    // When: the last one pressed before it goes out.
+    gates[0].resolve();
+    await expect.poll(() => asked).toHaveLength(2);
+    await twoFrames();
+
+    // Then
+    expect(left).toBe(true);
+    for (const gate of gates) gate.resolve();
+    await Promise.all([...all, leaving]);
+  });
+
+  it("has a Sign out wait for none when the only one is on its way", async () => {
+    // Given
+    const opened = await inbox(1);
+    const { gates } = holdAnswers(opened, 1);
+    const only = run(opened, "archive", 0);
+
+    // When
+    await beforeSignOut(opened.mail.client);
+
+    // Then
+    expect(opened.api.actions).toEqual([]);
+    gates[0].resolve();
+    await only;
   });
 });
