@@ -43,7 +43,8 @@ describe("accountStatus", () => {
     expect(accountStatus(refused)).toMatchObject({
       words: "Reconnect",
       tone: "warning",
-      detail: "Google stopped accepting amplop's access. Reconnect it in Connected accounts.",
+      detail:
+        "Google stopped accepting amplop's access to this account. Reconnect it in Connected accounts.",
     });
   });
 });

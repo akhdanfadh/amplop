@@ -25,7 +25,9 @@ import { StatusBadge } from "@/components/status-badge";
 import { Button } from "@/components/ui/button";
 import { Empty, EmptyContent, EmptyDescription, EmptyTitle } from "@/components/ui/empty";
 import { Tooltip, TooltipTrigger } from "@/components/ui/tooltip";
-import { isSessionEnded } from "@/api/session";
+import { RequestError } from "@/components/request-error";
+import { ResultLine } from "@/components/result-line";
+import { SettingsList, SettingsRow } from "@/components/settings-list";
 import { SettingsSection } from "@/components/settings-page";
 import { When } from "@/components/when";
 import { cn } from "@/lib/cn";
@@ -141,6 +143,33 @@ export function AccountList({
 
   const resetConnect = connect.reset;
   const resetReconnect = reconnect.reset;
+
+  // Why Reconnect failed is forgotten once the account works again, e.g.
+  // reconnected in another tab, or it would come back when the account next
+  // needs it.
+  const worksAgain =
+    reconnect.isError && accounts.find((a) => a.id === reconnect.variables.id)?.status === "usable";
+  useEffect(() => {
+    if (worksAgain) resetReconnect();
+  }, [worksAgain, resetReconnect]);
+
+  // So is why Connect Gmail failed once the button is gone, which hides it: it
+  // would be drawn again as the button comes back, and the page would scroll
+  // to it (RequestError).
+  const connectGone = connect.isError && !offered;
+  useEffect(() => {
+    if (connectGone) resetConnect();
+  }, [connectGone, resetConnect]);
+
+  // Why Reconnect failed stays in its row while no account offers Reconnect,
+  // and is forgotten as they do again: "not set up" would stand beside a
+  // button that works. It goes by the accounts, not by offered, which is read
+  // apart from them: by that one, it could drop a start under way.
+  const reconnectOffered = accounts.some((a) => a.allowedActions.includes("reconnect"));
+  useEffect(() => {
+    if (reconnectOffered) resetReconnect();
+  }, [reconnectOffered, resetReconnect]);
+
   useEffect(() => {
     // Back from Google can restore this page from the browser's memory as it
     // was left: locked, waiting for Google's page, with the list it had then.
@@ -154,21 +183,24 @@ export function AccountList({
     return () => window.removeEventListener("pageshow", unlock);
   }, [resetConnect, resetReconnect, client]);
 
-  // startFailed leaves amplop's own 401 to the session-end rule, says why a start
-  // failed, and rereads what a refusal shows has changed.
+  // startFailed rereads what a refusal shows has changed.
   function startFailed(err: ApiError): void {
-    if (isSessionEnded(err)) return;
-    onNotice({ tone: "problem", text: startErrorMessage(err) });
     // Gmail was offered when the page loaded; an administrator has removed
-    // it since, which takes Connect and Reconnect away.
-    if (err.status === conflict)
+    // it since, which takes Connect away, and Reconnect from each account.
+    if (err.status === conflict) {
       void client.invalidateQueries({ queryKey: getListAccountProvidersQueryKey() });
-    // The account was disconnected elsewhere.
-    if (isAccountGone(err))
       void client.invalidateQueries({ queryKey: getListConnectedAccountsQueryKey() });
+    }
+    // The account was disconnected elsewhere: its row goes, so the page says it.
+    if (isAccountGone(err)) {
+      onNotice({ tone: "problem", text: startErrorMessage(err) });
+      void client.invalidateQueries({ queryKey: getListConnectedAccountsQueryKey() });
+    }
   }
 
-  // begin clears the last action's result as another starts.
+  // begin clears what the page says of the last action, and why Connect Gmail
+  // or Reconnect failed, as another starts. Why a Check now didn't start stays
+  // in its own row.
   function begin(): void {
     connect.reset();
     reconnect.reset();
@@ -208,7 +240,7 @@ export function AccountList({
           setDialogOpen(false);
         },
         onError: (err) => {
-          if (isSessionEnded(err) || !isAccountGone(err)) return;
+          if (!isAccountGone(err)) return;
           onNotice(alreadyDisconnectedNotice(accountName(account)));
           setDialogOpen(false);
         },
@@ -231,6 +263,8 @@ export function AccountList({
     );
   }
 
+  // Once Gmail is no longer offered, the words in the button's place say why.
+  const connectFailure = offered ? startFailure(connect.error) : undefined;
   const connectButton = offered && (
     <Button
       id={connectId}
@@ -248,7 +282,6 @@ export function AccountList({
     <SettingsSection
       title={sectionTitle}
       about={sectionAbout}
-      layout="stacked"
       home={() => (focusAfter.current ? document.getElementById(focusAfter.current) : null)}
     >
       {accounts.length === 0 ? (
@@ -262,7 +295,7 @@ export function AccountList({
         </Empty>
       ) : (
         <>
-          <ul className="flex w-full flex-col divide-y border-y">
+          <SettingsList>
             {accounts.map((account) => (
               <AccountRow
                 key={account.id}
@@ -272,6 +305,11 @@ export function AccountList({
                   (reconnect.isPending || reconnect.isSuccess) &&
                   reconnect.variables?.id === account.id
                 }
+                reconnectFailure={
+                  !worksAgain && reconnect.variables?.id === account.id
+                    ? startFailure(reconnect.error)
+                    : undefined
+                }
                 onAction={begin}
                 onNotice={onNotice}
                 onSyncStarted={onSyncStarted}
@@ -279,13 +317,19 @@ export function AccountList({
                 onDisconnect={() => askDisconnect(account)}
               />
             ))}
-          </ul>
+          </SettingsList>
           {offered ? (
             connectButton
           ) : (
             <p className="text-muted-foreground">{notOfferedText[role]}</p>
           )}
         </>
+      )}
+      {connectFailure && (
+        <RequestError
+          errors={[{ message: connectFailure.message }]}
+          requestId={connectFailure.requestId}
+        />
       )}
       <ConfirmDialog
         isOpen={dialogOpen}
@@ -311,19 +355,31 @@ export function AccountList({
 }
 
 /**
+ * startFailure returns why Connect Gmail or Reconnect could not open Google's
+ * page, for where it was pressed: nothing for an account that is gone, which
+ * the page says.
+ */
+function startFailure(err: ApiError | null): Failure | undefined {
+  if (!err || isAccountGone(err)) return undefined;
+  return { message: startErrorMessage(err), requestId: faultReference(err) };
+}
+
+/**
  * AccountRow is one account: its name, which the pencil opens a form for in
  * place, and one line on where it stands, then its actions, from its
- * allowedActions: Reconnect when amplop can't use it, else Check now unless
- * a sync is already moving, and Disconnect. locked disables them while the
- * page leaves for Google, reconnecting marking this row's Reconnect as the
- * cause. onAction runs as an action starts, onNotice reports a Check now's
- * refusal, onSyncStarted its acceptance, and onReconnect and onDisconnect
- * start those.
+ * allowedActions: Reconnect when amplop can't use it, else Check now unless a
+ * sync is already moving, and Disconnect. While the form is open, only what an
+ * action answered stands beside it. locked disables the actions while the page
+ * leaves for Google, reconnecting marking this row's Reconnect as the cause,
+ * and reconnectFailure is why it could not. onAction runs as an action
+ * starts, onNotice reports a Check now of an account that is gone,
+ * onSyncStarted its acceptance, and onReconnect and onDisconnect start those.
  */
 function AccountRow({
   account,
   locked,
   reconnecting,
+  reconnectFailure,
   onAction,
   onNotice,
   onSyncStarted,
@@ -333,6 +389,7 @@ function AccountRow({
   account: ListedAccount;
   locked: boolean;
   reconnecting: boolean;
+  reconnectFailure: Failure | undefined;
   onAction: () => void;
   onNotice: (notice: PageNotice) => void;
   onSyncStarted: () => void;
@@ -341,6 +398,14 @@ function AccountRow({
 }): ReactElement {
   const client = useQueryClient();
   const [editing, setEditing] = useState(false);
+  // Why the last Check now didn't start, and the sync it was pressed against:
+  // a newer outcome in the list takes its words away, and so does an account
+  // that needs reconnecting, which has words of its own.
+  const [refused, setRefused] = useState<{
+    why: PageNotice;
+    requestId?: string;
+    before: AccountSync;
+  }>();
   // The name's form as it closes, and Check now as a full sync starts, leave
   // focus to the pencil.
   const row = useRef<HTMLLIElement>(null);
@@ -359,6 +424,10 @@ function AccountRow({
   const [waitingFor, setWaitingFor] = useState<AccountSync>();
   const timer = useRef<number>(undefined);
   const allowed = account.allowedActions;
+  // The form takes the place of the status line and the actions too, or
+  // Disconnect would stand right under its Cancel, and "Up to date" would read
+  // as the answer to its Save.
+  const renaming = editing && allowed.includes("rename");
   const usable = account.status === "usable";
   const view = syncView(account.sync);
   // Whether the list shows the outcome of the Check now it waits for.
@@ -373,12 +442,18 @@ function AccountRow({
     (checking || (view.kind !== "waiting" && view.kind !== "running"));
   const showReconnect = allowed.includes("reconnect") && !usable;
   const name = accountName(account);
+  const nameId = accountNameId(account);
+
+  // Forgotten, not hidden, or it would come back, e.g. once the account was
+  // reconnected in another tab.
+  if (refused && (!usable || checkLanded(account.sync, refused.before))) setRefused(undefined);
 
   useEffect(() => () => window.clearTimeout(timer.current), []);
 
   function check(): void {
     if (checking) return;
     onAction();
+    setRefused(undefined);
     const before = account.sync;
     sync.mutate(
       { id: account.id },
@@ -395,75 +470,113 @@ function AccountRow({
           timer.current = window.setTimeout(() => setWaitingFor(undefined), syncNowRefresh);
         },
         onError: (err) => {
-          if (!isSessionEnded(err)) onNotice(syncNotice(err, name));
+          // Its row goes, so the page says it.
+          if (isAccountGone(err)) onNotice(syncNotice(err, name));
+          else setRefused({ why: syncNotice(err, name), requestId: faultReference(err), before });
         },
       },
     );
   }
 
   return (
-    <li ref={row} className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3 py-5">
-      <div className="flex min-w-0 flex-1 basis-64 flex-col gap-1">
-        {editing && allowed.includes("rename") ? (
-          <div className="flex flex-col gap-3">
-            {/* Which account this is, while its name is in the field: the
-                address, which a rename never changes. */}
-            <p className="flex min-w-0 items-start gap-1.5 font-medium">
-              <AccountDot account={account} />
-              <span className="min-w-0 wrap-anywhere">
-                <Address email={account.email} />
-              </span>
-            </p>
-            <NameForm account={account} onClose={() => setEditing(false)} />
-          </div>
-        ) : (
-          <NameLine
-            account={account}
-            renamable={allowed.includes("rename")}
-            locked={locked}
-            onRename={() => {
-              onAction();
-              setEditing(true);
-            }}
+    <SettingsRow
+      ref={row}
+      actionsAt="below"
+      actions={
+        !renaming && (
+          <>
+            {showSync && (
+              <Button
+                type="button"
+                variant="outline"
+                isDisabled={locked}
+                aria-describedby={nameId}
+                isPending={checking}
+                working={checkingText}
+                onPress={check}
+              >
+                {view.kind === "failed" ? tryAgainText : checkNowText}
+              </Button>
+            )}
+            {showReconnect && (
+              <Button
+                type="button"
+                isDisabled={locked && !reconnecting}
+                aria-describedby={nameId}
+                isPending={reconnecting}
+                working={openingGoogleText}
+                onPress={onReconnect}
+              >
+                {reconnectText}
+              </Button>
+            )}
+            {allowed.includes("disconnect") && (
+              <Button
+                type="button"
+                variant="destructive"
+                aria-describedby={nameId}
+                isDisabled={locked}
+                onPress={onDisconnect}
+              >
+                {disconnectText}
+              </Button>
+            )}
+          </>
+        )
+      }
+      below={
+        <>
+          <ResultLine tone={refused?.why.tone}>
+            {refused?.why.tone !== "problem" && refused?.why.text}
+          </ResultLine>
+          <RequestError
+            errors={refused?.why.tone === "problem" ? [{ message: refused.why.text }] : []}
+            requestId={refused?.requestId}
           />
-        )}
+          <RequestError
+            errors={reconnectFailure ? [{ message: reconnectFailure.message }] : []}
+            requestId={reconnectFailure?.requestId}
+          />
+        </>
+      }
+    >
+      {renaming ? (
+        <div className="flex flex-col gap-3">
+          {/* Which account this is, while its name is in the field: the
+              address, which a rename never changes. */}
+          <p className="flex min-w-0 items-start gap-1.5 font-medium">
+            <AccountDot account={account} />
+            <span className="min-w-0 wrap-anywhere">
+              <Address email={account.email} />
+            </span>
+          </p>
+          <NameForm account={account} onClose={() => setEditing(false)} />
+        </div>
+      ) : (
+        <NameLine
+          account={account}
+          renamable={allowed.includes("rename")}
+          locked={locked}
+          onRename={() => {
+            onAction();
+            setEditing(true);
+          }}
+        />
+      )}
+      {!renaming && (
         <p className="text-sm text-muted-foreground">
           <StatusLine account={account} view={view} reconnectable={showReconnect} />
         </p>
-      </div>
-      <div className="flex flex-wrap gap-2">
-        {showSync && (
-          <Button
-            type="button"
-            variant="outline"
-            isDisabled={locked}
-            isPending={checking}
-            working={checkingText}
-            onPress={check}
-          >
-            {view.kind === "failed" ? tryAgainText : checkNowText}
-          </Button>
-        )}
-        {showReconnect && (
-          <Button
-            type="button"
-            isDisabled={locked && !reconnecting}
-            isPending={reconnecting}
-            working={openingGoogleText}
-            onPress={onReconnect}
-          >
-            {reconnectText}
-          </Button>
-        )}
-        {allowed.includes("disconnect") && (
-          <Button type="button" variant="outline" isDisabled={locked} onPress={onDisconnect}>
-            {disconnectText}
-          </Button>
-        )}
-      </div>
-    </li>
+      )}
+    </SettingsRow>
   );
 }
+
+/**
+ * accountNameId returns the id of account's name in its row, or of its address
+ * until it has one.
+ */
+const accountNameId = (account: ListedAccount): string => `account-name-${account.id}`;
 
 /**
  * NameLine is account's name, its address until it has one, wrapping,
@@ -481,7 +594,7 @@ function NameLine({
   locked: boolean;
   onRename: () => void;
 }): ReactElement {
-  const nameId = `account-name-${account.id}`;
+  const nameId = accountNameId(account);
   return (
     <div className="flex min-w-0 flex-col gap-0.5">
       <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
@@ -582,15 +695,15 @@ function StatusLine({
   view: SyncView;
   reconnectable: boolean;
 }): ReactElement {
-  const reconnect = reconnectable && " Reconnect and choose this same Google account.";
+  const reconnect = reconnectable && " Reconnect and choose the same account.";
   if (account.status === "token-unreadable")
     return <>amplop can no longer use the access it saved for this account.{reconnect}</>;
   if (account.status === "needs-reconnect") {
     if (account.needsReconnectSince === null)
-      return <>Google stopped accepting amplop&apos;s access.{reconnect}</>;
+      return <>Google stopped accepting amplop&apos;s access to this account.{reconnect}</>;
     return (
       <>
-        Google stopped accepting amplop&apos;s access on{" "}
+        Google stopped accepting amplop&apos;s access to this account on{" "}
         <When iso={account.needsReconnectSince} show="day" />.{reconnect}
       </>
     );

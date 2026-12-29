@@ -6,8 +6,8 @@ import { cn } from "@/lib/cn";
  * there now, so that nothing around it moves as that changes: a button that
  * grows while it runs (WaitingBox), or result, which takes the button's place
  * once there is one. Where one can come, result is false until then, not left
- * out, or a screen reader may miss it. They stand at the start of that room
- * unless className says otherwise.
+ * out, or a screen reader may miss it. They stand at the start of that room,
+ * unless className says otherwise; in a SettingsRow's actions the row decides.
  */
 export function KeptPlace({
   box,
