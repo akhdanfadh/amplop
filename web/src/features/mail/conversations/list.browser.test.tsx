@@ -1683,7 +1683,12 @@ describe("the list's order and refreshes", () => {
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     api.conversations.splice(35, 1);
     await refreshNewest(client);
-    await expect.poll(() => aboveEdge(rowOf(29))).toBeCloseTo(height / 2, 0);
+    // Until the list hears of the change, its rows stand in the same place and
+    // can take the pointer: a click then comes just as the list scrolls. The
+    // browser's own event of that scroll comes a frame after it.
+    await expect.element(grid()).toHaveAttribute("aria-rowcount", "39");
+    await twoFrames();
+    expect(aboveEdge(rowOf(29))).toBeCloseTo(height / 2, 0);
     await takesPointer(rowOf(27));
 
     // When
