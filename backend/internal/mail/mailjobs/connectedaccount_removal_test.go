@@ -39,7 +39,7 @@ func TestClientAccountRemoval(t *testing.T) {
 	require.NoError(t, err)
 
 	// When the member disconnects it.
-	_, err = db.DeleteConnectedAccount(t.Context(), memberid.From(member), account.ID)
+	_, err = db.DeleteConnectedAccount(t.Context(), memberid.From(member), account.ID, keepCredential)
 	require.NoError(t, err)
 
 	// Then its removal waits in the Google queue.
@@ -67,7 +67,7 @@ func TestClientRemovalRollback(t *testing.T) {
 	require.NoError(t, err)
 
 	// When the member disconnects it.
-	_, err = db.DeleteConnectedAccount(t.Context(), memberid.From(member), account.ID)
+	_, err = db.DeleteConnectedAccount(t.Context(), memberid.From(member), account.ID, keepCredential)
 
 	// Then the disconnect fails, the account stays, and no job is saved,
 	// the search index's removal included.

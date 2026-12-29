@@ -203,3 +203,8 @@ func quick(policy dbosutil.Retries) dbosutil.Retries {
 	policy.Base, policy.Ceiling = time.Millisecond, time.Millisecond
 	return policy
 }
+
+// keepCredential has a disconnect keep any account's token for the job that
+// revokes it, as [connectedaccount.Service.Disconnect] does for one a key
+// opens.
+func keepCredential(connectedaccount.StoredAccount) bool { return true }

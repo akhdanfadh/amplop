@@ -15,6 +15,7 @@ import (
 	"amplop/internal/infra/dbosutil"
 	"amplop/internal/infra/postgres"
 	"amplop/internal/infra/postgres/postgrestest"
+	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/mailjobs"
 	"amplop/internal/util/sensitive"
 )
@@ -113,3 +114,8 @@ func refuseJob(t *testing.T, conn *pgx.Conn, workflow string) {
 		FOR EACH ROW WHEN (NEW.name = '`+workflow+`') EXECUTE FUNCTION refuse_job()`)
 	require.NoError(t, err)
 }
+
+// keepCredential has a disconnect keep any account's token for the job that
+// revokes it, as [connectedaccount.Service.Disconnect] does for one a key
+// opens.
+func keepCredential(connectedaccount.StoredAccount) bool { return true }

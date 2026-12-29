@@ -75,7 +75,8 @@ type DeleteConnectedAccountRow struct {
 	RefreshTokenCiphertext []byte
 }
 
-// Returns the credential too, which the disconnect keeps for revocation.
+// Returns the credential too, so the service can tell whether the disconnect
+// keeps it for revocation.
 func (q *Queries) DeleteConnectedAccount(ctx context.Context, arg DeleteConnectedAccountParams) (DeleteConnectedAccountRow, error) {
 	row := q.db.QueryRow(ctx, deleteConnectedAccount, arg.ID, arg.UserID)
 	var i DeleteConnectedAccountRow

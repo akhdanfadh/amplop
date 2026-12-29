@@ -171,7 +171,7 @@ func TestOutgoingMessageDisconnect(t *testing.T) {
 	o := newOutgoingMessagesTest(t)
 	saved := o.save(t)
 
-	_, err := o.db.DeleteConnectedAccount(t.Context(), memberid.From(o.member), o.account)
+	_, err := o.db.DeleteConnectedAccount(t.Context(), memberid.From(o.member), o.account, keepCredential)
 	require.NoError(t, err)
 
 	_, err = o.db.ReadOutgoingMessage(t.Context(), memberid.From(o.member), saved.ID)
@@ -414,7 +414,7 @@ func TestOutgoingSenderEmailDisconnect(t *testing.T) {
 
 	// When the member disconnects the account meanwhile.
 	disconnected := postgrestest.Blocked(t, o.conn, func() error {
-		_, err := o.db.DeleteConnectedAccount(t.Context(), memberid.From(o.member), o.account)
+		_, err := o.db.DeleteConnectedAccount(t.Context(), memberid.From(o.member), o.account, keepCredential)
 		return err
 	}, "the disconnect waits for the step")
 	updateErr := finish()
@@ -637,7 +637,7 @@ func TestOutgoingDisconnectDuringSend(t *testing.T) {
 	finish := o.holdSend(t, uuid.New())
 
 	disconnected := postgrestest.Blocked(t, o.conn, func() error {
-		_, err := o.db.DeleteConnectedAccount(t.Context(), memberid.From(o.member), o.account)
+		_, err := o.db.DeleteConnectedAccount(t.Context(), memberid.From(o.member), o.account, keepCredential)
 		return err
 	}, "the disconnect waits for the send")
 	require.NoError(t, finish())
@@ -703,7 +703,7 @@ func TestOutgoingMessageAttempts(t *testing.T) {
 	o := newOutgoingMessagesTest(t)
 	o.save(t)
 
-	_, err := o.db.DeleteConnectedAccount(t.Context(), memberid.From(o.member), o.account)
+	_, err := o.db.DeleteConnectedAccount(t.Context(), memberid.From(o.member), o.account, keepCredential)
 
 	require.NoError(t, err)
 	assert.Equal(t, int64(1), o.countSendAttempts(t))
@@ -848,7 +848,7 @@ func TestOutgoingDisconnectDuringCopy(t *testing.T) {
 	finish := o.holdCopy(t, original.ID)
 
 	disconnected := postgrestest.Blocked(t, o.conn, func() error {
-		_, err := o.db.DeleteConnectedAccount(t.Context(), memberid.From(o.member), o.account)
+		_, err := o.db.DeleteConnectedAccount(t.Context(), memberid.From(o.member), o.account, keepCredential)
 		return err
 	}, "the disconnect waits for the Send again")
 	require.NoError(t, finish())

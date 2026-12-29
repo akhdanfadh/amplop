@@ -321,11 +321,18 @@ func breaksLine(r rune) bool {
 }
 
 // Disconnect deletes userID's account accountID with its credential, which a
-// job then revokes at Google ([Service.Revoke]), and returns the deleted
-// account with the status it had. It returns [ErrNotFound] when userID has
-// no such account.
+// job then revokes at Google ([Service.Revoke]) unless Google had refused it
+// and no key opens it, and returns the deleted account with the status it
+// had. It returns [ErrNotFound] when userID has no such account.
 func (s *Service) Disconnect(ctx context.Context, userID memberid.ID, accountID int64) (Account, error) {
-	deleted, err := s.storage.DeleteConnectedAccount(ctx, userID, accountID)
+	deleted, err := s.storage.DeleteConnectedAccount(ctx, userID, accountID, func(account StoredAccount) bool {
+		// A start asks for no key of a refused account's token, but for that
+		// of every removal ([Service.StoredSecrets]). So a refused token no
+		// key opens is not kept: a member's disconnect could otherwise stop
+		// the next start. Any other is the job's to judge, which may run on
+		// a copy with more keys.
+		return account.NeedsReconnectSince == nil || s.CheckToken(account.UserID, account.ID, account.Credential) == nil
+	})
 	if err != nil {
 		return Account{}, err
 	}

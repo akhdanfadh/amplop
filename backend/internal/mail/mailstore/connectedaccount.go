@@ -139,12 +139,12 @@ func (db *DB) ListConnectedAccounts(ctx context.Context, userID memberid.ID) ([]
 }
 
 // DeleteConnectedAccount deletes userID's account accountID, moves its
-// credential to an account removal, and saves the jobs that revoke it,
-// that delete the account's stored content, and that remove its messages
-// from the search index, in one transaction. It returns
-// the deleted account, or [connectedaccount.ErrNotFound] when userID has
-// no such account.
-func (db *DB) DeleteConnectedAccount(ctx context.Context, userID memberid.ID, accountID int64) (connectedaccount.StoredAccount, error) {
+// credential to an account removal with the job that revokes it if
+// keepCredential returns true for the account, and saves the jobs that
+// delete the account's stored content and that remove its messages from the
+// search index, in one transaction. It returns the deleted account, or
+// [connectedaccount.ErrNotFound] when userID has no such account.
+func (db *DB) DeleteConnectedAccount(ctx context.Context, userID memberid.ID, accountID int64, keepCredential func(connectedaccount.StoredAccount) bool) (connectedaccount.StoredAccount, error) {
 	var deleted connectedaccount.StoredAccount
 	err := pgx.BeginTxFunc(ctx, db.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
 		queries := sqlc.New(tx)
@@ -157,28 +157,29 @@ func (db *DB) DeleteConnectedAccount(ctx context.Context, userID memberid.ID, ac
 		if err != nil {
 			return fmt.Errorf("delete connected account: %w", err)
 		}
+		deleted = storedAccountFromRow(sqlc.ListConnectedAccountsRow(row))
 
-		// 2. Keep its credential for the job, which then needs only the
-		// removal's ID.
-		removalID, err := queries.InsertAccountRemoval(ctx, sqlc.InsertAccountRemovalParams{
-			UserID:                 row.UserID,
-			AccountID:              row.ID,
-			Provider:               row.Provider,
-			OauthSubject:           row.OauthSubject,
-			RefreshTokenKeyID:      row.RefreshTokenKeyID,
-			RefreshTokenCiphertext: row.RefreshTokenCiphertext,
-		})
-		if err != nil {
-			return fmt.Errorf("insert account removal: %w", err)
-		}
-
-		// 3. Save the jobs in this transaction, so they commit or roll back
+		// 2. Save the jobs in this transaction, so they commit or roll back
 		// with the disconnect: one revokes the token at Google, one deletes
 		// the account's content from the store, and one removes its
 		// messages from the search index, so none waits on another's
 		// service.
-		if err := db.jobs.EnqueueAccountRemoval(ctx, tx, removalID); err != nil {
-			return fmt.Errorf("save account removal: %w", err)
+		if keepCredential(deleted) {
+			// The removal keeps the token, so the job needs only its ID.
+			removalID, err := queries.InsertAccountRemoval(ctx, sqlc.InsertAccountRemovalParams{
+				UserID:                 row.UserID,
+				AccountID:              row.ID,
+				Provider:               row.Provider,
+				OauthSubject:           row.OauthSubject,
+				RefreshTokenKeyID:      row.RefreshTokenKeyID,
+				RefreshTokenCiphertext: row.RefreshTokenCiphertext,
+			})
+			if err != nil {
+				return fmt.Errorf("insert account removal: %w", err)
+			}
+			if err := db.jobs.EnqueueAccountRemoval(ctx, tx, removalID); err != nil {
+				return fmt.Errorf("save account removal: %w", err)
+			}
 		}
 		if err := db.jobs.EnqueueAccountContentDeletion(ctx, tx, row.ID); err != nil {
 			return fmt.Errorf("save account content deletion: %w", err)
@@ -186,7 +187,6 @@ func (db *DB) DeleteConnectedAccount(ctx context.Context, userID memberid.ID, ac
 		if err := db.jobs.EnqueueSearchAccountRemoval(ctx, tx, memberid.From(row.UserID), row.ID); err != nil {
 			return fmt.Errorf("save search account removal: %w", err)
 		}
-		deleted = storedAccountFromRow(sqlc.ListConnectedAccountsRow(row))
 		return nil
 	})
 	if err != nil {

@@ -1469,12 +1469,13 @@ the page would use up a state.
 
 `DELETE /api/v0/connected-accounts/{id}` answers 200 with the deleted
 account. In one transaction it deletes the account, and with it the
-account's connect states and everything synchronized for it, moves the
-refresh token to `account_removals`, and saves the
-[account removal](#account-removal) job and the job that deletes the
-account's stored content ([Content deletion](#content-deletion)).
-Jobs already running for the
-account stop when `connectedaccount.Service.Token` finds it gone.
+account's connect states and everything synchronized for it, and saves the
+job that deletes the account's stored content ([Content
+deletion](#content-deletion)). In the same transaction it moves the refresh
+token to `account_removals` and saves the [account
+removal](#account-removal) job, unless Google had refused the token and no
+key opens it. Jobs already running for the account stop when
+`connectedaccount.Service.Token` finds it gone.
 
 ### Synchronized mail
 

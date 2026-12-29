@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dbos-inc/dbos-transact-golang/dbos"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -398,6 +399,56 @@ SELECT user_id, id, provider, oauth_subject, refresh_token_key_id, refresh_token
 
 	// Then the start is refused, and names the token's key.
 	require.ErrorContains(t, started.WaitExit(t), otherKeyID+" (removed account tokens: 1)")
+}
+
+// Disconnecting an account whose token Google refused and no key opens keeps
+// nothing of the token, so no later start asks for its key.
+func TestDisconnectRefusedUnreadable(t *testing.T) {
+	t.Parallel()
+	// Given an account Google refused, its token under a key the list no
+	// longer has, and a copy that runs no jobs.
+	deployment := servertest.NewDeployment(t, servertest.Options{Gmail: &accountsSeed})
+	before := deployment.StartCopy(t, withKeys(servertest.API, otherKey+","+firstKey, ""))
+	member := deployment.Member(t)
+	account := connectGmail(t, deployment, before, member)
+	refuseAccount(t, deployment, account)
+	before.Stop(t)
+	api := deployment.StartCopy(t, withKeys(servertest.API, firstKey, ""))
+
+	// When the member disconnects it.
+	disconnect(t, api, member, account)
+
+	// Then no token and no job to revoke it are saved, only the jobs that
+	// delete the account's content and take its messages out of the search
+	// index, and the next start is ready.
+	assert.Zero(t, removalCount(t, deployment))
+	removals, err := dbos.ListWorkflows(deployment.Jobs(t), dbos.WithFilterName(accountRemovalWorkflow))
+	require.NoError(t, err)
+	assert.Empty(t, removals)
+	runStatus(t, deployment, "amplop.account-content-deletion")
+	runStatus(t, deployment, "amplop.search-account-removal")
+	assert.Empty(t, warningsOf(deployment.StartCopy(t, withKeys(servertest.API, firstKey, ""))))
+}
+
+// Disconnecting an account whose token Google refused still asks Google to
+// end the access while a key opens the token, as the web app says it does.
+func TestDisconnectRefused(t *testing.T) {
+	t.Parallel()
+	// Given an account Google refused.
+	deployment := servertest.NewDeployment(t, servertest.Options{Gmail: &accountsSeed})
+	c := deployment.StartCopy(t, withKeys(servertest.All, firstKey, ""))
+	member := deployment.Member(t)
+	account := connectGmail(t, deployment, c, member)
+	deployment.WaitForJobs(t)
+	refuseAccount(t, deployment, account)
+
+	// When the member disconnects it.
+	disconnect(t, c, member, account)
+	deployment.WaitForJobs(t)
+
+	// Then Google is asked once.
+	assert.Equal(t, 1, deployment.Gmail.Requests(http.MethodPost, revokePath))
+	assert.Contains(t, c.Logs(), "outcome=revoked")
 }
 
 // A start that can't read one of the stored secrets' tables stops, rather

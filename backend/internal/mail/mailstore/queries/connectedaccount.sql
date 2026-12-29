@@ -58,7 +58,8 @@ RETURNING id, user_id, provider, email, oauth_subject, needs_reconnect_since, cr
     refresh_token_key_id, refresh_token_ciphertext;
 
 -- name: DeleteConnectedAccount :one
--- Returns the credential too, which the disconnect keeps for revocation.
+-- Returns the credential too, so the service can tell whether the disconnect
+-- keeps it for revocation.
 DELETE FROM connected_accounts WHERE id = @id AND user_id = @user_id
 RETURNING id, user_id, provider, email, oauth_subject, needs_reconnect_since, created_at, name, color,
     refresh_token_key_id, refresh_token_ciphertext;

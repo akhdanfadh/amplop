@@ -178,7 +178,7 @@ func TestClientAccountContent(t *testing.T) {
 	store := newContentFolder(t, append(s.refs(), kept)...)
 	var member int64
 	require.NoError(t, s.conn.QueryRow(t.Context(), "SELECT user_id FROM connected_accounts WHERE id = $1", s.account).Scan(&member))
-	_, err := s.db.DeleteConnectedAccount(t.Context(), memberid.From(member), s.account)
+	_, err := s.db.DeleteConnectedAccount(t.Context(), memberid.From(member), s.account, keepCredential)
 	require.NoError(t, err)
 
 	// When a worker runs.
