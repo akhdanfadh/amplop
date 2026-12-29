@@ -222,6 +222,14 @@ says_removal() {
 	[ "$status" -eq 1 ]
 }
 
+@test "the stack's ports are open to this computer alone" {
+	check 'claim_stack; docker compose up'
+
+	[ "$status" -eq 0 ]
+	grep -qx "AMPLOP_CADDY_HTTP_PORT=127.0.0.1:8088" "$FAKE/settings"
+	grep -qx "AMPLOP_CADDY_HTTPS_PORT=127.0.0.1:8443" "$FAKE/settings"
+}
+
 @test "docker compose alone means the script's stack, with secrets of its own" {
 	check 'claim_stack; docker compose up'
 	mv "$FAKE/settings" "$FAKE/first"

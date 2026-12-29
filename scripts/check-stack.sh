@@ -80,7 +80,8 @@ trap 'exit 130' HUP INT TERM
 
 # Fresh secrets every run, generated as deploy/.env.example says. Only this
 # user may read them. The ports leave a laptop's 80 and 443 and the dev
-# server's 8080 alone.
+# server's 8080 alone, and are open to this computer alone: without an
+# address, Docker opens them to everyone on its network.
 postgres_password=$(openssl rand -hex 32)
 meilisearch_key=$(openssl rand -hex 32)
 encryption_key=$(openssl rand -base64 32)
@@ -91,8 +92,8 @@ setup_token=$(openssl rand -base64 32)
 AMPLOP_IMAGE=$image
 AMPLOP_DOMAIN=localhost
 AMPLOP_PUBLIC_URL=$url
-AMPLOP_CADDY_HTTP_PORT=8088
-AMPLOP_CADDY_HTTPS_PORT=8443
+AMPLOP_CADDY_HTTP_PORT=127.0.0.1:8088
+AMPLOP_CADDY_HTTPS_PORT=127.0.0.1:8443
 AMPLOP_POSTGRES_PASSWORD=$postgres_password
 AMPLOP_MEILISEARCH_KEY=$meilisearch_key
 AMPLOP_ENCRYPTION_KEYS=$encryption_key
