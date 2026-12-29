@@ -3,7 +3,7 @@ import { StrictMode } from "react";
 import { revalidateLogic } from "@tanstack/react-form";
 // oxlint-disable-next-line no-restricted-imports -- the kit's test sends through a mutation of its own, as a generated hook would.
 import { QueryClientProvider, useMutation } from "@tanstack/react-query";
-import { stripOf } from "@/test/layout";
+import { boxOf, stripOf } from "@/test/layout";
 import { testQueryClient } from "@/test/query-client";
 import * as z from "zod";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
@@ -243,6 +243,26 @@ describe("shared form fields", () => {
     // long form. Clearing an answer that never came would draw it all again.
     await expect.element(email()).toHaveValue("ana@example.com");
     expect(onDraw).toHaveBeenCalledTimes(before);
+  });
+
+  it("keep the label, the description, and the input in place as an error comes", async () => {
+    // Given
+    await show(async () => {});
+    await userEvent.type(email(), "ana");
+    const parts = [
+      page.getByText("Email address", { exact: true }),
+      page.getByText("The one you signed up with."),
+      email(),
+    ];
+    const tops = () => parts.map((part) => boxOf(part).top);
+    const before = tops();
+
+    // When
+    await userEvent.click(submit());
+
+    // Then
+    await expect.element(page.getByText(/^Enter an email address/)).toBeVisible();
+    expect(tops()).toEqual(before);
   });
 
   it("move focus to the first invalid field after a submit", async () => {
