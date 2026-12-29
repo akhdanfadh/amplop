@@ -159,6 +159,26 @@ describe("two-factor management", () => {
     await expect.element(page.getByRole("heading", { level: 1, name: "Security" })).toHaveFocus();
   });
 
+  it("turns off with a backup code in place of the app's", async () => {
+    // Given
+    const api = on();
+    await open(api);
+    await userEvent.click(page.getByRole("button", { name: "Turn off two-factor authentication" }));
+    await expect.element(codeField()).toHaveFocus();
+    await userEvent.keyboard("123");
+    await userEvent.click(page.getByRole("button", { name: "Use a backup code" }));
+    await expect.element(page.getByRole("textbox", { name: "Backup code" })).toHaveFocus();
+    await userEvent.keyboard("abcdefghjk");
+
+    // When
+    await userEvent.click(page.getByRole("button", { name: "Turn off two-factor authentication" }));
+
+    // Then
+    await expect.element(isOff()).toBeVisible();
+    const turnedOff = api.server.requests.filter(({ path }) => path === "/api/v0/totp/disable");
+    expect(turnedOff.map(({ body }) => body)).toEqual([{ code: "abcdefghjk" }]);
+  });
+
   it("goes back to Security as it is turned off, before the status is read again", async () => {
     // Given a server that no longer answers a status read.
     const api = on();

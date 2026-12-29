@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactElement } from "react";
+import { useRef, useState, type ReactElement } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   getGetCurrentSessionQueryKey,
@@ -11,16 +11,13 @@ import {
 import type { CurrentSession, TotpStatus, WaitingBackupCodes } from "@/api/generated/model";
 import { uncertainOutcome, userMessage } from "@/api/problem";
 import type { ApiError } from "@/api/transport";
-import { cn } from "@/lib/cn";
-import { arriveAt } from "@/lib/focus-home";
 import { useAppForm } from "@/components/form/app-form";
 import { useFormRequest } from "@/components/form/request";
-import { smallTargetClass } from "@/components/link-style";
 import { RequestError } from "@/components/request-error";
 import { ResultLine } from "@/components/result-line";
 import { Button } from "@/components/ui/button";
-import { FieldGroup } from "@/components/ui/field";
-import { codeFormats, codePaste, type CodeKind } from "@/features/identity/auth/code-schema";
+import type { CodeKind } from "@/features/identity/auth/code-schema";
+import { EitherCodeField } from "@/features/identity/auth/either-code-field";
 import { SettingsSection } from "@/components/settings-page";
 import { CodeStep } from "./code-step";
 import { CodesStep, notWaitingType } from "./codes-step";
@@ -278,9 +275,7 @@ function TurnOffForm({
   onRefused: (err: ApiError) => void;
 }): ReactElement {
   const client = useQueryClient();
-  const fieldsRef = useRef<HTMLDivElement>(null);
   const [kind, setKind] = useState<CodeKind>("authenticator");
-  const format = codeFormats[kind];
   const schema = turnOffSchema(kind);
   const disable = useDisableTOTP({
     mutation: {
@@ -312,47 +307,19 @@ function TurnOffForm({
     },
   });
 
-  // The member asked for this form, and on a switch to the other kind the
-  // code goes in the new field.
-  useEffect(() => {
-    arriveAt(fieldsRef.current?.querySelector("input") ?? null);
-  }, [kind]);
+  function changeKind(next: CodeKind): void {
+    disable.reset();
+    form.reset();
+    setKind(next);
+  }
 
   return (
     <form.AppForm>
       <form.Form label={turnOffText.action} className="w-full max-w-sm">
         <p className="text-sm">{turnOffText.lead}</p>
-        <FieldGroup ref={fieldsRef}>
-          {/* A new kind is a new field, with nothing typed for the old one. */}
-          <form.AppField key={kind} name="code">
-            {(field) => (
-              <field.CodeField
-                label={format.label}
-                length={format.length}
-                pattern={format.pattern}
-                inputMode={format.inputMode}
-                paste={codePaste}
-                labelAction={
-                  <Button
-                    type="button"
-                    variant="link"
-                    className={cn(smallTargetClass, "p-0 font-normal")}
-                    isDisabled={disable.isPending}
-                    onPress={() => {
-                      disable.reset();
-                      form.reset();
-                      setKind(kind === "authenticator" ? "backup" : "authenticator");
-                    }}
-                  >
-                    {kind === "authenticator"
-                      ? turnOffText.useBackup
-                      : turnOffText.useAuthenticator}
-                  </Button>
-                }
-              />
-            )}
-          </form.AppField>
-        </FieldGroup>
+        <form.AppField key={kind} name="code">
+          {() => <EitherCodeField kind={kind} onSwitch={changeKind} />}
+        </form.AppField>
         <div className="flex flex-wrap gap-3">
           <form.SubmitButton working={turnOffText.working} variant="destructive">
             {turnOffText.action}

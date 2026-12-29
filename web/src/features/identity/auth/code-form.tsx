@@ -1,21 +1,19 @@
-import { useEffect, useRef, useState, type ReactElement } from "react";
+import { useState, type ReactElement } from "react";
 import { useSelector } from "@tanstack/react-form";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCreateSessionWithCode } from "@/api/generated/amplop";
 import { uncertainOutcome } from "@/api/problem";
 import type { ApiError } from "@/api/transport";
-import { cn } from "@/lib/cn";
 import { useAppForm } from "@/components/form/app-form";
 import { useFormRequest } from "@/components/form/request";
-import { smallTargetClass } from "@/components/link-style";
 import { RequestError } from "@/components/request-error";
 import { Button } from "@/components/ui/button";
-import { FieldGroup } from "@/components/ui/field";
 import { useMounted } from "@/hooks/use-mounted";
 import { clearAccountData } from "@/api/account-data";
+import { EitherCodeField } from "./either-code-field";
 import { signedInAs } from "./look-up";
 import { challengeEnded, sessionMessage } from "./session-error";
-import { codeFormats, codePaste, codeSchema, type CodeKind } from "./code-schema";
+import { codeSchema, type CodeKind } from "./code-schema";
 
 const codeFields = ["code"] as const;
 
@@ -40,10 +38,8 @@ export function CodeForm({
   onRestart: () => void;
 }): ReactElement {
   const queryClient = useQueryClient();
-  const fieldsRef = useRef<HTMLDivElement>(null);
   const mounted = useMounted();
   const [kind, setKind] = useState<CodeKind>("authenticator");
-  const format = codeFormats[kind];
   const schema = codeSchema(kind);
   const create = useCreateSessionWithCode({
     mutation: {
@@ -90,48 +86,24 @@ export function CodeForm({
   const submitting = useSelector(form.store, (state) => state.isSubmitting);
   const summary = submitting ? [] : request.summary(sessionMessage);
 
-  // The code goes in the field: on arrival, a step the member is in the
-  // middle of, so typing the code at once works, and after a switch to the
-  // other kind. This effect runs after the page's title takes focus.
-  useEffect(() => {
-    fieldsRef.current?.querySelector("input")?.focus();
-  }, [kind]);
-
-  function changeKind(): void {
+  function changeKind(next: CodeKind): void {
     create.reset();
     form.reset();
-    setKind(kind === "authenticator" ? "backup" : "authenticator");
+    setKind(next);
   }
 
   return (
     <form.AppForm>
       <form.Form label="Verify sign-in">
-        <FieldGroup ref={fieldsRef}>
-          {/* A new kind is a new field, with nothing typed for the old one. */}
-          <form.AppField key={kind} name="code">
-            {(field) => (
-              <field.CodeField
-                label={format.label}
-                description="Enter the current code from your authenticator app, or an unused backup code."
-                length={format.length}
-                pattern={format.pattern}
-                inputMode={format.inputMode}
-                paste={codePaste}
-                labelAction={
-                  <Button
-                    type="button"
-                    variant="link"
-                    className={cn(smallTargetClass, "p-0 font-normal")}
-                    isDisabled={submitting}
-                    onPress={changeKind}
-                  >
-                    {kind === "authenticator" ? "Use a backup code" : "Use authenticator app"}
-                  </Button>
-                }
-              />
-            )}
-          </form.AppField>
-        </FieldGroup>
+        <form.AppField key={kind} name="code">
+          {() => (
+            <EitherCodeField
+              kind={kind}
+              description="Enter the current code from your authenticator app, or an unused backup code."
+              onSwitch={changeKind}
+            />
+          )}
+        </form.AppField>
 
         <form.SubmitButton working="Verifying...">Verify and sign in</form.SubmitButton>
 

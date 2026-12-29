@@ -6,11 +6,10 @@ import { useFormRequest, type FormMutation } from "@/components/form/request";
 import { RequestError } from "@/components/request-error";
 import { FieldGroup } from "@/components/ui/field";
 import { arriveAt } from "@/lib/focus-home";
-import { codeFormats, codePaste } from "@/features/identity/auth/code-schema";
+import { codeFormats } from "@/features/identity/auth/code-schema";
 import type { EnrollmentCodeSchema } from "./schema";
 
 const codeFields = ["code"] as const;
-const authenticator = codeFormats.authenticator;
 
 /**
  * CodeStep asks for a code from the authenticator app and sends
@@ -65,15 +64,7 @@ export function CodeStep<TData>({
       <form.Form label={label} className="w-full max-w-sm">
         <FieldGroup ref={fieldsRef}>
           <form.AppField name="code">
-            {(field) => (
-              <field.CodeField
-                label={authenticator.label}
-                length={authenticator.length}
-                pattern={authenticator.pattern}
-                inputMode={authenticator.inputMode}
-                paste={codePaste}
-              />
-            )}
+            {(field) => <field.CodeField {...codeFormats.authenticator} />}
           </form.AppField>
         </FieldGroup>
         {/* Side by side, or as wide as a signed-out card. */}

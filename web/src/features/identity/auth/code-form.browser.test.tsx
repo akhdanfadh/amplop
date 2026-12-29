@@ -52,6 +52,69 @@ describe("CodeForm", () => {
       );
   });
 
+  it("takes a backup code in an empty field, typed as soon as the member turns to one", async () => {
+    // Given
+    fakeServer().install();
+    await render(
+      <QueryClientProvider client={testQueryClient()}>
+        <CodeForm
+          address="ana@example.com"
+          onDone={vi.fn<() => Promise<void>>()}
+          onEnded={vi.fn<(err: ApiError) => void>()}
+          onRestart={vi.fn<() => void>()}
+        />
+      </QueryClientProvider>,
+    );
+    await expect.element(page.getByRole("textbox", { name: "Authenticator code" })).toHaveFocus();
+    await userEvent.keyboard("123");
+
+    // When
+    await userEvent.click(page.getByRole("button", { name: "Use a backup code" }));
+    await userEvent.keyboard("abcdefghjk");
+
+    // Then: the whole code, so its field had focus and was empty.
+    await expect
+      .element(page.getByRole("textbox", { name: "Backup code" }))
+      .toHaveValue("abcdefghjk");
+    await expect.element(page.getByRole("button", { name: "Use authenticator app" })).toBeVisible();
+  });
+
+  it.each([
+    { kind: "Authenticator code", pasted: "123 456", code: "123456" },
+    { kind: "Backup code", pasted: "abcde-fghjk", code: "abcdefghjk" },
+  ])("fills in and sends a pasted $kind without its separator", async ({ kind, pasted, code }) => {
+    // Given
+    const server = fakeServer().install();
+    server.on("POST", "/api/v0/sessions/totp", () => problem(tooManyRequests));
+    await render(
+      <QueryClientProvider client={testQueryClient()}>
+        <CodeForm
+          address="ana@example.com"
+          onDone={vi.fn<() => Promise<void>>()}
+          onEnded={vi.fn<(err: ApiError) => void>()}
+          onRestart={vi.fn<() => void>()}
+        />
+      </QueryClientProvider>,
+    );
+    if (kind === "Backup code")
+      await userEvent.click(page.getByRole("button", { name: "Use a backup code" }));
+    const field = page.getByRole("textbox", { name: kind });
+    await expect.element(field).toHaveFocus();
+
+    // When: userEvent.paste only pastes what was copied, so the event carries
+    // the code.
+    const clipboardData = new DataTransfer();
+    clipboardData.setData("text/plain", pasted);
+    field.element().dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true }));
+    await userEvent.keyboard("{Enter}");
+
+    // Then
+    await expect.element(field).toHaveValue(code);
+    await expect.element(page.getByRole("alert")).toBeVisible();
+    const sent = server.requests.filter(({ path }) => path === "/api/v0/sessions/totp");
+    expect(sent.map(({ body }) => body)).toEqual([{ code }]);
+  });
+
   it("reports an attempt the server ended, for the page's end screen", async () => {
     const server = fakeServer().install();
     server.on("POST", "/api/v0/sessions/totp", () => challengeExpired());

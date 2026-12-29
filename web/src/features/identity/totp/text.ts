@@ -348,8 +348,6 @@ export const turnOffText = {
   action: "Turn off two-factor authentication",
   lead: "Signing in will need only your password.",
   working: "Turning off...",
-  useBackup: "Use a backup code",
-  useAuthenticator: "Use authenticator app",
   keep: "Keep two-factor authentication",
   stillOn: "Two-factor authentication is still on. Try again with a new code.",
 } as const;
