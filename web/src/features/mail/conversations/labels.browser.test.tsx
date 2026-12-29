@@ -280,6 +280,24 @@ describe("Labels", () => {
     // Then
     expect(glides).toEqual([]);
   });
+
+  it("draws New label over the picker that opened it", async () => {
+    // Given
+    const row = conversation(1, { accountId: 1 });
+    await open([row], `/mail/inbox/${row.id}`);
+    await more("Move to");
+    const picker = page.getByRole("heading", { name: "Move to" }).element();
+    await userEvent.type(page.getByRole("searchbox", { name: "Filter labels" }), "zzq");
+
+    // When
+    await userEvent.click(page.getByRole("menuitem", { name: 'New label "zzq"…' }));
+    await expect.element(page.getByRole("dialog", { name: /^New label/ })).toBeVisible();
+
+    // Then: React Aria makes the picker inert meanwhile, so that a press passes
+    // through it wherever it is drawn; the matcher asks for a press.
+    for (const inert of document.querySelectorAll<HTMLElement>("[inert]")) inert.inert = false;
+    expect(picker).toBeCovered();
+  });
 });
 
 describe("Labels at the contract's limit", () => {
