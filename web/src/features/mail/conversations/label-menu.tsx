@@ -27,6 +27,7 @@ import {
   InputGroupInput,
 } from "@/components/ui/input-group";
 import { closesOnOutsidePress } from "@/lib/quick-repeat";
+import { useAndroidBack } from "@/hooks/use-android-back";
 import { cn } from "@/lib/cn";
 import type { Conversation } from "./mail-data";
 import { canMoveFrom, type Label } from "./labels";
@@ -126,18 +127,18 @@ export function LabelMenuItems({
 }
 
 /**
- * LabelPicker is the open picker, of picker, under More's button
- * (triggerRef), in More's place, so it fits any width: conversations'
- * accounts' labels, one section per account, headed by its name when
- * headings is set, e.g. a list of every account's. labels are the member's,
- * as the screen reads them; onAct runs what the member chose on the
- * conversations it changes; onClose closes it, which Escape and a press
- * outside also do, sending nothing. accountName names an account; canChange
- * reports whether an account's labels can change, as its allowedActions
- * say, where typing a name no label has offers New label, which opens its
- * dialog over the picker (LabelDialog): from Labels the label made comes
- * back ticked, waiting for Apply; from Move to, the dialog's button moves
- * there once it is made, and that move's Undo keeps the label.
+ * LabelPicker is the open picker, of picker, under More's button (triggerRef),
+ * in More's place, so it fits any width: conversations' accounts' labels, one
+ * section per account, headed by its name when headings is set, e.g. a list of
+ * every account's. labels are the member's, as the screen reads them; onAct
+ * runs what the member chose on the conversations it changes; onClose closes
+ * it, which Escape, Android's Back, and a press outside also do, sending
+ * nothing. accountName names an account; canChange reports whether an
+ * account's labels can change, as its allowedActions say, where typing a name
+ * no label has offers New label, which opens its dialog over the picker
+ * (LabelDialog): from Labels the label made comes back ticked, waiting for
+ * Apply; from Move to, the dialog's button moves there once it is made, and
+ * that move's Undo keeps the label.
  *
  * DESIGN: not a submenu beside More, which ran off a 320 px screen and at
  * large text.
@@ -164,6 +165,7 @@ export function LabelPicker({
   // its form keeps its values as it fades.
   const [making, setMaking] = useState<Making | null>(null);
   const [makingOpen, setMakingOpen] = useState(false);
+  useAndroidBack(picker !== null, onClose);
   return (
     <>
       <Popover

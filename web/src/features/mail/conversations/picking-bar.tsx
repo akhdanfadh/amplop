@@ -15,8 +15,10 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { DropdownMenu, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Tooltip, TooltipTrigger } from "@/components/ui/tooltip";
+import { useAndroidBack } from "@/hooks/use-android-back";
 import { cn } from "@/lib/cn";
 import { useFocusHome } from "@/lib/focus-home";
+import { useCompose } from "@/features/mail/outgoing-messages/compose-store";
 import { mailData, type Conversation } from "./mail-data";
 import { offeredIn } from "./act";
 import { requestRowFocus } from "./focus-request";
@@ -42,7 +44,8 @@ import { actionWords } from "./words";
 /**
  * PickingBar takes the list header's place while conversations are picked,
  * or a search's filter sentence's, and the top bar's on a phone (inTopBar),
- * after an arrow that stops picking. It leads with a checkbox, mixed while
+ * after an arrow that stops picking, as Escape and Android's Back also do. It
+ * leads with a checkbox, mixed while
  * some of the loaded rows are picked, that picks all loaded, or unpicks all
  * once all are; then how many are picked, "All N" once the list has reached
  * its end (complete); then the actions picked offers in the list of places,
@@ -140,10 +143,24 @@ export function PickingBar({
     }
   };
 
+  const stop = () => picking.pick(new Set());
+  // Under a message that fills the screen, Back is that message's.
+  const isCovered = useCompose().state.covering;
+  // The bar can come back under an open picker, e.g. when a phone is turned on
+  // its side.
+  useAndroidBack(!isCovered, stop, "bottom");
+
   const all = picked.length === loaded.length;
 
   // The label picker More opened, under More's button.
   const [picker, setPicker] = useState<Picker | null>(null);
+  // Android's Back closes the menu first, and the ticks stay.
+  // Most menus and dialogs elsewhere don't hear it yet:
+  // https://github.com/akhdanfadh/amplop/issues/334
+  const [isMoreOpen, setIsMoreOpen] = useState(false);
+  // More can go while its menu is open, and the menu with it.
+  if (isMoreOpen && !offersMore) setIsMoreOpen(false);
+  useAndroidBack(isMoreOpen, () => setIsMoreOpen(false));
   const moreButton = useRef<HTMLButtonElement>(null);
   const pickAll = () => picking.pick(all ? new Set() : new Set(loaded.map((row) => row.id)));
   return (
@@ -182,12 +199,7 @@ export function PickingBar({
         >
           {inTopBar && (
             <TooltipTrigger>
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                aria-label={stopPicking}
-                onPress={() => picking.pick(new Set())}
-              >
+              <Button variant="ghost" size="icon-sm" aria-label={stopPicking} onPress={stop}>
                 <ArrowLeftIcon aria-hidden="true" />
               </Button>
               <Tooltip>{stopPicking}</Tooltip>
@@ -244,7 +256,7 @@ export function PickingBar({
               );
             })}
             {offersMore && (
-              <DropdownMenuTrigger>
+              <DropdownMenuTrigger isOpen={isMoreOpen} onOpenChange={setIsMoreOpen}>
                 <TooltipTrigger>
                   <Button ref={moreButton} variant="ghost" size="icon-sm" aria-label={moreName}>
                     <EllipsisVerticalIcon aria-hidden="true" />

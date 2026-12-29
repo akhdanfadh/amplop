@@ -13,11 +13,6 @@ import { doubleTextSize } from "@/test/text-size";
 import { fullSize, narrowestWidth, phoneSize } from "@/test/viewport";
 
 const label = "11111111-1111-4111-8111-111111111111";
-/**
- * How late the Back of "searches the latest words..." lands.
- */
-const backAfterMs = 300;
-
 let api: MailApi;
 
 /**
@@ -479,7 +474,7 @@ describe("search", () => {
     await expect.poll(() => api.actions).toEqual([{ action: "trash", ids: [rows[0].id] }]);
   });
 
-  it("searches the latest words submitted while picking's Back is still under way", async () => {
+  it("ends picking when new words search, which one Back still leaves", async () => {
     const clock = fakeClock();
     const router = await open("/mail/inbox");
     await userEvent.fill(box(), "invoice");
@@ -487,39 +482,6 @@ describe("search", () => {
     await expect.element(results().getByRole("row", { name: /Invoice from Shop/ })).toBeVisible();
     await pickResult(/Invoice from Shop/);
     await expect.element(pickedBar()).toBeVisible();
-    // Picking's history entry, added a moment after the pick.
-    await expect.poll(() => router.history.location.state.picking).toBeDefined();
-    // A browser's Back lands a moment later; this one, later still.
-    const back = router.history.back.bind(router.history);
-    router.history.back = () => {
-      setTimeout(back, backAfterMs);
-    };
-
-    await userEvent.fill(box(), "invoice shop");
-    await userEvent.keyboard("{Enter}");
-    await userEvent.fill(box(), "your invoice");
-    await userEvent.keyboard("{Enter}");
-    await clock.advance(backAfterMs);
-
-    await expect.poll(() => router.state.location.search).toMatchObject({ q: "your invoice" });
-    // Past each late Back, and what the words before would do after it.
-    await rounds(clock, 5);
-    expect(router.state.location.search).toMatchObject({ q: "your invoice" });
-    router.history.back = back;
-    router.history.back();
-    await expect.poll(() => router.state.location.pathname).toBe("/mail/inbox");
-  });
-
-  it("ends picking before new words search, so Back leaves the search", async () => {
-    const clock = fakeClock();
-    const router = await open("/mail/inbox");
-    await userEvent.fill(box(), "invoice");
-    await clock.advance(searchAfterMs);
-    await expect.element(results().getByRole("row", { name: /Invoice from Shop/ })).toBeVisible();
-    await pickResult(/Invoice from Shop/);
-    await expect.element(pickedBar()).toBeVisible();
-    // Picking's history entry, added a moment after the pick.
-    await expect.poll(() => router.history.location.state.picking).toBeDefined();
 
     // The result matches the new words too, but they are a new search.
     await userEvent.fill(box(), "invoice shop");
@@ -532,6 +494,54 @@ describe("search", () => {
 
     router.history.back();
     await expect.poll(() => router.state.location.pathname).toBe("/mail/inbox");
+  });
+
+  it("ends picking when Back returns to an earlier search that finds the picked row too", async () => {
+    // Given: a result open between the two searches, so each has its own entry.
+    const clock = fakeClock();
+    const router = await open("/mail/inbox");
+    await userEvent.fill(box(), "invoice");
+    await clock.advance(searchAfterMs);
+    await userEvent.click(results().getByText("Your invoice"));
+    await expect.poll(() => router.state.location.pathname).toBe(`/mail/search/${rows[2].id}`);
+    await userEvent.fill(box(), "invoice shop");
+    await clock.advance(searchAfterMs);
+    await expect.poll(() => router.state.location.search).toMatchObject({ q: "invoice shop" });
+    await pickResult(/Invoice from Shop/);
+    await expect.element(pickedBar()).toBeVisible();
+
+    // When
+    router.history.back();
+
+    // Then
+    await expect.poll(() => router.state.location.search).toMatchObject({ q: "invoice" });
+    await expect.element(pickedBar()).not.toBeInTheDocument();
+    await expect
+      .element(results().getByRole("row", { name: /Invoice from Shop/ }))
+      .not.toHaveAttribute("aria-selected", "true");
+  });
+
+  it("ends picking when Back returns to the same words with other filters", async () => {
+    // Given
+    const router = await open("/mail/search?q=invoice");
+    await expect.element(results()).toBeVisible();
+    await router.navigate({
+      to: "/mail/$place",
+      params: { place: "search" },
+      search: { q: "invoice", place: ["inbox"] },
+    });
+    await pickResult(/Invoice from Shop/);
+    await expect.element(pickedBar()).toBeVisible();
+
+    // When
+    router.history.back();
+
+    // Then
+    await expect.poll(() => router.state.location.search).not.toHaveProperty("place");
+    await expect.element(pickedBar()).not.toBeInTheDocument();
+    await expect
+      .element(results().getByRole("row", { name: /Invoice from Shop/ }))
+      .not.toHaveAttribute("aria-selected", "true");
   });
 
   it("takes a deleted result out, focus going to the one after it", async () => {
@@ -621,8 +631,6 @@ describe("search", () => {
   it("opens a result from its text while picking, as a place's list does", async () => {
     const router = await open("/mail/search?q=invoice");
     await pickResult(/Invoice from Shop/);
-    // Picking's history entry, added a moment after the pick.
-    await expect.poll(() => router.history.location.state.picking).toBeDefined();
 
     await userEvent.click(
       results()
@@ -638,12 +646,10 @@ describe("search", () => {
     await expect
       .element(results().getByRole("row", { name: /Invoice from Shop/ }))
       .toHaveAttribute("aria-selected", "true");
-    // Back returns to the results still picking; the next Back stops it.
+    // Back returns to the results still picking.
     router.history.back();
     await expect.poll(() => router.state.location.pathname).toBe("/mail/search");
     await expect.element(pickedBar()).toBeVisible();
-    router.history.back();
-    await expect.element(pickedBar()).not.toBeInTheDocument();
   });
 
   it("searches the label it starts in, and names it in the box", async () => {

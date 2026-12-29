@@ -1,6 +1,5 @@
 import {
   useCallback,
-  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -17,37 +16,26 @@ import type { Picks } from "./row";
  * Picking is the conversations picked in one list, by ID, and what
  * changes them: pick replaces them, and an empty set stops picking;
  * follow unpicks those no longer among rows, the list's, and picks none that
- * comes back, e.g. by Undo or as its action failed: only the member picks; end
- * stops picking and resolves once its history entry is gone, so a navigation
- * after it, e.g. a new search, starts from the page's own entry.
+ * comes back, e.g. by Undo or as its action failed: only the member picks.
  */
 export type Picking = {
   ids: ReadonlySet<Key>;
   pick: (ids: ReadonlySet<Key>) => void;
   follow: (rows: readonly { id: string }[]) => void;
-  end: () => Promise<void>;
 };
 
 const none: ReadonlySet<Key> = new Set();
 
 /**
- * How many history entries picking has added, which numbers each.
- */
-let entries = 0;
-
-/**
  * usePicking returns the picked conversations of the list key, none when
- * the list changes. Starting to pick adds a history entry, so Back, the
- * phone's or the browser's, stops picking before it leaves the page;
- * stopping another way takes that entry back while it is the current one.
+ * the list changes.
  *
- * DESIGN: an entry, not a URL: the address holds where the member is,
- * never picked rows (DESIGN.md "Layout"). An entry still under a
- * conversation opened since, e.g. by a click while picking, stays when
- * picking stops, and Back passes it on the way: an accepted limit.
+ * DESIGN: neither the address nor the history holds them: both say where the
+ * member is, and picking is a passing state there. So Back goes to the page
+ * before, as it always does, except on Android, where it stops picking first
+ * (PickingBar).
  */
 export function usePicking(key: string): Picking {
-  const router = useRouter();
   const [picked, setPicked] = useState<{ key: string; ids: ReadonlySet<Key> }>({
     key,
     ids: none,
@@ -62,80 +50,13 @@ export function usePicking(key: string): Picking {
   useLayoutEffect(() => {
     latest.current = ids;
   }, [ids]);
-  // The history entry picking added, by its key, while it may be current.
-  const entry = useRef<string | undefined>(undefined);
-  // The number of the entry this picking added, which the entries of the
-  // conversations opened while picking carry too.
-  const session = useRef<number | undefined>(undefined);
-  // The number of the entry being added, until history reports its push.
-  const pushing = useRef<number | undefined>(undefined);
-
-  // Back, or Forward, onto an entry this picking did not add, nor a
-  // conversation opened while picking, stops picking.
-  useEffect(
-    () =>
-      router.history.subscribe(({ action, location }) => {
-        // The entry's key is taken as it is pushed: by the time the
-        // navigation settles, the member may have moved on to another.
-        if (action.type === "PUSH" && pushing.current !== undefined) {
-          if (location.state.picking === pushing.current) {
-            entry.current = keyOf(location.state);
-            pushing.current = undefined;
-          }
-          return;
-        }
-        if (action.type === "PUSH" || action.type === "REPLACE") return;
-        if (session.current !== undefined && location.state.picking === session.current) return;
-        entry.current = undefined;
-        session.current = undefined;
-        latest.current = none;
-        setPicked((was) => (was.ids.size === 0 ? was : { key: was.key, ids: none }));
-      }),
-    [router],
-  );
-  // A new list starts with none picked, and its entry is not this one's.
-  useEffect(() => {
-    entry.current = undefined;
-    session.current = undefined;
-  }, [key]);
 
   const pick = useCallback(
     (next: ReadonlySet<Key>) => {
-      const was = latest.current.size > 0;
       latest.current = next;
       setPicked({ key, ids: next });
-      if (!was && next.size > 0) {
-        entries++;
-        const number = entries;
-        session.current = number;
-        // After the pick has drawn: a navigation re-renders the whole app at
-        // once, which kept the first tick from showing for about 300 ms on
-        // a mid-range phone.
-        requestAnimationFrame(() =>
-          setTimeout(() => {
-            // Stopped, or stopped and started again, before the entry was
-            // added: this one is not needed.
-            if (latest.current.size === 0 || session.current !== number) return;
-            pushing.current = number;
-            void router
-              .navigate({
-                to: ".",
-                search: true,
-                params: true,
-                state: (s) => ({ ...s, picking: number }),
-              })
-              .then(() => {
-                // Stopped while it was added: take it back.
-                if (latest.current.size === 0) leave(router, entry);
-              });
-          }),
-        );
-      } else if (was && next.size === 0) {
-        session.current = undefined;
-        leave(router, entry);
-      }
     },
-    [key, router],
+    [key],
   );
 
   const follow = useCallback(
@@ -148,29 +69,7 @@ export function usePicking(key: string): Picking {
     },
     [pick],
   );
-  // The wait for picking's entry to be taken back, while Back is under way.
-  const leaving = useRef<Promise<void> | undefined>(undefined);
-  const end = useCallback(() => {
-    // Only the entry picking added and still current goes back; any other
-    // case has nothing to wait for, but a Back already under way, which
-    // every caller waits for, as a move made before it lands would be the
-    // one it takes back.
-    const current = entry.current !== undefined && entryKey(router) === entry.current;
-    if (current && leaving.current === undefined) {
-      leaving.current = new Promise<void>((done) => {
-        // The Back itself: a push or replace meanwhile is not it.
-        const stop = router.history.subscribe(({ action }) => {
-          if (action.type === "PUSH" || action.type === "REPLACE") return;
-          stop();
-          leaving.current = undefined;
-          done();
-        });
-      });
-    }
-    pick(new Set());
-    return leaving.current ?? Promise.resolve();
-  }, [pick, router]);
-  return useMemo(() => ({ ids, pick, follow, end }), [ids, pick, follow, end]);
+  return useMemo(() => ({ ids, pick, follow }), [ids, pick, follow]);
 }
 
 /**
@@ -200,8 +99,7 @@ export type PickingGrid = {
  *
  * DESIGN: React Aria picks on any press once a row is picked, so the box
  * notes where each press began, and a press it took as picking opens the
- * row instead. An opened row's entry keeps the picking entry's number, so
- * Back still stops picking (usePicking).
+ * row instead.
  */
 export function usePickingGrid({
   picking,
@@ -224,7 +122,7 @@ export function usePickingGrid({
     void navigate({
       ...href,
       replace,
-      state: (left) => ({ fromList: !replace || left.fromList === true, picking: left.picking }),
+      state: (left) => ({ fromList: !replace || left.fromList === true }),
     });
   };
   return {
@@ -271,29 +169,4 @@ export function usePickingGrid({
     },
     picks: anyPicked ? "picking" : "ready",
   };
-}
-
-/**
- * leave goes back from the history entry picking added, entry, while it is
- * the current one.
- */
-function leave(router: ReturnType<typeof useRouter>, entry: { current: string | undefined }): void {
-  if (entry.current === undefined || entryKey(router) !== entry.current) return;
-  entry.current = undefined;
-  router.history.back();
-}
-
-/**
- * entryKey returns the key TanStack's history gives its current entry.
- */
-function entryKey(router: ReturnType<typeof useRouter>): string | undefined {
-  return keyOf(router.history.location.state);
-}
-
-/**
- * keyOf returns the key TanStack's history gives the entry of state.
- */
-function keyOf(state: { __TSR_key?: string }): string | undefined {
-  // oxlint-disable-next-line no-underscore-dangle -- TanStack's own name for it.
-  return state.__TSR_key;
 }

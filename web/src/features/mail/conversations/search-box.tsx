@@ -110,6 +110,15 @@ export type SearchBoxState = {
 };
 
 /**
+ * Move is a move of the box to a place's page, or to a search's results.
+ */
+type Move = {
+  params: { place: Place };
+  search: SearchFilters & { account: number | undefined };
+  replace?: boolean;
+};
+
+/**
  * inheritedPlaces returns the places a search started in place searches:
  * that place, except from the Inbox or All mail, which search all mail.
  */
@@ -127,22 +136,18 @@ export function inheritedPlaces(place: Place): string[] | undefined {
  * stepping through each word. Emptying the box searches the filters alone.
  * onLeave, from Escape or the clear button, returns to the place the
  * search started from, or the one place it searches, or the Inbox, and
- * runs onLeft; on a place's own page it empties the box. Each move waits
- * for beforeMove, e.g. picking ending, which takes back its own history
- * entry, so a search that replaces the address replaces the page's.
+ * runs onLeft; on a place's own page it empties the box.
  */
 export function useSearchBox({
   place,
   account,
   search,
   onLeft,
-  beforeMove = () => Promise.resolve(),
 }: {
   place: Place;
   account: number | undefined;
   search: SearchFilters | undefined;
   onLeft?: () => void;
-  beforeMove?: () => Promise<void>;
 }): SearchBoxState {
   const navigate = useNavigate();
   const [text, setText] = useState(search?.q ?? "");
@@ -154,13 +159,8 @@ export function useSearchBox({
   // Whether the box itself is moving the address, which then keeps what
   // the member types meanwhile.
   const moving = useRef(false);
-  // How many moves the box has started: after beforeMove, only the latest
-  // goes, so words submitted while an earlier move waited win over it.
-  const moves = useRef(0);
-  // after runs go once beforeMove resolves, unless a later move started.
-  const after = (go: () => Promise<unknown>) => {
-    const move = ++moves.current;
-    void beforeMove().then(() => (move === moves.current ? go() : undefined));
+  const go = (to: Move) => {
+    void navigate({ to: "/mail/$place", ...to });
   };
 
   // The page moved another way, e.g. a sidebar press or Back to an earlier
@@ -178,7 +178,7 @@ export function useSearchBox({
     setText(q ?? "");
   }, [at, q]);
 
-  const go = (value: string) => {
+  const searchFor = (value: string) => {
     typed.current = false;
     window.clearTimeout(timer.current);
     const found = words(value);
@@ -186,29 +186,23 @@ export function useSearchBox({
       // Words too short to search keep the last results.
       if (found === search.q || (found === undefined && value.trim() !== "")) return;
       moving.current = true;
-      after(() =>
-        navigate({
-          to: "/mail/$place",
-          params: { place: searchPlace },
-          search: { ...search, account, q: found },
-          replace: true,
-        }),
-      );
+      go({
+        params: { place: searchPlace },
+        search: { ...search, account, q: found },
+        replace: true,
+      });
       return;
     }
     if (found === undefined) return;
     origin.current = place;
     moving.current = true;
-    after(() =>
-      navigate({
-        to: "/mail/$place",
-        params: { place: searchPlace },
-        search: { account, q: found, place: inheritedPlaces(place) },
-      }),
-    );
+    go({
+      params: { place: searchPlace },
+      search: { account, q: found, place: inheritedPlaces(place) },
+    });
   };
 
-  const searchTyped = useEffectEvent(() => go(text));
+  const searchTyped = useEffectEvent(() => searchFor(text));
   useEffect(() => {
     if (!typed.current) return undefined;
     timer.current = window.setTimeout(searchTyped, searchAfterMs);
@@ -221,7 +215,7 @@ export function useSearchBox({
       typed.current = true;
       setText(value);
     },
-    onEnter: () => go(text),
+    onEnter: () => searchFor(text),
     onLeave: () => {
       typed.current = false;
       window.clearTimeout(timer.current);
@@ -229,7 +223,7 @@ export function useSearchBox({
       if (search) {
         const back = origin.current ?? (search.place?.length === 1 ? search.place[0] : "inbox");
         origin.current = undefined;
-        after(() => navigate({ to: "/mail/$place", params: { place: back }, search: { account } }));
+        go({ params: { place: back }, search: { account } });
       }
       onLeft?.();
     },

@@ -80,16 +80,13 @@ export function PlacePage({
   const focusKey = listKey(place, account?.id);
   // The rows the list shows, and whether it has reached its end, for the
   // picking bar; picks follow them, so a row that leaves the list is
-  // unpicked.
-  const picking = usePicking(focusKey);
+  // unpicked. Each search is a list of its own to pick from, though all share
+  // one place.
+  const picking = usePicking(search ? `${focusKey} ${JSON.stringify(search)}` : focusKey);
   const box = useSearchBox({
     place,
     account: account?.id,
     search,
-    // A new search, or leaving one, ends picking first: the picks were the
-    // list's, and Back then leaves the search rather than restoring the
-    // words before.
-    beforeMove: picking.end,
     onLeft: () => {
       if (inBar) {
         setBarOpen(false);

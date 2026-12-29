@@ -82,7 +82,7 @@ Two messages need more than they say:
   A control pressed quickly on purpose spreads `takesQuickRepeats`.
   Action buttons that a pointer sees only on hover, or the element around them, spread `shownOnHover`.
   An overlay that a press outside closes takes `closesOnOutsidePress` as its `shouldCloseOnInteractOutside`.
-  A frame's document gets `dropQuickRepeatsIn`.
+  Once a frame shows its document, call `dropQuickRepeatsIn` with that document, and `hearBackInFrames`.
 - `AlertDialog` alone also takes no press by pointer while it has just come up, and does so by itself (`Unread`).
   `DESIGN.md`, "Feedback", says which questions go there.
 - A control that can go while it has focus sits in a region with `useFocusHome`.
