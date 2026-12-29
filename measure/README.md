@@ -59,13 +59,14 @@ A measurement has its own project name, `amplop-measure`, so its volumes and ima
 
 4. Build the images, then make the mail.
    The tool also creates the database's tables.
-   `run` alone builds an image only when there is none, so it would use an older one.
+   `run` alone builds the tool's image only when there is none, so it would use an older one.
    The commit goes into the tool, and onto amplop's image as a label that a record reads.
-   Always name it in the command that builds: a value left in the shell would name an old commit on new code.
+   Always name it in both commands: `run` builds amplop's image again, and the label would be lost.
+   A value left in the shell would name an old commit on new code.
 
    ```sh
    AMPLOP_SEED_COMMIT=$(measure/commit.sh) docker compose build seed google-emulator
-   docker compose run --rm seed fill --size laptop
+   AMPLOP_SEED_COMMIT=$(measure/commit.sh) docker compose run --rm seed fill --size laptop
    ```
 
 5. Start amplop, only now: an account is marked as needing a reconnect just after it is made, and a sync that started in between would fail.
@@ -135,10 +136,11 @@ Two stacks with the same checksum hold the same mail, unless one was stopped on 
 A backup made as the self-hosting guide says holds neither file, so a stack restored onto new volumes has no facts and no saved password.
 
 `amplop-seed change-mail` changes every message, for a measurement of what a change costs, e.g. of a rebuild that finds no message as it was.
-The search index still holds the mail as it was, so rebuild it before a run:
+The search index still holds the mail as it was, so rebuild it before a run.
+`docker compose run` builds amplop's image again, so name the commit here too:
 
 ```sh
-docker compose run --rm seed change-mail
+AMPLOP_SEED_COMMIT=$(measure/commit.sh) docker compose run --rm seed change-mail
 docker compose exec -T amplop amplop rebuild-search
 ```
 

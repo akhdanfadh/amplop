@@ -95,9 +95,9 @@ services:
 
   # Fills the stack with made-up mail, once, before amplop first starts, so
   # it creates the database's tables itself. The build makes the stack's own
-  # image too:
+  # image too, and each run builds that one again, so both name the commit:
   #   AMPLOP_SEED_COMMIT=$(measure/commit.sh) docker compose build seed
-  #   docker compose run --rm seed fill --size laptop
+  #   AMPLOP_SEED_COMMIT=$(measure/commit.sh) docker compose run --rm seed fill --size laptop
   seed:
     # In a profile, so up never starts it.
     profiles: [seed]
