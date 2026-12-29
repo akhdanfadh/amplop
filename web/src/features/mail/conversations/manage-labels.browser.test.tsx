@@ -5,6 +5,7 @@ import { render } from "vitest-browser-react";
 import type { ConversationRow, ListedAccount, PlaceCount } from "@/api/generated/model";
 import { appRouter } from "@/test/app-router";
 import { conversation, listedAccount, mailApi, type MailApi } from "@/test/mail-api";
+import { problem } from "@/test/server";
 import { refreshMail } from "./mail-data";
 
 // Labels' ids, as List Places gives them.
@@ -257,6 +258,36 @@ describe("a sidebar label's Delete", () => {
       .element(dialog.getByRole("alert"))
       .toHaveTextContent("Some labels weren't deleted. Delete again to finish.");
     expect(router.state.location.href).toBe("/mail/inbox?account=1");
+  });
+
+  it.each([
+    {
+      what: "a code for a fault",
+      answer: () => problem(500, "/api/v0/problems/internal-error"),
+      codes: 1,
+    },
+    {
+      what: "no code for a refusal, which says itself what to do",
+      answer: () => problem(429, "/api/v0/problems/too-many-requests", { retryAfter: 600 }),
+      codes: 0,
+    },
+  ])("shows $what when a delete fails", async ({ answer, codes }) => {
+    // Given
+    await open("/mail/inbox?account=1");
+    api.server.on("DELETE", "/api/v0/labels/{id}", () => {
+      const failed = answer();
+      failed.headers.set("X-Request-ID", "req-7");
+      return failed;
+    });
+    await labelAction("Hiring", "Delete label…");
+    const dialog = page.getByRole("alertdialog", { name: "Delete Hiring?" });
+
+    // When
+    await userEvent.click(dialog.getByRole("button", { name: "Delete Hiring" }));
+
+    // Then
+    await expect.element(dialog.getByRole("alert")).toBeVisible();
+    expect(dialog.getByText(/^Code for reporting this problem/).elements()).toHaveLength(codes);
   });
 
   it("says a delete stopped part way, and finishes it when pressed again", async () => {

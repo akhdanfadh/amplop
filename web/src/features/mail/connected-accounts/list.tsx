@@ -15,6 +15,7 @@ import type {
   ResponseAuthorization,
   ResponseConnectedAccounts,
 } from "@/api/generated/model";
+import { faultReference } from "@/api/problem";
 import type { ApiError } from "@/api/transport";
 import { accountDot, accountName } from "@/components/account-mark";
 import { Address } from "@/components/address";
@@ -132,7 +133,7 @@ export function AccountList({
     disconnectError && confirming
       ? {
           message: disconnectFailure(disconnectError, accountName(confirming)),
-          requestId: disconnectError.requestId,
+          requestId: faultReference(disconnectError),
         }
       : undefined;
   const role = admin ? "admin" : "member";

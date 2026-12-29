@@ -3,8 +3,8 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
 import { EllipsisVerticalIcon, PencilIcon, Trash2Icon } from "lucide-react";
 import { getListPlacesQueryKey, listPlaces, useDeleteLabel } from "@/api/generated/amplop";
-import { userMessage } from "@/api/problem";
-import { ApiError } from "@/api/transport";
+import { faultReference, userMessage } from "@/api/problem";
+import type { ApiError } from "@/api/transport";
 import { ConfirmDialog, type Failure } from "@/components/confirm-dialog";
 import { DropdownMenu, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { SidebarMenuAction } from "@/components/ui/sidebar";
@@ -250,7 +250,7 @@ function failureOf(
   present: ReadonlySet<string>,
 ): Failure | undefined {
   if (!err || gone) return undefined;
-  const requestId = err instanceof ApiError ? err.requestId : undefined;
+  const requestId = faultReference(err);
   if (asked.some((place) => !present.has(place))) return { message: halfDeleted, requestId };
   return { message: userMessage(err), requestId };
 }

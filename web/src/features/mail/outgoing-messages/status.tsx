@@ -8,6 +8,7 @@ import {
   useSendMessageAgain,
 } from "@/api/generated/amplop";
 import type { ListedAccount, OutgoingMessage, OutgoingMessageSummary } from "@/api/generated/model";
+import { faultReference } from "@/api/problem";
 import { RequestError } from "@/components/request-error";
 import {
   AlertDialog,
@@ -279,7 +280,10 @@ export function MessageStatus({
             ...(again.error ? [{ message: sendAgainErrorMessage(again.error) }] : []),
             ...(dismissFailure ? [{ message: dismissErrorMessage(dismissFailure) }] : []),
           ]}
-          requestId={again.error?.requestId ?? dismissFailure?.requestId}
+          requestId={
+            (again.error && faultReference(again.error)) ??
+            (dismissFailure ? faultReference(dismissFailure) : undefined)
+          }
         />
       </div>
 
