@@ -38,7 +38,7 @@ const (
 	// with it, and Google sends a browser back to it. Tests reach a copy at
 	// [Copy.URL] instead.
 	PublicURL      = "https://mail.example.com"
-	encryptionKeys = "1:AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE="
+	encryptionKeys = "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE="
 )
 
 // fixedSettings are the environment variables a copy's settings may not

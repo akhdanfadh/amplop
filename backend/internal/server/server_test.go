@@ -22,7 +22,7 @@ func testConfig(t *testing.T) config.Config {
 	env := map[string]string{
 		"AMPLOP_DATABASE_URL":    "postgres://u@127.0.0.1:1/amplop",
 		"AMPLOP_PUBLIC_URL":      "https://mail.example.com",
-		"AMPLOP_ENCRYPTION_KEYS": "1:AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=",
+		"AMPLOP_ENCRYPTION_KEYS": "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=",
 		"AMPLOP_MEILISEARCH_URL": "http://127.0.0.1:1",
 		"AMPLOP_MEILISEARCH_KEY": "a-test-master-key",
 		"AMPLOP_CONTENT_FOLDER":  t.TempDir(),

@@ -16,7 +16,7 @@ import (
 )
 
 const (
-	testEncryptionKeys = "1:AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE="
+	testEncryptionKeys = "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE="
 	testPublicURL      = "https://mail.example.com"
 
 	testDatabaseURL = "postgres://u@db:5432/amplop"
@@ -353,7 +353,7 @@ func TestParseBadUnsafeLocale(t *testing.T) {
 }
 
 func TestParseEncryptionKeys(t *testing.T) {
-	for _, value := range []string{"", "invalid-private-key", "1:bad-base64"} {
+	for _, value := range []string{"", "invalid-private-key", "bad-base64"} {
 		t.Run(value, func(t *testing.T) {
 			e := validEnv()
 			e[envEncryptionKeys] = value
@@ -372,7 +372,7 @@ func TestParseEncryptionKeys(t *testing.T) {
 		require.NoError(t, err)
 
 		require.NotNil(t, cfg.Encryption)
-		assert.Equal(t, "1", cfg.Encryption.Seal(sensitive.NewText("secret"), "totp:1").KeyID())
+		assert.Equal(t, "72cd6e8422c407fb", cfg.Encryption.Seal(sensitive.NewText("secret"), "totp:1").KeyID())
 	})
 }
 

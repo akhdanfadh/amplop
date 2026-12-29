@@ -33,7 +33,7 @@ func TestClientAccountRemoval(t *testing.T) {
 	db, conn, _ := clientStack(t)
 	var member int64
 	require.NoError(t, conn.QueryRow(t.Context(), "SELECT id FROM users WHERE email = 'admin@example.com'").Scan(&member))
-	ring, err := encryption.New("1:AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=")
+	ring, err := encryption.New("AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=")
 	require.NoError(t, err)
 	account, err := connectAccount(t, db, ring, member, connectedaccount.Identity{Subject: "100000000000000000001", Email: "alex@example.com"}, "refresh-secret-1")
 	require.NoError(t, err)
@@ -57,7 +57,7 @@ func TestClientRemovalRollback(t *testing.T) {
 	db, conn, _ := clientStack(t)
 	var member int64
 	require.NoError(t, conn.QueryRow(t.Context(), "SELECT id FROM users WHERE email = 'admin@example.com'").Scan(&member))
-	ring, err := encryption.New("1:AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=")
+	ring, err := encryption.New("AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=")
 	require.NoError(t, err)
 	account, err := connectAccount(t, db, ring, member, connectedaccount.Identity{Subject: "100000000000000000001", Email: "alex@example.com"}, "refresh-secret-1")
 	require.NoError(t, err)

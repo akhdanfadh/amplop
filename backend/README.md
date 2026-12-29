@@ -1072,26 +1072,29 @@ brackets, e.g. `[192.0.2.10]`.
 
 ### Encryption keys
 
-`AMPLOP_ENCRYPTION_KEYS` is a comma-separated list of `<id>:<key>` entries,
-e.g. `2:<base64 key>,1:<base64 key>`. Each ID is a positive whole number
-without leading zeros; each key is 32 random bytes in standard base64, from
-`openssl rand -base64 32`. Startup fails, without printing key material, if
-the list is empty or an entry is malformed or repeated.
+`AMPLOP_ENCRYPTION_KEYS` is a comma-separated list of keys, e.g.
+`<new key>,<old key>`. Each is 32 random bytes in standard base64, from
+`openssl rand -base64 32`; never make one up. Startup fails, without
+printing key material, if the list is empty or a key is malformed or
+repeated.
 
-The first entry encrypts new TOTP secrets, the copy of a two-factor
+The first key encrypts new TOTP secrets, the copy of a two-factor
 enrollment's backup codes that wait to be saved, a newly entered system
 email password, and the refresh token of a newly connected or
-reconnected Gmail account with AES-256-GCM. Every entry can decrypt.
-Each stored secret records its key ID and is bound to what it belongs
-to: a TOTP secret and a backup-code copy to their user; the system email
-password to its mail server host, port, and username; a refresh token to
-its member and connected account. A ciphertext copied elsewhere does not
+reconnected Gmail account with AES-256-GCM. Every key can decrypt.
+Each stored secret records its key's ID, which is made from the key
+(`encryption.New`), so two keys never share one, and is bound to what it
+belongs to: a TOTP secret and a backup-code copy to their user; the system
+email password to its mail server host, port, and username; a refresh token
+to its member and connected account. A ciphertext copied elsewhere does not
 decrypt. Backup codes and account passwords use Argon2id hashes and do
 not depend on these keys.
 
-To rotate, generate a key, put it first under an unused ID, keep the old
-entries, and restart every copy with the same list.
-If a system email password was saved while copies restarted, send a test message afterwards.
+To rotate, generate a key, put it first, keep the old ones, and restart.
+With several copies, restart them all twice: first with the new key last in
+the list, then with it first. A copy still on the old list could otherwise
+not open what a restarted one encrypts (Kubernetes rotates its keys the same
+way, https://kubernetes.io/docs/tasks/administer-cluster/encrypt-data/#rotating-a-decryption-key).
 Existing secrets are not re-encrypted; each keeps its original key until
 that factor is removed and enrolled again, and the system email password
 keeps its key until an administrator saves a new password, and a refresh
@@ -1112,7 +1115,12 @@ SELECT refresh_token_key_id, count(*) FROM account_removals GROUP BY refresh_tok
 Back up the key list separately from database backups, so one stolen backup
 does not contain both the encrypted secrets and their keys, and so the keys
 survive losing the database host. A database restore needs every key its
-rows use. If a key is lost, authenticator codes for its users fail with
+rows use. To find the key an ID in the database means among saved ones,
+print a key's ID: run
+`openssl base64 -d -A | openssl dgst -sha256 -r | cut -c1-16`, paste the
+key, and press Enter, then Ctrl+D.
+
+If a key is lost, authenticator codes for its users fail with
 HTTP 500. Their unused backup codes still sign in, and members can use one to
 turn TOTP off and enroll again. Administrators cannot remove the factor
 themselves; use [administrator

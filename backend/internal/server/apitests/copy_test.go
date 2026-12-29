@@ -170,7 +170,7 @@ func TestSettingsKept(t *testing.T) {
 	settings := map[string]string{
 		"AMPLOP_DATABASE_URL":      "postgres://amplop@127.0.0.1:1/amplop",
 		"AMPLOP_DATABASE_PASSWORD": "amplop",
-		"AMPLOP_ENCRYPTION_KEYS":   "1:AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI=",
+		"AMPLOP_ENCRYPTION_KEYS":   "AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI=",
 		"AMPLOP_PUBLIC_URL":        "https://other.example.com",
 	}
 	for name, value := range settings {

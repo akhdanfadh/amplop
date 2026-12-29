@@ -74,7 +74,7 @@ func syncWorkflows(t *testing.T, conn *pgx.Conn) [][3]string {
 // connectAdmin connects a Gmail account for admin@example.com through db.
 func connectAdmin(t *testing.T, db *mailstore.DB, conn *pgx.Conn) (connectedaccount.Account, error) {
 	t.Helper()
-	ring, err := encryption.New("1:AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=")
+	ring, err := encryption.New("AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=")
 	require.NoError(t, err)
 	var admin int64
 	require.NoError(t, conn.QueryRow(t.Context(), "SELECT id FROM users WHERE email = 'admin@example.com'").Scan(&admin))

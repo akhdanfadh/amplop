@@ -30,7 +30,7 @@ setup() {
 		AMPLOP_PUBLIC_URL=https://localhost
 		AMPLOP_POSTGRES_PASSWORD=postgres
 		AMPLOP_MEILISEARCH_KEY=meilisearch
-		AMPLOP_ENCRYPTION_KEYS=1:key
+		AMPLOP_ENCRYPTION_KEYS=key
 	EOF
 }
 
