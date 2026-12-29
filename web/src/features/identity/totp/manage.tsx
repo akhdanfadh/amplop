@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState, type ReactElement } from "react";
-import { revalidateLogic } from "@tanstack/react-form";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   getGetCurrentSessionQueryKey,
@@ -301,8 +300,7 @@ function TurnOffForm({
   const status = useGetTOTPStatus({ query: { networkMode: "always" } });
   const form = useAppForm({
     defaultValues: { code: "" },
-    validationLogic: revalidateLogic(),
-    validators: { onDynamic: request.check(schema) },
+    ...request.options(schema),
     onSubmit: async ({ value, formApi }) => {
       const sent = await request.send(formApi, value, { data: schema.parse(value) });
       if (sent.outcome === "done") {
@@ -312,7 +310,6 @@ function TurnOffForm({
       }
       if (sent.outcome === "refused") onRefused(sent.error);
     },
-    listeners: { onChange: () => disable.reset() },
   });
 
   // The member asked for this form, and on a switch to the other kind the

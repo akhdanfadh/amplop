@@ -95,14 +95,14 @@ const libraryImports = {
       message:
         "Tell unsent work with useUnsentWork (src/components/leave-warning.tsx), so Sign out asks about it too.",
     },
-    // The form kit carries the form rules: a request failure stays
-    // out of the field errors, a field's error is named by its
-    // aria-describedby. A form passes revalidateLogic to the kit
-    // and reads its state with useSelector; the rest of TanStack
-    // Form builds or draws a form. A type builds nothing.
+    // The form kit carries the form rules: when a form checks its fields,
+    // that a request failure stays out of the field errors, and that a
+    // field's error is named by its aria-describedby. A form reads its
+    // state with useSelector; the rest of TanStack Form builds or draws a
+    // form. A type builds nothing.
     {
       name: "@tanstack/react-form",
-      allowImportNames: ["revalidateLogic", "useSelector"],
+      allowImportNames: ["useSelector"],
       allowTypeImports: true,
       message: formMessage,
     },

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactElement } from "react";
-import { revalidateLogic, useSelector } from "@tanstack/react-form";
+import { useSelector } from "@tanstack/react-form";
 import * as z from "zod";
 import { useQueryClient } from "@tanstack/react-query";
 import {
@@ -157,6 +157,8 @@ function LabelForm({
           : await create.mutateAsync({ data: save.data })
         ).data,
       error: mutation.error,
+      isIdle: mutation.isIdle,
+      reset: mutation.reset,
     },
     labelFields,
   );
@@ -167,8 +169,7 @@ function LabelForm({
       name: editing?.name ?? start?.name ?? "",
       parent: parentOf(editing, labels) ?? start?.parent ?? atTop,
     },
-    validationLogic: revalidateLogic(),
-    validators: { onDynamic: request.check(labelValues) },
+    ...request.options(labelValues),
     onSubmit: async ({ value, formApi }) => {
       const parent = value.parent === atTop ? null : value.parent;
       const sent = await request.send(
@@ -184,13 +185,6 @@ function LabelForm({
       if (sent.outcome !== "done") return;
       onClose();
       onDone(labelOf(sent.data, labels));
-    },
-    listeners: {
-      onChange: ({ fieldApi }) => {
-        if (mutation.error) mutation.reset();
-        // Another account's labels are no parents for this one.
-        if (fieldApi.name === "account") fieldApi.form.setFieldValue("parent", atTop);
-      },
     },
   });
   const sending = useSelector(form.store, (state) => state.isSubmitting);
@@ -229,7 +223,11 @@ function LabelForm({
       <form.AppForm>
         <form.Form label={title} className="gap-6">
           {!editing && accounts.length > 1 && (
-            <form.AppField name="account">
+            <form.AppField
+              name="account"
+              // Another account's labels are no parents for this one.
+              listeners={{ onChange: () => form.setFieldValue("parent", atTop) }}
+            >
               {(field) => (
                 <field.SelectField
                   label={labelAccountLabel}

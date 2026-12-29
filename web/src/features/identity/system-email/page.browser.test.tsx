@@ -244,6 +244,23 @@ describe("System email", () => {
     await expect.element(button("Send test message")).toHaveFocus();
   });
 
+  it("takes a test's result away once the recipient is edited", async () => {
+    // Given
+    await open(api(saved));
+    await userEvent.click(button("Send test message"));
+    await expect
+      .element(answer("Test message"))
+      .toHaveTextContent(
+        "The mail server accepted the test message. Check the inbox of ana@example.com.",
+      );
+
+    // When
+    await userEvent.type(field("Recipient"), "x");
+
+    // Then
+    await expect.element(answer("Test message")).toBeEmptyDOMElement();
+  });
+
   it("moves focus to an invalid recipient when Save and send test cannot send", async () => {
     const server = api(saved);
     await open(server);

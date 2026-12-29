@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactElement } from "react";
-import { revalidateLogic, useSelector } from "@tanstack/react-form";
+import { useSelector } from "@tanstack/react-form";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCreateSessionWithCode } from "@/api/generated/amplop";
 import { uncertainOutcome } from "@/api/problem";
@@ -59,8 +59,7 @@ export function CodeForm({
   const request = useFormRequest(create, codeFields);
   const form = useAppForm({
     defaultValues: { code: "" },
-    validationLogic: revalidateLogic(),
-    validators: { onDynamic: request.check(schema) },
+    ...request.options(schema),
     onSubmit: async ({ value, formApi }) => {
       // Still submitting until the next page shows, so the button says so. The
       // form is there after that only when the browser holds no session.
@@ -85,9 +84,6 @@ export function CodeForm({
         formApi.reset();
         onEnded(sent.error);
       }
-    },
-    listeners: {
-      onChange: () => create.reset(),
     },
   });
   // The mutation has failed while the look still runs: its failure waits.

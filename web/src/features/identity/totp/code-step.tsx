@@ -1,9 +1,8 @@
 import { useEffect, useRef, type ReactElement, type ReactNode } from "react";
-import { revalidateLogic } from "@tanstack/react-form";
 import { userMessage } from "@/api/problem";
 import type { ApiError } from "@/api/transport";
 import { useAppForm } from "@/components/form/app-form";
-import { useFormRequest } from "@/components/form/request";
+import { useFormRequest, type FormMutation } from "@/components/form/request";
 import { RequestError } from "@/components/request-error";
 import { FieldGroup } from "@/components/ui/field";
 import { arriveAt } from "@/lib/focus-home";
@@ -12,16 +11,6 @@ import type { EnrollmentCodeSchema } from "./schema";
 
 const codeFields = ["code"] as const;
 const authenticator = codeFormats.authenticator;
-
-/**
- * The part of a generated mutation hook's result the form sends with, e.g.
- * useCheckTOTPEnrollmentCode()'s.
- */
-type CodeMutation<TData> = {
-  mutateAsync: (variables: { data: { code: string } }) => Promise<TData>;
-  error: ApiError | null;
-  reset: () => void;
-};
 
 /**
  * CodeStep asks for a code from the authenticator app and sends
@@ -46,7 +35,7 @@ export function CodeStep<TData>({
   action: string;
   working: string;
   schema: typeof EnrollmentCodeSchema;
-  mutation: CodeMutation<TData>;
+  mutation: FormMutation<TData, { data: { code: string } }>;
   focusOnShow?: boolean;
   onDone: (data: TData) => void;
   onRefused?: (err: ApiError) => void;
@@ -56,8 +45,7 @@ export function CodeStep<TData>({
   const request = useFormRequest(mutation, codeFields);
   const form = useAppForm({
     defaultValues: { code: "" },
-    validationLogic: revalidateLogic(),
-    validators: { onDynamic: request.check(schema) },
+    ...request.options(schema),
     onSubmit: async ({ value, formApi }) => {
       const sent = await request.send(formApi, value, { data: schema.parse(value) });
       if (sent.outcome === "done") {
@@ -66,7 +54,6 @@ export function CodeStep<TData>({
       }
       if (sent.outcome === "refused") onRefused?.(sent.error);
     },
-    listeners: { onChange: () => mutation.reset() },
   });
 
   useEffect(() => {

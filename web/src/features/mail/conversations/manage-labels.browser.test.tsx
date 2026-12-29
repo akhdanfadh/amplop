@@ -129,6 +129,45 @@ describe("New label in the sidebar", () => {
     await expect.element(nav().getByRole("link", { name: "Initech" })).toBeVisible();
   });
 
+  it("nests the label under nothing once another account is chosen", async () => {
+    // Given: a parent chosen among Home's labels.
+    await open("/mail/inbox?account=2");
+    await userEvent.click(nav().getByRole("button", { name: "New label" }));
+    const dialog = page.getByRole("dialog", { name: "New label" });
+    await userEvent.click(dialog.getByRole("button", { name: /Nest under/ }));
+    await userEvent.click(page.getByRole("option", { name: "Family" }));
+    await userEvent.fill(dialog.getByRole("textbox", { name: "Name" }), "Initech");
+
+    // When
+    await userEvent.click(dialog.getByRole("button", { name: /Account/ }));
+    await userEvent.click(page.getByRole("option", { name: "Work" }));
+
+    // Then
+    await userEvent.click(dialog.getByRole("button", { name: "Create" }));
+    await expect.element(dialog).not.toBeInTheDocument();
+    expect(api.places.find((p) => p.name === "Initech")).toMatchObject({
+      accountId: 1,
+      parent: null,
+    });
+  });
+
+  it("takes a failure away once the name is edited", async () => {
+    // Given
+    await open("/mail/inbox", [], [accounts()[0]]);
+    api.refuseLabel = 500;
+    await userEvent.click(nav().getByRole("button", { name: "New label" }));
+    const dialog = page.getByRole("dialog", { name: "New label in Work" });
+    await userEvent.fill(dialog.getByRole("textbox", { name: "Name" }), "Initech");
+    await userEvent.click(dialog.getByRole("button", { name: "Create" }));
+    await expect.element(dialog.getByRole("alert")).toBeVisible();
+
+    // When
+    await userEvent.type(dialog.getByRole("textbox", { name: "Name" }), "s");
+
+    // Then
+    await expect.element(dialog.getByRole("alert")).not.toBeInTheDocument();
+  });
+
   it("names the account in its title when it has one, and shows the server's refusal at the name", async () => {
     await open("/mail/inbox", [], [accounts()[0]]);
     api.refuseLabel = "Gmail keeps this name for itself.";

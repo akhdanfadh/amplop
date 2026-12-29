@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from "react";
-import { revalidateLogic, useSelector } from "@tanstack/react-form";
+import { useSelector } from "@tanstack/react-form";
 import { useIsMutating, useQueryClient } from "@tanstack/react-query";
 import {
   getGetRegistrationSettingsQueryKey,
@@ -110,14 +110,12 @@ export function SettingsForm({
   const schema = useMemo(() => settingsSchema(saved), [saved]);
   const form = useAppForm({
     defaultValues: start,
-    validationLogic: revalidateLogic(),
-    validators: { onDynamic: request.check(schema) },
+    ...request.options(schema),
     onSubmitMeta: saveOnly,
     onSubmit: async ({ value, formApi, meta }) => {
       const sent = await request.send(formApi, value, { data: schema.parse(value) });
       if (sent.outcome === "done") onSaved(meta.action);
     },
-    listeners: { onChange: () => save.reset() },
   });
   const security = useSelector(form.store, (state) => state.values.security);
   const port = useSelector(form.store, (state) => state.values.port);

@@ -1,5 +1,4 @@
 import { useEffect, useRef, type ReactElement } from "react";
-import { revalidateLogic } from "@tanstack/react-form";
 import { useQueryClient } from "@tanstack/react-query";
 import { getGetRegistrationQueryKey, useRequestRegistrationLink } from "@/api/generated/amplop";
 import { NewRegistrationRequest } from "@/api/generated/model";
@@ -44,17 +43,10 @@ export function RequestForm({
   const request = useFormRequest(create, requestFields);
   const form = useAppForm({
     defaultValues: { email },
-    validationLogic: revalidateLogic(),
-    validators: { onDynamic: request.check(RequestSchema) },
+    ...request.options(RequestSchema),
     onSubmit: async ({ value, formApi }) => {
       const sent = await request.send(formApi, value, { data: RequestSchema.parse(value) });
       if (sent.outcome === "done") onSent(value.email);
-    },
-    // An idle reset still re-renders the whole form, so only clear an error.
-    listeners: {
-      onChange: () => {
-        if (create.error) create.reset();
-      },
     },
   });
 
