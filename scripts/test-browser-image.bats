@@ -1,7 +1,8 @@
 #!/usr/bin/env bats
 # Tests that make test-web and make check-web pull the browser tests' image
 # on Linux before the tests start, pull nothing where no container is used,
-# and start the tests even when the pull fails. Each test runs a copy of the
+# and start the tests even when the pull fails, and that make check-web
+# hands the tests the shard WEB_SHARD names. Each test runs a copy of the
 # Makefile in a temporary folder, with a fake uname that names the system,
 # and a fake docker and pnpm that record their calls. make check-scripts
 # runs it.
@@ -18,7 +19,7 @@ setup() {
 
 	# make check-scripts hands its own flags and variables down, and a
 	# developer may have chosen a browser: neither may reach the runs here.
-	unset MAKEFLAGS MFLAGS MAKELEVEL TEST_BROWSER
+	unset MAKEFLAGS MFLAGS MAKELEVEL TEST_BROWSER WEB_SHARD
 
 	# docker and pnpm add each call to $CALLS as a line; docker exits with
 	# $PULL_STATUS. uname prints $SYSTEM.
@@ -95,4 +96,9 @@ makes() {
 @test "a failed pull still starts make check-web's tests" {
 	PULL_STATUS=1
 	makes check-web "$format" "$pull" "$tests"
+}
+
+@test "make check-web with WEB_SHARD runs only that shard's tests" {
+	export WEB_SHARD=2/3
+	makes check-web "$format" "$pull" "$tests --shard=2/3"
 }
