@@ -12,6 +12,7 @@ import {
 } from "@/api/generated/amplop";
 import type { TotpEnrollment, TotpStatus, WaitingBackupCodes } from "@/api/generated/model";
 import { faultReference, uncertainOutcome, userMessage } from "@/api/problem";
+import { loadedFreshMs } from "@/api/cached-read";
 import { useReadFailure } from "@/api/read-failure";
 import type { ApiError } from "@/api/transport";
 import { lineLinkClass } from "@/components/link-style";
@@ -138,7 +139,12 @@ export function useSetupFlow({
   });
   const cancel = useCancelTOTPEnrollment({ mutation: { gcTime: 0, onError } });
   const status = useGetTOTPStatus({
-    query: { enabled: !finish.isPending, networkMode: "always" },
+    query: {
+      // As TwoFactorPage reads it, whose route's loader read it first.
+      staleTime: loadedFreshMs,
+      refetchOnWindowFocus: "always",
+      networkMode: "always",
+    },
   });
   const failure = useReadFailure(status);
   const stage = setupStage(status.data?.data, failure.error, shown);

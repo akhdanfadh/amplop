@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactElement } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { ChevronLeftIcon } from "lucide-react";
+import { loadedFreshMs } from "@/api/cached-read";
 import { useGetCurrentSession, useGetTOTPStatus } from "@/api/generated/amplop";
 import type { CurrentSession, TotpStatus } from "@/api/generated/model";
 import { cn } from "@/lib/cn";
@@ -21,7 +22,13 @@ import { backupText, setUpName, setupLead, twoFactorAbout, twoFactorTitle } from
  */
 export function TwoFactorPage({ session }: { session: CurrentSession }): ReactElement {
   const navigate = useNavigate();
-  const status = useGetTOTPStatus({ query: { networkMode: "always" } });
+  // Read by the loader first. Not passed on as a prop: a finish drops the
+  // status on purpose (resetSession), and a copy would show the password
+  // step again. "always": a return to the tab reads it also while it counts as
+  // fresh, e.g. right after a cancel in another tab.
+  const status = useGetTOTPStatus({
+    query: { staleTime: loadedFreshMs, refetchOnWindowFocus: "always", networkMode: "always" },
+  });
   // The live role: a refused turn-off rereads it, e.g. for a member made an
   // administrator since the page opened.
   const reader = useGetCurrentSession({ query: { networkMode: "always" } });

@@ -594,6 +594,21 @@ describe("an ended session", () => {
     await expect.element(page.getByRole("textbox", { name: "Subject" })).toHaveValue("Lunch");
   });
 
+  it("says the two-factor page can't load when its first read finds the session ended", async () => {
+    // Given a page kept for the message in the compose window.
+    const router = await openWithUnsent();
+    api.server.on("GET", "/api/v0/totp", noSession);
+
+    // When
+    await router.navigate({ to: "/settings/security/two-factor" });
+
+    // Then
+    await expect.element(banner()).toBeVisible();
+    await expect.element(page.getByRole("heading", { name: "You're signed out" })).toBeVisible();
+    expect(page.getByRole("button", { name: "Try again" }).query()).toBeNull();
+    await expect.element(unsent()).toHaveValue("Lunch");
+  });
+
   it.each([
     ["Registration", "/settings/registration", "Open registration"],
     ["System email", "/settings/system-email", "Tested"],

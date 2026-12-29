@@ -116,12 +116,6 @@ const places = [
     home: () => page.getByRole("heading", { name: "Signed-in browsers" }),
   },
   {
-    place: "the two-factor page",
-    path: "/api/v0/totp",
-    address: "/settings/security/two-factor",
-    home: () => page.getByRole("textbox", { name: "Password" }),
-  },
-  {
     place: "the sidebar's accounts",
     path: "/api/v0/connected-accounts",
     address: "/mail/outbox",

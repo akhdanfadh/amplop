@@ -144,6 +144,21 @@ describe("two-factor setup", () => {
     expect(getComputedStyle(frame()).backgroundColor).toBe(fill);
   });
 
+  // web/AGENTS.md "Reading and writing data": a page does not send its
+  // loader's read again as it opens.
+  it("reads the status once as it opens", async () => {
+    // Given
+    const api = off();
+
+    // When
+    const router = await open(api);
+
+    // Then
+    await expect.element(passwordField()).toHaveFocus();
+    await expect.poll(() => router.options.context.queryClient.isFetching()).toBe(0);
+    expect(statusReads(api)).toBe(1);
+  });
+
   // Only a later step leaves alone a member who is elsewhere.
   it("starts in the password when it opens while the sidebar has focus", async () => {
     // Given

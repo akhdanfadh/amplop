@@ -241,6 +241,22 @@ describe("two-factor setup card", () => {
       .toBeVisible();
   });
 
+  // Not comeBack, which asks again until a read is due anyway.
+  it("says the setup ended at the first return to its tab, also right after the status was read", async () => {
+    // Given
+    const api = off("admin");
+    const router = await openCard(api);
+    await toQr();
+    await expect.poll(() => router.options.context.queryClient.isFetching()).toBe(0);
+    api.totp = offStatus;
+
+    // When
+    window.dispatchEvent(new Event("visibilitychange"));
+
+    // Then
+    await expect.element(page.getByText(/^This two-factor setup ended/)).toBeVisible();
+  });
+
   it("does not say to remove the app's entry while a setup from another tab waits", async () => {
     // Given a setup canceled here, which the card says.
     const server = off("admin");
@@ -390,6 +406,19 @@ describe("two-factor setup card", () => {
 
     // Then
     await expect.element(passwordField()).toHaveFocus();
+  });
+
+  it("offers its Sign out after the status could not be read", async () => {
+    // Given
+    const api = off("admin");
+    api.server.on("GET", "/api/v0/totp", () => problem(fault, "/api/v0/problems/internal-error"));
+
+    // When
+    void openCard(api);
+
+    // Then
+    await expect.element(page.getByRole("button", { name: "Try again" })).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Not now? Sign out" })).toBeVisible();
   });
 
   it("leaves a member on its Sign out when the backup codes come", async () => {

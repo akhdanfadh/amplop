@@ -148,7 +148,11 @@ describe("two-factor setup guards", () => {
   });
 
   it("opens the two-factor page under Security", async () => {
-    const router = await appRouter("/settings/security/two-factor", fakeServer(memberSession));
+    const server = fakeServer(memberSession);
+    server.on("GET", "/api/v0/totp", () =>
+      data({ status: "off", backupCodesLeft: 0, backupCodesWaiting: false }),
+    );
+    const router = await appRouter("/settings/security/two-factor", server);
     expect(router.state.location.pathname).toBe("/settings/security/two-factor");
     expect(router.state.matches.every((match) => match.status === "success")).toBe(true);
   });
