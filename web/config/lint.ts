@@ -359,8 +359,8 @@ export const lint = {
       // Besides className, cn(...) and cva(...): the plugin reads a string
       // only where its place says it holds classes, so a class string is
       // kept under a name ending in Class, Classes, or ClassName, e.g.
-      // buttonClass or containerClassName. An object's value, e.g. a
-      // column's meta.cellClassName, and an array's item are not read.
+      // buttonClass or containerClassName. An object's value and an
+      // array's item are not read.
       selectors: {
         extends: [
           { kind: "attribute", name: "^\\w+Class(es|Name)?$" },
