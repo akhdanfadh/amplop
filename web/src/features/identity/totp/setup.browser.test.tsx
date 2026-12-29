@@ -133,6 +133,17 @@ function countEntrances(): () => number {
 }
 
 /**
+ * watchPage runs look now and after every change to the page, also one that
+ * the next change undoes before the screen shows it.
+ */
+function watchPage(look: () => void): void {
+  const watcher = new MutationObserver(look);
+  watcher.observe(document.body, { childList: true, subtree: true, characterData: true });
+  onTestFinished(() => watcher.disconnect());
+  look();
+}
+
+/**
  * endElsewhere ends api's setup as another browser would, and has the page
  * learn it from a refused code.
  */
@@ -208,6 +219,22 @@ describe("two-factor setup", () => {
 
     // Then
     await expect.poll(entrances).toBe(1);
+  });
+
+  it("asks for no password between the QR code and the backup codes", async () => {
+    // Given
+    await open(off());
+    await toQr();
+    let asked = false;
+    watchPage(() => {
+      if (passwordField().query()) asked = true;
+    });
+
+    // When
+    await toCodes();
+
+    // Then
+    expect(asked).toBe(false);
   });
 
   // web/AGENTS.md "Reading and writing data": a page does not send its
@@ -533,6 +560,25 @@ describe("two-factor setup", () => {
     await expect.element(endedNotice()).not.toBeInTheDocument();
   });
 
+  it("keeps the notice with the password field until the new setup's QR code comes", async () => {
+    // Given
+    const server = off();
+    await open(server);
+    await toQr();
+    await endElsewhere(server);
+    await expect.element(endedNotice()).toBeVisible();
+    let fieldAlone = false;
+    watchPage(() => {
+      if (passwordField().query() && !endedNotice().query()) fieldAlone = true;
+    });
+
+    // When
+    await toQr();
+
+    // Then
+    expect(fieldAlone).toBe(false);
+  });
+
   it("keeps the notice with the password field when the password is refused", async () => {
     const server = off();
     await open(server);
@@ -749,6 +795,30 @@ describe("two-factor setup", () => {
 
     await expect.element(page.getByRole("heading", { name: /Scan this QR code/ })).toBeVisible();
     expect(endedNotice().query()).toBeNull();
+  });
+
+  it("shows the QR code when an older status read lands together with the start's answer", async () => {
+    // Given
+    const api = totpApi({ ...offStatus, status: "expired" });
+    const answer = held();
+    api.server.once("POST", "/api/v0/totp", async (_, earlier) => {
+      const started = await earlier();
+      await answer.promise;
+      return started;
+    });
+    await open(api);
+    await expect.element(passwordField()).toHaveFocus();
+    const late = await holdStatusRead(api, offStatus);
+    await userEvent.fill(passwordField(), password);
+    await userEvent.click(page.getByRole("button", { name: "Continue" }));
+    await expect.poll(() => sent(api)).toContain("POST /api/v0/totp");
+
+    // When
+    late();
+    answer.resolve();
+
+    // Then
+    await expect.element(page.getByRole("heading", { name: /Scan this QR code/ })).toBeVisible();
   });
 
   it("keeps the backup codes when a status read sent before the code check answers after it", async () => {
