@@ -96,6 +96,7 @@ A date or time a member reads goes through `src/lib/datetime.ts`, or, in mail, `
   A dialog takes `shadow-dialog` over the page dimmed by `scrim`; the drawer dims it the same way.
 - **Motion:** one easing, `ease-standard`; hover and press take `--default-transition-duration` (`src/styles.css`), menus, tooltips, and a toast's fade in 200 ms, dialogs and sheets 250 ms.
   Animate colour, background, border, opacity, and transform only (`transition-colors`, never `transition-all`).
+  A layer over the page that opens or closes with `animate-in` or `animate-out` names its transitions beside the duration, `transition-none` when it has none: a duration alone gives every property a transition.
   Reduced motion turns movement into fades.
   Nothing loops except a spinner while work is actually running.
 - **Focus:** every control shows a ring, `focus-ring`, or `focus-ring-inset` where that one would be cut or cross a neighbour, both in `src/styles.css`; what only code focuses, e.g. a heading, shows the same ring when the keyboard put focus there, and as a page opens only after a key.

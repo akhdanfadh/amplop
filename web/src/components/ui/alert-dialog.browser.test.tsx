@@ -282,4 +282,17 @@ describe("AlertDialog", () => {
     // Then
     await expect.element(dialog).not.toBeInTheDocument();
   });
+
+  it("is fully drawn as soon as its opening animation ends", async () => {
+    // When
+    await render(<Question isOpen />);
+
+    // Then: with a transition WebKit would draw it late. Chromium draws both
+    // the same, so the style stands for it.
+    await expect.element(page.getByRole("alertdialog")).toBeVisible();
+    for (const part of ["alert-dialog-overlay", "alert-dialog-content"])
+      expect(document.querySelector(`[data-slot=${part}]`)).toHaveStyle(
+        "transition-property: none",
+      );
+  });
 });

@@ -3,6 +3,7 @@ import { page, userEvent } from "vite-plus/test/browser/context";
 import { render } from "vitest-browser-react";
 import { dropQuickRepeats } from "@/lib/quick-repeat";
 import { dblClickPlaceOf } from "@/test/double-click";
+import { glidesAfter } from "@/test/glides";
 import { Button } from "./button";
 import {
   DropdownMenu,
@@ -195,5 +196,22 @@ describe("DropdownMenu", () => {
 
     // Then
     expect(sort.getAttribute("aria-expanded")).toBe("true");
+  });
+
+  it("moves with its button at once when the window changes", async () => {
+    // Given
+    await render(
+      <div className="fixed right-60">
+        <Menu name="More" />
+      </div>,
+    );
+    const button = page.getByRole("button", { name: "More" }).element();
+    await userEvent.click(button);
+
+    // When
+    const glides = await glidesAfter(button, page.getByRole("menu").element());
+
+    // Then
+    expect(glides).toEqual([]);
   });
 });

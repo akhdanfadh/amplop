@@ -63,8 +63,9 @@ patchedDependencies:
   # cancels the drawer's, a CSS transition, when it closes just as it
   # opens, on a touch screen or just after the window got much lower (from
   # its source, not documented), and WebKit cancels a dialog's when it
-  # closes while a transition runs over its opening animation. The patch
-  # is upstream's own fix, merged 2026-12-16 and in no release yet:
+  # closes while a transition runs over its opening animation, which
+  # transition-none on Dialog and AlertDialog prevents. The patch is
+  # upstream's own fix, merged 2026-12-16 and in no release yet:
   # https://github.com/adobe/react-spectrum/pull/10783. Tested 2026-12-30
   # at react-aria@3.54.0 in Chromium, Firefox, and WebKit. pnpm applies it
   # on install and fails if it no longer applies: move it on every

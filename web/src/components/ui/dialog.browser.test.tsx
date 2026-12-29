@@ -85,4 +85,17 @@ describe("Dialog", () => {
     await expect.element(dialog).not.toBeInTheDocument();
     expect(ended).toHaveBeenCalled();
   });
+
+  it("is fully drawn as soon as its opening animation ends", async () => {
+    // When
+    await render(<NewLabel isOpen />);
+
+    // Then: with a transition WebKit would draw it late. Chromium draws both
+    // the same, so the style stands for it.
+    await expect.element(page.getByRole("dialog")).toBeVisible();
+    for (const part of ["dialog-overlay", "dialog-content"])
+      expect(document.querySelector(`[data-slot=${part}]`)).toHaveStyle(
+        "transition-property: none",
+      );
+  });
 });

@@ -3,6 +3,7 @@ import { page, userEvent } from "vite-plus/test/browser/context";
 import { render } from "vitest-browser-react";
 import { dropQuickRepeats } from "@/lib/quick-repeat";
 import { dblClickPlaceOf } from "@/test/double-click";
+import { glidesAfter } from "@/test/glides";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./select";
 
 /**
@@ -65,5 +66,22 @@ describe("Select", () => {
 
     // Then
     expect(button.getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("moves with its button at once when the window changes", async () => {
+    // Given
+    await render(
+      <div className="fixed right-10">
+        <RoleSelect roles={["Member"]} />
+      </div>,
+    );
+    const button = page.getByRole("button").element();
+    await userEvent.click(button);
+
+    // When
+    const glides = await glidesAfter(button, page.getByRole("listbox").element());
+
+    // Then
+    expect(glides).toEqual([]);
   });
 });
