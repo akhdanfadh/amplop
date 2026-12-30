@@ -168,7 +168,7 @@ async function open(one: (typeof places)[number]) {
     data({ sessions: [], maxSessions: 100, lastActiveDelaySeconds: 3600 }),
   );
   server.on("GET", "/api/v0/totp", () =>
-    data({ status: "off", backupCodesLeft: 0, backupCodesWaiting: false }),
+    data({ status: "off", backupCodesLeft: 0, backupCodesWaiting: false, offered: true }),
   );
   let works = false;
   let wait: Promise<void> | undefined;

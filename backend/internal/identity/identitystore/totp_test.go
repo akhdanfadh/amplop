@@ -5,6 +5,7 @@ import (
 	"math"
 	"testing"
 	"time"
+	"uuid"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/assert"
@@ -68,10 +69,11 @@ func TestCancelTOTPWaitsForMember(t *testing.T) {
 	refused := errors.New("cancel refused by the test")
 	var checked *totp.Factor
 	cancelled := postgrestest.Blocked(t, f.db.pool, func() error {
-		return f.db.CancelTOTP(t.Context(), memberid.From(f.member), func(current *totp.Factor) error {
+		_, err := f.db.CancelTOTP(t.Context(), memberid.From(f.member), func(current *totp.Factor) error {
 			checked = current
 			return refused
 		})
+		return err
 	}, "the cancel did not wait for the member's row")
 	_, err = holder.Exec(t.Context(), "UPDATE user_totp SET confirmed_at = $2 WHERE user_id = $1", f.member, fixtureTime)
 	require.NoError(t, err)
@@ -84,6 +86,91 @@ func TestCancelTOTPWaitsForMember(t *testing.T) {
 	var kept bool
 	require.NoError(t, f.conn.QueryRow(t.Context(), "SELECT EXISTS (SELECT FROM user_totp WHERE user_id = $1)", f.member).Scan(&kept))
 	assert.True(t, kept)
+}
+
+// A turn-off writes users, to clear a stopped offer, before it deletes the
+// factor: while that write waits, another transaction can still lock the
+// factor.
+func TestDisableTOTPWritesUsersFirst(t *testing.T) {
+	// Given a member with two-factor on, and a transaction whose lock on users
+	// an update waits for: SHARE ROW EXCLUSIVE conflicts with the ROW EXCLUSIVE
+	// an UPDATE takes (PostgreSQL, "Explicit Locking").
+	f := newMemberAccounts(t)
+	_, err := f.conn.Exec(t.Context(), "INSERT INTO user_totp (user_id, key_id, secret_ciphertext, confirmed_at, started_at, session_id) VALUES ($1, '1', 'ciphertext', $2, $2, gen_random_uuid())", f.member, fixtureTime)
+	require.NoError(t, err)
+	holder, err := f.db.pool.Begin(t.Context())
+	require.NoError(t, err)
+	defer holder.Rollback(t.Context()) //nolint:errcheck // Only cleans up after a failed test; after Commit it reports the transaction closed.
+	_, err = holder.Exec(t.Context(), "LOCK TABLE users IN SHARE ROW EXCLUSIVE MODE")
+	require.NoError(t, err)
+
+	// When a turn-off waits to write users.
+	disabled := postgrestest.Blocked(t, f.db.pool, func() error {
+		_, err := f.db.DisableTOTP(t.Context(), memberid.From(f.member), 0, func(totp.DisableState) error { return nil })
+		return err
+	}, "the turn-off did not wait to write users")
+
+	// Then it has not deleted the factor, whose row is free.
+	_, err = holder.Exec(t.Context(), "SELECT 1 FROM user_totp WHERE user_id = $1 FOR UPDATE NOWAIT", f.member)
+	require.NoError(t, err, "the turn-off deleted the factor before it wrote users")
+
+	require.NoError(t, holder.Commit(t.Context()))
+	require.NoError(t, postgrestest.Receive(t, disabled, "the turn-off did not end"))
+}
+
+// A stop, a cancel, and a status read that fail at a statement return an
+// error that names it, and leave every row as it was: a stop whose answer
+// can't be read saves no stop.
+func TestTOTPOfferAndStatusFail(t *testing.T) {
+	const statusUnreadable = "ALTER TABLE transient.totp_waiting_backup_codes RENAME COLUMN expires_at TO gone"
+	stop := func(t *testing.T, f memberAccounts, session uuid.UUID) error {
+		_, err := f.db.StopTOTPOffer(t.Context(), memberid.From(f.member), session, fixtureTime)
+		return err
+	}
+	for _, c := range []struct {
+		name string
+		// fault is the SQL that makes one statement of call fail.
+		fault string
+		call  func(t *testing.T, f memberAccounts, session uuid.UUID) error
+		want  string
+	}{
+		{"stop, session unreadable", "ALTER TABLE transient.sessions RENAME COLUMN id TO gone", stop, "read stopping session: "},
+		{"stop, offer unreadable", "ALTER TABLE users RENAME COLUMN totp_offer_stopped_at TO gone", stop, "read stopped TOTP offer: "},
+		{"stop, write refused", `CREATE FUNCTION refuse_write() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'write refused'; END $$;
+			CREATE TRIGGER refuse_write BEFORE UPDATE ON users FOR EACH ROW EXECUTE FUNCTION refuse_write()`, stop, "stop TOTP offer: ERROR: write refused"},
+		{"stop, status unreadable", statusUnreadable, stop, "read TOTP status: "},
+		{"cancel, status unreadable", statusUnreadable, func(t *testing.T, f memberAccounts, _ uuid.UUID) error {
+			_, err := f.db.CancelTOTP(t.Context(), memberid.From(f.member), func(*totp.Factor) error { return nil })
+			return err
+		}, "read TOTP status: "},
+		{"read, status unreadable", statusUnreadable, func(t *testing.T, f memberAccounts, _ uuid.UUID) error {
+			_, err := f.db.ReadTOTPStatus(t.Context(), memberid.From(f.member))
+			return err
+		}, "read TOTP status: "},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			// Given a signed-in member with an enrollment under way, whose offer
+			// is not stopped, and a database with c's fault.
+			f := newMemberAccounts(t)
+			state := sessionOf("current")
+			insertSession(t, f.db.pool, memberid.From(f.member), state)
+			var session uuid.UUID
+			require.NoError(t, f.conn.QueryRow(t.Context(), "SELECT id FROM transient.sessions WHERE token_hash = $1", state.TokenHash[:]).Scan(&session))
+			_, err := f.conn.Exec(t.Context(), "INSERT INTO user_totp (user_id, key_id, secret_ciphertext, started_at, session_id) VALUES ($1, '1', 'ciphertext', $2, $3)", f.member, fixtureTime, session)
+			require.NoError(t, err)
+			_, err = f.conn.Exec(t.Context(), c.fault)
+			require.NoError(t, err)
+			// Read after the fault, since a renamed column shows in it.
+			before := memberSnapshot(t, f.conn, f.member)
+
+			// When
+			err = c.call(t, f, session)
+
+			// Then
+			require.ErrorContains(t, err, c.want)
+			assert.Equal(t, before, memberSnapshot(t, f.conn, f.member))
+		})
+	}
 }
 
 // The cleanup of waiting backup codes deletes the sets that ended at or

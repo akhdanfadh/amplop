@@ -5,10 +5,10 @@ import { TwoFactorSetupPage } from "@/features/identity/totp/two-factor-setup-pa
 import { setUpName } from "@/features/identity/totp/text";
 
 /**
- * An administrator without two-factor authentication may only set it up:
- * the server refuses everything else, so the app sends them here, a
- * signed-out style card with nothing else to reach. Without a session the
- * page is sign-in's; with two-factor on, the app's.
+ * The app sends an administrator without two-factor authentication here to
+ * set it up, a signed-out style card with nothing else to reach. The server
+ * refuses them nothing, and the guard goes with #293's second part. Without
+ * a session the page is sign-in's; with two-factor on, the app's.
  */
 export const Route = createFileRoute("/_auth/two-factor-setup")({
   beforeLoad: async ({ context }) => {

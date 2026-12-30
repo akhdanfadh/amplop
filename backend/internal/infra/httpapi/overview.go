@@ -2,10 +2,10 @@ package httpapi
 
 import "strings"
 
-// The API overview is three texts of the kit around two an area may add:
-// who may call an operation, after overviewErrors, and an example of input
-// errors, at the end of overviewWrites. Each text describes the kit's own
-// rules; an example inside one names a feature only in passing.
+// The API overview is three texts of the kit around one an area may add: an
+// example of input errors, at the end of overviewWrites. Each text describes
+// the kit's own rules; an example inside one names a feature only in
+// passing.
 const (
 	overviewErrors = `## Errors
 
@@ -69,17 +69,6 @@ return an error without a Problem Details body.
 `
 )
 
-// DescribeAccess adds text, a paragraph on who may call which operations,
-// to the API overview, after its paragraphs on errors. It panics when
-// called twice, or after the first [API.Handler] or [API.OpenAPI] call.
-func (a *API) DescribeAccess(text string) {
-	a.requireOpen("the access paragraph")
-	if a.accessText != "" {
-		panic("httpapi: the access paragraph was added twice")
-	}
-	a.accessText = text
-}
-
 // DescribeInputExample adds text, an example of a 422 with input errors,
 // to the API overview, after the sentence on input errors. It panics when
 // called twice, or after the first [API.Handler] or [API.OpenAPI] call.
@@ -95,9 +84,6 @@ func (a *API) DescribeInputExample(text string) {
 func (a *API) overview() string {
 	var text strings.Builder
 	text.WriteString(overviewErrors)
-	if a.accessText != "" {
-		text.WriteString("\n\n" + a.accessText)
-	}
 	text.WriteString("\n\n" + overviewWrites)
 	if a.inputExample != "" {
 		text.WriteString(" " + a.inputExample)

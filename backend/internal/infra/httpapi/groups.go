@@ -8,7 +8,7 @@ import (
 
 // levels are the access levels an operation's group gives it, in the order
 // [New] makes their groups.
-var levels = []access.Level{access.Public, access.Enrollment, access.Member, access.Admin}
+var levels = []access.Level{access.Public, access.Member, access.Admin}
 
 // levelStamp is the access level an operation's group gives it. Only this
 // package makes one, so an operation's level is one of [levels] or none.
@@ -60,12 +60,6 @@ func (a *API) stamp(op *huma.Operation, level access.Level) {
 // Public returns the group of operations anyone may call.
 func (a *API) Public() huma.API {
 	return a.groups[access.Public]
-}
-
-// Enrollment returns the group of operations a signed-in account may call
-// before it finishes two-factor setup.
-func (a *API) Enrollment() huma.API {
-	return a.groups[access.Enrollment]
 }
 
 // Member returns the group of operations a signed-in account may call.

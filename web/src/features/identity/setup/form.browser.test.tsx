@@ -9,7 +9,12 @@ import { appRouter } from "@/test/app-router";
 import { adminSession, data, fakeServer, type Server } from "@/test/server";
 
 const created = 201;
-const twoFactorOff: TotpStatus = { status: "off", backupCodesLeft: 0, backupCodesWaiting: false };
+const twoFactorOff: TotpStatus = {
+  status: "off",
+  backupCodesLeft: 0,
+  backupCodesWaiting: false,
+  offered: true,
+};
 
 // The tests of the setup form, which the app shows until the first
 // administrator exists, and of the notice on the page after it

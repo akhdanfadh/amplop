@@ -35,8 +35,18 @@ const deck = outgoingMessage({ subject: "Q4 deck" });
 
 // What Security, the settings' first page, reads.
 
-const twoFactorOff: TotpStatus = { status: "off", backupCodesLeft: 0, backupCodesWaiting: false };
-const twoFactorOn: TotpStatus = { ...twoFactorOff, status: "on", backupCodesLeft: 10 };
+const twoFactorOff: TotpStatus = {
+  status: "off",
+  backupCodesLeft: 0,
+  backupCodesWaiting: false,
+  offered: true,
+};
+const twoFactorOn: TotpStatus = {
+  ...twoFactorOff,
+  status: "on",
+  backupCodesLeft: 10,
+  offered: false,
+};
 const browsers: ListedSessions = { sessions: [], maxSessions: 100, lastActiveDelaySeconds: 3600 };
 
 /**

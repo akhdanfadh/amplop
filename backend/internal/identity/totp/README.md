@@ -1,6 +1,6 @@
 # Two-factor authentication
 
-Package `totp` enrolls an authenticator, checks its codes and the backup codes, replaces those, and turns two-factor authentication off.
+Package `totp` enrolls an authenticator, checks its codes and the backup codes, replaces those, turns two-factor authentication off, and stops the offer to set it up.
 This file covers what spans more than one file; each file's comments cover the rest.
 
 ## Why the code check is a type of its own

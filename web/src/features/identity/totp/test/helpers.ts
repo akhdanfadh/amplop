@@ -60,8 +60,14 @@ export const offStatus: TotpStatus = {
   status: "off",
   backupCodesLeft: 0,
   backupCodesWaiting: false,
+  offered: true,
 };
-const onStatus: TotpStatus = { status: "on", backupCodesLeft: 10, backupCodesWaiting: false };
+const onStatus: TotpStatus = {
+  status: "on",
+  backupCodesLeft: 10,
+  backupCodesWaiting: false,
+  offered: false,
+};
 
 const enrollment: TotpEnrollment = {
   secret,
@@ -111,9 +117,8 @@ export type TotpApi = {
 /**
  * totpApi returns a TotpApi for a member with role whose two-factor
  * status is totp. Its server answers two-factor authentication's
- * operations, the session read, with a session that may only set
- * two-factor up while an administrator's is not on, the signed-in
- * browsers, and sign-out, which ends the session.
+ * operations, the session read, which says whether an administrator's is
+ * not on, the signed-in browsers, and sign-out, which ends the session.
  */
 export function totpApi(totp: TotpStatus, role: CurrentSession["role"] = "member"): TotpApi {
   const server = fakeServer({ ...memberSession, role });
@@ -123,7 +128,7 @@ export function totpApi(totp: TotpStatus, role: CurrentSession["role"] = "member
     data({
       ...memberSession,
       role: api.role,
-      // An administrator may only set it up until it is on.
+      // The app sends an administrator to the setup card until it is on.
       totpRequired: api.role === "admin" && api.totp.status !== "on",
     } satisfies CurrentSession),
   );
@@ -151,11 +156,17 @@ export function totpApi(totp: TotpStatus, role: CurrentSession["role"] = "member
         detail: "Enter your current password.",
         errors: [{ location: "body.password", message: "Enter your current password." }],
       });
-    api.totp = { status: "pending", backupCodesLeft: 0, backupCodesWaiting: false };
+    api.totp = {
+      status: "pending",
+      backupCodesLeft: 0,
+      backupCodesWaiting: false,
+      offered: api.totp.offered,
+    };
     return data(enrollment, created);
   });
   server.on("DELETE", "/api/v0/totp/enrollment", () => {
-    api.totp = offStatus;
+    // A cancel leaves a stopped offer stopped; a turn-off starts it again.
+    api.totp = { ...offStatus, offered: api.totp.offered };
     return data(api.totp);
   });
   server.on("POST", "/api/v0/totp/enrollment/code", () => {

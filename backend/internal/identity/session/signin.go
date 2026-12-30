@@ -44,11 +44,10 @@ type SignInInput struct {
 	Replaced sensitive.Text
 }
 
-// SignInState is the current password hash, role, factor, and status, read
-// with the user locked.
+// SignInState is the current password hash, factor, and status, read with
+// the user locked.
 type SignInState struct {
 	PasswordHash passwordhash.Hash
-	Role         account.Role
 	Factor       *totp.Factor
 	Deactivated  bool
 }
@@ -124,7 +123,7 @@ func (s *Service) StartSignIn(ctx context.Context, input SignInInput) (SignedIn,
 		}
 
 		var saved State
-		result, saved = s.signedIn(state, input.Device)
+		result, saved = s.signedIn(input.Device)
 		return s.sessionChange(saved, replaced), nil
 	})
 	if err != nil {
@@ -136,10 +135,10 @@ func (s *Service) StartSignIn(ctx context.Context, input SignInInput) (SignedIn,
 
 // SignInFirstAdmin signs in the account userID names from device, without
 // checking a password or the account's role, for first-admin setup, whose
-// new administrator gets enrollment access only and so goes straight to
-// setting up two-factor authentication. It returns [ErrNotFound] when
-// userID has a confirmed factor. Only setup may call it, for the account it
-// has just saved (#171 tracks setup saving that session itself).
+// new administrator needs no second password entry. It returns
+// [ErrNotFound] when userID has a confirmed factor. Only setup may call it,
+// for the account it has just saved (#171 tracks setup saving that session
+// itself).
 //
 // DESIGN: setup already proved the setup token and the new password, so a
 // second password entry would prove nothing. If this fails after setup
@@ -155,7 +154,7 @@ func (s *Service) SignInFirstAdmin(ctx context.Context, userID memberid.ID, devi
 			return SignInChange{}, ErrNotFound
 		}
 		var saved State
-		result, saved = s.signedIn(state, device)
+		result, saved = s.signedIn(device)
 		return s.sessionChange(saved, [sha256.Size]byte{}), nil
 	})
 	if err != nil {
@@ -209,17 +208,10 @@ func (s *Service) authenticate(ctx context.Context, email string, password sensi
 	return credentials, nil
 }
 
-// signedIn issues a complete sign-in's session for the user state
-// describes, and returns what the browser gets and the session to save. An
-// administrator without a confirmed factor gets enrollment access, so the
-// session lives only [EnrollmentSessionLifetime]; finishing enrollment
-// replaces it with a full session.
-func (s *Service) signedIn(state SignInState, device Device) (SignedIn, State) {
-	lifetime := maxLifetime
-	if state.Role == account.RoleAdmin && !factorConfirmed(state.Factor) {
-		lifetime = EnrollmentSessionLifetime
-	}
-	issued := newSession(device, lifetime, s.now)
+// signedIn issues a complete sign-in's session for a user signing in from
+// device, and returns what the browser gets and the session to save.
+func (s *Service) signedIn(device Device) (SignedIn, State) {
+	issued := newSession(device, s.now)
 	return SignedIn{Step: SignInStepComplete, Secret: issued.secret, ExpiresAt: issued.state.ExpiresAt}, issued.state
 }
 

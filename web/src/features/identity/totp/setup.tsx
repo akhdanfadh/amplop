@@ -306,7 +306,7 @@ export function useSetupFlow({
         onRefused={recheck}
       />
     );
-  else if (stage === "password")
+  else if (current && stage === "password")
     content = (
       <PasswordStep
         // A new form after a setup that is gone: nothing typed carries over.
@@ -324,12 +324,17 @@ export function useSetupFlow({
           // Nor may the answer to an earlier setup's Cancel close this one.
           cancel.reset();
           setShown({ kind: "secret", enrollment: result.data });
-          showAnswered({ status: "pending", backupCodesLeft: 0, backupCodesWaiting: false });
+          showAnswered({
+            status: "pending",
+            backupCodesLeft: 0,
+            backupCodesWaiting: false,
+            offered: current.offered,
+          });
         }}
         onRefused={recheck}
       />
     );
-  if (stage === "qr" && shown?.kind === "secret")
+  if (current && stage === "qr" && shown?.kind === "secret")
     content = (
       <QrStep enrollment={shown.enrollment}>
         <CodeStep
@@ -340,7 +345,12 @@ export function useSetupFlow({
           mutation={check}
           onDone={(result) => {
             showCodes(result.data);
-            showAnswered({ status: "pending", backupCodesLeft: 0, backupCodesWaiting: true });
+            showAnswered({
+              status: "pending",
+              backupCodesLeft: 0,
+              backupCodesWaiting: true,
+              offered: current.offered,
+            });
           }}
           onRefused={recheck}
         />

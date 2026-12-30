@@ -61,7 +61,12 @@ const saved = outgoingMessage({
   outstanding: false,
 });
 
-const twoFactorOff: TotpStatus = { status: "off", backupCodesLeft: 0, backupCodesWaiting: false };
+const twoFactorOff: TotpStatus = {
+  status: "off",
+  backupCodesLeft: 0,
+  backupCodesWaiting: false,
+  offered: true,
+};
 
 /**
  * The member's one signed-in browser, this one.

@@ -30,8 +30,8 @@ const (
 	// DESIGN: No sign-in is refused for it: whoever holds the password could
 	// then fill the number and keep the member out. Ending a session gives
 	// them nothing new: they can already end all the others, with End Other
-	// Sessions or, on an administrator's account without two-factor
-	// authentication, by finishing its setup.
+	// Sessions or, on an account without two-factor authentication, by
+	// finishing its setup.
 	MaxSessions = 100
 
 	// TouchInterval is how old a session's saved last use must be before a
@@ -39,12 +39,6 @@ const (
 	// write on most requests; every check still reads the session and its
 	// account.
 	TouchInterval = time.Hour
-
-	// EnrollmentSessionLifetime is the fixed lifetime of a session with
-	// enrollment access. Product policy: enough to set up two-factor
-	// authentication, matching the enrollment's own limit; a forgotten one
-	// ends soon.
-	EnrollmentSessionLifetime = 15 * time.Minute
 )
 
 var errExpired = errors.New("session is expired")
@@ -90,10 +84,9 @@ type issued struct {
 	state  State
 }
 
-// newSession creates a fresh secret that lives at most lifetime, normally
-// [maxLifetime]. It keeps the device details of the request that creates
-// the session.
-func newSession(device Device, lifetime time.Duration, now func() time.Time) issued {
+// newSession creates a fresh secret that lives at most [maxLifetime]. It
+// keeps the device details of the request that creates the session.
+func newSession(device Device, now func() time.Time) issued {
 	secret, hash := randomsecret.New()
 	createdAt := now()
 	return issued{
@@ -102,7 +95,7 @@ func newSession(device Device, lifetime time.Duration, now func() time.Time) iss
 			TokenHash:  hash,
 			CreatedAt:  createdAt,
 			LastUsedAt: createdAt,
-			ExpiresAt:  createdAt.Add(lifetime),
+			ExpiresAt:  createdAt.Add(maxLifetime),
 			Device:     cleanDevice(device),
 		},
 	}

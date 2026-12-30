@@ -40,6 +40,7 @@ func registerTOTP(api *httpapi.API, sessions *session.Service, service *totp.Ser
 	registerReplaceTOTPBackupCodes(api, handler)
 	registerFinishTOTPBackupCodeReplacement(api, handler)
 	registerDisableTOTP(api, handler)
+	registerStopTOTPOffer(api, handler)
 }
 
 type waitingBackupCodes struct {
@@ -55,8 +56,7 @@ func shownCodes(codes totp.Codes, ref session.Reference) waitingBackupCodes {
 		shown[i] = code.Reveal()
 	}
 	// The earlier of two ends: a setup can be finished only by the session that
-	// started it, and an administrator's session for setting up ends before the
-	// setup does.
+	// started it, and that session can end before the setup does.
 	expiresAt := codes.ExpiresAt
 	if ref.ExpiresAt().Before(expiresAt) {
 		expiresAt = ref.ExpiresAt()

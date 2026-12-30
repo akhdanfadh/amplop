@@ -57,7 +57,12 @@ const inbox = "/mail/inbox";
  * longAfterMs in api/updating.ts: when an update takes long, or is silent.
  */
 const longMs = 5 * 60_000;
-const twoFactorOff: TotpStatus = { status: "off", backupCodesLeft: 0, backupCodesWaiting: false };
+const twoFactorOff: TotpStatus = {
+  status: "off",
+  backupCodesLeft: 0,
+  backupCodesWaiting: false,
+  offered: true,
+};
 const firefox: ListedSession = {
   id: "0193c8a0-0000-7000-8000-000000000001",
   browser: "Firefox",
@@ -164,7 +169,12 @@ async function showUpdate(clock: Clock, copy: Copy): Promise<void> {
  * an update.
  */
 async function loseCancel(): Promise<{ clock: Clock; question: Locator }> {
-  const api = totpApi({ status: "off", backupCodesLeft: 0, backupCodesWaiting: false });
+  const api = totpApi({
+    status: "off",
+    backupCodesLeft: 0,
+    backupCodesWaiting: false,
+    offered: true,
+  });
   const clock = fakeClock();
   const router = await appRouter("/settings/security/two-factor", api.server);
   const copy = copyThatUpdates();

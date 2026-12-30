@@ -229,19 +229,6 @@ func TestSessionSignOut(t *testing.T) {
 		assert.Equal(t, http.StatusOK, status, "body: %s", body)
 	})
 
-	t.Run("an administrator who still needs two-factor", func(t *testing.T) {
-		t.Parallel()
-		// Given an administrator whose session can only set it up.
-		deployment, api, admin := adminWithoutTOTP(t)
-
-		// When they sign out.
-		got := answerOf(t, admin, currentRequest(t, api, http.MethodDelete))
-
-		// Then they are signed out.
-		require.Equal(t, http.StatusNoContent, got.status, "body: %s", got.body)
-		assert.Zero(t, countRows(t, deployment, "transient.sessions"))
-	})
-
 	t.Run("of two cookies, the one that was checked", func(t *testing.T) {
 		t.Parallel()
 		// Given a request that carries the cookies of two sessions, of which

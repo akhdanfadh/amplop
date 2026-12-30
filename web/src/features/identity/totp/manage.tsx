@@ -215,9 +215,10 @@ export function BackupCodesSection({
 /**
  * TurnOffSection turns two-factor authentication off with a code, which
  * confirms it: no dialog asks again (DESIGN.md "Feedback"). Once off, the
- * status the answer holds takes the page back to Security. Administrators
- * must keep it on, so they see why instead. open and onOpen are as for
- * [BackupCodesSection].
+ * status the answer holds takes the page back to Security. An administrator
+ * sees a line in its place. That is the app's choice alone: the server refuses
+ * them nothing, and this branch goes with #293's second part. open and onOpen
+ * are as for [BackupCodesSection].
  */
 export function TurnOffSection({
   role,

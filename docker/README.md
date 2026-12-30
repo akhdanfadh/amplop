@@ -1061,13 +1061,13 @@ the same command in amplop's container with `docker exec -it`, or
 `docker exec -i` for piped input.
 
 The command replaces the password, removes two-factor authentication
-and every backup code, ends every session, unfinished sign-in, and
-password reset link, and clears the account's failed attempts. It
-records an `admin-recovered` event in the audit log and saves an email
-notice, which amplop sends to every administrator who is active by
-then. All of this commits together, or none of it does. The
-administrator then signs in with the new password and sets up
-two-factor authentication again.
+and every backup code, starts a stopped two-factor offer again, ends
+every session, unfinished sign-in, and password reset link, and clears
+the account's failed attempts. It records an `admin-recovered` event in
+the audit log and saves an email notice, which amplop sends to every
+administrator who is active by then. All of this commits together, or
+none of it does. The administrator then signs in with the new password
+and sets up two-factor authentication again.
 
 Recovery leaves a deactivation in place. amplop cannot deactivate an
 administrator, but one deactivated directly in the database stays unable
@@ -1173,8 +1173,8 @@ stopped, run `docker compose run --rm amplop clear-limits`.
 wrong passwords: a stranger could then keep a member out of their mail by
 typing wrong ones. So someone with many addresses gets the table's tries
 from each of them. Long passwords and two-factor authentication stand
-against that. Administrators must have two-factor authentication; ask your
-members to turn it on too. When many clients give wrong passwords for one
+against that. Turn two-factor authentication on, and ask your members to
+turn it on too. When many clients give wrong passwords for one
 account in a short time, the log says so, about once a day for each
 account, and nobody is refused. Each copy of amplop warns by itself, and a
 restart forgets.

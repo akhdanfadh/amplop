@@ -79,7 +79,7 @@ func withAccess(api huma.API, checker Checker, level access.Level) func(huma.Con
 
 // Lookup returns who secret, a session cookie's value, identifies, for an
 // operation that answers a refused session itself. found is false when no
-// session is left or it may not call a member's operation.
+// session is left.
 func (a *API) Lookup(ctx context.Context, secret sensitive.Text) (caller Caller, found bool, err error) {
 	if secret.IsZero() {
 		return Caller{}, false, nil

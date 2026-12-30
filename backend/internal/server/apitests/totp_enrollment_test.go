@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -13,7 +12,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"amplop/internal/identity/session"
 	"amplop/internal/infra/postgres/postgrestest"
 	"amplop/internal/server/servertest"
 )
@@ -22,7 +20,6 @@ import (
 // codes that were shown work, every session of the account that the
 // password alone had opened ends, and the browser goes on with a new one.
 // An unfinished sign-in stays: it still needs a code of the authenticator.
-// An administrator has administrator access from then on.
 func TestTOTPEnrollmentFinish(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
@@ -30,14 +27,12 @@ func TestTOTPEnrollmentFinish(t *testing.T) {
 		// given returns a deployment whose account with email is signed in on
 		// the client, without two-factor authentication.
 		given func(t *testing.T) (*servertest.Deployment, *servertest.Copy, *http.Client)
-		// access is an operation the account may use afterwards.
-		access string
 	}{
 		{"member", servertest.MemberEmail, func(t *testing.T) (*servertest.Deployment, *servertest.Copy, *http.Client) {
 			deployment := servertest.NewDeployment(t, servertest.Options{})
 			return deployment, deployment.StartCopy(t, servertest.CopyOptions{RequestTimeout: enrollmentTime}), deployment.Member(t)
-		}, "/api/v0/sessions"},
-		{"first administrator", firstAdminEmail, adminWithoutTOTP, "/api/v0/members"},
+		}},
+		{"first administrator", firstAdminEmail, adminWithoutTOTP},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -64,7 +59,7 @@ func TestTOTPEnrollmentFinish(t *testing.T) {
 
 			// Then two-factor is on, with the codes that were shown.
 			require.Equal(t, http.StatusOK, got.status, "body: %s", got.body)
-			assert.JSONEq(t, `{"data":{"status":"on","backupCodesLeft":`+strconv.Itoa(len(backupCodes))+`,"backupCodesWaiting":false}}`, string(got.body))
+			assert.JSONEq(t, totpStatusBody("on", len(backupCodes), false), string(got.body))
 			assert.Zero(t, rowsOf(t, deployment, "transient.totp_waiting_backup_codes", account))
 
 			// And the account has the one new session, and no one else lost
@@ -78,7 +73,7 @@ func TestTOTPEnrollmentFinish(t *testing.T) {
 			assert.NotContains(t, string(got.body), cookie)
 			assert.Equal(t, "the finishing browser", saved.UserAgent)
 			assert.Equal(t, "127.0.0.1", saved.SignedInFrom)
-			status, body := sendJSON(t, client, http.MethodGet, api.URL.JoinPath(c.access).String(), "")
+			status, body := sendJSON(t, client, http.MethodGet, api.URL.JoinPath("/api/v0/sessions").String(), "")
 			assert.Equal(t, http.StatusOK, status, "body: %s", body)
 
 			// And guesses at the password still count, and the unfinished
@@ -595,8 +590,7 @@ func TestTOTPEnrollmentCodeRefused(t *testing.T) {
 
 // A member can see an unfinished enrollment's backup codes again with their
 // password, e.g. after a reload, with a new token. Only the newest token
-// finishes. An administrator needs it most: their session opens no other
-// page.
+// finishes.
 func TestTOTPEnrollmentShowWaiting(t *testing.T) {
 	t.Parallel()
 	// Given a first administrator who was shown the backup codes.
@@ -617,79 +611,43 @@ func TestTOTPEnrollmentShowWaiting(t *testing.T) {
 
 // The answer that shows an enrollment's backup codes, the first time and
 // again, says until when this session can finish with them: until the
-// enrollment ends, or the session does, which for an administrator still
-// setting up two-factor comes first.
+// enrollment ends, or the session does, when that comes first.
 func TestTOTPEnrollmentCodesExpiry(t *testing.T) {
 	t.Parallel()
-	member := func(t *testing.T) (*servertest.Deployment, *servertest.Copy, *http.Client) {
-		m := newMember(t)
-		return m.deployment, m.api, m.client
-	}
 	for _, c := range []struct {
-		name, password string
-		// given returns a deployment whose account is signed in on the client
-		// since now, without two-factor authentication.
-		given func(t *testing.T) (*servertest.Deployment, *servertest.Copy, *http.Client)
+		name string
 		// again says that the codes were shown once before.
 		again bool
-		// lifetime counts from the start of the enrollment, or, with
-		// fromSignIn, from the sign-in.
-		lifetime   time.Duration
-		fromSignIn bool
+		// session is how long the session still lives as the enrollment starts,
+		// and want how long the codes do.
+		session, want time.Duration
 	}{
-		{
-			name:     "a member's end with the enrollment",
-			password: servertest.MemberPassword,
-			given:    member,
-			lifetime: enrollmentLifetime,
-		},
-		{
-			name:     "a member's shown again end with the enrollment",
-			password: servertest.MemberPassword,
-			given:    member,
-			again:    true,
-			lifetime: enrollmentLifetime,
-		},
-		{
-			name:       "an administrator's end with their session",
-			password:   firstAdminPassword,
-			given:      adminWithoutTOTP,
-			lifetime:   session.EnrollmentSessionLifetime,
-			fromSignIn: true,
-		},
-		{
-			name:       "an administrator's shown again end with their session",
-			password:   firstAdminPassword,
-			given:      adminWithoutTOTP,
-			again:      true,
-			lifetime:   session.EnrollmentSessionLifetime,
-			fromSignIn: true,
-		},
+		{"end with the enrollment", false, enrollmentLifetime + time.Minute, enrollmentLifetime},
+		{"shown again end with the enrollment", true, enrollmentLifetime + time.Minute, enrollmentLifetime},
+		{"end with a session that ends first", false, enrollmentLifetime - time.Minute, enrollmentLifetime - time.Minute},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
-			// Given an account that started an enrollment two minutes after it
-			// signed in, and, for codes shown again, saw them a minute ago.
-			deployment, api, client := c.given(t)
-			from := deployment.Clock.Now()
-			deployment.Clock.Advance(2 * time.Minute)
-			if !c.fromSignIn {
-				from = deployment.Clock.Now()
-			}
-			secret := startEnrollment(t, api, client, c.password)
-			deployment.Clock.Advance(time.Minute)
-			request := totpRequest(t, api, enrollmentCodePath, "code", deployment.AuthenticatorCode(t, secret))
+			// Given a member who started an enrollment on a session that ends
+			// c.session later, and, for codes shown again, saw them a minute ago.
+			m := newMember(t)
+			startedAt := m.deployment.Clock.Now()
+			_, err := m.deployment.DB.Exec(t.Context(), "UPDATE transient.sessions SET expires_at = $1 WHERE user_id = $2", startedAt.Add(c.session), m.id)
+			require.NoError(t, err)
+			m.secret = startEnrollment(t, m.api, m.client, servertest.MemberPassword)
+			m.deployment.Clock.Advance(time.Minute)
+			request := totpRequest(t, m.api, enrollmentCodePath, "code", m.code(t))
 			if c.again {
-				shownCodesOf(t, answerOf(t, client, request))
-				deployment.Clock.Advance(time.Minute)
-				request = totpRequest(t, api, waitingCodesPath, "password", c.password)
+				shownCodesOf(t, answerOf(t, m.client, request))
+				m.deployment.Clock.Advance(time.Minute)
+				request = totpRequest(t, m.api, waitingCodesPath, "password", servertest.MemberPassword)
 			}
 
 			// When it is shown the codes.
-			shown := shownCodesOf(t, answerOf(t, client, request))
+			shown := shownCodesOf(t, answerOf(t, m.client, request))
 
 			// Then the answer gives that end.
-			assert.Equal(t, from.Add(c.lifetime), shown.ExpiresAt)
+			assert.Equal(t, startedAt.Add(c.want), shown.ExpiresAt)
 		})
 	}
 }
@@ -785,6 +743,21 @@ func TestTOTPEnrollmentCancel(t *testing.T) {
 			assert.JSONEq(t, totpStatusBody("off", 0, false), string(body))
 		})
 	}
+
+	t.Run("after stopping the offer", func(t *testing.T) {
+		t.Parallel()
+		// Given a member who stopped the offer, and then started an enrollment.
+		m := newMember(t)
+		stopOffer(t, m.api, m.client)
+		startEnrollment(t, m.api, m.client, servertest.MemberPassword)
+
+		// When they cancel it.
+		got := answerOf(t, m.client, cancelRequest(t, m.api))
+
+		// Then the offer stays stopped.
+		require.Equal(t, http.StatusOK, got.status, "body: %s", got.body)
+		assert.JSONEq(t, stoppedStatusBody("off", 0, false), string(got.body))
+	})
 
 	t.Run("started in another browser", func(t *testing.T) {
 		t.Parallel()

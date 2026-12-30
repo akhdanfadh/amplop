@@ -16,10 +16,9 @@ import (
 )
 
 // The server refuses a caller on every operation whose contract lists the
-// refusal: no session with 401 unauthenticated, the member on an
-// administrator's operation with 403 forbidden, and an administrator
-// without two-factor authentication with 403 totp-required. A request
-// carries no input, so each refusal comes before the server reads any.
+// refusal: no session with 401 unauthenticated, and the member on an
+// administrator's operation with 403 forbidden. A request carries no input,
+// so each refusal comes before the server reads any.
 //
 // DESIGN: an operation's access level writes both the refusals its
 // contract lists and the check, so a wrong level moves both and this test
@@ -27,30 +26,23 @@ import (
 func TestAccess(t *testing.T) {
 	t.Parallel()
 
-	// Given the member, and an administrator without two-factor
-	// authentication on a deployment of their own.
+	// Given a visitor with no session, and the member.
 	deployment := servertest.NewDeployment(t, servertest.Options{})
 	api := deployment.StartCopy(t, servertest.CopyOptions{})
-	_, setupAPI, admin := adminWithoutTOTP(t)
 	spec := servertest.Spec(t)
 	callers := []struct {
 		name   string
-		api    *servertest.Copy
 		client *http.Client
 		status int
 		typ    string
 	}{
 		{
-			name: "no session", api: api, client: servertest.NewClient(t),
+			name: "no session", client: servertest.NewClient(t),
 			status: http.StatusUnauthorized, typ: "unauthenticated",
 		},
 		{
-			name: "a member on an administrator's operation", api: api, client: deployment.Member(t),
+			name: "a member on an administrator's operation", client: deployment.Member(t),
 			status: http.StatusForbidden, typ: "forbidden",
-		},
-		{
-			name: "an administrator without two-factor authentication", api: setupAPI, client: admin,
-			status: http.StatusForbidden, typ: "totp-required",
 		},
 	}
 
@@ -65,7 +57,7 @@ func TestAccess(t *testing.T) {
 						continue
 					}
 					listed++
-					request := emptyRequest(t, c.api, method, spec.Servers[0].URL+path)
+					request := emptyRequest(t, api, method, spec.Servers[0].URL+path)
 
 					t.Run(operations[method].OperationID, func(t *testing.T) {
 						resp, err := c.client.Do(request)

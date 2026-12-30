@@ -334,10 +334,10 @@ type ReadSessionIdentityRow struct {
 	EmailVerified bool
 }
 
-// The session with its account, the factor used for access, and whether
-// the account's email is verified, read as one snapshot. An expired row is
-// returned too: the rules in Go decide what a row's times mean. A
-// deactivated account's session identifies no one.
+// The session with its account, whether two-factor authentication is on,
+// and whether the account's email is verified, read as one snapshot. An
+// expired row is returned too: the rules in Go decide what a row's times
+// mean. A deactivated account's session identifies no one.
 func (q *Queries) ReadSessionIdentity(ctx context.Context, tokenHash []byte) (ReadSessionIdentityRow, error) {
 	row := q.db.QueryRow(ctx, readSessionIdentity, tokenHash)
 	var i ReadSessionIdentityRow
@@ -381,6 +381,25 @@ type ReadUserSessionParams struct {
 
 func (q *Queries) ReadUserSession(ctx context.Context, arg ReadUserSessionParams) (uuid.UUID, error) {
 	row := q.db.QueryRow(ctx, readUserSession, arg.UserID, arg.TokenHash)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
+const readUserSessionByID = `-- name: ReadUserSessionByID :one
+SELECT id FROM transient.sessions WHERE user_id = $1 AND id = $2
+`
+
+type ReadUserSessionByIDParams struct {
+	UserID int64
+	ID     uuid.UUID
+}
+
+// Whether the member's session is still saved. Run after LockUser, as its
+// own statement: one that waits for the lock reads other tables as they
+// were before the wait.
+func (q *Queries) ReadUserSessionByID(ctx context.Context, arg ReadUserSessionByIDParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, readUserSessionByID, arg.UserID, arg.ID)
 	var id uuid.UUID
 	err := row.Scan(&id)
 	return id, err

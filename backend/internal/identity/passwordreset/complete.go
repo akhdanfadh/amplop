@@ -40,14 +40,15 @@ type CompleteChange struct {
 // Complete sets input's password as the password of the user the reset link
 // with input's secret was sent to, when input's email is that link's, signs
 // that user out everywhere, ends a two-factor setup still in progress and
-// backup codes not saved yet, and returns the user. It signs no one in.
-// With the reset it saves a background job that emails the user that their
-// password changed. It returns [account.ErrPasswordInvalid] for a password
-// outside the length rule, [emailaddress.ErrInvalid] for an invalid email,
-// [ErrLinkInvalid] for a link that is malformed, unknown, used, expired,
-// sent to an email the user no longer has, or owned by a deactivated user,
-// [ErrEmailMismatch] for a live link sent to another email, and the
-// context's error if it ends while waiting to hash.
+// backup codes not saved yet, starts a stopped two-factor offer again, and
+// returns the user. It signs no one in. With the reset it saves a background
+// job that emails the user that their password changed. It returns
+// [account.ErrPasswordInvalid] for a password outside the length rule,
+// [emailaddress.ErrInvalid] for an invalid email, [ErrLinkInvalid] for a link
+// that is malformed, unknown, used, expired, sent to an email the user no
+// longer has, or owned by a deactivated user, [ErrEmailMismatch] for a live
+// link sent to another email, and the context's error if it ends while waiting
+// to hash.
 //
 // DESIGN: Complete has no throttle. The secret has 256 random bits, so
 // guessing one is hopeless however fast the guesses come. Guesses are

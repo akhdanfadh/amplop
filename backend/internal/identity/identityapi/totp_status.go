@@ -14,10 +14,11 @@ type totpStatus struct {
 	Status             totp.State `json:"status" enum:"off,pending,expired,on" doc:"off: also while another session's enrollment is unfinished; pending: this session started an enrollment; expired: an unfinished enrollment, of any session, ran out of time."`
 	BackupCodesLeft    int        `json:"backupCodesLeft" minimum:"0" maximum:"10"`
 	BackupCodesWaiting bool       `json:"backupCodesWaiting" doc:"Whether new backup codes wait for Finish: during enrollment after the code check, or while replacing codes."`
+	Offered            bool       `json:"offered" doc:"Whether amplop still offers this account two-factor setup: true while two-factor authentication is not on and the account has not asked to stop the offer."`
 }
 
 func registerGetTOTPStatus(api *httpapi.API, handler totpHandler) {
-	huma.Register(api.Enrollment(), huma.Operation{
+	huma.Register(api.Member(), huma.Operation{
 		OperationID: "getTOTPStatus",
 		Method:      http.MethodGet,
 		Path:        totpPath,
@@ -32,5 +33,10 @@ func (h totpHandler) handleGetTOTPStatus(ctx context.Context, _ *struct{}) (*htt
 	if err != nil {
 		return nil, err
 	}
-	return httpapi.Data(totpStatus{Status: status.State, BackupCodesLeft: status.BackupCodesLeft, BackupCodesWaiting: status.BackupCodesWaiting}), nil
+	return httpapi.Data(totpStatusOf(status)), nil
+}
+
+// totpStatusOf returns status as the API answers it.
+func totpStatusOf(status totp.Status) totpStatus {
+	return totpStatus{Status: status.State, BackupCodesLeft: status.BackupCodesLeft, BackupCodesWaiting: status.BackupCodesWaiting, Offered: status.Offered}
 }

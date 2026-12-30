@@ -36,7 +36,12 @@ const tooManyRequests = 429;
 const fault = 500;
 const badGateway = 502;
 
-const twoFactorOff: TotpStatus = { status: "off", backupCodesLeft: 0, backupCodesWaiting: false };
+const twoFactorOff: TotpStatus = {
+  status: "off",
+  backupCodesLeft: 0,
+  backupCodesWaiting: false,
+  offered: true,
+};
 
 const browsers: ListedSessions = {
   maxSessions: 100,
@@ -487,7 +492,7 @@ describe("Security", () => {
       // Given
       const { server, queryClient } = await openSecurity();
       server.on("GET", "/api/v0/totp", () =>
-        data({ ...twoFactorOff, status, backupCodesLeft: 10 }),
+        data({ ...twoFactorOff, status, backupCodesLeft: 10, offered: status !== "on" }),
       );
 
       // When
@@ -561,7 +566,7 @@ describe("Security", () => {
       section: "two-factor authentication",
       path: "/api/v0/totp",
       queryKey: getGetTOTPStatusQueryKey(),
-      answer: { status: "on", backupCodesLeft: 7, backupCodesWaiting: false },
+      answer: { status: "on", backupCodesLeft: 7, backupCodesWaiting: false, offered: false },
       shown: "7 of 10 backup codes left.",
       words: checkingStatus,
     },
@@ -689,7 +694,12 @@ describe("Security", () => {
       server.on("GET", "/api/v0/sessions", () => data(browsers));
       server.on("GET", "/api/v0/totp", async () => {
         await read.promise;
-        return data({ ...twoFactorOff, status, backupCodesLeft: status === "on" ? 10 : 0 });
+        return data({
+          ...twoFactorOff,
+          status,
+          backupCodesLeft: status === "on" ? 10 : 0,
+          offered: status !== "on",
+        });
       });
       const router = await appRouter("/settings/security", server);
       await render(<RouterProvider router={router} />);

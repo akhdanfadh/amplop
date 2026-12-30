@@ -59,9 +59,11 @@ A write that changes another feature's tables, or more than one feature's, is on
 - `RedeemEmailVerification`: `account`'s verified time.
 - `CompleteSignIn`: `session`'s challenge and session, the code or backup code `totp` then counts as used, and `totp`'s counted attempt, which it clears.
 - `FinishTOTP`: `totp`'s factor and backup codes, and `session`'s sessions, which it replaces.
+- `DisableTOTP`: `totp`'s factor, backup codes, and attempt, and `account`'s stopped two-factor offer, which it clears.
+- `StopTOTPOffer`: `account`'s stopped two-factor offer.
 - `UpdateMember`: `account`'s deactivation, and with it `session`'s sessions and unfinished sign-ins and the links of `emailverification` and `passwordreset`.
-- `CompletePasswordReset`: `passwordreset`'s links, `account`'s password, `session`'s sessions, sign-ins and attempts, `totp`'s unfinished setup and waiting backup codes, and the notice's job.
-- `UpdateRecovery`: `account`'s password, `totp`'s factor and attempts, `session`'s sessions, sign-ins and attempts, `passwordreset`'s links, and `recovery`'s job.
+- `CompletePasswordReset`: `passwordreset`'s links, `account`'s password and stopped two-factor offer, `session`'s sessions, sign-ins, and attempts, `totp`'s unfinished setup and waiting backup codes, and the notice's job.
+- `UpdateRecovery`: `account`'s password and stopped two-factor offer, `totp`'s factor and attempts, `session`'s sessions, sign-ins, and attempts, `passwordreset`'s links, and `recovery`'s job.
 
 Each takes its locks in the order the package comment of `internal/infra/postgres` gives.
 

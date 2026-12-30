@@ -49,20 +49,16 @@ func operations(doc *huma.OpenAPI) []*huma.Operation {
 }
 
 // levelOf returns op's access level as the contract shows it: a public
-// operation never answers the kit's 401, and identity's two refusals mark
-// the others.
+// operation never answers the kit's 401, and an administrator operation lists
+// identity's refusal.
 func levelOf(doc *huma.OpenAPI, op *huma.Operation) access.Level {
 	if examplesAt(doc, op, http.StatusUnauthorized)["unauthenticated"] == nil {
 		return access.Public
 	}
-	refusals := examplesAt(doc, op, http.StatusForbidden)
-	switch {
-	case refusals["forbidden"] != nil:
+	if examplesAt(doc, op, http.StatusForbidden)["forbidden"] != nil {
 		return access.Admin
-	case refusals["totpRequired"] != nil:
-		return access.Member
 	}
-	return access.Enrollment
+	return access.Member
 }
 
 // responseAt returns op's response at status in doc, the shared one in

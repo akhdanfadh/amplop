@@ -50,8 +50,18 @@ import { wordsShown } from "@/test/words-shown";
 
 let api: MailApi;
 
-const twoFactorOff: TotpStatus = { status: "off", backupCodesLeft: 0, backupCodesWaiting: false };
-const twoFactorOn: TotpStatus = { status: "on", backupCodesLeft: 10, backupCodesWaiting: false };
+const twoFactorOff: TotpStatus = {
+  status: "off",
+  backupCodesLeft: 0,
+  backupCodesWaiting: false,
+  offered: true,
+};
+const twoFactorOn: TotpStatus = {
+  status: "on",
+  backupCodesLeft: 10,
+  backupCodesWaiting: false,
+  offered: false,
+};
 
 /**
  * What replacing the backup codes answers.
@@ -64,8 +74,8 @@ const newCodes: WaitingBackupCodes = {
 };
 
 /**
- * The session of an administrator who must set up two-factor
- * authentication first, which opens only the setup card.
+ * The session of an administrator without two-factor authentication, whom
+ * the app sends to the setup card.
  */
 const setupSession: CurrentSession = { ...adminSession, totpRequired: true };
 

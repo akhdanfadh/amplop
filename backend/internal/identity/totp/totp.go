@@ -1,5 +1,6 @@
 // Package totp enrolls authenticators, checks their codes and the backup codes
-// under one limit, and turns two-factor authentication off.
+// under one limit, turns two-factor authentication off, and stops the offer to
+// set it up.
 package totp
 
 import (
@@ -31,7 +32,7 @@ const (
 )
 
 // Service manages a member's authenticator: enrollment, status, backup-code
-// replacement and turning it off.
+// replacement, turning it off, and stopping the offer to set it up.
 type Service struct {
 	storage   Storage
 	passwords passwordVerifier

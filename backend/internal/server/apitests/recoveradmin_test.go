@@ -39,7 +39,7 @@ const recoveryNoticeWorkflow = "amplop.recovery-notice"
 // when the notice can go out.
 const (
 	recoverySummary = "Password replaced. Two-factor authentication and its backup codes are removed. Every session, unfinished sign-in and password reset link is ended.\n" +
-		"Sign in, then set up TOTP, which amplop asks for at once, to restore administrator access.\n"
+		"Sign in with the new password. Two-factor authentication is off until you set it up again.\n"
 	noticeWillGo = "Every active administrator will be emailed about this recovery once the worker runs.\n"
 )
 
@@ -69,8 +69,8 @@ func TestRecoverAdmin(t *testing.T) {
 	output, err := deployment.RecoverAdmin(t, " \tADMIN@EXAMPLE.COM\t", recoveryPassword+"\n")
 
 	// Then the summary says the notice will go out, the old session ends,
-	// the new password signs in and asks for two-factor, and the audit row
-	// is at the deployment's time, with no actor.
+	// the new password signs in, to an account without two-factor, and the
+	// audit row is at the deployment's time, with no actor.
 	require.NoError(t, err)
 	assert.Equal(t, recoverySummary+noticeWillGo, output)
 	assert.NotContains(t, output, recoveryPassword)
@@ -117,6 +117,25 @@ func TestRecoverAdmin(t *testing.T) {
 	} {
 		assert.Contains(t, deployment.Logs(), fmt.Sprintf(`level=INFO msg="recovery notice" recovered_id=%d user_id=%d outcome=sent`, sent.recovered, sent.recipient))
 	}
+}
+
+// A recovery starts the two-factor offer of an administrator who had stopped
+// it again.
+func TestRecoverAdminStartsOffer(t *testing.T) {
+	t.Parallel()
+	// Given an administrator without two-factor who stopped the offer.
+	deployment, api, admin := adminWithoutTOTP(t)
+	stopOffer(t, api, admin)
+
+	// When the operator recovers them.
+	_, err := deployment.RecoverAdmin(t, firstAdminEmail, recoveryPassword+"\n")
+	require.NoError(t, err)
+
+	// Then they are offered setup once they sign in.
+	client := servertest.NewClient(t)
+	status, body := postSignIn(t, api, client, firstAdminEmail, recoveryPassword)
+	require.Equal(t, http.StatusCreated, status, "body: %s", body)
+	assertTOTPStatus(t, api, client, totpStatusBody("off", 0, false))
 }
 
 // With system email that is not configured, or has not passed a test,

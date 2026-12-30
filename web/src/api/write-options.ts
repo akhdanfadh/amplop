@@ -21,6 +21,7 @@ export const idempotentWrites: ReadonlySet<string> = new Set<string>([
   "replyToMessage",
   "sendMessageAgain",
   "dismissOutgoingMessage",
+  "stopTOTPOffer",
 ] satisfies Operation[]);
 
 /**
@@ -34,14 +35,16 @@ export const waitedWrites: ReadonlySet<string> = new Set<string>([
 ] satisfies Operation[]);
 
 /**
- * Each idempotent write's latest try whose outcome is unknown, by the write's
- * variables.
+ * Each idempotent write's latest try whose outcome is unknown, by the context
+ * Query passes to the write's function, which a write without variables gets
+ * too.
  *
- * NOTE: Query passes the same variables object to each try of one press, and
+ * NOTE: Query makes one context object per press and passes it to each try, and
  * takes each try's function from the options of the latest render, so this sits
  * at module level (from its source, query-core's mutation.ts).
- * "fails with a lost first try's error" in write-options.test.ts fails if that
- * changes.
+ * In write-options.test.ts, "fails with a lost first try's error" fails if the
+ * tries of a press no longer share it, or if a render loses it, and "starts a
+ * second press without the try the first one lost" if two presses share it.
  */
 const lostTries = new WeakMap<object, ApiError>();
 
@@ -93,11 +96,10 @@ function keepingLost<TData, TVariables>(
     try {
       return await mutationFn(variables, context);
     } catch (err) {
-      if (!(err instanceof ApiError) || typeof variables !== "object" || variables === null)
-        throw err;
-      const lost = lostTries.get(variables);
+      if (!(err instanceof ApiError)) throw err;
+      const lost = lostTries.get(context);
       if (lost && saysUpdating(err)) throw lost;
-      if (uncertainOutcome(err)) lostTries.set(variables, err);
+      if (uncertainOutcome(err)) lostTries.set(context, err);
       throw err;
     }
   };
