@@ -132,7 +132,8 @@ that its API check picks the right release and catches each kind of
 change, that the check for out-of-date generated code fails for each
 stale path a command writes, that its shell check reads every shell
 file, that `make check-app`, `make check-upgrade`, and
-`make check-measure` clean up after themselves, the weekly
+`make check-measure` clean up after themselves, what a newer
+`compose.yaml` of one major may not take away or newly require, the weekly
 run's fuzz corpus download, that the name of
 GitHub's saved Go files changes with each file the Go tests read outside
 `backend/`, when the web tests' browser image is pulled, that a

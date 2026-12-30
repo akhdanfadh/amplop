@@ -420,7 +420,9 @@ check-web: fresh-web ## Generated code, build, format, and tests
 # in a throwaway repository, PULL_TEST_BROWSER's and WEB_TESTS' lines in
 # this file with a fake uname, docker, and pnpm,
 # make image, make push-image, and the services- targets with a fake
-# docker, scripts/check-image.sh with a fake docker and curl, a missing
+# docker, scripts/check-image.sh with a fake docker and curl,
+# scripts/compare-release-files.sh on changed copies of docker/compose.yaml,
+# a missing
 # ENV_FILE with a fake docker and go, the content folder WITH_ENV gives a
 # stack, make seed with a fake go, measure/compose.yaml as docker compose
 # reads it, measure/fetch-enron.sh with a fake curl,
@@ -430,7 +432,7 @@ check-web: fresh-web ## Generated code, build, format, and tests
 # make check-scripts BATS_FILES=scripts/check-api.bats
 BATS_FILES ?= $(wildcard measure/*.bats scripts/*.bats)
 
-check-scripts: ## The shell scripts' own tests: the version, pnpm policy, API, freshness, and shell checks, the throwaway stack, the fuzz corpus, the name of GitHub's saved Go files, the browser image's pull, the web tests' shard, the image's build, its push for two processor types and that push's check, the local services' targets, a missing settings file, the content folder, and measure's scripts
+check-scripts: ## The shell scripts' own tests: the version, pnpm policy, API, freshness, and shell checks, the throwaway stack, the fuzz corpus, the name of GitHub's saved Go files, the browser image's pull, the web tests' shard, the image's build, its push for two processor types and that push's check, the comparison of two releases' Compose files, the local services' targets, a missing settings file, the content folder, and measure's scripts
 	OASDIFF='$(OASDIFF)' $(BATS) $(BATS_FILES)
 
 # Not in check: it builds the image and starts the whole stack, minutes
