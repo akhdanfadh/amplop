@@ -18,11 +18,25 @@ import { textLinkClass } from "@/components/link-style";
 import { SignedOutPage } from "@/components/signed-out-page";
 import { Button } from "@/components/ui/button";
 import { LoadingLine } from "@/components/loading-line";
-import { registrationClosed, requested, requestErrorMessage } from "./visitor-text";
+import { registrationClosed } from "./closed";
+import { requestErrorMessage } from "./text";
 
 const RequestSchema = NewRegistrationRequest.extend({
   email: emailAddress(NewRegistrationRequest.shape.email),
 });
+
+/**
+ * requested answers every accepted request for a sign-up link: a lead under
+ * "Check your email" and the address, and what to expect. The API answers
+ * the same whether the address has an account, got a notice, or got nothing
+ * because it asked too often, so limit tells everyone about that last case.
+ */
+const requested = {
+  lead: "Look for a message at this address.",
+  body: "A sign-up link expires in 24 hours. If nothing arrives in a few minutes, check your spam folder.",
+  limit:
+    "amplop sends only a few messages a day to one address. If you've asked several times today, try again tomorrow or ask an administrator.",
+};
 
 /**
  * What the page shows once registration is open: the form, first or
@@ -111,7 +125,7 @@ export function RegisterPage(): ReactElement {
   return (
     <SignedOutPage
       title="Create an account"
-      lead="We'll email you a link to choose your password."
+      lead="You'll get an email with a link to choose your password."
       step={open ? "form" : "checking"}
       after={signIn}
     >

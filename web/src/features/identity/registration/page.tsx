@@ -7,7 +7,7 @@ import { useReadFailure } from "@/api/read-failure";
 import { RefreshError } from "@/components/refresh-error";
 import { loadedFreshMs } from "@/api/cached-read";
 import { RegistrationBadge, RegistrationSection } from "./section";
-import { readFailed, registrationLead, registrationName } from "./text";
+import { registrationName } from "./text";
 import { SettingsPage } from "@/components/settings-page";
 
 /**
@@ -27,9 +27,9 @@ export function RegistrationPage({
     <SettingsPage
       title={registrationName}
       aside={<RegistrationBadge status={settings.status} />}
-      lead={registrationLead}
+      lead="Whether visitors can create their own member account on this amplop."
     >
-      <RefreshError message={readFailed} failure={failure} />
+      <RefreshError message="Couldn't refresh registration." failure={failure} />
       <RegistrationSection settings={settings} />
     </SettingsPage>
   );

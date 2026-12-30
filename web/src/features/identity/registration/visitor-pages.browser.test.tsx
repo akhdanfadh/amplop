@@ -112,7 +112,9 @@ describe("registration's visitor pages", () => {
 
     // Then
     await expect
-      .element(page.getByText("We'll email you a link to choose your password.", { exact: true }))
+      .element(
+        page.getByText("You'll get an email with a link to choose your password.", { exact: true }),
+      )
       .toBeVisible();
   });
 

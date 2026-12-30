@@ -4,9 +4,10 @@ import {
   redeemRegistrationLinkBodyPasswordMax,
   redeemRegistrationLinkBodyPasswordMin,
 } from "@/api/generated/model";
+import { failureMessage } from "@/api/problem";
 import { PasswordFromLinkPage } from "@/features/identity/password-from-link/page";
 import { CompleteSchema } from "./complete-schema";
-import { completeEnd, completeErrorMessage } from "./visitor-text";
+import { completeEnd } from "./text";
 
 /**
  * CompleteRegistrationPage creates a member account from secret, from a
@@ -30,7 +31,10 @@ export function CompleteRegistrationPage({ secret }: { secret: string }): ReactE
           max: redeemRegistrationLinkBodyPasswordMax,
         },
         endOf: completeEnd,
-        errorMessage: completeErrorMessage,
+        // A try after the account was created answers that it exists, so
+        // another try is safe and tells.
+        errorMessage: (err) =>
+          failureMessage(err, "Your account might not have been created. Try again."),
       }}
       newLinkPage="/register"
       signInState={(email) => ({ registeredEmail: email })}
