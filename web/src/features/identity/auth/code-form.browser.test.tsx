@@ -4,8 +4,11 @@ import { render } from "vitest-browser-react";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { SignedOutPage } from "@/components/signed-out-page";
 import type { ApiError } from "@/api/transport";
+import { boxesOf } from "@/test/layout";
 import { testQueryClient } from "@/test/query-client";
 import { fakeServer, problem } from "@/test/server";
+import { doubleTextSize } from "@/test/text-size";
+import { narrowestWidth, phoneSize } from "@/test/viewport";
 import { CodeForm } from "./code-form";
 import { waitFor } from "@/test/wait";
 
@@ -205,5 +208,36 @@ describe("CodeForm", () => {
 
     // Then
     await expect.element(page.getByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("starts each line of the other kind's button at the left where large text wraps it", async () => {
+    // Given
+    await page.viewport(narrowestWidth, phoneSize.height);
+    doubleTextSize();
+    fakeServer().install();
+
+    // When
+    await render(
+      <QueryClientProvider client={testQueryClient()}>
+        <SignedOutPage title="Verify your sign-in" step="code">
+          <CodeForm
+            address="ana@example.com"
+            onDone={vi.fn<() => Promise<void>>()}
+            onEnded={vi.fn<(err: ApiError) => void>()}
+            onRestart={vi.fn<() => void>()}
+          />
+        </SignedOutPage>
+      </QueryClientProvider>,
+    );
+
+    // Then
+    const other = page.getByRole("button", { name: "Use a backup code" });
+    await expect.element(other).toBeVisible();
+    // Where each line starts, by the line's top.
+    const starts = new Map<number, number>();
+    for (const { top, left } of boxesOf(other.element()))
+      starts.set(top, Math.min(left, starts.get(top) ?? Infinity));
+    expect(starts.size).toBeGreaterThan(1);
+    expect(new Set([...starts.values()].map(Math.round)).size).toBe(1);
   });
 });
