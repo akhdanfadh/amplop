@@ -1,20 +1,17 @@
-# A self-hosted amplop: PostgreSQL, Meilisearch for search, amplop, which
+# amplop on one server: PostgreSQL, Meilisearch for search, amplop, which
 # updates its database when it starts, runs its background work, and keeps
-# message content in a volume, and Caddy for HTTPS. Values come from
-# docker/.env; copy example.env.
-# From docker/, start it with docker compose up -d --build --wait, and
-# upgrade it with ./upgrade.sh. compose.dev.yaml is for development.
+# message content in a volume, and Caddy for HTTPS.
 #
-# NOTE: The images below are pinned by version and digest, like the
-# Dockerfile's base images; the Dockerfile says how they are updated. The Go
-# tests find their images, meilisearch's environment, and postgres's init and
-# POSTGRES_INITDB_ARGS here by service name (postgres, meilisearch):
-# renaming one of those services needs
-# backend/internal/testkit/deployimage's callers changed too, the files of
-# measure/, scripts/check-upgrade.sh, and, for postgres, upgrade.sh and
-# scripts/check-measure.sh, which name it. Go's test cache does not see this
-# file, so after changing one of these, run the Go tests uncached, as
-# backend/README.md's "Checks" says.
+# Take this file from a release, not from a branch: a branch's copy can be
+# written for newer code than the image it names, or name one that is not
+# published yet. The latest release's is at
+# https://github.com/akhdanfadh/amplop/releases/latest/download/compose.yaml
+# An upgrade replaces it whole, so write changes of your own in
+# compose.override.yaml beside it.
+#
+# The guide, which comments here and in example.env name, says how to
+# install and upgrade:
+# https://github.com/akhdanfadh/amplop/blob/v0.1.0/docker/README.md
 
 name: amplop
 
@@ -30,7 +27,7 @@ services:
     init: true
     environment:
       POSTGRES_USER: amplop
-      POSTGRES_PASSWORD: ${AMPLOP_POSTGRES_PASSWORD:?set it in docker/.env}
+      POSTGRES_PASSWORD: ${AMPLOP_POSTGRES_PASSWORD:?set it in .env}
       POSTGRES_DB: amplop
       # The locale and the encoding are fixed when the volume is first filled.
       # The built-in C.UTF-8 sorts by code point, which no update of the image's
@@ -63,13 +60,13 @@ services:
 
   # The search index. It holds copies of PostgreSQL's data and can be
   # rebuilt from it, so its volume needs no backup.
-  # No memory limit, on purpose: README.md's "When memory runs short" says
-  # why, and how an operator sets one.
+  # No memory limit, on purpose: the guide's "When memory runs short" says
+  # why, and how to set one.
   meilisearch:
     image: getmeili/meilisearch:v1.60.2@sha256:b157ba34b1b66bd0a9bfe88a67b50bcd75048a33eea23d5b3a421b42de9fcc64
     restart: unless-stopped
     environment:
-      MEILI_MASTER_KEY: ${AMPLOP_MEILISEARCH_KEY:?set it in docker/.env}
+      MEILI_MASTER_KEY: ${AMPLOP_MEILISEARCH_KEY:?set it in .env}
       # Refuses a master key under 16 bytes and turns off the web
       # dashboard.
       MEILI_ENV: production
@@ -77,8 +74,8 @@ services:
       MEILI_NO_ANALYTICS: "true"
       # A Meilisearch version refuses data an older one wrote unless this
       # is set, and then converts it in the background once it starts. An
-      # older version refuses a newer one's data either way: README.md's
-      # "Upgrades" says how to go back.
+      # older version refuses a newer one's data either way: the guide's
+      # "When search does not come back" says what to do then.
       # https://www.meilisearch.com/docs/resources/self_hosting/configuration/reference#dumpless-upgrade
       # NOTE: Meilisearch warns that a conversion can fail partway and
       # corrupt the data. amplop accepts that for a copy it can rebuild.
@@ -101,7 +98,7 @@ services:
       # it: https://github.com/meilisearch/meilisearch/issues/6112
       # NOTE: Each index's file then says it is 2 TiB, which docker system
       # df repeats and a copy may write out; du shows what it takes.
-      # README.md's "When memory runs short" says what a full disk does.
+      # The guide's "When memory runs short" says what a full disk does.
       MEILI_EXPERIMENTAL_REDUCE_INDEXING_MEMORY_USAGE: "true"
 
     volumes:
@@ -124,32 +121,28 @@ services:
   # answers the API, serves the web app, and runs the background work.
   # Restarting or replacing it is safe: work it left unfinished resumes
   # when it starts again under the same AMPLOP_WORKER_NAME, which defaults
-  # to "worker" (backend/README.md, "Which worker resumes what"). Do not
-  # scale it: a second copy under that name refuses to start.
+  # to "worker" (the guide's "Roles"). Do not scale it: a second copy under
+  # that name refuses to start.
   amplop:
-    # Built from the Dockerfile beside this file, whose health check passes
-    # once amplop serves. Only upgrade.sh sets AMPLOP_IMAGE, to build a
-    # candidate image and update the database with it first.
-    image: ${AMPLOP_IMAGE:-amplop:local}
-    build:
-      context: ..
-      dockerfile: docker/Dockerfile
+    # The release's image, whose health check passes once amplop serves.
+    # AMPLOP_IMAGE in .env puts another in: the guide's "Running another
+    # image".
+    image: ${AMPLOP_IMAGE:-ghcr.io/akhdanfadh/amplop:v0.1.0}
     restart: unless-stopped
     # A stop waits for running requests and background work, which can
-    # take longer than Docker's default 10 seconds before it kills:
-    # backend/README.md, "Timeouts and shutdown", says what it waits for.
+    # take longer than Docker's default 10 seconds before it kills.
     # A kill is safe, just less tidy: unfinished work resumes.
     # https://docs.docker.com/reference/compose-file/container-spec/#stop_grace_period
     stop_grace_period: 20s
     environment:
       # amplop refuses a password in the URL, and takes this one as it is.
       AMPLOP_DATABASE_URL: postgres://amplop@postgres:5432/amplop?sslmode=disable
-      AMPLOP_DATABASE_PASSWORD: ${AMPLOP_POSTGRES_PASSWORD:?set it in docker/.env}
+      AMPLOP_DATABASE_PASSWORD: ${AMPLOP_POSTGRES_PASSWORD:?set it in .env}
       # The keys also decrypt the saved SMTP password amplop sends its
       # email with, and links in that email start with the public URL.
-      AMPLOP_ENCRYPTION_KEYS: ${AMPLOP_ENCRYPTION_KEYS:?set it in docker/.env}
+      AMPLOP_ENCRYPTION_KEYS: ${AMPLOP_ENCRYPTION_KEYS:?set it in .env}
       AMPLOP_LOST_KEY_IDS: ${AMPLOP_LOST_KEY_IDS:-}
-      AMPLOP_PUBLIC_URL: ${AMPLOP_PUBLIC_URL:?set it in docker/.env}
+      AMPLOP_PUBLIC_URL: ${AMPLOP_PUBLIC_URL:?set it in .env}
       AMPLOP_SETUP_TOKEN: ${AMPLOP_SETUP_TOKEN:-}
       # Both empty: Gmail is not offered. The client also synchronizes
       # Gmail accounts and revokes a disconnected one's permission at
@@ -159,7 +152,7 @@ services:
       # It searches members' mail, keeps the index in step with it, and
       # sends the index's settings.
       AMPLOP_MEILISEARCH_URL: http://meilisearch:7700
-      AMPLOP_MEILISEARCH_KEY: ${AMPLOP_MEILISEARCH_KEY:?set it in docker/.env}
+      AMPLOP_MEILISEARCH_KEY: ${AMPLOP_MEILISEARCH_KEY:?set it in .env}
       # Caddy's own addresses below, and nothing else: a forwarded client
       # address from any other peer is ignored.
       AMPLOP_TRUSTED_PROXIES: 10.83.70.2/32,fd24:44bd:915f::2/128
@@ -178,8 +171,7 @@ services:
         condition: service_started
 
     # The text and attachments of members' mail, in amplop's default
-    # content folder. A new volume belongs to the image's user, as the
-    # Dockerfile says.
+    # content folder. A new volume belongs to the image's user.
     volumes:
       - content:/var/lib/amplop/content
 
@@ -193,7 +185,7 @@ services:
     image: caddy:2.11.9@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7
     restart: unless-stopped
     environment:
-      AMPLOP_DOMAIN: ${AMPLOP_DOMAIN:?set it in docker/.env}
+      AMPLOP_DOMAIN: ${AMPLOP_DOMAIN:?set it in .env}
 
     # 80 answers certificate checks and redirects to HTTPS; 443/udp carries
     # HTTP/3.
@@ -223,8 +215,8 @@ services:
 networks:
   # Caddy and amplop, with internet access for certificates, system
   # email, and Gmail. The subnets are fixed so amplop can trust exactly
-  # Caddy's addresses. If one collides with a network on the host, change
-  # it, its ip_range, and Caddy's addresses in both places above.
+  # Caddy's addresses. If one collides with a network on the host, the
+  # guide's "Address conflicts" says how to change them.
   edge:
     # With IPv6 here, Docker routes IPv6 visitors to Caddy directly and
     # keeps their addresses; on an IPv4-only network it relays them through

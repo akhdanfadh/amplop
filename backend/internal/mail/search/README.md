@@ -67,11 +67,11 @@ Past either, a job's step fails and is tried again.
 ## Changing a document's fields
 
 A document written by an earlier release stays as it was until its message or thread changes again, which writes it whole, or a rebuild succeeds.
-`docker/upgrade.sh` runs a rebuild but keeps the new release when it fails, and the nightly rebuild then tries again.
-Each change below follows from that gap, which is minutes when the rebuild succeeds:
+After an upgrade, the nightly rebuild is the first.
+Each change below follows from that gap, which is up to a day when the rebuild succeeds:
 
 - **Remove a field** in two releases, as with a column: first stop searching, filtering and sorting on it, then stop writing it.
-  An upgrade that goes back to the previous image then never runs code that needs a field the new documents lack.
+  The previous release, after going back, then never runs code that needs a field the new documents lack.
   An image from before both releases still searches on the field, so until a rebuild under it, e.g. the nightly one, writes the field again, it finds those documents less well, and a filter on the field misses them.
 - **Add a field**, or change a rule that fills one, e.g. which parts count as attachments, knowing that a filter on it misses the older documents until the rebuild.
   When that matters, ship the field and its filterable setting (`indexSettings` in [`meilisearch/settings.go`](meilisearch/settings.go)) one release before the filter that uses it.

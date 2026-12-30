@@ -126,14 +126,14 @@ reports two goroutines touching the same memory, and
 out because the detector makes the tests much slower
 ([Checks](backend/README.md#checks)). `make check-scripts` tests the
 shell scripts with [bats](https://github.com/bats-core/bats-core), which
-`npx` fetches on a machine's first run: `docker/upgrade.sh`'s order and
-rollback, that each rule of `make lint`'s version and pnpm policy checks
-still fails on what it guards against, that its API check picks the
-right release and catches each kind of change, that the check for
-out-of-date generated code fails for each stale path a command writes,
-that its shell check reads every shell file, that `make check-app`,
-`make check-upgrade`, and `make check-measure` clean up after
-themselves, the weekly run's fuzz corpus download, that the name of
+`npx` fetches on a machine's first run: that each rule of `make lint`'s
+version and pnpm policy checks still fails on what it guards against,
+that its API check picks the right release and catches each kind of
+change, that the check for out-of-date generated code fails for each
+stale path a command writes, that its shell check reads every shell
+file, that `make check-app`, `make check-upgrade`, and
+`make check-measure` clean up after themselves, the weekly
+run's fuzz corpus download, that the name of
 GitHub's saved Go files changes with each file the Go tests read outside
 `backend/`, when the web tests' browser image is pulled, that a
 shard of the web tests runs alone, which Dockerfile and name `make image`
@@ -173,8 +173,9 @@ so whoever changes `measure/`, `google-emulator/`, or
 linters alone, checks that versions, paths, and PostgreSQL's and
 Meilisearch's settings which must match do, e.g. Go's version in the
 Dockerfile and `backend/go.mod`, that no step of the image's build needs
-an emulator, that GitHub's web jobs together run every
-test file, checks that no pnpm project weakens
+an emulator, that `docker/compose.yaml` names amplop at one exact version
+and builds nothing, that GitHub's web jobs together run every test file,
+checks that no pnpm project weakens
 pnpm's 7-day wait or trust policy, compares the API with the last
 release's, checks the
 GitHub workflows (`make lint-workflows`), checks which query file may
@@ -495,10 +496,12 @@ For another Compose command on the running stack, name its project, e.g.
 `docker compose -p amplop-dev logs mailpit`, or your
 `COMPOSE_PROJECT_NAME` if you set one. Any other, e.g. `config`, needs the
 whole command the `Makefile` builds: with `-f` alone, Compose reads
-`docker/.env`, a server's, and not your `.env`. `make -n services-stop`
-prints the command without running it. Copy it from `docker compose` on:
-what stands before that puts every setting of the file into your shell,
-where the next Make command would use them, also for another stack.
+`docker/.env`, that of an [amplop run from this
+checkout](backend/README.md#run-this-checkouts-image), and not your `.env`.
+`make -n services-stop` prints the command without running it. Copy it
+from `docker compose` on: what stands before that puts every setting of
+the file into your shell, where the next Make command would use them,
+also for another stack.
 
 Message content is not in Docker: `amplop start` keeps it in the
 checkout, in `.content/default`, or `.content/<name>` for a stack with its

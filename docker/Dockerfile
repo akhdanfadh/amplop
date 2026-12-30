@@ -101,8 +101,8 @@ USER 65532:65532
 # Healthy means the copy serves: check-ready fails while it still starts,
 # which includes updating its database. A failed check does not count in the
 # start period, so a long update never makes the container unhealthy, nor does
-# a start that hangs: what must not wait for one sets a limit of its own, as
-# docker/upgrade.sh does. One day is a margin, not a measurement
+# a start that hangs: what must not wait for one sets a limit of its own.
+# One day is a margin, not a measurement
 # (https://github.com/akhdanfadh/amplop/issues/18, section 6, sets it from
 # measured times). Once a check has passed, checks run at the interval, also
 # inside the start period, so the long one costs nothing once the copy serves.

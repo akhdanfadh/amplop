@@ -43,11 +43,11 @@ claim_stack
 
 # --wait returns once every service is healthy, which amplop is once it
 # serves, or running where it has no health check.
-docker compose up --detach --no-build --wait --wait-timeout 300
+docker compose up --detach --wait --wait-timeout 300
 
-# One job through the container, with the command upgrade.sh ends with:
-# the health check asks nothing of the background work, while a rebuild
-# needs it to reach the database and Meilisearch. An empty rebuild takes
+# One job through the container, with a command the guide gives: the
+# health check asks nothing of the background work, while a rebuild needs
+# it to reach the database and Meilisearch. An empty rebuild takes
 # seconds, but a job that cannot reach Meilisearch retries for far longer
 # than CI's limit, so timeout ends it and the cleanup prints the logs; -k
 # force-kills it if it does not stop. Standard input is /dev/null: exec

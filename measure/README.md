@@ -94,7 +94,7 @@ Five other containers, nearly idle, ran beside both seedings.
 The search index comes on top, once `rebuild-search` has built it.
 
 To build the stack again from another commit, e.g. to compare two, run the build of step 4 again, then `docker compose up -d --wait`, as in step 5; the mail stays.
-Never run `docker/upgrade.sh` on a measurement's stack: it moves the name `amplop:local`, so it would replace the image of the amplop installed on the machine.
+To measure code that no release has on a server, build it there from a checkout, as step 4 does.
 
 When you are done, delete the stack with its mail, from the repository's root.
 The command names the files itself, so that it never means another stack, e.g. in a new shell without the variables of step 2:

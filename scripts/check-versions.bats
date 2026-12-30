@@ -342,6 +342,49 @@ FROM --platform=\$BUILDPLATFORM gcr.io"
 	failed_with "mounts the content volume at nowhere"
 }
 
+@test "the operator's file names amplop at one version with its digest" {
+	digest=$(printf '%064d' 0)
+	replace docker/compose.yaml '\(amplop:v[0-9.]*\)}' "\\1@sha256:$digest}"
+	check
+	[ "$status" -eq 0 ]
+	[ -z "$output" ]
+}
+
+@test "the operator's file names amplop at no exact version" {
+	for tag in latest v0 v0.1 v0.1.0@sha256:abc; do
+		cp "$ROOT/docker/compose.yaml" "$WORK/docker/compose.yaml"
+		replace docker/compose.yaml 'amplop:v[0-9.]*}' "amplop:$tag}"
+		check
+		failed_with "docker/compose.yaml does not name amplop at an exact version."
+	done
+}
+
+@test "the operator's file links another release's guide" {
+	replace docker/compose.yaml '/blob/v[0-9.]*/' '/blob/v9.8.7/'
+	check
+	failed_with "and links the guide of v9.8.7."
+}
+
+@test "the operator's file links the guides of two releases" {
+	replace docker/compose.yaml '^name: amplop$' '# https://github.com/akhdanfadh/amplop/blob/v9.8.7/docker/README.md\
+&'
+	check
+	failed_with " v9.8.7."
+}
+
+@test "the operator's file links no guide" {
+	replace docker/compose.yaml '/docker/README.md' '/docker/OTHER.md'
+	check
+	failed_with "and links the guide of none."
+}
+
+@test "the operator's file builds a service" {
+	replace docker/compose.yaml '^    image:' '    build: ..\
+&'
+	check
+	failed_with "docker/compose.yaml builds: amplop caddy meilisearch postgres."
+}
+
 @test "two web jobs run the same shard" {
 	replace .github/workflows/checks.yml 'WEB_SHARD: 3/3' 'WEB_SHARD: 2/3'
 	check

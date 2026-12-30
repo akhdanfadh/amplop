@@ -61,32 +61,29 @@ there is no release yet, so expect breaking changes before 1.0.
 ### Self-hosting
 
 - One Docker Compose setup that runs everything, with Caddy for HTTPS.
-- An upgrade script that keeps the old release running when a new one
-  fails to build, migrate, or start ([Upgrades](docker/README.md#upgrades)
-  says what it restores), plus backup, restore, and administrator
-  recovery steps.
+- One Compose file for each release, which names every image it was tested with: an upgrade takes the new file, and going back starts with the one before ([Upgrades](docker/README.md#upgrades)).
+  Backup, restore, and administrator recovery have steps of their own.
 
 ## Quick start
 
-On a Linux server with Docker, git, and a domain that points at it (see
-[What you need](docker/README.md#what-you-need)):
+On a Linux server with Docker and a domain that points at it (see [What you need](docker/README.md#what-you-need)):
 
 ```sh
-git clone https://github.com/akhdanfadh/amplop.git
-cd amplop/docker
+mkdir -p amplop/caddy && cd amplop
+curl -fLO https://github.com/akhdanfadh/amplop/releases/latest/download/compose.yaml
+curl -fLO https://github.com/akhdanfadh/amplop/releases/latest/download/example.env
+curl -fL -o caddy/Caddyfile https://github.com/akhdanfadh/amplop/releases/latest/download/Caddyfile
 cp example.env .env && chmod 600 .env
 # fill in the empty values in .env, except the optional Gmail ones;
 # each says how to generate it. Keep a copy of AMPLOP_ENCRYPTION_KEYS
 # off the server, e.g. in a password manager.
-docker compose up -d --build --wait
+docker compose up -d --wait
 ```
 
-If the last command fails, or does not return, see [When amplop is not
-ready](docker/README.md#when-amplop-is-not-ready).
+If the last command fails, or does not return, see [When amplop is not ready](docker/README.md#when-amplop-is-not-ready).
 
-Then open `https://<your domain>/setup`, enter `AMPLOP_SETUP_TOKEN`, and
-create the first administrator. Empty `AMPLOP_SETUP_TOKEN` in `.env` and
-run `docker compose up -d` again.
+Then open `https://<your domain>/setup`, enter `AMPLOP_SETUP_TOKEN`, and create the first administrator.
+Empty `AMPLOP_SETUP_TOKEN` in `.env` and run `docker compose up -d` again.
 
 amplop offers Gmail once you add a Google OAuth client of your own, which
 [Connecting Gmail](docker/README.md#connecting-gmail) walks through.

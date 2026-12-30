@@ -1,22 +1,17 @@
 # Self-hosting amplop
 
-This folder runs amplop on one server with Docker Compose: PostgreSQL,
-Meilisearch for search, amplop, which updates its database when it
-starts, runs its background work, and keeps message content in a volume,
-and Caddy for HTTPS.
-No amplop image is pulled from a registry: Compose builds it on the server
-from this repository, using pinned base images, and runs it beside pinned
-PostgreSQL, Meilisearch, and Caddy images.
+This guide runs amplop on one server with Docker Compose: PostgreSQL, Meilisearch for search, amplop, which updates its database when it starts, runs its background work, and keeps message content in a volume, and Caddy for HTTPS.
+Each release of amplop has a `compose.yaml` that names every image it runs at one exact version, tested together, and an `example.env` with the settings.
+Nothing is built on the server.
 
-`compose.dev.yaml` is not part of that: it runs the services amplop is
-developed against ([Local services](../CONTRIBUTING.md#local-services)).
+`compose.dev.yaml` and the `Dockerfile` in this folder are not part of that: they are for developing amplop ([Local services](../CONTRIBUTING.md#local-services)) and building its image.
 
-Run every command here from this folder, `docker/`.
+Run every command here in the folder that holds your `compose.yaml`.
 
 ## What you need
 
 - A Linux server with Docker Engine 28 or newer and its Compose plugin
-  (`docker version`, `docker compose version`), plus git. Older engines
+  (`docker version`, `docker compose version`), plus curl. Older engines
   let other machines on the same network segment reach ports published to
   localhost, and before 27 Docker kept IPv6 visitors' addresses only if
   `ip6tables` was turned on by hand.
@@ -31,11 +26,16 @@ Run every command here from this folder, `docker/`.
 
 ## First run
 
-1. Get the code and the settings file:
+amplop has no release yet, so these downloads do not exist yet.
+To run it today, [build the image yourself](../backend/README.md#run-this-checkouts-image).
+
+1. Make a folder, and download the latest release's files into it:
 
    ```sh
-   git clone <repository URL> amplop
-   cd amplop/docker
+   mkdir -p amplop/caddy && cd amplop
+   curl -fLO https://github.com/akhdanfadh/amplop/releases/latest/download/compose.yaml
+   curl -fLO https://github.com/akhdanfadh/amplop/releases/latest/download/example.env
+   curl -fL -o caddy/Caddyfile https://github.com/akhdanfadh/amplop/releases/latest/download/Caddyfile
    cp example.env .env && chmod 600 .env
    ```
 
@@ -46,10 +46,11 @@ Run every command here from this folder, `docker/`.
    e.g. a password manager: see [Backups](#backups). `AMPLOP_PUBLIC_URL`
    is already filled in from `AMPLOP_DOMAIN`.
 
-3. Start it. The first build takes a few minutes:
+3. Start it.
+   The first start downloads the images:
 
    ```sh
-   docker compose up -d --build --wait
+   docker compose up -d --wait
    ```
 
    `--wait` returns once amplop serves. `docker compose ps` then shows
@@ -74,6 +75,27 @@ Logs come from `docker compose logs amplop` (or `caddy`, `postgres`,
 `meilisearch`). Every line amplop logs for a request carries its
 `request_id`, which the browser also receives in the `X-Request-ID`
 header.
+
+## Your own changes
+
+`compose.yaml` belongs to the release: an upgrade replaces it whole.
+`.env` and `caddy/Caddyfile` are yours, and no upgrade changes them.
+To change a service, e.g. to set a memory limit, write only the change into `compose.override.yaml` beside `compose.yaml`.
+Compose reads both by itself.
+Within a major version, every release's `compose.yaml` works with the `.env` and the override you have.
+All `0.x` releases count as one major version.
+
+### Running another image
+
+`compose.yaml` names amplop's image.
+To run another one, e.g. from a copy of the registry or one you built, set `AMPLOP_IMAGE` in `.env` to its whole name.
+For a copy of the registry, that is the name with the digest from `compose.yaml`, with your registry in front:
+
+```sh
+AMPLOP_IMAGE=registry.example.com/amplop:v0.2.0@sha256:<digest>
+```
+
+It then stays when you take another `compose.yaml`: change it with each upgrade, and when you go back, or the amplop it names goes on running.
 
 ## When amplop is not ready
 
@@ -363,6 +385,8 @@ another copy that answers requests is ready whenever one stops. Only step 3
 can interrupt it, for seconds, when the release changes PostgreSQL or Caddy.
 Background work pauses while the copies that run it are replaced.
 
+If you wrote `compose.yaml` yourself, change its image versions to those of the release's file where the steps below take that file.
+
 Name the services in each command, as below, where `worker` and `api-1`
 stand for your copies. `docker compose up -d` with no name replaces every
 container on that machine that the release or a changed setting affects,
@@ -376,22 +400,19 @@ below. Until then it may send nothing to a copy that was just replaced, and
 a proxy that was replaced itself may not know yet which copies are ready.
 
 1. Take a [backup](#backups).
-2. Get the new release on every machine that runs a part of amplop, and
-   build its image where a copy runs. A copy that runs keeps the image it
-   started with:
+2. On every machine that runs a part of amplop, keep the file you have, and take the new release's, with its images, so that no copy is down for a download.
+   A copy that runs keeps the image it started with:
 
    ```sh
-   git pull
-   docker tag amplop:local amplop:previous
-   docker compose build
+   cp compose.yaml compose.previous.yaml
+   curl -fLO https://github.com/akhdanfadh/amplop/releases/download/v0.3.0/compose.yaml
+   docker compose pull
    ```
 
-   The second line keeps the old image, to go back to: skip it if you build
-   again before every copy runs the new release. A machine without a copy
-   needs only the first.
+   Name the release, here `v0.3.0`, so that every machine takes the same one.
+   With an image you built yourself, bring it to each machine that runs a copy, and add `--ignore-pull-failures` to the last command.
 
-   Then update the database, once, on a machine where you built the image,
-   while every old copy serves:
+   Then update the database, once, on one machine, while every old copy serves:
 
    ```sh
    docker compose run --rm --no-deps amplop migrate
@@ -423,13 +444,9 @@ a proxy that was replaced itself may not know yet which copies are ready.
    Meilisearch than the one it was tested with. If the command fails, go no
    further: `docker compose logs <service>` shows why.
 
-   - PostgreSQL or Caddy: check out the previous commit and run the command
-     again with only that name. The old copies then serve again.
-   - A Meilisearch that keeps restarting: delete its volume as
-     [Upgrades](#upgrades) shows, but not with its last command,
-     `./upgrade.sh`, which replaces all copies at once. Run this step's
-     command again instead, then
-     `docker compose exec worker amplop rebuild-search`.
+   - PostgreSQL or Caddy: put the previous file back (`cp compose.previous.yaml compose.yaml`), and run the command again with only that name.
+     The old copies then serve again.
+   - A Meilisearch that keeps restarting: delete its volume with the first two commands of [When search does not come back](#when-search-does-not-come-back), run this step's command again, then `docker compose exec worker amplop rebuild-search`.
 4. Replace the copies that run background work, all together: stop all the
    old ones, on every machine, then start the new ones, each under its old
    name.
@@ -451,27 +468,32 @@ a proxy that was replaced itself may not know yet which copies are ready.
    docker compose up -d --wait api-1
    ```
 
-If a new copy does not become [ready](#when-amplop-is-not-ready), its log
-says why. To go back, give the old image its name again and repeat the step
-that failed: in step 4 for all copies that run background work, in step 5
-for that copy.
+If a new copy does not become [ready](#when-amplop-is-not-ready), its log says why.
+To go back, put the previous file back and repeat the step that failed, with `--no-deps`: in step 4 for all copies that run background work, in step 5 for that copy.
 
 ```sh
-docker tag amplop:previous amplop:local
-docker compose up -d --wait worker
+cp compose.previous.yaml compose.yaml
+docker compose up -d --no-deps --wait worker
 ```
 
-The old release runs on the updated database. But each `docker compose up`
-on this machine now starts the old release, also in place of a copy you
-already replaced, and does not say so. Before you go on with the upgrade,
-run `docker compose build` again.
+`--no-deps` keeps the new PostgreSQL and Meilisearch: an older Meilisearch cannot open what the newer one wrote.
+The old release runs on the updated database.
+Before you go on with the upgrade, take the new release's file again: until then each `docker compose up` on this machine starts the old release.
 
-The nightly rebuild then brings the [search index](#the-search-index) to
+To stay on the old release for good, go through the steps backwards, with the previous file on every machine:
+
+1. Put back the `api` copies you already replaced, one at a time: `docker compose up -d --no-deps --wait api-1`.
+2. Put back the copies that run background work, all together, stopped first, as in step 4 but with `--no-deps`.
+3. Run step 3's command.
+   An older Meilisearch then keeps restarting: mend it as step 3 says.
+
+After an upgrade, the nightly rebuild brings the [search index](#the-search-index) to
 what the new release writes. To do that at once, run
 `amplop rebuild-search` in one copy, in any role, while a copy that runs
 background work is up.
 
 Upgrade by one release at a time, and finish one upgrade before the next.
+After skipped releases, go through these steps once for each.
 
 For no request to fail but in step 3, the proxy in front of the copies that
 answer requests does what [any proxy of your own
@@ -564,14 +586,13 @@ rebuild changes nothing in members' Gmail and fetches nothing from it,
 and search keeps working while it runs, though it may miss mail until
 it ends. A rebuild runs:
 
-- after every upgrade with `upgrade.sh`, so the index holds what the new
-  release writes, including after a return to an earlier commit;
-- every night at 03:00 UTC, from amplop's background work, which tries
-  to repair what it could not keep in step, e.g. while Meilisearch was
-  down for longer than amplop keeps trying; a night amplop was stopped
-  is not made up, but when the machine slept through the hour with amplop
-  running, one rebuild usually starts as it wakes, and a rebuild that
-  fails leaves the repair to a later one;
+- every night at 03:00 UTC, from amplop's background work, which brings
+  the index to what a new release writes, and tries to repair what it
+  could not keep in step, e.g. while Meilisearch was down for longer than
+  amplop keeps trying; a night amplop was stopped is not made up, but when
+  the machine slept through the hour with amplop running, one rebuild
+  usually starts as it wakes, and a rebuild that fails leaves the repair
+  to a later one;
 - when you run it: after a [restore](#backups), as its steps show, or
   whenever search seems to miss mail.
 
@@ -629,8 +650,8 @@ and then fails.
 
 This stack sets no limit, as the right one depends on your members'
 mailboxes. To keep Meilisearch from taking memory the rest of the server
-needs, set one in `compose.override.yaml`, which Compose and `upgrade.sh`
-read by themselves, and run `docker compose up -d`:
+needs, set one in [`compose.override.yaml`](#your-own-changes), and run
+`docker compose up -d`:
 
 ```yaml
 services:
@@ -646,124 +667,136 @@ that.
 
 ## Upgrades
 
-Take a [backup](#backups) first: migrations have no undo. Then:
+Taking a release's `compose.yaml` is how you choose a release.
+It also brings the PostgreSQL, Meilisearch, and Caddy that the release was tested with, so do not only change amplop's version in the file you have.
+[The release's notes](https://github.com/akhdanfadh/amplop/releases/latest) list each image that changed.
+When PostgreSQL is one of them, the database restarts once.
+Read them before you take a release whose first number changes, e.g. `v1.0.0` after `v0.9.0`: it can need steps by hand.
+
+1. Take a [backup](#backups): migrations have no undo.
+
+2. Keep the file you have, take the new release's, and start it:
+
+   ```sh
+   cp compose.yaml compose.previous.yaml
+   curl -fLO https://github.com/akhdanfadh/amplop/releases/latest/download/compose.yaml
+   docker compose up -d --wait
+   ```
+
+The site is down while amplop updates its database, and says meanwhile that amplop is updating.
+[With less downtime](#with-less-downtime) shows two other ways.
+
+`--wait` returns once amplop serves.
+If the command fails and names `meilisearch`, see [When search does not come back](#when-search-does-not-come-back).
+If it fails otherwise, or does not return, see [When amplop is not ready](#when-amplop-is-not-ready).
+
+You can skip releases, unless amplop refuses: it then leaves the database as it was, and `docker compose logs amplop` says `cannot be updated to this release directly` and names what to install first.
+Take each of those by its address, here `v0.2.0`, and start amplop alone:
 
 ```sh
-git pull
-./upgrade.sh
+curl -fLO https://github.com/akhdanfadh/amplop/releases/download/v0.2.0/compose.yaml
+docker compose up -d --no-deps --wait amplop
 ```
 
-`upgrade.sh` builds a candidate image, runs the new migrations with it
-while the old container keeps serving, and only then switches the image:
-it replaces the `amplop` container and waits until the new one is
-healthy, and gives up on one that takes minutes. Background work and the
-site pause together while the container restarts, about two seconds when
-nothing is running, longer while running jobs and requests stop
-([Timeouts and shutdown](../backend/README.md#timeouts-and-shutdown)),
-and the new copy resumes what the old one left unfinished. Last, it
-[rebuilds the search index](#the-search-index) with the new release. The
-script exits with an error if anything fails:
+`--no-deps` keeps the newer PostgreSQL and Meilisearch that the refused release already started.
+Then take the latest again, with the last two commands of step 2.
 
-- If the build or a migration fails, the old container keeps running on
-  the old image. Fix the cause, or check out the previous commit, and run
-  `./upgrade.sh` again.
-- If a service that does not run the amplop image, e.g. `meilisearch`,
-  does not become healthy, the script stops before switching the image,
-  and the old container keeps running: the previous image would not
-  repair it. The script starts all of them first, except Caddy, which
-  starts with amplop. `docker compose logs <service>` shows why one failed.
-- If the new release does not become healthy, the script prints the
-  last lines of amplop's log, which show why amplop failed, if it did:
-  starting the previous image replaces that container and its log.
-  Then it starts the previous image, on the migrated database. If that
-  image is older than the release before the new one, and one of amplop's
-  own migration files came between them, it refuses the database, and
-  `docker compose logs amplop` names the oldest release to start. If the
-  previous image does not serve either, the script says so, and
-  `docker compose ps -a` shows which service is not healthy. Messages
-  the new release indexed before it was replaced keep its way of indexing
-  them until the nightly rebuild, or until you run the rebuild.
-- If the rebuild fails, the new release keeps running: the previous image
-  would not undo it. Fix the cause, then run the rebuild again.
+The nightly rebuild brings the [search index](#the-search-index) to what the new release writes.
+To do that at once, run `docker compose exec amplop amplop rebuild-search`.
 
-It takes the same arguments as `docker compose`, e.g. `./upgrade.sh
---env-file .env.trial`, but refuses Compose's `--dry-run`: switching the
-image happens outside Compose, so a dry run would still do it. It
-removes every container of the project that the Compose files it reads do
-not define, e.g. the `worker` of an earlier `compose.yaml`, so pass it
-every `-f` file you pass `docker compose`.
+### With less downtime
 
-`upgrade.bats`, which `make check-scripts` runs as part of `make check`,
-runs the script against a fake `docker` (`testdata/fake-docker`) that
-records each call, answers only the questions the script should ask,
-and fails the ones a test names, so a change that breaks the order, the
-rollback, or a safety check fails there; what Docker does with each call
-is a trial stack's to check.
+In both ways the old amplop serves on while the database is updated, which only the release directly before the new one is made for.
+If you skipped releases, upgrade as above in one step, or go through these steps once for each release, taking its file by its address: `https://github.com/akhdanfadh/amplop/releases/download/v0.2.0/compose.yaml`.
 
-Avoid `docker compose up -d --build`, which looks like a shortcut. It
-removes the old container before the new one updates the database, so
-nobody can use the site until the update ends, nor after a failing one
-until it is fixed ([When amplop is not ready](#when-amplop-is-not-ready)),
-and it does not rebuild the search index. It also keeps the container of a
-service `compose.yaml` no longer has, e.g. an earlier version's `worker`.
-That container holds the name `amplop` runs its background work under, so
-`amplop` refuses to start and the site stays down until you run
-`./upgrade.sh`, which removes it.
+- **The database first.**
+  The site is down only for the restart, about two seconds when nothing is running, longer while running jobs and requests [stop](../backend/README.md#timeouts-and-shutdown).
+  In place of the last command of step 2:
 
-When an upgrade brings a newer Meilisearch, it converts the search index
-once it starts. An older Meilisearch cannot open what a newer one wrote, so
-after going back to a commit with an older one, `meilisearch` keeps
-restarting and `upgrade.sh` stops there. A conversion can also fail:
-Meilisearch then keeps restarting too, or it runs, but the rebuild at the
-script's end does not finish and `docker compose logs amplop` shows
-`Meilisearch did not apply task` again and again, or search fails or misses
-mail. In each case stop the script if it still runs, delete the search
-volume, which holds only [copies](#the-search-index), and run the script
-again, which fills a new one. The log line names the member's index, whose
-name ends in their user ID. Once or twice for each member is no failure:
-after an upgrade Meilisearch may work through all mail again, which can
-take that long and ends by itself.
+  ```sh
+  docker compose run --rm --no-deps amplop migrate
+  docker compose up -d --wait
+  ```
+
+  `--no-deps` keeps Compose from replacing PostgreSQL already in the first command.
+
+- **Several copies, one at a time,** so that the site stays up: [Upgrading several copies](#upgrading-several-copies).
+
+### Going back
+
+After a bad upgrade, first go back to the release you had.
+That loses nothing, unlike a restore, which loses what came after the backup:
+
+```sh
+cp compose.previous.yaml compose.yaml
+docker compose up -d --no-deps --wait amplop
+```
+
+If `.env` has a line `AMPLOP_IMAGE`, put the old release's image there first.
+This replaces amplop alone.
+`--no-deps` keeps the new PostgreSQL and Meilisearch, and with them your search index: an older Meilisearch cannot open what a newer one wrote.
+Once a later release mends the problem, upgrade to it as usual.
+
+To stay on the old release for good, or when amplop or search still fails beside the new services, put those back too.
+Every `docker compose up` without `--no-deps` does that too, e.g. after a change in `.env`:
+
+```sh
+docker compose up -d --wait
+```
+
+If the file names an older Meilisearch than the new release's, this ends with `meilisearch-1 is unhealthy`.
+amplop serves meanwhile, without search, and the [next section](#when-search-does-not-come-back) mends it.
+
+The release directly before the new one runs on the updated database.
+An older one may not: amplop then refuses the database, and `docker compose logs amplop` names the oldest release to start.
+Take only that release's file, `curl -fLO https://github.com/akhdanfadh/amplop/releases/download/v0.2.0/compose.yaml` for `v0.2.0`, then run `docker compose up -d --no-deps --wait amplop` again.
+After an update that failed halfway, the release you had still starts.
+
+If you took a new file more than once, `compose.previous.yaml` may no longer be the release that worked: take that one by its address.
+`docker compose ps amplop` shows which version runs, under `IMAGE`.
+
+### When search does not come back
+
+After an upgrade to a newer Meilisearch, check that search finds a message.
+The new Meilisearch converts the search index once it starts, and that can fail.
+An older Meilisearch cannot open what a newer one wrote.
+Delete the search volume, which holds only [copies](#the-search-index), when:
+
+- `docker compose ps -a` shows `meilisearch` restarting again and again;
+- `docker compose logs amplop` shows `Meilisearch did not apply task` again and again.
+  The line names the member's index, whose name ends in their user ID.
+  Once or twice for each member is no failure: after an upgrade Meilisearch may work through all mail again;
+- search fails, or misses mail that a [rebuild](#the-search-index) does not bring back.
 
 ```sh
 docker compose rm --stop --force meilisearch
 docker volume rm amplop_meilisearch
-./upgrade.sh
+docker compose up -d --wait
+docker compose exec amplop amplop rebuild-search
 ```
 
-Its rebuild may first wait some minutes for an earlier one that is
-between two tries.
+The last command fills the new index.
+Without it the nightly rebuild does.
 
-An install from before the first release cannot be upgraded to it, and a
-backup of it cannot be restored into it: its database has other tables and
-another locale. Its Compose project is named `amplop-deploy`, and the new
-one, `amplop`, cannot start beside it. Remove it with its data, then start
-at [First run](#first-run) with the `.env` you have:
+### An install from before the first release
+
+An install you built before the first release cannot be upgraded to it, and a backup of it cannot be restored into it: its database has other tables.
+Remove it with its data:
 
 ```sh
-docker compose -p amplop-deploy down -v
-docker volume ls --filter label=com.docker.compose.project=amplop-deploy
+docker compose down -v
 ```
 
-The second line lists what is left, e.g. a search index from an earlier
-version, which holds a copy of members' mail: delete each with
-`docker volume rm`.
-
-After a migration, the release before the new one can run on the new
-schema, during an upgrade and after the rollback above. Every migration
-must therefore keep the previous release working: add tables and columns,
-and remove old ones only in a later release. After a rollback, the
-previous release also runs beside the search settings the new one sent, so
-those too only add what the new release needs, and remove nothing the
-previous one uses. Background work a release left unfinished resumes in
-the next one, so it must keep working across releases too.
+Then start at [First run](#first-run), with the `.env` you have in the new folder, without its line `AMPLOP_IMAGE`.
+Leave out the `cp` line of step 1, which would empty it.
 
 ## Backups
 
 A backup has three parts: the database, the message content, and the
 encryption keys. Keep the keys apart from the other two.
 
-The database: dump it with PostgreSQL's own tool, into a folder outside
-this checkout that only you can read:
+The database: dump it with PostgreSQL's own tool, into another
+folder, which only you can read:
 
 ```sh
 mkdir -p ~/amplop-backups
@@ -877,8 +910,8 @@ route to amplop first here too.
 ```sh
 docker compose up -d --wait postgres &&
 docker compose exec -T postgres pg_restore -U amplop -d amplop --clean --if-exists --no-owner --single-transaction < ~/amplop-backups/amplop-2026-11-01.dump &&
-docker compose run --rm --no-deps --build amplop record-restore &&
-docker compose up -d --build --wait amplop
+docker compose run --rm --no-deps amplop record-restore &&
+docker compose up -d --wait amplop
 ```
 
 A line that fails ends these steps too: mend the cause, then go on from
@@ -987,8 +1020,8 @@ no other user can write, by its mode or by an access list it inherits:
 sudo install -d -o 65532 -g 65532 -m 700 /mnt/mail/amplop
 ```
 
-Then mount it in place of the volume in `compose.override.yaml`, which
-Compose reads by itself:
+Then mount it in place of the volume in
+[`compose.override.yaml`](#your-own-changes):
 
 ```yaml
 services:
@@ -1303,13 +1336,13 @@ docker compose exec -T postgres psql -U amplop amplop -c 'SELECT id, occurred_at
 ## Using your own proxy instead of Caddy
 
 If the server already runs nginx or another proxy, turn Caddy off and
-publish amplop on loopback for that proxy. Create `compose.override.yaml`
-next to `compose.yaml`; Compose and `upgrade.sh` read it automatically:
+publish amplop on loopback for that proxy, in
+[`compose.override.yaml`](#your-own-changes):
 
 ```yaml
 services:
   caddy:
-    # Starts only with --profile caddy, so up and upgrade.sh skip it.
+    # Starts only with --profile caddy, so up skips it.
     profiles: ["caddy"]
   amplop:
     ports:
@@ -1366,9 +1399,7 @@ services:
 
 `healthy` then no longer says that amplop serves, and neither does the
 end of `docker compose up -d --wait`: ask
-[`/api/v0/ready`](#when-amplop-is-not-ready). `upgrade.sh` then goes on as
-soon as the new release answers, so it no longer starts the previous image
-when the new one answers but never serves. Leave this out with several
+[`/api/v0/ready`](#when-amplop-is-not-ready). Leave this out with several
 copies, where the proxy must send nothing to a copy that is not ready.
 
 ## Good to know
@@ -1427,8 +1458,31 @@ That needs Docker's `ip6tables` setting, which is on by default.
 
 The networks use fixed subnets, `10.83.70.0/28` and
 `fd24:44bd:915f::/64`, so amplop trusts exactly Caddy's addresses. If
-Docker reports that a pool overlaps, change them in `compose.yaml` as its
-comment says. For the same reason only one such stack fits on a host.
+Docker reports that a pool overlaps, change them in
+[`compose.override.yaml`](#your-own-changes), in all four places, e.g.:
+
+```yaml
+services:
+  amplop:
+    environment:
+      AMPLOP_TRUSTED_PROXIES: 10.90.0.2/32,fd24:44bd:9160::2/128
+  caddy:
+    networks:
+      edge:
+        ipv4_address: 10.90.0.2
+        ipv6_address: fd24:44bd:9160::2
+networks:
+  edge:
+    ipam:
+      # !override replaces the list. Without it, Compose mixes the two.
+      config: !override
+        - subnet: 10.90.0.0/28
+          ip_range: 10.90.0.8/29
+        - subnet: fd24:44bd:9160::/64
+          ip_range: fd24:44bd:9160::1:0/112
+```
+
+For the same reason only one such stack fits on a host.
 
 ### Using your own PostgreSQL
 
@@ -1453,9 +1507,8 @@ explains rotation and what a lost key breaks.
 ### A trial on localhost
 
 Use a machine with no other amplop stack: the fixed subnets allow one per
-host, and every stack of this file alone builds the same `amplop:local`
-image. Copy `example.env` to `.env.trial`, which git ignores, fill it
-in with `AMPLOP_DOMAIN=localhost`, and set `AMPLOP_CADDY_HTTP_PORT` and
+host. Copy `example.env` to `.env.trial`, `chmod 600` it, fill it in with
+`AMPLOP_DOMAIN=localhost`, and set `AMPLOP_CADDY_HTTP_PORT` and
 `AMPLOP_CADDY_HTTPS_PORT` if 80 and 443 are taken. With another HTTPS
 port, set `AMPLOP_PUBLIC_URL` to match, e.g. `https://localhost:8443`,
 or links in amplop's emails point at port 443. Add
@@ -1463,7 +1516,7 @@ or links in amplop's emails point at port 443. Add
 file works on the trial's own containers and volumes:
 
 ```sh
-docker compose --env-file .env.trial up -d --build --wait
+docker compose --env-file .env.trial up -d --wait
 docker compose --env-file .env.trial down -v
 ```
 
@@ -1476,14 +1529,3 @@ about. To try Gmail there, create a client for the trial as
 [Connecting Gmail](#connecting-gmail) says, with the trial's
 `AMPLOP_PUBLIC_URL` in its redirect URI, rather than reusing your server's;
 [What Google limits](#what-google-limits) says why.
-
-### Build caches
-
-Builds keep downloaded Go modules, compiled packages, and web packages in
-Docker's build cache, so upgrades rebuild in seconds. `docker build
---no-cache` builds without them but keeps them. To delete amplop's
-caches:
-
-```sh
-docker buildx prune --filter type=exec.cachemount --filter 'description~=amplop-(gomod|gobuild|pnpm)'
-```
