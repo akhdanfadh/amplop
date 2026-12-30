@@ -31,13 +31,15 @@ type program struct {
 	previous release
 	// installFirst is [installFirst] in the program that ships.
 	installFirst []release
+	// postgresMajor is [postgresMajor] in the program that ships.
+	postgresMajor int
 }
 
 // thisProgram is the program that runs.
 //
 // DESIGN: a program is a value, so a test can run the same code as another
 // release: these files and made-up later ones, with facts of its own.
-var thisProgram = program{files: migrations, previous: previousRelease, installFirst: installFirst}
+var thisProgram = program{files: migrations, previous: previousRelease, installFirst: installFirst, postgresMajor: postgresMajor}
 
 // newProvider returns Goose's provider of p's migrations on db. It takes no
 // lock: [Migrate] holds one while it applies them, and a check only lists

@@ -52,7 +52,7 @@ func laterProgram(t *testing.T, previous release, statements ...string) program 
 		number++
 		files[fmt.Sprintf("migrations/%05d_later.sql", number)] = &fstest.MapFile{Data: []byte("-- +goose Up\n" + statement + ";\n")}
 	}
-	return program{files: files, previous: previous}
+	return program{files: files, previous: previous, postgresMajor: postgresMajor}
 }
 
 // The migrations of the made-up later releases.
@@ -382,7 +382,7 @@ func TestProgramDuplicateMigration(t *testing.T) {
 			// Given
 			url := postgrestest.Migrated(t)
 			migration := &fstest.MapFile{Data: []byte("-- +goose Up\n" + addFirst + ";\n")}
-			twice := program{files: fstest.MapFS{"migrations/00001_one.sql": migration, "migrations/00001_two.sql": migration}}
+			twice := program{files: fstest.MapFS{"migrations/00001_one.sql": migration, "migrations/00001_two.sql": migration}, postgresMajor: postgresMajor}
 
 			// When
 			err := check(t, twice, url)

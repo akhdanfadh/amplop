@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/url"
 	"os"
@@ -609,4 +610,37 @@ func gooseProvider(t *testing.T, url string) *goose.Provider {
 	provider, err := thisProgram.newProvider(db)
 	require.NoError(t, err)
 	return provider
+}
+
+// A server of another PostgreSQL major is refused, before the session is set
+// up and before a table is made, and the error says which file names the
+// right one.
+func TestMigrateOtherPostgres(t *testing.T) {
+	for name, needed := range map[string]int{
+		"an older server is refused": postgresMajor + 1,
+		"a newer server is refused":  postgresMajor - 1,
+	} {
+		t.Run(name, func(t *testing.T) {
+			// Given a release that needs another major than the server's, and a
+			// database that refuses every setting of a session, as an older
+			// PostgreSQL refuses one it lacks.
+			dbURL := postgrestest.Empty(t)
+			conn, err := pgx.Connect(t.Context(), dbURL)
+			require.NoError(t, err)
+			defer conn.Close(context.Background())
+			_, err = conn.Exec(t.Context(), trapped(`
+				CREATE FUNCTION trap.set_config(name text, value text, local boolean) RETURNS text LANGUAGE plpgsql AS $$
+					BEGIN RAISE EXCEPTION 'refused: %', name; END $$`))
+			require.NoError(t, err)
+			other := thisProgram
+			other.postgresMajor = needed
+
+			// When it updates the database.
+			err = other.migrate(t.Context(), databaseSettings(dbURL), nil, discard)
+
+			// Then it is refused, and holds no table.
+			require.ErrorContains(t, err, fmt.Sprintf("runs on PostgreSQL %d, and this release of amplop needs PostgreSQL %d: take the release's compose.yaml", postgresMajor, needed))
+			assert.Zero(t, countTables(t, conn))
+		})
+	}
 }

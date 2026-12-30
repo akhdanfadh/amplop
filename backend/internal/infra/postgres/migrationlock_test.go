@@ -54,7 +54,7 @@ func updateSession(t *testing.T, url string, changes ...func(*pgxpool.Config)) *
 	for _, change := range changes {
 		change(cfg)
 	}
-	pool, err := openUpdateSession(t.Context(), cfg)
+	pool, err := openUpdateSession(t.Context(), cfg, postgresMajor)
 	require.NoError(t, err)
 	t.Cleanup(pool.Close)
 	return pool
@@ -874,15 +874,18 @@ func TestMigrateLostSession(t *testing.T) {
 }
 
 // An update whose session could not be set up, e.g. on a PostgreSQL that
-// refuses a setting, or could not ask for the migration lock, stops with
-// PostgreSQL's reason, also when it has nothing to do: without the settings a
-// vanished machine would keep the lock.
+// refuses a setting, or could not read the server's version or the database's
+// encoding, or could not ask for the migration lock, stops with PostgreSQL's
+// reason, also when it has nothing to do: without the settings a vanished
+// machine would keep the lock, and what it could not read it cannot judge.
 func TestMigrateRefusedBySession(t *testing.T) {
 	for name, refused := range map[string]string{
-		"limit on an idle transaction":  "idle_in_transaction_session_timeout",
-		"keepalives":                    "tcp_keepalives_idle",
-		"check of the client":           "client_connection_check_interval",
-		"asking for the migration lock": "pg_try_advisory_lock",
+		"limit on an idle transaction":    "idle_in_transaction_session_timeout",
+		"keepalives":                      "tcp_keepalives_idle",
+		"check of the client":             "client_connection_check_interval",
+		"reading the server's version":    "server_version_num",
+		"reading the database's encoding": "pg_encoding_to_char",
+		"asking for the migration lock":   "pg_try_advisory_lock",
 	} {
 		t.Run(name, func(t *testing.T) {
 			// Given an up-to-date database that refuses one call.
@@ -895,6 +898,10 @@ func TestMigrateRefusedBySession(t *testing.T) {
 					BEGIN IF called = '%s' THEN RAISE EXCEPTION 'refused: %%', called; END IF; END $$;
 				CREATE FUNCTION trap.set_config(name text, value text, local boolean) RETURNS text LANGUAGE plpgsql AS $$
 					BEGIN PERFORM trap.refuse(name); RETURN pg_catalog.set_config(name, value, local); END $$;
+				CREATE FUNCTION trap.current_setting(name text) RETURNS text LANGUAGE plpgsql AS $$
+					BEGIN PERFORM trap.refuse(name); RETURN pg_catalog.current_setting(name); END $$;
+				CREATE FUNCTION trap.pg_encoding_to_char(encoding integer) RETURNS name LANGUAGE plpgsql AS $$
+					BEGIN PERFORM trap.refuse('pg_encoding_to_char'); RETURN pg_catalog.pg_encoding_to_char(encoding); END $$;
 				CREATE FUNCTION trap.pg_try_advisory_lock(id bigint) RETURNS boolean LANGUAGE plpgsql AS $$
 					BEGIN PERFORM trap.refuse('pg_try_advisory_lock'); RETURN pg_catalog.pg_try_advisory_lock(id); END $$`, refused)))
 			require.NoError(t, err)

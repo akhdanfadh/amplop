@@ -2005,7 +2005,7 @@ GRANT CREATE ON SCHEMA public TO app;
 
 A role that uses a schema it made itself, e.g. with `CREATE SCHEMA mail`, needs only the first line.
 
-Your own PostgreSQL must be version 18, on Linux, macOS, or a BSD.
+Your own PostgreSQL must be version 18, on Linux, macOS, or a BSD; an update refuses another major version.
 Make the database with the encoding `UTF8` and PostgreSQL's built-in locale `C.UTF-8`, whose sort order no update of the operating system changes.
 Both are fixed when the
 database is made, and an update refuses another encoding, and a locale
