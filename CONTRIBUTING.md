@@ -18,8 +18,8 @@ contract, and docs, for people and coding agents alike.
 - A C compiler, e.g. gcc, for SQLC, which `make generate` and
   `make check` run, and for the query files' check `make lint` runs
 - GNU Make
-- [curl](https://curl.se) 7.84 or newer, for `make check-upgrade` and
-  `make check-image`
+- [curl](https://curl.se) 7.84 or newer, for `make check-app`,
+  `make check-upgrade`, and `make check-image`
 - [jq](https://jqlang.org), for tests `make check` runs, for
   `make services-wipe-search`, and for `make check-upgrade`,
   `make check-image`, `make push-image`, and `make check-measure`
@@ -147,8 +147,8 @@ its archive, the commit and the head of a measurement's record, and what
 the measuring run does with each outcome; the `Makefile` says how to run
 one file alone.
 `make check-app` builds the image, starts it from the operator's files
-alone, in an empty folder, as a stack of its own, runs one background
-job in it, the search index's rebuild, and walks the first
+alone, in an empty folder, as a stack of its own, runs the smoke test
+`scripts/smoke-test.sh` on it, and walks the first
 administrator's setup, two-factor setup, and every page that needs no
 mail or maintenance in Chromium, failing on anything the browser blocks.
 `make check-upgrade` upgrades such stacks to an image with one more

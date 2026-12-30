@@ -1,7 +1,7 @@
 #!/bin/sh
 # Builds the amplop image from this checkout, starts it from the operator's
-# files alone, in an empty folder, as a stack of its own, rebuilds the
-# search index through it, and runs the browser check in web/e2e against
+# files alone, in an empty folder, as a stack of its own, runs the smoke
+# test (smoke-test.sh) on it, and runs the browser check in web/e2e against
 # it: setup, two-factor setup, and the app, failing on anything the
 # browser blocks. Fails too when the stack mounts a file that is missing
 # from the operator's folder, or from beside it. Removes the stack and its
@@ -45,15 +45,7 @@ claim_stack
 # serves, or running where it has no health check.
 docker compose up --detach --wait --wait-timeout 300
 
-# One job through the container, with a command the guide gives: the
-# health check asks nothing of the background work, while a rebuild needs
-# it to reach the database and Meilisearch. An empty rebuild takes
-# seconds, but a job that cannot reach Meilisearch retries for far longer
-# than CI's limit, so timeout ends it and the cleanup prints the logs; -k
-# force-kills it if it does not stop. Standard input is /dev/null: exec
-# reads it, and timeout runs its command outside the terminal's
-# foreground, where a read from the terminal stops or fails it.
-timeout -k 10s 2m docker compose exec -T amplop amplop rebuild-search </dev/null
+scripts/smoke-test.sh "$url" "$project"
 
 (
 	# An exported CDPATH could send cd to another folder named web.
