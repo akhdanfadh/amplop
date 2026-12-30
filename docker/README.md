@@ -1077,8 +1077,11 @@ The command's last line says whether the administrators will be
 emailed. If system email is not set up, or has not passed a test
 message, set it up and send a test before amplop tries, or no email
 goes out. To see whether each one went out, look for `recovery notice`
-in `docker compose logs amplop`: each line has the recipient's
-`user_id` and its `outcome`, or, for a send that failed, its error.
+in `docker compose logs amplop`. A line with
+`msg="recovery notice"` has the recipient's `user_id` and the `outcome`;
+one with `not sent` or `failed` in its `msg` has the error. A
+`system email send failed` line beside it says where the send failed and
+what the mail server answered.
 
 If the command says success is unconfirmed, after an interrupt or a
 database error, check the [audit log](#audit-log) for its
