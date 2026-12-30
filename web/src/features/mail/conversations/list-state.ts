@@ -15,7 +15,7 @@ const restMs = 100;
  * with it.
  *
  * DESIGN: a ref callback, so the size is watched from whenever the probe
- * is drawn: the list draws a placeholder first, without it, and an effect
+ * is drawn: the Outbox draws a placeholder first, without it, and an effect
  * run once at mount would find nothing to watch.
  */
 export function useRowSize(): { size: number; probe: RefCallback<HTMLElement> } {

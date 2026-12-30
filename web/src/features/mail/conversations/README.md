@@ -8,8 +8,8 @@ Every source file is under one part.
 
 - **Sidebar and places.** The mail sidebar, the places it lists, a place's address and page.
   `nav.tsx`, `account-status.ts`, `folds.ts`, `overflow.ts`, `places.ts`, `address.ts`, `place-page.tsx`, `panes.tsx`, `check-mail.tsx`
-- **List and rows.** One place's conversations and how a row shows one.
-  `list.tsx`, `list-state.ts`, `row.tsx`, `people.ts`, `dates.ts`, `sender-avatar.tsx`, `focus-request.ts`
+- **List and rows.** One place's conversations, the grid they share with a search's results, and how a row shows one.
+  `list.tsx`, `grid.tsx`, `list-state.ts`, `row.tsx`, `people.ts`, `dates.ts`, `sender-avatar.tsx`, `focus-request.ts`
 - **Picking.** Choosing several rows and the bar that acts on them.
   `picking.ts`, `picking-bar.tsx`
 - **Actions and undo.** What an action may do and which conversations a place holds, an action's guess and how the lists show it, sending each in its turn, and taking it back.
@@ -43,7 +43,7 @@ What it leaves out, e.g. the Undo, a refusal, or going back from the reading pan
 ## What `change-mail` switches off
 
 Every file that offers a mail action or a label task leaves out the accounts without `change-mail`.
-`toolbar.tsx`, `picking-bar.tsx`, `row.tsx`, `list.tsx`, `search-results.tsx` and `reader.tsx` take `Changers`, and `reader.tsx` also marks read on open only for them; `label-menu.tsx` and `label-chips.tsx` are handed the answer; `nav.tsx` reads each account's `allowedActions` itself.
+`toolbar.tsx`, `picking-bar.tsx`, `row.tsx`, `grid.tsx`, and `reader.tsx` take `Changers`, and `reader.tsx` also marks read on open only for them; `label-menu.tsx` and `label-chips.tsx` are handed the answer; `nav.tsx` reads each account's `allowedActions` itself.
 
 ## Known limits
 

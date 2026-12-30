@@ -33,19 +33,11 @@ import { inboxChip, messageCount, moreMarks, rowName, subjectText, unknownSender
 import { actionWords } from "./words";
 
 /**
- * Picks is what a list lets its rows do: off, no picking, e.g. a search's
- * results, whose rows span places that offer different actions; ready,
- * rows can be picked and none is; picking, some are, so every row's box
- * shows.
+ * PickingContext says whether any of the list's rows is picked, so every
+ * row's box shows. A context, not a prop: the rows a list has drawn stay as
+ * drawn, and only their boxes need to know.
  */
-export type Picks = "off" | "ready" | "picking";
-
-/**
- * PickingContext says what the list lets its rows do, off unless it says
- * so. A context, not a prop: the rows a list has drawn stay as drawn, and
- * only their boxes need to know.
- */
-export const PickingContext = createContext<Picks>("off");
+export const PickingContext = createContext(false);
 
 /**
  * RowAccount is what a row shows of its conversation's account.
@@ -334,7 +326,9 @@ const RowText = memo(function RowText({
             conversation.preview
           )}
         </p>
-        <RowMarks inbox={inInbox} labels={labels} />
+        {/* A search's result shows one at most: its snippet says why it is
+            there. */}
+        <RowMarks inbox={inInbox} labels={labels} most={match ? 1 : 2} />
         {onAction ? (
           <StarButton
             starred={conversation.starred}
@@ -355,7 +349,7 @@ const RowText = memo(function RowText({
  * is one line, so a chip is cut rather than wrapped, at 6rem, or shorter
  * to fit, down to 3.5rem, a short word: as the line narrows below what
  * that floor needs, it shows two marks, then one, then none, each with
- * how many more; one at most where the list says so (RowLabelsContext).
+ * how many more; most is how many it shows at the widest.
  * Screen readers hear every label in the row's name (rowName), and the
  * reading pane shows them whole.
  *
@@ -368,17 +362,16 @@ const RowText = memo(function RowText({
 function RowMarks({
   inbox,
   labels,
+  most,
 }: {
   inbox: boolean;
   labels: readonly RowLabel[];
+  most: 1 | 2;
 }): ReactElement | null {
   const marks = [
     ...(inbox ? [{ key: "inbox", name: inboxChip, path: inboxChip }] : []),
     ...labels.map((label) => ({ key: label.path, name: label.name, path: label.path })),
   ];
-  // Search results show one at most: their snippet says why each is
-  // there.
-  const { most = 2 } = useContext(RowLabelsContext);
   if (marks.length === 0) return null;
   // 16 px, the meta text's line and the star's icon, so 2 px stay between
   // it and the subject above. A hovered or open row's surface is the
@@ -435,11 +428,10 @@ function RowMarks({
 }
 
 /**
- * PickBox is a row's leading 36 px, in a list that picks: children, its
- * avatar, or its
- * checkbox, ticked while picked, inside ring, the avatar's account colour,
- * when given, which shows while picking or picked, and
- * while the row is hovered or focused by the keyboard. A press on it picks
+ * PickBox is a row's leading 36 px: children, its avatar, or its checkbox,
+ * ticked while picked, inside ring, the avatar's account colour, when given,
+ * which shows while picking or picked, and while the row is hovered or
+ * focused by the keyboard. A press on it picks
  * or unpicks the row, even while nothing is picked, when a press elsewhere
  * on the row opens it; with Shift while picking, it picks every row from
  * the last one picked, as a Shift press on the row does.
@@ -462,9 +454,8 @@ function PickBox({
   ring: AccountColor | undefined;
   children: ReactNode;
 }): ReactElement {
-  const picks = useContext(PickingContext);
+  const picking = useContext(PickingContext);
   const selection = useSlottedContext(CheckboxContext, "selection");
-  const picking = picks === "picking";
   const range = (event: PointerEvent | MouseEvent) => picking && event.shiftKey;
   const onClick = (event: MouseEvent) => {
     if (range(event)) return;
@@ -472,8 +463,6 @@ function PickBox({
     selection?.onChange?.(!picked);
   };
   const boxed = picking || picked;
-  // A list that does not pick keeps the avatar alone.
-  if (picks === "off") return <>{children}</>;
   return (
     // oxlint-disable-next-line jsx-a11y/no-static-element-interactions, jsx-a11y/click-events-have-key-events -- the row is the control: Space picks it; this is the pointer's way.
     <span
@@ -556,9 +545,9 @@ function RowActions({
   changers: Changers;
   onAction: (action: Action) => void;
 }): ReactElement | null {
-  const picks = useContext(PickingContext);
+  const picking = useContext(PickingContext);
   const { buttons } = laidOut(actionsFor([conversation], list, changers));
-  if (picks === "picking" || buttons.length === 0) return null;
+  if (picking || buttons.length === 0) return null;
   return (
     <div
       data-slot="row-actions"

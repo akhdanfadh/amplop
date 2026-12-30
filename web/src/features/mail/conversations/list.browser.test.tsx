@@ -5,6 +5,7 @@ import { page, userEvent, type Locator } from "vite-plus/test/browser/context";
 import { cleanup, render } from "vitest-browser-react";
 import { showError, Toaster } from "@/components/ui/toast";
 import { clearAccountData } from "@/api/account-data";
+import { getListConnectedAccountsQueryKey } from "@/api/generated/amplop";
 import { appRouter } from "@/test/app-router";
 import { fakeClock, type Clock } from "@/test/clock";
 import { middleOf } from "@/test/double-click";
@@ -146,6 +147,14 @@ async function openScrolled(api: MailApi, count: number) {
   grid().element().scrollTop = count * boxOf(rowOf(api.conversations.length - 1)).height;
   await anchored(api);
   return client;
+}
+
+/**
+ * focusOn moves focus to place at once, as the keyboard would.
+ */
+function focusOn(place: Locator) {
+  const element = place.element();
+  if (element instanceof HTMLElement) element.focus();
 }
 
 /**
@@ -430,14 +439,63 @@ describe("ConversationList", () => {
   });
 
   it("reads a conversation ahead when the pointer rests on its row", async () => {
+    // Given
+    const clock = fakeClock();
     const api = mailApi([conversation(1)], one);
     await open(api);
     const row = page.getByRole("row", { name: /Subject 1,/ });
     await expect.element(row).toBeVisible();
+
+    // When
     pointTo(row.element());
+    // Longer than any rest that reads one ahead.
+    await clock.advance(1000);
+
+    // Then
     await waitFor(() =>
       expect(api.requests).toContain(`/api/v0/conversations/${conversation(1).id}`),
     );
+  });
+
+  it("reads a conversation ahead when focus rests on its row", async () => {
+    // Given
+    const clock = fakeClock();
+    const api = inboxOf(2);
+    await open(api);
+    await expect.element(rowOf(1)).toBeVisible();
+
+    // When
+    focusOn(rowOf(1));
+    // Longer than any rest that reads one ahead.
+    await clock.advance(1000);
+
+    // Then
+    await waitFor(() =>
+      expect(api.requests).toContain(`/api/v0/conversations/${conversation(1).id}`),
+    );
+  });
+
+  it("reads no conversation ahead when focus goes on from its row at once", async () => {
+    // Given
+    const clock = fakeClock();
+    const api = inboxOf(2);
+    await open(api);
+    await expect.element(rowOf(1)).toBeVisible();
+    focusOn(rowOf(1));
+
+    // When
+    focusOn(page.getByRole("button", { name: "Compose" }));
+
+    // Then
+    // Longer than any rest that reads one ahead. A read begun by then would
+    // come before the one of the row focus rests on next.
+    await clock.advance(1000);
+    focusOn(rowOf(0));
+    await clock.advance(1000);
+    await waitFor(() =>
+      expect(api.requests).toContain(`/api/v0/conversations/${conversation(0).id}`),
+    );
+    expect(api.requests).not.toContain(`/api/v0/conversations/${conversation(1).id}`);
   });
 
   it("names a starred conversation's row Starred", async () => {
@@ -625,6 +683,35 @@ describe("the list's rows", () => {
     for (const text of ["Bo Tan", "Subject 1", "Preview 1"])
       // oxlint-disable-next-line no-await-in-loop -- one line of the row at a time.
       await expect.element(row.getByText(text, { exact: true })).toBeInside(row);
+  });
+
+  it("offer a star no more once their account stops taking actions", async () => {
+    // Given
+    const api = mailApi([conversation(1)], one);
+    const { client } = await open(api);
+    await expect.element(starOf(/Subject 1,/)).toBeInTheDocument();
+
+    // When
+    api.accounts = [{ ...one[0], status: "needs-reconnect", allowedActions: ["reconnect"] }];
+    await client.refetchQueries({ queryKey: getListConnectedAccountsQueryKey() });
+
+    // Then
+    await expect.element(starOf(/Subject 1,/)).not.toBeInTheDocument();
+  });
+
+  it("show Yesterday for today's mail once the day changes", async () => {
+    // Given half a minute before the midnight after its date.
+    const clock = fakeClock();
+    vi.setSystemTime(new Date(conversation(1).date).setHours(23, 59, 30));
+    await open(mailApi([conversation(1)], one));
+    await expect.element(rowOf(1)).toBeVisible();
+    expect(rowOf(1).getByText("Yesterday").query()).toBeNull();
+
+    // When
+    await clock.advance(60_000);
+
+    // Then
+    await expect.element(rowOf(1).getByText("Yesterday")).toBeVisible();
   });
 });
 

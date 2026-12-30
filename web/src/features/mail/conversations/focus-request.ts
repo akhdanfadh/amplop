@@ -65,6 +65,12 @@ function useRowFocusRequest(key: string): FocusRequest | undefined {
 }
 
 /**
+ * AskedRow is the row a list is asked to focus, by its ID, and what to run
+ * once it has, as GridList takes them.
+ */
+export type AskedRow = { askedRow: string | undefined; onAskedRow: () => void };
+
+/**
  * useAskedRow returns the row key's list is asked to focus, by its ID, as
  * GridList takes it: what rowFor finds for the open request, once the
  * list's rows have loaded. A request that no row answers ends, as does one
@@ -78,7 +84,7 @@ export function useAskedRow({
   key: string;
   loaded: boolean;
   rowFor: (request: FocusRequest) => string | undefined;
-}): { askedRow: string | undefined; onAskedRow: () => void } {
+}): AskedRow {
   const open = useRowFocusRequest(key);
   const request = loaded ? open : undefined;
   const askedRow = request && rowFor(request);

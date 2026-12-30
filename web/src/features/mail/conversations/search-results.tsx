@@ -1,38 +1,24 @@
-import {
-  useEffect,
-  useMemo,
-  useState,
-  type FocusEvent,
-  type ReactElement,
-  type ReactNode,
-} from "react";
+import { useEffect, useMemo, useState, type ReactElement, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { linkOptions, useRouter } from "@tanstack/react-router";
+import { linkOptions } from "@tanstack/react-router";
 import { inArray, useLiveQuery } from "@tanstack/react-db";
-import { Collection, Button as AriaButton } from "react-aria-components";
+import { Button as AriaButton } from "react-aria-components";
 import { useListConnectedAccounts } from "@/api/generated/amplop";
 import { isSessionEnded } from "@/api/session";
-import type { ListedAccountOutput } from "@/api/generated/model/listedAccount.zod";
 import { useReadFailure } from "@/api/read-failure";
 import { ApiError } from "@/api/transport";
 import { accountName } from "@/components/account-mark";
 import { ReadError } from "@/components/read-error";
-import { RetryButton } from "@/components/retry-button";
 import { Button } from "@/components/ui/button";
 import { Empty, EmptyContent, EmptyDescription, EmptyTitle } from "@/components/ui/empty";
-import { GridList, GridListEnd, GridListLoadMore } from "@/components/ui/grid-list";
-import { Spinner } from "@/components/ui/spinner";
-import { offeredIn, useAct } from "./act";
-import { holdFound, mailData, toConversation, type Conversation } from "./mail-data";
-import { useToday } from "./dates";
+import type { ReaderList } from "./act";
+import { ConversationGrid, type Older } from "./grid";
 import { nextResult, useAskedRow } from "./focus-request";
-import { Placeholder, rowAccount, syncing } from "./list";
-import { useRestIntent, useRowSize } from "./list-state";
-import { RowLabelsContext, rowLabelsOf, useLabels } from "./labels";
-import { isViewPlace, searchPlace } from "./places";
-import { usePickingGrid, type Picking } from "./picking";
-import { ConversationRow, PickingContext, createOpenStore } from "./row";
-import { changersOf, inList } from "./rules";
+import { Placeholder, syncing } from "./list";
+import { holdFound, mailData, toConversation, type Conversation } from "./mail-data";
+import type { Picking } from "./picking";
+import { searchPlace } from "./places";
+import { inList } from "./rules";
 import {
   filtered,
   mostResults,
@@ -45,7 +31,6 @@ import {
   mostWords,
   words,
   type FilterChange,
-  type Found,
   type SearchFilters,
 } from "./search";
 import { SearchSentence } from "./search-filters";
@@ -77,8 +62,8 @@ const unavailable = 503;
  * matched words marked, 50 at a time as the member scrolls. filters and
  * account are the search; onChange changes them; openId is the conversation
  * the reading pane shows; focusKey names the list for its focus requests.
- * Results pick as a place's list's rows do (usePickingGrid), picking
- * holding the picks; while any is picked, bar, the picking bar, takes the
+ * Results are picked in the grid (ConversationGrid), picking holding the
+ * picks; while any is picked, bar, the picking bar, takes the
  * sentence's place (none on a phone, where it is in the top bar), so the
  * filters can't change the results mid-pick. onRows hears the results shown
  * and whether they have all loaded.
@@ -103,26 +88,8 @@ export function SearchResults({
   onRows: (rows: readonly Conversation[], complete: boolean) => void;
 }): ReactElement {
   const client = useQueryClient();
-  const router = useRouter();
   const [{ conversations, placeCounts }] = useState(() => mailData(client));
   const accounts = useListConnectedAccounts().data?.data.accounts;
-  const accountsById = useMemo(
-    () => new Map<number, ListedAccountOutput>(accounts?.map((a) => [a.id, a])),
-    [accounts],
-  );
-  // The accounts whose conversations take actions, as the API says.
-  const changers = useMemo(() => changersOf(accounts), [accounts]);
-  // The labels rows mark, one at most, so the snippet keeps its room to
-  // show the match; a search of one label leaves it out, as its list
-  // does.
-  const labels = useLabels();
-  const searched = searchPlaces(filters);
-  const only = searched.length === 1 && !isViewPlace(searched[0]) ? searched[0] : undefined;
-  const rowLabels = useMemo(
-    () => ({ labels: rowLabelsOf(labels), leaveOut: only, most: 1 as const }),
-    [labels, only],
-  );
-
   const asks = searches(filters);
   const params = useMemo(() => searchParams(filters, account), [filters, account]);
   const search = useSearchResults(params, asks);
@@ -171,53 +138,23 @@ export function SearchResults({
       const row = byId
         ? byId.get(f.conversation.id)
         : (conversations.get(f.conversation.id) ?? toConversation(f.conversation));
-      return row && inList(row, places, account) ? [{ ...row, found: f }] : [];
+      return row && inList(row, places, account) ? [row] : [];
     });
   }, [found, live.data, loading, places, account, conversations]);
 
-  const { size: rowSize, probe } = useRowSize();
+  const matches = useMemo(() => new Map(found.map((f) => [f.conversation.id, f.match])), [found]);
+
   // As a place's list does, but by the search's order, not by date.
   const asked = useAskedRow({
     key: focusKey,
     loaded: true,
     rowFor: (request) => nextResult(ids, new Set(rows.map((row) => row.id)), request),
   });
-  const now = useToday();
-  const [openStore] = useState(() => createOpenStore(openId));
-  useEffect(() => openStore.set(openId), [openStore, openId]);
-  const href = (row: Conversation & { found: Found }) =>
-    linkOptions({
-      to: "/mail/$place/$conversationId",
-      params: { place: searchPlace, conversationId: row.id },
-      search: { ...filters, account, message: row.found.match.messageId },
-    });
-  const readAhead = useRestIntent((id) => {
-    const row = rows.find((r) => r.id === id);
-    if (row) void router.preloadRoute(href(row));
-  });
-  // A row's action runs as a place's list runs it (ConversationList).
-  const { act: rowAction } = useAct(
-    { client, conversations, placeCounts },
-    {
-      places,
-      account,
-      key: focusKey,
-      back: linkOptions({
-        to: "/mail/$place",
-        params: { place: searchPlace },
-        search: { ...filters, account },
-      }),
-    },
-    openId,
-  );
-  const pickingGrid = usePickingGrid({
-    picking,
-    rows,
-    hrefOf: (id) => {
-      const row = rows.find((r) => r.id === id);
-      return row && href(row);
-    },
-  });
+  // The search the results on screen are of: the one before, until this one
+  // has results.
+  const thisSearch = JSON.stringify(params);
+  const [shownSearch, setShownSearch] = useState(thisSearch);
+  if (data && !search.isPlaceholderData && shownSearch !== thisSearch) setShownSearch(thisSearch);
   const complete = !search.hasNextPage;
   useEffect(() => onRows(rows, complete), [onRows, rows, complete]);
   // Whether a result on screen is picked, as the place page decides the
@@ -229,13 +166,6 @@ export function SearchResults({
   // An ended session, which the session-end rule answers: the results
   // shown stay, to copy from while a reply is kept.
   const expired = isSessionEnded(error);
-
-  const onFocus = (event: FocusEvent) => {
-    const row =
-      event.target instanceof Element ? event.target.closest("[data-conversation]") : null;
-    const id = row?.getAttribute("data-conversation");
-    if (id) readAhead.rest(id);
-  };
 
   const scope = account === undefined ? accounts : accounts?.filter((a) => a.id === account);
   const copying = (scope ?? []).filter(syncing);
@@ -331,81 +261,53 @@ export function SearchResults({
       </Empty>
     );
   } else {
-    const ringed = account === undefined && (accounts?.length ?? 0) > 1;
-    const olderFailed = search.isFetchNextPageError;
+    const readerList: ReaderList = {
+      places,
+      account,
+      key: focusKey,
+      back: linkOptions({
+        to: "/mail/$place",
+        params: { place: searchPlace },
+        search: { ...filters, account },
+      }),
+    };
+    const older: Older = search.isFetchNextPageError
+      ? {
+          state: "failed",
+          says: olderResultsFailed,
+          retrying: failure.retrying,
+          retry: () => void search.fetchNextPage(),
+        }
+      : !search.hasNextPage
+        ? { state: "end", says: resultsEnd }
+        : {
+            state: "more",
+            says: resultsLoadingMore,
+            loading: search.isFetchingNextPage,
+            load: () => void search.fetchNextPage(),
+          };
     body = (
-      <div
-        className="flex min-h-0 flex-1 flex-col"
-        onFocus={onFocus}
-        onBlur={readAhead.leave}
-        {...pickingGrid.boxProps}
-      >
-        {/* 1 rem square, so the rows follow the browser's text size. */}
-        <span
-          ref={probe}
-          aria-hidden="true"
-          className="pointer-events-none invisible absolute size-4"
-        />
-        <RowLabelsContext value={rowLabels}>
-          <PickingContext value={pickingGrid.picks}>
-            <GridList
-              {...asked}
-              aria-label={resultsName}
-              rowSize={rowSize}
-              className="min-h-0 flex-1"
-              {...pickingGrid.gridProps}
-            >
-              <Collection items={rows} dependencies={[now, accountsById, ringed, changers]}>
-                {(row) => (
-                  <ConversationRow
-                    conversation={row}
-                    match={row.found.match}
-                    account={rowAccount(accountsById.get(row.accountId))}
-                    ringed={ringed}
-                    markInbox={!(places.length === 1 && places[0] === "inbox")}
-                    href={href(row)}
-                    openStore={openStore}
-                    now={now}
-                    onRest={() => readAhead.rest(row.id)}
-                    onLeave={readAhead.leave}
-                    list={offeredIn(places)}
-                    changers={changers}
-                    onAction={(action) => rowAction(row, action)}
-                  />
-                )}
-              </Collection>
-              {search.hasNextPage && !olderFailed ? (
-                <GridListLoadMore
-                  isLoading={search.isFetchingNextPage}
-                  onLoadMore={() => {
-                    if (!search.isFetchingNextPage) void search.fetchNextPage();
-                  }}
-                  className="justify-center"
-                >
-                  <Spinner />
-                  <span className="sr-only">{resultsLoadingMore}</span>
-                </GridListLoadMore>
-              ) : (
-                !olderFailed && <GridListEnd>{resultsEnd}</GridListEnd>
-              )}
-            </GridList>
-          </PickingContext>
-        </RowLabelsContext>
-        {olderFailed && (
-          <div
-            role="alert"
-            className="flex flex-wrap items-center gap-3 border-t px-4 py-2 text-sm"
-          >
-            <p className="flex-1">{olderResultsFailed}</p>
-            <RetryButton
-              size="sm"
-              besideText
-              retrying={failure.retrying}
-              onRetry={() => void search.fetchNextPage()}
-            />
-          </div>
-        )}
-      </div>
+      <ConversationGrid
+        // A new search's results start at their top, the keyboard on the
+        // first.
+        key={shownSearch}
+        name={resultsName}
+        mail={{ client, conversations, placeCounts }}
+        list={readerList}
+        rows={rows}
+        matches={matches}
+        hrefOf={(row) =>
+          linkOptions({
+            to: "/mail/$place/$conversationId",
+            params: { place: searchPlace, conversationId: row.id },
+            search: { ...filters, account, message: matches.get(row.id)?.messageId },
+          })
+        }
+        openId={openId}
+        picking={picking}
+        asked={asked}
+        older={older}
+      />
     );
   }
 

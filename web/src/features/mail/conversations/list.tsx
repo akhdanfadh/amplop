@@ -1,19 +1,17 @@
 import {
+  useCallback,
   useEffect,
+  useEffectEvent,
   useMemo,
   useState,
-  type FocusEvent,
-  type ReactElement,
-  type UIEvent,
-  useCallback,
-  useEffectEvent,
   useSyncExternalStore,
+  type ReactElement,
 } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { linkOptions, useRouter } from "@tanstack/react-router";
+import { linkOptions } from "@tanstack/react-router";
 import { useLiveInfiniteQuery } from "@tanstack/react-db";
 import type { HealthNode } from "@tanstack/db";
-import { Collection, Link } from "react-aria-components";
+import { Link } from "react-aria-components";
 import { ArrowUpIcon } from "lucide-react";
 import { useCountNewConversations, useListConnectedAccounts } from "@/api/generated/amplop";
 import type { ListedAccountOutput } from "@/api/generated/model/listedAccount.zod";
@@ -22,12 +20,9 @@ import { ApiError } from "@/api/transport";
 import { accountName } from "@/components/account-mark";
 import { useOnline } from "@/hooks/use-online";
 import { ReadError } from "@/components/read-error";
-import { RetryButton } from "@/components/retry-button";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Empty, EmptyContent, EmptyDescription, EmptyTitle } from "@/components/ui/empty";
-import { GridList, GridListEnd, GridListLoadMore } from "@/components/ui/grid-list";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Spinner } from "@/components/ui/spinner";
 import { useKeptSignedOut } from "@/api/session-end";
 import { cn } from "@/lib/cn";
 import {
@@ -37,15 +32,12 @@ import {
   refreshNewest,
   type Conversation,
 } from "./mail-data";
-import { useAct } from "./act";
-import { useToday } from "./dates";
+import type { ReaderList } from "./act";
+import { ConversationGrid, type Older } from "./grid";
 import { listKey, nextRow, useAskedRow } from "./focus-request";
-import { useKeepPlace, useRestIntent, useRowSize } from "./list-state";
-import { usePickingGrid, type Picking } from "./picking";
-import { RowLabelsContext, rowLabelsOf, useLabels } from "./labels";
-import { isViewPlace, type Place } from "./places";
-import { ConversationRow, PickingContext, createOpenStore, type RowAccount } from "./row";
-import { changersOf, placeWhere } from "./rules";
+import type { Picking } from "./picking";
+import type { Place } from "./places";
+import { placeWhere } from "./rules";
 import {
   connectGmail,
   emptyTitle,
@@ -103,25 +95,11 @@ export function ConversationList({
   onRows: (rows: readonly Conversation[], complete: boolean) => void;
 }): ReactElement {
   const client = useQueryClient();
-  const router = useRouter();
   // Taken once: after sign-out drops the member's mail, this list, still
   // drawn for a moment, must not start a new collection and read again.
   const [{ conversations, placeCounts }] = useState(() => mailData(client));
   const accounts = useListConnectedAccounts();
   const accountList = accounts.data?.data.accounts;
-  const accountsById = useMemo(
-    () => new Map<number, ListedAccountOutput>(accountList?.map((a) => [a.id, a])),
-    [accountList],
-  );
-  // The accounts whose conversations take actions, as the API says.
-  const changers = useMemo(() => changersOf(accountList), [accountList]);
-  // The labels rows mark, a label's own list leaving it out.
-  const labels = useLabels();
-  const rowLabels = useMemo(
-    () => ({ labels: rowLabelsOf(labels), leaveOut: isViewPlace(place) ? undefined : place }),
-    [labels, place],
-  );
-
   // One live query per list, with its own key; the collection's ID tells one
   // member's lists from the ones before.
   const list = useLiveInfiniteQuery(
@@ -164,16 +142,13 @@ export function ConversationList({
   const complete = known ? !list.hasNextPage : !more;
   useEffect(() => onRows(rows, complete), [onRows, rows, complete]);
 
-  const { size: rowSize, probe } = useRowSize();
-  const keepPlace = useKeepPlace(rows, rowSize);
-
   // An action that takes a row away or brings it back, or sends the member back
   // to this list, asks it to focus the row that took its conversation's place,
   // or that row itself while it is listed. Not while the first page loads,
   // which would leave no row to focus.
-  const focusKey = listKey(place, account);
+  const key = listKey(place, account);
   const asked = useAskedRow({
-    key: focusKey,
+    key,
     loaded: !list.isLoading && !list.isIdle,
     rowFor: (request) => {
       const index = nextRow(rows, request);
@@ -181,25 +156,11 @@ export function ConversationList({
     },
   });
 
-  // A row's action runs as the reading pane's toolbar runs it, the open
-  // row's too.
-  const { act: rowAction } = useAct(
-    { client, conversations, placeCounts },
-    {
-      places: [place],
-      account,
-      key: focusKey,
-      back: linkOptions({ to: "/mail/$place", params: { place }, search: { account } }),
-    },
-    openId,
-  );
-
   // Scrolled down, the newest row shown holds the list; back at the top
   // with nothing waiting, it is live again.
-  const onScroll = (event: UIEvent<HTMLDivElement>) => {
-    const box = event.currentTarget;
-    if (box.scrollTop > 0 && anchor === null && newest !== undefined) setAnchor(newest);
-    else if (box.scrollTop <= 0 && anchor !== null && hidden === 0) setAnchor(null);
+  const onScroll = (top: number) => {
+    if (top > 0 && anchor === null && newest !== undefined) setAnchor(newest);
+    else if (top <= 0 && anchor !== null && hidden === 0) setAnchor(null);
   };
 
   const newCount = useCountNewConversations(
@@ -225,19 +186,6 @@ export function ConversationList({
     setShown((n) => n + 1);
     setShowing(false);
   };
-
-  const now = useToday();
-  const [openStore] = useState(() => createOpenStore(openId));
-  useEffect(() => openStore.set(openId), [openStore, openId]);
-  // The list picks as search results do (usePickingGrid).
-  const pickingGrid = usePickingGrid({
-    picking,
-    rows,
-    hrefOf: conversationHref,
-  });
-  const readAhead = useRestIntent((id) => {
-    void router.preloadRoute(conversationHref(id));
-  });
 
   const error = firstError(list.health);
   // A page kept signed out to copy from (watchSessionEnd): its banner says
@@ -329,43 +277,31 @@ export function ConversationList({
       <EmptyList
         place={place}
         placeName={placeName}
-        account={account === undefined ? undefined : accountsById.get(account)}
+        account={accountList?.find((a) => a.id === account)}
         accounts={accountList}
       />
     );
   }
 
-  const ringed = account === undefined && (accountList?.length ?? 0) > 1;
-  function conversationHref(id: string) {
-    return linkOptions({
-      to: "/mail/$place/$conversationId",
-      params: { place, conversationId: id },
-      search: { account },
-    });
-  }
-
-  // Focus resting on a row reads its conversation ahead, as hovering does.
-  const onFocus = (event: FocusEvent) => {
-    const row =
-      event.target instanceof Element ? event.target.closest("[data-conversation]") : null;
-    const id = row?.getAttribute("data-conversation");
-    if (id) readAhead.rest(id);
+  const readerList: ReaderList = {
+    places: [place],
+    account,
+    key,
+    back: linkOptions({ to: "/mail/$place", params: { place }, search: { account } }),
   };
+  const older: Older = olderFailed
+    ? { state: "failed", says: olderFailedText, retrying: retryState, retry }
+    : complete
+      ? { state: "end", says: listEnd }
+      : online
+        ? { state: "more", says: listLoadingMore, loading, load: () => void list.fetchNextPage() }
+        : {
+            state: "offline",
+            says: "You're offline. Older conversations load when the connection returns.",
+          };
 
   return (
-    <div
-      className="flex min-h-0 flex-1 flex-col"
-      onFocus={onFocus}
-      onFocusCapture={keepPlace.onFocusCapture}
-      onBlur={readAhead.leave}
-      {...pickingGrid.boxProps}
-    >
-      {/* 1 rem square, so the rows follow the browser's text size. */}
-      <span
-        ref={probe}
-        aria-hidden="true"
-        className="pointer-events-none invisible absolute size-4"
-      />
+    <div className="flex min-h-0 flex-1 flex-col">
       {/* Always present, so a screen reader hears its words change. */}
       <output
         className={cn(
@@ -390,71 +326,26 @@ export function ConversationList({
             </Button>
           </div>
         )}
-        <RowLabelsContext value={rowLabels}>
-          <PickingContext value={pickingGrid.picks}>
-            <GridList
-              key={shown}
-              ref={keepPlace.ref}
-              aria-label={listName}
-              rowSize={rowSize}
-              {...asked}
-              {...pickingGrid.gridProps}
-              onScroll={onScroll}
-              className="min-h-0 flex-1"
-            >
-              <Collection items={rows} dependencies={[now, accountsById, ringed, changers]}>
-                {(conversation) => (
-                  <ConversationRow
-                    conversation={conversation}
-                    account={rowAccount(accountsById.get(conversation.accountId))}
-                    ringed={ringed}
-                    // Outside the Inbox, e.g. in All mail, the chip tells a
-                    // conversation still there from an archived one, as
-                    // Gmail's list does.
-                    markInbox={place !== "inbox"}
-                    href={conversationHref(conversation.id)}
-                    openStore={openStore}
-                    now={now}
-                    // React Aria's links never preload: the router reads the
-                    // conversation ahead, as its own Link would.
-                    onRest={() => readAhead.rest(conversation.id)}
-                    onLeave={readAhead.leave}
-                    list={place}
-                    changers={changers}
-                    onAction={(action) => rowAction(conversation, action)}
-                  />
-                )}
-              </Collection>
-              {/* After a failed page, nothing loads by itself again: the
-              failure below offers Try again. */}
-              {!complete && online && !olderFailed ? (
-                <GridListLoadMore
-                  isLoading={loading}
-                  onLoadMore={() => void list.fetchNextPage()}
-                  className="justify-center"
-                >
-                  <Spinner />
-                  <span className="sr-only">{listLoadingMore}</span>
-                </GridListLoadMore>
-              ) : (
-                !olderFailed && (
-                  <GridListEnd>
-                    {complete
-                      ? listEnd
-                      : "You're offline. Older conversations load when the connection returns."}
-                  </GridListEnd>
-                )
-              )}
-            </GridList>
-          </PickingContext>
-        </RowLabelsContext>
+        <ConversationGrid
+          key={shown}
+          name={listName}
+          mail={{ client, conversations, placeCounts }}
+          list={readerList}
+          rows={rows}
+          hrefOf={(row) =>
+            linkOptions({
+              to: "/mail/$place/$conversationId",
+              params: { place, conversationId: row.id },
+              search: { account },
+            })
+          }
+          openId={openId}
+          picking={picking}
+          asked={asked}
+          older={older}
+          onScroll={onScroll}
+        />
       </div>
-      {olderFailed && !keptSignedOut && (
-        <div role="alert" className="flex flex-wrap items-center gap-3 border-t px-4 py-2 text-sm">
-          <p className="flex-1">{olderFailedText}</p>
-          <RetryButton size="sm" besideText retrying={retryState} onRetry={retry} />
-        </div>
-      )}
     </div>
   );
 }
@@ -572,13 +463,6 @@ function useLoading(loads: RowLoads | undefined): boolean {
     [loads],
   );
   return useSyncExternalStore(subscribe, () => loads?.isLoadingSubset ?? false);
-}
-
-/**
- * rowAccount returns what a row shows of account, if the list knows it.
- */
-export function rowAccount(account: ListedAccountOutput | undefined): RowAccount | undefined {
-  return account && { color: account.color, email: account.email, name: account.name };
 }
 
 /**

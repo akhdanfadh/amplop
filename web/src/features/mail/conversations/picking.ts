@@ -10,7 +10,6 @@ import {
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import type { Key, Selection } from "react-aria-components";
 import { isReading, type AppHref } from "./places";
-import type { Picks } from "./row";
 
 /**
  * Picking is the conversations picked in one list, by ID, and what
@@ -74,7 +73,7 @@ export function usePicking(key: string): Picking {
 
 /**
  * PickingGrid is what a list that picks spreads on its grid (gridProps),
- * on the box around it (boxProps), and its rows' PickingContext (picks).
+ * on the box around it (boxProps), and its rows' PickingContext (anyPicked).
  */
 export type PickingGrid = {
   gridProps: {
@@ -86,7 +85,7 @@ export type PickingGrid = {
     onPointerDownCapture: (event: PointerEvent) => void;
     onKeyDownCapture: (event: KeyboardEvent) => void;
   };
-  picks: Picks;
+  anyPicked: boolean;
 };
 
 /**
@@ -167,6 +166,6 @@ export function usePickingGrid({
         open(id);
       },
     },
-    picks: anyPicked ? "picking" : "ready",
+    anyPicked,
   };
 }

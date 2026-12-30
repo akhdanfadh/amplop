@@ -1,3 +1,4 @@
+import { onlineManager } from "@tanstack/react-query";
 import { RouterProvider } from "@tanstack/react-router";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser/context";
@@ -8,9 +9,11 @@ import { appRouter } from "@/test/app-router";
 import { fakeClock, type Clock } from "@/test/clock";
 import { boxOf } from "@/test/layout";
 import { conversation, listedAccount, mailApi, type MailApi } from "@/test/mail-api";
-import { held } from "@/test/server";
+import { data, held, holdReads } from "@/test/server";
 import { doubleTextSize } from "@/test/text-size";
 import { fullSize, narrowestWidth, phoneSize } from "@/test/viewport";
+import { repeatUntil, twoFrames, waitFor } from "@/test/wait";
+import { olderResultsFailed } from "./text";
 
 const label = "11111111-1111-4111-8111-111111111111";
 let api: MailApi;
@@ -101,6 +104,47 @@ async function openMany() {
   const many = Array.from({ length: 120 }, (_, n) => conversation(n, { subject: `Invoice ${n}` }));
   await openOver("/mail/search?q=invoice", many);
   await expect.element(results().getByRole("row").first()).toBeVisible();
+}
+
+/**
+ * openHalfOdd opens a search for "invoice" that finds 160 conversations, every
+ * second of them "odd" too, scrolled down by 20 results, the keyboard on
+ * Invoice 1 odd. It needs the fake clock.
+ */
+async function openHalfOdd() {
+  await openOver(
+    "/mail/search?q=invoice",
+    Array.from({ length: 160 }, (_, n) =>
+      conversation(n, { subject: `Invoice ${n}${n % 2 ? " odd" : ""}` }),
+    ),
+  );
+  const row = results().getByRole("row", { name: /Invoice 1 odd,/ });
+  await expect.element(row).toBeVisible();
+  row.element().focus();
+  // The list scrolls the row in focus into view a frame later.
+  await twoFrames();
+  await scrollDown(20);
+}
+
+/**
+ * scrollDown scrolls the results down to count of them from their top.
+ */
+async function scrollDown(count: number): Promise<void> {
+  const grid = results().element();
+  const top = count * boxOf(results().getByRole("row").first()).height;
+  await waitFor(() => {
+    grid.scrollTop = top;
+    expect(grid.scrollTop).toBe(top);
+  });
+  await twoFrames();
+}
+
+/**
+ * searchFor types words in the box and moves clock on until they search.
+ */
+async function searchFor(clock: Clock, words: string): Promise<void> {
+  await userEvent.fill(box(), words);
+  await rested(clock);
 }
 
 /**
@@ -332,14 +376,108 @@ describe("search", () => {
   });
 
   it("keeps the last results on screen until the next arrive", async () => {
+    // Given
     const clock = fakeClock();
     await open("/mail/search?q=lunch");
-    await expect.element(results().getByRole("row", { name: /Lunch/ })).toBeVisible();
-    const grid = results().element();
-    await userEvent.fill(box(), "invoice");
-    await clock.advance(searchAfterMs);
+    const lunch = results().getByRole("row", { name: /Lunch/ });
+    await expect.element(lunch).toBeVisible();
+    const read = holdReads(api.server, "/api/v0/conversations/search");
+
+    // When
+    await searchFor(clock, "invoice");
+
+    // Then
+    expect(searches().at(-1)).toContain("q=invoice");
+    await expect.element(lunch).toBeVisible();
+    expect(document.querySelector("main [aria-busy='true']")).toBeNull();
+    read.resolve();
     await expect.element(results().getByRole("row", { name: /Your invoice/ })).toBeVisible();
-    expect(results().element()).toBe(grid);
+  });
+
+  it("starts new words' results at their top, the keyboard on the first", async () => {
+    // Given
+    const clock = fakeClock();
+    await openHalfOdd();
+
+    // When
+    await searchFor(clock, "odd");
+
+    // Then
+    const first = results().getByRole("row", { name: /Invoice 1 odd,/ });
+    await expect.element(results()).toHaveAttribute("aria-rowcount", "50");
+    await expect
+      .element(results().getByRole("row", { name: /Invoice 2,/ }))
+      .not.toBeInTheDocument();
+    await expect.element(first).toBeInside(results());
+    expect(results().element().scrollTop).toBe(0);
+    await repeatUntil(
+      () => userEvent.keyboard("{Tab}"),
+      () => expect(results().element().contains(document.activeElement)).toBe(true),
+    );
+    await expect.element(first).toHaveFocus();
+  });
+
+  it("starts at its top too when its words failed before and are typed again", async () => {
+    // Given words that failed, others typed in their place, and the first again.
+    const clock = fakeClock();
+    await openHalfOdd();
+    api.failSearch = 500;
+    await searchFor(clock, "odd");
+    await expect.element(page.getByRole("button", { name: "Try again" })).toBeVisible();
+    api.failSearch = undefined;
+    const read = holdReads(api.server, "/api/v0/conversations/search");
+    await searchFor(clock, "oddly");
+    await searchFor(clock, "odd");
+    // The results of the search before show meanwhile, and the member scrolls them.
+    await expect.element(results()).toBeVisible();
+    await scrollDown(20);
+
+    // When
+    read.resolve();
+
+    // Then
+    await expect
+      .element(results().getByRole("row", { name: /Invoice 1 odd,/ }))
+      .toBeInside(results());
+    expect(results().element().scrollTop).toBe(0);
+  });
+
+  it("shows the message a result matches by once the search is read again", async () => {
+    // Given
+    const [row] = rows;
+    api = mailApi([row], [listedAccount(1, "ana@example.com")]);
+    let preview = "The first invoice";
+    api.server.on("GET", "/api/v0/conversations/search", () =>
+      data({
+        results: [
+          {
+            conversation: row,
+            match: {
+              messageId: "11111111-1111-4111-8111-000000000001",
+              date: row.date,
+              from: row.latestFrom,
+              subject: row.subject,
+              subjectMatches: [],
+              preview,
+              previewMatches: [],
+            },
+          },
+        ],
+        total: 1,
+      }),
+    );
+    const router = await appRouter("/mail/search?q=invoice", api.server);
+    await render(<RouterProvider router={router} />);
+    await expect.element(results().getByText("The first invoice")).toBeVisible();
+
+    // When the connection returns, by which the search is read again.
+    preview = "The second invoice";
+    onlineManager.setOnline(false);
+    onlineManager.setOnline(true);
+
+    // Then
+    await expect.element(results().getByText("The second invoice")).toBeVisible();
+    expect(results().getByText("The first invoice").query()).toBeNull();
   });
 
   it("grows its results with a text size changed while they are open", async () => {
@@ -388,6 +526,28 @@ describe("search", () => {
     const marks = [...row.element().querySelectorAll("mark")].map((mark) => mark.textContent);
     expect(marks).toEqual(["Invoice"]);
   });
+
+  it.each([
+    { first: "the Inbox", places: ["inbox", label] },
+    { first: "the label", places: [label, "inbox"] },
+  ])(
+    "marks the Inbox and a label on the results of a search in both, $first chosen first",
+    async ({ places }) => {
+      // Given
+      const place = encodeURIComponent(JSON.stringify(places));
+
+      // When
+      await open(`/mail/search?q=invoice&place=${place}`);
+
+      // Then
+      await expect
+        .element(page.getByRole("row", { name: /Invoice from Shop/ }))
+        .toHaveAccessibleName(/In Inbox/);
+      await expect
+        .element(page.getByRole("row", { name: /Your invoice/ }))
+        .toHaveAccessibleName(/Receipts/);
+    },
+  );
 
   it("marks one place at most on a result, then how many more, so the snippet keeps its room", async () => {
     const travel = "22222222-2222-4222-8222-222222222222";
@@ -553,6 +713,26 @@ describe("search", () => {
       .element(results().getByRole("row", { name: /Invoice from Shop/ }))
       .not.toBeInTheDocument();
     await expect.element(results().getByRole("row", { name: /Your invoice/ })).toHaveFocus();
+  });
+
+  it("keeps the first result in place when picked ones above it are deleted", async () => {
+    // Given
+    await openMany();
+    results().getByRole("row").first().element().focus();
+    await userEvent.keyboard("{ }{ArrowDown}{ }");
+    await scrollDown(3.5);
+    const first = results().getByRole("row", { name: /Invoice 3,/ });
+    const cut = boxOf(results()).top - boxOf(first).top;
+    expect(cut).toBeGreaterThan(0);
+
+    // When
+    await userEvent.click(pickedBar().getByRole("button", { name: "Delete" }));
+
+    // Then
+    await expect.element(results().getByRole("row", { name: /Invoice 2,/ })).toHaveFocus();
+    await twoFrames();
+    // The picking bar gave way to the sentence, so the list's own edge moved.
+    expect(boxOf(results()).top - boxOf(first).top).toBeCloseTo(cut, 0);
   });
 
   it.each([
@@ -832,6 +1012,44 @@ describe("search", () => {
     api.failSearch = undefined;
     await userEvent.click(page.getByRole("button", { name: "Try again" }));
     await expect.element(results().getByRole("row", { name: /Lunch/ })).toBeVisible();
+  });
+
+  it("asks for more results once, also as the member scrolls on while they load", async () => {
+    // Given
+    await openMany();
+    const read = holdReads(api.server, "/api/v0/conversations/search");
+    const grid = results().element();
+    await expect.poll(() => toEnd(grid)).toBe(1);
+    // Away from the end, and back to it.
+    grid.scrollTop = 0;
+    await twoFrames();
+    await expect.element(results().getByRole("row", { name: /Invoice 0,/ })).toBeVisible();
+
+    // When
+    toEnd(grid);
+    await expect.element(results().getByRole("row", { name: /Invoice 49,/ })).toBeVisible();
+    await twoFrames();
+
+    // Then
+    expect(toEnd(grid)).toBe(1);
+    read.resolve();
+  });
+
+  it("says nothing of a failed later page on a page kept signed out", async () => {
+    // Given a message being written, which keeps the page as the session ends.
+    await openMany();
+    await userEvent.click(page.getByRole("button", { name: "Compose" }));
+    await userEvent.type(page.getByRole("textbox", { name: "Subject" }), "Lunch");
+    api.signedOut = true;
+
+    // When
+    await expect.poll(() => toEnd(results().element())).toBe(1);
+
+    // Then the banner says why nothing loads.
+    await expect.element(page.getByRole("region", { name: "Signed out" })).toBeVisible();
+    await twoFrames();
+    expect(page.getByText(olderResultsFailed).query()).toBeNull();
+    await expect.element(results().getByRole("row").first()).toBeVisible();
   });
 
   it("keeps its results when more fail", async () => {
