@@ -33,8 +33,9 @@ export function repeatUntil(act: () => Promise<void>, reached: () => void): Prom
 }
 
 /**
- * twoFrames resolves once the page has drawn two more frames, by when an
- * IntersectionObserver has told what a scroll put in or out of sight.
+ * twoFrames resolves once the page has drawn two more frames. An
+ * IntersectionObserver might be told only later, in a task of its own, on a busy
+ * machine.
  */
 export function twoFrames(): Promise<void> {
   return new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())));

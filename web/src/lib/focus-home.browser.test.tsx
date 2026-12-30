@@ -451,12 +451,32 @@ const named = (name: string) => page.getByRole("button", { name });
 const end = () => page.getByText("The end").element();
 
 /**
- * scrollTo scrolls the page to element, until the page has seen what that puts
- * out of sight.
+ * sightTold resolves once the page's IntersectionObservers have been told what
+ * is in sight now, on a busy machine more than two frames later.
+ *
+ * DESIGN: it asks an observer of its own, since the browser tells all of them
+ * in one task
+ * (https://www.w3.org/TR/intersection-observer/#notify-intersection-observers-algo).
+ * Which one comes first is not said, so it also waits for that task to end.
+ */
+async function sightTold(): Promise<void> {
+  await new Promise<void>((resolve) => {
+    const observer = new IntersectionObserver(() => {
+      observer.disconnect();
+      resolve();
+    });
+    observer.observe(document.body);
+  });
+  await twoFrames();
+}
+
+/**
+ * scrollTo scrolls the page to element, until the page has been told what that
+ * puts out of sight.
  */
 async function scrollTo(element: Element): Promise<void> {
   element.scrollIntoView({ block: "center" });
-  await twoFrames();
+  await sightTold();
 }
 
 /**
@@ -1074,7 +1094,7 @@ describe("a home far from the control", () => {
       named("Toast").element().focus();
       await twoFrames();
       await rerender(<Far {...far} toast gone />);
-      await twoFrames();
+      await sightTold();
       await scrollTo(end());
       // Focus that moves on inside the toast changes nothing.
       named("Toast").element().blur();
