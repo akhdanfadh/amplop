@@ -41,7 +41,7 @@ describe("session rows", () => {
 });
 
 describe("the note on a full list", () => {
-  it("writes the most an account can have with a comma", () => {
+  it("writes the most a member can have with a comma", () => {
     expect(fullMessage(1284)).toContain("You have 1,284 signed-in browsers,");
   });
 });

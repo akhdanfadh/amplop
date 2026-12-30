@@ -61,9 +61,9 @@ export function endMessage(
 }
 
 /**
- * fullMessage says that the account has max signed-in browsers, all it can
+ * fullMessage says that the member has max signed-in browsers, all they can
  * have, and what the next sign-in does.
  */
 export function fullMessage(max: number): string {
-  return `You have ${formatCount(max)} signed-in browsers, the most an account can have. Each new sign-in signs out the one used longest ago.`;
+  return `You have ${formatCount(max)} signed-in browsers, the most a member can have. Each new sign-in signs out the one used longest ago.`;
 }

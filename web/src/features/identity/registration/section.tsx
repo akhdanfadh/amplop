@@ -68,7 +68,8 @@ const actionWords: Record<RegistrationAction, Words> = {
     verb: "close",
     working: "Closing...",
     title: "Close registration?",
-    description: "Sign-up links already sent stop working. Existing members keep their accounts.",
+    description:
+      "Sign-up links already sent stop working. Existing members keep their member accounts.",
     done: "closed",
   },
 };
@@ -77,7 +78,7 @@ const actionWords: Record<RegistrationAction, Words> = {
  * What each status means for visitors.
  */
 const statuses: Record<RegistrationSettings["status"], string> = {
-  closed: "Closed. Visitors can't create accounts.",
+  closed: "Closed. Visitors can't create a member account.",
   open: "Open. Anyone who can reach this amplop can create a member account.",
   // A save, a failed test, or an unreadable password clears the tested time,
   // so "changed" would be wrong after a failed test.

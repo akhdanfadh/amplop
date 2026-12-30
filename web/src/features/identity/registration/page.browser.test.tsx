@@ -204,7 +204,7 @@ describe("Registration", () => {
       status: "closed",
       registration: "closed",
       email: "tested",
-      said: "Closed. Visitors can't create accounts.",
+      said: "Closed. Visitors can't create a member account.",
     },
     {
       status: "open",
@@ -235,7 +235,7 @@ describe("Registration", () => {
     {
       from: "open",
       action: "Close registration",
-      said: "Sign-up links already sent stop working. Existing members keep their accounts.",
+      said: "Sign-up links already sent stop working. Existing members keep their member accounts.",
     },
   ] as const)("says what follows before $action", async ({ from, action, said }) => {
     // Given

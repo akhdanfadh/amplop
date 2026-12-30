@@ -2208,8 +2208,8 @@ describe("Security", () => {
     await expect.element(page.getByText("Code for reporting this problem: req-7")).toBeVisible();
   });
 
-  it("says that the account has all the browsers it can have, until one is signed out", async () => {
-    // Given an account with as many signed-in browsers as the server lets it have.
+  it("says that the member has all the browsers they can have, until one is signed out", async () => {
+    // Given a member with as many signed-in browsers as the server lets them have.
     const { server, queryClient } = await openSecurity();
     let sessions = [...browsers.sessions, chrome];
     server.on("GET", "/api/v0/sessions", () => data({ ...browsers, sessions, maxSessions: 2 }));
@@ -2218,7 +2218,7 @@ describe("Security", () => {
       return data({ ended: 1 });
     });
     const full = page.getByText(
-      "You have 2 signed-in browsers, the most an account can have. Each new sign-in signs out the one used longest ago.",
+      "You have 2 signed-in browsers, the most a member can have. Each new sign-in signs out the one used longest ago.",
     );
     await expect.element(full).not.toBeInTheDocument();
     await queryClient.refetchQueries({ queryKey: getListSessionsQueryKey() });
@@ -2232,7 +2232,7 @@ describe("Security", () => {
     await expect.element(full).not.toBeInTheDocument();
   });
 
-  it("says the most an account can have to one that has more, as from before there was a most", async () => {
+  it("says the most a member can have to one that has more, as from before there was a most", async () => {
     // Given
     const { server, queryClient } = await openSecurity();
     const sessions = Array.from({ length: 3 }, (_, n) => ({
@@ -2246,15 +2246,15 @@ describe("Security", () => {
     await queryClient.refetchQueries({ queryKey: getListSessionsQueryKey() });
 
     // Then
-    await expect.element(page.getByText(/2 signed-in browsers, the most an account/)).toBeVisible();
+    await expect.element(page.getByText(/2 signed-in browsers, the most a member/)).toBeVisible();
   });
 
-  it("still says that the account has all the browsers it can have when the list can't be read again", async () => {
+  it("still says that the member has all the browsers they can have when the list can't be read again", async () => {
     // Given
     const { server, queryClient } = await openSecurity();
     server.on("GET", "/api/v0/sessions", () => data({ ...browsers, maxSessions: 1 }));
     await queryClient.refetchQueries({ queryKey: getListSessionsQueryKey() });
-    const full = page.getByText(/the most an account can have/);
+    const full = page.getByText(/the most a member can have/);
     await expect.element(full).toBeVisible();
 
     // When
