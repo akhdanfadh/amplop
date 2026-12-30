@@ -269,6 +269,14 @@ const olderFailure = () =>
 const tryAgain = () => page.getByRole("button", { name: "Try again" });
 
 /**
+ * aboveBottomOfFailure returns how many pixels words start above the lower edge
+ * of the bar that says that older conversations could not be loaded.
+ */
+function aboveBottomOfFailure(words: Locator): number {
+  return boxOf(olderFailure()).bottom - boxOf(words).top;
+}
+
+/**
  * rowsLoaded returns how many rows the list says it holds, drawn or not.
  */
 function rowsLoaded(): number {
@@ -1554,6 +1562,60 @@ describe("the list's failures", () => {
     await expect.element(page.getByRole("button", { name: "Trying again..." })).toBeVisible();
     expect(boxOf(words).width).toBe(width);
     read.resolve();
+  });
+
+  it.each([
+    { how: "reads again", online: true, says: "Trying again..." },
+    {
+      how: "waits for the connection",
+      online: false,
+      says: "Tries again when you're back online.",
+    },
+  ])(
+    "keeps Try again under its words, where they start, in a narrow window with large text as it $how",
+    async ({ online, says }) => {
+      // Given
+      await page.viewport(phoneSize.width, phoneSize.height);
+      doubleTextSize();
+      const api = inboxOf(60);
+      await open(api);
+      api.failOlder = serverError;
+      await toLastRowUntil(() => expect(olderFailure().query()).not.toBeNull());
+      const words = page.getByText("Couldn't load older conversations.");
+      await expect.element(tryAgain()).toBeBelow(words);
+      await expect.element(tryAgain()).toLineUpWith(words, "left");
+      const { height } = boxOf(olderFailure());
+      const wordsWere = aboveBottomOfFailure(words);
+      holdOlderPages(api);
+      onlineManager.setOnline(online);
+
+      // When
+      await userEvent.click(tryAgain());
+
+      // Then
+      const waiting = page.getByRole("button", { name: says });
+      await expect.element(waiting).toBeVisible();
+      await expect.element(waiting).toLineUpWith(words, "left");
+      expect(boxOf(olderFailure()).height).toBe(height);
+      expect(aboveBottomOfFailure(words)).toBe(wordsWere);
+    },
+  );
+
+  it("keeps Try again beside its words, as far from the right as they are from the left, on a phone", async () => {
+    // Given
+    await page.viewport(phoneSize.width, phoneSize.height);
+    const api = inboxOf(60);
+    await open(api);
+    api.failOlder = serverError;
+
+    // When
+    await toLastRowUntil(() => expect(olderFailure().query()).not.toBeNull());
+
+    // Then
+    const words = page.getByText("Couldn't load older conversations.");
+    await expect.element(words).toBeLeftOf(tryAgain());
+    const around = boxOf(olderFailure());
+    expect(around.right - boxOf(tryAgain()).right).toBeCloseTo(boxOf(words).left - around.left, 0);
   });
 
   it("keeps its rows when a refresh finds the session ended", async () => {

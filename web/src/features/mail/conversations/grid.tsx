@@ -196,13 +196,20 @@ export function ConversationGrid({
       </RowLabelsContext>
       {/* After a failed page, scrolling loads nothing more. */}
       {older.state === "failed" && !keptSignedOut && (
-        <div
-          ref={failed}
-          role="alert"
-          className="flex flex-wrap items-center gap-3 border-t px-4 py-2 text-sm"
-        >
-          <p className="flex-1">{older.says}</p>
-          <RetryButton size="sm" besideText retrying={older.retrying} onRetry={older.retry} />
+        <div ref={failed} role="alert" className="@container border-t">
+          {/* Under 17.5rem, e.g. a phone's width with large text, the button
+              stands under the words, and so at the left, as a SettingsRow's
+              does. */}
+          <div className="flex flex-wrap items-center gap-3 px-4 py-2 text-sm">
+            <p className="flex-1 basis-full @[17.5rem]:basis-0">{older.says}</p>
+            <RetryButton
+              size="sm"
+              besideText
+              retrying={older.retrying}
+              onRetry={older.retry}
+              className="justify-items-start @[17.5rem]:justify-items-end"
+            />
+          </div>
         </div>
       )}
     </div>

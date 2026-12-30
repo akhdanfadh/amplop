@@ -1184,6 +1184,22 @@ describe("search", () => {
     await expect.element(results().getByRole("row").first()).toBeVisible();
   });
 
+  it("puts Try again under its words, where they start, in the narrowest window at large text", async () => {
+    // Given room for the button beside these short words, but not beside longer ones.
+    await openMany();
+    await page.viewport(narrowestWidth, phoneSize.height);
+    textSize(125);
+    api.failSearch = 500;
+
+    // When
+    await toFailure();
+
+    // Then
+    const button = page.getByRole("button", { name: "Try again" });
+    await expect.element(button).toBeBelow(moreFailed());
+    await expect.element(button).toLineUpWith(moreFailed(), "left");
+  });
+
   it("moves nothing as Try again reads more results again", async () => {
     // Given
     await openMany();
