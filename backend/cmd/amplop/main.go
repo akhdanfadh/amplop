@@ -22,8 +22,7 @@ import (
 var errUsage = errors.New("wrong arguments")
 
 // version is the release the program was built as, e.g. "v0.2.0", which
-// docker/Dockerfile's VERSION sets. Empty: a build without one, e.g. make
-// image's.
+// scripts/build-image.sh sets. Empty: any other build, e.g. make image's.
 var version string
 
 // logVersion logs the version, or "unreleased" for a build without one.

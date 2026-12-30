@@ -657,12 +657,14 @@ or base64 when the error is DBOS's own.
 
 From the repository root, `make image` builds the `amplop:local` image
 from `docker/Dockerfile`; `IMAGE=name:tag` picks another name. Nothing is
-pushed to a registry. It holds the binary, with the web app built in, on
-distroless's `static` base: no shell, no package manager, and the
-`nonroot` user (65532). It sets `GIN_MODE=release` and
-`AMPLOP_HTTP_ADDR=0.0.0.0:8080`, since a container's loopback is
-unreachable from other containers. Containers on the same Docker network
-can then reach it, and the host's network only if the port is published.
+pushed to a registry; `make push-image` builds the image for amd64 and
+arm64 and pushes it, as `scripts/build-image.sh` says. The image holds the
+binary, with the web app built in, on distroless's `static` base: no shell,
+no package manager, and the `nonroot` user (65532). It sets
+`GIN_MODE=release` and `AMPLOP_HTTP_ADDR=0.0.0.0:8080`, since a container's
+loopback is unreachable from other containers. Containers on the same
+Docker network can then reach it, and the host's network only if the port
+is published.
 To publish it for a proxy on the same host, bind loopback, e.g.
 `-p 127.0.0.1:8080:8080`: a bare `-p 8080:8080` listens on every host
 interface, and Docker's rules bypass host firewalls such as ufw. Its
@@ -674,8 +676,9 @@ share in each container: without a mount, a copy keeps mail in its
 container's own disk, where no other copy finds it.
 
 The base images are pinned by version and digest; the `Dockerfile` says
-how to update one. Builds cache downloaded Go modules and pnpm packages
-between runs, and a change under `backend/` reuses the cached web build.
+how to update one. `make image` caches downloaded Go modules and pnpm
+packages between runs, and reuses the cached web build when only `backend/`
+changed; `make push-image` caches nothing.
 `docker/README.md` runs the image with Docker Compose on a server.
 
 ## The web app

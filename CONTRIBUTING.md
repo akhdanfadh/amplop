@@ -18,10 +18,11 @@ contract, and docs, for people and coding agents alike.
 - A C compiler, e.g. gcc, for SQLC, which `make generate` and
   `make check` run, and for the query files' check `make lint` runs
 - GNU Make
-- [curl](https://curl.se) 7.84 or newer, for `make check-upgrade`
+- [curl](https://curl.se) 7.84 or newer, for `make check-upgrade` and
+  `make check-image`
 - [jq](https://jqlang.org), for tests `make check` runs, for
-  `make services-wipe-search`, and for `make check-upgrade` and
-  `make check-measure`
+  `make services-wipe-search`, and for `make check-upgrade`,
+  `make check-image`, `make push-image`, and `make check-measure`
 
 ## Quick start
 
@@ -136,7 +137,9 @@ themselves, the weekly run's fuzz corpus download, that the name of
 GitHub's saved Go files changes with each file the Go tests read outside
 `backend/`, when the web tests' browser image is pulled, that a
 shard of the web tests runs alone, which Dockerfile and name `make image`
-builds with, that each `make services-` target acts only on the stack its
+builds with, what `make push-image` refuses and prints, that it and
+`make check-image` clean up after themselves or say what they could not
+remove, that each `make services-` target acts only on the stack its
 settings file names, and which of its volumes each deletes, that Make
 refuses a settings file that isn't there, that it gives each stack a
 content folder of its own, how the seeding tool is run, the download of
@@ -152,8 +155,12 @@ an image with one more migration: in one command, with the database
 updated first, and with several copies replaced one at a time. It fails
 when a request during an upgrade is not answered as the
 [self-hosting guide](docker/README.md) says, or when amplop's container
-does not read `starting` until amplop serves. `make check` leaves both
-out, since they take minutes.
+does not read `starting` until amplop serves. `make check-image` runs
+`scripts/build-image.sh`, as `make push-image` does, against a registry of
+its own on this machine: it builds the image for amd64 and arm64, and
+fails unless the image has no tag, its labels, and a program for each of
+the two. It starts only the one for the machine's own type, which must log
+its version. `make check` leaves all three out, since they take minutes.
 `make check-measure` tries the files that measure amplop, with the
 smallest whole run on a stack of its own: the seeding, the Google
 emulator, the load, and its record, and that the stack reaches neither
@@ -164,7 +171,8 @@ so whoever changes `measure/`, `google-emulator/`, or
 ([Measuring amplop](measure/README.md)). `make lint` runs the
 linters alone, checks that versions, paths, and PostgreSQL's and
 Meilisearch's settings which must match do, e.g. Go's version in the
-Dockerfile and `backend/go.mod`, that GitHub's web jobs together run every
+Dockerfile and `backend/go.mod`, that no step of the image's build needs
+an emulator, that GitHub's web jobs together run every
 test file, checks that no pnpm project weakens
 pnpm's 7-day wait or trust policy, compares the API with the last
 release's, checks the
@@ -190,7 +198,8 @@ Chromium, set up as `web/README.md`, "Checks and tests", says.
 
 Every pull request and every push to `dev` runs jobs on GitHub, side by
 side, each named after the `make` target it runs: `lint`,
-`check-backend-race`, `check-web`, `check-app`, and `check-upgrade`.
+`check-backend-race`, `check-web`, `check-app`, `check-upgrade`, and
+`check-image`.
 `check-web` is several jobs, each with a part of the web's test files,
 e.g. `check-web (2/3)`. `make <job>` repeats a red job on a machine with
 Docker; `make check-web WEB_SHARD=2/3` repeats that one alone, and without
@@ -270,8 +279,8 @@ turn them back on.
 
 ## What a green check promises
 
-A green pull request has passed what `make check`, `make check-app`, and
-`make check-upgrade` run ([Make](#make), [Checks on
+A green pull request has passed what `make check`, `make check-app`,
+`make check-upgrade`, and `make check-image` run ([Make](#make), [Checks on
 GitHub](#checks-on-github)). Ranked by harm to a member, they catch:
 
 1. Mail lost or sent twice: job steps with a failure or a crash forced
@@ -287,7 +296,8 @@ GitHub](#checks-on-github)). Ranked by harm to a member, they catch:
    checked against the API spec, the web app tested against a fake
    server typed from it, and, from `/api/v1` on, the API check.
 4. Everything else they run: the build, lint, races, the built image in
-   Chromium, and an upgrade of its containers.
+   Chromium, an upgrade of its containers, and the image's build for amd64
+   and arm64, of which only the amd64 one is started.
 
 A release adds checks of its own before it is published: upgrades and
 going back, backups, each role, arm64, and the owner's try of the image

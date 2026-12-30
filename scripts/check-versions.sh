@@ -1,9 +1,10 @@
 #!/bin/sh
 # Fails if versions that must move together differ, or two paths that must
 # be one, or PostgreSQL's and Meilisearch's settings that must be the same
-# in both Compose files, or if GitHub's web jobs leave test files out or
-# checks-passed leaves a job out, and prints each problem and how to fix
-# it; never edits files.
+# in both Compose files, or if a step of the image's build would run
+# emulated, or if GitHub's web jobs leave test files out or checks-passed
+# leaves a job out, and prints each problem and how to fix it; never edits
+# files.
 # Renovate moves Go, pnpm, Playwright, and Meilisearch in one pull request
 # each, but Vite+ only in part (.github/renovate.jsonc), and a change by
 # hand can miss a place, so the checks hold each upgrade to all its places:
@@ -39,8 +40,9 @@ fail() {
 # it, tag and digest included, or nothing if no FROM line names IMAGE.
 from_image() {
 	# Docker has no command that reads a Dockerfile without building it, so
-	# this matches the line: FROM <image>:<tag>[@sha256:<digest>] [AS <stage>]
-	sed -n "s|^FROM \($2:[^ ]*\).*|\1|p" "$1"
+	# this matches the line:
+	# FROM [--platform=<type>] <image>:<tag>[@sha256:<digest>] [AS <stage>]
+	sed -n "s|^FROM \(--platform=[^ ]* \)\{0,1\}\($2:[^ ]*\).*|\2|p" "$1"
 }
 
 # from_tag FILE IMAGE prints the tag alone of what from_image prints, e.g.
@@ -89,6 +91,28 @@ elif [ "$go_image" != "$go_app" ]; then
 		"Set backend/go.mod's to the image's:" \
 		"  cd backend && go get go@$go_image" \
 		"Or change the image's tag and digest in docker/Dockerfile's FROM line to match it."
+fi
+
+# Emulation: build-image.sh builds the image for two processor types, and
+# BuildKit's image runs a step of the other type under an emulator without a
+# word, only slowly. So every stage but the last, which is the image itself,
+# runs on the builder's own type, and the last has the target's and runs
+# nothing (https://docs.docker.com/build/building/multi-platform/,
+# "Cross-compilation").
+emulated=$(awk '
+	toupper($1) == "FROM" {
+		if (stage != "") print stage
+		stage = $2 == "--platform=$BUILDPLATFORM" ? "" : $0
+		image = $2 ~ /^--platform/ ? $0 "\n" : ""
+		last = ""
+		next
+	}
+	toupper($1) == "RUN" { last = last $0 "\n" }
+	END { printf "%s%s", image, last }' docker/Dockerfile)
+if [ -n "$emulated" ]; then
+	fail "These lines of docker/Dockerfile do not fit an image for two processor types:" \
+		"$emulated" \
+		"Give every FROM but the last --platform=\$BUILDPLATFORM, and the last none; move a RUN of the last stage to an earlier one."
 fi
 
 # The seeding tool's image builds the same backend/, so with the same Go.
