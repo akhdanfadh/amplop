@@ -95,8 +95,8 @@ issue with its status, beside the ideas that are not issues yet.
 
 ## Branches
 
-Development happens on `dev`, and pull requests target it. `main` will
-hold the latest release once there is one.
+Development happens on `dev`, and pull requests target it.
+`main` holds what was last sent for release: only a release's pull request goes there ([Cutting a release](#cutting-a-release)), and a fix is made in `dev` first.
 
 `git blame` can pass over the commits `.git-blame-ignore-revs` lists,
 e.g. the one that turned the web's comments into doc comments. GitHub's
@@ -146,7 +146,8 @@ GitHub's saved Go files changes with each file the Go tests read outside
 shard of the web tests runs alone, which Dockerfile and name `make image`
 builds with, what `make push-image` refuses and prints, that it and
 `make check-image` clean up after themselves or say what they could not
-remove, that each `make services-` target acts only on the stack its
+remove, what stops a release and in which order one is published and
+named, that each `make services-` target acts only on the stack its
 settings file names, and which of its volumes each deletes, that Make
 refuses a settings file that isn't there, that it gives each stack a
 content folder of its own, how the seeding tool is run, the download of
@@ -184,9 +185,10 @@ them a release's.
 `make push-image` does, against a registry of its own on this machine: it
 builds the image for amd64 and arm64, and fails unless the image has no
 tag, its labels, and a program for each of the two. It starts only the one
-for the machine's own type, which must log its version. `make check` leaves
-these five out, from `make check-app` on, since they build images and take
-minutes.
+for the machine's own type, which must log its version. Then it names the
+image there as a release does, and makes a release's files. `make check`
+leaves these five out, from `make check-app` on, since they build images
+and take minutes.
 `make check-measure` tries the files that measure amplop, with the
 smallest whole run on a stack of its own: the seeding, the Google
 emulator, the load, and its record, and that the stack reaches neither
@@ -200,6 +202,7 @@ Meilisearch's settings which must match do, e.g. Go's version in the
 Dockerfile and `backend/go.mod`, that no step of the image's build needs
 an emulator, that `docker/compose.yaml` names amplop at one exact version
 and builds nothing, that GitHub's web jobs together run every test file,
+that a release waits for its approval and for every job before it,
 checks that no pnpm project weakens
 pnpm's 7-day wait or trust policy, compares the API with the last
 release's, checks the
@@ -230,12 +233,14 @@ side, each named after the `make` target it runs: `lint`,
 `check-web` is several jobs, each with a part of the web's test files,
 e.g. `check-web (2/3)`. `make <job>` repeats a red job on a machine with
 Docker; `make check-web WEB_SHARD=2/3` repeats that one alone, and without
-`WEB_SHARD` it runs every web test. A new push to a pull request cancels
-its older run. A last job, `checks-passed`, passes
-only when every job before it passed, so `dev`'s ruleset requires only
-that one check, and a pull request without it cannot merge. A new job in
-`.github/workflows/checks.yml` is added to its `needs`, which `make lint`
-checks, never to the ruleset.
+`WEB_SHARD` it runs every web test. `lint` has one more step on a
+pull request into `main` ([Cutting a release](#cutting-a-release)), and one
+on any other pull request, which refuses one that brings `main` in. A new
+push to a pull request cancels its older run. A last job, `checks-passed`,
+passes only when every job before it passed, so the ruleset of `dev` and
+`main` requires only that one check, and a pull request without it cannot
+merge. A new job in `.github/workflows/checks.yml` is added to its
+`needs`, which `make lint` checks, never to the ruleset.
 
 A pull request need not be on the latest `dev` to merge. Pull requests
 are tested apart, so after a batch of merges, e.g. Monday's Renovate
@@ -346,14 +351,176 @@ run follows its own change: review holds it; and code in Renovate's own
 packages, which runs with a token that can merge to `dev` unreviewed:
 Renovate's waits, its lockfile, and its own pull request hold it.
 
-Not yet true: no release workflow exists, so no release check runs; and
-there is no migration linter.
+Not yet true: the release run does not yet run the checks named above
+([#34](https://github.com/akhdanfadh/amplop/issues/34)); and there is no
+migration linter.
 
 A red result means something is broken. Nothing retries by itself, at
 any level: a retry would hide a test that fails by chance. A test that
 fails with no cause in the code is a bug: it is fixed, or taken out of
 the run with an issue, within 7 days. A run that is red because a
 registry or GitHub was down is run again by hand from its page.
+
+## Cutting a release
+
+A merge into `main` starts the release run (`.github/workflows/release.yml`), and nothing else does.
+It reads the version from `docker/compose.yaml`, builds the image, and waits.
+Nothing is named or published before the repository's owner approves it on the run's page.
+
+```mermaid
+flowchart LR
+  version[The version's pull request, into dev] --> branch[release/vX.Y.Z]
+  branch --> main[Release vX.Y.Z, into main]
+  main --> check[check-release]
+  check --> build[build: the image with no name, the files, the summary]
+  build --> approval{Approved?}
+  approval -- yes --> publish[publish: the release, then vX.Y.Z, v0, and latest]
+  approval -- no --> nothing[Nothing is published]
+```
+
+### Once, before the first release
+
+Of these rows, the first job of a run checks only the environment: it fails when `release` does not exist, has no required reviewer, lets administrators bypass its rules, or takes runs of another branch than `main`.
+It does not check who the reviewer is, "Prevent self-review", or the other rows.
+
+| Where on GitHub | What |
+|---|---|
+| the branch `main` | Made from a commit of `dev` that has no `release.yml` yet, so that making it starts nothing. Then it joins `dev` in the targets of the repository's ruleset. |
+| the environment `release` | Required reviewer: the owner. "Prevent self-review" off, "Allow administrators to bypass configured protection rules" off, and `main` as its only deployment branch. |
+| the repository's settings | Immutable releases on. `gh api repos/akhdanfadh/amplop/immutable-releases` then says `"enabled":true`. |
+| the package `amplop` | Made public after the first run has pushed the image, and before that run is approved. This cannot be undone. |
+
+The approval holds a mistake, not someone who may write to the repository: a branch's own `release.yml` can leave the environment out, and GitHub has no setting that ties a token's right to write to a branch.
+Nor does it hold back an agent that works with the owner's account, which may approve.
+Once the package is public, anyone who has its digest, which the run's page shows, can pull an image that waits or was rejected.
+
+### Each release
+
+1. One pull request into `dev` writes three things:
+   - the version, in the two lines of `docker/compose.yaml` that name it, without a digest;
+   - the note, `docker/release-notes/vX.Y.Z.md`: a summary of one or two sentences, then the sections "Before you upgrade", "Security", "New", and "Fixed".
+     An empty section is left out, except the first, which then says "Nothing to do."
+     The run adds each image that changed, and whether the database restarts because its service in `compose.yaml` changed.
+     When only its network changed, write yourself that the database restarts;
+   - in `backend/internal/infra/postgres/release.go`, `previousRelease`, the last published release, and `installFirst` when a database must not skip a release.
+2. Reject a run that still waits for its approval.
+   GitHub does not say whether it holds back the next one, and of two runs that wait behind another, the newer cancels the older ([Concurrency](https://docs.github.com/en/actions/concepts/workflows-and-actions/concurrency)).
+   Once `main` has moved on, an older run that has not published is refused, also when it is approved.
+3. Make the release's branch from that pull request's merge, here the newest commit of `dev`, and send it to `main`:
+
+   ```sh
+   git fetch --tags origin
+   git switch -C release/v0.2.0 --no-track origin/dev
+   git merge -s ours --no-edit origin/main
+   git push -u origin release/v0.2.0
+   gh pr create --base main --title "Release v0.2.0" --body ""
+   ```
+
+   `-s ours` keeps the branch's own files and only records that `main` is part of its past, so `main` becomes exactly the branch.
+   For the first release git answers "Already up to date".
+   To make the branch anew while its pull request is open, run the same commands, push with `--force-with-lease`, and leave out the last one.
+4. Merge the pull request once its checks pass.
+5. Read the run's page: the version, the commit, the image's digest, the note, and every pull request since the last release.
+   The note names each one an operator should know of.
+6. Approve or reject.
+   Nothing is left to do after it.
+
+`scripts/check-release-branch.sh` checks the branch, in `lint` on the pull request and again in the run's first job.
+It cannot see what was changed in a copied commit, by a conflict or by hand: `git diff <last tag> HEAD` on the branch shows that.
+If it is red, this repeats it:
+
+```sh
+git fetch --tags origin && git fetch origin pull/<number>/merge && git checkout --detach FETCH_HEAD && make check-release-branch
+```
+
+- A pull request opened into `dev` by mistake is red in `lint`: change its base to `main`, then close and reopen it, so that the checks run again.
+- Nothing goes from `main` back into `dev`: not a release's branch, not `main` itself, and no branch cut from it.
+  A release's branch took `main` in with none of its files, so the merge could delete a fix that shipped.
+  `scripts/check-not-from-main.sh` refuses it on every pull request that is not opened into `main`; in a stack, on the part that brings it.
+- A conflict on it means that `git merge -s ours origin/main` is missing.
+  Do not press "Resolve conflicts".
+
+### When not everything in `dev` ships
+
+A release's branch never starts from `main`.
+Only its start and what is copied onto it differ, and every change is in `dev` first:
+
+| Case | The branch starts from | Then copied onto it |
+|---|---|---|
+| a normal release | `origin/dev`, at the version's merge | nothing |
+| the run was rejected, and everything new in `dev` may ship too | `origin/dev`, after the fix | nothing |
+| the run was rejected, nothing was released since, and only the fix joins what was tried | `origin/main^2`, the rejected branch | the fix |
+| a fix ships alone | `v0.2.0^2`, the last release's branch | the fix, then its version's pull request |
+
+When only the fix joins a rejected release, step 3 becomes:
+
+```sh
+git fetch --tags origin
+git switch -C release/v0.2.0 --no-track 'origin/main^2'
+git cherry-pick -x -m 1 <the fix's merge into dev>
+git merge -s ours --no-edit origin/main
+git push -u origin release/v0.2.0
+gh pr create --base main --title "Release v0.2.0" --body ""
+```
+
+For a fix that ships alone, it becomes:
+
+```sh
+git fetch --tags origin
+git switch -C release/v0.2.1 --no-track 'v0.2.0^2'
+git cherry-pick -x -m 1 <the fix's merge into dev>
+git cherry-pick -x -m 1 <the version's merge into dev>
+git diff v0.2.0 HEAD
+git merge -s ours --no-edit origin/main
+git push -u origin release/v0.2.1
+gh pr create --base main --title "Release v0.2.1" --body ""
+```
+
+- Read the diff: only the fix, the version, the note, and `previousRelease` may differ.
+  `previousRelease` must name the last release.
+  When `dev` named a version that was rejected, the copy lacks that line, and maybe a change of `installFirst`: write it by hand.
+  Mend a line with `git commit --amend`, and keep the line `(cherry picked from commit ...)`.
+- The version's copy conflicts when `dev` names a version that was rejected.
+  For that commit alone, add `-X theirs`, which takes `dev`'s lines, and read the diff with more care.
+- A part of a stack that was merged at once has no merge of its own: copy its commits with `git cherry-pick -x <first>^..<last>`.
+- A fix with a migration ships alone only when `dev` has no unreleased migration before it.
+  Else it leaves a gap in the numbers, which a Go test refuses: release from `dev`.
+- Afterwards `dev` names the fix's version.
+  Before a rejected release is sent again, from `dev`, write its version, its note, and `previousRelease` again.
+
+### A run that stopped
+
+Nothing retries by itself.
+When `publish` failed, "Re-run failed jobs" on the run's page goes on with the same image; when `build` failed, it builds a new one.
+Each step may run again.
+GitHub allows that for 30 days; finish it before the next release.
+After that:
+
+- When the release is published, give the names by hand, signed in to `ghcr.io` and with the digest from the release's `compose.yaml`, e.g. `scripts/name-image.sh ghcr.io/akhdanfadh/amplop sha256:<digest> v0.2.0`.
+  The exact name may be missing; `v0` and `latest` may still name the release before, and are given too unless a newer release is out.
+- When it is not, send the same branch again, from `origin/main^2`, in a new pull request.
+
+When something had to be fixed, a new pull request into `main` starts a new run.
+
+### A bad release that is out
+
+Never delete it: servers were installed from its files, and its number cannot be used again.
+
+1. Take servers that upgrade by themselves off it: name the release before again, with the digest from its `compose.yaml`, and point the address of the latest files at it.
+   The release directly before runs on the updated database ([Going back](docker/README.md#going-back)).
+
+   ```sh
+   scripts/name-image.sh ghcr.io/akhdanfadh/amplop sha256:<digest> v0
+   scripts/name-image.sh ghcr.io/akhdanfadh/amplop sha256:<digest> latest
+   gh release edit v0.1.0 --latest
+   ```
+
+2. Say in the bad release's note what is wrong.
+   Its note can still be edited; its files and its tag cannot.
+3. Ship the fix alone, under the next number.
+   Repeat in its note what the bad release's note says on images, the restart, and "Before you upgrade": the run compares with the newest release, which is the bad one, and servers come from the one before.
+
+Do not run the bad release's job again: it moves both names back to it.
 
 ## Dependency updates
 

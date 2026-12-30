@@ -300,7 +300,7 @@ lint-shell: ## Shell files' mistakes, with ShellCheck
 # Needs web's packages installed, as lint-web does: it reads them with
 # web's Node and checks the Vitest the installed vite-plus bundles. Needs
 # Docker's CLI too: docker compose config reads the Compose files.
-lint-versions: ## Versions, paths, PostgreSQL's and Meilisearch's settings, and GitHub's web jobs that must agree, e.g. Go in the Dockerfile and go.mod, no step of the image's build under emulation, and what the operator's Compose file names
+lint-versions: ## Versions, paths, PostgreSQL's and Meilisearch's settings, and GitHub's web jobs that must agree, e.g. Go in the Dockerfile and go.mod, no step of the image's build under emulation, what the operator's Compose file names, and the approval a release waits for
 	scripts/check-versions.sh
 
 # Needs web's packages installed, for yaml, semver, and npm-package-arg,
@@ -424,7 +424,9 @@ check-web: fresh-web ## Generated code, build, format, and tests
 # scripts/compare-release-files.sh on changed copies of docker/compose.yaml,
 # what scripts/check-release-file.sh refuses before it starts a container,
 # which files and images check-upgrade-file and check-oldest-file take with
-# a fake docker and scripts, a missing
+# a fake docker and scripts, the release run's scripts and targets with a
+# fake gh and docker, and those that read the branches in a throwaway
+# repository, a missing
 # ENV_FILE with a fake docker and go, the content folder WITH_ENV gives a
 # stack, make seed with a fake go, measure/compose.yaml as docker compose
 # reads it, measure/fetch-enron.sh with a fake curl,
@@ -434,7 +436,7 @@ check-web: fresh-web ## Generated code, build, format, and tests
 # make check-scripts BATS_FILES=scripts/check-api.bats
 BATS_FILES ?= $(wildcard measure/*.bats scripts/*.bats)
 
-check-scripts: ## The shell scripts' own tests: the version, pnpm policy, API, freshness, and shell checks, the throwaway stack, the fuzz corpus, the name of GitHub's saved Go files, the browser image's pull, the web tests' shard, the image's build, its push for two processor types and that push's check, the comparison of two releases' Compose files, what the checks of a release's file refuse and run, the local services' targets, a missing settings file, the content folder, and measure's scripts
+check-scripts: ## The shell scripts' own tests: the version, pnpm policy, API, freshness, and shell checks, the throwaway stack, the fuzz corpus, the name of GitHub's saved Go files, the browser image's pull, the web tests' shard, the image's build, its push for two processor types and that push's check, the comparison of two releases' Compose files, what the checks of a release's file refuse and run, the release run, the local services' targets, a missing settings file, the content folder, and measure's scripts
 	OASDIFF='$(OASDIFF)' $(BATS) $(BATS_FILES)
 
 # Not in check: it builds the image and starts the whole stack, minutes
@@ -573,14 +575,14 @@ fuzz-backend: ## Feed generated HTML to the sanitizer for FUZZTIME
 
 ##@ Release
 
-.PHONY: check-release-branch check-not-from-main check-release release-files
+.PHONY: check-release-branch check-not-from-main check-release registry-login release-files release-summary publish-release
 
 # The steps of a release run (.github/workflows/release.yml). CONTRIBUTING.md,
 # "Cutting a release", says what a person does. As in push-image, the recipes
 # read NAME, VERSION, DIGEST, and RELEASE_FOLDER as the shell's variables, so
 # that no value is code, and the workflow sets the first three in env.
 RELEASE_FOLDER ?= release
-release-files: export RELEASE_FOLDER := $(RELEASE_FOLDER)
+release-files release-summary publish-release: export RELEASE_FOLDER := $(RELEASE_FOLDER)
 
 check-release-branch: ## Whether a release's branch, merged into main as HEAD, holds only what dev has, and what each release did
 	@scripts/check-release-branch.sh
@@ -593,9 +595,20 @@ check-not-from-main: ## Whether a pull request, merged as HEAD, brings nothing o
 check-release: check-release-branch ## Whether this commit may be released, e.g. GITHUB_REPOSITORY=akhdanfadh/amplop GITHUB_SHA=<commit>
 	@scripts/check-release.sh
 
+# GitHub sets GITHUB_ACTOR for each step. The token is a run's own.
+registry-login:
+	@printf '%s' "$$REGISTRY_TOKEN" | docker login "$${NAME%%/*}" --username "$$GITHUB_ACTOR" --password-stdin
+
 release-files: ## Make a release's files in RELEASE_FOLDER (release) and check them, e.g. DIGEST=sha256:<digest> VERSION=v0.2.0
 	scripts/make-release-files.sh docker/compose.yaml "$$DIGEST" "$$RELEASE_FOLDER"
 	scripts/check-release-files.sh "$$VERSION" "$$RELEASE_FOLDER"
+
+# What the owner approves, on the run's page.
+release-summary:
+	@scripts/release-summary.sh "$$NAME" "$$DIGEST" "$$VERSION" "$$RELEASE_FOLDER" >> "$$GITHUB_STEP_SUMMARY"
+
+publish-release:
+	scripts/publish-release.sh "$$NAME" "$$DIGEST" "$$VERSION" "$$RELEASE_FOLDER"
 
 ##@ Dependency updates
 

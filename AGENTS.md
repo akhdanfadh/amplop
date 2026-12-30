@@ -10,8 +10,8 @@ the area you change before editing it:
   tests, then `web/README.md`. If your tool did not load `web/AGENTS.md`
   by itself, read it before editing under `web/`.
 - A screen, component, or interface text: `web/DESIGN.md`.
-- Setup, Make commands, an API change, or an issue or pull request:
-  `CONTRIBUTING.md`.
+- Setup, Make commands, an API change, an issue or pull request, or a
+  release: `CONTRIBUTING.md`.
 - A measurement, or the seeding tool: `measure/README.md`.
 - The public site (landing page and demo): `site/README.md`.
 - The icon, the logo, and their copies: `brand/README.md`.

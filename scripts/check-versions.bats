@@ -30,7 +30,7 @@ setup() {
 		site/landing/package.json site/landing/pnpm-lock.yaml \
 		web/package.json web/pnpm-lock.yaml web/pnpm-workspace.yaml \
 		.github/renovate/package.json .github/renovate/pnpm-lock.yaml \
-		.github/workflows/checks.yml; do
+		.github/workflows/checks.yml .github/workflows/release.yml; do
 		mkdir -p "$WORK/$(dirname "$file")"
 		cp "$ROOT/$file" "$WORK/$file"
 	done
@@ -406,4 +406,16 @@ FROM --platform=\$BUILDPLATFORM gcr.io"
 	replace .github/workflows/checks.yml ' check-web-3, check-app,' ' check-app,'
 	check
 	failed_with "does not need: check-web-3."
+}
+
+@test "the release's job publish waits for nobody's approval" {
+	replace .github/workflows/release.yml '^    environment: release$' '    # no environment'
+	check
+	failed_with "The job publish in .github/workflows/release.yml has the environment none, so nobody is asked before a release."
+}
+
+@test "the release's job publish does not need a job" {
+	replace .github/workflows/release.yml 'needs: \[check-release, build\]' 'needs: [check-release]'
+	check
+	failed_with "The job publish in .github/workflows/release.yml does not need: build."
 }
