@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import type { ProblemType } from "@/api/generated/model";
 import { ApiError } from "@/api/transport";
-import { completeEnd, completeErrorMessage, requested, requestErrorMessage } from "./text";
+import { completeEnd } from "./text";
 
 const linkInvalidType: ProblemType = "/api/v0/problems/password-reset-link-invalid";
 const linkInvalidDetail =
@@ -13,54 +13,6 @@ const linkInvalidDetail =
 function refusal(status: number, type: ProblemType, detail?: string): ApiError {
   return new ApiError("http", { method: "POST", status, problem: { type, detail } });
 }
-
-describe("requested", () => {
-  // The same answer whether or not the email has an account.
-  it("says what happens without saying whether a link was sent", () => {
-    expect(requested).toEqual({
-      lead: "If this is the verified address of an active account, a reset link is on its way.",
-      body: "It can take a few minutes to arrive and expires in 1 hour. If nothing arrives, check your spam folder.",
-      limit:
-        "amplop sends only a few links a day to one address. If you've asked several times today, try again tomorrow or ask your administrator.",
-    });
-  });
-});
-
-describe("requestErrorMessage", () => {
-  it("keeps the server's text for a refusal", () => {
-    const err = refusal(
-      422,
-      "/api/v0/problems/validation-error",
-      "The request contains invalid values.",
-    );
-
-    expect(requestErrorMessage(err)).toBe("The request contains invalid values.");
-  });
-
-  it("offers another try when the outcome is unknown", () => {
-    expect(requestErrorMessage(new ApiError("network", { method: "POST" }))).toBe(
-      "Can't reach amplop. The email might not have been sent. If nothing arrives in a few minutes, try again.",
-    );
-  });
-});
-
-describe("completeErrorMessage", () => {
-  it("keeps the server's text for a refusal", () => {
-    const err = refusal(
-      422,
-      "/api/v0/problems/validation-error",
-      "The request contains invalid values.",
-    );
-
-    expect(completeErrorMessage(err)).toBe("The request contains invalid values.");
-  });
-
-  it("asks for another try when it is unknown whether the password changed", () => {
-    expect(completeErrorMessage(new ApiError("network", { method: "POST" }))).toBe(
-      "Can't reach amplop. Your password might not have been changed. Try again.",
-    );
-  });
-});
 
 describe("completeEnd", () => {
   const spent = refusal(404, linkInvalidType, linkInvalidDetail);

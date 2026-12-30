@@ -6,10 +6,10 @@ import {
   redeemPasswordResetLinkBodyPasswordMax,
   redeemPasswordResetLinkBodyPasswordMin,
 } from "@/api/generated/model";
-import { uncertainOutcome } from "@/api/problem";
+import { failureMessage, uncertainOutcome } from "@/api/problem";
 import { PasswordFromLinkPage } from "@/features/identity/password-from-link/page";
 import { ResetSchema } from "./reset-schema";
-import { completeEnd, completeErrorMessage } from "./text";
+import { completeEnd } from "./text";
 
 /**
  * ResetPasswordPage sets a new password from secret, from a reset link,
@@ -43,7 +43,11 @@ export function ResetPasswordPage({ secret }: { secret: string }): ReactElement 
           max: redeemPasswordResetLinkBodyPasswordMax,
         },
         endOf: completeEnd,
-        errorMessage: completeErrorMessage,
+        // A reset deletes every reset link of the account, so after one that
+        // worked the next try is refused, and the page's end says so
+        // (completeEnd).
+        errorMessage: (err) =>
+          failureMessage(err, "Your password might not have been changed. Try again."),
       }}
       newLinkPage="/forgot-password"
       signInState={(email) => ({ passwordResetEmail: email })}
