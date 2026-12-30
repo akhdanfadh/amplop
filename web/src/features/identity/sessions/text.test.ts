@@ -1,12 +1,8 @@
 import { describe, expect, it } from "vite-plus/test";
 import { ApiError } from "@/api/transport";
-import { alreadyEnded, browserName, endMessage, fullMessage, recentlyActive } from "./text";
+import { browserName, endMessage, fullMessage, recentlyActive } from "./text";
 
-const httpStatus = { ok: 200, notFound: 404, conflict: 409, internalServerError: 500 };
-const sessionNotFound = {
-  type: "/api/v0/problems/session-not-found",
-  detail: "Session not found.",
-};
+const httpStatus = { ok: 200, conflict: 409, internalServerError: 500 };
 const at = (time: string) => Date.parse(`2026-10-30T${time}Z`);
 
 describe("session rows", () => {
@@ -51,17 +47,6 @@ describe("the note on a full list", () => {
 });
 
 describe("session end messages", () => {
-  it("takes only the API's own 404 for a browser signed out already", () => {
-    const missingRoute = new ApiError("http", { status: httpStatus.notFound, method: "DELETE" });
-    expect(alreadyEnded(missingRoute)).toBe(false);
-    const gone = new ApiError("http", {
-      status: httpStatus.notFound,
-      method: "DELETE",
-      problem: sessionNotFound,
-    });
-    expect(alreadyEnded(gone)).toBe(true);
-  });
-
   it.each([
     ["one browser", "Firefox on Linux", "Firefox on Linux might still be signed in. Try again."],
     ["all others", undefined, "Other browsers might still be signed in. Try again."],

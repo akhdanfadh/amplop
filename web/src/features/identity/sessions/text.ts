@@ -1,12 +1,10 @@
-import type { ListedSession, ProblemType } from "@/api/generated/model";
+import type { ListedSession } from "@/api/generated/model";
 import { failureMessage, uncertainOutcome } from "@/api/problem";
 import type { ApiError } from "@/api/transport";
 import { countOf, formatCount } from "@/lib/count";
 
-const notFound = 404;
 const minuteSeconds = 60;
 const hourSeconds = 60 * minuteSeconds;
-const sessionNotFoundType: ProblemType = "/api/v0/problems/session-not-found";
 
 /**
  * browserName names a session by its browser and operating system, when known.
@@ -39,14 +37,6 @@ function span(seconds: number): string {
     seconds % hourSeconds === 0 ? [hourSeconds, "hour"] : [minuteSeconds, "minute"];
   const count = Math.ceil(seconds / size);
   return count === 1 ? unit : countOf(count, unit, `${unit}s`);
-}
-
-/**
- * alreadyEnded reports whether signing out one browser failed because its
- * session is gone. Only the API's own 404 says so; a missing route says nothing.
- */
-export function alreadyEnded(err: ApiError): boolean {
-  return err.status === notFound && err.problem?.type === sessionNotFoundType;
 }
 
 /**
