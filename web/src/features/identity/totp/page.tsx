@@ -12,7 +12,7 @@ import { securityName } from "@/features/identity/security/text";
 import { BackupCodesSection, TurnOffSection, type OpenSection } from "./manage";
 import { TwoFactorBadge } from "./security-section";
 import { useSetupFlow } from "./setup";
-import { setUpName, setupLead, twoFactorAbout, twoFactorTitle } from "./text";
+import { setUpName, twoFactorAbout, twoFactorTitle } from "./text";
 
 /**
  * TwoFactorPage is two-factor authentication's own page, under Security:
@@ -112,7 +112,11 @@ function Setup({
   return (
     <SettingsPage
       title={reading ? twoFactorTitle : setUpName}
-      lead={reading ? twoFactorAbout : setupLead}
+      lead={
+        reading
+          ? twoFactorAbout
+          : "Add amplop to an authenticator app, then save your backup codes."
+      }
       back={back}
     >
       {/* Keyed by step, so each step enters afresh. */}

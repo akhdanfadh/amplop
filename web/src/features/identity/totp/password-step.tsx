@@ -8,7 +8,6 @@ import { RequestError } from "@/components/request-error";
 import { FieldGroup } from "@/components/ui/field";
 import { PasswordSchema } from "./schema";
 import { useStepFocus } from "./use-step-focus";
-import { checkingLabel, continueLabel, passwordLabel } from "./text";
 
 const passwordFields = ["password"] as const;
 
@@ -76,7 +75,7 @@ export function PasswordStep<TData>({
           <form.AppField name="password">
             {(field) => (
               <field.PasswordField
-                label={passwordLabel}
+                label="Password"
                 description={lead}
                 // The notice comes with the step, and a live region reads
                 // only what changes after it is there.
@@ -89,7 +88,7 @@ export function PasswordStep<TData>({
         {/* A wrapper keeps the button its own width in the column, but for a
             signed-out card, whose width it takes. */}
         <div className="in-data-[slot=card]:grid">
-          <form.SubmitButton working={checkingLabel}>{continueLabel}</form.SubmitButton>
+          <form.SubmitButton working="Checking...">Continue</form.SubmitButton>
         </div>
         <RequestError errors={request.summary(userMessage)} requestId={request.reference} />
       </form.Form>

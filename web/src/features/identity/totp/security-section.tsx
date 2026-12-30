@@ -13,10 +13,6 @@ import { SettingsSection } from "@/components/settings-page";
 import {
   checkingStatus,
   codesLeft,
-  manageLink,
-  offBadge,
-  offState,
-  onBadge,
   setUpName,
   statusReadFailed,
   twoFactorAbout,
@@ -30,11 +26,11 @@ import {
 export function TwoFactorBadge({ on }: { on: boolean }): ReactElement {
   return on ? (
     <StatusBadge tone="success" icon={ShieldCheckIcon}>
-      {onBadge}
+      On
     </StatusBadge>
   ) : (
     <StatusBadge tone="neutral" icon={ShieldOffIcon}>
-      {offBadge}
+      Off
     </StatusBadge>
   );
 }
@@ -74,14 +70,14 @@ export function TwoFactorSection(): ReactElement {
             to="/settings/security/two-factor"
             className={buttonVariants({ variant: "outline" })}
           >
-            {manageLink}
+            Manage two-factor authentication
           </Link>
         </>
       )}
       {current && !on && (
         <>
           <TwoFactorBadge on={false} />
-          <p className="text-muted-foreground">{offState}</p>
+          <p className="text-muted-foreground">Anyone who knows your password can sign in.</p>
           <Link
             to="/settings/security/two-factor"
             className={buttonVariants({ variant: "default" })}
