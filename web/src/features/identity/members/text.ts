@@ -1,6 +1,4 @@
 import type { Member } from "@/api/generated/model";
-import { failureMessage } from "@/api/problem";
-import type { ApiError } from "@/api/transport";
 
 /**
  * MemberAction is a change an administrator can ask of an account, as the
@@ -29,8 +27,8 @@ type Words = {
    */
   working: string;
   /**
-   * Its past participle, for a failure: "whether jo@example.com was
-   * deactivated".
+   * Its past participle, for a failure: "jo@example.com might not have been
+   * deactivated."
    */
   done: string;
   /**
@@ -40,10 +38,10 @@ type Words = {
 };
 
 /**
- * Every action the contract lists has its words, so a new one fails the
- * build until the page can offer it.
+ * How the page names each action. Every action the contract lists has its
+ * words, so a new one fails the build until the page can offer it.
  */
-const words: Record<MemberAction, Words> = {
+export const actionWords: Record<MemberAction, Words> = {
   deactivate: {
     action: "Deactivate",
     confirm: "Deactivate member",
@@ -64,38 +62,7 @@ const words: Record<MemberAction, Words> = {
   },
 };
 
-// The page's name, in the settings sidebar and as its title, its lead, and
-// what it says when its list can't be read again.
-
+/**
+ * The page's name, in the settings sidebar and as its title.
+ */
 export const membersName = "Members";
-export const membersLead = "Everyone with a member account on this amplop.";
-export const listReadFailed = "Couldn't refresh the member list.";
-
-/**
- * actionWords returns how the page names action.
- */
-export function actionWords(action: MemberAction): Words {
-  return words[action];
-}
-
-/**
- * offeredAction returns the action member's row offers: the one that
- * changes its status, when the server allows it, else none.
- */
-export function offeredAction(member: Member): MemberAction | undefined {
-  const next: MemberAction = member.deactivatedAt === null ? "deactivate" : "reactivate";
-  return member.allowedActions.includes(next) ? next : undefined;
-}
-
-/**
- * changeErrorMessage describes a failed action for email. Repeating an
- * action changes nothing the second time, so a lost answer asks only to try
- * again.
- */
-export function changeErrorMessage(err: ApiError, action: MemberAction, email: string): string {
-  return failureMessage(
-    err,
-    `${email} might not have been ${words[action].done}. Try again.`,
-    `Couldn't ${words[action].verb} ${email}.`,
-  );
-}

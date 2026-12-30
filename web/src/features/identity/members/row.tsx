@@ -12,7 +12,7 @@ import { SettingsRow } from "@/components/settings-list";
 import { StatusBadge, StatusWord } from "@/components/status-badge";
 import { Button } from "@/components/ui/button";
 import { When } from "@/components/when";
-import { actionWords, offeredAction, type MemberAction } from "./text";
+import { actionWords, type MemberAction } from "./text";
 
 /**
  * MemberRow is a member's row in the list: their address and, as badges, only
@@ -43,7 +43,7 @@ export function MemberRow({
             aria-describedby={addressId}
             onPress={() => onChoose(action)}
           >
-            {actionWords(action).action}
+            {actionWords[action].action}
           </Button>
         )
       }
@@ -97,4 +97,13 @@ export function MemberRow({
       </p>
     </SettingsRow>
   );
+}
+
+/**
+ * offeredAction returns the action member's row offers: the one that
+ * changes its status, when the server allows it, else none.
+ */
+function offeredAction(member: Member): MemberAction | undefined {
+  const next: MemberAction = member.deactivatedAt === null ? "deactivate" : "reactivate";
+  return member.allowedActions.includes(next) ? next : undefined;
 }

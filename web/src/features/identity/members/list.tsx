@@ -1,7 +1,7 @@
 import { useState, type ReactElement } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { writeFailure } from "@/api/problem";
+import { failureMessage, writeFailure } from "@/api/problem";
 import {
   getListMembersQueryKey,
   useDeactivateMember,
@@ -13,7 +13,7 @@ import { Address } from "@/components/address";
 import { textLinkClass } from "@/components/link-style";
 import { SettingsList } from "@/components/settings-list";
 import { MemberRow } from "./row";
-import { actionWords, changeErrorMessage, type MemberAction } from "./text";
+import { actionWords, type MemberAction } from "./text";
 
 /**
  * MemberList lists every account and deactivates or reactivates members,
@@ -45,7 +45,7 @@ export function MemberList({
   const deactivate = useDeactivateMember(writeOptions);
   const reactivate = useReactivateMember(writeOptions);
   const write = asked?.action === "reactivate" ? reactivate : deactivate;
-  const words = asked && actionWords(asked.action);
+  const words = asked && actionWords[asked.action];
 
   // choose opens the dialog that confirms action for member.
   function choose(action: MemberAction, member: Member): void {
@@ -112,7 +112,12 @@ export function MemberList({
             working: words.working,
             tone: asked.action === "deactivate" ? "destructive" : "default",
             failure: writeFailure(write.error, (err) =>
-              changeErrorMessage(err, asked.action, asked.member.email),
+              failureMessage(
+                err,
+                // Repeating an action changes nothing the second time.
+                `${asked.member.email} might not have been ${words.done}. Try again.`,
+                `Couldn't ${words.verb} ${asked.member.email}.`,
+              ),
             ),
             onConfirm: () => confirm(asked.member),
           }
