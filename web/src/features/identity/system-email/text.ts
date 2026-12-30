@@ -39,12 +39,15 @@ export function portHint(
  * the settings that step uses.
  */
 const failures: Record<Reason, string> = {
-  connect: "Couldn't connect to the mail server. Check the host and port.",
+  connect: "Couldn't connect to the mail server. Check the server and port.",
   tls: "Couldn't set up an encrypted connection. Check the security setting and port.",
-  auth: "The mail server rejected the sign-in. Check the username and password.",
+  // Not "rejected": this is the reason too when the server offers no sign-in
+  // with a password. A provider can also turn that off for apps, and then
+  // refuses the right password.
+  auth: "Couldn't sign in to the mail server. Check the username and password, and that your provider lets apps sign in with a password.",
   sender: "The mail server refused the message from this sender. Check the From address.",
   recipient: "The mail server refused the recipient. Check the recipient address.",
-  timeout: "The mail server stopped responding. Check the host and port, then try again.",
+  timeout: "The mail server stopped responding. Check the server and port, then try again.",
 };
 const failed = "The test message failed. Check the settings and try again.";
 

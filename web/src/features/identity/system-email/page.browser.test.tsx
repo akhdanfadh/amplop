@@ -240,7 +240,9 @@ describe("System email", () => {
     // Then
     await expect
       .element(answer("Test message"))
-      .toHaveTextContent("The mail server rejected the sign-in. Check the username and password.");
+      .toHaveTextContent(
+        "Couldn't sign in to the mail server. Check the username and password, and that your provider lets apps sign in with a password.",
+      );
     expect(answer("Mail server")).toHaveTextContent("Settings saved.");
   });
 
@@ -507,7 +509,8 @@ describe("System email", () => {
 
     await userEvent.click(button("Send test message"));
 
-    const why = "The mail server rejected the sign-in. Check the username and password.";
+    const why =
+      "Couldn't sign in to the mail server. Check the username and password, and that your provider lets apps sign in with a password.";
     await expect.element(answer("Test message")).toHaveTextContent(why);
     expect(colourOf(why)).toBe(themeColor("destructive"));
     // Nothing was saved, so nothing says so.

@@ -39,12 +39,15 @@ describe("testResultMessage", () => {
   });
 
   it.each([
-    ["connect", "Check the host and port."],
+    ["connect", "Couldn't connect to the mail server. Check the server and port."],
     ["tls", "Check the security setting and port."],
-    ["auth", "Check the username and password."],
+    [
+      "auth",
+      "Check the username and password, and that your provider lets apps sign in with a password.",
+    ],
     ["sender", "Check the From address."],
     ["recipient", "Check the recipient address."],
-    ["timeout", "Check the host and port, then try again."],
+    ["timeout", "The mail server stopped responding. Check the server and port, then try again."],
   ] as const)("points a %s failure at its settings", (reason, advice) => {
     expect(testResultMessage({ status: "failed", reason }, "admin@example.com")).toContain(advice);
   });
