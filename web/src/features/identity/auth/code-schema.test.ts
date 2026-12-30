@@ -13,11 +13,19 @@ describe("sign-in code input", () => {
     },
   );
 
-  // What the six-slot field lets a member type: one message, not one per
-  // check. Longer input also meets the contract's own length limit.
-  it.each(["", "12345", "abcdef"])("words authenticator input %s with one message", (code) => {
-    const issues = codeSchema("authenticator").safeParse({ code }).error?.issues ?? [];
-    expect(new Set(issues.map((issue) => issue.message))).toEqual(new Set(["Enter all 6 digits."]));
+  // An incomplete code, or one with a character the field keeps out, gets one
+  // message, not one per check. Longer input also meets the contract's own
+  // length limit.
+  it.each([
+    ["authenticator", "", "Enter all 6 digits."],
+    ["authenticator", "12345", "Enter all 6 digits."],
+    ["authenticator", "abcdef", "Enter all 6 digits."],
+    ["backup", "", "Enter all 10 characters."],
+    ["backup", "abcde", "Enter all 10 characters."],
+    ["backup", "abcde!ghjk", "Enter all 10 characters."],
+  ] as const)("words %s input %s with one message", (kind, code, message) => {
+    const issues = codeSchema(kind).safeParse({ code }).error?.issues ?? [];
+    expect(new Set(issues.map((issue) => issue.message))).toEqual(new Set([message]));
   });
 
   it("preserves backup letter case for server verification", () => {

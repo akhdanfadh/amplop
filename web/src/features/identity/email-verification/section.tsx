@@ -2,14 +2,19 @@ import type { ReactElement } from "react";
 import { CircleCheckIcon, CircleDashedIcon } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { getGetCurrentSessionQueryKey, useRequestEmailVerification } from "@/api/generated/amplop";
+import type { ProblemType } from "@/api/generated/model";
 import { writeFailure } from "@/api/problem";
+import type { ApiError } from "@/api/transport";
 import { Address } from "@/components/address";
 import { StatusBadge } from "@/components/status-badge";
 import { ResultLine } from "@/components/result-line";
 import { RequestError } from "@/components/request-error";
 import { SettingsSection } from "@/components/settings-page";
 import { Button } from "@/components/ui/button";
-import { alreadyVerified, emailAbout, emailTitle, sendErrorMessage, sentMessage } from "./text";
+import { sendErrorMessage } from "./text";
+
+const conflict = 409;
+const alreadyVerifiedType: ProblemType = "/api/v0/problems/email-already-verified";
 
 /**
  * EmailVerificationSection shows the account's address and whether it is
@@ -43,13 +48,16 @@ export function EmailVerificationSection({
   });
   const notice =
     send.data && !verified
-      ? sentMessage(send.data.data.address)
+      ? `Check your inbox at ${send.data.data.address}. The link expires in 24 hours.`
       : send.error && alreadyVerified(send.error) && verified
         ? "Your email address is already verified."
         : "";
 
   return (
-    <SettingsSection title={emailTitle} about={emailAbout}>
+    <SettingsSection
+      title="Email address"
+      about="You sign in with it, and amplop sends your account emails here."
+    >
       <p className="flex flex-wrap items-center gap-2">
         <span className="font-medium">
           <Address email={email} />
@@ -67,8 +75,8 @@ export function EmailVerificationSection({
       {!verified && (
         <>
           <p className="text-sm text-muted-foreground">
-            We&apos;ll email you a link. Open it to confirm this address is yours. Until you do, a
-            forgotten password can&apos;t be reset by email.
+            You&apos;ll get an email with a link. Open it to confirm this address is yours. Until
+            you do, a forgotten password can&apos;t be reset by email.
           </p>
           <Button
             type="button"
@@ -88,4 +96,12 @@ export function EmailVerificationSection({
       <ResultLine tone="neutral">{notice}</ResultLine>
     </SettingsSection>
   );
+}
+
+/**
+ * alreadyVerified reports whether a send failed because the address is
+ * already verified.
+ */
+function alreadyVerified(err: ApiError): boolean {
+  return err.status === conflict && err.problem?.type === alreadyVerifiedType;
 }

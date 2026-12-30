@@ -1272,6 +1272,25 @@ describe("Security", () => {
     await expect.element(page.getByRole("alert")).toBeInside(rowOf("Chrome 20"));
   });
 
+  it.each([
+    { refusal: "a 404 that is not amplop's", answer: () => problem(notFound) },
+    {
+      refusal: "a 409 that says the browser is gone",
+      answer: () => problem(conflict, "/api/v0/problems/session-not-found"),
+    },
+  ])("keeps a browser's Sign out after $refusal", async ({ answer }) => {
+    // Given
+    const { server } = await openManyBrowsers(3);
+    server.on("DELETE", "/api/v0/sessions/{id}", answer);
+
+    // When
+    await pressInMiddle("Chrome 2");
+
+    // Then
+    await expect.element(rowOf("Chrome 2").getByRole("alert")).toMatchTextContent("It failed.");
+    await expect.element(signOutOf("Chrome 2")).toBeVisible();
+  });
+
   it("keeps focus on a browser's Sign out while it runs", async () => {
     // Given
     const { server } = await openManyBrowsers(2);
@@ -1815,6 +1834,49 @@ describe("Security", () => {
     await expect.element(page.getByRole("heading", { name: "Email address" })).toHaveFocus();
   });
 
+  it("says what a verification link is for before one is sent", async () => {
+    // When
+    await openSecurity();
+
+    // Then
+    await expect
+      .element(
+        page.getByText(
+          "You'll get an email with a link. Open it to confirm this address is yours. Until you do, a forgotten password can't be reset by email.",
+          { exact: true },
+        ),
+      )
+      .toBeVisible();
+  });
+
+  it.each([
+    {
+      refusal: "for another reason",
+      answer: () => problem(conflict, "/api/v0/problems/system-email-not-configured"),
+    },
+    {
+      refusal: "as already verified under another status",
+      answer: () => problem(forbidden, "/api/v0/problems/email-already-verified"),
+    },
+  ])(
+    "doesn't say the address was already verified when the link was refused $refusal",
+    async ({ answer }) => {
+      // Given
+      const { server, queryClient } = await openSecurity();
+      server.on("POST", "/api/v0/account/email-verification", answer);
+      await userEvent.click(page.getByRole("button", { name: "Send verification link" }));
+      await expect.element(page.getByRole("alert")).toBeVisible();
+
+      // When the address turns out verified on a later read.
+      server.session = { ...memberSession, emailVerified: true };
+      await queryClient.refetchQueries({ queryKey: getGetCurrentSessionQueryKey() });
+
+      // Then
+      await expect.element(page.getByText("Verified", { exact: true })).toBeVisible();
+      expect(page.getByText("Your email address is already verified.").query()).toBeNull();
+    },
+  );
+
   it.each([
     { which: "one other browser", ...signOuts.other },
     { which: "all other browsers", ...signOuts.allOthers, press: endAllOthers },
@@ -2146,8 +2208,8 @@ describe("Security", () => {
     await expect.element(page.getByText("Code for reporting this problem: req-7")).toBeVisible();
   });
 
-  it("says that the account has all the browsers it can have, until one is signed out", async () => {
-    // Given an account with as many signed-in browsers as the server lets it have.
+  it("says that the member has all the browsers they can have, until one is signed out", async () => {
+    // Given a member with as many signed-in browsers as the server lets them have.
     const { server, queryClient } = await openSecurity();
     let sessions = [...browsers.sessions, chrome];
     server.on("GET", "/api/v0/sessions", () => data({ ...browsers, sessions, maxSessions: 2 }));
@@ -2156,7 +2218,7 @@ describe("Security", () => {
       return data({ ended: 1 });
     });
     const full = page.getByText(
-      "You have 2 signed-in browsers, the most an account can have. Each new sign-in signs out the one used longest ago.",
+      "You have 2 signed-in browsers, the most a member can have. Each new sign-in signs out the one used longest ago.",
     );
     await expect.element(full).not.toBeInTheDocument();
     await queryClient.refetchQueries({ queryKey: getListSessionsQueryKey() });
@@ -2170,7 +2232,7 @@ describe("Security", () => {
     await expect.element(full).not.toBeInTheDocument();
   });
 
-  it("says the most an account can have to one that has more, as from before there was a most", async () => {
+  it("says the most a member can have to one that has more, as from before there was a most", async () => {
     // Given
     const { server, queryClient } = await openSecurity();
     const sessions = Array.from({ length: 3 }, (_, n) => ({
@@ -2184,15 +2246,15 @@ describe("Security", () => {
     await queryClient.refetchQueries({ queryKey: getListSessionsQueryKey() });
 
     // Then
-    await expect.element(page.getByText(/2 signed-in browsers, the most an account/)).toBeVisible();
+    await expect.element(page.getByText(/2 signed-in browsers, the most a member/)).toBeVisible();
   });
 
-  it("still says that the account has all the browsers it can have when the list can't be read again", async () => {
+  it("still says that the member has all the browsers they can have when the list can't be read again", async () => {
     // Given
     const { server, queryClient } = await openSecurity();
     server.on("GET", "/api/v0/sessions", () => data({ ...browsers, maxSessions: 1 }));
     await queryClient.refetchQueries({ queryKey: getListSessionsQueryKey() });
-    const full = page.getByText(/the most an account can have/);
+    const full = page.getByText(/the most a member can have/);
     await expect.element(full).toBeVisible();
 
     // When

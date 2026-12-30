@@ -8,9 +8,27 @@ import { RequestError } from "@/components/request-error";
 import { ResultLine } from "@/components/result-line";
 import { Button } from "@/components/ui/button";
 import { useStepFocus } from "./use-step-focus";
-import { codesText, downloadingMessage, leaveText, savedErrorMessage, signOutText } from "./text";
+import { leaveText, savedErrorMessage, signOutText } from "./text";
 
 const fileName = "amplop-backup-codes.txt";
+const fileHeader = "amplop backup codes\nEach code signs you in once. Keep them private.\n\n";
+
+/**
+ * The step's heading and lead, and what its saved button says while it works,
+ * in a setup and in a replacement.
+ */
+const words = {
+  setup: {
+    heading: "Save your backup codes",
+    lead: "Each code signs you in once if you lose your authenticator. Two-factor authentication turns on when you confirm you've saved them, and your other browsers are signed out.",
+    saving: "Turning on...",
+  },
+  replace: {
+    heading: "Save your new backup codes",
+    lead: "Any old codes you have left keep working until you confirm you've saved these.",
+    saving: "Replacing...",
+  },
+} as const satisfies Record<"setup" | "replace", { heading: string; lead: string; saving: string }>;
 
 /**
  * notWaitingType answers "I've saved these codes" when the codes no longer
@@ -57,14 +75,17 @@ export function CodesStep({
   async function copyCodes(): Promise<void> {
     try {
       await navigator.clipboard.writeText(codes.backupCodes.join("\n"));
-      setAnswer({ tone: "success", text: codesText.copied });
+      setAnswer({ tone: "success", text: "Backup codes copied." });
     } catch {
-      setAnswer({ tone: "problem", text: codesText.copyFailed });
+      setAnswer({
+        tone: "problem",
+        text: "Couldn't copy. Download the codes or select and copy them yourself.",
+      });
     }
   }
 
   function downloadCodes(): void {
-    const file = new Blob([codesText.fileHeader, codes.backupCodes.join("\n"), "\n"], {
+    const file = new Blob([fileHeader, codes.backupCodes.join("\n"), "\n"], {
       type: "text/plain;charset=utf-8",
     });
     const url = URL.createObjectURL(file);
@@ -74,8 +95,8 @@ export function CodesStep({
     link.click();
     // Leave time for the browser to start reading the download.
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-    // Not a success: whether the file is kept is the browser's to say.
-    setAnswer({ tone: "neutral", text: downloadingMessage(fileName) });
+    // Not a success: the browser may still ask where to save it, or refuse.
+    setAnswer({ tone: "neutral", text: `Downloading ${fileName}.` });
   }
 
   return (
@@ -92,15 +113,13 @@ export function CodesStep({
         onSessionEnd="leave"
       />
       <Heading ref={headingRef} tabIndex={-1} className="font-medium">
-        {kind === "setup" ? codesText.setupHeading : codesText.replaceHeading}
+        {words[kind].heading}
       </Heading>
       {/* A replacement sits under the section that already says what a code
           is for. */}
-      <p className="text-sm text-muted-foreground">
-        {kind === "setup" ? codesText.setupLead : codesText.replaceLead}
-      </p>
+      <p className="text-sm text-muted-foreground">{words[kind].lead}</p>
       <ul
-        aria-label={codesText.list}
+        aria-label="Backup codes"
         className="grid w-full max-w-md grid-cols-2 gap-x-6 gap-y-2 rounded-md border bg-muted/50 p-4 font-mono text-sm tabular-nums"
       >
         {codes.backupCodes.map((code) => (
@@ -112,10 +131,10 @@ export function CodesStep({
       <div>
         <div className="flex flex-wrap gap-3">
           <Button type="button" variant="outline" onPress={() => void copyCodes()}>
-            {codesText.copy}
+            Copy codes
           </Button>
           <Button type="button" variant="outline" onPress={downloadCodes}>
-            {codesText.download}
+            Download codes
           </Button>
         </div>
         <ResultLine tone={answer?.tone} className="block not-empty:mt-2">
@@ -126,11 +145,11 @@ export function CodesStep({
         <Button
           type="button"
           isPending={saving}
-          working={kind === "setup" ? codesText.turningOn : codesText.replacing}
+          working={words[kind].saving}
           className="in-data-[slot=card]:w-full"
           onPress={onSaved}
         >
-          {codesText.saved}
+          I&apos;ve saved these codes
         </Button>
         <RequestError
           {...writeFailure(error, (err) => savedErrorMessage(err, kind))}

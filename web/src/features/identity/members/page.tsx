@@ -5,7 +5,7 @@ import { useReadFailure } from "@/api/read-failure";
 import { RefreshError } from "@/components/refresh-error";
 import { loadedFreshMs } from "@/api/cached-read";
 import { MemberList } from "./list";
-import { listReadFailed, membersLead, membersName } from "./text";
+import { membersName } from "./text";
 import { SettingsPage, SettingsSection } from "@/components/settings-page";
 
 /**
@@ -25,8 +25,8 @@ export function MembersPage({
   const members = (list.data ?? loaded).data.members;
 
   return (
-    <SettingsPage title={membersName} lead={membersLead}>
-      <RefreshError message={listReadFailed} failure={failure} />
+    <SettingsPage title={membersName} lead="Everyone with a member account on this amplop.">
+      <RefreshError message="Couldn't refresh the member list." failure={failure} />
       <SettingsSection
         title="Member list"
         about="A deactivated member can't sign in, and their mail stops syncing and sending. Administrators can't be deactivated."

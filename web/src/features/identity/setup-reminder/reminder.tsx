@@ -6,21 +6,41 @@ import { Banner } from "@/components/banner";
 import { textLinkClass } from "@/components/link-style";
 import { loadedFreshMs } from "@/api/cached-read";
 import { systemEmailState } from "@/features/identity/system-email/state";
-import { reminderText, remindersLabel } from "./text";
 
 /**
  * A setup step the signed-in member can still owe.
  */
-export type Step = "setUpSystemEmail" | "testSystemEmail" | "verifyEmail";
+type Step = "setUpSystemEmail" | "testSystemEmail" | "verifyEmail";
 
 /**
- * Where each step is done, and its icon.
+ * Each step's banner: its icon, where the step is done, what is not done and
+ * what that stops, then the words of the link there.
  */
 const steps = {
-  setUpSystemEmail: { icon: MailWarningIcon, to: "/settings/system-email" },
-  testSystemEmail: { icon: MailWarningIcon, to: "/settings/system-email" },
-  verifyEmail: { icon: ShieldAlertIcon, to: "/settings/security" },
-} as const satisfies Record<Step, { icon: LucideIcon; to: string }>;
+  setUpSystemEmail: {
+    icon: MailWarningIcon,
+    to: "/settings/system-email",
+    notice:
+      "Finish setting up system email: until it works, members can't reset a password or verify their address.",
+    link: "Set up system email",
+  },
+  // The link already says what to do, so the notice says what waits for it:
+  // the server opens registration only with tested settings.
+  testSystemEmail: {
+    icon: MailWarningIcon,
+    to: "/settings/system-email",
+    notice: "Finish setting up system email: until a test message passes, registration can't open.",
+    link: "Send a test message",
+  },
+  // A forgotten password is the reason to verify: the reset page answers
+  // every address alike, so it cannot say why no email arrived.
+  verifyEmail: {
+    icon: ShieldAlertIcon,
+    to: "/settings/security",
+    notice: "Your email address isn't verified, so a forgotten password can't be reset by email.",
+    link: "Verify it in Security",
+  },
+} as const satisfies Record<Step, { icon: LucideIcon; to: string; notice: string; link: string }>;
 
 /**
  * SetupReminder shows a banner for each setup step the signed-in member
@@ -60,7 +80,7 @@ export function SetupReminder(): ReactElement | null {
   return (
     // Before where the page's keyboard starts, and outside its main: a
     // landmark lets a screen reader find them.
-    <section aria-label={remindersLabel} className="flex shrink-0 flex-col">
+    <section aria-label="Setup reminders" className="flex shrink-0 flex-col">
       {owed.map((step) => (
         <StepBanner key={step} step={step} />
       ))}
@@ -73,18 +93,18 @@ export function SetupReminder(): ReactElement | null {
  * then a link to where it is done, except on that page.
  */
 function StepBanner({ step }: { step: Step }): ReactElement {
-  const { icon, to } = steps[step];
+  const { icon, to, notice, link } = steps[step];
   const here = useMatchRoute()({ to });
 
   return (
     <Banner tone="info" icon={icon}>
-      {reminderText[step].notice}
+      {notice}
       {/* A link to the page it is on would do nothing. */}
       {!here && (
         <>
           {" "}
           <Link to={to} className={textLinkClass}>
-            {reminderText[step].link}
+            {link}
           </Link>
           .
         </>

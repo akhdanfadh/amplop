@@ -28,8 +28,9 @@ import { FieldRoot, type ControlProps } from "./field-root";
 /**
  * What every shared field takes: its label, a description shown before the
  * control, and whether the field may be left empty, which the label then
- * says. labelAction sits at the end of the label's line, e.g. a "Forgot
- * password?" link, and after the control in Tab order.
+ * says. labelAction, e.g. a "Forgot password?" link, sits at the end of the
+ * label's line, or under the control where the field is too narrow for both,
+ * and comes after the control in Tab order.
  */
 type FieldProps = {
   label: string;
@@ -793,8 +794,9 @@ function RowFrame<T>({
 /**
  * FieldFrame renders the current field's label, description, the control
  * children returns from its props and a function that sets the field's
- * value, and the field's errors under it. Every stacked field kind renders
- * through it; a message editor's rows render through RowFrame.
+ * value, the field's errors under it, and the label's action. Every stacked
+ * field kind renders through it; a message editor's rows render through
+ * RowFrame.
  */
 function FieldFrame({
   label,
@@ -816,9 +818,12 @@ function FieldFrame({
       // line while it comes after the control in the page, so Tab goes
       // field, then action: typing an email, Tab, then a password reaches
       // the password, not "Forgot password?" (WCAG 2.4.3 Focus Order).
+      // Narrower than 14rem, e.g. on a phone with text at 200%, the action
+      // would leave the label no room, so it stays where the page has it,
+      // under the control (WCAG 1.4.4 Resize Text).
       className={cn(
         labelAction &&
-          "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 [&>:not([data-label-row])]:col-span-2",
+          "@container grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 *:col-span-2",
       )}
     >
       {({ control, change, descriptionId, errorId, errors }) => {
@@ -830,21 +835,15 @@ function FieldFrame({
         );
         return (
           <>
-            {labelAction ? (
-              <div data-label-row className="col-start-1 row-start-1">
-                {fieldLabel}
-              </div>
-            ) : (
-              fieldLabel
-            )}
+            {labelAction ? <div className="@min-[14rem]:col-span-1">{fieldLabel}</div> : fieldLabel}
             {description && <FieldDescription id={descriptionId}>{description}</FieldDescription>}
             {children(control, change)}
+            {control["aria-invalid"] && <ErrorLine id={errorId} errors={errors} />}
             {labelAction && (
-              <div data-label-row className="col-start-2 row-start-1 justify-self-end">
+              <div className="@min-[14rem]:col-span-1 @min-[14rem]:col-start-2 @min-[14rem]:row-start-1 @min-[14rem]:justify-self-end">
                 {labelAction}
               </div>
             )}
-            {control["aria-invalid"] && <ErrorLine id={errorId} errors={errors} />}
           </>
         );
       }}

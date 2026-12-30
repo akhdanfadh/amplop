@@ -17,6 +17,7 @@ import { wordsShown } from "@/test/words-shown";
 // through the app's own routes.
 
 const notFound = 404;
+const conflict = 409;
 const fault = 500;
 
 const created = 201;
@@ -241,10 +242,35 @@ describe("the verify-email page", () => {
   });
 
   it.each([
+    { refusal: "a 404 that is not amplop's", answer: () => problem(notFound) },
+    {
+      refusal: "a 409 that says the link is invalid",
+      answer: () => problem(conflict, "/api/v0/problems/email-verification-link-invalid"),
+    },
+  ])("keeps the form after $refusal", async ({ answer }) => {
+    // Given
+    const server = fakeServer(unverified);
+    server.on("POST", redeemPath, answer);
+    await open(linkAddress, server);
+
+    // When
+    await userEvent.click(verify());
+
+    // Then
+    await expect.element(page.getByRole("alert")).toHaveTextContent("It failed.");
+    await expect.element(verify()).toBeVisible();
+  });
+
+  it.each([
     {
       failure: "the answer is lost",
       answer: () => lose(),
-      words: () => page.getByRole("alert").getByText(/^Can't reach amplop\./),
+      words: () =>
+        page
+          .getByRole("alert")
+          .getByText(
+            "Can't reach amplop. Your email address might not have been verified. Try again.",
+          ),
     },
     {
       failure: "the link no longer works",

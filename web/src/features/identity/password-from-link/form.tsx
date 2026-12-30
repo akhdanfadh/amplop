@@ -27,12 +27,11 @@ type Redeem = FormMutation<
 >;
 
 /**
- * What the form says that differs between the links: the hint under the
- * email, the two password fields' labels, what the second one's show button
- * calls it, and the button's words, at rest and while it sends.
+ * What the form says that differs between the links: the two password
+ * fields' labels, what the second one's show button calls it, and the
+ * button's words, at rest and while it sends.
  */
 export type FormWords = {
-  emailHint: string;
   password: string;
   confirmPassword: string;
   confirmToggle: string;
@@ -117,7 +116,7 @@ export function PasswordFromLinkForm({
             {(field) => (
               <field.EmailField
                 label="Email address"
-                description={words.emailHint}
+                description="The address this link was sent to."
                 // "username" lets a password manager save it with the new
                 // password as one login.
                 autoComplete="username"

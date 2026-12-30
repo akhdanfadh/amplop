@@ -4,13 +4,19 @@ import { render } from "vitest-browser-react";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { SignedOutPage } from "@/components/signed-out-page";
 import type { ApiError } from "@/api/transport";
+import { boxesOf } from "@/test/layout";
 import { testQueryClient } from "@/test/query-client";
 import { fakeServer, problem } from "@/test/server";
+import { doubleTextSize } from "@/test/text-size";
+import { narrowestWidth, phoneSize } from "@/test/viewport";
 import { CodeForm } from "./code-form";
 import { waitFor } from "@/test/wait";
 
 const unauthorized = 401;
+const forbidden = 403;
+const unprocessable = 422;
 const tooManyRequests = 429;
+const fault = 500;
 
 /**
  * challengeExpired answers a code with the attempt already expired.
@@ -47,9 +53,7 @@ describe("CodeForm", () => {
     await expect.element(code).toHaveValue("123456");
     await expect
       .element(code)
-      .toHaveAccessibleDescription(
-        "Enter the current code from your authenticator app, or an unused backup code.",
-      );
+      .toHaveAccessibleDescription("Enter the code from your authenticator app.");
   });
 
   it("takes a backup code in an empty field, typed as soon as the member turns to one", async () => {
@@ -73,9 +77,11 @@ describe("CodeForm", () => {
     await userEvent.keyboard("abcdefghjk");
 
     // Then: the whole code, so its field had focus and was empty.
+    const code = page.getByRole("textbox", { name: "Backup code" });
+    await expect.element(code).toHaveValue("abcdefghjk");
     await expect
-      .element(page.getByRole("textbox", { name: "Backup code" }))
-      .toHaveValue("abcdefghjk");
+      .element(code)
+      .toHaveAccessibleDescription("Enter a backup code you haven't used yet.");
     await expect.element(page.getByRole("button", { name: "Use authenticator app" })).toBeVisible();
   });
 
@@ -115,9 +121,44 @@ describe("CodeForm", () => {
     expect(sent.map(({ body }) => body)).toEqual([{ code }]);
   });
 
-  it("reports an attempt the server ended, for the page's end screen", async () => {
+  it.each([
+    { refusal: "a challenge no longer valid", answer: challengeExpired, status: unauthorized },
+    { refusal: "a 403", answer: () => problem(forbidden), status: forbidden },
+  ])(
+    "reports an attempt ended by $refusal, for the page's end screen",
+    async ({ answer, status }) => {
+      // Given
+      const server = fakeServer().install();
+      server.on("POST", "/api/v0/sessions/totp", answer);
+      const onEnded = vi.fn<(err: ApiError) => void>();
+      await render(
+        <QueryClientProvider client={testQueryClient()}>
+          <CodeForm
+            address="ana@example.com"
+            onDone={vi.fn<() => Promise<void>>()}
+            onEnded={onEnded}
+            onRestart={vi.fn<() => void>()}
+          />
+        </QueryClientProvider>,
+      );
+
+      // When
+      await userEvent.keyboard("123456{Enter}");
+
+      // Then
+      await waitFor(() => expect(onEnded).toHaveBeenCalledTimes(1));
+      expect(onEnded.mock.calls[0]?.[0].status).toBe(status);
+    },
+  );
+
+  it.each([
+    { refusal: "a rejected code", answer: () => problem(unprocessable) },
+    { refusal: "a server fault", answer: () => problem(fault) },
+    { refusal: "a 401 that is not amplop's", answer: () => problem(unauthorized) },
+  ])("keeps the attempt after $refusal", async ({ answer }) => {
+    // Given
     const server = fakeServer().install();
-    server.on("POST", "/api/v0/sessions/totp", () => challengeExpired());
+    server.on("POST", "/api/v0/sessions/totp", answer);
     const onEnded = vi.fn<(err: ApiError) => void>();
     await render(
       <QueryClientProvider client={testQueryClient()}>
@@ -130,10 +171,12 @@ describe("CodeForm", () => {
       </QueryClientProvider>,
     );
 
+    // When
     await userEvent.keyboard("123456{Enter}");
 
-    await waitFor(() => expect(onEnded).toHaveBeenCalledTimes(1));
-    expect(onEnded.mock.calls[0]?.[0].status).toBe(unauthorized);
+    // Then
+    await expect.element(page.getByRole("alert")).toBeVisible();
+    expect(onEnded).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -165,5 +208,36 @@ describe("CodeForm", () => {
 
     // Then
     await expect.element(page.getByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("starts each line of the other kind's button at the left where large text wraps it", async () => {
+    // Given
+    await page.viewport(narrowestWidth, phoneSize.height);
+    doubleTextSize();
+    fakeServer().install();
+
+    // When
+    await render(
+      <QueryClientProvider client={testQueryClient()}>
+        <SignedOutPage title="Verify your sign-in" step="code">
+          <CodeForm
+            address="ana@example.com"
+            onDone={vi.fn<() => Promise<void>>()}
+            onEnded={vi.fn<(err: ApiError) => void>()}
+            onRestart={vi.fn<() => void>()}
+          />
+        </SignedOutPage>
+      </QueryClientProvider>,
+    );
+
+    // Then
+    const other = page.getByRole("button", { name: "Use a backup code" });
+    await expect.element(other).toBeVisible();
+    // Where each line starts, by the line's top.
+    const starts = new Map<number, number>();
+    for (const { top, left } of boxesOf(other.element()))
+      starts.set(top, Math.min(left, starts.get(top) ?? Infinity));
+    expect(starts.size).toBeGreaterThan(1);
+    expect(new Set([...starts.values()].map(Math.round)).size).toBe(1);
   });
 });

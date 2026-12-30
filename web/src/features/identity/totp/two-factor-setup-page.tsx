@@ -13,7 +13,14 @@ import { showSignOutFailed, useSignOut } from "@/features/identity/auth/use-sign
 import { SetupDoneNotice } from "@/features/identity/setup/done-notice";
 import { useMounted } from "@/hooks/use-mounted";
 import { useSetupFlow } from "./setup";
-import { adminSetupLead, cardSignOut, changeNotice, setUpName } from "./text";
+import { changeNotice, setUpName } from "./text";
+
+/**
+ * The card's lead, for an administrator whose session may do nothing else
+ * until two-factor authentication is on.
+ */
+const adminSetupLead =
+  "Administrators sign in with a code from an authenticator app as well as a password.";
 
 /**
  * TwoFactorSetupPage is the setup's steps in a card, with a way to sign out
@@ -116,13 +123,13 @@ export function TwoFactorSetupPage({ session }: { session: CurrentSession }): Re
             // Pending, not disabled: it keeps focus, so a failed sign-out
             // can be tried again with Enter.
             isPending={signOut.isPending}
-            working={cardSignOut.working}
+            working="Signing out..."
             onPress={() => void signOut.press()}
           >
             {/* One element, or the button's gap would replace the space. */}
             <span>
-              <span className="text-muted-foreground">{cardSignOut.question}</span>{" "}
-              <span className="underline group-hover/button:decoration-2">{cardSignOut.label}</span>
+              <span className="text-muted-foreground">Not now?</span>{" "}
+              <span className="underline group-hover/button:decoration-2">Sign out</span>
             </span>
           </Button>
           <SignOutError failure={signOut.failure === toasted ? undefined : signOut.failure} />

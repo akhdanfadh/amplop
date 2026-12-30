@@ -94,13 +94,72 @@ describe("password reset pages", () => {
     await expect.element(page.getByText("ana@example.com", { exact: true })).toBeVisible();
   });
 
-  it("say after a request that links a day are limited", async () => {
+  it("say what to expect after the first request, with nothing of a limit yet", async () => {
+    // Given
     await open("/forgot-password", requesting());
     await userEvent.type(page.getByRole("textbox", { name: "Email address" }), "ana@example.com");
 
+    // When
     await userEvent.click(page.getByRole("button", { name: "Send reset link" }));
 
-    await expect.element(page.getByText(/^amplop sends only a few links a day/u)).toBeVisible();
+    // Then
+    await expect.element(page.getByRole("heading", { name: "Check your email" })).toBeVisible();
+    await expect
+      .element(
+        page.getByText(
+          "If this is the verified address of an active account, a reset link is on its way.",
+          { exact: true },
+        ),
+      )
+      .toBeVisible();
+    await expect
+      .element(
+        page.getByText(
+          "It can take a few minutes to arrive and expires in 1 hour. If nothing arrives, check your spam folder, then ask again.",
+          { exact: true },
+        ),
+      )
+      .toBeVisible();
+    expect(page.getByText(/a few links a day/u).query()).toBeNull();
+  });
+
+  it("say that links a day are limited once one was asked for again", async () => {
+    // Given
+    await open("/forgot-password", requesting());
+    await userEvent.type(page.getByRole("textbox", { name: "Email address" }), "ana@example.com");
+    await userEvent.click(page.getByRole("button", { name: "Send reset link" }));
+    await userEvent.click(page.getByRole("button", { name: "Ask again or change the address" }));
+
+    // When
+    await userEvent.click(page.getByRole("button", { name: "Send reset link" }));
+
+    // Then
+    await expect
+      .element(
+        page.getByText(
+          "amplop sends only a few links a day to one address. If you've already asked several times, wait a day or ask your administrator.",
+          { exact: true },
+        ),
+      )
+      .toBeVisible();
+  });
+
+  it("offer another try when the answer to a request for a link is lost", async () => {
+    // Given
+    const server = fakeServer();
+    server.on("POST", "/api/v0/password-reset/links", () => lose());
+    await open("/forgot-password", server);
+    await userEvent.type(page.getByRole("textbox", { name: "Email address" }), "ana@example.com");
+
+    // When
+    await userEvent.click(page.getByRole("button", { name: "Send reset link" }));
+
+    // Then
+    await expect
+      .element(page.getByRole("alert"))
+      .toHaveTextContent(
+        "Can't reach amplop. The email might not have been sent. If nothing arrives in a few minutes, try again.",
+      );
   });
 
   it("return to the form with the last address and focus in its field", async () => {
@@ -108,7 +167,7 @@ describe("password reset pages", () => {
     await userEvent.type(page.getByRole("textbox", { name: "Email address" }), "ana@example.com");
     await userEvent.click(page.getByRole("button", { name: "Send reset link" }));
 
-    await userEvent.click(page.getByRole("button", { name: "Use a different email address" }));
+    await userEvent.click(page.getByRole("button", { name: "Ask again or change the address" }));
 
     const email = page.getByRole("textbox", { name: "Email address" });
     await expect.element(email).toHaveFocus();

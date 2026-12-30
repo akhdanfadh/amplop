@@ -208,10 +208,10 @@ When a signed-out page's form gives way to a result, e.g. "Check your email", "T
 - The title says what happened and takes focus, so a screen reader reads the outcome first.
   A short lead or paragraph says why and what next.
 - The ways on are `OutcomeLinks`.
-  A button that only brings the form back, e.g. "Use a different email address" under "Check your email", stays outlined even alone: the way on is the inbox.
+  A button that only brings the form back, e.g. "Ask again or change the address" under "Check your email", stays outlined even alone: the way on is the inbox.
   A failed check's "Try again" is its way on, so primary.
   A link out of the flow, e.g. "Back to sign in", stays under the card.
-- Showing the form again, e.g. "Use a different email address", keeps what was typed and puts focus in the field.
+- Showing the form again, e.g. "Ask again or change the address", keeps what was typed and puts focus in the field.
 
 ### Feedback
 
@@ -293,23 +293,24 @@ Up to date shows only on the page whose job is that status (Connected accounts);
 - A form field's placeholder shows a format ("name@example.com"), never instructions; a search or filter box's may name what it searches.
   A select with nothing chosen says what to choose ("Choose an account"): it holds no typed text, so the words go only once a choice takes their place.
 
-| Use                       | Means                                         | Not              |
-| ------------------------- | --------------------------------------------- | ---------------- |
-| member                    | A person who signs in to amplop               | user, customer   |
-| account                   | A connected mailbox (one Gmail address)       | mailbox, inbox   |
-| this amplop               | The installation, in admin text               | instance, server |
-| conversation              | One list row, a thread                        | thread           |
-| message                   | One email in a conversation                   | mail item        |
-| label                     | A Gmail label                                 | tag              |
-| sync                      | Copying mail from the provider                | fetch, import    |
-| Trash, Spam, Archive      | As Gmail names them                           | Bin, Junk        |
-| two-factor authentication | Short: two-factor                             | 2FA, MFA, TOTP   |
-| signed in, signed out     | Whether a browser is using a member's account | session          |
+| Use                       | Means                                                                                                    | Not              |
+| ------------------------- | -------------------------------------------------------------------------------------------------------- | ---------------- |
+| member                    | A person who signs in to amplop                                                                          | user, customer   |
+| account                   | A connected mailbox (one Gmail address)                                                                  | mailbox, inbox   |
+| member account            | What a person signs in to amplop with; "your account" to its owner; on signed-out pages, plain "account" | account          |
+| this amplop               | The installation, in admin text                                                                          | instance, server |
+| conversation              | One list row, a thread                                                                                   | thread           |
+| message                   | One email in a conversation                                                                              | mail item        |
+| label                     | A Gmail label                                                                                            | tag              |
+| sync                      | Copying mail from the provider                                                                           | fetch, import    |
+| Trash, Spam, Archive      | As Gmail names them                                                                                      | Bin, Junk        |
+| two-factor authentication | Short: two-factor                                                                                        | 2FA, MFA, TOTP   |
+| signed in, signed out     | Whether a browser is using a member's account                                                            | session          |
 
 The server writes a problem's `detail`.
 The app shows it, or words the problem's type itself; it never rewords a `detail`.
 
-Two uses of other words are right: "server" for the operator's own machine or a mail server, and "inbox" for a person's mail outside amplop ("Check your inbox").
+Three uses of other words are right: "server" for the operator's own machine or a mail server, "inbox" for a person's mail outside amplop ("Check your inbox"), and "account" for the one amplop signs in to a mail server with.
 
 One way to say the same thing:
 

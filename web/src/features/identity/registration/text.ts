@@ -1,135 +1,81 @@
-import type { RegistrationSettings } from "@/api/generated/model";
-import { failureMessage } from "@/api/problem";
+import type { ProblemType } from "@/api/generated/model";
+import { failureMessage, userMessage } from "@/api/problem";
 import type { ApiError } from "@/api/transport";
+import type { EarlierTries, Ended } from "@/features/identity/password-from-link/end";
+import { registrationClosed } from "./closed";
+
+const notFound = 404;
+const conflict = 409;
+const badGateway = 502;
+const emailNotSentType: ProblemType = "/api/v0/problems/email-not-sent";
+const linkInvalidType: ProblemType = "/api/v0/problems/registration-link-invalid";
+const accountExistsType: ProblemType = "/api/v0/problems/registration-account-exists";
 
 /**
- * RegistrationAction is a change an administrator can ask of registration,
- * as the API names it in allowedActions.
+ * The page's name, in the settings sidebar and as its title.
  */
-export type RegistrationAction = RegistrationSettings["allowedActions"][number];
-
-/**
- * Words is how the page names one action.
- */
-type Words = {
-  /**
-   * The button and the dialog's confirming button.
-   */
-  action: string;
-  /**
-   * The verb, for a failure: "Couldn't open registration."
-   */
-  verb: string;
-  /**
-   * The confirming button while the change is saved.
-   */
-  working: string;
-  /**
-   * The dialog's question.
-   */
-  title: string;
-  /**
-   * What the change means, under the question.
-   */
-  description: string;
-  /**
-   * Its past participle.
-   */
-  done: string;
-};
-
-/**
- * Every action the contract lists has its words, so a new one fails the
- * build until the page can offer it.
- */
-const words: Record<RegistrationAction, Words> = {
-  open: {
-    action: "Open registration",
-    verb: "open",
-    working: "Opening...",
-    title: "Open registration?",
-    description:
-      "Anyone who can reach this amplop can create a member account. Each member adds storage and sync work to this server.",
-    done: "opened",
-  },
-  close: {
-    action: "Close registration",
-    verb: "close",
-    working: "Closing...",
-    title: "Close registration?",
-    description: "Sign-up links already sent stop working. Existing members keep their accounts.",
-    done: "closed",
-  },
-};
-
-/**
- * What each status means for visitors.
- */
-const statuses: Record<RegistrationSettings["status"], string> = {
-  closed: "Closed. Visitors can't create accounts.",
-  open: "Open. Anyone who can reach this amplop can create a member account.",
-  // A save, a failed test, or an unreadable password clears the tested time,
-  // so "changed" would be wrong after a failed test.
-  paused:
-    "Paused. Registration is open, but visitors can't ask for a sign-up link until a test message passes with the system email settings in use. Links already sent still work.",
-};
-
-// The page's name, in the settings sidebar and as its title, its lead,
-// its section, and its badge words.
-
 export const registrationName = "Registration";
-export const registrationLead =
-  "Whether visitors can create their own member account on this amplop.";
-export const signUpTitle = "Sign-up";
-export const signUpAbout =
-  "Visitors give an email address, then choose a password from a link emailed to them.";
-export const badgeText: Record<RegistrationSettings["status"], string> = {
-  closed: "Closed",
-  open: "Open",
-  paused: "Paused",
-};
-export const systemEmailLink = "Go to System email";
-export const readFailed = "Couldn't refresh registration.";
 
 /**
- * Before the first save there is nothing to test, so this names both steps.
- * It explains why Open is missing; the server's allowedActions decides that.
+ * requestErrorMessage words a failed request for a sign-up link.
  */
-export const untestedNote =
-  "Opening registration needs system email that passed a test: visitors get their sign-up link by email.";
-
-/**
- * statusMessage says what status means for visitors.
- */
-export function statusMessage(status: RegistrationSettings["status"]): string {
-  return statuses[status];
+export function requestErrorMessage(err: ApiError): string {
+  // Go saves, sends, and limits these links as it does verification links, so
+  // sendErrorMessage (email-verification/text.ts) says why each advice fits.
+  const advice =
+    err.status === badGateway && err.problem?.type === emailNotSentType
+      ? "If an email still arrives, its link works."
+      : "The email might not have been sent. If nothing arrives in a few minutes, try again.";
+  return failureMessage(err, advice);
 }
 
 /**
- * actionWords returns how the page names action.
+ * completeEnd returns the page's end for err, a refused completion that no
+ * retry with the same link can change, after earlier tries; undefined when
+ * another try may work, e.g. after an answer that was lost.
  */
-export function actionWords(action: RegistrationAction): Words {
-  return words[action];
-}
-
-/**
- * offeredAction returns the action that changes status, when the server
- * allows it, else none.
- */
-export function offeredAction(settings: RegistrationSettings): RegistrationAction | undefined {
-  const next: RegistrationAction = settings.status === "closed" ? "open" : "close";
-  return settings.allowedActions.includes(next) ? next : undefined;
-}
-
-/**
- * saveErrorMessage words a failed request to take action. Repeating an
- * action changes nothing the second time, so a lost answer asks only to try
- * again.
- */
-export function saveErrorMessage(err: ApiError, action: RegistrationAction): string {
-  return failureMessage(
-    err,
-    `Registration might not have been ${words[action].done}. Try again.`,
-    `Couldn't ${words[action].verb} registration.`,
-  );
+export function completeEnd(err: ApiError, earlier: EarlierTries): Ended | undefined {
+  const type = err.problem?.type;
+  if (err.status === conflict && type === accountExistsType) {
+    // After a try whose answer was lost, that try most likely made the
+    // account. The fields may have been edited since, so this names that
+    // try, not the last one.
+    if (earlier === "unknown")
+      return {
+        title: "Your account was probably created",
+        message:
+          "An earlier try probably created your account. Sign in with the password you sent then. If that doesn't work, reset your password from the sign-in page.",
+        links: ["sign-in"],
+      };
+    return {
+      title: "You already have an account",
+      message: userMessage(err),
+      links: ["sign-in"],
+    };
+  }
+  // A close or an expiry is refused before the account is looked at, so
+  // after a try whose answer was lost the account may exist all the same:
+  // signing in comes first, and what to do when that fails after it.
+  if (registrationClosed(err))
+    return {
+      title: "Registration is closed",
+      // Closing deletes every link, so this one can't work again.
+      message:
+        earlier === "unknown"
+          ? "This link no longer works, but an earlier try might have created your account: sign in with the password you sent then. If that doesn't work, ask an administrator."
+          : `${userMessage(err)} Ask an administrator to open it again.`,
+      links: ["sign-in"],
+    };
+  if (err.status === notFound && type === linkInvalidType) {
+    const title = "This link no longer works";
+    if (earlier === "unknown")
+      return {
+        title,
+        message:
+          "An earlier try might have created your account: sign in with the password you sent then. If that doesn't work, ask for a new link.",
+        links: ["sign-in", "new-link"],
+      };
+    return { title, message: userMessage(err), links: ["new-link", "sign-in"] };
+  }
+  return undefined;
 }

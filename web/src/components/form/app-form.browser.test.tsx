@@ -3,8 +3,9 @@ import { StrictMode } from "react";
 import { revalidateLogic } from "@tanstack/react-form";
 // oxlint-disable-next-line no-restricted-imports -- the kit's test sends through a mutation of its own, as a generated hook would.
 import { QueryClientProvider, useMutation } from "@tanstack/react-query";
-import { boxOf, stripOf } from "@/test/layout";
+import { boxesOf, boxOf, stripOf } from "@/test/layout";
 import { testQueryClient } from "@/test/query-client";
+import { doubleTextSize } from "@/test/text-size";
 import * as z from "zod";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { page, userEvent, type Locator } from "vite-plus/test/browser/context";
@@ -617,8 +618,8 @@ describe("a form request", () => {
 const CodeSchema = z.object({ code: z.string().length(6, { error: "Enter all 6 digits." }) });
 
 /**
- * CodeTestForm is a form with one code field, six digits, with an action
- * beside its label, sending with send.
+ * CodeTestForm is a form with one code field, six digits, whose label has an
+ * action, sending with send.
  */
 function CodeTestForm({ send }: { send?: () => Promise<void> }) {
   const form = useAppForm({
@@ -703,6 +704,55 @@ describe("a code field", () => {
     await expect
       .element(page.getByText("Authenticator code", { exact: true }))
       .toBeInside(() => stripOf(action));
+  });
+
+  it("puts its action on the label's line on a phone too", async () => {
+    // Given
+    await page.viewport(phoneSize.width, phoneSize.height);
+
+    // When
+    await render(<CodeTestForm />);
+
+    // Then
+    await expect
+      .element(page.getByText("Authenticator code", { exact: true }))
+      .toBeInside(() => stripOf(page.getByRole("button", { name: "Use a backup code" })));
+  });
+
+  it("puts its action under the field once large text leaves the label no room", async () => {
+    // Given
+    await page.viewport(phoneSize.width, phoneSize.height);
+    doubleTextSize();
+
+    // When it shows where long words may break anywhere, as on a settings page.
+    await render(
+      <div className="wrap-anywhere">
+        <CodeTestForm />
+      </div>,
+    );
+
+    // Then its words stand whole: text at 200% loses nothing (WCAG 2.2, 1.4.4).
+    const action = page.getByRole("button", { name: "Use a backup code" });
+    await expect.element(action).toBeBelow(code());
+    await expect.element(action).toBeInside(page.getByRole("form", { name: "Code test" }));
+    const label = page.getByText("Authenticator code", { exact: true });
+    const lines = new Set(boxesOf(label.element()).map((box) => box.top));
+    expect(lines.size).toBeLessThanOrEqual("Authenticator code".split(" ").length);
+  });
+
+  it("keeps its error right under the field where its action stands under it too", async () => {
+    // Given
+    await page.viewport(phoneSize.width, phoneSize.height);
+    doubleTextSize();
+    await render(<CodeTestForm />);
+
+    // When
+    await userEvent.click(page.getByRole("button", { name: "Check" }));
+
+    // Then
+    await expect
+      .element(page.getByRole("button", { name: "Use a backup code" }))
+      .toBeBelow(page.getByText("Enter all 6 digits."));
   });
 });
 

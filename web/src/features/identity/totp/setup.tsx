@@ -31,27 +31,40 @@ import { PasswordStep } from "./password-step";
 import { EnrollmentCodeSchema } from "./schema";
 import { useShowStatus } from "./show-status";
 import { useStepFocus } from "./use-step-focus";
-import {
-  cancelText,
-  checkingLabel,
-  checkingStatus,
-  continueLabel,
-  endedLead,
-  endedNotice,
-  expiredNotice,
-  qrText,
-  showCodesForm,
-  startForm,
-  startLead,
-  statusReadFailed,
-  waitingLead,
-} from "./text";
+import { checkingStatus, statusReadFailed } from "./text";
 
 const conflict = 409;
 /**
  * QR codes need a clear border of four modules for scanners (ISO/IEC 18004).
  */
 const qrQuietZone = 4;
+
+/**
+ * The password step's words before a setup starts or continues. Naming apps
+ * helps someone who has none yet.
+ */
+const startLead =
+  "Enter your password to start. You need an authenticator app on your phone, such as Google Authenticator, Microsoft Authenticator, 1Password, or Aegis.";
+
+/**
+ * What the password step says above its field when the setup this page
+ * showed can't go on here: another browser started or canceled one, another
+ * tab canceled this one, or the member signed in again in another tab, since
+ * only the session that started a setup may finish it.
+ */
+const endedNotice =
+  "This two-factor setup ended because you signed in again, or because one was started or cancelled in another browser or tab. If that wasn't you, sign out and reset your password.";
+
+/**
+ * The password step's words under endedNotice, in place of startLead: a
+ * member who was setting up has the app it names.
+ */
+const endedLead = "Enter your password to start again here.";
+
+/**
+ * The name of the button that asks to cancel, and of the one that does.
+ */
+const cancelName = "Cancel setup";
 
 /**
  * Where a setup stands, as this page shows it: reading the status first,
@@ -75,12 +88,13 @@ type Shown =
  * useSetupFlow sets up two-factor authentication for email's account: the
  * password, the QR code and its first code, then the backup codes, until
  * "I've saved these codes" turns it on. It follows the server's status, so
- * a reload, or another tab, lands on the step the setup is at; only what
- * the server shows after the password is held here. It returns the stage
- * and its content, for the page to place, e.g. in a settings page; step,
- * which names what content shows and is undefined until the status is read;
- * later, whether the page showed something before it, e.g. that it reads the
- * status; and isOff, whether the status it goes by is off.
+ * a reload, or another tab, lands on the step the setup is at; while the
+ * password or the first code is sent, what its answer may bring waits for
+ * that answer. Only what the server shows after the password is held here.
+ * It returns the stage and its content, for the page to place, e.g. in a
+ * settings page; step, which names what content shows and is undefined until
+ * the status is read; later, whether the page showed something before it, e.g.
+ * that it reads the status; and isOff, whether the status it goes by is off.
  * onFinished runs once two-factor is on here, after the session cookie it
  * replaced is cleared from the cache; onCanceled once the setup is
  * canceled; onError, where given, receives every request's failure, the
@@ -145,8 +159,15 @@ export function useSetupFlow({
   // changed here before useShowStatus has written the status. The step the
   // answer opens, held against the old status, would be the password again.
   const [answered, setAnswered] = useState<{ status: TotpStatus; replaces: unknown }>();
-  const current =
-    answered && answered.replaces === status.data ? answered.status : status.data?.data;
+  const [seen, setSeen] = useState(status.data);
+  // While a step sends, a read may already see what its answer brings, e.g. codes
+  // that wait. The step then stays until the answer: its form, which takes the
+  // answer, would be gone. A read no answer of the step can bring counts at
+  // once: "on", and, during the code's check, that the setup ended.
+  const latest = status.data?.data.status;
+  const holds = start.isPending ? latest !== "on" : check.isPending && latest === "pending";
+  const read = holds ? seen : status.data;
+  const current = answered && answered.replaces === status.data ? answered.status : read?.data;
   const failure = useReadFailure(status);
   const stage = setupStage(current, failure.error, shown);
   // A read fails as a write does, e.g. with a 401 once the session ended,
@@ -162,15 +183,15 @@ export function useSetupFlow({
   // while rendering, as React's "Adjusting some state when a prop changes"
   // does, so no render shows it.
   const canceling = cancel.isPending || lostCancel !== undefined;
-  const [seen, setSeen] = useState(status.data);
-  if (status.data !== seen) {
-    setSeen(status.data);
+  if (read !== seen) {
+    setSeen(read);
     if (shown && stage === "password")
       setShown(current?.status === "off" && !canceling ? { kind: "ended" } : undefined);
   }
   // The first status written since a cancel was lost settles what it did.
   // This render has just read that status above, still with the doubt; one
-  // that ends the setup later has another cause.
+  // that ends the setup later has another cause. One that a step holds back
+  // says that the setup is still there.
   if (lostCancel !== undefined && status.dataUpdatedAt > lostCancel) setLostCancel(undefined);
 
   // What the page opened with is there at once; what comes after it comes with
@@ -239,7 +260,7 @@ export function useSetupFlow({
         // This step still shows, so a status read since says that the setup is
         // still there.
         uncertainOutcome(err) && lostCancel === undefined
-          ? cancelText.stillThere
+          ? "Your setup wasn't cancelled. Try again."
           : userMessage(err),
       )}
       onOpen={() => cancel.reset()}
@@ -252,7 +273,8 @@ export function useSetupFlow({
   // page can tell.
   let notice: string | undefined;
   let lead = startLead;
-  if (current?.status === "expired") lead = `${expiredNotice} ${startLead}`;
+  if (current?.status === "expired")
+    lead = `This setup expired. Remove the amplop entry from your authenticator app, then start again. ${startLead}`;
   else if (shown?.kind === "ended") {
     notice = endedNotice;
     lead = endedLead;
@@ -271,8 +293,8 @@ export function useSetupFlow({
     content = (
       <PasswordStep
         email={email}
-        label={showCodesForm}
-        lead={waitingLead}
+        label="Show your backup codes"
+        lead="Enter your password to see the backup codes you haven't saved yet."
         later={later}
         mutation={reveal}
         onDone={(result) => {
@@ -290,7 +312,7 @@ export function useSetupFlow({
         // A new form after a setup that is gone: nothing typed carries over.
         key={current?.status}
         email={email}
-        label={startForm}
+        label="Start setup"
         // The field takes focus, so what happened goes where a screen
         // reader reads it with the field: in its description, or in the
         // notice above it, which PasswordStep ties to it.
@@ -311,9 +333,9 @@ export function useSetupFlow({
     content = (
       <QrStep enrollment={shown.enrollment}>
         <CodeStep
-          label={qrText.form}
-          action={continueLabel}
-          working={checkingLabel}
+          label="Check the code"
+          action="Continue"
+          working="Checking..."
           schema={EnrollmentCodeSchema}
           mutation={check}
           onDone={(result) => {
@@ -413,18 +435,19 @@ function CancelSetup({
           setAsking(true);
         }}
       >
-        {cancelText.label}
+        {cancelName}
       </Button>
       <ConfirmDialog
         question={
           asking
             ? {
-                title: cancelText.title,
-                description: cancelText.description,
-                action: cancelText.label,
-                working: cancelText.working,
+                title: "Cancel setup?",
+                description:
+                  "Once it's cancelled, remove the amplop entry from your authenticator app. You can start again at any time.",
+                action: cancelName,
+                working: "Cancelling...",
                 tone: "destructive",
-                cancel: cancelText.keep,
+                cancel: "Keep setting up",
                 failure,
                 onConfirm,
               }
@@ -458,9 +481,12 @@ function QrStep({
   async function copySecret(): Promise<void> {
     try {
       await navigator.clipboard.writeText(enrollment.secret);
-      setAnswer({ tone: "success", text: qrText.copied });
+      setAnswer({ tone: "success", text: "Setup key copied." });
     } catch {
-      setAnswer({ tone: "problem", text: qrText.copyFailed });
+      setAnswer({
+        tone: "problem",
+        text: "Couldn't copy. Select the setup key and copy it yourself.",
+      });
     }
   }
 
@@ -469,7 +495,7 @@ function QrStep({
       <div className="flex w-full flex-col items-start gap-3">
         {/* The steps sit straight under the page's title. */}
         <h2 ref={headingRef} tabIndex={-1} className="font-medium">
-          {qrText.scan}
+          1. Scan this QR code with your authenticator app
         </h2>
         {/* Centred under a signed-out card's centred title, and on a narrow
             settings page, where it nearly fills the width (@max-lg, below
@@ -478,20 +504,23 @@ function QrStep({
         <div className="w-fit rounded-md border bg-qr p-1 in-data-[slot=card]:self-center @max-lg:self-center">
           <QRCodeSVG
             value={enrollment.uri}
-            title={qrText.image}
+            title="QR code that adds amplop to an authenticator app"
             size={176}
             marginSize={qrQuietZone}
           />
         </div>
-        {/* Only where the page is narrow or the pointer a finger, as on the
-            phone that holds the app. Narrow is the width below which
-            settings sections stack (@lg, 512 px of the settings page or the
-            signed-out layout): the settings page caps at 720 px, so a wider
-            breakpoint would never hide it there. */}
+        {/* A phone cannot scan its own screen: its authenticator app opens the
+            code's address instead. Only where the page is narrow or the
+            pointer a finger, as on the phone that holds the app. Narrow is
+            the width below which settings sections stack (@lg, 512 px of the
+            settings page or the signed-out layout): the settings page caps at
+            720 px, so a wider breakpoint would never hide it there. */}
         <a href={enrollment.uri} className={cn(lineLinkClass, "@lg:pointer-fine:hidden")}>
-          {qrText.addToApp}
+          Add to authenticator app
         </a>
-        <p className="text-sm text-muted-foreground">{qrText.keyLead}</p>
+        <p className="text-sm text-muted-foreground">
+          Can&apos;t scan it? Enter the setup key instead:
+        </p>
         {/* Groups of four are easier to type; authenticator apps ignore the
             spaces. Copy gives the key without them. */}
         <code className="w-full rounded-md bg-muted px-2 py-1 font-mono text-sm wrap-break-word select-all">
@@ -499,7 +528,7 @@ function QrStep({
         </code>
         <div>
           <Button type="button" variant="outline" onPress={() => void copySecret()}>
-            {qrText.copy}
+            Copy setup key
           </Button>
           <ResultLine tone={answer?.tone} className="block not-empty:mt-2">
             {answer?.text}
@@ -507,7 +536,7 @@ function QrStep({
         </div>
       </div>
       <div className="flex w-full flex-col items-start gap-3">
-        <h2 className="font-medium">{qrText.enter}</h2>
+        <h2 className="font-medium">2. Enter the code the app shows</h2>
         {children}
       </div>
     </div>

@@ -5,7 +5,7 @@ import { render } from "vitest-browser-react";
 import { getGetCurrentSessionQueryKey } from "@/api/generated/amplop";
 import type { SignInResult } from "@/api/generated/model";
 import { appRouter } from "@/test/app-router";
-import { data, held, lose, memberSession, problem } from "@/test/server";
+import { data, held, holdReads, lose, memberSession, problem } from "@/test/server";
 import { boxOfWords, stripOf } from "@/test/layout";
 import { ownSignOut } from "@/test/own-sign-out";
 import { doubleTextSize } from "@/test/text-size";
@@ -14,6 +14,7 @@ import { narrowestWidth, railSize } from "@/test/viewport";
 import { twoFrames } from "@/test/wait";
 import {
   codeField,
+  drawnUntilSecurity,
   offStatus,
   on,
   sent,
@@ -196,6 +197,62 @@ describe("two-factor management", () => {
     await expect.element(isOff()).toBeVisible();
   });
 
+  it("says that it is still on when the answer to a turn-off that did nothing is lost", async () => {
+    // Given
+    const api = on();
+    api.server.once("POST", "/api/v0/totp/disable", () => lose());
+    await open(api);
+    const turnOff = page.getByRole("button", { name: "Turn off two-factor authentication" });
+    await userEvent.click(turnOff);
+    await userEvent.keyboard("123456");
+
+    // When
+    await userEvent.click(turnOff);
+
+    // Then
+    await expect
+      .element(page.getByRole("alert"))
+      .toHaveTextContent("Two-factor authentication is still on. Try again with a new code.");
+  });
+
+  it("draws no step of the setup on the way to Security once it is turned off", async () => {
+    // Given
+    await open(on());
+    const turnOff = page.getByRole("button", { name: "Turn off two-factor authentication" });
+    await userEvent.click(turnOff);
+    await userEvent.keyboard("123456");
+
+    // When
+    const drawn = await drawnUntilSecurity(() => userEvent.click(turnOff));
+
+    // Then
+    expect(drawn).toEqual(["Two-factor authentication", "Security"]);
+  });
+
+  it("offers the setup after a turn-off and Back while Security is still on its way", async () => {
+    // Given a session to be read again, which Security then waits for.
+    const api = on();
+    const router = await open(api);
+    const turnOff = page.getByRole("button", { name: "Turn off two-factor authentication" });
+    await userEvent.click(turnOff);
+    await userEvent.keyboard("123456");
+    const read = holdReads(api.server, "/api/v0/sessions/current");
+    void router.options.context.queryClient.invalidateQueries({
+      queryKey: getGetCurrentSessionQueryKey(),
+    });
+    await userEvent.click(turnOff);
+    await expect.poll(() => router.latestLocation.pathname).toBe("/settings/security");
+
+    // When
+    router.history.back();
+    read.resolve();
+
+    // Then
+    await expect
+      .element(page.getByRole("heading", { level: 1, name: "Set up two-factor authentication" }))
+      .toBeVisible();
+  });
+
   it("goes back to Security when a turn-off is refused since another tab turned it off", async () => {
     // Given
     const api = on();
@@ -267,6 +324,21 @@ describe("two-factor management", () => {
     await expect.element(isOff()).toBeVisible();
   });
 
+  it("says what turning it off removes and leaves", async () => {
+    // When
+    await open(on());
+
+    // Then
+    await expect
+      .element(
+        page.getByText(
+          "Removes your authenticator and every backup code; your browsers stay signed in.",
+          { exact: true },
+        ),
+      )
+      .toBeVisible();
+  });
+
   it("tells an administrator they must keep it on, with no way to turn it off", async () => {
     await open(on("admin"));
 
@@ -288,6 +360,14 @@ describe("two-factor management", () => {
     await expect
       .element(page.getByRole("heading", { level: 3, name: "Save your new backup codes" }))
       .toHaveFocus();
+    await expect
+      .element(
+        page.getByText(
+          "Any old codes you have left keep working until you confirm you've saved these.",
+          { exact: true },
+        ),
+      )
+      .toBeVisible();
 
     await userEvent.click(backLink());
     const dialog = page.getByRole("alertdialog", {

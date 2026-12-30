@@ -23,18 +23,22 @@ import { CodeStep } from "./code-step";
 import { CodesStep, notWaitingType } from "./codes-step";
 import { useShowStatus } from "./show-status";
 import { ReplacementCodeSchema, turnOffSchema } from "./schema";
-import {
-  backupText,
-  checkingLabel,
-  checkingStatus,
-  codesLeft,
-  continueLabel,
-  turnOffText,
-} from "./text";
+import { checkingStatus, codesLeft } from "./text";
 
 const conflict = 409;
 const forbidden = 403;
 const codeFields = ["code"] as const;
+
+// Each names a button and the form it opens.
+
+const replaceName = "Replace backup codes";
+const turnOffName = "Turn off two-factor authentication";
+
+/**
+ * The title of the section for turning it off, which an administrator sees too,
+ * with why they can't.
+ */
+const turnOffTitle = "Turn off";
 
 /**
  * Which of the page's sections is open; one at a time is.
@@ -122,8 +126,8 @@ export function BackupCodesSection({
 
   return (
     <SettingsSection
-      title={backupText.title}
-      about={backupText.about}
+      title="Backup codes"
+      about="Each one signs you in once if you lose your authenticator."
       layout={step === "idle" ? "columns" : "stacked"}
       home={() => openerRef.current}
     >
@@ -137,17 +141,20 @@ export function BackupCodesSection({
             isDisabled={open === "turnOff"}
             onPress={() => go("code")}
           >
-            {backupText.replace}
+            {replaceName}
           </Button>
         </>
       )}
       {step === "code" && (
         <>
-          <p className="text-sm text-muted-foreground">{backupText.replaceLead}</p>
+          <p className="text-sm text-muted-foreground">
+            Enter a fresh code from your authenticator app; a backup code can&apos;t do this. Any
+            old codes you have left keep working until you&apos;ve saved the new ones.
+          </p>
           <CodeStep
-            label={backupText.replace}
-            action={continueLabel}
-            working={checkingLabel}
+            label={replaceName}
+            action="Continue"
+            working="Checking..."
             schema={ReplacementCodeSchema}
             mutation={replace}
             focusOnShow
@@ -155,7 +162,7 @@ export function BackupCodesSection({
             onRefused={recheck}
           >
             <Button type="button" variant="outline" isDisabled={replace.isPending} onPress={close}>
-              {backupText.keep}
+              Keep the current codes
             </Button>
           </CodeStep>
         </>
@@ -198,7 +205,9 @@ export function BackupCodesSection({
           }}
         />
       )}
-      <ResultLine>{replaced && backupText.replaced}</ResultLine>
+      <ResultLine>
+        {replaced && "New backup codes are active. The old ones no longer work."}
+      </ResultLine>
     </SettingsSection>
   );
 }
@@ -225,15 +234,18 @@ export function TurnOffSection({
   if (role !== "member")
     return (
       // Why it stays on, in place of what turning off does.
-      <SettingsSection title={turnOffText.title} about={turnOffText.adminReason}>
+      <SettingsSection
+        title={turnOffTitle}
+        about="Administrators must keep two-factor authentication on."
+      >
         {null}
       </SettingsSection>
     );
 
   return (
     <SettingsSection
-      title={turnOffText.title}
-      about={turnOffText.about}
+      title={turnOffTitle}
+      about="Removes your authenticator and every backup code; your browsers stay signed in."
       layout={open === "turnOff" ? "stacked" : "columns"}
       home={() => openerRef.current}
     >
@@ -255,7 +267,7 @@ export function TurnOffSection({
           isDisabled={open === "backup"}
           onPress={() => onOpen("turnOff")}
         >
-          {turnOffText.action}
+          {turnOffName}
         </Button>
       )}
     </SettingsSection>
@@ -315,17 +327,17 @@ function TurnOffForm({
 
   return (
     <form.AppForm>
-      <form.Form label={turnOffText.action} className="w-full max-w-sm">
-        <p className="text-sm">{turnOffText.lead}</p>
+      <form.Form label={turnOffName} className="w-full max-w-sm">
+        <p className="text-sm">Signing in will need only your password.</p>
         <form.AppField key={kind} name="code">
           {() => <EitherCodeField kind={kind} onSwitch={changeKind} />}
         </form.AppField>
         <div className="flex flex-wrap gap-3">
-          <form.SubmitButton working={turnOffText.working} variant="destructive">
-            {turnOffText.action}
+          <form.SubmitButton working="Turning off..." variant="destructive">
+            {turnOffName}
           </form.SubmitButton>
           <Button type="button" variant="outline" isDisabled={disable.isPending} onPress={onClose}>
-            {turnOffText.keep}
+            Keep two-factor authentication
           </Button>
         </div>
         <RequestError errors={request.summary(message)} requestId={request.reference} />
@@ -338,6 +350,8 @@ function TurnOffForm({
   // is known: still on. A failed reread leaves it unknown.
   function message(err: ApiError): string {
     if (!uncertainOutcome(err) || status.error) return userMessage(err);
-    return status.isFetching ? checkingStatus : turnOffText.stillOn;
+    return status.isFetching
+      ? checkingStatus
+      : "Two-factor authentication is still on. Try again with a new code.";
   }
 }

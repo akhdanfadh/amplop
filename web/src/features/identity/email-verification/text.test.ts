@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import { ApiError } from "@/api/transport";
-import { alreadyVerified, linkInvalid, redeemErrorMessage, sendErrorMessage } from "./text";
+import { sendErrorMessage } from "./text";
 import { clockTime } from "@/lib/datetime";
 
 const alreadyVerifiedProblem = {
@@ -10,10 +10,6 @@ const alreadyVerifiedProblem = {
 const notConfiguredProblem = {
   type: "/api/v0/problems/system-email-not-configured",
   detail: "Email can't be sent until an administrator sets up system email.",
-};
-const linkInvalidProblem = {
-  type: "/api/v0/problems/email-verification-link-invalid",
-  detail: "This link has expired or is not valid. Ask for a new one.",
 };
 
 describe("sendErrorMessage", () => {
@@ -85,53 +81,5 @@ describe("sendErrorMessage", () => {
   ])("keeps the server's text for %s", (_, status, problem) => {
     const err = new ApiError("http", { method: "POST", status, problem });
     expect(sendErrorMessage(err)).toBe(problem.detail);
-  });
-});
-
-describe("alreadyVerified", () => {
-  it("tells the two conflicts apart by type", () => {
-    const verified = new ApiError("http", { status: 409, problem: alreadyVerifiedProblem });
-    const notConfigured = new ApiError("http", { status: 409, problem: notConfiguredProblem });
-
-    expect(alreadyVerified(verified)).toBe(true);
-    expect(alreadyVerified(notConfigured)).toBe(false);
-    expect(alreadyVerified(new ApiError("http", { status: 409 }))).toBe(false);
-  });
-});
-
-describe("redeemErrorMessage", () => {
-  // Only the API's own 404 says the link is gone; a missing route says nothing.
-  it("treats another 404 as an ordinary failure", () => {
-    const err = new ApiError("http", { method: "POST", status: 404 });
-    expect(redeemErrorMessage(err)).toBe("Something went wrong. Try again.");
-  });
-
-  it("keeps the server's explanation of an uncertain outcome", () => {
-    const err = new ApiError("http", {
-      method: "POST",
-      status: 503,
-      problem: { detail: "The server is restarting." },
-    });
-    expect(redeemErrorMessage(err)).toBe(
-      "The server is restarting. Your email address might not have been verified. Try again.",
-    );
-  });
-
-  it.each([
-    ["no response", new ApiError("network", { method: "POST" })],
-    ["a server error", new ApiError("http", { method: "POST", status: 500 })],
-  ])("asks for another try after %s", (_, err) => {
-    expect(redeemErrorMessage(err)).toContain(
-      "Your email address might not have been verified. Try again.",
-    );
-  });
-});
-
-describe("linkInvalid", () => {
-  it("accepts only the API's own 404", () => {
-    expect(linkInvalid(new ApiError("http", { status: 404, problem: linkInvalidProblem }))).toBe(
-      true,
-    );
-    expect(linkInvalid(new ApiError("http", { status: 404 }))).toBe(false);
   });
 });

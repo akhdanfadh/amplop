@@ -1,10 +1,10 @@
 import { RouterProvider } from "@tanstack/react-router";
 import { expect, it } from "vite-plus/test";
-import { page } from "vite-plus/test/browser/context";
+import { page, userEvent } from "vite-plus/test/browser/context";
 import { render } from "vitest-browser-react";
 import { appRouter } from "@/test/app-router";
 import { boxesOf } from "@/test/layout";
-import { data, fakeServer } from "@/test/server";
+import { data, fakeServer, lose, type Server } from "@/test/server";
 import { doubleTextSize } from "@/test/text-size";
 import { fullSize, narrowestWidth, phoneSize } from "@/test/viewport";
 
@@ -14,14 +14,15 @@ const paragraph = () => page.getByText(/^Generate a token with/);
 
 /**
  * open renders the app's setup page, on a server with no setup token yet, in a
- * window as wide as width.
+ * window as wide as width, and returns the server.
  */
-async function open(width: number): Promise<void> {
+async function open(width: number): Promise<Server> {
   await page.viewport(width, phoneSize.height);
   const server = fakeServer();
   server.on("GET", "/api/v0/setup", () => data({ status: "unconfigured" }));
   await render(<RouterProvider router={await appRouter("/setup", server)} />);
   await expect.element(paragraph()).toBeVisible();
+  return server;
 }
 
 /**
@@ -79,4 +80,19 @@ it("keeps the command's option whole with large text in the narrowest window", a
   const [first, ...rest] = drawnBoxes(option);
   expect(rest).toHaveLength(option.length - 1);
   for (const box of rest) expect(box).not.toBeBelow(first);
+});
+
+it("keeps the page and says so when a recheck of the setup fails", async () => {
+  // Given
+  const server = await open(fullSize.width);
+  server.on("GET", "/api/v0/setup", () => lose());
+
+  // When
+  await userEvent.click(page.getByRole("button", { name: "Check setup status" }));
+
+  // Then
+  await expect
+    .element(page.getByRole("alert"))
+    .toHaveTextContent("Couldn't check setup status. Can't reach amplop. Try again.");
+  await expect.element(paragraph()).toBeVisible();
 });

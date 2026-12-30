@@ -2,9 +2,9 @@ import { useState, type ReactElement } from "react";
 import { Link } from "@tanstack/react-router";
 import { useRequestPasswordResetLink } from "@/api/generated/amplop";
 import { NewPasswordResetRequest } from "@/api/generated/model";
+import { failureMessage } from "@/api/problem";
 import { emailAddress } from "@/api/validation";
-import { AskForLinkForm } from "@/features/identity/ask-for-link/form";
-import { requested, requestErrorMessage } from "./text";
+import { AskForLinkForm, type AskForLinkShown } from "@/features/identity/ask-for-link/form";
 import { signInAsked } from "@/features/identity/auth/search";
 import { cn } from "@/lib/cn";
 import { lineLinkClass } from "@/components/link-style";
@@ -16,15 +16,21 @@ const RequestSchema = NewPasswordResetRequest.extend({
 });
 
 /**
- * What the page shows: the form, first or again, or the answer for an
- * address.
+ * requested is the answer to every accepted request for a reset link: a
+ * lead under "Check your email" and the address, and what to expect.
  */
-type Shown =
-  | { step: "form"; email: string; shown: "first" | "again" }
-  | { step: "sent"; email: string };
+const requested = {
+  // The API answers before it looks up the address, the same for every
+  // address, so this says only what happens if the address can reset.
+  lead: "If this is the verified address of an active account, a reset link is on its way.",
+  body: "It can take a few minutes to arrive and expires in 1 hour. If nothing arrives, check your spam folder, then ask again.",
+  // AskForLinkShown says when this shows, and why it says "a day".
+  limit:
+    "amplop sends only a few links a day to one address. If you've already asked several times, wait a day or ask your administrator.",
+};
 
 export function ForgotPasswordPage(): ReactElement {
-  const [shown, setShown] = useState<Shown>({ step: "form", email: "", shown: "first" });
+  const [shown, setShown] = useState<AskForLinkShown>({ step: "form", email: "", turn: "first" });
   const ask = useRequestPasswordResetLink({ mutation: { gcTime: 0 } });
   const back = (
     // On a line of its own, so 44 px tall (lineLinkClass).
@@ -43,12 +49,12 @@ export function ForgotPasswordPage(): ReactElement {
         after={back}
       >
         <p>{requested.body}</p>
-        <p>{requested.limit}</p>
+        {shown.turn === "again" && <p>{requested.limit}</p>}
         <Button
           variant="outline"
-          onPress={() => setShown({ step: "form", email: shown.email, shown: "again" })}
+          onPress={() => setShown({ step: "form", email: shown.email, turn: "again" })}
         >
-          Use a different email address
+          Ask again or change the address
         </Button>
       </SignedOutPage>
     );
@@ -64,13 +70,20 @@ export function ForgotPasswordPage(): ReactElement {
       <AskForLinkForm
         ask={ask}
         schema={RequestSchema}
-        errorMessage={requestErrorMessage}
+        errorMessage={(err) =>
+          failureMessage(
+            err,
+            // Asking again is safe: earlier links keep working, and the
+            // limits bound how many arrive.
+            "The email might not have been sent. If nothing arrives in a few minutes, try again.",
+          )
+        }
         label="Ask for a reset link"
         action="Send reset link"
         autoComplete="username"
         email={shown.email}
-        shown={shown.shown}
-        onSent={(email) => setShown({ step: "sent", email })}
+        turn={shown.turn}
+        onSent={(email) => setShown({ step: "sent", email, turn: shown.turn })}
       />
     </SignedOutPage>
   );

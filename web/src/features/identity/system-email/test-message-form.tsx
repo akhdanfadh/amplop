@@ -6,14 +6,21 @@ import {
   useSendSystemEmailTestMessage,
 } from "@/api/generated/amplop";
 import { SystemEmailTestMessageRecipient, type SystemEmailSettings } from "@/api/generated/model";
+import { failureMessage } from "@/api/problem";
 import { emailAddress } from "@/api/validation";
 import { useAppForm } from "@/components/form/app-form";
 import { useFormRequest } from "@/components/form/request";
 import { ResultLine } from "@/components/result-line";
 import { When } from "@/components/when";
 import { RequestError } from "@/components/request-error";
-import { testErrorMessage, testResultMessage } from "./test-result";
-import { testText } from "./text";
+import { testResultMessage } from "./text";
+
+/**
+ * What a test whose answer was lost says, after the cause. The lost response
+ * may hide a sent message, but sending another only sends another test, so no
+ * check is needed first.
+ */
+const lostResult = "The test message might not have been sent. Send another one.";
 
 const recipientFields = ["recipient"] as const;
 const recipientSchema = SystemEmailTestMessageRecipient.extend({
@@ -95,19 +102,27 @@ export function TestMessageForm({
               <TestedStatus settings={settings} />
             </p>
             {settings && editing && (
-              <p className="text-sm text-muted-foreground">{testText.waiting}</p>
+              <p className="text-sm text-muted-foreground">
+                Save or cancel your changes to send a test.
+              </p>
             )}
           </div>
           <form.AppField name="recipient">
-            {(field) => <field.EmailField {...testText.recipient} autoComplete="email" />}
+            {(field) => (
+              <field.EmailField
+                label="Recipient"
+                description="Where to send the test message."
+                autoComplete="email"
+              />
+            )}
           </form.AppField>
           <div>
-            <form.SubmitButton working={testText.sending} isDisabled={!settings || editing}>
-              {testText.send}
+            <form.SubmitButton working="Sending..." isDisabled={!settings || editing}>
+              Send test message
             </form.SubmitButton>
           </div>
           <RequestError
-            errors={current ? request.summary(testErrorMessage) : []}
+            errors={current ? request.summary((err) => failureMessage(err, lostResult)) : []}
             requestId={current ? request.reference : undefined}
           />
           <ResultLine tone={failed ? "problem" : "success"}>
@@ -123,11 +138,11 @@ export function TestMessageForm({
  * TestedStatus says whether the saved settings have passed a test.
  */
 function TestedStatus({ settings }: { settings: SystemEmailSettings | undefined }): ReactElement {
-  if (!settings) return <>{testText.noSettings}</>;
-  if (!settings.testedAt) return <>{testText.untested}</>;
+  if (!settings) return <>Save the settings before sending a test message.</>;
+  if (!settings.testedAt) return <>These settings haven&apos;t passed a test yet.</>;
   return (
     <>
-      {testText.passed} <When iso={settings.testedAt} show="day-and-time" />.
+      Last test passed <When iso={settings.testedAt} show="day-and-time" />.
     </>
   );
 }

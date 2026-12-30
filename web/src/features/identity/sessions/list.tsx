@@ -9,7 +9,7 @@ import {
   useDeleteSession,
   useListSessions,
 } from "@/api/generated/amplop";
-import type { ListedSession } from "@/api/generated/model";
+import type { ListedSession, ProblemType } from "@/api/generated/model";
 import type { ApiError } from "@/api/transport";
 import { uncertainOutcome, userMessage, writeFailure, type Failure } from "@/api/problem";
 import { useReadFailure } from "@/api/read-failure";
@@ -28,7 +28,10 @@ import { When } from "@/components/when";
 import { SignOutError } from "@/features/identity/auth/sign-out-error";
 import type { SignOut } from "@/features/identity/auth/use-sign-out";
 import { useFocusHome } from "@/lib/focus-home";
-import { alreadyEnded, browserName, endMessage, fullMessage, recentlyActive } from "./text";
+import { browserName, endMessage, fullMessage, recentlyActive } from "./text";
+
+const notFound = 404;
+const sessionNotFoundType: ProblemType = "/api/v0/problems/session-not-found";
 
 const endOthersLabel = "Sign out of all other browsers";
 const signingOutText = "Signing out...";
@@ -311,6 +314,14 @@ export function SessionList({
       {signOut.question}
     </SettingsSection>
   );
+}
+
+/**
+ * alreadyEnded reports whether signing out one browser failed because its
+ * session is gone. Only the API's own 404 says so; a missing route says nothing.
+ */
+function alreadyEnded(err: ApiError): boolean {
+  return err.status === notFound && err.problem?.type === sessionNotFoundType;
 }
 
 /**

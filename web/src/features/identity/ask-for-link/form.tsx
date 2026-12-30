@@ -10,13 +10,27 @@ const fieldNames = ["email"] as const;
 type Typed = { email: string };
 
 /**
+ * What a page that asks for a link shows: the form, or the answer for an
+ * address. turn says whether that is for the page's first request, or for one
+ * after a request the server accepted.
+ *
+ * DESIGN: an answer says that amplop limits the links a day only once turn is
+ * "again". It says so to everyone then, since the API doesn't say who asked too
+ * often. Not after the first request: its email mostly comes, so there is
+ * nothing to do about a limit yet. The advice is to wait a day, not until
+ * tomorrow, which could be too early: the server counts the last 24 hours.
+ */
+export type AskForLinkShown = { step: "form" | "sent"; email: string; turn: "first" | "again" };
+
+/**
  * AskForLinkForm asks for an emailed link, e.g. to reset a password, to an
  * address, starting from email, and reports the address onSent once the
  * request is accepted. ask is the operation's mutation, schema the check of
  * the address, and errorMessage words a failure. label is the form's name and
  * action its button; autoComplete says what the address is to a password
- * manager. shown is "again" for a form shown again to fix a typo, which puts
- * focus in the field; "first" leaves focus to the page.
+ * manager. turn is "again" for a form shown again, to ask once more or to
+ * mend the address, which puts focus in the field; "first" leaves focus to
+ * the page.
  */
 export function AskForLinkForm({
   ask,
@@ -26,7 +40,7 @@ export function AskForLinkForm({
   action,
   autoComplete,
   email,
-  shown,
+  turn,
   onSent,
 }: {
   ask: FormMutation<unknown, { data: Typed }>;
@@ -36,7 +50,7 @@ export function AskForLinkForm({
   action: string;
   autoComplete: "email" | "username";
   email: string;
-  shown: "first" | "again";
+  turn: AskForLinkShown["turn"];
   onSent: (email: string) => void;
 }): ReactElement {
   const fieldRef = useRef<HTMLDivElement>(null);
@@ -55,10 +69,11 @@ export function AskForLinkForm({
   const { reset } = ask;
   useEffect(() => reset, [reset]);
 
-  // Shown again, the last address stays, so a typo takes one edit.
+  // Shown again, the last address stays: it is sent as it is, or mended with
+  // one edit.
   useEffect(() => {
-    if (shown === "again") fieldRef.current?.querySelector("input")?.focus();
-  }, [shown]);
+    if (turn === "again") fieldRef.current?.querySelector("input")?.focus();
+  }, [turn]);
 
   return (
     <form.AppForm>

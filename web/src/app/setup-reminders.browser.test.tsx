@@ -7,7 +7,6 @@ import { boxOf } from "@/test/layout";
 import { conversation, listedAccount, mailApi } from "@/test/mail-api";
 import { memberSession } from "@/test/server";
 import { phoneSize } from "@/test/viewport";
-import { reminderText, remindersLabel } from "@/features/identity/setup-reminder/text";
 
 describe("the setup reminders in the app", () => {
   it("stack under a phone's top bar, above the page, within its width", async () => {
@@ -17,12 +16,10 @@ describe("the setup reminders in the app", () => {
     const router = await appRouter("/mail/inbox", api.server);
     await render(<RouterProvider router={router} />);
 
-    const reminders = page.getByRole("region", { name: remindersLabel });
+    const reminders = page.getByRole("region", { name: "Setup reminders" });
+    await expect.element(reminders.getByText(/Your email address isn't verified/)).toBeVisible();
     await expect
-      .element(reminders.getByText(reminderText.verifyEmail.notice, { exact: false }))
-      .toBeVisible();
-    await expect
-      .element(reminders.getByRole("link", { name: reminderText.verifyEmail.link }))
+      .element(reminders.getByRole("link", { name: "Verify it in Security" }))
       .toBeVisible();
     // On a phone the place's heading sits in the top bar, the page's own bar.
     const heading = page.getByRole("heading", { level: 1, name: "Inbox" });
