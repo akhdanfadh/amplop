@@ -296,7 +296,7 @@ export function PlacePage({
                     />
                   ))}
                 <ConversationList
-                  // A new place or account is a new list: its own scroll
+                  // A new place or account is a new list: its own rows, scroll
                   // position, "N new" count, and first load.
                   key={`${place} ${account?.id ?? ""}`}
                   place={place}

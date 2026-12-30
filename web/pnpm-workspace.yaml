@@ -58,10 +58,10 @@ minimumReleaseAgeIgnoreMissingTime: false
 # @tanstack/db@1.0.0-rc.1.4 and @tanstack/query-db-collection@1.5.1
 # against the library's own tests: nothing more fails, but for a helper
 # of ordered-work-oracle that must know the new option. The web tests
-# named "shows every conversation when the member comes back ..." fail
-# without it, and so does tanstack-db.test.ts beside them, which runs the
-# two packages alone in orders those miss: keep it green after every
-# change here.
+# named "shows every conversation after one was archived ..." and "shows
+# every conversation when the member comes back ..." fail without it, and
+# so does tanstack-db.test.ts beside them, which runs the two packages
+# alone in orders those miss: keep it green after every change here.
 # pnpm applies both patches on install and fails if one no longer
 # applies: recheck each fault on every TanStack DB upgrade, and drop its
 # part once a release fixes it. To change one: pnpm patch

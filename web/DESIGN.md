@@ -254,7 +254,7 @@ When a signed-out page's form gives way to a result, e.g. "Check your email", "T
 - **Empty:** words only, the cause and one next step: "Connect your first account" with Connect Gmail, or, with no Google client, "Gmail can't be connected yet" with a next step for whoever reads it (a member asks their administrator; an administrator adds the client); "Nothing in Inbox", also under an account filter, whose header already names the account; "Nothing in Projects", a label by its own name, its parents in the header; "Studio is still syncing. Its mail appears here as it is copied."; "No spam"; "Trash is empty".
 - **Failure:** what failed, that nothing was lost, Try again, a reference for faults.
   In a page the failure stays until Try again is answered, its button saying "Trying again...", or, while the read waits for the connection, "Tries again when you're back online." as plain text in the button's place; only a whole page that failed gives way to "Loading...".
-  A mail list whose first page failed also tries again by itself after the next read of a list, and does not show that it tries.
+  A mail list with a page that failed, its first or an older one, also tries again by itself after the next read of a list that works, and does not show that it tries; a search's results wait for Try again.
   A message's body tries again by itself once, and once more when amplop is ready after an update.
   A failed refresh keeps what the page shows and says why, above the sections of a settings page (`RefreshError`), or e.g. in a line above a mail list ("Couldn't refresh. amplop isn't answering; showing mail from 10:42.").
   What nobody can know after it gives way: on Security, "No other browsers are signed in." to the button that signs them out (`SessionList`).

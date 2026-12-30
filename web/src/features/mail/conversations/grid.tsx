@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FocusEvent, type ReactElement } from "react";
+import { useEffect, useMemo, useRef, useState, type FocusEvent, type ReactElement } from "react";
 import { useRouter } from "@tanstack/react-router";
 import { Collection } from "react-aria-components";
 import { useListConnectedAccounts } from "@/api/generated/amplop";
@@ -9,6 +9,7 @@ import { useKeptSignedOut } from "@/api/session-end";
 import { RetryButton } from "@/components/retry-button";
 import { GridList, GridListEnd, GridListLoadMore } from "@/components/ui/grid-list";
 import { Spinner } from "@/components/ui/spinner";
+import { useFocusHome } from "@/lib/focus-home";
 import { offeredIn, useAct, type ReaderList } from "./act";
 import type { ActionMail } from "./actions";
 import { useToday } from "./dates";
@@ -118,9 +119,16 @@ export function ConversationGrid({
   // A page kept signed out to copy from (watchSessionEnd): its banner says
   // why nothing loads, and Try again can't work until the member signs in again.
   const keptSignedOut = useKeptSignedOut();
+  // Try again goes once its page has loaded, also with nobody pressing: the
+  // row just above it takes focus, so the list stays where the member reads.
+  // The list itself would put it on its own last row in focus, or its first.
+  const box = useRef<HTMLDivElement>(null);
+  const failed = useRef<HTMLDivElement>(null);
+  useFocusHome(failed, () => (box.current ? lastRowInSight(box.current) : null));
 
   return (
     <div
+      ref={box}
       className="flex min-h-0 flex-1 flex-col"
       onFocus={onFocus}
       onFocusCapture={keepPlace.onFocusCapture}
@@ -190,11 +198,40 @@ export function ConversationGrid({
       </RowLabelsContext>
       {/* After a failed page, scrolling loads nothing more. */}
       {older.state === "failed" && !keptSignedOut && (
-        <div role="alert" className="flex flex-wrap items-center gap-3 border-t px-4 py-2 text-sm">
+        <div
+          ref={failed}
+          role="alert"
+          className="flex flex-wrap items-center gap-3 border-t px-4 py-2 text-sm"
+        >
           <p className="flex-1">{older.says}</p>
           <RetryButton size="sm" besideText retrying={older.retrying} onRetry={older.retry} />
         </div>
       )}
     </div>
   );
+}
+
+/**
+ * lastRowInSight returns the lowest of the grid's conversations in box that
+ * ends inside it: one that shows whole, or, in a box too low for a whole one,
+ * one cut at its top or just above the box, which keeps the list near its place.
+ * It returns null while there is none.
+ *
+ * DESIGN: it goes by where the rows stand, not by their order in the page:
+ * until a scroll has ended, the Virtualizer leaves the rows it drew for it
+ * last in the page, those above the others too. It asks for conversations,
+ * not for any row: what stands after them, the list's end or more to load, is
+ * a row too, and takes no focus.
+ */
+function lastRowInSight(box: HTMLElement): HTMLElement | null {
+  const end = box.getBoundingClientRect().bottom;
+  let last: HTMLElement | null = null;
+  let lowest = Number.NEGATIVE_INFINITY;
+  for (const row of box.querySelectorAll<HTMLElement>("[data-conversation]")) {
+    const { top, bottom } = row.getBoundingClientRect();
+    if (top < lowest || bottom > end) continue;
+    last = row;
+    lowest = top;
+  }
+  return last;
 }

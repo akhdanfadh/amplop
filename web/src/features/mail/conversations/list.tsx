@@ -2,6 +2,7 @@ import {
   useCallback,
   useEffect,
   useEffectEvent,
+  useLayoutEffect,
   useMemo,
   useState,
   useSyncExternalStore,
@@ -9,7 +10,7 @@ import {
 } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { linkOptions } from "@tanstack/react-router";
-import { useLiveInfiniteQuery } from "@tanstack/react-db";
+import { createLiveQueryCollection, useLiveQuery } from "@tanstack/react-db";
 import type { HealthNode } from "@tanstack/db";
 import { Link } from "react-aria-components";
 import { ArrowUpIcon } from "lucide-react";
@@ -26,11 +27,13 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useKeptSignedOut } from "@/api/session-end";
 import { cn } from "@/lib/cn";
 import {
-  WholePlaceRefused,
+  currentMail,
   mailData,
   onListRead,
+  readFailedAgain,
   refreshNewest,
   type Conversation,
+  type Conversations,
 } from "./mail-data";
 import type { ReaderList } from "./act";
 import { ConversationGrid, type Older } from "./grid";
@@ -77,7 +80,8 @@ const placeholderRows = 10;
  * waits behind "N new conversations" while the member is scrolled down.
  * openId is the conversation the reading pane shows; placeName names the
  * place in an empty list's words. picking holds the picked rows; onRows
- * hears the rows shown and whether the list has reached its end.
+ * hears the rows shown and whether the list has reached its end. Another place or
+ * account takes a new key: the list reads those it was first drawn with.
  */
 export function ConversationList({
   place,
@@ -100,17 +104,44 @@ export function ConversationList({
   const [{ conversations, placeCounts }] = useState(() => mailData(client));
   const accounts = useListConnectedAccounts();
   const accountList = accounts.data?.data.accounts;
-  // One live query per list, with its own key; the collection's ID tells one
-  // member's lists from the ones before.
-  const list = useLiveInfiniteQuery(
-    (q) =>
-      q
-        .from({ c: conversations })
-        .where(({ c }) => placeWhere(c, place, account))
-        .orderBy(({ c }) => c.dateMs, "desc")
-        .orderBy(({ c }) => c.id, { direction: "desc", stringSort: "lexical" }),
-    { pageSize, queryKey: ["mail-list", conversations.id, place, account ?? null] },
-  );
+  // The list's live query, and how many rows of it show: it holds one more,
+  // which says whether older ones follow. After a page failed, a new one takes
+  // the place of the former (readAgain).
+  const [live, setLive] = useState<{
+    query: ListQuery;
+    size: number;
+    former?: ListQuery;
+  }>(() => ({
+    query: openList({ conversations, place, account, size: pageSize }),
+    size: pageSize,
+  }));
+  // Ended as soon as the new one shows: until then its failed reads count as
+  // failures of mail's data, for which every list says "Couldn't refresh.".
+  useLayoutEffect(() => void live.former?.cleanup(), [live.former]);
+  const list = useLiveQuery(live.query);
+  const loaded = useMemo(() => list.data.slice(0, live.size), [list.data, live.size]);
+  const hasNextPage = list.data.length > live.size;
+  const loadOlder = async () => {
+    const size = live.size + pageSize;
+    try {
+      await live.query.utils.setWindow({ offset: 0, limit: size + 1 });
+    } catch {
+      // The list's health holds the failure.
+      return;
+    }
+    setLive((now) => ({ ...now, size }));
+  };
+
+  const loading = useLoading(list.collection);
+  // Whether the place has rows after those loaded.
+  //
+  // NOTE: hasNextPage is false also while such rows are being read, e.g. once
+  // an action took every row loaded, and after that read failed. The last
+  // answer known then stands (more).
+  const [more, setMore] = useState(hasNextPage);
+  const known = !loading && list.health?.error == null;
+  if (known && more !== hasNextPage) setMore(hasNextPage);
+  const complete = known ? !hasNextPage : !more;
 
   // The newest date shown while the member is scrolled down; newer rows
   // wait behind the "N new conversations" button. null shows them all.
@@ -120,26 +151,13 @@ export function ConversationList({
   const [anchor, setAnchor] = useState<number | null>(null);
   const rows = useMemo(
     () =>
-      anchor === null || !list.data.some((row) => row.dateMs > anchor)
-        ? list.data
-        : list.data.filter((row) => row.dateMs <= anchor),
-    [list.data, anchor],
+      anchor === null || !loaded.some((row) => row.dateMs > anchor)
+        ? loaded
+        : loaded.filter((row) => row.dateMs <= anchor),
+    [loaded, anchor],
   );
-  const hidden = list.data.length - rows.length;
-  const newest = list.data[0]?.dateMs;
-  const loading = useLoading(list.collection);
-  // Whether the place has rows after those loaded.
-  //
-  // NOTE: hasNextPage is false also while such rows are being read, e.g. once
-  // an action took every row loaded, and after that read failed. The last
-  // answer known then stands (more). One case is left: while Try again reads and
-  // no loaded row is left, the page says that the place is empty, since the list
-  // then says neither that it loads nor that it failed
-  // (https://github.com/akhdanfadh/amplop/issues/51).
-  const [more, setMore] = useState(list.hasNextPage);
-  const known = !loading && list.health?.error == null;
-  if (known && more !== list.hasNextPage) setMore(list.hasNextPage);
-  const complete = known ? !list.hasNextPage : !more;
+  const hidden = loaded.length - rows.length;
+  const newest = loaded[0]?.dateMs;
   useEffect(() => onRows(rows, complete), [onRows, rows, complete]);
 
   // An action that takes a row away or brings it back, or sends the member back
@@ -187,16 +205,14 @@ export function ConversationList({
     setShowing(false);
   };
 
-  const error = firstError(list.health);
+  // Why the latest try failed: list.health holds the failure before it.
+  const [missed, setMissed] = useState<unknown>();
+  const error = missed ?? firstError(list.health);
   // A page kept signed out to copy from (watchSessionEnd): its banner says
-  // why nothing loads; amplop is answering, and Try again could only empty
-  // the rows kept to copy from.
+  // why nothing loads.
   const keptSignedOut = useKeptSignedOut();
 
-  // The page that Try again reads, the list's first or an older one: a
-  // first page's rows come just before this clears, and must not show the
-  // older page's failure.
-  const [retrying, setRetrying] = useState<"first" | "older">();
+  const [retrying, setRetrying] = useState(false);
   // Whether the latest try was the list's own, which shows nothing: the
   // failure and its Try again stay as they are until it works, since
   // "Trying again..." at each poll would come and go, and be read out, with
@@ -206,61 +222,81 @@ export function ConversationList({
   // list asks the connection, not useReadFailure. A read already sent as the
   // connection drops is then said to wait until it fails.
   const online = useOnline();
-  const retryState = retrying !== undefined && !quiet && (online ? "running" : "paused");
-  // The failure, the rows, and the member's place in them stay until the
-  // new read answers (reload).
+  const retryState = retrying && !quiet && (online ? "running" : "paused");
+  // Reads the pages that failed again, and then the list anew. Until that has
+  // come, and when it fails, the rows shown, the member's place in them, and the
+  // failure stay.
   //
-  // NOTE: an older page needs the reload first. After a page failed, the
-  // next fetchNextPage asks for the whole place, which amplop refuses
-  // (WholePlaceRefused); a reload reads the rows shown again, and then
-  // fetchNextPage asks for the next page alone. It can go once
-  // https://github.com/TanStack/db/issues/2165 is fixed, or with TanStack
-  // DB's paging (https://github.com/akhdanfadh/amplop/issues/3).
+  // NOTE: a new live query, neither the next page nor reload() of the one that
+  // shows. After a page failed, TanStack DB mends a live query only by asking
+  // for the whole place, which amplop refuses (WholePlaceRefused), and a reload
+  // that comes to that never settles. The first load of a new one settles, but
+  // for a rare fault of the library, which then reads on without end
+  // (https://github.com/akhdanfadh/amplop/issues/362). This can go once
+  // https://github.com/TanStack/db/issues/2165 is fixed, or with TanStack DB's
+  // paging (https://github.com/akhdanfadh/amplop/issues/3).
   const readAgain = async () => {
-    const failed = list.data.length > 0 ? "older" : "first";
-    setRetrying(failed);
+    setRetrying(true);
     try {
-      await list.collection?.reload();
-      if (failed === "older") await list.fetchNextPage();
-    } catch {
-      // The list's health holds the new failure, as it held the last.
+      // 1. Read what failed: while it can't be read, a try costs that load alone.
+      // It is one page, or, after new mail, every row shown, which TanStack DB
+      // then reads again as one load.
+      await readFailedAgain(client);
+      // The member's mail was dropped meanwhile, e.g. at sign-out, and this list is
+      // about to go: a new one would read mail for nobody.
+      if (currentMail(client)?.conversations !== conversations) return;
+      // 2. Read the list anew, a page longer once it has loaded, also with no row
+      // left: of the length read before, TanStack Query would give the page it
+      // kept, whose rows have left.
+      const size = list.isReady ? live.size + pageSize : live.size;
+      const next = openList({ conversations, place, account, size });
+      try {
+        await next.preload();
+      } catch (err) {
+        // Otherwise each check for new mail would read this list too.
+        await next.cleanup();
+        throw err;
+      }
+      setLive({ query: next, size, former: live.query });
+      setMissed(undefined);
+    } catch (err) {
+      setMissed(err);
     }
-    setRetrying(undefined);
+    setRetrying(false);
   };
   // What Try again does. Pressed while the list's own try runs, it joins that
   // one, which then shows.
   const retry = () => {
     setQuiet(false);
-    void readAgain();
+    if (!retrying) void readAgain();
   };
+  // A page could not be read: the list loads nothing more until it is read
+  // again.
+  const stopped = list.health?.error != null;
   // A load for older rows failed, e.g. the place's next page; the rows
-  // already shown stay, or none is left of them, after an action on all.
-  const olderFailed =
-    (list.data.length > 0 || more) && (retrying === "older" || list.health?.error != null);
+  // already shown stay.
+  const olderFailed = loaded.length > 0 && stopped;
   const refreshing = list.isSyncError && !olderFailed && !keptSignedOut;
-  // A list that could not read its rows in order, e.g. as TanStack DB asked
-  // for the whole place, which amplop refuses, says so, never that the place
-  // is empty; so does one whose first page met an ended session on a page
-  // kept to copy from.
-  const unordered = error instanceof WholePlaceRefused;
-  const firstPageFailed = list.isLoadingError && error instanceof ApiError;
   // The list tries again itself once a page of a list is read, e.g. by the
-  // next poll: amplop answers again. Not during a try, nor for a failed older
-  // page: a reload reads every page shown, each of which would start the next
-  // try.
+  // next poll: amplop answers again. Not during a try, whose own reads would
+  // start the next one.
   //
-  // NOTE: TanStack DB keeps a failed first page's error when a later read of
+  // NOTE: TanStack DB keeps a failed page's error when a later read of
   // its query succeeds (seen in a run). If that changes, the list needs
   // no try of its own.
-  const waits = retrying === undefined && firstPageFailed;
+  const waits = !retrying && stopped;
   const retryQuietly = useEffectEvent(() => {
     setQuiet(true);
     void readAgain();
   });
   useEffect(() => (waits ? onListRead(client, () => retryQuietly()) : undefined), [client, waits]);
-  if ((firstPageFailed || unordered) && list.data.length === 0) {
+  // A list with an error and no rows says that it failed, never that the place
+  // is empty: its first page failed, or met an ended session on a page kept to
+  // copy from; TanStack DB asked for the whole place, which amplop refuses; or
+  // its last rows left while what follows could not be read.
+  if (stopped && loaded.length === 0) {
     return (
-      <FirstPageFailure
+      <ListFailure
         quiet={quiet}
         failure={{
           error: error instanceof ApiError ? error : null,
@@ -294,7 +330,7 @@ export function ConversationList({
     : complete
       ? { state: "end", says: listEnd }
       : online
-        ? { state: "more", says: listLoadingMore, loading, load: () => void list.fetchNextPage() }
+        ? { state: "more", says: listLoadingMore, loading, load: () => void loadOlder() }
         : {
             state: "offline",
             says: "You're offline. Older conversations load when the connection returns.",
@@ -351,11 +387,46 @@ export function ConversationList({
 }
 
 /**
- * FirstPageFailure says that the list's first page failed, failure. Once the
- * list has tried again by itself (quiet), it keeps the request reference it
- * showed, until a press.
+ * ListQuery is the live query of a list's conversations.
  */
-function FirstPageFailure({
+type ListQuery = ReturnType<typeof openList>;
+
+/**
+ * openList returns a live query of the first size conversations of a place, of
+ * account alone when given, newest first, and one more, which tells whether
+ * older ones follow. It reads nothing until it is shown or preloaded.
+ */
+function openList({
+  conversations,
+  place,
+  account,
+  size,
+}: {
+  conversations: Conversations;
+  place: Place;
+  account: number | undefined;
+  size: number;
+}) {
+  return createLiveQueryCollection({
+    // Ends as soon as nothing shows it, as useLiveQuery's own do: for the 5 s
+    // of the default, each check would read a list the member left too.
+    gcTime: 1,
+    query: (q) =>
+      q
+        .from({ c: conversations })
+        .where(({ c }) => placeWhere(c, place, account))
+        .orderBy(({ c }) => c.dateMs, "desc")
+        .orderBy(({ c }) => c.id, { direction: "desc", stringSort: "lexical" })
+        .limit(size + 1),
+  });
+}
+
+/**
+ * ListFailure says that the list could not be read, by failure, and has no
+ * rows to show. Once the list has tried again by itself (quiet), it keeps the
+ * request reference it showed, until a press.
+ */
+function ListFailure({
   failure,
   quiet,
 }: {
@@ -457,12 +528,12 @@ type RowLoads = {
  * waits for the connection. Its isLoadingSubset is among what the NOTE of
  * createGuesses says to check after an upgrade.
  */
-function useLoading(loads: RowLoads | undefined): boolean {
+function useLoading(loads: RowLoads): boolean {
   const subscribe = useCallback(
-    (heard: () => void) => loads?.on("loadingSubset:change", heard) ?? (() => undefined),
+    (heard: () => void) => loads.on("loadingSubset:change", heard),
     [loads],
   );
-  return useSyncExternalStore(subscribe, () => loads?.isLoadingSubset ?? false);
+  return useSyncExternalStore(subscribe, () => loads.isLoadingSubset);
 }
 
 /**
