@@ -29,14 +29,6 @@ cp docker/caddy/Caddyfile "$install/caddy/"
 # Exported by check-stack.sh.
 COMPOSE_FILE=$install/compose.yaml
 
-# installed prints every file and folder in the operator's folder, and
-# beside it, where a mount of ../<file> looks.
-installed() {
-	files=$(cd "$work" && find .) || return
-	printf '%s\n' "$files" | sort
-}
-given=$(installed)
-
 docker build --tag "$image" --file docker/Dockerfile .
 
 claim_stack
@@ -54,12 +46,4 @@ scripts/smoke-test.sh "$url" "$project"
 		pnpm exec playwright test --config e2e/playwright.config.ts
 )
 
-# Docker makes a mount's missing source as an empty folder, and starts the
-# container: the stack then runs here, without what the file would hold.
-# https://docs.docker.com/engine/storage/bind-mounts/#syntax
-found=$(installed)
-if [ "$found" != "$given" ]; then
-	echo "docker/compose.yaml mounts a file an operator does not have. The operator's folder, ./install, and the one around it should hold:" >&2
-	printf '%s\n' "$given" "and holds:" "$found" >&2
-	exit 1
-fi
+no_file_missing

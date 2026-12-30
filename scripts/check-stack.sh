@@ -1,18 +1,30 @@
 # shellcheck shell=sh
-# A stack of docker/compose.yaml that lives only as long as the script that
-# reads this file: check-app.sh, check-upgrade.sh, and check-measure.sh. The
-# script runs in the repository's root, and first sets project, the stack's
-# name; image, amplop's; url, amplop's address; and COMPOSE_FILE, its
-# Compose files. This file exports COMPOSE_FILE, so a script that puts them
-# in work may set it later, until claim_stack. It gets back:
+# A stack of docker/compose.yaml, or of a release's copy of it, that lives
+# only as long as the script that reads this file: check-app.sh,
+# check-upgrade.sh, check-release-file.sh, and check-measure.sh. The script
+# runs in the repository's root, and first sets project, the stack's name;
+# image, amplop's, or empty for the one the Compose file names; url,
+# amplop's address; COMPOSE_FILE, its Compose files; and, if not
+# docker/example.env, example, the example the settings are made from. This
+# file exports COMPOSE_FILE, so a script that puts them in work may set it
+# later, until claim_stack. It gets back:
 # - docker compose alone, which means the stack, with fresh secrets;
 #   setup_token is the one the script may need
+# - settings, the file they are in, and fill, to give one another value
+#   before claim_stack
 # - claim_stack, to call right before the first container
 # - work, a folder for its own files, deleted at the end
+# - no_file_missing, to call at the end by a script that runs the stack from
+#   an operator's folder in work, and makes no file in work after claim_stack
 # - an EXIT trap, which ends what the script still runs in the background
 #   and removes the stack and work; the script sets no other
 # - no AMPLOP_ variable of the shell: it exports its own after this file
-project=${project:?} image=${image:?} url=${url:?}
+project=${project:?} image=${image?} url=${url:?}
+example=${example:-docker/example.env}
+if [ ! -f "$example" ]; then
+	echo "$example is missing: keep a release's compose.yaml and example.env in one folder." >&2
+	exit 1
+fi
 
 # Compose takes a variable from the shell over the settings file, e.g. in
 # a terminal that loaded the development .env, so only the file may set
@@ -88,8 +100,12 @@ finish() {
 		end_background
 		# NOTE: Compose ends with 0 also when a volume or a network was still
 		# in use and stays, so what is left decides. The second try removes
-		# what a load that was killed still held during the first.
-		remove_stack || remove_stack || say_removal "Could not remove the $project stack."
+		# what a load that was killed still held during the first. Both read
+		# the Compose files, and pass over a volume or a network that only
+		# an earlier version of a file had. The third goes by the labels of
+		# what exists, as Compose does without a file.
+		remove_stack || remove_stack || { unset COMPOSE_FILE && remove_stack; } ||
+			say_removal "Could not remove the $project stack."
 	fi
 	rm -rf "$work"
 	exit "$status"
@@ -101,7 +117,7 @@ trap 'exit 130' HUP INT TERM
 # user may read them. The ports leave a laptop's 80 and 443 and the dev
 # server's 8080 alone, and are open to this computer alone: without an
 # address, Docker opens them to everyone on its network. The rest is the
-# example's own, so a setting docker/compose.yaml requires and the example
+# example's own, so a setting the Compose file requires and the example
 # lacks stops the stack here, and not at an operator.
 postgres_password=$(openssl rand -hex 32)
 meilisearch_key=$(openssl rand -hex 32)
@@ -109,7 +125,7 @@ encryption_key=$(openssl rand -base64 32)
 setup_token=$(openssl rand -base64 32)
 (
 	umask 077
-	cp docker/example.env "$settings"
+	cp "$example" "$settings"
 )
 # fill NAME VALUE puts VALUE on the one line of the setting NAME, which the
 # example must have. In place, so the file keeps its mode.
@@ -118,11 +134,14 @@ fill() {
 		index($0, ENVIRON["NAME"] "=") == 1 { $0 = ENVIRON["NAME"] "=" ENVIRON["VALUE"]; found++ }
 		{ print }
 		END { exit found != 1 }' "$settings") || {
-		echo "docker/example.env needs one line $1=" >&2
+		echo "$example needs one line $1=" >&2
 		exit 1
 	}
 	printf '%s\n' "$filled" > "$settings"
 }
+# Only settings the first release of the major has in its example.env: a
+# release's file is checked with that example too, and a newer name would
+# fail there.
 fill AMPLOP_DOMAIN localhost
 fill AMPLOP_PUBLIC_URL "$url"
 fill AMPLOP_CADDY_HTTP_PORT 127.0.0.1:8088
@@ -131,10 +150,13 @@ fill AMPLOP_POSTGRES_PASSWORD "$postgres_password"
 fill AMPLOP_MEILISEARCH_KEY "$meilisearch_key"
 fill AMPLOP_ENCRYPTION_KEYS "$encryption_key"
 fill AMPLOP_SETUP_TOKEN "$setup_token"
-echo "AMPLOP_IMAGE=$image" >> "$settings"
+if [ -n "$image" ]; then
+	echo "AMPLOP_IMAGE=$image" >> "$settings"
+fi
 
 # claim_stack stops the script if the stack exists already; if not, the stack
-# is the script's from then on, and removed at its end.
+# is the script's from then on, and removed at its end. It also lists the
+# files in work, for no_file_missing.
 claim_stack() {
 	# A second run would recreate this one's containers on its volumes and
 	# then remove them, and a stack left behind, or only its volumes, fails
@@ -148,4 +170,25 @@ claim_stack() {
 		exit 1
 	fi
 	claimed=1
+	given=$(files_in_work)
+}
+
+# files_in_work prints every file and folder in work, one a line.
+files_in_work() {
+	files=$(cd "$work" && find .) || return
+	printf '%s\n' "$files" | sort
+}
+
+# no_file_missing fails the script if work has a file or folder it did not
+# have at claim_stack: the stack mounts a file that is missing from the
+# operator's folder, or from beside it, where a mount of ../<file> looks.
+# Docker makes a mount's missing source as an empty folder, and starts the
+# container: the stack then runs here, without what the file would hold.
+# https://docs.docker.com/engine/storage/bind-mounts/#syntax
+no_file_missing() {
+	found=$(files_in_work)
+	[ "$found" = "$given" ] && return
+	printf '%s\n' "The Compose file mounts a file an operator does not have. The operator's folder and the one around it should hold:" \
+		"$given" "and hold:" "$found" >&2
+	exit 1
 }

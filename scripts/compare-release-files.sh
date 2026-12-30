@@ -28,8 +28,9 @@
 # Network names are not compared: Compose refuses to start with an override
 # that names a network that is gone, before it changes anything.
 #
-# Compose takes an AMPLOP_ variable of the shell over SETTINGS, which would
-# hide a setting that SETTINGS lacks, so whoever runs this unsets them first.
+# check-release-file.sh runs this with no AMPLOP_ variable set. Compose takes
+# one over SETTINGS, which would hide a setting that SETTINGS lacks, so
+# whoever runs this by hand unsets them first.
 set -eu
 
 older_file=$1
