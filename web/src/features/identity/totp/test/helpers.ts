@@ -1,4 +1,4 @@
-import { expect } from "vite-plus/test";
+import { expect, onTestFinished } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser/context";
 import type {
   CurrentSession,
@@ -290,4 +290,34 @@ export async function cancelSetup(): Promise<void> {
   await userEvent.click(
     page.getByRole("alertdialog").getByRole("button", { name: "Cancel setup" }),
   );
+}
+
+/**
+ * watchPage runs look now and after every change to the page, also one that
+ * the next change undoes before the screen shows it.
+ */
+export function watchPage(look: () => void): void {
+  const watcher = new MutationObserver(look);
+  watcher.observe(document.body, { childList: true, subtree: true, characterData: true });
+  onTestFinished(() => watcher.disconnect());
+  look();
+}
+
+/**
+ * drawnUntilSecurity runs act, which ends the task on the two-factor page, and
+ * returns the title of each page drawn until Security has focus, with "and the
+ * password" where it asks for one. It watches the document, not the frames, so
+ * a step that is gone before it is painted counts too; an empty page does not.
+ */
+export async function drawnUntilSecurity(act: () => Promise<void>): Promise<string[]> {
+  const drawn: string[] = [];
+  watchPage(() => {
+    const title = page.getByRole("heading", { level: 1 }).query()?.textContent;
+    if (!title) return;
+    const now = passwordField().query() ? `${title} and the password` : title;
+    if (drawn.at(-1) !== now) drawn.push(now);
+  });
+  await act();
+  await expect.element(page.getByRole("heading", { level: 1, name: "Security" })).toHaveFocus();
+  return drawn;
 }

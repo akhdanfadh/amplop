@@ -8,12 +8,13 @@ import { focusRingCut } from "@/test/focus-ring";
 import type { TotpStatus } from "@/api/generated/model";
 import { clockTime } from "@/lib/datetime";
 import { fakeClock } from "@/test/clock";
-import { data, held, lose, problem } from "@/test/server";
+import { data, held, holdReads, lose, problem } from "@/test/server";
 import { themeColor } from "@/test/theme-color";
 import { fullSize, phoneSize } from "@/test/viewport";
 import {
   cancelSetup,
   codeField,
+  drawnUntilSecurity,
   codes,
   codesExpireAt,
   comeBack,
@@ -29,6 +30,7 @@ import {
   toCodes,
   toQr,
   totpApi,
+  watchPage,
   type TotpApi,
 } from "./test/helpers";
 import { twoFrames, waitFor } from "@/test/wait";
@@ -129,17 +131,6 @@ function countEntrances(): () => number {
   document.addEventListener("animationstart", started);
   onTestFinished(() => document.removeEventListener("animationstart", started));
   return () => count;
-}
-
-/**
- * watchPage runs look now and after every change to the page, also one that
- * the next change undoes before the screen shows it.
- */
-function watchPage(look: () => void): void {
-  const watcher = new MutationObserver(look);
-  watcher.observe(document.body, { childList: true, subtree: true, characterData: true });
-  onTestFinished(() => watcher.disconnect());
-  look();
 }
 
 /**
@@ -967,6 +958,54 @@ describe("two-factor setup", () => {
       .toHaveAccessibleDescription(
         "Enter your password to start. You need an authenticator app on your phone, such as Google Authenticator, Microsoft Authenticator, 1Password, or Aegis.",
       );
+  });
+
+  it("draws no other step on the way to Security once the setup is canceled", async () => {
+    // Given
+    await open(off());
+    await toQr();
+
+    // When
+    const drawn = await drawnUntilSecurity(cancelSetup);
+
+    // Then
+    expect(drawn).toEqual(["Set up two-factor authentication", "Security"]);
+  });
+
+  it("draws no other step on the way to Security once the backup codes are saved", async () => {
+    // Given
+    await open(off());
+    await toQr();
+    await toCodes();
+
+    // When
+    const drawn = await drawnUntilSecurity(() =>
+      userEvent.click(page.getByRole("button", { name: "I've saved these codes" })),
+    );
+
+    // Then
+    expect(drawn).toEqual(["Set up two-factor authentication", "Security"]);
+  });
+
+  it("shows two-factor on after Back while Security is still on its way", async () => {
+    // Given codes just saved, and the session read that Security waits for.
+    const server = off();
+    const router = await open(server);
+    await toQr();
+    await toCodes();
+    const read = holdReads(server.server, "/api/v0/sessions/current");
+    release = read.resolve;
+    await userEvent.click(page.getByRole("button", { name: "I've saved these codes" }));
+    await waitFor(() => expect(router.latestLocation.pathname).toBe("/settings/security"));
+
+    // When
+    router.history.back();
+    read.resolve();
+
+    // Then
+    await expect
+      .element(page.getByRole("heading", { level: 1, name: "Two-factor authentication" }))
+      .toBeVisible();
   });
 
   it("keeps the question open until the setup is canceled, then says so on Security", async () => {
