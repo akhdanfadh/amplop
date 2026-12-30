@@ -11,6 +11,12 @@ DELETE FROM transient.sessions WHERE token_hash = @token_hash;
 -- name: ReadUserSession :one
 SELECT id FROM transient.sessions WHERE user_id = @user_id AND token_hash = @token_hash;
 
+-- name: ReadUserSessionByID :one
+-- Whether the member's session is still saved. Run after LockUser, as its
+-- own statement: one that waits for the lock reads other tables as they
+-- were before the wait.
+SELECT id FROM transient.sessions WHERE user_id = @user_id AND id = @id;
+
 -- name: LockUserSession :one
 -- An enrollment's finish locks the session it replaces, under the member's
 -- lock, until it has replaced it.

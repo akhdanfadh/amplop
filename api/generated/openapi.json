@@ -3466,6 +3466,10 @@
             "description": "Whether new backup codes wait for Finish: during enrollment after the code check, or while replacing codes.",
             "type": "boolean"
           },
+          "offered": {
+            "description": "Whether amplop still offers this account two-factor setup: true while two-factor authentication is not on and the account has not asked to stop the offer.",
+            "type": "boolean"
+          },
           "status": {
             "description": "off: also while another session's enrollment is unfinished; pending: this session started an enrollment; expired: an unfinished enrollment, of any session, ran out of time.",
             "enum": [
@@ -3480,7 +3484,8 @@
         "required": [
           "status",
           "backupCodesLeft",
-          "backupCodesWaiting"
+          "backupCodesWaiting",
+          "offered"
         ],
         "type": "object"
       },
@@ -13116,6 +13121,99 @@
           "Two-Factor Authentication"
         ]
       }
+    },
+    "/totp/offer/stop": {
+      "post": {
+        "description": "Saves that amplop should not offer this account two-factor setup again. Setting it up stays possible. Turning two-factor authentication off, a password reset, or an administrator recovery starts the offer again.",
+        "operationId": "stopTOTPOffer",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResponseTotpStatus"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "crossOriginRequest": {
+                    "$ref": "#/components/examples/crossOriginRequest"
+                  },
+                  "fetchDestinationRefused": {
+                    "$ref": "#/components/examples/fetchDestinationRefused"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Refused for one of the reasons its examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "serviceBusy": {
+                    "$ref": "#/components/examples/serviceBusy"
+                  },
+                  "updating": {
+                    "$ref": "#/components/examples/updating"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Refused for one of the reasons its examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": true,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Stop Two-Factor Offer",
+        "tags": [
+          "Two-Factor Authentication"
+        ],
+        "x-idempotent": true
+      }
     }
   },
   "servers": [
@@ -13133,7 +13231,7 @@
       "name": "Sessions"
     },
     {
-      "description": "Enroll an authenticator, replace backup codes, or turn two-factor authentication off.",
+      "description": "Enroll an authenticator, replace backup codes, turn two-factor authentication off, or stop the offer to set it up.",
       "name": "Two-Factor Authentication"
     },
     {

@@ -64,6 +64,7 @@ const codesWaiting: TotpStatus = {
   status: "pending",
   backupCodesLeft: 0,
   backupCodesWaiting: true,
+  offered: true,
 };
 
 /**
@@ -457,7 +458,7 @@ describe("two-factor setup card", () => {
     const api = off("admin");
     const router = await openCard(api);
     await userEvent.fill(passwordField(), password);
-    api.totp = { status: "pending", backupCodesLeft: 0, backupCodesWaiting: false };
+    api.totp = { status: "pending", backupCodesLeft: 0, backupCodesWaiting: false, offered: true };
 
     // When
     await comeBack(api, router);

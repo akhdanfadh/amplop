@@ -14,6 +14,9 @@ CREATE TABLE users (
     -- cannot sign in or use a session until an administrator reactivates
     -- it. NULL: the account is active.
     deactivated_at    timestamptz,
+    -- When the account asked amplop not to offer two-factor setup again.
+    -- NULL: amplop offers it.
+    totp_offer_stopped_at timestamptz,
     CONSTRAINT users_email_key UNIQUE (email),
     CONSTRAINT users_email_lowercase CHECK (email = lower(email COLLATE "C"))
 );

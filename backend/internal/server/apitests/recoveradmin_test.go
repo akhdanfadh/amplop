@@ -119,6 +119,25 @@ func TestRecoverAdmin(t *testing.T) {
 	}
 }
 
+// A recovery starts the two-factor offer of an administrator who had stopped
+// it again.
+func TestRecoverAdminStartsOffer(t *testing.T) {
+	t.Parallel()
+	// Given an administrator without two-factor who stopped the offer.
+	deployment, api, admin := adminWithoutTOTP(t)
+	stopOffer(t, api, admin)
+
+	// When the operator recovers them.
+	_, err := deployment.RecoverAdmin(t, firstAdminEmail, recoveryPassword+"\n")
+	require.NoError(t, err)
+
+	// Then they are offered setup once they sign in.
+	client := servertest.NewClient(t)
+	status, body := postSignIn(t, api, client, firstAdminEmail, recoveryPassword)
+	require.Equal(t, http.StatusCreated, status, "body: %s", body)
+	assertTOTPStatus(t, api, client, totpStatusBody("off", 0, false))
+}
+
 // With system email that is not configured, or has not passed a test,
 // recover-admin says so and the recovery stands, and the worker ends the
 // notice without sending it, recording why.

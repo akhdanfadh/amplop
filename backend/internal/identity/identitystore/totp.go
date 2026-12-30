@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"time"
+	"uuid"
 
 	"github.com/jackc/pgx/v5"
 
@@ -17,20 +18,88 @@ import (
 	"amplop/internal/util/memberid"
 )
 
-// ReadTOTPStatus reads only the metadata needed for display, nil if absent.
-func (db *DB) ReadTOTPStatus(ctx context.Context, userID memberid.ID) (*totp.StatusRecord, error) {
-	row, err := sqlc.New(db.pool).ReadUserTOTPStatus(ctx, userID.Int64())
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, nil
-	}
+// ReadTOTPStatus implements [totp.Storage.ReadTOTPStatus].
+func (db *DB) ReadTOTPStatus(ctx context.Context, userID memberid.ID) (totp.StatusRecord, error) {
+	return readTOTPStatus(ctx, sqlc.New(db.pool), userID)
+}
+
+// readTOTPStatus returns what userID's two-factor status is made from.
+func readTOTPStatus(ctx context.Context, queries *sqlc.Queries, userID memberid.ID) (totp.StatusRecord, error) {
+	row, err := queries.ReadUserTOTPStatus(ctx, userID.Int64())
 	if err != nil {
-		return nil, fmt.Errorf("read TOTP status: %w", err)
+		return totp.StatusRecord{}, fmt.Errorf("read TOTP status: %w", err)
 	}
 
-	return &totp.StatusRecord{
-		ConfirmedAt: row.ConfirmedAt, StartedAt: row.StartedAt, SessionID: row.SessionID,
-		BackupCodesLeft: int(row.BackupCodesLeft), WaitingExpiresAt: row.WaitingExpiresAt,
-	}, nil
+	record := totp.StatusRecord{
+		ConfirmedAt: row.ConfirmedAt, StartedAt: row.StartedAt, BackupCodesLeft: int(row.BackupCodesLeft),
+		WaitingExpiresAt: row.WaitingExpiresAt, OfferStopped: row.OfferStopped,
+	}
+	if row.SessionID != nil {
+		record.SessionID = *row.SessionID
+	}
+	return record, nil
+}
+
+// StopTOTPOffer implements [totp.Storage.StopTOTPOffer].
+func (db *DB) StopTOTPOffer(ctx context.Context, userID memberid.ID, sessionID uuid.UUID, at time.Time) (totp.StatusRecord, error) {
+	var record totp.StatusRecord
+	err := pgx.BeginTxFunc(ctx, db.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
+		queries := sqlc.New(tx)
+
+		// 1. Lock the member, as every two-factor write does.
+		if _, err := lockActiveUser(ctx, queries, userID); err != nil {
+			return err
+		}
+
+		// 2. Read that the request's session is still theirs: a recovery or a
+		// reset may have ended it while this waited for the lock, and a stop
+		// from it must not save the answer again. The session needs no lock:
+		// ending it beside the stop gives the same as ending it right after.
+		_, err := queries.ReadUserSessionByID(ctx, sqlc.ReadUserSessionByIDParams{UserID: userID.Int64(), ID: sessionID})
+		if errors.Is(err, pgx.ErrNoRows) {
+			return totp.ErrSessionEnded
+		}
+		if err != nil {
+			return fmt.Errorf("read stopping session: %w", err)
+		}
+
+		// 3. Save the time, unless one is saved: a repeat keeps the first.
+		stoppedAt, err := queries.ReadUserTOTPOfferStoppedAt(ctx, userID.Int64())
+		if err != nil {
+			return fmt.Errorf("read stopped TOTP offer: %w", err)
+		}
+		if stoppedAt == nil {
+			if err := queries.UpdateUserTOTPOfferStoppedAt(ctx, sqlc.UpdateUserTOTPOfferStoppedAtParams{UserID: userID.Int64(), StoppedAt: &at}); err != nil {
+				return fmt.Errorf("stop TOTP offer: %w", err)
+			}
+		}
+
+		// 4. Read the status, which the answer shows.
+		record, err = readTOTPStatus(ctx, queries, userID)
+		return err
+	})
+	if err != nil {
+		return totp.StatusRecord{}, err
+	}
+	return record, nil
+}
+
+// removeTOTP deletes userID's factor, and with it every backup code, and
+// clears a stopped offer: without two-factor authentication the account is
+// offered it anew.
+func removeTOTP(ctx context.Context, queries *sqlc.Queries, userID memberid.ID) error {
+	// 1. Clear the offer. Beyond the row the caller locked, a write of users
+	// takes a lock on the table, which comes before the rows the member owns
+	// (infra/postgres's lock order).
+	if err := queries.UpdateUserTOTPOfferStoppedAt(ctx, sqlc.UpdateUserTOTPOfferStoppedAtParams{UserID: userID.Int64()}); err != nil {
+		return fmt.Errorf("clear stopped TOTP offer: %w", err)
+	}
+
+	// 2. Delete the factor.
+	if err := queries.DeleteUserTOTP(ctx, userID.Int64()); err != nil {
+		return fmt.Errorf("delete TOTP factor: %w", err)
+	}
+	return nil
 }
 
 // readTOTP returns userID's factor, nil when none.
@@ -213,10 +282,11 @@ func (db *DB) UpdateTOTP(ctx context.Context, userID memberid.ID, update func(to
 }
 
 // CancelTOTP deletes userID's factor, in one transaction, if check accepts it,
-// nil when none. It returns [account.ErrUserNotFound] when the member
-// is missing or deactivated.
-func (db *DB) CancelTOTP(ctx context.Context, userID memberid.ID, check func(*totp.Factor) error) error {
-	return pgx.BeginTxFunc(ctx, db.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
+// nil when none, and returns the status record read last in it. It returns
+// [account.ErrUserNotFound] when the member is missing or deactivated.
+func (db *DB) CancelTOTP(ctx context.Context, userID memberid.ID, check func(*totp.Factor) error) (totp.StatusRecord, error) {
+	var record totp.StatusRecord
+	err := pgx.BeginTxFunc(ctx, db.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
 		queries := sqlc.New(tx)
 
 		// 1. Lock the member, the lock every write of the enrollment takes
@@ -239,8 +309,14 @@ func (db *DB) CancelTOTP(ctx context.Context, userID memberid.ID, check func(*to
 		if err := queries.DeleteUserTOTP(ctx, userID.Int64()); err != nil {
 			return fmt.Errorf("cancel TOTP enrollment: %w", err)
 		}
-		return nil
+
+		record, err = readTOTPStatus(ctx, queries, userID)
+		return err
 	})
+	if err != nil {
+		return totp.StatusRecord{}, err
+	}
+	return record, nil
 }
 
 // DeleteExpiredTOTPWaitingCodes implements

@@ -117,6 +117,8 @@ type Status struct {
 	State              State
 	BackupCodesLeft    int
 	BackupCodesWaiting bool
+	// Offered is whether amplop still offers the account two-factor setup.
+	Offered bool
 }
 
 // StartEnrollment checks user's password, then starts an enrollment for the
@@ -308,16 +310,22 @@ func (s *Service) ShowWaitingCodes(ctx context.Context, user account.User, sessi
 // CancelEnrollment discards an unfinished enrollment, whichever session
 // started it, with any codes waiting. Repeating a completed cancellation is
 // safe. It asks for no code and needs no encryption key, because it cannot
-// remove a confirmed authenticator: that returns [ErrAlreadyOn].
-func (s *Service) CancelEnrollment(ctx context.Context, userID memberid.ID) error {
+// remove a confirmed authenticator: that returns [ErrAlreadyOn]. It returns
+// the status the cancellation left.
+func (s *Service) CancelEnrollment(ctx context.Context, userID memberid.ID) (Status, error) {
 	// Check the factor under the member's lock, so finishing the enrollment
 	// cannot race this deletion.
-	return s.storage.CancelTOTP(ctx, userID, func(current *Factor) error {
+	record, err := s.storage.CancelTOTP(ctx, userID, func(current *Factor) error {
 		if current != nil && current.ConfirmedAt != nil {
 			return ErrAlreadyOn
 		}
 		return nil
 	})
+	if err != nil {
+		return Status{}, err
+	}
+	// No factor is left, so the status is the same for every session.
+	return statusOf(record, uuid.Nil(), s.now()), nil
 }
 
 // Status reports to the session with sessionID: off for a missing factor or
@@ -329,21 +337,26 @@ func (s *Service) Status(ctx context.Context, userID memberid.ID, sessionID uuid
 	if err != nil {
 		return Status{}, err
 	}
-	if record == nil {
-		return Status{State: StateOff}, nil
-	}
+	return statusOf(record, sessionID, s.now()), nil
+}
 
-	now := s.now()
-	waiting := record.WaitingExpiresAt != nil && now.Before(*record.WaitingExpiresAt)
-	factor := Factor{ConfirmedAt: record.ConfirmedAt, StartedAt: record.StartedAt, SessionID: record.SessionID}
-	switch state := stateFor(&factor, sessionID, now); state {
-	case StateOn:
-		return Status{State: state, BackupCodesLeft: record.BackupCodesLeft, BackupCodesWaiting: waiting}, nil
-	case StatePending:
-		return Status{State: state, BackupCodesWaiting: waiting}, nil
-	default:
-		return Status{State: state}, nil
+// statusOf returns what record is to the session with sessionID at now.
+func statusOf(record StatusRecord, sessionID uuid.UUID, now time.Time) Status {
+	var factor *Factor
+	if record.StartedAt != nil {
+		factor = &Factor{ConfirmedAt: record.ConfirmedAt, StartedAt: *record.StartedAt, SessionID: record.SessionID}
 	}
+	waiting := record.WaitingExpiresAt != nil && now.Before(*record.WaitingExpiresAt)
+	state := stateFor(factor, sessionID, now)
+
+	status := Status{State: state, Offered: state != StateOn && !record.OfferStopped}
+	switch state {
+	case StateOn:
+		status.BackupCodesLeft, status.BackupCodesWaiting = record.BackupCodesLeft, waiting
+	case StatePending:
+		status.BackupCodesWaiting = waiting
+	}
+	return status
 }
 
 // secretOwner binds an encrypted authenticator secret to its member.

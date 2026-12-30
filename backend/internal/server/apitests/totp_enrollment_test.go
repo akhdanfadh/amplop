@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -60,7 +59,7 @@ func TestTOTPEnrollmentFinish(t *testing.T) {
 
 			// Then two-factor is on, with the codes that were shown.
 			require.Equal(t, http.StatusOK, got.status, "body: %s", got.body)
-			assert.JSONEq(t, `{"data":{"status":"on","backupCodesLeft":`+strconv.Itoa(len(backupCodes))+`,"backupCodesWaiting":false}}`, string(got.body))
+			assert.JSONEq(t, totpStatusBody("on", len(backupCodes), false), string(got.body))
 			assert.Zero(t, rowsOf(t, deployment, "transient.totp_waiting_backup_codes", account))
 
 			// And the account has the one new session, and no one else lost
@@ -744,6 +743,21 @@ func TestTOTPEnrollmentCancel(t *testing.T) {
 			assert.JSONEq(t, totpStatusBody("off", 0, false), string(body))
 		})
 	}
+
+	t.Run("after stopping the offer", func(t *testing.T) {
+		t.Parallel()
+		// Given a member who stopped the offer, and then started an enrollment.
+		m := newMember(t)
+		stopOffer(t, m.api, m.client)
+		startEnrollment(t, m.api, m.client, servertest.MemberPassword)
+
+		// When they cancel it.
+		got := answerOf(t, m.client, cancelRequest(t, m.api))
+
+		// Then the offer stays stopped.
+		require.Equal(t, http.StatusOK, got.status, "body: %s", got.body)
+		assert.JSONEq(t, stoppedStatusBody("off", 0, false), string(got.body))
+	})
 
 	t.Run("started in another browser", func(t *testing.T) {
 		t.Parallel()

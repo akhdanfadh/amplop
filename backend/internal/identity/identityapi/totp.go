@@ -40,6 +40,7 @@ func registerTOTP(api *httpapi.API, sessions *session.Service, service *totp.Ser
 	registerReplaceTOTPBackupCodes(api, handler)
 	registerFinishTOTPBackupCodeReplacement(api, handler)
 	registerDisableTOTP(api, handler)
+	registerStopTOTPOffer(api, handler)
 }
 
 type waitingBackupCodes struct {

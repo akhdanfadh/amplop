@@ -20,7 +20,12 @@ import { data, fakeServer, held, lose, memberSession } from "@/test/server";
 import { SetupGate } from "./gate";
 
 const noContent = 204;
-const twoFactorOff: TotpStatus = { status: "off", backupCodesLeft: 0, backupCodesWaiting: false };
+const twoFactorOff: TotpStatus = {
+  status: "off",
+  backupCodesLeft: 0,
+  backupCodesWaiting: false,
+  offered: true,
+};
 const noBrowsers: ListedSessions = { maxSessions: 100, lastActiveDelaySeconds: 3600, sessions: [] };
 
 /**

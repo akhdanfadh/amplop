@@ -14,6 +14,7 @@ export const ResponseTotpStatus = zod.object({
   "data": zod.object({
   "backupCodesLeft": zod.int().min(responseTotpStatusDataBackupCodesLeftMin).max(responseTotpStatusDataBackupCodesLeftMax),
   "backupCodesWaiting": zod.boolean().describe('Whether new backup codes wait for Finish: during enrollment after the code check, or while replacing codes.'),
+  "offered": zod.boolean().describe('Whether amplop still offers this account two-factor setup: true while two-factor authentication is not on and the account has not asked to stop the offer.'),
   "status": zod.enum(['off', 'pending', 'expired', 'on']).describe('off: also while another session\'s enrollment is unfinished; pending: this session started an enrollment; expired: an unfinished enrollment, of any session, ran out of time.')
 })
 })

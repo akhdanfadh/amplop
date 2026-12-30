@@ -98,13 +98,12 @@ func registerCancelTOTPEnrollment(api *httpapi.API, handler totpHandler) {
 }
 
 func (h totpHandler) handleCancelTOTPEnrollment(ctx context.Context, _ *struct{}) (*httpapi.Output[totpStatus], error) {
-	user := currentFrom(ctx).Identity.User
-	if err := h.service.CancelEnrollment(ctx, user.ID); err != nil {
+	status, err := h.service.CancelEnrollment(ctx, currentFrom(ctx).Identity.User.ID)
+	if err != nil {
 		return nil, totpEnrollmentProblem(err)
 	}
 
-	// The transaction already established off; avoid a second read after commit.
-	return httpapi.Data(totpStatus{Status: totp.StateOff}), nil
+	return httpapi.Data(totpStatusOf(status)), nil
 }
 
 func cancelTOTPEnrollmentResponses(api *httpapi.API) map[string]*huma.Response {

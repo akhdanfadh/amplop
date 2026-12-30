@@ -50,8 +50,18 @@ import { wordsShown } from "@/test/words-shown";
 
 let api: MailApi;
 
-const twoFactorOff: TotpStatus = { status: "off", backupCodesLeft: 0, backupCodesWaiting: false };
-const twoFactorOn: TotpStatus = { status: "on", backupCodesLeft: 10, backupCodesWaiting: false };
+const twoFactorOff: TotpStatus = {
+  status: "off",
+  backupCodesLeft: 0,
+  backupCodesWaiting: false,
+  offered: true,
+};
+const twoFactorOn: TotpStatus = {
+  status: "on",
+  backupCodesLeft: 10,
+  backupCodesWaiting: false,
+  offered: false,
+};
 
 /**
  * What replacing the backup codes answers.

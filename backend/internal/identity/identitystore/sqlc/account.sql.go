@@ -187,6 +187,19 @@ func (q *Queries) ReadUserPasswordHash(ctx context.Context, userID int64) (strin
 	return password_hash, err
 }
 
+const readUserTOTPOfferStoppedAt = `-- name: ReadUserTOTPOfferStoppedAt :one
+SELECT totp_offer_stopped_at FROM users WHERE id = $1
+`
+
+// Run after LockUser, as its own statement, so it reads the row as the lock
+// holds it.
+func (q *Queries) ReadUserTOTPOfferStoppedAt(ctx context.Context, userID int64) (*time.Time, error) {
+	row := q.db.QueryRow(ctx, readUserTOTPOfferStoppedAt, userID)
+	var totp_offer_stopped_at *time.Time
+	err := row.Scan(&totp_offer_stopped_at)
+	return totp_offer_stopped_at, err
+}
+
 const updateUserDeactivatedAt = `-- name: UpdateUserDeactivatedAt :exec
 UPDATE users SET deactivated_at = $1 WHERE id = $2
 `
@@ -226,5 +239,20 @@ type UpdateUserPasswordParams struct {
 
 func (q *Queries) UpdateUserPassword(ctx context.Context, arg UpdateUserPasswordParams) error {
 	_, err := q.db.Exec(ctx, updateUserPassword, arg.PasswordHash, arg.UserID)
+	return err
+}
+
+const updateUserTOTPOfferStoppedAt = `-- name: UpdateUserTOTPOfferStoppedAt :exec
+UPDATE users SET totp_offer_stopped_at = $1 WHERE id = $2
+`
+
+type UpdateUserTOTPOfferStoppedAtParams struct {
+	StoppedAt *time.Time
+	UserID    int64
+}
+
+// Saves when the account stopped the offer, or NULL, which starts it anew.
+func (q *Queries) UpdateUserTOTPOfferStoppedAt(ctx context.Context, arg UpdateUserTOTPOfferStoppedAtParams) error {
+	_, err := q.db.Exec(ctx, updateUserTOTPOfferStoppedAt, arg.StoppedAt, arg.UserID)
 	return err
 }

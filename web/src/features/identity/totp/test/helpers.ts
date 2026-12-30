@@ -60,8 +60,14 @@ export const offStatus: TotpStatus = {
   status: "off",
   backupCodesLeft: 0,
   backupCodesWaiting: false,
+  offered: true,
 };
-const onStatus: TotpStatus = { status: "on", backupCodesLeft: 10, backupCodesWaiting: false };
+const onStatus: TotpStatus = {
+  status: "on",
+  backupCodesLeft: 10,
+  backupCodesWaiting: false,
+  offered: false,
+};
 
 const enrollment: TotpEnrollment = {
   secret,
@@ -150,11 +156,17 @@ export function totpApi(totp: TotpStatus, role: CurrentSession["role"] = "member
         detail: "Enter your current password.",
         errors: [{ location: "body.password", message: "Enter your current password." }],
       });
-    api.totp = { status: "pending", backupCodesLeft: 0, backupCodesWaiting: false };
+    api.totp = {
+      status: "pending",
+      backupCodesLeft: 0,
+      backupCodesWaiting: false,
+      offered: api.totp.offered,
+    };
     return data(enrollment, created);
   });
   server.on("DELETE", "/api/v0/totp/enrollment", () => {
-    api.totp = offStatus;
+    // A cancel leaves a stopped offer stopped; a turn-off starts it again.
+    api.totp = { ...offStatus, offered: api.totp.offered };
     return data(api.totp);
   });
   server.on("POST", "/api/v0/totp/enrollment/code", () => {

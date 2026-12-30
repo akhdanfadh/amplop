@@ -124,7 +124,7 @@ describe("a button whose request runs", () => {
       data({ sessions: [laptop, phone], maxSessions: 100, lastActiveDelaySeconds: 3600 }),
     );
     server.on("GET", "/api/v0/totp", () =>
-      data({ status: "off", backupCodesLeft: 0, backupCodesWaiting: false }),
+      data({ status: "off", backupCodesLeft: 0, backupCodesWaiting: false, offered: true }),
     );
     server.on("GET", "/api/v0/outgoing-messages", () => data({ messages: [failed] }));
     server.on("GET", "/api/v0/outgoing-messages/{id}", () => data(failed));

@@ -60,8 +60,18 @@ import { wordsShown } from "@/test/words-shown";
 // and a password reset tell the other tabs, through the app's own pages.
 
 const noContent = 204;
-const twoFactorOn: TotpStatus = { status: "on", backupCodesLeft: 10, backupCodesWaiting: false };
-const twoFactorOff: TotpStatus = { status: "off", backupCodesLeft: 0, backupCodesWaiting: false };
+const twoFactorOn: TotpStatus = {
+  status: "on",
+  backupCodesLeft: 10,
+  backupCodesWaiting: false,
+  offered: false,
+};
+const twoFactorOff: TotpStatus = {
+  status: "off",
+  backupCodesLeft: 0,
+  backupCodesWaiting: false,
+  offered: true,
+};
 const newCodes: WaitingBackupCodes = {
   // Ten, as the contract asks.
   backupCodes: Array.from({ length: 10 }, (_, n) => `AAAA-BBBB${n}`),

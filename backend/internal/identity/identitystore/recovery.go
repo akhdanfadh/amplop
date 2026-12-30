@@ -44,8 +44,8 @@ func (db *DB) UpdateRecovery(ctx context.Context, userID memberid.ID, update fun
 		if err := queries.UpdateUserPassword(ctx, sqlc.UpdateUserPasswordParams{UserID: userID.Int64(), PasswordHash: change.PasswordHash.Reveal()}); err != nil {
 			return fmt.Errorf("replace recovery password: %w", err)
 		}
-		// Removing the factor cascades to backup codes, without decrypting secrets.
-		if err := queries.DeleteUserTOTP(ctx, userID.Int64()); err != nil {
+		// No secret is decrypted.
+		if err := removeTOTP(ctx, queries, userID); err != nil {
 			return fmt.Errorf("remove recovery factor: %w", err)
 		}
 		if err := attemptstore.DeleteBySubject(ctx, tx, attemptstore.TOTP, attemptstore.MemberSubject(userID)); err != nil {

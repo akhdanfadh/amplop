@@ -444,7 +444,9 @@ describe("two-factor management", () => {
   });
 
   it("says codes left unsaved earlier were not saved, with no way to show them again", async () => {
-    await open(totpApi({ status: "on", backupCodesLeft: 10, backupCodesWaiting: true }));
+    await open(
+      totpApi({ status: "on", backupCodesLeft: 10, backupCodesWaiting: true, offered: false }),
+    );
 
     await expect
       .element(
@@ -558,7 +560,12 @@ describe("two-factor management", () => {
 
   it("says on Security that the new codes count, when their saving lands after leaving and its answer is lost", async () => {
     // Given new codes, whose saving is still under way as the member leaves.
-    const server = totpApi({ status: "on", backupCodesLeft: 3, backupCodesWaiting: false });
+    const server = totpApi({
+      status: "on",
+      backupCodesLeft: 3,
+      backupCodesWaiting: false,
+      offered: false,
+    });
     const saving = held();
     server.server.on("POST", "/api/v0/totp/backup-codes/finish", async (_, earlier) => {
       await saving.promise;
@@ -580,7 +587,12 @@ describe("two-factor management", () => {
   it("says on Security that the new codes count, though a status read from before their saving answers after it", async () => {
     // Given new codes, whose saving is still under way as the member leaves,
     // and Security's status read, answered from before it but still on its way.
-    const server = totpApi({ status: "on", backupCodesLeft: 3, backupCodesWaiting: false });
+    const server = totpApi({
+      status: "on",
+      backupCodesLeft: 3,
+      backupCodesWaiting: false,
+      offered: false,
+    });
     const saving = held();
     server.server.on("POST", "/api/v0/totp/backup-codes/finish", async (_, earlier) => {
       await saving.promise;
@@ -670,11 +682,16 @@ describe("two-factor management", () => {
 
   it("shows the status read after the new codes were saved, not the answer to saving them", async () => {
     // Given new codes, and a server that has used one of them by the next read.
-    const api = totpApi({ status: "on", backupCodesLeft: 3, backupCodesWaiting: false });
+    const api = totpApi({
+      status: "on",
+      backupCodesLeft: 3,
+      backupCodesWaiting: false,
+      offered: false,
+    });
     await open(api);
     await replaceCodes();
     api.server.on("GET", "/api/v0/totp", () =>
-      data({ status: "on", backupCodesLeft: 9, backupCodesWaiting: false }),
+      data({ status: "on", backupCodesLeft: 9, backupCodesWaiting: false, offered: false }),
     );
 
     // When
@@ -686,7 +703,12 @@ describe("two-factor management", () => {
 
   it("counts the new codes at once, before the status is read again", async () => {
     // Given new codes, and a server that no longer answers a status read.
-    const server = totpApi({ status: "on", backupCodesLeft: 3, backupCodesWaiting: false });
+    const server = totpApi({
+      status: "on",
+      backupCodesLeft: 3,
+      backupCodesWaiting: false,
+      offered: false,
+    });
     await open(server);
     await replaceCodes();
     server.server.on("GET", "/api/v0/totp", async (_, earlier) => {

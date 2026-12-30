@@ -118,11 +118,19 @@ describe("writeOptions", () => {
   it.each([
     {
       what: "a lost first try's error, not a later try's refusal",
+      variables: { subject: "Lunch" },
+      failure: new ApiError("http", { method: "POST", status: 502 }),
+      isWhat: "the first",
+    },
+    {
+      what: "a lost first try's error when the write has no variables",
+      variables: undefined,
       failure: new ApiError("http", { method: "POST", status: 502 }),
       isWhat: "the first",
     },
     {
       what: "a later try's refusal after a first one that amplop refused too",
+      variables: { subject: "Lunch" },
       failure: new ApiError("http", {
         method: "POST",
         status: 429,
@@ -130,24 +138,26 @@ describe("writeOptions", () => {
       }),
       isWhat: "the later",
     },
-  ])("fails with $what, also across renders", async ({ failure, isWhat }) => {
+  ])("fails with $what, also across renders", async ({ variables, failure, isWhat }) => {
     // Given a write whose next try meets the update, as transport answers
     // it: held until it shows, then refused.
     const clock = fakeClock();
     const refused = refusal();
-    const tried: object[] = [];
-    const mutationFn = async (variables: object) => {
-      tried.push(variables);
-      if (tried.length === 1) throw failure;
+    let tries = 0;
+    const mutationFn = async () => {
+      tries++;
+      if (tries === 1) throw failure;
       updatingUntilTheEnd();
       await waitUntilReady("until-shown", undefined, () => refused);
-      return variables;
     };
     const options = () => optionsFor("sendMessage", { mutationFn });
-    const observer = new MutationObserver<unknown, unknown, object>(testQueryClient(), options());
+    const observer = new MutationObserver<unknown, unknown, object | undefined>(
+      testQueryClient(),
+      options(),
+    );
 
     // When a component renders between the tries, which gives new options.
-    const outcome = observer.mutate({ subject: "Lunch" }).catch((err: unknown) => err);
+    const outcome = observer.mutate(variables).catch((err: unknown) => err);
     await clock.advance(0);
     observer.setOptions(options());
     await clock.advance(1_000);
@@ -155,21 +165,35 @@ describe("writeOptions", () => {
 
     // Then
     await expect(outcome).resolves.toBe(isWhat === "the first" ? failure : refused);
-    expect(tried).toHaveLength(2);
+    expect(tries).toBe(2);
   });
 
-  it("fails with its own error when a write has no variables", async () => {
-    // Given
+  it("starts a second press without the try the first one lost", async () => {
+    // Given a write without variables whose first press lost every try.
+    const clock = fakeClock();
+    const refused = refusal();
     const lost = new ApiError("http", { method: "POST", status: 502 });
-    const mutationFn = () => Promise.reject(lost);
-    const { mutationFn: send } = optionsFor("sendMessage", { mutationFn });
+    let press = 1;
+    const mutationFn = async () => {
+      if (press === 1) throw lost;
+      updatingUntilTheEnd();
+      await waitUntilReady("until-shown", undefined, () => refused);
+    };
+    const observer = new MutationObserver<unknown, unknown, undefined>(
+      testQueryClient(),
+      optionsFor("stopTOTPOffer", { mutationFn }),
+    );
+    const first = observer.mutate(undefined).catch((err: unknown) => err);
+    await clock.advance(60_000);
+    await expect(first).resolves.toBe(lost);
 
-    // When
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the wrapper passes on what it gets.
-    const outcome = (send as (variables: undefined) => Promise<unknown>)(undefined);
+    // When it is pressed again, and that press meets the update.
+    press = 2;
+    const second = observer.mutate(undefined).catch((err: unknown) => err);
+    await clock.advance(shownAfterMs);
 
-    // Then
-    await expect(outcome).rejects.toBe(lost);
+    // Then it fails with its own refusal.
+    await expect(second).resolves.toBe(refused);
   });
 
   it("sends an idempotent write again that was lost before the update shows", async () => {

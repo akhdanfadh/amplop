@@ -5,6 +5,7 @@ import { page, userEvent } from "vite-plus/test/browser/context";
 import { render } from "vitest-browser-react";
 import { appRouter } from "@/test/app-router";
 import { focusRingCut } from "@/test/focus-ring";
+import { getGetTOTPStatusQueryKey } from "@/api/generated/amplop";
 import type { TotpStatus } from "@/api/generated/model";
 import { clockTime } from "@/lib/datetime";
 import { fakeClock } from "@/test/clock";
@@ -263,6 +264,32 @@ describe("two-factor setup", () => {
     expect(asked).toBe(false);
   });
 
+  // Nothing visible says yet whether amplop still offers setup, so this reads
+  // the cached status. Every read after the page opened is held, so what is
+  // cached is what the step itself stored.
+  it.each([
+    { step: "Start", backupCodesWaiting: false, before: async () => {}, act: toQr },
+    { step: "the code check", backupCodesWaiting: true, before: toQr, act: toCodes },
+  ])(
+    "keeps a stopped offer stopped in the status after $step",
+    async ({ backupCodesWaiting, before, act }) => {
+      // Given
+      const api = totpApi({ ...offStatus, offered: false });
+      const router = await open(api);
+      await expect.element(passwordField()).toBeVisible();
+      release = holdReads(api.server, "/api/v0/totp").resolve;
+      await before();
+
+      // When
+      await act();
+
+      // Then
+      await expect
+        .poll(() => router.options.context.queryClient.getQueryData(getGetTOTPStatusQueryKey()))
+        .toMatchObject({ data: { status: "pending", backupCodesWaiting, offered: false } });
+    },
+  );
+
   // web/AGENTS.md "Reading and writing data": a page does not send its
   // loader's read again as it opens.
   it("reads the status once as it opens", async () => {
@@ -417,7 +444,7 @@ describe("two-factor setup", () => {
     { change: "the setup ended elsewhere", read: offStatus, shown: endedNotice },
     {
       change: "another tab got the backup codes",
-      read: { status: "pending", backupCodesLeft: 0, backupCodesWaiting: true },
+      read: { status: "pending", backupCodesLeft: 0, backupCodesWaiting: true, offered: true },
       shown: () => page.getByText(waitingText),
     },
   ] as const)(
@@ -485,7 +512,9 @@ describe("two-factor setup", () => {
   });
 
   it("says an expired setup expired and starts again from the password", async () => {
-    await open(totpApi({ status: "expired", backupCodesLeft: 0, backupCodesWaiting: false }));
+    await open(
+      totpApi({ status: "expired", backupCodesLeft: 0, backupCodesWaiting: false, offered: true }),
+    );
 
     await expect.element(page.getByText(/This setup expired\./)).toBeVisible();
     await expect.element(passwordField()).toHaveFocus();
@@ -777,7 +806,12 @@ describe("two-factor setup", () => {
     await toQr();
     await cancelSetup();
     await expect.element(cancelling()).toBeVisible();
-    server.totp = { status: "pending", backupCodesLeft: 0, backupCodesWaiting: true };
+    server.totp = {
+      status: "pending",
+      backupCodesLeft: 0,
+      backupCodesWaiting: true,
+      offered: true,
+    };
     await comeBack(server, router);
     await userEvent.fill(passwordField(), password);
     await userEvent.click(page.getByRole("button", { name: "Continue" }));
@@ -1473,7 +1507,12 @@ describe("two-factor setup", () => {
   it("rereads the status when the start finds the codes already checked elsewhere", async () => {
     const server = off();
     server.server.once("POST", "/api/v0/totp", () => {
-      server.totp = { status: "pending", backupCodesLeft: 0, backupCodesWaiting: true };
+      server.totp = {
+        status: "pending",
+        backupCodesLeft: 0,
+        backupCodesWaiting: true,
+        offered: true,
+      };
       return problem(conflict, "/api/v0/problems/totp-code-checked");
     });
     await open(server);

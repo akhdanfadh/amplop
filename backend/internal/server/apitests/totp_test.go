@@ -26,6 +26,7 @@ const (
 	replacementPath       = totpPath + "/backup-codes"
 	replacementFinishPath = totpPath + "/backup-codes/finish"
 	disablePath           = totpPath + "/disable"
+	offerStopPath         = totpPath + "/offer/stop"
 )
 
 // The refusals several of two-factor's operations answer, whole, so a body
@@ -142,10 +143,26 @@ func signInWithCode(t *testing.T, api *servertest.Copy, email, code string) int 
 	return status
 }
 
-// totpStatusBody returns the answer that says two-factor is in state, with
-// left unused backup codes, and whether a new set waits to be saved.
+// totpStatusBody returns the answer to an account that has not stopped the
+// offer, which says two-factor is in state, with left unused backup codes,
+// and whether a new set waits to be saved. Setup is offered unless it is on
+// (the contract's description of offered).
 func totpStatusBody(state string, left int, waiting bool) string {
-	return fmt.Sprintf(`{"data":{"status":%q,"backupCodesLeft":%d,"backupCodesWaiting":%t}}`, state, left, waiting)
+	return fmt.Sprintf(`{"data":{"status":%q,"backupCodesLeft":%d,"backupCodesWaiting":%t,"offered":%t}}`, state, left, waiting, state != "on")
+}
+
+// stoppedStatusBody returns [totpStatusBody]'s answer to an account that has
+// stopped the offer.
+func stoppedStatusBody(state string, left int, waiting bool) string {
+	return fmt.Sprintf(`{"data":{"status":%q,"backupCodesLeft":%d,"backupCodesWaiting":%t,"offered":false}}`, state, left, waiting)
+}
+
+// stopOffer stops the two-factor offer of the account client is signed in to
+// on api.
+func stopOffer(t *testing.T, api *servertest.Copy, client *http.Client) {
+	t.Helper()
+	status, body := sendJSON(t, client, http.MethodPost, api.URL.JoinPath(offerStopPath).String(), "")
+	require.Equal(t, http.StatusOK, status, "body: %s", body)
 }
 
 // assertTOTPStatus checks that api answers client's two-factor status with

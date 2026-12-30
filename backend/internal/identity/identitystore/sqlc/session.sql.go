@@ -386,6 +386,25 @@ func (q *Queries) ReadUserSession(ctx context.Context, arg ReadUserSessionParams
 	return id, err
 }
 
+const readUserSessionByID = `-- name: ReadUserSessionByID :one
+SELECT id FROM transient.sessions WHERE user_id = $1 AND id = $2
+`
+
+type ReadUserSessionByIDParams struct {
+	UserID int64
+	ID     uuid.UUID
+}
+
+// Whether the member's session is still saved. Run after LockUser, as its
+// own statement: one that waits for the lock reads other tables as they
+// were before the wait.
+func (q *Queries) ReadUserSessionByID(ctx context.Context, arg ReadUserSessionByIDParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, readUserSessionByID, arg.UserID, arg.ID)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
 const readUserSessions = `-- name: ReadUserSessions :many
 SELECT token_hash, user_id, created_at, last_used_at, expires_at, user_agent, signed_in_from, id
 FROM transient.sessions WHERE user_id = $1

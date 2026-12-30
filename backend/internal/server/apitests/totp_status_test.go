@@ -12,11 +12,11 @@ import (
 )
 
 // The status says how far an account's own setup is, how many backup codes
-// are unused, and whether new ones wait to be saved. Every member's row has
-// another account beside it, the administrator, whose authenticator and
-// backup codes count for nothing in the answer. A setup is under way only for
-// the session that started it, but every session is told that one ran out of
-// time.
+// are unused, whether new ones wait to be saved, and whether amplop still
+// offers setup. Every member's row has another account beside it, the
+// administrator, whose authenticator and backup codes count for nothing in
+// the answer. A setup is under way only for the session that started it, but
+// every session is told that one ran out of time.
 func TestTOTPStatus(t *testing.T) {
 	t.Parallel()
 	member := func(t *testing.T) (*servertest.Deployment, *servertest.Copy, *http.Client) {

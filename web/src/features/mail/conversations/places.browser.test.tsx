@@ -8,7 +8,12 @@ import { listedAccount, mailApi } from "@/test/mail-api";
 import { data, fakeServer, memberSession } from "@/test/server";
 import { forgetMailHref, mailHref, mailPage } from "./places";
 
-const twoFactorOff: TotpStatus = { status: "off", backupCodesLeft: 0, backupCodesWaiting: false };
+const twoFactorOff: TotpStatus = {
+  status: "off",
+  backupCodesLeft: 0,
+  backupCodesWaiting: false,
+  offered: true,
+};
 
 /**
  * The member's one signed-in browser, this one.

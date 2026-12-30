@@ -1061,13 +1061,13 @@ the same command in amplop's container with `docker exec -it`, or
 `docker exec -i` for piped input.
 
 The command replaces the password, removes two-factor authentication
-and every backup code, ends every session, unfinished sign-in, and
-password reset link, and clears the account's failed attempts. It
-records an `admin-recovered` event in the audit log and saves an email
-notice, which amplop sends to every administrator who is active by
-then. All of this commits together, or none of it does. The
-administrator then signs in with the new password and sets up
-two-factor authentication again.
+and every backup code, starts a stopped two-factor offer again, ends
+every session, unfinished sign-in, and password reset link, and clears
+the account's failed attempts. It records an `admin-recovered` event in
+the audit log and saves an email notice, which amplop sends to every
+administrator who is active by then. All of this commits together, or
+none of it does. The administrator then signs in with the new password
+and sets up two-factor authentication again.
 
 Recovery leaves a deactivation in place. amplop cannot deactivate an
 administrator, but one deactivated directly in the database stays unable

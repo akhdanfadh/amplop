@@ -60,12 +60,17 @@ func (db *DB) CompletePasswordReset(ctx context.Context, hash [sha256.Size]byte,
 		user = state.User
 		userID := user.ID.Int64()
 
-		// Replace the password, and delete a two-factor setup still in progress,
-		// backup codes that wait to be saved, the links, the unfinished sign-ins,
-		// and the sessions. A confirmed factor stays: a reset must not get around
-		// it (OWASP ASVS 5.0, 6.4.3).
+		// Replace the password, clear a stopped two-factor offer, and delete a
+		// two-factor setup still in progress, backup codes that wait to be saved,
+		// the links, the unfinished sign-ins, and the sessions. A confirmed factor
+		// stays: a reset must not get around it (OWASP ASVS 5.0, 6.4.3).
 		if err := queries.UpdateUserPassword(ctx, sqlc.UpdateUserPasswordParams{UserID: userID, PasswordHash: change.PasswordHash.Reveal()}); err != nil {
 			return fmt.Errorf("replace reset password: %w", err)
+		}
+		// Stopping the offer asks for no password, so whoever knew the old one
+		// may have done it.
+		if err := queries.UpdateUserTOTPOfferStoppedAt(ctx, sqlc.UpdateUserTOTPOfferStoppedAtParams{UserID: userID}); err != nil {
+			return fmt.Errorf("clear stopped TOTP offer: %w", err)
 		}
 		if err := endUnfinishedTOTP(ctx, queries, user.ID, change.ChangedAt); err != nil {
 			return err

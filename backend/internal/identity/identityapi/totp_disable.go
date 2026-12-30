@@ -36,13 +36,12 @@ func registerDisableTOTP(api *httpapi.API, handler totpHandler) {
 }
 
 func (h totpHandler) handleDisableTOTP(ctx context.Context, in *struct{ Body totpDisableCode }) (*httpapi.Output[totpStatus], error) {
-	user := currentFrom(ctx).Identity.User
-	if err := h.service.Disable(ctx, user.ID, in.Body.Code.Text); err != nil {
+	status, err := h.service.Disable(ctx, currentFrom(ctx).Identity.User.ID, in.Body.Code.Text)
+	if err != nil {
 		return nil, disableTOTPProblem(err)
 	}
 
-	// Deletion committed; a second status read could fail after a successful action.
-	return httpapi.Data(totpStatus{Status: totp.StateOff, BackupCodesLeft: 0}), nil
+	return httpapi.Data(totpStatusOf(status)), nil
 }
 
 func disableTOTPResponses(api *httpapi.API) map[string]*huma.Response {

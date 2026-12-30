@@ -150,12 +150,15 @@ func TestUpdateRecoveryNoticeNotSaved(t *testing.T) {
 	assert.Zero(t, savedNotices(t, f.conn))
 }
 
-// A recovery refused at its audit event or at commit rolls back every
-// change, and the notice with it.
+// A recovery refused at one of its writes or at commit returns an error that
+// names the write, and rolls back every change, and the notice with it.
 func TestUpdateRecoveryRollsBack(t *testing.T) {
-	for _, c := range []struct{ name, trigger string }{
-		{"audit", "CREATE TRIGGER reject_write BEFORE INSERT ON audit_events FOR EACH ROW EXECUTE FUNCTION reject_recovery()"},
-		{"commit", "CREATE CONSTRAINT TRIGGER reject_write AFTER INSERT ON audit_events DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION reject_recovery()"},
+	for _, c := range []struct{ name, trigger, want string }{
+		// The password's own write leaves this column alone, so it passes.
+		{"stopped offer", "CREATE TRIGGER reject_write BEFORE UPDATE OF totp_offer_stopped_at ON users FOR EACH ROW EXECUTE FUNCTION reject_recovery()", "remove recovery factor: clear stopped TOTP offer: "},
+		{"factor", "CREATE TRIGGER reject_write BEFORE DELETE ON user_totp FOR EACH ROW EXECUTE FUNCTION reject_recovery()", "remove recovery factor: delete TOTP factor: "},
+		{"audit", "CREATE TRIGGER reject_write BEFORE INSERT ON audit_events FOR EACH ROW EXECUTE FUNCTION reject_recovery()", "record administrator recovery: "},
+		{"commit", "CREATE CONSTRAINT TRIGGER reject_write AFTER INSERT ON audit_events DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION reject_recovery()", ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			f := newRecovery(t)
@@ -168,7 +171,7 @@ func TestUpdateRecoveryRollsBack(t *testing.T) {
 
 			err = db.UpdateRecovery(t.Context(), f.user, f.recoveryChange)
 
-			require.ErrorContains(t, err, "recovery rejected")
+			require.ErrorContains(t, err, c.want+"ERROR: recovery rejected")
 			assert.Equal(t, before, recoverySnapshot(t, f.conn, f.user.Int64()))
 			assert.Zero(t, savedNotices(t, f.conn), "the notice rolls back with the recovery")
 		})

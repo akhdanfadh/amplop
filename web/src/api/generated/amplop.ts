@@ -5526,3 +5526,80 @@ export const useFinishTOTPEnrollment = <TError = ErrorType<InvalidRequestRespons
       > => {
       return useMutation(getFinishTOTPEnrollmentMutationOptions(options), queryClient);
     }
+
+export const getStopTOTPOfferUrl = () => {
+
+
+
+
+  return `/api/v0/totp/offer/stop`
+}
+
+/**
+ * Saves that amplop should not offer this account two-factor setup again. Setting it up stays possible. Turning two-factor authentication off, a password reset, or an administrator recovery starts the offer again.
+ * @summary Stop Two-Factor Offer
+ */
+export const stopTOTPOffer = async ( options?: Parameters<typeof transport>[1]): Promise<ResponseTotpStatus> => {
+
+  return transport<ResponseTotpStatus>(getStopTOTPOfferUrl(),
+  {
+    ...options,
+    method: 'POST'
+
+    ,
+    schema: ResponseTotpStatus
+  }
+);}
+
+
+
+
+
+export const getStopTOTPOfferMutationKey = () => ['stopTOTPOffer'] as const;
+
+export const getStopTOTPOfferMutationOptions = <TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof stopTOTPOffer>>, TError,void, TContext>, request?: SecondParameter<typeof transport>}
+): UseMutationOptions<Awaited<ReturnType<typeof stopTOTPOffer>>, TError,void, TContext> => {
+
+const mutationKey = getStopTOTPOfferMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof stopTOTPOffer>>, void> = () => {
+
+
+          return  stopTOTPOffer(requestOptions)
+        }
+
+
+
+        const customOptions = writeOptions({...mutationOptions, mutationFn}, { url: `/api/v0/totp/offer/stop` }, { operationId: 'stopTOTPOffer', operationName: 'stopTOTPOffer' });
+
+
+  return  customOptions}
+
+    export type StopTOTPOfferMutationResult = NonNullable<Awaited<ReturnType<typeof stopTOTPOffer>>>
+
+    export type StopTOTPOfferMutationError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse>
+
+
+    /**
+ * Saves that amplop should not offer this account two-factor setup again. Setting it up stays possible. Turning two-factor authentication off, a password reset, or an administrator recovery starts the offer again.
+ * @summary Stop Two-Factor Offer
+ */
+export const useStopTOTPOffer = <TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof stopTOTPOffer>>, TError,void, TContext>, request?: SecondParameter<typeof transport>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof stopTOTPOffer>>,
+        TError,
+        void,
+        TContext
+      > => {
+      return useMutation(getStopTOTPOfferMutationOptions(options), queryClient);
+    }

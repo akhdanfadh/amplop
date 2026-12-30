@@ -322,7 +322,7 @@ describe("the signed-in app's loader", () => {
     expect(systemEmailReads(server)).toBe(1);
     // What the Security page reads once it draws.
     server.on("GET", "/api/v0/totp", () =>
-      data({ status: "off", backupCodesLeft: 0, backupCodesWaiting: false }),
+      data({ status: "off", backupCodesLeft: 0, backupCodesWaiting: false, offered: true }),
     );
     server.on("GET", "/api/v0/sessions", () =>
       data({ sessions: [], maxSessions: 100, lastActiveDelaySeconds: 3600 }),
