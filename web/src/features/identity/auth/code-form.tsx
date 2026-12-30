@@ -2,7 +2,8 @@ import { useState, type ReactElement } from "react";
 import { useSelector } from "@tanstack/react-form";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCreateSessionWithCode } from "@/api/generated/amplop";
-import { uncertainOutcome } from "@/api/problem";
+import type { ProblemType } from "@/api/generated/model";
+import { failureMessage, uncertainOutcome } from "@/api/problem";
 import type { ApiError } from "@/api/transport";
 import { useAppForm } from "@/components/form/app-form";
 import { useFormRequest } from "@/components/form/request";
@@ -12,9 +13,11 @@ import { useMounted } from "@/hooks/use-mounted";
 import { clearAccountData } from "@/api/account-data";
 import { EitherCodeField } from "./either-code-field";
 import { signedInAs } from "./look-up";
-import { challengeEnded, sessionMessage } from "./session-error";
 import { codeSchema, type CodeKind } from "./code-schema";
+import { signInUncertain } from "./text";
 
+const forbidden = 403;
+const challengeInvalidType: ProblemType = "/api/v0/problems/sign-in-challenge-invalid";
 const codeFields = ["code"] as const;
 
 /**
@@ -84,7 +87,7 @@ export function CodeForm({
   });
   // The mutation has failed while the look still runs: its failure waits.
   const submitting = useSelector(form.store, (state) => state.isSubmitting);
-  const summary = submitting ? [] : request.summary(sessionMessage);
+  const summary = submitting ? [] : request.summary((err) => failureMessage(err, signInUncertain));
 
   function changeKind(next: CodeKind): void {
     create.reset();
@@ -114,4 +117,17 @@ export function CodeForm({
       </form.Form>
     </form.AppForm>
   );
+}
+
+/**
+ * challengeEnded reports whether err from the code step ends the sign-in
+ * attempt, so that only starting again can continue: the challenge is no
+ * longer valid, or a 403.
+ */
+function challengeEnded(err: ApiError): boolean {
+  // The type is an expired or used challenge, and needs no status beside it:
+  // only this step's 401 has it. A 403 is mostly an account deactivated after
+  // its password was accepted, but a refused request source is one too;
+  // starting again is the way on from any of them.
+  return err.problem?.type === challengeInvalidType || err.status === forbidden;
 }

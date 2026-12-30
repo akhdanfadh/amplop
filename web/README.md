@@ -447,7 +447,10 @@ const form = useAppForm({
       {(field) => <field.PasswordField label="Password" autoComplete="current-password" />}
     </form.AppField>
     <form.SubmitButton working="Signing in...">Sign in</form.SubmitButton>
-    <RequestError errors={request.summary(sessionMessage)} requestId={request.reference} />
+    <RequestError
+      errors={request.summary((err) => failureMessage(err, signInUncertain))}
+      requestId={request.reference}
+    />
   </form.Form>
 </form.AppForm>;
 ```

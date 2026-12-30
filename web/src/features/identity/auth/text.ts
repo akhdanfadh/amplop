@@ -4,6 +4,12 @@ import type { ChoiceText } from "@/components/choice-dialog";
 import type { LookedUp } from "./look-up";
 
 /**
+ * What the password step and the code step advise when a sign-in's outcome is
+ * unknown.
+ */
+export const signInUncertain = "Signing in might not have worked. Try again.";
+
+/**
  * Why a Sign out did not sign the member out, or might not have: title says
  * whether they are still signed in, description why and what to do, and
  * requestId is the code to report a fault with.

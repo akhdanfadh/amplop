@@ -3,11 +3,11 @@ import { useSelector } from "@tanstack/react-form";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useCreateSession } from "@/api/generated/amplop";
-import { uncertainOutcome } from "@/api/problem";
+import { failureMessage, uncertainOutcome } from "@/api/problem";
 import { signedInAs } from "./look-up";
-import { sessionMessage } from "./session-error";
 import { clearAccountData } from "@/api/account-data";
 import { SignInSchema } from "./sign-in-schema";
+import { signInUncertain } from "./text";
 import { useAppForm } from "@/components/form/app-form";
 import { useFormRequest } from "@/components/form/request";
 import { smallLinkClass } from "@/components/link-style";
@@ -85,7 +85,7 @@ export function SignInForm({
   });
   // The mutation has failed while the look still runs: its failure waits.
   const submitting = useSelector(form.store, (state) => state.isSubmitting);
-  const summary = submitting ? [] : request.summary(sessionMessage);
+  const summary = submitting ? [] : request.summary((err) => failureMessage(err, signInUncertain));
 
   // Shown again, the address stays and the password is gone, so that is typed
   // next. This effect runs after the page's title takes focus.
