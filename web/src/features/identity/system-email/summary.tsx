@@ -2,29 +2,37 @@ import type { ReactElement, ReactNode } from "react";
 import { CircleAlertIcon, CircleCheckIcon } from "lucide-react";
 import type { SystemEmailSettings } from "@/api/generated/model";
 import { StatusBadge } from "@/components/status-badge";
-import { systemEmailState } from "./state";
-import { badgeText, securityLabel, summaryText } from "./text";
+import { systemEmailState, type SystemEmailState } from "./state";
+import { securityNames } from "./text";
+
+/**
+ * The badge beside the title: whether amplop can send its own email.
+ */
+const badgeText = {
+  tested: "Tested",
+  // True after a failed test as before any: Go clears the tested time
+  // when a test fails, or when no key opens the saved password.
+  untested: "Not confirmed",
+  none: "Not set up",
+} satisfies Record<SystemEmailState, string>;
 
 /**
  * Summary lists the saved settings, the password only as saved or not.
  */
 export function Summary({ settings }: { settings: SystemEmailSettings }): ReactElement {
   const rows: [string, ReactNode][] = [
-    [summaryText.server, settings.host],
-    [summaryText.port, String(settings.port)],
+    ["Server", settings.host],
+    ["Port", String(settings.port)],
     [
-      summaryText.security,
-      settings.security === "none" ? summaryText.noSecurity : securityLabel(settings.security),
+      "Security",
+      settings.security === "none" ? "None, not encrypted" : securityNames[settings.security],
     ],
-    [summaryText.username, settings.username || summaryText.noUsername],
-    [
-      summaryText.password,
-      settings.hasPassword ? summaryText.passwordSaved : summaryText.noPassword,
-    ],
+    ["Username", settings.username || "None, no sign-in"],
+    ["Password", settings.hasPassword ? "Saved" : "None"],
     // How a mail app shows a sender (RFC 5322 section 3.4's name-addr); the
     // name is isolated, so a right-to-left one keeps the brackets in place.
     [
-      summaryText.from,
+      "From",
       <>
         <bdi>{settings.fromName}</bdi> &lt;{settings.fromAddress}&gt;
       </>,

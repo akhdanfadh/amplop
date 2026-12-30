@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { portHint } from "./text";
+import { portHint, testResultMessage } from "./text";
 
 describe("portHint", () => {
   it.each([
@@ -28,5 +28,30 @@ describe("portHint", () => {
     ],
   ] as const)("words %s", (_, security, port, state, hint) => {
     expect(portHint(security, port, state)).toBe(hint);
+  });
+});
+
+describe("testResultMessage", () => {
+  it("names the recipient of an accepted message", () => {
+    expect(testResultMessage({ status: "accepted" }, "admin@example.com")).toBe(
+      "The mail server accepted the test message. Check the inbox of admin@example.com.",
+    );
+  });
+
+  it.each([
+    ["connect", "Check the host and port."],
+    ["tls", "Check the security setting and port."],
+    ["auth", "Check the username and password."],
+    ["sender", "Check the From address."],
+    ["recipient", "Check the recipient address."],
+    ["timeout", "Check the host and port, then try again."],
+  ] as const)("points a %s failure at its settings", (reason, advice) => {
+    expect(testResultMessage({ status: "failed", reason }, "admin@example.com")).toContain(advice);
+  });
+
+  it("words a failure without a reason", () => {
+    expect(testResultMessage({ status: "failed" }, "admin@example.com")).toBe(
+      "The test message failed. Check the settings and try again.",
+    );
   });
 });

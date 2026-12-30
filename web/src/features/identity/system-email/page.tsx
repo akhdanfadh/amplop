@@ -10,17 +10,16 @@ import { SettingsPage, SettingsSection } from "@/components/settings-page";
 import { SettingsForm } from "./settings-form";
 import { Summary, SystemEmailBadge } from "./summary";
 import { TestMessageForm } from "./test-message-form";
-import {
-  formText,
-  mailServerAbout,
-  mailServerTitle,
-  readFailed,
-  savedNotice,
-  systemEmailLead,
-  systemEmailName,
-  testAbout,
-  testTitle,
-} from "./text";
+import { systemEmailName } from "./text";
+
+/**
+ * What the section says once a save closed the form: once a test was sent, or
+ * with the test still to send.
+ */
+const savedNotice = {
+  testing: "Settings saved.",
+  untested: "Settings saved. Send a test message to check them.",
+};
 
 /**
  * SystemEmailPage is the mail server amplop sends its own messages through:
@@ -57,10 +56,14 @@ export function SystemEmailPage({
     <SettingsPage
       title={systemEmailName}
       aside={<SystemEmailBadge settings={settings} />}
-      lead={systemEmailLead}
+      lead="The mail server amplop sends its own messages through, like password reset links. Members' Gmail accounts are separate."
     >
-      <RefreshError message={readFailed} failure={failure} />
-      <SettingsSection title={mailServerTitle} about={mailServerAbout} home={() => editRef.current}>
+      <RefreshError message="Couldn't check the system email settings." failure={failure} />
+      <SettingsSection
+        title="Mail server"
+        about="The SMTP server and sender amplop's own messages go out with."
+        home={() => editRef.current}
+      >
         {editing || !settings ? (
           <SettingsForm
             saved={settings}
@@ -91,14 +94,17 @@ export function SystemEmailPage({
                 setEditing(true);
               }}
             >
-              {formText.edit}
+              Edit settings
             </Button>
           </>
         )}
         <ResultLine>{!editing && notice}</ResultLine>
       </SettingsSection>
 
-      <SettingsSection title={testTitle} about={testAbout}>
+      <SettingsSection
+        title="Test message"
+        about="Sends a message with the saved settings, to check that they work."
+      >
         <TestMessageForm
           key={session.email}
           settings={settings}

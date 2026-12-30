@@ -9,26 +9,71 @@ import {
 } from "@/api/generated/amplop";
 import type { SystemEmailSettings } from "@/api/generated/model";
 import { failureMessage, uncertainOutcome } from "@/api/problem";
-import type { ApiError } from "@/api/transport";
 import { useAppForm } from "@/components/form/app-form";
 import { useFormContext } from "@/components/form/form-context";
 import { useFormRequest } from "@/components/form/request";
-import { LeaveWarning } from "@/components/leave-warning";
+import { LeaveWarning, type LeaveWarningText } from "@/components/leave-warning";
 import { RequestError } from "@/components/request-error";
 import { Button } from "@/components/ui/button";
 import { FieldDescription, FieldGroup, FieldLegend, FieldSet } from "@/components/ui/field";
 import { isSessionEnded } from "@/api/session";
 import { followedPort, settingsSchema, settingsValues, usualPort } from "./settings-schema";
-import {
-  fieldText,
-  formText,
-  groupText,
-  leaveText,
-  signOutText,
-  lostSave,
-  portHint,
-  securityOptions,
-} from "./text";
+import { portHint, securityNames } from "./text";
+
+/**
+ * The security modes, as the Security choice offers them.
+ */
+const securityOptions = [
+  { value: "tls", label: securityNames.tls, description: "Encrypted from the start." },
+  {
+    value: "starttls",
+    label: securityNames.starttls,
+    description: "Switches to an encrypted connection before signing in.",
+  },
+  {
+    value: "none",
+    label: securityNames.none,
+    description: "Not encrypted, so it can't sign in. For a local test server only.",
+  },
+] as const satisfies {
+  value: SystemEmailSettings["security"];
+  label: string;
+  description: string;
+}[];
+
+/**
+ * The two save buttons' words while a save sends.
+ */
+const saving = "Saving...";
+
+/**
+ * What a save whose answer was lost says, after the cause. Saving replaces
+ * every setting, so saving the same values again is safe, and the form stays
+ * open and editable to do it.
+ */
+const lostSave = "The settings might not have been saved. Save them again.";
+
+/**
+ * Leaving with changes in the open form loses them.
+ */
+const leaveText: LeaveWarningText = {
+  title: "Discard your changes?",
+  description: "Your changes to the system email settings aren't saved.",
+  stay: "Keep editing",
+  leave: "Discard changes",
+  leaveVariant: "destructive",
+};
+
+/**
+ * What Sign out asks with changes in the open form.
+ */
+const signOutText: LeaveWarningText = {
+  title: "Sign out and discard your changes?",
+  description: "Your changes to the system email settings aren't saved, and they will be lost.",
+  stay: "Keep editing",
+  leave: "Sign out",
+  leaveVariant: "destructive",
+};
 
 /**
  * The inputs this form renders; a refusal of another goes in the summary.
@@ -138,10 +183,15 @@ export function SettingsForm({
       <form.AppForm>
         <form.Form label="System email settings">
           <FieldGroup className="gap-8">
-            <Group {...groupText.connection}>
+            <Group title="Connection" about="From your email provider's SMTP settings.">
               <form.AppField name="host">
                 {(field) => (
-                  <field.TextField {...fieldText.host} autoComplete="off" text="literal" />
+                  <field.TextField
+                    label="Server"
+                    description="The SMTP host name, like smtp.example.com."
+                    autoComplete="off"
+                    text="literal"
+                  />
                 )}
               </form.AppField>
               <form.AppField
@@ -156,12 +206,12 @@ export function SettingsForm({
                   },
                 }}
               >
-                {(field) => <field.ChoiceField {...fieldText.security} options={securityOptions} />}
+                {(field) => <field.ChoiceField label="Security" options={securityOptions} />}
               </form.AppField>
               <form.AppField name="port">
                 {(field) => (
                   <field.TextField
-                    {...fieldText.port}
+                    label="Port"
                     description={portHint(
                       security,
                       usualPort[security],
@@ -175,11 +225,12 @@ export function SettingsForm({
                 )}
               </form.AppField>
             </Group>
-            <Group {...groupText.signIn}>
+            <Group title="Sign-in" about="The account amplop signs in to the mail server with.">
               <form.AppField name="username">
                 {(field) => (
                   <field.TextField
-                    {...fieldText.username}
+                    label="Username"
+                    description="Leave empty if the mail server doesn't need a sign-in."
                     optional
                     autoComplete="off"
                     text="literal"
@@ -189,57 +240,68 @@ export function SettingsForm({
               <form.AppField name="password">
                 {(field) => (
                   <field.PasswordField
-                    label={fieldText.password.label}
-                    toggle={fieldText.password.toggle}
+                    label="Password"
+                    toggle="mail server password"
                     description={
-                      saved?.hasPassword ? fieldText.password.kept : fieldText.password.new
+                      saved?.hasPassword
+                        ? "Leave empty to keep the saved password. Changing the server, port, or username needs it again."
+                        : "The password for this username. Some providers call it an app password."
                     }
                     autoComplete="off"
                   />
                 )}
               </form.AppField>
             </Group>
-            <Group {...groupText.sender}>
+            <Group title="Sender" about="Who amplop's messages come from.">
               <form.AppField name="fromAddress">
-                {(field) => <field.EmailField {...fieldText.fromAddress} autoComplete="off" />}
+                {(field) => (
+                  <field.EmailField
+                    label="From address"
+                    description="The address amplop sends from. Your provider must allow this account to use it."
+                    autoComplete="off"
+                  />
+                )}
               </form.AppField>
               <form.AppField name="fromName">
-                {(field) => <field.TextField {...fieldText.fromName} autoComplete="off" />}
+                {(field) => (
+                  <field.TextField
+                    label="From name"
+                    description="The sender name recipients see."
+                    autoComplete="off"
+                  />
+                )}
               </form.AppField>
             </Group>
           </FieldGroup>
           {/* Only tested settings have a test to lose. */}
           {saved?.testedAt && (
-            <p className="text-sm text-muted-foreground">{formText.untestedNote}</p>
+            <p className="text-sm text-muted-foreground">
+              Saving marks the settings as untested until a test message passes again. Until then,
+              registration is paused if it&apos;s open.
+            </p>
           )}
           <div className="flex flex-wrap gap-3">
-            <form.SubmitButton action="test" working={formText.saving} isDisabled={testing}>
-              {formText.saveAndTest}
+            <form.SubmitButton action="test" working={saving} isDisabled={testing}>
+              Save and send test
             </form.SubmitButton>
             <form.SubmitButton
               action="save"
               variant="outline"
-              working={formText.saving}
+              working={saving}
               isDisabled={testing}
             >
-              {formText.saveOnly}
+              Save only
             </form.SubmitButton>
             {onCancel && <CancelButton onCancel={onCancel} />}
           </div>
-          <RequestError errors={request.summary(saveMessage)} requestId={request.reference} />
+          <RequestError
+            errors={request.summary((err) => failureMessage(err, lostSave))}
+            requestId={request.reference}
+          />
         </form.Form>
       </form.AppForm>
     </div>
   );
-}
-
-/**
- * saveMessage words a failed save: a lost answer asks to save again, which
- * is safe since a save replaces every setting, and the form stays open and
- * editable to do it.
- */
-function saveMessage(err: ApiError): string {
-  return failureMessage(err, lostSave);
 }
 
 /**
@@ -271,7 +333,7 @@ function CancelButton({ onCancel }: { onCancel: () => void }): ReactElement {
   const sending = useSelector(form.store, (state) => state.isSubmitting);
   return (
     <Button type="button" variant="outline" isDisabled={sending} onPress={onCancel}>
-      {formText.cancel}
+      Cancel
     </Button>
   );
 }

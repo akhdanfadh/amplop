@@ -462,7 +462,7 @@ describe("System email", () => {
 
     // Then
     await twoFrames();
-    expect(page.getByText(/Could not check the system email settings\./).query()).toBeNull();
+    expect(page.getByText(/Couldn't check the system email settings\./).query()).toBeNull();
   });
 
   it("opens sign-in when the session ended before the page first drew", async () => {
@@ -545,14 +545,14 @@ describe("System email", () => {
     await router.options.context.queryClient.refetchQueries();
 
     await expect
-      .element(page.getByText(/Could not check the system email settings\./))
+      .element(page.getByText(/Couldn't check the system email settings\./))
       .toBeVisible();
     await expect.element(page.getByText("amplop <amplop@example.com>")).toBeVisible();
 
     server.on("GET", "/api/v0/system-email", () => data({ settings: saved }));
     await userEvent.click(button("Try again"));
     await expect
-      .element(page.getByText(/Could not check the system email settings\./))
+      .element(page.getByText(/Couldn't check the system email settings\./))
       .not.toBeInTheDocument();
   });
 
