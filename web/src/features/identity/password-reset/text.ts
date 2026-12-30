@@ -20,7 +20,7 @@ export function completeEnd(err: ApiError, earlier: EarlierTries): Ended | undef
     return {
       title: "Your password was probably changed",
       message:
-        "This link no longer works, so an earlier try probably changed your password. Sign in with the password you sent then. If you're not sure which one that was, ask for a new link.",
+        "This link no longer works, so an earlier try probably changed your password. Sign in with the password you sent then. If that doesn't work, ask for a new link.",
       links: ["sign-in", "new-link"],
     };
   return {

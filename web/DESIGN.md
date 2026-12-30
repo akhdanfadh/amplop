@@ -208,10 +208,10 @@ When a signed-out page's form gives way to a result, e.g. "Check your email", "T
 - The title says what happened and takes focus, so a screen reader reads the outcome first.
   A short lead or paragraph says why and what next.
 - The ways on are `OutcomeLinks`.
-  A button that only brings the form back, e.g. "Use a different email address" under "Check your email", stays outlined even alone: the way on is the inbox.
+  A button that only brings the form back, e.g. "Ask again or change the address" under "Check your email", stays outlined even alone: the way on is the inbox.
   A failed check's "Try again" is its way on, so primary.
   A link out of the flow, e.g. "Back to sign in", stays under the card.
-- Showing the form again, e.g. "Use a different email address", keeps what was typed and puts focus in the field.
+- Showing the form again, e.g. "Ask again or change the address", keeps what was typed and puts focus in the field.
 
 ### Feedback
 

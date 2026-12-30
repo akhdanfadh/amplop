@@ -118,17 +118,50 @@ describe("registration's visitor pages", () => {
       .toBeVisible();
   });
 
-  it("send a sign-up link, say to check the inbox, and say that messages a day are limited", async () => {
+  it("send a sign-up link and say to check the inbox, with nothing of a limit yet", async () => {
+    // Given
     const server = registration({ open: true });
     server.on("POST", linksPath, () => data({ status: "requested" }));
     await open("/register", server);
 
+    // When
     await sendLinkRequest("ana@example.com");
 
+    // Then
     await expect.element(page.getByRole("heading", { name: "Check your email" })).toBeVisible();
     await expect.element(page.getByText("ana@example.com")).toBeVisible();
     await expect.element(page.getByText("Look for a message at this address.")).toBeVisible();
-    await expect.element(page.getByText(/^amplop sends only a few messages a day/u)).toBeVisible();
+    await expect
+      .element(
+        page.getByText(
+          "A sign-up link expires in 24 hours. If nothing arrives in a few minutes, check the address above and your spam folder, then ask again.",
+          { exact: true },
+        ),
+      )
+      .toBeVisible();
+    expect(page.getByText(/a few messages a day/u).query()).toBeNull();
+  });
+
+  it("say that messages a day are limited once a link was asked for again", async () => {
+    // Given
+    const server = registration({ open: true });
+    server.on("POST", linksPath, () => data({ status: "requested" }));
+    await open("/register", server);
+    await sendLinkRequest("ana@example.com");
+    await userEvent.click(page.getByRole("button", { name: "Ask again or change the address" }));
+
+    // When
+    await userEvent.click(page.getByRole("button", { name: "Send sign-up link" }));
+
+    // Then
+    await expect
+      .element(
+        page.getByText(
+          "amplop sends only a few messages a day to one address. If you've already asked several times, wait a day or ask an administrator.",
+          { exact: true },
+        ),
+      )
+      .toBeVisible();
   });
 
   it("return to the form with the last address and focus in its field", async () => {
@@ -139,7 +172,7 @@ describe("registration's visitor pages", () => {
     await sendLinkRequest("ana@example.com");
 
     // When
-    await userEvent.click(page.getByRole("button", { name: "Use a different email address" }));
+    await userEvent.click(page.getByRole("button", { name: "Ask again or change the address" }));
 
     // Then
     const email = page.getByRole("textbox", { name: "Email address" });
@@ -434,11 +467,17 @@ describe("registration's visitor pages", () => {
     await expect.poll(() => sent.getAll()).toHaveLength(0);
   });
 
-  it("say how long a new member's password must be", async () => {
+  it("say which address and password a new member enters", async () => {
     // When
     await open("/register/complete#secret=abc", fakeServer());
 
     // Then
+    await expect
+      .element(page.getByText("Choose the password you'll sign in with.", { exact: true }))
+      .toBeVisible();
+    await expect
+      .element(page.getByRole("textbox", { name: "Email address" }))
+      .toHaveAccessibleDescription("The address this link was sent to.");
     await expect
       .element(page.getByLabelText("Password", { exact: true }))
       .toHaveAccessibleDescription(
@@ -469,7 +508,9 @@ describe("registration's visitor pages", () => {
     const email = page.getByRole("textbox", { name: "Email address" });
     await userEvent.fill(email, "anna@example.com");
     await userEvent.click(send);
-    await expect.element(email).toHaveAccessibleDescription(/this link was sent to\./);
+    await expect
+      .element(email)
+      .toHaveAccessibleDescription(/Enter the email address this link was sent to\./);
     await userEvent.fill(email, "ana@example.com");
 
     // When

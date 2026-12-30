@@ -57,7 +57,6 @@ export function ResetPasswordPage({ secret }: { secret: string }): ReactElement 
         note: "If you sign in with an authenticator app, you'll still need its code.",
         noLinkLead: "This page needs the link from your password reset email.",
         form: {
-          emailHint: "The address this link was sent to.",
           password: "New password",
           confirmPassword: "Confirm new password",
           confirmToggle: "new password confirmation",

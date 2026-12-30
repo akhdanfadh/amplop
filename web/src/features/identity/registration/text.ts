@@ -44,7 +44,7 @@ export function completeEnd(err: ApiError, earlier: EarlierTries): Ended | undef
       return {
         title: "Your account was probably created",
         message:
-          "An earlier try probably created your account. Sign in with the password you sent then. If you're not sure which one that was, reset your password from the sign-in page.",
+          "An earlier try probably created your account. Sign in with the password you sent then. If that doesn't work, reset your password from the sign-in page.",
         links: ["sign-in"],
       };
     return {
@@ -54,23 +54,28 @@ export function completeEnd(err: ApiError, earlier: EarlierTries): Ended | undef
     };
   }
   // A close or an expiry is refused before the account is looked at, so
-  // after a try whose answer was lost the account may exist all the same.
-  const maybeCreated =
-    earlier === "unknown"
-      ? " An earlier try might have created your account: sign in with the password you sent then."
-      : "";
-  // Closing deletes every link, so this one can't work again.
+  // after a try whose answer was lost the account may exist all the same:
+  // signing in comes first, and what to do when that fails after it.
   if (registrationClosed(err))
     return {
       title: "Registration is closed",
-      message: `${userMessage(err)} Ask an administrator to open it again.${maybeCreated}`,
+      // Closing deletes every link, so this one can't work again.
+      message:
+        earlier === "unknown"
+          ? "This link no longer works, but an earlier try might have created your account: sign in with the password you sent then. If that doesn't work, ask an administrator."
+          : `${userMessage(err)} Ask an administrator to open it again.`,
       links: ["sign-in"],
     };
-  if (err.status === notFound && type === linkInvalidType)
-    return {
-      title: "This link no longer works",
-      message: `${userMessage(err)}${maybeCreated}`,
-      links: ["new-link", "sign-in"],
-    };
+  if (err.status === notFound && type === linkInvalidType) {
+    const title = "This link no longer works";
+    if (earlier === "unknown")
+      return {
+        title,
+        message:
+          "An earlier try might have created your account: sign in with the password you sent then. If that doesn't work, ask for a new link.",
+        links: ["sign-in", "new-link"],
+      };
+    return { title, message: userMessage(err), links: ["new-link", "sign-in"] };
+  }
   return undefined;
 }

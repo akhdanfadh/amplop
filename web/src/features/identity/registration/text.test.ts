@@ -96,7 +96,7 @@ describe("completeEnd", () => {
     expect(completeEnd(exists, "unknown")).toEqual({
       title: "Your account was probably created",
       message:
-        "An earlier try probably created your account. Sign in with the password you sent then. If you're not sure which one that was, reset your password from the sign-in page.",
+        "An earlier try probably created your account. Sign in with the password you sent then. If that doesn't work, reset your password from the sign-in page.",
       links: ["sign-in"],
     });
   });
@@ -138,15 +138,19 @@ describe("completeEnd", () => {
       "/api/v0/problems/registration-link-invalid",
       "This link has expired or is not valid. Ask for a new one.",
     );
-    const maybeCreated =
-      " An earlier try might have created your account: sign in with the password you sent then.";
 
-    expect(completeEnd(closed, "unknown")?.message).toBe(
-      `Registration is closed, and links sent before it closed no longer work. Ask an administrator to open it again.${maybeCreated}`,
-    );
-    expect(completeEnd(expired, "unknown")?.message).toBe(
-      `This link has expired or is not valid. Ask for a new one.${maybeCreated}`,
-    );
+    expect(completeEnd(closed, "unknown")).toEqual({
+      title: "Registration is closed",
+      message:
+        "This link no longer works, but an earlier try might have created your account: sign in with the password you sent then. If that doesn't work, ask an administrator.",
+      links: ["sign-in"],
+    });
+    expect(completeEnd(expired, "unknown")).toEqual({
+      title: "This link no longer works",
+      message:
+        "An earlier try might have created your account: sign in with the password you sent then. If that doesn't work, ask for a new link.",
+      links: ["sign-in", "new-link"],
+    });
   });
 
   it("goes on after a try whose answer was lost, and after other refusals", () => {

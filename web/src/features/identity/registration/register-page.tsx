@@ -8,7 +8,7 @@ import {
 } from "@/api/generated/amplop";
 import { NewRegistrationRequest } from "@/api/generated/model";
 import { emailAddress } from "@/api/validation";
-import { AskForLinkForm } from "@/features/identity/ask-for-link/form";
+import { AskForLinkForm, type AskForLinkShown } from "@/features/identity/ask-for-link/form";
 import { signInAsked } from "@/features/identity/auth/search";
 import { userMessage } from "@/api/problem";
 import { useReadFailure } from "@/api/read-failure";
@@ -29,29 +29,23 @@ const RequestSchema = NewRegistrationRequest.extend({
  * requested answers every accepted request for a sign-up link: a lead under
  * "Check your email" and the address, and what to expect. The API answers
  * the same whether the address has an account, got a notice, or got nothing
- * because it asked too often, so limit tells everyone about that last case.
+ * because it asked too often.
  */
 const requested = {
   lead: "Look for a message at this address.",
-  body: "A sign-up link expires in 24 hours. If nothing arrives in a few minutes, check your spam folder.",
+  body: "A sign-up link expires in 24 hours. If nothing arrives in a few minutes, check the address above and your spam folder, then ask again.",
+  // AskForLinkShown says when this shows, and why it says "a day".
   limit:
-    "amplop sends only a few messages a day to one address. If you've asked several times today, try again tomorrow or ask an administrator.",
+    "amplop sends only a few messages a day to one address. If you've already asked several times, wait a day or ask an administrator.",
 };
-
-/**
- * What the page shows once registration is open: the form, first or
- * again, or the answer for an address.
- */
-type Shown =
-  | { step: "form"; email: string; shown: "first" | "again" }
-  | { step: "sent"; email: string };
 
 export function RegisterPage(): ReactElement {
   // Offline still asks, so the page never waits without saying why.
   const availability = useGetRegistration({ query: { networkMode: "always" } });
   const open = availability.data?.data.open;
   const failure = useReadFailure(availability);
-  const [shown, setShown] = useState<Shown>({ step: "form", email: "", shown: "first" });
+  // What the page shows once registration is open.
+  const [shown, setShown] = useState<AskForLinkShown>({ step: "form", email: "", turn: "first" });
   const client = useQueryClient();
   const ask = useRequestRegistrationLink({
     mutation: {
@@ -111,12 +105,12 @@ export function RegisterPage(): ReactElement {
         after={signIn}
       >
         <p>{requested.body}</p>
-        <p>{requested.limit}</p>
+        {shown.turn === "again" && <p>{requested.limit}</p>}
         <Button
           variant="outline"
-          onPress={() => setShown({ step: "form", email: shown.email, shown: "again" })}
+          onPress={() => setShown({ step: "form", email: shown.email, turn: "again" })}
         >
-          Use a different email address
+          Ask again or change the address
         </Button>
       </SignedOutPage>
     );
@@ -138,8 +132,8 @@ export function RegisterPage(): ReactElement {
           action="Send sign-up link"
           autoComplete="email"
           email={shown.email}
-          shown={shown.step === "form" ? shown.shown : "first"}
-          onSent={(email) => setShown({ step: "sent", email })}
+          turn={shown.turn}
+          onSent={(email) => setShown({ step: "sent", email, turn: shown.turn })}
         />
       ) : (
         <LoadingLine>Checking whether registration is open...</LoadingLine>

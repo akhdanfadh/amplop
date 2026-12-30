@@ -40,11 +40,10 @@ export function CompleteRegistrationPage({ secret }: { secret: string }): ReactE
       signInState={(email) => ({ registeredEmail: email })}
       words={{
         title: "Create your account",
-        lead: "Enter the address this link was sent to and choose a password.",
+        lead: "Choose the password you'll sign in with.",
         note: "If you didn't ask to create an account, close this page.",
         noLinkLead: "This page needs the link from your sign-up email.",
         form: {
-          emailHint: "The address you asked to sign up with.",
           password: "Password",
           confirmPassword: "Confirm password",
           confirmToggle: "password confirmation",
