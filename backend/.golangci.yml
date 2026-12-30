@@ -292,6 +292,7 @@ linters:
         - user_ids
         - username
         - value
+        - version
         - wait
         - waited
 

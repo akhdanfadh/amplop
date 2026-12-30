@@ -59,9 +59,11 @@ WORKDIR /src/backend
 ENV CGO_ENABLED=0 GOTOOLCHAIN=local
 COPY backend/ ./
 COPY --from=web /src/web/dist/client/ internal/infra/webapp/dist/
+# The release, which amplop logs.
+ARG VERSION
 RUN --mount=type=cache,id=amplop-gomod,target=/go/pkg/mod \
     --mount=type=cache,id=amplop-gobuild,target=/root/.cache/go-build \
-    go build -trimpath -ldflags="-s -w" -o /out/amplop ./cmd/amplop
+    go build -trimpath -ldflags="-s -w -X main.version=$VERSION" -o /out/amplop ./cmd/amplop
 # The empty content folder the last stage copies: it has no shell to make one.
 RUN mkdir /out/content
 

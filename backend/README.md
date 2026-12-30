@@ -1628,13 +1628,14 @@ The Google client's own logging is off, since at
 
 ## Logs and request IDs
 
-`amplop start` writes text logs to stderr, one line per request with its method,
-path, status, and duration. A request that was only told the copy's state
-has none: a health check answered 200 or `stopping`, or any `GET` answered
-`updating`, which Docker, a proxy, and a waiting page ask again and again.
-Nor has a message part's download cut off midway. A request answered with a
-problem adds the problem's name, and the member's ID when the operation
-needs a session and one was found. One
+`amplop start` and `amplop migrate` write text logs to stderr, and log
+amplop's version first, before anything can fail. `amplop start` then writes
+one line per request with its method, path, status, and duration. A request
+that was only told the copy's state has none: a health check answered 200 or
+`stopping`, or any `GET` answered `updating`, which Docker, a proxy, and a
+waiting page ask again and again. Nor has a message part's download cut off
+midway. A request answered with a problem adds the problem's name, and the
+member's ID when the operation needs a session and one was found. One
 answered with a 5xx or a 499 also holds the error behind it, as `err`. One a
 limit refused (429) also says how long to wait and which client it was. A
 500, which amplop has no answer of its own for, logs at `ERROR`; any other
