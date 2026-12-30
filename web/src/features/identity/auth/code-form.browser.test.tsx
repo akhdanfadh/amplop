@@ -53,9 +53,7 @@ describe("CodeForm", () => {
     await expect.element(code).toHaveValue("123456");
     await expect
       .element(code)
-      .toHaveAccessibleDescription(
-        "Enter the current code from your authenticator app, or an unused backup code.",
-      );
+      .toHaveAccessibleDescription("Enter the code from your authenticator app.");
   });
 
   it("takes a backup code in an empty field, typed as soon as the member turns to one", async () => {
@@ -79,9 +77,11 @@ describe("CodeForm", () => {
     await userEvent.keyboard("abcdefghjk");
 
     // Then: the whole code, so its field had focus and was empty.
+    const code = page.getByRole("textbox", { name: "Backup code" });
+    await expect.element(code).toHaveValue("abcdefghjk");
     await expect
-      .element(page.getByRole("textbox", { name: "Backup code" }))
-      .toHaveValue("abcdefghjk");
+      .element(code)
+      .toHaveAccessibleDescription("Enter a backup code you haven't used yet.");
     await expect.element(page.getByRole("button", { name: "Use authenticator app" })).toBeVisible();
   });
 

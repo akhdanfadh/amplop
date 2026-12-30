@@ -21,6 +21,15 @@ const challengeInvalidType: ProblemType = "/api/v0/problems/sign-in-challenge-in
 const codeFields = ["code"] as const;
 
 /**
+ * Which code to enter for each kind: at sign-in someone may meet one for the
+ * first time.
+ */
+const codeHints: Record<CodeKind, string> = {
+  authenticator: "Enter the code from your authenticator app.",
+  backup: "Enter a backup code you haven't used yet.",
+};
+
+/**
  * CodeForm finishes a sign-in with the code from the member's authenticator
  * app, or a backup code. address is the account's, as typed. onDone opens the
  * next page once the session is made and returns once it shows; the form waits
@@ -100,11 +109,7 @@ export function CodeForm({
       <form.Form label="Verify sign-in">
         <form.AppField key={kind} name="code">
           {() => (
-            <EitherCodeField
-              kind={kind}
-              description="Enter the current code from your authenticator app, or an unused backup code."
-              onSwitch={changeKind}
-            />
+            <EitherCodeField kind={kind} description={codeHints[kind]} onSwitch={changeKind} />
           )}
         </form.AppField>
 
