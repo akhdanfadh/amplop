@@ -523,6 +523,9 @@ func TestSystemEmailUnreadAtMark(t *testing.T) {
 	// Given saved settings that can be read once: a view stands in the table's
 	// place, and counts the reads.
 	deployment := servertest.NewDeployment(t, servertest.Options{})
+	before := deployment.StartCopy(t, servertest.CopyOptions{})
+	replaceSystemEmail(t, deployment, before, noMailServer())
+	before.Stop(t)
 	_, err := deployment.DB.Exec(t.Context(), `
 ALTER TABLE system_email RENAME TO saved_system_email;
 CREATE SEQUENCE system_email_reads;

@@ -65,8 +65,6 @@ func TestSystemEmailNotConfigured(t *testing.T) {
 	deployment := servertest.NewDeployment(t, servertest.Options{})
 	api := deployment.StartCopy(t, servertest.CopyOptions{})
 	admin := deployment.Admin(t)
-	_, err := deployment.DB.Exec(t.Context(), "DELETE FROM system_email")
-	require.NoError(t, err)
 
 	status, read := sendRequest(t, admin, systemEmailRequest(t, api, http.MethodGet, "", nil))
 	testStatus, test := sendRequest(t, admin, testMessageRequest(t, api, "kate@example.org"))
@@ -278,10 +276,8 @@ func TestSystemEmailSavePasswordRequired(t *testing.T) {
 		before func(*testing.T)
 		change func(map[string]any)
 	}{
-		{"nothing saved", func(t *testing.T) {
-			_, err := deployment.DB.Exec(t.Context(), "DELETE FROM system_email")
-			require.NoError(t, err)
-		}, func(map[string]any) {}},
+		// It comes first: the rows share one deployment, and the later ones save.
+		{"nothing saved", func(*testing.T) {}, func(map[string]any) {}},
 		{"saved without a password", func(t *testing.T) {
 			status, body := saveSystemEmail(t, api, admin, plainSettings(server))
 			require.Equal(t, http.StatusOK, status, "body: %s", body)

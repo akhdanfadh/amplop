@@ -213,12 +213,7 @@ func TestPasswordResetLinkOutcomes(t *testing.T) {
 		outcome string // to the line's end, as the log quotes it
 	}{
 		{
-			name: "system email not configured",
-			prepare: func(t *testing.T, deployment *servertest.Deployment, _ *servertest.Copy) {
-				t.Helper()
-				_, err := deployment.DB.Exec(t.Context(), "DELETE FROM system_email")
-				require.NoError(t, err)
-			},
+			name:  "system email not configured",
 			level: "WARN", outcome: `"skipped: system email is not configured"`,
 		},
 		{

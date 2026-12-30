@@ -146,7 +146,7 @@ func TestRecoverAdminEmailNotReady(t *testing.T) {
 	for _, c := range []struct {
 		name string
 		// configured saves system email on a test mail server, untested;
-		// otherwise the test deletes the saved settings.
+		// otherwise none is saved.
 		configured    bool
 		line, outcome string
 	}{
@@ -160,9 +160,6 @@ func TestRecoverAdminEmailNotReady(t *testing.T) {
 			var mailServer *smtptest.Server
 			if c.configured {
 				mailServer = useMailServer(t, api, deployment.Admin(t))
-			} else {
-				_, err := deployment.DB.Exec(t.Context(), "DELETE FROM system_email")
-				require.NoError(t, err)
 			}
 
 			output, err := deployment.RecoverAdmin(t, servertest.AdminEmail, recoveryPassword+"\n")

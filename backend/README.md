@@ -1935,10 +1935,10 @@ check covers, `Spec` for the spec it checks against, `CopyOptions` and
 a copy ends, `Deployment.Clock` for the times that stay real, and
 `Deployment.WaitForJobs` for jobs.
 
-The template made its accounts a minute before the clock's start. Its
-system email settings point at port 1 on this machine, where nothing
-listens, so mail fails at connect: a test that sends mail saves its own
-`smtptest` server's settings. The per-client request limit refills by
+The template made its accounts a minute before the clock's start. It has
+no saved system email settings (`servertest/users.go` says why): a test
+that sends mail saves its own `smtptest` server's settings; without them,
+amplop sends none. The per-client request limit refills by
 the clock, so under a clock that never moves, a client that sends one
 public write more than 20 times gets 429s.
 
