@@ -164,17 +164,21 @@ web-preview: web-build ## Serve the built files on http://localhost:4173
 .PHONY: services-start services-stop services-wipe services-wipe-search seed
 
 # The Docker Compose services in compose.yaml.
+# --env-file makes ENV_FILE the only settings file Compose reads, so the
+# services and Go get the same settings. Without it, Compose takes what
+# ENV_FILE lacks from the root's .env.
+COMPOSE_DEV := docker compose --env-file "$(abspath $(ENV_FILE))"
 
 # --build rebuilds the Google emulator's image when google-emulator/
 # changes; otherwise Docker reuses its cached layers.
 services-start: $(ENV_FILE) ## Start PostgreSQL, Mailpit, Meilisearch, and the Google emulator in Docker
-	$(WITH_ENV) docker compose up -d --wait --build
+	$(WITH_ENV) $(COMPOSE_DEV) up -d --wait --build
 
 services-stop: $(ENV_FILE) ## Stop the Docker services, keeping their data
-	$(WITH_ENV) docker compose down
+	$(WITH_ENV) $(COMPOSE_DEV) down
 
 services-wipe: $(ENV_FILE) ## Stop the Docker services, deleting their data
-	$(WITH_ENV) docker compose down -v
+	$(WITH_ENV) $(COMPOSE_DEV) down -v
 
 # For when meilisearch does not start: an older Meilisearch refuses data a
 # newer one wrote, e.g. after switching to a commit whose compose.yaml
@@ -186,8 +190,8 @@ services-wipe: $(ENV_FILE) ## Stop the Docker services, deleting their data
 # volumes of services the named one depends on, of which meilisearch has
 # none today (https://github.com/docker/compose/issues/14448).
 services-wipe-search: $(ENV_FILE) ## Delete only the search index, e.g. when Meilisearch refuses its data
-	$(WITH_ENV) docker compose rm --stop --force meilisearch
-	$(WITH_ENV) docker volume rm "$$(docker compose config --format json | jq -r .volumes.meilisearch.name)"
+	$(WITH_ENV) $(COMPOSE_DEV) rm --stop --force meilisearch
+	$(WITH_ENV) docker volume rm "$$($(COMPOSE_DEV) config --format json | jq -r .volumes.meilisearch.name)"
 
 # What the seeding tool does. measure/README.md lists its commands.
 SEED ?= fill --size laptop
@@ -401,7 +405,7 @@ check-web: fresh-web ## Generated code, build, format, and tests
 # scripts/fuzz-corpus.sh with a fake gh and go, scripts/go-save-name.sh
 # in a throwaway repository, PULL_TEST_BROWSER's and WEB_TESTS' lines in
 # this file with a fake uname, docker, and pnpm,
-# services-wipe-search with a fake docker, the content folder WITH_ENV
+# the services- targets with a fake docker, the content folder WITH_ENV
 # gives a stack, make seed with a fake go, measure/compose.yaml as
 # docker compose reads it, measure/fetch-enron.sh with a fake curl,
 # measure/record-head.sh and measure/run.sh with a fake docker, and
@@ -410,7 +414,7 @@ check-web: fresh-web ## Generated code, build, format, and tests
 # make check-scripts BATS_FILES=scripts/check-api.bats
 BATS_FILES ?= deploy/upgrade.bats $(wildcard measure/*.bats scripts/*.bats)
 
-check-scripts: ## The shell scripts' own tests: the upgrade script, the version, pnpm policy, API, freshness, and shell checks, the throwaway stack, the fuzz corpus, the name of GitHub's saved Go files, the browser image's pull, the web tests' shard, the search index's wipe, the content folder, and measure's scripts
+check-scripts: ## The shell scripts' own tests: the upgrade script, the version, pnpm policy, API, freshness, and shell checks, the throwaway stack, the fuzz corpus, the name of GitHub's saved Go files, the browser image's pull, the web tests' shard, the local services' targets, the content folder, and measure's scripts
 	OASDIFF='$(OASDIFF)' $(BATS) $(BATS_FILES)
 
 # Not in check: it builds the image and starts the whole stack, minutes

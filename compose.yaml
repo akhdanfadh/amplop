@@ -11,15 +11,19 @@ services:
     # As deploy/compose.yaml's.
     init: true
     environment:
-      POSTGRES_USER: ${AMPLOP_POSTGRES_USER:?copy .env.example to .env}
-      POSTGRES_PASSWORD: ${AMPLOP_POSTGRES_PASSWORD:?copy .env.example to .env}
-      POSTGRES_DB: ${AMPLOP_POSTGRES_DB:?copy .env.example to .env}
+      # Make passes ENV_FILE on only when it is set on Make's command line or
+      # in the shell. Otherwise the settings file is the root's .env, as the
+      # messages here say. A command copied from make -n does not carry it, so
+      # its message names the root's .env whatever file it reads.
+      POSTGRES_USER: ${AMPLOP_POSTGRES_USER:?set it in ${ENV_FILE:-.env at the repository root}, as .env.example does}
+      POSTGRES_PASSWORD: ${AMPLOP_POSTGRES_PASSWORD:?set it in ${ENV_FILE:-.env at the repository root}, as .env.example does}
+      POSTGRES_DB: ${AMPLOP_POSTGRES_DB:?set it in ${ENV_FILE:-.env at the repository root}, as .env.example does}
       # As deploy/compose.yaml's.
       POSTGRES_INITDB_ARGS: --locale-provider=builtin --locale=C.UTF-8 --encoding=UTF8
 
     # Only this machine can connect, not the network.
     ports:
-      - 127.0.0.1:${AMPLOP_POSTGRES_PORT:?copy .env.example to .env}:5432
+      - 127.0.0.1:${AMPLOP_POSTGRES_PORT:?set it in ${ENV_FILE:-.env at the repository root}, as .env.example does}:5432
 
     # PostgreSQL 18 and newer keep data under /var/lib/postgresql/18/docker;
     # mount the parent so data survives recreating the container.
@@ -75,7 +79,7 @@ services:
   meilisearch:
     image: getmeili/meilisearch:v1.60.2@sha256:b157ba34b1b66bd0a9bfe88a67b50bcd75048a33eea23d5b3a421b42de9fcc64
     environment:
-      MEILI_MASTER_KEY: ${AMPLOP_MEILISEARCH_KEY:?add AMPLOP_MEILISEARCH_KEY to .env from .env.example}
+      MEILI_MASTER_KEY: ${AMPLOP_MEILISEARCH_KEY:?set it in ${ENV_FILE:-.env at the repository root}, as .env.example does}
       # Development serves a web dashboard at the published port, which
       # asks for the key.
       MEILI_ENV: development
