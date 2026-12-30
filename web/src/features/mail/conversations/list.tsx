@@ -1,19 +1,18 @@
 import {
+  useCallback,
   useEffect,
+  useEffectEvent,
+  useLayoutEffect,
   useMemo,
   useState,
-  type FocusEvent,
-  type ReactElement,
-  type UIEvent,
-  useCallback,
-  useEffectEvent,
   useSyncExternalStore,
+  type ReactElement,
 } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { linkOptions, useRouter } from "@tanstack/react-router";
-import { useLiveInfiniteQuery } from "@tanstack/react-db";
+import { linkOptions } from "@tanstack/react-router";
+import { createLiveQueryCollection, useLiveQuery } from "@tanstack/react-db";
 import type { HealthNode } from "@tanstack/db";
-import { Collection, Link } from "react-aria-components";
+import { Link } from "react-aria-components";
 import { ArrowUpIcon } from "lucide-react";
 import { useCountNewConversations, useListConnectedAccounts } from "@/api/generated/amplop";
 import type { ListedAccountOutput } from "@/api/generated/model/listedAccount.zod";
@@ -22,31 +21,27 @@ import { ApiError } from "@/api/transport";
 import { accountName } from "@/components/account-mark";
 import { useOnline } from "@/hooks/use-online";
 import { ReadError } from "@/components/read-error";
-import { RetryButton } from "@/components/retry-button";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Empty, EmptyContent, EmptyDescription, EmptyTitle } from "@/components/ui/empty";
-import { GridList, GridListEnd, GridListLoadMore } from "@/components/ui/grid-list";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Spinner } from "@/components/ui/spinner";
 import { useKeptSignedOut } from "@/api/session-end";
 import { cn } from "@/lib/cn";
 import {
-  WholePlaceRefused,
+  currentMail,
   mailData,
   onListRead,
+  readFailedAgain,
   refreshNewest,
   type Conversation,
+  type Conversations,
 } from "./mail-data";
-import { useAct } from "./act";
-import { useToday } from "./dates";
+import type { ReaderList } from "./act";
+import { useActedRows } from "./acted-rows";
+import { ConversationGrid, type Older } from "./grid";
 import { listKey, nextRow, useAskedRow } from "./focus-request";
-import { useKeepPlace, useRestIntent, useRowSize } from "./list-state";
-import { usePickingGrid, type Picking } from "./picking";
-import { RowLabelsContext, rowLabelsOf, useLabels } from "./labels";
-import { isViewPlace, type Place } from "./places";
-import { ConversationRow, PickingContext, createOpenStore, type RowAccount } from "./row";
-import { perform } from "./perform";
-import { changersOf, placeWhere } from "./rules";
+import type { Picking } from "./picking";
+import type { Place } from "./places";
+import { inList, placeWhere } from "./rules";
 import {
   connectGmail,
   emptyTitle,
@@ -86,7 +81,8 @@ const placeholderRows = 10;
  * waits behind "N new conversations" while the member is scrolled down.
  * openId is the conversation the reading pane shows; placeName names the
  * place in an empty list's words. picking holds the picked rows; onRows
- * hears the rows shown and whether the list has reached its end.
+ * hears the rows shown and whether the list has reached its end. Another place or
+ * account takes a new key: the list reads those it was first drawn with.
  */
 export function ConversationList({
   place,
@@ -104,36 +100,50 @@ export function ConversationList({
   onRows: (rows: readonly Conversation[], complete: boolean) => void;
 }): ReactElement {
   const client = useQueryClient();
-  const router = useRouter();
   // Taken once: after sign-out drops the member's mail, this list, still
   // drawn for a moment, must not start a new collection and read again.
   const [{ conversations, placeCounts }] = useState(() => mailData(client));
   const accounts = useListConnectedAccounts();
   const accountList = accounts.data?.data.accounts;
-  const accountsById = useMemo(
-    () => new Map<number, ListedAccountOutput>(accountList?.map((a) => [a.id, a])),
-    [accountList],
-  );
-  // The accounts whose conversations take actions, as the API says.
-  const changers = useMemo(() => changersOf(accountList), [accountList]);
-  // The labels rows mark, a label's own list leaving it out.
-  const labels = useLabels();
-  const rowLabels = useMemo(
-    () => ({ labels: rowLabelsOf(labels), leaveOut: isViewPlace(place) ? undefined : place }),
-    [labels, place],
-  );
+  // The list's live query, and how many rows of it show: it holds one more,
+  // which says whether older ones follow. After a page failed, a new one takes
+  // the place of the former (readAgain).
+  const [live, setLive] = useState<{
+    query: ListQuery;
+    size: number;
+    former?: ListQuery;
+  }>(() => ({
+    query: openList({ conversations, place, account, size: pageSize }),
+    size: pageSize,
+  }));
+  // Ended as soon as the new one shows: until then its failed reads count as
+  // failures of mail's data, for which every list says "Couldn't refresh.".
+  useLayoutEffect(() => void live.former?.cleanup(), [live.former]);
+  const list = useLiveQuery(live.query);
+  const loaded = useMemo(() => list.data.slice(0, live.size), [list.data, live.size]);
+  const hasNextPage = list.data.length > live.size;
+  const loadOlder = async () => {
+    const size = live.size + pageSize;
+    try {
+      await live.query.utils.setWindow({ offset: 0, limit: size + 1 });
+    } catch {
+      // The list's health holds the failure.
+      return;
+    }
+    setLive((now) => ({ ...now, size }));
+  };
 
-  // One live query per list, with its own key; the collection's ID tells one
-  // member's lists from the ones before.
-  const list = useLiveInfiniteQuery(
-    (q) =>
-      q
-        .from({ c: conversations })
-        .where(({ c }) => placeWhere(c, place, account))
-        .orderBy(({ c }) => c.dateMs, "desc")
-        .orderBy(({ c }) => c.id, { direction: "desc", stringSort: "lexical" }),
-    { pageSize, queryKey: ["mail-list", conversations.id, place, account ?? null] },
-  );
+  const loading = useLoading(list.collection);
+  // Whether the place has rows after those loaded.
+  //
+  // NOTE: hasNextPage is false also while such rows are being read, e.g. once
+  // an action took every row loaded, and after that read failed. The last
+  // answer known then stands (more).
+  const [more, setMore] = useState(hasNextPage);
+  const known = !loading && list.health?.error == null;
+  if (known && more !== hasNextPage) setMore(hasNextPage);
+  const complete = known ? !hasNextPage : !more;
+  const acted = useActedRows(loaded, { complete, conversations, place });
 
   // The newest date shown while the member is scrolled down; newer rows
   // wait behind the "N new conversations" button. null shows them all.
@@ -143,38 +153,25 @@ export function ConversationList({
   const [anchor, setAnchor] = useState<number | null>(null);
   const rows = useMemo(
     () =>
-      anchor === null || !list.data.some((row) => row.dateMs > anchor)
-        ? list.data
-        : list.data.filter((row) => row.dateMs <= anchor),
-    [list.data, anchor],
+      anchor === null || !acted.some((row) => row.dateMs > anchor)
+        ? acted
+        : acted.filter((row) => row.dateMs <= anchor),
+    [acted, anchor],
   );
-  const hidden = list.data.length - rows.length;
-  const newest = list.data[0]?.dateMs;
-  const loading = useLoading(list.collection);
-  // Whether the place has rows after those loaded.
-  //
-  // NOTE: hasNextPage is false also while such rows are being read, e.g. once
-  // an action took every row loaded, and after that read failed. The last
-  // answer known then stands (more). One case is left: while Try again reads and
-  // no loaded row is left, the page says that the place is empty, since the list
-  // then says neither that it loads nor that it failed
-  // (https://github.com/akhdanfadh/amplop/issues/51).
-  const [more, setMore] = useState(list.hasNextPage);
-  const known = !loading && list.health?.error == null;
-  if (known && more !== list.hasNextPage) setMore(list.hasNextPage);
-  const complete = known ? !list.hasNextPage : !more;
+  // Every row the member saw has left, and no older one follows: nothing is
+  // left to hold in place, so the new ones show.
+  if (rows.length === 0 && acted.length > 0 && complete) setAnchor(null);
+  const hidden = acted.length - rows.length;
+  const newest = acted[0]?.dateMs;
   useEffect(() => onRows(rows, complete), [onRows, rows, complete]);
 
-  const { size: rowSize, probe } = useRowSize();
-  const keepPlace = useKeepPlace(rows, rowSize);
-
-  // An action that takes a row away, or sends the member back to this list,
-  // asks it to focus the row that took its conversation's place, or that row
-  // itself while it stays. Not while the first page loads, which would leave
-  // no row to focus.
-  const focusKey = listKey(place, account);
+  // An action that takes a row away or brings it back, or sends the member back
+  // to this list, asks it to focus the row that took its conversation's place,
+  // or that row itself while it is listed. Not while the first page loads,
+  // which would leave no row to focus.
+  const key = listKey(place, account);
   const asked = useAskedRow({
-    key: focusKey,
+    key,
     loaded: !list.isLoading && !list.isIdle,
     rowFor: (request) => {
       const index = nextRow(rows, request);
@@ -182,25 +179,11 @@ export function ConversationList({
     },
   });
 
-  // A row's action runs as the reading pane's toolbar runs it, the open
-  // row's too.
-  const { act: rowAction } = useAct(
-    { client, conversations, placeCounts },
-    {
-      places: [place],
-      account,
-      key: focusKey,
-      back: linkOptions({ to: "/mail/$place", params: { place }, search: { account } }),
-    },
-    openId,
-  );
-
   // Scrolled down, the newest row shown holds the list; back at the top
   // with nothing waiting, it is live again.
-  const onScroll = (event: UIEvent<HTMLDivElement>) => {
-    const box = event.currentTarget;
-    if (box.scrollTop > 0 && anchor === null && newest !== undefined) setAnchor(newest);
-    else if (box.scrollTop <= 0 && anchor !== null && hidden === 0) setAnchor(null);
+  const onScroll = (top: number) => {
+    if (top > 0 && anchor === null && newest !== undefined) setAnchor(newest);
+    else if (top <= 0 && anchor !== null && hidden === 0) setAnchor(null);
   };
 
   const newCount = useCountNewConversations(
@@ -227,29 +210,14 @@ export function ConversationList({
     setShowing(false);
   };
 
-  const now = useToday();
-  const [openStore] = useState(() => createOpenStore(openId));
-  useEffect(() => openStore.set(openId), [openStore, openId]);
-  // The list picks as search results do (usePickingGrid).
-  const pickingGrid = usePickingGrid({
-    picking,
-    rows,
-    hrefOf: conversationHref,
-  });
-  const readAhead = useRestIntent((id) => {
-    void router.preloadRoute(conversationHref(id));
-  });
-
-  const error = firstError(list.health);
+  // Why the latest try failed: list.health holds the failure before it.
+  const [missed, setMissed] = useState<unknown>();
+  const error = missed ?? firstError(list.health);
   // A page kept signed out to copy from (watchSessionEnd): its banner says
-  // why nothing loads; amplop is answering, and Try again could only empty
-  // the rows kept to copy from.
+  // why nothing loads.
   const keptSignedOut = useKeptSignedOut();
 
-  // The page that Try again reads, the list's first or an older one: a
-  // first page's rows come just before this clears, and must not show the
-  // older page's failure.
-  const [retrying, setRetrying] = useState<"first" | "older">();
+  const [retrying, setRetrying] = useState(false);
   // Whether the latest try was the list's own, which shows nothing: the
   // failure and its Try again stay as they are until it works, since
   // "Trying again..." at each poll would come and go, and be read out, with
@@ -259,61 +227,81 @@ export function ConversationList({
   // list asks the connection, not useReadFailure. A read already sent as the
   // connection drops is then said to wait until it fails.
   const online = useOnline();
-  const retryState = retrying !== undefined && !quiet && (online ? "running" : "paused");
-  // The failure, the rows, and the member's place in them stay until the
-  // new read answers (reload).
+  const retryState = retrying && !quiet && (online ? "running" : "paused");
+  // Reads the pages that failed again, and then the list anew. Until that has
+  // come, and when it fails, the rows shown, the member's place in them, and the
+  // failure stay.
   //
-  // NOTE: an older page needs the reload first. After a page failed, the
-  // next fetchNextPage asks for the whole place, which amplop refuses
-  // (WholePlaceRefused); a reload reads the rows shown again, and then
-  // fetchNextPage asks for the next page alone. It can go once
-  // https://github.com/TanStack/db/issues/2165 is fixed, or with TanStack
-  // DB's paging (https://github.com/akhdanfadh/amplop/issues/3).
+  // NOTE: a new live query, neither the next page nor reload() of the one that
+  // shows. After a page failed, TanStack DB mends a live query only by asking
+  // for the whole place, which amplop refuses (WholePlaceRefused), and a reload
+  // that comes to that never settles. The first load of a new one settles, but
+  // for a rare fault of the library, which then reads on without end
+  // (https://github.com/akhdanfadh/amplop/issues/362). This can go once
+  // https://github.com/TanStack/db/issues/2165 is fixed, or with TanStack DB's
+  // paging (https://github.com/akhdanfadh/amplop/issues/3).
   const readAgain = async () => {
-    const failed = list.data.length > 0 ? "older" : "first";
-    setRetrying(failed);
+    setRetrying(true);
     try {
-      await list.collection?.reload();
-      if (failed === "older") await list.fetchNextPage();
-    } catch {
-      // The list's health holds the new failure, as it held the last.
+      // 1. Read what failed: while it can't be read, a try costs that load alone.
+      // It is one page, or, after new mail, every row shown, which TanStack DB
+      // then reads again as one load.
+      await readFailedAgain(client);
+      // The member's mail was dropped meanwhile, e.g. at sign-out, and this list is
+      // about to go: a new one would read mail for nobody.
+      if (currentMail(client)?.conversations !== conversations) return;
+      // 2. Read the list anew, a page longer once it has loaded, also with no row
+      // left: of the length read before, TanStack Query would give the page it
+      // kept, whose rows have left.
+      const size = list.isReady ? live.size + pageSize : live.size;
+      const next = openList({ conversations, place, account, size });
+      try {
+        await next.preload();
+      } catch (err) {
+        // Otherwise each check for new mail would read this list too.
+        await next.cleanup();
+        throw err;
+      }
+      setLive({ query: next, size, former: live.query });
+      setMissed(undefined);
+    } catch (err) {
+      setMissed(err);
     }
-    setRetrying(undefined);
+    setRetrying(false);
   };
   // What Try again does. Pressed while the list's own try runs, it joins that
   // one, which then shows.
   const retry = () => {
     setQuiet(false);
-    void readAgain();
+    if (!retrying) void readAgain();
   };
+  // A page could not be read: the list loads nothing more until it is read
+  // again.
+  const stopped = list.health?.error != null;
   // A load for older rows failed, e.g. the place's next page; the rows
-  // already shown stay, or none is left of them, after an action on all.
-  const olderFailed =
-    (list.data.length > 0 || more) && (retrying === "older" || list.health?.error != null);
+  // already shown stay.
+  const olderFailed = acted.length > 0 && stopped;
   const refreshing = list.isSyncError && !olderFailed && !keptSignedOut;
-  // A list that could not read its rows in order, e.g. as TanStack DB asked
-  // for the whole place, which amplop refuses, says so, never that the place
-  // is empty; so does one whose first page met an ended session on a page
-  // kept to copy from.
-  const unordered = error instanceof WholePlaceRefused;
-  const firstPageFailed = list.isLoadingError && error instanceof ApiError;
   // The list tries again itself once a page of a list is read, e.g. by the
-  // next poll: amplop answers again. Not during a try, nor for a failed older
-  // page: a reload reads every page shown, each of which would start the next
-  // try.
+  // next poll: amplop answers again. Not during a try, whose own reads would
+  // start the next one.
   //
-  // NOTE: TanStack DB keeps a failed first page's error when a later read of
+  // NOTE: TanStack DB keeps a failed page's error when a later read of
   // its query succeeds (seen in a run). If that changes, the list needs
   // no try of its own.
-  const waits = retrying === undefined && firstPageFailed;
+  const waits = !retrying && stopped;
   const retryQuietly = useEffectEvent(() => {
     setQuiet(true);
     void readAgain();
   });
   useEffect(() => (waits ? onListRead(client, () => retryQuietly()) : undefined), [client, waits]);
-  if ((firstPageFailed || unordered) && list.data.length === 0) {
+  // A list with an error and no rows says that it failed, never that the place
+  // is empty: its first page failed, or met an ended session on a page kept to
+  // copy from; TanStack DB asked for the whole place, which amplop refuses; or
+  // its last rows left while what follows could not be read.
+  if (stopped && acted.length === 0) {
     return (
-      <FirstPageFailure
+      <ListFailure
         quiet={quiet}
         failure={{
           error: error instanceof ApiError ? error : null,
@@ -326,58 +314,40 @@ export function ConversationList({
   if (list.isLoading || list.isIdle || list.isCleanedUp) return <Placeholder />;
   if (rows.length === 0 && !complete && loading && online) return <Placeholder />;
   if (rows.length === 0 && complete) {
+    // Every row the list had left while new mail waits for its read: not empty.
+    // React does not track this look at conversations; useActedRows draws the list
+    // again as they change.
+    const newMailWaits = [...conversations.values()].some((row) => inList(row, [place], account));
+    if (newMailWaits) return <Placeholder />;
     return (
       <EmptyList
         place={place}
         placeName={placeName}
-        account={account === undefined ? undefined : accountsById.get(account)}
+        account={accountList?.find((a) => a.id === account)}
         accounts={accountList}
       />
     );
   }
 
-  const ringed = account === undefined && (accountList?.length ?? 0) > 1;
-  function conversationHref(id: string) {
-    return linkOptions({
-      to: "/mail/$place/$conversationId",
-      params: { place, conversationId: id },
-      search: { account },
-    });
-  }
-
-  // star stars or unstars a conversation as perform runs an action: every
-  // list shows it at once, and a refusal or failure puts it back and says
-  // why (DESIGN.md "Feedback"). No Undo: the star stays in view.
-  const star = (conversation: Conversation, starred: boolean) => {
-    void perform({
-      mail: { client, conversations, placeCounts },
-      conversations: [conversation],
-      act: starred ? "star" : "unstar",
-    });
+  const readerList: ReaderList = {
+    places: [place],
+    account,
+    key,
+    back: linkOptions({ to: "/mail/$place", params: { place }, search: { account } }),
   };
-
-  // Focus resting on a row reads its conversation ahead, as hovering does.
-  const onFocus = (event: FocusEvent) => {
-    const row =
-      event.target instanceof Element ? event.target.closest("[data-conversation]") : null;
-    const id = row?.getAttribute("data-conversation");
-    if (id) readAhead.rest(id);
-  };
+  const older: Older = olderFailed
+    ? { state: "failed", says: olderFailedText, retrying: retryState, retry }
+    : complete
+      ? { state: "end", says: listEnd }
+      : online
+        ? { state: "more", says: listLoadingMore, loading, load: () => void loadOlder() }
+        : {
+            state: "offline",
+            says: "You're offline. Older conversations load when the connection returns.",
+          };
 
   return (
-    <div
-      className="flex min-h-0 flex-1 flex-col"
-      onFocus={onFocus}
-      onFocusCapture={keepPlace.onFocusCapture}
-      onBlur={readAhead.leave}
-      {...pickingGrid.boxProps}
-    >
-      {/* 1 rem square, so the rows follow the browser's text size. */}
-      <span
-        ref={probe}
-        aria-hidden="true"
-        className="pointer-events-none invisible absolute size-4"
-      />
+    <div className="flex min-h-0 flex-1 flex-col">
       {/* Always present, so a screen reader hears its words change. */}
       <output
         className={cn(
@@ -402,82 +372,71 @@ export function ConversationList({
             </Button>
           </div>
         )}
-        <RowLabelsContext value={rowLabels}>
-          <PickingContext value={pickingGrid.picks}>
-            <GridList
-              key={shown}
-              ref={keepPlace.ref}
-              aria-label={listName}
-              rowSize={rowSize}
-              {...asked}
-              {...pickingGrid.gridProps}
-              onScroll={onScroll}
-              className="min-h-0 flex-1"
-            >
-              <Collection items={rows} dependencies={[now, accountsById, ringed, changers]}>
-                {(conversation) => (
-                  <ConversationRow
-                    conversation={conversation}
-                    account={rowAccount(accountsById.get(conversation.accountId))}
-                    ringed={ringed}
-                    // Outside the Inbox, e.g. in All mail, the chip tells a
-                    // conversation still there from an archived one, as
-                    // Gmail's list does.
-                    markInbox={place !== "inbox"}
-                    href={conversationHref(conversation.id)}
-                    openStore={openStore}
-                    now={now}
-                    // React Aria's links never preload: the router reads the
-                    // conversation ahead, as its own Link would.
-                    onRest={() => readAhead.rest(conversation.id)}
-                    onLeave={readAhead.leave}
-                    onStar={(starred) => star(conversation, starred)}
-                    list={place}
-                    changers={changers}
-                    onAction={(action) => rowAction(conversation, action)}
-                  />
-                )}
-              </Collection>
-              {/* After a failed page, nothing loads by itself again: the
-              failure below offers Try again. */}
-              {!complete && online && !olderFailed ? (
-                <GridListLoadMore
-                  isLoading={loading}
-                  onLoadMore={() => void list.fetchNextPage()}
-                  className="justify-center"
-                >
-                  <Spinner />
-                  <span className="sr-only">{listLoadingMore}</span>
-                </GridListLoadMore>
-              ) : (
-                !olderFailed && (
-                  <GridListEnd>
-                    {complete
-                      ? listEnd
-                      : "You're offline. Older conversations load when the connection returns."}
-                  </GridListEnd>
-                )
-              )}
-            </GridList>
-          </PickingContext>
-        </RowLabelsContext>
+        <ConversationGrid
+          key={shown}
+          name={listName}
+          mail={{ client, conversations, placeCounts }}
+          list={readerList}
+          rows={rows}
+          hrefOf={(row) =>
+            linkOptions({
+              to: "/mail/$place/$conversationId",
+              params: { place, conversationId: row.id },
+              search: { account },
+            })
+          }
+          openId={openId}
+          picking={picking}
+          asked={asked}
+          older={older}
+          onScroll={onScroll}
+        />
       </div>
-      {olderFailed && !keptSignedOut && (
-        <div role="alert" className="flex flex-wrap items-center gap-3 border-t px-4 py-2 text-sm">
-          <p className="flex-1">{olderFailedText}</p>
-          <RetryButton size="sm" besideText retrying={retryState} onRetry={retry} />
-        </div>
-      )}
     </div>
   );
 }
 
 /**
- * FirstPageFailure says that the list's first page failed, failure. Once the
- * list has tried again by itself (quiet), it keeps the request reference it
- * showed, until a press.
+ * ListQuery is the live query of a list's conversations.
  */
-function FirstPageFailure({
+type ListQuery = ReturnType<typeof openList>;
+
+/**
+ * openList returns a live query of the first size conversations of a place, of
+ * account alone when given, newest first, and one more, which tells whether
+ * older ones follow. It reads nothing until it is shown or preloaded.
+ */
+function openList({
+  conversations,
+  place,
+  account,
+  size,
+}: {
+  conversations: Conversations;
+  place: Place;
+  account: number | undefined;
+  size: number;
+}) {
+  return createLiveQueryCollection({
+    // Ends as soon as nothing shows it, as useLiveQuery's own do: for the 5 s
+    // of the default, each check would read a list the member left too.
+    gcTime: 1,
+    query: (q) =>
+      q
+        .from({ c: conversations })
+        .where(({ c }) => placeWhere(c, place, account))
+        .orderBy(({ c }) => c.dateMs, "desc")
+        .orderBy(({ c }) => c.id, { direction: "desc", stringSort: "lexical" })
+        .limit(size + 1),
+  });
+}
+
+/**
+ * ListFailure says that the list could not be read, by failure, and has no
+ * rows to show. Once the list has tried again by itself (quiet), it keeps the
+ * request reference it showed, until a press.
+ */
+function ListFailure({
   failure,
   quiet,
 }: {
@@ -579,19 +538,12 @@ type RowLoads = {
  * waits for the connection. Its isLoadingSubset is among what the NOTE of
  * createGuesses says to check after an upgrade.
  */
-function useLoading(loads: RowLoads | undefined): boolean {
+function useLoading(loads: RowLoads): boolean {
   const subscribe = useCallback(
-    (heard: () => void) => loads?.on("loadingSubset:change", heard) ?? (() => undefined),
+    (heard: () => void) => loads.on("loadingSubset:change", heard),
     [loads],
   );
-  return useSyncExternalStore(subscribe, () => loads?.isLoadingSubset ?? false);
-}
-
-/**
- * rowAccount returns what a row shows of account, if the list knows it.
- */
-export function rowAccount(account: ListedAccountOutput | undefined): RowAccount | undefined {
-  return account && { color: account.color, email: account.email, name: account.name };
+  return useSyncExternalStore(subscribe, () => loads.isLoadingSubset);
 }
 
 /**

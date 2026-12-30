@@ -41,7 +41,11 @@ describe("useKeepPlace", () => {
     const listOf = (count: number) => (
       <div className="h-50">
         <GridList aria-label="Rows" items={items.slice(0, count)} rowSize={40}>
-          {({ name }) => <GridListItem textValue={name}>{name}</GridListItem>}
+          {({ id, name }) => (
+            <GridListItem id={id} textValue={name}>
+              {name}
+            </GridListItem>
+          )}
         </GridList>
       </div>
     );
@@ -65,7 +69,11 @@ describe("useKeepPlace", () => {
     await render(
       <div className="h-50">
         <GridList aria-label="Rows" items={items} rowSize={40}>
-          {({ name }) => <GridListItem textValue={name}>{name}</GridListItem>}
+          {({ id, name }) => (
+            <GridListItem id={id} textValue={name}>
+              {name}
+            </GridListItem>
+          )}
         </GridList>
       </div>,
     );

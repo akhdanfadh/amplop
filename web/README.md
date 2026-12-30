@@ -114,7 +114,7 @@ Mail's actions take another path (`AGENTS.md` "Reading and writing data" has the
 2. **The page.** `PlacePage`, in `src/features/mail/conversations/place-page.tsx`, draws `ConversationList` beside the reading pane.
 3. **The data.** `ConversationList`, in `src/features/mail/conversations/list.tsx`, reads its rows with a live query over the conversations of `mailData`, in `src/features/mail/conversations/mail-data.ts`.
 4. **The press.** `RowActions`, in `src/features/mail/conversations/row.tsx`, offers what `actionsFor`, in `src/features/mail/conversations/rules.ts`, gives.
-   Archive calls the list's `rowAction`, the `act` that `useAct`, in `src/features/mail/conversations/act.ts`, returns.
+   `ConversationGrid`, in `src/features/mail/conversations/grid.tsx`, draws the rows of a place and of a search, and Archive calls the `act` that `useAct`, in `src/features/mail/conversations/act.ts`, returns to it.
 5. **The action.** `useAct` calls `perform`, in `src/features/mail/conversations/perform.ts`, which shows the Undo and says why a refused action failed.
 6. **The write.** `perform` calls `runAction`, in `src/features/mail/conversations/actions.ts`.
    It shows the change in the rows and the unread counts at once, through `createGuesses` in `src/features/mail/conversations/guesses.ts`, which draws what `guess` and `countChanges` in `src/features/mail/conversations/rules.ts` work out.

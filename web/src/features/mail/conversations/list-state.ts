@@ -15,7 +15,7 @@ const restMs = 100;
  * with it.
  *
  * DESIGN: a ref callback, so the size is watched from whenever the probe
- * is drawn: the list draws a placeholder first, without it, and an effect
+ * is drawn: the Outbox draws a placeholder first, without it, and an effect
  * run once at mount would find nothing to watch.
  */
 export function useRowSize(): { size: number; probe: RefCallback<HTMLElement> } {
@@ -112,6 +112,12 @@ const listTop: ScrollPlace = { from: [], cut: 0, at: 0 };
  * DESIGN: rows are placed by the Virtualizer at fixed offsets, so the
  * browser's own scroll anchoring cannot help; the box is scrolled to keep
  * the row.
+ *
+ * NOTE: it rests on the Virtualizer leaving a scroll position it did not set
+ * as it is, which React Aria's docs do not say
+ * (https://react-aria.adobe.com/Virtualizer). "keeps the first row in place
+ * when one above it moves to the top" in list.browser.test.tsx fails if that
+ * changes.
  */
 export function useKeepPlace(
   rows: readonly Conversation[],

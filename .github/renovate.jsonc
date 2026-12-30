@@ -311,7 +311,7 @@
       "dependencyDashboardApproval": true,
       "dependencyDashboardCategory": "Patched: the patch moves by hand",
       "prBodyNotes": [
-        "`@tanstack/db` is patched at one exact version, so this lockfile is not updated yet: web/pnpm-workspace.yaml says how to recheck and move the patch."
+        "`@tanstack/db` and `@tanstack/query-db-collection` are patched at one exact version each, so this lockfile is not updated yet: web/pnpm-workspace.yaml says how to recheck and move the patches."
       ]
     },
     {

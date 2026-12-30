@@ -76,9 +76,9 @@ export function mailPage(
  * isReading reports whether the address is an open conversation's or an
  * open Outbox message's, so a row opened now takes its history entry.
  *
- * DESIGN: the address, not OpenStore: it moves as a row is pressed, while
- * OpenStore follows once the page has loaded and drawn, and a row pressed
- * in between would add an entry.
+ * DESIGN: the address, not the conversation the list marks as open: the
+ * address moves as a row is pressed, while the mark follows once the page
+ * has loaded and drawn, and a row pressed in between would add an entry.
  */
 export function isReading(router: RegisteredRouter): boolean {
   return router

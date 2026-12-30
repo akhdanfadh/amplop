@@ -22,8 +22,10 @@ export function retryText(retrying: Retrying): string {
  * connection, plain text in its place says so. ownLine is for one with
  * nothing beside it: that text then has room for one line, and the button is
  * as wide as its words, also in a column that would stretch it. besideText is
- * for one at the end of a line of text. The place of both keeps the room the
- * button grows into, so nothing beside or below it moves, and takes className.
+ * for one at the end of a line of text; a row that puts it under the text where
+ * it is narrow sets it at the start there, by className. The place of both keeps
+ * the room the button grows into, so nothing beside or below it moves, and takes
+ * className.
  */
 export function RetryButton({
   retrying,

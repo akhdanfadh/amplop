@@ -8,7 +8,7 @@ import {
   targetsOf,
   countChanges,
   guess,
-  leavesList,
+  closesPane,
   placesOf,
   requestOf,
   type Action,
@@ -260,39 +260,57 @@ describe("targetsOf", () => {
   });
 });
 
-describe("leavesList", () => {
+describe("closesPane", () => {
   const inbox = toConversation(conversation(1, { labelIds: ["work"] }));
 
   it("is true when the action takes it out of the list's place", () => {
-    expect(leavesList(inbox, "archive", ["inbox"], undefined)).toBe(true);
-    expect(leavesList(inbox, "trash", ["work"], 1)).toBe(true);
+    expect(closesPane(inbox, "archive", ["inbox"], undefined)).toBe(true);
+    expect(closesPane(inbox, "trash", ["work"], 1)).toBe(true);
   });
 
   it("is false when it stays in the list, e.g. archived in a label", () => {
-    expect(leavesList(inbox, "archive", ["work"], undefined)).toBe(false);
-    expect(leavesList(inbox, "star", ["inbox"], undefined)).toBe(false);
+    expect(closesPane(inbox, "archive", ["work"], undefined)).toBe(false);
+    expect(closesPane(inbox, "star", ["inbox"], undefined)).toBe(false);
+    expect(closesPane({ ...inbox, starred: true }, "archive", ["starred"], undefined)).toBe(false);
   });
 
   it("is false while another of a search's places keeps it", () => {
-    expect(leavesList(inbox, "archive", ["inbox", "work"], undefined)).toBe(false);
-    expect(leavesList(inbox, "trash", ["inbox", "work"], undefined)).toBe(true);
+    expect(closesPane(inbox, "archive", ["inbox", "work"], undefined)).toBe(false);
+    expect(closesPane(inbox, "trash", ["inbox", "work"], undefined)).toBe(true);
   });
 
   it("is always true for Mark unread", () => {
-    expect(leavesList(inbox, "unread", ["inbox"], undefined)).toBe(true);
+    expect(closesPane(inbox, "unread", ["inbox"], undefined)).toBe(true);
+  });
+
+  it("is false for the star, also where its row leaves, in Starred", () => {
+    const starred = { ...inbox, starred: true };
+    expect(closesPane(starred, "unstar", ["starred"], undefined)).toBe(false);
+  });
+
+  it("is always true for Delete and Report spam, also once it is out of the list or stays in it", () => {
+    const onlyInSpam = { ...inbox, inbox: false, allMail: false, spam: true, labelIds: [] };
+    expect(closesPane(inbox, "trash", ["starred"], undefined)).toBe(true);
+    expect(closesPane(onlyInSpam, "trash", ["inbox"], undefined)).toBe(true);
+    expect(closesPane({ ...inbox, inbox: false }, "spam", ["inbox"], undefined)).toBe(true);
+    expect(closesPane(inbox, "trash", ["all", "trash"], undefined)).toBe(true);
+  });
+
+  it("is true when it leaves a search of Starred and another place", () => {
+    expect(closesPane(inbox, "archive", ["inbox", "starred"], undefined)).toBe(true);
   });
 
   it("follows a change: a move leaves the place it names, a label added keeps it", () => {
     const move = { changes: [{ ids: [inbox.id], add: ["home"], remove: ["work"] }] };
-    expect(leavesList(inbox, move, ["work"], undefined)).toBe(true);
-    expect(leavesList(inbox, move, ["inbox"], undefined)).toBe(false);
+    expect(closesPane(inbox, move, ["work"], undefined)).toBe(true);
+    expect(closesPane(inbox, move, ["inbox"], undefined)).toBe(false);
     const label = { changes: [{ ids: [inbox.id], add: ["home"] }] };
-    expect(leavesList(inbox, label, ["work"], undefined)).toBe(false);
+    expect(closesPane(inbox, label, ["work"], undefined)).toBe(false);
   });
 
   it("is false for a change that names other conversations", () => {
     const move = { changes: [{ ids: ["other"], remove: ["work"] }] };
-    expect(leavesList(inbox, move, ["work"], undefined)).toBe(false);
+    expect(closesPane(inbox, move, ["work"], undefined)).toBe(false);
   });
 });
 

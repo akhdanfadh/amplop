@@ -8,8 +8,8 @@ Every source file is under one part.
 
 - **Sidebar and places.** The mail sidebar, the places it lists, a place's address and page.
   `nav.tsx`, `account-status.ts`, `folds.ts`, `overflow.ts`, `places.ts`, `address.ts`, `place-page.tsx`, `panes.tsx`, `check-mail.tsx`
-- **List and rows.** One place's conversations and how a row shows one.
-  `list.tsx`, `list-state.ts`, `row.tsx`, `people.ts`, `dates.ts`, `sender-avatar.tsx`, `focus-request.ts`
+- **List and rows.** One place's conversations, the grid they share with a search's results, and how a row shows one.
+  `list.tsx`, `grid.tsx`, `list-state.ts`, `acted-rows.ts`, `row.tsx`, `people.ts`, `dates.ts`, `sender-avatar.tsx`, `focus-request.ts`
 - **Picking.** Choosing several rows and the bar that acts on them.
   `picking.ts`, `picking-bar.tsx`
 - **Actions and undo.** What an action may do and which conversations a place holds, an action's guess and how the lists show it, sending each in its turn, and taking it back.
@@ -22,7 +22,7 @@ Every source file is under one part.
   `reader.tsx`, `toolbar.tsx`
 - **Data.** Mail's collections and the counts read from them.
   Mail lists, the reading pane, and mail actions read and write TanStack DB collections over the generated client functions; a message's content is read through its generated Query hook, in `useMessageContent`.
-  The rules the collections follow are in the comments of `createConversations`, `loadOne`, `viewFlags`, `ConversationList`, `runAction`, and `createGuesses`.
+  The rules the collections follow are in the comments of `createConversations`, `loadOne`, `viewFlags`, `ConversationList`, `useActedRows`, `runAction`, and `createGuesses`.
   A paged list's live query joins no other collection; it looks account details up instead.
   `mail-data.ts`, `place-counts.ts`
 - **Words.** What the folder says to a member.
@@ -43,7 +43,7 @@ What it leaves out, e.g. the Undo, a refusal, or going back from the reading pan
 ## What `change-mail` switches off
 
 Every file that offers a mail action or a label task leaves out the accounts without `change-mail`.
-`toolbar.tsx`, `picking-bar.tsx`, `row.tsx`, `list.tsx`, `search-results.tsx` and `reader.tsx` take `Changers`, and `reader.tsx` also marks read on open only for them; `label-menu.tsx` and `label-chips.tsx` are handed the answer; `nav.tsx` reads each account's `allowedActions` itself.
+`toolbar.tsx`, `picking-bar.tsx`, `row.tsx`, `grid.tsx`, and `reader.tsx` take `Changers`, and `reader.tsx` also marks read on open only for them; `label-menu.tsx` and `label-chips.tsx` are handed the answer; `nav.tsx` reads each account's `allowedActions` itself.
 
 ## Known limits
 

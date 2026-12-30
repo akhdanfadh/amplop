@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from "react";
+import { useMemo, useRef, type ReactElement, type ReactNode } from "react";
 import { Collection } from "react-aria-components";
 import { useListConnectedAccounts } from "@/api/generated/amplop";
 import type { ListedAccount } from "@/api/generated/model";
@@ -18,7 +18,7 @@ import { useToday } from "@/features/mail/conversations/dates";
 import { Placeholder } from "@/features/mail/conversations/list";
 import { useRowSize } from "@/features/mail/conversations/list-state";
 import { MailPanes, paneTitles } from "@/features/mail/conversations/panes";
-import { createOpenStore, headingHeight } from "@/features/mail/conversations/row";
+import { headingHeight } from "@/features/mail/conversations/row";
 import { useLayout } from "@/hooks/use-layout";
 import { canHoldFocus, useFocusHome } from "@/lib/focus-home";
 import { useOutbox } from "./outbox";
@@ -115,8 +115,6 @@ function OutboxList({ openId }: { openId: string | undefined }): ReactElement {
   const accounts = useListConnectedAccounts();
   const now = useToday();
   const { size: rowSize, probe } = useRowSize();
-  const [openStore] = useState(() => createOpenStore(openId));
-  useEffect(() => openStore.set(openId), [openStore, openId]);
   const accountList = accounts.data?.data.accounts;
   const accountsById = useMemo(
     () => new Map<number, ListedAccount>(accountList?.map((a) => [a.id, a])),
@@ -181,6 +179,7 @@ function OutboxList({ openId }: { openId: string | undefined }): ReactElement {
         aria-label={outboxListName}
         rowSize={rowSize}
         headingSize={headingHeight()}
+        currentRow={openId}
         className="min-h-0 flex-1"
       >
         {sections.map((section) => (
@@ -196,7 +195,6 @@ function OutboxList({ openId }: { openId: string | undefined }): ReactElement {
                       account && { color: account.color, email: account.email, name: account.name }
                     }
                     ringed={ringed}
-                    openStore={openStore}
                     now={now}
                   />
                 );

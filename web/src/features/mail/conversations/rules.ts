@@ -52,8 +52,8 @@ export function idsOf(request: Request): string[] {
 /**
  * The flags a conversation has, all of them, in each view: Starred is the
  * starred conversations of All mail, as List Places counts it. Each list
- * filters by it (placeWhere), and each count guess reads it (placesOf),
- * so a count and its list agree.
+ * filters by it (placeWhere), and each count guess, and each check of a row
+ * against a list, reads it (placesOf), so a count and its list agree.
  */
 export const viewFlags = {
   inbox: ["inbox"],
@@ -307,19 +307,27 @@ function actionsOf(conversation: Conversation, list: Place): Action[] {
 }
 
 /**
- * leavesList reports whether act takes conversation out of the list it
- * was opened from, which keeps conversations in any of places, of account
- * alone (undefined for every account's), as its guess shows it; Mark
- * unread always does, so the member comes back to it unread. A place's
- * list has one place; a search's, those it searches.
+ * closesPane reports whether act, on the open conversation, takes the reading
+ * pane back to the list it was opened from, which keeps conversations in any
+ * of places, of account alone (undefined for every account's). Delete, Report
+ * spam, and Mark unread always do: the first two say that the member is done
+ * with it, whether or not its row was still there, and after the third the
+ * member comes back to it unread. Any other action does as it takes the
+ * conversation out of that list, as its guess shows it, but for its star. A
+ * place's list has one place; a search's, those it searches.
+ *
+ * DESIGN: whether the row leaves the list is another question (inList,
+ * staysInList). The star is a mark switched on and off, and the pane holds the
+ * button that switches it back, so in Starred the row leaves and the pane stays.
  */
-export function leavesList(
+export function closesPane(
   conversation: Conversation,
   act: Act,
   places: readonly Place[],
   account: number | undefined,
 ): boolean {
-  if (act === "unread") return true;
+  if (act === "trash" || act === "spam" || act === "unread") return true;
+  if (act === "unstar") return false;
   return inList(conversation, places, account) && !staysInList(conversation, act, places, account);
 }
 

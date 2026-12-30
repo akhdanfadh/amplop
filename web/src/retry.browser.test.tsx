@@ -56,7 +56,8 @@ const subject = () => page.getByRole("heading", { level: 2, name: lunch.subject 
 /**
  * Each place whose first read can fail, by the read, the address, and what
  * takes focus once the read works. failures is how many parts of the page
- * show the failure, one when left out.
+ * show the failure, one when left out. newWords is what the member searches
+ * for once the address has shown its results: that search then fails.
  */
 const places = [
   {
@@ -76,6 +77,13 @@ const places = [
     path: "/api/v0/outgoing-messages",
     address: "/mail/outbox",
     home: () => page.getByRole("row", { name: new RegExp(sent.subject) }),
+  },
+  {
+    place: "a new search after another",
+    path: "/api/v0/conversations/search",
+    address: "/mail/search?q=Subject",
+    newWords: lunch.subject,
+    home: () => page.getByRole("row", { name: new RegExp(lunch.subject) }),
   },
   {
     place: "a message from amplop",
@@ -148,16 +156,27 @@ const places = [
   path: Path;
   address: string;
   from?: "list";
+  newWords?: string;
   failures?: number;
   signedOut?: true;
   home: () => ReturnType<typeof page.getByRole>;
 }[];
 
 /**
+ * Place is one of places.
+ */
+type Place = (typeof places)[number] & { newWords?: string };
+
+/**
+ * rowsShown waits until a list shows its first row.
+ */
+const rowsShown = () => expect.element(page.getByRole("row").first()).toBeVisible();
+
+/**
  * open renders the app at one of places with its read failing, and focuses
  * its Try again; answer then says how the read answers, once let.
  */
-async function open(one: (typeof places)[number]) {
+async function open(one: Place) {
   await page.viewport(fullSize.width, fullSize.height);
   const { messages, server } = mailApi([lunch], [listedAccount(1, "ana@example.com")]);
   messages[lunch.id] = [message(lunch)];
@@ -170,7 +189,7 @@ async function open(one: (typeof places)[number]) {
   server.on("GET", "/api/v0/totp", () =>
     data({ status: "off", backupCodesLeft: 0, backupCodesWaiting: false, offered: true }),
   );
-  let works = false;
+  let works = "newWords" in one;
   let wait: Promise<void> | undefined;
   server.on("GET", one.path, async (_, earlier) => {
     const answer = works;
@@ -181,6 +200,13 @@ async function open(one: (typeof places)[number]) {
   const router = await appRouter("from" in one ? "/mail/inbox" : one.address, server);
   await render(<RouterProvider router={router} />);
   if ("from" in one) await userEvent.click(places[0].home());
+  if (one.newWords !== undefined) {
+    await rowsShown();
+    works = false;
+    await userEvent.fill(page.getByRole("searchbox", { name: "Search mail" }), one.newWords);
+    // It searches at once, without the wait typing has.
+    await userEvent.keyboard("{Enter}");
+  }
   // All of them: one part of the page can show it before another.
   await expect.poll(() => retries().elements()).toHaveLength(one.failures ?? 1);
   retry().element().focus();

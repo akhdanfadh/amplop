@@ -1,4 +1,4 @@
-import { onlineManager, type QueryClient } from "@tanstack/react-query";
+import { onlineManager, type Query, type QueryClient } from "@tanstack/react-query";
 import {
   BasicIndex,
   createCollection,
@@ -481,7 +481,7 @@ async function loadOne(
  * WholePlaceRefused is the error of a load that asked for a whole place,
  * which loadConversations refuses.
  */
-export class WholePlaceRefused extends Error {
+class WholePlaceRefused extends Error {
   constructor() {
     super("A list asked for a whole place, which is never read at once.");
     this.name = "WholePlaceRefused";
@@ -691,7 +691,7 @@ export async function refreshMail(client: QueryClient): Promise<void> {
 /**
  * refreshNewest reads again, on client, the newest page of each list open
  * and the conversation open in the reading pane, with its messages, and
- * settles when they have; older pages stay as they are.
+ * settles when they have; pages a list read after its newest stay as they are.
  *
  * DESIGN: the open conversation with the lists, so a row the pane holds
  * after its list let it go is as current as the list.
@@ -701,14 +701,53 @@ export async function refreshNewest(client: QueryClient): Promise<void> {
     queryKey: conversationsKey,
     type: "active",
     predicate: (query) => {
-      const options = (query.meta as { loadSubsetOptions?: LoadSubsetOptions } | undefined)
-        ?.loadSubsetOptions;
-      if (!options) return false;
-      // A list's newest page: a load with a limit, from the newest.
-      const newest = !options.cursor && !options.offset && options.limit !== undefined;
-      return newest || idOf(options) !== undefined;
+      const options = loadOf(query);
+      return options !== undefined && (isNewestPage(options) || idOf(options) !== undefined);
     },
   });
+}
+
+/**
+ * readFailedAgain reads again, on client, each page that failed in a list
+ * open, and rejects when one can't be read. Offline it settles at once, having
+ * read nothing.
+ *
+ * NOTE: a load that failed stays failed for every list that asks for the same
+ * rows while one of them is open, with no new request (seen in a run). So a
+ * list opened beside one whose page failed can't work before this did.
+ */
+export async function readFailedAgain(client: QueryClient): Promise<void> {
+  await client.refetchQueries(
+    {
+      queryKey: conversationsKey,
+      type: "active",
+      // Not the load of a whole place that TanStack DB asks for after a page
+      // failed, and keeps: it is refused each time.
+      predicate: ({ state }) =>
+        state.status === "error" && !(state.error instanceof WholePlaceRefused),
+    },
+    { throwOnError: true },
+  );
+}
+
+/**
+ * loadOf returns the load of the conversations collection that query reads,
+ * or undefined for any other query.
+ */
+function loadOf(query: Query): LoadSubsetOptions | undefined {
+  return (query.meta as { loadSubsetOptions?: LoadSubsetOptions } | undefined)?.loadSubsetOptions;
+}
+
+/**
+ * isNewestPage reports whether options load a list's newest page: a load with
+ * a limit, from the newest.
+ *
+ * In a list that had loaded and then read a failed page again, that load holds
+ * all the list showed by then and a page more, so each check for new mail reads
+ * as much until the list is left (https://github.com/akhdanfadh/amplop/issues/3).
+ */
+function isNewestPage(options: LoadSubsetOptions): boolean {
+  return !options.cursor && !options.offset && options.limit !== undefined;
 }
 
 /**
@@ -719,8 +758,7 @@ export async function refreshNewest(client: QueryClient): Promise<void> {
 export function onListRead(client: QueryClient, run: () => void): () => void {
   return client.getQueryCache().subscribe((event) => {
     if (event.type !== "updated" || event.action.type !== "success") return;
-    const options = (event.query.meta as { loadSubsetOptions?: LoadSubsetOptions } | undefined)
-      ?.loadSubsetOptions;
+    const options = loadOf(event.query);
     // Only a list's pages have a limit. A read by ID has none, and succeeds
     // also when amplop did not answer it (loadOne).
     if (options?.limit !== undefined) run();
