@@ -95,8 +95,8 @@ func (db *DB) ReadRecoveryNotice(ctx context.Context, recoveredID, recipientID m
 	return state, nil
 }
 
-// ListActiveAdministrators implements the recovery notice's storage: the
-// IDs of the administrators that are not deactivated, oldest first.
+// ListActiveAdministrators returns the IDs of the active administrators,
+// oldest first.
 func (db *DB) ListActiveAdministrators(ctx context.Context) ([]memberid.ID, error) {
 	ids, err := sqlc.New(db.pool).ListActiveAdministrators(ctx)
 	if err != nil {

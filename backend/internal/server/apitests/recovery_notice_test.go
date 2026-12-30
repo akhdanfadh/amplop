@@ -218,7 +218,7 @@ func TestRecoveryNoticeListGivesUp(t *testing.T) {
 	// in error once the list's retries are spent.
 	deployment.WaitForJobs(t, recoveryNoticeWorkflow)
 	failedRun(t, deployment, recoveryNoticeWorkflow)
-	retries := identityjobs.DefaultWaits().ListRetries.Attempts
+	retries := identityjobs.DefaultWaits().StorageRetries.Attempts
 	tries := logLines(deployment.Logs(), `level=WARN msg="recovery notice administrators not listed; trying again later"`)
 	require.Len(t, tries, retries, "one line per failed list that another follows")
 	assert.Contains(t, tries[0], fmt.Sprintf("recovered_id=%d try=1 tries=%d ", recoveredID, retries+1))

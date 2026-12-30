@@ -15,9 +15,9 @@ type Waits struct {
 	// the password changed notice's, inside the step that sends it, which
 	// DBOS does not retry.
 	NoticeRetries dbosutil.Retries
-	// ListRetries retries the recovery notice's list of administrators,
+	// StorageRetries retries the list of administrators of the recovery notice,
 	// inside the job's first step, which DBOS does not retry.
-	ListRetries dbosutil.Retries
+	StorageRetries dbosutil.Retries
 }
 
 // DefaultWaits returns amplop's retry policies. Like every policy here,
@@ -36,7 +36,7 @@ func DefaultWaits() Waits {
 		NoticeRetries: dbosutil.Retries{Attempts: 5, Base: time.Minute, Ceiling: 15 * time.Minute},
 		// About 5 minutes, 1, 2, 4, 8, 16, 32 seconds, then 1 minute 4 times:
 		// a blip passes at once, and a database restart or failover in time.
-		// The recovery notice sends nothing if its list fails.
-		ListRetries: dbosutil.Retries{Attempts: 10, Base: time.Second, Ceiling: time.Minute},
+		// A notice to every administrator sends nothing if its list fails.
+		StorageRetries: dbosutil.Retries{Attempts: 10, Base: time.Second, Ceiling: time.Minute},
 	}
 }

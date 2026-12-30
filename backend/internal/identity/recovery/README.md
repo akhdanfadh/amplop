@@ -40,7 +40,7 @@ sequenceDiagram
 ```
 
 - [`identitystore/recovery.go`](../identitystore/recovery.go): what the transaction changes.
-- [`identityjobs/recovery_notice.go`](../identityjobs/recovery_notice.go): the workflow and its order; [`identityjobs/waits.go`](../identityjobs/waits.go): its retries.
+- [`identityjobs/recovery_notice.go`](../identityjobs/recovery_notice.go): the workflow; [`identityjobs/administrators.go`](../identityjobs/administrators.go): its order; [`identityjobs/waits.go`](../identityjobs/waits.go): its retries.
 - [`notice.go`](notice.go): what one send reads and writes, and to whom it does not send; [`systememail/outcome.go`](../systememail/outcome.go): how a send ends.
 
 ## Decisions

@@ -2530,7 +2530,9 @@ kind.
 
 For a job that runs once per request, follow the recovery notice
 (`internal/identity/recovery/notice.go`,
-`internal/identity/identityjobs/recovery_notice.go`):
+`internal/identity/identityjobs/recovery_notice.go`), whose
+`emailAdministrators` (`administrators.go` there) sends any notice to every
+administrator:
 
 1. The feature: a type whose methods are the steps, e.g. one that lists
    the IDs a later step works through. The jobs package turns what a
