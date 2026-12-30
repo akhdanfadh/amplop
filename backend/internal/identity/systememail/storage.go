@@ -8,7 +8,8 @@ import (
 	"amplop/internal/util/memberid"
 )
 
-// Storage keeps the one configuration row.
+// Storage keeps the one configuration row, and a copy of each one a save
+// replaced until the job that tells the administrators has ended.
 type Storage interface {
 	// ReadSystemEmail returns the saved record, nil when none is saved.
 	ReadSystemEmail(ctx context.Context) (*Record, error)
@@ -16,7 +17,8 @@ type Storage interface {
 	// UpdateSystemEmail serializes writers, loads the record (nil if absent),
 	// calls update, saves the record it returns, and records that actorID
 	// saved the settings at its time, all in one transaction. The event holds
-	// no setting values.
+	// no setting values. The same transaction copies the settings it replaces,
+	// if any, and saves the job that tells the administrators of the change.
 	// An error from update rolls back and is returned unchanged. When the
 	// actor's session with sessionID has ended by the time it is this writer's
 	// turn, it saves nothing and returns [ErrSessionEnded].
@@ -26,4 +28,21 @@ type Storage interface {
 	// audit event, if the settings still have revision; otherwise it changes
 	// nothing.
 	UpdateSystemEmailTestedAt(ctx context.Context, revision int64, testedAt *time.Time) error
+
+	// ReadSystemEmailChangeNotice returns what the change notice of the
+	// replacement with replacementID needs for the user with recipientID,
+	// when the user with actorID saved the change.
+	ReadSystemEmailChangeNotice(ctx context.Context, replacementID int64, actorID, recipientID memberid.ID) (ChangeNoticeState, error)
+
+	// ListActiveAdministrators returns the IDs of the administrators that are
+	// not deactivated, oldest first.
+	ListActiveAdministrators(ctx context.Context) ([]memberid.ID, error)
+
+	// ListSystemEmailReplacementPasswords returns the password of every kept
+	// replacement that has one, oldest first.
+	ListSystemEmailReplacementPasswords(ctx context.Context) ([]ReplacedPassword, error)
+
+	// DeleteSystemEmailReplacement deletes the replacement with
+	// replacementID; deleting one already gone changes nothing.
+	DeleteSystemEmailReplacement(ctx context.Context, replacementID int64) error
 }

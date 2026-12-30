@@ -29,8 +29,8 @@ var (
 	errReplyWithheld = errors.New("the server's reply to a private message is withheld")
 )
 
-// Outgoing is one plain-text message for [Service.Send]. Its From address
-// and name come from the saved settings.
+// Outgoing is one plain-text message. Its From address and name come from the
+// settings it is sent with.
 type Outgoing struct {
 	Purpose string // names the message in logs, e.g. "test message"
 	To      string
@@ -49,7 +49,8 @@ type Outgoing struct {
 	// does not push it, and retry it, through settings no one has seen
 	// work. Mail someone asked for or caused, e.g. a link or the notice of
 	// their own reset, goes out whenever settings are configured, so a
-	// saved but untested change does not stop it.
+	// saved but untested change does not stop it. The change notice does not
+	// set it: [Service.SendChangeNotice] says why.
 	RequireTested bool
 }
 
@@ -82,34 +83,48 @@ func (s *Service) Send(ctx context.Context, outgoing Outgoing) (int64, error) {
 		return revision, err
 	}
 
-	// 3. Decrypt the password.
+	// 3. Send with them.
+	outgoing.To = to
+	err = s.sendWith(ctx, *saved, outgoing)
+	if errors.Is(err, ErrPasswordUnreadable) {
+		// Settings that cannot be decrypted cannot send, so they have not
+		// passed. Settings saved since the read keep their own tested time, as
+		// the query says. Clearing the tested time pauses registration until a
+		// test message passes.
+		err = errors.Join(err, s.storage.UpdateSystemEmailTestedAt(ctx, saved.Revision, nil))
+	}
+	return saved.Revision, err
+}
+
+// sendWith sends outgoing, whose recipient is a parsed address, with settings,
+// and logs a failed send as [Service.Send] says. It returns
+// [ErrPasswordUnreadable] when the password cannot be decrypted, and otherwise
+// what [Service.Send] returns for a failed send. It saves nothing. It does not
+// look at [Outgoing.RequireTested]; the caller checks.
+func (s *Service) sendWith(ctx context.Context, settings Record, outgoing Outgoing) error {
+	// Decrypt the password.
 	var password sensitive.Text
-	if !saved.Password.IsZero() {
-		plaintext, err := s.keys.Open(saved.Password, passwordOwner(saved.Server))
+	if !settings.Password.IsZero() {
+		plaintext, err := s.keys.Open(settings.Password, passwordOwner(settings.Server))
 		if err != nil {
-			unreadable := fmt.Errorf("%w: %w", ErrPasswordUnreadable, err)
-			// Settings that cannot be decrypted cannot send, so they have not
-			// passed. A save since the read changed the revision, so it keeps
-			// its own. Clearing the tested time pauses registration until a
-			// test message passes.
-			return saved.Revision, errors.Join(unreadable, s.storage.UpdateSystemEmailTestedAt(ctx, saved.Revision, nil))
+			return fmt.Errorf("%w: %w", ErrPasswordUnreadable, err)
 		}
 		password = plaintext
 	}
 
 	message := Message{
-		FromAddress: saved.FromAddress,
-		FromName:    saved.FromName,
-		To:          to,
+		FromAddress: settings.FromAddress,
+		FromName:    settings.FromName,
+		To:          outgoing.To,
 		Subject:     outgoing.Subject,
 		Body:        outgoing.Body,
 	}
 	// The reply can quote the message, in any encoding or cut anywhere, so
 	// no part of a private one's leaves here, in the log or in the error.
-	err = withheld(s.sender.Send(ctx, saved.Server, password, message), outgoing.Private)
+	err := withheld(s.sender.Send(ctx, settings.Server, password, message), outgoing.Private)
 	if failed, ok := errors.AsType[*SendError](err); ok {
 		attrs := []slog.Attr{slog.String("purpose", outgoing.Purpose), slog.Any("reason", failed.Reason),
-			slog.String("host", saved.Host), slog.Int("port", saved.Port), slog.Any("security", saved.Security), slog.String("username", saved.Username)}
+			slog.String("host", settings.Host), slog.Int("port", settings.Port), slog.Any("security", settings.Security), slog.String("username", settings.Username)}
 		if failed.Unconfirmed {
 			attrs = append(attrs, slog.Bool("unconfirmed", true))
 		}
@@ -122,7 +137,7 @@ func (s *Service) Send(ctx context.Context, outgoing Outgoing) (int64, error) {
 		attrs = append(attrs, slog.String("err", truncate(failed.Err.Error(), maxLoggedReply)))
 		s.logger.LogAttrs(ctx, slog.LevelWarn, "system email send failed", attrs...)
 	}
-	return saved.Revision, err
+	return err
 }
 
 // withheld returns err with a [SendError]'s Err replaced when private is

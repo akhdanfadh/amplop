@@ -111,7 +111,7 @@ func registerSaveSystemEmail(api *httpapi.API, handler systemEmailHandler) {
 		Path:        systemEmailPath,
 		Summary:     "Save System Email Settings",
 		Tags:        []string{tagSystemEmail},
-		Description: "Replaces the saved settings. Saving clears the tested time until a test message passes. The save is recorded in the audit log, without setting values.",
+		Description: "Replaces the saved settings. Saving clears the tested time until a test message passes. The save is recorded in the audit log, without setting values. If it replaced saved settings, amplop emails every active administrator about it, through the replaced settings.",
 		Responses:   saveSystemEmailResponses(api),
 	}, handler.handleSaveSystemEmail)
 }

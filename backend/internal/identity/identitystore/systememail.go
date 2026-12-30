@@ -63,7 +63,8 @@ const systemEmailSavedAction = "system-email-saved"
 
 // UpdateSystemEmail saves the settings update returns for the current ones,
 // nil when none are saved, and records actorID as the administrator who saved
-// them at the change's time, in one transaction. It
+// them at the change's time, in one transaction. A save that replaces
+// settings also keeps a copy of them and saves the change notice there. It
 // saves nothing and returns [systememail.ErrSessionEnded] when the actor's
 // session with sessionID has ended.
 func (db *DB) UpdateSystemEmail(ctx context.Context, actorID memberid.ID, sessionID uuid.UUID, update func(*systememail.Record) (systememail.Change, error)) error {
@@ -102,6 +103,16 @@ func (db *DB) UpdateSystemEmail(ctx context.Context, actorID memberid.ID, sessio
 		}
 		next := change.Record
 
+		// 4. Copy the settings in force before they are overwritten, for the
+		// notice that goes out through them. A first save replaces none.
+		var replacementID int64
+		if current != nil {
+			replacementID, err = queries.InsertSystemEmailReplacement(ctx)
+			if err != nil {
+				return fmt.Errorf("keep replaced system email: %w", err)
+			}
+		}
+
 		params := sqlc.UpsertSystemEmailParams{
 			Host:        next.Host,
 			Port:        int32(next.Port), // systememail limits ports to 1 to 65535.
@@ -126,6 +137,14 @@ func (db *DB) UpdateSystemEmail(ctx context.Context, actorID memberid.ID, sessio
 		if err := postgres.InsertAuditEvent(ctx, tx, change.At, systemEmailSavedAction, &actor, nil); err != nil {
 			return fmt.Errorf("record system email save: %w", err)
 		}
+
+		// Save the notice in this transaction, so it commits or rolls back with
+		// the save.
+		if current != nil {
+			if err := db.jobs.EnqueueSystemEmailChangeNotice(ctx, tx, replacementID, actorID, change.At); err != nil {
+				return fmt.Errorf("save system email change notice: %w", err)
+			}
+		}
 		return nil
 	})
 }
@@ -136,6 +155,55 @@ func (db *DB) UpdateSystemEmailTestedAt(ctx context.Context, revision int64, tes
 	err := sqlc.New(db.pool).UpdateSystemEmailTestedAt(ctx, sqlc.UpdateSystemEmailTestedAtParams{TestedAt: testedAt, Revision: revision})
 	if err != nil {
 		return fmt.Errorf("record system email test: %w", err)
+	}
+	return nil
+}
+
+// ReadSystemEmailChangeNotice returns what the change notice of the
+// replacement with replacementID needs for the user with recipientID, when
+// the user with actorID saved the change.
+func (db *DB) ReadSystemEmailChangeNotice(ctx context.Context, replacementID int64, actorID, recipientID memberid.ID) (systememail.ChangeNoticeState, error) {
+	row, err := sqlc.New(db.pool).ReadSystemEmailChangeNotice(ctx, sqlc.ReadSystemEmailChangeNoticeParams{ID: replacementID, ActorID: actorID.Int64(), RecipientID: recipientID.Int64()})
+	if err != nil {
+		return systememail.ChangeNoticeState{}, fmt.Errorf("read system email change notice: %w", err)
+	}
+	state := systememail.ChangeNoticeState{
+		Replaced: systememail.Record{
+			Server:      systemEmailServer(row.Host, row.Port, row.Security, row.Username),
+			Password:    systemEmailPassword(row.PasswordKeyID, row.PasswordCiphertext),
+			FromAddress: row.FromAddress,
+			FromName:    row.FromName,
+		},
+		ActorEmail: row.ActorEmail,
+	}
+	if row.RecipientEmail != nil {
+		state.RecipientEmail = *row.RecipientEmail
+	}
+	return state, nil
+}
+
+// ListSystemEmailReplacementPasswords returns the password of every kept
+// replacement that has one, oldest first.
+func (db *DB) ListSystemEmailReplacementPasswords(ctx context.Context) ([]systememail.ReplacedPassword, error) {
+	rows, err := sqlc.New(db.pool).ListSystemEmailReplacementPasswords(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list replaced system email passwords: %w", err)
+	}
+	passwords := make([]systememail.ReplacedPassword, 0, len(rows))
+	for _, row := range rows {
+		passwords = append(passwords, systememail.ReplacedPassword{
+			Server:   systemEmailServer(row.Host, row.Port, row.Security, row.Username),
+			Password: systemEmailPassword(row.PasswordKeyID, row.PasswordCiphertext),
+		})
+	}
+	return passwords, nil
+}
+
+// DeleteSystemEmailReplacement deletes the replacement with replacementID;
+// deleting one already gone changes nothing.
+func (db *DB) DeleteSystemEmailReplacement(ctx context.Context, replacementID int64) error {
+	if err := sqlc.New(db.pool).DeleteSystemEmailReplacement(ctx, replacementID); err != nil {
+		return fmt.Errorf("delete replaced system email: %w", err)
 	}
 	return nil
 }

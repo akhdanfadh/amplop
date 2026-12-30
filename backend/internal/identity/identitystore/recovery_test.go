@@ -48,10 +48,17 @@ func (f *recoveryAccounts) recoveryChange(account.User) (recovery.Change, error)
 // closes when the test ends.
 func recoveryStorage(t *testing.T, f *recoveryAccounts) *DB {
 	t.Helper()
-	kit, err := dbosutil.NewClient(t.Context(), databaseSettings(f.conn.Config().ConnString()), "amplop test", discard)
+	return withJobs(t, f.db, f.conn)
+}
+
+// withJobs returns db saving its jobs with the real job client, on conn's
+// database.
+func withJobs(t *testing.T, db *DB, conn *pgx.Conn) *DB {
+	t.Helper()
+	kit, err := dbosutil.NewClient(t.Context(), databaseSettings(conn.Config().ConnString()), "amplop test", discard)
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, kit.Close()) })
-	return New(f.db.pool, identityjobs.NewClient(kit))
+	return New(db.pool, identityjobs.NewClient(kit))
 }
 
 // savedNotices returns how many recovery notices DBOS holds.

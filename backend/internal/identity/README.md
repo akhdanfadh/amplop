@@ -14,7 +14,7 @@ Every other area learns the signed-in member from its access check.
 - `registration`: whether new members may register, and the link that lets one in.
 - `emailverification`: the link that proves a member reads their email address.
 - [`passwordreset`](passwordreset/README.md): the link that lets a member choose a new password, and the notice afterwards.
-- [`systememail`](systememail/README.md): the mail server settings an administrator saves, and every message amplop sends through them.
+- [`systememail`](systememail/README.md): the mail server settings an administrator saves, every message amplop sends through them, and the notice that tells every administrator of a change.
 
 Around them, `identityapi` holds the operations, `identityjobs` the background jobs, `identitystore` the PostgreSQL code, `identitycli` the host commands, and `systememail/smtp` the connector to a mail server.
 [Package layout](../../README.md#package-layout) says what each is for, and [`.go-arch-lint.yml`](../../.go-arch-lint.yml) what it may import.

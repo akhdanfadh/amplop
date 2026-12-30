@@ -26,10 +26,11 @@
 //     registration request or a save of the registration state
 //     (attemptstore.LockClient, attemptstore.LockLimit), the next colour
 //     among a member's accounts.
-//  2. The registration row, or the system_email row or its table lock. A
-//     recovery that removes the settings takes the table lock before the
-//     member's row. No transaction takes both the registration row and system
-//     email's locks.
+//  2. The registration row, or the system_email row or its table lock, under
+//     which a save also adds a system_email_replacements row. A job deletes
+//     that row alone, with no other lock. A recovery that removes the
+//     settings takes the table lock before the member's row. No transaction
+//     takes both the registration row and system email's locks.
 //  3. The table lock on users, for the first administrator. Every write
 //     to users takes a table lock that conflicts with it, so a transaction
 //     that has written users takes no other users row after that write.

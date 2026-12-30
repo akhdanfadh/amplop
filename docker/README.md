@@ -1072,6 +1072,11 @@ links, and refuses the account's current password. All of this commits
 together, or none of it does. The administrator then signs in with the
 new password and sets up two-factor authentication again.
 
+If someone else may have been in the account, look at the mail server
+and the username the command names, so run it without `-T`. If they are
+not yours, answer `n` and follow
+[When system email changes](#when-system-email-changes).
+
 Recovery leaves a deactivation in place. amplop cannot deactivate an
 administrator, but one deactivated directly in the database stays unable
 to sign in: clear `users.deactivated_at` as well.
@@ -1089,6 +1094,45 @@ what the mail server answered.
 If the command says success is unconfirmed, after an interrupt or a
 database error, check the [audit log](#audit-log) for its
 `admin-recovered` event before running it again.
+
+## When system email changes
+
+System email is the mail server amplop sends its own messages through, password reset links among them, so whoever controls it can read those links.
+When an administrator saves its settings over earlier ones, amplop emails every active administrator, through the settings that were replaced, so that the change cannot redirect the message.
+The email says when the change was made and from which account, and names no setting.
+A save sends none when no settings were in place.
+
+First ask every administrator, in person or by phone, whether they made the change: someone in an account can also answer its email.
+If nobody did, do this in order:
+
+1. Run [`amplop recover-admin`](#administrator-recovery) for the account the email names (without an email, the one whose ID is the event's `actor_user_id`), with the option that also removes the system email settings:
+   `docker compose exec amplop amplop recover-admin --remove-system-email admin@example.com`
+   It asks for a new password and refuses the current one. Choose one you have never used: an old one may be known.
+   It then replaces the password, removes two-factor authentication if the account has any, ends every session, and stops amplop's emails, all at once.
+   Reset links sent before no longer work, for any account.
+   It also prints the settings it removed, all but the password. Keep them: nothing else records them.
+   Don't leave the option out: with the new settings still in place, whoever saved them could ask for a password reset link for this account and get back in.
+   Don't use "Forgot password?" for this.
+2. Sign in to that account at once, and set up two-factor authentication before anything else: until then the password alone opens the account.
+   Settings, System email must open an empty form. If it shows a mail server, or amplop refuses the new password or asks for a code you did not set up, start again at step 1.
+   In Settings, Registration, close registration, even if it should be open: that ends every registration link sent before.
+   In Settings, Members, deactivate every member: that signs them out everywhere. Until step 3 lets them back in, their mail stops syncing, and messages still waiting to be sent fail.
+   Enter the earlier settings: the mail server, its port and security, the username, the password, and the From address.
+   amplop keeps no copy to go back to, so you need the mail account's password, or a new one from your mail provider.
+   Then send a test message: step 3 needs password reset links, which go through this mail server.
+3. Let the members who should have an account back in, one at a time, each while you speak to them, in person or by phone. An address you know does not prove that its owner uses the account.
+   Reactivate the account, and have them choose a new password at once with "Forgot password?" on the sign-in page, and sign in with it. If no email comes, see [Limits](#limits).
+   If the link or the new password does not work, deactivate the account and start again with this member.
+   If amplop asks for a code they can't give, deactivate it and leave it so: amplop can't remove two-factor authentication from a member's account yet.
+   Then have them disconnect, in Connected accounts, each mail account that is not theirs. Do the same in yours.
+   If registration should be open, open it again.
+
+amplop tries again for a while when the replaced mail server can't be reached, and stops at once when that server refuses the sign-in, or refuses the message for good.
+So no email comes when the replaced settings no longer work.
+A missing email is no proof that nothing changed: the [audit log](#audit-log) lists every save as `system-email-saved`.
+To see what became of one, look for `system email change notice` in `docker compose logs amplop`.
+A line with `msg="system email change notice"` has the recipient's `user_id` and the `outcome`; one with `not sent` or `failed` in its `msg` has the error.
+A `system email send failed` line beside it says where the send failed and what the mail server answered.
 
 ## Limits
 
@@ -1141,7 +1185,7 @@ connection refused`, explained below, has its `outcome`, which says
 whether amplop sent it or why not, or, for a send that failed, its error:
 
 ```sh
-docker compose logs amplop | grep -E 'registration email|password reset link|system email send failed|outbound connection refused'
+docker compose logs amplop | grep -E 'registration email|password reset link|system email change notice|system email send failed|outbound connection refused'
 ```
 
 A line `outbound connection refused` with `rule=floor` means amplop would
@@ -1202,7 +1246,8 @@ amplop records some changes to accounts and instance settings, each run of
 database after (`database-restored`), in the `audit_events` table, e.g. a
 member's deactivation or a save of the system email settings. Not every
 change is recorded. An event says what happened and who was involved,
-never the values saved or any credential.
+never the values saved or any credential. For a `system-email-saved` nobody
+you trust made, see [When system email changes](#when-system-email-changes).
 
 | Column | Meaning |
 |---|---|

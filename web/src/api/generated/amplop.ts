@@ -4663,7 +4663,7 @@ export const getSaveSystemEmailUrl = () => {
 }
 
 /**
- * Replaces the saved settings. Saving clears the tested time until a test message passes. The save is recorded in the audit log, without setting values.
+ * Replaces the saved settings. Saving clears the tested time until a test message passes. The save is recorded in the audit log, without setting values. If it replaced saved settings, amplop emails every active administrator about it, through the replaced settings.
  * @summary Save System Email Settings
  */
 export const saveSystemEmail = async (newSystemEmailSettings: NewSystemEmailSettings, options?: Parameters<typeof transport>[1]): Promise<ResponseSystemEmail> => {
@@ -4717,7 +4717,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type SaveSystemEmailMutationVariables = {data: NewSystemEmailSettings}
 
     /**
- * Replaces the saved settings. Saving clears the tested time until a test message passes. The save is recorded in the audit log, without setting values.
+ * Replaces the saved settings. Saving clears the tested time until a test message passes. The save is recorded in the audit log, without setting values. If it replaced saved settings, amplop emails every active administrator about it, through the replaced settings.
  * @summary Save System Email Settings
  */
 export const useSaveSystemEmail = <TError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | InternalErrorResponse>,

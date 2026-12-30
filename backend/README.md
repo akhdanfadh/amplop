@@ -292,6 +292,12 @@ The workflow `amplop.recovery-notice` tells every administrator about a
 host recovery; see
 [`internal/identity/recovery/README.md`](internal/identity/recovery/README.md).
 
+### System email change notice
+
+The workflow `amplop.system-email-change-notice` tells every administrator
+that a save replaced the system email settings; see
+[`internal/identity/systememail/README.md`](internal/identity/systememail/README.md#how-a-change-is-told).
+
 ### Password reset emails
 
 The workflows `amplop.password-reset-link` and
@@ -642,10 +648,10 @@ ORDER BY function_id;
 
 DBOS stores an output as base64 of its JSON, hence the decode, e.g.
 `{"Deleted":3,"More":false}` for a cleanup step. Password reset's two
-jobs and the recovery notice are saved as plain JSON (`serialization` is
-`portable_json`), so a failed step's `error` reads as JSON with the reason
-in `message`; another job's `error` is its text, or base64 when the error
-is DBOS's own.
+jobs, the recovery notice, and the system email change notice are saved as
+plain JSON (`serialization` is `portable_json`), so a failed step's `error`
+reads as JSON with the reason in `message`; another job's `error` is its text,
+or base64 when the error is DBOS's own.
 
 ## Container image
 
@@ -970,9 +976,9 @@ the release of both locks; Air and Compose wait for that before they kill
 delay](../docker/README.md#upgrading-several-copies) comes on top. When
 DBOS's shutdown leaves work running, the copy keeps the client, the pool,
 and both locks until the process exits. The password
-reset link and the password changed notice are [background
-jobs](#background-work) saved with their request, so stopping loses
-neither; other email is sent inside its request.
+reset link, the password changed notice, and the system email change notice
+are [background jobs](#background-work) saved with their request, so stopping
+loses none; other email is sent inside its request.
 
 ## Configuration
 
@@ -1109,7 +1115,8 @@ way, https://kubernetes.io/docs/tasks/administer-cluster/encrypt-data/#rotating-
 Existing secrets are not re-encrypted; each keeps its original key until
 that factor is removed and enrolled again, and the system email password
 keeps its key until an administrator saves a new password, or
-`recover-admin --remove-system-email` removes the settings, and a refresh
+`recover-admin --remove-system-email` removes the settings, and the job that
+[tells of a save](#system-email-change-notice) has ended, and a refresh
 token until its account is reconnected or connected again. A disconnected
 account's token keeps its key while it waits for the [account
 removal](#account-removal) job; under a key named as lost, the job drops it

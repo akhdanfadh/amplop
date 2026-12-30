@@ -66,7 +66,7 @@ func New(pool *pgxpool.Pool, client *dbosutil.Client, keys *encryption.Keyring, 
 	verifier := totp.NewVerifier(db, keys, budget, now, logger)
 	sessions := session.New(db, account.New(db, budget), verifier, now, logger)
 	twoFactor := totp.New(db, sessions, verifier, keys, budget, now)
-	systemMail := systememail.New(db, keys, sender, now, logger)
+	systemMail := systememail.New(db, keys, sender, publicURL, now, logger)
 	setups := setup.New(db, sessions, budget, setupToken, now)
 	// One service per feature serves both the API and the jobs. Email
 	// verification and registration send inside a request, and their jobs only
@@ -82,7 +82,7 @@ func New(pool *pgxpool.Pool, client *dbosutil.Client, keys *encryption.Keyring, 
 			identityapi.Register(api, setups, sessions, twoFactor, systemMail, verification, memberService, registrations, passwordResets, now)
 		},
 		mountJobs: func(w *dbosutil.Worker, waits identityjobs.Waits) error {
-			return identityjobs.Register(w, sessions, twoFactor, verification, registrations, passwordResets, recoveries, waits, logger)
+			return identityjobs.Register(w, sessions, twoFactor, systemMail, verification, registrations, passwordResets, recoveries, waits, logger)
 		},
 		checker:    identityapi.Checker(sessions),
 		setup:      setups,
