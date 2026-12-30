@@ -1513,7 +1513,8 @@ host. Copy `example.env` to `.env.trial`, `chmod 600` it, fill it in with
 port, set `AMPLOP_PUBLIC_URL` to match, e.g. `https://localhost:8443`,
 or links in amplop's emails point at port 443. Add
 `COMPOSE_PROJECT_NAME=amplop-trial` to it, so every command with this
-file works on the trial's own containers and volumes:
+file works on the trial's own containers and volumes.
+Until the first release, also run `make image` in the root of a checkout ([Run this checkout's image](../backend/README.md#run-this-checkouts-image)), and add `AMPLOP_IMAGE=amplop:local`:
 
 ```sh
 docker compose --env-file .env.trial up -d --wait

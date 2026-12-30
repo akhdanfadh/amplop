@@ -7,13 +7,16 @@ import Icon from "./ui/Icon.astro";
   <div class="run">
     <div>
       <h2 id="run-title">Run it</h2>
+      <p class="run-note">amplop has no release yet. These commands build it from its source, as a trial: a newer build, and the first release, start with an empty database. Your mail stays in Gmail.</p>
       <ul class="needs">
-        <li>A Linux server with Docker</li>
-        <li>A domain that points at it</li>
+        <li>A Linux server with Docker, git, and make, and more than 2&nbsp;GB of memory</li>
+        <li>A domain that points at it, or <a href="https://github.com/akhdanfadh/amplop/blob/dev/docker/README.md#a-trial-on-localhost">localhost</a> for a look on your own machine</li>
         <li>A Google OAuth client of your own, to connect Gmail</li>
       </ul>
-      <p class="links-2"><a href="https://github.com/akhdanfadh/amplop/blob/dev/README.md#quick-start">Quick start</a> <span aria-hidden="true">&middot;</span> <a href="https://github.com/akhdanfadh/amplop/blob/dev/docker/README.md">Self-hosting guide</a></p>
+      <p class="links-2"><a href="https://github.com/akhdanfadh/amplop/blob/dev/backend/README.md#run-this-checkouts-image">More on the trial</a> <span aria-hidden="true">&middot;</span> <a href="https://github.com/akhdanfadh/amplop/blob/dev/docker/README.md">Self-hosting guide</a></p>
     </div>
+    {/* backend/README.md, "Run this checkout's image", builds and runs it the
+        same way: change both together. */}
     <div class="code">
       <div class="code-bar"><span>Shell</span>
         {/* What Copy did, shown beside it. */}
@@ -23,13 +26,10 @@ import Icon from "./ui/Icon.astro";
           Copy
         </Button>
       </div>
-      {/* The repository README's "Quick start", word for word, with the
-          paragraphs after it: change both together. */}
-<pre id="cmd" tabindex="0" role="region" aria-label="Quick start commands"><span class="k">mkdir</span> <span class="f">-p</span> amplop/caddy <span class="o">&amp;&amp;</span> <span class="k">cd</span> amplop
-<span class="k">curl</span> <span class="f">-fLO</span> <span class="f">https://github.com/akhdanfadh/amplop/releases/latest/download/compose.yaml</span>
-<span class="k">curl</span> <span class="f">-fLO</span> <span class="f">https://github.com/akhdanfadh/amplop/releases/latest/download/example.env</span>
-<span class="k">curl</span> <span class="f">-fL</span> <span class="f">-o</span> caddy/Caddyfile <span class="f">https://github.com/akhdanfadh/amplop/releases/latest/download/Caddyfile</span>
-<span class="k">cp</span> example.env .env <span class="o">&amp;&amp;</span> <span class="k">chmod</span> 600 .env
+<pre id="cmd" tabindex="0" role="region" aria-label="Commands to build and run a trial"><span class="k">git</span> clone <span class="f">https://github.com/akhdanfadh/amplop.git</span>
+<span class="k">cd</span> amplop <span class="o">&amp;&amp;</span> <span class="k">make</span> image
+<span class="k">cd</span> docker <span class="o">&amp;&amp;</span> <span class="k">cp</span> example.env .env <span class="o">&amp;&amp;</span> <span class="k">chmod</span> 600 .env
+<span class="k">echo</span> 'AMPLOP_IMAGE=amplop:local' <span class="o">&gt;&gt;</span> .env
 <span class="c"># fill in the empty values in .env, except the optional Gmail ones;</span>
 <span class="c"># each says how to generate it. Keep a copy of AMPLOP_ENCRYPTION_KEYS</span>
 <span class="c"># off the server, e.g. in a password manager.</span>
