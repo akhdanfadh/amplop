@@ -6,7 +6,7 @@
 # make lint checks them and prints the upgrade steps.
 catalog:
   vite: npm:@voidzero-dev/vite-plus-core@8.4.0
-  vite-plus: 1.9.0
+  vite-plus: 1.12.0
   vitest: 5.1.2
   "@vitest/browser-playwright": 5.1.2
   # The web tests' browser provider and the built-app check (e2e/) drive
@@ -99,3 +99,6 @@ patchedDependencies:
 # lacks the proof the package's own release pipeline adds.
 # https://pnpm.io/settings/dependency-resolution#trustpolicy
 trustPolicy: no-downgrade
+minimumReleaseAgeExclude:
+  # Renovate security update: vite-plus@1.12.0
+  - vite-plus@1.12.0
