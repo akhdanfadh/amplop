@@ -37,9 +37,8 @@ type API struct {
 	// refusals are from [API.AddRefusal].
 	refusals []sharedProblem
 	timeout  time.Duration
-	// accessText and inputExample are the overview's additions, from
-	// [API.DescribeAccess] and [API.DescribeInputExample].
-	accessText   string
+	// inputExample is the overview's addition, from
+	// [API.DescribeInputExample].
 	inputExample string
 	groups       map[access.Level]huma.API
 	// closeOnce runs [API.close] once; closed is true from its start.

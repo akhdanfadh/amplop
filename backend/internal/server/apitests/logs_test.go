@@ -131,14 +131,6 @@ func TestRefusedRequestLog(t *testing.T) {
 			method: http.MethodGet, status: http.StatusForbidden,
 			level: "INFO", fields: `problem=forbidden user_id=%d`,
 		},
-		"an administrator without two-factor authentication": {
-			given: func(t *testing.T) aboutToSend {
-				deployment, api, admin := adminWithoutTOTP(t)
-				return aboutToSend{api, admin, membersPath, memberID(t, deployment, firstAdminEmail)}
-			},
-			method: http.MethodGet, status: http.StatusForbidden,
-			level: "INFO", fields: `problem=totp-required user_id=%d`,
-		},
 		"a connected account that is not there": {
 			given: func(t *testing.T) aboutToSend {
 				deployment := servertest.NewDeployment(t, servertest.Options{Gmail: &accountsSeed})

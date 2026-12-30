@@ -177,9 +177,7 @@ func fillUsers(dbURL string, logs io.Writer, u *users) (err error) {
 		return err
 	}
 
-	// 1. Turn on two-factor authentication before any other administrator
-	// request: setup's session may only do that, and finishing replaces it
-	// with a full one.
+	// Turn on two-factor authentication.
 	var started struct{ Data struct{ Secret string } }
 	if err := call(admin, http.MethodPost, "/api/v0/totp", map[string]string{"password": AdminPassword}, &started, http.StatusCreated); err != nil {
 		return err
@@ -197,7 +195,7 @@ func fillUsers(dbURL string, logs io.Writer, u *users) (err error) {
 		return err
 	}
 
-	// 2. Set up system email on a mail server of the template's own, and
+	// 1. Set up system email on a mail server of the template's own, and
 	// test it, before registration opens: it opens only with tested
 	// settings.
 	mailServer := &smtptest.Server{Security: systememail.SecurityNone}
@@ -241,7 +239,7 @@ func fillUsers(dbURL string, logs io.Writer, u *users) (err error) {
 		return err
 	}
 
-	// 3. Point system email at port 1 on this machine, where nothing
+	// 2. Point system email at port 1 on this machine, where nothing
 	// listens, once the member has registered: saving clears the settings'
 	// tested time, which registration needs. The template's mail server
 	// stops when the template is made, and its port goes back to the

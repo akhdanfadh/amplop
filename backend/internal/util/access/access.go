@@ -10,11 +10,8 @@ type Level int
 const (
 	// Public is anyone, with a session or without.
 	Public Level = iota + 1
-	// Enrollment is a session, even one that may only set up two-factor
-	// authentication.
-	Enrollment
 	// Member is a session that may do what a member does.
 	Member
-	// Admin is an administrator's session with two-factor authentication.
+	// Admin is an administrator's session.
 	Admin
 )

@@ -64,8 +64,8 @@ const newCodes: WaitingBackupCodes = {
 };
 
 /**
- * The session of an administrator who must set up two-factor
- * authentication first, which opens only the setup card.
+ * The session of an administrator without two-factor authentication, whom
+ * the app sends to the setup card.
  */
 const setupSession: CurrentSession = { ...adminSession, totpRequired: true };
 

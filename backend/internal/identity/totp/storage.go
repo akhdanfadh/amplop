@@ -6,7 +6,6 @@ import (
 	"time"
 	"uuid"
 
-	"amplop/internal/identity/account"
 	"amplop/internal/identity/util/passwordhash"
 	"amplop/internal/util/attemptlimit"
 	"amplop/internal/util/encryption"
@@ -30,8 +29,8 @@ type Storage interface {
 	// [account.ErrUserNotFound].
 	CancelTOTP(ctx context.Context, userID memberid.ID, check func(*Factor) error) error
 
-	// DisableTOTP locks the member and loads role, factor, and remaining
-	// backup hashes. If check accepts them it deletes the factor, and with it
+	// DisableTOTP locks the member and loads the factor and remaining backup
+	// hashes. If check accepts them it deletes the factor, and with it
 	// every backup code, active and waiting, and the attempt with attemptID,
 	// in one transaction. Sessions remain unchanged. A missing or deactivated
 	// member returns [account.ErrUserNotFound].
@@ -118,9 +117,8 @@ type StatusRecord struct {
 	WaitingExpiresAt *time.Time
 }
 
-// DisableState is loaded with the member locked, including the current role.
+// DisableState is loaded with the member locked.
 type DisableState struct {
-	Role         account.Role
 	Factor       *Factor
 	BackupHashes []passwordhash.Hash
 }

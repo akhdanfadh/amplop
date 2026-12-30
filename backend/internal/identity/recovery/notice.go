@@ -157,7 +157,7 @@ func (s *Service) ownBody(email string, recoveredAt time.Time) string {
 	b.WriteString("If you asked for this, sign in with the new password:\n\n")
 	b.WriteString(signIn.String())
 	b.WriteString("\n\n")
-	b.WriteString("Then set up two-factor authentication again: amplop asks for it as soon as you sign in, and until you do, your account can do nothing else.\n\n")
+	b.WriteString("Two-factor authentication is off until you set it up again. amplop offers it as soon as you sign in.\n\n")
 	b.WriteString("If you did not ask for this, someone else may now control your administrator account. " +
 		"Contact the people who run your amplop server right away: they can run host recovery again to help you get your account back.\n\n")
 	b.WriteString("This email contains no password or code.\n")

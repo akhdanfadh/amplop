@@ -14,7 +14,6 @@ import (
 var ErrUnauthenticated = errors.New("unauthenticated")
 
 // Identity is the current user and the access allowed for this request.
-// An administrator without confirmed TOTP has enrollment access.
 type Identity struct {
 	User          account.User
 	Access        access.Level
@@ -67,16 +66,11 @@ func (s *Service) Current(ctx context.Context, secret sensitive.Text) (Authentic
 		}
 	}
 
-	// Role alone is insufficient: an administrator without a confirmed factor
-	// may only set one up, because for an administrator the password alone must
-	// not open mail or administration.
 	identity := Identity{User: state.User, Access: access.Member, EmailVerified: state.EmailVerified}
 	if state.User.Role == account.RoleAdmin {
-		identity.TOTPRequired = !state.TOTPConfirmed
 		identity.Access = access.Admin
-		if !state.TOTPConfirmed {
-			identity.Access = access.Enrollment
-		}
+		// Until the web app stops leading such an account to setup (#293).
+		identity.TOTPRequired = !state.TOTPConfirmed
 	}
 
 	return Authenticated{Identity: identity, Session: Reference{hash: hash, id: state.Session.ID, expiresAt: state.Session.ExpiresAt}}, nil

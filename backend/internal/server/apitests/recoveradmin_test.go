@@ -39,7 +39,7 @@ const recoveryNoticeWorkflow = "amplop.recovery-notice"
 // when the notice can go out.
 const (
 	recoverySummary = "Password replaced. Two-factor authentication and its backup codes are removed. Every session, unfinished sign-in and password reset link is ended.\n" +
-		"Sign in, then set up TOTP, which amplop asks for at once, to restore administrator access.\n"
+		"Sign in with the new password. Two-factor authentication is off until you set it up again.\n"
 	noticeWillGo = "Every active administrator will be emailed about this recovery once the worker runs.\n"
 )
 
@@ -69,8 +69,8 @@ func TestRecoverAdmin(t *testing.T) {
 	output, err := deployment.RecoverAdmin(t, " \tADMIN@EXAMPLE.COM\t", recoveryPassword+"\n")
 
 	// Then the summary says the notice will go out, the old session ends,
-	// the new password signs in and asks for two-factor, and the audit row
-	// is at the deployment's time, with no actor.
+	// the new password signs in, to an account without two-factor, and the
+	// audit row is at the deployment's time, with no actor.
 	require.NoError(t, err)
 	assert.Equal(t, recoverySummary+noticeWillGo, output)
 	assert.NotContains(t, output, recoveryPassword)

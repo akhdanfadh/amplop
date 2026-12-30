@@ -36,7 +36,7 @@ func (db *DB) StartSignIn(ctx context.Context, userID memberid.ID, update func(s
 			return err
 		}
 		next, err := update(session.SignInState{
-			PasswordHash: passwordhash.From(hash), Role: user.Role, Factor: factor, Deactivated: user.DeactivatedAt != nil,
+			PasswordHash: passwordhash.From(hash), Factor: factor, Deactivated: user.DeactivatedAt != nil,
 		})
 		if err != nil {
 			return err

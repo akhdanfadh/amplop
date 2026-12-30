@@ -9,8 +9,9 @@ import { ComposeProvider, useCompose } from "@/features/mail/outgoing-messages/c
 /**
  * The signed-in part of amplop: mail and settings. Before any of it draws,
  * a visitor without a session goes to sign-in, which brings them back
- * here afterwards, and an administrator without two-factor authentication,
- * whose session the server lets do nothing else, goes to set it up.
+ * here afterwards, and an administrator without two-factor authentication
+ * goes to set it up. That is the app's choice alone: the server refuses such
+ * a session nothing, and the guard goes with #293's second part.
  */
 export const Route = createFileRoute("/_app")({
   component: SignedIn,

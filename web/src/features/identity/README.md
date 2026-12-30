@@ -13,8 +13,9 @@ Accounts, sign-in, two-factor authentication, registration, and system email, on
 
 ## The first administrator
 
-`/setup`'s form (`SetupForm`) creates the first administrator, and the server signs them in with a session that may only set up two-factor authentication.
-`SetupGate` then leaves `/setup` for `/`, and `_app`'s guard sends that session on to `/two-factor-setup`, where `SetupDoneNotice` shows.
+`/setup`'s form (`SetupForm`) creates the first administrator, and the server signs them in as an administrator.
+`SetupGate` then leaves `/setup` for `/`, and `_app`'s guard sends an administrator without two-factor authentication on to `/two-factor-setup`, where `SetupDoneNotice` shows.
+The server refuses them nothing, and that guard goes with [#293](https://github.com/akhdanfadh/amplop/issues/293)'s second part.
 
 ## Kept on purpose
 

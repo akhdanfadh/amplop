@@ -118,7 +118,7 @@ func (c Console) recoveryInput(ctx context.Context, email string) (sensitive.Tex
 func writeSummary(output io.Writer, blocker recovery.NoticeOutcome, err error) error {
 	if _, err := fmt.Fprint(output,
 		"Password replaced. Two-factor authentication and its backup codes are removed. Every session, unfinished sign-in and password reset link is ended.\n"+
-			"Sign in, then set up TOTP, which amplop asks for at once, to restore administrator access.\n"+
+			"Sign in with the new password. Two-factor authentication is off until you set it up again.\n"+
 			noticeLine(blocker, err)+"\n"); err != nil {
 		return errors.New("recovery completed, but could not write the summary")
 	}

@@ -755,16 +755,13 @@ Cross-site protection always allows these methods; use write methods for actions
 
 Access checks run as Huma group middleware, which runs on every operation
 of its group. Register an operation on the group of its access level:
-`Public()` for public operations, `Enrollment()` for those an administrator
-still setting up two-factor authentication may use too (reading the
-session, signing out, the setup itself), `Member()` for any valid session,
-or `Admin()` for administrators with confirmed TOTP. The group gives the
-operation its level (`access.Public` and the others, in
-`internal/util/access`) and, beyond `Public`, the session cookie's security
-requirement. The kit asks identity's checker whether the session may call
-the operation; each request's context then holds the caller, the member's
-and the session's IDs, which `CallerFrom` reads, and identity's checked
-session, which identity's own handlers read.
+`Public()` for public operations, `Member()` for any valid session, or
+`Admin()` for administrators. The group gives the operation its level
+(`access.Public` and the others, in `internal/util/access`) and, beyond
+`Public`, the session cookie's security requirement. The kit asks identity's
+checker whether the session may call the operation; each request's context
+then holds the caller, the member's and the session's IDs, which `CallerFrom`
+reads, and identity's checked session, which identity's own handlers read.
 
 Every answer is `Cache-Control: no-store`, except the web app's files,
 which set their own; `httpapi`'s `nostore.go` sets it and adds it to the
@@ -1115,13 +1112,12 @@ keeps its key until an administrator saves a new password, and a refresh
 token until its account is reconnected or connected again. A disconnected
 account's token keeps its key while it waits for the [account
 removal](#account-removal) job; under a key named as lost, the job drops it
-without revoking. Administrators cannot turn TOTP off, so their factors can
-need an old key indefinitely. Each start opens every stored secret that
-amplop would still use, so not an expired setup, nor the token of an account
-that needs a reconnect, which only a disconnect still tries (`checkSecrets`
-in `internal/server/run.go`), and logs a line `stored secrets opened` for
-each key: its position in the list, its ID, and what it opened. Remove an old
-key only when that line says `secrets=none` and no warning names its ID. A
+without revoking. Each start opens every stored secret that amplop would
+still use, so not an expired setup, nor the token of an account that needs a
+reconnect, which only a disconnect still tries (`checkSecrets` in
+`internal/server/run.go`), and logs a line `stored secrets opened` for each
+key: its position in the list, its ID, and what it opened. Remove an old key
+only when that line says `secrets=none` and no warning names its ID. A
 database backup made before still needs the key.
 
 Back up the key list separately from database backups, so one stolen backup
@@ -1138,10 +1134,10 @@ warns of what it cannot open, and says when the ID can go from the setting.
 Authenticator codes for its users then fail with HTTP 500. Unused backup
 codes still sign in, and each works once. A member needs two: one to sign
 in, and one to turn two-factor off before setting it up again. An
-administrator can sign in with one, but cannot turn two-factor off: use
-[administrator recovery](../docker/README.md#administrator-recovery). A
-deactivated member's secrets stay. The warning can't say who is affected,
-so tell everyone.
+administrator with fewer than two uses [administrator
+recovery](../docker/README.md#administrator-recovery). A deactivated
+member's secrets stay. The warning can't say who is affected, so tell
+everyone.
 
 The system email password is unreadable too. The start marks the settings
 as untested, which pauses registration, and every send fails, e.g. a
@@ -2174,7 +2170,7 @@ every feature of the area, for `server` to mount.
   `randomsecret` (emailed link secrets and their hashes), `clientprefix`
   (which addresses count as one client), `encryption` (stored secrets
   under a rotating key list), `sensitive` (a secret that prints as a
-  placeholder and that encoders refuse), `access` (the four levels an
+  placeholder and that encoders refuse), `access` (the levels an
   operation asks of its caller), `memberid` (a member's ID), `duration`
   (durations in words), or `microtime` (the clock, at the precision
   PostgreSQL stores).

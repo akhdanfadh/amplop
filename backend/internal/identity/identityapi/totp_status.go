@@ -17,7 +17,7 @@ type totpStatus struct {
 }
 
 func registerGetTOTPStatus(api *httpapi.API, handler totpHandler) {
-	huma.Register(api.Enrollment(), huma.Operation{
+	huma.Register(api.Member(), huma.Operation{
 		OperationID: "getTOTPStatus",
 		Method:      http.MethodGet,
 		Path:        totpPath,

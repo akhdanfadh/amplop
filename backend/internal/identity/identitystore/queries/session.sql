@@ -75,10 +75,10 @@ DELETE FROM transient.sessions WHERE user_id = @user_id AND token_hash <> @keep
 RETURNING token_hash, user_id, created_at, last_used_at, expires_at, user_agent, signed_in_from, id;
 
 -- name: ReadSessionIdentity :one
--- The session with its account, the factor used for access, and whether
--- the account's email is verified, read as one snapshot. An expired row is
--- returned too: the rules in Go decide what a row's times mean. A
--- deactivated account's session identifies no one.
+-- The session with its account, whether two-factor authentication is on,
+-- and whether the account's email is verified, read as one snapshot. An
+-- expired row is returned too: the rules in Go decide what a row's times
+-- mean. A deactivated account's session identifies no one.
 SELECT sessions.token_hash, sessions.user_id, sessions.created_at, sessions.last_used_at,
     sessions.expires_at, sessions.user_agent, sessions.signed_in_from, sessions.id,
     users.email, users.role,

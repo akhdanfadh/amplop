@@ -30,7 +30,7 @@ type totpEnrollment struct {
 }
 
 func registerStartTOTPEnrollment(api *httpapi.API, handler totpHandler) {
-	huma.Register(api.Enrollment(), huma.Operation{
+	huma.Register(api.Member(), huma.Operation{
 		OperationID:   "startTOTPEnrollment",
 		Method:        http.MethodPost,
 		Path:          totpPath,
@@ -85,7 +85,7 @@ func totpEnrollmentProblem(err error) error {
 }
 
 func registerCancelTOTPEnrollment(api *httpapi.API, handler totpHandler) {
-	huma.Register(api.Enrollment(), huma.Operation{
+	huma.Register(api.Member(), huma.Operation{
 		OperationID:   "cancelTOTPEnrollment",
 		Method:        http.MethodDelete,
 		Path:          totpPath + "/enrollment",
@@ -121,7 +121,7 @@ type totpEnrollmentCode struct {
 }
 
 func registerCheckTOTPEnrollmentCode(api *httpapi.API, handler totpHandler) {
-	huma.Register(api.Enrollment(), huma.Operation{
+	huma.Register(api.Member(), huma.Operation{
 		OperationID: "checkTOTPEnrollmentCode",
 		Method:      http.MethodPost,
 		Path:        totpPath + "/enrollment/code",
@@ -193,13 +193,13 @@ type totpFinishOutput struct {
 }
 
 func registerFinishTOTPEnrollment(api *httpapi.API, handler totpHandler) {
-	huma.Register(api.Enrollment(), huma.Operation{
+	huma.Register(api.Member(), huma.Operation{
 		OperationID: "finishTOTPEnrollment",
 		Method:      http.MethodPost,
 		Path:        totpPath + "/enrollment/finish",
 		Summary:     "Finish Two-Factor Enrollment",
 		Tags:        []string{tagTwoFactor},
-		Description: "Call once the person has saved the backup codes. Turns two-factor authentication on, makes the codes active, ends all existing sessions, and issues a replacement session cookie. An administrator's enrollment session, which lasts " + duration.Words(session.EnrollmentSessionLifetime) + ", becomes a full one.",
+		Description: "Call once the person has saved the backup codes. Turns two-factor authentication on, makes the codes active, ends all existing sessions, and issues a replacement session cookie.",
 		Responses:   finishTOTPEnrollmentResponses(api),
 	}, handler.handleFinishTOTPEnrollment)
 }
@@ -233,7 +233,7 @@ func finishTOTPEnrollmentResponses(api *httpapi.API) map[string]*huma.Response {
 }
 
 func registerShowWaitingTOTPBackupCodes(api *httpapi.API, handler totpHandler) {
-	huma.Register(api.Enrollment(), huma.Operation{
+	huma.Register(api.Member(), huma.Operation{
 		OperationID: "showWaitingTOTPBackupCodes",
 		Method:      http.MethodPost,
 		Path:        totpPath + "/backup-codes/waiting",

@@ -75,8 +75,8 @@ const ben: CurrentSession = { ...memberSession, email: "ben@example.com" };
  */
 const unverifiedAna: CurrentSession = { ...memberSession, emailVerified: false };
 /**
- * An administrator who must set up two-factor authentication first, which
- * opens only the setup card.
+ * An administrator without two-factor authentication, whom the app sends to
+ * the setup card.
  */
 const setupSession: CurrentSession = { ...adminSession, totpRequired: true };
 /**
@@ -185,8 +185,8 @@ async function openWithCodes() {
 }
 
 /**
- * openSetupCard opens the two-factor setup card, the page of an
- * administrator who must set it up.
+ * openSetupCard opens the two-factor setup card, the page the app sends an
+ * administrator without two-factor authentication to.
  */
 async function openSetupCard() {
   api.server.on("GET", "/api/v0/totp", () => data(twoFactorOff));
@@ -1479,7 +1479,7 @@ describe("a page whose session another tab changed", () => {
     // Given
     const router = await open("/mail/inbox");
 
-    // When she became an administrator who must set up two-factor.
+    // When she became an administrator, and has no two-factor.
     api.server.session = setupSession;
     await tell("changed");
 

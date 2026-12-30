@@ -10,7 +10,7 @@ export const CurrentSession = zod.object({
   "email": zod.string(),
   "emailVerified": zod.boolean().describe('Whether the account proved control of its email address with a verification link.'),
   "role": zod.enum(['member', 'admin']),
-  "totpRequired": zod.boolean()
+  "totpRequired": zod.boolean().describe('Whether this is an administrator whose two-factor authentication is not on. The server refuses nothing for it.')
 })
 
 export type CurrentSession = zod.input<typeof CurrentSession>;

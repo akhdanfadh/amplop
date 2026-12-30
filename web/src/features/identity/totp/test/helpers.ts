@@ -111,9 +111,8 @@ export type TotpApi = {
 /**
  * totpApi returns a TotpApi for a member with role whose two-factor
  * status is totp. Its server answers two-factor authentication's
- * operations, the session read, with a session that may only set
- * two-factor up while an administrator's is not on, the signed-in
- * browsers, and sign-out, which ends the session.
+ * operations, the session read, which says whether an administrator's is
+ * not on, the signed-in browsers, and sign-out, which ends the session.
  */
 export function totpApi(totp: TotpStatus, role: CurrentSession["role"] = "member"): TotpApi {
   const server = fakeServer({ ...memberSession, role });
@@ -123,7 +122,7 @@ export function totpApi(totp: TotpStatus, role: CurrentSession["role"] = "member
     data({
       ...memberSession,
       role: api.role,
-      // An administrator may only set it up until it is on.
+      // The app sends an administrator to the setup card until it is on.
       totpRequired: api.role === "admin" && api.totp.status !== "on",
     } satisfies CurrentSession),
   );

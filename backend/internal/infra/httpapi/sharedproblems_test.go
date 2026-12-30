@@ -204,13 +204,6 @@ func TestListedStatuses(t *testing.T) {
 			"500": {"internalError"},
 			"503": {"serviceBusy", "updating"},
 		})},
-		{"an enrollment read", doc.Paths[sampleEnrollmentPath].Get, map[string][]string{
-			"200": none,
-			"401": {"unauthenticated"},
-			"403": {"fetchDestinationRefused"},
-			"500": {"internalError"},
-			"503": {"serviceBusy", "updating"},
-		}},
 		{"a member read with a path parameter", doc.Paths[sampleMemberPath].Get, map[string][]string{
 			"200": none,
 			"401": {"unauthenticated"},

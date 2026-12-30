@@ -52,7 +52,7 @@ func (db *DB) UpdateRecovery(ctx context.Context, userID memberid.ID, update fun
 			return fmt.Errorf("clear recovery TOTP attempts: %w", err)
 		}
 		// A link sent before recovery could otherwise set a password the
-		// operator did not choose, before the administrator enrolls TOTP.
+		// operator did not choose.
 		if _, err := queries.DeleteUserPasswordResetLinks(ctx, userID.Int64()); err != nil {
 			return fmt.Errorf("delete recovery reset links: %w", err)
 		}

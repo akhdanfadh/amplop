@@ -23,7 +23,7 @@ func (c *fakeClock) Advance(d time.Duration) { c.now = c.now.Add(d) }
 func TestNewSession(t *testing.T) {
 	clock := &fakeClock{now: time.Date(2026, time.October, 27, 12, 0, 0, 0, time.UTC)}
 
-	issued := newSession(Device{}, maxLifetime, clock.Now)
+	issued := newSession(Device{}, clock.Now)
 
 	assert.Regexp(t, `^[A-Za-z0-9_-]{43}$`, issued.secret.Reveal())
 	secret, err := base64.RawURLEncoding.Strict().DecodeString(issued.secret.Reveal())
@@ -38,7 +38,7 @@ func TestNewSession(t *testing.T) {
 func TestNewSessionDevice(t *testing.T) {
 	device := Device{UserAgent: "agent\xff", Addr: netip.MustParseAddr("::ffff:192.0.2.1")}
 
-	issued := newSession(device, maxLifetime, microtime.Now)
+	issued := newSession(device, microtime.Now)
 
 	assert.Equal(t, Device{UserAgent: "agent", Addr: netip.MustParseAddr("192.0.2.1")}, issued.state.Device)
 }
@@ -46,8 +46,8 @@ func TestNewSessionDevice(t *testing.T) {
 func TestNewSessionSecrets(t *testing.T) {
 	clock := &fakeClock{now: time.Date(2026, time.October, 27, 12, 0, 0, 0, time.UTC)}
 
-	first := newSession(Device{}, maxLifetime, clock.Now)
-	second := newSession(Device{}, maxLifetime, clock.Now)
+	first := newSession(Device{}, clock.Now)
+	second := newSession(Device{}, clock.Now)
 	hash, err := randomsecret.Hash(first.secret)
 	require.NoError(t, err)
 
@@ -69,7 +69,7 @@ func TestCheckSessionIdle(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			clock := &fakeClock{now: time.Date(2026, time.October, 27, 12, 0, 0, 0, time.UTC)}
-			issued := newSession(Device{}, maxLifetime, clock.Now)
+			issued := newSession(Device{}, clock.Now)
 			clock.Advance(c.age)
 
 			state, err := checkSession(issued.state, clock.Now)
@@ -98,7 +98,7 @@ func TestCheckSessionMax(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			clock := &fakeClock{now: time.Date(2026, time.October, 27, 12, 0, 0, 0, time.UTC)}
-			issued := newSession(Device{}, maxLifetime, clock.Now)
+			issued := newSession(Device{}, clock.Now)
 			// Recent activity must not extend the fixed lifetime.
 			issued.state.LastUsedAt = clock.now.Add(29 * 24 * time.Hour)
 			clock.Advance(c.age)
@@ -130,7 +130,7 @@ func TestCheckSessionTouch(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			clock := &fakeClock{now: time.Date(2026, time.October, 27, 12, 0, 0, 0, time.UTC)}
-			issued := newSession(Device{}, maxLifetime, clock.Now)
+			issued := newSession(Device{}, clock.Now)
 			clock.Advance(c.age)
 
 			state, err := checkSession(issued.state, clock.Now)
@@ -145,7 +145,7 @@ func TestCheckSessionTouch(t *testing.T) {
 
 func TestCheckSessionActivity(t *testing.T) {
 	clock := &fakeClock{now: time.Date(2026, time.October, 27, 12, 0, 0, 0, time.UTC)}
-	issued := newSession(Device{}, maxLifetime, clock.Now)
+	issued := newSession(Device{}, clock.Now)
 	state := issued.state
 
 	// Activity every six days keeps the idle deadline from being reached.

@@ -12,8 +12,8 @@ import { adminSession, data, fakeServer, lose, memberSession } from "@/test/serv
 // the app's own routes.
 
 /**
- * An administrator without two-factor authentication, whose session the
- * server lets only set it up.
+ * An administrator without two-factor authentication, whom the app sends to
+ * set it up. The server refuses them nothing.
  */
 const setupSession: CurrentSession = { ...memberSession, role: "admin", totpRequired: true };
 
@@ -124,14 +124,14 @@ describe("sign-in's guard", () => {
 
 describe("two-factor setup guards", () => {
   it.each(["/", "/mail/inbox", "/settings/security", "/settings/members", "/security"])(
-    "sends a setup-only session from %s to the setup card",
+    "sends an administrator without two-factor from %s to the setup card",
     async (path) => {
       const router = await appRouter(path, fakeServer(setupSession));
       expect(router.state.location.pathname).toBe("/two-factor-setup");
     },
   );
 
-  it("opens the setup card for a setup-only session", async () => {
+  it("opens the setup card for an administrator without two-factor", async () => {
     const router = await appRouter("/two-factor-setup", fakeServer(setupSession));
     expect(router.state.location.pathname).toBe("/two-factor-setup");
     expect(router.state.matches.every((match) => match.status === "success")).toBe(true);
@@ -142,7 +142,7 @@ describe("two-factor setup guards", () => {
     expect(router.state.location.pathname).toBe("/sign-in");
   });
 
-  it("sends a full session from the setup card into the app", async () => {
+  it("sends a member from the setup card into the app", async () => {
     const router = await appRouter("/two-factor-setup", fakeServer(memberSession));
     expect(router.state.location.pathname).toBe("/mail/inbox");
   });

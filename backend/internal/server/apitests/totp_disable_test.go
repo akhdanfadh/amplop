@@ -21,16 +21,22 @@ var proofs = map[string]func(t *testing.T, m totpMember) string{
 
 // Turning two-factor off removes the authenticator and every backup code,
 // the ones waiting to be saved included. Sessions stay, and so does the
-// count of wrong codes.
+// count of wrong codes. An administrator may turn it off as a member may.
 func TestTOTPDisable(t *testing.T) {
 	t.Parallel()
-	for name, proof := range proofs {
-		t.Run(name, func(t *testing.T) {
+	for _, c := range []struct{ name, role, proof string }{
+		{"a member's authenticator code", "member", "authenticator code"},
+		{"a member's backup code", "member", "backup code"},
+		{"an administrator's authenticator code", "admin", "authenticator code"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
-			// Given a member with two-factor on, whose new backup codes wait and
-			// who then sent a wrong code; and an administrator with two-factor
-			// on.
+			// Given an account of c's role with two-factor on, whose new backup
+			// codes wait and which then sent a wrong code; and another
+			// administrator with two-factor on.
 			m := newTOTPMember(t)
+			_, err := m.deployment.DB.Exec(t.Context(), "UPDATE users SET role = $1 WHERE id = $2", c.role, m.id)
+			require.NoError(t, err)
 			m.replace(t)
 			failedAt := m.deployment.Clock.Now()
 			saveCodeFailures(t, m.deployment, m.id, 1, failedAt)
@@ -38,20 +44,20 @@ func TestTOTPDisable(t *testing.T) {
 			before := accountRows(t, m.deployment.DB, m.id)
 			admin := adminID(t, m.deployment)
 			adminBefore := accountRows(t, m.deployment.DB, admin)
-			code := proof(t, m)
+			code := proofs[c.proof](t, m)
 
 			// When they turn it off.
 			got := answerOf(t, m.client, totpRequest(t, m.api, disablePath, "code", code))
 
 			// Then nothing of it is left, and no other row changed, theirs or
-			// the administrator's.
+			// the other administrator's.
 			require.Equal(t, http.StatusOK, got.status, "body: %s", got.body)
 			assert.JSONEq(t, totpStatusBody("off", 0, false), string(got.body))
 			assert.Empty(t, got.header.Values("Set-Cookie"))
 			assertNotLogged(t, m.api, code)
 			want := before
 			for _, table := range []string{"user_totp", "totp_backup_codes", "transient.totp_waiting_backup_codes"} {
-				require.NotEqual(t, noRows, before[table], "the member has no row in %s to check", table)
+				require.NotEqual(t, noRows, before[table], "the account has no row in %s to check", table)
 				want[table] = noRows
 			}
 			assert.Equal(t, want, accountRows(t, m.deployment.DB, m.id))
@@ -63,12 +69,11 @@ func TestTOTPDisable(t *testing.T) {
 	}
 }
 
-// Two-factor stays on for an administrator, and for anyone without a code
-// that amplop has not taken. Only a wrong code counts toward the limit.
+// Two-factor stays on for anyone without a code that amplop has not taken.
+// Only a wrong code counts toward the limit.
 func TestTOTPDisableRefused(t *testing.T) {
 	t.Parallel()
 	const (
-		forbiddenProblem    = `{"type":"/api/v0/problems/totp-disable-forbidden","status":403,"title":"Two-factor authentication required","detail":"Administrators must keep two-factor authentication enabled."}`
 		notOnProblem        = `{"type":"/api/v0/problems/totp-not-on","status":409,"title":"Authenticator not enabled","detail":"Two-factor authentication is not enabled for this account."}`
 		invalidProofProblem = `{"type":"/api/v0/problems/invalid-totp-proof","status":422,"title":"Invalid second-factor proof","detail":"Enter a current authenticator code or an unused backup code.",
 			"errors":[{"location":"body.code","message":"Enter a current authenticator code or an unused backup code."}]}`
@@ -84,15 +89,6 @@ func TestTOTPDisableRefused(t *testing.T) {
 		// counted is how many wrong codes the request counts.
 		counted int
 	}{
-		{"an administrator", func(t *testing.T) totpMember {
-			deployment := servertest.NewDeployment(t, servertest.Options{})
-			return totpMember{
-				deployment: deployment,
-				api:        deployment.StartCopy(t, servertest.CopyOptions{}),
-				client:     deployment.Admin(t),
-				id:         adminID(t, deployment),
-			}
-		}, func(t *testing.T, m totpMember) string { return m.deployment.AdminCode(t) }, forbiddenProblem, 0},
 		{"off", newMember, func(*testing.T, totpMember) string { return "123456" }, notOnProblem, 0},
 		{"an unfinished enrollment", newMember, func(t *testing.T, m totpMember) string {
 			m.secret = startEnrollment(t, m.api, m.client, servertest.MemberPassword)

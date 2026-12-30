@@ -16,8 +16,8 @@ import { useSetupFlow } from "./setup";
 import { changeNotice, setUpName } from "./text";
 
 /**
- * The card's lead, for an administrator whose session may do nothing else
- * until two-factor authentication is on.
+ * The card's lead, for the administrator without two-factor authentication
+ * the app sends here.
  */
 const adminSetupLead =
   "Administrators sign in with a code from an authenticator app as well as a password.";
@@ -49,11 +49,10 @@ export function TwoFactorSetupPage({ session }: { session: CurrentSession }): Re
     });
   }, [navigate]);
 
-  // amplop's own 401 to any request here: the session ended, e.g. its 15
-  // minutes ran out or another browser signed it out. The session-end rule opens
-  // sign-in, which returns here; the card goes nowhere else. While a Sign
-  // out waits, that rule leaves the page to it (watchSessionEnd), and so
-  // does the card.
+  // amplop's own 401 to any request here: the session ended, e.g. another
+  // browser signed it out. The session-end rule opens sign-in, which returns
+  // here; the card goes nowhere else. While a Sign out waits, that rule leaves
+  // the page to it (watchSessionEnd), and so does the card.
   const onError = useCallback((err: ApiError) => {
     if (isSessionEnded(err) && exit.current !== "signing-out") exit.current = "left";
   }, []);
@@ -86,8 +85,8 @@ export function TwoFactorSetupPage({ session }: { session: CurrentSession }): Re
   if (stage === "done" && signOut.failure !== toasted) setToasted(signOut.failure);
 
   // Turned on elsewhere, e.g. in another tab, or by a finish whose answer
-  // was lost. The cached session still says it may only set it up, which
-  // would send the app's guard straight back here, so what describes the
+  // was lost. The cached session still says two-factor is not on, which would
+  // send the app's guard straight back here, so what describes the
   // session is read afresh first. A card gone meanwhile goes nowhere.
   // Run again also as a Sign out ends: onStayed and onFailed only set a ref,
   // which draws nothing.

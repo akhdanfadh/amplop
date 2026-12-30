@@ -1173,8 +1173,8 @@ stopped, run `docker compose run --rm amplop clear-limits`.
 wrong passwords: a stranger could then keep a member out of their mail by
 typing wrong ones. So someone with many addresses gets the table's tries
 from each of them. Long passwords and two-factor authentication stand
-against that. Administrators must have two-factor authentication; ask your
-members to turn it on too. When many clients give wrong passwords for one
+against that. Turn two-factor authentication on, and ask your members to
+turn it on too. When many clients give wrong passwords for one
 account in a short time, the log says so, about once a day for each
 account, and nobody is refused. Each copy of amplop warns by itself, and a
 restart forgets.

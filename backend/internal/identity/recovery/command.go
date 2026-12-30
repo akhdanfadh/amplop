@@ -26,7 +26,6 @@ func NewCommand(storage Storage, budget *passwordhash.Budget, now func() time.Ti
 }
 
 // Recover replaces an administrator's password and removes old authentication data.
-// Administrator access requires fresh TOTP enrollment through the web app.
 func (c *Command) Recover(ctx context.Context, email string, password sensitive.Text) error {
 	// 1. Refuse a target that is not an administrator.
 	user, err := c.Administrator(ctx, email)

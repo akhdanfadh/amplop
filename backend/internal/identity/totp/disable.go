@@ -2,29 +2,19 @@ package totp
 
 import (
 	"context"
-	"errors"
 
-	"amplop/internal/identity/account"
 	"amplop/internal/util/memberid"
 	"amplop/internal/util/sensitive"
 )
 
-// ErrDisableForbidden keeps TOTP mandatory for administrators and unknown roles.
-var ErrDisableForbidden = errors.New("TOTP cannot be disabled for this role")
-
-// Disable requires a checked member's ID; their role is rechecked inside
-// storage. It returns [ErrDisableForbidden], [ErrNotOn], [ErrInvalidCode],
-// or the attempt limit's error.
+// Disable turns two-factor authentication off for the member with userID. It
+// returns [ErrNotOn], [ErrInvalidCode], or the attempt limit's error.
 func (s *Service) Disable(ctx context.Context, userID memberid.ID, code sensitive.Text) error {
 	// 1. Reserve an attempt before any code is verified.
 	return s.verifier.Reserve(ctx, userID, func(attempt *Attempt) error {
 		return s.storage.DisableTOTP(ctx, userID, attempt.ID(), func(state DisableState) error {
-			// 2. Under the member's lock, refuse before verifying anything. A
-			// stale role from HTTP must not race a promotion into turning
-			// off an administrator's two-factor.
-			if state.Role != account.RoleMember {
-				return ErrDisableForbidden
-			}
+			// 2. Under the member's lock, refuse a factor that is not on before
+			// verifying anything.
 			if state.Factor == nil || state.Factor.ConfirmedAt == nil {
 				return ErrNotOn
 			}

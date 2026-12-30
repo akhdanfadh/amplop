@@ -34,9 +34,9 @@ import {
 } from "./test/helpers";
 import { checkingStatus } from "./text";
 
-// The tests of the setup card, /two-factor-setup, where an administrator
-// whose session may only set up two-factor authentication does so, through
-// the app's own routes.
+// The tests of the setup card, /two-factor-setup, where the app sends an
+// administrator without two-factor authentication, through the app's own
+// routes.
 
 const unauthorized = 401;
 const forbidden = 403;
@@ -44,7 +44,7 @@ const conflict = 409;
 const fault = 500;
 
 /**
- * A session read earlier, which still says two-factor must be set up.
+ * A session read earlier, which still says two-factor is not on.
  */
 const setupSession: CurrentSession = { ...memberSession, role: "admin", totpRequired: true };
 
@@ -69,7 +69,7 @@ const codesWaiting: TotpStatus = {
 /**
  * openCard renders the app at the setup card for api's member, an
  * administrator, and returns the router. stale puts a session read
- * earlier in the cache, one that still says two-factor must be set up.
+ * earlier in the cache, one that still says two-factor is not on.
  */
 async function openCard(api: TotpApi, stale: "stale-session" | "no-cache" = "no-cache") {
   const router = await appRouter("/two-factor-setup", api.server, (queryClient) => {
@@ -765,7 +765,7 @@ describe("two-factor setup card", () => {
     expect(page.getByRole("alert").query()).toBeNull();
   });
 
-  it("opens sign-in when the card's session ended, e.g. after its 15 minutes", async () => {
+  it("opens sign-in when the card's session ended", async () => {
     const server = off("admin");
     const router = await openCard(server);
     await expect.element(passwordField()).toHaveFocus();
@@ -833,8 +833,8 @@ describe("two-factor setup card", () => {
   });
 
   it("opens Security when two-factor was turned on in another tab", async () => {
-    // Another tab finished: the cookie is now a full session's, but this
-    // tab's cached session still says it may only set it up.
+    // Another tab finished: the cookie is now a new session's, but this
+    // tab's cached session still says two-factor is not on.
     const server = on("admin");
     const router = await openCard(server, "stale-session");
 

@@ -14,17 +14,16 @@ import (
 )
 
 // DisableTOTP removes userID's factor and backup codes and clears the attempt
-// with attemptID, in one transaction, if check accepts the member's role,
-// factor, and backup codes. It returns [account.ErrUserNotFound] when the
-// member is missing or deactivated.
+// with attemptID, in one transaction, if check accepts the member's factor
+// and backup codes. It returns [account.ErrUserNotFound] when the member is
+// missing or deactivated.
 func (db *DB) DisableTOTP(ctx context.Context, userID memberid.ID, attemptID int64, check func(totp.DisableState) error) error {
 	return pgx.BeginTxFunc(ctx, db.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
 		queries := sqlc.New(tx)
 
-		// 1. Lock the member and read their role under the lock. A
-		// deactivation ended the session this request was checked with.
-		owner, err := lockActiveUser(ctx, queries, userID)
-		if err != nil {
+		// 1. Lock the member. A deactivation ended the session this request was
+		// checked with.
+		if _, err := lockActiveUser(ctx, queries, userID); err != nil {
 			return err
 		}
 
@@ -42,7 +41,7 @@ func (db *DB) DisableTOTP(ctx context.Context, userID memberid.ID, attemptID int
 			hashes = append(hashes, passwordhash.From(row.CodeHash))
 		}
 
-		if err := check(totp.DisableState{Role: owner.Role, Factor: factor, BackupHashes: hashes}); err != nil {
+		if err := check(totp.DisableState{Factor: factor, BackupHashes: hashes}); err != nil {
 			return err
 		}
 

@@ -334,10 +334,10 @@ type ReadSessionIdentityRow struct {
 	EmailVerified bool
 }
 
-// The session with its account, the factor used for access, and whether
-// the account's email is verified, read as one snapshot. An expired row is
-// returned too: the rules in Go decide what a row's times mean. A
-// deactivated account's session identifies no one.
+// The session with its account, whether two-factor authentication is on,
+// and whether the account's email is verified, read as one snapshot. An
+// expired row is returned too: the rules in Go decide what a row's times
+// mean. A deactivated account's session identifies no one.
 func (q *Queries) ReadSessionIdentity(ctx context.Context, tokenHash []byte) (ReadSessionIdentityRow, error) {
 	row := q.db.QueryRow(ctx, readSessionIdentity, tokenHash)
 	var i ReadSessionIdentityRow

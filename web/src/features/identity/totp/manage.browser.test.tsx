@@ -781,10 +781,12 @@ describe("two-factor management", () => {
 
   it("shows the administrator line after a refused turn-off rereads the role", async () => {
     const server = on();
-    // The member was made an administrator since the page opened.
+    // The member was made an administrator since the page opened. The server
+    // refuses no turn-off by role any more: the page's branch for it, and this
+    // test, go with #293's second part.
     server.server.once("POST", "/api/v0/totp/disable", () => {
       server.role = "admin";
-      return problem(forbidden, "/api/v0/problems/totp-disable-forbidden");
+      return problem(forbidden, "/api/v0/problems/forbidden");
     });
     await open(server);
 

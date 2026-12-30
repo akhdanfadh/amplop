@@ -10,18 +10,18 @@ import (
 	"amplop/internal/infra/httpapi"
 )
 
-// currentSession is the signed-in account, its TOTP enrollment requirement,
-// and whether its email is verified.
+// currentSession is the signed-in account, whether it is an administrator
+// without two-factor authentication, and whether its email is verified.
 type currentSession struct {
 	Email         string       `json:"email"`
 	Role          account.Role `json:"role" enum:"member,admin"`
-	TOTPRequired  bool         `json:"totpRequired"`
+	TOTPRequired  bool         `json:"totpRequired" doc:"Whether this is an administrator whose two-factor authentication is not on. The server refuses nothing for it."`
 	EmailVerified bool         `json:"emailVerified" doc:"Whether the account proved control of its email address with a verification link."`
 }
 
 // registerGetCurrentSession adds the signed-in account operation.
 func registerGetCurrentSession(api *httpapi.API, handler sessionHandler) {
-	huma.Register(api.Enrollment(), huma.Operation{
+	huma.Register(api.Member(), huma.Operation{
 		OperationID: "getCurrentSession",
 		Method:      http.MethodGet,
 		Path:        currentSessionPath,
@@ -47,7 +47,7 @@ type signOutOutput struct {
 
 // registerDeleteCurrentSession adds browser session deletion.
 func registerDeleteCurrentSession(api *httpapi.API, handler sessionHandler) {
-	huma.Register(api.Enrollment(), huma.Operation{
+	huma.Register(api.Member(), huma.Operation{
 		OperationID:   "deleteCurrentSession",
 		Method:        http.MethodDelete,
 		Path:          currentSessionPath,
