@@ -112,6 +112,12 @@ const listTop: ScrollPlace = { from: [], cut: 0, at: 0 };
  * DESIGN: rows are placed by the Virtualizer at fixed offsets, so the
  * browser's own scroll anchoring cannot help; the box is scrolled to keep
  * the row.
+ *
+ * NOTE: it rests on the Virtualizer leaving a scroll position it did not set
+ * as it is, which React Aria's docs do not say
+ * (https://react-aria.adobe.com/Virtualizer). "keeps the first row in place
+ * when one above it moves to the top" in list.browser.test.tsx fails if that
+ * changes.
  */
 export function useKeepPlace(
   rows: readonly Conversation[],

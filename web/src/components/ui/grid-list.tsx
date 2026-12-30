@@ -63,7 +63,13 @@ class EveryRowLayout<T> extends ListLayout<T> {
  * row gets it when the list next does. ref is the scrolling box. Props go to
  * React Aria's GridList.
  *
- * DESIGN: type-to-find is off: a row's text is a whole conversation, and
+ * DESIGN: only the rows on screen are drawn, though a list drawn whole is
+ * one the browser keeps in place by itself: React Aria draws every row again
+ * on each change of its list, so with 2,000 rows loaded every press then
+ * takes seconds (measured in December 2026,
+ * https://github.com/akhdanfadh/amplop/issues/51#issuecomment-8160671084).
+ *
+ * Type-to-find is off: a row's text is a whole conversation, and
  * letter keys are left for app keyboard shortcuts. Selection toggles, so a
  * click opens a row until rows are picked
  * (https://react-aria.adobe.com/selection#selection-behavior).
@@ -87,7 +93,9 @@ function GridList<T extends object>({
   // One object while the sizes stay: a new one has the Virtualizer lay the
   // list out again.
   const layoutOptions = useMemo(
-    () => ({ rowSize, loaderSize: rowSize, headingSize }),
+    // gap and padding are ListLayout's own defaults, set because
+    // useKeepPlace counts on a row standing at its index times rowSize.
+    () => ({ rowSize, loaderSize: rowSize, headingSize, gap: 0, padding: 0 }),
     [rowSize, headingSize],
   );
   const grid = useObjectRef(ref);
