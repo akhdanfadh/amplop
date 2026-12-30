@@ -1,9 +1,11 @@
 #!/bin/sh
-# Builds the amplop image from this checkout, starts it with the operator's
-# Compose file (docker/compose.yaml) as a stack of its own, rebuilds the
+# Builds the amplop image from this checkout, starts it from the operator's
+# files alone, in an empty folder, as a stack of its own, rebuilds the
 # search index through it, and runs the browser check in web/e2e against
 # it: setup, two-factor setup, and the app, failing on anything the
-# browser blocks. Removes the stack and its data however it ends. Example:
+# browser blocks. Fails too when the stack mounts a file that is missing
+# from the operator's folder, or from beside it. Removes the stack and its
+# data however it ends. Example:
 #   scripts/check-app.sh
 set -eu
 
@@ -15,9 +17,25 @@ project=amplop-check
 # Caddy serves localhost with a certificate from its own local CA.
 url=https://localhost:8443
 
-# Absolute, since the cleanup runs wherever the script stopped.
-COMPOSE_FILE=$(pwd)/docker/compose.yaml
+# Set below, once check-stack.sh has made $work to put it in.
+COMPOSE_FILE=
 . scripts/check-stack.sh
+
+# The operator's files but example.env, which check-stack.sh fills in.
+install=$work/install
+mkdir -p "$install/caddy"
+cp docker/compose.yaml "$install/"
+cp docker/caddy/Caddyfile "$install/caddy/"
+# Exported by check-stack.sh.
+COMPOSE_FILE=$install/compose.yaml
+
+# installed prints every file and folder in the operator's folder, and
+# beside it, where a mount of ../<file> looks.
+installed() {
+	files=$(cd "$work" && find .) || return
+	printf '%s\n' "$files" | sort
+}
+given=$(installed)
 
 docker build --tag "$image" --file docker/Dockerfile .
 
@@ -43,3 +61,13 @@ timeout -k 10s 2m docker compose exec -T amplop amplop rebuild-search </dev/null
 	CHECK_APP_URL=$url CHECK_APP_SETUP_TOKEN=$setup_token \
 		pnpm exec playwright test --config e2e/playwright.config.ts
 )
+
+# Docker makes a mount's missing source as an empty folder, and starts the
+# container: the stack then runs here, without what the file would hold.
+# https://docs.docker.com/engine/storage/bind-mounts/#syntax
+found=$(installed)
+if [ "$found" != "$given" ]; then
+	echo "docker/compose.yaml mounts a file an operator does not have. The operator's folder, ./install, and the one around it should hold:" >&2
+	printf '%s\n' "$given" "and holds:" "$found" >&2
+	exit 1
+fi

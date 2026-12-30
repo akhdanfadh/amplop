@@ -1,8 +1,10 @@
 # shellcheck shell=sh
 # A stack of docker/compose.yaml that lives only as long as the script that
 # reads this file: check-app.sh, check-upgrade.sh, and check-measure.sh. The
-# script first sets project, the stack's name; image, amplop's; url,
-# amplop's address; and COMPOSE_FILE, its Compose files. It gets back:
+# script runs in the repository's root, and first sets project, the stack's
+# name; image, amplop's; url, amplop's address; and COMPOSE_FILE, its
+# Compose files. This file exports COMPOSE_FILE, so a script that puts them
+# in work may set it later, until claim_stack. It gets back:
 # - docker compose alone, which means the stack, with fresh secrets;
 #   setup_token is the one the script may need
 # - claim_stack, to call right before the first container
@@ -98,25 +100,38 @@ trap 'exit 130' HUP INT TERM
 # Fresh secrets every run, generated as docker/example.env says. Only this
 # user may read them. The ports leave a laptop's 80 and 443 and the dev
 # server's 8080 alone, and are open to this computer alone: without an
-# address, Docker opens them to everyone on its network.
+# address, Docker opens them to everyone on its network. The rest is the
+# example's own, so a setting docker/compose.yaml requires and the example
+# lacks stops the stack here, and not at an operator.
 postgres_password=$(openssl rand -hex 32)
 meilisearch_key=$(openssl rand -hex 32)
 encryption_key=$(openssl rand -base64 32)
 setup_token=$(openssl rand -base64 32)
 (
 	umask 077
-	cat > "$settings" <<EOF
-AMPLOP_IMAGE=$image
-AMPLOP_DOMAIN=localhost
-AMPLOP_PUBLIC_URL=$url
-AMPLOP_CADDY_HTTP_PORT=127.0.0.1:8088
-AMPLOP_CADDY_HTTPS_PORT=127.0.0.1:8443
-AMPLOP_POSTGRES_PASSWORD=$postgres_password
-AMPLOP_MEILISEARCH_KEY=$meilisearch_key
-AMPLOP_ENCRYPTION_KEYS=$encryption_key
-AMPLOP_SETUP_TOKEN=$setup_token
-EOF
+	cp docker/example.env "$settings"
 )
+# fill NAME VALUE puts VALUE on the one line of the setting NAME, which the
+# example must have. In place, so the file keeps its mode.
+fill() {
+	filled=$(NAME=$1 VALUE=$2 awk '
+		index($0, ENVIRON["NAME"] "=") == 1 { $0 = ENVIRON["NAME"] "=" ENVIRON["VALUE"]; found++ }
+		{ print }
+		END { exit found != 1 }' "$settings") || {
+		echo "docker/example.env needs one line $1=" >&2
+		exit 1
+	}
+	printf '%s\n' "$filled" > "$settings"
+}
+fill AMPLOP_DOMAIN localhost
+fill AMPLOP_PUBLIC_URL "$url"
+fill AMPLOP_CADDY_HTTP_PORT 127.0.0.1:8088
+fill AMPLOP_CADDY_HTTPS_PORT 127.0.0.1:8443
+fill AMPLOP_POSTGRES_PASSWORD "$postgres_password"
+fill AMPLOP_MEILISEARCH_KEY "$meilisearch_key"
+fill AMPLOP_ENCRYPTION_KEYS "$encryption_key"
+fill AMPLOP_SETUP_TOKEN "$setup_token"
+echo "AMPLOP_IMAGE=$image" >> "$settings"
 
 # claim_stack stops the script if the stack exists already; if not, the stack
 # is the script's from then on, and removed at its end.
