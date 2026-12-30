@@ -13,7 +13,7 @@ import { data, held, holdReads } from "@/test/server";
 import { doubleTextSize } from "@/test/text-size";
 import { fullSize, narrowestWidth, phoneSize } from "@/test/viewport";
 import { repeatUntil, twoFrames, waitFor } from "@/test/wait";
-import { olderResultsFailed } from "./text";
+import { olderResultsFailed, resultsEnd, resultsLoadingMore, resultsOffline } from "./text";
 
 const label = "11111111-1111-4111-8111-111111111111";
 let api: MailApi;
@@ -1012,6 +1012,42 @@ describe("search", () => {
     api.failSearch = undefined;
     await userEvent.click(page.getByRole("button", { name: "Try again" }));
     await expect.element(results().getByRole("row", { name: /Lunch/ })).toBeVisible();
+  });
+
+  it("says offline that more results load later, and then loads them", async () => {
+    // Given
+    await openMany();
+    const later = page.getByText(resultsOffline);
+
+    // When
+    onlineManager.setOnline(false);
+    await waitFor(() => {
+      toEnd(results().element());
+      expect(later).toBeInside(results());
+    });
+
+    // Then
+    await expect.element(later).toBeVisible();
+    expect(page.getByText(resultsLoadingMore).query()).toBeNull();
+    onlineManager.setOnline(true);
+    await expect
+      .poll(() => Number(results().element().getAttribute("aria-rowcount")))
+      .toBeGreaterThan(50);
+    await expect.element(later).not.toBeInTheDocument();
+  });
+
+  it("says that it shows every match offline too", async () => {
+    // Given
+    await open("/mail/search?q=invoice");
+    await expect.element(page.getByText(resultsEnd)).toBeVisible();
+
+    // When
+    onlineManager.setOnline(false);
+
+    // Then
+    await expect.element(page.getByRole("region", { name: "Offline" })).toBeVisible();
+    await expect.element(page.getByText(resultsEnd)).toBeVisible();
+    expect(page.getByText(resultsOffline).query()).toBeNull();
   });
 
   it("asks for more results once, also as the member scrolls on while they load", async () => {

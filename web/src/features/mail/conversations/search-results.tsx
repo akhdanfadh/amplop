@@ -11,6 +11,7 @@ import { accountName } from "@/components/account-mark";
 import { ReadError } from "@/components/read-error";
 import { Button } from "@/components/ui/button";
 import { Empty, EmptyContent, EmptyDescription, EmptyTitle } from "@/components/ui/empty";
+import { useOnline } from "@/hooks/use-online";
 import type { ReaderList } from "./act";
 import { ConversationGrid, type Older } from "./grid";
 import { nextResult, useAskedRow } from "./focus-request";
@@ -42,6 +43,7 @@ import {
   resultsEnd,
   resultsLoadingMore,
   resultsName,
+  resultsOffline,
   searchBusy,
   searchFailed,
   searchOffline,
@@ -94,6 +96,7 @@ export function SearchResults({
   const params = useMemo(() => searchParams(filters, account), [filters, account]);
   const search = useSearchResults(params, asks);
   const failure = useReadFailure(search);
+  const online = useOnline();
   // None after a search failed: as Try again runs, TanStack Query gives the
   // results of the search before.
   const data = failure.error && search.isPlaceholderData ? undefined : search.data;
@@ -280,12 +283,14 @@ export function SearchResults({
         }
       : !search.hasNextPage
         ? { state: "end", says: resultsEnd }
-        : {
-            state: "more",
-            says: resultsLoadingMore,
-            loading: search.isFetchingNextPage,
-            load: () => void search.fetchNextPage(),
-          };
+        : online
+          ? {
+              state: "more",
+              says: resultsLoadingMore,
+              loading: search.isFetchingNextPage,
+              load: () => void search.fetchNextPage(),
+            }
+          : { state: "offline", says: resultsOffline };
     body = (
       <ConversationGrid
         // A new search's results start at their top, the keyboard on the
