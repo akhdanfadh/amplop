@@ -106,6 +106,16 @@ describe("registration's visitor pages", () => {
     expect(checkingWords().query()).toBeNull();
   });
 
+  it("say that the password comes after the email", async () => {
+    // When
+    await open("/register", registration({ open: true }));
+
+    // Then
+    await expect
+      .element(page.getByText("We'll email you a link to choose your password.", { exact: true }))
+      .toBeVisible();
+  });
+
   it("send a sign-up link, say to check the inbox, and say that messages a day are limited", async () => {
     const server = registration({ open: true });
     server.on("POST", linksPath, () => data({ status: "requested" }));
@@ -117,6 +127,22 @@ describe("registration's visitor pages", () => {
     await expect.element(page.getByText("ana@example.com")).toBeVisible();
     await expect.element(page.getByText("Look for a message at this address.")).toBeVisible();
     await expect.element(page.getByText(/^amplop sends only a few messages a day/u)).toBeVisible();
+  });
+
+  it("return to the form with the last address and focus in its field", async () => {
+    // Given
+    const server = registration({ open: true });
+    server.on("POST", linksPath, () => data({ status: "requested" }));
+    await open("/register", server);
+    await sendLinkRequest("ana@example.com");
+
+    // When
+    await userEvent.click(page.getByRole("button", { name: "Use a different email address" }));
+
+    // Then
+    const email = page.getByRole("textbox", { name: "Email address" });
+    await expect.element(email).toHaveFocus();
+    await expect.element(email).toHaveValue("ana@example.com");
   });
 
   it("let the browser fill in the visitor's email address on the sign-up form", async () => {
@@ -298,7 +324,9 @@ describe("registration's visitor pages", () => {
     await open("/register/complete#secret=abc", server);
     await fillCompleteForm("ana@example.com");
     await userEvent.click(page.getByRole("button", { name: "Create account" }));
-    await expect.element(page.getByText(/Your account might not have been created/)).toBeVisible();
+    await expect
+      .element(page.getByText(/Your account might not have been created\. Try again\./))
+      .toBeVisible();
 
     await userEvent.click(page.getByRole("button", { name: "Create account" }));
 

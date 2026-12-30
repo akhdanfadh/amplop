@@ -196,6 +196,24 @@ describe("two-factor management", () => {
     await expect.element(isOff()).toBeVisible();
   });
 
+  it("says that it is still on when the answer to a turn-off that did nothing is lost", async () => {
+    // Given
+    const api = on();
+    api.server.once("POST", "/api/v0/totp/disable", () => lose());
+    await open(api);
+    const turnOff = page.getByRole("button", { name: "Turn off two-factor authentication" });
+    await userEvent.click(turnOff);
+    await userEvent.keyboard("123456");
+
+    // When
+    await userEvent.click(turnOff);
+
+    // Then
+    await expect
+      .element(page.getByRole("alert"))
+      .toHaveTextContent("Two-factor authentication is still on. Try again with a new code.");
+  });
+
   it("goes back to Security when a turn-off is refused since another tab turned it off", async () => {
     // Given
     const api = on();
@@ -267,6 +285,21 @@ describe("two-factor management", () => {
     await expect.element(isOff()).toBeVisible();
   });
 
+  it("says what turning it off removes and leaves", async () => {
+    // When
+    await open(on());
+
+    // Then
+    await expect
+      .element(
+        page.getByText(
+          "Removes your authenticator and every backup code; your browsers stay signed in.",
+          { exact: true },
+        ),
+      )
+      .toBeVisible();
+  });
+
   it("tells an administrator they must keep it on, with no way to turn it off", async () => {
     await open(on("admin"));
 
@@ -288,6 +321,14 @@ describe("two-factor management", () => {
     await expect
       .element(page.getByRole("heading", { level: 3, name: "Save your new backup codes" }))
       .toHaveFocus();
+    await expect
+      .element(
+        page.getByText(
+          "Any old codes you have left keep working until you confirm you've saved these.",
+          { exact: true },
+        ),
+      )
+      .toBeVisible();
 
     await userEvent.click(backLink());
     const dialog = page.getByRole("alertdialog", {

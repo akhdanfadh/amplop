@@ -31,7 +31,6 @@ import {
   totpApi,
   type TotpApi,
 } from "./test/helpers";
-import { codesText } from "./text";
 import { twoFrames, waitFor } from "@/test/wait";
 
 // The tests of setting up two-factor authentication on its page under
@@ -323,6 +322,14 @@ describe("two-factor setup", () => {
     // Then
     const heading = page.getByRole("heading", { level: 2, name: "Save your backup codes" });
     await expect.element(heading).toHaveFocus();
+    await expect
+      .element(
+        page.getByText(
+          "Each code signs you in once if you lose your authenticator. Two-factor authentication turns on when you confirm you've saved them, and your other browsers are signed out.",
+          { exact: true },
+        ),
+      )
+      .toBeVisible();
     // The step slides in, and the ring with it.
     await expect.poll(() => focusRingCut(heading.element())).toBeUndefined();
   });
@@ -907,6 +914,25 @@ describe("two-factor setup", () => {
     await expect.element(cancel).toBeDisabled();
   });
 
+  it("says what a setup takes before it starts", async () => {
+    // When
+    await open(off());
+
+    // Then
+    await expect
+      .element(
+        page.getByText("Add amplop to an authenticator app, then save your backup codes.", {
+          exact: true,
+        }),
+      )
+      .toBeVisible();
+    await expect
+      .element(passwordField())
+      .toHaveAccessibleDescription(
+        "Enter your password to start. You need an authenticator app on your phone, such as Google Authenticator, Microsoft Authenticator, 1Password, or Aegis.",
+      );
+  });
+
   it("keeps the question open until the setup is canceled, then says so on Security", async () => {
     // Given
     const server = off();
@@ -1107,7 +1133,7 @@ describe("two-factor setup", () => {
     expect(names).toEqual(["amplop-backup-codes.txt"]);
     const [file] = made.mock.lastCall ?? [];
     expect(file instanceof Blob && (await file.text())).toBe(
-      `${codesText.fileHeader}${codes.join("\n")}\n`,
+      `amplop backup codes\nEach code signs you in once. Keep them private.\n\n${codes.join("\n")}\n`,
     );
   });
 

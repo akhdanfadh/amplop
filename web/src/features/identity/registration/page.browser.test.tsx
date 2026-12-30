@@ -11,7 +11,7 @@ import {
 import { appRouter } from "@/test/app-router";
 import { holdClosing } from "@/test/hold-closing";
 import { boxOfWords } from "@/test/layout";
-import { adminSession, data, fakeServer, held, problem, type Server } from "@/test/server";
+import { adminSession, data, fakeServer, held, lose, problem, type Server } from "@/test/server";
 import { doubleTextSize } from "@/test/text-size";
 import { narrowestWidth, railSize } from "@/test/viewport";
 
@@ -199,6 +199,55 @@ describe("Registration", () => {
     expect(state.opened).toBe(true);
   });
 
+  it.each([
+    {
+      status: "closed",
+      registration: "closed",
+      email: "tested",
+      said: "Closed. Visitors can't create accounts.",
+    },
+    {
+      status: "open",
+      registration: "open",
+      email: "tested",
+      said: "Open. Anyone who can reach this amplop can create a member account.",
+    },
+    {
+      status: "paused",
+      registration: "open",
+      email: "untested",
+      said: "Paused. Registration is open, but visitors can't ask for a sign-up link until a test message passes with the system email settings in use. Links already sent still work.",
+    },
+  ] as const)("says what $status means for visitors", async ({ registration, email, said }) => {
+    // When
+    await open(api(registration, email).server);
+
+    // Then
+    await expect.element(page.getByText(said, { exact: true })).toBeVisible();
+  });
+
+  it.each([
+    {
+      from: "closed",
+      action: "Open registration",
+      said: "Anyone who can reach this amplop can create a member account. Each member adds storage and sync work to this server.",
+    },
+    {
+      from: "open",
+      action: "Close registration",
+      said: "Sign-up links already sent stop working. Existing members keep their accounts.",
+    },
+  ] as const)("says what follows before $action", async ({ from, action, said }) => {
+    // Given
+    await open(api(from, "tested").server);
+
+    // When
+    await userEvent.click(button(action));
+
+    // Then
+    await expect.element(dialog()).toHaveAccessibleDescription(said);
+  });
+
   it("explains a missing Open and leads to System email", async () => {
     await open(api("closed", "untested").server);
 
@@ -219,6 +268,45 @@ describe("Registration", () => {
     await expect.element(dialog()).not.toBeInTheDocument();
     await expect.element(page.getByText("Closed", { exact: true })).toBeVisible();
     await expect.element(page.getByRole("link", { name: "Go to System email" })).toHaveFocus();
+  });
+
+  it.each([
+    {
+      what: "a refused Open",
+      from: "closed",
+      action: "Open registration",
+      answer: () =>
+        problem(conflict, "/api/v0/problems/system-email-not-tested", {
+          detail: "Send a test message that passes first.",
+        }),
+      said: "Couldn't open registration. Send a test message that passes first.",
+    },
+    {
+      what: "a refused Close",
+      from: "open",
+      action: "Close registration",
+      answer: () => problem(conflict),
+      said: "Couldn't close registration. It failed.",
+    },
+    {
+      what: "a Close whose answer was lost",
+      from: "open",
+      action: "Close registration",
+      answer: () => lose(),
+      said: "Can't reach amplop. Registration might not have been closed. Try again.",
+    },
+  ] as const)("names the change after $what", async ({ from, action, answer, said }) => {
+    // Given
+    const { server } = api(from, "tested");
+    server.on("PUT", "/api/v0/registration/settings", answer);
+    await open(server);
+    await userEvent.click(button(action));
+
+    // When
+    await userEvent.click(dialog().getByRole("button", { name: action }));
+
+    // Then
+    await expect.element(dialog().getByRole("alert")).toHaveTextContent(said);
   });
 
   it("shows a failure in the dialog, where pressing again retries", async () => {

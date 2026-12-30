@@ -12,6 +12,7 @@ import {
   fakeServer,
   held,
   holdReads,
+  lose,
   problem,
   registrationClosed,
   type Asked,
@@ -91,6 +92,14 @@ function serverFault(): Response {
   answer.headers.set("X-Request-ID", "req-7");
   return answer;
 }
+
+/**
+ * refused refuses a change of a member who is gone, as the API words it.
+ */
+const refused = () =>
+  problem(notFound, "/api/v0/problems/member-not-found", {
+    detail: "This account doesn't exist.",
+  });
 
 /**
  * sent lists requests as e.g. "GET /api/v0/members".
@@ -337,6 +346,43 @@ describe("Members", () => {
     await expect.element(dialog()).not.toBeInTheDocument();
     await expect.element(inRow(sam.email, "Deactivate")).toHaveFocus();
     expect(state.members.find((m) => m.id === sam.id)?.deactivatedAt).toBeNull();
+  });
+
+  it.each([
+    {
+      what: "a refused Deactivate",
+      of: jo,
+      action: "Deactivate",
+      answer: refused,
+      said: "Couldn't deactivate jo@example.com. This account doesn't exist.",
+    },
+    {
+      what: "a refused Reactivate",
+      of: sam,
+      action: "Reactivate",
+      answer: refused,
+      said: "Couldn't reactivate sam@example.com. This account doesn't exist.",
+    },
+    {
+      what: "a Reactivate whose answer was lost",
+      of: sam,
+      action: "Reactivate",
+      answer: lose,
+      said: "Can't reach amplop. sam@example.com might not have been reactivated. Try again.",
+    },
+  ])("names the member and the change after $what", async ({ of, action, answer, said }) => {
+    // Given
+    const { server } = api([admin, jo, sam]);
+    server.on("POST", "/api/v0/members/{id}/deactivate", answer);
+    server.on("POST", "/api/v0/members/{id}/reactivate", answer);
+    await open(server);
+    await userEvent.click(inRow(of.email, action));
+
+    // When
+    await userEvent.click(dialog().getByRole("button", { name: `${action} member` }));
+
+    // Then
+    await expect.element(dialog().getByRole("alert")).toHaveTextContent(said);
   });
 
   it("shows a failure in the dialog, where pressing again retries", async () => {

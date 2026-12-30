@@ -140,6 +140,11 @@ describe("SetupReminder", () => {
     await open({ role: "admin", emailVerified: true });
 
     await expect
+      .element(reminders())
+      .toHaveTextContent(
+        "Finish setting up system email: until a test message passes, registration can't open. Send a test message.",
+      );
+    await expect
       .element(page.getByRole("link", { name: "Send a test message" }))
       .toHaveAttribute("href", "/settings/system-email");
   });

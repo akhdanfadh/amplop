@@ -120,6 +120,52 @@ describe("System email", () => {
     expect(summary().elements()).toHaveLength(0);
   });
 
+  it("names what the saved settings leave out", async () => {
+    // When
+    await open(api({ ...saved, security: "none", username: "", hasPassword: false }));
+
+    // Then
+    await expect.element(page.getByText("None, not encrypted", { exact: true })).toBeVisible();
+    await expect.element(page.getByText("None, no sign-in", { exact: true })).toBeVisible();
+    await expect.element(page.getByText("None", { exact: true })).toBeVisible();
+  });
+
+  it.each([
+    {
+      password: "a saved password",
+      hasPassword: true,
+      said: "Leave empty to keep the saved password. Changing the server, port, or username needs it again.",
+    },
+    {
+      password: "no saved password",
+      hasPassword: false,
+      said: "The password for this username. Some providers call it an app password.",
+    },
+  ])("says what to enter under Password with $password", async ({ hasPassword, said }) => {
+    // Given
+    await open(api({ ...saved, hasPassword }));
+
+    // When
+    await userEvent.click(button("Edit settings"));
+
+    // Then
+    await expect.element(page.getByText(said, { exact: true })).toBeVisible();
+  });
+
+  it.each([
+    { mode: "TLS", said: "Encrypted from the start." },
+    { mode: "STARTTLS", said: "Switches to an encrypted connection before signing in." },
+    { mode: "None", said: "Not encrypted, so it can't sign in. For a local test server only." },
+  ])("says under $mode what it does to the connection", async ({ mode, said }) => {
+    // When
+    await open(api());
+
+    // Then
+    await expect
+      .element(page.getByRole("radio", { name: mode, exact: true }))
+      .toHaveAccessibleDescription(said);
+  });
+
   it("reads the settings once as it opens", async () => {
     const server = api(saved);
     await open(server);
@@ -468,6 +514,24 @@ describe("System email", () => {
     expect(answer("Mail server")).toHaveTextContent("");
     await expect.element(page.getByText("These settings haven't passed a test yet.")).toBeVisible();
     await expect.element(page.getByText("Not confirmed", { exact: true })).toBeVisible();
+  });
+
+  it("offers another test when the answer to one is lost", async () => {
+    // Given
+    const server = api(saved);
+    server.on("POST", "/api/v0/system-email/test-message", () => lose());
+    await open(server);
+    await expect.element(button("Send test message")).toBeEnabled();
+
+    // When
+    await userEvent.click(button("Send test message"));
+
+    // Then
+    await expect
+      .element(page.getByRole("alert"))
+      .toHaveTextContent(
+        "Can't reach amplop. The test message might not have been sent. Send another one.",
+      );
   });
 
   it("keeps the summary when a refresh fails, says so, and recovers on Try again", async () => {

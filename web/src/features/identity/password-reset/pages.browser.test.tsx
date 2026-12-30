@@ -103,6 +103,24 @@ describe("password reset pages", () => {
     await expect.element(page.getByText(/^amplop sends only a few links a day/u)).toBeVisible();
   });
 
+  it("offer another try when the answer to a request for a link is lost", async () => {
+    // Given
+    const server = fakeServer();
+    server.on("POST", "/api/v0/password-reset/links", () => lose());
+    await open("/forgot-password", server);
+    await userEvent.type(page.getByRole("textbox", { name: "Email address" }), "ana@example.com");
+
+    // When
+    await userEvent.click(page.getByRole("button", { name: "Send reset link" }));
+
+    // Then
+    await expect
+      .element(page.getByRole("alert"))
+      .toHaveTextContent(
+        "Can't reach amplop. The email might not have been sent. If nothing arrives in a few minutes, try again.",
+      );
+  });
+
   it("return to the form with the last address and focus in its field", async () => {
     await open("/forgot-password", requesting());
     await userEvent.type(page.getByRole("textbox", { name: "Email address" }), "ana@example.com");

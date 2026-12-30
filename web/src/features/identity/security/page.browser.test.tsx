@@ -1272,6 +1272,25 @@ describe("Security", () => {
     await expect.element(page.getByRole("alert")).toBeInside(rowOf("Chrome 20"));
   });
 
+  it.each([
+    { refusal: "a 404 that is not amplop's", answer: () => problem(notFound) },
+    {
+      refusal: "a 409 that says the browser is gone",
+      answer: () => problem(conflict, "/api/v0/problems/session-not-found"),
+    },
+  ])("keeps a browser's Sign out after $refusal", async ({ answer }) => {
+    // Given
+    const { server } = await openManyBrowsers(3);
+    server.on("DELETE", "/api/v0/sessions/{id}", answer);
+
+    // When
+    await pressInMiddle("Chrome 2");
+
+    // Then
+    await expect.element(rowOf("Chrome 2").getByRole("alert")).toMatchTextContent("It failed.");
+    await expect.element(signOutOf("Chrome 2")).toBeVisible();
+  });
+
   it("keeps focus on a browser's Sign out while it runs", async () => {
     // Given
     const { server } = await openManyBrowsers(2);
@@ -1814,6 +1833,49 @@ describe("Security", () => {
     await expect.element(page.getByText("Your email address is already verified.")).toBeVisible();
     await expect.element(page.getByRole("heading", { name: "Email address" })).toHaveFocus();
   });
+
+  it("says what a verification link is for before one is sent", async () => {
+    // When
+    await openSecurity();
+
+    // Then
+    await expect
+      .element(
+        page.getByText(
+          "We'll email you a link. Open it to confirm this address is yours. Until you do, a forgotten password can't be reset by email.",
+          { exact: true },
+        ),
+      )
+      .toBeVisible();
+  });
+
+  it.each([
+    {
+      refusal: "for another reason",
+      answer: () => problem(conflict, "/api/v0/problems/system-email-not-configured"),
+    },
+    {
+      refusal: "as already verified under another status",
+      answer: () => problem(forbidden, "/api/v0/problems/email-already-verified"),
+    },
+  ])(
+    "doesn't say the address was already verified when the link was refused $refusal",
+    async ({ answer }) => {
+      // Given
+      const { server, queryClient } = await openSecurity();
+      server.on("POST", "/api/v0/account/email-verification", answer);
+      await userEvent.click(page.getByRole("button", { name: "Send verification link" }));
+      await expect.element(page.getByRole("alert")).toBeVisible();
+
+      // When the address turns out verified on a later read.
+      server.session = { ...memberSession, emailVerified: true };
+      await queryClient.refetchQueries({ queryKey: getGetCurrentSessionQueryKey() });
+
+      // Then
+      await expect.element(page.getByText("Verified", { exact: true })).toBeVisible();
+      expect(page.getByText("Your email address is already verified.").query()).toBeNull();
+    },
+  );
 
   it.each([
     { which: "one other browser", ...signOuts.other },
