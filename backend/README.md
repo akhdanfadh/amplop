@@ -1108,7 +1108,8 @@ not open what a restarted one encrypts (Kubernetes rotates its keys the same
 way, https://kubernetes.io/docs/tasks/administer-cluster/encrypt-data/#rotating-a-decryption-key).
 Existing secrets are not re-encrypted; each keeps its original key until
 that factor is removed and enrolled again, and the system email password
-keeps its key until an administrator saves a new password, and a refresh
+keeps its key until an administrator saves a new password, or
+`recover-admin --remove-system-email` removes the settings, and a refresh
 token until its account is reconnected or connected again. A disconnected
 account's token keeps its key while it waits for the [account
 removal](#account-removal) job; under a key named as lost, the job drops it

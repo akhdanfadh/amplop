@@ -81,7 +81,8 @@ type Settings struct {
 
 // Record is the saved configuration. Username is empty, and Password the
 // zero value, when the server needs no sign-in. [Storage] sets TestedAt and
-// Revision: a save clears TestedAt and adds one to Revision, ignoring the
+// Revision: a save clears TestedAt and sets Revision to one more than that of
+// the settings it replaces, or to 1 when it replaces none, ignoring the
 // Record's values.
 type Record struct {
 	Server

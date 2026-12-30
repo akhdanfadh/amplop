@@ -72,4 +72,5 @@ The member's own limits are what protects their inbox.
 A saved link's row holds its account's own address, until the link is deleted.
 
 Three writers delete an account's reset links, each in its own transaction: a completed reset, a deactivation ([`identitystore/members.go`](../identitystore/members.go)) and `amplop recover-admin` ([`identitystore/recovery.go`](../identitystore/recovery.go)).
+With `--remove-system-email` the last deletes every account's, since whoever saved the settings may hold a link for each.
 The link job checks its link before each later try ([`link.go`](link.go)), and mails nothing once the link no longer works.

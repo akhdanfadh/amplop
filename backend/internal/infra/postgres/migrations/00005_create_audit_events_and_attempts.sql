@@ -1,7 +1,7 @@
 -- +goose Up
 -- An event names who did it and which account it was done to; either can be
--- absent, and both only for limits-cleared and database-restored, which the
--- host operator does to no one account.
+-- absent, and both only for limits-cleared, system-email-removed, and
+-- database-restored, which the host operator does to no one account.
 CREATE TABLE audit_events (
     id             bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     occurred_at    timestamptz NOT NULL,
@@ -9,7 +9,7 @@ CREATE TABLE audit_events (
     target_user_id bigint REFERENCES users (id), -- NULL: no account, e.g. a settings save
     actor_user_id  bigint REFERENCES users (id), -- NULL: the host operator, or someone without a session, e.g. an email verification link holder
     CONSTRAINT audit_events_party
-        CHECK (target_user_id IS NOT NULL OR actor_user_id IS NOT NULL OR action IN ('limits-cleared', 'database-restored'))
+        CHECK (target_user_id IS NOT NULL OR actor_user_id IS NOT NULL OR action IN ('limits-cleared', 'system-email-removed', 'database-restored'))
 );
 
 -- One row is one attempt a limit counts. Which keys a limit counts by, and

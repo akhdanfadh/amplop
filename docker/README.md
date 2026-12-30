@@ -1065,19 +1065,22 @@ and every backup code, starts a stopped two-factor offer again, ends
 every session, unfinished sign-in, and password reset link, and clears
 the account's failed attempts. It records an `admin-recovered` event in
 the audit log and saves an email notice, which amplop sends to every
-administrator who is active by then. All of this commits together, or
-none of it does. The administrator then signs in with the new password
-and sets up two-factor authentication again.
+administrator who is active by then. With the option
+`--remove-system-email` it also removes the system email settings, which
+it records as `system-email-removed`, and every account's password reset
+links, and refuses the account's current password. All of this commits
+together, or none of it does. The administrator then signs in with the
+new password and sets up two-factor authentication again.
 
 Recovery leaves a deactivation in place. amplop cannot deactivate an
 administrator, but one deactivated directly in the database stays unable
 to sign in: clear `users.deactivated_at` as well.
 
-The command's last line says whether the administrators will be
-emailed. If system email is not set up, or has not passed a test
-message, set it up and send a test before amplop tries, or no email
-goes out. To see whether each one went out, look for `recovery notice`
-in `docker compose logs amplop`. A line with
+The command also says whether the administrators will be emailed. With
+`--remove-system-email` nobody is. If system email is not set up, or has
+not passed a test message, set it up and send a test before amplop
+tries, or no email goes out. To see whether each one went out, look for
+`recovery notice` in `docker compose logs amplop`. A line with
 `msg="recovery notice"` has the recipient's `user_id` and the `outcome`;
 one with `not sent` or `failed` in its `msg` has the error. A
 `system email send failed` line beside it says where the send failed and

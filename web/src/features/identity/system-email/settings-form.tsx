@@ -97,11 +97,11 @@ const saveOnly: SubmitMeta = { action: "save" };
 
 /**
  * SettingsForm edits the system email settings. saved is the last read,
- * absent before the first save; focusFirst gives its first field focus when
+ * absent while none are saved; focusFirst gives its first field focus when
  * it opens, as Edit settings opens it. onSaved runs after a save the server
  * confirmed, with the pressed button's action: "test" asks for a test too; onWrite after
  * every save that may have replaced the settings, confirmed or not;
- * onCancel, absent before the first save, closes it without saving.
+ * onCancel, absent while none are saved, closes it without saving.
  */
 export function SettingsForm({
   saved,

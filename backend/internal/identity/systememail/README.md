@@ -10,6 +10,7 @@ The settings are one database row that an administrator edits on the Settings pa
 Two rules need them there.
 Registration opens only once the saved settings have passed a test message (`registration.tested`), and every save clears that pass.
 Every save is also recorded in the audit log with the administrator who made it.
+Their removal, by `amplop recover-admin --remove-system-email` ([`recovery`](../recovery/README.md#decisions)), is recorded too, with no actor.
 A change to an environment variable would skip both.
 
 ## Where it may connect

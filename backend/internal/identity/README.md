@@ -63,7 +63,7 @@ A write that changes another feature's tables, or more than one feature's, is on
 - `StopTOTPOffer`: `account`'s stopped two-factor offer.
 - `UpdateMember`: `account`'s deactivation, and with it `session`'s sessions and unfinished sign-ins and the links of `emailverification` and `passwordreset`.
 - `CompletePasswordReset`: `passwordreset`'s links, `account`'s password and stopped two-factor offer, `session`'s sessions, sign-ins, and attempts, `totp`'s unfinished setup and waiting backup codes, and the notice's job.
-- `UpdateRecovery`: `account`'s password and stopped two-factor offer, `totp`'s factor and attempts, `session`'s sessions, sign-ins, and attempts, `passwordreset`'s links, and `recovery`'s job.
+- `UpdateRecovery`: `account`'s password and stopped two-factor offer, `totp`'s factor and attempts, `session`'s sessions, sign-ins, and attempts, `passwordreset`'s links, and `recovery`'s job; with the option `--remove-system-email` also `systememail`'s settings and every account's links.
 
 Each takes its locks in the order the package comment of `internal/infra/postgres` gives.
 

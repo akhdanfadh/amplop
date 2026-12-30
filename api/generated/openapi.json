@@ -3266,7 +3266,7 @@
         "properties": {
           "settings": {
             "$ref": "#/components/schemas/SystemEmailSettings",
-            "description": "Absent until an administrator saves settings."
+            "description": "Absent while no settings are saved."
           }
         },
         "type": "object"

@@ -10,6 +10,35 @@ import (
 	"time"
 )
 
+const deleteSystemEmail = `-- name: DeleteSystemEmail :one
+DELETE FROM system_email RETURNING host, port, security, username, from_address, from_name
+`
+
+type DeleteSystemEmailRow struct {
+	Host        string
+	Port        int32
+	Security    string
+	Username    *string
+	FromAddress string
+	FromName    string
+}
+
+// Removes the settings, under LockSystemEmail, and returns what a recovery
+// prints of them, never the password.
+func (q *Queries) DeleteSystemEmail(ctx context.Context) (DeleteSystemEmailRow, error) {
+	row := q.db.QueryRow(ctx, deleteSystemEmail)
+	var i DeleteSystemEmailRow
+	err := row.Scan(
+		&i.Host,
+		&i.Port,
+		&i.Security,
+		&i.Username,
+		&i.FromAddress,
+		&i.FromName,
+	)
+	return i, err
+}
+
 const lockSystemEmail = `-- name: LockSystemEmail :exec
 LOCK TABLE system_email IN SHARE ROW EXCLUSIVE MODE
 `
@@ -59,7 +88,9 @@ func (q *Queries) ReadSystemEmail(ctx context.Context) (ReadSystemEmailRow, erro
 
 const updateSystemEmailTestedAt = `-- name: UpdateSystemEmailTestedAt :exec
 UPDATE system_email SET tested_at = $1
-    -- A save since the read changed the revision, so this matches no row.
+    -- A save since the read changed the revision, so this matches no row. Only
+    -- a removal starts the revision at 1 again; a test message ends with its
+    -- request, long before the settings can be entered anew.
     WHERE revision = $2
 `
 

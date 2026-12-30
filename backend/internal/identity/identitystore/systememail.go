@@ -30,24 +30,33 @@ func readSystemEmail(ctx context.Context, queries *sqlc.Queries) (*systememail.R
 		return nil, fmt.Errorf("read system email: %w", err)
 	}
 
-	record := &systememail.Record{
-		Server: systememail.Server{
-			Host:     row.Host,
-			Port:     int(row.Port),
-			Security: systememail.Security(row.Security),
-		},
+	return &systememail.Record{
+		Server:      systemEmailServer(row.Host, row.Port, row.Security, row.Username),
+		Password:    systemEmailPassword(row.PasswordKeyID, row.PasswordCiphertext),
 		FromAddress: row.FromAddress,
 		FromName:    row.FromName,
 		TestedAt:    row.TestedAt,
 		Revision:    row.Revision,
+	}, nil
+}
+
+// systemEmailServer returns the server the settings' columns hold; a nil
+// username means no sign-in.
+func systemEmailServer(host string, port int32, security string, username *string) systememail.Server {
+	server := systememail.Server{Host: host, Port: int(port), Security: systememail.Security(security)}
+	if username != nil {
+		server.Username = *username
 	}
-	if row.Username != nil {
-		record.Username = *row.Username
+	return server
+}
+
+// systemEmailPassword returns the sealed password the settings' columns
+// hold, the zero value when keyID is nil.
+func systemEmailPassword(keyID *string, ciphertext []byte) encryption.Sealed {
+	if keyID == nil {
+		return encryption.Sealed{}
 	}
-	if row.PasswordKeyID != nil {
-		record.Password = encryption.SealedFrom(*row.PasswordKeyID, row.PasswordCiphertext)
-	}
-	return record, nil
+	return encryption.SealedFrom(*keyID, ciphertext)
 }
 
 const systemEmailSavedAction = "system-email-saved"

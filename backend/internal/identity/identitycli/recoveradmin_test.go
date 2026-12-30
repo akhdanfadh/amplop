@@ -4,12 +4,16 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
+	"reflect"
 	"strings"
 	"testing"
 	"unicode/utf8"
 
 	"amplop/internal/identity/account"
+	"amplop/internal/identity/recovery"
+	"amplop/internal/identity/systememail"
 	"amplop/internal/util/sensitive"
 
 	"github.com/stretchr/testify/assert"
@@ -21,7 +25,7 @@ func TestRecoverAdminInputPiped(t *testing.T) {
 	var output bytes.Buffer
 	console := Console{Input: strings.NewReader("  a recovery password  \nignored line\n"), Output: &output}
 
-	password, err := console.recoveryInput(t.Context(), "admin@example.com")
+	password, err := console.recoveryInput(t.Context(), "admin@example.com", recovery.Options{}, nil)
 
 	require.NoError(t, err)
 	assert.Equal(t, "  a recovery password  ", password.Reveal())
@@ -51,7 +55,7 @@ func TestRecoverAdminInputTerminal(t *testing.T) {
 				return sensitive.NewText(password), nil
 			}}
 
-			password, err := console.recoveryInput(t.Context(), "admin@example.com")
+			password, err := console.recoveryInput(t.Context(), "admin@example.com", recovery.Options{}, nil)
 
 			if c.confirmed {
 				require.NoError(t, err)
@@ -76,7 +80,7 @@ func TestRecoverAdminInputLine(t *testing.T) {
 	for _, ending := range []string{"", "\n", "\r\n"} {
 		console := Console{Input: strings.NewReader(" a recovery password " + ending), Output: &bytes.Buffer{}}
 
-		password, err := console.recoveryInput(t.Context(), "admin@example.com")
+		password, err := console.recoveryInput(t.Context(), "admin@example.com", recovery.Options{}, nil)
 
 		require.NoError(t, err)
 		assert.Equal(t, " a recovery password ", password.Reveal())
@@ -85,7 +89,7 @@ func TestRecoverAdminInputLine(t *testing.T) {
 	for name, input := range map[string]string{"empty": "", "too long": strings.Repeat("a", account.PasswordMaxLength*utf8.UTFMax+3)} {
 		console := Console{Input: strings.NewReader(input), Output: &bytes.Buffer{}}
 
-		_, err := console.recoveryInput(t.Context(), "admin@example.com")
+		_, err := console.recoveryInput(t.Context(), "admin@example.com", recovery.Options{}, nil)
 
 		assert.EqualError(t, err, "could not read recovery input; supply one line of at most 128 characters", name)
 	}
@@ -118,7 +122,7 @@ func TestRecoverAdminInputReadErrors(t *testing.T) {
 			var output, logs bytes.Buffer
 			console := Console{Input: recoveryReadError{input: c.input}, Output: &output, ReadPassword: c.readPassword}
 
-			got, err := console.recoveryInput(t.Context(), "admin@example.com")
+			got, err := console.recoveryInput(t.Context(), "admin@example.com", recovery.Options{}, nil)
 
 			require.Error(t, err)
 			assert.True(t, got.IsZero())
@@ -139,7 +143,7 @@ func TestRecoverAdminInputCancelled(t *testing.T) {
 		return sensitive.NewText("a recovery password"), nil
 	}}
 
-	password, err := console.recoveryInput(ctx, "admin@example.com")
+	password, err := console.recoveryInput(ctx, "admin@example.com", recovery.Options{}, nil)
 
 	require.EqualError(t, err, "recovery interrupted before submission")
 	assert.True(t, password.IsZero())
@@ -147,9 +151,72 @@ func TestRecoverAdminInputCancelled(t *testing.T) {
 
 // A summary that cannot be written says the recovery completed.
 func TestRecoverAdminSummary(t *testing.T) {
-	err := writeSummary(&failingWrite{at: 1}, "", nil)
+	err := writeSummary(&failingWrite{at: 1})
 
 	require.EqualError(t, err, "recovery completed, but could not write the summary")
+}
+
+// The line about the removed settings holds each of them, quoted, so a hidden
+// character in what someone else chose shows as its escape, and says when there
+// was no username. A field added to [recovery.RemovedSystemEmail] fails here
+// until the first row fills it and the line has it.
+func TestRemovedLine(t *testing.T) {
+	const start = "The system email settings are removed, so amplop sends no email, also none about this recovery, until you save them again in Settings, System email. They were: "
+	cases := []struct {
+		name    string
+		removed recovery.RemovedSystemEmail
+		want    string
+	}{
+		{
+			// U+202E reverses the text after it.
+			"hidden characters and a quote are escaped",
+			recovery.RemovedSystemEmail{
+				Server:      systememail.Server{Host: "smtp.example.com\u202e", Port: 587, Security: systememail.SecuritySTARTTLS, Username: `mailer"@example.com`},
+				FromAddress: "amplop\u202e@example.com", FromName: "amplop\u202e",
+			},
+			start + `host "smtp.example.com\u202e", port 587, security starttls, username "mailer\"@example.com", From address "amplop\u202e@example.com", From name "amplop\u202e".`,
+		},
+		{
+			"no username is said",
+			recovery.RemovedSystemEmail{
+				Server:      systememail.Server{Host: "smtp.example.com", Port: 25, Security: systememail.SecurityNone},
+				FromAddress: "amplop@example.com", FromName: "amplop",
+			},
+			start + `host "smtp.example.com", port 25, security none, no username, From address "amplop@example.com", From name "amplop".`,
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			// When
+			line := removedLine(&c.removed)
+
+			// Then
+			assert.Equal(t, c.want, line)
+		})
+	}
+
+	t.Run("every field is in the line", func(t *testing.T) {
+		// Given the first row's settings, which fill every field.
+		removed := cases[0].removed
+
+		// When
+		line := removedLine(&removed)
+
+		// Then
+		for _, field := range reflect.VisibleFields(reflect.TypeFor[recovery.RemovedSystemEmail]()) {
+			if field.Anonymous {
+				// The embedded server's own fields are visited by themselves.
+				continue
+			}
+			value := reflect.ValueOf(removed).FieldByIndex(field.Index)
+			require.False(t, value.IsZero(), "fill %s in the first row, or its place in the line proves nothing", field.Name)
+			printed := fmt.Sprint(value.Interface())
+			if text, ok := value.Interface().(string); ok {
+				printed = fmt.Sprintf("%q", text)
+			}
+			assert.Contains(t, line, printed, "the line lacks %s", field.Name)
+		}
+	})
 }
 
 // A prompt, its line end, or the confirmation that cannot be written ends
@@ -174,7 +241,7 @@ func TestRecoverAdminInputWriteErrors(t *testing.T) {
 				return sensitive.NewText("a recovery password"), nil
 			}}
 
-			password, err := console.recoveryInput(t.Context(), "admin@example.com")
+			password, err := console.recoveryInput(t.Context(), "admin@example.com", recovery.Options{}, nil)
 
 			require.EqualError(t, err, c.want)
 			assert.True(t, password.IsZero())

@@ -43,7 +43,7 @@ func emailNotSentProblem(failed *systememail.SendError) *httpapi.Problem {
 }
 
 type systemEmail struct {
-	Settings *systemEmailSettings `json:"settings,omitempty" doc:"Absent until an administrator saves settings."`
+	Settings *systemEmailSettings `json:"settings,omitempty" doc:"Absent while no settings are saved."`
 }
 
 type systemEmailSettings struct {

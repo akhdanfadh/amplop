@@ -2,6 +2,11 @@
 -- Serialize settings writes, including the first, while allowing reads.
 LOCK TABLE system_email IN SHARE ROW EXCLUSIVE MODE;
 
+-- name: DeleteSystemEmail :one
+-- Removes the settings, under LockSystemEmail, and returns what a recovery
+-- prints of them, never the password.
+DELETE FROM system_email RETURNING host, port, security, username, from_address, from_name;
+
 -- name: ReadSystemEmail :one
 SELECT host, port, security, username, password_key_id, password_ciphertext,
     from_address, from_name, tested_at, revision
@@ -28,5 +33,7 @@ ON CONFLICT (id) DO UPDATE SET
 
 -- name: UpdateSystemEmailTestedAt :exec
 UPDATE system_email SET tested_at = @tested_at
-    -- A save since the read changed the revision, so this matches no row.
+    -- A save since the read changed the revision, so this matches no row. Only
+    -- a removal starts the revision at 1 again; a test message ends with its
+    -- request, long before the settings can be entered anew.
     WHERE revision = @revision;
