@@ -52,8 +52,8 @@ export function idsOf(request: Request): string[] {
 /**
  * The flags a conversation has, all of them, in each view: Starred is the
  * starred conversations of All mail, as List Places counts it. Each list
- * filters by it (placeWhere), and each count guess reads it (placesOf),
- * so a count and its list agree.
+ * filters by it (placeWhere), and each count guess, and each check of a row
+ * against a list, reads it (placesOf), so a count and its list agree.
  */
 export const viewFlags = {
   inbox: ["inbox"],

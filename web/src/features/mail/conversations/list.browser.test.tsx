@@ -345,6 +345,28 @@ async function openFailedAnew() {
 }
 
 /**
+ * refreshHeld has the list read its newest page, which must have changed, and
+ * then its rows again, whose answer waits until the test calls resolve. refresh
+ * reads the newest page once more, and whatever is read after it waits too.
+ */
+async function refreshHeld(api: MailApi, client: QueryClient) {
+  const answer = held();
+  let reads = 0;
+  api.server.on("GET", "/api/v0/conversations", async (_, earlier) => {
+    reads++;
+    if (reads > 1) await answer.promise;
+    return earlier();
+  });
+  const refresh = () => {
+    reads = 0;
+    return refreshNewest(client);
+  };
+  void refresh();
+  await expect.poll(() => reads).toBeGreaterThan(1);
+  return { refresh, resolve: answer.resolve };
+}
+
+/**
  * subjectsShown returns the subjects of the rows drawn, from the top.
  */
 function subjectsShown() {
@@ -714,6 +736,19 @@ describe("one account's list", () => {
     // The avatar keeps its hairline edge, in no account's colour.
     const ring = avatarRing(row.element());
     expect(ring.borderTopColor).not.toBe(themeColor("account-3"));
+  });
+
+  it("says its place is empty while another account's conversation is open beside it", async () => {
+    // Given
+    const other = conversation(1, { accountId: 1 });
+    const api = mailApi([other], two);
+
+    // When
+    await open(api, `/mail/inbox/${other.id}?account=2`);
+
+    // Then
+    await expect.element(page.getByRole("heading", { name: "Subject 1" })).toBeVisible();
+    await expect.element(page.getByRole("heading", { name: "Nothing in Inbox" })).toBeVisible();
   });
 
   it("names the place when its list is empty, and the account still syncing", async () => {
@@ -3256,6 +3291,376 @@ describe("the list's order and refreshes", () => {
     // Then
     await expect.element(rowOf(43)).not.toBeInTheDocument();
     await expect.poll(() => aboveEdge(rowOf(29))).toBeCloseTo(height / 2, 0);
+  });
+
+  it("takes an archived row out at once while the list's rows are read again", async () => {
+    // Given
+    const api = inboxOf(5);
+    const { client } = await open(api);
+    await expect.element(rowOf(4)).toBeVisible();
+    api.conversations = api.conversations.filter((_, n) => n !== 3);
+    const readAgain = await refreshHeld(api, client);
+
+    // When
+    await archiveRow(2);
+
+    // Then
+    await expect.element(rowOf(2)).not.toBeInTheDocument();
+    readAgain.resolve();
+  });
+
+  it("brings a row back at once by Undo while the list's rows are read again", async () => {
+    // Given
+    const api = inboxOf(5);
+    const { client } = await open(api);
+    await archiveRow(2);
+    await expect.element(rowOf(2)).not.toBeInTheDocument();
+    const readAgain = await refreshHeld(api, client);
+
+    // When
+    await userEvent.click(page.getByRole("button", { name: "Undo" }));
+
+    // Then
+    await expect.element(rowOf(2)).toBeVisible();
+    readAgain.resolve();
+  });
+
+  it("brings a row back among those of the same time in the server's order while the list's rows are read again", async () => {
+    // Given
+    const { date } = conversation(9);
+    const api = mailApi(
+      [4, 3, 2, 1, 0].map((n) => conversation(n, { date })),
+      one,
+    );
+    const { client } = await open(api);
+    await archiveRow(2);
+    await expect.element(rowOf(2)).not.toBeInTheDocument();
+    const readAgain = await refreshHeld(api, client);
+
+    // When
+    await userEvent.click(page.getByRole("button", { name: "Undo" }));
+
+    // Then
+    await expect.element(rowOf(2)).toBeVisible();
+    // By ID, the highest first, as the API sorts one time's conversations. What
+    // stands after them, while they are read, has no subject.
+    expect(subjectsShown().filter(Boolean)).toEqual([4, 3, 2, 1, 0].map((n) => `Subject ${n}`));
+    readAgain.resolve();
+  });
+
+  it("keeps a row out when Gmail no longer has the conversation archived on it", async () => {
+    // Given
+    const api = inboxOf(5);
+    api.refuse[conversation(2).id] = "not-found";
+    await open(api);
+    await expect.element(rowOf(2)).toBeVisible();
+    api.conversations = api.conversations.filter((row) => row.id !== conversation(2).id);
+
+    // When
+    await archiveRow(2);
+
+    // Then
+    await expect.element(page.getByText("It's no longer in Gmail.")).toBeVisible();
+    await twoFrames();
+    await expect.element(rowOf(2)).not.toBeInTheDocument();
+    await expect.element(rowOf(1)).toBeVisible();
+  });
+
+  it("brings back the oldest row too at once while the list's rows are read again", async () => {
+    // Given
+    const api = inboxOf(5);
+    const { client } = await open(api);
+    await archiveRow(0);
+    await expect.element(rowOf(0)).not.toBeInTheDocument();
+    const readAgain = await refreshHeld(api, client);
+
+    // When
+    await userEvent.click(page.getByRole("button", { name: "Undo" }));
+
+    // Then
+    await expect.element(rowOf(0)).toBeVisible();
+    readAgain.resolve();
+  });
+
+  it("shows no gap between new mail and its rows while they are read again", async () => {
+    // Given
+    const api = inboxOf(60);
+    const { client } = await open(api);
+    await expect.element(rowOf(59)).toBeVisible();
+    // More than the newest page holds, so it does not reach the rows shown.
+    for (let n = 60; n < 120; n++) api.conversations.push(conversation(n));
+
+    // When
+    const readAgain = await refreshHeld(api, client);
+    await expect.poll(() => mailData(client).conversations.has(conversation(119).id)).toBe(true);
+    await twoFrames();
+
+    // Then
+    // All rows are as they were, down to the last, and new mail comes with the
+    // read's answer.
+    expect(rowOf(119).query()).toBeNull();
+    await expect.element(rowOf(59)).toBeVisible();
+    await toLastRowUntil(() => expect(document.activeElement).toBe(rowOf(10).element()));
+    readAgain.resolve();
+    await expect.element(page.getByRole("button", { name: "60 new conversations" })).toBeVisible();
+  });
+
+  it("keeps an archived row out at the next refresh while the list's rows are read again", async () => {
+    // Given
+    const api = inboxOf(5);
+    const { client } = await open(api);
+    await expect.element(rowOf(4)).toBeVisible();
+    api.conversations.push(conversation(5));
+    const readAgain = await refreshHeld(api, client);
+    await archiveRow(2);
+    await expect.element(rowOf(2)).not.toBeInTheDocument();
+
+    // When
+    await readAgain.refresh();
+
+    // Then
+    // No read holds the row any more, so mail's data has dropped it.
+    expect(mailData(client).conversations.has(conversation(2).id)).toBe(false);
+    await twoFrames();
+    await expect.element(rowOf(2)).not.toBeInTheDocument();
+    readAgain.resolve();
+  });
+
+  it("keeps a row with a new reply in its place while the list's rows are read again", async () => {
+    // Given
+    const api = inboxOf(5);
+    const { client } = await open(api);
+    await expect.element(rowOf(4)).toBeVisible();
+    const reply = conversation(2, { date: conversation(9).date });
+    api.conversations = api.conversations.map((row) => (row.id === reply.id ? reply : row));
+
+    // When
+    const readAgain = await refreshHeld(api, client);
+    const { conversations } = mailData(client);
+    await expect.poll(() => conversations.get(reply.id)?.date).toBe(reply.date);
+    await twoFrames();
+
+    // Then
+    // At the top it would stand over new mail the list does not have yet.
+    expect(subjectsShown()[0]).toBe("Subject 4");
+    readAgain.resolve();
+    await expect.poll(() => subjectsShown()[0]).toBe("Subject 2");
+  });
+
+  it("keeps a replied row's time, as its hover shows it and as written, while the list's rows are read again", async () => {
+    // Given
+    const api = inboxOf(5);
+    const { client } = await open(api);
+    await expect.element(rowOf(4)).toBeVisible();
+    const time = () => {
+      const element = rowOf(2).element().querySelector("time");
+      return { onHover: element?.title, written: element?.dateTime };
+    };
+    const before = time();
+    const reply = conversation(2, { date: conversation(9).date });
+    api.conversations = api.conversations.map((row) => (row.id === reply.id ? reply : row));
+
+    // When
+    const readAgain = await refreshHeld(api, client);
+    const { conversations } = mailData(client);
+    await expect.poll(() => conversations.get(reply.id)?.date).toBe(reply.date);
+    await twoFrames();
+
+    // Then
+    expect(time()).toEqual(before);
+    readAgain.resolve();
+    await expect.poll(() => time().written).toBe(reply.date);
+  });
+
+  it("brings a refused row back at once though new mail pushed it out meanwhile", async () => {
+    // Given
+    const api = inboxOf(60);
+    const { client } = await open(api);
+    await expect.element(rowOf(59)).toBeVisible();
+    const refusal = held();
+    api.server.on("POST", "/api/v0/conversations/actions", async () => {
+      await refusal.promise;
+      return problem(serverError);
+    });
+    api.conversations = api.conversations.filter((row) => row.id !== conversation(58).id);
+    const readAgain = await refreshHeld(api, client);
+    const count = Number(grid().element().getAttribute("aria-rowcount"));
+    const { conversations, placeCounts } = mailData(client);
+    const target = conversation(11).id;
+    const archived = runAction(
+      { client, conversations, placeCounts },
+      { action: "archive", ids: [target] },
+    ).catch(() => "refused");
+    await expect.element(grid()).toHaveAttribute("aria-rowcount", String(count - 1));
+    for (let n = 60; n < 68; n++) api.conversations.push(conversation(n));
+    await readAgain.refresh();
+
+    // When
+    refusal.resolve();
+
+    // Then
+    expect(await archived).toBe("refused");
+    expect(conversations.has(target)).toBe(false);
+    await expect.element(grid()).toHaveAttribute("aria-rowcount", String(count));
+    readAgain.resolve();
+  });
+
+  it("lets new mail wait behind its button when the newest row had a reply while the rows are read again", async () => {
+    // Given
+    const api = inboxOf(60);
+    const { client } = await open(api);
+    await expect.element(rowOf(59)).toBeVisible();
+    const reply = conversation(59, { date: conversation(70).date });
+    api.conversations = api.conversations.map((row) => (row.id === reply.id ? reply : row));
+    api.conversations.push(conversation(65));
+    const readAgain = await refreshHeld(api, client);
+    const { conversations } = mailData(client);
+    await expect.poll(() => conversations.get(reply.id)?.date).toBe(reply.date);
+    await twoFrames();
+
+    // When
+    grid().element().scrollTop = 900;
+    await twoFrames();
+    readAgain.resolve();
+
+    // Then
+    await expect.element(page.getByRole("button", { name: "2 new conversations" })).toBeVisible();
+  });
+
+  it("does not call a place empty while its new mail waits for the read", async () => {
+    // Given
+    const api = inboxOf(5);
+    const { client } = await open(api);
+    await expect.element(rowOf(4)).toBeVisible();
+    for (let n = 5; n < 65; n++) api.conversations.push(conversation(n));
+    const readAgain = await refreshHeld(api, client);
+    const { conversations, placeCounts } = mailData(client);
+    await expect.poll(() => conversations.has(conversation(64).id)).toBe(true);
+
+    // When
+    await runAction(
+      { client, conversations, placeCounts },
+      { action: "archive", ids: [0, 1, 2, 3, 4].map((n) => conversation(n).id) },
+    );
+
+    // Then
+    await expect.element(rowOf(4)).not.toBeInTheDocument();
+    expect(page.getByText("Nothing in Inbox").query()).toBeNull();
+    readAgain.resolve();
+    await expect.element(rowOf(64)).toBeVisible();
+  });
+
+  it("does not call a place empty when new mail comes after its rows left while they are read again", async () => {
+    // Given
+    const api = inboxOf(5);
+    const { client } = await open(api);
+    await expect.element(rowOf(4)).toBeVisible();
+    const reply = conversation(2, { date: conversation(9).date });
+    api.conversations = api.conversations.map((row) => (row.id === reply.id ? reply : row));
+    const readAgain = await refreshHeld(api, client);
+    const { conversations, placeCounts } = mailData(client);
+    await runAction(
+      { client, conversations, placeCounts },
+      { action: "archive", ids: [0, 1, 2, 3, 4].map((n) => conversation(n).id) },
+    );
+    await expect.element(page.getByText("Nothing in Inbox")).toBeVisible();
+
+    // When
+    api.conversations.push(conversation(10));
+    await readAgain.refresh();
+
+    // Then
+    await expect.element(page.getByText("Nothing in Inbox")).not.toBeInTheDocument();
+    readAgain.resolve();
+    await expect.element(rowOf(10)).toBeVisible();
+  });
+
+  it("shows the new mail behind its button once every row the member saw has left", async () => {
+    // Given
+    await page.viewport(fullSize.width, 700);
+    const api = inboxOf(20);
+    const { client } = await open(api);
+    await everyPageShown();
+    grid().element().scrollTop = 600;
+    await anchored(api);
+    api.conversations.push(conversation(20));
+    await refreshNewest(client);
+    await expect.element(page.getByRole("button", { name: "1 new conversation" })).toBeVisible();
+    const { conversations, placeCounts } = mailData(client);
+
+    // When
+    await runAction(
+      { client, conversations, placeCounts },
+      { action: "archive", ids: Array.from({ length: 20 }, (_, n) => conversation(n).id) },
+    );
+
+    // Then
+    await expect.element(rowOf(20)).toBeVisible();
+  });
+
+  it("shows a row Undo brings back below its last one only once those between are read", async () => {
+    // Given
+    const api = inboxOf(70);
+    const { client } = await open(api);
+    await expect.element(rowOf(69)).toBeVisible();
+    // The last row loaded, which leaves, and then new mail, by which the rows
+    // loaded end higher.
+    const { conversations, placeCounts } = mailData(client);
+    const mail = { client, conversations, placeCounts };
+    const ids = [conversation(20).id];
+    await runAction(mail, { action: "archive", ids });
+    for (let n = 70; n < 75; n++) api.conversations.push(conversation(n));
+    await refreshNewest(client);
+    await expect.element(rowOf(74)).toBeVisible();
+    const count = grid().element().getAttribute("aria-rowcount");
+
+    // When
+    await runAction(mail, { action: "unarchive", ids });
+
+    // Then
+    await twoFrames();
+    await expect.element(grid()).toHaveAttribute("aria-rowcount", count);
+  });
+
+  it("brings no conversation of another account into a list by Undo", async () => {
+    // Given
+    const other = conversation(9, { accountId: 2 });
+    const api = mailApi(
+      [conversation(1), other],
+      [listedAccount(1, "ana@example.com"), listedAccount(2, "ana@work.example")],
+    );
+    const { client } = await open(api, `/mail/inbox/${other.id}?account=1`);
+    await expect.element(rowOf(1)).toBeVisible();
+    const { conversations, placeCounts } = mailData(client);
+    const mail = { client, conversations, placeCounts };
+    await expect.poll(() => conversations.has(other.id)).toBe(true);
+    await runAction(mail, { action: "archive", ids: [other.id] });
+
+    // When
+    await runAction(mail, { action: "unarchive", ids: [other.id] });
+
+    // Then
+    await twoFrames();
+    await expect.element(rowOf(1)).toBeVisible();
+    expect(rowOf(9).query()).toBeNull();
+  });
+
+  it("takes a row archived elsewhere out of a list the member came back to", async () => {
+    // Given
+    const api = inboxOf(5);
+    const { client, router } = await open(api);
+    await expect.element(rowOf(4)).toBeVisible();
+    await router.navigate({ to: "/mail/$place", params: { place: "all" } });
+    await expect.element(page.getByRole("heading", { name: "All mail" })).toBeVisible();
+    await router.navigate({ to: "/mail/$place", params: { place: "inbox" } });
+    await expect.element(rowOf(2)).toBeVisible();
+    api.conversations = api.conversations.filter((row) => row.id !== conversation(2).id);
+
+    // When
+    await refreshNewest(client);
+
+    // Then
+    await expect.element(rowOf(2)).not.toBeInTheDocument();
   });
 
   it("says it shows the new conversations while it reads them, then puts focus on the newest row", async () => {

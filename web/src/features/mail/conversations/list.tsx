@@ -36,11 +36,12 @@ import {
   type Conversations,
 } from "./mail-data";
 import type { ReaderList } from "./act";
+import { useActedRows } from "./acted-rows";
 import { ConversationGrid, type Older } from "./grid";
 import { listKey, nextRow, useAskedRow } from "./focus-request";
 import type { Picking } from "./picking";
 import type { Place } from "./places";
-import { placeWhere } from "./rules";
+import { inList, placeWhere } from "./rules";
 import {
   connectGmail,
   emptyTitle,
@@ -142,6 +143,7 @@ export function ConversationList({
   const known = !loading && list.health?.error == null;
   if (known && more !== hasNextPage) setMore(hasNextPage);
   const complete = known ? !hasNextPage : !more;
+  const acted = useActedRows(loaded, { complete, conversations, place });
 
   // The newest date shown while the member is scrolled down; newer rows
   // wait behind the "N new conversations" button. null shows them all.
@@ -151,13 +153,16 @@ export function ConversationList({
   const [anchor, setAnchor] = useState<number | null>(null);
   const rows = useMemo(
     () =>
-      anchor === null || !loaded.some((row) => row.dateMs > anchor)
-        ? loaded
-        : loaded.filter((row) => row.dateMs <= anchor),
-    [loaded, anchor],
+      anchor === null || !acted.some((row) => row.dateMs > anchor)
+        ? acted
+        : acted.filter((row) => row.dateMs <= anchor),
+    [acted, anchor],
   );
-  const hidden = loaded.length - rows.length;
-  const newest = loaded[0]?.dateMs;
+  // Every row the member saw has left, and no older one follows: nothing is
+  // left to hold in place, so the new ones show.
+  if (rows.length === 0 && acted.length > 0 && complete) setAnchor(null);
+  const hidden = acted.length - rows.length;
+  const newest = acted[0]?.dateMs;
   useEffect(() => onRows(rows, complete), [onRows, rows, complete]);
 
   // An action that takes a row away or brings it back, or sends the member back
@@ -275,7 +280,7 @@ export function ConversationList({
   const stopped = list.health?.error != null;
   // A load for older rows failed, e.g. the place's next page; the rows
   // already shown stay.
-  const olderFailed = loaded.length > 0 && stopped;
+  const olderFailed = acted.length > 0 && stopped;
   const refreshing = list.isSyncError && !olderFailed && !keptSignedOut;
   // The list tries again itself once a page of a list is read, e.g. by the
   // next poll: amplop answers again. Not during a try, whose own reads would
@@ -294,7 +299,7 @@ export function ConversationList({
   // is empty: its first page failed, or met an ended session on a page kept to
   // copy from; TanStack DB asked for the whole place, which amplop refuses; or
   // its last rows left while what follows could not be read.
-  if (stopped && loaded.length === 0) {
+  if (stopped && acted.length === 0) {
     return (
       <ListFailure
         quiet={quiet}
@@ -309,6 +314,11 @@ export function ConversationList({
   if (list.isLoading || list.isIdle || list.isCleanedUp) return <Placeholder />;
   if (rows.length === 0 && !complete && loading && online) return <Placeholder />;
   if (rows.length === 0 && complete) {
+    // Every row the list had left while new mail waits for its read: not empty.
+    // React does not track this look at conversations; useActedRows draws the list
+    // again as they change.
+    const newMailWaits = [...conversations.values()].some((row) => inList(row, [place], account));
+    if (newMailWaits) return <Placeholder />;
     return (
       <EmptyList
         place={place}
