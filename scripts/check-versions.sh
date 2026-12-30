@@ -350,13 +350,15 @@ fi
 # services that are built, or none for each. The addresses stand in
 # comments, which $config lacks, so they come from the file itself.
 # Docker has no command that splits an image reference, so a pattern reads
-# ${AMPLOP_IMAGE:-<name>:vX.Y.Z[@sha256:<digest>]}.
+# ${AMPLOP_IMAGE:-<name>:vX.Y.Z}. A digest is refused: it does not exist before
+# the build, and scripts/make-release-files.sh writes it into the file a
+# release attaches.
 operators_file() {
 	printf '%s' "$config" | "$node" -e '
 		const { readFileSync } = require("node:fs");
 		const { services } = JSON.parse(readFileSync(0, "utf8"));
 		const image = services.amplop.image ?? "";
-		console.log(/^\$\{AMPLOP_IMAGE:-[^:@]+:(v\d+\.\d+\.\d+)(@sha256:[0-9a-f]{64})?\}$/.exec(image)?.[1] ?? "none");
+		console.log(/^\$\{AMPLOP_IMAGE:-[^:@]+:(v\d+\.\d+\.\d+)\}$/.exec(image)?.[1] ?? "none");
 		const text = readFileSync("docker/compose.yaml", "utf8");
 		const guides = [...text.matchAll(/\/blob\/([^/]+)\/docker\/README\.md/g)].map((match) => match[1]);
 		console.log([...new Set(guides)].join(" ") || "none");
@@ -369,7 +371,7 @@ guide_version=$(printf '%s\n' "$operators" | sed -n 2p)
 built=$(printf '%s\n' "$operators" | sed -n 3p)
 if [ "$amplop_version" = none ]; then
 	fail "docker/compose.yaml does not name amplop at an exact version." \
-		"Write its image as \${AMPLOP_IMAGE:-<name>:vX.Y.Z}, with or without a digest."
+		"Write its image as \${AMPLOP_IMAGE:-<name>:vX.Y.Z}, without a digest: only a release's own file names one."
 elif [ "$guide_version" != "$amplop_version" ]; then
 	fail "docker/compose.yaml runs amplop $amplop_version and links the guide of $guide_version." \
 		"Write $amplop_version in the guide's address."

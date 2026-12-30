@@ -2,7 +2,8 @@
 # Runs build-image.sh against a registry of its own, and fails unless the
 # image it pushed has no tag, its labels, for each processor type a program
 # built for it, and, in the program of this machine's own type, its version.
-# Two runs at once do not meet. Example:
+# Then names the image as a release does, and makes a release's files from
+# this checkout's. Two runs at once do not meet. Example:
 #   scripts/check-image.sh
 set -eu
 
@@ -104,4 +105,27 @@ for type in amd64 arm64; do
 	docker image rm "$image" > /dev/null
 	image=
 done
-echo "check-image.sh: $digest holds amd64 and arm64"
+
+# The names, as a release gives them. v0 and latest first name another image,
+# as after an earlier release: here the last type's alone.
+docker buildx imagetools create --tag "$registry/amplop:v0" --tag "$registry/amplop:latest" "$registry/amplop@$type_digest" >&2
+# Twice: a run that stopped is started again.
+scripts/name-image.sh "$registry/amplop" "$digest" "$version"
+scripts/name-image.sh "$registry/amplop" "$digest" "$version"
+scripts/name-image.sh "$registry/amplop" "$digest" v0
+scripts/name-image.sh "$registry/amplop" "$digest" latest
+curl --silent --show-error --fail --output "$work/tags.json" "http://$registry/v2/amplop/tags/list"
+tags=$(jq --raw-output '.tags | sort | join(" ")' "$work/tags.json")
+[ "$tags" = "latest v0 $version" ] || fail "the image has the tags $tags, not latest, v0, and $version alone"
+for tag in "$version" v0 latest; do
+	named=$(docker buildx imagetools inspect --format '{{.Manifest.Digest}}' "$registry/amplop:$tag")
+	[ "$named" = "$digest" ] || fail "$tag names $named, not $digest"
+done
+
+# The files a release attaches, made from this checkout's, so that a line the
+# release run could not read fails here and not there.
+line=$(scripts/amplop-image.sh)
+scripts/make-release-files.sh docker/compose.yaml "$digest" "$work/release"
+scripts/check-release-files.sh "${line##*:}" "$work/release"
+
+echo "check-image.sh: $digest holds amd64 and arm64, and is named $version, v0, and latest"

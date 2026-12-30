@@ -22,9 +22,10 @@ contract, and docs, for people and coding agents alike.
   `make check-upgrade`, `make check-upgrade-file`,
   `make check-oldest-file`, and `make check-image`
 - [jq](https://jqlang.org), for tests `make check` runs, for
-  `make services-wipe-search`, and for `make check-upgrade`,
-  `make check-upgrade-file`, `make check-oldest-file`,
-  `make check-image`, `make push-image`, and `make check-measure`
+  `make services-wipe-search`, and for `make check-app`,
+  `make check-upgrade`, `make check-upgrade-file`,
+  `make check-oldest-file`, `make check-image`, `make push-image`, and
+  `make check-measure`
 
 ## Quick start
 

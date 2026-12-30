@@ -342,12 +342,11 @@ FROM --platform=\$BUILDPLATFORM gcr.io"
 	failed_with "mounts the content volume at nowhere"
 }
 
-@test "the operator's file names amplop at one version with its digest" {
+@test "the operator's file names amplop's digest, which only a release's file does" {
 	digest=$(printf '%064d' 0)
 	replace docker/compose.yaml '\(amplop:v[0-9.]*\)}' "\\1@sha256:$digest}"
 	check
-	[ "$status" -eq 0 ]
-	[ -z "$output" ]
+	failed_with "without a digest: only a release's own file names one."
 }
 
 @test "the operator's file names amplop at no exact version" {

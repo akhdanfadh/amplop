@@ -491,7 +491,7 @@ check-oldest-file: ## The newer amplop alone under the oldest compose.yaml of it
 
 # Not in check: it downloads and builds everything anew, minutes in all. It
 # needs Go, curl, and jq.
-check-image: ## The image for amd64 and arm64, pushed to a registry of the check's own
+check-image: ## The image for amd64 and arm64, pushed to a registry of the check's own and named there, and a release's files
 	scripts/check-image.sh
 
 # Not in check, and no pull request runs it: it takes minutes, and a
@@ -570,6 +570,21 @@ fuzz-backend: ## Feed generated HTML to the sanitizer for FUZZTIME
 		{ echo "go test lists no FuzzSanitize in backend/internal/mail/messagecontent; name the fuzz test here and in scripts/fuzz-corpus.sh." >&2; exit 1; }
 	scripts/fuzz-corpus.sh
 	go -C backend test -run='^$$' -fuzz='^FuzzSanitize$$' -fuzztime=$(FUZZTIME) ./internal/mail/messagecontent
+
+##@ Release
+
+.PHONY: release-files
+
+# The steps of a release run (.github/workflows/release.yml). CONTRIBUTING.md,
+# "Cutting a release", says what a person does. As in push-image, the recipes
+# read NAME, VERSION, DIGEST, and RELEASE_FOLDER as the shell's variables, so
+# that no value is code, and the workflow sets the first three in env.
+RELEASE_FOLDER ?= release
+release-files: export RELEASE_FOLDER := $(RELEASE_FOLDER)
+
+release-files: ## Make a release's files in RELEASE_FOLDER (release) and check them, e.g. DIGEST=sha256:<digest> VERSION=v0.2.0
+	scripts/make-release-files.sh docker/compose.yaml "$$DIGEST" "$$RELEASE_FOLDER"
+	scripts/check-release-files.sh "$$VERSION" "$$RELEASE_FOLDER"
 
 ##@ Dependency updates
 
