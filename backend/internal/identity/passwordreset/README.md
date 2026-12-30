@@ -57,7 +57,7 @@ The rejected choices:
 
 The two jobs do not retry the same failures.
 Both stop when retrying cannot help, e.g. at a recipient the mail server refuses for good.
-The link job also stops at a refused sign-in and at any other refusal for good ([`link.go`](link.go)): any visitor's request for a known email starts one, so its retries would repeat a refused sign-in as often as people ask, and the member can ask again.
+The link job also stops at a refused sign-in and at any other refusal for good ([`systememail/outcome.go`](../systememail/outcome.go)): any visitor's request for a known email starts one, so its retries would repeat a refused sign-in as often as people ask, and the member can ask again.
 The notice job retries those ([`systememail/outcome.go`](../systememail/outcome.go)): no one can ask for a lost notice again, its retries leave an administrator time to fix the settings, and only a completed reset starts one.
 The rejected choices:
 

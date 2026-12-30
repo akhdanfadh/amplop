@@ -19,12 +19,12 @@ type NoticeOutcome string
 
 // How a recovery notice can end: sent, skipped, or failed for good.
 const (
-	NoticeSent                        = NoticeOutcome(systememail.OutcomeSent)
-	NoticeNoRecipient   NoticeOutcome = "skipped: the account is missing or deactivated"
-	NoticeNotConfigured               = NoticeOutcome(systememail.OutcomeNotConfigured)
-	NoticeNotTested                   = NoticeOutcome(systememail.OutcomeNotTested)
-	NoticeUnsendable                  = NoticeOutcome(systememail.OutcomeUnsendable)
-	NoticeRefused                     = NoticeOutcome(systememail.OutcomeRecipientRefused)
+	NoticeSent          = NoticeOutcome(systememail.OutcomeSent)
+	NoticeNoRecipient   = NoticeOutcome(systememail.OutcomeNoRecipient)
+	NoticeNotConfigured = NoticeOutcome(systememail.OutcomeNotConfigured)
+	NoticeNotTested     = NoticeOutcome(systememail.OutcomeNotTested)
+	NoticeUnsendable    = NoticeOutcome(systememail.OutcomeUnsendable)
+	NoticeRefused       = NoticeOutcome(systememail.OutcomeRecipientRefused)
 )
 
 // Failed reports whether o means a notice could not reach someone who should
@@ -132,8 +132,7 @@ func checkRecipient(state NoticeState, err error) (NoticeOutcome, error) {
 
 // on returns the start of a sentence saying when at was, in UTC.
 func on(at time.Time) string {
-	// The time comes from a saved job input, in whatever zone it was read.
-	return "On " + at.UTC().Format("2 January 2006 at 15:04 MST")
+	return "On " + systememail.FormatTime(at)
 }
 
 // ownBody returns the plain-text notice to the recovered administrator,
