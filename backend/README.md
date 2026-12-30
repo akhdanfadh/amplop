@@ -292,6 +292,12 @@ The workflow `amplop.recovery-notice` tells every administrator about a
 host recovery; see
 [`internal/identity/recovery/README.md`](internal/identity/recovery/README.md).
 
+### System email change notice
+
+The workflow `amplop.system-email-change-notice` tells every administrator
+that a save replaced the system email settings; see
+[`internal/identity/systememail/README.md`](internal/identity/systememail/README.md#how-a-change-is-told).
+
 ### Password reset emails
 
 The workflows `amplop.password-reset-link` and
@@ -642,10 +648,10 @@ ORDER BY function_id;
 
 DBOS stores an output as base64 of its JSON, hence the decode, e.g.
 `{"Deleted":3,"More":false}` for a cleanup step. Password reset's two
-jobs and the recovery notice are saved as plain JSON (`serialization` is
-`portable_json`), so a failed step's `error` reads as JSON with the reason
-in `message`; another job's `error` is its text, or base64 when the error
-is DBOS's own.
+jobs, the recovery notice, and the system email change notice are saved as
+plain JSON (`serialization` is `portable_json`), so a failed step's `error`
+reads as JSON with the reason in `message`; another job's `error` is its text,
+or base64 when the error is DBOS's own.
 
 ## Container image
 
@@ -970,9 +976,9 @@ the release of both locks; Air and Compose wait for that before they kill
 delay](../docker/README.md#upgrading-several-copies) comes on top. When
 DBOS's shutdown leaves work running, the copy keeps the client, the pool,
 and both locks until the process exits. The password
-reset link and the password changed notice are [background
-jobs](#background-work) saved with their request, so stopping loses
-neither; other email is sent inside its request.
+reset link, the password changed notice, and the system email change notice
+are [background jobs](#background-work) saved with their request, so stopping
+loses none; other email is sent inside its request.
 
 ## Configuration
 
@@ -1108,7 +1114,9 @@ not open what a restarted one encrypts (Kubernetes rotates its keys the same
 way, https://kubernetes.io/docs/tasks/administer-cluster/encrypt-data/#rotating-a-decryption-key).
 Existing secrets are not re-encrypted; each keeps its original key until
 that factor is removed and enrolled again, and the system email password
-keeps its key until an administrator saves a new password, and a refresh
+keeps its key until an administrator saves a new password, or
+`recover-admin --remove-system-email` removes the settings, and the job that
+[tells of a save](#system-email-change-notice) has ended, and a refresh
 token until its account is reconnected or connected again. A disconnected
 account's token keeps its key while it waits for the [account
 removal](#account-removal) job; under a key named as lost, the job drops it
@@ -1935,10 +1943,10 @@ check covers, `Spec` for the spec it checks against, `CopyOptions` and
 a copy ends, `Deployment.Clock` for the times that stay real, and
 `Deployment.WaitForJobs` for jobs.
 
-The template made its accounts a minute before the clock's start. Its
-system email settings point at port 1 on this machine, where nothing
-listens, so mail fails at connect: a test that sends mail saves its own
-`smtptest` server's settings. The per-client request limit refills by
+The template made its accounts a minute before the clock's start. It has
+no saved system email settings (`servertest/users.go` says why): a test
+that sends mail saves its own `smtptest` server's settings; without them,
+amplop sends none. The per-client request limit refills by
 the clock, so under a clock that never moves, a client that sends one
 public write more than 20 times gets 429s.
 
@@ -2530,7 +2538,9 @@ kind.
 
 For a job that runs once per request, follow the recovery notice
 (`internal/identity/recovery/notice.go`,
-`internal/identity/identityjobs/recovery_notice.go`):
+`internal/identity/identityjobs/recovery_notice.go`), whose
+`emailAdministrators` (`administrators.go` there) sends any notice to every
+administrator:
 
 1. The feature: a type whose methods are the steps, e.g. one that lists
    the IDs a later step works through. The jobs package turns what a

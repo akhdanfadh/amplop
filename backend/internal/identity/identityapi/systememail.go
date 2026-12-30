@@ -43,7 +43,7 @@ func emailNotSentProblem(failed *systememail.SendError) *httpapi.Problem {
 }
 
 type systemEmail struct {
-	Settings *systemEmailSettings `json:"settings,omitempty" doc:"Absent until an administrator saves settings."`
+	Settings *systemEmailSettings `json:"settings,omitempty" doc:"Absent while no settings are saved."`
 }
 
 type systemEmailSettings struct {
@@ -111,17 +111,17 @@ func registerSaveSystemEmail(api *httpapi.API, handler systemEmailHandler) {
 		Path:        systemEmailPath,
 		Summary:     "Save System Email Settings",
 		Tags:        []string{tagSystemEmail},
-		Description: "Replaces the saved settings. Saving clears the tested time until a test message passes. The save is recorded in the audit log, without setting values.",
+		Description: "Replaces the saved settings. Saving clears the tested time until a test message passes. The save is recorded in the audit log, without setting values. If it replaced saved settings, amplop emails every active administrator about it, through the replaced settings.",
 		Responses:   saveSystemEmailResponses(api),
 	}, handler.handleSaveSystemEmail)
 }
 
 func (h systemEmailHandler) handleSaveSystemEmail(ctx context.Context, in *struct{ Body newSystemEmailSettings }) (*httpapi.Output[systemEmail], error) {
 	// The actor is the checked session's account, never a request value.
-	actor := currentFrom(ctx).Identity.User
+	current := currentFrom(ctx)
 	// Huma's patterns accept surrounding spaces, which DNS and SASL would not;
 	// a blank username means no sign-in. The service checks the From address.
-	saved, err := h.service.Save(ctx, actor.ID, systememail.Input{
+	saved, err := h.service.Save(ctx, current.Identity.User.ID, current.Session.ID(), systememail.Input{
 		Server: systememail.Server{
 			Host:     strings.TrimSpace(in.Body.Host),
 			Port:     in.Body.Port,
@@ -153,6 +153,8 @@ func saveSystemEmailResponses(api *httpapi.API) map[string]*huma.Response {
 func saveSystemEmailProblem(err error) error {
 	var input httpapi.InputError
 	switch {
+	case errors.Is(err, systememail.ErrSessionEnded):
+		return httpapi.Unauthenticated()
 	case errors.Is(err, systememail.ErrCleartextUsername):
 		input = httpapi.InputError{Location: "body.security", Message: "Choose TLS or STARTTLS to sign in with a username."}
 	case errors.Is(err, systememail.ErrPasswordWithoutUsername):

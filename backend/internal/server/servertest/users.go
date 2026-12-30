@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/hashicorp/go-gatedio"
+	"github.com/jackc/pgx/v5"
 	"github.com/jonboulle/clockwork"
 	"github.com/pquerna/otp"
 	"github.com/pquerna/otp/totp"
@@ -239,15 +240,16 @@ func fillUsers(dbURL string, logs io.Writer, u *users) (err error) {
 		return err
 	}
 
-	// 2. Point system email at port 1 on this machine, where nothing
-	// listens, once the member has registered: saving clears the settings'
-	// tested time, which registration needs. The template's mail server
-	// stops when the template is made, and its port goes back to the
-	// system, which may hand it to a test's own mail server; every test
-	// server listens on a port the system picks for port 0, from a range
-	// far above 1, so mail a test does not expect fails at connect.
-	settings["port"] = 1
-	if err := call(admin, http.MethodPut, "/api/v0/system-email", settings, nil, http.StatusOK); err != nil {
+	// 2. Delete the system email settings once the member has registered,
+	// which needs them saved and tested. The template's mail server stops when
+	// the template is made, so settings left naming it would be replaced by a
+	// test's first save, whose change notice would then fail.
+	db, err := pgx.Connect(context.Background(), dbURL)
+	if err != nil {
+		return err
+	}
+	_, err = db.Exec(context.Background(), "DELETE FROM system_email")
+	if err := errors.Join(err, db.Close(context.Background())); err != nil {
 		return err
 	}
 

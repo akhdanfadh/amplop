@@ -26,6 +26,7 @@ var tableRules = rules{
 		"registration":                        identityQueries + "registration.sql",
 		"transient.registration_links":        identityQueries + "registration.sql",
 		"system_email":                        identityQueries + "systememail.sql",
+		"system_email_replacements":           identityQueries + "systememail.sql",
 		// What mail may know of a member, over users.
 		"members": identityQueries,
 		// What mail may know of a session, over sessions.

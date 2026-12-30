@@ -23,7 +23,7 @@ sequenceDiagram
     participant Service as recovery.Service
     participant Mail as systememail.Service
     Command->>Store: UpdateRecovery
-    Note over Store: one transaction: the password, the cleared sign-ins, the audit event and the saved notice
+    Note over Store: one transaction: the password, the cleared sign-ins, the audit event, the saved notice, and, with the option, the removed system email settings and every reset link
     Store-->>Command: committed
     Note over Worker: DBOS starts the saved run from its own tables
     Worker->>Service: Administrators
@@ -40,7 +40,7 @@ sequenceDiagram
 ```
 
 - [`identitystore/recovery.go`](../identitystore/recovery.go): what the transaction changes.
-- [`identityjobs/recovery_notice.go`](../identityjobs/recovery_notice.go): the workflow and its order; [`identityjobs/waits.go`](../identityjobs/waits.go): its retries.
+- [`identityjobs/recovery_notice.go`](../identityjobs/recovery_notice.go): the workflow; [`identityjobs/administrators.go`](../identityjobs/administrators.go): its order; [`identityjobs/waits.go`](../identityjobs/waits.go): its retries.
 - [`notice.go`](notice.go): what one send reads and writes, and to whom it does not send; [`systememail/outcome.go`](../systememail/outcome.go): how a send ends.
 
 ## Decisions
@@ -52,6 +52,15 @@ A worker that is down sends the saved notice once it starts.
 
 The worker lists the administrators once, then sends to each in its own step.
 The rejected choice was one step that sends to everyone, which a retry would repeat for every administrator.
+
+`--remove-system-email` removes the system email settings and every account's reset links in the recovery's own transaction.
+It is for settings someone else saved from the account, who would receive a reset link sent through them.
+Two commands would leave a moment between them: after a recovery alone, a new link for the account goes out through those settings, and after a removal alone, the account's session can save them again.
+[`UpdateSystemEmail`](../identitystore/systememail.go) checks its session under the lock this recovery takes, so a save from the recovered account that is already on its way does not put them back.
+Without settings nobody is emailed about that recovery.
+The command prints the settings it removed, all but the password, since nothing else records them.
+The rejected choice was to remove them in every recovery: an administrator who only forgot their password would lose settings whose password they may not have.
+Instead the plain command names the mail server and the username, and says when to use the option.
 
 The notice catches a careless recovery, not a careful attacker.
 Whoever can run recovery can also write to the database, and so delete the saved notice, stop the worker, or clear the settings' test.

@@ -6,10 +6,11 @@
 //
 // DESIGN: Every transaction that writes runs at READ COMMITTED and closes
 // each gap between a read and the write that depends on it with a lock.
-// Three reads stay open, because every order gives a result the two requests
+// Four reads stay open, because every order gives a result the two requests
 // give one after the other: the kept session when a member ends the others
 // (identitystore's DeleteUserOtherSessions), the session that stops the
-// two-factor offer (identitystore's StopTOTPOffer), and the sessions a sign-in
+// two-factor offer (identitystore's StopTOTPOffer), the session that saves
+// system email (identitystore's UpdateSystemEmail), and the sessions a sign-in
 // ends at the cap (identitystore's DeleteUserSurplusSessions), where one
 // that is used meanwhile ends as if the sign-in had come first. The six
 // read-only transactions that fill a page (the conversation list, its
@@ -25,8 +26,11 @@
 //     registration request or a save of the registration state
 //     (attemptstore.LockClient, attemptstore.LockLimit), the next colour
 //     among a member's accounts.
-//  2. The registration row, or the system_email row or its table lock. No
-//     transaction takes both.
+//  2. The registration row, or the system_email row or its table lock, under
+//     which a save also adds a system_email_replacements row. A job deletes
+//     that row alone, with no other lock. A recovery that removes the
+//     settings takes the table lock before the member's row. No transaction
+//     takes both the registration row and system email's locks.
 //  3. The table lock on users, for the first administrator. Every write
 //     to users takes a table lock that conflicts with it, so a transaction
 //     that has written users takes no other users row after that write.
@@ -42,11 +46,14 @@
 //     the statement that deletes the member's own sessions. A session alone
 //     may be locked first, by a request that locks nothing else. The
 //     registration links sit here too, after the lock on registration's
-//     attempts. The attempts sit here too: a limit's are deleted under the
-//     lock its count takes, a member's failed sign-ins also by email under
-//     the member's row, and a single one by its ID with no other lock, or,
-//     when the commit that saved it got no answer, under the lock it was
-//     counted under. Saving one waits for no one, so it needs no rank.
+//     attempts. A recovery that removes the system email settings locks the
+//     password reset links' table here, under the recovered member's row, and
+//     deletes every account's links without their owners' rows. The attempts
+//     sit here too: a limit's are deleted under the lock its count takes, a
+//     member's failed sign-ins also by email under the member's row, and a
+//     single one by its ID with no other lock, or, when the commit that saved
+//     it got no answer, under the lock it was counted under. Saving one waits
+//     for no one, so it needs no rank.
 //  6. The connected_accounts row.
 //  7. The account's sync_states row, or its outgoing_messages rows. No
 //     transaction takes both, except a disconnect, whose cascade deletes
@@ -60,7 +67,9 @@
 // ranks 5 and 8, and amplop clear-limits, which takes attempts, stand
 // outside this order: each takes no earlier lock and skips the rows another
 // transaction holds, so it waits for none of them, except the connect
-// states that go with a session a cleanup deletes.
+// states that go with a session a cleanup deletes, and the password reset
+// links' cleanup, which waits, holding nothing, for the table lock of a
+// recovery that removes the system email settings.
 //
 // DESIGN: The row of oldest_program stands outside this order: only
 // [Migrate] writes it, under the migration lock, in a transaction that takes

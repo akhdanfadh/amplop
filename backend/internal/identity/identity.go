@@ -66,7 +66,7 @@ func New(pool *pgxpool.Pool, client *dbosutil.Client, keys *encryption.Keyring, 
 	verifier := totp.NewVerifier(db, keys, budget, now, logger)
 	sessions := session.New(db, account.New(db, budget), verifier, now, logger)
 	twoFactor := totp.New(db, sessions, verifier, keys, budget, now)
-	systemMail := systememail.New(db, keys, sender, now, logger)
+	systemMail := systememail.New(db, keys, sender, publicURL, now, logger)
 	setups := setup.New(db, sessions, budget, setupToken, now)
 	// One service per feature serves both the API and the jobs. Email
 	// verification and registration send inside a request, and their jobs only
@@ -82,7 +82,7 @@ func New(pool *pgxpool.Pool, client *dbosutil.Client, keys *encryption.Keyring, 
 			identityapi.Register(api, setups, sessions, twoFactor, systemMail, verification, memberService, registrations, passwordResets, now)
 		},
 		mountJobs: func(w *dbosutil.Worker, waits identityjobs.Waits) error {
-			return identityjobs.Register(w, sessions, twoFactor, verification, registrations, passwordResets, recoveries, waits, logger)
+			return identityjobs.Register(w, sessions, twoFactor, systemMail, verification, registrations, passwordResets, recoveries, waits, logger)
 		},
 		checker:    identityapi.Checker(sessions),
 		setup:      setups,
@@ -91,19 +91,22 @@ func New(pool *pgxpool.Pool, client *dbosutil.Client, keys *encryption.Keyring, 
 	}
 }
 
+// RecoveryOptions says what a recovery does beyond the account.
+type RecoveryOptions = recovery.Options
+
 // RecoverAdmin runs administrator recovery alone, for amplop
-// recover-admin: for the administrator with email, on the database behind
-// pool, saving its notice through client, dating what it saves by now. It
-// reads the new password from input, or with readPassword when set, and
+// recover-admin: for the administrator with email, as options asks, on the
+// database behind pool, saving its notice through client, dating what it saves
+// by now. It reads the new password from input, or with readPassword when set, and
 // writes to output. It returns the error [identitycli.RecoverAdmin]
 // returns.
-func RecoverAdmin(ctx context.Context, pool *pgxpool.Pool, client *dbosutil.Client, email string, input io.Reader, output io.Writer, readPassword func() (sensitive.Text, error), now func() time.Time) error {
+func RecoverAdmin(ctx context.Context, pool *pgxpool.Pool, client *dbosutil.Client, email string, options RecoveryOptions, input io.Reader, output io.Writer, readPassword func() (sensitive.Text, error), now func() time.Time) error {
 	budget := passwordhash.NewBudget(0) //nolint:forbidigo // The command is a process of its own.
 
 	// Only the database and the job client, so the command works when
 	// another setting is wrong.
 	command := recovery.NewCommand(newStore(pool, client), budget, now)
-	return identitycli.RecoverAdmin(ctx, command, email, identitycli.Console{Input: input, Output: output, ReadPassword: readPassword})
+	return identitycli.RecoverAdmin(ctx, command, email, options, identitycli.Console{Input: input, Output: output, ReadPassword: readPassword})
 }
 
 // newStore returns identity's database code on pool, which saves the

@@ -36,8 +36,8 @@ func auditEvents(t *testing.T, conn *pgx.Conn) []auditEvent {
 	return events
 }
 
-// An event names an actor, a target, or both; only limits-cleared and
-// database-restored name neither.
+// An event names an actor, a target, or both; only limits-cleared,
+// system-email-removed, and database-restored name neither.
 func TestAuditEventChecks(t *testing.T) {
 	conn := migratedConn(t)
 	id := auditEventUser(t, conn)
@@ -54,7 +54,7 @@ func TestAuditEventChecks(t *testing.T) {
 		_, err := conn.Exec(t.Context(), insert, c.actor, c.target)
 		require.NoError(t, err, c.name)
 	}
-	for _, action := range []string{"limits-cleared", "database-restored"} {
+	for _, action := range []string{"limits-cleared", "system-email-removed", "database-restored"} {
 		_, err := conn.Exec(t.Context(), "INSERT INTO audit_events (occurred_at, action) VALUES (now(), $1)", action)
 		require.NoError(t, err, action)
 	}

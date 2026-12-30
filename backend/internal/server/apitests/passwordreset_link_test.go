@@ -213,12 +213,7 @@ func TestPasswordResetLinkOutcomes(t *testing.T) {
 		outcome string // to the line's end, as the log quotes it
 	}{
 		{
-			name: "system email not configured",
-			prepare: func(t *testing.T, deployment *servertest.Deployment, _ *servertest.Copy) {
-				t.Helper()
-				_, err := deployment.DB.Exec(t.Context(), "DELETE FROM system_email")
-				require.NoError(t, err)
-			},
+			name:  "system email not configured",
 			level: "WARN", outcome: `"skipped: system email is not configured"`,
 		},
 		{
@@ -272,7 +267,7 @@ func TestPasswordResetLinkOutcomes(t *testing.T) {
 				_, err := deployment.DB.Exec(t.Context(), "UPDATE users SET deactivated_at = now() WHERE email = $1", servertest.MemberEmail)
 				require.NoError(t, err)
 			},
-			level: "INFO", outcome: `"skipped: the user is gone or deactivated"`,
+			level: "INFO", outcome: `"skipped: the account is missing or deactivated"`,
 		},
 		{
 			name: "no account", email: "kate@example.org",
@@ -582,9 +577,9 @@ func TestPasswordResetLinkOlderBuild(t *testing.T) {
 
 	// A row for each outcome the job returns that is no failure, as its step
 	// records it. An older build recorded one text for no account, an account
-	// that may not reset, and one over its limits; a run it left with that
-	// text ends the same way, but logs a warning, as Outcome.Failed does not
-	// know the text.
+	// that may not reset, and one over its limits, and another than today's for
+	// a missing or deactivated account; a run it left with either text ends the
+	// same way, but logs a warning, as Outcome.Failed does not know the text.
 	for _, c := range []struct{ name, result, outcome string }{
 		{"step recorded: sent", "sent", `outcome=sent`},
 		{
@@ -592,8 +587,8 @@ func TestPasswordResetLinkOlderBuild(t *testing.T) {
 			`outcome="skipped: no account has the email"`,
 		},
 		{
-			"step recorded: account gone", "skipped: the user is gone or deactivated",
-			`outcome="skipped: the user is gone or deactivated"`,
+			"step recorded: account gone", "skipped: the account is missing or deactivated",
+			`outcome="skipped: the account is missing or deactivated"`,
 		},
 		{
 			"step recorded: email not verified", "skipped: the account's email is not verified",

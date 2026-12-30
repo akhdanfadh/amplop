@@ -46,8 +46,8 @@ func (s *Service) SendTestMessage(ctx context.Context, recipient string) (TestMe
 	}
 
 	// A pass sets the tested time and a failure clears it, even one where
-	// only the recipient was refused. A save during the send changed the
-	// revision, so the saved settings keep their own.
+	// only the recipient was refused. Settings saved during the send keep
+	// their own tested time, as the query says.
 	var testedAt *time.Time
 	if result.Accepted {
 		now := s.now()

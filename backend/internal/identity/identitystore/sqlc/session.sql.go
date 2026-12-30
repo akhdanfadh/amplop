@@ -395,9 +395,12 @@ type ReadUserSessionByIDParams struct {
 	ID     uuid.UUID
 }
 
-// Whether the member's session is still saved. Run after LockUser, as its
-// own statement: one that waits for the lock reads other tables as they
-// were before the wait.
+// Whether the member's session is still saved. Run after the lock taken by
+// the ending this read must see, e.g. LockUser for a password reset, or
+// LockSystemEmail for a recovery that removes the settings, as its own
+// statement: one that waits for the lock reads other tables as they were
+// before the wait. Another ending, e.g. a sign-out, can still follow this
+// read.
 func (q *Queries) ReadUserSessionByID(ctx context.Context, arg ReadUserSessionByIDParams) (uuid.UUID, error) {
 	row := q.db.QueryRow(ctx, readUserSessionByID, arg.UserID, arg.ID)
 	var id uuid.UUID

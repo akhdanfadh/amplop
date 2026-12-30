@@ -149,7 +149,7 @@ export function RegistrationSection({
       home={() => actionsRef.current?.querySelector<HTMLElement>("button, a") ?? null}
     >
       <p>{statuses[settings.status]}</p>
-      {/* Before the first save there is nothing to test, so this names both
+      {/* While no settings are saved there is nothing to test, so this names both
           steps. It explains why Open is missing; the server's allowedActions
           decides that. */}
       {blocked && (

@@ -130,8 +130,9 @@ func freeAddr(t *testing.T) string {
 }
 
 func TestRunUsage(t *testing.T) {
-	// No arguments, an unknown word, one argument too few, one too many.
-	cases := [][]string{nil, {"unknown"}, {"export-openapi"}, {"export-openapi", "a", "b"}}
+	// No arguments, an unknown word, one argument too few, one too many, and
+	// an option the command does not take.
+	cases := [][]string{nil, {"unknown"}, {"export-openapi"}, {"export-openapi", "a", "b"}, {"export-openapi", "--missing/openapi.json"}, {"clear-limits", "--remove-system-email"}}
 	for _, args := range cases {
 		err := run(context.Background(), args, discard)
 		require.ErrorIs(t, err, errUsage, "run(%q)", args)
@@ -146,7 +147,7 @@ const wantUsage = `usage:
   amplop check-health
   amplop check-ready
   amplop export-openapi <path>
-  amplop recover-admin <email>
+  amplop recover-admin [--remove-system-email] <email>
   amplop clear-limits
   amplop rebuild-search
 `

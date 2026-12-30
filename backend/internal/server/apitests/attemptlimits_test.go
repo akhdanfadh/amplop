@@ -93,12 +93,13 @@ func TestAttemptLimits(t *testing.T) {
 				return answerOf(t, deployment.Client, resetRequest(t, api, fmt.Sprintf("visitor%d@example.org", i)))
 			}
 		}},
-		// emailverification's MaxDailyLinks. The template's mail server
-		// answers no one, and a link whose send failed counts.
+		// emailverification's MaxDailyLinks. No mail server answers, and a
+		// link whose send failed counts.
 		{"verification links in a day", 10, 24 * time.Hour, 6 * time.Minute, http.StatusBadGateway, verificationLimitType, func(t *testing.T) (*servertest.Deployment, func(int) awayAnswer) {
 			deployment := servertest.NewDeployment(t, servertest.Options{})
 			api := deployment.StartCopy(t, servertest.CopyOptions{})
 			admin := deployment.Admin(t)
+			replaceSystemEmail(t, deployment, api, noMailServer())
 			return deployment, func(int) awayAnswer { return answerOf(t, admin, verificationRequest(t, api)) }
 		}},
 		// outgoingmessage's limits.

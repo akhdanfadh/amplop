@@ -10,5 +10,5 @@ LEFT JOIN users recovered ON recovered.id = @recovered_id
 WHERE recipient.id = @recipient_id;
 
 -- name: ListActiveAdministrators :many
--- Who a recovery is reported to, oldest account first.
+-- The IDs of the active administrators, oldest first.
 SELECT id FROM users WHERE role = 'admin' AND deactivated_at IS NULL ORDER BY id;

@@ -44,8 +44,8 @@ func TestPasswordChangedNotice(t *testing.T) {
 		outcome string
 	}{
 		{"address changed", "UPDATE users SET email = 'new@example.com' WHERE id = $1", []string{"new@example.com"}, "INFO", `outcome=sent`},
-		{"account deactivated", "UPDATE users SET deactivated_at = now() WHERE id = $1", []string{}, "INFO", `outcome="skipped: the user is gone or deactivated"`},
-		{"account deleted", "WITH events AS (DELETE FROM audit_events WHERE $1 IN (actor_user_id, target_user_id)) DELETE FROM users WHERE id = $1", []string{}, "INFO", `outcome="skipped: the user is gone or deactivated"`},
+		{"account deactivated", "UPDATE users SET deactivated_at = now() WHERE id = $1", []string{}, "INFO", `outcome="skipped: the account is missing or deactivated"`},
+		{"account deleted", "WITH events AS (DELETE FROM audit_events WHERE $1 IN (actor_user_id, target_user_id)) DELETE FROM users WHERE id = $1", []string{}, "INFO", `outcome="skipped: the account is missing or deactivated"`},
 		{"address unusable", "UPDATE users SET email = 'member' WHERE id = $1", []string{}, "WARN", `outcome="failed: the address or the saved password is unusable"`},
 		{"system email removed", "DELETE FROM system_email WHERE $1::bigint > 0", []string{}, "WARN", `outcome="skipped: system email is not configured"`},
 	} {
@@ -315,11 +315,13 @@ func TestPasswordChangedNoticeOlderBuild(t *testing.T) {
 			"the job's line does not hold the saved input's ID and a sent outcome")
 	})
 
-	// A row for each outcome the job returns that is no failure, as an older
-	// build recorded it.
+	// A row for each outcome the job returns that is no failure, as its step
+	// records it. An older build recorded another text for a missing or
+	// deactivated account; a run it left with that text ends the same way, but
+	// logs a warning, as Outcome.Failed does not know the text.
 	for _, c := range []struct{ name, result, outcome string }{
 		{"step recorded: sent", "sent", `outcome=sent`},
-		{"step recorded: no recipient", "skipped: the user is gone or deactivated", `outcome="skipped: the user is gone or deactivated"`},
+		{"step recorded: no recipient", "skipped: the account is missing or deactivated", `outcome="skipped: the account is missing or deactivated"`},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()

@@ -42,4 +42,9 @@ type Jobs interface {
 	// active administrator about the recovery of the one with userID at
 	// recoveredAt.
 	EnqueueRecoveryNotice(ctx context.Context, tx pgx.Tx, userID memberid.ID, recoveredAt time.Time) error
+
+	// EnqueueSystemEmailChangeNotice saves, in tx, the workflow that emails
+	// every active administrator, through the replacement with replacementID,
+	// that the user with actorID changed the system email settings at savedAt.
+	EnqueueSystemEmailChangeNotice(ctx context.Context, tx pgx.Tx, replacementID int64, actorID memberid.ID, savedAt time.Time) error
 }

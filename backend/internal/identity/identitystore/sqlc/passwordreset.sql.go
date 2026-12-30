@@ -33,6 +33,17 @@ func (q *Queries) DeleteExpiredPasswordResetLinkBatch(ctx context.Context, arg D
 	return result.RowsAffected(), nil
 }
 
+const deletePasswordResetLinks = `-- name: DeletePasswordResetLinks :exec
+DELETE FROM transient.password_reset_links
+`
+
+// Every account's, under LockPasswordResetLinks, for a recovery that removes
+// the system email settings.
+func (q *Queries) DeletePasswordResetLinks(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, deletePasswordResetLinks)
+	return err
+}
+
 const deleteUserPasswordResetLinks = `-- name: DeleteUserPasswordResetLinks :execrows
 DELETE FROM transient.password_reset_links WHERE user_id = $1
 `
@@ -66,6 +77,17 @@ func (q *Queries) InsertPasswordResetLink(ctx context.Context, arg InsertPasswor
 		arg.CreatedAt,
 		arg.ExpiresAt,
 	)
+	return err
+}
+
+const lockPasswordResetLinks = `-- name: LockPasswordResetLinks :exec
+LOCK TABLE transient.password_reset_links IN SHARE ROW EXCLUSIVE MODE
+`
+
+// Waits for every transaction that has written a link, and makes later ones
+// wait, while allowing reads.
+func (q *Queries) LockPasswordResetLinks(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, lockPasswordResetLinks)
 	return err
 }
 

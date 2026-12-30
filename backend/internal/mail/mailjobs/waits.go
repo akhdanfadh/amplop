@@ -32,8 +32,8 @@ type Waits struct {
 	SyncRetries dbosutil.Retries
 }
 
-// DefaultWaits returns amplop's waits and retry policies. Like every
-// policy here, each holds for one run of a worker.
+// DefaultWaits returns amplop's waits and retry policies. Each retry policy
+// holds for one run of a worker; a wait is saved with its run.
 func DefaultWaits() Waits {
 	return Waits{
 		// Long enough for a request Gmail is still working on to land in

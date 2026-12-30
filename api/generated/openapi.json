@@ -3266,7 +3266,7 @@
         "properties": {
           "settings": {
             "$ref": "#/components/schemas/SystemEmailSettings",
-            "description": "Absent until an administrator saves settings."
+            "description": "Absent while no settings are saved."
           }
         },
         "type": "object"
@@ -11234,7 +11234,7 @@
         ]
       },
       "put": {
-        "description": "Replaces the saved settings. Saving clears the tested time until a test message passes. The save is recorded in the audit log, without setting values.",
+        "description": "Replaces the saved settings. Saving clears the tested time until a test message passes. The save is recorded in the audit log, without setting values. If it replaced saved settings, amplop emails every active administrator about it, through the replaced settings.",
         "operationId": "saveSystemEmail",
         "requestBody": {
           "content": {

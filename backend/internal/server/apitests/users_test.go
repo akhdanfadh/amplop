@@ -55,26 +55,19 @@ func TestWithUsers(t *testing.T) {
 	}
 }
 
-// The template's system email settings point at port 1 on this machine,
-// which stays closed whatever port a test's own mail server takes, so mail
-// a test does not set up fails at connect.
-func TestWithUsersMailClosed(t *testing.T) {
+// The template has no saved system email settings.
+func TestWithUsersNoSystemEmail(t *testing.T) {
 	t.Parallel()
+
+	// Given a new deployment, made from the template.
 	deployment := servertest.NewDeployment(t, servertest.Options{})
 	api := deployment.StartCopy(t, servertest.CopyOptions{})
-	var settings struct {
-		Data struct {
-			Settings struct {
-				Host string
-				Port int
-			}
-		}
-	}
 
-	getJSON(t, deployment.Admin(t), api.URL.JoinPath("/api/v0/system-email").String(), http.StatusOK, &settings)
+	// When its administrator reads the system email settings.
+	settings := readSystemEmail(t, api, deployment.Admin(t))
 
-	assert.Equal(t, "127.0.0.1", settings.Data.Settings.Host)
-	assert.Equal(t, 1, settings.Data.Settings.Port)
+	// Then none are saved.
+	assert.Nil(t, settings)
 }
 
 // The administrator signs in with the password and the authenticator code

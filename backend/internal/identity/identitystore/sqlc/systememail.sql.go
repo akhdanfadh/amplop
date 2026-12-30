@@ -10,6 +10,102 @@ import (
 	"time"
 )
 
+const deleteSystemEmail = `-- name: DeleteSystemEmail :one
+DELETE FROM system_email RETURNING host, port, security, username, from_address, from_name
+`
+
+type DeleteSystemEmailRow struct {
+	Host        string
+	Port        int32
+	Security    string
+	Username    *string
+	FromAddress string
+	FromName    string
+}
+
+// Removes the settings, under LockSystemEmail, and returns what a recovery
+// prints of them, never the password.
+func (q *Queries) DeleteSystemEmail(ctx context.Context) (DeleteSystemEmailRow, error) {
+	row := q.db.QueryRow(ctx, deleteSystemEmail)
+	var i DeleteSystemEmailRow
+	err := row.Scan(
+		&i.Host,
+		&i.Port,
+		&i.Security,
+		&i.Username,
+		&i.FromAddress,
+		&i.FromName,
+	)
+	return i, err
+}
+
+const deleteSystemEmailReplacement = `-- name: DeleteSystemEmailReplacement :exec
+DELETE FROM system_email_replacements WHERE id = $1
+`
+
+func (q *Queries) DeleteSystemEmailReplacement(ctx context.Context, id int64) error {
+	_, err := q.db.Exec(ctx, deleteSystemEmailReplacement, id)
+	return err
+}
+
+const insertSystemEmailReplacement = `-- name: InsertSystemEmailReplacement :one
+INSERT INTO system_email_replacements (host, port, security, username,
+    password_key_id, password_ciphertext, from_address, from_name)
+SELECT host, port, security, username, password_key_id, password_ciphertext,
+    from_address, from_name
+FROM system_email
+RETURNING id
+`
+
+// Copies the settings in force, for a save that is about to replace them.
+func (q *Queries) InsertSystemEmailReplacement(ctx context.Context) (int64, error) {
+	row := q.db.QueryRow(ctx, insertSystemEmailReplacement)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
+}
+
+const listSystemEmailReplacementPasswords = `-- name: ListSystemEmailReplacementPasswords :many
+SELECT host, port, security, username, password_key_id, password_ciphertext
+FROM system_email_replacements WHERE password_key_id IS NOT NULL ORDER BY id
+`
+
+type ListSystemEmailReplacementPasswordsRow struct {
+	Host               string
+	Port               int32
+	Security           string
+	Username           *string
+	PasswordKeyID      *string
+	PasswordCiphertext []byte
+}
+
+func (q *Queries) ListSystemEmailReplacementPasswords(ctx context.Context) ([]ListSystemEmailReplacementPasswordsRow, error) {
+	rows, err := q.db.Query(ctx, listSystemEmailReplacementPasswords)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListSystemEmailReplacementPasswordsRow
+	for rows.Next() {
+		var i ListSystemEmailReplacementPasswordsRow
+		if err := rows.Scan(
+			&i.Host,
+			&i.Port,
+			&i.Security,
+			&i.Username,
+			&i.PasswordKeyID,
+			&i.PasswordCiphertext,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockSystemEmail = `-- name: LockSystemEmail :exec
 LOCK TABLE system_email IN SHARE ROW EXCLUSIVE MODE
 `
@@ -57,9 +153,62 @@ func (q *Queries) ReadSystemEmail(ctx context.Context) (ReadSystemEmailRow, erro
 	return i, err
 }
 
+const readSystemEmailChangeNotice = `-- name: ReadSystemEmailChangeNotice :one
+SELECT r.host, r.port, r.security, r.username, r.password_key_id,
+    r.password_ciphertext, r.from_address, r.from_name,
+    actor.email AS actor_email, recipient.email AS recipient_email
+FROM system_email_replacements r
+JOIN users actor ON actor.id = $1
+LEFT JOIN users recipient ON recipient.id = $2 AND recipient.deactivated_at IS NULL
+WHERE r.id = $3
+`
+
+type ReadSystemEmailChangeNoticeParams struct {
+	ActorID     int64
+	RecipientID int64
+	ID          int64
+}
+
+type ReadSystemEmailChangeNoticeRow struct {
+	Host               string
+	Port               int32
+	Security           string
+	Username           *string
+	PasswordKeyID      *string
+	PasswordCiphertext []byte
+	FromAddress        string
+	FromName           string
+	ActorEmail         string
+	RecipientEmail     *string
+}
+
+// One change notice: the replaced settings, the email of the actor, the
+// administrator who saved the new ones, and the recipient's, NULL when they
+// are missing or deactivated. The actor exists: the save's audit event names
+// them.
+func (q *Queries) ReadSystemEmailChangeNotice(ctx context.Context, arg ReadSystemEmailChangeNoticeParams) (ReadSystemEmailChangeNoticeRow, error) {
+	row := q.db.QueryRow(ctx, readSystemEmailChangeNotice, arg.ActorID, arg.RecipientID, arg.ID)
+	var i ReadSystemEmailChangeNoticeRow
+	err := row.Scan(
+		&i.Host,
+		&i.Port,
+		&i.Security,
+		&i.Username,
+		&i.PasswordKeyID,
+		&i.PasswordCiphertext,
+		&i.FromAddress,
+		&i.FromName,
+		&i.ActorEmail,
+		&i.RecipientEmail,
+	)
+	return i, err
+}
+
 const updateSystemEmailTestedAt = `-- name: UpdateSystemEmailTestedAt :exec
 UPDATE system_email SET tested_at = $1
-    -- A save since the read changed the revision, so this matches no row.
+    -- A save since the read changed the revision, so this matches no row. Only
+    -- a removal starts the revision at 1 again; a test message ends with its
+    -- request, long before the settings can be entered anew.
     WHERE revision = $2
 `
 

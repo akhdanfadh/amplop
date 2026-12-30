@@ -19,7 +19,12 @@ type Storage interface {
 	// data (the sessions last, because they take their connect states along,
 	// which come later in the lock order), records an audit event at the
 	// returned time, and saves the recovery notice for the worker, atomically.
-	UpdateRecovery(ctx context.Context, userID memberid.ID, update func(account.User) (Change, error)) error
+	//
+	// With [Options.RemoveSystemEmail] it first takes the lock a system email
+	// save takes, and in the same transaction removes the saved settings and
+	// every account's reset links. It returns the settings it removed, and
+	// records an audit event for them, or returns nil when none were saved.
+	UpdateRecovery(ctx context.Context, userID memberid.ID, options Options, update func(account.User) (Change, error)) (*RemovedSystemEmail, error)
 
 	// ReadSystemEmail returns the saved system email settings, nil when
 	// none are saved.

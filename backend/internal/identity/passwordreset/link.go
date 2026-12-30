@@ -163,24 +163,8 @@ func (s *Service) mailLink(ctx context.Context, link savedLink) (Outcome, error)
 	_, err := s.mail.Send(ctx, systememail.Outgoing{
 		Purpose: linkPurpose, To: link.email, Subject: linkSubject, Body: s.linkBody(link.secret), Private: true,
 	})
-	if failed, ok := errors.AsType[*systememail.SendError](err); ok {
-		switch {
-		// A refused sign-in ends the job: providers lock an account after
-		// repeated ones, and answer a throttled sign-in with a 4xx, so the
-		// reply's code does not decide here. A server that refuses with a 4xx
-		// and then goes silent reads as a timeout, which is still retried
-		// (https://github.com/akhdanfadh/amplop/issues/182).
-		case failed.Reason == systememail.ReasonAuth:
-			return OutcomeSignInFailed, nil
-		// A refusal for good gets the same answer again (RFC 5321, section
-		// 4.2.1), and the member can ask again. The recipient's is
-		// [systememail.SendOutcome]'s.
-		case failed.Permanent && failed.Reason != systememail.ReasonRecipient:
-			return OutcomeSendRefused, nil
-		}
-	}
 	// README.md says why this job stops at more failures than SendOutcome.
-	outcome, err := systememail.SendOutcome(err, errLinkNotSent)
+	outcome, err := systememail.SendOutcomeEndingAtRefusal(err, errLinkNotSent)
 	return Outcome(outcome), err
 }
 
