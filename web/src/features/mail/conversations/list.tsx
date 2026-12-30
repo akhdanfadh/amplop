@@ -168,10 +168,10 @@ export function ConversationList({
   const { size: rowSize, probe } = useRowSize();
   const keepPlace = useKeepPlace(rows, rowSize);
 
-  // An action that takes a row away, or sends the member back to this list,
-  // asks it to focus the row that took its conversation's place, or that row
-  // itself while it stays. Not while the first page loads, which would leave
-  // no row to focus.
+  // An action that takes a row away or brings it back, or sends the member back
+  // to this list, asks it to focus the row that took its conversation's place,
+  // or that row itself while it is listed. Not while the first page loads,
+  // which would leave no row to focus.
   const focusKey = listKey(place, account);
   const asked = useAskedRow({
     key: focusKey,

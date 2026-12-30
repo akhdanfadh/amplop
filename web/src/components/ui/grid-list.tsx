@@ -171,9 +171,7 @@ function GridListItem<T extends object>({
   return (
     <AriaGridListItem
       data-slot="grid-list-item"
-      render={(domProps, { state }) => (
-        <Row {...domProps} current={current} selection={state.selectionManager} />
-      )}
+      render={(domProps, { state }) => <Row {...domProps} current={current} state={state} />}
       className={cn(
         "relative flex cursor-default items-stretch transition-colors outline-none select-none aria-[current=page]:bg-selection data-focus-visible:focus-ring-inset data-hovered:not-aria-[current=page]:bg-accent",
         className,
@@ -193,18 +191,20 @@ function GridListItem<T extends object>({
  */
 function Row({
   current,
-  selection,
+  state,
   ...props
 }: ComponentProps<"div"> & {
   current: boolean;
-  selection: GridListItemRenderProps["state"]["selectionManager"];
+  state: GridListItemRenderProps["state"];
 }) {
   const { row, onMoved } = useContext(AskedRow);
   useLayoutEffect(() => {
-    if (row === undefined) return;
-    selection.setFocusedKey(row);
+    // A row that just came back, e.g. as its star does, reaches the list's own
+    // rows a draw later: until then the list would move on to the one beside it.
+    if (row === undefined || !state.collection.getItem(row)) return;
+    state.selectionManager.setFocusedKey(row);
     onMoved?.();
-  }, [selection, row, onMoved]);
+  }, [state, row, onMoved]);
   return <div {...props} aria-current={current ? "page" : undefined} />;
 }
 

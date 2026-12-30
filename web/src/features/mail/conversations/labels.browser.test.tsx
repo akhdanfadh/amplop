@@ -336,6 +336,25 @@ describe("Labels at the contract's limit", () => {
   }, 60_000);
 });
 
+it("gives focus back to More after Labels, also as the label brings the conversation into its list", async () => {
+  // Given
+  const rows = [2, 1].map((n) => conversation(n, { labelIds: n === 1 ? [hiring] : [] }));
+  await open(rows, `/mail/${hiring}/${rows[0].id}`);
+  const row = page.getByRole("grid", { name: "Conversations" }).getByRole("row", {
+    name: /Subject 2,/,
+  });
+  await more("Labels");
+  await userEvent.click(page.getByRole("menuitemcheckbox", { name: "Hiring" }));
+
+  // When
+  page.getByRole("button", { name: "Apply" }).element().focus();
+  await userEvent.keyboard("{Enter}");
+
+  // Then
+  await expect.element(row).toBeVisible();
+  await expect.element(toolbar().getByRole("button", { name: "More actions" })).toHaveFocus();
+});
+
 /**
  * openTicked opens Labels, by press, on a conversation with the label
  * Clients. It returns the label's item, and what reads its tick's

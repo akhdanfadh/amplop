@@ -12,6 +12,7 @@ import { conversation, listedAccount, mailApi, message, type MailApi } from "@/t
 import { shortcutHeld } from "@/test/shortcut";
 import { doubleTextSize } from "@/test/text-size";
 import { fullSize, phoneSize } from "@/test/viewport";
+import { refreshNewest } from "./mail-data";
 
 let api: MailApi;
 
@@ -306,6 +307,90 @@ describe("the reading pane's actions", () => {
       .toHaveAttribute("aria-pressed", "true");
     expect(router.state.location.pathname).toBe(`/mail/inbox/${rows[0].id}`);
     expect(page.getByRole("button", { name: "Undo" }).elements()).toHaveLength(0);
+  });
+
+  it("keeps focus on the star, the conversation open, as it leaves Starred", async () => {
+    // Given
+    const rows = [conversation(2, { starred: true }), conversation(1, { starred: true })];
+    const router = await open(rows, 0, "starred");
+    const star = toolbar().getByRole("button", { name: "Star" });
+    await expect.element(list().getByRole("row", { name: /Subject 2/ })).toBeVisible();
+
+    // When
+    await userEvent.click(star);
+
+    // Then
+    await expect.element(list().getByRole("row", { name: /Subject 2/ })).not.toBeInTheDocument();
+    await expect.element(star).toHaveAttribute("aria-pressed", "false");
+    await expect.element(star).toHaveFocus();
+    expect(router.state.location.pathname).toBe(`/mail/starred/${rows[0].id}`);
+  });
+
+  it("has the list's keyboard go on from the row that takes its place as it leaves Starred", async () => {
+    // Given
+    const rows = [4, 3, 2, 1].map((n) => conversation(n, { starred: true }));
+    await open(rows, 1, "starred");
+    const row = list().getByRole("row", { name: /Subject 3/ });
+    await expect.element(row).toBeVisible();
+
+    // When
+    await userEvent.click(toolbar().getByRole("button", { name: "Star" }));
+    await expect.element(row).not.toBeInTheDocument();
+    list().element().focus();
+
+    // Then
+    await expect.element(list().getByRole("row", { name: /Subject 2/ })).toHaveFocus();
+  });
+
+  it("puts the list's keyboard back on the conversation as its star brings it back to Starred", async () => {
+    // Given
+    const rows = [3, 2, 1].map((n) => conversation(n, { starred: true }));
+    await open(rows, 1, "starred");
+    const star = toolbar().getByRole("button", { name: "Star" });
+    const row = list().getByRole("row", { name: /Subject 2/ });
+    await expect.element(row).toBeVisible();
+    await userEvent.click(star);
+    await expect.element(row).not.toBeInTheDocument();
+
+    // When
+    await userEvent.click(star);
+    await expect.element(row).toBeVisible();
+    list().element().focus();
+
+    // Then
+    await expect.element(row).toHaveFocus();
+  });
+
+  it("goes back to the list after Delete, also once archived on another device", async () => {
+    // Given
+    const router = await open([conversation(2), conversation(1)], 0);
+    const row = list().getByRole("row", { name: /Subject 2/ });
+    await expect.element(row).toBeVisible();
+    api.conversations[0].inbox = false;
+    await refreshNewest(router.options.context.queryClient);
+    await expect.element(row).not.toBeInTheDocument();
+
+    // When
+    await userEvent.click(toolbar().getByRole("button", { name: "Delete" }));
+
+    // Then
+    await expect.poll(() => router.state.location.pathname).toBe("/mail/inbox");
+    await expect.element(list().getByRole("row", { name: /Subject 1/ })).toHaveFocus();
+  });
+
+  it("goes back to Starred after Delete, also once the star is off", async () => {
+    // Given
+    const rows = [conversation(2, { starred: true }), conversation(1, { starred: true })];
+    const router = await open(rows, 0, "starred");
+    await userEvent.click(toolbar().getByRole("button", { name: "Star" }));
+    await expect.element(list().getByRole("row", { name: /Subject 2/ })).not.toBeInTheDocument();
+
+    // When
+    await userEvent.click(toolbar().getByRole("button", { name: "Delete" }));
+
+    // Then
+    await expect.poll(() => router.state.location.pathname).toBe("/mail/starred");
+    await expect.element(list().getByRole("row", { name: /Subject 1/ })).toHaveFocus();
   });
 
   it("goes back to the list after Mark unread, whatever the list", async () => {

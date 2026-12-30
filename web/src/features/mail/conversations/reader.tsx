@@ -49,11 +49,10 @@ const notFoundStatus = 404;
  * matched, starts open, scrolled to.
  *
  * list.back is that list, which a phone, showing one pane at a time,
- * returns to with Back in the view's toolbar, as does an action that takes
- * the conversation out of the list. A conversation that does not exist,
- * e.g. deleted since the list drew it, is Page not found unless it is
- * already shown, so a reply being typed stays; an ended session opens
- * sign-in.
+ * returns to with Back in the view's toolbar, as does an action that closes
+ * the pane (closesPane). A conversation that does not exist, e.g. deleted
+ * since the list drew it, is Page not found unless it is already shown, so a
+ * reply being typed stays; an ended session opens sign-in.
  */
 export function Reader({
   conversationId,
