@@ -1,11 +1,14 @@
 import {
   createContext,
+  useCallback,
   useContext,
   useLayoutEffect,
   useMemo,
+  useState,
   type ComponentProps,
   type Ref,
 } from "react";
+import { useKeyboard } from "react-aria/useKeyboard";
 import { useObjectRef } from "react-aria/useObjectRef";
 import { cn } from "@/lib/cn";
 import {
@@ -29,6 +32,17 @@ import {
  * AskedRow is a list's askedRow and onAskedRow, for its rows.
  */
 const AskedRow = createContext<{ row?: Key; onMoved?: () => void }>({});
+
+/**
+ * EndSize takes the height a list's GridListEnd needs, in pixels.
+ */
+const EndSize = createContext<(size: number) => void>(() => {});
+
+/**
+ * AskWithin is how far from its very end a list asks for more rows, in heights
+ * of its box.
+ */
+const AskWithin = createContext(1);
 
 /**
  * EveryRowLayout is React Aria's ListLayout with a place for every row, drawn
@@ -90,15 +104,50 @@ function GridList<T extends object>({
   className?: string;
   ref?: Ref<HTMLDivElement>;
 }) {
+  // What stands after the rows is a row tall, or as tall as the line that ends
+  // the list needs, which only the line itself can say, once drawn. What stands
+  // there while more rows load keeps that height, so a list at its end does not
+  // move.
+  const [endSize, setEndSize] = useState(0);
+  const loaderSize = Math.max(rowSize, endSize);
   // One object while the sizes stay: a new one has the Virtualizer lay the
   // list out again.
   const layoutOptions = useMemo(
     // gap and padding are ListLayout's own defaults, set because
     // useKeepPlace counts on a row standing at its index times rowSize.
-    () => ({ rowSize, loaderSize: rowSize, headingSize, gap: 0, padding: 0 }),
-    [rowSize, headingSize],
+    () => ({ rowSize, loaderSize, headingSize, gap: 0, padding: 0 }),
+    [rowSize, loaderSize, headingSize],
   );
   const grid = useObjectRef(ref);
+  // The list starts to ask for more rows one height of its box before its end.
+  // In a box too low for the last row and what stands after it together, it
+  // asks as that row comes in sight: End goes to the row's top, and no further.
+  const [askWithin, setAskWithin] = useState(1);
+  useLayoutEffect(() => {
+    const box = grid.current;
+    if (!box) return undefined;
+    const observer = new ResizeObserver(() => {
+      // A list hidden by an open conversation has no height.
+      if (box.clientHeight > 0) {
+        setAskWithin(Math.max(1, (rowSize + loaderSize) / box.clientHeight));
+      }
+    });
+    observer.observe(box);
+    return () => observer.disconnect();
+  }, [grid, rowSize, loaderSize]);
+  // Arrow Down on the last row scrolls to the rest of the line that ends the
+  // list, as the browser would: a low window does not show both whole. Arrow Up
+  // on the first row scrolls back, e.g. in a list of one row.
+  // NOTE: from React Aria's source (useSelectableCollection), not in its docs:
+  // its list handles these keys while there is a row to go to, and lets them
+  // through to the element around it otherwise.
+  const { keyboardProps } = useKeyboard({
+    shortcuts: {
+      ArrowDown: () => grid.current?.scrollBy({ top: rowSize }),
+      ArrowUp: () => grid.current?.scrollBy({ top: -rowSize }),
+    },
+    allowRepeats: true,
+  });
   const asked = useMemo(
     () => ({
       row: askedRow,
@@ -118,34 +167,40 @@ function GridList<T extends object>({
   );
   return (
     <AskedRow value={asked}>
-      <Virtualizer layout={EveryRowLayout} layoutOptions={layoutOptions}>
-        <AriaGridList
-          ref={grid}
-          data-slot="grid-list"
-          disallowTypeAhead
-          selectionBehavior="toggle"
-          // contain: scrolling past the end never moves the page, nor starts
-          // a phone browser's own pull-to-refresh. No pull-to-refresh of the
-          // app's own either: Check for new mail is one tap in the top bar,
-          // and the gesture needs touch handling over the Virtualizer's box
-          // that only a real phone can check.
-          className={cn("h-full overflow-auto overscroll-y-contain outline-none", className)}
-          // Keys move only between rows. This room keeps the next row in sight
-          // on the way down, and shows what no key reaches: the list's end, and
-          // the heading above a section's first row. Below, it is no more than
-          // the row leaves of the box: more would cut the row in a box too low
-          // for two.
-          // NOTE: from React Aria's source (scrollIntoView.ts), not explained in
-          // its docs: it reads the room above by itself, but not a min(). The
-          // room below is left by the browser's own scrollIntoView, which it
-          // calls next.
-          style={{
-            scrollPaddingTop: headingSize,
-            scrollPaddingBottom: `min(${rowSize}px, 100% - ${rowSize}px)`,
-          }}
-          {...props}
-        />
-      </Virtualizer>
+      <EndSize value={setEndSize}>
+        <AskWithin value={askWithin}>
+          <Virtualizer layout={EveryRowLayout} layoutOptions={layoutOptions}>
+            <div role="presentation" className="contents" {...keyboardProps}>
+              <AriaGridList
+                ref={grid}
+                data-slot="grid-list"
+                disallowTypeAhead
+                selectionBehavior="toggle"
+                // contain: scrolling past the end never moves the page, nor starts
+                // a phone browser's own pull-to-refresh. No pull-to-refresh of the
+                // app's own either: Check for new mail is one tap in the top bar,
+                // and the gesture needs touch handling over the Virtualizer's box
+                // that only a real phone can check.
+                className={cn("h-full overflow-auto overscroll-y-contain outline-none", className)}
+                // Keys move only between rows. This room keeps the next row in
+                // sight on the way down, and shows what focus never reaches: the
+                // list's end, and the heading above a section's first row. Below,
+                // it is no more than the row leaves of the box: more would cut the
+                // row in a box too low for both.
+                // NOTE: from React Aria's source (scrollIntoView.ts), not explained in
+                // its docs: it reads the room above by itself, but not a min(). The
+                // room below is left by the browser's own scrollIntoView, which it
+                // calls next.
+                style={{
+                  scrollPaddingTop: headingSize,
+                  scrollPaddingBottom: `min(${loaderSize}px, 100% - ${rowSize}px)`,
+                }}
+                {...props}
+              />
+            </div>
+          </Virtualizer>
+        </AskWithin>
+      </EndSize>
     </AskedRow>
   );
 }
@@ -210,18 +265,45 @@ function Row({
 
 /**
  * GridListLoadMore asks for more rows, by onLoadMore, as the member
- * scrolls near the end, and shows children while isLoading, centred in a
- * row's height.
+ * scrolls near the end, and shows children while isLoading, centred in the
+ * height the list gives what stands after its rows.
+ *
+ * DESIGN: two of React Aria's load-more rows, since it asks by a mark at the top
+ * of the row that has onLoadMore, once that is in the box or near below it, and
+ * never while it is above. The first row keeps the height. The second has none,
+ * so its mark stands at the list's very end. With one row for both, a box lower
+ * than the row has the mark above it at the list's end, and nothing more loads.
  */
-function GridListLoadMore({ className, ...props }: GridListLoadMoreItemProps) {
+function GridListLoadMore({
+  className,
+  isLoading,
+  children,
+  onLoadMore,
+  ...props
+}: Omit<GridListLoadMoreItemProps, "scrollOffset">) {
+  const askWithin = useContext(AskWithin);
   return (
-    <AriaGridListLoadMoreItem
-      data-slot="grid-list-load-more"
-      // h-full: the layout gives it a row's height (loaderSize), and its
-      // children centre in all of it rather than sit against the row above.
-      className={cn("flex h-full items-center", className)}
-      {...props}
-    />
+    <>
+      <AriaGridListLoadMoreItem
+        data-slot="grid-list-load-more"
+        // h-full: the layout gives it loaderSize, a row's height or more, and its
+        // children centre in all of it rather than sit against the row above.
+        className={cn("flex h-full items-center", className)}
+        {...props}
+        // Always, since the layout gives it no height otherwise, and a list at its
+        // end would move as the line there gives way to more rows.
+        isLoading
+      >
+        {/* NOTE: from React Aria's source, not in its docs: with no children it
+            draws no row, so a screen reader meets none before the loading
+            starts. */}
+        {isLoading && children}
+      </AriaGridListLoadMoreItem>
+      {/* NOTE: from React Aria's source, not in its docs: a row that is not
+          loading has no height, stands after the one above, and is drawn
+          wherever the list is scrolled. */}
+      <AriaGridListLoadMoreItem onLoadMore={onLoadMore} scrollOffset={askWithin} />
+    </>
   );
 }
 
@@ -254,13 +336,25 @@ function GridListSectionHeader({ children }: { children: string }) {
  * it, it adds nothing to the row count, and it scrolls with the rows.
  */
 function GridListEnd({ className, children }: { className?: string; children: string }) {
+  const onSize = useContext(EndSize);
+  const line = useCallback(
+    (element: HTMLDivElement | null) => {
+      if (!element) return undefined;
+      const observer = new ResizeObserver(() => {
+        // A list hidden by an open conversation keeps the height it had.
+        if (element.offsetHeight > 0) onSize(element.offsetHeight);
+      });
+      observer.observe(element);
+      return () => observer.disconnect();
+    },
+    [onSize],
+  );
   return (
     <AriaGridListLoadMoreItem
+      ref={line}
       data-slot="grid-list-end"
       isLoading
-      // Its words start at the top of the row's height the layout gives it
-      // (loaderSize), so two or three lines fit in any width.
-      className={cn("px-4 pt-3 text-sm text-muted-foreground", className)}
+      className={cn("px-4 py-3 text-sm text-muted-foreground", className)}
     >
       {children}
     </AriaGridListLoadMoreItem>

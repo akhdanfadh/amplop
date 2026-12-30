@@ -10,8 +10,8 @@ import { fakeClock, type Clock } from "@/test/clock";
 import { boxOf } from "@/test/layout";
 import { conversation, listedAccount, mailApi, type MailApi } from "@/test/mail-api";
 import { data, held, holdReads } from "@/test/server";
-import { doubleTextSize } from "@/test/text-size";
-import { fullSize, narrowestWidth, phoneSize } from "@/test/viewport";
+import { doubleTextSize, textSize } from "@/test/text-size";
+import { drawerSize, fullSize, narrowestWidth, phoneSize } from "@/test/viewport";
 import { repeatUntil, twoFrames, waitFor } from "@/test/wait";
 import { olderResultsFailed, resultsEnd, resultsLoadingMore, resultsOffline } from "./text";
 
@@ -1012,6 +1012,90 @@ describe("search", () => {
     api.failSearch = undefined;
     await userEvent.click(page.getByRole("button", { name: "Try again" }));
     await expect.element(results().getByRole("row", { name: /Lunch/ })).toBeVisible();
+  });
+
+  it.each([
+    {
+      by: "scrolling",
+      height: 250,
+      percent: 100,
+      go: async (grid: HTMLElement) => {
+        toEnd(grid);
+        await twoFrames();
+      },
+    },
+    { by: "End", height: 250, percent: 100, go: () => userEvent.keyboard("{End}") },
+    // The box was higher than a result until the text grew.
+    {
+      by: "End, once the text has grown,",
+      height: 450,
+      percent: 150,
+      go: () => userEvent.keyboard("{End}"),
+    },
+  ])("loads more at its end by $by in a box lower than one result", async (tried) => {
+    // Given
+    await page.viewport(drawerSize.width, tried.height);
+    await openMany();
+    textSize(tried.percent);
+    const grid = results().element();
+    const first = results().getByRole("row").first().element();
+    if (!(grid instanceof HTMLElement) || !(first instanceof HTMLElement)) throw new Error("drawn");
+    await expect.poll(() => grid.clientHeight).toBeLessThan(first.offsetHeight);
+    await twoFrames();
+    first.focus();
+    const count = Number(grid.getAttribute("aria-rowcount"));
+
+    // When
+    await tried.go(grid);
+
+    // Then
+    await waitFor(() => expect(Number(grid.getAttribute("aria-rowcount"))).toBeGreaterThan(count));
+  });
+
+  it("shows a spinner midway between its last result and its lower edge while more load", async () => {
+    // Given
+    await openMany();
+    const read = holdReads(api.server, "/api/v0/conversations/search");
+    const grid = results().element();
+
+    // When
+    await expect.poll(() => toEnd(grid)).toBe(1);
+
+    // Then
+    const last = results().getByRole("row", { name: /Invoice 49,/ });
+    const spinner = () => grid.querySelector("[data-slot=spinner]");
+    const between = () =>
+      new DOMRect(boxOf(last).x, boxOf(last).bottom, 1, boxOf(grid).bottom - boxOf(last).bottom);
+    await waitFor(() => {
+      toEnd(grid);
+      expect(spinner()).toLineUpWith(between, "middle");
+    });
+    read.resolve();
+  });
+
+  it("stays at its end as the connection returns and more results load", async () => {
+    // Given
+    await page.viewport(phoneSize.width, phoneSize.height);
+    await openMany();
+    onlineManager.setOnline(false);
+    const grid = results().element();
+    const words = page.getByText(resultsOffline);
+    await expect.element(words).toBeInTheDocument();
+    await waitFor(() => {
+      toEnd(grid);
+      expect(boxOf(words).bottom).toBeLessThanOrEqual(boxOf(grid).bottom);
+    });
+    await twoFrames();
+    const { scrollTop } = grid;
+    const count = Number(grid.getAttribute("aria-rowcount"));
+
+    // When
+    onlineManager.setOnline(true);
+
+    // Then
+    await waitFor(() => expect(Number(grid.getAttribute("aria-rowcount"))).toBeGreaterThan(count));
+    await twoFrames();
+    expect(grid.scrollTop).toBe(scrollTop);
   });
 
   it("says offline that more results load later, and then loads them", async () => {

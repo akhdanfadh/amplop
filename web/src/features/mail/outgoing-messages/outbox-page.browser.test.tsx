@@ -18,9 +18,10 @@ import { mailApi, outgoingMessage } from "@/test/mail-api";
 import { data, held, problem, type Server } from "@/test/server";
 import { doubleTextSize } from "@/test/text-size";
 import { fullSize, phoneSize, railSize } from "@/test/viewport";
+import { waitFor } from "@/test/wait";
 import { sendPollMs } from "./poll";
 import { messageFailedTitle } from "./reader";
-import { messageGoneTitle, messageStatusStale, noMessageOpen } from "./text";
+import { messageGoneTitle, messageStatusStale, noMessageOpen, outboxEnd } from "./text";
 
 const ok = 200;
 const created = 201;
@@ -390,6 +391,27 @@ describe("OutboxPage", () => {
     serve({ messages: [sent], accounts: [studio] });
     await show();
     await expect.element(page.getByRole("row", { name: /Lunch, Sent, [^,]+$/ })).toBeVisible();
+  });
+
+  it("shows the line that ends the list whole in a window 1024 px wide", async () => {
+    // Given
+    // More messages than the window holds.
+    const messages = Array.from({ length: 15 }, (_, n) => ({
+      ...sent,
+      id: `019a0000-0000-7000-8000-0000000001${n + 10}`,
+    }));
+    serve({ messages });
+    await show("/mail/outbox", 1024);
+    const words = page.getByText(outboxEnd);
+    await expect.element(words).toBeInTheDocument();
+    const list = page.getByRole("grid");
+    list.element().focus();
+
+    // When
+    await userEvent.keyboard("{End}");
+
+    // Then
+    await waitFor(() => expect(boxOf(words).bottom).toBeLessThanOrEqual(boxOf(list).bottom));
   });
 
   it("opens a message in the reading pane, its status above it", async () => {

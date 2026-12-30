@@ -471,6 +471,145 @@ describe("ConversationList", () => {
     expect(gap).toBeLessThan(boxOf(row).height);
   });
 
+  it("shows the line that ends the list whole by the keyboard, at twice the text size in a low window", async () => {
+    // Given
+    await page.viewport(844, 390);
+    doubleTextSize();
+    await open(inboxOf(5));
+    await everyPageShown();
+    const words = page.getByText("That's everything amplop has copied.", { exact: false });
+    await toLastRowUntil(() => expect(document.activeElement).toBe(rowOf(0).element()));
+
+    // When
+    // The window is too low for the last row and the whole line, so one more
+    // key goes on to the line.
+    await userEvent.keyboard("{ArrowDown}");
+
+    // Then
+    await waitFor(() => expect(boxOf(words).bottom).toBeLessThanOrEqual(boxOf(grid()).bottom));
+    await expect.element(rowOf(0)).toHaveFocus();
+  });
+
+  it("goes on to the end of its last line while Arrow Down is held, however large the text", async () => {
+    // Given
+    await page.viewport(844, 390);
+    textSize(300);
+    await open(inboxOf(5));
+    await everyPageShown();
+    const words = page.getByText("That's everything amplop has copied.", { exact: false });
+    await toLastRowUntil(() => expect(document.activeElement).toBe(rowOf(0).element()));
+
+    // When
+    await userEvent.keyboard("{ArrowDown>9/}");
+
+    // Then
+    await waitFor(() => expect(boxOf(words).bottom).toBeLessThanOrEqual(boxOf(grid()).bottom));
+  });
+
+  it("scrolls back to the whole of its only row by the keyboard, at twice the text size in a low window", async () => {
+    // Given
+    await page.viewport(844, 390);
+    doubleTextSize();
+    await openOnFirstRow(inboxOf(1));
+    await everyPageShown();
+    await userEvent.keyboard("{ArrowDown}");
+    await waitFor(() => expect(aboveEdge(rowOf(0))).toBeGreaterThan(0));
+
+    // When
+    await userEvent.keyboard("{ArrowUp}");
+
+    // Then
+    await waitFor(() => expect(aboveEdge(rowOf(0))).toBe(0));
+  });
+
+  it("does not scroll from its first row by Arrow Down with Cmd held", async () => {
+    // Given
+    await openOnFirstRow(inboxOf(40));
+    await everyPageShown();
+    await twoFrames();
+
+    // When
+    await userEvent.keyboard("{Meta>}{ArrowDown}{/Meta}");
+
+    // Then
+    await twoFrames();
+    expect(grid().element().scrollTop).toBe(0);
+  });
+
+  it("has no empty row after its last one while no more rows load", async () => {
+    // Given an Inbox with a second page, which is asked for only near the end.
+    const api = inboxOf(60);
+
+    // When
+    await open(api);
+    await expect.element(rowOf(59)).toBeVisible();
+    await twoFrames();
+
+    // Then
+    for (const row of grid().getByRole("row").elements()) expect(row).toMatchTextContent("Subject");
+  });
+
+  it("keeps its place on a phone while a conversation is open and not every row has loaded", async () => {
+    // Given
+    await page.viewport(phoneSize.width, phoneSize.height);
+    const { router } = await open(inboxOf(60));
+    await expect.element(rowOf(59)).toBeVisible();
+    const list = grid().element();
+    const scrollTop = 5 * boxOf(rowOf(59)).height;
+    // Again until it holds: the list undoes a scroll made in its first frames.
+    await repeatUntil(
+      async () => {
+        list.scrollTop = scrollTop;
+        await twoFrames();
+      },
+      () => expect(list.scrollTop).toBe(scrollTop),
+    );
+
+    // When
+    await router.navigate({
+      to: "/mail/$place/$conversationId",
+      params: { place: "inbox", conversationId: conversation(1).id },
+    });
+    await waitFor(() => expect(list.clientHeight).toBe(0));
+    await twoFrames();
+    router.history.back();
+
+    // Then
+    await waitFor(() => expect(list.clientHeight).toBeGreaterThan(0));
+    await twoFrames();
+    expect(list.scrollTop).toBe(scrollTop);
+  });
+
+  it("stays at its end on a phone while a conversation is open, however tall its last line", async () => {
+    // Given
+    await page.viewport(narrowestWidth, phoneSize.height);
+    doubleTextSize();
+    const { router } = await open(inboxOf(30));
+    await everyPageShown();
+    const list = grid().element();
+    const words = page.getByText("That's everything amplop has copied.", { exact: false });
+    await waitFor(() => {
+      list.scrollTop = list.scrollHeight;
+      expect(boxOf(words).bottom).toBeLessThanOrEqual(boxOf(grid()).bottom);
+    });
+    await twoFrames();
+    const { scrollTop } = list;
+
+    // When
+    await router.navigate({
+      to: "/mail/$place/$conversationId",
+      params: { place: "inbox", conversationId: conversation(1).id },
+    });
+    await waitFor(() => expect(list.clientHeight).toBe(0));
+    await twoFrames();
+    router.history.back();
+
+    // Then
+    await waitFor(() => expect(list.clientHeight).toBeGreaterThan(0));
+    await twoFrames();
+    expect(list.scrollTop).toBe(scrollTop);
+  });
+
   it("keeps new mail behind a button while the member is scrolled down", async () => {
     const api = mailApi(
       Array.from({ length: 60 }, (_, n) => conversation(n)),
