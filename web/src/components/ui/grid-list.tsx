@@ -34,6 +34,11 @@ import {
 const AskedRow = createContext<{ row?: Key; onMoved?: () => void }>({});
 
 /**
+ * CurrentRow is a list's currentRow, for its rows.
+ */
+const CurrentRow = createContext<Key | undefined>(undefined);
+
+/**
  * EndSize takes the height a list's GridListEnd needs, in pixels.
  */
 const EndSize = createContext<(size: number) => void>(() => {});
@@ -69,6 +74,8 @@ class EveryRowLayout<T> extends ListLayout<T> {
  * Virtualizer, so only the rows on screen are drawn, each rowSize pixels
  * tall, in its own scrolling box; a section's heading, if the list has
  * sections, is headingSize pixels tall. Rows navigate through their href.
+ * currentRow is the row the page shows, e.g. the open conversation's
+ * (GridListItem).
  * askedRow is the row the list's keyboard moves to, drawn or not, e.g. the
  * one that took an archived row's place; onAskedRow runs once it has. The
  * row then takes focus, unless a control outside the list has it: the list
@@ -91,6 +98,7 @@ class EveryRowLayout<T> extends ListLayout<T> {
 function GridList<T extends object>({
   rowSize,
   headingSize,
+  currentRow,
   askedRow,
   onAskedRow,
   className,
@@ -99,6 +107,7 @@ function GridList<T extends object>({
 }: Omit<AriaGridListProps<T>, "className" | "disallowTypeAhead" | "selectionBehavior"> & {
   rowSize: number;
   headingSize?: number;
+  currentRow?: Key;
   askedRow?: Key;
   onAskedRow?: () => void;
   className?: string;
@@ -167,66 +176,71 @@ function GridList<T extends object>({
   );
   return (
     <AskedRow value={asked}>
-      <EndSize value={setEndSize}>
-        <AskWithin value={askWithin}>
-          <Virtualizer layout={EveryRowLayout} layoutOptions={layoutOptions}>
-            <div role="presentation" className="contents" {...keyboardProps}>
-              <AriaGridList
-                ref={grid}
-                data-slot="grid-list"
-                disallowTypeAhead
-                selectionBehavior="toggle"
-                // contain: scrolling past the end never moves the page, nor starts
-                // a phone browser's own pull-to-refresh. No pull-to-refresh of the
-                // app's own either: Check for new mail is one tap in the top bar,
-                // and the gesture needs touch handling over the Virtualizer's box
-                // that only a real phone can check.
-                className={cn("h-full overflow-auto overscroll-y-contain outline-none", className)}
-                // Keys move only between rows. This room keeps the next row in
-                // sight on the way down, and shows what focus never reaches: the
-                // list's end, and the heading above a section's first row. Below,
-                // it is no more than the row leaves of the box: more would cut the
-                // row in a box too low for both.
-                // NOTE: from React Aria's source (scrollIntoView.ts), not explained in
-                // its docs: it reads the room above by itself, but not a min(). The
-                // room below is left by the browser's own scrollIntoView, which it
-                // calls next.
-                style={{
-                  scrollPaddingTop: headingSize,
-                  scrollPaddingBottom: `min(${loaderSize}px, 100% - ${rowSize}px)`,
-                }}
-                {...props}
-              />
-            </div>
-          </Virtualizer>
-        </AskWithin>
-      </EndSize>
+      <CurrentRow value={currentRow}>
+        <EndSize value={setEndSize}>
+          <AskWithin value={askWithin}>
+            <Virtualizer layout={EveryRowLayout} layoutOptions={layoutOptions}>
+              <div role="presentation" className="contents" {...keyboardProps}>
+                <AriaGridList
+                  ref={grid}
+                  data-slot="grid-list"
+                  disallowTypeAhead
+                  selectionBehavior="toggle"
+                  // contain: scrolling past the end never moves the page, nor starts
+                  // a phone browser's own pull-to-refresh. No pull-to-refresh of the
+                  // app's own either: Check for new mail is one tap in the top bar,
+                  // and the gesture needs touch handling over the Virtualizer's box
+                  // that only a real phone can check.
+                  className={cn(
+                    "h-full overflow-auto overscroll-y-contain outline-none",
+                    className,
+                  )}
+                  // Keys move only between rows. This room keeps the next row in
+                  // sight on the way down, and shows what focus never reaches: the
+                  // list's end, and the heading above a section's first row. Below,
+                  // it is no more than the row leaves of the box: more would cut the
+                  // row in a box too low for both.
+                  // NOTE: from React Aria's source (scrollIntoView.ts), not explained in
+                  // its docs: it reads the room above by itself, but not a min(). The
+                  // room below is left by the browser's own scrollIntoView, which it
+                  // calls next.
+                  style={{
+                    scrollPaddingTop: headingSize,
+                    scrollPaddingBottom: `min(${loaderSize}px, 100% - ${rowSize}px)`,
+                  }}
+                  {...props}
+                />
+              </div>
+            </Virtualizer>
+          </AskWithin>
+        </EndSize>
+      </CurrentRow>
     </AskedRow>
   );
 }
 
 /**
  * GridListItem is one row: href opens it; hovered, it has the accent
- * surface; current, the row the page shows, e.g. the open conversation,
- * the selection surface, hovered or not, and aria-current="page"; focused
- * by the keyboard, the ring inside its edge, which the list's box would
- * clip outside.
+ * surface; the list's currentRow, the selection surface, hovered or not,
+ * and aria-current="page"; focused by the keyboard, the ring inside its
+ * edge, which the list's box would clip outside.
  *
  * DESIGN: React Aria passes no aria-current through, so the row's own div
  * adds it, through the render prop React Aria documents for that.
  */
 function GridListItem<T extends object>({
+  id,
   className,
-  current = false,
   ...props
-}: Omit<AriaGridListItemProps<T>, "className" | "render"> & {
+}: Omit<AriaGridListItemProps<T>, "id" | "className" | "render"> & {
+  id: Key;
   className?: string;
-  current?: boolean;
 }) {
   return (
     <AriaGridListItem
+      id={id}
       data-slot="grid-list-item"
-      render={(domProps, { state }) => <Row {...domProps} current={current} state={state} />}
+      render={(domProps, { state }) => <Row {...domProps} rowKey={id} state={state} />}
       className={cn(
         "relative flex cursor-default items-stretch transition-colors outline-none select-none aria-[current=page]:bg-selection data-focus-visible:focus-ring-inset data-hovered:not-aria-[current=page]:bg-accent",
         className,
@@ -245,13 +259,14 @@ function GridListItem<T extends object>({
  * React Aria's source; its docs do not say it.
  */
 function Row({
-  current,
+  rowKey,
   state,
   ...props
 }: ComponentProps<"div"> & {
-  current: boolean;
+  rowKey: Key;
   state: GridListItemRenderProps["state"];
 }) {
+  const current = useContext(CurrentRow) === rowKey;
   const { row, onMoved } = useContext(AskedRow);
   useLayoutEffect(() => {
     // A row that just came back, e.g. as its star does, reaches the list's own

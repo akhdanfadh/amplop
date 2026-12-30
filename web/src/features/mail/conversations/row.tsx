@@ -3,7 +3,6 @@ import {
   Fragment,
   memo,
   useContext,
-  useSyncExternalStore,
   type MouseEvent,
   type PointerEvent,
   type ReactElement,
@@ -71,15 +70,15 @@ export function headingHeight(): number {
  * account (ringed false), which becomes its checkbox while the row is
  * hovered, focused, or picked, and on every row while the list is picking
  * (PickingContext). href opens it, with fromList in its history state as
- * the reading pane's Back needs it; openStore says which conversation the
- * reading pane shows; now is the day its date is shown at; onRest and
- * onLeave run as the pointer comes to rest on it and leaves, to read it
- * ahead. Its actions in list, actionsFor's, show over its date while it is
- * hovered (RowActions), but its star, which always shows; onAction runs
- * one. While its account takes no actions (changers), it has none, and its
- * star is a mark. match, for a search's result, is the message that matched
- * best, whose sender, date, subject, and text around the match the row
- * shows in place of the conversation's, with the matched words marked.
+ * the reading pane's Back needs it; now is the day its date is shown at;
+ * onRest and onLeave run as the pointer comes to rest on it and leaves, to
+ * read it ahead. Its actions in list, actionsFor's, show over its date
+ * while it is hovered (RowActions), but its star, which always shows;
+ * onAction runs one. While its account takes no actions (changers), it has
+ * none, and its star is a mark. match, for a search's result, is the
+ * message that matched best, whose sender, date, subject, and text around
+ * the match the row shows in place of the conversation's, with the matched
+ * words marked.
  */
 export function ConversationRow({
   conversation,
@@ -88,7 +87,6 @@ export function ConversationRow({
   ringed,
   markInbox,
   href,
-  openStore,
   now,
   onRest,
   onLeave,
@@ -102,7 +100,6 @@ export function ConversationRow({
   ringed: boolean;
   markInbox: boolean;
   href: AppHref;
-  openStore: OpenStore;
   now: Date;
   onRest: () => void;
   onLeave: () => void;
@@ -111,7 +108,6 @@ export function ConversationRow({
   onAction: (action: Action) => void;
 }): ReactElement {
   const changes = changers.has(conversation.accountId);
-  const open = useIsOpen(openStore, conversation.id);
   // Opening a conversation while another is open replaces that one in the
   // history: choosing in the reading pane is not a new page, so Back, the
   // phone's or the browser's, returns to the list rather than through each
@@ -171,7 +167,6 @@ export function ConversationRow({
         // The ring is a colour alone, so the name says the account.
         account: ringed && account ? accountName(account) : undefined,
       })}
-      current={open}
       onHoverStart={onRest}
       onHoverEnd={onLeave}
       // The list reads the conversation ahead when focus rests here.
@@ -533,8 +528,10 @@ function PickBox({
  * and take presses only while the row is hovered or one of them has
  * keyboard focus, so the date stays while focus moves from row to row.
  * React Aria's hover ignores touch, so a touch screen never shows them.
+ * Memoized as RowText is: a star otherwise draws every row's buttons again,
+ * several times over, each with its tooltip.
  */
-function RowActions({
+const RowActions = memo(function RowActions({
   conversation,
   list,
   changers,
@@ -587,7 +584,7 @@ function RowActions({
         })}
     </div>
   );
-}
+});
 
 /**
  * StarButton stars a row, on every row, as Gmail's list and app show it:
@@ -639,43 +636,4 @@ function StarMark({ starred }: { starred: boolean }): ReactElement {
       {starred && <StarIcon className="size-4 fill-current" />}
     </span>
   );
-}
-
-/**
- * OpenStore holds which conversation the reading pane shows, so a row asks
- * only whether it is the one: opening another redraws two rows, not every
- * row the list has loaded.
- */
-export type OpenStore = {
-  get: () => string | undefined;
-  set: (id: string | undefined) => void;
-  subscribe: (listener: () => void) => () => void;
-};
-
-/**
- * createOpenStore returns an OpenStore holding open.
- */
-export function createOpenStore(open: string | undefined): OpenStore {
-  let current = open;
-  const listeners = new Set<() => void>();
-  return {
-    get: () => current,
-    set: (id) => {
-      if (id === current) return;
-      current = id;
-      for (const listener of listeners) listener();
-    },
-    subscribe: (listener) => {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
-  };
-}
-
-/**
- * useIsOpen reports whether store holds id, and redraws only when that
- * answer changes.
- */
-export function useIsOpen(store: OpenStore, id: string): boolean {
-  return useSyncExternalStore(store.subscribe, () => store.get() === id);
 }

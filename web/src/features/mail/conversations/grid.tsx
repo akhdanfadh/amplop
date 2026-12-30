@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type FocusEvent, type ReactElement } from "react";
+import { useMemo, useRef, type FocusEvent, type ReactElement } from "react";
 import { useRouter } from "@tanstack/react-router";
 import { Collection } from "react-aria-components";
 import { useListConnectedAccounts } from "@/api/generated/amplop";
@@ -19,7 +19,7 @@ import { useKeepPlace, useRestIntent, useRowSize } from "./list-state";
 import type { Conversation } from "./mail-data";
 import { usePickingGrid, type Picking } from "./picking";
 import { isViewPlace, type AppHref } from "./places";
-import { ConversationRow, PickingContext, createOpenStore } from "./row";
+import { ConversationRow, PickingContext } from "./row";
 import { changersOf } from "./rules";
 
 /**
@@ -93,8 +93,6 @@ export function ConversationGrid({
   const leaveOut = places.length === 1 && !isViewPlace(places[0]) ? places[0] : undefined;
   const rowLabels = useMemo(() => ({ labels: rowLabelsOf(labels), leaveOut }), [labels, leaveOut]);
   const now = useToday();
-  const [openStore] = useState(() => createOpenStore(openId));
-  useEffect(() => openStore.set(openId), [openStore, openId]);
   const { size: rowSize, probe } = useRowSize();
   const keepPlace = useKeepPlace(rows, rowSize);
   // A row's action runs as the reading pane's toolbar runs it, the open
@@ -147,6 +145,7 @@ export function ConversationGrid({
             ref={keepPlace.ref}
             aria-label={name}
             rowSize={rowSize}
+            currentRow={openId}
             {...asked}
             {...pickingGrid.gridProps}
             onScroll={({ currentTarget }) => onScroll?.(currentTarget.scrollTop)}
@@ -166,7 +165,6 @@ export function ConversationGrid({
                   // Gmail's list does.
                   markInbox={!(places.length === 1 && places[0] === "inbox")}
                   href={hrefOf(row)}
-                  openStore={openStore}
                   now={now}
                   // React Aria's links never preload: the router reads the
                   // conversation ahead, as its own Link would.

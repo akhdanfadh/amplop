@@ -13,7 +13,7 @@ Connected accounts and the mail in them, in four folders:
 `ConversationView`, in `messages/`, shows a conversation and its messages, and `Reader`, in `conversations/`, puts it in the reading pane.
 It takes names, dates and words such as `subjectText` from `conversations/`, so the pane and the list say them alike.
 The reply editor is in `outgoing-messages/` (`ReplyProvider`), and `ConversationView` places its pieces.
-The Outbox, in `outgoing-messages/`, is drawn as a mail place: its message in `ReadingPane` and `OpenMessage` from `messages/`, its rows and panes from the list's pieces in `conversations/` (`MailPanes`, `SenderAvatar`, `createOpenStore`), so it reads and moves as a conversation does.
+The Outbox, in `outgoing-messages/`, is drawn as a mail place: its message in `ReadingPane` and `OpenMessage` from `messages/`, its rows and panes from the list's pieces in `conversations/` (`MailPanes`, `SenderAvatar`, `useRowSize`), so it reads and moves as a conversation does.
 
 ## The compose window
 

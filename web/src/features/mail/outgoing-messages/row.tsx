@@ -6,7 +6,6 @@ import { GridListItem } from "@/components/ui/grid-list";
 import { fullDate, listDate } from "@/features/mail/conversations/dates";
 import { senders } from "@/features/mail/conversations/people";
 import { isReading } from "@/features/mail/conversations/places";
-import { useIsOpen, type OpenStore } from "@/features/mail/conversations/row";
 import { SenderAvatar } from "@/features/mail/conversations/sender-avatar";
 import { subjectText } from "@/features/mail/conversations/text";
 import { noRecipients } from "@/features/mail/messages/text";
@@ -24,8 +23,7 @@ export type RowAccount = { color: AccountColor; email: string; name: string | nu
  * status as an icon and word, then a short reason. It is led by its first
  * recipient's initials, ringed in account's colour unless the list shows
  * one account (ringed false). It opens the message in the reading pane, as
- * a conversation's row does; openStore says which message the pane shows;
- * now is the day its date is shown at.
+ * a conversation's row does; now is the day its date is shown at.
  *
  * DESIGN: no unread weight and no checkbox: the member wrote each message,
  * and the Outbox has no action on several at once.
@@ -34,16 +32,13 @@ export function OutboxRow({
   message,
   account,
   ringed,
-  openStore,
   now,
 }: {
   message: OutgoingMessageSummary;
   account: RowAccount | undefined;
   ringed: boolean;
-  openStore: OpenStore;
   now: Date;
 }): ReactElement {
-  const open = useIsOpen(openStore, message.id);
   // Opening a message while another is open replaces that one in the
   // history, as a conversation's row does (ConversationRow).
   const router = useRouter();
@@ -78,7 +73,6 @@ export function OutboxRow({
         // The ring is a colour alone, so the name says the account.
         account: ring !== undefined && account ? accountName(account) : undefined,
       })}
-      current={open}
       className="h-full gap-3 border-b px-4 py-2"
     >
       <SenderAvatar
