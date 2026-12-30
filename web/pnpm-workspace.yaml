@@ -47,15 +47,30 @@ minimumReleaseAgeIgnoreMissingTime: false
 # once a page has answered. Tested 2026-11-15 at @tanstack/db@1.0.0-rc.1.4
 # against the library's own tests: it fixes #2260's repro and leaves every
 # oracle and property test passing, failing only 14 spec tests that pin a
-# full-source request before the first page settles. pnpm applies it on
-# install and fails if it no longer applies: recheck it on every
-# @tanstack/db upgrade, and drop it once a release fixes #2260. To change
-# it: pnpm patch @tanstack/db@<version> --edit-dir <a folder>, edit
-# dist/esm and dist/cjs query/live/ordered-source-loader, then pnpm
-# patch-commit <the folder>, run from web/ so the pinned pnpm writes the
-# lockfile.
+# full-source request before the first page settles.
+# The same patch, with the one of @tanstack/query-db-collection, mends a
+# second fault, also in 1.0.0-rc.1.10: a page of a list ends at its last
+# row held locally, not at the last row of the server's answer. So once a
+# conversation leaves a page, an older one held elsewhere, e.g. the one
+# open, becomes the page's end, and all mail between never shows. The
+# patch has the adapter say which row its answer ended with
+# (onServedEnd), and ends the page there. Tested 2026-12-30 at
+# @tanstack/db@1.0.0-rc.1.4 and @tanstack/query-db-collection@1.5.1
+# against the library's own tests: nothing more fails, but for a helper
+# of ordered-work-oracle that must know the new option. The web tests
+# named "shows every conversation when the member comes back ..." fail
+# without it, and so does tanstack-db.test.ts beside them, which runs the
+# two packages alone in orders those miss: keep it green after every
+# change here.
+# pnpm applies both patches on install and fails if one no longer
+# applies: recheck each fault on every TanStack DB upgrade, and drop its
+# part once a release fixes it. To change one: pnpm patch
+# <package>@<version> --edit-dir <a folder>, edit dist/esm (nothing here
+# loads dist/cjs), then pnpm patch-commit <the folder>, run from web/ so
+# the pinned pnpm writes the lockfile.
 patchedDependencies:
   "@tanstack/db@1.0.0-rc.1.4": patches/@tanstack__db@1.0.0-rc.1.4.patch
+  "@tanstack/query-db-collection@1.5.1": patches/@tanstack__query-db-collection@1.5.1.patch
   # NOTE: react-aria 3.53.0 to 3.54.0 never takes a closing layer, e.g. a
   # dialog or the sidebar's drawer, out of the page when its closing
   # animation is cancelled: the upstream report

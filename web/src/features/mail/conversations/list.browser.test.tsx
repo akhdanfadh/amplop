@@ -17,6 +17,7 @@ import { connection, data, held, holdReads, noCopy, problem } from "@/test/serve
 import { doubleTextSize, textSize } from "@/test/text-size";
 import { themeColor } from "@/test/theme-color";
 import { fullSize, narrowestWidth, phoneSize, railSize } from "@/test/viewport";
+import { runAction } from "./actions";
 import { checkingEveryMs, currentMail, mailData, refreshNewest } from "./mail-data";
 import { repeatUntil, twoFrames, waitFor } from "@/test/wait";
 
@@ -1738,6 +1739,68 @@ describe("the list's order and refreshes", () => {
     const reads = api.requests.slice(before).filter((r) => r.startsWith("/api/v0/conversations?"));
     expect(reads.filter((r) => !r.includes("before="))).toHaveLength(1);
     expect(reads.filter((r) => paged.has(r))).toEqual([]);
+  });
+
+  it("shows every conversation when the member comes back while an archive waits", async () => {
+    // Given an old conversation open, so the pane holds its row, and two archived.
+    const api = inboxOf(120);
+    const answers = [held(), held()];
+    let sent = 0;
+    api.server.on("POST", "/api/v0/conversations/actions", async (_, earlier) => {
+      await answers[sent++].promise;
+      return earlier();
+    });
+    const { client, router } = await open(api, `/mail/inbox/${conversation(3).id}`);
+    await expect.element(rowOf(119)).toBeVisible();
+    const mail = { client, ...mailData(client) };
+    const archives = [117, 118].map((n) =>
+      runAction(mail, { action: "archive", ids: [conversation(n).id] }),
+    );
+
+    // When the first is answered while the member is in another place, whose list
+    // has none of these rows, and they come back before the second is, the open
+    // conversation read before the list,
+    await router.navigate({ to: "/mail/$place", params: { place: "sent" } });
+    await waitFor(() => expect(mail.conversations.has(conversation(119).id)).toBe(false));
+    answers[0].resolve();
+    await archives[0];
+    const list = held();
+    api.server.on("GET", "/api/v0/conversations", async (_, earlier) => {
+      const answer = earlier();
+      await list.promise;
+      return answer;
+    });
+    router.history.back();
+    await waitFor(() => expect(mail.conversations.has(conversation(3).id)).toBe(true));
+    list.resolve();
+    await expect.element(rowOf(119)).toBeVisible();
+    await waitFor(() => expect(client.isFetching()).toBe(0));
+    answers[1].resolve();
+    await archives[1];
+
+    // Then the list ends with the oldest one, and holds every one before it.
+    await toLastRowUntil(() => expect(rowOf(0).query()).not.toBeNull());
+    await expect.element(grid()).toHaveAttribute("aria-rowcount", "118");
+  });
+
+  it("shows every conversation when the member comes back after an archive", async () => {
+    // Given an old conversation open, so the pane holds its row, one archived, and
+    // another place opened.
+    const api = inboxOf(120);
+    const { client, router } = await open(api, `/mail/inbox/${conversation(3).id}`);
+    await expect.element(rowOf(119)).toBeVisible();
+    const mail = { client, ...mailData(client) };
+    await runAction(mail, { action: "archive", ids: [conversation(117).id] });
+    await router.navigate({ to: "/mail/$place", params: { place: "sent" } });
+    await waitFor(() => expect(mail.conversations.has(conversation(119).id)).toBe(false));
+
+    // When the member comes back,
+    router.history.back();
+
+    // Then the list ends with the oldest one, and holds every one before it.
+    await expect.element(rowOf(119)).toBeVisible();
+    await toLastRowUntil(() => expect(rowOf(0).query()).not.toBeNull());
+    await expect.element(grid()).toHaveAttribute("aria-rowcount", "119");
   });
 
   it("keeps the first row in place when one above it moves to the top", async () => {

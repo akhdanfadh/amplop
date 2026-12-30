@@ -204,7 +204,8 @@ overrides:
   vitest@*: 5.1.2
 
 patchedDependencies:
-  '@tanstack/db@1.0.0-rc.1.4': a8f07ae19a57c9f40f913e513ea00e3ed9b9f527a76d5cbba261c6782b173f90
+  '@tanstack/db@1.0.0-rc.1.4': 367fc85ad63610fa89780b7aa2b1896c48379b79889ece068f8641f610e01652
+  '@tanstack/query-db-collection@1.5.1': c8209fc42736931dfbf443491f572f54e9606e11a1ef19190e1eca868dee2b85
   react-aria@3.54.0: c512c9311b8f7085a6caf5019713af48069fca3a78bdeecdbecbdb2332fb76af
 
 importers:
@@ -222,10 +223,10 @@ importers:
         version: 3.12.4
       '@tanstack/db':
         specifier: 1.0.0-rc.1.4
-        version: 1.0.0-rc.1.4(patch_hash=a8f07ae19a57c9f40f913e513ea00e3ed9b9f527a76d5cbba261c6782b173f90)(typescript@7.1.2)
+        version: 1.0.0-rc.1.4(patch_hash=367fc85ad63610fa89780b7aa2b1896c48379b79889ece068f8641f610e01652)(typescript@7.1.2)
       '@tanstack/query-db-collection':
         specifier: 1.5.1
-        version: 1.5.1(@tanstack/db@1.0.0-rc.1.4(patch_hash=a8f07ae19a57c9f40f913e513ea00e3ed9b9f527a76d5cbba261c6782b173f90)(typescript@7.1.2))(@tanstack/query-core@5.108.9)(typescript@7.1.2)
+        version: 1.5.1(patch_hash=c8209fc42736931dfbf443491f572f54e9606e11a1ef19190e1eca868dee2b85)(@tanstack/db@1.0.0-rc.1.4(patch_hash=367fc85ad63610fa89780b7aa2b1896c48379b79889ece068f8641f610e01652)(typescript@7.1.2))(@tanstack/query-core@5.108.9)(typescript@7.1.2)
       '@tanstack/react-db':
         specifier: 1.0.0-rc.1.4
         version: 1.0.0-rc.1.4(react@19.3.1)(typescript@7.1.2)
@@ -4947,7 +4948,7 @@ snapshots:
       fractional-indexing: 3.4.0
       typescript: 7.1.2
 
-  '@tanstack/db@1.0.0-rc.1.4(patch_hash=a8f07ae19a57c9f40f913e513ea00e3ed9b9f527a76d5cbba261c6782b173f90)(typescript@7.1.2)':
+  '@tanstack/db@1.0.0-rc.1.4(patch_hash=367fc85ad63610fa89780b7aa2b1896c48379b79889ece068f8641f610e01652)(typescript@7.1.2)':
     dependencies:
       '@standard-schema/spec': 1.1.0
       '@tanstack/db-ivm': 1.0.0-rc.1.2(typescript@7.1.2)
@@ -4972,16 +4973,16 @@ snapshots:
 
   '@tanstack/query-core@5.108.9': {}
 
-  '@tanstack/query-db-collection@1.5.1(@tanstack/db@1.0.0-rc.1.4(patch_hash=a8f07ae19a57c9f40f913e513ea00e3ed9b9f527a76d5cbba261c6782b173f90)(typescript@7.1.2))(@tanstack/query-core@5.108.9)(typescript@7.1.2)':
+  '@tanstack/query-db-collection@1.5.1(patch_hash=c8209fc42736931dfbf443491f572f54e9606e11a1ef19190e1eca868dee2b85)(@tanstack/db@1.0.0-rc.1.4(patch_hash=367fc85ad63610fa89780b7aa2b1896c48379b79889ece068f8641f610e01652)(typescript@7.1.2))(@tanstack/query-core@5.108.9)(typescript@7.1.2)':
     dependencies:
       '@standard-schema/spec': 1.1.0
-      '@tanstack/db': 1.0.0-rc.1.4(patch_hash=a8f07ae19a57c9f40f913e513ea00e3ed9b9f527a76d5cbba261c6782b173f90)(typescript@7.1.2)
+      '@tanstack/db': 1.0.0-rc.1.4(patch_hash=367fc85ad63610fa89780b7aa2b1896c48379b79889ece068f8641f610e01652)(typescript@7.1.2)
       '@tanstack/query-core': 5.108.9
       typescript: 7.1.2
 
   '@tanstack/react-db@1.0.0-rc.1.4(react@19.3.1)(typescript@7.1.2)':
     dependencies:
-      '@tanstack/db': 1.0.0-rc.1.4(patch_hash=a8f07ae19a57c9f40f913e513ea00e3ed9b9f527a76d5cbba261c6782b173f90)(typescript@7.1.2)
+      '@tanstack/db': 1.0.0-rc.1.4(patch_hash=367fc85ad63610fa89780b7aa2b1896c48379b79889ece068f8641f610e01652)(typescript@7.1.2)
       react: 19.3.1
     transitivePeerDependencies:
       - typescript
