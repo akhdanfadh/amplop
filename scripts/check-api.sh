@@ -2,9 +2,9 @@
 # Fails if api/generated/openapi.json, as the working tree has it, may
 # break a client built against the last release, and prints each such
 # change and what to do; never edits files. The last release is the
-# highest version tag that does not contain HEAD, published or not (a
-# failed release keeps its tag), so a release tag's own run compares with
-# the release before it. With no such tag it passes.
+# highest version tag that does not contain HEAD. Publishing a release makes
+# its tag, and a release run refuses a version tag made by hand
+# (check-unreleased.sh). With no tag to compare with it passes.
 # OASDIFF is the oasdiff command the Makefile pins, so run it with make.
 # Runs from any folder. Example:
 #   make lint-api
@@ -119,10 +119,8 @@ fi
 printf '%s\n' "" \
 	"The changes above may break a client built against release $tag." \
 	"Undo each one, or, if api/accepted-changes.md allows it, add the line" \
-	"printed for it to that list, whole, with the reason." >&2
-# A branch that forked before the release lacks what the release added,
-# which reads as removed.
-if ! git merge-base --is-ancestor "$tag" HEAD; then
-	echo "HEAD does not contain release $tag, so some changes above may be its own. Rebase onto it first." >&2
-fi
+	"printed for it to that list, whole, with the reason." \
+	"If this branch was made before release $tag, what the release added reads" \
+	"as removed above: rebase onto dev first. A release's branch is made anew" \
+	"from dev." >&2
 exit 1

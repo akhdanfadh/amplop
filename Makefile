@@ -573,7 +573,7 @@ fuzz-backend: ## Feed generated HTML to the sanitizer for FUZZTIME
 
 ##@ Release
 
-.PHONY: release-files
+.PHONY: check-release-branch check-not-from-main check-release release-files
 
 # The steps of a release run (.github/workflows/release.yml). CONTRIBUTING.md,
 # "Cutting a release", says what a person does. As in push-image, the recipes
@@ -581,6 +581,17 @@ fuzz-backend: ## Feed generated HTML to the sanitizer for FUZZTIME
 # that no value is code, and the workflow sets the first three in env.
 RELEASE_FOLDER ?= release
 release-files: export RELEASE_FOLDER := $(RELEASE_FOLDER)
+
+check-release-branch: ## Whether a release's branch, merged into main as HEAD, holds only what dev has, and what each release did
+	@scripts/check-release-branch.sh
+
+# Not a step of a release run: lint runs it on each pull request that is not
+# into main.
+check-not-from-main: ## Whether a pull request, merged as HEAD, brings nothing of main
+	@scripts/check-not-from-main.sh
+
+check-release: check-release-branch ## Whether this commit may be released, e.g. GITHUB_REPOSITORY=akhdanfadh/amplop GITHUB_SHA=<commit>
+	@scripts/check-release.sh
 
 release-files: ## Make a release's files in RELEASE_FOLDER (release) and check them, e.g. DIGEST=sha256:<digest> VERSION=v0.2.0
 	scripts/make-release-files.sh docker/compose.yaml "$$DIGEST" "$$RELEASE_FOLDER"

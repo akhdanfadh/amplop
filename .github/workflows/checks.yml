@@ -2,7 +2,9 @@
 # run (weekly.yml), as jobs side by side. Each job sets up its tools and
 # runs the make target it is named after, so `make <job>` repeats a red
 # job on a laptop with Docker, and `make check-web WEB_SHARD=2/3` the red
-# job check-web (2/3); the last, checks-passed, only gathers their
+# job check-web (2/3); lint has one more step for a pull request into main,
+# `make check-release-branch`, and one for any other pull request,
+# `make check-not-from-main`; the last, checks-passed, only gathers their
 # results.
 # CONTRIBUTING.md, "Checks on GitHub", says how long a run may take.
 name: checks
@@ -41,11 +43,22 @@ jobs:
     timeout-minutes: 30
     steps:
       # The whole history: lint-api reads the last release's contract from
-      # its tag, and a shallow clone has no tags.
+      # its tag, check-release-branch reads dev and the tags, and
+      # check-not-from-main reads main. A shallow clone has none of them.
       - uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
+      # A release's branch, before it is merged. First, since a red make lint
+      # would hide it. The release run asks again: main may move until then.
+      - if: github.base_ref == 'main'
+        run: make check-release-branch
+      # Nothing goes from main back into dev: the merge could delete work there,
+      # which the script explains. Asked of every pull request that is not into
+      # main: one in a stack has the branch below it as its base until that one
+      # is merged, and only then dev. A push has no base_ref.
+      - if: github.base_ref != '' && github.base_ref != 'main'
+        run: make check-not-from-main
       # No Go cache here: it would add a second Go cache of about 850 MB,
       # beside the race job's, to the repository's 10 GB.
       - uses: actions/setup-go@v7.1.0
