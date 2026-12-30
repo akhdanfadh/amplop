@@ -28,7 +28,6 @@ import { useToday } from "./dates";
 import { nextResult, useAskedRow } from "./focus-request";
 import { Placeholder, rowAccount, syncing } from "./list";
 import { useRestIntent, useRowSize } from "./list-state";
-import { perform } from "./perform";
 import { RowLabelsContext, rowLabelsOf, useLabels } from "./labels";
 import { isViewPlace, searchPlace } from "./places";
 import { usePickingGrid, type Picking } from "./picking";
@@ -228,13 +227,6 @@ export function SearchResults({
   // shown stay, to copy from while a reply is kept.
   const expired = isSessionEnded(error);
 
-  const star = (conversation: Conversation, starred: boolean) => {
-    void perform({
-      mail: { client, conversations, placeCounts },
-      conversations: [conversation],
-      act: starred ? "star" : "unstar",
-    });
-  };
   const onFocus = (event: FocusEvent) => {
     const row =
       event.target instanceof Element ? event.target.closest("[data-conversation]") : null;
@@ -373,7 +365,6 @@ export function SearchResults({
                     now={now}
                     onRest={() => readAhead.rest(row.id)}
                     onLeave={readAhead.leave}
-                    onStar={(starred) => star(row, starred)}
                     list={offeredIn(places)}
                     changers={changers}
                     onAction={(action) => rowAction(row, action)}

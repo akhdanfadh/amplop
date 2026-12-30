@@ -45,7 +45,6 @@ import { usePickingGrid, type Picking } from "./picking";
 import { RowLabelsContext, rowLabelsOf, useLabels } from "./labels";
 import { isViewPlace, type Place } from "./places";
 import { ConversationRow, PickingContext, createOpenStore, type RowAccount } from "./row";
-import { perform } from "./perform";
 import { changersOf, placeWhere } from "./rules";
 import {
   connectGmail,
@@ -345,17 +344,6 @@ export function ConversationList({
     });
   }
 
-  // star stars or unstars a conversation as perform runs an action: every
-  // list shows it at once, and a refusal or failure puts it back and says
-  // why (DESIGN.md "Feedback"). No Undo: the star stays in view.
-  const star = (conversation: Conversation, starred: boolean) => {
-    void perform({
-      mail: { client, conversations, placeCounts },
-      conversations: [conversation],
-      act: starred ? "star" : "unstar",
-    });
-  };
-
   // Focus resting on a row reads its conversation ahead, as hovering does.
   const onFocus = (event: FocusEvent) => {
     const row =
@@ -431,7 +419,6 @@ export function ConversationList({
                     // conversation ahead, as its own Link would.
                     onRest={() => readAhead.rest(conversation.id)}
                     onLeave={readAhead.leave}
-                    onStar={(starred) => star(conversation, starred)}
                     list={place}
                     changers={changers}
                     onAction={(action) => rowAction(conversation, action)}

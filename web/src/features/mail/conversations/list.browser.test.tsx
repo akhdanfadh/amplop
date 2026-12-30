@@ -643,6 +643,8 @@ describe("the row's star", () => {
     await expect.element(star).toHaveAttribute("aria-pressed", "true");
     expect(api.actions).toEqual([{ action: "star", ids: [conversation(1).id] }]);
     await expect.element(page.getByRole("row", { name: /Subject 1, .*Starred/ })).toBeVisible();
+    // The star stays in view, so the button that set it takes it back.
+    expect(page.getByRole("button", { name: "Undo" }).query()).toBeNull();
   });
 
   it("stays on as the conversation opens while a read ahead from before the star is on its way", async () => {
@@ -712,6 +714,62 @@ describe("the row's star", () => {
     await expect.element(page.getByText("It's no longer in Gmail.")).toBeVisible();
     await expect.element(page.getByRole("row", { name: /Subject 1,/ })).not.toBeInTheDocument();
     expect(page.getByRole("button", { name: "Undo" }).query()).toBeNull();
+  });
+
+  it("goes back to the list when Gmail no longer has the open conversation its star was pressed on", async () => {
+    // Given
+    const api = mailApi([conversation(2), conversation(1)], one);
+    api.refuse[conversation(1).id] = "not-found";
+    const { router } = await open(api, `/mail/inbox/${conversation(1).id}`);
+    await expect.element(rowOf(1)).toHaveAttribute("aria-current", "page");
+    api.conversations = [conversation(2)];
+
+    // When
+    await userEvent.click(starOf(/Subject 1,/));
+
+    // Then
+    await expect.element(page.getByText("It's no longer in Gmail.")).toBeVisible();
+    await expect.poll(() => router.state.location.pathname).toBe("/mail/inbox");
+    await expect.element(rowOf(1)).not.toBeInTheDocument();
+  });
+
+  it("takes the open conversation's row out of Starred with its star, and keeps it open", async () => {
+    // Given
+    const api = mailApi(
+      [1, 2].map((n) => conversation(n, { starred: true })),
+      one,
+    );
+    const { router } = await open(api, `/mail/starred/${conversation(2).id}`);
+    await expect.element(rowOf(2)).toHaveAttribute("aria-current", "page");
+
+    // When
+    await userEvent.click(starOf(/Subject 2,/));
+
+    // Then
+    await expect.element(rowOf(2)).not.toBeInTheDocument();
+    await expect.element(rowOf(1)).toHaveFocus();
+    await expect.poll(() => api.conversations[1].starred).toBe(false);
+    expect(router.state.location.pathname).toBe(`/mail/starred/${conversation(2).id}`);
+    await expect.element(page.getByRole("heading", { level: 2, name: "Subject 2" })).toBeVisible();
+  });
+
+  it("goes back to Starred when Gmail no longer has the open conversation its star was taken off", async () => {
+    // Given
+    const api = mailApi(
+      [1, 2].map((n) => conversation(n, { starred: true })),
+      one,
+    );
+    api.refuse[conversation(2).id] = "not-found";
+    const { router } = await open(api, `/mail/starred/${conversation(2).id}`);
+    await expect.element(rowOf(2)).toHaveAttribute("aria-current", "page");
+    api.conversations = api.conversations.slice(0, 1);
+
+    // When
+    await userEvent.click(starOf(/Subject 2,/));
+
+    // Then
+    await expect.element(page.getByText("It's no longer in Gmail.")).toBeVisible();
+    await expect.poll(() => router.state.location.pathname).toBe("/mail/starred");
   });
 
   it("goes back when the request fails", async () => {

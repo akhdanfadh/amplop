@@ -82,8 +82,8 @@ export function headingHeight(): number {
  * the reading pane's Back needs it; openStore says which conversation the
  * reading pane shows; now is the day its date is shown at; onRest and
  * onLeave run as the pointer comes to rest on it and leaves, to read it
- * ahead; onStar stars or unstars it. Its actions in list, actionsFor's,
- * show over its date while it is hovered (RowActions), and onAction runs
+ * ahead. Its actions in list, actionsFor's, show over its date while it is
+ * hovered (RowActions), but its star, which always shows; onAction runs
  * one. While its account takes no actions (changers), it has none, and its
  * star is a mark. match, for a search's result, is the message that matched
  * best, whose sender, date, subject, and text around the match the row
@@ -100,7 +100,6 @@ export function ConversationRow({
   now,
   onRest,
   onLeave,
-  onStar,
   list,
   changers,
   onAction,
@@ -115,7 +114,6 @@ export function ConversationRow({
   now: Date;
   onRest: () => void;
   onLeave: () => void;
-  onStar: (starred: boolean) => void;
   list: Place;
   changers: Changers;
   onAction: (action: Action) => void;
@@ -230,7 +228,7 @@ export function ConversationRow({
             subject={subject}
             inInbox={inInbox}
             labels={labels}
-            onStar={changes ? onStar : undefined}
+            onAction={changes ? onAction : undefined}
           />
         </>
       )}
@@ -240,9 +238,9 @@ export function ConversationRow({
 
 /**
  * RowText is a row's three lines: who, count, and date; subject; and
- * preview, the Inbox chip while inInbox, and the star, which onStar sets,
- * or a mark of it without onStar;
- * match's own, words marked, for a search's result.
+ * preview, the Inbox chip while inInbox, and the star, a button that runs
+ * its action by onAction, or a mark of it without onAction; match's own,
+ * words marked, for a search's result.
  * Memoized: React Aria draws a row again at each selection, focus, or
  * press change, while its text stays.
  */
@@ -258,7 +256,7 @@ const RowText = memo(function RowText({
   subject,
   inInbox,
   labels,
-  onStar,
+  onAction,
 }: {
   conversation: Conversation;
   match: SearchMatchOutput | undefined;
@@ -271,7 +269,7 @@ const RowText = memo(function RowText({
   subject: string;
   inInbox: boolean;
   labels: readonly RowLabel[];
-  onStar: ((starred: boolean) => void) | undefined;
+  onAction: ((action: Action) => void) | undefined;
 }): ReactElement {
   return (
     <div
@@ -337,8 +335,11 @@ const RowText = memo(function RowText({
           )}
         </p>
         <RowMarks inbox={inInbox} labels={labels} />
-        {onStar ? (
-          <StarButton starred={conversation.starred} onStar={onStar} />
+        {onAction ? (
+          <StarButton
+            starred={conversation.starred}
+            onStar={(starred) => onAction(starred ? "star" : "unstar")}
+          />
         ) : (
           <StarMark starred={conversation.starred} />
         )}
