@@ -82,9 +82,10 @@ Two messages need more than they say:
   A control pressed quickly on purpose spreads `takesQuickRepeats`.
   Action buttons that a pointer sees only on hover, or the element around them, spread `shownOnHover`.
   An overlay that a press outside closes takes `closesOnOutsidePress` as its `shouldCloseOnInteractOutside`.
-  A frame's document gets `dropQuickRepeatsIn`.
+  Once a frame shows its document, call `dropQuickRepeatsIn` with that document, and `hearBackInFrames`.
 - `AlertDialog` alone also takes no press by pointer while it has just come up, and does so by itself (`Unread`).
   `DESIGN.md`, "Feedback", says which questions go there.
+- No control guards itself against a finger that swipes across it: `dropSwipes` keeps React Aria from pressing the control.
 - A control that can go while it has focus sits in a region with `useFocusHome`.
 - A focus ring uses React Aria's `data-focus-visible` and the `focus-ring` utility from `src/styles.css`, never `:focus-visible` on a React Aria part ([shadcn-ui/ui#11258](https://github.com/shadcn-ui/ui/issues/11258)).
   A text field rings on any focus (`data-focused`), a click included.
@@ -130,16 +131,13 @@ First, what may be kept ([OWASP](https://cheatsheetseries.owasp.org/cheatsheets/
 - Text the member wrote or received only in `sessionStorage`, cleared in each tab whose member signed out, was replaced, or lost the session with nothing held, and shown only once the store knows the signed-in member wrote it.
   A tab the browser restores later heard nothing, and keeps its `sessionStorage` until it signs in or closes: harmless for IDs, which match no other member's accounts, not for text.
 - A key starts with `amplop-`: every sign-in, sign-out, and ended session removes each such key but the browser's own (`browserKeys`), so a new value is the member's unless it joins that list.
-  A value also held in memory, e.g. a collection's rows, empties that copy with `onAccountDataClear`.
+  A value also held in memory, e.g. the sidebar's folds, empties that copy with `onAccountDataClear`.
 
 Then the way to keep it, by the value's shape:
 
 - Read before the first paint: a plain key that the root route's head script reads, in its own module, as `src/lib/theme.ts` does.
-- One value, replaced whole: a plain key through `localStore`; a tab reads it when it loads, and the last write holds.
-- Rows changed one at a time: a TanStack DB collection from `localStorageCollectionOptions`, read through a live query.
-  In `sessionStorage` the rows are the tab's own, as `src/features/mail/conversations/folds.ts` keeps them.
-  In `localStorage`, give it `window.localStorage` itself: each tab then takes the others' writes into its rows, so its next write keeps them, where a whole set written by hand from an old copy would drop them.
-  Two tabs writing at the same moment can still lose one change; the collection takes no lock ([TanStack DB](https://tanstack.com/db/latest/docs/collections/local-storage-collection#synchronization)).
+- One value, replaced whole: a plain key through `localStore`, or through `tabStore` for this tab alone; a tab reads it when it loads, and the last write holds.
+  One that several components draw from sits in a TanStack `Store` beside it, as `src/features/mail/conversations/folds.ts` keeps the sidebar's folds.
 
 ## Tests
 

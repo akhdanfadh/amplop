@@ -1,4 +1,8 @@
-import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vite-plus/test";
+import { renderHook } from "vitest-browser-react";
+import { useAndroidBack } from "@/hooks/use-android-back";
+import { androidBack } from "@/test/android-back";
+import { fakeClock } from "@/test/clock";
 import { messagePath, sessionCookie } from "@/test/message-server";
 import { watch, type FrameState } from "./frame";
 
@@ -123,6 +127,28 @@ describe("watch", () => {
     // A copy of the whole event, not of its named fields, would keep detail.
     expect(heard.map((key) => key.detail)).toEqual([0, 0]);
     expect(left).toEqual([false, true]);
+  });
+
+  it("has Android's Back heard while focus is in a body that comes while something is open", async () => {
+    // Given: the clock stands still, so the body shows at the frame's load event,
+    // which the document hears first.
+    fakeClock();
+    const back = androidBack();
+    await renderHook(() => useAndroidBack(true, () => {}));
+    await expect.poll(() => back()).toBe(true);
+    let backInBody: (() => boolean) | undefined;
+    const noteBody = ({ target }: Event) => {
+      const body = target instanceof HTMLIFrameElement && target.contentDocument?.defaultView;
+      if (body) backInBody = androidBack(body);
+    };
+    document.addEventListener("load", noteBody, { capture: true });
+    onTestFinished(() => document.removeEventListener("load", noteBody, { capture: true }));
+
+    // When
+    await shown(show("fluid"));
+
+    // Then
+    expect(backInBody?.()).toBe(true);
   });
 
   it("hands over no key once it stops watching", async () => {
@@ -325,6 +351,18 @@ describe("watch", () => {
 
     view.frame.src = `${messagePath}details`;
 
+    await expect.poll(() => view.states).toEqual(["shown", "failed"]);
+  });
+
+  it("fails when an error answer, which the frame is refused, replaces the body", async () => {
+    // Given
+    const view = show("fluid");
+    await shown(view);
+
+    // When: as when a member reloads the frame, and amplop refuses it.
+    view.frame.src = `${messagePath}error`;
+
+    // Then
     await expect.poll(() => view.states).toEqual(["shown", "failed"]);
   });
 });

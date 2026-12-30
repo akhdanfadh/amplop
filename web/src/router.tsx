@@ -121,12 +121,6 @@ declare module "@tanstack/react-router" {
      */
     fromList?: boolean;
     /**
-     * An entry added as the member started picking conversations, which
-     * Back stops (usePicking): each its own number, so a
-     * new one is always a new entry.
-     */
-    picking?: number;
-    /**
      * What the two-factor page just changed, for Security to report.
      */
     twoFactorChange?: "on" | "off" | "canceled";

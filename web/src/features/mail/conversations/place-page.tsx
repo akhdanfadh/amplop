@@ -80,16 +80,13 @@ export function PlacePage({
   const focusKey = listKey(place, account?.id);
   // The rows the list shows, and whether it has reached its end, for the
   // picking bar; picks follow them, so a row that leaves the list is
-  // unpicked.
-  const picking = usePicking(focusKey);
+  // unpicked. Each search is a list of its own to pick from, though all share
+  // one place.
+  const picking = usePicking(search ? `${focusKey} ${JSON.stringify(search)}` : focusKey);
   const box = useSearchBox({
     place,
     account: account?.id,
     search,
-    // A new search, or leaving one, ends picking first: the picks were the
-    // list's, and Back then leaves the search rather than restoring the
-    // words before.
-    beforeMove: picking.end,
     onLeft: () => {
       if (inBar) {
         setBarOpen(false);
@@ -120,9 +117,11 @@ export function PlacePage({
   useEffect(() => follow(shown.rows), [follow, shown.rows]);
   const picked = shown.rows.filter((row) => picking.ids.has(row.id));
   const anyPicked = picked.length > 0;
-  // Picking takes the top bar from an open search box, which stays closed
-  // once picking stops: opening again would take focus from the list.
-  if (anyPicked && barOpen) setBarOpen(false);
+  // The box no longer counts as opened by its button in two cases. While
+  // picking, the picking bar has its place, and the box opening again after
+  // would take focus from the list. A search's results show the box by
+  // themselves, and Back from them brings back the place's header.
+  if ((anyPicked || searching) && barOpen) setBarOpen(false);
   // A control of the page goes, e.g. Archive in the reading pane as the pane
   // closes, or the picking bar's: the list takes focus, on the row it was
   // last on or the one that took its place (React Aria's grid); with no row,
@@ -167,6 +166,8 @@ export function PlacePage({
       onChange={box.onChange}
       onEnter={box.onEnter}
       onLeave={box.onLeave}
+      // Escape also closes the box in the top bar.
+      takesEscape={box.leaves || inBar}
     />
   );
   // The picking bar, in the list header's place, or the top bar's.

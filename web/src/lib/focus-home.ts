@@ -222,10 +222,10 @@ export function hasGoneOn(): boolean {
 
 /**
  * isBesidePage reports whether focus is on a control of what stays open beside
- * the page (besideSelector), e.g. in a message being written. A link does not
- * count: the member asked for the page it opened.
+ * the page (besideSelector), e.g. in the compose window. A link does not count:
+ * the member asked for the page it opened.
  */
-function isBesidePage(): boolean {
+export function isBesidePage(): boolean {
   const holder = focusHolder();
   return holder?.closest(besideSelector) != null && !holder.matches("a[href]");
 }

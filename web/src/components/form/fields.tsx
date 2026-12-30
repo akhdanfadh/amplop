@@ -1,4 +1,5 @@
-import { Fragment, useEffect, useRef, type ReactElement, type ReactNode } from "react";
+import { Fragment, useEffect, useRef, useState, type ReactElement, type ReactNode } from "react";
+import { useAndroidBack } from "@/hooks/use-android-back";
 import { cn } from "@/lib/cn";
 import type { ListedAccount } from "@/api/generated/model";
 import { accountDot } from "@/components/account-mark";
@@ -482,10 +483,15 @@ export function FromField({
   accounts: readonly ListedAccount[];
   description?: string;
 }): ReactElement {
+  const [isListOpen, setIsListOpen] = useState(false);
+  // Before a message at full screen, which would dock from under the list.
+  useAndroidBack(isListOpen, () => setIsListOpen(false));
   return (
     <RowFrame<number> description={description}>
       {(control, change) => (
         <Select
+          isOpen={isListOpen}
+          onOpenChange={setIsListOpen}
           id={control.id}
           name={control.name}
           className="flex w-full items-center gap-3 px-4 py-1.5 @max-sm:flex-wrap @max-sm:gap-y-0"

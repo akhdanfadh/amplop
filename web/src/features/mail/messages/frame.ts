@@ -1,5 +1,6 @@
 // The HTML body's frame: how it shows its body.
 
+import { hearBackInFrames } from "@/hooks/use-android-back";
 import { holdFocus } from "@/lib/focus-home";
 import { dropQuickRepeatsIn } from "@/lib/quick-repeat";
 
@@ -40,8 +41,8 @@ const minScale = 0.6;
  * waiting for its images, and from then on keeps the frame as tall as the
  * body and the body scaled to the frame's width, and makes a double click
  * act once in it (dropQuickRepeatsIn). It hands the page each key pressed in
- * the body. It reports each state to report and returns a function that
- * stops watching.
+ * the body, and has Android's Back heard there (hearBackInFrames). It reports
+ * each state to report and returns a function that stops watching.
  */
 export function watch(frame: HTMLIFrameElement, report: (state: FrameState) => void): () => void {
   const deadline = Date.now() + timeoutMs;
@@ -115,6 +116,7 @@ export function watch(frame: HTMLIFrameElement, report: (state: FrameState) => v
     clearInterval(timer);
     shown = doc;
     stopRepeats = dropQuickRepeatsIn(doc);
+    hearBackInFrames();
     autoHeight(doc);
 
     // 4. Refit from now on: a body changes size after it is read, e.g. as

@@ -5,7 +5,7 @@ import { clearAccountData } from "@/api/account-data";
 import { accountFold, setUnfolded, useUnfolded } from "./folds";
 
 // This file loads the folds module once, as a page does: in a file with
-// other loads, an earlier load's clearing would clear the rows too.
+// other loads, an earlier load's clearing would clear the folds too.
 
 const tabKey = "amplop-sidebar-folds";
 const lastKey = "amplop-sidebar-last-folds";

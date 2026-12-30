@@ -2,12 +2,16 @@ import { RouterProvider } from "@tanstack/react-router";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser/context";
 import { render } from "vitest-browser-react";
-import type { ConversationRow } from "@/api/generated/model";
+import { getListConnectedAccountsQueryKey } from "@/api/generated/amplop";
+import type { ConversationRow, PlaceCount } from "@/api/generated/model";
+import { androidBack } from "@/test/android-back";
 import { appRouter } from "@/test/app-router";
 import { fakeClock } from "@/test/clock";
 import { dblClickPlaceOf } from "@/test/double-click";
+import { repeatEscape } from "@/test/held-key";
 import { conversation, listedAccount, mailApi, type MailApi } from "@/test/mail-api";
-import { tap } from "@/test/press";
+import { fingerEvent, tap } from "@/test/press";
+import { held, problem } from "@/test/server";
 import { drawerSize, fullSize, phoneSize } from "@/test/viewport";
 import { repeatUntil } from "@/test/wait";
 import { refreshNewest } from "./mail-data";
@@ -27,7 +31,7 @@ let waiting: (() => void)[] = [];
 
 /**
  * open renders the app width wide at address over rows, one account's, or
- * accounts', and returns its router once the list shows.
+ * accounts', with places, and returns its router once the list shows.
  */
 async function open(
   rows: ConversationRow[],
@@ -35,10 +39,12 @@ async function open(
     address = "/mail/inbox",
     width = fullSize.width,
     accounts = [listedAccount(1, "ana@example.com")],
+    places = [] as PlaceCount[],
   } = {},
 ) {
   await page.viewport(width, fullSize.height);
   api = mailApi(rows, accounts);
+  if (places.length > 0) api.places = places;
   api.server.on("POST", "/api/v0/conversations/actions", async (_, earlier) => {
     if (gated) await new Promise<void>((done) => waiting.push(done));
     return earlier();
@@ -149,23 +155,82 @@ async function archiveAll() {
 }
 
 /**
- * archiveWaiting opens the Inbox after Starred, picks the newer two of its
- * three conversations, and presses Archive, whose answer waits.
+ * archiveWaiting picks the newer two of three conversations, and presses
+ * Archive, whose answer waits.
  */
 async function archiveWaiting() {
-  const rows = [conversation(5), conversation(4), conversation(3, { starred: true })];
-  const router = await open(rows, { address: "/mail/starred" });
-  await router.navigate({ to: "/mail/$place", params: { place: "inbox" } });
-  await expect.element(row("Subject 5")).toBeVisible();
+  const rows = [conversation(5), conversation(4), conversation(3)];
+  const router = await open(rows);
   await pickBox("Subject 5");
   await pickBox("Subject 4");
-  // Picking's history entry, added a moment after the pick.
-  await expect.poll(() => router.history.location.state.picking).toBeDefined();
-  await settled(router);
   gated = true;
   await userEvent.click(bar().getByRole("button", { name: "Archive" }));
   await expect.element(row("Subject 5")).not.toBeInTheDocument();
   return { router, rows };
+}
+
+/**
+ * openAndPickBeside opens Subject 4 from the list, then picks Subject 5 beside
+ * it, and returns the app's router.
+ */
+async function openAndPickBeside() {
+  const rows = [conversation(5), conversation(4), conversation(3)];
+  const router = await open(rows);
+  await userEvent.click(row("Subject 4").getByText("Preview 4"));
+  await expect.poll(() => router.state.location.pathname).toBe(`/mail/inbox/${rows[1].id}`);
+  await pickBox("Subject 5");
+  await expect.element(count(1)).toBeVisible();
+  return router;
+}
+
+/**
+ * openNewLabelOverPicks picks Subject 5, and opens New label over the picker
+ * of the bar's More, which it returns with it.
+ */
+async function openNewLabelOverPicks() {
+  await open([conversation(5), conversation(4)]);
+  await pickBox("Subject 5");
+  await userEvent.click(bar().getByRole("button", { name: "More actions" }));
+  await userEvent.click(page.getByRole("menuitem", { name: "Move to…" }));
+  const picker = page.getByRole("dialog", { name: "Move to" });
+  await expect.element(picker).toBeVisible();
+  await userEvent.keyboard("Taxes");
+  await userEvent.click(page.getByRole("menuitem", { name: 'New label "Taxes"…' }));
+  const dialog = page.getByRole("dialog", { name: /^New label/ });
+  await expect.element(dialog).toBeVisible();
+  return { picker, dialog };
+}
+
+/**
+ * openMoreThenLoseIt opens the bar's More menu over a picked row, whose account
+ * then stops taking actions, so More goes. It returns More's button, and
+ * recover, which has the account take actions again.
+ */
+async function openMoreThenLoseIt() {
+  const router = await open([conversation(5), conversation(4)]);
+  const readAccounts = () =>
+    router.options.context.queryClient.refetchQueries({
+      queryKey: getListConnectedAccountsQueryKey(),
+    });
+  const working = api.accounts;
+  await pickBox("Subject 5");
+  const more = bar().getByRole("button", { name: "More actions" });
+  await userEvent.click(more);
+  await expect.element(page.getByRole("menu")).toBeVisible();
+  api.accounts = [
+    {
+      ...listedAccount(1, "ana@example.com"),
+      status: "needs-reconnect",
+      allowedActions: ["reconnect", "rename", "disconnect"],
+    },
+  ];
+  await readAccounts();
+  await expect.element(page.getByRole("menu")).not.toBeInTheDocument();
+  const recover = () => {
+    api.accounts = working;
+    return readAccounts();
+  };
+  return { more, recover };
 }
 
 describe("picking", () => {
@@ -207,37 +272,6 @@ describe("picking", () => {
     await settled(router);
   });
 
-  it("picks again, and Back stops it, while a conversation opened while picking stays open", async () => {
-    const rows = Array.from({ length: 8 }, (_, n) => conversation(20 - n));
-    const router = await open(rows);
-    await pickBox("Subject 20");
-    // Picking's history entry, added a moment after the pick: a conversation
-    // opened from it carries its number.
-    await expect.poll(() => router.history.location.state.picking).toBeDefined();
-    await pickBox("Subject 17", { shift: true });
-    await userEvent.click(row("Subject 15").getByText("Preview 15"));
-    await expect.poll(() => router.state.location.pathname).toBe(`/mail/inbox/${rows[5].id}`);
-    await userEvent.click(bar().getByRole("button", { name: "Archive" }));
-    await expect.element(bar()).not.toBeInTheDocument();
-    // Picking's history entry is taken back before the next picking starts.
-    await settled(router);
-    await userEvent.click(undoButton());
-    await expect.element(row("Subject 20")).toBeVisible();
-    const last = router.history.location.state.picking;
-
-    await pickBox("Subject 20");
-
-    await expect.element(count(1)).toBeVisible();
-    // This picking's own entry, for Back to leave.
-    await expect.poll(() => router.history.location.state.picking).not.toBe(last);
-    // Back stops this picking, though the conversation's entry is the last
-    // picking's.
-    router.history.back();
-    await expect.element(bar()).not.toBeInTheDocument();
-    expect(router.state.location.pathname).toBe(`/mail/inbox/${rows[5].id}`);
-    await settled(router);
-  });
-
   it("opens the focused row on Enter while rows are picked", async () => {
     const rows = [conversation(5), conversation(4)];
     const router = await open(rows);
@@ -256,7 +290,6 @@ describe("picking", () => {
     const rows = [conversation(5), conversation(4), conversation(3)];
     const router = await open(rows);
     await pickBox("Subject 5");
-    await expect.poll(() => router.history.location.state.picking).toBeDefined();
     const before = router.history.length;
 
     // When: in one task, so the first has moved the address and nothing has drawn.
@@ -286,21 +319,269 @@ describe("picking", () => {
     await expect.element(page.getByRole("heading", { name: "Inbox" })).toBeVisible();
   });
 
-  it("stops picking on Back, and takes back the entry it added when stopped another way", async () => {
-    const router = await open([conversation(5), conversation(4)]);
+  it("leaves the list on Back while rows are picked, as picking adds no history entry", async () => {
+    // Given
+    const router = await open([conversation(5), conversation(4)], { address: "/mail/all" });
+    await userEvent.click(page.getByRole("link", { name: /^Inbox/ }));
+    await expect.poll(() => router.state.location.pathname).toBe("/mail/inbox");
+    await settled(router);
     const entries = router.history.length;
-
     await pickBox("Subject 5");
-    await expect.poll(() => router.history.length).toBe(entries + 1);
+    await expect.element(count(1)).toBeVisible();
+    await settled(router);
+    expect(router.history.length).toBe(entries);
+
+    // When
     router.history.back();
+
+    // Then
+    await expect.poll(() => router.state.location.pathname).toBe("/mail/all");
+    await expect.element(bar()).not.toBeInTheDocument();
+    await settled(router);
+  });
+
+  it("stops picking on Android's Back, and leaves the next one to the browser", async () => {
+    // Given
+    const back = androidBack();
+    const router = await open([conversation(5), conversation(4)], { width: phoneSize.width });
+    await pickBox("Subject 5");
+    await expect.element(bar()).toBeVisible();
+
+    // When
+    const isTaken = back();
+
+    // Then
+    expect(isTaken).toBe(true);
     await expect.element(bar()).not.toBeInTheDocument();
     expect(router.state.location.pathname).toBe("/mail/inbox");
+    expect(back()).toBe(false);
+  });
 
-    await pickBox("Subject 4");
-    await expect.poll(() => router.history.location.state.picking).toBeDefined();
-    await pickBox("Subject 4");
+  it("stops picking on Android's Back before it closes the conversation beside the list", async () => {
+    // Given
+    const back = androidBack();
+    const router = await openAndPickBeside();
+    const reading = router.state.location.pathname;
+
+    // When
+    back();
+
+    // Then
     await expect.element(bar()).not.toBeInTheDocument();
-    await expect.poll(() => router.history.location.state.picking).toBeUndefined();
+    expect(router.state.location.pathname).toBe(reading);
+    expect(back()).toBe(false);
+  });
+
+  it("leaves Android's Back to a conversation that hides the picked rows on a phone", async () => {
+    // Given
+    const back = androidBack();
+    const rows = [conversation(5), conversation(4)];
+    const router = await open(rows, { width: phoneSize.width });
+    await pickBox("Subject 5");
+    row("Subject 4").element().focus();
+    await userEvent.keyboard("{Enter}");
+    await expect.poll(() => router.state.location.pathname).toBe(`/mail/inbox/${rows[1].id}`);
+    await expect.element(bar()).not.toBeInTheDocument();
+
+    // When
+    const isTaken = back();
+
+    // Then
+    expect(isTaken).toBe(false);
+    await settled(router);
+  });
+
+  it("shows the picks again on Back from a conversation on a phone, also after Escape there", async () => {
+    // Given
+    const rows = [conversation(5), conversation(4)];
+    const router = await open(rows, { width: phoneSize.width });
+    await pickBox("Subject 5");
+    row("Subject 4").element().focus();
+    await userEvent.keyboard("{Enter}");
+    await expect.poll(() => router.state.location.pathname).toBe(`/mail/inbox/${rows[1].id}`);
+    await expect.element(bar()).not.toBeInTheDocument();
+    await settled(router);
+    await userEvent.keyboard("{Escape}");
+
+    // When
+    router.history.back();
+
+    // Then
+    await expect.element(count(1)).toBeVisible();
+    await settled(router);
+  });
+
+  it("closes an open picker on Android's Back before picks that a turned phone shows again", async () => {
+    // Given: a conversation that hides the picked rows, with its picker open.
+    const back = androidBack();
+    const rows = [conversation(5), conversation(4)];
+    const router = await open(rows, { width: phoneSize.width });
+    await pickBox("Subject 5");
+    row("Subject 4").element().focus();
+    await userEvent.keyboard("{Enter}");
+    await expect.element(bar()).not.toBeInTheDocument();
+    await userEvent.click(page.getByRole("button", { name: "More actions" }));
+    await userEvent.click(page.getByRole("menuitem", { name: "Move to…" }));
+    const picker = page.getByRole("dialog", { name: "Move to" });
+    await expect.element(picker).toBeVisible();
+    await page.viewport(fullSize.width, fullSize.height);
+    await expect.element(count(1)).toBeInTheDocument();
+
+    // When
+    back();
+
+    // Then
+    await expect.element(picker).not.toBeInTheDocument();
+    await expect.element(count(1)).toBeVisible();
+    await settled(router);
+  });
+
+  it("leaves Android's Back to a message that covers the picked rows", async () => {
+    // Given
+    const back = androidBack();
+    const router = await open([conversation(5), conversation(4)], { width: phoneSize.width });
+    await pickBox("Subject 5");
+    router.options.context.compose.open();
+    const message = page.getByRole("dialog", { name: "New message" });
+    await expect.element(message).toBeVisible();
+
+    // When
+    const isTaken = back();
+
+    // Then
+    expect(isTaken).toBe(false);
+    await expect.element(message).toBeVisible();
+  });
+
+  it("stops picking on Android's Back once a message that covered the rows has closed", async () => {
+    // Given
+    const back = androidBack();
+    const router = await open([conversation(5), conversation(4)], { width: phoneSize.width });
+    await pickBox("Subject 5");
+    router.options.context.compose.open();
+    const message = page.getByRole("dialog", { name: "New message" });
+    await expect.element(message).toBeVisible();
+    router.options.context.compose.close();
+    await expect.element(message).not.toBeInTheDocument();
+    await expect.element(count(1)).toBeVisible();
+
+    // When: the bar hears Back a moment after the message has gone.
+    await expect.poll(() => back()).toBe(true);
+
+    // Then
+    await expect.element(bar()).not.toBeInTheDocument();
+  });
+
+  it("stops picking on Android's Back beside a docked message, which stays", async () => {
+    // Given
+    const back = androidBack();
+    const router = await open([conversation(5), conversation(4)]);
+    await pickBox("Subject 5");
+    router.options.context.compose.open();
+    const message = page.getByRole("region", { name: "New message" });
+    await expect.element(message).toBeVisible();
+
+    // When
+    const isTaken = back();
+
+    // Then
+    expect(isTaken).toBe(true);
+    await expect.element(bar()).not.toBeInTheDocument();
+    await expect.element(message).toBeVisible();
+  });
+
+  it("stops picking and opens nothing on Escape just after a swipe across a row", async () => {
+    // Given
+    const clock = fakeClock();
+    const router = await open([conversation(5), conversation(4)]);
+    await pickBox("Subject 5");
+    await expect.element(bar()).toBeVisible();
+    const text = row("Subject 4").getByText("Preview 4").element();
+    text.dispatchEvent(fingerEvent("pointerdown", 1));
+    text.dispatchEvent(fingerEvent("pointerup", 120));
+
+    // When
+    await userEvent.keyboard("{Escape}");
+    await expect.element(bar()).not.toBeInTheDocument();
+
+    // Then: React Aria's own click has come (80 ms, usePress).
+    await clock.advance(100);
+    await settled(router);
+    expect(router.state.location.pathname).toBe("/mail/inbox");
+  });
+
+  // React Aria picks at 500 ms (useLongPress), and presses what a finger let go
+  // of 80 ms later (usePress).
+  it.each([
+    { name: "picks a row a finger is held still on", moved: 0, up: 600, picked: 1 },
+    { name: "picks no row a finger moves slowly across", moved: 60, up: 600, picked: 0 },
+    { name: "picks no row for a swipe up just before 500 ms", moved: 60, up: 450, picked: 0 },
+  ])("$name", async ({ moved, up, picked }) => {
+    // Given
+    const clock = fakeClock();
+    const router = await open([conversation(5), conversation(4)]);
+    const text = row("Subject 4").getByText("Preview 4").element();
+
+    // When
+    text.dispatchEvent(fingerEvent("pointerdown", 1));
+    text.dispatchEvent(fingerEvent("pointermove", 1 + moved));
+    await clock.advance(up);
+    text.dispatchEvent(fingerEvent("pointerup", 1 + moved));
+    await clock.advance(200);
+
+    // Then
+    await settled(router);
+    expect(bar().elements()).toHaveLength(picked);
+    expect(router.state.location.pathname).toBe("/mail/inbox");
+  });
+
+  it("keeps the picks, and changes nothing else, when the open place is pressed", async () => {
+    // Given
+    const router = await open([conversation(5), conversation(4)]);
+    await pickBox("Subject 5");
+    const entries = router.history.length;
+
+    // When
+    await userEvent.click(page.getByRole("link", { name: /^Inbox/ }));
+
+    // Then
+    await settled(router);
+    await expect.element(count(1)).toBeVisible();
+    expect(router.history.length).toBe(entries);
+  });
+
+  it("closes only the conversation opened while picking when the open place is pressed", async () => {
+    // Given
+    const rows = [conversation(5), conversation(4)];
+    const router = await open(rows);
+    await pickBox("Subject 5");
+    await userEvent.click(row("Subject 4").getByText("Preview 4"));
+    await expect.poll(() => router.state.location.pathname).toBe(`/mail/inbox/${rows[1].id}`);
+
+    // When
+    await userEvent.click(page.getByRole("link", { name: /^Inbox/ }));
+
+    // Then
+    await expect.poll(() => router.state.location.pathname).toBe("/mail/inbox");
+    await expect.element(count(1)).toBeVisible();
+    await settled(router);
+  });
+
+  it("closes the pane and keeps the picks when its conversation, opened before them, is archived", async () => {
+    // Given
+    const router = await openAndPickBeside();
+
+    // When
+    await userEvent.click(
+      page
+        .getByRole("toolbar", { name: "Conversation actions" })
+        .getByRole("button", { name: "Archive" }),
+    );
+
+    // Then
+    await expect.poll(() => router.state.location.pathname).toBe("/mail/inbox");
+    await expect.element(count(1)).toBeVisible();
+    await settled(router);
   });
 
   it("archives the picked rows, with one Undo that puts them back unpicked", async () => {
@@ -427,19 +708,6 @@ describe("picking", () => {
     await expect
       .element(row("Subject 3").getByRole("button", { name: "Archive" }))
       .toBeInTheDocument();
-  });
-
-  it("ends with the picked rows an Archive on its way took: one Back leaves the list", async () => {
-    // Given
-    const { router } = await archiveWaiting();
-    await settled(router);
-
-    // When
-    router.history.back();
-
-    // Then
-    await expect.poll(() => router.state.location.pathname).toBe("/mail/starred");
-    await settled(router);
   });
 
   it("sends an action only to the picked rows it changes, which stay picked", async () => {
@@ -700,6 +968,120 @@ describe("picking", () => {
     await expect.element(row("Subject 4")).toHaveFocus();
   });
 
+  it("stops picking on Escape from the open place's link", async () => {
+    // Given
+    const router = await open([conversation(5), conversation(4)]);
+    await pickBox("Subject 5");
+    const inbox = page.getByRole("link", { name: /^Inbox/ });
+    await userEvent.click(inbox);
+    await settled(router);
+    await expect.element(inbox).toHaveFocus();
+
+    // When
+    await userEvent.keyboard("{Escape}");
+
+    // Then
+    await expect.element(bar()).not.toBeInTheDocument();
+    await settled(router);
+  });
+
+  it("closes only More's menu on an Escape held down", async () => {
+    // Given
+    await open([conversation(5), conversation(4)]);
+    await pickBox("Subject 5");
+    bar().getByRole("button", { name: "More actions" }).element().focus();
+    await userEvent.keyboard("{Enter}");
+    const menu = page.getByRole("menu");
+    await expect.element(menu).toBeVisible();
+
+    // When: the browser repeats a held key.
+    await userEvent.keyboard("{Escape}");
+    await expect.element(menu).not.toBeInTheDocument();
+    // The first closes the tooltip of the button focus came back to.
+    await repeatEscape();
+    await repeatEscape();
+
+    // Then
+    await expect.element(bar()).toBeVisible();
+    await expect.element(count(1)).toBeVisible();
+  });
+
+  it("keeps the picks on Escape while a question over the page is being answered", async () => {
+    // Given: a label's delete that has been sent, which Escape can't take back.
+    const label = "00000000-0000-4000-8000-0000000000d3";
+    const router = await open([conversation(5), conversation(4)], {
+      address: "/mail/inbox?account=1",
+      places: [{ accountId: 1, place: label, name: "Hiring", parent: null, unread: 0 }],
+    });
+    const answer = held();
+    api.server.on("DELETE", "/api/v0/labels/{id}", async (_, earlier) => {
+      await answer.promise;
+      return earlier();
+    });
+    await pickBox("Subject 5");
+    await userEvent.click(page.getByRole("button", { name: "Actions for Hiring" }));
+    await userEvent.click(page.getByRole("menuitem", { name: "Delete label…" }));
+    const question = page.getByRole("alertdialog", { name: "Delete Hiring?" });
+    await userEvent.click(question.getByRole("button", { name: "Delete Hiring" }));
+    await expect.element(question.getByRole("button", { name: "Cancel" })).toBeDisabled();
+
+    // When
+    await userEvent.keyboard("{Escape}");
+
+    // Then
+    answer.resolve();
+    await expect.element(question).not.toBeInTheDocument();
+    await expect.element(count(1)).toBeVisible();
+    await settled(router);
+  });
+
+  it("keeps the picks on Escape in a message being written beside the list", async () => {
+    // Given
+    const router = await open([conversation(5), conversation(4)]);
+    await pickBox("Subject 5");
+    router.options.context.compose.open();
+    const subject = page
+      .getByRole("region", { name: "New message" })
+      .getByRole("textbox", { name: "Subject" });
+    await userEvent.click(subject);
+
+    // When
+    await userEvent.keyboard("{Escape}");
+
+    // Then
+    await expect.element(subject).toHaveFocus();
+    await expect.element(count(1)).toBeVisible();
+  });
+
+  it("empties the search box on Escape before it stops picking", async () => {
+    // Given: a letter, too short to search.
+    await open([conversation(5), conversation(4)]);
+    await pickBox("Subject 5");
+    const search = page.getByRole("searchbox");
+    await userEvent.fill(search, "l");
+
+    // When
+    await userEvent.keyboard("{Escape}");
+
+    // Then
+    await expect.element(search).toHaveValue("");
+    await expect.element(count(1)).toBeVisible();
+  });
+
+  it("stops picking on Escape from the empty search box, which has nothing to leave", async () => {
+    // Given
+    const router = await open([conversation(5), conversation(4)]);
+    await pickBox("Subject 5");
+    await userEvent.click(page.getByRole("searchbox"));
+
+    // When
+    await userEvent.keyboard("{Escape}");
+
+    // Then
+    await expect.element(bar()).not.toBeInTheDocument();
+    await settled(router);
+  });
+
   it("reports the picked rows as spam from More, focus going to the next row", async () => {
     // Given
     await open([conversation(5), conversation(4), conversation(3)]);
@@ -720,25 +1102,91 @@ describe("picking", () => {
     await expect.element(row("Subject 4")).toHaveFocus();
   });
 
-  it("gives focus back to the list when Back stops picking under More's open menu", async () => {
+  it("closes only More's menu on Android's Back, focus back on More", async () => {
     // Given
-    const router = await open([conversation(5), conversation(4)]);
+    const back = androidBack();
+    await open([conversation(5), conversation(4)]);
     row("Subject 4").element().focus();
     await userEvent.keyboard(" ");
-    await expect.poll(() => router.history.location.state.picking).toBeDefined();
-    await settled(router);
-    bar().getByRole("button", { name: "More actions" }).element().focus();
+    const more = bar().getByRole("button", { name: "More actions" });
+    more.element().focus();
     await userEvent.keyboard("{Enter}");
     await expect.element(page.getByRole("menu")).toBeVisible();
 
     // When
-    router.history.back();
+    back();
+
+    // Then
+    await expect.element(page.getByRole("menu")).not.toBeInTheDocument();
+    await expect.element(count(1)).toBeVisible();
+    await expect.element(more).toHaveFocus();
+  });
+
+  it("keeps More's menu closed once its account takes actions again", async () => {
+    // Given
+    const { more, recover } = await openMoreThenLoseIt();
+
+    // When
+    await recover();
+
+    // Then
+    await expect.element(more).toBeVisible();
+    await expect.element(page.getByRole("menu")).not.toBeInTheDocument();
+  });
+
+  it("stops picking on the first Android's Back once More has gone with its open menu", async () => {
+    // Given
+    const back = androidBack();
+    await openMoreThenLoseIt();
+
+    // When
+    back();
 
     // Then
     await expect.element(bar()).not.toBeInTheDocument();
-    await expect.element(page.getByRole("menu")).not.toBeInTheDocument();
-    await expect.element(row("Subject 4")).toHaveFocus();
-    await settled(router);
+  });
+
+  it("closes New label, its picker, and then the picks on Android's Back, one at a time", async () => {
+    // Given
+    const back = androidBack();
+    const { picker, dialog } = await openNewLabelOverPicks();
+
+    // When
+    back();
+
+    // Then
+    await expect.element(dialog).not.toBeInTheDocument();
+    await expect.element(picker).toBeVisible();
+    back();
+    await expect.element(picker).not.toBeInTheDocument();
+    await expect.element(count(1)).toBeVisible();
+    back();
+    await expect.element(bar()).not.toBeInTheDocument();
+    expect(back()).toBe(false);
+  });
+
+  it("keeps New label, and all under it, on Android's Back while it sends", async () => {
+    // Given
+    const back = androidBack();
+    const { picker, dialog } = await openNewLabelOverPicks();
+    const answer = held();
+    api.server.on("POST", "/api/v0/labels", async () => {
+      await answer.promise;
+      return problem(500);
+    });
+    await userEvent.click(dialog.getByRole("button", { name: /^Create/ }));
+    await expect.element(dialog.getByRole("button", { name: "Cancel" })).toBeDisabled();
+
+    // When
+    const isTaken = back();
+
+    // Then: once the answer is in, the dialog is not fading out either.
+    expect(isTaken).toBe(true);
+    answer.resolve();
+    await expect.element(dialog.getByRole("button", { name: "Cancel" })).toBeEnabled();
+    expect(document.querySelector("[data-exiting]")).toBeNull();
+    await expect.element(picker).toBeInTheDocument();
+    await expect.element(count(1)).toBeInTheDocument();
   });
 
   it("gives focus back to the list when the bar's checkbox unpicks every row", async () => {
@@ -771,8 +1219,6 @@ describe("picking", () => {
     const rows = [conversation(5), conversation(4), conversation(3)];
     const router = await open(rows);
     await pickBox("Subject 5");
-    // Picking's history entry, added a moment after the pick.
-    await expect.poll(() => router.history.location.state.picking).toBeDefined();
     await userEvent.click(row("Subject 3").getByText("Preview 3"));
     await expect.poll(() => router.state.location.pathname).toBe(`/mail/inbox/${rows[2].id}`);
 
@@ -834,8 +1280,6 @@ describe("picking", () => {
 
     await expect.element(bar()).toBeVisible();
     await expect.element(bar()).toBeBelow(page.getByRole("searchbox"));
-    // Picking's history entry, added a moment after the pick.
-    await expect.poll(() => router.history.location.state.picking).toBeDefined();
     await settled(router);
   });
 });

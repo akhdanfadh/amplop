@@ -14,11 +14,7 @@ export const generated = ["src/routeTree.gen.ts"];
  * Browser storage, reached only through its helpers, which survive a
  * browser refusing it. A new way to keep a value joins this list.
  */
-const storageHelpers = [
-  "src/lib/theme.ts",
-  "src/lib/local-store.ts",
-  "src/features/mail/conversations/folds.ts",
-];
+const storageHelpers = ["src/lib/theme.ts", "src/lib/local-store.ts"];
 const storageMessage =
   "Reach browser storage only in the files storageHelpers names (web/config/lint.ts).";
 
@@ -119,15 +115,15 @@ const libraryImports = {
       allowTypeImports: true,
       message: formMessage,
     },
-    // The hook holds the rules every page-wide shortcut keeps, e.g. that
-    // it acts once however long the keys are held, which the library's
-    // own hooks leave to each call. The hook disables this rule on its
-    // import, and so does src/lib/shortcut.ts, which picks the word for
-    // the key.
+    // The two hooks hold the rules every page-wide shortcut and Escape
+    // keep, e.g. that it acts once however long the keys are held, which
+    // the library's own hooks leave to each call. Each disables this rule
+    // on its import, and so does src/lib/shortcut.ts, which picks the word
+    // for the key.
     {
       name: "@tanstack/react-hotkeys",
       message:
-        "A page-wide shortcut goes through usePageShortcut (src/hooks/use-page-shortcut.ts).",
+        "A page-wide shortcut goes through usePageShortcut (src/hooks/use-page-shortcut.ts), and Escape through usePageEscape (src/hooks/use-page-escape.ts).",
     },
     { name: "react-aria-components", importNames: ["Form"], message: formMessage },
     { name: "react-aria-components/Form", message: formMessage },

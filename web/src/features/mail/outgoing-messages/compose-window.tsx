@@ -28,6 +28,7 @@ import { Tooltip, TooltipTrigger } from "@/components/ui/tooltip";
 import { isSessionEnded } from "@/api/session";
 import { SessionEndedBanner } from "@/components/session-ended-banner";
 import { UpdatingBanner } from "@/components/updating-banner";
+import { useAndroidBack } from "@/hooks/use-android-back";
 import { useLayout } from "@/hooks/use-layout";
 import { cn } from "@/lib/cn";
 import { canHoldFocus, useFocusHome } from "@/lib/focus-home";
@@ -213,6 +214,10 @@ function OpenWindow({ message }: { message: ComposeMessage }): ReactElement {
     event.preventDefault();
     setSize("docked");
   }
+  // Android's Back leaves full screen too. On a phone, whose window has no
+  // sizes, it closes the window, through the history entry above. The questions
+  // below don't hear it yet: https://github.com/akhdanfadh/amplop/issues/334
+  useAndroidBack(size === "full", () => setSize("docked"));
 
   const header = ({ title, send, sizes, mark }: HeaderParts): ReactNode => (
     <TitleBar

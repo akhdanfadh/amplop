@@ -12,37 +12,45 @@ export const sidebarOpenKey = "amplop-sidebar-open";
  */
 const browserKeys: ReadonlySet<string> = new Set([themeKey, sidebarOpenKey]);
 
+// localStore is this browser's localStorage and tabStore this tab's
+// sessionStorage, each for values replaced whole, e.g. the sidebar's collapsed
+// state; web/AGENTS.md, "Kept in the browser", says what may be kept and which
+// way. A browser can refuse storage (a private window, a full quota, a blocked
+// site); then a read finds nothing and a write is dropped, so the layout starts
+// from its defaults.
+
+export const localStore = keptIn(() => localStorage);
+export const tabStore = keptIn(() => sessionStorage);
+
 /**
- * localStore is this browser's localStorage for one value replaced whole,
- * e.g. the sidebar's collapsed state; web/AGENTS.md, "Kept in the
- * browser", says what may be kept and which way. A browser can refuse
- * storage (a private window, a full quota, a blocked site); then a read
- * finds nothing and a write is dropped, so the layout starts from its
- * defaults.
+ * keptIn returns the storage open returns, whose refusals it swallows. A browser
+ * can refuse already as the storage is named, so open runs inside each call.
  */
-export const localStore = {
-  getItem(key: string): string | null {
-    try {
-      return localStorage.getItem(key);
-    } catch {
-      return null;
-    }
-  },
-  setItem(key: string, value: string): void {
-    try {
-      localStorage.setItem(key, value);
-    } catch {
-      // Dropped: see above.
-    }
-  },
-  removeItem(key: string): void {
-    try {
-      localStorage.removeItem(key);
-    } catch {
-      // Dropped: see above.
-    }
-  },
-};
+function keptIn(open: () => Storage): Pick<Storage, "getItem" | "setItem" | "removeItem"> {
+  return {
+    getItem(key) {
+      try {
+        return open().getItem(key);
+      } catch {
+        return null;
+      }
+    },
+    setItem(key, value) {
+      try {
+        open().setItem(key, value);
+      } catch {
+        // Dropped: see above.
+      }
+    },
+    removeItem(key) {
+      try {
+        open().removeItem(key);
+      } catch {
+        // Dropped: see above.
+      }
+    },
+  };
+}
 
 /**
  * forgetMemberValues removes every amplop- key from localStorage and this

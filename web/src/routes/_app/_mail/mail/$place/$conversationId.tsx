@@ -38,9 +38,9 @@ export const Route = createFileRoute("/_app/_mail/mail/$place/$conversationId")(
   // and one that does not exist is Page not found. An ended session opens
   // sign-in.
   // Read once per conversation opened: a navigation that keeps it, e.g.
-  // picking's history entry and the Back that takes it, needs no read,
-  // as the reading pane keeps its own fresh. TanStack still runs the
-  // loader for another conversation, which is a new match.
+  // the compose window's history entry on a phone and the Back that takes it,
+  // needs no read, as the reading pane keeps its own fresh. TanStack still
+  // runs the loader for another conversation, which is a new match.
   shouldReload: false,
   loader: async ({ context: { queryClient }, params: { conversationId } }) => {
     const options = getGetConversationQueryOptions(conversationId);

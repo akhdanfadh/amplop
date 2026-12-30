@@ -22,6 +22,7 @@ import { RequestError } from "@/components/request-error";
 import { Button } from "@/components/ui/button";
 import { accountDot, accountName } from "@/components/account-mark";
 import { Dialog, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { useAndroidBack } from "@/hooks/use-android-back";
 import { cn } from "@/lib/cn";
 import type { Label } from "./labels";
 import {
@@ -76,17 +77,17 @@ export type LabelStart = { accountId: number; name: string; parent: string | nul
 
 /**
  * LabelDialog is New label or Edit label, over the page while isOpen;
- * onOpenChange closes it, as Cancel and Escape do, which send nothing. New
- * label makes a label in one of accountIds, the accounts whose mail can
- * change, starting from start; its Account field shows only with several,
- * named and marked as the sidebar names them. Edit label renames editing,
- * or moves it under another label: its own name and parent. labels are the
- * member's, for the parents offered: those of the label's account, never
- * editing or one inside it. action "create-and-move" names the button for a
- * picker's Move to, which moves the conversation once the label is made.
- * onDone gets the label saved, once the member's labels have been read
- * again, so every list shows it. While it sends, Escape and Cancel wait: a
- * sent change can't be called back.
+ * onOpenChange closes it, as Cancel, Escape, and Android's Back do, which send
+ * nothing. New label makes a label in one of accountIds, the accounts whose
+ * mail can change, starting from start; its Account field shows only with
+ * several, named and marked as the sidebar names them. Edit label renames
+ * editing, or moves it under another label: its own name and parent. labels
+ * are the member's, for the parents offered: those of the label's account,
+ * never editing or one inside it. action "create-and-move" names the button
+ * for a picker's Move to, which moves the conversation once the label is made.
+ * onDone gets the label saved, once the member's labels have been read again,
+ * so every list shows it. While it sends, all three wait: a sent change can't
+ * be called back.
  */
 export function LabelDialog({
   isOpen,
@@ -103,6 +104,12 @@ export function LabelDialog({
   onDone: (label: Label) => void;
 }): ReactElement {
   const [sending, setSending] = useState(false);
+  // As Escape does: not while it sends. Unlike Escape, with Nest under open it
+  // closes the whole dialog, and the name typed goes, until that list hears
+  // Back too: https://github.com/akhdanfadh/amplop/issues/334
+  useAndroidBack(isOpen, () => {
+    if (!sending) onOpenChange(false);
+  });
   return (
     <Dialog isOpen={isOpen} onOpenChange={onOpenChange} isKeyboardDismissDisabled={sending}>
       {/* Mounted while open, so each opening starts from its own values. */}

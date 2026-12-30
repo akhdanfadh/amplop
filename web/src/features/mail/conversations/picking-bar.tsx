@@ -1,11 +1,4 @@
-import {
-  useMemo,
-  useRef,
-  useState,
-  type KeyboardEvent,
-  type ReactElement,
-  type RefObject,
-} from "react";
+import { useMemo, useRef, useState, type ReactElement, type RefObject } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Toolbar } from "react-aria-components";
 import { ArrowLeftIcon, EllipsisVerticalIcon } from "lucide-react";
@@ -15,8 +8,11 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { DropdownMenu, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Tooltip, TooltipTrigger } from "@/components/ui/tooltip";
+import { useAndroidBack } from "@/hooks/use-android-back";
+import { usePageEscape } from "@/hooks/use-page-escape";
 import { cn } from "@/lib/cn";
 import { useFocusHome } from "@/lib/focus-home";
+import { useCompose } from "@/features/mail/outgoing-messages/compose-store";
 import { mailData, type Conversation } from "./mail-data";
 import { offeredIn } from "./act";
 import { requestRowFocus } from "./focus-request";
@@ -42,7 +38,8 @@ import { actionWords } from "./words";
 /**
  * PickingBar takes the list header's place while conversations are picked,
  * or a search's filter sentence's, and the top bar's on a phone (inTopBar),
- * after an arrow that stops picking. It leads with a checkbox, mixed while
+ * after an arrow that stops picking, as Escape and Android's Back also do. It
+ * leads with a checkbox, mixed while
  * some of the loaded rows are picked, that picks all loaded, or unpicks all
  * once all are; then how many are picked, "All N" once the list has reached
  * its end (complete); then the actions picked offers in the list of places,
@@ -140,10 +137,28 @@ export function PickingBar({
     }
   };
 
+  // Heard here, as the bar shows only while the member sees what is picked,
+  // not e.g. on a phone with a conversation open. The list takes its own
+  // Escape (React Aria).
+  const stop = () => picking.pick(new Set());
+  usePageEscape(stop);
+  // Under a message that fills the screen, Back is that message's.
+  const isCovered = useCompose().state.covering;
+  // The bar can come back under an open picker, e.g. when a phone is turned on
+  // its side.
+  useAndroidBack(!isCovered, stop, "bottom");
+
   const all = picked.length === loaded.length;
 
   // The label picker More opened, under More's button.
   const [picker, setPicker] = useState<Picker | null>(null);
+  // Android's Back closes the menu first, and the ticks stay.
+  // Most menus and dialogs elsewhere don't hear it yet:
+  // https://github.com/akhdanfadh/amplop/issues/334
+  const [isMoreOpen, setIsMoreOpen] = useState(false);
+  // More can go while its menu is open, and the menu with it.
+  if (isMoreOpen && !offersMore) setIsMoreOpen(false);
+  useAndroidBack(isMoreOpen, () => setIsMoreOpen(false));
   const moreButton = useRef<HTMLButtonElement>(null);
   const pickAll = () => picking.pick(all ? new Set() : new Set(loaded.map((row) => row.id)));
   return (
@@ -153,23 +168,9 @@ export function PickingBar({
       <h1 ref={headingRef} id="place-heading" tabIndex={-1} className="sr-only">
         {name}
       </h1>
-      {/* Escape stops picking from the bar too, as it does from the list;
-          a key from its More menu, drawn elsewhere, is the menu's. Drawn
-          as its contents, so the bar lays out as before. */}
-      {/* oxlint-disable-next-line jsx-a11y/no-static-element-interactions -- only hears Escape; the bar's controls are what act. */}
-      <div
-        ref={bar}
-        className="contents"
-        // In the bubble phase, after a showing tooltip, which takes the
-        // first Escape on the document and stops it, at every width:
-        // hiding a tooltip must not drop the picks (WCAG 1.4.13).
-        onKeyDown={(event: KeyboardEvent<HTMLDivElement>) => {
-          if (event.key !== "Escape" || !(event.target instanceof Node)) return;
-          if (!event.currentTarget.contains(event.target)) return;
-          event.preventDefault();
-          picking.pick(new Set());
-        }}
-      >
+      {/* What useFocusHome watches, drawn as its contents, so the bar lays out
+          as if it were not there. */}
+      <div ref={bar} className="contents">
         <Toolbar
           aria-label={pickedBarName}
           data-slot="picking-bar"
@@ -182,12 +183,7 @@ export function PickingBar({
         >
           {inTopBar && (
             <TooltipTrigger>
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                aria-label={stopPicking}
-                onPress={() => picking.pick(new Set())}
-              >
+              <Button variant="ghost" size="icon-sm" aria-label={stopPicking} onPress={stop}>
                 <ArrowLeftIcon aria-hidden="true" />
               </Button>
               <Tooltip>{stopPicking}</Tooltip>
@@ -244,7 +240,7 @@ export function PickingBar({
               );
             })}
             {offersMore && (
-              <DropdownMenuTrigger>
+              <DropdownMenuTrigger isOpen={isMoreOpen} onOpenChange={setIsMoreOpen}>
                 <TooltipTrigger>
                   <Button ref={moreButton} variant="ghost" size="icon-sm" aria-label={moreName}>
                     <EllipsisVerticalIcon aria-hidden="true" />

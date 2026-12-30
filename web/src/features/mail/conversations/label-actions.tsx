@@ -60,6 +60,8 @@ export function LabelActionsMenu({
     <DropdownMenuTrigger>
       <SidebarMenuAction
         aria-label={labelActionsName(path)}
+        // For the sidebar, which gives it focus back once its label moved.
+        data-label-menu
         // Before the chevron's column; on a touch's 44 px row, centred, as
         // the chevron is.
         className={cn(
@@ -118,7 +120,7 @@ export function DeleteLabelDialog({
   const client = useQueryClient();
   const router = useRouter();
   // The labels it last asked to delete, to tell a failure part way.
-  const [asked, setAsked] = useState<readonly string[]>([]);
+  const [asked, setAsked] = useState<readonly Label[]>([]);
   const remove = useDeleteLabel({
     mutation: {
       gcTime: 0,
@@ -175,8 +177,12 @@ export function DeleteLabelDialog({
   const present = new Set(labels.map((l) => l.place));
   // Gone after a failure: what the member asked for holds.
   const gone = label !== undefined && remove.isError && !present.has(label.place);
+  // While a delete runs, the labels are read again, without those it took: the
+  // question keeps the ones it asked about, so it closes with its words.
   const inside = label
-    ? labels.filter((l) => l.accountId === label.accountId && l.path.startsWith(`${label.path}/`))
+    ? (remove.isPending ? asked : labels).filter(
+        (l) => l.accountId === label.accountId && l.path.startsWith(`${label.path}/`),
+      )
     : [];
 
   // close closes the dialog, saying a delete that went through.
@@ -208,7 +214,7 @@ export function DeleteLabelDialog({
               details: inside.length > 0 && <InsideList parent={label} inside={inside} />,
               failure: failureOf(remove.error, asked, present),
               onConfirm: () => {
-                setAsked([label.place, ...inside.map((l) => l.place)]);
+                setAsked([label, ...inside]);
                 remove.mutate({ id: label.place }, { onSuccess: () => close(true) });
               },
             }
@@ -243,10 +249,10 @@ async function stillListed(place: string): Promise<boolean> {
  */
 function failureOf(
   err: ApiError | null,
-  asked: readonly string[],
+  asked: readonly Label[],
   present: ReadonlySet<string>,
 ): Failure {
-  const partly = asked.some((place) => !present.has(place));
+  const partly = asked.some((l) => !present.has(l.place));
   return writeFailure(err, partly ? () => halfDeleted : userMessage);
 }
 

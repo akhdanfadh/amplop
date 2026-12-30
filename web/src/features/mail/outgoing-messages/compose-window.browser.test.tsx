@@ -11,6 +11,7 @@ import type {
 } from "@/api/generated/model";
 import { clearAccountData } from "@/api/account-data";
 import { showError } from "@/components/ui/toast";
+import { androidBack } from "@/test/android-back";
 import { appRouter } from "@/test/app-router";
 import { fakeClock } from "@/test/clock";
 import { focusMoves } from "@/test/focus-moves";
@@ -442,7 +443,73 @@ describe("ComposeWindow", () => {
 
     await userEvent.keyboard("{Escape}");
     await expect.element(page.getByRole("region", { name: "New message" })).toBeVisible();
+    // Docked, not minimised, whose strip has no fields.
+    await expect.element(page.getByRole("textbox", { name: "Subject" })).toBeVisible();
     expect(document.querySelector("[inert]")).toBeNull();
+  });
+
+  it("docks from full screen on Android's Back", async () => {
+    // Given
+    const back = androidBack();
+    await open();
+    await userEvent.click(compose());
+    await userEvent.click(page.getByRole("button", { name: "Full screen", exact: true }));
+    await expect.element(page.getByRole("dialog", { name: "New message" })).toBeVisible();
+
+    // When
+    const isTaken = back();
+
+    // Then: docked, not minimised, whose strip has no fields.
+    expect(isTaken).toBe(true);
+    await expect.element(page.getByRole("region", { name: "New message" })).toBeVisible();
+    await expect.element(page.getByRole("textbox", { name: "Subject" })).toBeVisible();
+  });
+
+  it("closes From's list on Android's Back, and stays at full screen", async () => {
+    // Given
+    const back = androidBack();
+    await open();
+    await userEvent.click(compose());
+    await userEvent.click(page.getByRole("button", { name: "Full screen", exact: true }));
+    await userEvent.click(page.getByRole("button", { name: /From/ }));
+    const list = page.getByRole("listbox");
+    await expect.element(list).toBeVisible();
+
+    // When
+    back();
+
+    // Then
+    await expect.element(list).not.toBeInTheDocument();
+    await expect.element(page.getByRole("dialog", { name: "New message" })).toBeVisible();
+  });
+
+  it("leaves Android's Back to the browser while docked", async () => {
+    // Given
+    const back = androidBack();
+    await open();
+    await userEvent.click(compose());
+    await expect.element(page.getByRole("region", { name: "New message" })).toBeVisible();
+
+    // When
+    const isTaken = back();
+
+    // Then
+    expect(isTaken).toBe(false);
+  });
+
+  it("leaves Android's Back to the browser while minimised", async () => {
+    // Given
+    const back = androidBack();
+    await open();
+    await userEvent.click(compose());
+    await userEvent.click(page.getByRole("button", { name: "Minimise", exact: true }));
+    await expect.element(page.getByRole("button", { name: "Restore", exact: true })).toBeVisible();
+
+    // When
+    const isTaken = back();
+
+    // Then
+    expect(isTaken).toBe(false);
   });
 
   it("does nothing on Escape while docked", async () => {

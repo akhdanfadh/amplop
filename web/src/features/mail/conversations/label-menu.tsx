@@ -27,6 +27,7 @@ import {
   InputGroupInput,
 } from "@/components/ui/input-group";
 import { closesOnOutsidePress } from "@/lib/quick-repeat";
+import { useAndroidBack } from "@/hooks/use-android-back";
 import { cn } from "@/lib/cn";
 import type { Conversation } from "./mail-data";
 import { canMoveFrom, type Label } from "./labels";
@@ -126,18 +127,18 @@ export function LabelMenuItems({
 }
 
 /**
- * LabelPicker is the open picker, of picker, under More's button
- * (triggerRef), in More's place, so it fits any width: conversations'
- * accounts' labels, one section per account, headed by its name when
- * headings is set, e.g. a list of every account's. labels are the member's,
- * as the screen reads them; onAct runs what the member chose on the
- * conversations it changes; onClose closes it, which Escape and a press
- * outside also do, sending nothing. accountName names an account; canChange
- * reports whether an account's labels can change, as its allowedActions
- * say, where typing a name no label has offers New label, which opens its
- * dialog over the picker (LabelDialog): from Labels the label made comes
- * back ticked, waiting for Apply; from Move to, the dialog's button moves
- * there once it is made, and that move's Undo keeps the label.
+ * LabelPicker is the open picker, of picker, under More's button (triggerRef),
+ * in More's place, so it fits any width: conversations' accounts' labels, one
+ * section per account, headed by its name when headings is set, e.g. a list of
+ * every account's. labels are the member's, as the screen reads them; onAct
+ * runs what the member chose on the conversations it changes; onClose closes
+ * it, which Escape, Android's Back, and a press outside also do, sending
+ * nothing. accountName names an account; canChange reports whether an
+ * account's labels can change, as its allowedActions say, where typing a name
+ * no label has offers New label, which opens its dialog over the picker
+ * (LabelDialog): from Labels the label made comes back ticked, waiting for
+ * Apply; from Move to, the dialog's button moves there once it is made, and
+ * that move's Undo keeps the label.
  *
  * DESIGN: not a submenu beside More, which ran off a 320 px screen and at
  * large text.
@@ -164,6 +165,7 @@ export function LabelPicker({
   // its form keeps its values as it fades.
   const [making, setMaking] = useState<Making | null>(null);
   const [makingOpen, setMakingOpen] = useState(false);
+  useAndroidBack(picker !== null, onClose);
   return (
     <>
       <Popover
@@ -177,8 +179,13 @@ export function LabelPicker({
         offset={4}
         // No entrance: it opens in More's place as More closes, and two
         // surfaces fading at one spot read as one muddy one.
+        // On the dialogs' layer, z-50, so New label, which comes after it, draws
+        // over it.
+        // NOTE: in style, as React Aria writes a z-index of 100000 there, which
+        // its docs do not say, and which wins over a class.
+        style={{ zIndex: 50 }}
         // transition-none: as in Popover, and for its reason.
-        className="z-50 flex w-60 max-w-[calc(100vw-2rem)] origin-(--trigger-anchor-point) flex-col overflow-hidden rounded-xl bg-popover text-popover-foreground shadow-popover ring-1 ring-border transition-none duration-200 ease-standard outline-none data-exiting:animate-out data-exiting:fade-out-0 data-exiting:zoom-out-95 **:data-[slot$=-item]:data-focused:bg-foreground/10 dark:ring-foreground/20"
+        className="flex w-60 max-w-[calc(100vw-2rem)] origin-(--trigger-anchor-point) flex-col overflow-hidden rounded-xl bg-popover text-popover-foreground shadow-popover ring-1 ring-border transition-none duration-200 ease-standard outline-none data-exiting:animate-out data-exiting:fade-out-0 data-exiting:zoom-out-95 **:data-[slot$=-item]:data-focused:bg-foreground/10 dark:ring-foreground/20"
       >
         {/* 28 rem, so the cap grows with the text size (WCAG 1.4.4), as
             the list's rows do; a longer list scrolls inside. On the dialog,
