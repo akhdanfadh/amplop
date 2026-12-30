@@ -27,8 +27,8 @@ Run every command here in the folder that holds your `compose.yaml`.
 
 ## First run
 
-amplop has no release yet, so these downloads do not exist yet.
-To run it today, [build the image yourself](../backend/README.md#run-this-checkouts-image).
+These downloads exist once v0.1.0 is on the [releases page](https://github.com/akhdanfadh/amplop/releases).
+Until then, [build the image yourself](../backend/README.md#run-this-checkouts-image).
 
 1. Make a folder, and download the latest release's files into it:
 
