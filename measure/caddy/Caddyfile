@@ -1,4 +1,4 @@
-# The run's own proxy, set up as deploy/caddy/Caddyfile's is: compression
+# The run's own proxy, set up as docker/caddy/Caddyfile's is: compression
 # on, the browser's Host kept, X-Forwarded-For set. The certificate is from
 # Caddy's own authority, and no HTTP port redirects.
 {

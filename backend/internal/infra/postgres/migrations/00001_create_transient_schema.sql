@@ -19,7 +19,7 @@
 --
 -- A view sits here when it shows only rows of tables here.
 --
--- deploy/README.md, "Backups", tells an operator what a restore lacks: a new
+-- docker/README.md, "Backups", tells an operator what a restore lacks: a new
 -- kind of row here joins that sentence.
 --
 -- SQL writes a table or view here with its schema, e.g. transient.sessions,

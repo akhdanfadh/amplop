@@ -25,7 +25,7 @@ setup() {
 	fi
 	for file in scripts/check-versions.sh \
 		backend/go.mod backend/go.sum backend/internal/infra/config/config.go \
-		Dockerfile measure/Dockerfile compose.yaml deploy/compose.yaml scripts/compose.playwright.yaml \
+		docker/Dockerfile measure/Dockerfile docker/compose.dev.yaml docker/compose.yaml scripts/compose.playwright.yaml \
 		google-emulator/Dockerfile google-emulator/package.json google-emulator/pnpm-lock.yaml \
 		site/landing/package.json site/landing/pnpm-lock.yaml \
 		web/package.json web/pnpm-lock.yaml web/pnpm-workspace.yaml \
@@ -128,13 +128,13 @@ vite_plus_names() {
 }
 
 @test "Go in the golang image differs from go.mod's" {
-	replace Dockerfile '^FROM golang:[^-@]*' 'FROM golang:1.0.0'
+	replace docker/Dockerfile '^FROM golang:[^-@]*' 'FROM golang:1.0.0'
 	check
-	failed_with "Go differs: Dockerfile's golang image has 1.0.0"
+	failed_with "Go differs: docker/Dockerfile's golang image has 1.0.0"
 }
 
 @test "a golang image whose tag is its version alone agrees" {
-	replace Dockerfile '^\(FROM golang:[^-@]*\)[^@]*' '\1'
+	replace docker/Dockerfile '^\(FROM golang:[^-@]*\)[^@]*' '\1'
 	replace measure/Dockerfile '^\(FROM golang:[^-@]*\)[^@]*' '\1'
 	check
 	[ "$status" -eq 0 ]
@@ -144,14 +144,14 @@ vite_plus_names() {
 @test "the seeding tool's golang image differs from the Dockerfile's" {
 	replace measure/Dockerfile '^FROM golang:[^-@]*' 'FROM golang:1.0.0'
 	check
-	failed_with "Go differs: Dockerfile has golang:"
+	failed_with "Go differs: docker/Dockerfile has golang:"
 	[[ "$output" == *"measure/Dockerfile golang:1.0.0-"* ]]
 }
 
 @test "the digest of the seeding tool's golang image differs" {
 	replace measure/Dockerfile '^\(FROM golang:[^@]*@sha256:\)[0-9a-f]*' '\11234'
 	check
-	failed_with "Go differs: Dockerfile has golang:"
+	failed_with "Go differs: docker/Dockerfile has golang:"
 	[[ "$output" == *"measure/Dockerfile golang:"*"@sha256:1234."* ]]
 }
 
@@ -186,7 +186,7 @@ vite_plus_names() {
 }
 
 @test "the pnpm image may differ from devEngines" {
-	replace Dockerfile '^FROM ghcr.io/pnpm/pnpm:[^@]*' 'FROM ghcr.io/pnpm/pnpm:0.0.0'
+	replace docker/Dockerfile '^FROM ghcr.io/pnpm/pnpm:[^@]*' 'FROM ghcr.io/pnpm/pnpm:0.0.0'
 	replace google-emulator/Dockerfile '^FROM ghcr.io/pnpm/pnpm:[^@]*' 'FROM ghcr.io/pnpm/pnpm:0.0.1'
 	check
 	[ "$status" -eq 0 ]
@@ -251,41 +251,41 @@ vite_plus_names() {
 }
 
 @test "the Compose files run different PostgreSQL images" {
-	replace deploy/compose.yaml 'postgres:18[^@]*' 'postgres:0.0-trixie'
+	replace docker/compose.yaml 'postgres:18[^@]*' 'postgres:0.0-trixie'
 	check
-	failed_with "PostgreSQL differs: compose.yaml runs postgres:18"
+	failed_with "PostgreSQL differs: docker/compose.dev.yaml runs postgres:18"
 }
 
 @test "PostgreSQL runs under an init process in one Compose file only" {
-	replace compose.yaml '^    init: true$' '    init: false'
+	replace docker/compose.dev.yaml '^    init: true$' '    init: false'
 	check
-	failed_with "init is false in compose.yaml, true in deploy/compose.yaml"
+	failed_with "init is false in docker/compose.dev.yaml, true in docker/compose.yaml"
 }
 
 @test "the Compose files run different Meilisearch images" {
-	replace deploy/compose.yaml 'getmeili/meilisearch:[^@]*' 'getmeili/meilisearch:v0.0.0'
+	replace docker/compose.yaml 'getmeili/meilisearch:[^@]*' 'getmeili/meilisearch:v0.0.0'
 	check
-	failed_with "Meilisearch differs: compose.yaml runs"
+	failed_with "Meilisearch differs: docker/compose.dev.yaml runs"
 }
 
 @test "the Compose files give Meilisearch different upgrade options" {
-	replace compose.yaml 'MEILI_UPGRADE_DB: "true"' 'MEILI_OTHER: "true"'
+	replace docker/compose.dev.yaml 'MEILI_UPGRADE_DB: "true"' 'MEILI_OTHER: "true"'
 	check
-	failed_with "MEILI_UPGRADE_DB is missing in compose.yaml, true in deploy/compose.yaml"
+	failed_with "MEILI_UPGRADE_DB is missing in docker/compose.dev.yaml, true in docker/compose.yaml"
 }
 
 @test "the Compose files give Meilisearch different indexing memory options" {
-	replace compose.yaml 'MEILI_EXPERIMENTAL_REDUCE_INDEXING_MEMORY_USAGE: "true"' 'MEILI_OTHER: "true"'
+	replace docker/compose.dev.yaml 'MEILI_EXPERIMENTAL_REDUCE_INDEXING_MEMORY_USAGE: "true"' 'MEILI_OTHER: "true"'
 	check
-	failed_with "MEILI_EXPERIMENTAL_REDUCE_INDEXING_MEMORY_USAGE is missing in compose.yaml, true in deploy/compose.yaml"
+	failed_with "MEILI_EXPERIMENTAL_REDUCE_INDEXING_MEMORY_USAGE is missing in docker/compose.dev.yaml, true in docker/compose.yaml"
 }
 
 @test "Meilisearch's data is outside its volume" {
-	replace compose.yaml 'meilisearch:/meili_data' 'postgres:/meili_data'
-	replace deploy/compose.yaml 'meilisearch:/meili_data' 'meilisearch:/data'
+	replace docker/compose.dev.yaml 'meilisearch:/meili_data' 'postgres:/meili_data'
+	replace docker/compose.yaml 'meilisearch:/meili_data' 'meilisearch:/data'
 	check
-	failed_with "Meilisearch's volume at /meili_data is postgres in compose.yaml, not meilisearch"
-	failed_with "Meilisearch's volume at /meili_data is missing in deploy/compose.yaml, not meilisearch"
+	failed_with "Meilisearch's volume at /meili_data is postgres in docker/compose.dev.yaml, not meilisearch"
+	failed_with "Meilisearch's volume at /meili_data is missing in docker/compose.yaml, not meilisearch"
 }
 
 # A PATH with the other commands the script runs, and without docker.
@@ -301,20 +301,20 @@ vite_plus_names() {
 }
 
 @test "the content volume is mounted elsewhere than amplop's folder" {
-	replace deploy/compose.yaml '- content:.*' '- content:/data'
+	replace docker/compose.yaml '- content:.*' '- content:/data'
 	check
-	failed_with "defaultContentFolder is /var/lib/amplop/content, deploy/compose.yaml mounts the content volume at /data"
+	failed_with "defaultContentFolder is /var/lib/amplop/content, docker/compose.yaml mounts the content volume at /data"
 }
 
 @test "config.go has no default content folder" {
 	replace backend/internal/infra/config/config.go 'defaultContentFolder = ' 'contentFolderDefault = '
 	check
-	failed_with "defaultContentFolder is missing, deploy/compose.yaml mounts the content volume at /var/lib/amplop/content"
+	failed_with "defaultContentFolder is missing, docker/compose.yaml mounts the content volume at /var/lib/amplop/content"
 }
 
 @test "amplop has no content volume" {
-	replace deploy/compose.yaml '- content:.*' '- other:/data'
-	replace deploy/compose.yaml '^  content:$' '  other:'
+	replace docker/compose.yaml '- content:.*' '- other:/data'
+	replace docker/compose.yaml '^  content:$' '  other:'
 	check
 	failed_with "mounts the content volume at nowhere"
 }

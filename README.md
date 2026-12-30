@@ -62,19 +62,19 @@ there is no release yet, so expect breaking changes before 1.0.
 
 - One Docker Compose setup that runs everything, with Caddy for HTTPS.
 - An upgrade script that keeps the old release running when a new one
-  fails to build, migrate, or start ([Upgrades](deploy/README.md#upgrades)
+  fails to build, migrate, or start ([Upgrades](docker/README.md#upgrades)
   says what it restores), plus backup, restore, and administrator
   recovery steps.
 
 ## Quick start
 
 On a Linux server with Docker, git, and a domain that points at it (see
-[What you need](deploy/README.md#what-you-need)):
+[What you need](docker/README.md#what-you-need)):
 
 ```sh
 git clone https://github.com/akhdanfadh/amplop.git
-cd amplop/deploy
-cp .env.example .env && chmod 600 .env
+cd amplop/docker
+cp example.env .env && chmod 600 .env
 # fill in the empty values in .env, except the optional Gmail ones;
 # each says how to generate it. Keep a copy of AMPLOP_ENCRYPTION_KEYS
 # off the server, e.g. in a password manager.
@@ -82,19 +82,19 @@ docker compose up -d --build --wait
 ```
 
 If the last command fails, or does not return, see [When amplop is not
-ready](deploy/README.md#when-amplop-is-not-ready).
+ready](docker/README.md#when-amplop-is-not-ready).
 
 Then open `https://<your domain>/setup`, enter `AMPLOP_SETUP_TOKEN`, and
 create the first administrator. Empty `AMPLOP_SETUP_TOKEN` in `.env` and
 run `docker compose up -d` again.
 
 amplop offers Gmail once you add a Google OAuth client of your own, which
-[Connecting Gmail](deploy/README.md#connecting-gmail) walks through.
+[Connecting Gmail](docker/README.md#connecting-gmail) walks through.
 Registration, email verification, and password reset send email: before
 you use them, set up the server's outgoing email under Settings, System
 email.
 
-The [self-hosting guide](deploy/README.md) covers every step, upgrades,
+The [self-hosting guide](docker/README.md) covers every step, upgrades,
 backups, and using your own proxy instead of Caddy.
 
 ## Limitations
@@ -116,7 +116,7 @@ backups, and using your own proxy instead of Caddy.
   own Google OAuth client, so members see Google's "Google hasn't verified
   this app" warning when they connect, and Google caps how many accounts
   an unverified installation can connect, as [What Google
-  limits](deploy/README.md#what-google-limits) explains.
+  limits](docker/README.md#what-google-limits) explains.
 - Sending is basic: you cannot forward, attach files, or save drafts.
   Closing the compose window, after it asks, discards what you wrote.
 - Undo works on a whole conversation: undoing a delete (a move to Trash)
@@ -127,10 +127,10 @@ backups, and using your own proxy instead of Caddy.
   instead.
 - A member who loses their authenticator and every backup code cannot sign
   in again. Only an administrator can be recovered, as [Administrator
-  recovery](deploy/README.md#administrator-recovery) says.
+  recovery](docker/README.md#administrator-recovery) says.
 - amplop does not encrypt mail at rest. Encrypt the disk that holds
   Docker's volumes, as the [self-hosting
-  guide](deploy/README.md#message-content) says.
+  guide](docker/README.md#message-content) says.
 
 ## Roadmap
 
@@ -159,7 +159,7 @@ Each links to the section that holds the details.
   [Conversations](backend/internal/mail/conversation/README.md).
 - Each installation uses its own Google OAuth client, so no amplop service
   sits between your server and Google. See [Connecting
-  Gmail](deploy/README.md#connecting-gmail).
+  Gmail](docker/README.md#connecting-gmail).
 - Background work runs as DBOS workflows stored in the same PostgreSQL,
   so there is no message broker, and a job saved with a change commits
   with it. See [Background work](backend/README.md#background-work).
@@ -169,7 +169,7 @@ Each links to the section that holds the details.
 - Search is a service of its own, Meilisearch, since PostgreSQL's
   full-text search cannot mark a typo match or find Chinese and Japanese
   by part of the text. See [The search
-  index](deploy/README.md#the-search-index).
+  index](docker/README.md#the-search-index).
 - The search index can be rebuilt from PostgreSQL and the stored message
   text, so losing it costs only time. See [Search
   index](backend/README.md#search-index).
@@ -179,7 +179,7 @@ Each links to the section that holds the details.
 
 ## Documentation
 
-- [Self-hosting guide](deploy/README.md): first run, connecting Gmail,
+- [Self-hosting guide](docker/README.md): first run, connecting Gmail,
   upgrades, backups, and administrator recovery.
 - [Contributing](CONTRIBUTING.md): how work is tracked, setting up a
   development machine, checks, and changing the API.

@@ -125,7 +125,7 @@ reports two goroutines touching the same memory, and
 out because the detector makes the tests much slower
 ([Checks](backend/README.md#checks)). `make check-scripts` tests the
 shell scripts with [bats](https://github.com/bats-core/bats-core), which
-`npx` fetches on a machine's first run: `deploy/upgrade.sh`'s order and
+`npx` fetches on a machine's first run: `docker/upgrade.sh`'s order and
 rollback, that each rule of `make lint`'s version and pnpm policy checks
 still fails on what it guards against, that its API check picks the
 right release and catches each kind of change, that the check for
@@ -135,21 +135,22 @@ that its shell check reads every shell file, that `make check-app`,
 themselves, the weekly run's fuzz corpus download, that the name of
 GitHub's saved Go files changes with each file the Go tests read outside
 `backend/`, when the web tests' browser image is pulled, that a
-shard of the web tests runs alone, that each `make services-` target acts
-only on the stack its settings file names, and which of its volumes each
-deletes, that Make refuses a settings file that isn't there, that it
-gives each stack a content folder of its own, how the seeding tool is run,
-the download of its archive, the commit and the head of a measurement's
-record, and what the measuring run does with each outcome; the `Makefile`
-says how to run one file alone.
-`make check-app` builds the image, starts it with `deploy/compose.yaml`
+shard of the web tests runs alone, which Dockerfile and name `make image`
+builds with, that each `make services-` target acts only on the stack its
+settings file names, and which of its volumes each deletes, that Make
+refuses a settings file that isn't there, that it gives each stack a
+content folder of its own, how the seeding tool is run, the download of
+its archive, the commit and the head of a measurement's record, and what
+the measuring run does with each outcome; the `Makefile` says how to run
+one file alone.
+`make check-app` builds the image, starts it with `docker/compose.yaml`
 as a stack of its own, runs one background job in it, the search index's
 rebuild, and walks the first administrator's setup, two-factor setup,
 and every page that needs no mail in Chromium, failing on anything the
 browser blocks. `make check-upgrade` upgrades such stacks to an image with
 one more migration: in one command, with the database updated first, and
 with several copies replaced one at a time. It fails when a request during
-an upgrade is not answered as the [self-hosting guide](deploy/README.md)
+an upgrade is not answered as the [self-hosting guide](docker/README.md)
 says, or when amplop's container does not read `starting` until amplop
 serves. `make check` leaves both out, since they take minutes.
 `make check-measure` tries the files that measure amplop, with the
@@ -157,7 +158,7 @@ smallest whole run on a stack of its own: the seeding, the Google
 emulator, the load, and its record, and that the stack reaches neither
 the internet nor the machine. No pull request does a whole measuring run,
 so whoever changes `measure/`, `google-emulator/`, or
-`deploy/compose.yaml` runs it first; it takes a few minutes.
+`docker/compose.yaml` runs it first; it takes a few minutes.
 `make seed` fills the development stack with made-up mail to measure on
 ([Measuring amplop](measure/README.md)). `make lint` runs the
 linters alone, checks that versions, paths, and PostgreSQL's and
@@ -393,7 +394,7 @@ the same lockfile, so it is built on the merged group. After a security
 fix is merged, tick its lockfile's group under Open, so the group is
 rebuilt on top of it.
 
-Go moves as three: the `golang` image of `Dockerfile` and of
+Go moves as three: the `golang` image of `docker/Dockerfile` and of
 `measure/Dockerfile`, and `backend/go.mod`'s `go` line, in one pull
 request, with no wait. A patch release is a critical or security fix by
 Go's release policy, so its pull request opens with the first daily run
@@ -459,33 +460,41 @@ including the token GitHub's lookups of the actions need.
 ## Local services
 
 PostgreSQL, Mailpit, Meilisearch, and a Google emulator run in
-Docker Compose (`compose.yaml`). From the repository root, create your
-local settings once, then start them in the background:
+Docker Compose (`docker/compose.dev.yaml`). From the repository root,
+start them in the background:
 
 ```sh
-cp .env.example .env
-docker compose up -d --wait --build
+make services-start  # creates .env from .env.example when it is missing
 ```
 
-`--wait` returns once PostgreSQL accepts connections on `127.0.0.1:5432`
-(`AMPLOP_POSTGRES_PORT` in `.env`) and the others are ready. `--build`
-builds the emulator's image the first time, which downloads emulate from
+It returns once PostgreSQL accepts connections on `127.0.0.1:5432`
+(`AMPLOP_POSTGRES_PORT` in `.env`) and the others are ready. It builds
+the emulator's image the first time, which downloads emulate from
 npm, and again after `google-emulator/` changes. PostgreSQL's and
-Meilisearch's data live in Docker volumes and survive `docker compose
-down`. To delete them and start empty, e.g. after
-changing the user or password in `.env`, run `docker compose down -v`. A
+Meilisearch's data live in Docker volumes and survive
+`make services-stop`. To delete them and start empty, e.g. after
+changing the user or password in `.env`, run `make services-wipe`. A
 `.env` from before Meilisearch lacks `AMPLOP_MEILISEARCH_KEY` and
 `AMPLOP_MEILISEARCH_URL`: Compose then stops with an error naming the key,
 and `amplop start` with one naming the URL. Copy both lines from
 `.env.example`.
 
+For another Compose command on the running stack, name its project, e.g.
+`docker compose -p amplop-dev logs mailpit`, or your
+`COMPOSE_PROJECT_NAME` if you set one. Any other, e.g. `config`, needs the
+whole command the `Makefile` builds: with `-f` alone, Compose reads
+`docker/.env`, a server's, and not your `.env`. `make -n services-stop`
+prints the command without running it. Copy it from `docker compose` on:
+what stands before that puts every setting of the file into your shell,
+where the next Make command would use them, also for another stack.
+
 Message content is not in Docker: `amplop start` keeps it in the
 checkout, in `.content/default`, or `.content/<name>` for a stack with its
 own `COMPOSE_PROJECT_NAME` ([Message content
 folder](backend/README.md#message-content-folder)). Make sets that path;
-to use another, set `AMPLOP_CONTENT_FOLDER` in `.env`. `docker compose
-down -v` leaves these files, which may hold real mail: delete them too,
-e.g. with `rm -rf .content/default`. Otherwise the daily
+to use another, set `AMPLOP_CONTENT_FOLDER` in `.env`.
+`make services-wipe` leaves these files, which may hold real mail: delete
+them too, e.g. with `rm -rf .content/default`. Otherwise the daily
 [sweep](backend/README.md#scheduled-cleanup) of a running server deletes
 each one once it is old enough.
 
@@ -514,11 +523,11 @@ A `.env` made before it existed lacks the `AMPLOP_GOOGLE_*` lines; copy
 them from `.env.example`.
 
 To try real Gmail instead, create a Google client as
-[Connecting Gmail](deploy/README.md#connecting-gmail) says, with
+[Connecting Gmail](docker/README.md#connecting-gmail) says, with
 `http://localhost:5173/api/v0/connected-accounts/google/callback` as its
 redirect URI; Google allows plain http on localhost. Use a client of its
 own, never a deployment's, as
-[What Google limits](deploy/README.md#what-google-limits) explains.
+[What Google limits](docker/README.md#what-google-limits) explains.
 Leaving the app in Testing is enough for development, with yourself as a
 test user, but Google then ends its refresh tokens after seven days. In
 `.env`, set `AMPLOP_GOOGLE_CLIENT_ID` and `AMPLOP_GOOGLE_CLIENT_SECRET` to
@@ -540,16 +549,17 @@ e.g. after you switch commits, it may refuse the data in its volume:
 `make services-wipe-search` deletes only the index, and the `Makefile`
 says when it is needed; then run `make services-start` and rebuild.
 
-A default stack from before `compose.yaml` had a `name` is named after the
-checkout's folder, in lower case, and holds the same ports. Remove it with
-its data: `docker compose -p <name> down -v`. If that name is `amplop`, do
-this before you first start `deploy/` on the machine under the same name,
-its name today: `deploy/` would use the old stack's volumes. After that the
-name is the deployment's, and the command, or `make services-wipe` from a
-commit before the `name`, deletes its database.
+A default stack from before the development Compose file had a `name` is
+named after the checkout's folder, in lower case, and holds the same
+ports. Remove it with its data: `docker compose -p <name> down -v`. If
+that name is `amplop`, do this before you first start
+`docker/compose.yaml` on the machine under the same name, its name today:
+it would use the old stack's volumes. After that the name is the
+deployment's, and the command, or `make services-wipe` from a commit
+before the `name`, deletes its database.
 
-A stack whose database was made before `compose.yaml` set the locale is
-refused by `make db-migrate`, which says so: `make services-wipe
+A stack whose database was made before the development Compose file set
+the locale is refused by `make db-migrate`, which says so: `make services-wipe
 services-start`, with its `ENV_FILE` if it has one, makes it again with an
 empty database.
 

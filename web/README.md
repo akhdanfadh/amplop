@@ -204,7 +204,7 @@ Accepted, and what would reopen each:
 
 ### While amplop starts or updates
 
-A copy of amplop that is starting or updating answers what the app asks of the API, the health check aside, with the problem `updating`, which says that it did not handle the request (`../deploy/README.md`, "When amplop is not ready").
+A copy of amplop that is starting or updating answers what the app asks of the API, the health check aside, with the problem `updating`, which says that it did not handle the request (`../docker/README.md`, "When amplop is not ready").
 The app only follows that answer and never decides by itself that amplop is updating.
 These give one behaviour, so no page handles an update itself:
 
@@ -226,10 +226,10 @@ The Go server sends a page of its own for a page load under `/api` meanwhile, wi
 Accepted, and what would reopen each:
 
 - A proxy that keeps the ready check from amplop holds an open page under the banner until it is loaded again, which works once amplop is ready.
-  `../deploy/README.md` asks a proxy to pass it on.
+  `../docker/README.md` asks a proxy to pass it on.
   Reopened by a report of a banner that stayed.
 - Behind a proxy with several copies of amplop, a read waits with nothing said for as long as its own request reaches a copy that updates and the ready check one that is ready.
-  A proxy set up as `../deploy/README.md`, "Upgrading several copies", says does that only until its next check.
+  A proxy set up as `../docker/README.md`, "Upgrading several copies", says does that only until its next check.
   Reopened by a member whose page went on loading through an update.
 - A first load whose first read meets no amplop at all, e.g. between two tries of an update that fails, shows "Couldn't load this page": only amplop's own answer says that it is updating.
   Reopened by a member who met it during an update.

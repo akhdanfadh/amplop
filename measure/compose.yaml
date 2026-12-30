@@ -1,15 +1,15 @@
-# What a measurement adds to a stack of deploy/compose.yaml. README.md says
+# What a measurement adds to a stack of docker/compose.yaml. README.md says
 # how to use it: Compose reads this file after that one, and resolves every
-# relative path here against deploy/ too, the first file's folder:
+# relative path here against docker/ too, the first file's folder:
 # https://docs.docker.com/compose/how-tos/multiple-compose-files/merge/
 
-# Not deploy/compose.yaml's name, so a measurement never meets the volumes
+# Not docker/compose.yaml's name, so a measurement never meets the volumes
 # of an amplop that runs on the same machine. COMPOSE_PROJECT_NAME replaces
 # it: https://docs.docker.com/compose/how-tos/project-name/
 name: amplop-measure
 
 services:
-  # An image of this project's own: under deploy/compose.yaml's name, the
+  # An image of this project's own: under docker/compose.yaml's name, the
   # amplop that runs on the same machine would start the measured code, and
   # update its database with it, at its next up.
   amplop:
@@ -45,7 +45,7 @@ services:
         condition: service_healthy
     networks:
       edge:
-        # The one address deploy/compose.yaml has amplop trust.
+        # The one address docker/compose.yaml has amplop trust.
         ipv4_address: 10.83.70.2
         ipv6_address: fd24:44bd:915f::2
       published:
@@ -118,7 +118,7 @@ services:
     environment:
       # amplop's own two, which seed.bats holds equal.
       AMPLOP_DATABASE_URL: postgres://amplop@postgres:5432/amplop?sslmode=disable
-      AMPLOP_DATABASE_PASSWORD: ${AMPLOP_POSTGRES_PASSWORD:?set it in deploy/.env.measure}
+      AMPLOP_DATABASE_PASSWORD: ${AMPLOP_POSTGRES_PASSWORD:?set it in docker/.env.measure}
       AMPLOP_SEED_ARCHIVE: /enron.tar.gz
     networks:
       - db
@@ -143,7 +143,7 @@ networks:
   # internal leaves no route to the internet, and isolated none to this
   # machine's own services, e.g. a mail relay
   # (https://docs.docker.com/engine/network/port-publishing/#gateway-modes).
-  # deploy/compose.yaml has db internal already.
+  # docker/compose.yaml has db internal already.
   edge:
     internal: true
     driver_opts: &isolated

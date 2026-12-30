@@ -8,7 +8,10 @@ No amplop image is pulled from a registry: Compose builds it on the server
 from this repository, using pinned base images, and runs it beside pinned
 PostgreSQL, Meilisearch, and Caddy images.
 
-Run every command here from this folder, `deploy/`.
+`compose.dev.yaml` is not part of that: it runs the services amplop is
+developed against ([Local services](../CONTRIBUTING.md#local-services)).
+
+Run every command here from this folder, `docker/`.
 
 ## What you need
 
@@ -32,8 +35,8 @@ Run every command here from this folder, `deploy/`.
 
    ```sh
    git clone <repository URL> amplop
-   cd amplop/deploy
-   cp .env.example .env && chmod 600 .env
+   cd amplop/docker
+   cp example.env .env && chmod 600 .env
    ```
 
 2. Fill in every empty value in `.env` but the optional Gmail ones, which
@@ -1334,14 +1337,14 @@ docker compose exec -w /etc/caddy caddy caddy reload
 
 ### Rotating keys and the database password
 
-`.env.example` gives the steps; [Encryption keys](../backend/README.md#encryption-keys)
+`example.env` gives the steps; [Encryption keys](../backend/README.md#encryption-keys)
 explains rotation and what a lost key breaks.
 
 ### A trial on localhost
 
 Use a machine with no other amplop stack: the fixed subnets allow one per
 host, and every stack of this file alone builds the same `amplop:local`
-image. Copy `.env.example` to `.env.trial`, which git ignores, fill it
+image. Copy `example.env` to `.env.trial`, which git ignores, fill it
 in with `AMPLOP_DOMAIN=localhost`, and set `AMPLOP_CADDY_HTTP_PORT` and
 `AMPLOP_CADDY_HTTPS_PORT` if 80 and 443 are taken. With another HTTPS
 port, set `AMPLOP_PUBLIC_URL` to match, e.g. `https://localhost:8443`,

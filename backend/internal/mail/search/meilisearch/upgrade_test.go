@@ -19,7 +19,7 @@ import (
 	"amplop/internal/util/sensitive"
 )
 
-// oldestImage is a Meilisearch older than any deploy/compose.yaml has run on
+// oldestImage is a Meilisearch older than any docker/compose.yaml has run on
 // the volume it keeps across versions, so its data comes at least as far as
 // an operator's. Move it only as far as needed, in two cases: a newer
 // Meilisearch no longer converts its data, and then operators whose volume
@@ -27,7 +27,7 @@ import (
 // which affects no operator.
 const oldestImage = "getmeili/meilisearch:v1.56.0@sha256:1f578fa865f8251894b3bf38d6668d6209a3f451f8f65ab953e129d4c1db5ef4"
 
-// The Meilisearch deploy/compose.yaml runs, with the environment it gets
+// The Meilisearch docker/compose.yaml runs, with the environment it gets
 // there, converts data an older one wrote, and then answers as an index
 // written by the new one does. An update of its image is tried on older
 // data nowhere else.
@@ -37,7 +37,7 @@ func TestUpgrade(t *testing.T) {
 	environment, err := deployimage.Environment("meilisearch")
 	require.NoError(t, err)
 	// The older one runs without this setting, as a volume from before
-	// deploy/compose.yaml had it was written: the new one must work on it.
+	// docker/compose.yaml had it was written: the new one must work on it.
 	const reduceMemory = "MEILI_EXPERIMENTAL_REDUCE_INDEXING_MEMORY_USAGE"
 	require.Contains(t, environment, reduceMemory)
 	olderEnvironment := maps.Clone(environment)

@@ -9,15 +9,15 @@
 set -eu
 
 # Its own image name and project. Stop any other stack made from
-# deploy/compose.yaml first: its subnets are fixed.
+# docker/compose.yaml first: its subnets are fixed.
 image=amplop:check-measure
 project=amplop-check-measure
 url=https://localhost:8443
 here=$(pwd)
-COMPOSE_FILE=$here/deploy/compose.yaml:$here/measure/compose.yaml
+COMPOSE_FILE=$here/docker/compose.yaml:$here/measure/compose.yaml
 . scripts/check-stack.sh
 
-docker build --tag "$image" .
+docker build --tag "$image" --file docker/Dockerfile .
 # The seeding's made-up words need no archive, but its service mounts one.
 export AMPLOP_SEED_COMMIT=check AMPLOP_SEED_ARCHIVE=/dev/null
 

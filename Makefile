@@ -141,13 +141,13 @@ backend-start: $(ENV_FILE) ## Run Go once, without restarts
 
 .PHONY: image backend-build web-build web-preview
 
-# Container image, built from the Dockerfile on this machine; nothing is
+# Container image, built from docker/Dockerfile on this machine; nothing is
 # pushed. Another name keeps a second image beside this one, e.g.
 # make image IMAGE=amplop:trial
 IMAGE ?= amplop:local
 
 image: ## Build the amplop container image, tagged IMAGE (amplop:local)
-	docker build --tag $(IMAGE) .
+	docker build --tag $(IMAGE) --file docker/Dockerfile .
 
 # The binary embeds what backend/internal/infra/webapp/dist holds when it
 # is built, so replace that copy first; a file left from an older build
@@ -167,11 +167,12 @@ web-preview: web-build ## Serve the built files on http://localhost:4173
 
 .PHONY: services-start services-stop services-wipe services-wipe-search seed
 
-# The Docker Compose services in compose.yaml.
+# The Docker Compose services in docker/compose.dev.yaml.
 # --env-file makes ENV_FILE the only settings file Compose reads, so the
 # services and Go get the same settings. Without it, Compose takes what
-# ENV_FILE lacks from the root's .env.
-COMPOSE_DEV := docker compose --env-file "$(abspath $(ENV_FILE))"
+# ENV_FILE lacks from docker/.env, a server's: with its project name,
+# services-wipe could delete that server's volumes.
+COMPOSE_DEV := docker compose --env-file "$(abspath $(ENV_FILE))" -f docker/compose.dev.yaml
 
 # --build rebuilds the Google emulator's image when google-emulator/
 # changes; otherwise Docker reuses its cached layers.
@@ -185,10 +186,10 @@ services-wipe: $(ENV_FILE) ## Stop the Docker services, deleting their data
 	$(WITH_ENV) $(COMPOSE_DEV) down -v
 
 # For when meilisearch does not start: an older Meilisearch refuses data a
-# newer one wrote, e.g. after switching to a commit whose compose.yaml
-# names an older version, and a conversion to a newer one can fail. The
-# index is a copy: CONTRIBUTING.md, "Local services", says how it is
-# rebuilt.
+# newer one wrote, e.g. after switching to a commit whose
+# docker/compose.dev.yaml names an older version, and a conversion to a
+# newer one can fail. The index is a copy: CONTRIBUTING.md, "Local
+# services", says how it is rebuilt.
 # DESIGN: Not docker compose down -v meilisearch: its reference page does
 # not say what it keeps, and before Compose 5.7.2 it could also delete the
 # volumes of services the named one depends on, of which meilisearch has
@@ -401,7 +402,7 @@ check-web: fresh-web ## Generated code, build, format, and tests
 	-$(PULL_TEST_BROWSER)
 	$(WEB_TESTS)
 
-# The shell scripts' own tests: deploy/upgrade.sh against a fake docker,
+# The shell scripts' own tests: docker/upgrade.sh against a fake docker,
 # each rule of lint-versions and lint-pnpm-policy on a copy of the files
 # it reads with one value changed, each rule of lint-api in a throwaway
 # repository with tags, scripts/check-fresh.sh with a fake generator,
@@ -409,17 +410,17 @@ check-web: fresh-web ## Generated code, build, format, and tests
 # scripts/fuzz-corpus.sh with a fake gh and go, scripts/go-save-name.sh
 # in a throwaway repository, PULL_TEST_BROWSER's and WEB_TESTS' lines in
 # this file with a fake uname, docker, and pnpm,
-# the services- targets with a fake docker, a missing ENV_FILE with a fake
-# docker and go, the content folder WITH_ENV gives a stack, make seed with
-# a fake go, measure/compose.yaml as docker compose reads it,
-# measure/fetch-enron.sh with a fake curl, measure/record-head.sh and
-# measure/run.sh with a fake docker, and measure/commit.sh in a throwaway
-# repository. They need what lint-versions needs, and Go, git, Node, and
-# jq. One file alone, e.g.
+# make image and the services- targets with a fake docker, a missing
+# ENV_FILE with a fake docker and go, the content folder WITH_ENV gives a
+# stack, make seed with a fake go, measure/compose.yaml as docker compose
+# reads it, measure/fetch-enron.sh with a fake curl,
+# measure/record-head.sh and measure/run.sh with a fake docker, and
+# measure/commit.sh in a throwaway repository. They need what
+# lint-versions needs, and Go, git, Node, and jq. One file alone, e.g.
 # make check-scripts BATS_FILES=scripts/check-api.bats
-BATS_FILES ?= deploy/upgrade.bats $(wildcard measure/*.bats scripts/*.bats)
+BATS_FILES ?= docker/upgrade.bats $(wildcard measure/*.bats scripts/*.bats)
 
-check-scripts: ## The shell scripts' own tests: the upgrade script, the version, pnpm policy, API, freshness, and shell checks, the throwaway stack, the fuzz corpus, the name of GitHub's saved Go files, the browser image's pull, the web tests' shard, the local services' targets, a missing settings file, the content folder, and measure's scripts
+check-scripts: ## The shell scripts' own tests: the upgrade script, the version, pnpm policy, API, freshness, and shell checks, the throwaway stack, the fuzz corpus, the name of GitHub's saved Go files, the browser image's pull, the web tests' shard, the image's build, the local services' targets, a missing settings file, the content folder, and measure's scripts
 	OASDIFF='$(OASDIFF)' $(BATS) $(BATS_FILES)
 
 # Not in check: it builds the image and starts the whole stack, minutes
@@ -435,7 +436,7 @@ check-app: check-scripts ## The built image in Chromium: setup, then every page 
 # (https://github.com/akhdanfadh/amplop/issues/34 tracks passing one).
 # Once they are built, one case alone is one of the last three lines.
 check-upgrade: ## An older image upgraded to a newer one: in one command, database first, and several copies
-	docker build --tag amplop:check-older .
+	docker build --tag amplop:check-older --file docker/Dockerfile .
 	scripts/build-newer-image.sh amplop:check-newer
 	scripts/check-upgrade.sh amplop:check-older amplop:check-newer start
 	scripts/check-upgrade.sh amplop:check-older amplop:check-newer step

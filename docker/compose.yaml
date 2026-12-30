@@ -1,10 +1,9 @@
 # A self-hosted amplop: PostgreSQL, Meilisearch for search, amplop, which
 # updates its database when it starts, runs its background work, and keeps
 # message content in a volume, and Caddy for HTTPS. Values come from
-# deploy/.env; copy .env.example.
-# From deploy/, start it with docker compose up -d --build --wait, and
-# upgrade it with ./upgrade.sh. The repository root's compose.yaml is for
-# development.
+# docker/.env; copy example.env.
+# From docker/, start it with docker compose up -d --build --wait, and
+# upgrade it with ./upgrade.sh. compose.dev.yaml is for development.
 #
 # NOTE: The images below are pinned by version and digest, like the
 # Dockerfile's base images; the Dockerfile says how they are updated. The Go
@@ -31,7 +30,7 @@ services:
     init: true
     environment:
       POSTGRES_USER: amplop
-      POSTGRES_PASSWORD: ${AMPLOP_POSTGRES_PASSWORD:?set it in deploy/.env}
+      POSTGRES_PASSWORD: ${AMPLOP_POSTGRES_PASSWORD:?set it in docker/.env}
       POSTGRES_DB: amplop
       # The locale and the encoding are fixed when the volume is first filled.
       # The built-in C.UTF-8 sorts by code point, which no update of the image's
@@ -70,7 +69,7 @@ services:
     image: getmeili/meilisearch:v1.60.2@sha256:b157ba34b1b66bd0a9bfe88a67b50bcd75048a33eea23d5b3a421b42de9fcc64
     restart: unless-stopped
     environment:
-      MEILI_MASTER_KEY: ${AMPLOP_MEILISEARCH_KEY:?set it in deploy/.env}
+      MEILI_MASTER_KEY: ${AMPLOP_MEILISEARCH_KEY:?set it in docker/.env}
       # Refuses a master key under 16 bytes and turns off the web
       # dashboard.
       MEILI_ENV: production
@@ -128,12 +127,13 @@ services:
   # to "worker" (backend/README.md, "Which worker resumes what"). Do not
   # scale it: a second copy under that name refuses to start.
   amplop:
-    # Built from the repository's Dockerfile, whose health check passes once
-    # amplop serves. Only upgrade.sh sets AMPLOP_IMAGE, to build a candidate
-    # image and update the database with it first.
+    # Built from the Dockerfile beside this file, whose health check passes
+    # once amplop serves. Only upgrade.sh sets AMPLOP_IMAGE, to build a
+    # candidate image and update the database with it first.
     image: ${AMPLOP_IMAGE:-amplop:local}
     build:
       context: ..
+      dockerfile: docker/Dockerfile
     restart: unless-stopped
     # A stop waits for running requests and background work, which can
     # take longer than Docker's default 10 seconds before it kills:
@@ -144,12 +144,12 @@ services:
     environment:
       # amplop refuses a password in the URL, and takes this one as it is.
       AMPLOP_DATABASE_URL: postgres://amplop@postgres:5432/amplop?sslmode=disable
-      AMPLOP_DATABASE_PASSWORD: ${AMPLOP_POSTGRES_PASSWORD:?set it in deploy/.env}
+      AMPLOP_DATABASE_PASSWORD: ${AMPLOP_POSTGRES_PASSWORD:?set it in docker/.env}
       # The keys also decrypt the saved SMTP password amplop sends its
       # email with, and links in that email start with the public URL.
-      AMPLOP_ENCRYPTION_KEYS: ${AMPLOP_ENCRYPTION_KEYS:?set it in deploy/.env}
+      AMPLOP_ENCRYPTION_KEYS: ${AMPLOP_ENCRYPTION_KEYS:?set it in docker/.env}
       AMPLOP_LOST_KEY_IDS: ${AMPLOP_LOST_KEY_IDS:-}
-      AMPLOP_PUBLIC_URL: ${AMPLOP_PUBLIC_URL:?set it in deploy/.env}
+      AMPLOP_PUBLIC_URL: ${AMPLOP_PUBLIC_URL:?set it in docker/.env}
       AMPLOP_SETUP_TOKEN: ${AMPLOP_SETUP_TOKEN:-}
       # Both empty: Gmail is not offered. The client also synchronizes
       # Gmail accounts and revokes a disconnected one's permission at
@@ -159,7 +159,7 @@ services:
       # It searches members' mail, keeps the index in step with it, and
       # sends the index's settings.
       AMPLOP_MEILISEARCH_URL: http://meilisearch:7700
-      AMPLOP_MEILISEARCH_KEY: ${AMPLOP_MEILISEARCH_KEY:?set it in deploy/.env}
+      AMPLOP_MEILISEARCH_KEY: ${AMPLOP_MEILISEARCH_KEY:?set it in docker/.env}
       # Caddy's own addresses below, and nothing else: a forwarded client
       # address from any other peer is ignored.
       AMPLOP_TRUSTED_PROXIES: 10.83.70.2/32,fd24:44bd:915f::2/128
@@ -193,7 +193,7 @@ services:
     image: caddy:2.11.9@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7
     restart: unless-stopped
     environment:
-      AMPLOP_DOMAIN: ${AMPLOP_DOMAIN:?set it in deploy/.env}
+      AMPLOP_DOMAIN: ${AMPLOP_DOMAIN:?set it in docker/.env}
 
     # 80 answers certificate checks and redirects to HTTPS; 443/udp carries
     # HTTP/3.

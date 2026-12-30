@@ -1,9 +1,9 @@
-// Package deployimage reads the images deploy/compose.yaml runs, so tests
+// Package deployimage reads the images docker/compose.yaml runs, so tests
 // start the PostgreSQL and Meilisearch that a deployment does, the
 // environment it gives a service, and whether it starts one under Docker's
 // init process, for a test that needs those too.
 //
-// DESIGN: All come from deploy/compose.yaml rather than from a copy written
+// DESIGN: All come from docker/compose.yaml rather than from a copy written
 // in Go, which would drift when the Compose file changes.
 package deployimage
 
@@ -16,7 +16,7 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
-// Ref returns the image reference deploy/compose.yaml gives the service
+// Ref returns the image reference docker/compose.yaml gives the service
 // serviceName, e.g. Ref("postgres"). It returns an error if the file cannot
 // be read or parsed, or names no image for the service.
 func Ref(serviceName string) (string, error) {
@@ -25,12 +25,12 @@ func Ref(serviceName string) (string, error) {
 		return "", err
 	}
 	if service.Image == "" {
-		return "", fmt.Errorf("deploy/compose.yaml names no image for %q", serviceName)
+		return "", fmt.Errorf("docker/compose.yaml names no image for %q", serviceName)
 	}
 	return service.Image, nil
 }
 
-// Environment returns the environment variables deploy/compose.yaml gives
+// Environment returns the environment variables docker/compose.yaml gives
 // the service serviceName, as written there: a value that names a setting,
 // e.g. ${AMPLOP_MEILISEARCH_KEY:?...}, is not filled in. It returns an error
 // if the file cannot be read or parsed, or gives the service no environment.
@@ -40,12 +40,12 @@ func Environment(serviceName string) (map[string]string, error) {
 		return nil, err
 	}
 	if len(service.Environment) == 0 {
-		return nil, fmt.Errorf("deploy/compose.yaml gives %q no environment", serviceName)
+		return nil, fmt.Errorf("docker/compose.yaml gives %q no environment", serviceName)
 	}
 	return service.Environment, nil
 }
 
-// Init reports whether deploy/compose.yaml starts the service serviceName
+// Init reports whether docker/compose.yaml starts the service serviceName
 // under Docker's init process, false also for a service the file does not
 // have. It returns an error if the file cannot be read or parsed.
 func Init(serviceName string) (bool, error) {
@@ -77,10 +77,10 @@ func read(path, serviceName string) (composeService, error) {
 	return compose.Services[serviceName], nil
 }
 
-// composeFile returns deploy/compose.yaml's path.
+// composeFile returns docker/compose.yaml's path.
 func composeFile() string {
 	// From this source file's path, not the working directory, which is each
 	// calling package's own. go test -trimpath would leave no such path.
 	_, file, _, _ := runtime.Caller(0)
-	return filepath.Join(filepath.Dir(file), "..", "..", "..", "..", "deploy", "compose.yaml")
+	return filepath.Join(filepath.Dir(file), "..", "..", "..", "..", "docker", "compose.yaml")
 }

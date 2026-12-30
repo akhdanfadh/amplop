@@ -2,7 +2,7 @@
 
 What a measurement of amplop needs: a stack filled with made-up mail, always the same for the same numbers, a load of members who read and search it, and a record of each run that says what it ran on.
 
-- `compose.yaml` turns a stack of [`deploy/compose.yaml`](../deploy/compose.yaml) into one to measure: it closes the stack's networks, puts a proxy of its own (`caddy/Caddyfile`) in place of the bundled one, and adds a Google emulator, k6, which sends the load, and the seeding tool, `amplop-seed`.
+- `compose.yaml` turns a stack of [`docker/compose.yaml`](../docker/compose.yaml) into one to measure: it closes the stack's networks, puts a proxy of its own (`caddy/Caddyfile`) in place of the bundled one, and adds a Google emulator, k6, which sends the load, and the seeding tool, `amplop-seed`.
 - `Dockerfile` builds that tool.
   Its code is in `backend/cmd/amplop-seed` and `backend/internal/seed`; no release holds it.
 - `run.sh` measures: it asks the database with `index.sql` whether the search index is ready, sends the load of `run.js`, asks with `jobs.sql` what amplop's jobs did meanwhile, and prints the whole record.
@@ -35,18 +35,18 @@ Never put any of them in the repository, an issue, or a record.
 
 ## Fill a stack
 
-The machine needs what [self-hosting](../deploy/README.md#what-you-need) asks of Docker, and jq.
-It must run no other amplop: `deploy/compose.yaml`'s fixed subnets allow one stack at a time.
+The machine needs what [self-hosting](../docker/README.md#what-you-need) asks of Docker, and jq.
+It must run no other amplop: `docker/compose.yaml`'s fixed subnets allow one stack at a time.
 Take another one down first with `docker compose down` in its folder, never with `-v`, which deletes its mail.
 A measurement has its own project name, `amplop-measure`, so its volumes and images are never the other's.
 
-1. Copy `deploy/.env.example` to `deploy/.env.measure`, which git ignores, and fill it in as a [trial on localhost](../deploy/README.md#a-trial-on-localhost) does, without its `COMPOSE_PROJECT_NAME`.
+1. Copy `docker/example.env` to `docker/.env.measure`, which git ignores, and fill it in as a [trial on localhost](../docker/README.md#a-trial-on-localhost) does, without its `COMPOSE_PROJECT_NAME`.
    `compose.yaml` sets the stack's address and its Google client itself.
 2. In the repository's root, name the files, once for the shell.
    Every command below then works on the measurement's stack:
 
    ```sh
-   export COMPOSE_FILE=deploy/compose.yaml:measure/compose.yaml COMPOSE_ENV_FILES=deploy/.env.measure
+   export COMPOSE_FILE=docker/compose.yaml:measure/compose.yaml COMPOSE_ENV_FILES=docker/.env.measure
    ```
 
 3. Download the archive, 443 MB, into `~/.cache/amplop`.
@@ -75,7 +75,7 @@ A measurement has its own project name, `amplop-measure`, so its volumes and ima
    docker compose exec -T amplop amplop rebuild-search
    ```
 
-   If the first command fails, or does not return, see [When amplop is not ready](../deploy/README.md#when-amplop-is-not-ready).
+   If the first command fails, or does not return, see [When amplop is not ready](../docker/README.md#when-amplop-is-not-ready).
 
 A seeding that was stopped goes on when the same command runs again.
 The tool first updates the tables of whatever database it is given, as amplop does when it starts.
@@ -94,13 +94,13 @@ Five other containers, nearly idle, ran beside both seedings.
 The search index comes on top, once `rebuild-search` has built it.
 
 To build the stack again from another commit, e.g. to compare two, run the build of step 4 again, then `docker compose up -d --wait`, as in step 5; the mail stays.
-Never run `deploy/upgrade.sh` on a measurement's stack: it moves the name `amplop:local`, so it would replace the image of the amplop installed on the machine.
+Never run `docker/upgrade.sh` on a measurement's stack: it moves the name `amplop:local`, so it would replace the image of the amplop installed on the machine.
 
 When you are done, delete the stack with its mail, from the repository's root.
 The command names the files itself, so that it never means another stack, e.g. in a new shell without the variables of step 2:
 
 ```sh
-docker compose -f deploy/compose.yaml -f measure/compose.yaml --env-file deploy/.env.measure --profile '*' down -v --remove-orphans
+docker compose -f docker/compose.yaml -f measure/compose.yaml --env-file docker/.env.measure --profile '*' down -v --remove-orphans
 ```
 
 When it says that a volume is "still in use", run it again: the container of a load that was interrupted was still going.
@@ -170,7 +170,7 @@ Search falls behind only once the texts of that mail are fetched, some minutes a
 At the laptop size, on 4 cores, search caught up 11 minutes after a whole run (December 2026); [#278](https://github.com/akhdanfadh/amplop/issues/278) is about how far it falls behind.
 
 `measure/run.sh --quick "Try"` runs the same for a shorter time and holds no time limit: to try the files, never for a record.
-`make check-measure` does so on a stack of its own at `--size try`, and [CONTRIBUTING.md](../CONTRIBUTING.md#make) says when to run it; no other stack of `deploy/compose.yaml` may be up.
+`make check-measure` does so on a stack of its own at `--size try`, and [CONTRIBUTING.md](../CONTRIBUTING.md#make) says when to run it; no other stack of `docker/compose.yaml` may be up.
 
 A record is a Markdown file, `records/<date>-<what>.md`, which `run.sh` prints whole, its head included; add below it what the numbers mean.
 It is never edited afterwards: a new run gets a new record.
@@ -181,7 +181,7 @@ Records are public, so the head names no container and not the machine; keep the
 - The search index's size is that of a rebuilt one.
   On a stack that had a run before, it holds the second accounts' mail too: one run took it from 272 MB to 514 MB at the laptop size (December 2026).
   An index that amplop filled message by message, as a real one is, took over twice as much of the disk at the laptop size, and answered as fast (Meilisearch 1.56.1, December 2026).
-  Both were measured before `deploy/compose.yaml` set `MEILI_EXPERIMENTAL_REDUCE_INDEXING_MEMORY_USAGE`, and not again since.
+  Both were measured before `docker/compose.yaml` set `MEILI_EXPERIMENTAL_REDUCE_INDEXING_MEMORY_USAGE`, and not again since.
 
 ### Measure something else
 

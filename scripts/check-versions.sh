@@ -7,8 +7,8 @@
 # Renovate moves Go, pnpm, Playwright, and Meilisearch in one pull request
 # each, but Vite+ only in part (.github/renovate.jsonc), and a change by
 # hand can miss a place, so the checks hold each upgrade to all its places:
-# - Go in Dockerfile's golang image and backend/go.mod
-# - the golang image in Dockerfile and measure/Dockerfile
+# - Go in docker/Dockerfile's golang image and backend/go.mod
+# - the golang image in docker/Dockerfile and measure/Dockerfile
 # - pnpm in the devEngines of web's, google-emulator's, and
 #   site/landing's package.json
 # - Vite+ and the Vite and Vitest it bundles in web/pnpm-workspace.yaml's
@@ -17,7 +17,7 @@
 #   image in scripts/compose.playwright.yaml
 # - PostgreSQL's image, and Meilisearch's, in both Compose files
 # The one path is the content folder's, in config.go and
-# deploy/compose.yaml. PostgreSQL's setting is its init process;
+# docker/compose.yaml. PostgreSQL's setting is its init process;
 # Meilisearch's are its upgrade option, its indexing memory option, and the
 # volume that holds its data.
 # Runs from any folder. Example:
@@ -44,7 +44,7 @@ from_image() {
 }
 
 # from_tag FILE IMAGE prints the tag alone of what from_image prints, e.g.
-# 1.27.4-trixie for from_tag Dockerfile golang.
+# 1.27.4-trixie for from_tag docker/Dockerfile golang.
 from_tag() {
 	image=$(from_image "$1" "$2") || return
 	printf '%s\n' "$image" | sed 's/^[^:]*://; s/@.*//'
@@ -79,24 +79,24 @@ json() {
 
 # Go: the image builds the binary amplop ships, and GitHub's checks test
 # with go.mod's version (setup-go reads it), so both name one release.
-go_tag=$(from_tag Dockerfile golang)
+go_tag=$(from_tag docker/Dockerfile golang)
 go_image=${go_tag%%-*}
 go_app=$(go -C backend list -m -f '{{.GoVersion}}')
 if [ -z "$go_image" ]; then
-	fail "Dockerfile has no FROM line for the golang image; this check reads its tag."
+	fail "docker/Dockerfile has no FROM line for the golang image; this check reads its tag."
 elif [ "$go_image" != "$go_app" ]; then
-	fail "Go differs: Dockerfile's golang image has $go_image, backend/go.mod has $go_app." \
+	fail "Go differs: docker/Dockerfile's golang image has $go_image, backend/go.mod has $go_app." \
 		"Set backend/go.mod's to the image's:" \
 		"  cd backend && go get go@$go_image" \
-		"Or change the image's tag and digest in Dockerfile's FROM line to match it."
+		"Or change the image's tag and digest in docker/Dockerfile's FROM line to match it."
 fi
 
 # The seeding tool's image builds the same backend/, so with the same Go.
-go_amplop=$(from_image Dockerfile golang)
+go_amplop=$(from_image docker/Dockerfile golang)
 go_seed=$(from_image measure/Dockerfile golang)
 if [ "$go_amplop" != "$go_seed" ]; then
-	fail "Go differs: Dockerfile has ${go_amplop:-no golang image}, measure/Dockerfile ${go_seed:-no golang image}." \
-		"Give measure/Dockerfile's FROM line Dockerfile's tag and digest."
+	fail "Go differs: docker/Dockerfile has ${go_amplop:-no golang image}, measure/Dockerfile ${go_seed:-no golang image}." \
+		"Give measure/Dockerfile's FROM line docker/Dockerfile's tag and digest."
 fi
 
 # pnpm: the three projects name the same pnpm, so one update moves them
@@ -206,9 +206,9 @@ if [ "${playwright_tag%%-*}" != "$playwright" ] || [ "$playwright_test" != "$pla
 		"  docker buildx imagetools inspect mcr.microsoft.com/playwright:v$playwright-noble"
 fi
 
-# PostgreSQL: development runs the image deploy/compose.yaml does, under an
+# PostgreSQL: development runs the image docker/compose.yaml does, under an
 # init process as there. The Go tests read both there, so nothing else
-# checks compose.yaml's.
+# checks docker/compose.dev.yaml's.
 # postgres FILE prints, with a | between them, the postgres service's image
 # in Compose file FILE and its init, each "missing" if the file has none, as
 # Compose itself reads the file. Without interpolation Compose needs none of
@@ -224,8 +224,8 @@ postgres() {
 		});'
 }
 # Assigned before they are split, so that a failure stops the script.
-postgres_dev=$(postgres compose.yaml)
-postgres_deploy=$(postgres deploy/compose.yaml)
+postgres_dev=$(postgres docker/compose.dev.yaml)
+postgres_deploy=$(postgres docker/compose.yaml)
 IFS='|' read -r dev_image dev_init <<EOF
 $postgres_dev
 EOF
@@ -233,21 +233,21 @@ IFS='|' read -r deploy_image deploy_init <<EOF
 $postgres_deploy
 EOF
 if [ "$dev_image" != "$deploy_image" ]; then
-	fail "PostgreSQL differs: compose.yaml runs $dev_image, deploy/compose.yaml $deploy_image." \
+	fail "PostgreSQL differs: docker/compose.dev.yaml runs $dev_image, docker/compose.yaml $deploy_image." \
 		"Set both to one tag and digest."
 fi
 if [ "$dev_init" != "$deploy_init" ]; then
-	fail "PostgreSQL's init process differs: init is $dev_init in compose.yaml, $deploy_init in deploy/compose.yaml." \
+	fail "PostgreSQL's init process differs: init is $dev_init in docker/compose.dev.yaml, $deploy_init in docker/compose.yaml." \
 		"Give both files the same line, init: true: without it, a process a killed health check leaves behind can end every connection."
 fi
 
-# Meilisearch: development runs the image deploy/compose.yaml does, with
+# Meilisearch: development runs the image docker/compose.yaml does, with
 # the same upgrade and indexing memory options. The Go tests read all three
-# there, so nothing else checks compose.yaml's. In both files its data is in
-# the volume meilisearch. At another path each new container would start
-# with an empty index, and another volume would start empty once, with
-# nothing said. make services-wipe-search and deploy/README.md also delete
-# the volume by this name.
+# there, so nothing else checks docker/compose.dev.yaml's. In both files
+# its data is in the volume meilisearch. At another path each new
+# container would start with an empty index, and another volume would
+# start empty once, with nothing said. make services-wipe-search and
+# docker/README.md also delete the volume by this name.
 # meili FILE prints, with a | between them, the meilisearch service's image
 # in Compose file FILE, its MEILI_UPGRADE_DB, its
 # MEILI_EXPERIMENTAL_REDUCE_INDEXING_MEMORY_USAGE, and the volume at
@@ -268,8 +268,8 @@ meili() {
 		});'
 }
 # Assigned before they are split, so that a failure stops the script.
-meili_dev=$(meili compose.yaml)
-meili_deploy=$(meili deploy/compose.yaml)
+meili_dev=$(meili docker/compose.dev.yaml)
+meili_deploy=$(meili docker/compose.yaml)
 IFS='|' read -r dev_image dev_option dev_memory dev_volume <<EOF
 $meili_dev
 EOF
@@ -277,32 +277,32 @@ IFS='|' read -r deploy_image deploy_option deploy_memory deploy_volume <<EOF
 $meili_deploy
 EOF
 if [ "$dev_image" != "$deploy_image" ]; then
-	fail "Meilisearch differs: compose.yaml runs $dev_image, deploy/compose.yaml $deploy_image." \
+	fail "Meilisearch differs: docker/compose.dev.yaml runs $dev_image, docker/compose.yaml $deploy_image." \
 		"Set both to one tag and digest."
 fi
 if [ "$dev_option" != "$deploy_option" ]; then
-	fail "Meilisearch's upgrade option differs: MEILI_UPGRADE_DB is $dev_option in compose.yaml, $deploy_option in deploy/compose.yaml." \
+	fail "Meilisearch's upgrade option differs: MEILI_UPGRADE_DB is $dev_option in docker/compose.dev.yaml, $deploy_option in docker/compose.yaml." \
 		"Give both files the same line, MEILI_UPGRADE_DB: \"true\": without it, a newer Meilisearch refuses the data an older one wrote."
 fi
 if [ "$dev_memory" != "$deploy_memory" ]; then
-	fail "Meilisearch's indexing memory option differs: MEILI_EXPERIMENTAL_REDUCE_INDEXING_MEMORY_USAGE is $dev_memory in compose.yaml, $deploy_memory in deploy/compose.yaml." \
+	fail "Meilisearch's indexing memory option differs: MEILI_EXPERIMENTAL_REDUCE_INDEXING_MEMORY_USAGE is $dev_memory in docker/compose.dev.yaml, $deploy_memory in docker/compose.yaml." \
 		"Give both files the same line, MEILI_EXPERIMENTAL_REDUCE_INDEXING_MEMORY_USAGE: \"true\": without it, its memory adds up over the members."
 fi
-for place in "compose.yaml $dev_volume" "deploy/compose.yaml $deploy_volume"; do
+for place in "docker/compose.dev.yaml $dev_volume" "docker/compose.yaml $deploy_volume"; do
 	if [ "${place#* }" != meilisearch ]; then
 		fail "Meilisearch's volume at /meili_data is ${place#* } in ${place%% *}, not meilisearch." \
 			"Give the meilisearch service there the volume line - meilisearch:/meili_data. At another path" \
 			"the index is lost with the container. Another volume starts empty, and make services-wipe-search" \
-			"and deploy/README.md delete the volume by this name."
+			"and docker/README.md delete the volume by this name."
 	fi
 done
 
-# The content folder: amplop has a default, and deploy/compose.yaml mounts
+# The content folder: amplop has a default, and docker/compose.yaml mounts
 # the content volume there. On another path amplop would start and keep
 # members' mail in the container's own disk, which every upgrade throws
 # away.
 folder=$(sed -n 's|.*defaultContentFolder = "\(.*\)"$|\1|p' backend/internal/infra/config/config.go)
-config=$(docker compose -f deploy/compose.yaml config --no-interpolate --format json)
+config=$(docker compose -f docker/compose.yaml config --no-interpolate --format json)
 mounted=$(printf '%s' "$config" | "$node" -e '
 	let text = "";
 	process.stdin.on("data", (chunk) => (text += chunk));
@@ -311,8 +311,8 @@ mounted=$(printf '%s' "$config" | "$node" -e '
 		console.log(volumes.find((v) => v.source === "content")?.target ?? "nowhere");
 	});')
 if [ "$folder" != "$mounted" ]; then
-	fail "The content folder differs: config.go's defaultContentFolder is ${folder:-missing}, deploy/compose.yaml mounts the content volume at $mounted." \
-		"Set both to one path, and Dockerfile's COPY that makes the folder too."
+	fail "The content folder differs: config.go's defaultContentFolder is ${folder:-missing}, docker/compose.yaml mounts the content volume at $mounted." \
+		"Set both to one path, and docker/Dockerfile's COPY that makes the folder too."
 fi
 
 # GitHub's web jobs: each runs the shard of the test files its WEB_SHARD

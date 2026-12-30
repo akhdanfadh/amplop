@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# Tests what measure/compose.yaml makes of a stack of deploy/compose.yaml,
+# Tests what measure/compose.yaml makes of a stack of docker/compose.yaml,
 # as docker compose config reads both files, and the two ways to run the
 # seeding tool: that file's service, and make seed. Neither runs the tool
 # here. Needs Docker's CLI and jq. make check-scripts runs it.
@@ -24,7 +24,7 @@ setup() {
 		unset "$name"
 	done
 
-	# What deploy/compose.yaml requires.
+	# What docker/compose.yaml requires.
 	cat > "$BATS_TEST_TMPDIR/settings.env" <<-'EOF'
 		AMPLOP_DOMAIN=localhost
 		AMPLOP_PUBLIC_URL=https://localhost
@@ -36,7 +36,7 @@ setup() {
 
 # compose runs docker compose on both files, with the settings above.
 compose() {
-	docker compose -f "$ROOT/deploy/compose.yaml" -f "$ROOT/measure/compose.yaml" --env-file "$BATS_TEST_TMPDIR/settings.env" "$@"
+	docker compose -f "$ROOT/docker/compose.yaml" -f "$ROOT/measure/compose.yaml" --env-file "$BATS_TEST_TMPDIR/settings.env" "$@"
 }
 
 # read_stack puts the stack as Compose reads it, the seeding and the load
@@ -173,13 +173,15 @@ has() {
 	has .services.seed.build.context "$ROOT"
 	has .services.seed.build.dockerfile measure/Dockerfile
 	has .services.seed.build.additional_contexts.amplop service:amplop
+	has .services.amplop.build.context "$ROOT"
+	has .services.amplop.build.dockerfile docker/Dockerfile
 	has .services.seed.build.args.COMMIT abc123
 	has .services.seed.pull_policy never
 }
 
 # An installed amplop on the same machine keeps its volumes and its image.
 @test "a measurement has a project and images of its own" {
-	installed=$(docker compose -f "$ROOT/deploy/compose.yaml" --env-file "$BATS_TEST_TMPDIR/settings.env" config --format json)
+	installed=$(docker compose -f "$ROOT/docker/compose.yaml" --env-file "$BATS_TEST_TMPDIR/settings.env" config --format json)
 	read_stack
 
 	for name in .name .services.amplop.image .volumes.content.name .volumes.postgres.name; do
@@ -198,18 +200,18 @@ has() {
 }
 
 # In a shell without the variables of its steps, a command that names no
-# stack would delete the development stack's data, or an installed amplop's.
+# stack would delete the data of the stack a COMPOSE_PROJECT_NAME in .env
+# names, or in docker/ an installed amplop's.
 @test "the README's command to delete a stack names the measurement's" {
 	command=$(grep -e '^docker compose .* down -v --remove-orphans$' "$ROOT/measure/README.md")
 	# One command, in the root of a checkout whose stacks all have settings.
 	[[ "$command" != *$'\n'* ]]
 	checkout="$BATS_TEST_TMPDIR/checkout"
-	mkdir -p "$checkout/deploy" "$checkout/measure"
-	cp "$ROOT/compose.yaml" "$checkout/"
-	cp "$ROOT/deploy/compose.yaml" "$checkout/deploy/"
+	mkdir -p "$checkout/docker" "$checkout/measure"
+	cp "$ROOT/docker/compose.yaml" "$checkout/docker/"
 	cp "$ROOT/measure/compose.yaml" "$checkout/measure/"
 	cp "$ROOT/.env.example" "$checkout/.env"
-	cp "$BATS_TEST_TMPDIR/settings.env" "$checkout/deploy/.env.measure"
+	cp "$BATS_TEST_TMPDIR/settings.env" "$checkout/docker/.env.measure"
 
 	# The same command, but it only prints what it would work on.
 	CONFIG=$(cd "$checkout" && sh -c "${command% down -v --remove-orphans} config --format json")

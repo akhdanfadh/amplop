@@ -5,9 +5,10 @@
 # them, and services-wipe-search only the search index's. Only this machine
 # reaches the services. A settings file that does not exist stops these
 # targets and every other that needs one, so none acts on another stack. It
-# runs a copy of the Makefile and compose.yaml in a temporary folder, with a
-# fake docker that records its calls and hands only docker compose config,
-# which changes nothing, to the real one. make check-scripts runs it.
+# runs a copy of the Makefile and docker/compose.dev.yaml in a temporary
+# folder, with a fake docker that records its calls and hands only docker
+# compose config, which changes nothing, to the real one. make check-scripts
+# runs it.
 
 load on-failure
 
@@ -16,8 +17,9 @@ setup() {
 	set -o pipefail
 
 	WORK="$BATS_TEST_TMPDIR/repo"
-	mkdir "$WORK"
-	cp "$BATS_TEST_DIRNAME/../Makefile" "$BATS_TEST_DIRNAME/../compose.yaml" "$WORK/"
+	mkdir -p "$WORK/docker"
+	cp "$BATS_TEST_DIRNAME/../Makefile" "$WORK/"
+	cp "$BATS_TEST_DIRNAME/../docker/compose.dev.yaml" "$WORK/docker/"
 	# The path with no symbolic link in it, as Make prints it.
 	WORK=$(cd "$WORK" && pwd -P)
 	cp "$BATS_TEST_DIRNAME/../.env.example" "$WORK/trial.env"
@@ -52,9 +54,9 @@ setup() {
 	# Then
 	[ "$status" -eq 0 ]
 	diff -u - "$CALLS" <<-END
-		docker compose --env-file $WORK/trial.env up -d --wait --build
-		docker compose --env-file $WORK/trial.env down
-		docker compose --env-file $WORK/trial.env down -v
+		docker compose --env-file $WORK/trial.env -f docker/compose.dev.yaml up -d --wait --build
+		docker compose --env-file $WORK/trial.env -f docker/compose.dev.yaml down
+		docker compose --env-file $WORK/trial.env -f docker/compose.dev.yaml down -v
 	END
 }
 
@@ -67,15 +69,33 @@ setup() {
 	# Then
 	[ "$status" -eq 0 ]
 	diff -u - "$CALLS" <<-END
-		docker compose --env-file $WORK/trial.env rm --stop --force meilisearch
-		docker compose --env-file $WORK/trial.env config --format json
+		docker compose --env-file $WORK/trial.env -f docker/compose.dev.yaml rm --stop --force meilisearch
+		docker compose --env-file $WORK/trial.env -f docker/compose.dev.yaml config --format json
 		docker volume rm trial_meilisearch
 	END
 }
 
+# docker/.env is a server's, and Compose reads it for a file in docker/
+# unless the command names another.
+@test "a server's docker/.env does not name the development stack" {
+	# Given a docker/.env that names a project, and a settings file that
+	# names none
+	echo COMPOSE_PROJECT_NAME=other > "$WORK/docker/.env"
+	cp "$BATS_TEST_DIRNAME/../.env.example" "$WORK/dev.env"
+	unset COMPOSE_PROJECT_NAME
+
+	# When
+	run make -C "$WORK" ENV_FILE=dev.env services-wipe-search
+
+	# Then the volume is the development stack's
+	[ "$status" -eq 0 ]
+	grep -Fx 'docker volume rm amplop-dev_meilisearch' "$CALLS"
+}
+
 @test "a line the services need and the settings file lacks is named, not taken from another .env" {
-	# Given every line in the root's .env
+	# Given every line in the root's .env and in a server's
 	cp "$BATS_TEST_DIRNAME/../.env.example" "$WORK/.env"
+	cp "$WORK/.env" "$WORK/docker/.env"
 
 	for name in AMPLOP_POSTGRES_USER AMPLOP_POSTGRES_PASSWORD AMPLOP_POSTGRES_DB AMPLOP_POSTGRES_PORT AMPLOP_MEILISEARCH_KEY; do
 		# and a settings file without this one
@@ -91,8 +111,10 @@ setup() {
 }
 
 @test "without ENV_FILE, the root's .env is the settings file, and a line it lacks is named" {
-	# Given a root .env without one line
-	grep -v '^AMPLOP_MEILISEARCH_KEY=' "$BATS_TEST_DIRNAME/../.env.example" > "$WORK/.env"
+	# Given every line in a server's docker/.env, and a root .env without
+	# one
+	cp "$BATS_TEST_DIRNAME/../.env.example" "$WORK/docker/.env"
+	grep -v '^AMPLOP_MEILISEARCH_KEY=' "$WORK/docker/.env" > "$WORK/.env"
 	unset AMPLOP_MEILISEARCH_KEY ENV_FILE
 
 	# When
@@ -102,13 +124,26 @@ setup() {
 	grep -F AMPLOP_MEILISEARCH_KEY <<< "$output" | grep -F 'set it in .env at the repository root, as .env.example does'
 }
 
+# Compose resolves the path from the Compose file's folder.
+@test "the Google emulator is built from its folder at the root" {
+	# Given setup's trial.env
+
+	# When
+	run "$DOCKER" compose --env-file "$WORK/trial.env" -f "$WORK/docker/compose.dev.yaml" config --format json
+
+	# Then
+	[ "$status" -eq 0 ]
+	folder=$(jq -r '.services["google-emulator"].build.context' <<< "$output")
+	[ "$folder" = "$WORK/google-emulator" ]
+}
+
 # The development passwords are public, so a port open to the network would
 # let anyone on it read the data.
 @test "only this machine reaches the services" {
 	# Given setup's trial.env
 
 	# When
-	run "$DOCKER" compose --env-file "$WORK/trial.env" -f "$WORK/compose.yaml" config --format json
+	run "$DOCKER" compose --env-file "$WORK/trial.env" -f "$WORK/docker/compose.dev.yaml" config --format json
 
 	# Then every published port has this machine's own address
 	[ "$status" -eq 0 ]

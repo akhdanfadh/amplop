@@ -3,7 +3,7 @@
 Package `recovery` lets the host operator restore an administrator who lost their password, authenticator, and backup codes, and tells every administrator that it happened.
 This file covers what spans more than one file.
 Each file's comments cover the rest.
-The operator's steps are in [`deploy/README.md`](../../../../deploy/README.md#administrator-recovery).
+The operator's steps are in [`docker/README.md`](../../../../docker/README.md#administrator-recovery).
 
 ## Why two types
 

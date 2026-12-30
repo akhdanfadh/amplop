@@ -1,5 +1,5 @@
 # shellcheck shell=sh
-# A stack of deploy/compose.yaml that lives only as long as the script that
+# A stack of docker/compose.yaml that lives only as long as the script that
 # reads this file: check-app.sh, check-upgrade.sh, and check-measure.sh. The
 # script first sets project, the stack's name; image, amplop's; url,
 # amplop's address; and COMPOSE_FILE, its Compose files. It gets back:
@@ -95,7 +95,7 @@ finish() {
 trap finish EXIT
 trap 'exit 130' HUP INT TERM
 
-# Fresh secrets every run, generated as deploy/.env.example says. Only this
+# Fresh secrets every run, generated as docker/example.env says. Only this
 # user may read them. The ports leave a laptop's 80 and 443 and the dev
 # server's 8080 alone, and are open to this computer alone: without an
 # address, Docker opens them to everyone on its network.

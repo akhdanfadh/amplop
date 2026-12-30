@@ -1,14 +1,16 @@
-# Development services. Values come from .env; see .env.example.
+# Development services, which make services-start runs with the settings in
+# ENV_FILE, by default .env at the repository's root; see .env.example
+# there.
 
-# Not "amplop", which deploy/compose.yaml's stack is named: the two would
-# share a database volume. Every checkout's default stack is this one.
+# Not "amplop", which compose.yaml's stack is named: the two would share a
+# database volume. Every checkout's default stack is this one.
 name: amplop-dev
 
 services:
-  # Pinned like deploy/compose.yaml's, which the Go tests also run.
+  # Pinned like compose.yaml's, which the Go tests also run.
   postgres:
     image: postgres:18.7-trixie@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
-    # As deploy/compose.yaml's.
+    # As compose.yaml's.
     init: true
     environment:
       # Make passes ENV_FILE on only when it is set on Make's command line or
@@ -18,7 +20,7 @@ services:
       POSTGRES_USER: ${AMPLOP_POSTGRES_USER:?set it in ${ENV_FILE:-.env at the repository root}, as .env.example does}
       POSTGRES_PASSWORD: ${AMPLOP_POSTGRES_PASSWORD:?set it in ${ENV_FILE:-.env at the repository root}, as .env.example does}
       POSTGRES_DB: ${AMPLOP_POSTGRES_DB:?set it in ${ENV_FILE:-.env at the repository root}, as .env.example does}
-      # As deploy/compose.yaml's.
+      # As compose.yaml's.
       POSTGRES_INITDB_ARGS: --locale-provider=builtin --locale=C.UTF-8 --encoding=UTF8
 
     # Only this machine can connect, not the network.
@@ -59,7 +61,7 @@ services:
   # restart empties the mailboxes back to the seed and refuses every
   # refresh token handed out before.
   google-emulator:
-    build: google-emulator
+    build: ../google-emulator
     image: amplop-google-emulator:local
     environment:
       # The address the browser and Go reach it at, the one amplop is given,
@@ -74,7 +76,7 @@ services:
     ports:
       - 127.0.0.1:${AMPLOP_GOOGLE_EMULATOR_PORT:-4000}:4000
 
-  # The search index, pinned like deploy/compose.yaml's, which make lint
+  # The search index, pinned like compose.yaml's, which make lint
   # checks.
   meilisearch:
     image: getmeili/meilisearch:v1.60.2@sha256:b157ba34b1b66bd0a9bfe88a67b50bcd75048a33eea23d5b3a421b42de9fcc64
@@ -86,10 +88,10 @@ services:
       # Meilisearch sends anonymous usage data unless this is set.
       MEILI_NO_ANALYTICS: "true"
       # Converts the volume's data when the image is newer, as in
-      # deploy/compose.yaml.
+      # compose.yaml.
       MEILI_UPGRADE_DB: "true"
       # Keeps its memory from adding up over the members, as in
-      # deploy/compose.yaml.
+      # compose.yaml.
       MEILI_EXPERIMENTAL_REDUCE_INDEXING_MEMORY_USAGE: "true"
 
     # Only this machine can connect: amplop start runs on the host.

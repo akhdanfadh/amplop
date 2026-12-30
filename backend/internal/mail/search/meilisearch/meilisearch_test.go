@@ -203,7 +203,7 @@ func (stalled) RoundTrip(r *http.Request) (*http.Response, error) {
 
 // A write Meilisearch takes and never applies fails after [taskTimeout] as a
 // Meilisearch that is unavailable, not as the caller's own deadline. The error
-// names the index, in the words deploy/README.md tells an operator to look for.
+// names the index, in the words docker/README.md tells an operator to look for.
 func TestStalledWrite(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		// Given a Meilisearch that applies no write.

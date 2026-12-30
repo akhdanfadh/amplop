@@ -601,7 +601,7 @@ go -C backend run ./cmd/amplop rebuild-search
 The index needs a rebuild after it was lost or replaced, e.g. by a new,
 empty Meilisearch, after a database is restored from a backup, when a
 release changed what it holds, and once on a database that held mail
-before search was indexed. `deploy/upgrade.sh` runs one after every
+before search was indexed. `docker/upgrade.sh` runs one after every
 upgrade. It also replaces the one container, so no old copy is left
 writing its own settings to the index beside a new one; with several
 copies, stopping the old ones first is the operator's to do.
@@ -650,7 +650,7 @@ is DBOS's own.
 ## Container image
 
 From the repository root, `make image` builds the `amplop:local` image
-from the `Dockerfile`; `IMAGE=name:tag` picks another name. Nothing is
+from `docker/Dockerfile`; `IMAGE=name:tag` picks another name. Nothing is
 pushed to a registry. It holds the binary, with the web app built in, on
 distroless's `static` base: no shell, no package manager, and the
 `nonroot` user (65532). It sets `GIN_MODE=release` and
@@ -670,7 +670,7 @@ container's own disk, where no other copy finds it.
 The base images are pinned by version and digest; the `Dockerfile` says
 how to update one. Builds cache downloaded Go modules and pnpm packages
 between runs, and a change under `backend/` reuses the cached web build.
-`deploy/README.md` runs the image with Docker Compose on a server.
+`docker/README.md` runs the image with Docker Compose on a server.
 
 ## The web app
 
@@ -936,7 +936,7 @@ stateDiagram-v2
   A copy in the role `worker` answers its two health checks, and 404 elsewhere, as when it is ready.
 - **Ready**: the copy handles every request.
 - **Stopping**: with `AMPLOP_STOP_DELAY` set, the copy goes on as before for that long after the stop is asked for, jobs included, but the ready check answers 503 `stopping`.
-  A proxy that asks it meanwhile sends new requests to another copy before the port closes: [Upgrading several copies](../deploy/README.md#upgrading-several-copies) says how long a delay that takes, and what else to raise with it.
+  A proxy that asks it meanwhile sends new requests to another copy before the port closes: [Upgrading several copies](../docker/README.md#upgrading-several-copies) says how long a delay that takes, and what else to raise with it.
 
 A copy asked to stop before it is ready stops at once, also in the middle of an update, and exits with code 0: that is what it was asked.
 It exits with an error only when DBOS may have left work running, or when a request still runs after `shutdownTimeout` (`internal/server/listen.go`).
@@ -944,7 +944,7 @@ When the database has gone silent during the update, neither answering nor refus
 PostgreSQL undoes the file it was applying, and the next start goes on from there.
 A copy asked to stop while its background work starts gives that start `Jobs.LaunchWait` (`internal/server/jobs.go`) to end, then shuts DBOS down, also when the database is away.
 Once the update is done, also on a copy that is ready, a database that does not answer can keep a stop waiting for over a minute, while pgx waits for a connection it was checking ([#276](https://github.com/akhdanfadh/amplop/issues/276)).
-Compose kills the copy before that (`stop_grace_period`, `deploy/compose.yaml`), which is safe: unfinished work resumes at the next start.
+Compose kills the copy before that (`stop_grace_period`, `docker/compose.yaml`), which is safe: unfinished work resumes at the next start.
 An update that fails or is refused ends the copy with an error, as every failed start does.
 
 Stop a copy with Ctrl+C or SIGTERM. After the stop delay, if it has one, it stops accepting connections,
@@ -969,8 +969,8 @@ the clients guessing at one account, which outlives it for up to
 take as long as the deadline, plus the longest of these overruns, plus
 the release of both locks; Air and Compose wait for that before they kill
 (`kill_delay` in `backend/.air.toml`, `stop_grace_period` in
-`deploy/compose.yaml`). A [stop
-delay](../deploy/README.md#upgrading-several-copies) comes on top. When
+`docker/compose.yaml`). A [stop
+delay](../docker/README.md#upgrading-several-copies) comes on top. When
 DBOS's shutdown leaves work running, the copy keeps the client, the pool,
 and both locks until the process exits. The password
 reset link and the password changed notice are [background
@@ -1056,7 +1056,7 @@ and when it is fetched again, are in
 
 Of two servers run by hand on one machine, each with its own database,
 one must set another folder than the default: the self-hosting guide,
-[Message content](../deploy/README.md#message-content), says why one
+[Message content](../docker/README.md#message-content), says why one
 folder belongs to one database.
 
 A copy in any role opens the folder when it starts (`folder.Open`), and
@@ -1065,7 +1065,7 @@ or write a file there. `upgrade.sh` can't bring the site back from that:
 the previous release opens the same folder and stops too, until the
 folder is mended. When it belongs to another user, the step for
 `permission denied` in the guide's
-[Message content](../deploy/README.md#message-content) mends it.
+[Message content](../docker/README.md#message-content) mends it.
 
 ### Public URL
 
@@ -1139,7 +1139,7 @@ Authenticator codes for its users then fail with HTTP 500. Unused backup
 codes still sign in, and each works once. A member needs two: one to sign
 in, and one to turn two-factor off before setting it up again. An
 administrator can sign in with one, but cannot turn two-factor off: use
-[administrator recovery](../deploy/README.md#administrator-recovery). A
+[administrator recovery](../docker/README.md#administrator-recovery). A
 deactivated member's secrets stay. The warning can't say who is affected,
 so tell everyone.
 
@@ -1170,8 +1170,8 @@ the key is missing again.
 
 ### Google emulator
 
-`compose.yaml` runs a Google emulator, so connecting Gmail works without a
-Google project: [emulate](https://github.com/vercel-labs/emulate)'s
+`docker/compose.dev.yaml` runs a Google emulator, so connecting Gmail works
+without a Google project: [emulate](https://github.com/vercel-labs/emulate)'s
 Google OAuth and Gmail API, version 0.13.0, with seeded mailboxes. Its
 image is built from `google-emulator/` in the repository with pnpm, since
 emulate publishes only an npm package. `.env.example` sets
@@ -1342,8 +1342,8 @@ preserves the browser's Host, including its port. nginx forwards `Origin`
 and `Sec-Fetch-Site` unchanged. Its [proxy header documentation](https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_set_header)
 explains the Host override. Keep the Go listener inaccessible to remote
 clients. A container proxy has a different connection address; trust its
-actual range rather than copying the loopback range. With the Compose
-files in `deploy/`, [Using your own proxy](../deploy/README.md#using-your-own-proxy-instead-of-caddy)
+actual range rather than copying the loopback range. With
+`docker/compose.yaml`, [Using your own proxy](../docker/README.md#using-your-own-proxy-instead-of-caddy)
 gives the address to trust.
 
 ## Email addresses
@@ -1380,7 +1380,7 @@ recipients are not.
 A member connects Gmail accounts with Google's consent page
 (`connectedaccount`). Only an instance with a Google client offers it:
 `AMPLOP_GOOGLE_CLIENT_ID` and `AMPLOP_GOOGLE_CLIENT_SECRET`, which the deploy
-guide's [Connecting Gmail](../deploy/README.md#connecting-gmail) section
+guide's [Connecting Gmail](../docker/README.md#connecting-gmail) section
 shows how to create. Without them, `connectedaccount.Service.Offers`
 answers false, and `GET /api/v0/connected-accounts/providers` answers
 `{"offered": []}` instead of `["gmail"]`. The operations the contract marks
@@ -1718,11 +1718,11 @@ Database tests start their own throwaway PostgreSQL in Docker
 [Google emulator](#google-emulator) container per test program, so Docker
 must be running; without it they fail. They never touch the Compose
 services. PostgreSQL and Meilisearch run in the images
-`deploy/compose.yaml` pins; `TestUpgrade` also starts an older
+`docker/compose.yaml` pins; `TestUpgrade` also starts an older
 Meilisearch.
 [Server tests](#server-tests) says what the server's tests start.
 Go's test cache does not see files outside `backend`, such as
-`deploy/compose.yaml`, `deploy/README.md`, whose table of limits and some
+`docker/compose.yaml`, `docker/README.md`, whose table of limits and some
 of whose SQL statements the tests read with
 `internal/testkit/deployguide`, `google-emulator/`, or the queries of
 `measure/`: after changing one, run `go test -count=1 ./...` so cached
@@ -1985,7 +1985,7 @@ version `n` on; `SELECT version FROM dbos.dbos_migrations` shows a
 database's current version.
 
 The role in `AMPLOP_DATABASE_URL` must be able to connect to its database, to create a schema in it, and to create tables in the schema it uses: `public`, unless the `search_path` names another.
-With `public`, the role that owns the database can do all three, e.g. the one a Docker PostgreSQL makes from `POSTGRES_USER`, as in `compose.yaml`.
+With `public`, the role that owns the database can do all three, e.g. the one a Docker PostgreSQL makes from `POSTGRES_USER`, as in `docker/compose.dev.yaml`.
 For any other role, here `app`, the owner runs this, connected to that database:
 
 ```sql
@@ -2249,10 +2249,10 @@ every feature of the area, for `server` to mount.
   ([Server tests](#server-tests)). It sits under `server`, named for the
   package it tests with `test` added. `server/apitests` holds the tests
   that use it.
-- `deployimage` reads from `deploy/compose.yaml` the images tests start,
+- `deployimage` reads from `docker/compose.yaml` the images tests start,
   the options PostgreSQL makes its databases with, whether it runs under
   Docker's init process, and the environment it gives a service.
-- `deployguide` reads the table of limits in `deploy/README.md`, whose
+- `deployguide` reads the table of limits in `docker/README.md`, whose
   numbers each limit's test holds to its constants, and the guide's SQL
   statements that list or end database sessions, which tests in `postgres`
   and `server` run.
@@ -2438,7 +2438,7 @@ Every limit has:
 5. If it skips silently instead, because a refusal would tell a stranger
    something: a log line of its own, and a sentence everyone sees on the
    page that asked.
-6. A row in the table in `deploy/README.md`, "Limits", and a
+6. A row in the table in `docker/README.md`, "Limits", and a
    `TestDeployGuide` beside the constant that holds the row's numbers to
    it. When it counts in `transient.attempts`, the row starts with the
    words that `clearedLimits` in `server` prints for it.

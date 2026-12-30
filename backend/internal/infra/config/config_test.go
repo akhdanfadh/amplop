@@ -404,7 +404,7 @@ func TestParseLostKeyIDs(t *testing.T) {
 }
 
 // The deployment's Compose file hands amplop the IDs of lost keys, which
-// deploy/.env may leave out. Without that line, setting them there would
+// docker/.env may leave out. Without that line, setting them there would
 // change nothing.
 func TestLostKeyIDsDeployed(t *testing.T) {
 	// When

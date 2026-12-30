@@ -21,4 +21,4 @@ time to reach installations before you publish details.
 
 amplop has no release yet. Fixes land on the default branch, and an
 installation gets them by upgrading to it, as the [self-hosting
-guide](deploy/README.md#upgrades) describes.
+guide](docker/README.md#upgrades) describes.
