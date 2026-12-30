@@ -6,10 +6,11 @@
 //
 // DESIGN: Every transaction that writes runs at READ COMMITTED and closes
 // each gap between a read and the write that depends on it with a lock.
-// Three reads stay open, because every order gives a result the two requests
+// Four reads stay open, because every order gives a result the two requests
 // give one after the other: the kept session when a member ends the others
 // (identitystore's DeleteUserOtherSessions), the session that stops the
-// two-factor offer (identitystore's StopTOTPOffer), and the sessions a sign-in
+// two-factor offer (identitystore's StopTOTPOffer), the session that saves
+// system email (identitystore's UpdateSystemEmail), and the sessions a sign-in
 // ends at the cap (identitystore's DeleteUserSurplusSessions), where one
 // that is used meanwhile ends as if the sign-in had come first. The six
 // read-only transactions that fill a page (the conversation list, its

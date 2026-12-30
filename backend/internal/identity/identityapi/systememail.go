@@ -118,10 +118,10 @@ func registerSaveSystemEmail(api *httpapi.API, handler systemEmailHandler) {
 
 func (h systemEmailHandler) handleSaveSystemEmail(ctx context.Context, in *struct{ Body newSystemEmailSettings }) (*httpapi.Output[systemEmail], error) {
 	// The actor is the checked session's account, never a request value.
-	actor := currentFrom(ctx).Identity.User
+	current := currentFrom(ctx)
 	// Huma's patterns accept surrounding spaces, which DNS and SASL would not;
 	// a blank username means no sign-in. The service checks the From address.
-	saved, err := h.service.Save(ctx, actor.ID, systememail.Input{
+	saved, err := h.service.Save(ctx, current.Identity.User.ID, current.Session.ID(), systememail.Input{
 		Server: systememail.Server{
 			Host:     strings.TrimSpace(in.Body.Host),
 			Port:     in.Body.Port,
@@ -153,6 +153,8 @@ func saveSystemEmailResponses(api *httpapi.API) map[string]*huma.Response {
 func saveSystemEmailProblem(err error) error {
 	var input httpapi.InputError
 	switch {
+	case errors.Is(err, systememail.ErrSessionEnded):
+		return httpapi.Unauthenticated()
 	case errors.Is(err, systememail.ErrCleartextUsername):
 		input = httpapi.InputError{Location: "body.security", Message: "Choose TLS or STARTTLS to sign in with a username."}
 	case errors.Is(err, systememail.ErrPasswordWithoutUsername):

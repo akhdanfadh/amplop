@@ -3,6 +3,7 @@ package systememail
 import (
 	"context"
 	"time"
+	"uuid"
 
 	"amplop/internal/util/memberid"
 )
@@ -16,8 +17,10 @@ type Storage interface {
 	// calls update, saves the record it returns, and records that actorID
 	// saved the settings at its time, all in one transaction. The event holds
 	// no setting values.
-	// An error from update rolls back and is returned unchanged.
-	UpdateSystemEmail(ctx context.Context, actorID memberid.ID, update func(*Record) (Change, error)) error
+	// An error from update rolls back and is returned unchanged. When the
+	// actor's session with sessionID has ended by the time it is this writer's
+	// turn, it saves nothing and returns [ErrSessionEnded].
+	UpdateSystemEmail(ctx context.Context, actorID memberid.ID, sessionID uuid.UUID, update func(*Record) (Change, error)) error
 
 	// UpdateSystemEmailTestedAt saves testedAt as the tested time, without an
 	// audit event, if the settings still have revision; otherwise it changes

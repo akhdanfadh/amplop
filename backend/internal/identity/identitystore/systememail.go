@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"time"
+	"uuid"
 
 	"github.com/jackc/pgx/v5"
 
@@ -53,8 +54,10 @@ const systemEmailSavedAction = "system-email-saved"
 
 // UpdateSystemEmail saves the settings update returns for the current ones,
 // nil when none are saved, and records actorID as the administrator who saved
-// them at the change's time, in one transaction.
-func (db *DB) UpdateSystemEmail(ctx context.Context, actorID memberid.ID, update func(*systememail.Record) (systememail.Change, error)) error {
+// them at the change's time, in one transaction. It
+// saves nothing and returns [systememail.ErrSessionEnded] when the actor's
+// session with sessionID has ended.
+func (db *DB) UpdateSystemEmail(ctx context.Context, actorID memberid.ID, sessionID uuid.UUID, update func(*systememail.Record) (systememail.Change, error)) error {
 	return pgx.BeginTxFunc(ctx, db.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
 		queries := sqlc.New(tx)
 
@@ -65,7 +68,21 @@ func (db *DB) UpdateSystemEmail(ctx context.Context, actorID memberid.ID, update
 			return fmt.Errorf("lock system email: %w", err)
 		}
 
-		// 2. Read the settings and let update decide.
+		// 2. Read that the request's session is still theirs: it was checked
+		// before the request's body was read, and may have ended since. A recovery
+		// that removes the settings ends every session of the account it recovers
+		// under the lock above, so a save from that account that waited for one
+		// does not put settings back. The session needs no lock: ending it beside
+		// the save gives the same as ending it right after.
+		_, err := queries.ReadUserSessionByID(ctx, sqlc.ReadUserSessionByIDParams{UserID: actorID.Int64(), ID: sessionID})
+		if errors.Is(err, pgx.ErrNoRows) {
+			return systememail.ErrSessionEnded
+		}
+		if err != nil {
+			return fmt.Errorf("read saving session: %w", err)
+		}
+
+		// 3. Read the settings and let update decide.
 		current, err := readSystemEmail(ctx, queries)
 		if err != nil {
 			return err

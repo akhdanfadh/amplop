@@ -3,6 +3,7 @@ package identitystore
 import (
 	"testing"
 	"time"
+	"uuid"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -24,6 +25,17 @@ func systemEmailAdmin(t *testing.T, conn *pgx.Conn) int64 {
 	var id int64
 	require.NoError(t, conn.QueryRow(t.Context(), "INSERT INTO users (email, password_hash, role, created_at) VALUES ('admin@example.com', 'unused', 'admin', now()) RETURNING id").Scan(&id))
 	return id
+}
+
+// adminSession saves a session of the administrator with id, as a sign-in does,
+// and returns its ID, which a save checks.
+func adminSession(t *testing.T, db *DB, id memberid.ID) uuid.UUID {
+	t.Helper()
+	state := sessionOf("the administrator's")
+	insertSession(t, db.pool, id, state)
+	identity, err := db.ReadSessionIdentity(t.Context(), state.TokenHash)
+	require.NoError(t, err)
+	return identity.Session.ID
 }
 
 // auditEvent is one audit_events row without its time.
@@ -57,11 +69,12 @@ var systemEmailSavedAt = time.Date(2026, 10, 30, 10, 0, 0, 0, time.UTC)
 func TestSystemEmailUpdateSerializes(t *testing.T) {
 	db, conn := setupStorage(t)
 	admin := systemEmailAdmin(t, conn)
+	sessionID := adminSession(t, db, memberid.From(admin))
 	first := systememail.Record{Server: systememail.Server{Host: "first.example.com", Port: 25, Security: systememail.SecurityNone}, FromAddress: "amplop@example.com", FromName: "amplop"}
 	var seen *systememail.Record
 
 	finish := postgrestest.HoldInCallback(t, conn, func(pause func() error) error {
-		return db.UpdateSystemEmail(t.Context(), memberid.From(admin), func(*systememail.Record) (systememail.Change, error) {
+		return db.UpdateSystemEmail(t.Context(), memberid.From(admin), sessionID, func(*systememail.Record) (systememail.Change, error) {
 			return systememail.Change{Record: first, At: systemEmailSavedAt}, pause()
 		})
 	})
@@ -73,7 +86,7 @@ func TestSystemEmailUpdateSerializes(t *testing.T) {
 	require.NoError(t, err, "reads stay available while a save holds the lock")
 	assert.Nil(t, read)
 	secondDone := postgrestest.Blocked(t, conn, func() error {
-		return db.UpdateSystemEmail(t.Context(), memberid.From(admin), func(current *systememail.Record) (systememail.Change, error) {
+		return db.UpdateSystemEmail(t.Context(), memberid.From(admin), sessionID, func(current *systememail.Record) (systememail.Change, error) {
 			seen = current
 			return systememail.Change{Record: first, At: systemEmailSavedAt}, nil
 		})
@@ -97,8 +110,9 @@ func TestSystemEmailSaveFailure(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			db, conn := setupStorage(t)
 			admin := systemEmailAdmin(t, conn)
+			sessionID := adminSession(t, db, memberid.From(admin))
 			original := systememail.Record{Server: systememail.Server{Host: "smtp.example.com", Port: 25, Security: systememail.SecurityNone}, FromAddress: "amplop@example.com", FromName: "amplop"}
-			require.NoError(t, db.UpdateSystemEmail(t.Context(), memberid.From(admin), func(*systememail.Record) (systememail.Change, error) {
+			require.NoError(t, db.UpdateSystemEmail(t.Context(), memberid.From(admin), sessionID, func(*systememail.Record) (systememail.Change, error) {
 				return systememail.Change{Record: original, At: systemEmailSavedAt}, nil
 			}))
 			_, err := conn.Exec(t.Context(), `CREATE FUNCTION reject_system_email() RETURNS trigger LANGUAGE plpgsql AS
@@ -107,7 +121,7 @@ func TestSystemEmailSaveFailure(t *testing.T) {
 			_, err = conn.Exec(t.Context(), c.trigger)
 			require.NoError(t, err)
 
-			err = db.UpdateSystemEmail(t.Context(), memberid.From(admin), func(current *systememail.Record) (systememail.Change, error) {
+			err = db.UpdateSystemEmail(t.Context(), memberid.From(admin), sessionID, func(current *systememail.Record) (systememail.Change, error) {
 				next := *current
 				next.Host = "mail.example.com"
 				return systememail.Change{Record: next, At: systemEmailSavedAt}, nil
@@ -121,6 +135,28 @@ func TestSystemEmailSaveFailure(t *testing.T) {
 			assert.Equal(t, []auditEvent{savedBy(admin)}, auditEvents(t, conn))
 		})
 	}
+}
+
+// A save that cannot read the session it was asked with saves nothing.
+func TestSystemEmailSessionUnread(t *testing.T) {
+	// Given a database whose sessions cannot be read.
+	db, conn := setupStorage(t)
+	admin := memberid.From(systemEmailAdmin(t, conn))
+	sessionID := adminSession(t, db, admin)
+	_, err := conn.Exec(t.Context(), "ALTER TABLE transient.sessions RENAME TO sessions_gone")
+	require.NoError(t, err)
+
+	// When settings are saved.
+	err = db.UpdateSystemEmail(t.Context(), admin, sessionID, func(*systememail.Record) (systememail.Change, error) {
+		t.Error("the save went on")
+		return systememail.Change{}, nil
+	})
+
+	// Then the save names what it could not read.
+	require.ErrorContains(t, err, "read saving session: ")
+	saved, err := db.ReadSystemEmail(t.Context())
+	require.NoError(t, err)
+	assert.Nil(t, saved)
 }
 
 // The table repeats the feature's consistency rules for writes that skip it.

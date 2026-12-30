@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"uuid"
 
 	"amplop/internal/util/emailaddress"
 	"amplop/internal/util/encryption"
@@ -45,6 +46,9 @@ var (
 	ErrInvalidPassword = errors.New("password contains a control character or is longer than 255 bytes")
 	ErrInvalidFromName = errors.New("from name contains a control character")
 )
+
+// ErrSessionEnded means the session a save was asked with has ended.
+var ErrSessionEnded = errors.New("session ended")
 
 // maxPasswordBytes is the longest password every SASL PLAIN server accepts.
 const maxPasswordBytes = 255
@@ -158,9 +162,11 @@ func (s *Service) MarkUntestedIfUnreadable(ctx context.Context) error {
 
 // Save replaces the settings, records actorID as the administrator who saved
 // them, clears their tested time, and returns them. Every successful save is
-// audited, even one that changes nothing. It returns
-// [emailaddress.ErrInvalid] for an invalid From address.
-func (s *Service) Save(ctx context.Context, actorID memberid.ID, input Input) (Settings, error) {
+// audited, even one that changes nothing.
+// It returns [emailaddress.ErrInvalid] for an invalid From address, and
+// [ErrSessionEnded] when the session with sessionID, which the request was
+// checked with, has ended.
+func (s *Service) Save(ctx context.Context, actorID memberid.ID, sessionID uuid.UUID, input Input) (Settings, error) {
 	from, err := emailaddress.Parse(input.FromAddress)
 	if err != nil {
 		return Settings{}, err
@@ -178,7 +184,7 @@ func (s *Service) Save(ctx context.Context, actorID memberid.ID, input Input) (S
 
 	// 2. Under the lock, decide which password to keep, and save.
 	var saved Record
-	err = s.storage.UpdateSystemEmail(ctx, actorID, func(current *Record) (Change, error) {
+	err = s.storage.UpdateSystemEmail(ctx, actorID, sessionID, func(current *Record) (Change, error) {
 		// Keeping the password for another server would let an administrator
 		// send it there and read it, so a moved account needs it again.
 		password := sealed

@@ -12,9 +12,12 @@ DELETE FROM transient.sessions WHERE token_hash = @token_hash;
 SELECT id FROM transient.sessions WHERE user_id = @user_id AND token_hash = @token_hash;
 
 -- name: ReadUserSessionByID :one
--- Whether the member's session is still saved. Run after LockUser, as its
--- own statement: one that waits for the lock reads other tables as they
--- were before the wait.
+-- Whether the member's session is still saved. Run after the lock taken by
+-- the ending this read must see, e.g. LockUser for a password reset, or
+-- LockSystemEmail for a recovery that removes the settings, as its own
+-- statement: one that waits for the lock reads other tables as they were
+-- before the wait. Another ending, e.g. a sign-out, can still follow this
+-- read.
 SELECT id FROM transient.sessions WHERE user_id = @user_id AND id = @id;
 
 -- name: LockUserSession :one
