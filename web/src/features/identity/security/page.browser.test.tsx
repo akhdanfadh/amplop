@@ -1842,7 +1842,7 @@ describe("Security", () => {
     await expect
       .element(
         page.getByText(
-          "We'll email you a link. Open it to confirm this address is yours. Until you do, a forgotten password can't be reset by email.",
+          "You'll get an email with a link. Open it to confirm this address is yours. Until you do, a forgotten password can't be reset by email.",
           { exact: true },
         ),
       )

@@ -6,8 +6,8 @@ import {
   useGetCurrentSession,
   useRedeemEmailVerification,
 } from "@/api/generated/amplop";
-import type { CurrentSession } from "@/api/generated/model";
-import { userMessage } from "@/api/problem";
+import type { CurrentSession, ProblemType } from "@/api/generated/model";
+import { failureMessage, userMessage } from "@/api/problem";
 import type { ApiError } from "@/api/transport";
 import { useAppForm } from "@/components/form/app-form";
 import { useFormRequest } from "@/components/form/request";
@@ -15,7 +15,9 @@ import { OutcomeLinks, type OutcomeLink } from "@/components/outcome-links";
 import { RequestError } from "@/components/request-error";
 import { SignedOutPage } from "@/components/signed-out-page";
 import { signInAsked } from "@/features/identity/auth/search";
-import { linkInvalid, redeemErrorMessage } from "./text";
+
+const notFound = 404;
+const linkInvalidType: ProblemType = "/api/v0/problems/email-verification-link-invalid";
 
 /**
  * VerifyEmailPage is the page that verifies an email address with secret, from
@@ -116,7 +118,9 @@ export function VerifyEmailPage({ secret }: { secret: string }): ReactElement {
         <form.Form label="Verify email">
           <form.SubmitButton working="Verifying...">Verify email</form.SubmitButton>
           <RequestError
-            errors={request.summary(redeemErrorMessage)}
+            errors={request.summary((err) =>
+              failureMessage(err, "Your email address might not have been verified. Try again."),
+            )}
             requestId={request.reference}
           />
         </form.Form>
@@ -149,4 +153,11 @@ function askForLink(account: CurrentSession | undefined): OutcomeLink {
     search: { ...signInAsked.search, redirect: "/settings/security" },
     label,
   };
+}
+
+/**
+ * linkInvalid reports whether the API refused a link as expired or unknown.
+ */
+function linkInvalid(err: ApiError): boolean {
+  return err.status === notFound && err.problem?.type === linkInvalidType;
 }
