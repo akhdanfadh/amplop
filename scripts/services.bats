@@ -3,10 +3,11 @@
 # the stack ENV_FILE names, and Compose reads no other settings file.
 # services-stop deletes none of the stack's volumes, services-wipe all of
 # them, and services-wipe-search only the search index's. Only this machine
-# reaches the services. It runs a copy of the Makefile and compose.yaml in a
-# temporary folder, with a fake docker that records its calls and hands only
-# docker compose config, which changes nothing, to the real one. make
-# check-scripts runs it.
+# reaches the services. A settings file that does not exist stops these
+# targets and every other that needs one, so none acts on another stack. It
+# runs a copy of the Makefile and compose.yaml in a temporary folder, with a
+# fake docker that records its calls and hands only docker compose config,
+# which changes nothing, to the real one. make check-scripts runs it.
 
 load on-failure
 
@@ -113,4 +114,51 @@ setup() {
 	[ "$status" -eq 0 ]
 	addresses=$(jq -r '[.services[].ports[]? | .host_ip // "every address"] | unique | join(" ")' <<< "$output")
 	[ "$addresses" = 127.0.0.1 ]
+}
+
+@test "a settings file that does not exist stops services-wipe before it touches a stack" {
+	# Given a mistyped name, and the example a copy would come from
+	cp "$BATS_TEST_DIRNAME/../.env.example" "$WORK/"
+
+	# When
+	run make -C "$WORK" ENV_FILE=trail.env services-wipe
+
+	# Then
+	[ "$status" -ne 0 ]
+	grep -F 'trail.env does not exist. Check its name, or copy .env.example to it' <<< "$output"
+	[ ! -e "$CALLS" ]
+	[ ! -e "$WORK/trail.env" ]
+}
+
+@test "a settings file that does not exist stops db-reset before it touches a database" {
+	# Given a mistyped name, the example a copy would come from, and a fake
+	# go beside the fake docker
+	cp "$BATS_TEST_DIRNAME/../.env.example" "$WORK/"
+	cat > "$BATS_TEST_TMPDIR/bin/go" <<-'END'
+		#!/bin/sh
+		echo "go $*" >> "$CALLS"
+	END
+	chmod +x "$BATS_TEST_TMPDIR/bin/go"
+
+	# When
+	run make -C "$WORK" ENV_FILE=trail.env db-reset
+
+	# Then
+	[ "$status" -ne 0 ]
+	grep -F 'trail.env does not exist. Check its name, or copy .env.example to it' <<< "$output"
+	[ ! -e "$CALLS" ]
+	[ ! -e "$WORK/trail.env" ]
+}
+
+@test "a missing .env at the root is made from .env.example" {
+	# Given no .env
+	cp "$BATS_TEST_DIRNAME/../.env.example" "$WORK/"
+	unset ENV_FILE
+
+	# When
+	run make -C "$WORK" services-stop
+
+	# Then
+	[ "$status" -eq 0 ]
+	diff -u "$WORK/.env.example" "$WORK/.env"
 }

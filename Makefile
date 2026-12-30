@@ -2,9 +2,9 @@
 # them. CONTRIBUTING.md, backend/README.md, and web/README.md explain
 # what each command does and needs.
 
-# Settings for the Docker services, Go, and Goose; copied from .env.example
-# on first use. Another file runs a second copy beside yours, e.g. on other
-# ports:
+# Settings for the Docker services, Go, and Goose. .env is copied from
+# .env.example on first use. Another file, which must exist, runs a second
+# copy beside yours, e.g. on other ports:
 # make dev ENV_FILE=/tmp/trial.env
 ENV_FILE ?= .env
 
@@ -109,7 +109,11 @@ help: ## List commands
 	@awk -F ':.*## ' '/^##@ / { printf "%s%s\n", (n++ ? "\n" : ""), substr($$0, 5) } \
 		/^[a-z-]+:.*## / { printf "  %-20s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
 
+# Only .env is made. .env.example names no project, so a copy under a
+# mistyped or deleted file's name would have the command act on the default
+# stack, e.g. delete its data.
 $(ENV_FILE):
+	$(if $(filter .env,$@),,$(error $@ does not exist. Check its name, or copy .env.example to it and give it ports and a COMPOSE_PROJECT_NAME of its own))
 	cp .env.example $@
 
 install: ## Install web dependencies (Go downloads its own)
@@ -405,16 +409,17 @@ check-web: fresh-web ## Generated code, build, format, and tests
 # scripts/fuzz-corpus.sh with a fake gh and go, scripts/go-save-name.sh
 # in a throwaway repository, PULL_TEST_BROWSER's and WEB_TESTS' lines in
 # this file with a fake uname, docker, and pnpm,
-# the services- targets with a fake docker, the content folder WITH_ENV
-# gives a stack, make seed with a fake go, measure/compose.yaml as
-# docker compose reads it, measure/fetch-enron.sh with a fake curl,
-# measure/record-head.sh and measure/run.sh with a fake docker, and
-# measure/commit.sh in a throwaway repository. They need what
-# lint-versions needs, and Go, git, Node, and jq. One file alone, e.g.
+# the services- targets with a fake docker, a missing ENV_FILE with a fake
+# docker and go, the content folder WITH_ENV gives a stack, make seed with
+# a fake go, measure/compose.yaml as docker compose reads it,
+# measure/fetch-enron.sh with a fake curl, measure/record-head.sh and
+# measure/run.sh with a fake docker, and measure/commit.sh in a throwaway
+# repository. They need what lint-versions needs, and Go, git, Node, and
+# jq. One file alone, e.g.
 # make check-scripts BATS_FILES=scripts/check-api.bats
 BATS_FILES ?= deploy/upgrade.bats $(wildcard measure/*.bats scripts/*.bats)
 
-check-scripts: ## The shell scripts' own tests: the upgrade script, the version, pnpm policy, API, freshness, and shell checks, the throwaway stack, the fuzz corpus, the name of GitHub's saved Go files, the browser image's pull, the web tests' shard, the local services' targets, the content folder, and measure's scripts
+check-scripts: ## The shell scripts' own tests: the upgrade script, the version, pnpm policy, API, freshness, and shell checks, the throwaway stack, the fuzz corpus, the name of GitHub's saved Go files, the browser image's pull, the web tests' shard, the local services' targets, a missing settings file, the content folder, and measure's scripts
 	OASDIFF='$(OASDIFF)' $(BATS) $(BATS_FILES)
 
 # Not in check: it builds the image and starts the whole stack, minutes

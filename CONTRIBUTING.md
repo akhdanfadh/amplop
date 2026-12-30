@@ -137,10 +137,11 @@ GitHub's saved Go files changes with each file the Go tests read outside
 `backend/`, when the web tests' browser image is pulled, that a
 shard of the web tests runs alone, that each `make services-` target acts
 only on the stack its settings file names, and which of its volumes each
-deletes, that Make gives each stack a content folder of its own, how the
-seeding tool is run, the download of its archive, the commit and the head
-of a measurement's record, and what the measuring run does with each
-outcome; the `Makefile` says how to run one file alone.
+deletes, that Make refuses a settings file that isn't there, that it
+gives each stack a content folder of its own, how the seeding tool is run,
+the download of its archive, the commit and the head of a measurement's
+record, and what the measuring run does with each outcome; the `Makefile`
+says how to run one file alone.
 `make check-app` builds the image, starts it with `deploy/compose.yaml`
 as a stack of its own, runs one background job in it, the search index's
 rebuild, and walks the first administrator's setup, two-factor setup,
