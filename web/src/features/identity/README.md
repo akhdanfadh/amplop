@@ -16,6 +16,12 @@ Accounts, sign-in, two-factor authentication, registration, and system email, on
 `/setup`'s form (`SetupForm`) creates the first administrator, and the server signs them in with a session that may only set up two-factor authentication.
 `SetupGate` then leaves `/setup` for `/`, and `_app`'s guard sends that session on to `/two-factor-setup`, where `SetupDoneNotice` shows.
 
+## Kept on purpose
+
+- `SetupGate` is a component, not a guard in the routes: with guards the first two reads ran one after the other, "Loading..." flashed on a fast load, and a mistyped address on a fresh server showed "Page not found" (tried for [#50](https://github.com/akhdanfadh/amplop/issues/50)).
+- Two-factor setup takes its step from the server's status, so its page and its card (`TwoFactorSetupPage`) hold no order of their own; why the card leaves only once is beside `exit` there.
+- Three more are not identity's own: why the session is read three ways is in `../../../README.md`, "Routes"; why the theme is amplop's own code is beside `themeScript`; and why a request's deadline has its own timer is beside it in `../../api/transport.ts`.
+
 ## Left for later
 
 A 403 on an administrator's page is an ordinary failure: no administrator loses the role while signed in today.

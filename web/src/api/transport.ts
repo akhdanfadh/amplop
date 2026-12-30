@@ -268,6 +268,7 @@ async function send(
 
   // One timer covers sending and body reading. Clear it after reading or a
   // failure; the caller can still cancel an obsolete attempt sooner.
+  // NOTE: not AbortSignal.timeout, which the tests' fake clock does not move.
   const deadline = new AbortController();
   const signal = init.signal ? AbortSignal.any([init.signal, deadline.signal]) : deadline.signal;
   const timer = setTimeout(() => {

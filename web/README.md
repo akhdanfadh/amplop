@@ -130,7 +130,8 @@ Each file in `src/routes` is one route.
 That file is committed so type checking works on a fresh clone.
 
 Pages sit under layout routes, whose names start with `_` and add nothing to the address.
-Each guard runs in `beforeLoad`, before anything draws; `_app`'s reads the session through `readSession`, or `heldSession` once the app is open, and the guards under it use what it read.
+Each guard runs in `beforeLoad`, before anything draws; `_app`'s reads the session through `readSession`, or `heldSession` once the app is open, and the guards and pages under it use what it read.
+Parts of the frame that only show who is signed in look at the cache (`useSignedInSession`); what must notice a change while it is open, e.g. Security or `SetupReminder`, reads the server with `useGetCurrentSession`.
 
 | Route                    | Pages                                       | Guard                                                                                                                                                 |
 | ------------------------ | ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |

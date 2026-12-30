@@ -25,6 +25,11 @@ let unsaved: Theme | null = null;
  * themeScript is the root route's head script. It marks the page dark
  * before the first paint, as readTheme and applyTheme would; it stands
  * alone because the shell's head loads nothing else first.
+ *
+ * DESIGN: amplop's own code, not a library: shadcn's recipe for Vite sets
+ * the theme after the first paint, so a dark page flashes light, and
+ * next-themes switches without a fade by adding a `<style>`, which the
+ * Content-Security-Policy blocks.
  */
 export const themeScript = `(function () {
   var theme = null;
