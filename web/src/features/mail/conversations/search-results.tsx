@@ -126,17 +126,21 @@ export function SearchResults({
   const asks = searches(filters);
   const params = useMemo(() => searchParams(filters, account), [filters, account]);
   const search = useSearchResults(params, asks);
+  const failure = useReadFailure(search);
+  // None after a search failed: as Try again runs, TanStack Query gives the
+  // results of the search before.
+  const data = failure.error && search.isPlaceholderData ? undefined : search.data;
   // Each conversation once: pages are offsets into a ranking a sync can
   // shift between them, so a later page can repeat an earlier one's last.
   const found = useMemo(() => {
     const seen = new Set<string>();
-    return (search.data?.pages.flatMap((page) => page.data.results) ?? []).filter((f) => {
+    return (data?.pages.flatMap((page) => page.data.results) ?? []).filter((f) => {
       if (seen.has(f.conversation.id)) return false;
       seen.add(f.conversation.id);
       return true;
     });
-  }, [search.data]);
-  const total = search.data?.pages[0]?.data.total ?? 0;
+  }, [data]);
+  const total = data?.pages[0]?.data.total ?? 0;
 
   // The results join the mail collection, as a load of their IDs that
   // reads what the search found (holdFound), so an action shows on them at
@@ -221,7 +225,6 @@ export function SearchResults({
   // bar in the sentence's place.
   const picked = rows.some((row) => picking.ids.has(row.id));
 
-  const failure = useReadFailure(search);
   const error = failure.error instanceof ApiError ? failure.error : null;
   // An ended session, which the session-end rule answers: the results
   // shown stay, to copy from while a reply is kept.
@@ -244,7 +247,7 @@ export function SearchResults({
   const header = (
     <div className="flex shrink-0 flex-col gap-0.5 border-b px-4 py-2">
       <SearchSentence filters={filters} account={account} onChange={onChange} />
-      {asks && search.data && (
+      {asks && data && (
         <p className="text-xs/5 text-muted-foreground">
           <output>{resultsCount(total, mostResults)}</output>
           {leavesOutSpamTrash && (
@@ -282,13 +285,13 @@ export function SearchResults({
         <EmptyDescription>{searchPrompt}</EmptyDescription>
       </Empty>
     );
-  } else if (failure.error && !search.data && !expired) {
+  } else if (failure.error && !data && !expired) {
     body = (
       <div className="p-4">
         <ReadError message={failureText(error)} failure={{ ...failure, error }} />
       </div>
     );
-  } else if (!search.data) {
+  } else if (!data) {
     body = <Placeholder />;
   } else if (total === 0 || (rows.length === 0 && !search.hasNextPage)) {
     body = (

@@ -19,13 +19,14 @@ export type ReadFailure<E> = { error: E | null; retrying: Retrying; retry: () =>
  * Try again stays in the page and keeps focus while it runs.
  *
  * NOTE: TanStack Query keeps an error only beside data: a read that has
- * none is "pending", with no error, as soon as it runs again. That is from
- * its source (query-core, fetchState); its docs do not say it.
+ * none is "pending", with no error, as soon as it runs again, or has the
+ * placeholder data it was given. That is from its source (query-core,
+ * fetchState and queryObserver); its docs do not say it.
  */
 export function useReadFailure<E>(
   read: Pick<
     UseQueryResult<unknown, E>,
-    "error" | "errorUpdatedAt" | "isPending" | "fetchStatus" | "refetch"
+    "error" | "errorUpdatedAt" | "isPending" | "isPlaceholderData" | "fetchStatus" | "refetch"
   >,
 ): ReadFailure<E> {
   const [last, setLast] = useState({ error: read.error, at: read.errorUpdatedAt });
@@ -34,7 +35,8 @@ export function useReadFailure<E>(
 
   // The time tells one read's failure from another's, e.g. once the member
   // opens the next conversation.
-  const kept = read.isPending && read.errorUpdatedAt === last.at ? last.error : null;
+  const again = read.isPending || read.isPlaceholderData;
+  const kept = again && read.errorUpdatedAt === last.at ? last.error : null;
   const error = read.error ?? kept;
   const { refetch } = read;
   const retry = useCallback(() => void refetch(), [refetch]);
