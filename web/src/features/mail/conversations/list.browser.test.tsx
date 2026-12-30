@@ -2493,6 +2493,7 @@ describe("the list's first and last row", () => {
     await openOnFirstRow(api);
     await userEvent.keyboard("{End}");
     await expect.element(rowOf(6)).toHaveFocus();
+    await waitFor(() => expect(api.requests.some((r) => r.includes("before="))).toBe(true));
     await userEvent.keyboard("{Home}");
     await expect.element(rowOf(55)).toHaveFocus();
     secondPage.resolve();
