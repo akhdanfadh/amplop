@@ -1,4 +1,4 @@
-// Package deployguide reads deploy/README.md for tests: the table of limits,
+// Package deployguide reads docker/README.md for tests: the table of limits,
 // so each limit's own test can hold the operator's numbers to the code's, and
 // the SQL statements, so a test can run what an operator would.
 package deployguide
@@ -36,7 +36,7 @@ func Limit(t testing.TB, inLog string) Row {
 			found = append(found, row)
 		}
 	}
-	require.Len(t, found, 1, "deploy/README.md, \"Limits\", needs one row with `%s`", inLog)
+	require.Len(t, found, 1, "docker/README.md, \"Limits\", needs one row with `%s`", inLog)
 	return found[0]
 }
 
@@ -84,13 +84,13 @@ func Statement(t testing.TB, text string) string {
 			found = append(found, statement)
 		}
 	}
-	require.Len(t, found, 1, "deploy/README.md needs one psql command with %q", text)
+	require.Len(t, found, 1, "docker/README.md needs one psql command with %q", text)
 	return found[0]
 }
 
-// guideFile returns deploy/README.md's path.
+// guideFile returns docker/README.md's path.
 func guideFile() string {
 	// From this source file's path, as deployimage finds compose.yaml.
 	_, file, _, _ := runtime.Caller(0)
-	return filepath.Join(filepath.Dir(file), "..", "..", "..", "..", "deploy", "README.md")
+	return filepath.Join(filepath.Dir(file), "..", "..", "..", "..", "docker", "README.md")
 }

@@ -87,7 +87,7 @@
   // make check fails on an untidy go.mod.
   "postUpdateOptions": ["gomodTidy"],
 
-  // amplop's own image, which deploy/compose.yaml and measure/ name and no
+  // amplop's own image, which docker/compose.yaml and measure/ name and no
   // registry has. The Google emulator's image needs no entry: Renovate skips a
   // Compose service that is built here.
   "ignoreDeps": ["amplop"],
@@ -193,7 +193,7 @@
       "enabled": false
     },
 
-    // Go: the golang image of Dockerfile and of measure/Dockerfile, and
+    // Go: the golang image of docker/Dockerfile and of measure/Dockerfile, and
     // go.mod's go line, name one release (make lint checks it), so they
     // move in one pull request, and only once all three can
     // (minimumGroupSize). go.mod's line moves only when asked to (bump).

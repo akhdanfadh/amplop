@@ -20,7 +20,7 @@ import (
 	"amplop/internal/util/sensitive"
 )
 
-// The Meilisearch deploy/compose.yaml runs, with the environment it gets
+// The Meilisearch docker/compose.yaml runs, with the environment it gets
 // there, does not keep more memory with each member it writes to, so all
 // members' indexes fit a small server. The setting this rests on is
 // experimental, so an update that changes or drops it shows here first:

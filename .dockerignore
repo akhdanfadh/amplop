@@ -1,4 +1,4 @@
-# The build context holds only what the Dockerfiles copy, this folder's and
+# The build context holds only what the Dockerfiles copy, docker/'s and
 # measure/'s: backend/ and web/. Everything else stays out, e.g. .git,
 # local .env files, and editor folders.
 *

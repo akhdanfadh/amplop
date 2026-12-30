@@ -2,7 +2,7 @@
 // own: one container per package, started by [Main] from the package's
 // TestMain, and a new database for each test, copied from a template:
 // the migrated one, or one [NewTemplate] fills. PostgreSQL runs in the
-// image, and with the locale and encoding, that deploy/compose.yaml gives
+// image, and with the locale and encoding, that docker/compose.yaml gives
 // it. [Blocked] lets a test check that an operation waits for another's
 // lock, and [NotBlocked] that it does not; [HoldInCallback] holds a lock
 // open in a storage callback while the test runs the other.
@@ -96,7 +96,7 @@ var (
 	server *tcpostgres.PostgresContainer
 )
 
-// Main starts PostgreSQL in the image deploy/compose.yaml runs, migrates
+// Main starts PostgreSQL in the image docker/compose.yaml runs, migrates
 // the template with [Options.Up], runs the package's tests, and stops
 // PostgreSQL. A package's TestMain calls it:
 //
@@ -264,7 +264,7 @@ func MigratedTo(t testing.TB, version int64) string {
 }
 
 // Backup dumps the database at dbURL with pg_dump and returns the function that
-// loads the dump over the same database with pg_restore, as deploy/README.md,
+// loads the dump over the same database with pg_restore, as docker/README.md,
 // "Backups", does, so what was saved in between is gone. Either fails the test
 // with the tool's output. Every copy of amplop must have stopped before the
 // load, which waits for any session that uses a table.

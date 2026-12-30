@@ -52,7 +52,7 @@ const (
 	// defaultContentFolder is where Linux keeps a program's own data
 	// (Filesystem Hierarchy Standard 3.0, section 5.8). A full path: the same
 	// folder wherever amplop is started. The Dockerfile makes it, and
-	// deploy/compose.yaml mounts its volume there.
+	// docker/compose.yaml mounts its volume there.
 	defaultContentFolder = "/var/lib/amplop/content"
 
 	envWorkerName     = "AMPLOP_WORKER_NAME"

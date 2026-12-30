@@ -76,7 +76,7 @@ var programTime = sync.OnceValue(func() time.Time {
 // It counts time in UTC, as amplop's main does, puts Gin in its test mode,
 // makes the program's test certificate authority the trusted one
 // ([tlstest.TrustCA]), starts Meilisearch in the image
-// deploy/compose.yaml runs while [postgrestest.Main] starts PostgreSQL
+// docker/compose.yaml runs while [postgrestest.Main] starts PostgreSQL
 // with room for tests side by side, runs the tests, and stops the
 // containers. It stops the test program if any of them cannot be set up.
 func Main(m *testing.M) {

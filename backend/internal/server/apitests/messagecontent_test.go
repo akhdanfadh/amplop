@@ -783,7 +783,7 @@ func TestMessageContentRefused(t *testing.T) {
 
 		// Then the mail provider is busy, nothing is saved, and the log holds
 		// Google's answer as the deploy guide says to search for it
-		// (deploy/README.md, "What Google limits").
+		// (docker/README.md, "What Google limits").
 		require.NoError(t, got.err)
 		require.Equal(t, http.StatusServiceUnavailable, got.status, string(got.body))
 		problem, _ := problemOf(t, got.body)

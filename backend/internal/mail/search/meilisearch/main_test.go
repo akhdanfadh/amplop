@@ -38,7 +38,7 @@ var (
 )
 
 // TestMain starts one Meilisearch container for the package, in the image
-// deploy/compose.yaml runs and with the environment it gets there. Docker
+// docker/compose.yaml runs and with the environment it gets there. Docker
 // must be running; without it the tests fail rather than skip.
 func TestMain(m *testing.M) {
 	ctx := context.Background()

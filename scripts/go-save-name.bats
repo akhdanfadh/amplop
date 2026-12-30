@@ -15,9 +15,9 @@ setup() {
 	export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 
 	WORK="$BATS_TEST_TMPDIR/repo"
-	mkdir -p "$WORK/scripts" "$WORK/deploy" "$WORK/google-emulator" "$WORK/measure"
+	mkdir -p "$WORK/scripts" "$WORK/docker" "$WORK/google-emulator" "$WORK/measure"
 	cp "$BATS_TEST_DIRNAME/go-save-name.sh" "$WORK/scripts/"
-	for file in deploy/compose.yaml deploy/README.md google-emulator/control.mjs measure/index.sql measure/jobs.sql README.md; do
+	for file in docker/compose.yaml docker/README.md google-emulator/control.mjs measure/index.sql measure/jobs.sql README.md; do
 		echo "$file as it was" > "$WORK/$file"
 	done
 	git -C "$WORK" init -q
@@ -70,7 +70,7 @@ same-files=$SAME_FILES" ]
 }
 
 @test "a change to any file the Go tests read outside the module gives another name" {
-	for file in deploy/compose.yaml deploy/README.md google-emulator/control.mjs measure/index.sql measure/jobs.sql; do
+	for file in docker/compose.yaml docker/README.md google-emulator/control.mjs measure/index.sql measure/jobs.sql; do
 		before=$same_files
 		echo "$file changed" > "$WORK/$file"
 
@@ -116,7 +116,7 @@ same-files=$SAME_FILES" ]
 }
 
 @test "a listed path without a file fails, and gives no name" {
-	for path in deploy/compose.yaml deploy/README.md google-emulator 'measure/*.sql'; do
+	for path in docker/compose.yaml docker/README.md google-emulator 'measure/*.sql'; do
 		git -C "$WORK" rm -r -q --cached "$path"
 
 		no_names

@@ -4,30 +4,30 @@
 # stacks, and a measurement's stack, which mounts its own seed
 # (measure/emulate.config.mjs): vercel-labs' emulate (https://github.com/vercel-labs/emulate),
 # a stateful fake of Google OAuth and the Gmail API. emulate publishes
-# only an npm package, so this builds the image. compose.yaml runs it with
-# the entrypoint below, one emulator seeded from emulate.config.mjs.
-# backend/internal/mail/provider/google/googleemulator runs control.mjs
-# instead, one container per Go test program, which starts an emulator
-# for each test with that test's seed.
+# only an npm package, so this builds the image. docker/compose.dev.yaml
+# runs it with the entrypoint below, one emulator seeded from
+# emulate.config.mjs. backend/internal/mail/provider/google/googleemulator
+# runs control.mjs instead, one container per Go test program, which starts
+# an emulator for each test with that test's seed.
 
-# Base images are pinned by version and by digest, as in the repository's
-# Dockerfile, which says how they are updated and checked.
+# Base images are pinned by version and by digest, as in docker/Dockerfile,
+# which says how they are updated and checked.
 #
 # emulate as pnpm-lock.yaml pins it, with amplop's patch applied (see
 # pnpm-workspace.yaml). emulate runs no install scripts, so this needs no
 # Node. The image only starts pnpm, which switches to the pnpm
-# package.json's devEngines pins, as in the repository's Dockerfile.
+# package.json's devEngines pins, as in docker/Dockerfile.
 FROM ghcr.io/pnpm/pnpm:12.23.0@sha256:349c846c6c9dab76b2f6fbf4b2df14d5a8c9b2a0fce92fc7e5c2eec3f437e801 AS install
 WORKDIR /emulator
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY patches/ patches/
-# No cache mount, unlike the repository's Dockerfile: the Go tests build
-# with Docker's classic builder, the build API's default, which has none,
-# and four packages download quickly.
+# No cache mount, unlike docker/Dockerfile: the Go tests build with
+# Docker's classic builder, the build API's default, which has none, and
+# four packages download quickly.
 RUN pnpm install --frozen-lockfile --prod
 # NOTE: A pnpm that does not switch may only warn and go on as itself, as
-# the repository's Dockerfile says, so the build stops unless the pnpm
-# that ran is the one devEngines pins.
+# docker/Dockerfile says, so the build stops unless the pnpm that ran is
+# the one devEngines pins.
 RUN pinned=$(pnpm pkg get devEngines.packageManager.version) && \
     running=$(pnpm --version) && \
     if [ "$running" != "$pinned" ]; then \

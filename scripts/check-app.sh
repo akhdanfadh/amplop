@@ -1,6 +1,6 @@
 #!/bin/sh
 # Builds the amplop image from this checkout, starts it with the operator's
-# Compose file (deploy/compose.yaml) as a stack of its own, rebuilds the
+# Compose file (docker/compose.yaml) as a stack of its own, rebuilds the
 # search index through it, and runs the browser check in web/e2e against
 # it: setup, two-factor setup, and the app, failing on anything the
 # browser blocks. Removes the stack and its data however it ends. Example:
@@ -8,7 +8,7 @@
 set -eu
 
 # Its own image name and project, so neither a laptop's amplop:local nor
-# its stack is touched. Stop any other stack made from deploy/compose.yaml
+# its stack is touched. Stop any other stack made from docker/compose.yaml
 # first: its subnets are fixed.
 image=amplop:check
 project=amplop-check
@@ -16,10 +16,10 @@ project=amplop-check
 url=https://localhost:8443
 
 # Absolute, since the cleanup runs wherever the script stopped.
-COMPOSE_FILE=$(pwd)/deploy/compose.yaml
+COMPOSE_FILE=$(pwd)/docker/compose.yaml
 . scripts/check-stack.sh
 
-docker build --tag "$image" .
+docker build --tag "$image" --file docker/Dockerfile .
 
 claim_stack
 

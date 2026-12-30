@@ -67,7 +67,7 @@ Past either, a job's step fails and is tried again.
 ## Changing a document's fields
 
 A document written by an earlier release stays as it was until its message or thread changes again, which writes it whole, or a rebuild succeeds.
-`deploy/upgrade.sh` runs a rebuild but keeps the new release when it fails, and the nightly rebuild then tries again.
+`docker/upgrade.sh` runs a rebuild but keeps the new release when it fails, and the nightly rebuild then tries again.
 Each change below follows from that gap, which is minutes when the rebuild succeeds:
 
 - **Remove a field** in two releases, as with a column: first stop searching, filtering and sorting on it, then stop writing it.
@@ -82,7 +82,7 @@ Until the first release, a change or a removal goes in one release, with a rebui
 
 ## Choices rejected
 
-- Search inside PostgreSQL, with no second service: see [The search index](../../../../deploy/README.md#the-search-index).
+- Search inside PostgreSQL, with no second service: see [The search index](../../../../docker/README.md#the-search-index).
 - One index for all members, told apart by a filter alone: see `Index` in `meilisearch/meilisearch.go`.
 - Meilisearch's own list of match positions, instead of marks in the text: see `Search` in `meilisearch/search.go`.
 - Filters typed into the words, e.g. `from:`: each is a parameter of its own that the client builds, so no text a member types is read as one.

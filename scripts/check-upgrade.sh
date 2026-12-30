@@ -1,7 +1,7 @@
 #!/bin/sh
 # Upgrades a stack of the operator's Compose file from one amplop image to a
 # newer one in one of three ways, and fails when an answer or a container is
-# not what deploy/README.md promises:
+# not what docker/README.md promises:
 # - start: docker compose up -d, and amplop updates its database itself
 # - step: amplop migrate as its own step, while the older amplop serves
 # - copies: a worker and two api copies replaced one at a time, behind the
@@ -10,7 +10,7 @@
 #
 # The newer image needs a migration the older one lacks: every case needs
 # something to update. build-newer-image.sh builds one from this checkout.
-# Stop any other stack made from deploy/compose.yaml first: its subnets are
+# Stop any other stack made from docker/compose.yaml first: its subnets are
 # fixed. Example:
 #   scripts/check-upgrade.sh amplop:check-older amplop:check-newer copies
 set -eu
@@ -26,7 +26,7 @@ project="amplop-check-upgrade"
 url=https://localhost:8443
 
 # Absolute, since the cleanup runs wherever the script stopped.
-operators=$(pwd)/deploy/compose.yaml
+operators=$(pwd)/docker/compose.yaml
 several=$(pwd)/scripts/compose.check-upgrade.yaml
 COMPOSE_FILE=$operators
 . scripts/check-stack.sh
@@ -104,7 +104,7 @@ newest_migration() {
 }
 
 # hold_update takes the migration lock, as another copy's update does, so
-# that an update waits until release_update. deploy/README.md, "When amplop
+# that an update waits until release_update. docker/README.md, "When amplop
 # is not ready", says where the number comes from.
 # DESIGN: from outside the image, so it holds any two releases, and before
 # the update locks a table, which would keep the older amplop's requests
@@ -432,7 +432,7 @@ check_copies() {
 		fail "Caddy counts failed requests against a copy, so a visitor could take the copies out; does the guide's configuration set fail_duration?"
 }
 
-# make_caddyfile makes the stack's Caddyfile: deploy/'s, with the line that
+# make_caddyfile makes the stack's Caddyfile: docker/'s, with the line that
 # names the one copy replaced by the guide's configuration for several. The
 # copies' stop delay follows from it, as the guide says.
 make_caddyfile() {
@@ -441,16 +441,16 @@ make_caddyfile() {
 		section && /^```caddyfile$/ { blocks++; inside = 1; next }
 		/^```$/ { inside = 0 }
 		inside
-		END { exit blocks != 1 }' deploy/README.md > "$work/several-copies" ||
-		fail "deploy/README.md, Upgrading several copies, needs one caddyfile block"
+		END { exit blocks != 1 }' docker/README.md > "$work/several-copies" ||
+		fail "docker/README.md, Upgrading several copies, needs one caddyfile block"
 	mkdir "$work/caddy"
 	awk -v several="$work/several-copies" '
 		$0 == "\treverse_proxy amplop:8080" { while ((getline line < several) > 0) print line; replaced++; next }
 		{ print }
-		END { exit replaced != 1 }' deploy/caddy/Caddyfile > "$work/caddy/Caddyfile" ||
-		fail "deploy/caddy/Caddyfile needs one line 'reverse_proxy amplop:8080', which deploy/README.md says to replace"
+		END { exit replaced != 1 }' docker/caddy/Caddyfile > "$work/caddy/Caddyfile" ||
+		fail "docker/caddy/Caddyfile needs one line 'reverse_proxy amplop:8080', which docker/README.md says to replace"
 	interval=$(sed -n 's/^[[:space:]]*health_interval \([0-9][0-9]*\)s$/\1/p' "$work/several-copies")
-	[ -n "$interval" ] || fail "the caddyfile block in deploy/README.md needs a health_interval in seconds"
+	[ -n "$interval" ] || fail "the caddyfile block in docker/README.md needs a health_interval in seconds"
 	# Longer than the interval by 4 seconds, as in the guide's example. The
 	# guide's own `5s`, and its `2 seconds` above the steps, are not read here:
 	# change them with the block.

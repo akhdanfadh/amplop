@@ -190,7 +190,7 @@ The web app reads these from the contract; keep them stable:
   and one in `mail/provider`. It says how parts fit and why, and holds no
   number or limit the code holds. A number in a contract description is
   built from its constant. The one exception is the table of limits in
-  `deploy/README.md`: a `TestDeployGuide` beside each limit's constant holds
+  `docker/README.md`: a `TestDeployGuide` beside each limit's constant holds
   its numbers.
 - `README.md` says what amplop is and does, how to run it, what it cannot
   do, and where the docs are. It may name the technologies and standards a

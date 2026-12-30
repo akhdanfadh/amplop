@@ -32,7 +32,7 @@ done
 echo "process $leftover is still there"
 exit 1`
 
-// The PostgreSQL deploy/compose.yaml runs, under an init process as it is
+// The PostgreSQL docker/compose.yaml runs, under an init process as it is
 // there, keeps its connections when a process left behind in its container
 // ends with an error.
 func TestLeftoverProcess(t *testing.T) {

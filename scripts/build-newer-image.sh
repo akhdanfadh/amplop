@@ -30,4 +30,4 @@ CREATE TABLE check_upgrade (id bigint PRIMARY KEY);
 DROP TABLE check_upgrade;
 SQL
 
-docker build --tag "$tag" --file Dockerfile "$work"
+docker build --tag "$tag" --file docker/Dockerfile "$work"

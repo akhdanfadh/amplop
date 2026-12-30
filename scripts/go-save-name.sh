@@ -14,8 +14,8 @@ set -eu
 # An exported CDPATH could send cd to another folder with a scripts/.
 CDPATH='' cd "$(dirname "$0")/.."
 
-# deploy/compose.yaml is read by internal/testkit/deployimage,
-# deploy/README.md by internal/testkit/deployguide, google-emulator/ by
+# docker/compose.yaml is read by internal/testkit/deployimage,
+# docker/README.md by internal/testkit/deployguide, google-emulator/ by
 # internal/mail/provider/google/googleemulator, and the queries of
 # measure/ by internal/mail/mailjobs.
 # git's list holds each file's path and a hash of its content. GitHub's
@@ -23,7 +23,7 @@ CDPATH='' cd "$(dirname "$0")/.."
 # --error-unmatch stops the job when a path here has no file any more:
 # without it, that path would drop out of the hash unseen.
 files=$(git ls-files --stage --error-unmatch -- \
-	deploy/compose.yaml deploy/README.md google-emulator 'measure/*.sql')
+	docker/compose.yaml docker/README.md google-emulator 'measure/*.sql')
 hash=$(printf '%s\n' "$files" | sha256sum)
 
 same_go=go-race-$RUNNER_OS-$RUNNER_ARCH-$GO_VERSION-
