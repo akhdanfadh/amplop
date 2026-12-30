@@ -75,12 +75,13 @@ type Shown =
  * useSetupFlow sets up two-factor authentication for email's account: the
  * password, the QR code and its first code, then the backup codes, until
  * "I've saved these codes" turns it on. It follows the server's status, so
- * a reload, or another tab, lands on the step the setup is at; only what
- * the server shows after the password is held here. It returns the stage
- * and its content, for the page to place, e.g. in a settings page; step,
- * which names what content shows and is undefined until the status is read;
- * later, whether the page showed something before it, e.g. that it reads the
- * status; and isOff, whether the status it goes by is off.
+ * a reload, or another tab, lands on the step the setup is at; while the
+ * password or the first code is sent, what its answer may bring waits for
+ * that answer. Only what the server shows after the password is held here.
+ * It returns the stage and its content, for the page to place, e.g. in a
+ * settings page; step, which names what content shows and is undefined until
+ * the status is read; later, whether the page showed something before it, e.g.
+ * that it reads the status; and isOff, whether the status it goes by is off.
  * onFinished runs once two-factor is on here, after the session cookie it
  * replaced is cleared from the cache; onCanceled once the setup is
  * canceled; onError, where given, receives every request's failure, the
@@ -145,8 +146,15 @@ export function useSetupFlow({
   // changed here before useShowStatus has written the status. The step the
   // answer opens, held against the old status, would be the password again.
   const [answered, setAnswered] = useState<{ status: TotpStatus; replaces: unknown }>();
-  const current =
-    answered && answered.replaces === status.data ? answered.status : status.data?.data;
+  const [seen, setSeen] = useState(status.data);
+  // While a step sends, a read may already see what its answer brings, e.g. codes
+  // that wait. The step then stays until the answer: its form, which takes the
+  // answer, would be gone. A read no answer of the step can bring counts at
+  // once: "on", and, during the code's check, that the setup ended.
+  const latest = status.data?.data.status;
+  const holds = start.isPending ? latest !== "on" : check.isPending && latest === "pending";
+  const read = holds ? seen : status.data;
+  const current = answered && answered.replaces === status.data ? answered.status : read?.data;
   const failure = useReadFailure(status);
   const stage = setupStage(current, failure.error, shown);
   // A read fails as a write does, e.g. with a 401 once the session ended,
@@ -162,15 +170,15 @@ export function useSetupFlow({
   // while rendering, as React's "Adjusting some state when a prop changes"
   // does, so no render shows it.
   const canceling = cancel.isPending || lostCancel !== undefined;
-  const [seen, setSeen] = useState(status.data);
-  if (status.data !== seen) {
-    setSeen(status.data);
+  if (read !== seen) {
+    setSeen(read);
     if (shown && stage === "password")
       setShown(current?.status === "off" && !canceling ? { kind: "ended" } : undefined);
   }
   // The first status written since a cancel was lost settles what it did.
   // This render has just read that status above, still with the doubt; one
-  // that ends the setup later has another cause.
+  // that ends the setup later has another cause. One that a step holds back
+  // says that the setup is still there.
   if (lostCancel !== undefined && status.dataUpdatedAt > lostCancel) setLostCancel(undefined);
 
   // What the page opened with is there at once; what comes after it comes with

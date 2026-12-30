@@ -157,6 +157,42 @@ async function endElsewhere(api: TotpApi): Promise<void> {
   await expect.element(passwordField()).toHaveFocus();
 }
 
+/**
+ * How a first code's check can fail though the server passed it: another try's
+ * refusal, or an answer that never came.
+ */
+const failedChecks = [
+  { end: "refused", answered: () => problem(conflict, notPendingType) },
+  { end: "lost", answered: () => lose() },
+];
+
+/**
+ * overtakeCheck sends the setup's first code from the QR code on router's
+ * page, and has a status read come before the check's answer: once the
+ * returned function is called. The read sees the codes wait, or seen, where
+ * given; the answer is the codes, or what answered returns, where given.
+ */
+async function overtakeCheck(
+  api: TotpApi,
+  router: Awaited<ReturnType<typeof open>>,
+  { answered, seen }: { answered?: () => Response; seen?: TotpStatus } = {},
+): Promise<() => void> {
+  const answer = held();
+  release = answer.resolve;
+  api.server.once("POST", "/api/v0/totp/enrollment/code", async (_, earlier) => {
+    const checked = await earlier();
+    await answer.promise;
+    return answered ? answered() : checked;
+  });
+  await userEvent.click(codeField());
+  await userEvent.keyboard("123456");
+  await userEvent.click(page.getByRole("button", { name: "Continue" }));
+  await expect.poll(() => sent(api)).toContain("POST /api/v0/totp/enrollment/code");
+  if (seen) api.totp = seen;
+  await comeBack(api, router);
+  return answer.resolve;
+}
+
 describe("two-factor setup", () => {
   it("links the QR code's address on a narrow page, not on a wide one with a mouse", async () => {
     await page.viewport(phoneSize.width, phoneSize.height);
@@ -1296,6 +1332,103 @@ describe("two-factor setup", () => {
     await expect.element(page.getByRole("heading", { level: 1, name: "Security" })).toBeVisible();
     await expect.element(page.getByText(/Firefox on Linux/)).toBeVisible();
     expect(page.getByText(onNotice).query()).toBeNull();
+  });
+
+  it("shows the QR code when a status read sees the setup before the start's answer", async () => {
+    // Given
+    const api = off();
+    const router = await open(api);
+    const answer = held();
+    release = answer.resolve;
+    api.server.once("POST", "/api/v0/totp", async (_, earlier) => {
+      const started = await earlier();
+      await answer.promise;
+      return started;
+    });
+    await userEvent.fill(passwordField(), password);
+    await userEvent.click(page.getByRole("button", { name: "Continue" }));
+    await expect.poll(() => sent(api)).toContain("POST /api/v0/totp");
+    await comeBack(api, router);
+
+    // When
+    answer.resolve();
+
+    // Then
+    await expect.element(page.getByRole("heading", { name: /Scan this QR code/ })).toBeVisible();
+  });
+
+  it("shows the backup codes, and no password step, when a status read sees them wait before the code check's answer", async () => {
+    // Given
+    const api = off();
+    const router = await open(api);
+    await toQr();
+    let asked = false;
+    watchPage(() => {
+      asked ||= passwordField().query() !== null;
+    });
+    const answer = await overtakeCheck(api, router);
+
+    // When
+    answer();
+
+    // Then
+    await expect.element(page.getByRole("list", { name: "Backup codes" })).toBeVisible();
+    expect(asked).toBe(false);
+  });
+
+  it.each(failedChecks)(
+    "asks for the password for codes a status read saw wait once the code check is $end",
+    async ({ answered }) => {
+      // Given
+      const api = off();
+      const router = await open(api);
+      await toQr();
+      const answer = await overtakeCheck(api, router, { answered });
+
+      // When
+      answer();
+
+      // Then
+      await expect.element(page.getByText(waitingText)).toBeVisible();
+    },
+  );
+
+  it.each(failedChecks)(
+    "forgets the setup's secret once the code check is $end after a status read saw its codes wait",
+    async ({ answered }) => {
+      // Given a setup whose codes no longer wait, which a kept secret would
+      // take back to the QR code.
+      const api = off();
+      const router = await open(api);
+      await toQr();
+      const answer = await overtakeCheck(api, router, { answered });
+      answer();
+      await expect.element(page.getByText(waitingText)).toBeVisible();
+      api.totp = { ...offStatus, status: "pending" };
+
+      // When
+      await comeBack(api, router);
+
+      // Then
+      await expect.element(page.getByText(waitingText)).not.toBeInTheDocument();
+      await expect.element(passwordField()).toBeVisible();
+    },
+  );
+
+  it("says the setup ended when a status read finds it gone before the code check's answer", async () => {
+    // Given
+    const api = off();
+    const router = await open(api);
+    await toQr();
+    const answer = await overtakeCheck(api, router, { seen: offStatus });
+
+    // When
+    answer();
+    await twoFrames();
+
+    // Then
+    await expect.element(endedNotice()).toBeVisible();
+    expect(page.getByRole("list", { name: "Backup codes" }).query()).toBeNull();
   });
 
   it("rereads the status when the start finds the codes already checked elsewhere", async () => {
