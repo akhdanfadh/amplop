@@ -93,6 +93,6 @@ it("keeps the page and says so when a recheck of the setup fails", async () => {
   // Then
   await expect
     .element(page.getByRole("alert"))
-    .toHaveTextContent("Could not check setup status. Can't reach amplop. Try again.");
+    .toHaveTextContent("Couldn't check setup status. Can't reach amplop. Try again.");
   await expect.element(paragraph()).toBeVisible();
 });

@@ -17,7 +17,7 @@ export function SetupPage(): ReactElement {
   // A later recheck that fails keeps the page and says so.
   const recheckFailed = status.isError && (
     <RequestError
-      errors={[{ message: `Could not check setup status. ${userMessage(status.error)}` }]}
+      errors={[{ message: `Couldn't check setup status. ${userMessage(status.error)}` }]}
       requestId={status.error.requestId}
     />
   );
