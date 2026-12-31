@@ -6,35 +6,46 @@ import {
   type ReactElement,
   type ReactNode,
 } from "react";
+import { formErrors, uncertainOutcome } from "@/api/problem";
 import { useKeptSignedOut } from "@/api/session-end";
 import type { ApiError } from "@/api/transport";
+import { saysUpdating } from "@/api/updating";
 import type { FormMutation } from "@/components/form/request";
+import { focusSignIn } from "@/components/session-ended-banner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useAndroidBack } from "@/hooks/use-android-back";
 import { PasswordForm } from "./form";
 
 /**
+ * The status of a refusal for too many wrong passwords.
+ */
+const tooManyRequests = 429;
+
+/**
  * What a PasswordDialog asks before a write that needs the account's password:
  * title over the dialog, label to name its form, since the title can be an
- * element, and text to say what the write does; a blank line in text starts a
- * paragraph. reason ends the sentence under the field's name: "Enter the
- * password you sign in with, since this lets members back in.", here "this
- * lets members back in". button names the write and working what it does while
- * it sends. message words a failure, which stays in the dialog, and can name
+ * element, and text, where given, to say what the write does; a blank line in
+ * it starts a paragraph. reason ends the sentence under the field's name:
+ * "Enter the password you sign in with, since this lets members back in.",
+ * here "this lets members back in". button names the write and working what it
+ * does while it sends. message words a failure the dialog keeps, and can name
  * whom it is about. variables makes the write's variables of the password, and
- * onDone gets its answer.
+ * onDone gets its answer. onRefused gets every failure that neither the
+ * password nor another press can mend; left out, every failure stays in the
+ * dialog.
  */
 export type PasswordQuestion<TData, TVariables> = {
   title: ReactNode;
   label: string;
-  text: string;
+  text?: string;
   reason: string;
   button: string;
   working: string;
   message: (err: ApiError) => string;
   variables: (currentPassword: string) => TVariables;
   onDone: (data: TData) => void;
+  onRefused?: (err: ApiError) => void;
 };
 
 /**
@@ -44,6 +55,7 @@ type Common<TData, TVariables> = {
   email: string;
   mutation: FormMutation<TData, TVariables> & { isPending: boolean };
   onClose: () => void;
+  onClosed?: () => void;
 };
 
 /**
@@ -52,11 +64,15 @@ type Common<TData, TVariables> = {
  * while it fades it shows no new error and sends nothing. onClose runs on
  * Cancel, Escape, and Android's Back, which send nothing and wait while it
  * sends, and when a session ends while the page is kept (useKeptSignedOut).
- * The caller takes question away on onClose and onDone: the dialog never
- * closes itself. A failure shows in the dialog, and its button sends the
- * password again. Closing resets mutation, once the dialog has left the page or
- * opens again. The caller gives mutation a gcTime of 0, or the password stays
- * in memory even so.
+ * Asked on a page already kept so, it doesn't open: onClose runs, and focus
+ * goes to the banner's link to sign in.
+ * The caller takes question away on onClose, onDone, and onRefused: the
+ * dialog never closes itself. A failure it keeps shows in the dialog, and its
+ * button sends the password again. Closing resets mutation, and onClosed then
+ * runs, once the dialog has left the page or opens again.
+ * The caller sets mutation's gcTime to 0: a reset only lets go of what was
+ * sent, and with any other the typed password stays in memory after the dialog
+ * closes.
  */
 export function PasswordDialog<TData, TVariables>({
   question,
@@ -78,12 +94,20 @@ export function PasswordDialog<TData, TVariables>({
   if (asks !== opening.asks) setOpening({ asks, count: opening.count + (asks ? 1 : 0) });
   const sending = mutation.isPending;
   // A page kept signed out says so in a banner, which must not lie under the
-  // dialog. A send on its way first gets its own answer.
+  // dialog. A send on its way first gets its own answer, which may go to
+  // onRefused.
   const signedOut = useKeptSignedOut();
   const shown = asks && (!signedOut || sending);
   const close = useEffectEvent(() => onClose());
+  // Whether it has shown for this question: a press that opened nothing gets
+  // its answer from the banner, which is new to a dialog that was open.
+  const opened = useRef(false);
   useEffect(() => {
-    if (asks && !shown) close();
+    if (asks && !shown) {
+      if (!opened.current) focusSignIn();
+      close();
+    }
+    opened.current = shown;
   }, [asks, shown]);
   useAndroidBack(shown, () => {
     if (!sending) onClose();
@@ -114,14 +138,18 @@ function Ask<TData, TVariables>({
   email,
   mutation,
   onClose,
+  onClosed,
 }: Common<TData, TVariables> & {
   question: PasswordQuestion<TData, TVariables>;
   isClosing: boolean;
 }): ReactElement {
   const ref = useRef<HTMLDivElement>(null);
   const { reset, isPending } = mutation;
-  // The mutation holds the password it sent.
-  const closed = useEffectEvent(() => reset());
+  const closed = useEffectEvent(() => {
+    // The mutation holds the password it sent.
+    reset();
+    onClosed?.();
+  });
 
   useEffect(() => {
     ref.current?.querySelector<HTMLInputElement>("input[type=password]")?.focus();
@@ -164,6 +192,14 @@ function Ask<TData, TVariables>({
         variables={question.variables}
         message={question.message}
         onDone={question.onDone}
+        onRefused={(err) => {
+          const mendable =
+            formErrors(err, ["currentPassword"]).fields.currentPassword ||
+            err.status === tooManyRequests ||
+            uncertainOutcome(err) ||
+            saysUpdating(err);
+          if (!mendable) question.onRefused?.(err);
+        }}
       />
     </div>
   );
