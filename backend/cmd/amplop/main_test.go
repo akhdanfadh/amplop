@@ -144,6 +144,7 @@ const wantUsage = `usage:
   amplop start
   amplop migrate
   amplop record-restore
+  amplop end-maintenance
   amplop check-health
   amplop check-ready
   amplop export-openapi <path>

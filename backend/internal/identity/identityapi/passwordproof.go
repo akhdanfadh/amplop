@@ -26,15 +26,15 @@ type passwordProof struct {
 	CurrentPassword httpapi.SecretText `json:"currentPassword" writeOnly:"true" maxLength:"128" doc:"The account's current password."`
 }
 
-// passwordProofInput adds the client address the password check counts
-// attempts by.
-type passwordProofInput struct {
+// passwordProofInput is a body that carries the account's current password,
+// with the client address the password check counts attempts by.
+type passwordProofInput[Body any] struct {
 	addr netip.Addr
-	Body passwordProof
+	Body Body
 }
 
 // Resolve fills the client address for throttling.
-func (in *passwordProofInput) Resolve(ctx huma.Context) []error {
+func (in *passwordProofInput[Body]) Resolve(ctx huma.Context) []error {
 	return httpapi.ClientAddr(ctx, &in.addr)
 }
 

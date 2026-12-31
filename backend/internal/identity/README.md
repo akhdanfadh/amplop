@@ -1,6 +1,6 @@
 # Identity
 
-The identity area holds the accounts of an amplop instance and everything that decides who a request comes from: signing in, two-factor authentication, the first administrator, registration, and the email amplop itself sends.
+The identity area holds the accounts of an amplop instance and everything that decides who a request comes from: signing in, two-factor authentication, the first administrator, registration, maintenance, and the email amplop itself sends.
 Every other area learns the signed-in member from its access check.
 
 ## Features
@@ -12,11 +12,12 @@ Every other area learns the signed-in member from its access check.
 - [`session`](session/README.md): signing in, with a password and then a code, and the sessions a member holds.
 - [`totp`](totp/README.md): two-factor authentication with an authenticator app and backup codes.
 - `registration`: whether new members may register, and the link that lets one in.
+- `maintenance`: whether amplop is under maintenance, and its end.
 - `emailverification`: the link that proves a member reads their email address.
 - [`passwordreset`](passwordreset/README.md): the link that lets a member choose a new password, and the notice afterwards.
 - [`systememail`](systememail/README.md): the mail server settings an administrator saves, every message amplop sends through them, and the notice that tells every administrator of a change.
 
-Around them, `identityapi` holds the operations, `identityjobs` the background jobs, `identitystore` the PostgreSQL code, `identitycli` the host commands, and `systememail/smtp` the connector to a mail server.
+Around them, `identityapi` holds the operations, `identityjobs` the background jobs, `identitystore` the PostgreSQL code, `identitycli` the console of `recover-admin`, and `systememail/smtp` the connector to a mail server.
 [Package layout](../../README.md#package-layout) says what each is for, and [`.go-arch-lint.yml`](../../.go-arch-lint.yml) what it may import.
 
 ## Which feature uses which
@@ -47,6 +48,7 @@ So `amplop export-openapi` builds the area with no database behind it, and a rol
 `identityapi.Register` and `identityjobs.Register` take each service they use as an argument of its own type.
 A service that `New` forgets or swaps then fails the build, where a struct of services would compile with a field left empty and a job silently left out.
 `identity.RecoverAdmin` builds `recovery` alone, so the command works when another setting is wrong ([`recovery`'s README](recovery/README.md)).
+`identity.EndMaintenance` builds `maintenance` alone in the same way.
 
 ## Writes that span features
 

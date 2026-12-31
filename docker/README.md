@@ -1244,8 +1244,9 @@ docker compose exec -T postgres psql -U amplop amplop -c 'SELECT email FROM user
 ## Audit log
 
 amplop records some changes to accounts and instance settings, each run of
-[`clear-limits`](#limits), and each [restore](#backups) it prepared the
-database after (`database-restored`), in the `audit_events` table, e.g. a
+[`clear-limits`](#limits), each [restore](#backups) it prepared the
+database after (`database-restored`), and the end of the maintenance that
+follows one (`maintenance-ended`), in the `audit_events` table, e.g. a
 member's deactivation or a save of the system email settings. Not every
 change is recorded. An event says what happened and who was involved,
 never the values saved or any credential. For a `system-email-saved` nobody
@@ -1256,8 +1257,8 @@ you trust made, see [When system email changes](#when-system-email-changes).
 | `id` | The event's number, increasing with each event |
 | `occurred_at` | When it happened |
 | `action` | What happened, e.g. `system-email-saved` |
-| `actor_user_id` | The member who did it; empty for the host operator, e.g. `recover-admin` or `clear-limits`, for amplop itself, e.g. `database-restored`, or someone without a session, e.g. a person following an emailed link |
-| `target_user_id` | The account it was done to; empty for a change to the whole instance, e.g. a setting, `clear-limits`, or `database-restored` |
+| `actor_user_id` | The member who did it; empty for the host operator, e.g. `recover-admin`, `clear-limits`, or `end-maintenance`, for amplop itself, e.g. `database-restored`, or someone without a session, e.g. a person following an emailed link |
+| `target_user_id` | The account it was done to; empty for a change to the whole instance, e.g. a setting, `clear-limits`, `database-restored`, or `maintenance-ended` |
 
 To list the newest events:
 

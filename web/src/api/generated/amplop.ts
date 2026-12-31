@@ -43,6 +43,7 @@ import {
   ResponseLabelResource,
   ResponseListedMembers,
   ResponseListedSessions,
+  ResponseMaintenanceState,
   ResponseMessageContent,
   ResponseNewConversationCount,
   ResponseOutgoingMessage,
@@ -80,6 +81,7 @@ import type {
   ListConversationsParams,
   MessageEdits,
   NewCodeSession,
+  NewMaintenanceState,
   NewMember,
   NewOutgoingMessage,
   NewPasswordFromLink,
@@ -1963,6 +1965,198 @@ export const useEditLabel = <TError = ErrorType<InvalidRequestResponse | Unauthe
         TContext
       > => {
       return useMutation(getEditLabelMutationOptions(options), queryClient);
+    }
+
+export const getGetMaintenanceUrl = () => {
+
+
+
+
+  return `/api/v0/maintenance`
+}
+
+/**
+ * Whether amplop is under maintenance.
+ * @summary Get Maintenance
+ */
+export const getMaintenance = async ( options?: Parameters<typeof transport>[1]): Promise<ResponseMaintenanceState> => {
+
+  return transport<ResponseMaintenanceState>(getGetMaintenanceUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+    ,
+    schema: ResponseMaintenanceState
+  }
+);}
+
+
+
+
+
+export const getGetMaintenanceQueryKey = () => {
+    const queryKey = [
+    `/api/v0/maintenance`
+    ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getMaintenance>>, ErrorType<FetchDestinationRefusedResponse | InternalErrorResponse | Problem>>;
+    }
+
+
+export const getGetMaintenanceQueryOptions = <TData = Awaited<ReturnType<typeof getMaintenance>>, TError = ErrorType<FetchDestinationRefusedResponse | InternalErrorResponse | Problem>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getMaintenance>>, TError, TData>>, request?: SecondParameter<typeof transport>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetMaintenanceQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getMaintenance>>> = ({ signal }) => getMaintenance({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getMaintenance>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getMaintenance>>, TError> }
+}
+
+export type GetMaintenanceQueryResult = NonNullable<Awaited<ReturnType<typeof getMaintenance>>>
+export type GetMaintenanceQueryError = ErrorType<FetchDestinationRefusedResponse | InternalErrorResponse | Problem>
+
+
+/**
+ * Whether amplop is under maintenance.
+ * @summary Get Maintenance
+ */
+export function useGetMaintenance<TData = Awaited<ReturnType<typeof getMaintenance>>, TError = ErrorType<FetchDestinationRefusedResponse | InternalErrorResponse | Problem>>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getMaintenance>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getMaintenance>>,
+          TError,
+          Awaited<ReturnType<typeof getMaintenance>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof transport>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getMaintenance>>, TError> }
+/**
+ * Whether amplop is under maintenance.
+ * @summary Get Maintenance
+ */
+export function useGetMaintenance<TData = Awaited<ReturnType<typeof getMaintenance>>, TError = ErrorType<FetchDestinationRefusedResponse | InternalErrorResponse | Problem>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getMaintenance>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getMaintenance>>,
+          TError,
+          Awaited<ReturnType<typeof getMaintenance>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof transport>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getMaintenance>>, TError> }
+/**
+ * Whether amplop is under maintenance.
+ * @summary Get Maintenance
+ */
+export function useGetMaintenance<TData = Awaited<ReturnType<typeof getMaintenance>>, TError = ErrorType<FetchDestinationRefusedResponse | InternalErrorResponse | Problem>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getMaintenance>>, TError, TData>>, request?: SecondParameter<typeof transport>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getMaintenance>>, TError> }
+/**
+ * Whether amplop is under maintenance.
+ * @summary Get Maintenance
+ */
+export function useGetMaintenance<TData = Awaited<ReturnType<typeof getMaintenance>>, TError = ErrorType<FetchDestinationRefusedResponse | InternalErrorResponse | Problem>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getMaintenance>>, TError, TData>>, request?: SecondParameter<typeof transport>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getMaintenance>>, TError> } {
+
+  const queryOptions = getGetMaintenanceQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getMaintenance>>, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getSaveMaintenanceUrl = () => {
+
+
+
+
+  return `/api/v0/maintenance`
+}
+
+/**
+ * Ends maintenance. When amplop is not under maintenance, it changes and records nothing. An end is recorded in the audit log.
+ * @summary Save Maintenance
+ */
+export const saveMaintenance = async (newMaintenanceState: NewMaintenanceState, options?: Parameters<typeof transport>[1]): Promise<void> => {
+
+  return transport<void>(getSaveMaintenanceUrl(),
+  {
+    ...options,
+    method: 'PUT',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(newMaintenanceState)
+  }
+);}
+
+
+
+
+
+export const getSaveMaintenanceMutationKey = () => ['saveMaintenance'] as const;
+
+export const getSaveMaintenanceMutationOptions = <TError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | InternalErrorResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof saveMaintenance>>, TError,SaveMaintenanceMutationVariables, TContext>, request?: SecondParameter<typeof transport>}
+): UseMutationOptions<Awaited<ReturnType<typeof saveMaintenance>>, TError,SaveMaintenanceMutationVariables, TContext> => {
+
+const mutationKey = getSaveMaintenanceMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof saveMaintenance>>, SaveMaintenanceMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  saveMaintenance(data,requestOptions)
+        }
+
+
+
+        const customOptions = writeOptions({...mutationOptions, mutationFn}, { url: `/api/v0/maintenance` }, { operationId: 'saveMaintenance', operationName: 'saveMaintenance' });
+
+
+  return  customOptions}
+
+    export type SaveMaintenanceMutationResult = NonNullable<Awaited<ReturnType<typeof saveMaintenance>>>
+    export type SaveMaintenanceMutationBody = NewMaintenanceState
+    export type SaveMaintenanceMutationError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | InternalErrorResponse>
+    export type SaveMaintenanceMutationVariables = {data: NewMaintenanceState}
+
+    /**
+ * Ends maintenance. When amplop is not under maintenance, it changes and records nothing. An end is recorded in the audit log.
+ * @summary Save Maintenance
+ */
+export const useSaveMaintenance = <TError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | InternalErrorResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof saveMaintenance>>, TError,SaveMaintenanceMutationVariables, TContext>, request?: SecondParameter<typeof transport>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof saveMaintenance>>,
+        TError,
+        SaveMaintenanceMutationVariables,
+        TContext
+      > => {
+      return useMutation(getSaveMaintenanceMutationOptions(options), queryClient);
     }
 
 export const getListMembersUrl = () => {

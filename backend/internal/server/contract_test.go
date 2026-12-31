@@ -165,6 +165,7 @@ var publicOperations = map[string][][]string{
 	"createFirstAdmin":         {},
 	"createSession":            {nil, {httpapi.SessionScheme}},
 	"createSessionWithCode":    {{"challengeCookie"}, {"challengeCookie", httpapi.SessionScheme}},
+	"getMaintenance":           {},
 	"getRegistration":          {},
 	"requestRegistrationLink":  {},
 	"redeemRegistrationLink":   {},
@@ -571,7 +572,7 @@ func TestRetryAfterDocumented(t *testing.T) {
 		}
 	}
 	assert.Positive(t, counts[http.StatusServiceUnavailable], "no operation documents a 503")
-	assert.Equal(t, 21, counts[http.StatusTooManyRequests], "setup, sign-in, code sign-in, two-factor start, its code check, showing waiting codes, backup codes, turn-off, verification links, redeem, both registration writes, both password reset writes, both Gmail connection starts, the three sends, an account's sync, and search")
+	assert.Equal(t, 22, counts[http.StatusTooManyRequests], "setup, sign-in, code sign-in, two-factor start, its code check, showing waiting codes, backup codes, turn-off, verification links, redeem, both registration writes, both password reset writes, the end of maintenance, both Gmail connection starts, the three sends, an account's sync, and search")
 }
 
 // The page and total limits of Search Conversations are the most matches a

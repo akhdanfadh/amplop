@@ -1,6 +1,7 @@
 // Package identity builds the identity area: accounts, members,
 // first-administrator setup, administrator recovery, sign-in, two-factor,
-// registration, email verification, password reset and system email.
+// registration, email verification, password reset, system email, and
+// maintenance.
 package identity
 
 import (
@@ -18,6 +19,7 @@ import (
 	"amplop/internal/identity/identitycli"
 	"amplop/internal/identity/identityjobs"
 	"amplop/internal/identity/identitystore"
+	"amplop/internal/identity/maintenance"
 	"amplop/internal/identity/members"
 	"amplop/internal/identity/passwordreset"
 	"amplop/internal/identity/recovery"
@@ -61,6 +63,7 @@ func New(pool *pgxpool.Pool, client *dbosutil.Client, keys *encryption.Keyring, 
 	// One budget for every feature that hashes, so it bounds the process.
 	budget := passwordhash.NewBudget(hashMemory) //nolint:forbidigo // The one budget of a running copy.
 
+	maintenanceService := maintenance.New(db, now)
 	verifier := totp.NewVerifier(db, keys, budget, now, logger)
 	sessions := session.New(db, account.New(db, budget), verifier, now, logger)
 	twoFactor := totp.New(db, verifier, keys, budget, now)
@@ -77,7 +80,7 @@ func New(pool *pgxpool.Pool, client *dbosutil.Client, keys *encryption.Keyring, 
 
 	return &Area{
 		mountAPI: func(api *httpapi.API) {
-			identityapi.Register(api, setups, sessions, twoFactor, systemMail, verification, memberService, registrations, passwordResets, now)
+			identityapi.Register(api, setups, sessions, twoFactor, systemMail, verification, memberService, maintenanceService, registrations, passwordResets, now)
 		},
 		mountJobs: func(w *dbosutil.Worker, waits identityjobs.Waits) error {
 			return identityjobs.Register(w, sessions, twoFactor, systemMail, verification, registrations, passwordResets, recoveries, waits, logger)
@@ -105,6 +108,14 @@ func RecoverAdmin(ctx context.Context, pool *pgxpool.Pool, client *dbosutil.Clie
 	// another setting is wrong.
 	command := recovery.NewCommand(newStore(pool, client), budget, now)
 	return identitycli.RecoverAdmin(ctx, command, email, options, identitycli.Console{Input: input, Output: output, ReadPassword: readPassword})
+}
+
+// EndMaintenance ends maintenance for the host operator, for amplop
+// end-maintenance, on the database behind pool, dating the end by now. client
+// saves the area's jobs. It reports whether amplop was under maintenance, and
+// returns the storage's error.
+func EndMaintenance(ctx context.Context, pool *pgxpool.Pool, client *dbosutil.Client, now func() time.Time) (bool, error) {
+	return maintenance.New(newStore(pool, client), now).EndAsOperator(ctx)
 }
 
 // newStore returns identity's database code on pool, which saves the
