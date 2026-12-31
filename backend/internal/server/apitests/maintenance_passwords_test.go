@@ -980,45 +980,69 @@ func TestMaintenanceEndLockOrder(t *testing.T) {
 // choice that comes too late is refused.
 func TestMaintenanceEndCrowd(t *testing.T) {
 	t.Parallel()
-	// Given an end that waits for the member's row, and behind it a sign-in, a
-	// deactivation, a choice, and a second end.
-	deployment := servertest.NewDeployment(t, servertest.Options{})
-	api := deployment.StartCopy(t, servertest.CopyOptions{})
-	admin := deployment.Admin(t)
-	startRestoreMaintenance(t, deployment)
-	passTestSinceRestore(t, deployment, api)
-	holder := takeLocks(t, deployment, "SELECT id FROM users WHERE email = $1 FOR UPDATE", servertest.MemberEmail)
-	requests := []struct {
+	type crowdRequest struct {
 		name    string
 		client  *http.Client
 		request *http.Request
 		want    int
+	}
+	// NOTE: each request that waits holds one of the copy's connections, and
+	// on a machine with four processors or fewer a copy has only four
+	// (pgxpool's default). A fifth would wait for a connection, never for the
+	// lock, so the crowd comes in two rows, by the row it waits for.
+	for _, c := range []struct {
+		name   string
+		behind func(*testing.T, *servertest.Deployment, *servertest.Copy, *http.Client) []crowdRequest
 	}{
-		{"the end", admin, maintenanceSave(t, api, endBody(t, servertest.AdminPassword)), http.StatusNoContent},
-		{"the sign-in", servertest.NewClient(t), signInRequest(t, api, servertest.MemberEmail, servertest.MemberPassword), http.StatusForbidden},
-		{"the deactivation", admin, changeRequest(t, api, memberID(t, deployment, servertest.MemberEmail), "deactivate"), http.StatusOK},
-		{"the choice", admin, choiceRequest(t, api, true), http.StatusConflict},
-		{"the second end", admin, maintenanceSave(t, api, endBody(t, servertest.AdminPassword)), http.StatusNoContent},
-	}
-	got := make([]awayAnswer, len(requests))
-	var waiting []<-chan error
-	for i, r := range requests {
-		waiting = append(waiting, postgrestest.Blocked(t, deployment.DB, sendInto(&got[i], r.client, r.request), "%s did not wait", r.name))
-	}
+		{"for the member's row", func(t *testing.T, deployment *servertest.Deployment, api *servertest.Copy, admin *http.Client) []crowdRequest {
+			t.Helper()
+			return []crowdRequest{
+				{"the sign-in", servertest.NewClient(t), signInRequest(t, api, servertest.MemberEmail, servertest.MemberPassword), http.StatusForbidden},
+				{"the deactivation", admin, changeRequest(t, api, memberID(t, deployment, servertest.MemberEmail), "deactivate"), http.StatusOK},
+			}
+		}},
+		{"for the maintenance row", func(t *testing.T, _ *servertest.Deployment, api *servertest.Copy, admin *http.Client) []crowdRequest {
+			t.Helper()
+			return []crowdRequest{
+				{"the choice", admin, choiceRequest(t, api, true), http.StatusConflict},
+				{"the second end", admin, maintenanceSave(t, api, endBody(t, servertest.AdminPassword)), http.StatusNoContent},
+			}
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			// Given an end that waits for the member's row, and behind it the
+			// requests that wait c.name.
+			deployment := servertest.NewDeployment(t, servertest.Options{})
+			api := deployment.StartCopy(t, servertest.CopyOptions{})
+			admin := deployment.Admin(t)
+			startRestoreMaintenance(t, deployment)
+			passTestSinceRestore(t, deployment, api)
+			holder := takeLocks(t, deployment, "SELECT id FROM users WHERE email = $1 FOR UPDATE", servertest.MemberEmail)
+			requests := append([]crowdRequest{
+				{"the end", admin, maintenanceSave(t, api, endBody(t, servertest.AdminPassword)), http.StatusNoContent},
+			}, c.behind(t, deployment, api, admin)...)
+			got := make([]awayAnswer, len(requests))
+			var waiting []<-chan error
+			for i, r := range requests {
+				waiting = append(waiting, postgrestest.Blocked(t, deployment.DB, sendInto(&got[i], r.client, r.request), "%s did not wait", r.name))
+			}
 
-	// When the row is let go.
-	require.NoError(t, holder.Rollback(t.Context()))
-	for i, done := range waiting {
-		require.NoError(t, postgrestest.Receive(t, done, "%s did not end", requests[i].name))
-	}
+			// When the row is let go.
+			require.NoError(t, holder.Rollback(t.Context()))
+			for i, done := range waiting {
+				require.NoError(t, postgrestest.Receive(t, done, "%s did not end", requests[i].name))
+			}
 
-	// Then
-	for i, r := range requests {
-		assert.Equal(t, r.want, got[i].status, "%s: %s", r.name, got[i].body)
+			// Then
+			for i, r := range requests {
+				assert.Equal(t, r.want, got[i].status, "%s: %s", r.name, got[i].body)
+			}
+			assert.Equal(t, map[string]time.Time{servertest.MemberEmail: deployment.Clock.Now()}, expiredEmails(t, deployment))
+			assert.Len(t, maintenanceEvents(t, deployment, passwordsExpired), 1)
+			assert.Empty(t, maintenanceEvents(t, deployment, passwordsKept))
+		})
 	}
-	assert.Equal(t, map[string]time.Time{servertest.MemberEmail: deployment.Clock.Now()}, expiredEmails(t, deployment))
-	assert.Len(t, maintenanceEvents(t, deployment, passwordsExpired), 1)
-	assert.Empty(t, maintenanceEvents(t, deployment, passwordsKept))
 }
 
 // Settings that can't be read whole answer 500, and the log names what failed.
