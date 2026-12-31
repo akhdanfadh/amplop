@@ -1,5 +1,6 @@
-import { useEffect, type ReactElement } from "react";
-import { useBlocker } from "@tanstack/react-router";
+import { useEffect, useEffectEvent, type ReactElement } from "react";
+import { useBlocker, useRouter } from "@tanstack/react-router";
+import { pagesGone } from "@/api/presence";
 import { ChoiceDialog, type ChoiceText } from "@/components/choice-dialog";
 // oxlint-disable-next-line no-restricted-imports -- useUnsentWork wraps it.
 import { useHeldWork } from "@/api/session-end";
@@ -83,10 +84,11 @@ function sameAddress(a: Address, b: Address): boolean {
  * LeaveWarning asks before the member leaves the page while active, e.g.
  * while a form holds typed input: a link, Back, or Forward opens a dialog
  * with text, and closing or reloading the tab asks with the browser's own
- * words; a step to the same address asks nothing. Navigate with ignoreBlocker
- * to leave without asking, e.g. after a save. signOutText is what Sign out
- * asks meanwhile, and onSessionEnd what a session that ends does
- * (useUnsentWork).
+ * words; a step to the same address asks nothing. A question still open as
+ * active ends, or as this goes with its form, closes, and the member stays,
+ * unless the page is already being left. Navigate with ignoreBlocker to leave
+ * without asking, e.g. after a save. signOutText is what Sign out asks
+ * meanwhile, and onSessionEnd what a session that ends does (useUnsentWork).
  */
 export function LeaveWarning({
   active,
@@ -109,9 +111,29 @@ export function LeaveWarning({
     withResolver: true,
   });
 
+  // What the question was about is saved or gone: it closes, and the step it
+  // held is dropped. Back has moved the address already, and only an answer moves
+  // it back; the question would also ask again once the page holds new work.
+  const { history } = useRouter();
+  const { status, reset, current } = blocker;
+  const stay = useEffectEvent(() => {
+    if (status !== "blocked") return;
+    // Asked once the other effects of this commit have run, since one of them may
+    // leave the page.
+    queueMicrotask(() => {
+      // Not where the root took the page away: the step back would stop the start
+      // page, a new document, from loading. Nor once the page is being left, e.g.
+      // for Security after a finish: undoing a Back would then move the browser
+      // off the page that opens.
+      if (!pagesGone() && history.location.pathname === current.pathname) reset();
+    });
+  });
+  // A cleanup, since it runs both as active ends and as this goes.
+  useEffect(() => () => stay(), [active]);
+
   return (
     <ChoiceDialog
-      isOpen={blocker.status === "blocked"}
+      isOpen={active && status === "blocked"}
       text={text}
       // Cancel or Escape: stay on the page. An alert dialog does not close
       // on a click outside it.
