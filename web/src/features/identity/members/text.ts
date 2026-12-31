@@ -63,6 +63,25 @@ export const actionWords: Record<MemberAction, Words> = {
 };
 
 /**
+ * What an action means during maintenance, where it differs.
+ */
+const maintenanceConsequences: Partial<Record<MemberAction, string>> = {
+  reactivate:
+    "Their connected accounts will sync again now, and they will be able to sign in as before once maintenance ends. Messages that failed while they were deactivated stay unsent until they send them again.",
+};
+
+/**
+ * actionConsequence says what action means for the member, underMaintenance
+ * saying whether amplop is under maintenance.
+ */
+export function actionConsequence(action: MemberAction, underMaintenance: boolean): string {
+  return (
+    (underMaintenance ? maintenanceConsequences[action] : undefined) ??
+    actionWords[action].consequence
+  );
+}
+
+/**
  * The page's name, in the settings sidebar and as its title.
  */
 export const membersName = "Members";

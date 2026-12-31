@@ -7,6 +7,7 @@ import {
   getGetRegistrationSettingsQueryKey,
   useSaveRegistrationSettings,
 } from "@/api/generated/amplop";
+import { useLiveSession } from "@/api/session";
 import type { RegistrationSettings } from "@/api/generated/model";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { StatusBadge } from "@/components/status-badge";
@@ -87,6 +88,22 @@ const statuses: Record<RegistrationSettings["status"], string> = {
 };
 
 /**
+ * What each status means for visitors during maintenance, where it differs.
+ */
+const maintenanceStatuses: Partial<Record<RegistrationSettings["status"], string>> = {
+  open: "Open, but nobody can create a member account during maintenance.",
+  paused:
+    "Paused. Nobody can create a member account until maintenance ends and a test message passes with the system email settings in use.",
+};
+
+/**
+ * What an action means during maintenance, where it differs.
+ */
+const maintenanceDescriptions: Partial<Record<RegistrationAction, string>> = {
+  open: "Once maintenance ends, anyone who can reach this amplop can create a member account. Each member adds storage and sync work to this server.",
+};
+
+/**
  * Each status's words on the badge.
  */
 const badgeText: Record<RegistrationSettings["status"], string> = {
@@ -124,6 +141,7 @@ export function RegistrationSection({
         void client.invalidateQueries({ queryKey: getGetRegistrationSettingsQueryKey() }),
     },
   });
+  const underMaintenance = useLiveSession()?.underMaintenance ?? false;
   const action = offeredAction(settings);
   const blocked = settings.status === "closed" && !action && !settings.systemEmailTested;
   const linkShown = blocked || settings.status === "paused";
@@ -148,7 +166,10 @@ export function RegistrationSection({
       // Close button: the way to System email is what remains.
       home={() => actionsRef.current?.querySelector<HTMLElement>("button, a") ?? null}
     >
-      <p>{statuses[settings.status]}</p>
+      <p>
+        {(underMaintenance ? maintenanceStatuses[settings.status] : undefined) ??
+          statuses[settings.status]}
+      </p>
       {/* While no settings are saved there is nothing to test, so this names both
           steps. It explains why Open is missing; the server's allowedActions
           decides that. */}
@@ -184,6 +205,9 @@ export function RegistrationSection({
         question={
           asked && {
             ...actionWords[asked],
+            description:
+              (underMaintenance ? maintenanceDescriptions[asked] : undefined) ??
+              actionWords[asked].description,
             tone: asked === "close" ? "destructive" : "default",
             failure: writeFailure(save.error, (err) =>
               failureMessage(

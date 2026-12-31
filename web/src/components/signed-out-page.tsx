@@ -12,8 +12,8 @@ import { Card, CardContent, CardDescription, CardHeader } from "@/components/ui/
  * then after, e.g. a link out of the flow, under the card. The title takes
  * focus when the page opens, and again when step changes, e.g. from the form
  * to its outcome, unless the member went on to another control meanwhile;
- * describedBy names an element it reads with it, e.g. a notice above the
- * form.
+ * describedBy holds the ids of what it reads with it, parted by spaces, e.g.
+ * of the notices above the form.
  */
 export function SignedOutPage({
   title,

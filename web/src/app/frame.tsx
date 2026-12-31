@@ -13,6 +13,7 @@ import { ProvideTopBarSlot } from "@/components/top-bar-slot";
 import { SessionEndedBanner } from "@/components/session-ended-banner";
 import { SyncStopped } from "@/features/mail/connected-accounts/sync-stopped";
 import { useCompose } from "@/features/mail/outgoing-messages/compose-store";
+import { MaintenanceBanner } from "@/components/maintenance-banner";
 import { SetupReminder } from "@/features/identity/setup-reminder/reminder";
 import { SystemEmailChanged } from "@/features/identity/system-email/changed-banner";
 import {
@@ -105,6 +106,7 @@ export function Frame({
         <OfflineBanner />
         <UpdatingBanner place="frame" covering={covering} />
         <SyncStopped />
+        <MaintenanceBanner />
         <SystemEmailChanged />
         <SetupReminder />
         {/* Relative, so what is placed absolutely in a page, e.g. a

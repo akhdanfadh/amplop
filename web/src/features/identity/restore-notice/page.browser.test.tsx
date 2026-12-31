@@ -3,6 +3,7 @@ import { RouterProvider } from "@tanstack/react-router";
 import { describe, expect, it } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser/context";
 import { render } from "vitest-browser-react";
+import { getGetMaintenanceQueryKey, getGetRegistrationQueryKey } from "@/api/generated/amplop";
 import { SaveMaintenanceBody, type CurrentSession } from "@/api/generated/model";
 import { endKeptSignedOut } from "@/api/session-end";
 import type { ChoiceText } from "@/components/choice-dialog";
@@ -450,5 +451,25 @@ describe("Restored from a backup", () => {
     await expect.poll(() => router.options.context.queryClient.isMutating()).toBe(0);
     await twoFrames();
     expect(dialog().getByRole("alert").query()).toBeNull();
+  });
+
+  // Nothing visible says it. web/AGENTS.md, "Reading and writing data": a write
+  // marks the reads it changes out of date.
+  it("marks what sign-in read in this tab out of date", async () => {
+    // Given
+    const { router } = await open(restoredServer(), "/sign-in?prompt=login");
+    await expect.element(page.getByText(/amplop is under maintenance/)).toBeVisible();
+    await router.navigate({ to: address });
+
+    // When
+    await send(password);
+
+    // Then
+    await expect.element(heading("Maintenance has ended")).toBeVisible();
+    const { queryClient } = router.options.context;
+    const outOfDate = [getGetMaintenanceQueryKey(), getGetRegistrationQueryKey()].map(
+      (key) => queryClient.getQueryState(key)?.isInvalidated,
+    );
+    expect(outOfDate).toEqual([true, true]);
   });
 });

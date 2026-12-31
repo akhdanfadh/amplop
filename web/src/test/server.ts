@@ -186,9 +186,10 @@ let installed: Server[] = [];
  * with nothing to report: setup is done, the session read answers
  * session, or a 401 without one, the member has no connected account and
  * syncing runs, system email is saved and tested, registration is closed,
- * and amplop is ready. Those are the reads the app's frame, sign-in, and a
- * failed message body make on their own, so a test adds only its page's
- * routes; its own route for any of them replaces the quiet answer.
+ * amplop is not under maintenance, and it is ready. Those are the reads the
+ * app's frame, sign-in, the page that asks for a reset link, and a failed
+ * message body make on their own, so a test adds only its page's routes; its
+ * own route for any of them replaces the quiet answer.
  */
 export function fakeServer(session?: CurrentSession): Server {
   const routes: Route[] = [];
@@ -258,6 +259,9 @@ export function fakeServer(session?: CurrentSession): Server {
   server.on("GET", "/api/v0/system-email", () => data({ settings: testedSystemEmail }));
   // Sign-in asks whether to offer registration.
   server.on("GET", "/api/v0/registration", () => data(closed));
+  // Sign-in and the page that asks for a reset link ask whether amplop is
+  // under maintenance.
+  server.on("GET", "/api/v0/maintenance", () => data({ underMaintenance: false }));
   // A message body that failed asks whether amplop is updating.
   server.on("GET", "/api/v0/ready", () => data({ status: "ready" }));
   return server;

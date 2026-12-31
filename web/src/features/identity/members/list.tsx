@@ -7,13 +7,14 @@ import {
   useDeactivateMember,
   useReactivateMember,
 } from "@/api/generated/amplop";
+import { useLiveSession } from "@/api/session";
 import type { Member, ResponseChangedMember, ResponseListedMembers } from "@/api/generated/model";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Address } from "@/components/address";
 import { textLinkClass } from "@/components/link-style";
 import { SettingsList } from "@/components/settings-list";
 import { MemberRow } from "./row";
-import { actionWords, type MemberAction } from "./text";
+import { actionConsequence, actionWords, type MemberAction } from "./text";
 
 /**
  * MemberList lists every account and deactivates or reactivates members,
@@ -31,6 +32,7 @@ export function MemberList({
   yourEmail: string;
 }): ReactElement {
   const client = useQueryClient();
+  const underMaintenance = useLiveSession()?.underMaintenance ?? false;
   const [asked, setAsked] = useState<{ action: MemberAction; member: Member }>();
   const writeOptions = {
     mutation: {
@@ -107,7 +109,7 @@ export function MemberList({
                 {words.action} <Address email={asked.member.email} after="?" />
               </>
             ),
-            description: words.consequence,
+            description: actionConsequence(asked.action, underMaintenance),
             action: words.confirm,
             working: words.working,
             tone: asked.action === "deactivate" ? "destructive" : "default",

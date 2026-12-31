@@ -251,6 +251,46 @@ describe("Registration", () => {
     await expect.element(dialog()).toHaveAccessibleDescription(said);
   });
 
+  it.each([
+    {
+      status: "open",
+      email: "tested",
+      said: "Open, but nobody can create a member account during maintenance.",
+    },
+    {
+      status: "paused",
+      email: "untested",
+      said: "Paused. Nobody can create a member account until maintenance ends and a test message passes with the system email settings in use.",
+    },
+  ] as const)("says what $status means during maintenance", async ({ email, said }) => {
+    // Given
+    const { server } = api("open", email);
+    server.session = { ...adminSession, underMaintenance: true };
+
+    // When
+    await open(server);
+
+    // Then
+    await expect.element(page.getByText(said, { exact: true })).toBeVisible();
+  });
+
+  it("says before it opens that visitors wait for the end of maintenance", async () => {
+    // Given
+    const { server } = api("closed", "tested");
+    server.session = { ...adminSession, underMaintenance: true };
+    await open(server);
+
+    // When
+    await userEvent.click(button("Open registration"));
+
+    // Then
+    await expect
+      .element(dialog())
+      .toHaveAccessibleDescription(
+        "Once maintenance ends, anyone who can reach this amplop can create a member account. Each member adds storage and sync work to this server.",
+      );
+  });
+
   it("explains a missing Open and leads to System email", async () => {
     await open(api("closed", "untested").server);
 
