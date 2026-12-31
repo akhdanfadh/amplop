@@ -7,7 +7,7 @@ Accounts, sign-in, two-factor authentication, registration, maintenance, and sys
   `ask-for-link/` holds the form that asks for an emailed link, and the state of the page around it (`AskForLinkShown`), which the same two share: each page brings its own operation, schema, and words.
   Each has a folder of its own, since neither feature owns it.
 - **A member's own security.** `security/` puts the Security page together from `email-verification/`, `totp/` and `sessions/`.
-  `password-proof/` holds the form that asks a signed-in member for their password again (`PasswordForm`), and that form in a dialog over the page (`PasswordDialog`): each step that asks, e.g. `totp/`'s, brings its own operation and words.
+  `password-proof/` asks a signed-in member for their password again, on a page (`PasswordForm`, as in `totp/`) or in a dialog over one (`PasswordDialog`, as in `system-email/`): each caller brings its own operation and words.
 - **This amplop.** `members/`, `registration/`, `system-email/`: the settings only administrators have.
   `restore-notice/` is the page that says what to check after a restore from a backup, and `maintenance/` its section that ends maintenance; `MaintenanceBanner` leads there.
   `registration/` also holds the visitor's `/register` and `/register/complete` pages, and `system-email/` the banner that tells every administrator of a change (`SystemEmailChanged`).

@@ -21,11 +21,19 @@ import {
   type Asked,
   type Server,
 } from "@/test/server";
+import {
+  accountPassword,
+  answerPasswordDialog,
+  wrongPassword,
+  wrongPasswordText,
+} from "@/features/identity/test/helpers";
 import { dayAndTime } from "@/lib/datetime";
 import { themeColor } from "@/test/theme-color";
 import { phoneSize } from "@/test/viewport";
 import { twoFrames, waitFor } from "@/test/wait";
 
+const forbidden = 403;
+const unprocessable = 422;
 const fault = 500;
 
 // What Security, the page a test leaves to, reads.
@@ -52,7 +60,7 @@ function api(
   server.on("GET", "/api/v0/system-email", () => data({ settings }));
   server.on("PUT", "/api/v0/system-email", ({ body }) => {
     const replaces = settings !== undefined;
-    const { password, ...rest } = NewSystemEmailSettings.parse(body);
+    const { password, currentPassword: _, ...rest } = NewSystemEmailSettings.parse(body);
     settings = {
       ...rest,
       username: rest.username ?? "",
@@ -84,6 +92,12 @@ const sent = (requests: Asked[]) =>
   requests.map((request) => `${request.method} ${request.url.pathname}`);
 
 /**
+ * writes lists those of server's requests that are no reads.
+ */
+const writes = (server: Server) =>
+  sent(server.requests).filter((request) => !request.startsWith("GET"));
+
+/**
  * open renders the app at System email, its requests answered by server,
  * and returns its router.
  */
@@ -94,6 +108,18 @@ async function open(server: Server) {
 }
 
 const button = (name: string) => page.getByRole("button", { name, exact: true });
+const dialog = () => page.getByRole("dialog");
+
+type SaveButton = "Save only" | "Save and send test";
+
+/**
+ * save presses the form's button named name and confirms it.
+ */
+async function save(name: SaveButton) {
+  await userEvent.click(button(name));
+  await answerPasswordDialog(name);
+}
+
 const field = (name: string) => page.getByRole("textbox", { name, exact: true });
 const summary = () => page.getByRole("definition");
 
@@ -152,9 +178,10 @@ describe("System email", () => {
     await userEvent.click(button("Edit settings"));
     const banner = page.getByRole("region", { name: "System email changed" });
     expect(banner.query()).toBeNull();
+    await userEvent.fill(field("From name"), "amplop team");
 
     // When
-    await userEvent.click(button("Save only"));
+    await save("Save only");
 
     // Then
     await expect
@@ -276,7 +303,7 @@ describe("System email", () => {
     await userEvent.click(button("Edit settings"));
 
     await userEvent.fill(field("From name"), "amplop team");
-    await userEvent.click(button("Save only"));
+    await save("Save only");
 
     await expect.element(button("Edit settings")).toHaveFocus();
     await expect.element(page.getByText("amplop team <amplop@example.com>")).toBeVisible();
@@ -286,7 +313,12 @@ describe("System email", () => {
     await expect.element(page.getByText("Not confirmed", { exact: true })).toBeVisible();
     // The port goes as a number, the password left out keeps the saved one.
     expect(server.requests.flatMap(({ body }) => (body === undefined ? [] : [body]))).toEqual([
-      expect.objectContaining({ port: 465, password: "", fromName: "amplop team" }),
+      expect.objectContaining({
+        port: 465,
+        password: "",
+        fromName: "amplop team",
+        currentPassword: accountPassword,
+      }),
     ]);
     expect(sent(server.requests)).not.toContain("POST /api/v0/system-email/test-message");
   });
@@ -321,7 +353,8 @@ describe("System email", () => {
     // Given
     await open(api(saved, { status: "failed", reason: "auth" }));
     await userEvent.click(button("Edit settings"));
-    await userEvent.click(button("Save only"));
+    await userEvent.fill(field("From name"), "amplop team");
+    await save("Save only");
     await expect
       .element(answer("Mail server"))
       .toHaveTextContent("Settings saved. Send a test message to check them.");
@@ -344,9 +377,10 @@ describe("System email", () => {
     await expect.element(button("Edit settings")).toBeVisible();
     const [server, test] = ["Mail server", "Test message"].map((name) => answer(name).element());
     await userEvent.click(button("Edit settings"));
+    await userEvent.fill(field("From name"), "amplop team");
 
     // When
-    await userEvent.click(button("Save and send test"));
+    await save("Save and send test");
 
     // Then
     const [savedText, passedText] = [
@@ -383,7 +417,7 @@ describe("System email", () => {
       await userEvent.fill(field("From name"), "amplop team");
 
       // When
-      await userEvent.click(button("Save and send test"));
+      await save("Save and send test");
 
       // Then
       await expect.element(answer("Test message")).toHaveTextContent(words);
@@ -425,6 +459,7 @@ describe("System email", () => {
     await userEvent.click(button("Edit settings"));
 
     await userEvent.type(field("From name"), " team{Enter}");
+    await answerPasswordDialog("Save and send test");
 
     await expect
       .element(
@@ -463,8 +498,9 @@ describe("System email", () => {
     await open(server);
     await userEvent.click(button("Edit settings"));
     await userEvent.fill(field("Recipient"), "ana");
+    await userEvent.fill(field("From name"), "amplop team");
 
-    await userEvent.click(button("Save and send test"));
+    await save("Save and send test");
 
     await expect.element(field("Recipient")).toHaveFocus();
     await expect.element(field("Recipient")).toHaveAttribute("aria-invalid", "true");
@@ -485,17 +521,18 @@ describe("System email", () => {
     const reads = () =>
       sent(server.requests).filter((request) => request === "GET /api/v0/system-email");
     const readsBefore = reads().length;
-    await userEvent.click(button("Save and send test"));
+    await save("Save and send test");
 
     await expect
-      .element(page.getByText(/The settings might not have been saved\. Save them again\./))
+      .element(dialog().getByText(/The settings might not have been saved\. Save them again\./))
       .toBeVisible();
-    await expect.element(field("From name")).toBeEnabled();
-    await expect.element(button("Save and send test")).toBeEnabled();
     // The page reads what is saved now, and sends no test.
     await waitFor(() => expect(reads()).toHaveLength(readsBefore + 1));
     expect(sent(server.requests)).not.toContain("POST /api/v0/system-email/test-message");
 
+    await userEvent.click(dialog().getByRole("button", { name: "Cancel", exact: true }));
+    await expect.element(field("From name")).toBeEnabled();
+    await expect.element(button("Save and send test")).toBeEnabled();
     await userEvent.click(button("Cancel"));
 
     await expect.element(page.getByText("amplop team <amplop@example.com>")).toBeVisible();
@@ -575,11 +612,17 @@ describe("System email", () => {
     await userEvent.fill(field("From name"), "amplop team");
 
     server.session = undefined;
-    await userEvent.click(button("Save only"));
+    await save("Save only");
 
     const banner = page.getByRole("region", { name: "Signed out" });
     await expect.element(banner).toBeVisible();
     expect(banner.element().textContent).toContain("Copy what you need, then sign in.");
+    // Under it the typed settings could not be copied.
+    await expect.element(dialog()).not.toBeInTheDocument();
+    // A read of the settings now would only be refused as well.
+    const asked = sent(server.requests);
+    const put = asked.indexOf("PUT /api/v0/system-email");
+    expect(asked.slice(put)).not.toContain("GET /api/v0/system-email");
     await expect.element(field("From name")).toHaveValue("amplop team");
     expect(router.state.location.pathname).toBe("/settings/system-email");
 
@@ -605,7 +648,7 @@ describe("System email", () => {
     await userEvent.click(button("Edit settings"));
     await userEvent.fill(field("From name"), "amplop team");
     server.session = undefined;
-    await userEvent.click(button("Save only"));
+    await save("Save only");
     await expect.element(page.getByRole("region", { name: "Signed out" })).toBeVisible();
 
     // When
@@ -726,7 +769,7 @@ describe("System email", () => {
 
     test.resolve();
     await expect.element(button("Save and send test")).toBeEnabled();
-    await userEvent.click(button("Save and send test"));
+    await save("Save and send test");
     await expect.element(page.getByText("amplop team <amplop@example.com>")).toBeVisible();
     await waitFor(() =>
       expect(
@@ -735,5 +778,339 @@ describe("System email", () => {
         ),
       ).toHaveLength(2),
     );
+  });
+});
+
+/**
+ * edit opens System email on server, and its form with another From name.
+ */
+async function edit(server: Server) {
+  const router = await open(server);
+  await userEvent.click(button("Edit settings"));
+  await userEvent.fill(field("From name"), "amplop team");
+  return router;
+}
+
+// backend/internal/identity/README.md "Decisions across features": a change of
+// system email asks for the account's password.
+describe("Saving system email", () => {
+  it.each<{ name: SaveButton }>([{ name: "Save and send test" }, { name: "Save only" }])(
+    "asks for the password at $name, in that button's words, and sends nothing yet",
+    async ({ name }) => {
+      // Given
+      const server = api(saved);
+      await edit(server);
+
+      // When
+      await userEvent.click(button(name));
+
+      // Then
+      await expect
+        .element(page.getByRole("dialog", { name: "Save the system email settings?" }))
+        .toBeVisible();
+      await expect
+        .element(dialog().getByLabelText("Your amplop password", { exact: true }))
+        .toHaveAccessibleDescription(
+          "Enter the password you sign in with, since password reset links go through this mail server.",
+        );
+      await expect.element(dialog().getByRole("button", { name, exact: true })).toBeVisible();
+      // The account a password manager fills the password of.
+      expect(dialog().element().querySelector("input[autocomplete=username]")).toHaveProperty(
+        "value",
+        "ana@example.com",
+      );
+      expect(writes(server)).toEqual([]);
+    },
+  );
+
+  it("asks for the password at a first save too, and shows what it saved", async () => {
+    // Given a form filled in where nothing is saved.
+    const server = api();
+    await open(server);
+    await userEvent.fill(field("Server"), "smtp.example.com");
+    await userEvent.fill(field("From address"), "amplop@example.com");
+    await userEvent.fill(field("From name"), "amplop");
+
+    // When
+    await save("Save only");
+
+    // Then
+    await expect.element(page.getByText("amplop <amplop@example.com>")).toBeVisible();
+    await expect.element(button("Edit settings")).toHaveFocus();
+    expect(writes(server)).toEqual(["PUT /api/v0/system-email"]);
+  });
+
+  it("sends nothing on Cancel, and gives focus back to the field Enter was pressed in", async () => {
+    // Given
+    const server = api(saved);
+    await edit(server);
+    await userEvent.type(field("From name"), "{Enter}");
+
+    // When
+    await userEvent.click(dialog().getByRole("button", { name: "Cancel", exact: true }));
+
+    // Then
+    await expect.element(dialog()).not.toBeInTheDocument();
+    await expect.element(field("From name")).toHaveFocus();
+    await expect.element(field("From name")).toHaveValue("amplop team");
+    expect(writes(server)).toEqual([]);
+  });
+
+  it("keeps no password in memory once it is saved", async () => {
+    // Given
+    const router = await edit(api(saved));
+
+    // When
+    await save("Save only");
+
+    // Then: nothing visible says that the sent passwords are gone.
+    await expect.element(page.getByText("amplop team <amplop@example.com>")).toBeVisible();
+    const sentWrites = router.options.context.queryClient.getMutationCache();
+    await expect.poll(() => sentWrites.getAll()).toEqual([]);
+  });
+
+  it("shows a refused setting at its field in the form, which takes focus", async () => {
+    // Given
+    const server = api(saved);
+    const refusal = "Enter a host name without control characters.";
+    server.once("PUT", "/api/v0/system-email", () =>
+      problem(unprocessable, "/api/v0/problems/validation-error", {
+        errors: [{ location: "body.host", message: refusal }],
+      }),
+    );
+    await edit(server);
+
+    // When
+    await save("Save only");
+
+    // Then
+    await expect.element(dialog()).not.toBeInTheDocument();
+    await expect.element(field("Server")).toHaveFocus();
+    await expect.element(field("Server")).toHaveAttribute("aria-invalid", "true");
+    await expect
+      .element(field("Server"))
+      .toHaveAccessibleDescription(`The SMTP host name, like smtp.example.com. ${refusal}`);
+    await expect.element(field("From name")).toHaveValue("amplop team");
+  });
+
+  it("says a refusal that no password mends under the form's buttons", async () => {
+    // Given
+    const server = api(saved);
+    server.once("PUT", "/api/v0/system-email", () =>
+      problem(forbidden, "/api/v0/problems/forbidden", {
+        detail: "Only administrators can do this.",
+      }),
+    );
+    await edit(server);
+
+    // When
+    await save("Save only");
+
+    // Then
+    await expect.element(dialog()).not.toBeInTheDocument();
+    const failure = page.getByRole("alert");
+    await expect.element(failure).toHaveTextContent("Only administrators can do this.");
+    await expect.element(failure).toBeBelow(button("Save only"));
+  });
+
+  it("takes that refusal away at the next press", async () => {
+    // Given
+    const server = api(saved);
+    server.once("PUT", "/api/v0/system-email", () => problem(forbidden));
+    await edit(server);
+    await save("Save only");
+    const failure = page.getByRole("alert");
+    await expect.element(failure).not.toBeEmptyDOMElement();
+    await expect.element(dialog()).not.toBeInTheDocument();
+
+    // When
+    await userEvent.click(button("Save only"));
+    await userEvent.click(dialog().getByRole("button", { name: "Cancel", exact: true }));
+
+    // Then
+    await expect.element(dialog()).not.toBeInTheDocument();
+    expect(failure.query()).toBeNull();
+  });
+
+  it("takes that refusal away at an edit", async () => {
+    // Given
+    const server = api(saved);
+    server.once("PUT", "/api/v0/system-email", () => problem(forbidden));
+    await edit(server);
+    await save("Save only");
+    const failure = page.getByRole("alert");
+    await expect.element(failure).not.toBeEmptyDOMElement();
+    await expect.element(dialog()).not.toBeInTheDocument();
+
+    // When
+    await userEvent.fill(field("From name"), "amplop crew");
+
+    // Then
+    await expect.element(failure).not.toBeInTheDocument();
+  });
+
+  it("keeps the result of an earlier test after a save that was refused", async () => {
+    // Given
+    const server = api(saved);
+    server.once("PUT", "/api/v0/system-email", wrongPassword);
+    await open(server);
+    await userEvent.click(button("Send test message"));
+    const accepted = page.getByText(/^The mail server accepted the test message\./u);
+    await expect.element(accepted).toBeVisible();
+    await userEvent.click(button("Edit settings"));
+    await userEvent.fill(field("From name"), "amplop team");
+
+    // When
+    await save("Save only");
+
+    // Then
+    await expect.element(dialog().getByText(wrongPasswordText)).toBeVisible();
+    await expect.element(accepted).toBeInTheDocument();
+  });
+
+  it("hides the result of an earlier test after a save that might have landed", async () => {
+    // Given
+    const server = api(saved);
+    server.once("PUT", "/api/v0/system-email", () => lose());
+    await open(server);
+    await userEvent.click(button("Send test message"));
+    const accepted = page.getByText(/^The mail server accepted the test message\./u);
+    await expect.element(accepted).toBeVisible();
+    await userEvent.click(button("Edit settings"));
+    await userEvent.fill(field("From name"), "amplop team");
+
+    // When
+    await save("Save only");
+
+    // Then
+    await expect.element(dialog().getByRole("alert")).toBeVisible();
+    expect(accepted.query()).toBeNull();
+  });
+
+  it("shows what is saved after a save whose answer was lost, also when a wrong password follows", async () => {
+    // Given a save that landed, whose answer was lost, and the read after it,
+    // which the next save cancels.
+    const server = api(saved);
+    server.once("PUT", "/api/v0/system-email", async (_, earlier) => {
+      await earlier();
+      return lose();
+    });
+    await edit(server);
+    server.once("GET", "/api/v0/system-email", () => new Promise<Response>(() => {}));
+    await save("Save only");
+    await expect.element(dialog().getByRole("alert")).toBeVisible();
+    server.once("PUT", "/api/v0/system-email", wrongPassword);
+
+    // When a wrong password follows, and the administrator gives up.
+    await answerPasswordDialog("Save only");
+    await expect.element(dialog().getByText(wrongPasswordText)).toBeVisible();
+    await userEvent.click(dialog().getByRole("button", { name: "Cancel", exact: true }));
+    await expect.element(dialog()).not.toBeInTheDocument();
+    await userEvent.click(button("Cancel"));
+
+    // Then
+    await expect.element(page.getByText("amplop team <amplop@example.com>")).toBeVisible();
+    await expect.element(page.getByText("Not confirmed", { exact: true })).toBeVisible();
+  });
+
+  it("saves nothing and asks nothing where nothing changed", async () => {
+    // Given a value typed and typed back.
+    const server = api(saved);
+    await edit(server);
+    await userEvent.fill(field("From name"), saved.fromName);
+
+    // When
+    await userEvent.click(button("Save only"));
+
+    // Then
+    await expect.element(answer("Mail server")).toHaveTextContent("No changes to save.");
+    // Green says that a change is now in effect (DESIGN.md "Feedback").
+    expect(colourOf("No changes to save.")).toBe(themeColor("foreground"));
+    await expect.element(button("Edit settings")).toHaveFocus();
+    await expect.element(page.getByText("Tested", { exact: true })).toBeVisible();
+    expect(dialog().query()).toBeNull();
+    expect(writes(server)).toEqual([]);
+  });
+
+  it("only sends the test at Save and send test where nothing changed, and says no save", async () => {
+    // Given
+    const server = api(saved);
+    await open(server);
+    await userEvent.click(button("Edit settings"));
+
+    // When
+    await userEvent.click(button("Save and send test"));
+
+    // Then
+    await expect
+      .element(answer("Test message"))
+      .toHaveTextContent(
+        "The mail server accepted the test message. Check the inbox of ana@example.com.",
+      );
+    expect(answer("Mail server")).toHaveTextContent("No changes to save.");
+    expect(dialog().query()).toBeNull();
+    expect(writes(server)).toEqual(["POST /api/v0/system-email/test-message"]);
+  });
+
+  it("asks where only the mail server's password was typed", async () => {
+    // Given
+    const server = api(saved);
+    await open(server);
+    await userEvent.click(button("Edit settings"));
+    await userEvent.fill(page.getByLabelText("Password", { exact: true }), "a new app password");
+
+    // When
+    await save("Save only");
+
+    // Then
+    await expect
+      .element(answer("Mail server"))
+      .toHaveTextContent("Settings saved. Send a test message to check them.");
+    expect(server.requests.find((request) => request.method === "PUT")?.body).toEqual(
+      expect.objectContaining({
+        password: "a new app password",
+        currentPassword: accountPassword,
+      }),
+    );
+  });
+
+  it("asks at a form as it opened once other settings were saved elsewhere", async () => {
+    // Given an open form, and another save the page has read since.
+    const server = api(saved);
+    const router = await open(server);
+    await userEvent.click(button("Edit settings"));
+    server.on("GET", "/api/v0/system-email", () =>
+      data({ settings: { ...saved, fromName: "someone else's" } }),
+    );
+    await router.options.context.queryClient.refetchQueries();
+
+    // When
+    await userEvent.click(button("Save only"));
+
+    // Then
+    await expect.element(dialog()).toBeVisible();
+  });
+
+  it("asks where the page can't know what is saved, after an answer and the read after it were lost", async () => {
+    // Given a save that landed, and the old values typed back.
+    const server = api(saved);
+    server.once("PUT", "/api/v0/system-email", async (_, earlier) => {
+      await earlier();
+      return lose();
+    });
+    await edit(server);
+    server.on("GET", "/api/v0/system-email", () => lose());
+    await save("Save only");
+    await expect.element(dialog().getByRole("alert")).toBeVisible();
+    await userEvent.click(dialog().getByRole("button", { name: "Cancel", exact: true }));
+    await expect.element(dialog()).not.toBeInTheDocument();
+    await userEvent.fill(field("From name"), saved.fromName);
+
+    // When
+    await userEvent.click(button("Save only"));
+
+    // Then
+    await expect.element(dialog()).toBeVisible();
+    expect(page.getByText("No changes to save.").query()).toBeNull();
   });
 });

@@ -8,6 +8,7 @@ import {
   type SystemEmailSettings,
   type SystemEmailTestMessageResult,
 } from "@/api/generated/model";
+import { answerPasswordDialog } from "@/features/identity/test/helpers";
 import { appRouter } from "@/test/app-router";
 import { holdClosing } from "@/test/hold-closing";
 import { boxOfWords } from "@/test/layout";
@@ -132,6 +133,20 @@ async function reread(): Promise<void> {
 
 const button = (name: string) => page.getByRole("button", { name, exact: true });
 const dialog = () => page.getByRole("alertdialog");
+
+/**
+ * saveSettings saves System email's open form, giving a password in the
+ * dialog the save opens.
+ */
+async function saveSettings(): Promise<void> {
+  // A save that changes nothing sends none.
+  await userEvent.fill(
+    page.getByRole("textbox", { name: "From name", exact: true }),
+    "amplop team",
+  );
+  await userEvent.click(button("Save only"));
+  await answerPasswordDialog("Save only");
+}
 
 /**
  * frames waits for the browser to draw twice, e.g. after a scroll.
@@ -406,7 +421,7 @@ describe("Registration", () => {
 
     await router.navigate({ to: "/settings/system-email" });
     await userEvent.click(button("Edit settings"));
-    await userEvent.click(button("Save only"));
+    await saveSettings();
     await expect.element(button("Edit settings")).toBeVisible();
     // Back to Registration, whose read now waits: the page must not draw
     // the status it knows is out of date meanwhile.
@@ -463,7 +478,7 @@ describe("Registration, when things change elsewhere", () => {
 
     await router.navigate({ to: "/settings/system-email" });
     await userEvent.click(button("Edit settings"));
-    await userEvent.click(button("Save only"));
+    await saveSettings();
     await expect.element(button("Edit settings")).toBeVisible();
     server.once("GET", "/api/v0/registration/settings", serverFault);
     await router.navigate({ to: "/settings/registration" });

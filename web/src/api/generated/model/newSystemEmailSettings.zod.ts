@@ -6,6 +6,8 @@
  */
 import * as zod from 'zod';
 
+export const newSystemEmailSettingsCurrentPasswordMax = 128;
+
 export const newSystemEmailSettingsFromAddressMin = 3;
 export const newSystemEmailSettingsFromAddressMax = 254;
 
@@ -26,10 +28,11 @@ export const newSystemEmailSettingsUsernameMax = 254;
 
 
 export const NewSystemEmailSettings = zod.object({
+  "currentPassword": zod.string().max(newSystemEmailSettingsCurrentPasswordMax).describe('The account\'s current password.'),
   "fromAddress": zod.string().min(newSystemEmailSettingsFromAddressMin).max(newSystemEmailSettingsFromAddressMax).describe('Letters A to Z are saved in lowercase.'),
   "fromName": zod.string().max(newSystemEmailSettingsFromNameMax).regex(newSystemEmailSettingsFromNameRegExp),
   "host": zod.string().max(newSystemEmailSettingsHostMax).regex(newSystemEmailSettingsHostRegExp),
-  "password": zod.string().max(newSystemEmailSettingsPasswordMax).optional().describe('Omit or leave empty to keep the saved password, if the host, port, and username are unchanged.'),
+  "password": zod.string().max(newSystemEmailSettingsPasswordMax).optional().describe('The mail server\'s password. Omit or leave empty to keep the saved one, if the host, port, and username are unchanged.'),
   "port": zod.int().min(newSystemEmailSettingsPortMin).max(newSystemEmailSettingsPortMax),
   "security": zod.enum(['tls', 'starttls', 'none']),
   "username": zod.string().max(newSystemEmailSettingsUsernameMax).optional().describe('Omit or leave empty for a server that needs no sign-in.')

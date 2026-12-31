@@ -11,6 +11,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"amplop/internal/identity/session"
 	"amplop/internal/identity/systememail"
 	"amplop/internal/infra/httpapi"
 	"amplop/internal/util/emailaddress"
@@ -21,11 +22,12 @@ const systemEmailPath = "/system-email"
 const emailNotSentType = httpapi.ProblemPrefix + "email-not-sent"
 
 type systemEmailHandler struct {
-	service *systememail.Service
+	sessions *session.Service
+	service  *systememail.Service
 }
 
-func registerSystemEmail(api *httpapi.API, service *systememail.Service) {
-	handler := systemEmailHandler{service: service}
+func registerSystemEmail(api *httpapi.API, sessions *session.Service, service *systememail.Service) {
+	handler := systemEmailHandler{sessions: sessions, service: service}
 
 	registerGetSystemEmail(api, handler)
 	registerSaveSystemEmail(api, handler)
@@ -105,9 +107,11 @@ type newSystemEmailSettings struct {
 	Port        int                  `json:"port" minimum:"1" maximum:"65535"`
 	Security    systememail.Security `json:"security" enum:"tls,starttls,none"`
 	Username    string               `json:"username,omitempty" maxLength:"254" doc:"Omit or leave empty for a server that needs no sign-in."`
-	Password    httpapi.SecretText   `json:"password,omitempty" writeOnly:"true" maxLength:"255" doc:"Omit or leave empty to keep the saved password, if the host, port, and username are unchanged."`
+	Password    httpapi.SecretText   `json:"password,omitempty" writeOnly:"true" maxLength:"255" doc:"The mail server's password. Omit or leave empty to keep the saved one, if the host, port, and username are unchanged."`
 	FromAddress string               `json:"fromAddress" format:"idn-email" minLength:"3" maxLength:"254" doc:"Letters A to Z are saved in lowercase."`
 	FromName    string               `json:"fromName" maxLength:"64" pattern:"\\S" patternDescription:"not blank"`
+	// The administrator's own password; Password is the mail server's.
+	PasswordProof
 }
 
 func registerSaveSystemEmail(api *httpapi.API, handler systemEmailHandler) {
@@ -117,16 +121,21 @@ func registerSaveSystemEmail(api *httpapi.API, handler systemEmailHandler) {
 		Path:        systemEmailPath,
 		Summary:     "Save System Email Settings",
 		Tags:        []string{tagSystemEmail},
-		Description: "Replaces the saved settings. Saving clears the tested time until a test message passes. The save is recorded in the audit log, without setting values. If it replaced saved settings, amplop emails every active administrator about it, through the replaced settings.",
+		Description: "Checks the account's password, then replaces the saved settings. Saving clears the tested time until a test message passes. The save is recorded in the audit log, without setting values. If it replaced saved settings, amplop emails every active administrator about it, through the replaced settings. Wrong account passwords count toward the sign-in limits.",
 		Responses:   saveSystemEmailResponses(api),
 	}, handler.handleSaveSystemEmail)
 }
 
-func (h systemEmailHandler) handleSaveSystemEmail(ctx context.Context, in *struct{ Body newSystemEmailSettings }) (*httpapi.Output[systemEmail], error) {
+func (h systemEmailHandler) handleSaveSystemEmail(ctx context.Context, in *passwordProofInput[newSystemEmailSettings]) (*httpapi.Output[systemEmail], error) {
 	// The actor is the checked session's account, never a request value.
 	current := currentFrom(ctx)
-	// Huma's patterns accept surrounding spaces, which DNS and SASL would not;
-	// a blank username means no sign-in. The service checks the From address.
+	// 1. Check the password before the service's own rules, so a wrong one is
+	// counted also beside a setting they refuse.
+	if err := verifyPasswordProof(ctx, h.sessions, in.Body.CurrentPassword.Text, in.addr); err != nil {
+		return nil, err
+	}
+	// 2. Save. Huma's patterns accept surrounding spaces, which DNS and SASL would
+	// not; a blank username means no sign-in. The service checks the From address.
 	saved, err := h.service.Save(ctx, current.Identity.User.ID, current.Session.ID(), systememail.Input{
 		Server: systememail.Server{
 			Host:     strings.TrimSpace(in.Body.Host),
@@ -145,14 +154,15 @@ func (h systemEmailHandler) handleSaveSystemEmail(ctx context.Context, in *struc
 }
 
 func saveSystemEmailResponses(api *httpapi.API) map[string]*huma.Response {
-	responses := api.ProblemResponses(http.StatusUnprocessableEntity)
+	responses := api.ProblemResponses(http.StatusUnprocessableEntity, http.StatusTooManyRequests)
 	invalid := responses[strconv.Itoa(http.StatusUnprocessableEntity)]
-	invalid.Description = "The request inputs are invalid or do not fit together."
+	invalid.Description = "The request inputs or the account's password are invalid, or the settings do not fit together."
 	invalid.Content[httpapi.ProblemContentType].Examples = map[string]*huma.Example{
 		"cleartextUsername":       {Value: saveSystemEmailProblem(systememail.ErrCleartextUsername)},
 		"passwordWithoutUsername": {Value: saveSystemEmailProblem(systememail.ErrPasswordWithoutUsername)},
 		"passwordRequired":        {Value: saveSystemEmailProblem(systememail.ErrPasswordRequired)},
 	}
+	passwordProofResponses(responses)
 	return responses
 }
 

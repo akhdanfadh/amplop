@@ -1,5 +1,5 @@
 import { expect } from "vite-plus/test";
-import { page } from "vite-plus/test/browser/context";
+import { page, userEvent } from "vite-plus/test/browser/context";
 import { problem } from "@/test/server";
 
 const unprocessable = 422;
@@ -37,4 +37,22 @@ export function wrongPassword(): Response {
     detail: wrongPasswordText,
     errors: [{ location: "body.currentPassword", message: wrongPasswordText }],
   });
+}
+
+/**
+ * accountPassword is what answerPasswordDialog types.
+ */
+export const accountPassword = "the account's password";
+
+/**
+ * answerPasswordDialog types a password in the open PasswordDialog and presses
+ * its button named button.
+ */
+export async function answerPasswordDialog(button: string): Promise<void> {
+  const dialog = page.getByRole("dialog");
+  await userEvent.fill(
+    dialog.getByLabelText("Your amplop password", { exact: true }),
+    accountPassword,
+  );
+  await userEvent.click(dialog.getByRole("button", { name: button, exact: true }));
 }

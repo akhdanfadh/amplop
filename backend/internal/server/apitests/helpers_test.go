@@ -137,7 +137,7 @@ func useMailServer(t *testing.T, api *servertest.Copy, admin *http.Client) *smtp
 	t.Helper()
 	mail := &smtptest.Server{Security: systememail.SecurityNone}
 	settings := mail.Start(t)
-	body := `{"host":"127.0.0.1","port":` + strconv.Itoa(settings.Port) + `,"security":"none","fromAddress":"amplop@example.com","fromName":"amplop"}`
+	body := `{"host":"127.0.0.1","port":` + strconv.Itoa(settings.Port) + `,"security":"none","fromAddress":"amplop@example.com","fromName":"amplop","currentPassword":"` + servertest.AdminPassword + `"}`
 	resp := put(t, admin, api.URL.JoinPath("/api/v0/system-email").String(), body)
 	require.Equal(t, http.StatusOK, resp.StatusCode)
 	return mail

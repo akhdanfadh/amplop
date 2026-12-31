@@ -1127,6 +1127,7 @@ database error, check the [audit log](#audit-log) for its
 ## When system email changes
 
 System email is the mail server amplop sends its own messages through, password reset links among them, so whoever controls it can read those links.
+Saving its settings therefore asks for the administrator's amplop password.
 When an administrator saves its settings over earlier ones, amplop emails every active administrator, through the settings that were replaced, so that the change cannot redirect the message.
 The email says when the change was made and from which account, and names no setting.
 amplop also shows every administrator a banner in the app, which says until when it stays.

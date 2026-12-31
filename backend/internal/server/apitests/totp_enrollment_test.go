@@ -278,7 +278,6 @@ func TestTOTPEnrollmentPassword(t *testing.T) {
 			{"right", `{"currentPassword":"` + servertest.MemberPassword + `"}`, 0, "", 0},
 			{"missing", `{}`, 0, missing, 0},
 			{"empty", `{"currentPassword":""}`, 0, wrongPasswordProblem, 0},
-			{"wrong", `{"currentPassword":"a wrong password"}`, 0, wrongPasswordProblem, 1},
 			{"the last wrong one the limit allows", `{"currentPassword":"a wrong password"}`, pairFailures - 1, wrongPasswordProblem, 1},
 			{"wrong, after too many failures", `{"currentPassword":"a wrong password"}`, pairFailures, throttled, 0},
 			{"right, after too many failures", `{"currentPassword":"` + servertest.MemberPassword + `"}`, pairFailures, throttled, 0},

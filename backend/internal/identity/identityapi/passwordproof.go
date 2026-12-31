@@ -26,6 +26,10 @@ type passwordProof struct {
 	CurrentPassword httpapi.SecretText `json:"currentPassword" writeOnly:"true" maxLength:"128" doc:"The account's current password."`
 }
 
+// PasswordProof names passwordProof for embedding, as OutgoingMessageSummary
+// does in mailapi, whose NOTE says why.
+type PasswordProof = passwordProof
+
 // passwordProofInput is a body that carries the account's current password,
 // with the client address the password check counts attempts by.
 type passwordProofInput[Body any] struct {
@@ -57,7 +61,8 @@ func passwordProofResponses(responses map[string]*huma.Response) {
 // verifyPasswordProof checks password, sent from addr, as the current
 // password of the caller's account. It returns a failure as
 // [passwordProblem] maps it, an unexpected one unchanged. An operation that
-// asks for the password calls it before its service, which trusts that it did.
+// asks for the password calls it before its service, which trusts that it did;
+// "Decisions across features" in the area's README says which ones ask.
 func verifyPasswordProof(ctx context.Context, sessions *session.Service, password sensitive.Text, addr netip.Addr) error {
 	// No account's password is empty, so an empty one is refused before it is
 	// hashed or counted.

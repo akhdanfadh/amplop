@@ -193,7 +193,9 @@ func TestSystemEmailChangeAfterRemoval(t *testing.T) {
 	require.Nil(t, readSystemEmail(t, api, operator))
 
 	// When
-	status, body = saveSystemEmail(t, api, operator, noMailServer())
+	settings := noMailServer()
+	settings["currentPassword"] = recoveryPassword
+	status, body = saveSystemEmail(t, api, operator, settings)
 
 	// Then
 	require.Equal(t, http.StatusOK, status, "body: %s", body)
@@ -477,6 +479,79 @@ func TestSystemEmailSaveRejected(t *testing.T) {
 			assert.Equal(t, []inputError{c.want}, inputErrors(t, body))
 			assert.Equal(t, before, readSystemEmail(t, api, admin))
 			assert.Equal(t, events, auditEventCount(t, deployment), "a refused save is not audited")
+		})
+	}
+}
+
+// A save asks for the administrator's password, and checks it before the
+// service's own rules for the settings. A refused save changes nothing: not
+// the settings, when and from whose account they were saved, and until when
+// the change is shown, and it is not audited and emails nobody.
+func TestSystemEmailSavePassword(t *testing.T) {
+	t.Parallel()
+	const missing = `{"type":"/api/v0/problems/validation-error","status":422,"title":"Invalid request","detail":"Correct the rejected request inputs.",
+		"errors":[{"location":"body.currentPassword","message":"This field is required."}]}`
+	const throttled = `{"type":"/api/v0/problems/sign-in-throttled","status":429,"title":"Too many attempts","detail":"Too many failed attempts."}`
+	valid := noMailServer()
+	valid["fromName"] = "amplop team"
+	// A setting the service refuses, and the contract's schema lets through.
+	unfit := maps.Clone(valid)
+	unfit["username"] = "amplop@example.com"
+	for _, c := range []struct {
+		name     string
+		settings map[string]any
+		password any // nil: left out
+		// failures is how many sign-ins failed before for the
+		// administrator's email from this client.
+		failures int
+		// problem is the refusal, or empty where the save is taken.
+		problem string
+	}{
+		{"right: saved", valid, servertest.AdminPassword, 0, ""},
+		{"wrong: refused", valid, "a wrong password", 0, wrongPasswordProblem},
+		{"left out: refused", valid, nil, 0, missing},
+		{"empty: refused", valid, "", 0, wrongPasswordProblem},
+		{"right, after too many failures: refused", valid, servertest.AdminPassword, pairFailures, throttled},
+		{"wrong, with an unfit setting: the password is refused", unfit, "a wrong password", 0, wrongPasswordProblem},
+		{"left out, with an unfit setting: the password is refused", unfit, nil, 0, missing},
+		{"empty, with an unfit setting: the password is refused", unfit, "", 0, wrongPasswordProblem},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			// Given settings that replaced others an hour ago and have passed a
+			// test, a notice of that change which no worker has taken, and c's
+			// failed sign-ins.
+			deployment := servertest.NewDeployment(t, servertest.Options{})
+			api := deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.API})
+			admin := deployment.Admin(t)
+			replaceSystemEmail(t, deployment, api, noMailServer())
+			replaceSystemEmail(t, deployment, api, noMailServer())
+			markTested(t, deployment)
+			deployment.Clock.Advance(time.Hour)
+			saveSignInFailures(t, deployment, servertest.AdminEmail, visitorClient, c.failures, deployment.Clock.Now())
+			before, events := readSystemEmail(t, api, admin), auditEventCount(t, deployment)
+			require.NotNil(t, before.ChangeShownUntil)
+
+			// When the administrator saves c's settings with c's password.
+			body := maps.Clone(c.settings)
+			if c.password != nil {
+				body["currentPassword"] = c.password
+			}
+			got := answerOf(t, admin, systemEmailRequest(t, api, http.MethodPut, "", body))
+
+			// Then the right password alone saves them.
+			saves := 0
+			if c.problem == "" {
+				saves = 1
+				require.Equal(t, http.StatusOK, got.status, "body: %s", got.body)
+				assert.Equal(t, "amplop team", readSystemEmail(t, api, admin).FromName)
+			} else {
+				assertProblem(t, c.problem, got)
+				assert.Equal(t, before, readSystemEmail(t, api, admin))
+			}
+			assert.Equal(t, events+saves, auditEventCount(t, deployment))
+			assert.Equal(t, 1+saves, replacementCount(t, deployment))
+			assert.Len(t, savedInputs(t, deployment, changeNoticeWorkflow), 1+saves)
 		})
 	}
 }
@@ -790,6 +865,7 @@ func TestSystemEmailMemberRefused(t *testing.T) {
 		"read": systemEmailRequest(t, api, http.MethodGet, "", nil),
 		"save": systemEmailRequest(t, api, http.MethodPut, "", map[string]any{
 			"host": "127.0.0.1", "port": 25, "security": "none", "fromAddress": "amplop@example.com", "fromName": "amplop",
+			"currentPassword": servertest.MemberPassword,
 		}),
 		"test": testMessageRequest(t, api, "kate@example.org"),
 	}
@@ -884,7 +960,10 @@ func testMessageRequest(t *testing.T, api *servertest.Copy, recipient string) *h
 // answer's status and body.
 func saveSystemEmail(t *testing.T, api *servertest.Copy, admin *http.Client, settings map[string]any) (int, []byte) {
 	t.Helper()
-	return sendRequest(t, admin, systemEmailRequest(t, api, http.MethodPut, "", settings))
+	// The administrator's password, unless the test gives one.
+	body := map[string]any{"currentPassword": servertest.AdminPassword}
+	maps.Copy(body, settings)
+	return sendRequest(t, admin, systemEmailRequest(t, api, http.MethodPut, "", body))
 }
 
 // readSystemEmail returns the settings api answers admin, nil when none
