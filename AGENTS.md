@@ -198,8 +198,8 @@ The web app reads these from the contract; keep them stable:
   its numbers.
 - `README.md` says what amplop is and does, how to run it, what it cannot
   do, and where the docs are. It may name the technologies and standards a
-  design decision chose, and keeps the quick start's commands and steps,
-  which a self-hoster needs first.
+  design decision chose, and, once a release exists, the quick start's
+  commands and steps, which a self-hoster needs first.
 - A doc that changes with the code changes in the same commit.
 
 ## Comments

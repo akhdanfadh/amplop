@@ -70,11 +70,16 @@ setup() {
 	export FAKE
 }
 
-# check runs a script that reads check-stack.sh, then the lines $1. Its
+# check runs a script that reads check-stack.sh, then the lines $1, in a
+# folder with docker/example.env, the test's own if it made one. Its
 # standard error is in $stderr.
 check() {
+	mkdir -p "$FAKE/checkout/docker"
+	[ -e "$FAKE/checkout/docker/example.env" ] ||
+		cp "$BATS_TEST_DIRNAME/../docker/example.env" "$FAKE/checkout/docker/"
 	cat > "$FAKE/check.sh" <<-EOF
 		set -eu
+		cd '$FAKE/checkout'
 		project=trial image=amplop:trial url=https://localhost:8443
 		COMPOSE_FILE=trial.yaml
 		. '$BATS_TEST_DIRNAME/check-stack.sh'
@@ -270,4 +275,37 @@ says_removal() {
 			return 1
 		fi
 	done
+}
+
+@test "a setting the example lacks is named, and no stack is started" {
+	# Given an example without one of them, and one that has it twice
+	mkdir -p "$FAKE/checkout/docker"
+	example="$FAKE/checkout/docker/example.env"
+	for change in '/^AMPLOP_MEILISEARCH_KEY=/d' 's/^AMPLOP_MEILISEARCH_KEY=$/&\
+&/'; do
+		sed "$change" "$BATS_TEST_DIRNAME/../docker/example.env" > "$example"
+
+		# When
+		check 'claim_stack; docker compose up'
+
+		# Then
+		[ "$status" -eq 1 ]
+		[ "$stderr" = "docker/example.env needs one line AMPLOP_MEILISEARCH_KEY=" ]
+		calls_are < /dev/null
+		secrets_gone
+	done
+}
+
+@test "a setting the script does not fill in is the example's" {
+	# Given an example with a setting of its own
+	mkdir -p "$FAKE/checkout/docker"
+	cp "$BATS_TEST_DIRNAME/../docker/example.env" "$FAKE/checkout/docker/"
+	echo AMPLOP_NEW=theirs >> "$FAKE/checkout/docker/example.env"
+
+	# When
+	check 'claim_stack; docker compose up'
+
+	# Then
+	[ "$status" -eq 0 ]
+	grep -qx "AMPLOP_NEW=theirs" "$FAKE/settings"
 }

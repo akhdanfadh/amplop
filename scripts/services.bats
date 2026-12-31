@@ -75,9 +75,9 @@ setup() {
 	END
 }
 
-# docker/.env is a server's, and Compose reads it for a file in docker/
-# unless the command names another.
-@test "a server's docker/.env does not name the development stack" {
+# docker/.env is that of an amplop run from this checkout, and Compose reads
+# it for a file in docker/ unless the command names another.
+@test "docker/.env does not name the development stack" {
 	# Given a docker/.env that names a project, and a settings file that
 	# names none
 	echo COMPOSE_PROJECT_NAME=other > "$WORK/docker/.env"
@@ -93,7 +93,7 @@ setup() {
 }
 
 @test "a line the services need and the settings file lacks is named, not taken from another .env" {
-	# Given every line in the root's .env and in a server's
+	# Given every line in the root's .env and in docker/.env
 	cp "$BATS_TEST_DIRNAME/../.env.example" "$WORK/.env"
 	cp "$WORK/.env" "$WORK/docker/.env"
 
@@ -111,8 +111,7 @@ setup() {
 }
 
 @test "without ENV_FILE, the root's .env is the settings file, and a line it lacks is named" {
-	# Given every line in a server's docker/.env, and a root .env without
-	# one
+	# Given every line in docker/.env, and a root .env without one
 	cp "$BATS_TEST_DIRNAME/../.env.example" "$WORK/docker/.env"
 	grep -v '^AMPLOP_MEILISEARCH_KEY=' "$WORK/docker/.env" > "$WORK/.env"
 	unset AMPLOP_MEILISEARCH_KEY ENV_FILE

@@ -21,3 +21,7 @@ var previousRelease = release{}
 // the check cannot see whether its update finished. The commit that cuts a
 // release sets it.
 var installFirst = []release{}
+
+// postgresMajor is the PostgreSQL this release runs on, the major of the
+// image in the release's compose.yaml, which every test starts too.
+const postgresMajor = 18

@@ -2,9 +2,10 @@
 # Fails if versions that must move together differ, or two paths that must
 # be one, or PostgreSQL's and Meilisearch's settings that must be the same
 # in both Compose files, or if a step of the image's build would run
-# emulated, or if GitHub's web jobs leave test files out or checks-passed
-# leaves a job out, and prints each problem and how to fix it; never edits
-# files.
+# emulated, or if the operator's file names no exact release of amplop,
+# another release's guide, or a build, or if GitHub's web jobs leave test
+# files out or checks-passed leaves a job out, and prints each problem and
+# how to fix it; never edits files.
 # Renovate moves Go, pnpm, Playwright, and Meilisearch in one pull request
 # each, but Vite+ only in part (.github/renovate.jsonc), and a change by
 # hand can miss a place, so the checks hold each upgrade to all its places:
@@ -337,6 +338,45 @@ mounted=$(printf '%s' "$config" | "$node" -e '
 if [ "$folder" != "$mounted" ]; then
 	fail "The content folder differs: config.go's defaultContentFolder is ${folder:-missing}, docker/compose.yaml mounts the content volume at $mounted." \
 		"Set both to one path, and docker/Dockerfile's COPY that makes the folder too."
+fi
+
+# The operator's file, docker/compose.yaml. It names amplop at one release's
+# exact version, and the guide of that same release, both of which the
+# release's pull request writes. And it builds nothing: an operator has no
+# checkout to build from, and AMPLOP_IMAGE, which the other checks set, hides
+# a build from them.
+# operators_file prints, of the file in $config, three lines: the version
+# of amplop's image, the versions in the guide's addresses, and the
+# services that are built, or none for each. The addresses stand in
+# comments, which $config lacks, so they come from the file itself.
+# Docker has no command that splits an image reference, so a pattern reads
+# ${AMPLOP_IMAGE:-<name>:vX.Y.Z[@sha256:<digest>]}.
+operators_file() {
+	printf '%s' "$config" | "$node" -e '
+		const { readFileSync } = require("node:fs");
+		const { services } = JSON.parse(readFileSync(0, "utf8"));
+		const image = services.amplop.image ?? "";
+		console.log(/^\$\{AMPLOP_IMAGE:-[^:@]+:(v\d+\.\d+\.\d+)(@sha256:[0-9a-f]{64})?\}$/.exec(image)?.[1] ?? "none");
+		const text = readFileSync("docker/compose.yaml", "utf8");
+		const guides = [...text.matchAll(/\/blob\/([^/]+)\/docker\/README\.md/g)].map((match) => match[1]);
+		console.log([...new Set(guides)].join(" ") || "none");
+		console.log(Object.keys(services).filter((name) => services[name].build).join(" ") || "none");'
+}
+# Assigned before it is split, so that a failure stops the script.
+operators=$(operators_file)
+amplop_version=$(printf '%s\n' "$operators" | sed -n 1p)
+guide_version=$(printf '%s\n' "$operators" | sed -n 2p)
+built=$(printf '%s\n' "$operators" | sed -n 3p)
+if [ "$amplop_version" = none ]; then
+	fail "docker/compose.yaml does not name amplop at an exact version." \
+		"Write its image as \${AMPLOP_IMAGE:-<name>:vX.Y.Z}, with or without a digest."
+elif [ "$guide_version" != "$amplop_version" ]; then
+	fail "docker/compose.yaml runs amplop $amplop_version and links the guide of $guide_version." \
+		"Write $amplop_version in the guide's address."
+fi
+if [ "$built" != none ]; then
+	fail "docker/compose.yaml builds: $built." \
+		"An operator has no checkout: name a published image. A check sets AMPLOP_IMAGE, and measure/compose.yaml has a build of its own."
 fi
 
 # GitHub's web jobs: each runs the shard of the test files its WEB_SHARD

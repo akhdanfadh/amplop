@@ -46,6 +46,7 @@ var errNoAnswer = fmt.Errorf("PostgreSQL did not answer for %v while the update 
 
 // openUpdateSession connects to the database cfg names with one session,
 // which the pool never replaces: once it ends, every use of the pool fails.
+// It refuses a server of another PostgreSQL major than neededMajor.
 // No pool setting in the address can replace or add a session.
 //
 // DESIGN: this session holds the migration lock and does the whole update,
@@ -57,7 +58,7 @@ var errNoAnswer = fmt.Errorf("PostgreSQL did not answer for %v while the update 
 // NOTE: a Go migration without a transaction would wait here for ever: Goose
 // runs it on a second connection (goose v3.28.0, from its source). amplop's
 // migrations are SQL files.
-func openUpdateSession(ctx context.Context, cfg *pgxpool.Config) (*pgxpool.Pool, error) {
+func openUpdateSession(ctx context.Context, cfg *pgxpool.Config, neededMajor int) (*pgxpool.Pool, error) {
 	// One, not more: the pool's health check takes the idle connection for a
 	// moment, and a statement would then open a second one, which is refused
 	// (pgx v5.13.0, from its source).
@@ -80,6 +81,12 @@ func openUpdateSession(ctx context.Context, cfg *pgxpool.Config) (*pgxpool.Pool,
 	}
 	return connect(ctx, cfg, func(ctx context.Context, conn *pgx.Conn) error {
 		opened.Store(true)
+		// Before the settings: an older PostgreSQL lacks some of them, e.g. 13
+		// has no client_connection_check_interval, and would stop the update
+		// with a query's error that does not say what to do.
+		if err := checkPostgresMajor(ctx, conn, neededMajor); err != nil {
+			return err
+		}
 		if err := prepareDBOSConn(ctx, conn); err != nil {
 			return err
 		}

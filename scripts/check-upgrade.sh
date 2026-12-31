@@ -70,7 +70,7 @@ wait_for() {
 up() {
 	export AMPLOP_IMAGE="$1"
 	shift
-	docker compose up --detach --no-build "$@" > "$work/up.txt" 2>&1 ||
+	docker compose up --detach "$@" > "$work/up.txt" 2>&1 ||
 		fail_with "$work/up.txt" "docker compose up failed"
 }
 
@@ -235,7 +235,7 @@ check_start() {
 	# answer that it is updating. In the background, for a limit: without
 	# --wait, Compose has none for a service that waits for another.
 	export AMPLOP_IMAGE="$newer"
-	docker compose up --detach --no-build < /dev/null > "$work/up.txt" 2>&1 &
+	docker compose up --detach < /dev/null > "$work/up.txt" 2>&1 &
 	upping=$!
 	wait_for "docker compose up to end while the update is held" up_ended
 	wait "$upping" || fail_with "$work/up.txt" "docker compose up failed"

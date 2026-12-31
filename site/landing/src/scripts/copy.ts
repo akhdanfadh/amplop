@@ -1,6 +1,6 @@
 import { byId } from "./dom.ts";
 
-// Copy: the quick start's commands, as the box shows them, as plain text.
+// Copy: the block's commands, as the box shows them, as plain text.
 // What it did shows beside it for 2 s; the button keeps its name.
 const button = byId<HTMLButtonElement>("copy");
 const status = byId("copy-status");

@@ -607,10 +607,8 @@ go -C backend run ./cmd/amplop rebuild-search
 The index needs a rebuild after it was lost or replaced, e.g. by a new,
 empty Meilisearch, after a database is restored from a backup, when a
 release changed what it holds, and once on a database that held mail
-before search was indexed. `docker/upgrade.sh` runs one after every
-upgrade. It also replaces the one container, so no old copy is left
-writing its own settings to the index beside a new one; with several
-copies, stopping the old ones first is the operator's to do.
+before search was indexed.
+The nightly rebuild does it after an upgrade, by then with no old copy left that writes its own settings; with several copies, replacing them all before it is the operator's to do.
 
 ### Inspecting workflows
 
@@ -679,7 +677,46 @@ The base images are pinned by version and digest; the `Dockerfile` says
 how to update one. `make image` caches downloaded Go modules and pnpm
 packages between runs, and reuses the cached web build when only `backend/`
 changed; `make push-image` caches nothing.
-`docker/README.md` runs the image with Docker Compose on a server.
+
+### Run this checkout's image
+
+The build needs Docker's buildx plugin (`docker buildx version`) and more than 2 GB of memory.
+To run the image with this checkout's `docker/compose.yaml`, from the
+repository root:
+
+```sh
+make image
+cd docker
+cp example.env .env && chmod 600 .env   # then fill it in
+echo 'AMPLOP_IMAGE=amplop:local' >> .env
+docker compose up -d --wait
+```
+
+Use a machine that runs no other amplop: a release's Compose file has the same project name, `amplop`.
+
+To run newer code later, keep `.env`, which the `cp` above would empty, and run in `docker/`:
+
+```sh
+make -C .. image
+docker compose up -d --wait
+```
+
+Until the first release this is a trial: newer code, and the first release, need an empty database.
+So first delete the database and the mail with `docker compose down -v`, and fill in `AMPLOP_SETUP_TOKEN` again if you emptied it, as the new database has no administrator.
+Until the first release the guide's address in `compose.yaml` does not exist: read [docker/README.md](../docker/README.md).
+
+The [self-hosting guide](../docker/README.md) runs a release's image on a server; the commands above run this one.
+
+### Build caches
+
+`make image` keeps downloaded Go modules, compiled packages, and web packages
+in Docker's build cache, so a second build takes seconds. `docker build
+--no-cache` builds without them but keeps them. To delete amplop's
+caches:
+
+```sh
+docker buildx prune --filter type=exec.cachemount --filter 'description~=amplop-(gomod|gobuild|pnpm)'
+```
 
 ## The web app
 
@@ -1069,9 +1106,9 @@ folder belongs to one database.
 
 A copy in any role opens the folder when it starts (`folder.Open`), and
 stops with an error that names the problem if it cannot create the folder
-or write a file there. `upgrade.sh` can't bring the site back from that:
-the previous release opens the same folder and stops too, until the
-folder is mended. When it belongs to another user, the step for
+or write a file there. The previous release's file can't bring the site
+back from that: the previous release opens the same folder and stops too,
+until the folder is mended. When it belongs to another user, the step for
 `permission denied` in the guide's
 [Message content](../docker/README.md#message-content) mends it.
 
@@ -1988,6 +2025,11 @@ A lint rule says where a connection may be opened
 `ConnectAndRecordRestore`, which do not check, say why. What a release
 knows of the ones before it is in `release.go`, beside the check.
 
+After a migration, the release before the new one can run on the new schema, [during an upgrade and after going back](../docker/README.md#upgrades).
+Every migration must therefore keep the previous release working: add tables and columns, and remove old ones only in a later release.
+After going back, the previous release also runs beside the search settings the new one sent, so those too only add what the new release needs, and remove nothing the previous one uses.
+Background work a release left unfinished resumes in the next one, so it must keep working across releases too.
+
 Upgrading the SDK can bring new workflow table migrations. Review them
 like amplop's own: the release before must keep working on the migrated
 tables. `dbos.MigrationStatements("dbos", n)` in Go lists the SQL from
@@ -2005,7 +2047,7 @@ GRANT CREATE ON SCHEMA public TO app;
 
 A role that uses a schema it made itself, e.g. with `CREATE SCHEMA mail`, needs only the first line.
 
-Your own PostgreSQL must be version 18, on Linux, macOS, or a BSD.
+Your own PostgreSQL must be version 18, on Linux, macOS, or a BSD; an update refuses another major version.
 Make the database with the encoding `UTF8` and PostgreSQL's built-in locale `C.UTF-8`, whose sort order no update of the operating system changes.
 Both are fixed when the
 database is made, and an update refuses another encoding, and a locale

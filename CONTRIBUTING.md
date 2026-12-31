@@ -126,14 +126,14 @@ reports two goroutines touching the same memory, and
 out because the detector makes the tests much slower
 ([Checks](backend/README.md#checks)). `make check-scripts` tests the
 shell scripts with [bats](https://github.com/bats-core/bats-core), which
-`npx` fetches on a machine's first run: `docker/upgrade.sh`'s order and
-rollback, that each rule of `make lint`'s version and pnpm policy checks
-still fails on what it guards against, that its API check picks the
-right release and catches each kind of change, that the check for
-out-of-date generated code fails for each stale path a command writes,
-that its shell check reads every shell file, that `make check-app`,
-`make check-upgrade`, and `make check-measure` clean up after
-themselves, the weekly run's fuzz corpus download, that the name of
+`npx` fetches on a machine's first run: that each rule of `make lint`'s
+version and pnpm policy checks still fails on what it guards against,
+that its API check picks the right release and catches each kind of
+change, that the check for out-of-date generated code fails for each
+stale path a command writes, that its shell check reads every shell
+file, that `make check-app`, `make check-upgrade`, and
+`make check-measure` clean up after themselves, the weekly
+run's fuzz corpus download, that the name of
 GitHub's saved Go files changes with each file the Go tests read outside
 `backend/`, when the web tests' browser image is pulled, that a
 shard of the web tests runs alone, which Dockerfile and name `make image`
@@ -146,21 +146,22 @@ content folder of its own, how the seeding tool is run, the download of
 its archive, the commit and the head of a measurement's record, and what
 the measuring run does with each outcome; the `Makefile` says how to run
 one file alone.
-`make check-app` builds the image, starts it with `docker/compose.yaml`
-as a stack of its own, runs one background job in it, the search index's
-rebuild, and walks the first administrator's setup, two-factor setup,
-and every page that needs no mail or maintenance in Chromium, failing on
-anything the browser blocks. `make check-upgrade` upgrades such stacks to
-an image with one more migration: in one command, with the database
-updated first, and with several copies replaced one at a time. It fails
-when a request during an upgrade is not answered as the
-[self-hosting guide](docker/README.md) says, or when amplop's container
-does not read `starting` until amplop serves. `make check-image` runs
-`scripts/build-image.sh`, as `make push-image` does, against a registry of
-its own on this machine: it builds the image for amd64 and arm64, and
-fails unless the image has no tag, its labels, and a program for each of
-the two. It starts only the one for the machine's own type, which must log
-its version. `make check` leaves all three out, since they take minutes.
+`make check-app` builds the image, starts it from the operator's files
+alone, in an empty folder, as a stack of its own, runs one background
+job in it, the search index's rebuild, and walks the first
+administrator's setup, two-factor setup, and every page that needs no
+mail or maintenance in Chromium, failing on anything the browser blocks.
+`make check-upgrade` upgrades such stacks to an image with one more
+migration: in one command, with the database updated first, and with
+several copies replaced one at a time. It fails when a request during an
+upgrade is not answered as the [self-hosting guide](docker/README.md)
+says, or when amplop's container does not read `starting` until amplop
+serves. `make check-image` runs `scripts/build-image.sh`, as
+`make push-image` does, against a registry of its own on this machine: it
+builds the image for amd64 and arm64, and fails unless the image has no
+tag, its labels, and a program for each of the two. It starts only the one
+for the machine's own type, which must log its version. `make check` leaves
+all three out, since they take minutes.
 `make check-measure` tries the files that measure amplop, with the
 smallest whole run on a stack of its own: the seeding, the Google
 emulator, the load, and its record, and that the stack reaches neither
@@ -172,8 +173,9 @@ so whoever changes `measure/`, `google-emulator/`, or
 linters alone, checks that versions, paths, and PostgreSQL's and
 Meilisearch's settings which must match do, e.g. Go's version in the
 Dockerfile and `backend/go.mod`, that no step of the image's build needs
-an emulator, that GitHub's web jobs together run every
-test file, checks that no pnpm project weakens
+an emulator, that `docker/compose.yaml` names amplop at one exact version
+and builds nothing, that GitHub's web jobs together run every test file,
+checks that no pnpm project weakens
 pnpm's 7-day wait or trust policy, compares the API with the last
 release's, checks the
 GitHub workflows (`make lint-workflows`), checks which query file may
@@ -494,10 +496,12 @@ For another Compose command on the running stack, name its project, e.g.
 `docker compose -p amplop-dev logs mailpit`, or your
 `COMPOSE_PROJECT_NAME` if you set one. Any other, e.g. `config`, needs the
 whole command the `Makefile` builds: with `-f` alone, Compose reads
-`docker/.env`, a server's, and not your `.env`. `make -n services-stop`
-prints the command without running it. Copy it from `docker compose` on:
-what stands before that puts every setting of the file into your shell,
-where the next Make command would use them, also for another stack.
+`docker/.env`, that of an [amplop run from this
+checkout](backend/README.md#run-this-checkouts-image), and not your `.env`.
+`make -n services-stop` prints the command without running it. Copy it
+from `docker compose` on: what stands before that puts every setting of
+the file into your shell, where the next Make command would use them,
+also for another stack.
 
 Message content is not in Docker: `amplop start` keeps it in the
 checkout, in `.content/default`, or `.content/<name>` for a stack with its

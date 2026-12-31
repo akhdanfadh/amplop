@@ -87,10 +87,13 @@
   // make check fails on an untidy go.mod.
   "postUpdateOptions": ["gomodTidy"],
 
-  // amplop's own image, which docker/compose.yaml and measure/ name and no
-  // registry has. The Google emulator's image needs no entry: Renovate skips a
-  // Compose service that is built here.
-  "ignoreDeps": ["amplop"],
+  // amplop's own image in docker/compose.yaml, whose version and digest the
+  // release's own pull requests write. The images of measure/ need no entry:
+  // Renovate skips a Compose service that is built here, and a FROM with no
+  // version.
+  // NOTE: Renovate 45.6.6 reads the default inside ${AMPLOP_IMAGE:-...}, which
+  // its docs do not state, so without this it would propose an update there.
+  "ignoreDeps": ["ghcr.io/akhdanfadh/amplop"],
 
   "packageRules": [
     // No wait for the images whose registries date no release: ghcr.io's

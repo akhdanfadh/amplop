@@ -179,8 +179,9 @@ web-preview: web-build ## Serve the built files on http://localhost:4173
 # The Docker Compose services in docker/compose.dev.yaml.
 # --env-file makes ENV_FILE the only settings file Compose reads, so the
 # services and Go get the same settings. Without it, Compose takes what
-# ENV_FILE lacks from docker/.env, a server's: with its project name,
-# services-wipe could delete that server's volumes.
+# ENV_FILE lacks from docker/.env, that of an amplop run from this
+# checkout: with its project name, services-wipe could delete that
+# amplop's volumes.
 COMPOSE_DEV := docker compose --env-file "$(abspath $(ENV_FILE))" -f docker/compose.dev.yaml
 
 # --build rebuilds the Google emulator's image when google-emulator/
@@ -274,11 +275,10 @@ lint-web: ## Web lint rules and types, without formatting
 	cd web && pnpm lint
 
 # A file that starts with #! runs as a program, and a lost executable bit
-# fails only when the file is run, which for the weekly fuzz or an
-# operator's upgrade.sh is long after the merge. The mode is read from
-# git's index, which is what a clone gets, not from the disk. Each first
-# line is read by the shell's own read: a head per file is 30 times
-# slower.
+# fails only when the file is run, which for the weekly fuzz is long
+# after the merge. The mode is read from git's index, which is what a
+# clone gets, not from the disk. Each first line is read by the shell's
+# own read: a head per file is 30 times slower.
 lint-scripts: ## Every file that starts with #! is executable
 	@git rev-parse --git-dir >/dev/null && \
 	git ls-files -z --format='%(objectmode) %(path)' | xargs -0 sh -c ' \
@@ -300,7 +300,7 @@ lint-shell: ## Shell files' mistakes, with ShellCheck
 # Needs web's packages installed, as lint-web does: it reads them with
 # web's Node and checks the Vitest the installed vite-plus bundles. Needs
 # Docker's CLI too: docker compose config reads the Compose files.
-lint-versions: ## Versions, paths, PostgreSQL's and Meilisearch's settings, and GitHub's web jobs that must agree, e.g. Go in the Dockerfile and go.mod, and no step of the image's build under emulation
+lint-versions: ## Versions, paths, PostgreSQL's and Meilisearch's settings, and GitHub's web jobs that must agree, e.g. Go in the Dockerfile and go.mod, no step of the image's build under emulation, and what the operator's Compose file names
 	scripts/check-versions.sh
 
 # Needs web's packages installed, for yaml, semver, and npm-package-arg,
@@ -411,9 +411,9 @@ check-web: fresh-web ## Generated code, build, format, and tests
 	-$(PULL_TEST_BROWSER)
 	$(WEB_TESTS)
 
-# The shell scripts' own tests: docker/upgrade.sh against a fake docker,
-# each rule of lint-versions and lint-pnpm-policy on a copy of the files
-# it reads with one value changed, each rule of lint-api in a throwaway
+# The shell scripts' own tests: each rule of lint-versions and
+# lint-pnpm-policy on a copy of the files it reads with one value changed,
+# each rule of lint-api in a throwaway
 # repository with tags, scripts/check-fresh.sh with a fake generator,
 # scripts/check-shell.sh and scripts/check-stack.sh with a fake docker,
 # scripts/fuzz-corpus.sh with a fake gh and go, scripts/go-save-name.sh
@@ -428,9 +428,9 @@ check-web: fresh-web ## Generated code, build, format, and tests
 # measure/commit.sh in a throwaway repository. They need what
 # lint-versions needs, and Go, git, Node, and jq. One file alone, e.g.
 # make check-scripts BATS_FILES=scripts/check-api.bats
-BATS_FILES ?= docker/upgrade.bats $(wildcard measure/*.bats scripts/*.bats)
+BATS_FILES ?= $(wildcard measure/*.bats scripts/*.bats)
 
-check-scripts: ## The shell scripts' own tests: the upgrade script, the version, pnpm policy, API, freshness, and shell checks, the throwaway stack, the fuzz corpus, the name of GitHub's saved Go files, the browser image's pull, the web tests' shard, the image's build, its push for two processor types and that push's check, the local services' targets, a missing settings file, the content folder, and measure's scripts
+check-scripts: ## The shell scripts' own tests: the version, pnpm policy, API, freshness, and shell checks, the throwaway stack, the fuzz corpus, the name of GitHub's saved Go files, the browser image's pull, the web tests' shard, the image's build, its push for two processor types and that push's check, the local services' targets, a missing settings file, the content folder, and measure's scripts
 	OASDIFF='$(OASDIFF)' $(BATS) $(BATS_FILES)
 
 # Not in check: it builds the image and starts the whole stack, minutes
