@@ -53,8 +53,8 @@ no_names() {
 }
 
 @test "the names hold the runner, Go's version, and a hash, and are the step's outputs" {
-	[ "$SAME_GO" = go-race-Linux-X64-1.27.5- ]
-	[[ "$SAME_FILES" =~ ^go-race-Linux-X64-1\.27\.5-[0-9a-f]{64}-$ ]]
+	[ "$SAME_GO" = go-Linux-X64-1.27.5- ]
+	[[ "$SAME_FILES" =~ ^go-Linux-X64-1\.27\.5-[0-9a-f]{64}-$ ]]
 	outputs=$(cat "$GITHUB_OUTPUT")
 	[ "$outputs" = "same-go=$SAME_GO
 same-files=$SAME_FILES" ]
@@ -111,7 +111,7 @@ same-files=$SAME_FILES" ]
 
 	names
 
-	[ "$same_go" = go-race-Linux-X64-1.28.0- ]
+	[ "$same_go" = go-Linux-X64-1.28.0- ]
 	[ "$same_files" = "$same_go${SAME_FILES#"$SAME_GO"}" ]
 }
 

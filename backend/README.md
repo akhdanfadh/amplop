@@ -1781,6 +1781,8 @@ of whose SQL statements the tests read with
 results are not reused.
 `make test-backend-race` runs the Go tests under Go's race detector;
 `make check` does not.
+[Checks on GitHub](../CONTRIBUTING.md#checks-on-github) says which runs
+there do.
 
 ## Writing tests
 

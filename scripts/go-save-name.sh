@@ -1,6 +1,6 @@
 #!/bin/sh
-# Prints the two starts of the name under which GitHub's race job saves
-# Go's files (check-backend-race in .github/workflows/checks.yml):
+# Prints the two starts of the name under which GitHub's check-backend job
+# saves Go's files (in .github/workflows/checks.yml):
 # - same-go ends with the version of Go
 # - same-files goes on with a hash of the files the Go tests read outside
 #   the module, so two runs share it only when those files are the same
@@ -26,7 +26,7 @@ files=$(git ls-files --stage --error-unmatch -- \
 	docker/compose.yaml docker/README.md google-emulator 'measure/*.sql')
 hash=$(printf '%s\n' "$files" | sha256sum)
 
-same_go=go-race-$RUNNER_OS-$RUNNER_ARCH-$GO_VERSION-
+same_go=go-$RUNNER_OS-$RUNNER_ARCH-$GO_VERSION-
 # sha256sum prints the hash, then its input's name.
 same_files=$same_go${hash%% *}-
 printf 'same-go=%s\nsame-files=%s\n' "$same_go" "$same_files" |
