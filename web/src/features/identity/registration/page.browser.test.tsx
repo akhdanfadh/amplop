@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { page, userEvent } from "vite-plus/test/browser/context";
+import { page, userEvent, type Locator } from "vite-plus/test/browser/context";
 import { render } from "vitest-browser-react";
 import { RouterProvider } from "@tanstack/react-router";
 import {
@@ -8,11 +8,25 @@ import {
   type SystemEmailSettings,
   type SystemEmailTestMessageResult,
 } from "@/api/generated/model";
-import { answerPasswordDialog } from "@/features/identity/test/helpers";
+import {
+  accountPassword,
+  answerPasswordDialog,
+  wrongPassword,
+  wrongPasswordText,
+} from "@/features/identity/test/helpers";
 import { appRouter } from "@/test/app-router";
 import { holdClosing } from "@/test/hold-closing";
 import { boxOfWords } from "@/test/layout";
-import { adminSession, data, fakeServer, held, lose, problem, type Server } from "@/test/server";
+import {
+  adminSession,
+  data,
+  fakeServer,
+  held,
+  holdReads,
+  lose,
+  problem,
+  type Server,
+} from "@/test/server";
 import { doubleTextSize } from "@/test/text-size";
 import { narrowestWidth, railSize } from "@/test/viewport";
 
@@ -133,6 +147,29 @@ async function reread(): Promise<void> {
 
 const button = (name: string) => page.getByRole("button", { name, exact: true });
 const dialog = () => page.getByRole("alertdialog");
+const passwordDialog = () => page.getByRole("dialog");
+
+/**
+ * changes returns the body of each change of registration server was sent.
+ */
+const changes = (server: Server) =>
+  server.requests.filter(({ method }) => method === "PUT").map(({ body }) => body);
+
+/**
+ * pressUnder presses the button name inside region while a fading dialog covers
+ * it: by a click event alone, as assistive technology presses.
+ */
+async function pressUnder(region: Locator, name: string): Promise<void> {
+  const under = region.getByRole("button", { name, exact: true, includeHidden: true });
+  await expect.element(under).toBeInTheDocument();
+  under.element().dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+}
+
+/**
+ * confirmClose presses the button of the open question about closing.
+ */
+const confirmClose = () =>
+  userEvent.click(dialog().getByRole("button", { name: "Close registration" }));
 
 /**
  * saveSettings saves System email's open form, giving a password in the
@@ -147,6 +184,11 @@ async function saveSettings(): Promise<void> {
   await userEvent.click(button("Save only"));
   await answerPasswordDialog("Save only");
 }
+
+/**
+ * fillOf returns the colour element is filled with.
+ */
+const fillOf = (element: Element) => getComputedStyle(element).backgroundColor;
 
 /**
  * frames waits for the browser to draw twice, e.g. after a scroll.
@@ -172,6 +214,34 @@ describe("Registration", () => {
     expect(boxOfWords(says)).toBeInside(button(says));
   });
 
+  // WCAG 2.2, 1.4.4, and 1.4.10: nothing to scroll sideways for.
+  it("keeps the question for the password inside the narrowest window with large text", async () => {
+    // Given
+    await page.viewport(narrowestWidth, railSize.height);
+    doubleTextSize();
+    const { server } = api("closed", "tested");
+    server.on("PUT", "/api/v0/registration/settings", wrongPassword);
+    await open(server);
+    await userEvent.click(button("Open registration"));
+
+    // When
+    await answerPasswordDialog("Open registration");
+
+    // Then
+    const said = passwordDialog().getByText(wrongPasswordText);
+    await expect.element(said).toBeVisible();
+    for (const part of [
+      said,
+      passwordDialog().getByRole("heading"),
+      passwordDialog().getByText(/^Anyone who can reach this amplop/),
+      passwordDialog().getByLabelText("Your amplop password", { exact: true }),
+      passwordDialog().getByRole("button", { name: "Open registration" }),
+      passwordDialog().getByRole("button", { name: "Cancel" }),
+    ])
+      expect(part).toBeInside(passwordDialog());
+    expect(passwordDialog()).not.toScrollSideways();
+  });
+
   it("holds the change in its dialog until it is saved", async () => {
     const save = held();
     const { server } = api("closed", "tested");
@@ -183,38 +253,237 @@ describe("Registration", () => {
     await expect.element(page.getByText("Closed", { exact: true })).toBeVisible();
 
     await userEvent.click(button("Open registration"));
-    await userEvent.click(dialog().getByRole("button", { name: "Open registration" }));
+    await answerPasswordDialog("Open registration");
     await expect.element(button("Opening...")).toBeVisible();
     await expect.element(button("Cancel")).toBeDisabled();
     // A change already sent can't be called back.
     await userEvent.keyboard("{Escape}");
-    await expect.element(dialog()).toBeVisible();
+    await expect.element(passwordDialog()).toBeVisible();
 
     save.resolve();
-    await expect.element(dialog()).not.toBeInTheDocument();
+    await expect.element(passwordDialog()).not.toBeInTheDocument();
     await expect.element(page.getByText("Open", { exact: true })).toBeVisible();
     await expect.element(button("Close registration")).toHaveFocus();
+    expect(changes(server)).toEqual([{ open: true, currentPassword: accountPassword }]);
+  });
+
+  it("says why opening asks for the password", async () => {
+    // Given
+    await open(api("closed", "tested").server);
+
+    // When
+    await userEvent.click(button("Open registration"));
+
+    // Then
+    await expect
+      .element(
+        passwordDialog().getByText(
+          "Enter the password you sign in with, since this lets new people in.",
+          { exact: true },
+        ),
+      )
+      .toBeVisible();
+  });
+
+  it("asks about opening with a button of the same colour as the page's", async () => {
+    // Given
+    await open(api("closed", "tested").server);
+    const opener = button("Open registration");
+    await expect.element(opener).toBeVisible();
+    const pressed = opener.element();
+    const main = fillOf(pressed);
+
+    // When
+    await userEvent.click(pressed);
+
+    // Then: once the page's button has faded back, no longer under the pointer.
+    const confirm = passwordDialog().getByRole("button", { name: "Open registration" });
+    await expect.element(confirm).toBeVisible();
+    await expect.poll(() => fillOf(pressed)).toBe(main);
+    expect(fillOf(confirm.element())).toBe(main);
+  });
+
+  it("asks about closing with a button that is neither the main one's colour nor Cancel's", async () => {
+    // Given a paused registration, whose way to System email is the main button.
+    await open(api("open", "untested").server);
+    const link = page.getByRole("link", { name: "Go to System email" });
+    await expect.element(link).toBeVisible();
+    const main = fillOf(link.element());
+
+    // When
+    await userEvent.click(button("Close registration"));
+
+    // Then
+    const close = dialog().getByRole("button", { name: "Close registration" });
+    await expect.element(close).toBeVisible();
+    expect(fillOf(close.element())).not.toBe(main);
+    expect(fillOf(close.element())).not.toBe(fillOf(button("Cancel").element()));
+  });
+
+  it("shows an opening at once, before registration is read again", async () => {
+    // Given
+    const { server } = api("closed", "tested");
+    await open(server);
+    await userEvent.click(button("Open registration"));
+    holdReads(server, "/api/v0/registration/settings");
+
+    // When
+    await answerPasswordDialog("Open registration");
+
+    // Then
+    await expect.element(passwordDialog()).not.toBeInTheDocument();
+    await expect.element(button("Close registration")).toBeVisible();
+  });
+
+  it("offers a password manager the signed-in account when opening asks", async () => {
+    // Given
+    await open(api("closed", "tested").server);
+
+    // When
+    await userEvent.click(button("Open registration"));
+
+    // Then: hidden, so nothing visible says it.
+    await expect.element(passwordDialog()).toBeVisible();
+    const username = passwordDialog().element().querySelector("input[autocomplete=username]");
+    expect(username).toHaveValue(adminSession.email);
+    await expect
+      .element(passwordDialog().getByRole("form", { name: "Open registration?" }))
+      .toBeVisible();
+  });
+
+  it("says nothing of an earlier failure when closing is asked again", async () => {
+    // Given
+    const { server } = api("open", "tested");
+    server.once("PUT", "/api/v0/registration/settings", serverFault);
+    await open(server);
+    await userEvent.click(button("Close registration"));
+    await confirmClose();
+    await expect.element(dialog().getByRole("alert")).toBeVisible();
+    await userEvent.click(button("Cancel"));
+    await expect.element(dialog()).not.toBeInTheDocument();
+
+    // When
+    await userEvent.click(button("Close registration"));
+
+    // Then
+    await expect.element(dialog()).toBeVisible();
+    expect(dialog().getByRole("alert").elements()).toHaveLength(0);
+  });
+
+  it("stays closed after a wrong password, and opens with the right one", async () => {
+    // Given
+    const state = api("closed", "tested");
+    state.server.once("PUT", "/api/v0/registration/settings", wrongPassword);
+    await open(state.server);
+    await userEvent.click(button("Open registration"));
+    await answerPasswordDialog("Open registration");
+    await expect.element(passwordDialog().getByText(wrongPasswordText)).toBeVisible();
+    expect(state.opened).toBe(false);
+
+    // When: another password, since the form refuses the same one again by
+    // itself, and Enter, since a second click on one place so soon counts as a
+    // double click's.
+    await userEvent.fill(
+      passwordDialog().getByLabelText("Your amplop password", { exact: true }),
+      "the right password",
+    );
+    await userEvent.keyboard("{Enter}");
+
+    // Then
+    await expect.element(passwordDialog()).not.toBeInTheDocument();
+    await expect.element(button("Close registration")).toHaveFocus();
+    expect(state.opened).toBe(true);
+  });
+
+  it("closes without asking for the password", async () => {
+    // Given
+    const state = api("open", "tested");
+    await open(state.server);
+    await userEvent.click(button("Close registration"));
+
+    // When
+    await confirmClose();
+
+    // Then
+    await expect.element(dialog()).not.toBeInTheDocument();
+    await expect.element(button("Open registration")).toHaveFocus();
+    expect(changes(state.server)).toEqual([{ open: false }]);
+  });
+
+  it.each([
+    { way: "Cancel", leave: () => userEvent.click(button("Cancel")) },
+    {
+      way: "the page leaves",
+      leave: () => opened?.navigate({ to: "/settings/system-email" }),
+    },
+  ])("keeps no password in memory after $way", async ({ leave }) => {
+    // Given a wrong password, which stays in the dialog.
+    const { server } = api("closed", "tested");
+    server.on("PUT", "/api/v0/registration/settings", wrongPassword);
+    const router = await open(server);
+    await userEvent.click(button("Open registration"));
+    await answerPasswordDialog("Open registration");
+    await expect.element(passwordDialog().getByText(wrongPasswordText)).toBeVisible();
+
+    // When
+    await leave();
+
+    // Then: nothing visible says that the sent password is gone.
+    await expect.element(passwordDialog()).not.toBeInTheDocument();
+    const sentWrites = router.options.context.queryClient.getMutationCache();
+    await expect.poll(() => sentWrites.getAll()).toEqual([]);
   });
 
   it("sends no second change when its button is pressed again as the dialog fades", async () => {
     // Given
-    const state = api("closed", "tested");
+    const state = api("open", "tested");
     await open(state.server);
-    await userEvent.click(button("Open registration"));
+    await userEvent.click(button("Close registration"));
     const letGo = holdClosing();
-    await userEvent.click(dialog().getByRole("button", { name: "Open registration" }));
+    await userEvent.click(dialog().getByRole("button", { name: "Close registration" }));
     await expect.poll(() => dialog().element().closest("[data-exiting]")).not.toBeNull();
 
     // When: by the keyboard, since a second click on one place counts as a
     // double click's.
-    await expect.element(dialog().getByRole("button", { name: "Open registration" })).toHaveFocus();
+    await expect
+      .element(dialog().getByRole("button", { name: "Close registration" }))
+      .toHaveFocus();
     await userEvent.keyboard("{Enter}");
 
     // Then
     letGo();
     await expect.element(dialog()).not.toBeInTheDocument();
-    expect(state.server.requests.filter(({ method }) => method === "PUT")).toHaveLength(1);
-    expect(state.opened).toBe(true);
+    expect(changes(state.server)).toHaveLength(1);
+    expect(state.opened).toBe(false);
+  });
+
+  it("closes the dialog of a close confirmed while the password dialog still fades", async () => {
+    // Given registration just opened, its dialog fading, and a server that
+    // takes its time over the next change.
+    const state = api("closed", "tested");
+    await open(state.server);
+    await userEvent.click(button("Open registration"));
+    const letGo = holdClosing();
+    await answerPasswordDialog("Open registration");
+    await expect.poll(() => passwordDialog().element().closest("[data-exiting]")).not.toBeNull();
+    const answer = held();
+    state.server.once("PUT", "/api/v0/registration/settings", async (_, earlier) => {
+      await answer.promise;
+      return earlier();
+    });
+
+    // When it is closed again, and the answer comes after the fade.
+    await pressUnder(page.getByRole("main", { includeHidden: true }), "Close registration");
+    await pressUnder(page.getByRole("alertdialog", { includeHidden: true }), "Close registration");
+    await expect.poll(() => changes(state.server)).toHaveLength(2);
+    letGo();
+    await expect.element(passwordDialog()).not.toBeInTheDocument();
+    answer.resolve();
+
+    // Then
+    await expect.element(dialog()).not.toBeInTheDocument();
+    await expect.element(button("Open registration")).toBeVisible();
+    expect(state.opened).toBe(false);
   });
 
   it.each([
@@ -248,14 +517,16 @@ describe("Registration", () => {
     {
       from: "closed",
       action: "Open registration",
+      asked: passwordDialog,
       said: "Anyone who can reach this amplop can create a member account. Each member adds storage and sync work to this server.",
     },
     {
       from: "open",
       action: "Close registration",
+      asked: dialog,
       said: "Sign-up links already sent stop working. Existing members keep their member accounts.",
     },
-  ] as const)("says what follows before $action", async ({ from, action, said }) => {
+  ] as const)("says what follows before $action", async ({ from, action, asked, said }) => {
     // Given
     await open(api(from, "tested").server);
 
@@ -263,7 +534,7 @@ describe("Registration", () => {
     await userEvent.click(button(action));
 
     // Then
-    await expect.element(dialog()).toHaveAccessibleDescription(said);
+    await expect.element(asked().getByText(said, { exact: true })).toBeVisible();
   });
 
   it.each([
@@ -300,9 +571,9 @@ describe("Registration", () => {
 
     // Then
     await expect
-      .element(dialog())
+      .element(passwordDialog().getByLabelText("Your amplop password", { exact: true }))
       .toHaveAccessibleDescription(
-        "Once maintenance ends, anyone who can reach this amplop can create a member account. Each member adds storage and sync work to this server.",
+        "Once maintenance ends, anyone who can reach this amplop can create a member account. Each member adds storage and sync work to this server. Enter the password you sign in with, since this lets new people in once maintenance ends.",
       );
   });
 
@@ -344,6 +615,8 @@ describe("Registration", () => {
       what: "a refused Open",
       from: "closed",
       action: "Open registration",
+      asked: passwordDialog,
+      send: () => answerPasswordDialog("Open registration"),
       answer: () =>
         problem(conflict, "/api/v0/problems/system-email-not-tested", {
           detail: "Send a test message that passes first.",
@@ -351,9 +624,20 @@ describe("Registration", () => {
       said: "Couldn't open registration. Send a test message that passes first.",
     },
     {
+      what: "an Open whose answer was lost",
+      from: "closed",
+      action: "Open registration",
+      asked: passwordDialog,
+      send: () => answerPasswordDialog("Open registration"),
+      answer: () => lose(),
+      said: "Can't reach amplop. Registration might not have been opened. Try again.",
+    },
+    {
       what: "a refused Close",
       from: "open",
       action: "Close registration",
+      asked: dialog,
+      send: confirmClose,
       answer: () => problem(conflict),
       said: "Couldn't close registration. It failed.",
     },
@@ -361,44 +645,49 @@ describe("Registration", () => {
       what: "a Close whose answer was lost",
       from: "open",
       action: "Close registration",
+      asked: dialog,
+      send: confirmClose,
       answer: () => lose(),
       said: "Can't reach amplop. Registration might not have been closed. Try again.",
     },
-  ] as const)("names the change after $what", async ({ from, action, answer, said }) => {
-    // Given
-    const { server } = api(from, "tested");
-    server.on("PUT", "/api/v0/registration/settings", answer);
-    await open(server);
-    await userEvent.click(button(action));
+  ] as const)(
+    "names the change after $what",
+    async ({ from, action, asked, send, answer, said }) => {
+      // Given
+      const { server } = api(from, "tested");
+      server.on("PUT", "/api/v0/registration/settings", answer);
+      await open(server);
+      await userEvent.click(button(action));
 
-    // When
-    await userEvent.click(dialog().getByRole("button", { name: action }));
+      // When
+      await send();
 
-    // Then
-    await expect.element(dialog().getByRole("alert")).toHaveTextContent(said);
-  });
+      // Then
+      await expect.element(asked().getByRole("alert")).toHaveTextContent(said);
+    },
+  );
 
   it("shows a failure in the dialog, where pressing again retries", async () => {
-    const state = api("closed", "tested");
+    const state = api("open", "tested");
     state.server.once("PUT", "/api/v0/registration/settings", serverFault);
     await open(state.server);
 
-    await userEvent.click(button("Open registration"));
-    await userEvent.click(dialog().getByRole("button", { name: "Open registration" }));
+    await userEvent.click(button("Close registration"));
+    await confirmClose();
     // A fault leaves it unknown whether the change was saved.
     await expect
       .element(dialog().getByRole("alert"))
       .toHaveTextContent(
-        "Something went wrong on our side. Registration might not have been opened. Try again.",
+        "Something went wrong on our side. Registration might not have been closed. Try again.",
       );
     await expect
       .element(dialog().getByText("Code for reporting this problem: req-7"))
       .toBeVisible();
-    await expect.element(button("Open registration").last()).toHaveFocus();
+    await expect.element(button("Close registration").last()).toHaveFocus();
 
     await userEvent.keyboard("{Enter}");
     await expect.element(dialog()).not.toBeInTheDocument();
-    expect(state.opened).toBe(true);
+    expect(state.opened).toBe(false);
   });
 
   it("keeps the page and says so when a refresh fails", async () => {
@@ -445,7 +734,7 @@ describe("Registration, when things change elsewhere", () => {
     await open(state.server);
 
     await userEvent.click(button("Open registration"));
-    await expect.element(dialog()).toBeVisible();
+    await expect.element(passwordDialog()).toBeVisible();
     // Meanwhile system email loses its test, e.g. in another tab: the
     // page's next read has no Open.
     state.systemEmail = { ...state.systemEmail, testedAt: null };
@@ -455,8 +744,75 @@ describe("Registration, when things change elsewhere", () => {
       .toBeInTheDocument();
     await userEvent.keyboard("{Escape}");
 
-    await expect.element(dialog()).not.toBeInTheDocument();
+    await expect.element(passwordDialog()).not.toBeInTheDocument();
     await expect.element(page.getByRole("link", { name: "Go to System email" })).toHaveFocus();
+  });
+
+  it("shows a closing whose answer was lost", async () => {
+    // Given a server that closes registration, then fails.
+    const { server } = api("open", "tested");
+    server.on("PUT", "/api/v0/registration/settings", async (_, earlier) => {
+      await earlier();
+      return serverFault();
+    });
+    await open(server);
+    await userEvent.click(button("Close registration"));
+    await confirmClose();
+    await expect.element(dialog().getByRole("alert")).toBeVisible();
+
+    // When
+    await userEvent.click(button("Cancel"));
+
+    // Then
+    await expect.element(button("Open registration")).toBeVisible();
+  });
+
+  it("stays open when a read that began before the opening is answered after it", async () => {
+    // Given a read on its way, which found registration closed.
+    const state = api("closed", "tested");
+    await open(state.server);
+    const answers = held();
+    const begun = held();
+    state.server.on("GET", "/api/v0/registration/settings", async (_, earlier) => {
+      const found = await earlier();
+      begun.resolve();
+      await answers.promise;
+      return found;
+    });
+    void reread();
+    await begun.promise;
+    await userEvent.click(button("Open registration"));
+
+    // When
+    await answerPasswordDialog("Open registration");
+    await expect.element(passwordDialog()).not.toBeInTheDocument();
+    answers.resolve();
+
+    // Then
+    await frames();
+    await expect.element(button("Close registration")).toBeVisible();
+    expect(button("Open registration").query()).toBeNull();
+  });
+
+  it("offers System email after an opening it refused for a lost test", async () => {
+    // Given system email that lost its test after the page read it.
+    const state = api("closed", "tested");
+    state.server.on("PUT", "/api/v0/registration/settings", () =>
+      problem(conflict, "/api/v0/problems/system-email-not-tested", {
+        detail: "Send a test message that passes first.",
+      }),
+    );
+    await open(state.server);
+    await userEvent.click(button("Open registration"));
+    state.systemEmail = { ...state.systemEmail, testedAt: null };
+    await answerPasswordDialog("Open registration");
+    await expect.element(passwordDialog().getByRole("alert")).toBeVisible();
+
+    // When
+    await userEvent.click(button("Cancel"));
+
+    // Then
+    await expect.element(page.getByRole("link", { name: "Go to System email" })).toBeVisible();
   });
 
   it("reads registration again after a failed test on System email", async () => {

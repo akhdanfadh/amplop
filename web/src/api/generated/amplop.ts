@@ -3856,7 +3856,7 @@ export const getSaveRegistrationSettingsUrl = () => {
 }
 
 /**
- * Opens or closes registration. Opening needs system email settings that passed a test; closing always succeeds. A save that changes the state is recorded in the audit log.
+ * Opens or closes registration. Opening checks the account's password, also when registration is already open, and needs system email settings that passed a test; closing always succeeds. A save that changes the state is recorded in the audit log. Wrong passwords count toward the sign-in limits.
  * @summary Save Registration Settings
  */
 export const saveRegistrationSettings = async (newRegistrationSettings: NewRegistrationSettings, options?: Parameters<typeof transport>[1]): Promise<ResponseRegistrationSettings> => {
@@ -3877,7 +3877,7 @@ export const saveRegistrationSettings = async (newRegistrationSettings: NewRegis
 
 export const getSaveRegistrationSettingsMutationKey = () => ['saveRegistrationSettings'] as const;
 
-export const getSaveRegistrationSettingsMutationOptions = <TError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | ValidationErrorResponse | InternalErrorResponse>,
+export const getSaveRegistrationSettingsMutationOptions = <TError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | InternalErrorResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof saveRegistrationSettings>>, TError,SaveRegistrationSettingsMutationVariables, TContext>, request?: SecondParameter<typeof transport>}
 ): UseMutationOptions<Awaited<ReturnType<typeof saveRegistrationSettings>>, TError,SaveRegistrationSettingsMutationVariables, TContext> => {
 
@@ -3906,14 +3906,14 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type SaveRegistrationSettingsMutationResult = NonNullable<Awaited<ReturnType<typeof saveRegistrationSettings>>>
     export type SaveRegistrationSettingsMutationBody = NewRegistrationSettings
-    export type SaveRegistrationSettingsMutationError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | ValidationErrorResponse | InternalErrorResponse>
+    export type SaveRegistrationSettingsMutationError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | InternalErrorResponse>
     export type SaveRegistrationSettingsMutationVariables = {data: NewRegistrationSettings}
 
     /**
- * Opens or closes registration. Opening needs system email settings that passed a test; closing always succeeds. A save that changes the state is recorded in the audit log.
+ * Opens or closes registration. Opening checks the account's password, also when registration is already open, and needs system email settings that passed a test; closing always succeeds. A save that changes the state is recorded in the audit log. Wrong passwords count toward the sign-in limits.
  * @summary Save Registration Settings
  */
-export const useSaveRegistrationSettings = <TError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | ValidationErrorResponse | InternalErrorResponse>,
+export const useSaveRegistrationSettings = <TError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | InternalErrorResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof saveRegistrationSettings>>, TError,SaveRegistrationSettingsMutationVariables, TContext>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof saveRegistrationSettings>>,

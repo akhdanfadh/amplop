@@ -7,6 +7,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"amplop/internal/identity/registration"
+	"amplop/internal/identity/session"
 	"amplop/internal/infra/httpapi"
 )
 
@@ -18,11 +19,12 @@ const (
 )
 
 type registrationHandler struct {
-	service *registration.Service
+	sessions *session.Service
+	service  *registration.Service
 }
 
-func registerRegistration(api *httpapi.API, service *registration.Service) {
-	handler := registrationHandler{service: service}
+func registerRegistration(api *httpapi.API, sessions *session.Service, service *registration.Service) {
+	handler := registrationHandler{sessions: sessions, service: service}
 
 	registerGetRegistration(api, handler)
 	registerGetRegistrationSettings(api, handler)

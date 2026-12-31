@@ -599,7 +599,7 @@ func TestRetryAfterDocumented(t *testing.T) {
 		}
 	}
 	assert.Positive(t, counts[http.StatusServiceUnavailable], "no operation documents a 503")
-	assert.Equal(t, 25, counts[http.StatusTooManyRequests], "setup, sign-in, code sign-in, two-factor start, its code check, showing waiting codes, backup codes, turn-off, verification links, redeem, both registration writes, reactivating a member, saving system email, the test message of system email, both password reset writes, the end of maintenance, both Gmail connection starts, the three sends, an account's sync, and search")
+	assert.Equal(t, 26, counts[http.StatusTooManyRequests], "setup, sign-in, code sign-in, two-factor start, its code check, showing waiting codes, backup codes, turn-off, verification links, redeem, both registration writes, saving registration's settings, reactivating a member, saving system email, the test message of system email, both password reset writes, the end of maintenance, both Gmail connection starts, the three sends, an account's sync, and search")
 }
 
 // The page and total limits of Search Conversations are the most matches a

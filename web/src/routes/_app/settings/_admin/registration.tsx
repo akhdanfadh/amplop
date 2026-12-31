@@ -16,5 +16,6 @@ export const Route = createFileRoute("/_app/settings/_admin/registration")({
 });
 
 function Registration(): ReactElement {
-  return <RegistrationPage loaded={Route.useLoaderData()} />;
+  const { session } = Route.useRouteContext();
+  return <RegistrationPage session={session} loaded={Route.useLoaderData()} />;
 }

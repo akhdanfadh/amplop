@@ -42,7 +42,7 @@ var passwordProofRows = map[string]passwordProofRow{
 		return memberID(t, deployment, servertest.MemberEmail)
 	}},
 	"saveMaintenance":            {asks: map[string]any{"underMaintenance": false}, given: startMaintenance},
-	"saveRegistrationSettings":   {reason: "it does not ask yet (#354 tracks it)"},
+	"saveRegistrationSettings":   {asks: map[string]any{"open": true}, bodyDecides: true},
 	"saveSystemEmail":            {asks: noMailServer()},
 	"sendSystemEmailTestMessage": {reason: "a passed test ends a pause of registration, which an administrator opened"},
 	"showWaitingTOTPBackupCodes": {asks: map[string]any{}},

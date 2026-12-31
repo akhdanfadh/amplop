@@ -695,6 +695,7 @@ describe("an ended session", () => {
 
   it.each([
     { write: "Save only", address: "/settings/system-email", before: changeSystemEmail },
+    { write: "Open registration", address: "/settings/registration" },
     {
       write: "Reactivate",
       address: "/settings/members",
@@ -783,17 +784,6 @@ describe("an ended session", () => {
         await userEvent.click(page.getByRole("button", { name: "Deactivate" }));
         await userEvent.click(
           page.getByRole("alertdialog").getByRole("button", { name: "Deactivate member" }),
-        );
-      },
-    },
-    {
-      write: "Open registration",
-      address: "/settings/registration",
-      options: { session: adminSession },
-      press: async () => {
-        await userEvent.click(page.getByRole("button", { name: "Open registration" }));
-        await userEvent.click(
-          page.getByRole("alertdialog").getByRole("button", { name: "Open registration" }),
         );
       },
     },

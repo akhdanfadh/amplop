@@ -6,7 +6,11 @@
  */
 import * as zod from 'zod';
 
+export const newRegistrationSettingsCurrentPasswordMax = 128;
+
+
 export const NewRegistrationSettings = zod.object({
+  "currentPassword": zod.string().max(newRegistrationSettingsCurrentPasswordMax).optional().describe('The account\'s current password. Needed to open registration; closing does not read it.'),
   "open": zod.boolean().describe('True opens registration to anyone who can reach this amplop; false closes it.')
 })
 

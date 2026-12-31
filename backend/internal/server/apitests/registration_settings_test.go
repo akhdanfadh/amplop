@@ -165,6 +165,95 @@ func TestRegistrationSettingsKeeps(t *testing.T) {
 	})
 }
 
+// Opening registration asks for the administrator's password, in every state,
+// and checks it before the settings' own rule. A refused save changes nothing,
+// is not audited, and only a wrong password counts as a failed sign-in.
+func TestRegistrationOpenPassword(t *testing.T) {
+	t.Parallel()
+	const wrong = `{"open":true,"currentPassword":"a wrong password"}`
+	const leftOut = `{"open":true}`
+	tested := func(t *testing.T, api *servertest.Copy, admin *http.Client) { testedMailServer(t, api, admin) }
+	untested := func(t *testing.T, api *servertest.Copy, admin *http.Client) { useMailServer(t, api, admin) }
+	open := func(t *testing.T, api *servertest.Copy, admin *http.Client) { openRegistration(t, api, admin) }
+	paused := func(t *testing.T, api *servertest.Copy, admin *http.Client) {
+		openRegistration(t, api, admin)
+		pauseRegistration(t, api, admin)
+	}
+	for _, c := range []struct {
+		name  string
+		given func(*testing.T, *servertest.Copy, *http.Client)
+		body  string
+		// failures is how many sign-ins failed before for the
+		// administrator's email from this client, and counted how many the
+		// save adds.
+		failures, counted int
+		// problem is the refusal, or empty where registration opens.
+		problem string
+	}{
+		{"right: opened", tested, openBody, 0, 0, ""},
+		{"wrong: refused", tested, wrong, 0, 1, wrongPasswordProblem},
+		{"left out: refused", tested, leftOut, 0, 0, wrongPasswordProblem},
+		{"null: refused", tested, `{"open":true,"currentPassword":null}`, 0, 0, wrongPasswordProblem},
+		{"empty: refused", tested, `{"open":true,"currentPassword":""}`, 0, 0, wrongPasswordProblem},
+		{"right, after too many failures: refused", tested, openBody, pairFailures, 0, passwordThrottledProblem},
+		{"wrong, with untested system email: the password is refused", untested, wrong, 0, 1, wrongPasswordProblem},
+		{"wrong, while open: refused", open, wrong, 0, 1, wrongPasswordProblem},
+		{"left out, while open: refused", open, leftOut, 0, 0, wrongPasswordProblem},
+		{"wrong, while paused: refused", paused, wrong, 0, 1, wrongPasswordProblem},
+		{"left out, while paused: refused", paused, leftOut, 0, 0, wrongPasswordProblem},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			// Given
+			deployment := servertest.NewDeployment(t, servertest.Options{})
+			api := deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.API})
+			admin := deployment.Admin(t)
+			c.given(t, api, admin)
+			saveSignInFailures(t, deployment, servertest.AdminEmail, visitorClient, c.failures, deployment.Clock.Now())
+			before, events := readRegistration(t, api, admin), auditEventCount(t, deployment)
+
+			// When
+			got := answerOf(t, admin, settingsSave(t, api, c.body))
+
+			// Then
+			assert.Len(t, signInFailures(t, deployment), c.failures+c.counted)
+			if c.problem == "" {
+				require.Equal(t, http.StatusOK, got.status, "body: %s", got.body)
+				assert.Equal(t, "open", readRegistration(t, api, admin).Status)
+				return
+			}
+			assertProblem(t, c.problem, got)
+			assert.Equal(t, before, readRegistration(t, api, admin))
+			assert.Equal(t, events, auditEventCount(t, deployment))
+		})
+	}
+}
+
+// Closing registration does not read a password: one that is wrong stops no
+// close and is not counted, nor do too many wrong ones before it.
+func TestRegistrationCloseIgnoresPassword(t *testing.T) {
+	t.Parallel()
+	for name, failures := range map[string]int{"wrong": 0, "wrong, after too many failures": pairFailures} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			// Given
+			deployment := servertest.NewDeployment(t, servertest.Options{})
+			api := deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.API})
+			admin := deployment.Admin(t)
+			openRegistration(t, api, admin)
+			saveSignInFailures(t, deployment, servertest.AdminEmail, visitorClient, failures, deployment.Clock.Now())
+
+			// When
+			got := answerOf(t, admin, settingsSave(t, api, `{"open":false,"currentPassword":"a wrong password"}`))
+
+			// Then
+			require.Equal(t, http.StatusOK, got.status, "body: %s", got.body)
+			assert.Equal(t, "closed", readRegistration(t, api, admin).Status)
+			assert.Len(t, signInFailures(t, deployment), failures)
+		})
+	}
+}
+
 // A save waits for the saves and requests ahead of it and judges the
 // state it finds then; a close deletes what a request in progress saved.
 func TestRegistrationSettingsWaits(t *testing.T) {

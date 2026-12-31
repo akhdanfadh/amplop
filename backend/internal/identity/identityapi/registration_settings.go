@@ -17,7 +17,7 @@ type registrationSettings struct {
 	SystemEmailTested bool                `json:"systemEmailTested" doc:"Whether the system email settings in use passed a test, which opening registration needs."`
 	// Listed here, so every client offers only what the service accepts
 	// instead of restating its rule (AGENTS.md, "API contract").
-	AllowedActions []registration.Action `json:"allowedActions" nullable:"false" doc:"What an administrator can ask of registration now: open (Save Registration Settings with open true) and close (with open false). open is missing until the system email settings in use pass a test. An action that would change nothing succeeds without a change: closing registration already closed, which is listed, and opening registration already opened, which is not listed while it is paused. A listed action can still be refused when the settings changed since this read. Clients ignore values they don't know."`
+	AllowedActions []registration.Action `json:"allowedActions" nullable:"false" doc:"What an administrator can ask of registration now: open (Save Registration Settings with open true) and close (with open false). open is missing until the system email settings in use pass a test. An action that would change nothing, closing registration already closed or opening registration already opened, is listed and succeeds without a change; one that asks for the password checks it then too. Opening registration already opened is not listed while it is paused. A listed action can still be refused when the settings changed since this read. Clients ignore values they don't know."`
 }
 
 // TransformSchema lists allowedActions' values from [registration.Actions].
@@ -64,7 +64,8 @@ const systemEmailNotTestedType = httpapi.ProblemPrefix + "system-email-not-teste
 
 // newRegistrationSettings is the save request body.
 type newRegistrationSettings struct {
-	Open bool `json:"open" doc:"True opens registration to anyone who can reach this amplop; false closes it."`
+	Open            bool               `json:"open" doc:"True opens registration to anyone who can reach this amplop; false closes it."`
+	CurrentPassword httpapi.SecretText `json:"currentPassword,omitempty" writeOnly:"true" maxLength:"128" doc:"The account's current password. Needed to open registration; closing does not read it."`
 }
 
 func registerSaveRegistrationSettings(api *httpapi.API, handler registrationHandler) {
@@ -74,17 +75,24 @@ func registerSaveRegistrationSettings(api *httpapi.API, handler registrationHand
 		Path:        registrationSettingsPath,
 		Summary:     "Save Registration Settings",
 		Tags:        []string{tagRegistration},
-		Description: "Opens or closes registration. Opening needs system email settings that passed a test; closing always succeeds. A save that changes the state is recorded in the audit log.",
+		Description: "Opens or closes registration. Opening checks the account's password, also when registration is already open, and needs system email settings that passed a test; closing always succeeds. A save that changes the state is recorded in the audit log. Wrong passwords count toward the sign-in limits.",
 		Responses:   saveRegistrationSettingsResponses(api),
 	}, handler.handleSaveRegistrationSettings)
 }
 
-func (h registrationHandler) handleSaveRegistrationSettings(ctx context.Context, in *struct{ Body newRegistrationSettings }) (*httpapi.Output[registrationSettings], error) {
+func (h registrationHandler) handleSaveRegistrationSettings(ctx context.Context, in *passwordProofInput[newRegistrationSettings]) (*httpapi.Output[registrationSettings], error) {
 	save := h.service.Close
 	if in.Body.Open {
+		// 1. Check the password before the service's own rule, so a wrong one is
+		// counted also while system email is untested or registration is open.
+		// Opening lets strangers in, so a session alone must not do it.
+		if err := verifyPasswordProof(ctx, h.sessions, in.Body.CurrentPassword.Text, in.addr); err != nil {
+			return nil, err
+		}
 		save = h.service.Open
 	}
-	// The actor is the checked session's account, never a request value.
+	// 2. Save. The actor is the checked session's account, never a request
+	// value.
 	saved, err := save(ctx, currentFrom(ctx).Identity.User.ID)
 	if err != nil {
 		return nil, saveRegistrationSettingsProblem(err)
@@ -93,11 +101,14 @@ func (h registrationHandler) handleSaveRegistrationSettings(ctx context.Context,
 }
 
 func saveRegistrationSettingsResponses(api *httpapi.API) map[string]*huma.Response {
-	responses := api.ProblemResponses(http.StatusConflict)
+	responses := api.ProblemResponses(http.StatusConflict, http.StatusUnprocessableEntity, http.StatusTooManyRequests)
 
 	conflict := responses[strconv.Itoa(http.StatusConflict)]
 	conflict.Description = "The system email settings in use have not passed a test."
 	conflict.Content[httpapi.ProblemContentType].Example = saveRegistrationSettingsProblem(registration.ErrSystemEmailNotTested)
+	invalid := responses[strconv.Itoa(http.StatusUnprocessableEntity)]
+	invalid.Description = "The request inputs or the account's password are invalid."
+	passwordProofResponses(responses)
 	return responses
 }
 
