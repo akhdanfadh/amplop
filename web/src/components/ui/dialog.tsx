@@ -56,7 +56,13 @@ function DialogOverlay({
         // NOTE: the duration is for opening and closing only: WebKit would
         // otherwise run a transition of opacity over the opening animation,
         // which draws the dialog late.
-        "fixed inset-0 isolate z-50 flex overflow-y-auto overscroll-contain bg-scrim p-4 transition-none duration-250 ease-standard data-entering:animate-in data-entering:fade-in-0 data-exiting:animate-out data-exiting:fade-out-0",
+        //
+        // A phone's keyboard covers the window's lower part and leaves the
+        // window as tall as it was. The padding under the dialog grows by what
+        // is covered, so the dialog centres, or scrolls, in what is in sight:
+        // React Aria sets --visual-viewport-height to the space above the
+        // keyboard (https://react-aria.adobe.com/Modal, "CSS Variables").
+        "fixed inset-0 isolate z-50 flex overflow-y-auto overscroll-contain bg-scrim p-4 pb-[calc(1rem+100dvh-var(--visual-viewport-height))] transition-none duration-250 ease-standard data-entering:animate-in data-entering:fade-in-0 data-exiting:animate-out data-exiting:fade-out-0",
         className,
       )}
       {...props}
@@ -76,9 +82,10 @@ function DialogOverlay({
  * DESIGN: amplop's copy differs from shadcn's: the scrim, shadow, radius,
  * padding, easing, and duration are the alert dialog's (AlertDialog),
  * so both read as one kind of surface; it centres in a scrolling overlay
- * rather than by a transform, so a tall one scrolls; no close button by
- * default, as its form has Cancel; and one that isDismissable stays open
- * after a double click on its button (closesOnOutsidePress).
+ * rather than by a transform, so one taller than the window, or than what a
+ * phone's keyboard leaves of it, scrolls; no close button by default, as its
+ * form has Cancel; and one that isDismissable stays open after a double click
+ * on its button (closesOnOutsidePress).
  */
 function Dialog({
   className,
