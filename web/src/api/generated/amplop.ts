@@ -3096,7 +3096,7 @@ export const getRequestPasswordResetLinkUrl = () => {
 }
 
 /**
- * Answers at once, the same for every email. Afterwards, an active account with that verified email gets a link that expires in 1 hour, unless 3 links were sent to it in 1 hour or 5 in 24 hours; any other email gets nothing. Earlier links keep working. One client may ask 10 times in 15 minutes.
+ * Answers at once, the same for every email. Afterwards, an active account with that verified email gets a link that expires in 1 hour, unless 3 links were sent to it in 1 hour or 5 in 24 hours; any other email gets nothing. Earlier links keep working. One client may ask 10 times in 15 minutes. While amplop is under maintenance, every request is refused.
  * @summary Send Password Reset Link
  */
 export const requestPasswordResetLink = async (newPasswordResetRequest: NewPasswordResetRequest, options?: Parameters<typeof transport>[1]): Promise<ResponsePasswordResetRequestResult> => {
@@ -3150,7 +3150,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type RequestPasswordResetLinkMutationVariables = {data: NewPasswordResetRequest}
 
     /**
- * Answers at once, the same for every email. Afterwards, an active account with that verified email gets a link that expires in 1 hour, unless 3 links were sent to it in 1 hour or 5 in 24 hours; any other email gets nothing. Earlier links keep working. One client may ask 10 times in 15 minutes.
+ * Answers at once, the same for every email. Afterwards, an active account with that verified email gets a link that expires in 1 hour, unless 3 links were sent to it in 1 hour or 5 in 24 hours; any other email gets nothing. Earlier links keep working. One client may ask 10 times in 15 minutes. While amplop is under maintenance, every request is refused.
  * @summary Send Password Reset Link
  */
 export const useRequestPasswordResetLink = <TError = ErrorType<InvalidRequestResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | InternalErrorResponse>,
@@ -3675,7 +3675,7 @@ export const getRedeemRegistrationLinkUrl = () => {
 }
 
 /**
- * Creates a member whose email, the one the link was sent to, is verified, when the email given is that one. A link works until it expires or registration closes. Needs no session and signs no one in.
+ * Creates a member whose email, the one the link was sent to, is verified, when the email given is that one. A link works until it expires or registration closes. Under maintenance every link is refused. Needs no session and signs no one in.
  * @summary Complete Registration
  */
 export const redeemRegistrationLink = async (newMember: NewMember, options?: Parameters<typeof transport>[1]): Promise<ResponseRegisteredMember> => {
@@ -3729,7 +3729,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type RedeemRegistrationLinkMutationVariables = {data: NewMember}
 
     /**
- * Creates a member whose email, the one the link was sent to, is verified, when the email given is that one. A link works until it expires or registration closes. Needs no session and signs no one in.
+ * Creates a member whose email, the one the link was sent to, is verified, when the email given is that one. A link works until it expires or registration closes. Under maintenance every link is refused. Needs no session and signs no one in.
  * @summary Complete Registration
  */
 export const useRedeemRegistrationLink = <TError = ErrorType<InvalidRequestResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | TooManyRequestsResponse | InternalErrorResponse>,

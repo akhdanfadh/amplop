@@ -1068,7 +1068,8 @@ the database: it asks for no amplop session, old password, two-factor
 code, or setup token. Members cannot be recovered this way.
 
 An administrator who only forgot their password can use password reset
-instead, once their email address is verified. Setup does not verify
+instead, once their email address is verified, but not while amplop is
+under maintenance after a [restore](#backups). Setup does not verify
 the first administrator's address, so one who forgets their password
 before verifying it needs this command.
 
@@ -1151,6 +1152,7 @@ If nobody did, do this in order:
    amplop keeps no copy to go back to, so you need the mail account's password, or a new one from your mail provider.
    Then send a test message: step 3 needs password reset links, which go through this mail server.
 3. Let the members who should have an account back in, one at a time, each while you speak to them, in person or by phone. An address you know does not prove that its owner uses the account.
+   While amplop is under maintenance after a [restore](#backups), end that first: until then no member can reset a password or sign in.
    Reactivate the account, and have them choose a new password at once with "Forgot password?" on the sign-in page, and sign in with it. If no email comes, see [Limits](#limits).
    If the link or the new password does not work, deactivate the account and start again with this member.
    If amplop asks for a code they can't give, deactivate it and leave it so: amplop can't remove two-factor authentication from a member's account yet.
@@ -1374,7 +1376,8 @@ account. To let others join, the administrator, once two-factor
 authentication is set up, opens Settings, saves the system email settings,
 sends a test message that passes, and opens registration there. Visitors
 then find "Create an account" on the sign-in page and get their sign-up
-link by email.
+link by email. While amplop is under maintenance after a
+[restore](#backups), nobody can join, also when registration is open.
 
 Anyone who can reach your domain can join, and each member adds storage
 and sync work to the server. If only some people should join, close

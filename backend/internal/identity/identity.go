@@ -73,8 +73,8 @@ func New(pool *pgxpool.Pool, client *dbosutil.Client, keys *encryption.Keyring, 
 	// verification and registration send inside a request, and their jobs only
 	// clean up. Password reset sends only from its jobs.
 	verification := emailverification.New(db, systemMail, publicURL, now)
-	registrations := registration.New(db, systemMail, budget, publicURL, now, logger)
-	passwordResets := passwordreset.New(db, systemMail, budget, publicURL, now)
+	registrations := registration.New(db, systemMail, maintenanceService, budget, publicURL, now, logger)
+	passwordResets := passwordreset.New(db, systemMail, maintenanceService, budget, publicURL, now)
 	memberService := members.New(db, now)
 	recoveries := recovery.New(db, systemMail, publicURL)
 

@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"time"
 
+	"amplop/internal/identity/maintenance"
 	"amplop/internal/identity/systememail"
 	"amplop/internal/identity/util/passwordhash"
 )
@@ -40,16 +41,18 @@ type Link struct {
 // Service answers requests for reset links, sends the links, completes
 // resets, tells users their password changed, and deletes expired links.
 type Service struct {
-	storage   Storage
-	mail      *systememail.Service
-	budget    *passwordhash.Budget
-	publicURL *url.URL
-	now       func() time.Time
+	storage     Storage
+	mail        *systememail.Service
+	maintenance *maintenance.Service
+	budget      *passwordhash.Budget
+	publicURL   *url.URL
+	now         func() time.Time
 }
 
 // New returns a [Service] that keeps its state in storage, emails through
-// mail, takes the memory to hash a password from budget, starts each link
-// with publicURL, and counts limits and expiry by now.
-func New(storage Storage, mail *systememail.Service, budget *passwordhash.Budget, publicURL *url.URL, now func() time.Time) *Service {
-	return &Service{storage: storage, mail: mail, budget: budget, publicURL: publicURL, now: now}
+// mail, refuses a request while maintenanceService says amplop is under
+// maintenance, takes the memory to hash a password from budget, starts each
+// link with publicURL, and counts limits and expiry by now.
+func New(storage Storage, mail *systememail.Service, maintenanceService *maintenance.Service, budget *passwordhash.Budget, publicURL *url.URL, now func() time.Time) *Service {
+	return &Service{storage: storage, mail: mail, maintenance: maintenanceService, budget: budget, publicURL: publicURL, now: now}
 }

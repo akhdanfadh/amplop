@@ -1,6 +1,7 @@
 package apitests
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"net/http"
 	"testing"
@@ -245,6 +246,115 @@ func TestMaintenanceSession(t *testing.T) {
 	_, err := deployment.EndMaintenance(t)
 	require.NoError(t, err)
 	assert.False(t, sessionSaysMaintenance(t, api, member))
+}
+
+// Under maintenance no visitor registers, whatever registration's settings
+// say, which stay as they are: a link sent before reads as registration that
+// is closed, not as a link that no longer works.
+func TestMaintenanceRegistration(t *testing.T) {
+	t.Parallel()
+	// Given open registration with a link sent, and then maintenance.
+	deployment := servertest.NewDeployment(t, servertest.Options{})
+	api := deployment.StartCopy(t, servertest.CopyOptions{})
+	admin := deployment.Admin(t)
+	mailServer := openRegistration(t, api, admin)
+	secret := sendLink(t, deployment, api, mailServer, "kate@example.org")
+	sent := len(mailServer.Messages())
+	startMaintenance(t, deployment)
+
+	for name, request := range map[string]*http.Request{
+		"a request for a link": linkRequest(t, api, "liam@example.org"),
+		"a link sent before":   completionRequest(t, api, secret, "kate@example.org", memberPassword),
+		"an unknown link":      completionRequest(t, api, base64.RawURLEncoding.EncodeToString(make([]byte, 32)), "kate@example.org", memberPassword),
+	} {
+		t.Run(name, func(t *testing.T) {
+			// When a visitor sends it.
+			status, body := sendRequest(t, deployment.Client, request)
+
+			// Then registration is closed to them.
+			require.Equal(t, http.StatusConflict, status, "body: %s", body)
+			typ, _ := problemOf(t, body)
+			assert.Equal(t, registrationClosedType, typ)
+		})
+	}
+	assert.False(t, visitorAvailability(t, api))
+	assert.Len(t, mailServer.Messages(), sent)
+	assert.Equal(t, "open", readRegistration(t, api, admin).Status)
+
+	// And after maintenance the link works, and visitors can ask again.
+	_, err := deployment.EndMaintenance(t)
+	require.NoError(t, err)
+	assert.True(t, visitorAvailability(t, api))
+	status, body := sendRequest(t, deployment.Client, completionRequest(t, api, secret, "kate@example.org", memberPassword))
+	assert.Equal(t, http.StatusCreated, status, "body: %s", body)
+	sendLink(t, deployment, api, mailServer, "liam@example.org")
+}
+
+// Under maintenance a request for a reset link is refused alike for every
+// address, administrators' too, so the answer tells nobody which has an
+// account, and nothing is counted or sent.
+func TestMaintenancePasswordReset(t *testing.T) {
+	t.Parallel()
+	// Given amplop under maintenance.
+	deployment := servertest.NewDeployment(t, servertest.Options{})
+	api := deployment.StartCopy(t, servertest.CopyOptions{})
+	startMaintenance(t, deployment)
+	const want = `{"type":"` + underMaintenanceType + `","status":403,"title":"Under maintenance",
+		"detail":"Password resets are off during maintenance. Try again later."}`
+
+	for _, email := range []string{servertest.MemberEmail, servertest.AdminEmail, "nobody@example.org"} {
+		t.Run(email, func(t *testing.T) {
+			// When a link is asked for email.
+			got := answerOf(t, deployment.Client, resetRequest(t, api, email))
+
+			// Then
+			assertProblem(t, want, got)
+			assert.Empty(t, countedRequests(t, deployment))
+			assert.Empty(t, savedInputs(t, deployment, resetLinkWorkflow))
+		})
+	}
+
+	// And after maintenance it is accepted.
+	_, err := deployment.EndMaintenance(t)
+	require.NoError(t, err)
+	askResetLink(t, deployment, api, servertest.MemberEmail)
+}
+
+// While amplop can't read whether it is under maintenance, it answers 500
+// rather than let anyone through, and logs why.
+func TestMaintenanceUnread(t *testing.T) {
+	t.Parallel()
+	// Given open registration with a link sent, and then a database without the
+	// state.
+	deployment := servertest.NewDeployment(t, servertest.Options{})
+	api := deployment.StartCopy(t, servertest.CopyOptions{})
+	mailServer := openRegistration(t, api, deployment.Admin(t))
+	secret := sendLink(t, deployment, api, mailServer, "kate@example.org")
+	_, err := deployment.DB.Exec(t.Context(), "ALTER TABLE maintenance RENAME TO gone")
+	require.NoError(t, err)
+
+	for _, c := range []struct {
+		name    string
+		request *http.Request
+	}{
+		{"maintenance", emptyRequest(t, api, http.MethodGet, maintenancePath)},
+		{"a sign-in", signInRequest(t, api, servertest.MemberEmail, servertest.MemberPassword)},
+		{"whether registration is open", emptyRequest(t, api, http.MethodGet, "/api/v0/registration")},
+		{"a registration link", completionRequest(t, api, secret, "kate@example.org", memberPassword)},
+		{"a request for a reset link", resetRequest(t, api, servertest.MemberEmail)},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			before := len(api.Logs())
+
+			// When a visitor asks.
+			got := answerOf(t, servertest.NewClient(t), servertest.ExpectStatus(c.request, http.StatusInternalServerError))
+
+			// Then
+			require.Equal(t, http.StatusInternalServerError, got.status, "body: %s", got.body)
+			assert.Empty(t, got.header.Values("Set-Cookie"))
+			assert.Contains(t, api.Logs()[before:], "read maintenance: ")
+		})
+	}
 }
 
 // An administrator ends maintenance once, with their password, and one event

@@ -30,6 +30,8 @@ flowchart TD
     Verification["emailverification"] --> Mail["systememail"]
     Registration["registration"] --> Mail
     Reset["passwordreset"] --> Mail
+    Registration --> Maintenance["maintenance"]
+    Reset --> Maintenance
     Recovery["recovery"] --> Mail
     Members["members"]
 ```
@@ -77,8 +79,8 @@ What a handler may hand a method such as `systememail.Service.Send` is left to r
 
 **Only a recorded restore starts maintenance.**
 `identity.RestoreSteps` starts it in the transaction that ends the restore, so no copy serves the restored database before members are kept out.
-`session` refuses a member, at sign-in and at every request.
-It reads the state without its lock (`maintenance.Service.CheckEnded` says why).
+Each feature refuses for itself: `session` a member, at sign-in and at every request, `registration` every visitor, and `passwordreset` everyone, administrators included.
+They read the state without its lock (`maintenance.Service.CheckEnded` says why).
 
 **Every limit on attempts over a period counts the same way.**
 Sign-in, setup, two-factor codes, registration, verification links and password reset links each count their attempts with `attemptlimit.Wait`.
