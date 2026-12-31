@@ -291,6 +291,17 @@ describe("Registration", () => {
       );
   });
 
+  // DESIGN.md "Buttons": the main one first.
+  it("puts the way to System email before Close while registration is paused", async () => {
+    // When
+    await open(api("open", "untested").server);
+
+    // Then
+    await expect
+      .element(page.getByRole("link", { name: "Go to System email" }))
+      .toBeLeftOf(button("Close registration"));
+  });
+
   it("explains a missing Open and leads to System email", async () => {
     await open(api("closed", "untested").server);
 

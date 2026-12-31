@@ -181,15 +181,6 @@ export function RegistrationSection({
       )}
       {(action || linkShown) && (
         <div ref={actionsRef} className="flex flex-wrap gap-3">
-          {action && (
-            <Button
-              type="button"
-              variant={action === "open" ? "default" : "outline"}
-              onPress={() => choose(action)}
-            >
-              {actionWords[action].action}
-            </Button>
-          )}
           {linkShown && (
             <Link
               to="/settings/system-email"
@@ -198,6 +189,15 @@ export function RegistrationSection({
             >
               Go to System email
             </Link>
+          )}
+          {action && (
+            <Button
+              type="button"
+              variant={action === "open" ? "default" : "outline"}
+              onPress={() => choose(action)}
+            >
+              {actionWords[action].action}
+            </Button>
           )}
         </div>
       )}
