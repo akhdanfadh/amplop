@@ -14,6 +14,12 @@ Their removal, by `amplop recover-admin --remove-system-email` ([`recovery`](../
 Administrators are told of a save that replaced settings, by email and in the app, with who made it and when.
 A change to an environment variable would skip all three.
 
+## Why a save has no limit of its own
+
+[`testmessage.go`](testmessage.go) limits test messages, and says why.
+A save has no such limit: it asks for the account's password, whose wrong tries the sign-in limits count, and a save that replaced settings tells every administrator.
+A limit there would refuse an administrator who puts earlier settings back.
+
 ## Where it may connect
 
 An administrator types the mail server's address, so `server` hands the sender the floor rule of [`infra/outbound`](../../infra/outbound/outbound.go), whose package comment says what that allows.

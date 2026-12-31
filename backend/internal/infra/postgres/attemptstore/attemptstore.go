@@ -37,6 +37,7 @@ const (
 	ResetRequest     Limit = "reset-request"     // a client
 	ResetLink        Limit = "reset-link"        // a member
 	VerificationLink Limit = "verification-link" // a member
+	TestMessage      Limit = "test-message"      // an administrator, counted for all together
 )
 
 const (

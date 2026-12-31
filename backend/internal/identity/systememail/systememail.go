@@ -48,7 +48,8 @@ var (
 	ErrInvalidFromName = errors.New("from name contains a control character")
 )
 
-// ErrSessionEnded means the session a save was asked with has ended.
+// ErrSessionEnded means the session a save or a test message was asked with
+// has ended.
 var ErrSessionEnded = errors.New("session ended")
 
 // maxPasswordBytes is the longest password every SASL PLAIN server accepts.
@@ -133,8 +134,9 @@ type Service struct {
 
 // New returns a [Service] that keeps the settings in storage, seals and
 // opens the password with keys, delivers each message through sender, names
-// amplop by publicURL in its change notices, dates saves and passed tests by
-// now, and logs failed sends and unreadable settings to logger.
+// amplop by publicURL in its change notices, dates saves and passed tests and
+// counts test messages by now, and logs failed sends and unreadable settings
+// to logger.
 func New(storage Storage, keys *encryption.Keyring, sender Sender, publicURL *url.URL, now func() time.Time, logger *slog.Logger) *Service {
 	return &Service{storage: storage, keys: keys, sender: sender, publicURL: publicURL, now: now, logger: logger}
 }

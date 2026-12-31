@@ -154,6 +154,39 @@ func TestRecoverAdminKeepsSystemEmail(t *testing.T) {
 	assert.Empty(t, removedEvents(t, s.deployment))
 }
 
+// recover-admin with the option starts the count of test messages again, since
+// the administrator must test the settings they put back. Without it the count
+// stays.
+func TestRecoverAdminTestMessageCount(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name    string
+		recover func(*servertest.Deployment, testing.TB, string, string) (string, error)
+		counted int
+	}{
+		{"with the option: started again", (*servertest.Deployment).RecoverAdminRemovingSystemEmail, 0},
+		{"without it: kept", (*servertest.Deployment).RecoverAdmin, testMessages},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			// Given as many test messages as the limit takes, which another
+			// administrator sent.
+			deployment := servertest.NewDeployment(t, servertest.Options{})
+			api := deployment.StartCopy(t, servertest.CopyOptions{})
+			useMailServer(t, api, deployment.Admin(t))
+			insertUser(t, deployment, secondAdminEmail, "admin")
+			saveTestMessages(t, deployment, secondAdminEmail, testMessages, deployment.Clock.Now())
+
+			// When
+			_, err := c.recover(deployment, t, servertest.AdminEmail, recoveryPassword+"\n")
+
+			// Then
+			require.NoError(t, err)
+			assert.Equal(t, c.counted, countAttempts(t, deployment, testMessageAttempts))
+		})
+	}
+}
+
 // With no settings saved, the option recovers the administrator, says that
 // nobody is emailed about it, and the audit log has no removal.
 func TestRecoverAdminNoSystemEmail(t *testing.T) {
@@ -442,6 +475,40 @@ func TestSystemEmailSaveDuringRemoval(t *testing.T) {
 		assert.Equal(t, http.StatusOK, answer.status, "body: %s", answer.body)
 		assert.Zero(t, s.savedSettings(t))
 	})
+}
+
+// A test message from the recovered account that waits for its turn while a
+// recovery removes the settings is refused, as its session ended with the
+// recovery, and does not count: the administrator's own tests have the whole
+// limit.
+func TestSystemEmailTestMessageDuringRemoval(t *testing.T) {
+	t.Parallel()
+
+	// Given a recovery that has the lock test messages are counted under and
+	// waits for the administrator's row, and a test message that waits for that
+	// lock.
+	s := changeMailServer(t)
+	holder := takeLocks(t, s.deployment, "SELECT id FROM users WHERE email = $1 FOR UPDATE", servertest.AdminEmail)
+	recovered := make(chan error, 1)
+	go func() {
+		_, err := s.deployment.RecoverAdminRemovingSystemEmail(t, servertest.AdminEmail, recoveryPassword+"\n")
+		recovered <- err
+	}()
+	postgrestest.WaitForLockBy(t, s.deployment.DB, "amplop recover-admin", "the recovery did not wait for the account")
+	answered := sendAway(s.session, testMessageRequest(t, s.api, "kate@example.org"))
+	postgrestest.WaitForLockBy(t, s.deployment.DB, "amplop all worker", "the test message did not wait for the recovery")
+
+	// When the recovery goes on.
+	require.NoError(t, holder.Rollback(t.Context()))
+	require.NoError(t, postgrestest.Receive(t, recovered))
+	got := postgrestest.Receive(t, answered)
+
+	// Then
+	require.NoError(t, got.err)
+	require.Equal(t, http.StatusUnauthorized, got.status, "body: %s", got.body)
+	typ, _ := problemOf(t, got.body)
+	assert.Equal(t, "/api/v0/problems/unauthenticated", typ)
+	assert.Zero(t, countAttempts(t, s.deployment, testMessageAttempts))
 }
 
 // A reset link asked for while a recovery that removes the settings has deleted

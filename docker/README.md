@@ -1171,10 +1171,10 @@ the audit log and saves an email notice, which amplop sends to every
 administrator who is active by then. With the option
 `--remove-system-email` it also removes the system email settings, which
 it records as `system-email-removed`, and every account's password reset
-links, and refuses the account's current password. All of this commits
-together, or none of it does. The administrator then signs in with the
-new password, and amplop offers to turn on two-factor authentication
-again.
+links, clears the count of test messages ([Limits](#limits)), and refuses
+the account's current password. All of this commits together, or none of
+it does. The administrator then signs in with the new password, and
+amplop offers to turn on two-factor authentication again.
 
 If someone else may have been in the account, look at the mail server
 and the username the command names, so run it without `-T`. If they are
@@ -1264,6 +1264,7 @@ office, are one client.
 | Password reset links, to one member | 3 in 1 hour, 5 in 24 hours | "Check your email", as always, but no email comes | `outcome="skipped: the account is over its limits"` | clears it |
 | Email verification links | 3 in 15 minutes, 10 in 24 hours to one member | Too many verification links were sent recently. | `problem=email-verification-throttled` | clears it |
 | Messages sent | 30 in 15 minutes, 200 in 24 hours by one member | Too many messages were sent recently. | `problem=send-throttled` | clears it |
+| Test messages of system email | 15 in 15 minutes, 30 in 24 hours by all administrators together | Too many test messages were sent recently. | `problem=test-message-throttled` | clears it |
 | Gmail connections left unfinished | 5 in 10 minutes by one member | Too many Gmail connections were started recently. | `problem=connect-throttled` | leaves it |
 | Syncing by hand | 1 in 15 seconds for one connected account | in Connected accounts, that the account was checked moments ago; in the inbox nothing, as a check is running | `problem=sync-throttled` | leaves it |
 | Searches running at once | 2 at once by one member | usually nothing: the web app tries again by itself | `problem=searches-running` | leaves it |

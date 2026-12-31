@@ -243,12 +243,13 @@ func fillUsers(dbURL string, logs io.Writer, u *users) (err error) {
 	// 2. Delete the system email settings once the member has registered,
 	// which needs them saved and tested. The template's mail server stops when
 	// the template is made, so settings left naming it would be replaced by a
-	// test's first save, whose change notice would then fail.
+	// test's first save, whose change notice would then fail. Delete the
+	// counted test message too, so that no test starts with one.
 	db, err := pgx.Connect(context.Background(), dbURL)
 	if err != nil {
 		return err
 	}
-	_, err = db.Exec(context.Background(), "DELETE FROM system_email")
+	_, err = db.Exec(context.Background(), "DELETE FROM system_email; DELETE FROM transient.attempts WHERE limit_name = 'test-message'")
 	if err := errors.Join(err, db.Close(context.Background())); err != nil {
 		return err
 	}

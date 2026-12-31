@@ -14,12 +14,16 @@ import (
 	"amplop/internal/identity/session"
 	"amplop/internal/identity/systememail"
 	"amplop/internal/infra/httpapi"
+	"amplop/internal/util/duration"
 	"amplop/internal/util/emailaddress"
 )
 
 const systemEmailPath = "/system-email"
 
-const emailNotSentType = httpapi.ProblemPrefix + "email-not-sent"
+const (
+	emailNotSentType         = httpapi.ProblemPrefix + "email-not-sent"
+	testMessageThrottledType = httpapi.ProblemPrefix + "test-message-throttled"
+)
 
 type systemEmailHandler struct {
 	sessions *session.Service
@@ -212,6 +216,14 @@ type systemEmailTestMessageResult struct {
 	Reason systememail.Reason `json:"reason,omitempty" enum:"connect,tls,auth,sender,recipient,timeout" doc:"The step that failed. Present only when status is failed."`
 }
 
+// testMessageLimitDescription states the limits on test messages, for the
+// API's description.
+func testMessageLimitDescription() string {
+	short, long := systememail.TestMessageLimits()
+	return fmt.Sprintf("At most %d test messages in %s and %d in %s, for all administrators together. One that fails counts too.",
+		short.Max, duration.Words(short.Window), long.Max, duration.Words(long.Window))
+}
+
 func registerSendSystemEmailTestMessage(api *httpapi.API, handler systemEmailHandler) {
 	huma.Register(api.Admin(), huma.Operation{
 		OperationID: "sendSystemEmailTestMessage",
@@ -219,7 +231,7 @@ func registerSendSystemEmailTestMessage(api *httpapi.API, handler systemEmailHan
 		Path:        systemEmailPath + "/test-message",
 		Summary:     "Send Test Message",
 		Tags:        []string{tagSystemEmail},
-		Description: "Sends a test message with the saved settings. A server or network refusal is a failed result, not an error. A pass records the tested time; a failure clears it. Test messages are not audited.",
+		Description: "Sends a test message with the saved settings. A server or network refusal is a failed result, not an error. A pass records the tested time; a failure clears it. Test messages are not audited. " + testMessageLimitDescription(),
 		Responses:   sendSystemEmailTestMessageResponses(api),
 	}, handler.handleSendSystemEmailTestMessage)
 }
@@ -227,7 +239,9 @@ func registerSendSystemEmailTestMessage(api *httpapi.API, handler systemEmailHan
 func (h systemEmailHandler) handleSendSystemEmailTestMessage(ctx context.Context, in *struct {
 	Body systemEmailTestMessageRecipient
 }) (*httpapi.Output[systemEmailTestMessageResult], error) {
-	result, err := h.service.SendTestMessage(ctx, in.Body.Recipient)
+	// The actor is the checked session's account, never a request value.
+	current := currentFrom(ctx)
+	result, err := h.service.SendTestMessage(ctx, current.Identity.User.ID, current.Session.ID(), in.Body.Recipient)
 	if err != nil {
 		return nil, sendSystemEmailTestMessageProblem(err)
 	}
@@ -238,7 +252,7 @@ func (h systemEmailHandler) handleSendSystemEmailTestMessage(ctx context.Context
 }
 
 func sendSystemEmailTestMessageResponses(api *httpapi.API) map[string]*huma.Response {
-	responses := api.ProblemResponses(http.StatusConflict, http.StatusUnprocessableEntity)
+	responses := api.ProblemResponses(http.StatusConflict, http.StatusUnprocessableEntity, http.StatusTooManyRequests)
 
 	conflict := responses[strconv.Itoa(http.StatusConflict)]
 	conflict.Description = "No system email settings are saved."
@@ -246,6 +260,10 @@ func sendSystemEmailTestMessageResponses(api *httpapi.API) map[string]*huma.Resp
 
 	invalid := responses[strconv.Itoa(http.StatusUnprocessableEntity)]
 	invalid.Description = "The recipient is missing or not a single email address."
+
+	throttled := responses[strconv.Itoa(http.StatusTooManyRequests)]
+	throttled.Description = "Too many test messages were sent recently."
+	throttled.Content[httpapi.ProblemContentType].Example = sendSystemEmailTestMessageProblem(systememail.ErrTestMessageThrottled)
 	return responses
 }
 
@@ -255,6 +273,12 @@ func sendSystemEmailTestMessageProblem(err error) error {
 	}
 	if errors.Is(err, systememail.ErrNotConfigured) {
 		return httpapi.NewProblem(http.StatusConflict, systemEmailNotConfiguredType, "System email not configured", "Save the system email settings before sending a test message.")
+	}
+	if errors.Is(err, systememail.ErrSessionEnded) {
+		return httpapi.Unauthenticated()
+	}
+	if errors.Is(err, systememail.ErrTestMessageThrottled) {
+		return httpapi.RetryAfter(httpapi.NewProblem(http.StatusTooManyRequests, testMessageThrottledType, "Too many test messages", "Too many test messages were sent recently."), err)
 	}
 	return err
 }

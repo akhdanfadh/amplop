@@ -23,7 +23,7 @@ sequenceDiagram
     participant Service as recovery.Service
     participant Mail as systememail.Service
     Command->>Store: UpdateRecovery
-    Note over Store: one transaction: the password, the cleared sign-ins, the audit event, the saved notice, and, with the option, the removed system email settings and every reset link
+    Note over Store: one transaction: the password, the cleared sign-ins, the audit event, the saved notice, and, with the option, the removed system email settings, counted test messages, and every reset link
     Store-->>Command: committed
     Note over Worker: DBOS starts the saved run from its own tables
     Worker->>Service: Administrators
@@ -53,10 +53,10 @@ A worker that is down sends the saved notice once it starts.
 The worker lists the administrators once, then sends to each in its own step.
 The rejected choice was one step that sends to everyone, which a retry would repeat for every administrator.
 
-`--remove-system-email` removes the system email settings and every account's reset links in the recovery's own transaction.
+`--remove-system-email` removes the system email settings, the counted test messages, and every account's reset links in the recovery's own transaction.
 It is for settings someone else saved from the account, who would receive a reset link sent through them.
 Two commands would leave a moment between them: after a recovery alone, a new link for the account goes out through those settings, and after a removal alone, the account's session can save them again.
-[`UpdateSystemEmail`](../identitystore/systememail.go) checks its session under the lock this recovery takes, so a save from the recovered account that is already on its way does not put them back.
+[`UpdateSystemEmail` and `ReserveTestMessage`](../identitystore/systememail.go) check their session under a lock this recovery takes, so what is already on its way from the recovered account when it commits neither puts settings back nor counts as a test message.
 Without settings nobody is emailed about that recovery.
 The command prints the settings it removed, all but the password, since nothing else records them.
 The rejected choice was to remove them in every recovery: an administrator who only forgot their password would lose settings whose password they may not have.

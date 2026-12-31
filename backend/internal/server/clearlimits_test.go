@@ -57,6 +57,7 @@ func TestDeployGuide(t *testing.T) {
 		attemptstore.ResetLink:        {`outcome="skipped: the account is over its limits"`},
 		attemptstore.VerificationLink: {"problem=email-verification-throttled"},
 		attemptstore.Sending:          {"problem=send-throttled"},
+		attemptstore.TestMessage:      {"problem=test-message-throttled"},
 	}
 	left := []string{"problem=connect-throttled", "problem=sync-throttled", "problem=searches-running", "problem=too-many-requests", `msg="session cap reached"`}
 

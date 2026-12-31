@@ -14,6 +14,7 @@ import (
 
 	"amplop/internal/identity/systememail"
 	"amplop/internal/infra/postgres/postgrestest"
+	"amplop/internal/util/attemptlimit"
 	"amplop/internal/util/encryption"
 	"amplop/internal/util/memberid"
 )
@@ -229,6 +230,26 @@ func TestSystemEmailSavedByLast(t *testing.T) {
 	read, err := db.ReadSystemEmail(t.Context())
 	require.NoError(t, err)
 	assert.Equal(t, &settings, read)
+}
+
+// A test message whose session cannot be read is not counted.
+func TestReserveTestMessageSessionUnread(t *testing.T) {
+	// Given a database whose sessions cannot be read.
+	db, conn := setupStorage(t)
+	admin := memberid.From(systemEmailAdmin(t, conn, systemEmailAdminEmail))
+	sessionID := adminSession(t, db, admin)
+	_, err := conn.Exec(t.Context(), "ALTER TABLE transient.sessions RENAME TO sessions_gone")
+	require.NoError(t, err)
+
+	// When a test message is counted.
+	err = db.ReserveTestMessage(t.Context(), admin, sessionID, fixtureTime, func([]time.Time) (attemptlimit.Span, error) {
+		t.Error("the count went on")
+		return testMessageSpan, nil
+	})
+
+	// Then the error names what could not be read.
+	require.ErrorContains(t, err, "read test message's session: ")
+	assert.Zero(t, rowCount(t, conn, countTestMessages))
 }
 
 // A save that cannot read the session it was asked with saves nothing.

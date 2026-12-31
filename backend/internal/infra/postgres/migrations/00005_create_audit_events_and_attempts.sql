@@ -29,7 +29,7 @@ CREATE TABLE transient.attempts (
     CONSTRAINT attempts_limit_keys CHECK (
         limit_name = 'sign-in' AND client IS NOT NULL
         OR limit_name = 'reset-request' AND client IS NOT NULL AND subject IS NULL
-        OR limit_name IN ('totp', 'send', 'registration', 'reset-link', 'verification-link') AND subject IS NOT NULL AND client IS NULL
+        OR limit_name IN ('totp', 'send', 'registration', 'reset-link', 'verification-link', 'test-message') AND subject IS NOT NULL AND client IS NULL
     )
 );
 

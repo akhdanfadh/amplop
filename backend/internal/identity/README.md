@@ -64,7 +64,7 @@ A write that changes another feature's tables, or more than one feature's, is on
 - `StopTOTPOffer`: `account`'s stopped two-factor offer.
 - `UpdateMember`: `account`'s deactivation, and with it `session`'s sessions and unfinished sign-ins and the links of `emailverification` and `passwordreset`.
 - `CompletePasswordReset`: `passwordreset`'s links, `account`'s password and stopped two-factor offer, `session`'s sessions, sign-ins, and attempts, `totp`'s unfinished setup and waiting backup codes, and the notice's job.
-- `UpdateRecovery`: `account`'s password and stopped two-factor offer, `totp`'s factor and attempts, `session`'s sessions, sign-ins, and attempts, `passwordreset`'s links, and `recovery`'s job; with the option `--remove-system-email` also `systememail`'s settings and every account's links.
+- `UpdateRecovery`: `account`'s password and stopped two-factor offer, `totp`'s factor and attempts, `session`'s sessions, sign-ins, and attempts, `passwordreset`'s links, and `recovery`'s job; with the option `--remove-system-email` also `systememail`'s settings and counted test messages, and every account's links.
 
 Each takes its locks in the order the package comment of `internal/infra/postgres` gives.
 
@@ -94,7 +94,7 @@ Each feature refuses for itself: `session` a member, at sign-in and at every req
 They read the state without its lock (`maintenance.Service.CheckEnded` says why).
 
 **Every limit on attempts over a period counts the same way.**
-Sign-in, setup, two-factor codes, registration, verification links and password reset links each count their attempts with `attemptlimit.Wait`.
+Sign-in, setup, two-factor codes, registration, verification links, password reset links, and test messages of system email each count their attempts with `attemptlimit.Wait`.
 Each saves them in the database kit's table `transient.attempts` ([`attemptstore`](../infra/postgres/attemptstore/attemptstore.go)).
 Those that count per client (sign-in and setup, password reset) name the client by `clientprefix`.
 The package comments of both say why, and [Adding a limit](../../README.md#adding-a-limit) says what a new one needs.
