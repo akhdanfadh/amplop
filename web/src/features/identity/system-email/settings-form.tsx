@@ -5,6 +5,7 @@ import {
   getGetMaintenanceSettingsQueryKey,
   getGetRegistrationSettingsQueryKey,
   getGetSystemEmailQueryKey,
+  getListRestoreEmailsQueryKey,
   getSendSystemEmailTestMessageMutationKey,
   useSaveSystemEmail,
 } from "@/api/generated/amplop";
@@ -189,11 +190,13 @@ export function SettingsForm({
         void client.invalidateQueries({ queryKey: getGetSystemEmailQueryKey() });
       },
       // A save clears the tested time, which pauses an open registration and
-      // blocks an end of maintenance that expires passwords, so Registration
-      // reads again before it next draws, and that end as it opens.
+      // blocks an end of maintenance that expires passwords, and holds the
+      // emails about a restore, so Registration reads again before it next
+      // draws, and that end and the list of those emails as they open.
       onSettled: () => {
         void client.invalidateQueries({ queryKey: getGetRegistrationSettingsQueryKey() });
         void client.invalidateQueries({ queryKey: getGetMaintenanceSettingsQueryKey() });
+        void client.invalidateQueries({ queryKey: getListRestoreEmailsQueryKey() });
       },
     },
   });

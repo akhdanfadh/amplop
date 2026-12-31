@@ -4,6 +4,7 @@ import {
   getGetMaintenanceSettingsQueryKey,
   getGetRegistrationSettingsQueryKey,
   getGetSystemEmailQueryKey,
+  getListRestoreEmailsQueryKey,
   useSendSystemEmailTestMessage,
 } from "@/api/generated/amplop";
 import { SystemEmailTestMessageRecipient, type SystemEmailSettings } from "@/api/generated/model";
@@ -60,10 +61,12 @@ export function TestMessageForm({
     mutation: {
       // A pass records the tested time and a failure clears it; a lost
       // response may have done either. Either resumes or pauses an open
-      // registration and changes how maintenance can end, so both read again.
+      // registration, changes how maintenance can end, and holds or frees the
+      // emails about a restore, so all three read again.
       onSettled: () => {
         void client.invalidateQueries({ queryKey: getGetRegistrationSettingsQueryKey() });
         void client.invalidateQueries({ queryKey: getGetMaintenanceSettingsQueryKey() });
+        void client.invalidateQueries({ queryKey: getListRestoreEmailsQueryKey() });
         return client.invalidateQueries({ queryKey: getGetSystemEmailQueryKey() });
       },
     },

@@ -11,17 +11,20 @@ import { PasswordsSection } from "@/features/identity/maintenance/passwords-sect
 import { cn } from "@/lib/cn";
 import { DataFrom } from "./data-from";
 import { DismissSection } from "./dismiss-section";
+import { RestoreEmailsSection } from "./emails-section";
 
 /**
  * RestoreNoticePage says what a restore from a backup can have undone. An
  * administrator reads first what to check in this amplop, chooses what becomes
- * of passwords, and ends the maintenance the restore started. Whoever has a
- * notice then reads what to check in their own account, and dismisses it.
+ * of passwords, and ends the maintenance the restore started, then sees whom
+ * amplop could not email. Whoever has a notice then reads what to check in their
+ * own account, and dismisses it.
  *
  * DESIGN: it asks the member to look, and never says that only what they
  * changed after that time is gone: the time can be before the backup, or later
- * (dataAsOf in the API contract). This amplop comes first, since everyone waits
- * for the end of maintenance, and a new password can be set only after it.
+ * (dataAsOf in the API contract). It also stands alone, since a member may have
+ * got no email. This amplop comes first, since everyone waits for the end of
+ * maintenance, and a new password can be set only after it.
  */
 export function RestoreNoticePage(): ReactElement {
   // As it is now: maintenance can end, or amplop be restored again, while the
@@ -29,7 +32,7 @@ export function RestoreNoticePage(): ReactElement {
   const session = useLiveSession();
   const isAdmin = session?.role === "admin";
   // Setup made an administrator without one after the restore, so the backup
-  // held no account: nothing of theirs went back.
+  // held no account: nothing of theirs went back, and nobody is emailed.
   const notice = session?.restoreNotice;
   // The maintenance the restore started. One started by hand since changes only
   // what the password line says.
@@ -62,6 +65,9 @@ export function RestoreNoticePage(): ReactElement {
           <EndSection>
             {notice && <p>Before you leave, check your own account, further down.</p>}
           </EndSection>
+          {/* Before that end only administrators are emailed, and it emails everyone
+              left. */}
+          {notice && !isRestoreMaintenance && <RestoreEmailsSection />}
         </>
       )}
       {notice && (

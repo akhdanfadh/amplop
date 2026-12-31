@@ -12,10 +12,9 @@ export type MaintenanceReason = NonNullable<CurrentSession["maintenanceReason"]>
  */
 export const maintenanceName = "Maintenance";
 
-// Who amplop opens to once a restore's maintenance ends, and who can register.
-
-const restoredWho =
-  "amplop opens to everyone who is active in Members, also anyone deactivated after the backup was made, unless you deactivated them again.";
+/**
+ * Who can register once maintenance ends.
+ */
 const visitors = "Visitors can create member accounts if registration is open.";
 
 /**
@@ -51,14 +50,39 @@ const endPasswords = {
 };
 
 /**
+ * opensText says whom the end of a restore's maintenance opens amplop to, and
+ * that it emails them about the restore, by testedAt: when the system email
+ * settings in use passed a test, null when they have not or none are saved, and
+ * undefined while it is not read. Without hasMembers it says nothing of emails.
+ *
+ * DESIGN: it goes by the tested time alone, as the server decides. A send can
+ * still fail: the page then lists whom amplop could not email.
+ */
+function opensText(hasMembers: boolean, testedAt: string | null | undefined): string {
+  const opens =
+    "amplop opens to everyone who is active in Members, also anyone deactivated after the backup was made, unless you deactivated them again.";
+  if (!hasMembers) return opens;
+  if (testedAt) return `${opens} Everyone active is emailed about the restore.`;
+  return testedAt === null
+    ? `${opens} Nobody is emailed about the restore, since system email hasn't passed a test.`
+    : `${opens} If system email has passed a test, everyone active is emailed about the restore.`;
+}
+
+/**
  * restoredEndQuestion returns what the dialog that ends a restore's maintenance
  * asks. passwords says what the end does with members', and is undefined when
- * there is no member.
+ * there is no member; testedAt is opensText's.
  */
-export function restoredEndQuestion(passwords: keyof typeof endPasswords | undefined) {
+export function restoredEndQuestion(
+  passwords: keyof typeof endPasswords | undefined,
+  testedAt: string | null | undefined,
+) {
   // First, as the one that can't be taken back, and apart: beside who amplop
   // opens to in one block, "stop working" reads as its opposite.
-  const paragraphs = [passwords && endPasswords[passwords], `${restoredWho} ${visitors}`];
+  const paragraphs = [
+    passwords && endPasswords[passwords],
+    `${opensText(passwords !== undefined, testedAt)} ${visitors}`,
+  ];
   return {
     ...ending,
     text: paragraphs.filter(Boolean).join("\n\n"),

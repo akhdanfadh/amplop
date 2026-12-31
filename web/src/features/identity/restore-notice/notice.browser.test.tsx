@@ -72,6 +72,9 @@ async function open(session: CurrentSession, at = address) {
     data({ maxSessions: 100, lastActiveDelaySeconds: 3600, sessions: [] }),
   );
   server.on("GET", "/api/v0/maintenance/settings", () => data(restoredMaintenance));
+  server.on("GET", "/api/v0/restore-notice/emails", () =>
+    data({ waiting: [], unsent: [], allowedActions: ["send"] }),
+  );
   server.on("PUT", "/api/v0/maintenance", () => {
     change(server, none);
     return new Response(null, { status: noContent });

@@ -4,6 +4,7 @@ import {
   getGetMaintenanceQueryKey,
   getGetMaintenanceSettingsQueryKey,
   getGetRegistrationQueryKey,
+  getListRestoreEmailsQueryKey,
 } from "@/api/generated/amplop";
 import type { NewMaintenanceState, ResponseCurrentSession } from "@/api/generated/model";
 
@@ -35,6 +36,8 @@ export function maintenanceWrite(client: QueryClient) {
       void client.invalidateQueries({ queryKey: getGetMaintenanceQueryKey() });
       void client.invalidateQueries({ queryKey: getGetMaintenanceSettingsQueryKey() });
       void client.invalidateQueries({ queryKey: getGetRegistrationQueryKey() });
+      // The end of a restore's maintenance emails those left.
+      void client.invalidateQueries({ queryKey: getListRestoreEmailsQueryKey() });
     },
   };
 }

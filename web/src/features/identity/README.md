@@ -13,8 +13,10 @@ Accounts, sign-in, two-factor authentication, registration, maintenance, and sys
   A restore's maintenance ends only there, under those checks (`EndSection`), and one started by hand only on Maintenance (`MaintenanceSection`), so each has one button; `MaintenanceBanner` leads to the right one.
   `maintenance/` also holds the card a kept-out member meets (`MaintenanceCard`).
   `registration/` also holds the visitor's `/register` and `/register/complete` pages, and `system-email/` the banner that tells every administrator of a change (`SystemEmailChanged`).
+  The page of `system-email/` also says how many amplop has not emailed about a restore, with a link to the page that lists them (`RestoreEmailsReminder`, from `restore-notice/`).
 - **After a restore.** `restore-notice/` tells every member whose account was in the backup: a banner (`RestoreNoticeBanner`) leads to the page that says what to check (`RestoreNoticePage`), where they dismiss it, and Security then keeps the way back (`RestoreNoticeSection`).
   All three read the notice from the session.
+  On that page an administrator also sees whom amplop has not emailed about the restore, and emails them (`RestoreEmailsSection`).
   The two-factor offer (`TwoFactorSetupPage`) reads it too, to say why it might be back.
 - **First setup.** `setup/`, and `setup-reminder/`, the banners for each setup step the signed-in member owes.
 

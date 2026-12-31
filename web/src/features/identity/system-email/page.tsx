@@ -8,6 +8,7 @@ import { loadedFreshMs } from "@/api/cached-read";
 import type { NoticeTone } from "@/components/notice-box";
 import { ResultLine } from "@/components/result-line";
 import { SettingsPage, SettingsSection } from "@/components/settings-page";
+import { RestoreEmailsReminder } from "@/features/identity/restore-notice/emails-section";
 import { SettingsForm, type SaveAction } from "./settings-form";
 import { Summary, SystemEmailBadge } from "./summary";
 import { TestMessageForm } from "./test-message-form";
@@ -32,7 +33,8 @@ const unchangedNotice: Notice = { tone: "neutral", text: "No changes to save." }
 
 /**
  * SystemEmailPage is the mail server amplop sends its own messages through:
- * the saved settings, a form to change them, and a test message. session
+ * the saved settings, a form to change them, a test message, and, after a
+ * restore, a link to whom it has not emailed about it. session
  * is the signed-in member's, and loaded the settings its route read before
  * the page drew.
  *
@@ -140,6 +142,8 @@ export function SystemEmailPage({
           }
         />
       </SettingsSection>
+
+      <RestoreEmailsReminder />
     </SettingsPage>
   );
 }

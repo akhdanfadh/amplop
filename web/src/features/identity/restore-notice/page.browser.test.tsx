@@ -217,7 +217,7 @@ describe("Restored from a backup", () => {
     await expect
       .element(field())
       .toHaveAccessibleDescription(
-        "Everyone else's old password stops working. When they sign in, amplop offers to email them a link to choose a new one. amplop opens to everyone who is active in Members, also anyone deactivated after the backup was made, unless you deactivated them again. Visitors can create member accounts if registration is open. Enter the password you sign in with, since this opens amplop again.",
+        "Everyone else's old password stops working. When they sign in, amplop offers to email them a link to choose a new one. amplop opens to everyone who is active in Members, also anyone deactivated after the backup was made, unless you deactivated them again. Everyone active is emailed about the restore. Visitors can create member accounts if registration is open. Enter the password you sign in with, since this opens amplop again.",
       );
     // Hidden, so nothing visible says whose password a password manager offers.
     const username = dialog().element().querySelector("input[autocomplete=username]");

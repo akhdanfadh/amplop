@@ -973,7 +973,8 @@ the restored data is from and a link to what to check in their own account.
 
 amplop also emails them about the restore, but only while system email has
 passed a test: administrators when it starts, and everyone else who is active
-when maintenance ends.
+when maintenance ends. After that, an administrator sees on the page "Restored
+from a backup" whom amplop could not email, and can email them there.
 
 If the command with `--wait` fails, or does not return, see [When amplop is
 not ready](#when-amplop-is-not-ready). Where that section says
