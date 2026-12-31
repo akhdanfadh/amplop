@@ -1,7 +1,8 @@
 import type { ReactElement } from "react";
 import { Link, useMatchRoute } from "@tanstack/react-router";
 import { MailWarningIcon, ShieldAlertIcon, type LucideIcon } from "lucide-react";
-import { useGetCurrentSession, useGetSystemEmail } from "@/api/generated/amplop";
+import { useGetSystemEmail } from "@/api/generated/amplop";
+import { useLiveSession } from "@/api/session";
 import { Banner } from "@/components/banner";
 import { textLinkClass } from "@/components/link-style";
 import { loadedFreshMs } from "@/api/cached-read";
@@ -56,12 +57,8 @@ const steps = {
  * nothing is saved, the server refuses and says why.
  */
 export function SetupReminder(): ReactElement | null {
-  // Reread when the window regains focus, unlike the frame's other session
-  // readers: the address is often verified from the email in another tab.
-  const sessionRead = useGetCurrentSession({
-    query: { refetchOnMount: false, refetchOnReconnect: false },
-  });
-  const session = sessionRead.data?.data;
+  // Live, since the address is often verified from the email in another tab.
+  const session = useLiveSession();
   const admin = session?.role === "admin";
   // The System email page's own read: its saves and tests mark it out of
   // date, so the reminder follows them.
