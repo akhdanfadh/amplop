@@ -10,7 +10,7 @@ import { SettingsPage, SettingsSection } from "@/components/settings-page";
 import { SettingsForm } from "./settings-form";
 import { Summary, SystemEmailBadge } from "./summary";
 import { TestMessageForm } from "./test-message-form";
-import { systemEmailName } from "./text";
+import { changedBy, systemEmailName } from "./text";
 
 /**
  * What the section says once a save closed the form: once a test was sent, or
@@ -45,9 +45,9 @@ export function SystemEmailPage({
   const [editing, setEditing] = useState(!settings);
   // The notice under the summary once a save closed the form.
   const [notice, setNotice] = useState<string>();
-  // When a save last may have replaced the settings, which hides an older
-  // test result.
-  const [savedAt, setSavedAt] = useState(0);
+  // When a save last may have replaced the settings, by the browser's clock,
+  // which hides an older test result.
+  const [writtenAt, setWrittenAt] = useState(0);
   // Counts "Save and send test" presses that saved.
   const [testRequests, setTestRequests] = useState(0);
   const editRef = useRef<HTMLButtonElement>(null);
@@ -68,7 +68,7 @@ export function SystemEmailPage({
           <SettingsForm
             saved={settings}
             focusFirst={settings !== undefined}
-            onWrite={() => setSavedAt(Date.now())}
+            onWrite={() => setWrittenAt(Date.now())}
             onSaved={(action) => {
               setNotice(action === "test" ? savedNotice.testing : savedNotice.untested);
               setEditing(false);
@@ -85,6 +85,11 @@ export function SystemEmailPage({
         ) : (
           <>
             <Summary settings={settings} />
+            {settings.changeShownUntil && (
+              <p className="text-sm text-muted-foreground">
+                {changedBy(settings.savedByEmail, session.email).onPage}
+              </p>
+            )}
             <Button
               ref={editRef}
               type="button"
@@ -110,7 +115,7 @@ export function SystemEmailPage({
           settings={settings}
           recipient={session.email}
           editing={editing || !settings}
-          savedAt={savedAt}
+          writtenAt={writtenAt}
           sendRequests={testRequests}
           // The notice then no longer asks for the test that is on its way.
           onSend={() => setNotice((said) => said && savedNotice.testing)}

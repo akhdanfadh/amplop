@@ -183,8 +183,9 @@ func TestPasswordChangedNoticeSignInRefused(t *testing.T) {
 func TestPasswordChangedNoticeAccountUnreadable(t *testing.T) {
 	t.Parallel()
 
-	// Given a completed reset whose notice no worker has taken, and the
-	// accounts gone since.
+	// Given a completed reset whose notice no worker has taken, and then the
+	// account made unreadable by renaming a column the notice reads. A start
+	// reads the users table too, but not that column.
 	deployment := servertest.NewDeployment(t, servertest.Options{})
 	api := deployment.StartCopy(t, servertest.CopyOptions{})
 	worker := deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.Worker})
@@ -192,7 +193,7 @@ func TestPasswordChangedNoticeAccountUnreadable(t *testing.T) {
 	worker.Stop(t)
 	status, body := sendRequest(t, deployment.Client, resetCompletion(t, api, secret, servertest.MemberEmail, chosenPassword))
 	require.Equal(t, http.StatusOK, status, "body: %s", body)
-	_, err := deployment.DB.Exec(t.Context(), "ALTER TABLE users RENAME TO gone")
+	_, err := deployment.DB.Exec(t.Context(), "ALTER TABLE users RENAME COLUMN deactivated_at TO deactivated_at_gone")
 	require.NoError(t, err)
 
 	// When a worker runs the job.

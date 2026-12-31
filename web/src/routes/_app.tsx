@@ -24,10 +24,10 @@ export const Route = createFileRoute("/_app")({
     if (session.totpRequired) throw redirect({ to: "/two-factor-setup", replace: true });
     return { session };
   },
-  // An administrator's setup reminder (SetupReminder) needs system email
-  // before the page first draws, or it would appear later and push the
-  // page down. It is only a reminder: a failed read leaves it out and the
-  // page draws anyway.
+  // An administrator's banners about system email (SetupReminder,
+  // SystemEmailChanged) need it before the page first draws, or they would
+  // appear later and push the page down. They are only notices: a failed
+  // read leaves them out and the page draws anyway.
   //
   // DESIGN: a first read that hangs holds the first draw until the request
   // times out (requestTimeoutMs), as a page's own read does. Accepted for an
@@ -35,7 +35,7 @@ export const Route = createFileRoute("/_app")({
   loader: async ({ context }) => {
     const options = getGetSystemEmailQueryOptions();
     // Only the page load's first try: after it, answered or not, the
-    // reminder's own query keeps it current, and waiting here could join a
+    // banners' own query keeps it current, and waiting here could join a
     // reread paused until the connection returns.
     if (
       context.session.role !== "admin" ||

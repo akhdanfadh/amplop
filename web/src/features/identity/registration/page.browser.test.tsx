@@ -27,6 +27,9 @@ const systemEmail: SystemEmailSettings = {
   fromAddress: "amplop@example.com",
   fromName: "amplop",
   testedAt,
+  savedAt: "2026-11-12T09:38:00Z",
+  savedByEmail: "ana@example.com",
+  changeShownUntil: null,
 };
 
 /**

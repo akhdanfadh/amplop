@@ -59,3 +59,33 @@ export function testResultMessage(result: SystemEmailTestMessageResult, recipien
     return `The mail server accepted the test message. Check the inbox of ${recipient}.`;
   return (result.reason && failures[result.reason]) || failed;
 }
+
+/**
+ * The next step after a change nobody trusted made. The quoted words are the
+ * title of a section of docker/README.md.
+ */
+const askForGuide =
+  'Ask whoever runs this amplop to follow "When system email changes" in amplop\'s guide.';
+
+/**
+ * changedBy says, to the member whose address is reader, whose account saved
+ * the settings and how to take it: address is savedByEmail, undefined when
+ * that is the reader's own; advice starts the banner's sentence that ends
+ * with checking the settings; and onPage is what the settings' own page says.
+ */
+export function changedBy(
+  savedByEmail: string,
+  reader: string,
+): { address: string | undefined; advice: string; onPage: string } {
+  if (savedByEmail === reader)
+    return {
+      address: undefined,
+      advice: "If this wasn't you,",
+      onPage: `If this wasn't you, someone else might be using your account. ${askForGuide}`,
+    };
+  return {
+    address: savedByEmail,
+    advice: "If you didn't expect this,",
+    onPage: `If nobody you trust made this change, someone else might be using that member account. ${askForGuide}`,
+  };
+}

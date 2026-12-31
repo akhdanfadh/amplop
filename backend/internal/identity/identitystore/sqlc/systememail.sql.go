@@ -117,9 +117,11 @@ func (q *Queries) LockSystemEmail(ctx context.Context) error {
 }
 
 const readSystemEmail = `-- name: ReadSystemEmail :one
-SELECT host, port, security, username, password_key_id, password_ciphertext,
-    from_address, from_name, tested_at, revision
-FROM system_email
+SELECT s.host, s.port, s.security, s.username, s.password_key_id,
+    s.password_ciphertext, s.from_address, s.from_name, s.tested_at, s.revision,
+    s.saved_at, u.email AS saved_by_email
+FROM system_email s
+JOIN users u ON u.id = s.saved_by_user_id
 `
 
 type ReadSystemEmailRow struct {
@@ -133,6 +135,8 @@ type ReadSystemEmailRow struct {
 	FromName           string
 	TestedAt           *time.Time
 	Revision           int64
+	SavedAt            time.Time
+	SavedByEmail       string
 }
 
 func (q *Queries) ReadSystemEmail(ctx context.Context) (ReadSystemEmailRow, error) {
@@ -149,6 +153,8 @@ func (q *Queries) ReadSystemEmail(ctx context.Context) (ReadSystemEmailRow, erro
 		&i.FromName,
 		&i.TestedAt,
 		&i.Revision,
+		&i.SavedAt,
+		&i.SavedByEmail,
 	)
 	return i, err
 }
@@ -224,9 +230,9 @@ func (q *Queries) UpdateSystemEmailTestedAt(ctx context.Context, arg UpdateSyste
 
 const upsertSystemEmail = `-- name: UpsertSystemEmail :exec
 INSERT INTO system_email (host, port, security, username, password_key_id,
-    password_ciphertext, from_address, from_name)
+    password_ciphertext, from_address, from_name, saved_at, saved_by_user_id)
 VALUES ($1, $2, $3, $4, $5,
-    $6, $7, $8)
+    $6, $7, $8, $9, $10)
 ON CONFLICT (id) DO UPDATE SET
     host = EXCLUDED.host,
     port = EXCLUDED.port,
@@ -236,6 +242,8 @@ ON CONFLICT (id) DO UPDATE SET
     password_ciphertext = EXCLUDED.password_ciphertext,
     from_address = EXCLUDED.from_address,
     from_name = EXCLUDED.from_name,
+    saved_at = EXCLUDED.saved_at,
+    saved_by_user_id = EXCLUDED.saved_by_user_id,
     -- New settings have not passed a test, and a test of the old revision
     -- must not be recorded for them.
     tested_at = NULL,
@@ -251,6 +259,8 @@ type UpsertSystemEmailParams struct {
 	PasswordCiphertext []byte
 	FromAddress        string
 	FromName           string
+	SavedAt            time.Time
+	SavedByUserID      int64
 }
 
 func (q *Queries) UpsertSystemEmail(ctx context.Context, arg UpsertSystemEmailParams) error {
@@ -263,6 +273,8 @@ func (q *Queries) UpsertSystemEmail(ctx context.Context, arg UpsertSystemEmailPa
 		arg.PasswordCiphertext,
 		arg.FromAddress,
 		arg.FromName,
+		arg.SavedAt,
+		arg.SavedByUserID,
 	)
 	return err
 }

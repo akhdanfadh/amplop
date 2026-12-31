@@ -7,10 +7,13 @@ import type { CurrentSession } from "@/api/generated/model";
 import { ComposeProvider, ComposeStore } from "@/features/mail/outgoing-messages/compose-store";
 import { ComposeWindow } from "@/features/mail/outgoing-messages/compose-window";
 import { focusRingCut } from "@/test/focus-ring";
+import { boxOf, theWindow } from "@/test/layout";
 import { testQueryClient } from "@/test/query-client";
-import { fakeServer, memberSession } from "@/test/server";
+import { adminSession, fakeServer, memberSession } from "@/test/server";
 import { stubRouter } from "@/test/stub-router";
-import { drawerSize, phoneSize, railSize } from "@/test/viewport";
+import { textSize } from "@/test/text-size";
+import { threeBanners } from "@/test/three-banners";
+import { drawerSize, narrowestWidth, phoneSize, railSize } from "@/test/viewport";
 import { Frame } from "./frame";
 import { LeaveWarning } from "@/components/leave-warning";
 
@@ -80,6 +83,40 @@ async function show({ compose = new ComposeStore(), inbox = <Inbox />, beside }:
   });
   return router;
 }
+
+/**
+ * showBanners renders the frame in a window of width by height under three
+ * banners (threeBanners), around a page taller than the window whose last
+ * button is Archive.
+ */
+async function showBanners(width: number, height: number): Promise<void> {
+  await page.viewport(width, height);
+  const server = fakeServer(adminSession).install();
+  const bannersShown = threeBanners(server);
+  const client = testQueryClient();
+  client.setQueryData(getGetCurrentSessionQueryKey(), { data: server.session! });
+  await stubRouter(
+    <>
+      <h1>Inbox</h1>
+      <div className="h-240 shrink-0" />
+      <button type="button">Archive</button>
+    </>,
+    {
+      layout: (shown) => (
+        <Frame label="Mail" nav={null}>
+          {shown}
+        </Frame>
+      ),
+      client,
+    },
+  );
+  await bannersShown();
+}
+
+/**
+ * pageBox returns the box the page opens in.
+ */
+const pageBox = () => page.getByRole("region", { name: "Mail page" });
 
 /**
  * pressEnter presses link by keyboard.
@@ -196,6 +233,53 @@ describe("Frame", () => {
     await expect.poll(() => focusRingCut(window.element())).toBeUndefined();
     await userEvent.keyboard("{F6}");
     await expect.element(page.getByRole("button", { name: "Archive" })).toHaveFocus();
+  });
+
+  // WCAG 2.2, 1.4.10 (1280 by 1024 px at 400% zoom) and 1.4.4.
+  it.each([
+    {
+      where: "a low window",
+      size: { width: narrowestWidth, height: 256 },
+      percent: 100,
+      least: () => innerHeight / 2,
+    },
+    {
+      where: "a phone with large text",
+      size: phoneSize,
+      percent: 200,
+      least: () => 12 * parseFloat(getComputedStyle(document.documentElement).fontSize),
+    },
+  ])("keeps the page readable under many banners in $where", async ({ size, percent, least }) => {
+    // Given
+    textSize(percent);
+    await showBanners(size.width, size.height);
+    const archive = page.getByRole("button", { name: "Archive" });
+
+    // When the keyboard reaches the page's last control.
+    archive.element().focus();
+
+    // Then it is in sight, in a page of the least height Frame gives it.
+    await expect.element(archive).toBeInside(pageBox());
+    await expect.element(archive).toBeInside(theWindow);
+    await expect.element(pageBox()).toBeInside(theWindow);
+    expect(boxOf(pageBox()).height).toBe(least());
+    // The content beside the sidebar scrolls for it, never the window.
+    expect(document.documentElement.scrollHeight).toBe(innerHeight);
+  });
+
+  it("scrolls only the page where the banners leave it room", async () => {
+    // Given
+    await showBanners(phoneSize.width, phoneSize.height);
+    const banners = page.getByRole("region", { name: "Setup reminders" });
+    const { top } = boxOf(banners);
+
+    // When
+    page.getByRole("button", { name: "Archive" }).element().focus();
+
+    // Then
+    await expect.element(page.getByRole("button", { name: "Archive" })).toBeInside(theWindow);
+    expect(boxOf(banners).top).toBe(top);
+    expect(boxOf(pageBox()).bottom).toBe(innerHeight);
   });
 
   it("puts the setup reminders under the offline banner, which is still announced", async () => {

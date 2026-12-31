@@ -567,7 +567,7 @@ CREATE FUNCTION first_read() RETURNS boolean LANGUAGE plpgsql AS $$ BEGIN
     RETURN true;
 END $$;
 CREATE VIEW system_email AS
-SELECT host, port, security, username, password_key_id, password_ciphertext, from_address, from_name, tested_at, revision
+SELECT host, port, security, username, password_key_id, password_ciphertext, from_address, from_name, tested_at, revision, saved_at, saved_by_user_id
 FROM saved_system_email WHERE first_read()`)
 	require.NoError(t, err)
 

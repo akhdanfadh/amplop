@@ -14,6 +14,7 @@ import { SessionEndedBanner } from "@/components/session-ended-banner";
 import { SyncStopped } from "@/features/mail/connected-accounts/sync-stopped";
 import { useCompose } from "@/features/mail/outgoing-messages/compose-store";
 import { SetupReminder } from "@/features/identity/setup-reminder/reminder";
+import { SystemEmailChanged } from "@/features/identity/system-email/changed-banner";
 import {
   Sidebar,
   SidebarContent,
@@ -37,8 +38,8 @@ const logoLinkClass =
  * Frame is the signed-in app around a page (DESIGN.md "Layout"):
  * a sidebar named label with nav in it and the member menu at the bottom,
  * and children beside it. Below 1024 px the sidebar is a drawer that a top
- * bar opens. The frame fills the window; children scroll in their own box,
- * so the bars above them stay in view.
+ * bar opens. The frame fills the window; that section says what scrolls in
+ * it.
  */
 export function Frame({
   label,
@@ -95,23 +96,33 @@ export function Frame({
           <MemberMenu />
         </SidebarFooter>
       </Sidebar>
-      <SidebarInset className="h-svh">
+      <SidebarInset className="h-svh overflow-y-auto">
         <TopBar slotRef={setSlot} />
-        {/* Stacked, the conditions of the moment above the setup still
-            owed, an ended session first: nothing here can be saved. */}
+        {/* Stacked, the conditions of the moment, then a change of system
+            email, then the setup still owed; an ended session first:
+            nothing here can be saved. */}
         <SessionEndedBanner place="frame" covering={covering} />
         <OfflineBanner />
         <UpdatingBanner place="frame" covering={covering} />
         <SyncStopped />
+        <SystemEmailChanged />
         <SetupReminder />
         {/* Relative, so what is placed absolutely in a page, e.g. a
             screen-reader-only label, is placed in this box and scrolls
-            with it, instead of stretching the whole page. */}
+            with it, instead of stretching the whole page.
+
+            Its least height keeps the page readable under many banners in a
+            low window or with large text (WCAG 2.2, 1.4.10 and 1.4.4): in
+            rem, so it grows with the text, and low enough that a phone on
+            its side with three banners has it without scrolling. Never more
+            than half the window, because a mail list keeps its scroll to
+            itself (GridList): one that filled the window would leave
+            nothing to scroll the top bar back by. */}
         <div
           ref={pageRef}
           {...landmarkProps}
           data-slot="page"
-          className="relative flex min-h-0 flex-1 flex-col overflow-auto outline-none focus-visible:focus-ring-inset"
+          className="relative flex min-h-[min(12rem,50svh)] flex-1 flex-col overflow-auto outline-none focus-visible:focus-ring-inset"
         >
           <InsideLayout value={true}>
             <ProvideTopBarSlot box={slot}>{children}</ProvideTopBarSlot>

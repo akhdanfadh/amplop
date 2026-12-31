@@ -286,7 +286,7 @@ var removeSystemEmailOptions = recovery.Options{RemoveSystemEmail: true}
 // insertSystemEmail saves settings as an administrator's save would.
 func insertSystemEmail(t *testing.T, conn *pgx.Conn) {
 	t.Helper()
-	_, err := conn.Exec(t.Context(), "INSERT INTO system_email (host, port, security, from_address, from_name) VALUES ('smtp.example.com', 25, 'none', 'amplop@example.com', 'amplop')")
+	_, err := conn.Exec(t.Context(), "INSERT INTO system_email (host, port, security, from_address, from_name, saved_at, saved_by_user_id) VALUES ('smtp.example.com', 25, 'none', 'amplop@example.com', 'amplop', now(), (SELECT min(id) FROM users))")
 	require.NoError(t, err)
 }
 
@@ -344,11 +344,11 @@ func TestUpdateRecoveryRemovedSystemEmailComplete(t *testing.T) {
 	// Given saved settings with every column filled.
 	f := newRecovery(t)
 	db := recoveryStorage(t, f)
-	_, err := f.conn.Exec(t.Context(), `INSERT INTO system_email (host, port, security, username, password_key_id, password_ciphertext, from_address, from_name)
-		VALUES ('smtp.example.com', 587, 'starttls', 'mailer', '1', 'sealed', 'amplop@example.com', 'Mail')`)
+	_, err := f.conn.Exec(t.Context(), `INSERT INTO system_email (host, port, security, username, password_key_id, password_ciphertext, from_address, from_name, saved_at, saved_by_user_id)
+		VALUES ('smtp.example.com', 587, 'starttls', 'mailer', '1', 'sealed', 'amplop@example.com', 'Mail', now(), $1)`, f.user.Int64())
 	require.NoError(t, err)
 	var saved map[string]any
-	require.NoError(t, f.conn.QueryRow(t.Context(), "SELECT to_jsonb(s) - '{id,password_key_id,password_ciphertext,tested_at,revision}'::text[] FROM system_email s").Scan(&saved))
+	require.NoError(t, f.conn.QueryRow(t.Context(), "SELECT to_jsonb(s) - '{id,password_key_id,password_ciphertext,tested_at,revision,saved_at,saved_by_user_id}'::text[] FROM system_email s").Scan(&saved))
 	for column, value := range saved {
 		require.NotEmpty(t, value, "fill the column %s, or its return proves nothing", column)
 	}

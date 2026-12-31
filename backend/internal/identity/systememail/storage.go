@@ -18,11 +18,12 @@ type Storage interface {
 	// calls update, saves the record it returns, and records that actorID
 	// saved the settings at its time, all in one transaction. The event holds
 	// no setting values. The same transaction copies the settings it replaces,
-	// if any, and saves the job that tells the administrators of the change.
+	// if any, and saves the job that tells the administrators of the change. It
+	// returns the record as saved, as ReadSystemEmail would.
 	// An error from update rolls back and is returned unchanged. When the
 	// actor's session with sessionID has ended by the time it is this writer's
 	// turn, it saves nothing and returns [ErrSessionEnded].
-	UpdateSystemEmail(ctx context.Context, actorID memberid.ID, sessionID uuid.UUID, update func(*Record) (Change, error)) error
+	UpdateSystemEmail(ctx context.Context, actorID memberid.ID, sessionID uuid.UUID, update func(*Record) (Change, error)) (Record, error)
 
 	// UpdateSystemEmailTestedAt saves testedAt as the tested time, without an
 	// audit event, if the settings still have revision; otherwise it changes

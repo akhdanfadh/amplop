@@ -8,11 +8,14 @@ import * as zod from 'zod';
 
 export const SystemEmail = zod.object({
   "settings": zod.object({
+  "changeShownUntil": zod.iso.datetime({"offset":true}).nullable().describe('Until when a client tells every administrator that these settings replaced others; null when they replaced none, and once that time has passed.'),
   "fromAddress": zod.string(),
   "fromName": zod.string(),
   "hasPassword": zod.boolean().describe('Whether a password is saved. The password itself is never returned.'),
   "host": zod.string(),
   "port": zod.int(),
+  "savedAt": zod.iso.datetime({"offset":true}).describe('When these settings were saved.'),
+  "savedByEmail": zod.string().describe('The email address of the administrator whose account saved them.'),
   "security": zod.enum(['tls', 'starttls', 'none']),
   "testedAt": zod.iso.datetime({"offset":true}).nullable().describe('When these settings last passed a test message; null if they have not, or if a later test failed or their password can\'t be read.'),
   "username": zod.string().describe('Empty when the server needs no sign-in.')

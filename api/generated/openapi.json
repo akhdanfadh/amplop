@@ -3274,6 +3274,14 @@
       "SystemEmailSettings": {
         "additionalProperties": false,
         "properties": {
+          "changeShownUntil": {
+            "description": "Until when a client tells every administrator that these settings replaced others; null when they replaced none, and once that time has passed.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "fromAddress": {
             "type": "string"
           },
@@ -3290,6 +3298,15 @@
           "port": {
             "format": "int64",
             "type": "integer"
+          },
+          "savedAt": {
+            "description": "When these settings were saved.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "savedByEmail": {
+            "description": "The email address of the administrator whose account saved them.",
+            "type": "string"
           },
           "security": {
             "enum": [
@@ -3320,7 +3337,10 @@
           "hasPassword",
           "fromAddress",
           "fromName",
-          "testedAt"
+          "testedAt",
+          "savedAt",
+          "savedByEmail",
+          "changeShownUntil"
         ],
         "type": "object"
       },

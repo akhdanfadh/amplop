@@ -12,6 +12,9 @@ const saved: SystemEmailSettings = {
   fromAddress: "amplop@example.com",
   fromName: "amplop",
   testedAt: null,
+  savedAt: "2026-11-12T09:38:00Z",
+  savedByEmail: "ana@example.com",
+  changeShownUntil: null,
 };
 const values = settingsValues(saved);
 

@@ -150,6 +150,9 @@ Four layouts by window width; `Layout` in `src/hooks/use-layout.ts` names each a
 A wide window shows the sidebar, the list, and the reading pane side by side; a phone shows one at a time.
 The list has a fluid width and no divider to drag.
 
+A signed-in page scrolls in its own box, so the top bar and the banners above it stay in view.
+Where they leave that box too little room, e.g. many banners in a low window, all of it scrolls together, and the box keeps a least height that grows with the text (`Frame`).
+
 The URL holds where the member is, never passing state (picked rows, unsent text, the compose window).
 
 On a settings page every section has its heading at the left and its values, forms, or list at the right, and a section's state stands with its values, e.g. "On" as a badge.
@@ -228,12 +231,14 @@ When a signed-out page's form gives way to a result, e.g. "Check your email", "T
 - **A failed action** rolls back and shows an error toast that stays until dismissed, with the fix: a reconnect sends the member to Connected accounts.
 - **Toasts:** form results stay inline.
   Nothing important lives only in a toast.
-- **Banners** for conditions that last (`Banner`) sit at the top of the content of every signed-in page, stacked as `Frame` orders them: an ended session while the page keeps work to copy, offline, amplop starting or updating, syncing stopped on this amplop, then each setup step the member owes.
+- **Banners** for conditions that last (`Banner`) sit at the top of the content of every signed-in page, stacked as `Frame` orders them: an ended session while the page keeps work to copy, offline, amplop starting or updating, syncing stopped on this amplop, system email changed, then each setup step the member owes.
   The member's own conditions come first: offline, nobody can know of an update.
   Each banner follows one fact from the server and none waits for another: what a step can't do yet, e.g. a verification link while nothing is saved, the server refuses and says why.
-  A banner stays on every page until its step is done; on the page where it is done it keeps its sentence and drops its link, which would lead to itself.
+  A setup banner stays on every page until its step is done, and the one for a change of system email until the time the server gives.
+  On the page its link leads to, each keeps its sentence and drops the link.
+  The banner for a change of system email has no way to dismiss it, because whoever is in the account could use it.
   The setup banners sit in a "Setup reminders" landmark: they come before where the keyboard starts, so a screen reader finds them there.
-  For the same reason signed out, offline, updating, and syncing stopped are each a landmark of their own ("Signed out", "Offline", "Updating", "Mail sync stopped") while they show, and announced when they appear on an open page.
+  For the same reason signed out, offline, updating, syncing stopped, and system email changed are each a landmark of their own ("Signed out", "Offline", "Updating", "Mail sync stopped", "System email changed") while they show, and announced when they appear on an open page.
   The system email step reflects the last test, not whether mail sent since arrives: the server records only tests.
   Ends when the server records failed sends and the step follows them.
   Signed-out pages show only offline and updating.
