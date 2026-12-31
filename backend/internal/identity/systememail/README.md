@@ -7,11 +7,12 @@ Each file's comments cover the rest.
 ## Why there are no environment variables
 
 The settings are one database row that an administrator edits on the Settings page.
-Two rules need them there.
+Three rules need them there.
 Registration opens only once the saved settings have passed a test message (`registration.tested`), and every save clears that pass.
 Every save is also recorded in the audit log with the administrator who made it.
 Their removal, by `amplop recover-admin --remove-system-email` ([`recovery`](../recovery/README.md#decisions)), is recorded too, with no actor.
-A change to an environment variable would skip both.
+Administrators are told of a save that replaced settings, by email and in the app, with who made it and when.
+A change to an environment variable would skip all three.
 
 ## Where it may connect
 
@@ -55,6 +56,7 @@ time=2026-11-01T10:00:00.000Z level=WARN msg="system email send failed" purpose=
 ## How a change is told
 
 A save over saved settings emails every active administrator, through the settings it replaced; [`changenotice.go`](changenotice.go) says why through those.
+The app shows it to them too: the settings' answer says until when (`ChangeShownUntil`), and the web app's `SystemEmailChanged` draws the banner from that.
 
 ```mermaid
 sequenceDiagram

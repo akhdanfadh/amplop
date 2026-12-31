@@ -145,6 +145,23 @@ describe("System email", () => {
       );
   });
 
+  it("shows the banner once a save replaced the settings, with nothing to dismiss it", async () => {
+    // Given
+    await open(api(saved));
+    await userEvent.click(button("Edit settings"));
+    const banner = page.getByRole("region", { name: "System email changed" });
+    expect(banner.query()).toBeNull();
+
+    // When
+    await userEvent.click(button("Save only"));
+
+    // Then
+    await expect
+      .element(banner.getByText(/^System email was changed on .* from your account\./))
+      .toBeVisible();
+    expect(banner.getByRole("button").elements()).toHaveLength(0);
+  });
+
   it("keeps the advice about a change away while the form is open", async () => {
     // Given
     await open(api({ ...saved, changeShownUntil: "2026-11-19T09:38:00Z" }));

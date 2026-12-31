@@ -87,7 +87,7 @@ export const adminSession: CurrentSession = { ...memberSession, role: "admin" };
 
 /**
  * System email settings that are saved and passed a test, so an
- * administrator's frame shows no setup reminder.
+ * administrator's frame shows no banner about it.
  */
 export const testedSystemEmail: SystemEmailSettings = {
   host: "smtp.example.com",
@@ -252,7 +252,7 @@ export function fakeServer(session?: CurrentSession): Server {
   server.on("GET", "/api/v0/sessions/current", () => data(server.session));
   // The signed-in frame's sync banner.
   server.on("GET", "/api/v0/connected-accounts", () => data(noAccounts));
-  // An administrator's setup reminder.
+  // An administrator's banners about system email.
   server.on("GET", "/api/v0/system-email", () => data({ settings: testedSystemEmail }));
   // Sign-in asks whether to offer registration.
   server.on("GET", "/api/v0/registration", () => data(closed));

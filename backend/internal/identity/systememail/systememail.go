@@ -202,7 +202,8 @@ func (s *Service) MarkUntestedIfUnreadable(ctx context.Context) error {
 // Save replaces the settings, records actorID as the administrator who saved
 // them, clears their tested time, and returns them. Every successful save is
 // audited, even one that changes nothing, and one over saved settings also
-// emails the administrators, from a job it saves ([Service.SendChangeNotice]).
+// emails the administrators, from a job it saves ([Service.SendChangeNotice]),
+// and is shown to them in the app for [ChangeShownLifetime].
 // It returns [emailaddress.ErrInvalid] for an invalid From address, and
 // [ErrSessionEnded] when the session with sessionID, which the request was
 // checked with, has ended.
