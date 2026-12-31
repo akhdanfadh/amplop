@@ -45,7 +45,7 @@ func registerStartTOTPEnrollment(api *httpapi.API, handler totpHandler) {
 func (h totpHandler) handleStartTOTPEnrollment(ctx context.Context, in *passwordProofInput) (*httpapi.Output[totpEnrollment], error) {
 	// Check the password before any secret is made or shown: a session cookie
 	// alone must not reveal or add an authenticator.
-	if err := verifyPasswordProof(ctx, h.sessions, in.Body.Password.Text, in.addr); err != nil {
+	if err := verifyPasswordProof(ctx, h.sessions, in.Body.CurrentPassword.Text, in.addr); err != nil {
 		return nil, err
 	}
 	current := currentFrom(ctx)
@@ -250,7 +250,7 @@ func registerShowWaitingTOTPBackupCodes(api *httpapi.API, handler totpHandler) {
 
 func (h totpHandler) handleShowWaitingTOTPBackupCodes(ctx context.Context, in *passwordProofInput) (*httpapi.Output[waitingBackupCodes], error) {
 	// Check the password before showing codes, as for the enrollment secret.
-	if err := verifyPasswordProof(ctx, h.sessions, in.Body.Password.Text, in.addr); err != nil {
+	if err := verifyPasswordProof(ctx, h.sessions, in.Body.CurrentPassword.Text, in.addr); err != nil {
 		return nil, err
 	}
 	current := currentFrom(ctx)

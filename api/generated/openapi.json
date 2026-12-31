@@ -2285,7 +2285,7 @@
       "PasswordProof": {
         "additionalProperties": false,
         "properties": {
-          "password": {
+          "currentPassword": {
             "description": "The account's current password.",
             "maxLength": 128,
             "type": "string",
@@ -2293,7 +2293,7 @@
           }
         },
         "required": [
-          "password"
+          "currentPassword"
         ],
         "type": "object"
       },
@@ -11751,7 +11751,7 @@
                       "detail": "Enter your current password.",
                       "errors": [
                         {
-                          "location": "body.password",
+                          "location": "body.currentPassword",
                           "message": "Enter your current password."
                         }
                       ]
@@ -12317,7 +12317,7 @@
                       "detail": "Enter your current password.",
                       "errors": [
                         {
-                          "location": "body.password",
+                          "location": "body.currentPassword",
                           "message": "Enter your current password."
                         }
                       ]

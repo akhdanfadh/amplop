@@ -180,7 +180,7 @@ func fillUsers(dbURL string, logs io.Writer, u *users) (err error) {
 
 	// Turn on two-factor authentication.
 	var started struct{ Data struct{ Secret string } }
-	if err := call(admin, http.MethodPost, "/api/v0/totp", map[string]string{"password": AdminPassword}, &started, http.StatusCreated); err != nil {
+	if err := call(admin, http.MethodPost, "/api/v0/totp", map[string]string{"currentPassword": AdminPassword}, &started, http.StatusCreated); err != nil {
 		return err
 	}
 	u.adminSecret = started.Data.Secret

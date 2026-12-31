@@ -6,11 +6,11 @@
  */
 import * as zod from 'zod';
 
-export const startTOTPEnrollmentBodyPasswordMax = 128;
+export const startTOTPEnrollmentBodyCurrentPasswordMax = 128;
 
 
 export const StartTOTPEnrollmentBody = zod.object({
-  "password": zod.string().max(startTOTPEnrollmentBodyPasswordMax).describe('The account\'s current password.')
+  "currentPassword": zod.string().max(startTOTPEnrollmentBodyCurrentPasswordMax).describe('The account\'s current password.')
 })
 
 export type StartTOTPEnrollmentBody = zod.input<typeof StartTOTPEnrollmentBody>;

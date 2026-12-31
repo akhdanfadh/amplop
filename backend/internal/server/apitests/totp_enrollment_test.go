@@ -252,7 +252,7 @@ func TestTOTPEnrollmentFinishWaitsForMember(t *testing.T) {
 func TestTOTPEnrollmentPassword(t *testing.T) {
 	t.Parallel()
 	const missing = `{"type":"/api/v0/problems/validation-error","status":422,"title":"Invalid request","detail":"Correct the rejected request inputs.",
-		"errors":[{"location":"body.password","message":"This field is required."}]}`
+		"errors":[{"location":"body.currentPassword","message":"This field is required."}]}`
 	const throttled = `{"type":"/api/v0/problems/sign-in-throttled","status":429,"title":"Too many attempts","detail":"Too many failed attempts."}`
 	for _, operation := range []struct {
 		name, path string
@@ -275,14 +275,14 @@ func TestTOTPEnrollmentPassword(t *testing.T) {
 			// counted is how many failures the request adds.
 			counted int
 		}{
-			{"right", `{"password":"` + servertest.MemberPassword + `"}`, 0, "", 0},
+			{"right", `{"currentPassword":"` + servertest.MemberPassword + `"}`, 0, "", 0},
 			{"missing", `{}`, 0, missing, 0},
-			{"empty", `{"password":""}`, 0, wrongPasswordProblem, 0},
-			{"wrong", `{"password":"a wrong password"}`, 0, wrongPasswordProblem, 1},
-			{"the last wrong one the limit allows", `{"password":"a wrong password"}`, pairFailures - 1, wrongPasswordProblem, 1},
-			{"wrong, after too many failures", `{"password":"a wrong password"}`, pairFailures, throttled, 0},
-			{"right, after too many failures", `{"password":"` + servertest.MemberPassword + `"}`, pairFailures, throttled, 0},
-			{"empty, after too many failures", `{"password":""}`, pairFailures, wrongPasswordProblem, 0},
+			{"empty", `{"currentPassword":""}`, 0, wrongPasswordProblem, 0},
+			{"wrong", `{"currentPassword":"a wrong password"}`, 0, wrongPasswordProblem, 1},
+			{"the last wrong one the limit allows", `{"currentPassword":"a wrong password"}`, pairFailures - 1, wrongPasswordProblem, 1},
+			{"wrong, after too many failures", `{"currentPassword":"a wrong password"}`, pairFailures, throttled, 0},
+			{"right, after too many failures", `{"currentPassword":"` + servertest.MemberPassword + `"}`, pairFailures, throttled, 0},
+			{"empty, after too many failures", `{"currentPassword":""}`, pairFailures, wrongPasswordProblem, 0},
 		} {
 			t.Run(operation.name+"/"+c.name, func(t *testing.T) {
 				t.Parallel()
@@ -325,7 +325,7 @@ func TestTOTPEnrollmentStart(t *testing.T) {
 	type started struct{ Secret, URI string }
 	// start starts an enrollment as client and returns what the answer shows.
 	start := func(t *testing.T, api *servertest.Copy, client *http.Client) started {
-		got := answerOf(t, client, totpRequest(t, api, totpPath, "password", servertest.MemberPassword))
+		got := answerOf(t, client, totpRequest(t, api, totpPath, "currentPassword", servertest.MemberPassword))
 		require.Equal(t, http.StatusCreated, got.status, "body: %s", got.body)
 		assert.Empty(t, got.header.Values("Set-Cookie"))
 		var shown struct{ Data started }
@@ -455,7 +455,7 @@ func TestTOTPEnrollmentStartRefused(t *testing.T) {
 		}, servertest.MemberPassword, alreadyOnProblem, 0},
 		{"the longest password is checked", nothing, strings.Repeat("p", longest), wrongPasswordProblem, 1},
 		{"a longer one is refused as input", nothing, strings.Repeat("p", longest+1), `{"type":"/api/v0/problems/validation-error","status":422,"title":"Invalid request","detail":"Correct the rejected request inputs.",
-			"errors":[{"location":"body.password","message":"Use at most 128 characters."}]}`, 0},
+			"errors":[{"location":"body.currentPassword","message":"Use at most 128 characters."}]}`, 0},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -469,7 +469,7 @@ func TestTOTPEnrollmentStartRefused(t *testing.T) {
 			before := accountRows(t, deployment.DB, member)
 
 			// When they start an enrollment with c's password.
-			got := answerOf(t, client, totpRequest(t, api, totpPath, "password", c.password))
+			got := answerOf(t, client, totpRequest(t, api, totpPath, "currentPassword", c.password))
 
 			// Then the answer says why not, and nothing changed.
 			assertProblem(t, c.problem, got)
@@ -619,7 +619,7 @@ func TestTOTPEnrollmentShowWaiting(t *testing.T) {
 	backupCodes, token := checkEnrollmentCode(t, deployment, api, client, startEnrollment(t, api, client, firstAdminPassword))
 
 	// When they ask for them again.
-	shown := shownCodesOf(t, answerOf(t, client, totpRequest(t, api, waitingCodesPath, "password", firstAdminPassword)))
+	shown := shownCodesOf(t, answerOf(t, client, totpRequest(t, api, waitingCodesPath, "currentPassword", firstAdminPassword)))
 
 	// Then the codes are the same, and only the token that came with them now
 	// finishes.
@@ -661,7 +661,7 @@ func TestTOTPEnrollmentCodesExpiry(t *testing.T) {
 			if c.again {
 				shownCodesOf(t, answerOf(t, m.client, request))
 				m.deployment.Clock.Advance(time.Minute)
-				request = totpRequest(t, m.api, waitingCodesPath, "password", servertest.MemberPassword)
+				request = totpRequest(t, m.api, waitingCodesPath, "currentPassword", servertest.MemberPassword)
 			}
 
 			// When it is shown the codes.
@@ -711,7 +711,7 @@ func TestTOTPEnrollmentShowWaitingRefused(t *testing.T) {
 			before := accountRows(t, deployment.DB, member)
 
 			// When they ask for the codes that wait.
-			got := answerOf(t, client, totpRequest(t, api, waitingCodesPath, "password", servertest.MemberPassword))
+			got := answerOf(t, client, totpRequest(t, api, waitingCodesPath, "currentPassword", servertest.MemberPassword))
 
 			// Then the answer says why not, and nothing changed.
 			assertProblem(t, c.problem, got)
@@ -838,7 +838,7 @@ func TestTOTPEnrollmentWaitsForMember(t *testing.T) {
 		{"start", func(t *testing.T, deployment *servertest.Deployment, api *servertest.Copy, _ string) *http.Request {
 			// The enrollment under way is over, so the start has one to save.
 			deployment.Clock.Advance(enrollmentLifetime)
-			return totpRequest(t, api, totpPath, "password", servertest.MemberPassword)
+			return totpRequest(t, api, totpPath, "currentPassword", servertest.MemberPassword)
 		}},
 		{"cancel", func(t *testing.T, _ *servertest.Deployment, api *servertest.Copy, _ string) *http.Request {
 			return cancelRequest(t, api)

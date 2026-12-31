@@ -1,7 +1,7 @@
 import * as z from "zod";
 import {
   PasswordProof,
-  passwordProofPasswordMax,
+  passwordProofCurrentPasswordMax,
   TotpDisableCode,
   TotpReplacementCode,
   TotpEnrollmentCode,
@@ -28,11 +28,11 @@ export const ReplacementCodeSchema = TotpReplacementCode.extend({
  * enrollment's secret or its waiting backup codes show.
  */
 export const PasswordSchema = PasswordProof.extend({
-  password: z
+  currentPassword: z
     .string()
     .min(1, { error: "Enter your password." })
-    .max(passwordProofPasswordMax, {
-      error: `Use at most ${passwordProofPasswordMax} characters.`,
+    .max(passwordProofCurrentPasswordMax, {
+      error: `Use at most ${passwordProofCurrentPasswordMax} characters.`,
     }),
 });
 

@@ -23,7 +23,7 @@ const invalidPasswordMessage = "Enter your current password."
 
 // passwordProof is a body carrying the account's current password.
 type passwordProof struct {
-	Password httpapi.SecretText `json:"password" writeOnly:"true" maxLength:"128" doc:"The account's current password."`
+	CurrentPassword httpapi.SecretText `json:"currentPassword" writeOnly:"true" maxLength:"128" doc:"The account's current password."`
 }
 
 // passwordProofInput adds the client address the password check counts
@@ -72,7 +72,7 @@ func verifyPasswordProof(ctx context.Context, sessions *session.Service, passwor
 func passwordProblem(err error) error {
 	if errors.Is(err, account.ErrInvalidCredentials) {
 		return httpapi.NewProblem(http.StatusUnprocessableEntity, invalidPasswordType, "Incorrect password", invalidPasswordMessage,
-			httpapi.InputError{Location: "body.password", Message: invalidPasswordMessage})
+			httpapi.InputError{Location: "body.currentPassword", Message: invalidPasswordMessage})
 	}
 	return throttleProblem(err)
 }

@@ -38,7 +38,7 @@ const (
 	codeCheckedProblem       = `{"type":"/api/v0/problems/totp-code-checked","status":409,"title":"Code already checked","detail":"Your backup codes are waiting. Show them again to finish setup."}`
 	notWaitingProblem        = `{"type":"/api/v0/problems/backup-codes-not-waiting","status":409,"title":"Backup codes not waiting","detail":"These backup codes are no longer waiting to be saved."}`
 	wrongPasswordProblem     = `{"type":"/api/v0/problems/invalid-password","status":422,"title":"Incorrect password","detail":"Enter your current password.",
-		"errors":[{"location":"body.password","message":"Enter your current password."}]}`
+		"errors":[{"location":"body.currentPassword","message":"Enter your current password."}]}`
 	codesThrottledProblem = `{"type":"/api/v0/problems/totp-throttled","status":429,"title":"Too many code attempts","detail":"Too many failed code attempts."}`
 	longCodeProblem       = `{"type":"/api/v0/problems/validation-error","status":422,"title":"Invalid request","detail":"Correct the rejected request inputs.",
 		"errors":[{"location":"body.code","message":"Use at most 6 characters."}]}`

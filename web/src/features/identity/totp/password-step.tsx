@@ -9,7 +9,7 @@ import { FieldGroup } from "@/components/ui/field";
 import { PasswordSchema } from "./schema";
 import { useStepFocus } from "./use-step-focus";
 
-const passwordFields = ["password"] as const;
+const passwordFields = ["currentPassword"] as const;
 
 /**
  * PasswordStep asks for the account's password before something secret
@@ -45,7 +45,7 @@ export function PasswordStep<TData>({
   const noticeId = useId();
   const request = useFormRequest(mutation, passwordFields);
   const form = useAppForm({
-    defaultValues: { password: "" },
+    defaultValues: { currentPassword: "" },
     ...request.options(PasswordSchema),
     onSubmit: async ({ value, formApi }) => {
       const sent = await request.send(formApi, value, { data: PasswordSchema.parse(value) });
@@ -72,7 +72,7 @@ export function PasswordStep<TData>({
           </p>
         )}
         <FieldGroup ref={fieldsRef}>
-          <form.AppField name="password">
+          <form.AppField name="currentPassword">
             {(field) => (
               <field.PasswordField
                 label="Password"

@@ -148,13 +148,13 @@ export function totpApi(totp: TotpStatus, role: CurrentSession["role"] = "member
   server.on("GET", "/api/v0/totp", () => data(api.totp));
   server.on("POST", "/api/v0/totp", ({ body }) => {
     if (
-      !(typeof body === "object" && body !== null && "password" in body) ||
-      body.password !== password
+      !(typeof body === "object" && body !== null && "currentPassword" in body) ||
+      body.currentPassword !== password
     )
       return problem(unprocessable, "/api/v0/problems/invalid-password", {
         title: "Incorrect password",
         detail: "Enter your current password.",
-        errors: [{ location: "body.password", message: "Enter your current password." }],
+        errors: [{ location: "body.currentPassword", message: "Enter your current password." }],
       });
     api.totp = {
       status: "pending",

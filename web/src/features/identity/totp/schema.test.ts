@@ -27,16 +27,18 @@ describe.each([
 
 describe("the password check", () => {
   it("keeps the password as typed, spaces included", () => {
-    expect(PasswordSchema.parse({ password: " pass word " })).toEqual({ password: " pass word " });
+    expect(PasswordSchema.parse({ currentPassword: " pass word " })).toEqual({
+      currentPassword: " pass word ",
+    });
   });
 
   it("asks for a password", () => {
-    const result = PasswordSchema.safeParse({ password: "" });
+    const result = PasswordSchema.safeParse({ currentPassword: "" });
     expect(result.error?.issues[0]?.message).toBe("Enter your password.");
   });
 
   it("refuses more than the server reads", () => {
-    expect(PasswordSchema.safeParse({ password: "p".repeat(129) }).success).toBe(false);
+    expect(PasswordSchema.safeParse({ currentPassword: "p".repeat(129) }).success).toBe(false);
   });
 });
 
