@@ -6,11 +6,11 @@
  */
 import * as zod from 'zod';
 
-export const passwordProofPasswordMax = 128;
+export const passwordProofCurrentPasswordMax = 128;
 
 
 export const PasswordProof = zod.object({
-  "password": zod.string().max(passwordProofPasswordMax).describe('The account\'s current password.')
+  "currentPassword": zod.string().max(passwordProofCurrentPasswordMax).describe('The account\'s current password.')
 })
 
 export type PasswordProof = zod.input<typeof PasswordProof>;

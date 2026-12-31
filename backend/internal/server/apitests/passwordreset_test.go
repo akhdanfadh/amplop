@@ -417,7 +417,7 @@ func TestPasswordResetCompletion(t *testing.T) {
 			assertTOTPStatus(t, api, member, totpStatusBody(c.status, 0, false))
 			deployment.Clock.Advance(enrollmentLifetime)
 			assertTOTPStatus(t, api, member, totpStatusBody(c.status, 0, false))
-			status, body = sendJSON(t, member, http.MethodPost, api.URL.JoinPath(waitingCodesPath).String(), `{"password":"`+chosenPassword+`"}`)
+			status, body = sendJSON(t, member, http.MethodPost, api.URL.JoinPath(waitingCodesPath).String(), `{"currentPassword":"`+chosenPassword+`"}`)
 			assert.Equal(t, http.StatusConflict, status, "body: %s", body)
 			assert.NotEqual(t, earlier, startEnrollment(t, api, member, chosenPassword))
 		})

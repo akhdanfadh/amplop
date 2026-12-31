@@ -7,6 +7,7 @@ Accounts, sign-in, two-factor authentication, registration, and system email, on
   `ask-for-link/` holds the form that asks for an emailed link, and the state of the page around it (`AskForLinkShown`), which the same two share: each page brings its own operation, schema, and words.
   Each has a folder of its own, since neither feature owns it.
 - **A member's own security.** `security/` puts the Security page together from `email-verification/`, `totp/` and `sessions/`.
+  `password-proof/` holds the form that asks a signed-in member for their password again (`PasswordForm`): each step that asks, e.g. `totp/`'s, brings its own operation and words.
 - **This amplop.** `members/`, `registration/`, `system-email/`: the settings only administrators have.
   `registration/` also holds the visitor's `/register` and `/register/complete` pages.
 - **First setup.** `setup/`, and `setup-reminder/`, the banners for each setup step the signed-in member owes.

@@ -4,15 +4,12 @@
 package totp
 
 import (
-	"context"
 	"encoding/base32"
-	"net/netip"
 	"time"
 
 	"github.com/pquerna/otp"
 	otptotp "github.com/pquerna/otp/totp"
 
-	"amplop/internal/identity/account"
 	"amplop/internal/identity/util/passwordhash"
 	"amplop/internal/util/encryption"
 	"amplop/internal/util/sensitive"
@@ -34,26 +31,18 @@ const (
 // Service manages a member's authenticator: enrollment, status, backup-code
 // replacement, turning it off, and stopping the offer to set it up.
 type Service struct {
-	storage   Storage
-	passwords passwordVerifier
-	verifier  *Verifier
-	keys      *encryption.Keyring
-	budget    *passwordhash.Budget
-	now       func() time.Time
+	storage  Storage
+	verifier *Verifier
+	keys     *encryption.Keyring
+	budget   *passwordhash.Budget
+	now      func() time.Time
 }
 
-// passwordVerifier checks an account's password. It is session's service,
-// which imports this package.
-type passwordVerifier interface {
-	VerifyPassword(ctx context.Context, user account.User, password sensitive.Text, addr netip.Addr) error
-}
-
-// New returns a Service that saves through storage, checks an account's
-// password with passwords before it shows a secret, checks codes with
+// New returns a Service that saves through storage, checks codes with
 // verifier, seals and opens saved secrets with keys, takes the memory to
 // hash backup codes from budget, and counts lifetimes by now.
-func New(storage Storage, passwords passwordVerifier, verifier *Verifier, keys *encryption.Keyring, budget *passwordhash.Budget, now func() time.Time) *Service {
-	return &Service{storage: storage, passwords: passwords, verifier: verifier, keys: keys, budget: budget, now: now}
+func New(storage Storage, verifier *Verifier, keys *encryption.Keyring, budget *passwordhash.Budget, now func() time.Time) *Service {
+	return &Service{storage: storage, verifier: verifier, keys: keys, budget: budget, now: now}
 }
 
 type enrollment struct {

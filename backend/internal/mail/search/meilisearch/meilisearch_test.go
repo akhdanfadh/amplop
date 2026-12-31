@@ -161,6 +161,53 @@ func TestConnectionsKept(t *testing.T) {
 	assert.Equal(t, int64(searches), opened.Load())
 }
 
+// Close closes a connection no call uses, and leaves a running call to its end.
+func TestClose(t *testing.T) {
+	// Given a server that answers no search before the test lets it, and that
+	// counts its open connections.
+	arrived, answer := make(chan struct{}), make(chan struct{})
+	var open atomic.Int64
+	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		arrived <- struct{}{}
+		<-answer
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"hits":[],"totalHits":0}`)
+	}))
+	server.Config.ConnState = func(_ net.Conn, state http.ConnState) {
+		switch state {
+		case http.StateNew:
+			open.Add(1)
+		case http.StateClosed:
+			open.Add(-1)
+		}
+	}
+	server.Start()
+	t.Cleanup(server.Close)
+	index := New(Settings{URL: server.URL, Key: masterKey, IndexPrefix: newPrefix()})
+	errs := make(chan error, 2)
+	for range 2 {
+		go func() {
+			_, err := index.Search(t.Context(), owner, search.Query{Text: "invoice", Page: 1, PageSize: 10})
+			errs <- err
+		}()
+	}
+	<-arrived
+	<-arrived
+	// One of the two searches ends, and its connection is kept.
+	answer <- struct{}{}
+	require.NoError(t, <-errs)
+	require.Equal(t, int64(2), open.Load())
+
+	// When
+	index.Close()
+
+	// Then only the running search's connection is left, and it is answered.
+	// The limit only reports a connection that stayed.
+	assert.Eventually(t, func() bool { return open.Load() == 1 }, 10*time.Second, time.Millisecond, "the kept connection stayed open")
+	answer <- struct{}{}
+	require.NoError(t, <-errs)
+}
+
 // silent takes every request and never answers it.
 type silent struct{}
 

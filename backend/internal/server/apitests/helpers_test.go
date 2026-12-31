@@ -710,7 +710,7 @@ func saveExpiredSessions(t testing.TB, deployment *servertest.Deployment, user i
 // secret.
 func startEnrollment(t testing.TB, api *servertest.Copy, client *http.Client, password string) string {
 	t.Helper()
-	status, body := sendJSON(t, client, http.MethodPost, api.URL.JoinPath(totpPath).String(), `{"password":"`+password+`"}`)
+	status, body := sendJSON(t, client, http.MethodPost, api.URL.JoinPath(totpPath).String(), `{"currentPassword":"`+password+`"}`)
 	require.Equal(t, http.StatusCreated, status, "body: %s", body)
 	var started struct{ Data struct{ Secret string } }
 	require.NoError(t, json.Unmarshal(body, &started))

@@ -348,6 +348,72 @@ describe("two-factor setup", () => {
     await expect.element(page.getByRole("heading", { level: 1, name: "Security" })).toBeVisible();
   });
 
+  it("tells a password manager whose password it asks for, and says that it checks it", async () => {
+    // Given
+    const api = off();
+    const answer = held();
+    release = answer.resolve;
+    api.server.once("POST", "/api/v0/totp", async (_, earlier) => {
+      await answer.promise;
+      return earlier();
+    });
+    await open(api);
+    await userEvent.fill(passwordField(), password);
+
+    // When
+    await userEvent.keyboard("{Enter}");
+
+    // Then
+    await expect.element(page.getByRole("button", { name: "Checking..." })).toBeVisible();
+    const form = page.getByRole("form", { name: "Start setup" });
+    await expect.element(form).toBeVisible();
+    // No role, label, or text finds the hidden field.
+    expect(form.element().querySelector("[autocomplete=username]")).toHaveValue("ana@example.com");
+  });
+
+  // Nothing on the page shows what is still in memory.
+  it.each([
+    { once: "the QR code shows", status: offStatus, shown: codeField },
+    {
+      once: "the waiting backup codes show",
+      status: { ...offStatus, status: "pending", backupCodesWaiting: true } satisfies TotpStatus,
+      shown: () => page.getByRole("list", { name: "Backup codes" }),
+    },
+  ])("holds the typed password no more once $once", async ({ status, shown }) => {
+    // Given
+    const router = await open(totpApi(status));
+    await userEvent.fill(passwordField(), password);
+
+    // When
+    await userEvent.keyboard("{Enter}");
+
+    // Then
+    await expect.element(shown()).toBeVisible();
+    const requests = router.options.context.queryClient.getMutationCache();
+    await expect.poll(() => requests.getAll()).toHaveLength(0);
+  });
+
+  it("still says that a start might not have worked once the status shows that it did", async () => {
+    // Given
+    const api = off();
+    api.server.once("POST", "/api/v0/totp", () => {
+      api.totp = { ...api.totp, status: "pending" };
+      return lose();
+    });
+    const router = await open(api);
+    const before = statusReads(api);
+    await userEvent.fill(passwordField(), password);
+
+    // When
+    await userEvent.keyboard("{Enter}");
+
+    // Then
+    await statusRead(api, router, before);
+    // The step for the new status is another form, with an empty field.
+    await expect.element(passwordField()).toHaveValue("");
+    await expect.element(page.getByText(/This might not have worked\./)).toBeVisible();
+  });
+
   it("focuses the QR code's heading, with a ring, when Enter sends the password", async () => {
     // Given
     await open(off());

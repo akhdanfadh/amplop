@@ -1,26 +1,17 @@
-import { useId, useRef, type ReactElement } from "react";
+import { useRef, type ReactElement } from "react";
 import type { PasswordProof } from "@/api/generated/model";
-import { userMessage } from "@/api/problem";
 import type { ApiError } from "@/api/transport";
-import { useAppForm } from "@/components/form/app-form";
-import { useFormRequest, type FormMutation } from "@/components/form/request";
-import { RequestError } from "@/components/request-error";
-import { FieldGroup } from "@/components/ui/field";
-import { PasswordSchema } from "./schema";
+import type { FormMutation } from "@/components/form/request";
+import { PasswordForm } from "@/features/identity/password-proof/form";
 import { useStepFocus } from "./use-step-focus";
-
-const passwordFields = ["password"] as const;
 
 /**
  * PasswordStep asks for the account's password before something secret
  * shows, e.g. the setup's QR code: a session cookie alone must not reveal
  * it. lead says why, as the field's description, so a screen reader reads
- * it with the field that takes focus. notice, where given, is what happened
- * before, shown above the field and read before lead. later says that the page
- * showed something before it (useStepFocus). mutation sends the password;
- * onDone receives its answer, and onRefused a failure, after a wrong password
- * shows on the field. email fills a hidden username, so a password manager
- * offers the password saved for this account.
+ * it with the field that takes focus. later says that the page showed
+ * something before it (useStepFocus). The other props are as PasswordForm
+ * takes them.
  */
 export function PasswordStep<TData>({
   email,
@@ -42,56 +33,24 @@ export function PasswordStep<TData>({
   onRefused?: (err: ApiError) => void;
 }): ReactElement {
   const fieldsRef = useRef<HTMLDivElement>(null);
-  const noticeId = useId();
-  const request = useFormRequest(mutation, passwordFields);
-  const form = useAppForm({
-    defaultValues: { password: "" },
-    ...request.options(PasswordSchema),
-    onSubmit: async ({ value, formApi }) => {
-      const sent = await request.send(formApi, value, { data: PasswordSchema.parse(value) });
-      if (sent.outcome === "refused") onRefused?.(sent.error);
-      if (sent.outcome !== "done") return;
-      formApi.reset();
-      onDone(sent.data);
-    },
-  });
 
   // The password is what the step wants, so typing it works at once.
   useStepFocus(() => fieldsRef.current?.querySelector("input"), { later });
 
   return (
-    <form.AppForm>
-      <form.Form label={label} className="w-full max-w-sm">
-        {/* Chrome and password managers match a password to its account by
-            a username field in the same form (Chrome, "Create amazing
-            password forms"). */}
-        <input type="email" name="username" autoComplete="username" value={email} readOnly hidden />
-        {notice && (
-          <p id={noticeId} className="text-sm">
-            {notice}
-          </p>
-        )}
-        <FieldGroup ref={fieldsRef}>
-          <form.AppField name="password">
-            {(field) => (
-              <field.PasswordField
-                label="Password"
-                description={lead}
-                // The notice comes with the step, and a live region reads
-                // only what changes after it is there.
-                describedBy={notice && noticeId}
-                autoComplete="current-password"
-              />
-            )}
-          </form.AppField>
-        </FieldGroup>
-        {/* A wrapper keeps the button its own width in the column, but for a
-            signed-out card, whose width it takes. */}
-        <div className="in-data-[slot=card]:grid">
-          <form.SubmitButton working="Checking...">Continue</form.SubmitButton>
-        </div>
-        <RequestError errors={request.summary(userMessage)} requestId={request.reference} />
-      </form.Form>
-    </form.AppForm>
+    <PasswordForm
+      email={email}
+      label={label}
+      fieldLabel="Password"
+      lead={lead}
+      notice={notice}
+      button="Continue"
+      working="Checking..."
+      fieldsRef={fieldsRef}
+      mutation={mutation}
+      variables={(currentPassword) => ({ data: { currentPassword } })}
+      onDone={onDone}
+      onRefused={onRefused}
+    />
   );
 }

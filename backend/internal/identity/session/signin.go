@@ -167,9 +167,9 @@ func (s *Service) SignInFirstAdmin(ctx context.Context, userID memberid.ID, devi
 // attempt against the sign-in limits for user's email from addr, so a
 // session cookie alone cannot be used to guess it. It returns
 // [account.ErrInvalidCredentials] for a wrong password and an
-// [*attemptlimit.Error] wrapping [ErrThrottled] when a limit is reached. The
-// two-factor service calls it before it shows an enrollment's secret or its
-// waiting backup codes.
+// [*attemptlimit.Error] wrapping [ErrThrottled] when a limit is reached.
+// identity's API calls it before an operation that asks for the password
+// again.
 func (s *Service) VerifyPassword(ctx context.Context, user account.User, password sensitive.Text, addr netip.Addr) error {
 	_, err := s.authenticate(ctx, user.Email, password, addr)
 	return err

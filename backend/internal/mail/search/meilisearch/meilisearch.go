@@ -97,6 +97,12 @@ func New(settings Settings) *Index {
 	return &Index{client: client, prefix: settings.IndexPrefix, listLimit: listLimit, documentPage: documentPage, maxBatchBytes: maxBatchBytes, settings: indexSettings()}
 }
 
+// Close closes the connections the index keeps to Meilisearch between calls. A
+// call still running goes on, and a later one connects again.
+func (i *Index) Close() {
+	i.client.Close()
+}
+
 // clientOptions returns the client's options: it signs requests with key,
 // sends them over transport, sends a request answered 502, 503, or 504 again,
 // up to [maxRetries] times, and gives each up after [requestTimeout].

@@ -1,11 +1,4 @@
-import * as z from "zod";
-import {
-  PasswordProof,
-  passwordProofPasswordMax,
-  TotpDisableCode,
-  TotpReplacementCode,
-  TotpEnrollmentCode,
-} from "@/api/generated/model";
+import { TotpDisableCode, TotpReplacementCode, TotpEnrollmentCode } from "@/api/generated/model";
 import { completeCode, type CodeKind } from "@/features/identity/auth/code-schema";
 
 /**
@@ -21,19 +14,6 @@ export const EnrollmentCodeSchema = TotpEnrollmentCode.extend({
  */
 export const ReplacementCodeSchema = TotpReplacementCode.extend({
   code: completeCode(TotpReplacementCode.shape.code, "authenticator"),
-});
-
-/**
- * PasswordSchema is the account's current password, asked before the
- * enrollment's secret or its waiting backup codes show.
- */
-export const PasswordSchema = PasswordProof.extend({
-  password: z
-    .string()
-    .min(1, { error: "Enter your password." })
-    .max(passwordProofPasswordMax, {
-      error: `Use at most ${passwordProofPasswordMax} characters.`,
-    }),
 });
 
 /**
