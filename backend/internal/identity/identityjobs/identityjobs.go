@@ -8,6 +8,7 @@ package identityjobs
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 
@@ -19,6 +20,7 @@ import (
 	"amplop/internal/identity/recovery"
 	"amplop/internal/identity/registration"
 	"amplop/internal/identity/session"
+	"amplop/internal/identity/systememail"
 	"amplop/internal/identity/totp"
 	"amplop/internal/infra/dbosutil"
 )
@@ -32,7 +34,7 @@ const emailQueue = "amplop.email"
 // workflows, which call the services, waiting and retrying as waits says
 // and logging to logger, and their cleanups. It returns an error once w
 // has launched, and DBOS's error saving the queue or a schedule.
-func Register(w *dbosutil.Worker, sessions *session.Service, twoFactor *totp.Service,
+func Register(w *dbosutil.Worker, sessions *session.Service, twoFactor *totp.Service, systemEmail *systememail.Service,
 	verification *emailverification.Service, registrations *registration.Service,
 	passwordResets *passwordreset.Service, recoveries *recovery.Service, waits Waits, logger *slog.Logger) error {
 	// The queue is saved whatever is configured: a copy in the role api
@@ -58,13 +60,12 @@ func Register(w *dbosutil.Worker, sessions *session.Service, twoFactor *totp.Ser
 		return fmt.Errorf("schedule cleanup: %w", err)
 	}
 
-	if err := registerRecoveryNotice(w, recoveries, waits, logger); err != nil {
-		return err
-	}
-	if err := registerPasswordResetLink(w, passwordResets, waits.LinkRetries, logger); err != nil {
-		return err
-	}
-	return registerPasswordChangedNotice(w, passwordResets, waits.NoticeRetries, logger)
+	return errors.Join(
+		registerRecoveryNotice(w, recoveries, waits, logger),
+		registerSystemEmailChangeNotice(w, systemEmail, waits, logger),
+		registerPasswordResetLink(w, passwordResets, waits.LinkRetries, logger),
+		registerPasswordChangedNotice(w, passwordResets, waits.NoticeRetries, logger),
+	)
 }
 
 // portableInTx returns the options of an enqueue in tx whose run DBOS saves

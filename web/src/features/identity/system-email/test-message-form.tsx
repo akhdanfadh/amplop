@@ -29,10 +29,11 @@ const recipientSchema = SystemEmailTestMessageRecipient.extend({
 
 /**
  * TestMessageForm sends a test message with the saved settings, absent
- * before the first save. recipient is the address to start with. editing
+ * while none are saved. recipient is the address to start with. editing
  * says the settings form is open: the test waits, since it would test the
- * saved settings, not the ones shown. savedAt is when a save last may have
- * replaced the settings, in milliseconds, which hides an older result.
+ * saved settings, not the ones shown. writtenAt is when a save last may have
+ * replaced the settings, in milliseconds by the browser's clock, which hides
+ * an older result.
  * sendRequests counts the times "Save and send test" asked for a test:
  * each new count sends one, as pressing Send test message would. onSend runs
  * as either sends one.
@@ -41,14 +42,14 @@ export function TestMessageForm({
   settings,
   recipient,
   editing,
-  savedAt,
+  writtenAt,
   sendRequests,
   onSend,
 }: {
   settings: SystemEmailSettings | undefined;
   recipient: string;
   editing: boolean;
-  savedAt: number;
+  writtenAt: number;
   sendRequests: number;
   onSend: () => void;
 }): ReactElement {
@@ -75,7 +76,7 @@ export function TestMessageForm({
     },
   });
   // A result describes the settings it tested, so a later save hides it.
-  const current = send.submittedAt > savedAt;
+  const current = send.submittedAt > writtenAt;
   const result =
     current && send.data && send.variables
       ? { ...send.data.data, recipient: send.variables.data.recipient }
@@ -126,12 +127,29 @@ export function TestMessageForm({
             requestId={current ? request.reference : undefined}
           />
           <ResultLine tone={failed ? "problem" : "success"}>
-            {result && testResultMessage(result, result.recipient)}
+            {result && (
+              <span ref={showResult} className="block scroll-room">
+                {testResultMessage(result, result.recipient)}
+              </span>
+            )}
           </ResultLine>
         </form.Form>
       </form.AppForm>
     </div>
   );
+}
+
+/**
+ * showResult scrolls a test's result into the window as it appears, as far as
+ * needed, as RequestError does a failure: after "Save and send test" focus
+ * goes to the button, and the result comes below it, on a phone past the edge.
+ */
+function showResult(result: HTMLElement | null): void {
+  // Only while focus is still in this form: the answer can come while the
+  // administrator edits the settings, and must not take the field they type in
+  // out of sight.
+  if (!result?.closest("form")?.contains(document.activeElement)) return;
+  result.scrollIntoView({ block: "nearest" });
 }
 
 /**

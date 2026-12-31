@@ -260,27 +260,33 @@ func (q *Queries) ReadUserTOTP(ctx context.Context, userID int64) (ReadUserTOTPR
 }
 
 const readUserTOTPStatus = `-- name: ReadUserTOTPStatus :one
-SELECT factor.confirmed_at, factor.started_at, factor.session_id,
+SELECT (account.totp_offer_stopped_at IS NOT NULL)::boolean AS offer_stopped,
+    factor.confirmed_at, factor.started_at, factor.session_id,
     (SELECT count(*) FROM totp_backup_codes AS codes WHERE codes.user_id = $1) AS backup_codes_left,
     waiting.expires_at AS waiting_expires_at
-FROM user_totp AS factor
+FROM users AS account
+LEFT JOIN user_totp AS factor ON factor.user_id = account.id
 LEFT JOIN transient.totp_waiting_backup_codes AS waiting ON waiting.user_id = factor.user_id
-WHERE factor.user_id = $1
+WHERE account.id = $1
 `
 
 type ReadUserTOTPStatusRow struct {
+	OfferStopped     bool
 	ConfirmedAt      *time.Time
-	StartedAt        time.Time
-	SessionID        uuid.UUID
+	StartedAt        *time.Time
+	SessionID        *uuid.UUID
 	BackupCodesLeft  int64
 	WaitingExpiresAt *time.Time
 }
 
-// One statement keeps the factor and count consistent during concurrent writes.
+// One statement keeps the factor, count, and offer consistent during
+// concurrent writes. It starts from the account, which has a row with or
+// without a factor.
 func (q *Queries) ReadUserTOTPStatus(ctx context.Context, userID int64) (ReadUserTOTPStatusRow, error) {
 	row := q.db.QueryRow(ctx, readUserTOTPStatus, userID)
 	var i ReadUserTOTPStatusRow
 	err := row.Scan(
+		&i.OfferStopped,
 		&i.ConfirmedAt,
 		&i.StartedAt,
 		&i.SessionID,

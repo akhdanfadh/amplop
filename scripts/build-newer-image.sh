@@ -1,8 +1,9 @@
 #!/bin/sh
-# Builds the newer image check-upgrade.sh upgrades to: this checkout with one
-# more migration, so there is something to update whatever the checkout
-# changes. The migration adds a table that nothing uses, so it does not show
-# that an older amplop still works on tables a release really changed
+# Builds the newer image check-upgrade.sh and check-release-file.sh upgrade
+# to: this checkout with one more migration, so there is something to
+# update whatever the checkout changes. The migration adds a table that
+# nothing uses, so it does not show that an older amplop still works on
+# tables a release really changed
 # (https://github.com/akhdanfadh/amplop/issues/15 tracks that). Example:
 #   scripts/build-newer-image.sh amplop:check-newer
 set -eu

@@ -48,8 +48,18 @@ const noContent = 204;
 const forbidden = 403;
 const current = "/api/v0/sessions/current";
 
-const twoFactorOff: TotpStatus = { status: "off", backupCodesLeft: 0, backupCodesWaiting: false };
-const twoFactorOn: TotpStatus = { status: "on", backupCodesLeft: 10, backupCodesWaiting: false };
+const twoFactorOff: TotpStatus = {
+  status: "off",
+  backupCodesLeft: 0,
+  backupCodesWaiting: false,
+  offered: true,
+};
+const twoFactorOn: TotpStatus = {
+  status: "on",
+  backupCodesLeft: 10,
+  backupCodesWaiting: false,
+  offered: false,
+};
 const waitingCodes: WaitingBackupCodes = {
   backupCodes: codes,
   token: "codes-token",
@@ -438,8 +448,8 @@ describe("a Sign out", () => {
   });
 
   it("signs out again a member who signed in again in this tab, which has sign-in's code", async () => {
-    // Given
-    const router = await open(inbox);
+    // Given a member whom amplop asks nothing after the password.
+    const router = await open(inbox, { twoFactor: { ...twoFactorOff, offered: false } });
     await pressInMenu();
     await expectSignedOut(router);
     api.server.on("POST", "/api/v0/sessions", () => {
@@ -1003,11 +1013,6 @@ describe("the page after a Sign out that worked", () => {
         return router;
       },
       signOut: () => userEvent.click(ownSignOut()),
-    },
-    {
-      from: "the two-factor setup card",
-      start: () => open("/two-factor-setup", { session: { ...adminSession, totpRequired: true } }),
-      signOut: () => userEvent.click(button("Not now? Sign out")),
     },
   ])(
     "never shows again before sign-in, whatever amplop still answers, from $from",

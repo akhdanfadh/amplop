@@ -1,7 +1,6 @@
 import { useRef, useState, type ReactElement } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
-  getGetCurrentSessionQueryKey,
   getGetTOTPStatusQueryKey,
   useDisableTOTP,
   useFinishTOTPBackupCodeReplacement,
@@ -23,22 +22,15 @@ import { CodeStep } from "./code-step";
 import { CodesStep, notWaitingType } from "./codes-step";
 import { useShowStatus } from "./show-status";
 import { ReplacementCodeSchema, turnOffSchema } from "./schema";
-import { checkingStatus, codesLeft } from "./text";
+import { checkingStatus, codesLeft, withoutTwoFactor } from "./text";
 
 const conflict = 409;
-const forbidden = 403;
 const codeFields = ["code"] as const;
 
 // Each names a button and the form it opens.
 
 const replaceName = "Replace backup codes";
 const turnOffName = "Turn off two-factor authentication";
-
-/**
- * The title of the section for turning it off, which an administrator sees too,
- * with why they can't.
- */
-const turnOffTitle = "Turn off";
 
 /**
  * Which of the page's sections is open; one at a time is.
@@ -215,9 +207,8 @@ export function BackupCodesSection({
 /**
  * TurnOffSection turns two-factor authentication off with a code, which
  * confirms it: no dialog asks again (DESIGN.md "Feedback"). Once off, the
- * status the answer holds takes the page back to Security. Administrators
- * must keep it on, so they see why instead. open and onOpen are as for
- * [BackupCodesSection].
+ * status the answer holds takes the page back to Security. role says what the
+ * form warns of; open and onOpen are as for BackupCodesSection.
  */
 export function TurnOffSection({
   role,
@@ -228,37 +219,17 @@ export function TurnOffSection({
   open: OpenSection;
   onOpen: (open: OpenSection) => void;
 }): ReactElement {
-  const client = useQueryClient();
   const openerRef = useRef<HTMLButtonElement>(null);
-
-  if (role !== "member")
-    return (
-      // Why it stays on, in place of what turning off does.
-      <SettingsSection
-        title={turnOffTitle}
-        about="Administrators must keep two-factor authentication on."
-      >
-        {null}
-      </SettingsSection>
-    );
 
   return (
     <SettingsSection
-      title={turnOffTitle}
+      title="Turn off"
       about="Removes your authenticator and every backup code; your browsers stay signed in."
       layout={open === "turnOff" ? "stacked" : "columns"}
       home={() => openerRef.current}
     >
       {open === "turnOff" ? (
-        <TurnOffForm
-          onClose={() => onOpen("none")}
-          onRefused={(err) => {
-            // The role may have changed since this page read the session;
-            // the page reads it live.
-            if (err.status === forbidden)
-              void client.invalidateQueries({ queryKey: getGetCurrentSessionQueryKey() });
-          }}
-        />
+        <TurnOffForm role={role} onClose={() => onOpen("none")} />
       ) : (
         <Button
           ref={openerRef}
@@ -277,14 +248,14 @@ export function TurnOffSection({
 /**
  * TurnOffForm asks for an authenticator code, or a backup code, and turns
  * two-factor authentication off with it, putting the answer's status in the
- * cache. onRefused receives a failure the form shows.
+ * cache. role says what the form warns of.
  */
 function TurnOffForm({
+  role,
   onClose,
-  onRefused,
 }: {
+  role: CurrentSession["role"];
   onClose: () => void;
-  onRefused: (err: ApiError) => void;
 }): ReactElement {
   const client = useQueryClient();
   const [kind, setKind] = useState<CodeKind>("authenticator");
@@ -315,7 +286,6 @@ function TurnOffForm({
         // Before that read answers, so the page goes back to Security at once.
         client.setQueryData(getGetTOTPStatusQueryKey(), sent.data);
       }
-      if (sent.outcome === "refused") onRefused(sent.error);
     },
   });
 
@@ -328,7 +298,7 @@ function TurnOffForm({
   return (
     <form.AppForm>
       <form.Form label={turnOffName} className="w-full max-w-sm">
-        <p className="text-sm">Signing in will need only your password.</p>
+        <p className="text-sm">{withoutTwoFactor(role)}</p>
         <form.AppField key={kind} name="code">
           {() => <EitherCodeField kind={kind} onSwitch={changeKind} />}
         </form.AppField>

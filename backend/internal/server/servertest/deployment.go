@@ -230,6 +230,7 @@ func newIndexPrefix() (prefix string, deleteIndexes func() error, err error) {
 	prefix = "t" + newName() + "_"
 	deleteIndexes = func() error {
 		index := meilisearch.New(meilisearch.Settings{URL: systems.searchURL, Key: sensitive.NewText(systems.searchKey), IndexPrefix: prefix})
+		defer index.Close()
 		// Each deletion waits for Meilisearch's task; a stuck one would
 		// hold the test's end without a word.
 		ctx, cancel := context.WithTimeout(context.Background(), deleteIndexesWait)

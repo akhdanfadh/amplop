@@ -126,7 +126,7 @@ func (s *Service) CompleteSignIn(ctx context.Context, input CodeSignInInput) (Si
 				return CodeSignInChange{}, err
 			}
 
-			fresh = newSession(input.Device, maxLifetime, s.now)
+			fresh = newSession(input.Device, s.now)
 			outcome = nil
 			return CodeSignInChange{
 				Action: CodeActionComplete, Factor: factor, Session: fresh.state, Expiry: expiryAt(s.now()),

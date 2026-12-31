@@ -103,7 +103,7 @@ A date or time a member reads goes through `src/lib/datetime.ts`, or, in mail, `
   One exception: the message editor's text fields, which have no box, show only the caret, and the editor card's border turns `input` while focus is inside it; its chips, buttons, and From keep the ring for the keyboard.
   When the control with focus goes, its region's home takes focus (`useFocusHome`).
   It scrolls into view only if that control was in sight: focus never moves what a member has scrolled on to read.
-  When a menu or a dialog closes, focus goes back to what opened it, or, if that has gone, to the home around it, else to the page's home, without a scroll.
+  When a menu or a dialog closes, focus goes back to what opened it, or, if that has gone, to the home around it, else to the page's home, without a scroll; after a refusal at a field of the form behind, it goes to that field.
   When the compose window closes, focus goes back to where the member last was in the page, since the docked window never blocks the page, or to the page's home if nothing there had focus.
   A control that is only disabled for a moment gets focus back once it is enabled.
   The page does not scroll as a control gets focus back, so an email read beside the compose window stays where it was.
@@ -149,6 +149,9 @@ Icons are `lucide-react`, 16 px, in the text colour of their role.
 Four layouts by window width; `Layout` in `src/hooks/use-layout.ts` names each and where it starts.
 A wide window shows the sidebar, the list, and the reading pane side by side; a phone shows one at a time.
 The list has a fluid width and no divider to drag.
+
+A signed-in page scrolls in its own box, so the top bar and the banners above it stay in view.
+Where they leave that box too little room, e.g. many banners in a low window, all of it scrolls together, and the box keeps a least height that grows with the text (`Frame`).
 
 The URL holds where the member is, never passing state (picked rows, unsent text, the compose window).
 
@@ -218,28 +221,33 @@ When a signed-out page's form gives way to a result, e.g. "Check your email", "T
 - **Asking first:** a change with no Undo asks first when it loses something the member can't get back, when it changes what somebody else can do, or when one press acts on many things at once.
   So signing out one browser does not ask, and signing out all others does.
   Send again on a message that might have been sent asks for a reason of its own: it might arrive twice.
-  A form that says above its button what else changes does not ask again, e.g. System email.
+  A form that says above its button what else changes does not ask again, unless it needs the account's password (below).
   It asks in an `AlertDialog`: the title asks, the body states the consequence and what is kept, the buttons name the actions ("Disconnect Studio"), focus starts on the safe one.
   A change the server must confirm holds in its dialog until the server answers (`ConfirmDialog`).
   Members, Registration, Disconnect on Connected accounts, a sidebar label's Delete, Sign out of all other browsers, cancelling two-factor setup, and Sign out's question about unsent work do this; Send again closes at once and reports on the page, until it holds its change in the dialog too.
   A question answers itself only where waiting does harm: a Sign out that still waits for mail's changes goes after `answerMs`, counted down in its words, since the member may have walked away from a shared computer.
   After a lost answer, Sign out of all other browsers and cancelling two-factor setup hold it until a read tells what came of it.
-  One that already asks for a code or a password, e.g. turning off two-factor authentication, confirms with it on the page instead: the red button opens the field, the consequence sits above it, the submit is red (`SubmitButton variant="destructive"`), and a way back keeps things as they are.
+  A change that needs the member's password, e.g. a save of System email, asks for it in the question, which is then a `Dialog` (`PasswordDialog`): it says why, focus starts in the password field, since nothing happens before something is typed there, a wrong password shows at the field, and its button repeats the pressed one's words.
+  A change of two-factor authentication that already asks for a code or a password, e.g. turning it off, confirms with it on the page instead: the red button opens the field, the consequence sits above it, the submit is red (`SubmitButton variant="destructive"`), and a way back keeps things as they are.
+  Two-factor setup asks for the password on the page too, as its first step (`PasswordStep`).
 - **A failed action** rolls back and shows an error toast that stays until dismissed, with the fix: a reconnect sends the member to Connected accounts.
 - **Toasts:** form results stay inline.
   Nothing important lives only in a toast.
-- **Banners** for conditions that last (`Banner`) sit at the top of the content of every signed-in page, stacked as `Frame` orders them: an ended session while the page keeps work to copy, offline, amplop starting or updating, syncing stopped on this amplop, then each setup step the member owes.
+- **Banners** for conditions that last (`Banner`) sit at the top of the content of every signed-in page, stacked as `Frame` orders them: an ended session while the page keeps work to copy, offline, amplop starting or updating, syncing stopped on this amplop, for an administrator maintenance and system email changed, then each setup step the member owes.
   The member's own conditions come first: offline, nobody can know of an update.
   Each banner follows one fact from the server and none waits for another: what a step can't do yet, e.g. a verification link while nothing is saved, the server refuses and says why.
-  A banner stays on every page until its step is done; on the page where it is done it keeps its sentence and drops its link, which would lead to itself.
+  A setup banner stays on every page until its step is done, the one for maintenance until it ends, and the one for a change of system email until the time the server gives.
+  On the page its link leads to, each keeps its sentence and drops the link.
+  The banner for a change of system email has no way to dismiss it, because whoever is in the account could use it.
   The setup banners sit in a "Setup reminders" landmark: they come before where the keyboard starts, so a screen reader finds them there.
-  For the same reason signed out, offline, updating, and syncing stopped are each a landmark of their own ("Signed out", "Offline", "Updating", "Mail sync stopped") while they show, and announced when they appear on an open page.
+  For the same reason signed out, offline, updating, syncing stopped, maintenance, and system email changed are each a landmark of their own ("Signed out", "Offline", "Updating", "Mail sync stopped", "Maintenance", "System email changed") while they show, and announced when they appear on an open page.
   The system email step reflects the last test, not whether mail sent since arrives: the server records only tests.
   Ends when the server records failed sends and the step follows them.
   Signed-out pages show only offline and updating.
   A limit one section has reached, e.g. a full list of signed-in browsers, is said in that section, in a neutral `NoticeBox`.
 - **The answer to a press** in a section or a row is a line with an icon, under what was pressed: `ResultLine`, or `RequestError` when the request failed.
   A result that takes the pressed button's place, e.g. "Signed out" in a browser's row (`SessionList`), stands there without that line.
+  On a page kept after the session ended, a press that would ask for the password moves focus to the banner's link to sign in instead (`PasswordDialog`).
   A request that worked and brings bad news, e.g. a test message the mail server refused, is a `ResultLine` too.
   Green says that a change is now in effect, so a sent link, which has verified nothing yet, is neutral.
   A message that stands on its own, e.g. a page's notice, is a `NoticeBox`.
@@ -250,11 +258,12 @@ When a signed-out page's form gives way to a result, e.g. "Check your email", "T
   While amplop starts or updates, a view that waits with no layout around it, and so no banner above, is the updating card (`UpdatingPage`) in place of "Loading...".
   Inside a page, the first load of something whose shape is known, e.g. a list or a section, shows a `Skeleton` that holds its room, and of anything else a spinner with words (`LoadingLine`): a shape that turns out wrong would move the page all the same.
   Both show only after a moment (`pending-delay`), so a quick load shows nothing.
+  A `LoadingLine` that also tells something new shows at once (`isNews`).
   Background re-reads show nothing.
 - **Empty:** words only, the cause and one next step: "Connect your first account" with Connect Gmail, or, with no Google client, "Gmail can't be connected yet" with a next step for whoever reads it (a member asks their administrator; an administrator adds the client); "Nothing in Inbox", also under an account filter, whose header already names the account; "Nothing in Projects", a label by its own name, its parents in the header; "Studio is still syncing. Its mail appears here as it is copied."; "No spam"; "Trash is empty".
 - **Failure:** what failed, that nothing was lost, Try again, a reference for faults.
   In a page the failure stays until Try again is answered, its button saying "Trying again...", or, while the read waits for the connection, "Tries again when you're back online." as plain text in the button's place; only a whole page that failed gives way to "Loading...".
-  A mail list whose first page failed also tries again by itself after the next read of a list, and does not show that it tries.
+  A mail list with a page that failed, its first or an older one, also tries again by itself after the next read of a list that works, and does not show that it tries; a search's results wait for Try again.
   A message's body tries again by itself once, and once more when amplop is ready after an update.
   A failed refresh keeps what the page shows and says why, above the sections of a settings page (`RefreshError`), or e.g. in a line above a mail list ("Couldn't refresh. amplop isn't answering; showing mail from 10:42.").
   What nobody can know after it gives way: on Security, "No other browsers are signed in." to the button that signs them out (`SessionList`).
@@ -346,13 +355,13 @@ A limit of one feature is in that feature's README.
   Reopened by a member who took that for a page that hangs.
 - Text a member starts after they pressed Sign out, while it waits to be sent or for its answer, goes without a question: the question covers what the page holds at the press.
   A mail change pressed then can be dropped.
-  The member menu and the question block the page meanwhile, but Security's button, the setup card's, and a toast's Try again do not, nor does the menu once Back or a resized window takes it away.
+  The member menu and the question block the page meanwhile, but Security's button and a toast's Try again do not, nor does the menu once Back or a resized window takes it away.
   Reopened by a member who lost text or a change that way.
 - A Sign out that waits, or whose answer comes, after someone signed in again in the same browser signs them out too (`beforeSignOut` and `keepalive` in `useSignOut`).
   The newer session stays under "Signed-in browsers" until it expires, though nobody can use it.
   Reopened by a member who met it.
 - A member who presses Sign out and closes the tab before the answer is signed out, but the browser's other tabs aren't told: a signed-in page on screen can show what it holds until it next asks amplop, a mail page at its next check for new mail (`newestEveryMs`), any other with the sidebar at the next check of the accounts (`idleRefresh`), and a page with unsent work stays, under the banner.
-  The two-factor setup card has no such check: it finds out at its next request.
+  The two-factor offer has no such check: it finds out at its next request.
   A Sign out that still waits for the last step of a two-factor setup (`cookieReplacingPaths`) has not been sent yet: closing the tab drops it, and the member might stay signed in.
   Nor has one that waits for mail's changes: the browser asks before it closes the tab, but not on an iPhone, and then the member stays signed in.
   A Sign out that waits because amplop is starting or updating has not been sent yet, or was refused: closing the tab leaves the member signed in.
@@ -421,7 +430,7 @@ A limit of one feature is in that feature's README.
   With a mouse, a button that opens a menu or a list ignores a press within half a second of the one before, e.g. just after it closed its menu, or just after it came up under the pointer, and so does a row while Ctrl or Cmd is held.
   A row's hover buttons ignore the second of two quick clicks whose first closed a menu, though they are in view again by then.
   Reopened when a member reports it.
-- A dialog that asks a question takes no press by mouse, finger, or pen in the first half second it shows, and gives no sign that it ignored one.
+- A question in an `AlertDialog` takes no press by mouse, finger, or pen in the first half second it shows, and gives no sign that it ignored one.
   An ignored press counts as a quick press all the same: with a mouse, clicks that go on after it act only after the pause above; with a finger or a pen, the next tap acts at the latest half a second after it.
   Escape and Enter work at once.
   Reopened when a member reports it.

@@ -102,7 +102,10 @@ export function watch(frame: HTMLIFrameElement, report: (state: FrameState) => v
     // 1. Fail on an answer that is no body, before waiting on it: an error
     // answer from the API is refused a frame, which leaves a document this
     // page cannot read, or is JSON, which shows as text.
-    if (!doc || (doc.URL !== initialURL && doc.contentType !== htmlType)) return fail();
+    if (!doc || (doc.URL !== initialURL && doc.contentType !== htmlType)) {
+      fail();
+      return;
+    }
 
     // 2. Wait while the frame holds its first, empty document or is still
     // reading the body, until the deadline.
@@ -142,10 +145,10 @@ export function watch(frame: HTMLIFrameElement, report: (state: FrameState) => v
   }
 
   function handleLoad(): void {
-    if (!shown) return check();
+    if (!shown) check();
     // Another page in the frame, e.g. from a link without a target, which
     // the server never writes.
-    if (frame.contentDocument !== shown) fail();
+    else if (frame.contentDocument !== shown) fail();
   }
 
   const timer = setInterval(check, pollMs);

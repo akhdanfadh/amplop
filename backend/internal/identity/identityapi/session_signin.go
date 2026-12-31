@@ -10,6 +10,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"amplop/internal/identity/account"
+	"amplop/internal/identity/maintenance"
 	"amplop/internal/identity/session"
 	"amplop/internal/identity/totp"
 	"amplop/internal/infra/httpapi"
@@ -98,8 +99,8 @@ func (h sessionHandler) handleCreateSession(ctx context.Context, in *sessionInpu
 	}, nil
 }
 
-// createSessionResponses documents credential, deactivated-account, and
-// throttle failures.
+// createSessionResponses documents credential, deactivated-account,
+// under-maintenance, and throttle failures.
 func createSessionResponses(api *httpapi.API) map[string]*huma.Response {
 	responses := api.ProblemResponses(http.StatusUnauthorized, http.StatusForbidden, http.StatusTooManyRequests)
 
@@ -108,8 +109,11 @@ func createSessionResponses(api *httpapi.API) map[string]*huma.Response {
 	unauthorized.Content[httpapi.ProblemContentType].Example = createSessionProblem(account.ErrInvalidCredentials)
 
 	forbidden := responses[strconv.Itoa(http.StatusForbidden)]
-	forbidden.Description = "The password is right, but an administrator has deactivated the account."
-	forbidden.Content[httpapi.ProblemContentType].Example = accountDeactivatedProblem()
+	forbidden.Description = "The password is right, but an administrator has deactivated the account, or it is a member's and amplop is under maintenance."
+	forbidden.Content[httpapi.ProblemContentType].Examples = map[string]*huma.Example{
+		"deactivated":      {Value: accountDeactivatedProblem()},
+		"underMaintenance": {Value: createSessionProblem(maintenance.ErrActive)},
+	}
 
 	throttled := responses[strconv.Itoa(http.StatusTooManyRequests)]
 	throttled.Description = "Too many recent sign-in failures from this address."
@@ -126,6 +130,9 @@ func createSessionProblem(err error) error {
 	}
 	if errors.Is(err, account.ErrDeactivated) {
 		return accountDeactivatedProblem()
+	}
+	if errors.Is(err, maintenance.ErrActive) {
+		return underMaintenanceProblem("You can't sign in during maintenance. Try again later.")
 	}
 	if errors.Is(err, emailaddress.ErrInvalid) {
 		return httpapi.InvalidEmail("body.email")

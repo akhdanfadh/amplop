@@ -6,12 +6,13 @@ import { getGetConversationQueryKey } from "@/api/generated/amplop";
 import type { MessageContent } from "@/api/generated/model";
 import { appRouter } from "@/test/app-router";
 import { focusRingCut } from "@/test/focus-ring";
-import { boxOf } from "@/test/layout";
+import { boxOf, theWindow } from "@/test/layout";
 import { conversation, listedAccount, mailApi, message, outgoingMessage } from "@/test/mail-api";
 import { messagePath } from "@/test/message-server";
 import { renderWithQueries } from "@/test/render-with-queries";
 import { data, problem } from "@/test/server";
-import { fullSize, phoneSize } from "@/test/viewport";
+import { threeBanners } from "@/test/three-banners";
+import { fullSize, narrowestWidth, phoneSize } from "@/test/viewport";
 import { twoFrames } from "@/test/wait";
 import { HtmlBody } from "./html-body";
 import { ReadingPane } from "./reading-pane";
@@ -217,6 +218,26 @@ async function scrollBy(pixels: number): Promise<void> {
   pane().scrollBy({ top: pixels });
   await twoFrames();
 }
+
+describe("a conversation's focus, as its address opens it", () => {
+  // A window of WCAG 2.2, 1.4.10, where the banners leave the page no room.
+  it("starts in sight under many banners in a low window", async () => {
+    // Given
+    await page.viewport(narrowestWidth, 256);
+    const api = mailApi([row], [studio]);
+    api.messages[row.id] = [message(row)];
+    const bannersShown = threeBanners(api.server, [studio]);
+
+    // When
+    const router = await appRouter(`/mail/inbox/${row.id}`, api.server);
+    await render(<RouterProvider router={router} />);
+
+    // Then
+    await bannersShown();
+    await expect.element(title()).toHaveFocus();
+    await expect.element(title()).toBeInside(theWindow);
+  });
+});
 
 describe("a conversation's focus, as another device deletes messages", () => {
   it.each([

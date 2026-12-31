@@ -43,7 +43,12 @@ const reconnectPath = "/api/v0/connected-accounts/{id}/reconnect";
 
 // What Security, another signed-in page, reads.
 
-const twoFactorOff: TotpStatus = { status: "off", backupCodesLeft: 0, backupCodesWaiting: false };
+const twoFactorOff: TotpStatus = {
+  status: "off",
+  backupCodesLeft: 0,
+  backupCodesWaiting: false,
+  offered: true,
+};
 const browsers: ListedSessions = { sessions: [], maxSessions: 100, lastActiveDelaySeconds: 3600 };
 
 /**

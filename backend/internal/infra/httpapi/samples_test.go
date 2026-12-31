@@ -14,7 +14,6 @@ import (
 const (
 	samplePublicReadPath  = "/test/public-read"
 	samplePublicWritePath = "/test/public-write"
-	sampleEnrollmentPath  = "/test/enrollment-read"
 	sampleMemberPath      = "/test/member-items/{id}"
 	sampleAdminPath       = "/test/admin-write"
 	sampleRedirectPath    = "/test/redirect"
@@ -115,9 +114,9 @@ func sampleShared() []sharedProblem {
 
 // registerSamples adds one operation of each kind the closing pass
 // documents differently: a public read, a public write with its own 401,
-// 403 and 429 (as sign-in has), an enrollment read, a member read and
-// write with a path parameter and their own 404, an administrator write
-// with its own 422, and a redirect that skips parameter checks.
+// 403, and 429 (as sign-in has), a member read and write with a path
+// parameter and their own 404, an administrator write with its own 422, and
+// a redirect that skips parameter checks.
 func registerSamples(api *API) {
 	read := func(context.Context, *struct{}) (*Output[healthStatus], error) {
 		return Data(healthStatus{Status: "ok"}), nil
@@ -148,10 +147,6 @@ func registerSamples(api *API) {
 			http.StatusTooManyRequests: sampleThrottled(),
 		}),
 	}, write)
-	huma.Register(api.Enrollment(), huma.Operation{
-		OperationID: "readEnrollmentSample", Method: http.MethodGet, Path: sampleEnrollmentPath,
-		Tags: []string{sampleTag},
-	}, read)
 	huma.Register(api.Member(), huma.Operation{
 		OperationID: "readMemberSample", Method: http.MethodGet, Path: sampleMemberPath,
 		Tags:      []string{sampleTag},

@@ -25,7 +25,7 @@ import { RoutePending } from "@/components/route-states";
 import { UpdatingPage } from "@/components/updating-page";
 import { Toaster } from "@/components/ui/toast";
 import { onAccountDataClear } from "@/api/account-data";
-import { usePresence } from "@/api/presence";
+import { pagesGone, usePresence } from "@/api/presence";
 import { isShown, useReadiness } from "@/api/updating";
 import type { ComposeStore } from "@/features/mail/outgoing-messages/compose-store";
 import { themeScript } from "@/lib/theme";
@@ -227,7 +227,7 @@ function Root(): ReactElement {
         <div className="flex min-h-svh flex-col">
           {/* Sign-in is opening, and the page before it has gone. */}
           {signInOpens && <RoutePending moment="pane" />}
-          {presence !== "gone" && !signInOpens && <Outlet />}
+          {!pagesGone(presence) && <Outlet />}
         </div>
         <Toaster />
         {/* Over everything: a part that sets its own visibility, e.g. the

@@ -8,7 +8,9 @@ import (
 	"net/http"
 	"net/mail"
 	"net/textproto"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -65,8 +67,6 @@ func TestSystemEmailNotConfigured(t *testing.T) {
 	deployment := servertest.NewDeployment(t, servertest.Options{})
 	api := deployment.StartCopy(t, servertest.CopyOptions{})
 	admin := deployment.Admin(t)
-	_, err := deployment.DB.Exec(t.Context(), "DELETE FROM system_email")
-	require.NoError(t, err)
 
 	status, read := sendRequest(t, admin, systemEmailRequest(t, api, http.MethodGet, "", nil))
 	testStatus, test := sendRequest(t, admin, testMessageRequest(t, api, "kate@example.org"))
@@ -83,9 +83,10 @@ func TestSystemEmailNotConfigured(t *testing.T) {
 
 // A save answers the settings as saved: host and username without
 // surrounding white space, the From address in lowercase, the password
-// only as hasPassword, and no tested time. A read answers the same. The
-// audit event names the administrator and no member, and the password is
-// stored encrypted and never logged.
+// only as hasPassword, no tested time, when and from whose account they were
+// saved, and, as they replaced none, no change to show. A read answers the
+// same. The audit event names the administrator and no member, and the
+// password is stored encrypted and never logged.
 func TestSystemEmailSave(t *testing.T) {
 	t.Parallel()
 	deployment := servertest.NewDeployment(t, servertest.Options{})
@@ -102,7 +103,8 @@ func TestSystemEmailSave(t *testing.T) {
 	require.Equal(t, http.StatusOK, status, "body: %s", saved)
 	assert.JSONEq(t, fmt.Sprintf(`{"data":{"settings":{"host":"127.0.0.1","port":%d,"security":"starttls",`+
 		`"username":"amplop@example.com","hasPassword":true,"fromAddress":"amplop@example.com","fromName":"amplop",`+
-		`"testedAt":null}}}`, port), string(saved))
+		`"testedAt":null,"savedAt":%q,"savedByEmail":%q,"changeShownUntil":null}}}`,
+		port, deployment.Clock.Now().Format(time.RFC3339Nano), servertest.AdminEmail), string(saved))
 	readStatus, read := sendRequest(t, admin, systemEmailRequest(t, api, http.MethodGet, "", nil))
 	require.Equal(t, http.StatusOK, readStatus, "body: %s", read)
 	assert.JSONEq(t, string(saved), string(read))
@@ -115,6 +117,91 @@ func TestSystemEmailSave(t *testing.T) {
 	require.NoError(t, deployment.DB.QueryRow(t.Context(), "SELECT password_ciphertext FROM system_email").Scan(&ciphertext))
 	assert.NotContains(t, string(ciphertext), smtptest.Password)
 	assert.NotContains(t, deployment.Logs(), smtptest.Password)
+}
+
+// answeredSystemEmail returns the settings in body, which a save answered.
+func answeredSystemEmail(t *testing.T, body []byte) systemEmailSettings {
+	t.Helper()
+	var answer struct {
+		Data struct{ Settings systemEmailSettings }
+	}
+	require.NoError(t, json.Unmarshal(body, &answer))
+	return answer.Data.Settings
+}
+
+// A save that replaces settings is shown to administrators until
+// [systememail.ChangeShownLifetime] after it, and no longer from that moment.
+func TestSystemEmailChangeShown(t *testing.T) {
+	t.Parallel()
+	// Given saved settings.
+	deployment := servertest.NewDeployment(t, servertest.Options{})
+	api := deployment.StartCopy(t, servertest.CopyOptions{})
+	admin := deployment.Admin(t)
+	replaceSystemEmail(t, deployment, api, noMailServer())
+	deployment.Clock.Advance(time.Hour)
+
+	// When a save replaces them, also with the same values.
+	status, body := saveSystemEmail(t, api, admin, noMailServer())
+
+	// Then its answer and each read before the end hold the end.
+	require.Equal(t, http.StatusOK, status, "body: %s", body)
+	until := deployment.Clock.Now().Add(systememail.ChangeShownLifetime)
+	assert.Equal(t, &until, answeredSystemEmail(t, body).ChangeShownUntil)
+	// The read on the way keeps the session, which ends unused.
+	deployment.Clock.Advance(24 * time.Hour)
+	assert.Equal(t, &until, readSystemEmail(t, api, admin).ChangeShownUntil)
+	deployment.Clock.Advance(until.Sub(deployment.Clock.Now()) - time.Second)
+	assert.Equal(t, &until, readSystemEmail(t, api, admin).ChangeShownUntil)
+
+	// And from the end on a read holds none.
+	deployment.Clock.Advance(time.Second)
+	assert.Nil(t, readSystemEmail(t, api, admin).ChangeShownUntil)
+}
+
+// A later save starts the time a change is shown again.
+func TestSystemEmailChangeShownAgain(t *testing.T) {
+	t.Parallel()
+	// Given settings that replaced others a day ago.
+	deployment := servertest.NewDeployment(t, servertest.Options{})
+	api := deployment.StartCopy(t, servertest.CopyOptions{})
+	admin := deployment.Admin(t)
+	replaceSystemEmail(t, deployment, api, noMailServer())
+	replaceSystemEmail(t, deployment, api, noMailServer())
+	deployment.Clock.Advance(24 * time.Hour)
+
+	// When
+	status, body := saveSystemEmail(t, api, admin, noMailServer())
+
+	// Then
+	require.Equal(t, http.StatusOK, status, "body: %s", body)
+	until := deployment.Clock.Now().Add(systememail.ChangeShownLifetime)
+	assert.Equal(t, &until, answeredSystemEmail(t, body).ChangeShownUntil)
+}
+
+// Settings saved after recover-admin removed the earlier ones replaced none,
+// so there is no change to show.
+func TestSystemEmailChangeAfterRemoval(t *testing.T) {
+	t.Parallel()
+	// Given settings that replaced others, removed since.
+	deployment := servertest.NewDeployment(t, servertest.Options{})
+	api := deployment.StartCopy(t, servertest.CopyOptions{})
+	replaceSystemEmail(t, deployment, api, noMailServer())
+	replaceSystemEmail(t, deployment, api, noMailServer())
+	_, err := deployment.RecoverAdminRemovingSystemEmail(t, servertest.AdminEmail, recoveryPassword+"\n")
+	require.NoError(t, err)
+	operator := servertest.NewClient(t)
+	status, body := postSignIn(t, api, operator, servertest.AdminEmail, recoveryPassword)
+	require.Equal(t, http.StatusCreated, status, "body: %s", body)
+	require.Nil(t, readSystemEmail(t, api, operator))
+
+	// When
+	settings := noMailServer()
+	settings["currentPassword"] = recoveryPassword
+	status, body = saveSystemEmail(t, api, operator, settings)
+
+	// Then
+	require.Equal(t, http.StatusOK, status, "body: %s", body)
+	assert.Nil(t, answeredSystemEmail(t, body).ChangeShownUntil)
 }
 
 // A test message greets the server by amplop's public name, signs in with
@@ -278,10 +365,8 @@ func TestSystemEmailSavePasswordRequired(t *testing.T) {
 		before func(*testing.T)
 		change func(map[string]any)
 	}{
-		{"nothing saved", func(t *testing.T) {
-			_, err := deployment.DB.Exec(t.Context(), "DELETE FROM system_email")
-			require.NoError(t, err)
-		}, func(map[string]any) {}},
+		// It comes first: the rows share one deployment, and the later ones save.
+		{"nothing saved", func(*testing.T) {}, func(map[string]any) {}},
 		{"saved without a password", func(t *testing.T) {
 			status, body := saveSystemEmail(t, api, admin, plainSettings(server))
 			require.Equal(t, http.StatusOK, status, "body: %s", body)
@@ -396,6 +481,79 @@ func TestSystemEmailSaveRejected(t *testing.T) {
 			assert.Equal(t, []inputError{c.want}, inputErrors(t, body))
 			assert.Equal(t, before, readSystemEmail(t, api, admin))
 			assert.Equal(t, events, auditEventCount(t, deployment), "a refused save is not audited")
+		})
+	}
+}
+
+// A save asks for the administrator's password, and checks it before the
+// service's own rules for the settings. A refused save changes nothing: not
+// the settings, when and from whose account they were saved, and until when
+// the change is shown, and it is not audited and emails nobody.
+func TestSystemEmailSavePassword(t *testing.T) {
+	t.Parallel()
+	const missing = `{"type":"/api/v0/problems/validation-error","status":422,"title":"Invalid request","detail":"Correct the rejected request inputs.",
+		"errors":[{"location":"body.currentPassword","message":"This field is required."}]}`
+	const throttled = `{"type":"/api/v0/problems/sign-in-throttled","status":429,"title":"Too many attempts","detail":"Too many failed attempts."}`
+	valid := noMailServer()
+	valid["fromName"] = "amplop team"
+	// A setting the service refuses, and the contract's schema lets through.
+	unfit := maps.Clone(valid)
+	unfit["username"] = "amplop@example.com"
+	for _, c := range []struct {
+		name     string
+		settings map[string]any
+		password any // nil: left out
+		// failures is how many sign-ins failed before for the
+		// administrator's email from this client.
+		failures int
+		// problem is the refusal, or empty where the save is taken.
+		problem string
+	}{
+		{"right: saved", valid, servertest.AdminPassword, 0, ""},
+		{"wrong: refused", valid, "a wrong password", 0, wrongPasswordProblem},
+		{"left out: refused", valid, nil, 0, missing},
+		{"empty: refused", valid, "", 0, wrongPasswordProblem},
+		{"right, after too many failures: refused", valid, servertest.AdminPassword, pairFailures, throttled},
+		{"wrong, with an unfit setting: the password is refused", unfit, "a wrong password", 0, wrongPasswordProblem},
+		{"left out, with an unfit setting: the password is refused", unfit, nil, 0, missing},
+		{"empty, with an unfit setting: the password is refused", unfit, "", 0, wrongPasswordProblem},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			// Given settings that replaced others an hour ago and have passed a
+			// test, a notice of that change which no worker has taken, and c's
+			// failed sign-ins.
+			deployment := servertest.NewDeployment(t, servertest.Options{})
+			api := deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.API})
+			admin := deployment.Admin(t)
+			replaceSystemEmail(t, deployment, api, noMailServer())
+			replaceSystemEmail(t, deployment, api, noMailServer())
+			markTested(t, deployment)
+			deployment.Clock.Advance(time.Hour)
+			saveSignInFailures(t, deployment, servertest.AdminEmail, visitorClient, c.failures, deployment.Clock.Now())
+			before, events := readSystemEmail(t, api, admin), auditEventCount(t, deployment)
+			require.NotNil(t, before.ChangeShownUntil)
+
+			// When the administrator saves c's settings with c's password.
+			body := maps.Clone(c.settings)
+			if c.password != nil {
+				body["currentPassword"] = c.password
+			}
+			got := answerOf(t, admin, systemEmailRequest(t, api, http.MethodPut, "", body))
+
+			// Then the right password alone saves them.
+			saves := 0
+			if c.problem == "" {
+				saves = 1
+				require.Equal(t, http.StatusOK, got.status, "body: %s", got.body)
+				assert.Equal(t, "amplop team", readSystemEmail(t, api, admin).FromName)
+			} else {
+				assertProblem(t, c.problem, got)
+				assert.Equal(t, before, readSystemEmail(t, api, admin))
+			}
+			assert.Equal(t, events+saves, auditEventCount(t, deployment))
+			assert.Equal(t, 1+saves, replacementCount(t, deployment))
+			assert.Len(t, savedInputs(t, deployment, changeNoticeWorkflow), 1+saves)
 		})
 	}
 }
@@ -699,6 +857,232 @@ func TestSystemEmailTestMessageInvalidRecipient(t *testing.T) {
 	assert.Equal(t, tested, settings.TestedAt.UTC())
 }
 
+// The test messages all administrators together may send.
+const (
+	testMessages      = 15 // in 15 minutes, systememail's shortTestMessageLimit
+	dailyTestMessages = 30 // in 24 hours, systememail's longTestMessageLimit
+)
+
+// testMessageThrottledType is the problem type of a test message over a limit.
+const testMessageThrottledType = "/api/v0/problems/test-message-throttled"
+
+// A test message over the limit is refused with its reason, sends nothing, and
+// leaves the tested time: it says nothing about the settings.
+func TestSystemEmailTestMessageThrottled(t *testing.T) {
+	t.Parallel()
+	// Given tested settings, and as many test messages as the limit takes.
+	deployment := servertest.NewDeployment(t, servertest.Options{})
+	api := deployment.StartCopy(t, servertest.CopyOptions{})
+	admin := deployment.Admin(t)
+	mailServer := useMailServer(t, api, admin)
+	tested := markTested(t, deployment)
+	saveTestMessages(t, deployment, servertest.AdminEmail, testMessages, deployment.Clock.Now())
+
+	// When one more is sent.
+	got := answerOf(t, admin, testMessageRequest(t, api, "kate@example.org"))
+
+	// Then
+	assertProblem(t, `{"type":"/api/v0/problems/test-message-throttled","status":429,"title":"Too many test messages","detail":"Too many test messages were sent recently."}`, got)
+	assert.Empty(t, mailServer.Messages())
+	settings := readSystemEmail(t, api, admin)
+	require.NotNil(t, settings)
+	require.NotNil(t, settings.TestedAt)
+	assert.Equal(t, tested, settings.TestedAt.UTC())
+}
+
+// Every test message amplop tries to send counts, also one the mail server
+// refuses, for the administrator who sent it. One to a mistyped address does
+// not count.
+func TestSystemEmailTestMessageCounted(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name      string
+		recipient string
+		status    int
+		counted   int
+	}{
+		{"refused by the mail server: counted", "kate@example.org", http.StatusOK, 1},
+		{"mistyped address: not counted", "kate\u200b@example.org", http.StatusUnprocessableEntity, 0},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			// Given a mail server that refuses every recipient.
+			deployment := servertest.NewDeployment(t, servertest.Options{})
+			api := deployment.StartCopy(t, servertest.CopyOptions{})
+			admin := deployment.Admin(t)
+			status, body := saveSystemEmail(t, api, admin, plainSettings((&smtptest.Server{Security: systememail.SecurityNone, RejectRcpt: true}).Start(t)))
+			require.Equal(t, http.StatusOK, status, "body: %s", body)
+
+			// When
+			got := answerOf(t, admin, testMessageRequest(t, api, c.recipient))
+
+			// Then
+			require.Equal(t, c.status, got.status, "body: %s", got.body)
+			assert.Equal(t, c.counted, accountAttempts(t, deployment, testMessageAttempts, adminID(t, deployment)))
+		})
+	}
+}
+
+// The limit is one for all administrators, as their test messages go through
+// one mail account: what one sent counts for another.
+func TestSystemEmailTestMessageLimitShared(t *testing.T) {
+	t.Parallel()
+	// Given a second administrator, and a first one who has sent as many as the
+	// limit takes.
+	deployment := servertest.NewDeployment(t, servertest.Options{})
+	api := deployment.StartCopy(t, servertest.CopyOptions{})
+	mailServer := useMailServer(t, api, deployment.Admin(t))
+	second := deployment.Member(t)
+	_, err := deployment.DB.Exec(t.Context(), "UPDATE users SET role = 'admin' WHERE email = $1", servertest.MemberEmail)
+	require.NoError(t, err)
+	saveTestMessages(t, deployment, servertest.AdminEmail, testMessages, deployment.Clock.Now())
+
+	// When the second one sends a test message.
+	got := answerOf(t, second, testMessageRequest(t, api, "kate@example.org"))
+
+	// Then
+	require.Equal(t, http.StatusTooManyRequests, got.status, "body: %s", got.body)
+	assert.Empty(t, mailServer.Messages())
+}
+
+// A save leaves the count of test messages: the mail account's daily allowance
+// is as used up after it as before.
+func TestSystemEmailSaveKeepsTestMessageCount(t *testing.T) {
+	t.Parallel()
+	// Given as many test messages as the limit takes.
+	deployment := servertest.NewDeployment(t, servertest.Options{})
+	api := deployment.StartCopy(t, servertest.CopyOptions{})
+	admin := deployment.Admin(t)
+	useMailServer(t, api, admin)
+	saveTestMessages(t, deployment, servertest.AdminEmail, testMessages, deployment.Clock.Now())
+
+	// When the settings are saved again.
+	useMailServer(t, api, admin)
+
+	// Then
+	assert.Equal(t, testMessages, countAttempts(t, deployment, testMessageAttempts))
+}
+
+// Of two test messages sent at once with one place left, one is sent.
+func TestSystemEmailTestMessagesAtOnce(t *testing.T) {
+	t.Parallel()
+	// Given one place left, and two test messages that both wait to be counted.
+	deployment := servertest.NewDeployment(t, servertest.Options{})
+	api := deployment.StartCopy(t, servertest.CopyOptions{})
+	admin := deployment.Admin(t)
+	mailServer := useMailServer(t, api, admin)
+	saveTestMessages(t, deployment, servertest.AdminEmail, testMessages-1, deployment.Clock.Now())
+	holder := takeLocks(t, deployment, lockTestMessages)
+	var first, second awayAnswer
+	firstSent := postgrestest.Blocked(t, deployment.DB, sendInto(&first, admin, testMessageRequest(t, api, "kate@example.org")), "the first did not wait")
+	secondSent := postgrestest.Blocked(t, deployment.DB, sendInto(&second, admin, testMessageRequest(t, api, "kate@example.org")), "the second did not wait")
+
+	// When both go on.
+	require.NoError(t, holder.Rollback(t.Context()))
+	require.NoError(t, postgrestest.Receive(t, firstSent))
+	require.NoError(t, postgrestest.Receive(t, secondSent))
+
+	// Then
+	assert.ElementsMatch(t, []int{http.StatusOK, http.StatusTooManyRequests}, []int{first.status, second.status})
+	assert.Len(t, mailServer.Messages(), 1)
+}
+
+// A test message that waited to be counted counts from when its turn came: a
+// place that freed meanwhile is its own.
+func TestSystemEmailTestMessageWaited(t *testing.T) {
+	t.Parallel()
+	// Given as many test messages as the limit takes, and one more that waits to
+	// be counted.
+	deployment := servertest.NewDeployment(t, servertest.Options{})
+	api := deployment.StartCopy(t, servertest.CopyOptions{})
+	admin := deployment.Admin(t)
+	useMailServer(t, api, admin)
+	saveTestMessages(t, deployment, servertest.AdminEmail, testMessages, deployment.Clock.Now())
+	holder := takeLocks(t, deployment, lockTestMessages)
+	var got awayAnswer
+	sent := postgrestest.Blocked(t, deployment.DB, sendInto(&got, admin, testMessageRequest(t, api, "kate@example.org")), "the test message did not wait")
+
+	// When the earlier ones stop counting before its turn comes.
+	deployment.Clock.Advance(15 * time.Minute)
+	require.NoError(t, holder.Rollback(t.Context()))
+	require.NoError(t, postgrestest.Receive(t, sent))
+
+	// Then
+	assert.Equal(t, http.StatusOK, got.status, "body: %s", got.body)
+}
+
+// allowanceServer is a mail account whose provider takes only so many messages
+// a day, and refuses each later one for good.
+type allowanceServer struct {
+	allowance int
+
+	mu         sync.Mutex
+	recipients []string // of the messages it took
+}
+
+func (s *allowanceServer) script(conn *textproto.Conn) {
+	smtptest.Reply(conn, "220 localhost")
+	smtptest.Expect(conn, "EHLO")
+	smtptest.Reply(conn, "250 localhost")
+	smtptest.Expect(conn, "MAIL")
+	smtptest.Reply(conn, "250 OK")
+	recipient, err := conn.ReadLine()
+	if err != nil {
+		return
+	}
+	s.mu.Lock()
+	taken := len(s.recipients) < s.allowance
+	if taken {
+		s.recipients = append(s.recipients, recipient)
+	}
+	s.mu.Unlock()
+	if !taken {
+		smtptest.Reply(conn, "550 Daily limit reached")
+		return
+	}
+	smtptest.Reply(conn, "250 OK")
+	smtptest.Expect(conn, "DATA")
+	smtptest.Reply(conn, "354 Go ahead")
+	if _, err := conn.ReadDotBytes(); err != nil {
+		return
+	}
+	smtptest.Reply(conn, "250 OK")
+}
+
+// However many test messages administrators ask for over a day, they leave room
+// in a small daily allowance for amplop's other mail, e.g. a password reset
+// link.
+func TestSystemEmailTestMessagesLeaveAllowance(t *testing.T) {
+	t.Parallel()
+	// Given a provider that takes 100 messages a day, as Resend's free plan
+	// does (https://resend.com/docs/knowledge-base/account-quotas-and-limits),
+	// and an administrator who asked for as many test messages in that day.
+	const allowance = 100
+	deployment := servertest.NewDeployment(t, servertest.Options{})
+	api := deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.All})
+	admin := deployment.Admin(t)
+	provider := &allowanceServer{allowance: allowance}
+	status, body := saveSystemEmail(t, api, admin, plainSettings(smtptest.Scripted(t, provider.script)))
+	require.Equal(t, http.StatusOK, status, "body: %s", body)
+	for range allowance {
+		answerOf(t, admin, testMessageRequest(t, api, "kate@example.org"))
+		// The last comes 23 hours after the first, and no 15 minutes hold more
+		// than two.
+		deployment.Clock.Advance(14 * time.Minute)
+	}
+
+	// When a member asks for a password reset link.
+	askResetLink(t, deployment, api, servertest.MemberEmail)
+	deployment.WaitForJobs(t)
+
+	// Then the provider took it, after as many test messages as a day's limit
+	// allows.
+	provider.mu.Lock()
+	defer provider.mu.Unlock()
+	want := slices.Repeat([]string{"RCPT TO:<kate@example.org>"}, dailyTestMessages)
+	assert.Equal(t, append(want, "RCPT TO:<"+servertest.MemberEmail+">"), provider.recipients)
+}
+
 // The member may not read, save, or test the system email settings.
 func TestSystemEmailMemberRefused(t *testing.T) {
 	t.Parallel()
@@ -709,6 +1093,7 @@ func TestSystemEmailMemberRefused(t *testing.T) {
 		"read": systemEmailRequest(t, api, http.MethodGet, "", nil),
 		"save": systemEmailRequest(t, api, http.MethodPut, "", map[string]any{
 			"host": "127.0.0.1", "port": 25, "security": "none", "fromAddress": "amplop@example.com", "fromName": "amplop",
+			"currentPassword": servertest.MemberPassword,
 		}),
 		"test": testMessageRequest(t, api, "kate@example.org"),
 	}
@@ -728,14 +1113,17 @@ func TestSystemEmailMemberRefused(t *testing.T) {
 // systemEmailSettings is the saved system email settings as the API
 // answers them.
 type systemEmailSettings struct {
-	Host        string
-	Port        int
-	Security    string
-	Username    string
-	HasPassword bool
-	FromAddress string
-	FromName    string
-	TestedAt    *time.Time
+	Host             string
+	Port             int
+	Security         string
+	Username         string
+	HasPassword      bool
+	FromAddress      string
+	FromName         string
+	TestedAt         *time.Time
+	SavedAt          time.Time
+	SavedByEmail     string
+	ChangeShownUntil *time.Time
 }
 
 // inputError is one field error of a 422 answer.
@@ -800,7 +1188,10 @@ func testMessageRequest(t *testing.T, api *servertest.Copy, recipient string) *h
 // answer's status and body.
 func saveSystemEmail(t *testing.T, api *servertest.Copy, admin *http.Client, settings map[string]any) (int, []byte) {
 	t.Helper()
-	return sendRequest(t, admin, systemEmailRequest(t, api, http.MethodPut, "", settings))
+	// The administrator's password, unless the test gives one.
+	body := map[string]any{"currentPassword": servertest.AdminPassword}
+	maps.Copy(body, settings)
+	return sendRequest(t, admin, systemEmailRequest(t, api, http.MethodPut, "", body))
 }
 
 // readSystemEmail returns the settings api answers admin, nil when none

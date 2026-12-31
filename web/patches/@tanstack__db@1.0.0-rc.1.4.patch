@@ -1,18 +1,35 @@
-diff --git a/dist/cjs/query/live/ordered-source-loader.cjs b/dist/cjs/query/live/ordered-source-loader.cjs
-index d6554e41a187de4e1bab84482a85d203b2640e98..4e15b8e3dac5ebe4dcac336eb48dd189253fdb91 100644
---- a/dist/cjs/query/live/ordered-source-loader.cjs
-+++ b/dist/cjs/query/live/ordered-source-loader.cjs
-@@ -395,7 +395,7 @@ class OrderedSourceLoader {
-     this.dl = void 0;
-     if (this.gO === `none` && !this.gL()) {
-       this.gS(
--        this.aL && this.work.kind === `idle` ? `bounded` : `full`
-+        this.work.kind === `idle` ? `bounded` : `full`
-       );
-     }
-     this.ah = void 0;
+diff --git a/dist/esm/collection/subscription.js b/dist/esm/collection/subscription.js
+index db4e41b4c5aaa9cf1e1e5803f421607e7f5a2591..e73bf5d90fb9b6fa62fe48d783bf116049a2c08d 100644
+--- a/dist/esm/collection/subscription.js
++++ b/dist/esm/collection/subscription.js
+@@ -852,6 +852,7 @@ class CollectionSubscription extends EventEmitter {
+       ...opts?.refetch ? { refetch: true } : {},
+       where: stateOpts.where,
+       signal: opts?.signal,
++      onServedEnd: opts?.onServedEnd,
+       subscription: this,
+       // Include orderBy and limit if provided so sync layer can optimize the query
+       orderBy: opts?.orderBy,
+@@ -1038,7 +1039,8 @@ class CollectionSubscription extends EventEmitter {
+     minValues,
+     offset,
+     trackLoadSubsetPromise: shouldTrackLoadSubsetPromise = true,
+-    onLoadSubsetResult
++    onLoadSubsetResult,
++    onServedEnd
+   }) {
+     if (this.unsubscribed) return;
+     if (!limit)
+@@ -1135,6 +1137,7 @@ class CollectionSubscription extends EventEmitter {
+       cursor: cursorExpressions,
+       // Cursor expressions passed separately
+       offset: offset ?? 0,
++      onServedEnd,
+       subscription: this
+     };
+     const {
 diff --git a/dist/esm/query/live/ordered-source-loader.js b/dist/esm/query/live/ordered-source-loader.js
-index b4052aa95734005096fe85550110bb1fce46f7bf..6a5037158c489808b04a402cbd1cd45ff885cb85 100644
+index b4052aa95734005096fe85550110bb1fce46f7bf..da927a0d584d8bd88bfbfb7375d3d393279c7db6 100644
 --- a/dist/esm/query/live/ordered-source-loader.js
 +++ b/dist/esm/query/live/ordered-source-loader.js
 @@ -393,7 +393,7 @@ class OrderedSourceLoader {
@@ -24,16 +41,33 @@ index b4052aa95734005096fe85550110bb1fce46f7bf..6a5037158c489808b04a402cbd1cd45f
        );
      }
      this.ah = void 0;
-diff --git a/src/query/live/ordered-source-loader.ts b/src/query/live/ordered-source-loader.ts
-index 405f06f05397d8c91fd71e75cf88e5e136a00241..0a1579a049bed2e0862b0ef77f1efc9f3e9067f4 100644
---- a/src/query/live/ordered-source-loader.ts
-+++ b/src/query/live/ordered-source-loader.ts
-@@ -684,7 +684,7 @@ export class OrderedSourceLoader {
-     // for its boundary. Full-source reads can be very expensive.
-     if (this.debt === `none` && !this.coversSource()) {
-       this.oweDebt(
--        this.hasSettledSourceRequest && this.work.kind === `idle`
-+        this.work.kind === `idle`
-           ? `bounded`
-           : `full`,
-       )
+@@ -663,6 +663,7 @@ class OrderedSourceLoader {
+     const isOrderedRepair = kind === `ordered-repair`;
+     const isAuthoritativeRequest = isFullSource || isOrderedRepair || continuesOrderedPrefixRepair;
+     let observed;
++    let served;
+     this.fT = true;
+     this.W = void 0;
+     let observing = false;
+@@ -673,6 +674,9 @@ class OrderedSourceLoader {
+         request({
+           ...(isFullSource ? this.ap : isAuthoritativeRequest) ? { refetch: true } : {},
+           trackLoadSubsetPromise: false,
++          onServedEnd: (last) => {
++            served = last;
++          },
+           onLoadSubsetResult: (result2, options2, release2) => {
+             observed = { result: result2, options: options2, release: release2 };
+           }
+@@ -764,7 +768,10 @@ class OrderedSourceLoader {
+                     // extra local ranks do not prove a source boundary.
+                     limit: requestedCount ?? options.limit
+                   });
+-                  const boundary = prefix.at(-1)?.value;
++                  const last = prefix.at(-1)?.value;
++                  const passed = options.cursor && this.ah;
++                  const proves = served && (!passed || this.info.comparator(served, passed) > 0);
++                  const boundary = last && proves && this.info.comparator(last, served) > 0 ? served : last;
+                   if (boundary) {
+                     this.ah = boundary;
+                     this.b1 = prefix;

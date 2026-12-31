@@ -321,6 +321,7 @@ func TestSessionsDeletedLast(t *testing.T) {
 		lockFactor           = "SELECT 1 FROM user_totp WHERE user_id = $1 FOR UPDATE"
 		lockWaitingCodes     = "SELECT 1 FROM transient.totp_waiting_backup_codes WHERE user_id = $1 FOR UPDATE"
 		lockResetLinks       = "SELECT 1 FROM transient.password_reset_links WHERE user_id = $1 FOR UPDATE"
+		lockOtherResetLinks  = "SELECT 1 FROM transient.password_reset_links WHERE user_id <> $1 FOR UPDATE"
 		lockVerificationLink = "SELECT 1 FROM transient.email_verification_links WHERE user_id = $1 FOR UPDATE"
 	)
 	link := sha256.Sum256([]byte("the member's reset link"))
@@ -342,13 +343,20 @@ func TestSessionsDeletedLast(t *testing.T) {
 			"waiting backup codes": lockWaitingCodes, "reset links": lockResetLinks,
 		}},
 		{"recovery", func(ctx context.Context, db *DB, _, member memberid.ID) error {
-			return db.UpdateRecovery(ctx, member, func(account.User) (recovery.Change, error) {
+			_, err := db.UpdateRecovery(ctx, member, recovery.Options{}, func(account.User) (recovery.Change, error) {
 				return recovery.Change{PasswordHash: passwordhash.From(setupTestHash), At: fixtureTime}, nil
 			})
+			return err
 		}, map[string]string{
 			"factor": lockFactor, "wrong codes": lockAccountCodes,
 			"failed sign-ins": lockAccountSignIns, "unfinished sign-in": lockChallenge, "reset links": lockResetLinks,
 		}},
+		{"recovery that removes system email", func(ctx context.Context, db *DB, _, member memberid.ID) error {
+			_, err := db.UpdateRecovery(ctx, member, recovery.Options{RemoveSystemEmail: true}, func(account.User) (recovery.Change, error) {
+				return recovery.Change{PasswordHash: passwordhash.From(setupTestHash), At: fixtureTime}, nil
+			})
+			return err
+		}, map[string]string{"another account's reset link": lockOtherResetLinks}},
 		{"deactivation", func(ctx context.Context, db *DB, admin, member memberid.ID) error {
 			_, err := db.UpdateMember(ctx, admin, member, func(members.State) (members.Change, error) {
 				return members.Change{Action: members.ActionDeactivate, At: fixtureTime}, nil

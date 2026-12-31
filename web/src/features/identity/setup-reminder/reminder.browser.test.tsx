@@ -31,6 +31,9 @@ const settings: SystemEmailSettings = {
   fromAddress: "amplop@example.com",
   fromName: "amplop",
   testedAt: null,
+  savedAt: "2026-11-12T09:38:00Z",
+  savedByEmail: "ana@example.com",
+  changeShownUntil: null,
 };
 
 /**
@@ -272,12 +275,15 @@ describe("SetupReminder", () => {
 });
 
 /**
- * loadApp loads the app at the Security page, which reads nothing in its
- * loader, for opened, and returns the router, its query client, and the
- * server.
+ * loadApp loads the app at the Security page, whose own loader reads only
+ * two-factor authentication, for opened, and returns the router, its query
+ * client, and the server.
  */
 async function loadApp(opened: Opened) {
   const server = serve(opened);
+  server.on("GET", "/api/v0/totp", () =>
+    data({ status: "off", backupCodesLeft: 0, backupCodesWaiting: false, offered: true }),
+  );
   const router = await appRouter("/settings/security", server);
   return { router, client: router.options.context.queryClient, server };
 }
@@ -321,9 +327,6 @@ describe("the signed-in app's loader", () => {
     // The server answered the one read with its fault.
     expect(systemEmailReads(server)).toBe(1);
     // What the Security page reads once it draws.
-    server.on("GET", "/api/v0/totp", () =>
-      data({ status: "off", backupCodesLeft: 0, backupCodesWaiting: false }),
-    );
     server.on("GET", "/api/v0/sessions", () =>
       data({ sessions: [], maxSessions: 100, lastActiveDelaySeconds: 3600 }),
     );

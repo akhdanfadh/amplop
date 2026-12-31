@@ -1,9 +1,9 @@
 // Package server runs amplop: [Run] runs one process, a copy, in a role,
 // which answers the API and serves the web app, runs background work, or
 // does both. [Migrate] updates the database, for a copy's start and for amplop
-// migrate. [RecordRestore] runs amplop record-restore, [RecoverAdmin] amplop
-// recover-admin on a console it is handed, and [ClearLimits] amplop
-// clear-limits.
+// migrate. [RecordRestore] runs amplop record-restore, [EndMaintenance] amplop
+// end-maintenance, [RecoverAdmin] amplop recover-admin on a console it is
+// handed, and [ClearLimits] amplop clear-limits.
 //
 // DESIGN: Run takes its settings, clock, logger, and listener as values,
 // and amplop's code under it reads the process's environment only to
@@ -265,6 +265,11 @@ func runCopy(ctx context.Context, cfg config.Config, jobs Jobs, now func() time.
 	// the index until a member searches. So a dead index keeps no one from
 	// signing in.
 	index := searchIndex(cfg.Search)
+	// Deferred here, it runs after the stops of the settings' sending, the
+	// jobs, and the requests. Unlike the DBOS client and the pool, it needs no
+	// exception for a step DBOS left running, as it neither waits for a call
+	// nor ends one.
+	defer index.Close()
 	if runsJobs(cfg.Role) {
 		stopSettings := applySearchSettings(ctx, index, jobs, logger)
 		defer stopSettings()

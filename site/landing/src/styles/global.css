@@ -1621,6 +1621,12 @@ h2 {
 .run h2 {
   margin-bottom: 24px;
 }
+.run-note {
+  max-width: 56ch;
+  margin-bottom: 20px;
+  color: var(--read-foreground);
+  line-height: 1.625rem;
+}
 .needs {
   display: flex;
   flex-direction: column;

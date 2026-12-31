@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactElement } from "react";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import { useGetCurrentSession, useGetTOTPStatus } from "@/api/generated/amplop";
+import { loadedFreshMs } from "@/api/cached-read";
 import { useReadFailure } from "@/api/read-failure";
 import { isSessionEnded } from "@/api/session";
 import { LoadingLine } from "@/components/loading-line";
@@ -30,7 +31,9 @@ export function SecurityPage(): ReactElement {
   // reload does not report it again.
   const handedOver = useLocation({ select: (location) => location.state.twoFactorChange });
   const [change] = useState(handedOver);
-  const twoFactor = useGetTOTPStatus({ query: { networkMode: "always" } });
+  const twoFactor = useGetTOTPStatus({
+    query: { networkMode: "always", staleTime: loadedFreshMs },
+  });
   const nowOn = twoFactor.data && twoFactor.data.data.status === "on";
   // A notice the status read contradicts, e.g. "on" from another tab's
   // turn-off since, says nothing true.
@@ -83,7 +86,7 @@ export function SecurityPage(): ReactElement {
             signingOut={signOut.isPending}
             onWritingChange={setSending}
           />
-          <TwoFactorSection />
+          <TwoFactorSection role={current.data.data.role} />
           <SessionList
             signOut={signOut}
             sending={sending}

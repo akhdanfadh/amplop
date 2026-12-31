@@ -222,8 +222,9 @@ func TestMembersReactivate(t *testing.T) {
 	admin := deployment.Admin(t)
 	id := memberID(t, deployment, servertest.MemberEmail)
 	// Given a member with an unverified email who started to set up an
-	// authenticator, neither of which the list counts.
-	_, err := deployment.DB.Exec(t.Context(), "UPDATE users SET email_verified_at = NULL WHERE id = $1", id)
+	// authenticator, neither of which the list counts, and who stopped the
+	// two-factor offer.
+	_, err := deployment.DB.Exec(t.Context(), "UPDATE users SET email_verified_at = NULL, totp_offer_stopped_at = created_at WHERE id = $1", id)
 	require.NoError(t, err)
 	_, err = deployment.DB.Exec(t.Context(),
 		"INSERT INTO user_totp (user_id, key_id, secret_ciphertext, confirmed_at, started_at, session_id) VALUES ($1, '1', 'ciphertext', NULL, $2, gen_random_uuid())", id, deployment.Clock.Now())
@@ -275,7 +276,8 @@ func TestMembersReactivate(t *testing.T) {
 	delete(got, "users")
 	assert.Equal(t, kept, got)
 
-	// And they are as before, the log says who did it, and they sign in.
+	// And they are as before, the log says who did it, and they sign in, with
+	// the offer still stopped.
 	events := []statusEvent{
 		{"member-deactivated", adminID(t, deployment), id, deactivatedAt},
 		{"member-reactivated", adminID(t, deployment), id, reactivatedAt},
@@ -283,8 +285,10 @@ func TestMembersReactivate(t *testing.T) {
 	assert.Equal(t, listed, changedMemberOf(t, body))
 	assert.Equal(t, listed, listedMemberOf(t, api, admin, id))
 	assert.Equal(t, events, statusEvents(t, deployment))
-	status, signedIn := postSignIn(t, api, servertest.NewClient(t), servertest.MemberEmail, servertest.MemberPassword)
+	client := servertest.NewClient(t)
+	status, signedIn := postSignIn(t, api, client, servertest.MemberEmail, servertest.MemberPassword)
 	assert.Equal(t, http.StatusCreated, status, "body: %s", signedIn)
+	assertTOTPStatus(t, api, client, stoppedStatusBody("off", 0, false))
 
 	// And a second reactivation changes nothing, the new session included.
 	before := accountRows(t, deployment.DB, id)

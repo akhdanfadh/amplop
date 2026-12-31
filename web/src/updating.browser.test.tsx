@@ -40,6 +40,7 @@ import {
   memberSession,
   noCopy,
   problem,
+  testedSystemEmail,
   updatingDetail,
   type Copy,
 } from "@/test/server";
@@ -57,7 +58,12 @@ const inbox = "/mail/inbox";
  * longAfterMs in api/updating.ts: when an update takes long, or is silent.
  */
 const longMs = 5 * 60_000;
-const twoFactorOff: TotpStatus = { status: "off", backupCodesLeft: 0, backupCodesWaiting: false };
+const twoFactorOff: TotpStatus = {
+  status: "off",
+  backupCodesLeft: 0,
+  backupCodesWaiting: false,
+  offered: true,
+};
 const firefox: ListedSession = {
   id: "0193c8a0-0000-7000-8000-000000000001",
   browser: "Firefox",
@@ -164,7 +170,12 @@ async function showUpdate(clock: Clock, copy: Copy): Promise<void> {
  * an update.
  */
 async function loseCancel(): Promise<{ clock: Clock; question: Locator }> {
-  const api = totpApi({ status: "off", backupCodesLeft: 0, backupCodesWaiting: false });
+  const api = totpApi({
+    status: "off",
+    backupCodesLeft: 0,
+    backupCodesWaiting: false,
+    offered: true,
+  });
   const clock = fakeClock();
   const router = await appRouter("/settings/security/two-factor", api.server);
   const copy = copyThatUpdates();
@@ -265,12 +276,16 @@ describe("an open page while amplop updates", () => {
     },
   );
 
-  it("puts the banner over those for syncing stopped and for the setup still owed", async () => {
-    // Given a member whose address is not verified, and whose amplop no longer
-    // syncs.
-    const api = serve({ ...memberSession, emailVerified: false });
+  // DESIGN.md "Feedback" gives the order.
+  it("puts the banner over those for syncing stopped, maintenance, a change of system email, and the setup still owed", async () => {
+    // Given an administrator whose address is not verified, and whose amplop no
+    // longer syncs, is under maintenance, and had its system email changed.
+    const api = serve({ ...adminSession, emailVerified: false, underMaintenance: true });
     api.server.on("GET", "/api/v0/connected-accounts", () =>
       data({ accounts: api.accounts, syncStopped: true }),
+    );
+    api.server.on("GET", "/api/v0/system-email", () =>
+      data({ settings: { ...testedSystemEmail, changeShownUntil: "2026-11-19T09:38:00Z" } }),
     );
     const { clock, copy } = await open(inbox, api);
     await expect.element(landmark("Setup reminders")).toBeVisible();
@@ -280,7 +295,9 @@ describe("an open page while amplop updates", () => {
 
     // Then
     await expect.element(landmark("Mail sync stopped")).toBeBelow(banner());
-    await expect.element(landmark("Setup reminders")).toBeBelow(landmark("Mail sync stopped"));
+    await expect.element(landmark("Maintenance")).toBeBelow(landmark("Mail sync stopped"));
+    await expect.element(landmark("System email changed")).toBeBelow(landmark("Maintenance"));
+    await expect.element(landmark("Setup reminders")).toBeBelow(landmark("System email changed"));
   });
 
   it("puts the banner under the one for an ended session in a window over the whole page", async () => {

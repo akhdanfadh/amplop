@@ -26,7 +26,7 @@ body:
     id: version
     attributes:
       label: Version
-      description: The commit you run, from `git rev-parse --short HEAD` in your checkout.
+      description: What `docker compose ps -a amplop` shows under `IMAGE`, e.g. `v0.2.0`. If it shows `v0` or `latest`, the version in the line `starting amplop` of `docker compose logs amplop`. If you built the image yourself, the commit, from `git rev-parse --short HEAD`.
     validations:
       required: true
   - type: textarea

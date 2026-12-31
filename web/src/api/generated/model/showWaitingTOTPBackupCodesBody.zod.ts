@@ -6,11 +6,11 @@
  */
 import * as zod from 'zod';
 
-export const showWaitingTOTPBackupCodesBodyPasswordMax = 128;
+export const showWaitingTOTPBackupCodesBodyCurrentPasswordMax = 128;
 
 
 export const ShowWaitingTOTPBackupCodesBody = zod.object({
-  "password": zod.string().max(showWaitingTOTPBackupCodesBodyPasswordMax).describe('The account\'s current password.')
+  "currentPassword": zod.string().max(showWaitingTOTPBackupCodesBodyCurrentPasswordMax).describe('The account\'s current password.')
 })
 
 export type ShowWaitingTOTPBackupCodesBody = zod.input<typeof ShowWaitingTOTPBackupCodesBody>;

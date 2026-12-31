@@ -13,12 +13,14 @@ import type {
   SentEmailVerification,
   TotpStatus,
 } from "@/api/generated/model";
+import { retryOptions } from "@/api/retry";
 import { resetSession } from "@/api/session";
 import { unreadMs } from "@/components/ui/alert-dialog";
-import { checkingStatus } from "@/features/identity/totp/text";
+import { watchPage } from "@/features/identity/test/helpers";
+import { checkingStatus, withoutTwoFactor } from "@/features/identity/totp/text";
 import { clockTime, dayDate } from "@/lib/datetime";
 import { appRouter } from "@/test/app-router";
-import { fakeClock, type Clock } from "@/test/clock";
+import { fakeClock, seconds, type Clock } from "@/test/clock";
 import { focusRingCut } from "@/test/focus-ring";
 import { boxOf } from "@/test/layout";
 import { rewindMoment } from "@/test/moment";
@@ -36,7 +38,12 @@ const tooManyRequests = 429;
 const fault = 500;
 const badGateway = 502;
 
-const twoFactorOff: TotpStatus = { status: "off", backupCodesLeft: 0, backupCodesWaiting: false };
+const twoFactorOff: TotpStatus = {
+  status: "off",
+  backupCodesLeft: 0,
+  backupCodesWaiting: false,
+  offered: true,
+};
 
 const browsers: ListedSessions = {
   maxSessions: 100,
@@ -480,14 +487,14 @@ describe("Security", () => {
 
   it.each([
     { status: "on", badge: "On", says: "10 of 10 backup codes left." },
-    { status: "off", badge: "Off", says: "Anyone who knows your password can sign in." },
+    { status: "off", badge: "Off", says: withoutTwoFactor("member") },
   ] as const)(
     "says $badge above what it means that two-factor authentication is $status",
     async ({ status, badge, says }) => {
       // Given
       const { server, queryClient } = await openSecurity();
       server.on("GET", "/api/v0/totp", () =>
-        data({ ...twoFactorOff, status, backupCodesLeft: 10 }),
+        data({ ...twoFactorOff, status, backupCodesLeft: 10, offered: status !== "on" }),
       );
 
       // When
@@ -498,14 +505,15 @@ describe("Security", () => {
       await expect
         .element(section.getByText(says))
         .toBeBelow(section.getByText(badge, { exact: true }));
+      // The risk of being without it.
+      const risks = section.getByText(/^Without it,/).elements();
+      expect(risks).toHaveLength(status === "off" ? 1 : 0);
     },
   );
 
   it("says a failed two-factor refresh failed and keeps the row's last state", async () => {
     const { server, queryClient } = await openSecurity();
-    await expect
-      .element(page.getByText("Anyone who knows your password can sign in."))
-      .toBeVisible();
+    await expect.element(page.getByText(withoutTwoFactor("member"))).toBeVisible();
 
     server.on("GET", "/api/v0/totp", serverFault);
     await queryClient.refetchQueries({ queryKey: getGetTOTPStatusQueryKey() });
@@ -513,9 +521,7 @@ describe("Security", () => {
     await expect
       .element(page.getByText(/Couldn't check two-factor authentication\./))
       .toBeVisible();
-    await expect
-      .element(page.getByText("Anyone who knows your password can sign in."))
-      .toBeVisible();
+    await expect.element(page.getByText(withoutTwoFactor("member"))).toBeVisible();
 
     server.on("GET", "/api/v0/totp", () => data(twoFactorOff));
     await userEvent.click(page.getByRole("button", { name: "Try again" }));
@@ -561,7 +567,7 @@ describe("Security", () => {
       section: "two-factor authentication",
       path: "/api/v0/totp",
       queryKey: getGetTOTPStatusQueryKey(),
-      answer: { status: "on", backupCodesLeft: 7, backupCodesWaiting: false },
+      answer: { status: "on", backupCodesLeft: 7, backupCodesWaiting: false, offered: false },
       shown: "7 of 10 backup codes left.",
       words: checkingStatus,
     },
@@ -578,9 +584,7 @@ describe("Security", () => {
     async ({ path, queryKey, answer, shown, words }) => {
       // Given both sections, and another answer from now on.
       const { server, queryClient } = await openSecurity();
-      await expect
-        .element(page.getByText("Anyone who knows your password can sign in."))
-        .toBeVisible();
+      await expect.element(page.getByText(withoutTwoFactor("member"))).toBeVisible();
       server.on("GET", path, () => data(answer));
       // Every text put in the page, also one gone again before it is painted.
       const drawn: string[] = [];
@@ -651,15 +655,13 @@ describe("Security", () => {
   ] as const)(
     "shows shapes for $section after a moment, in room it holds from the start",
     async ({ path, words }) => {
-      // Given
-      const server = fakeServer(memberSession);
-      server.on("GET", "/api/v0/totp", () => data(twoFactorOff));
-      server.on("GET", "/api/v0/sessions", () => data(browsers));
+      // Given a page open as its session's cookie is replaced: Security opens
+      // only once it has read the two-factor status.
+      const { server, queryClient } = await openSecurity();
       server.on("GET", path, () => new Promise<Response>(() => {}));
 
       // When
-      const router = await appRouter("/settings/security", server);
-      await render(<RouterProvider router={router} />);
+      void resetSession(queryClient);
 
       // Then
       await expect.element(page.getByText(words)).toBeInTheDocument();
@@ -674,35 +676,87 @@ describe("Security", () => {
     },
   );
 
-  it.each([
-    { status: "on", width: fullSize.width },
-    { status: "on", width: phoneSize.width },
-    { status: "off", width: fullSize.width },
-    { status: "off", width: phoneSize.width },
-  ] as const)(
-    "moves no section as two-factor authentication turns out to be $status at $width px",
-    async ({ status, width }) => {
-      // Given
+  // web/AGENTS.md "Reading and writing data": a page does not send its
+  // loader's read again as it opens.
+  it.each(
+    (["admin", "member"] as const).flatMap((role) =>
+      (["on", "off"] as const).flatMap((status) =>
+        [fullSize.width, phoneSize.width].map((width) => ({ role, status, width })),
+      ),
+    ),
+  )(
+    "moves no section as it opens, and reads two-factor once: $status, for a role of $role, at $width px",
+    async ({ role, status, width }) => {
+      // Given a status on its way, and where the section below stands from the
+      // first moment it is drawn.
       await page.viewport(width, wholePageHeight);
-      const server = fakeServer(memberSession);
+      const server = fakeServer({ ...memberSession, role });
+      const asked = held();
       const read = held();
+      let reads = 0;
       server.on("GET", "/api/v0/sessions", () => data(browsers));
       server.on("GET", "/api/v0/totp", async () => {
+        reads += 1;
+        asked.resolve();
         await read.promise;
-        return data({ ...twoFactorOff, status, backupCodesLeft: status === "on" ? 10 : 0 });
+        return data({
+          ...twoFactorOff,
+          status,
+          backupCodesLeft: status === "on" ? 10 : 0,
+          offered: status !== "on",
+        });
       });
-      const router = await appRouter("/settings/security", server);
+      server.on("GET", "/api/v0/system-email", serverFault);
+      const router = await appRouter("/forgot-password", server);
       await render(<RouterProvider router={router} />);
-      await expect.element(page.getByText(checkingStatus)).toBeInTheDocument();
-      const next = page.getByRole("heading", { name: "Signed-in browsers" });
-      const { top } = boxOf(next);
+      const tops = new Set<number>();
+      watchPage(() => {
+        const next = page.getByRole("heading", { name: "Signed-in browsers" }).query();
+        if (next) tops.add(boxOf(next).top);
+      });
 
       // When
+      void router.navigate({ to: "/settings/security" });
+      await asked.promise;
+      await twoFrames();
       read.resolve();
 
       // Then
       await expect.element(page.getByRole("link", { name: /two-factor/ })).toBeVisible();
-      expect(boxOf(next).top).toBe(top);
+      await expect.poll(() => router.options.context.queryClient.isFetching()).toBe(0);
+      await twoFrames();
+      expect([...tops]).toHaveLength(1);
+      expect(reads).toBe(1);
+    },
+  );
+
+  it.each([
+    ["answers a fault", serverFault],
+    ["finds no connection", lose],
+  ] as const)(
+    "opens without a second try when the two-factor read %s, and the row says so",
+    async (_, answer) => {
+      // Given the app's own rules for trying a read again, whose waits never end
+      // while the clock stands still.
+      const clock = fakeClock();
+      const server = fakeServer(memberSession);
+      server.on("GET", "/api/v0/sessions", () => data(browsers));
+      server.on("GET", "/api/v0/totp", answer);
+      const router = await appRouter("/forgot-password", server, (client) =>
+        client.setDefaultOptions(retryOptions),
+      );
+      await render(<RouterProvider router={router} />);
+
+      // When
+      void router.navigate({ to: "/settings/security" });
+
+      // Then
+      await expect.element(page.getByRole("heading", { level: 1, name: "Security" })).toBeVisible();
+      // The row's own tries, by the app's rules.
+      await seconds(clock, 4);
+      await expect
+        .element(page.getByText(/Couldn't check two-factor authentication\./))
+        .toBeVisible();
     },
   );
 

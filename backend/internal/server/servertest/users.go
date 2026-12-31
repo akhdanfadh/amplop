@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/hashicorp/go-gatedio"
+	"github.com/jackc/pgx/v5"
 	"github.com/jonboulle/clockwork"
 	"github.com/pquerna/otp"
 	"github.com/pquerna/otp/totp"
@@ -177,11 +178,9 @@ func fillUsers(dbURL string, logs io.Writer, u *users) (err error) {
 		return err
 	}
 
-	// 1. Turn on two-factor authentication before any other administrator
-	// request: setup's session may only do that, and finishing replaces it
-	// with a full one.
+	// Turn on two-factor authentication.
 	var started struct{ Data struct{ Secret string } }
-	if err := call(admin, http.MethodPost, "/api/v0/totp", map[string]string{"password": AdminPassword}, &started, http.StatusCreated); err != nil {
+	if err := call(admin, http.MethodPost, "/api/v0/totp", map[string]string{"currentPassword": AdminPassword}, &started, http.StatusCreated); err != nil {
 		return err
 	}
 	u.adminSecret = started.Data.Secret
@@ -197,7 +196,7 @@ func fillUsers(dbURL string, logs io.Writer, u *users) (err error) {
 		return err
 	}
 
-	// 2. Set up system email on a mail server of the template's own, and
+	// 1. Set up system email on a mail server of the template's own, and
 	// test it, before registration opens: it opens only with tested
 	// settings.
 	mailServer := &smtptest.Server{Security: systememail.SecurityNone}
@@ -206,7 +205,7 @@ func fillUsers(dbURL string, logs io.Writer, u *users) (err error) {
 		return err
 	}
 	defer stopSMTP()
-	settings := map[string]any{"host": smtp.Host, "port": smtp.Port, "security": "none", "fromAddress": "amplop@example.com", "fromName": "amplop"}
+	settings := map[string]any{"host": smtp.Host, "port": smtp.Port, "security": "none", "fromAddress": "amplop@example.com", "fromName": "amplop", "currentPassword": AdminPassword}
 	if err := call(admin, http.MethodPut, "/api/v0/system-email", settings, nil, http.StatusOK); err != nil {
 		return err
 	}
@@ -241,15 +240,17 @@ func fillUsers(dbURL string, logs io.Writer, u *users) (err error) {
 		return err
 	}
 
-	// 3. Point system email at port 1 on this machine, where nothing
-	// listens, once the member has registered: saving clears the settings'
-	// tested time, which registration needs. The template's mail server
-	// stops when the template is made, and its port goes back to the
-	// system, which may hand it to a test's own mail server; every test
-	// server listens on a port the system picks for port 0, from a range
-	// far above 1, so mail a test does not expect fails at connect.
-	settings["port"] = 1
-	if err := call(admin, http.MethodPut, "/api/v0/system-email", settings, nil, http.StatusOK); err != nil {
+	// 2. Delete the system email settings once the member has registered,
+	// which needs them saved and tested. The template's mail server stops when
+	// the template is made, so settings left naming it would be replaced by a
+	// test's first save, whose change notice would then fail. Delete the
+	// counted test message too, so that no test starts with one.
+	db, err := pgx.Connect(context.Background(), dbURL)
+	if err != nil {
+		return err
+	}
+	_, err = db.Exec(context.Background(), "DELETE FROM system_email; DELETE FROM transient.attempts WHERE limit_name = 'test-message'")
+	if err := errors.Join(err, db.Close(context.Background())); err != nil {
 		return err
 	}
 

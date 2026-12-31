@@ -82,6 +82,15 @@ export function signedOutHere(): boolean {
 }
 
 /**
+ * pagesGone reports whether the root has taken every page off the screen for
+ * good, given what the tab knows, or what it knows now when left out. A covered
+ * page ("asking", "unreached") is still there.
+ */
+export function pagesGone(known = presence.get()): boolean {
+  return known === "gone" || known === "signed-out" || known === "session-ended";
+}
+
+/**
  * usePresence returns what the tab knows of its pages' member, for the
  * root, which covers the page until it knows and drops it once they are gone
  * or sign-in is opening.

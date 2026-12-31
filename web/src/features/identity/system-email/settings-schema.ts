@@ -5,10 +5,13 @@ import { emailAddress } from "@/api/validation";
 type Security = SystemEmailSettings["security"];
 
 /**
- * The form's values: the request body, with the port as typed, since a
- * port is a number that names something, typed in a text box.
+ * The form's values: the request body but the administrator's password,
+ * which a save asks for, with the port as typed, since a port is a number
+ * that names something, typed in a text box.
  */
-export type SettingsValues = Omit<Required<NewSystemEmailSettings>, "port"> & { port: string };
+export type SettingsValues = Omit<Required<NewSystemEmailSettings>, "port" | "currentPassword"> & {
+  port: string;
+};
 
 const newSettings: SettingsValues = {
   host: "",
@@ -82,13 +85,28 @@ function keepsSaved(
 }
 
 /**
+ * changesNothing reports whether body, as the form would send it, is saved as
+ * it stands: no password typed, and every other value as saved.
+ */
+export function changesNothing(
+  saved: SystemEmailSettings,
+  body: Omit<NewSystemEmailSettings, "currentPassword">,
+): boolean {
+  // The whole body against the whole form, so a field added later counts. A
+  // value Go would normalize, e.g. a space after the host, counts as a change.
+  const now: Record<string, string> = settingsValues(saved);
+  return Object.entries(body).every(([name, value]) => String(value) === now[name]);
+}
+
+/**
  * settingsSchema checks the contract's limits and the rules Go applies
  * between fields, given the settings saved now. Parsing returns the request
- * body, the port a number.
+ * body but the administrator's password, the port a number.
  */
 export function settingsSchema(saved: SystemEmailSettings | undefined) {
   return (
-    NewSystemEmailSettings.required()
+    NewSystemEmailSettings.omit({ currentPassword: true })
+      .required()
       .extend({
         port: z.string().transform(portNumber).pipe(NewSystemEmailSettings.shape.port),
         fromAddress: emailAddress(NewSystemEmailSettings.shape.fromAddress),

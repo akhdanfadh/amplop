@@ -10,18 +10,20 @@ import (
 	"amplop/internal/infra/httpapi"
 )
 
-// currentSession is the signed-in account, its TOTP enrollment requirement,
-// and whether its email is verified.
+// currentSession is the signed-in account, whether its email is verified, and
+// whether amplop is under maintenance.
 type currentSession struct {
 	Email         string       `json:"email"`
 	Role          account.Role `json:"role" enum:"member,admin"`
-	TOTPRequired  bool         `json:"totpRequired"`
 	EmailVerified bool         `json:"emailVerified" doc:"Whether the account proved control of its email address with a verification link."`
+	// UnderMaintenance comes with the session, so a client has it before it
+	// draws a signed-in page.
+	UnderMaintenance bool `json:"underMaintenance" doc:"Whether amplop is under maintenance: only administrators can then use it."`
 }
 
 // registerGetCurrentSession adds the signed-in account operation.
 func registerGetCurrentSession(api *httpapi.API, handler sessionHandler) {
-	huma.Register(api.Enrollment(), huma.Operation{
+	huma.Register(api.Member(), huma.Operation{
 		OperationID: "getCurrentSession",
 		Method:      http.MethodGet,
 		Path:        currentSessionPath,
@@ -36,7 +38,7 @@ func (h sessionHandler) handleGetCurrentSession(ctx context.Context, _ *struct{}
 	identity := currentFrom(ctx).Identity
 	return httpapi.Data(currentSession{
 		Email: identity.User.Email, Role: identity.User.Role,
-		TOTPRequired: identity.TOTPRequired, EmailVerified: identity.EmailVerified,
+		EmailVerified: identity.EmailVerified, UnderMaintenance: identity.UnderMaintenance,
 	}), nil
 }
 
@@ -47,7 +49,7 @@ type signOutOutput struct {
 
 // registerDeleteCurrentSession adds browser session deletion.
 func registerDeleteCurrentSession(api *httpapi.API, handler sessionHandler) {
-	huma.Register(api.Enrollment(), huma.Operation{
+	huma.Register(api.Member(), huma.Operation{
 		OperationID:   "deleteCurrentSession",
 		Method:        http.MethodDelete,
 		Path:          currentSessionPath,

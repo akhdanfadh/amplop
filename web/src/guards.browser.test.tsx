@@ -1,5 +1,6 @@
+import { onlineManager } from "@tanstack/react-query";
 import { RouterProvider } from "@tanstack/react-router";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser/context";
 import { render } from "vitest-browser-react";
 import { getGetCurrentSessionQueryKey } from "@/api/generated/amplop";
@@ -10,12 +11,6 @@ import { adminSession, data, fakeServer, lose, memberSession } from "@/test/serv
 
 // The tests of the route table's guards (web/README.md "Routes"), through
 // the app's own routes.
-
-/**
- * An administrator without two-factor authentication, whose session the
- * server lets only set it up.
- */
-const setupSession: CurrentSession = { ...memberSession, role: "admin", totpRequired: true };
 
 const members: ListedMembers = {
   members: [
@@ -122,35 +117,64 @@ describe("sign-in's guard", () => {
   });
 });
 
-describe("two-factor setup guards", () => {
-  it.each(["/", "/mail/inbox", "/settings/security", "/settings/members", "/security"])(
-    "sends a setup-only session from %s to the setup card",
-    async (path) => {
-      const router = await appRouter(path, fakeServer(setupSession));
-      expect(router.state.location.pathname).toBe("/two-factor-setup");
-    },
-  );
+describe("the two-factor pages' guards", () => {
+  it("sends a visitor without a session from the offer to sign-in, which keeps where it leads", async () => {
+    // When
+    const router = await appRouter("/two-factor-setup?redirect=%2Fsettings%2Fsecurity");
 
-  it("opens the setup card for a setup-only session", async () => {
-    const router = await appRouter("/two-factor-setup", fakeServer(setupSession));
-    expect(router.state.location.pathname).toBe("/two-factor-setup");
-    expect(router.state.matches.every((match) => match.status === "success")).toBe(true);
-  });
-
-  it("sends a visitor without a session from the setup card to sign-in", async () => {
-    const router = await appRouter("/two-factor-setup");
+    // Then
     expect(router.state.location.pathname).toBe("/sign-in");
+    expect(router.state.location.search).toEqual({ redirect: "/settings/security" });
   });
 
-  it("sends a full session from the setup card into the app", async () => {
-    const router = await appRouter("/two-factor-setup", fakeServer(memberSession));
+  it("opens the mail for an account that is offered nothing, when the offer leads nowhere else", async () => {
+    // Given
+    const server = fakeServer(memberSession);
+    server.on("GET", "/api/v0/totp", () =>
+      data({ status: "on", backupCodesLeft: 10, backupCodesWaiting: false, offered: false }),
+    );
+
+    // When
+    const router = await appRouter("/two-factor-setup", server);
+
+    // Then
     expect(router.state.location.pathname).toBe("/mail/inbox");
   });
+
+  it.each([
+    { address: "/two-factor-setup", title: /^Turn on two.factor/ },
+    { address: "/settings/security", title: "Security" },
+  ] as const)(
+    "opens $address, which reads two-factor first, also offline once the session was read",
+    async ({ address, title }) => {
+      // Given a session read before the connection went: without one, the guard
+      // waits for the connection (readSession).
+      const server = fakeServer(memberSession);
+      server.on("GET", "/api/v0/totp", () =>
+        data({ status: "off", backupCodesLeft: 0, backupCodesWaiting: false, offered: true }),
+      );
+      server.on("GET", "/api/v0/sessions", () =>
+        data({ sessions: [], maxSessions: 100, lastActiveDelaySeconds: 3600 }),
+      );
+      const router = await appRouter("/forgot-password", server, (client) =>
+        client.setQueryData(getGetCurrentSessionQueryKey(), { data: memberSession }),
+      );
+      await render(<RouterProvider router={router} />);
+      onlineManager.setOnline(false);
+      onTestFinished(() => onlineManager.setOnline(true));
+
+      // When
+      void router.navigate({ to: address });
+
+      // Then
+      await expect.element(page.getByRole("heading", { level: 1, name: title })).toBeVisible();
+    },
+  );
 
   it("opens the two-factor page under Security", async () => {
     const server = fakeServer(memberSession);
     server.on("GET", "/api/v0/totp", () =>
-      data({ status: "off", backupCodesLeft: 0, backupCodesWaiting: false }),
+      data({ status: "off", backupCodesLeft: 0, backupCodesWaiting: false, offered: true }),
     );
     const router = await appRouter("/settings/security/two-factor", server);
     expect(router.state.location.pathname).toBe("/settings/security/two-factor");

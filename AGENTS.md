@@ -10,8 +10,8 @@ the area you change before editing it:
   tests, then `web/README.md`. If your tool did not load `web/AGENTS.md`
   by itself, read it before editing under `web/`.
 - A screen, component, or interface text: `web/DESIGN.md`.
-- Setup, Make commands, an API change, or an issue or pull request:
-  `CONTRIBUTING.md`.
+- Setup, Make commands, an API change, an issue or pull request, or a
+  release: `CONTRIBUTING.md`.
 - A measurement, or the seeding tool: `measure/README.md`.
 - The public site (landing page and demo): `site/README.md`.
 - The icon, the logo, and their copies: `brand/README.md`.
@@ -154,6 +154,10 @@ The web app reads these from the contract; keep them stable:
   kit's two (`infra/httpapi/tags.go`), and a summary that is a Title Case
   title of at most five words, e.g. "Sign In with Code"; what it does in
   detail goes in `Description`.
+- A signed-in operation that lets someone in who could not get in before,
+  e.g. a save of the system email settings, takes the account's password
+  as `currentPassword` in the same request:
+  `backend/internal/identity/README.md`, "Decisions across features".
 - A signed-in operation answers 401 only when no session is left, always
   with the type `unauthenticated`: the web reads that type as no session
   (`isSessionEnded`), which ends an open signed-in page
@@ -194,8 +198,8 @@ The web app reads these from the contract; keep them stable:
   its numbers.
 - `README.md` says what amplop is and does, how to run it, what it cannot
   do, and where the docs are. It may name the technologies and standards a
-  design decision chose, and keeps the quick start's commands and steps,
-  which a self-hoster needs first.
+  design decision chose, and, once a release exists, the quick start's
+  commands and steps, which a self-hoster needs first.
 - A doc that changes with the code changes in the same commit.
 
 ## Comments

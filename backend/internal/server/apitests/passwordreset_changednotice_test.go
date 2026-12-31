@@ -44,8 +44,8 @@ func TestPasswordChangedNotice(t *testing.T) {
 		outcome string
 	}{
 		{"address changed", "UPDATE users SET email = 'new@example.com' WHERE id = $1", []string{"new@example.com"}, "INFO", `outcome=sent`},
-		{"account deactivated", "UPDATE users SET deactivated_at = now() WHERE id = $1", []string{}, "INFO", `outcome="skipped: the user is gone or deactivated"`},
-		{"account deleted", "WITH events AS (DELETE FROM audit_events WHERE $1 IN (actor_user_id, target_user_id)) DELETE FROM users WHERE id = $1", []string{}, "INFO", `outcome="skipped: the user is gone or deactivated"`},
+		{"account deactivated", "UPDATE users SET deactivated_at = now() WHERE id = $1", []string{}, "INFO", `outcome="skipped: the account is missing or deactivated"`},
+		{"account deleted", "WITH events AS (DELETE FROM audit_events WHERE $1 IN (actor_user_id, target_user_id)) DELETE FROM users WHERE id = $1", []string{}, "INFO", `outcome="skipped: the account is missing or deactivated"`},
 		{"address unusable", "UPDATE users SET email = 'member' WHERE id = $1", []string{}, "WARN", `outcome="failed: the address or the saved password is unusable"`},
 		{"system email removed", "DELETE FROM system_email WHERE $1::bigint > 0", []string{}, "WARN", `outcome="skipped: system email is not configured"`},
 	} {
@@ -183,8 +183,9 @@ func TestPasswordChangedNoticeSignInRefused(t *testing.T) {
 func TestPasswordChangedNoticeAccountUnreadable(t *testing.T) {
 	t.Parallel()
 
-	// Given a completed reset whose notice no worker has taken, and the
-	// accounts gone since.
+	// Given a completed reset whose notice no worker has taken, and then the
+	// account made unreadable by renaming a column the notice reads. A start
+	// reads the users table too, but not that column.
 	deployment := servertest.NewDeployment(t, servertest.Options{})
 	api := deployment.StartCopy(t, servertest.CopyOptions{})
 	worker := deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.Worker})
@@ -192,7 +193,7 @@ func TestPasswordChangedNoticeAccountUnreadable(t *testing.T) {
 	worker.Stop(t)
 	status, body := sendRequest(t, deployment.Client, resetCompletion(t, api, secret, servertest.MemberEmail, chosenPassword))
 	require.Equal(t, http.StatusOK, status, "body: %s", body)
-	_, err := deployment.DB.Exec(t.Context(), "ALTER TABLE users RENAME TO gone")
+	_, err := deployment.DB.Exec(t.Context(), "ALTER TABLE users RENAME COLUMN deactivated_at TO deactivated_at_gone")
 	require.NoError(t, err)
 
 	// When a worker runs the job.
@@ -315,11 +316,13 @@ func TestPasswordChangedNoticeOlderBuild(t *testing.T) {
 			"the job's line does not hold the saved input's ID and a sent outcome")
 	})
 
-	// A row for each outcome the job returns that is no failure, as an older
-	// build recorded it.
+	// A row for each outcome the job returns that is no failure, as its step
+	// records it. An older build recorded another text for a missing or
+	// deactivated account; a run it left with that text ends the same way, but
+	// logs a warning, as Outcome.Failed does not know the text.
 	for _, c := range []struct{ name, result, outcome string }{
 		{"step recorded: sent", "sent", `outcome=sent`},
-		{"step recorded: no recipient", "skipped: the user is gone or deactivated", `outcome="skipped: the user is gone or deactivated"`},
+		{"step recorded: no recipient", "skipped: the account is missing or deactivated", `outcome="skipped: the account is missing or deactivated"`},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()

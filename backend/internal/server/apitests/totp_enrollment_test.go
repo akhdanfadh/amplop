@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -13,7 +12,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"amplop/internal/identity/session"
 	"amplop/internal/infra/postgres/postgrestest"
 	"amplop/internal/server/servertest"
 )
@@ -22,7 +20,6 @@ import (
 // codes that were shown work, every session of the account that the
 // password alone had opened ends, and the browser goes on with a new one.
 // An unfinished sign-in stays: it still needs a code of the authenticator.
-// An administrator has administrator access from then on.
 func TestTOTPEnrollmentFinish(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
@@ -30,14 +27,12 @@ func TestTOTPEnrollmentFinish(t *testing.T) {
 		// given returns a deployment whose account with email is signed in on
 		// the client, without two-factor authentication.
 		given func(t *testing.T) (*servertest.Deployment, *servertest.Copy, *http.Client)
-		// access is an operation the account may use afterwards.
-		access string
 	}{
 		{"member", servertest.MemberEmail, func(t *testing.T) (*servertest.Deployment, *servertest.Copy, *http.Client) {
 			deployment := servertest.NewDeployment(t, servertest.Options{})
 			return deployment, deployment.StartCopy(t, servertest.CopyOptions{RequestTimeout: enrollmentTime}), deployment.Member(t)
-		}, "/api/v0/sessions"},
-		{"first administrator", firstAdminEmail, adminWithoutTOTP, "/api/v0/members"},
+		}},
+		{"first administrator", firstAdminEmail, adminWithoutTOTP},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -64,7 +59,7 @@ func TestTOTPEnrollmentFinish(t *testing.T) {
 
 			// Then two-factor is on, with the codes that were shown.
 			require.Equal(t, http.StatusOK, got.status, "body: %s", got.body)
-			assert.JSONEq(t, `{"data":{"status":"on","backupCodesLeft":`+strconv.Itoa(len(backupCodes))+`,"backupCodesWaiting":false}}`, string(got.body))
+			assert.JSONEq(t, totpStatusBody("on", len(backupCodes), false), string(got.body))
 			assert.Zero(t, rowsOf(t, deployment, "transient.totp_waiting_backup_codes", account))
 
 			// And the account has the one new session, and no one else lost
@@ -78,7 +73,7 @@ func TestTOTPEnrollmentFinish(t *testing.T) {
 			assert.NotContains(t, string(got.body), cookie)
 			assert.Equal(t, "the finishing browser", saved.UserAgent)
 			assert.Equal(t, "127.0.0.1", saved.SignedInFrom)
-			status, body := sendJSON(t, client, http.MethodGet, api.URL.JoinPath(c.access).String(), "")
+			status, body := sendJSON(t, client, http.MethodGet, api.URL.JoinPath("/api/v0/sessions").String(), "")
 			assert.Equal(t, http.StatusOK, status, "body: %s", body)
 
 			// And guesses at the password still count, and the unfinished
@@ -251,52 +246,72 @@ func TestTOTPEnrollmentFinishWaitsForMember(t *testing.T) {
 	}
 }
 
-// Starting an enrollment asks for the password, under the sign-in limits:
-// a session cookie alone cannot be used to guess it.
-func TestTOTPEnrollmentStartPassword(t *testing.T) {
+// Starting an enrollment and showing its backup codes again each ask for the
+// password, under the sign-in limits: a session cookie alone cannot be used
+// to guess it. A refused one makes and shows no secret and no codes.
+func TestTOTPEnrollmentPassword(t *testing.T) {
 	t.Parallel()
-	for _, c := range []struct {
-		name, password string
-		// failures is how many sign-ins failed before for the member's email
-		// from this client.
-		failures int
-		status   int
-		problem  string
-		field    string
-		// counted is whether the request adds a failure.
-		counted int
+	const missing = `{"type":"/api/v0/problems/validation-error","status":422,"title":"Invalid request","detail":"Correct the rejected request inputs.",
+		"errors":[{"location":"body.currentPassword","message":"This field is required."}]}`
+	const throttled = `{"type":"/api/v0/problems/sign-in-throttled","status":429,"title":"Too many attempts","detail":"Too many failed attempts."}`
+	for _, operation := range []struct {
+		name, path string
+		// status is the answer to the right password.
+		status int
+		given  func(t *testing.T, m totpMember)
 	}{
-		{"right", servertest.MemberPassword, 0, http.StatusCreated, "", "", 0},
-		{"wrong", "a wrong password", 0, http.StatusUnprocessableEntity, "/api/v0/problems/invalid-password", "body.password", 1},
-		{"right, after too many failures", servertest.MemberPassword, pairFailures, http.StatusTooManyRequests, signInThrottledType, "", 0},
+		{"start", totpPath, http.StatusCreated, func(*testing.T, totpMember) {}},
+		{"show the codes again", waitingCodesPath, http.StatusOK, func(t *testing.T, m totpMember) {
+			checkEnrollmentCode(t, m.deployment, m.api, m.client, startEnrollment(t, m.api, m.client, servertest.MemberPassword))
+		}},
 	} {
-		t.Run(c.name, func(t *testing.T) {
-			t.Parallel()
-			// Given a signed-in member with c's failed sign-ins.
-			deployment := servertest.NewDeployment(t, servertest.Options{})
-			api := deployment.StartCopy(t, servertest.CopyOptions{})
-			saveSignInFailures(t, deployment, servertest.MemberEmail, visitorClient, c.failures, deployment.Clock.Now())
+		for _, c := range []struct {
+			name, body string
+			// failures is how many sign-ins failed before for the member's
+			// email from this client.
+			failures int
+			// problem is the refusal, or empty where the password is accepted.
+			problem string
+			// counted is how many failures the request adds.
+			counted int
+		}{
+			{"right", `{"currentPassword":"` + servertest.MemberPassword + `"}`, 0, "", 0},
+			{"missing", `{}`, 0, missing, 0},
+			{"empty", `{"currentPassword":""}`, 0, wrongPasswordProblem, 0},
+			{"the last wrong one the limit allows", `{"currentPassword":"a wrong password"}`, pairFailures - 1, wrongPasswordProblem, 1},
+			{"wrong, after too many failures", `{"currentPassword":"a wrong password"}`, pairFailures, throttled, 0},
+			{"right, after too many failures", `{"currentPassword":"` + servertest.MemberPassword + `"}`, pairFailures, throttled, 0},
+			{"empty, after too many failures", `{"currentPassword":""}`, pairFailures, wrongPasswordProblem, 0},
+		} {
+			t.Run(operation.name+"/"+c.name, func(t *testing.T) {
+				t.Parallel()
+				// Given a signed-in member with c's failed sign-ins, whose
+				// setup is where the operation needs it.
+				m := newMember(t)
+				operation.given(t, m)
+				saveSignInFailures(t, m.deployment, servertest.MemberEmail, visitorClient, c.failures, m.deployment.Clock.Now())
+				before := accountRows(t, m.deployment.DB, m.id)
 
-			// When they start an enrollment with c's password.
-			body, err := json.Marshal(map[string]string{"password": c.password})
-			require.NoError(t, err)
-			got := answerOf(t, deployment.Member(t), jsonRequest(t, http.MethodPost, api.URL.JoinPath(totpPath).String(), string(body)))
+				// When they send c's body.
+				got := answerOf(t, m.client, jsonRequest(t, http.MethodPost, m.api.URL.JoinPath(operation.path).String(), c.body))
 
-			// Then the password decides, and a wrong one counts as a failed
-			// sign-in for that email from that client.
-			require.Equal(t, c.status, got.status, "body: %s", got.body)
-			want := slices.Repeat([]signInFailure{{servertest.MemberEmail, visitorClient}}, c.failures+c.counted)
-			assert.Equal(t, want, signInFailures(t, deployment))
-			if c.problem == "" {
-				return
-			}
-			typ, field := problemOf(t, got.body)
-			assert.Equal(t, c.problem, typ)
-			assert.Equal(t, c.field, field)
-			if c.status == http.StatusTooManyRequests {
-				assert.Positive(t, retryAfter(t, got.header))
-			}
-		})
+				// Then a wrong password the limit lets through counts as a
+				// failed sign-in for that email from that client, and nothing
+				// else does.
+				want := slices.Repeat([]signInFailure{{servertest.MemberEmail, visitorClient}}, c.failures+c.counted)
+				assert.Equal(t, want, signInFailures(t, m.deployment))
+				if c.problem == "" {
+					assert.Equal(t, operation.status, got.status, "body: %s", got.body)
+					return
+				}
+				// And a refusal says only why, and changed nothing.
+				assertProblem(t, c.problem, got)
+				assertOnlyCounted(t, m.deployment, m.id, before, signInAttempts, c.counted)
+				if got.status == http.StatusTooManyRequests {
+					assert.Positive(t, retryAfter(t, got.header))
+				}
+			})
+		}
 	}
 }
 
@@ -309,7 +324,7 @@ func TestTOTPEnrollmentStart(t *testing.T) {
 	type started struct{ Secret, URI string }
 	// start starts an enrollment as client and returns what the answer shows.
 	start := func(t *testing.T, api *servertest.Copy, client *http.Client) started {
-		got := answerOf(t, client, totpRequest(t, api, totpPath, "password", servertest.MemberPassword))
+		got := answerOf(t, client, totpRequest(t, api, totpPath, "currentPassword", servertest.MemberPassword))
 		require.Equal(t, http.StatusCreated, got.status, "body: %s", got.body)
 		assert.Empty(t, got.header.Values("Set-Cookie"))
 		var shown struct{ Data started }
@@ -439,7 +454,7 @@ func TestTOTPEnrollmentStartRefused(t *testing.T) {
 		}, servertest.MemberPassword, alreadyOnProblem, 0},
 		{"the longest password is checked", nothing, strings.Repeat("p", longest), wrongPasswordProblem, 1},
 		{"a longer one is refused as input", nothing, strings.Repeat("p", longest+1), `{"type":"/api/v0/problems/validation-error","status":422,"title":"Invalid request","detail":"Correct the rejected request inputs.",
-			"errors":[{"location":"body.password","message":"Use at most 128 characters."}]}`, 0},
+			"errors":[{"location":"body.currentPassword","message":"Use at most 128 characters."}]}`, 0},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -453,7 +468,7 @@ func TestTOTPEnrollmentStartRefused(t *testing.T) {
 			before := accountRows(t, deployment.DB, member)
 
 			// When they start an enrollment with c's password.
-			got := answerOf(t, client, totpRequest(t, api, totpPath, "password", c.password))
+			got := answerOf(t, client, totpRequest(t, api, totpPath, "currentPassword", c.password))
 
 			// Then the answer says why not, and nothing changed.
 			assertProblem(t, c.problem, got)
@@ -595,8 +610,7 @@ func TestTOTPEnrollmentCodeRefused(t *testing.T) {
 
 // A member can see an unfinished enrollment's backup codes again with their
 // password, e.g. after a reload, with a new token. Only the newest token
-// finishes. An administrator needs it most: their session opens no other
-// page.
+// finishes.
 func TestTOTPEnrollmentShowWaiting(t *testing.T) {
 	t.Parallel()
 	// Given a first administrator who was shown the backup codes.
@@ -604,7 +618,7 @@ func TestTOTPEnrollmentShowWaiting(t *testing.T) {
 	backupCodes, token := checkEnrollmentCode(t, deployment, api, client, startEnrollment(t, api, client, firstAdminPassword))
 
 	// When they ask for them again.
-	shown := shownCodesOf(t, answerOf(t, client, totpRequest(t, api, waitingCodesPath, "password", firstAdminPassword)))
+	shown := shownCodesOf(t, answerOf(t, client, totpRequest(t, api, waitingCodesPath, "currentPassword", firstAdminPassword)))
 
 	// Then the codes are the same, and only the token that came with them now
 	// finishes.
@@ -617,115 +631,74 @@ func TestTOTPEnrollmentShowWaiting(t *testing.T) {
 
 // The answer that shows an enrollment's backup codes, the first time and
 // again, says until when this session can finish with them: until the
-// enrollment ends, or the session does, which for an administrator still
-// setting up two-factor comes first.
+// enrollment ends, or the session does, when that comes first.
 func TestTOTPEnrollmentCodesExpiry(t *testing.T) {
 	t.Parallel()
-	member := func(t *testing.T) (*servertest.Deployment, *servertest.Copy, *http.Client) {
-		m := newMember(t)
-		return m.deployment, m.api, m.client
-	}
 	for _, c := range []struct {
-		name, password string
-		// given returns a deployment whose account is signed in on the client
-		// since now, without two-factor authentication.
-		given func(t *testing.T) (*servertest.Deployment, *servertest.Copy, *http.Client)
+		name string
 		// again says that the codes were shown once before.
 		again bool
-		// lifetime counts from the start of the enrollment, or, with
-		// fromSignIn, from the sign-in.
-		lifetime   time.Duration
-		fromSignIn bool
+		// session is how long the session still lives as the enrollment starts,
+		// and want how long the codes do.
+		session, want time.Duration
 	}{
-		{
-			name:     "a member's end with the enrollment",
-			password: servertest.MemberPassword,
-			given:    member,
-			lifetime: enrollmentLifetime,
-		},
-		{
-			name:     "a member's shown again end with the enrollment",
-			password: servertest.MemberPassword,
-			given:    member,
-			again:    true,
-			lifetime: enrollmentLifetime,
-		},
-		{
-			name:       "an administrator's end with their session",
-			password:   firstAdminPassword,
-			given:      adminWithoutTOTP,
-			lifetime:   session.EnrollmentSessionLifetime,
-			fromSignIn: true,
-		},
-		{
-			name:       "an administrator's shown again end with their session",
-			password:   firstAdminPassword,
-			given:      adminWithoutTOTP,
-			again:      true,
-			lifetime:   session.EnrollmentSessionLifetime,
-			fromSignIn: true,
-		},
+		{"end with the enrollment", false, enrollmentLifetime + time.Minute, enrollmentLifetime},
+		{"shown again end with the enrollment", true, enrollmentLifetime + time.Minute, enrollmentLifetime},
+		{"end with a session that ends first", false, enrollmentLifetime - time.Minute, enrollmentLifetime - time.Minute},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
-			// Given an account that started an enrollment two minutes after it
-			// signed in, and, for codes shown again, saw them a minute ago.
-			deployment, api, client := c.given(t)
-			from := deployment.Clock.Now()
-			deployment.Clock.Advance(2 * time.Minute)
-			if !c.fromSignIn {
-				from = deployment.Clock.Now()
-			}
-			secret := startEnrollment(t, api, client, c.password)
-			deployment.Clock.Advance(time.Minute)
-			request := totpRequest(t, api, enrollmentCodePath, "code", deployment.AuthenticatorCode(t, secret))
+			// Given a member who started an enrollment on a session that ends
+			// c.session later, and, for codes shown again, saw them a minute ago.
+			m := newMember(t)
+			startedAt := m.deployment.Clock.Now()
+			_, err := m.deployment.DB.Exec(t.Context(), "UPDATE transient.sessions SET expires_at = $1 WHERE user_id = $2", startedAt.Add(c.session), m.id)
+			require.NoError(t, err)
+			m.secret = startEnrollment(t, m.api, m.client, servertest.MemberPassword)
+			m.deployment.Clock.Advance(time.Minute)
+			request := totpRequest(t, m.api, enrollmentCodePath, "code", m.code(t))
 			if c.again {
-				shownCodesOf(t, answerOf(t, client, request))
-				deployment.Clock.Advance(time.Minute)
-				request = totpRequest(t, api, waitingCodesPath, "password", c.password)
+				shownCodesOf(t, answerOf(t, m.client, request))
+				m.deployment.Clock.Advance(time.Minute)
+				request = totpRequest(t, m.api, waitingCodesPath, "currentPassword", servertest.MemberPassword)
 			}
 
 			// When it is shown the codes.
-			shown := shownCodesOf(t, answerOf(t, client, request))
+			shown := shownCodesOf(t, answerOf(t, m.client, request))
 
 			// Then the answer gives that end.
-			assert.Equal(t, from.Add(c.lifetime), shown.ExpiresAt)
+			assert.Equal(t, startedAt.Add(c.want), shown.ExpiresAt)
 		})
 	}
 }
 
-// No backup codes are shown to someone who does not know the password, to
-// another session than the one that started the enrollment, nor once none
-// wait, and the token in use stays good.
+// No backup codes are shown to another session than the one that started the
+// enrollment, nor once none wait, and the token in use stays good.
 func TestTOTPEnrollmentShowWaitingRefused(t *testing.T) {
 	t.Parallel()
 	check := func(t *testing.T, deployment *servertest.Deployment, api *servertest.Copy, client *http.Client) {
 		checkEnrollmentCode(t, deployment, api, client, startEnrollment(t, api, client, servertest.MemberPassword))
 	}
 	for _, c := range []struct {
-		name     string
-		given    func(t *testing.T, deployment *servertest.Deployment, api *servertest.Copy, client *http.Client)
-		password string
-		problem  string
-		// counted is how many failed sign-ins the request counts.
-		counted int
+		name    string
+		given   func(t *testing.T, deployment *servertest.Deployment, api *servertest.Copy, client *http.Client)
+		problem string
 	}{
-		{"a wrong password", check, "a wrong password", wrongPasswordProblem, 1},
-		{"nothing started", func(*testing.T, *servertest.Deployment, *servertest.Copy, *http.Client) {}, servertest.MemberPassword, notWaitingProblem, 0},
+		{"nothing started", func(*testing.T, *servertest.Deployment, *servertest.Copy, *http.Client) {}, notWaitingProblem},
 		{"a code not checked yet", func(t *testing.T, _ *servertest.Deployment, api *servertest.Copy, client *http.Client) {
 			startEnrollment(t, api, client, servertest.MemberPassword)
-		}, servertest.MemberPassword, notWaitingProblem, 0},
+		}, notWaitingProblem},
 		{"waiting in another browser", func(t *testing.T, deployment *servertest.Deployment, api *servertest.Copy, _ *http.Client) {
 			other, _ := signInAs(t, api, servertest.MemberEmail, "")
 			check(t, deployment, api, other)
-		}, servertest.MemberPassword, notWaitingProblem, 0},
+		}, notWaitingProblem},
 		{"too late", func(t *testing.T, deployment *servertest.Deployment, api *servertest.Copy, client *http.Client) {
 			check(t, deployment, api, client)
 			deployment.Clock.Advance(enrollmentLifetime)
-		}, servertest.MemberPassword, enrollmentExpiredProblem, 0},
+		}, enrollmentExpiredProblem},
 		{"on", func(t *testing.T, deployment *servertest.Deployment, api *servertest.Copy, client *http.Client) {
 			enrollTOTP(t, deployment, api, client, servertest.MemberPassword)
-		}, servertest.MemberPassword, alreadyOnProblem, 0},
+		}, alreadyOnProblem},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -737,11 +710,11 @@ func TestTOTPEnrollmentShowWaitingRefused(t *testing.T) {
 			before := accountRows(t, deployment.DB, member)
 
 			// When they ask for the codes that wait.
-			got := answerOf(t, client, totpRequest(t, api, waitingCodesPath, "password", c.password))
+			got := answerOf(t, client, totpRequest(t, api, waitingCodesPath, "currentPassword", servertest.MemberPassword))
 
 			// Then the answer says why not, and nothing changed.
 			assertProblem(t, c.problem, got)
-			assertOnlyCounted(t, deployment, member, before, signInAttempts, c.counted)
+			assert.Equal(t, before, accountRows(t, deployment.DB, member))
 		})
 	}
 }
@@ -785,6 +758,21 @@ func TestTOTPEnrollmentCancel(t *testing.T) {
 			assert.JSONEq(t, totpStatusBody("off", 0, false), string(body))
 		})
 	}
+
+	t.Run("after stopping the offer", func(t *testing.T) {
+		t.Parallel()
+		// Given a member who stopped the offer, and then started an enrollment.
+		m := newMember(t)
+		stopOffer(t, m.api, m.client)
+		startEnrollment(t, m.api, m.client, servertest.MemberPassword)
+
+		// When they cancel it.
+		got := answerOf(t, m.client, cancelRequest(t, m.api))
+
+		// Then the offer stays stopped.
+		require.Equal(t, http.StatusOK, got.status, "body: %s", got.body)
+		assert.JSONEq(t, stoppedStatusBody("off", 0, false), string(got.body))
+	})
 
 	t.Run("started in another browser", func(t *testing.T) {
 		t.Parallel()
@@ -849,7 +837,7 @@ func TestTOTPEnrollmentWaitsForMember(t *testing.T) {
 		{"start", func(t *testing.T, deployment *servertest.Deployment, api *servertest.Copy, _ string) *http.Request {
 			// The enrollment under way is over, so the start has one to save.
 			deployment.Clock.Advance(enrollmentLifetime)
-			return totpRequest(t, api, totpPath, "password", servertest.MemberPassword)
+			return totpRequest(t, api, totpPath, "currentPassword", servertest.MemberPassword)
 		}},
 		{"cancel", func(t *testing.T, _ *servertest.Deployment, api *servertest.Copy, _ string) *http.Request {
 			return cancelRequest(t, api)

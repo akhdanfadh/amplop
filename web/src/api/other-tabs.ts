@@ -12,6 +12,7 @@ import { retryAfterDelay } from "./retry-after";
 import { isSessionEnded, rereadSession } from "./session";
 import { endKeptSignedOut, needsSession, showsSignedIn } from "./session-end";
 import type { ApiError } from "./transport";
+import { endRetries } from "./write-options";
 
 /**
  * What the query key of every ask starts with.
@@ -120,6 +121,9 @@ export function watchOtherTabs(client: QueryClient, router: AnyRouter): void {
   });
 
   const stopNews = onAccountDataClearedElsewhere(async (news) => {
+    // Before the server says whose the session is now: a retry due meanwhile
+    // would go out with it.
+    endRetries();
     // Gone is final: the start page is opening. So is signed out: sign-in is
     // opening, and an ask would draw the page again under the cover.
     if (presence.get() === "gone" || signedOutHere()) return;

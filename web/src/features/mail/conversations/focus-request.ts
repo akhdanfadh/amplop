@@ -3,10 +3,10 @@ import { onAccountDataClear } from "@/api/account-data";
 import type { Place } from "./places";
 
 /**
- * FocusRequest is a row an action took out of view, e.g. one in the
- * reading pane that sent the member back to its list: the list focuses
- * that row itself when it stays, e.g. after Mark unread, else the row
- * that took its place, by where this one sat in the list's order.
+ * FocusRequest is a row an action took out of view or brought back, e.g. one
+ * in the reading pane that sent the member back to its list: the list focuses
+ * that row itself when it stays, e.g. after Mark unread, or is back, else the
+ * row that took its place, by where this one sat in the list's order.
  */
 export type FocusRequest = { id: string; dateMs: number; stays: boolean };
 
@@ -65,9 +65,16 @@ function useRowFocusRequest(key: string): FocusRequest | undefined {
 }
 
 /**
+ * AskedRow is the row a list is asked to focus, by its ID, and what to run
+ * once it has, as GridList takes them.
+ */
+export type AskedRow = { askedRow: string | undefined; onAskedRow: () => void };
+
+/**
  * useAskedRow returns the row key's list is asked to focus, by its ID, as
  * GridList takes it: what rowFor finds for the open request, once the
- * list's rows have loaded. A request that no row answers ends.
+ * list's rows have loaded. A request that no row answers ends, as does one
+ * still open when the list goes.
  */
 export function useAskedRow({
   key,
@@ -77,11 +84,14 @@ export function useAskedRow({
   key: string;
   loaded: boolean;
   rowFor: (request: FocusRequest) => string | undefined;
-}): { askedRow: string | undefined; onAskedRow: () => void } {
+}): AskedRow {
   const open = useRowFocusRequest(key);
   const request = loaded ? open : undefined;
   const askedRow = request && rowFor(request);
   const onAskedRow = useCallback(() => takeRowFocus(key), [key]);
+  // A request ends with its list, too: one opened hidden on a phone, from a link,
+  // has drawn no row to carry it out, and opened again later, it starts at its top.
+  useEffect(() => onAskedRow, [onAskedRow]);
   const unanswered = request !== undefined && askedRow === undefined;
   useEffect(() => {
     if (unanswered) onAskedRow();

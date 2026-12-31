@@ -274,6 +274,7 @@ linters:
         - reason
         - recovered_id
         - removal_id
+        - replacement_id
         - request_id
         - retry_in
         - rule
@@ -291,6 +292,7 @@ linters:
         - user_ids
         - username
         - value
+        - version
         - wait
         - waited
 

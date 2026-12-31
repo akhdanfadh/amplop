@@ -605,6 +605,7 @@ export function resultsCount(total: number, most: number): string {
 export const resultsEnd = "That's every match.";
 export const resultsLoading = "Searching...";
 export const resultsLoadingMore = "Loading more results...";
+export const resultsOffline = "You're offline. More results load when the connection returns.";
 export const olderResultsFailed = "Couldn't load more results.";
 
 /**

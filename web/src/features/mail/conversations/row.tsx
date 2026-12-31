@@ -3,7 +3,6 @@ import {
   Fragment,
   memo,
   useContext,
-  useSyncExternalStore,
   type MouseEvent,
   type PointerEvent,
   type ReactElement,
@@ -33,19 +32,11 @@ import { inboxChip, messageCount, moreMarks, rowName, subjectText, unknownSender
 import { actionWords } from "./words";
 
 /**
- * Picks is what a list lets its rows do: off, no picking, e.g. a search's
- * results, whose rows span places that offer different actions; ready,
- * rows can be picked and none is; picking, some are, so every row's box
- * shows.
+ * PickingContext says whether any of the list's rows is picked, so every
+ * row's box shows. A context, not a prop: the rows a list has drawn stay as
+ * drawn, and only their boxes need to know.
  */
-export type Picks = "off" | "ready" | "picking";
-
-/**
- * PickingContext says what the list lets its rows do, off unless it says
- * so. A context, not a prop: the rows a list has drawn stay as drawn, and
- * only their boxes need to know.
- */
-export const PickingContext = createContext<Picks>("off");
+export const PickingContext = createContext(false);
 
 /**
  * RowAccount is what a row shows of its conversation's account.
@@ -79,15 +70,15 @@ export function headingHeight(): number {
  * account (ringed false), which becomes its checkbox while the row is
  * hovered, focused, or picked, and on every row while the list is picking
  * (PickingContext). href opens it, with fromList in its history state as
- * the reading pane's Back needs it; openStore says which conversation the
- * reading pane shows; now is the day its date is shown at; onRest and
- * onLeave run as the pointer comes to rest on it and leaves, to read it
- * ahead; onStar stars or unstars it. Its actions in list, actionsFor's,
- * show over its date while it is hovered (RowActions), and onAction runs
- * one. While its account takes no actions (changers), it has none, and its
- * star is a mark. match, for a search's result, is the message that matched
- * best, whose sender, date, subject, and text around the match the row
- * shows in place of the conversation's, with the matched words marked.
+ * the reading pane's Back needs it; now is the day its date is shown at;
+ * onRest and onLeave run as the pointer comes to rest on it and leaves, to
+ * read it ahead. Its actions in list, actionsFor's, show over its date
+ * while it is hovered (RowActions), but its star, which always shows;
+ * onAction runs one. While its account takes no actions (changers), it has
+ * none, and its star is a mark. match, for a search's result, is the
+ * message that matched best, whose sender, date, subject, and text around
+ * the match the row shows in place of the conversation's, with the matched
+ * words marked.
  */
 export function ConversationRow({
   conversation,
@@ -96,11 +87,9 @@ export function ConversationRow({
   ringed,
   markInbox,
   href,
-  openStore,
   now,
   onRest,
   onLeave,
-  onStar,
   list,
   changers,
   onAction,
@@ -111,17 +100,14 @@ export function ConversationRow({
   ringed: boolean;
   markInbox: boolean;
   href: AppHref;
-  openStore: OpenStore;
   now: Date;
   onRest: () => void;
   onLeave: () => void;
-  onStar: (starred: boolean) => void;
   list: Place;
   changers: Changers;
   onAction: (action: Action) => void;
 }): ReactElement {
   const changes = changers.has(conversation.accountId);
-  const open = useIsOpen(openStore, conversation.id);
   // Opening a conversation while another is open replaces that one in the
   // history: choosing in the reading pane is not a new page, so Back, the
   // phone's or the browser's, returns to the list rather than through each
@@ -181,7 +167,6 @@ export function ConversationRow({
         // The ring is a colour alone, so the name says the account.
         account: ringed && account ? accountName(account) : undefined,
       })}
-      current={open}
       onHoverStart={onRest}
       onHoverEnd={onLeave}
       // The list reads the conversation ahead when focus rests here.
@@ -230,7 +215,7 @@ export function ConversationRow({
             subject={subject}
             inInbox={inInbox}
             labels={labels}
-            onStar={changes ? onStar : undefined}
+            onAction={changes ? onAction : undefined}
           />
         </>
       )}
@@ -240,9 +225,9 @@ export function ConversationRow({
 
 /**
  * RowText is a row's three lines: who, count, and date; subject; and
- * preview, the Inbox chip while inInbox, and the star, which onStar sets,
- * or a mark of it without onStar;
- * match's own, words marked, for a search's result.
+ * preview, the Inbox chip while inInbox, and the star, a button that runs
+ * its action by onAction, or a mark of it without onAction; match's own,
+ * words marked, for a search's result.
  * Memoized: React Aria draws a row again at each selection, focus, or
  * press change, while its text stays.
  */
@@ -258,7 +243,7 @@ const RowText = memo(function RowText({
   subject,
   inInbox,
   labels,
-  onStar,
+  onAction,
 }: {
   conversation: Conversation;
   match: SearchMatchOutput | undefined;
@@ -271,7 +256,7 @@ const RowText = memo(function RowText({
   subject: string;
   inInbox: boolean;
   labels: readonly RowLabel[];
-  onStar: ((starred: boolean) => void) | undefined;
+  onAction: ((action: Action) => void) | undefined;
 }): ReactElement {
   return (
     <div
@@ -336,9 +321,14 @@ const RowText = memo(function RowText({
             conversation.preview
           )}
         </p>
-        <RowMarks inbox={inInbox} labels={labels} />
-        {onStar ? (
-          <StarButton starred={conversation.starred} onStar={onStar} />
+        {/* A search's result shows one at most: its snippet says why it is
+            there. */}
+        <RowMarks inbox={inInbox} labels={labels} most={match ? 1 : 2} />
+        {onAction ? (
+          <StarButton
+            starred={conversation.starred}
+            onStar={(starred) => onAction(starred ? "star" : "unstar")}
+          />
         ) : (
           <StarMark starred={conversation.starred} />
         )}
@@ -354,7 +344,7 @@ const RowText = memo(function RowText({
  * is one line, so a chip is cut rather than wrapped, at 6rem, or shorter
  * to fit, down to 3.5rem, a short word: as the line narrows below what
  * that floor needs, it shows two marks, then one, then none, each with
- * how many more; one at most where the list says so (RowLabelsContext).
+ * how many more; most is how many it shows at the widest.
  * Screen readers hear every label in the row's name (rowName), and the
  * reading pane shows them whole.
  *
@@ -367,17 +357,16 @@ const RowText = memo(function RowText({
 function RowMarks({
   inbox,
   labels,
+  most,
 }: {
   inbox: boolean;
   labels: readonly RowLabel[];
+  most: 1 | 2;
 }): ReactElement | null {
   const marks = [
     ...(inbox ? [{ key: "inbox", name: inboxChip, path: inboxChip }] : []),
     ...labels.map((label) => ({ key: label.path, name: label.name, path: label.path })),
   ];
-  // Search results show one at most: their snippet says why each is
-  // there.
-  const { most = 2 } = useContext(RowLabelsContext);
   if (marks.length === 0) return null;
   // 16 px, the meta text's line and the star's icon, so 2 px stay between
   // it and the subject above. A hovered or open row's surface is the
@@ -434,11 +423,10 @@ function RowMarks({
 }
 
 /**
- * PickBox is a row's leading 36 px, in a list that picks: children, its
- * avatar, or its
- * checkbox, ticked while picked, inside ring, the avatar's account colour,
- * when given, which shows while picking or picked, and
- * while the row is hovered or focused by the keyboard. A press on it picks
+ * PickBox is a row's leading 36 px: children, its avatar, or its checkbox,
+ * ticked while picked, inside ring, the avatar's account colour, when given,
+ * which shows while picking or picked, and while the row is hovered or
+ * focused by the keyboard. A press on it picks
  * or unpicks the row, even while nothing is picked, when a press elsewhere
  * on the row opens it; with Shift while picking, it picks every row from
  * the last one picked, as a Shift press on the row does.
@@ -461,9 +449,8 @@ function PickBox({
   ring: AccountColor | undefined;
   children: ReactNode;
 }): ReactElement {
-  const picks = useContext(PickingContext);
+  const picking = useContext(PickingContext);
   const selection = useSlottedContext(CheckboxContext, "selection");
-  const picking = picks === "picking";
   const range = (event: PointerEvent | MouseEvent) => picking && event.shiftKey;
   const onClick = (event: MouseEvent) => {
     if (range(event)) return;
@@ -471,8 +458,6 @@ function PickBox({
     selection?.onChange?.(!picked);
   };
   const boxed = picking || picked;
-  // A list that does not pick keeps the avatar alone.
-  if (picks === "off") return <>{children}</>;
   return (
     // oxlint-disable-next-line jsx-a11y/no-static-element-interactions, jsx-a11y/click-events-have-key-events -- the row is the control: Space picks it; this is the pointer's way.
     <span
@@ -543,8 +528,10 @@ function PickBox({
  * and take presses only while the row is hovered or one of them has
  * keyboard focus, so the date stays while focus moves from row to row.
  * React Aria's hover ignores touch, so a touch screen never shows them.
+ * Memoized as RowText is: a star otherwise draws every row's buttons again,
+ * several times over, each with its tooltip.
  */
-function RowActions({
+const RowActions = memo(function RowActions({
   conversation,
   list,
   changers,
@@ -555,9 +542,9 @@ function RowActions({
   changers: Changers;
   onAction: (action: Action) => void;
 }): ReactElement | null {
-  const picks = useContext(PickingContext);
+  const picking = useContext(PickingContext);
   const { buttons } = laidOut(actionsFor([conversation], list, changers));
-  if (picks === "picking" || buttons.length === 0) return null;
+  if (picking || buttons.length === 0) return null;
   return (
     <div
       data-slot="row-actions"
@@ -597,7 +584,7 @@ function RowActions({
         })}
     </div>
   );
-}
+});
 
 /**
  * StarButton stars a row, on every row, as Gmail's list and app show it:
@@ -649,43 +636,4 @@ function StarMark({ starred }: { starred: boolean }): ReactElement {
       {starred && <StarIcon className="size-4 fill-current" />}
     </span>
   );
-}
-
-/**
- * OpenStore holds which conversation the reading pane shows, so a row asks
- * only whether it is the one: opening another redraws two rows, not every
- * row the list has loaded.
- */
-export type OpenStore = {
-  get: () => string | undefined;
-  set: (id: string | undefined) => void;
-  subscribe: (listener: () => void) => () => void;
-};
-
-/**
- * createOpenStore returns an OpenStore holding open.
- */
-export function createOpenStore(open: string | undefined): OpenStore {
-  let current = open;
-  const listeners = new Set<() => void>();
-  return {
-    get: () => current,
-    set: (id) => {
-      if (id === current) return;
-      current = id;
-      for (const listener of listeners) listener();
-    },
-    subscribe: (listener) => {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
-  };
-}
-
-/**
- * useIsOpen reports whether store holds id, and redraws only when that
- * answer changes.
- */
-export function useIsOpen(store: OpenStore, id: string): boolean {
-  return useSyncExternalStore(store.subscribe, () => store.get() === id);
 }

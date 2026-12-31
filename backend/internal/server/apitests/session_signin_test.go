@@ -33,6 +33,10 @@ const (
 // client: session's pairLimit.
 const pairFailures = 5
 
+// sessionLifetime is how long a session lives at most: session's
+// maxLifetime.
+const sessionLifetime = 30 * 24 * time.Hour
+
 // otherClient is a prefix no server test's client is counted by.
 const otherClient = "192.0.2.1/32"
 
@@ -95,8 +99,8 @@ func TestSessionSignIn(t *testing.T) {
 	assert.Equal(t, 1, countAttempts(t, deployment, signInAttempts))
 }
 
-// An administrator without a confirmed authenticator is signed in only to
-// set one up, on a session that ends soon.
+// An administrator without a confirmed authenticator is signed in as an
+// administrator, on a session that lives as long as a member's.
 func TestSessionSignInAdminWithoutTOTP(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
@@ -119,15 +123,14 @@ func TestSessionSignInAdminWithoutTOTP(t *testing.T) {
 			// When they sign in.
 			got := answerOf(t, client, signInRequest(t, api, firstAdminEmail, firstAdminPassword))
 
-			// Then the session is for setting up two-factor alone.
+			// Then the session lives as long as any, and administers.
 			require.Equal(t, http.StatusCreated, got.status, "body: %s", got.body)
 			assert.JSONEq(t, signInCompleteBody, string(got.body))
-			assertSetsCookie(t, got.header, sessionCookieName, session.EnrollmentSessionLifetime)
+			assertSetsCookie(t, got.header, sessionCookieName, sessionLifetime)
 			saved := newestSession(t, deployment, memberID(t, deployment, firstAdminEmail))
-			assert.Equal(t, session.EnrollmentSessionLifetime, saved.ExpiresAt.Sub(saved.CreatedAt))
-			var current struct{ Data struct{ TOTPRequired bool } }
-			getJSON(t, client, api.URL.JoinPath("/api/v0/sessions/current").String(), http.StatusOK, &current)
-			assert.True(t, current.Data.TOTPRequired)
+			assert.Equal(t, sessionLifetime, saved.ExpiresAt.Sub(saved.CreatedAt))
+			status, body := sendJSON(t, client, http.MethodGet, api.URL.JoinPath("/api/v0/members").String(), "")
+			assert.Equal(t, http.StatusOK, status, "body: %s", body)
 		})
 	}
 }
@@ -243,7 +246,7 @@ func TestSessionSignInWithCode(t *testing.T) {
 			saved := newestSession(t, deployment, member)
 			assert.Equal(t, now, saved.CreatedAt)
 			cookie := assertSetsCookie(t, got.header, sessionCookieName, saved.ExpiresAt.Sub(now))
-			assert.Greater(t, saved.ExpiresAt.Sub(now), session.EnrollmentSessionLifetime, "a full session")
+			assert.Equal(t, sessionLifetime, saved.ExpiresAt.Sub(now))
 			assert.NotContains(t, string(got.body), cookie)
 			assertClearsCookie(t, got.header, challengeCookieName)
 			assert.Zero(t, countRows(t, deployment, "transient.sign_in_challenges"))

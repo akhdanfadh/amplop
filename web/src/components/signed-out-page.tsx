@@ -1,7 +1,14 @@
-import { useLayoutEffect, useRef, useState, type ReactElement, type ReactNode } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactElement,
+  type ReactNode,
+} from "react";
 import { cn } from "@/lib/cn";
 import { Address } from "@/components/address";
-import { arriveAt, hasGoneOn } from "@/lib/focus-home";
+import { arriveAt, hasGoneOn, nothingHasFocus } from "@/lib/focus-home";
 import { stepEnterClass } from "@/components/step-change";
 import { Card, CardContent, CardDescription, CardHeader } from "@/components/ui/card";
 
@@ -12,8 +19,8 @@ import { Card, CardContent, CardDescription, CardHeader } from "@/components/ui/
  * then after, e.g. a link out of the flow, under the card. The title takes
  * focus when the page opens, and again when step changes, e.g. from the form
  * to its outcome, unless the member went on to another control meanwhile;
- * describedBy names an element it reads with it, e.g. a notice above the
- * form.
+ * describedBy holds the ids of what it reads with it, parted by spaces, e.g.
+ * of the notices above the form.
  */
 export function SignedOutPage({
   title,
@@ -51,11 +58,17 @@ export function SignedOutPage({
   // reader starts from its title. A layout effect runs before the content's
   // own effects, so content may move focus on afterwards, e.g. to the field
   // of a form shown again. A later step leaves alone a member who went on
-  // elsewhere while its answer was on its way, e.g. to the two-factor setup
-  // card's Sign out.
+  // elsewhere while its answer was on its way, e.g. to "Not now" under the
+  // two-factor offer.
   useLayoutEffect(() => {
     if (stepped && hasGoneOn()) return;
     arriveAt(titleRef.current);
+  }, [step, stepped]);
+  // Again once the content's own effects ran, if nothing has focus yet: a step
+  // whose question led here, e.g. "Cancel setup?", keeps the page inert until
+  // its dialog has gone, so the title could not take it before.
+  useEffect(() => {
+    if (nothingHasFocus()) arriveAt(titleRef.current);
   }, [step, stepped]);
 
   return (

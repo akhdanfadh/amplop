@@ -89,7 +89,9 @@ export function SetupGate({ children }: { children: ReactNode }) {
   }
 
   if (!done && !isSetup) return <Navigate to="/setup" replace />;
-  if (done && isSetup) return <Navigate to="/" replace />;
+  // Whoever just created the first administrator is signed in, and is offered
+  // two-factor authentication as after a sign-in.
+  if (done && isSetup) return <Navigate to={completedHere ? "/two-factor-setup" : "/"} replace />;
 
   return <SetupContext.Provider value={value}>{children}</SetupContext.Provider>;
 }

@@ -22,9 +22,10 @@ const slack = 0.5;
 const layoutUnit = 1 / 64;
 
 /**
- * Edge is a side of a box, or the middle between its top and its bottom.
+ * Edge is a side of a box, the middle between its top and its bottom, or the
+ * centre between its left and its right.
  */
-type Edge = "top" | "right" | "bottom" | "left" | "middle";
+type Edge = "top" | "right" | "bottom" | "left" | "middle" | "centre";
 
 /**
  * elementOf returns the element place is or finds, and fails for none, e.g.
@@ -62,6 +63,13 @@ function drawnBox(place: Element | DOMRect): DOMRect {
     throw new Error(`${nameOf(place)} has a length that is no number`);
   if (box.width === 0 && box.height === 0) throw new Error(`${nameOf(place)} is not drawn`);
   return box;
+}
+
+/**
+ * theWindow returns the window's own box, which holds what a member sees.
+ */
+export function theWindow(): DOMRect {
+  return new DOMRect(0, 0, innerWidth, innerHeight);
 }
 
 /**
@@ -263,9 +271,10 @@ export const layoutMatchers = {
     return expected(this, out.length === 0, place, `to be inside ${nameOf(other)}`, found);
   },
   toLineUpWith(this: MatcherState, place: Place, other: Place, edge: Edge) {
-    const [own, theirs] = [boxOf(place), boxOf(other)].map((box) =>
-      edge === "middle" ? (box.top + box.bottom) / 2 : box[edge],
-    );
+    const [own, theirs] = [boxOf(place), boxOf(other)].map((box) => {
+      if (edge === "middle") return (box.top + box.bottom) / 2;
+      return edge === "centre" ? (box.left + box.right) / 2 : box[edge];
+    });
     const found = `its ${edge} is at ${px(own)}, the other's at ${px(theirs)}`;
     const claim = `to line up with the ${edge} of ${nameOf(other)}`;
     return expected(this, Math.abs(own - theirs) <= slack, place, claim, found);

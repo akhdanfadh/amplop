@@ -1,6 +1,7 @@
 package identitystore
 
 import (
+	"context"
 	"crypto/sha256"
 	"errors"
 	"testing"
@@ -14,6 +15,7 @@ import (
 	"amplop/internal/identity/util/passwordhash"
 	"amplop/internal/infra/dbosutil"
 	"amplop/internal/infra/postgres/postgrestest"
+	"amplop/internal/util/attemptlimit"
 	"amplop/internal/util/encryption"
 	"amplop/internal/util/memberid"
 
@@ -47,10 +49,17 @@ func (f *recoveryAccounts) recoveryChange(account.User) (recovery.Change, error)
 // closes when the test ends.
 func recoveryStorage(t *testing.T, f *recoveryAccounts) *DB {
 	t.Helper()
-	kit, err := dbosutil.NewClient(t.Context(), databaseSettings(f.conn.Config().ConnString()), "amplop test", discard)
+	return withJobs(t, f.db, f.conn)
+}
+
+// withJobs returns db saving its jobs with the real job client, on conn's
+// database.
+func withJobs(t *testing.T, db *DB, conn *pgx.Conn) *DB {
+	t.Helper()
+	kit, err := dbosutil.NewClient(t.Context(), databaseSettings(conn.Config().ConnString()), "amplop test", discard)
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, kit.Close()) })
-	return New(f.db.pool, identityjobs.NewClient(kit))
+	return New(db.pool, identityjobs.NewClient(kit))
 }
 
 // savedNotices returns how many recovery notices DBOS holds.
@@ -143,19 +152,22 @@ func TestUpdateRecoveryNoticeNotSaved(t *testing.T) {
 		CREATE TRIGGER reject_notice BEFORE INSERT ON dbos.workflow_status FOR EACH ROW EXECUTE FUNCTION reject_notice();`)
 	require.NoError(t, err)
 
-	err = db.UpdateRecovery(t.Context(), f.user, f.recoveryChange)
+	_, err = db.UpdateRecovery(t.Context(), f.user, recovery.Options{}, f.recoveryChange)
 
 	require.ErrorContains(t, err, "notice rejected")
 	assert.Equal(t, before, recoverySnapshot(t, f.conn, f.user.Int64()))
 	assert.Zero(t, savedNotices(t, f.conn))
 }
 
-// A recovery refused at its audit event or at commit rolls back every
-// change, and the notice with it.
+// A recovery refused at one of its writes or at commit returns an error that
+// names the write, and rolls back every change, and the notice with it.
 func TestUpdateRecoveryRollsBack(t *testing.T) {
-	for _, c := range []struct{ name, trigger string }{
-		{"audit", "CREATE TRIGGER reject_write BEFORE INSERT ON audit_events FOR EACH ROW EXECUTE FUNCTION reject_recovery()"},
-		{"commit", "CREATE CONSTRAINT TRIGGER reject_write AFTER INSERT ON audit_events DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION reject_recovery()"},
+	for _, c := range []struct{ name, trigger, want string }{
+		// The password's own write leaves this column alone, so it passes.
+		{"stopped offer", "CREATE TRIGGER reject_write BEFORE UPDATE OF totp_offer_stopped_at ON users FOR EACH ROW EXECUTE FUNCTION reject_recovery()", "remove recovery factor: clear stopped TOTP offer: "},
+		{"factor", "CREATE TRIGGER reject_write BEFORE DELETE ON user_totp FOR EACH ROW EXECUTE FUNCTION reject_recovery()", "remove recovery factor: delete TOTP factor: "},
+		{"audit", "CREATE TRIGGER reject_write BEFORE INSERT ON audit_events FOR EACH ROW EXECUTE FUNCTION reject_recovery()", "record administrator recovery: "},
+		{"commit", "CREATE CONSTRAINT TRIGGER reject_write AFTER INSERT ON audit_events DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION reject_recovery()", ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			f := newRecovery(t)
@@ -166,9 +178,9 @@ func TestUpdateRecoveryRollsBack(t *testing.T) {
 			_, err = f.conn.Exec(t.Context(), c.trigger)
 			require.NoError(t, err)
 
-			err = db.UpdateRecovery(t.Context(), f.user, f.recoveryChange)
+			_, err = db.UpdateRecovery(t.Context(), f.user, recovery.Options{}, f.recoveryChange)
 
-			require.ErrorContains(t, err, "recovery rejected")
+			require.ErrorContains(t, err, c.want+"ERROR: recovery rejected")
 			assert.Equal(t, before, recoverySnapshot(t, f.conn, f.user.Int64()))
 			assert.Zero(t, savedNotices(t, f.conn), "the notice rolls back with the recovery")
 		})
@@ -195,7 +207,8 @@ func TestUpdateRecoveryWaitsForSignIn(t *testing.T) {
 		})
 
 		recovered := postgrestest.Blocked(t, f.db.pool, func() error {
-			return db.UpdateRecovery(t.Context(), f.user, f.recoveryChange)
+			_, err := db.UpdateRecovery(t.Context(), f.user, recovery.Options{}, f.recoveryChange)
+			return err
 		}, "the recovery did not wait for the sign-in")
 		require.NoError(t, finish())
 		require.NoError(t, postgrestest.Receive(t, recovered))
@@ -209,12 +222,13 @@ func TestUpdateRecoveryWaitsForSignIn(t *testing.T) {
 		f := newRecovery(t)
 		db := recoveryStorage(t, f)
 		finish := postgrestest.HoldInCallback(t, f.db.pool, func(pause func() error) error {
-			return db.UpdateRecovery(t.Context(), f.user, func(account.User) (recovery.Change, error) {
+			_, err := db.UpdateRecovery(t.Context(), f.user, recovery.Options{}, func(account.User) (recovery.Change, error) {
 				if err := pause(); err != nil {
 					return recovery.Change{}, err
 				}
 				return f.recoveryChange(account.User{})
 			})
+			return err
 		})
 		stop := errors.New("sign-in stopped by the test")
 		var seen string
@@ -256,7 +270,7 @@ func TestUpdateRecoveryClears(t *testing.T) {
 	setupAttempts := rowCount(t, f.conn, countSetups)
 	require.Positive(t, setupAttempts)
 
-	err := db.UpdateRecovery(t.Context(), f.user, f.recoveryChange)
+	_, err := db.UpdateRecovery(t.Context(), f.user, recovery.Options{}, f.recoveryChange)
 
 	require.NoError(t, err)
 	for _, query := range cleared {
@@ -265,4 +279,184 @@ func TestUpdateRecoveryClears(t *testing.T) {
 	assert.Equal(t, foreign, recoverySnapshot(t, f.conn, f.otherUser.Int64()))
 	assert.Equal(t, setupAttempts, rowCount(t, f.conn, countSetups))
 	assert.Equal(t, 1, savedNotices(t, f.conn), "the notice is saved with the recovery")
+}
+
+// removeSystemEmailOptions asks for a recovery that removes the settings too.
+var removeSystemEmailOptions = recovery.Options{RemoveSystemEmail: true}
+
+// insertSystemEmail saves settings as an administrator's save would.
+func insertSystemEmail(t *testing.T, conn *pgx.Conn) {
+	t.Helper()
+	_, err := conn.Exec(t.Context(), "INSERT INTO system_email (host, port, security, from_address, from_name, saved_at, saved_by_user_id) VALUES ('smtp.example.com', 25, 'none', 'amplop@example.com', 'amplop', now(), (SELECT min(id) FROM users))")
+	require.NoError(t, err)
+}
+
+// A recovery that also removes the system email settings does all of it or
+// nothing: refused at any of its writes, or at commit, it returns an error that
+// names the write, and the account, the settings, and every account's reset
+// links stay.
+func TestUpdateRecoveryRemovingSystemEmailRollsBack(t *testing.T) {
+	const reject = " FOR EACH ROW EXECUTE FUNCTION reject_recovery()"
+	for _, c := range []struct{ name, breaks, want string }{
+		{"settings not locked", "ALTER TABLE system_email RENAME TO system_email_gone", `lock system email: ERROR: relation "system_email" does not exist`},
+		{"settings", "CREATE TRIGGER reject_write BEFORE DELETE ON system_email" + reject, "remove system email: ERROR: recovery rejected"},
+		{"counted test message", "CREATE TRIGGER reject_write BEFORE DELETE ON transient.attempts FOR EACH ROW WHEN (OLD.limit_name = 'test-message') EXECUTE FUNCTION reject_recovery()", "delete test-message attempts: ERROR: recovery rejected"},
+		// The recovered account's own link passes: its delete comes before.
+		{"another account's link", "CREATE TRIGGER reject_write BEFORE DELETE ON transient.password_reset_links FOR EACH ROW WHEN (OLD.email = 'other@example.com') EXECUTE FUNCTION reject_recovery()", "delete every reset link: ERROR: recovery rejected"},
+		{"audit event", "CREATE TRIGGER reject_write BEFORE INSERT ON audit_events FOR EACH ROW WHEN (NEW.action = 'system-email-removed') EXECUTE FUNCTION reject_recovery()", "record system email removal: "},
+		{"commit", "CREATE CONSTRAINT TRIGGER reject_write AFTER DELETE ON system_email DEFERRABLE INITIALLY DEFERRED" + reject, "ERROR: recovery rejected"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			// Given saved settings, and a database that refuses one write.
+			f := newRecovery(t)
+			db := recoveryStorage(t, f)
+			insertSystemEmail(t, f.conn)
+			require.NoError(t, reserveTestMessage(t, db, f.otherUser))
+			account, other := recoverySnapshot(t, f.conn, f.user.Int64()), recoverySnapshot(t, f.conn, f.otherUser.Int64())
+			settings, err := f.db.ReadSystemEmail(t.Context())
+			require.NoError(t, err)
+			_, err = f.conn.Exec(t.Context(), `CREATE FUNCTION reject_recovery() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'recovery rejected'; END $$`)
+			require.NoError(t, err)
+			_, err = f.conn.Exec(t.Context(), c.breaks)
+			require.NoError(t, err)
+
+			// When the administrator is recovered with the option.
+			removed, err := db.UpdateRecovery(t.Context(), f.user, removeSystemEmailOptions, f.recoveryChange)
+
+			// Then nothing changed.
+			require.ErrorContains(t, err, c.want)
+			assert.Nil(t, removed, "no settings are reported as removed")
+			_, err = f.conn.Exec(t.Context(), "ALTER TABLE IF EXISTS system_email_gone RENAME TO system_email")
+			require.NoError(t, err)
+			kept, err := f.db.ReadSystemEmail(t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, settings, kept)
+			assert.Equal(t, account, recoverySnapshot(t, f.conn, f.user.Int64()))
+			assert.Equal(t, other, recoverySnapshot(t, f.conn, f.otherUser.Int64()))
+			assert.Equal(t, 1, rowCount(t, f.conn, countTestMessages))
+			assert.Zero(t, savedNotices(t, f.conn))
+		})
+	}
+}
+
+// A test message that is being counted when a recovery removes the settings
+// does not count afterwards: the recovery waits for it.
+func TestUpdateRecoveryRemovingSystemEmailWaitsForTestMessage(t *testing.T) {
+	// Given a test message of another account that holds the count's lock and is not saved yet.
+	f := newRecovery(t)
+	db := recoveryStorage(t, f)
+	insertSystemEmail(t, f.conn)
+	sender := adminSession(t, db, f.otherUser)
+	finish := postgrestest.HoldInCallback(t, f.db.pool, func(pause func() error) error {
+		return db.ReserveTestMessage(t.Context(), f.otherUser, sender, fixtureTime, func([]time.Time) (attemptlimit.Span, error) {
+			return testMessageSpan, pause()
+		})
+	})
+
+	// When the administrator is recovered with the option, and the test message
+	// is saved while the recovery waits.
+	recovered := postgrestest.Blocked(t, f.db.pool, func() error {
+		_, err := db.UpdateRecovery(t.Context(), f.user, removeSystemEmailOptions, f.recoveryChange)
+		return err
+	}, "the recovery did not wait for the test message")
+	require.NoError(t, finish())
+	require.NoError(t, postgrestest.Receive(t, recovered))
+
+	// Then none is left.
+	assert.Zero(t, rowCount(t, f.conn, countTestMessages))
+}
+
+// A recovery returns every setting it removes but the password. A column added
+// to system_email fails here until the delete and [recovery.RemovedSystemEmail]
+// have it, or this test names it beside those that say nothing an operator
+// types back: nothing else records what was removed. TestRemovedLine in
+// identitycli holds the command's summary to that struct.
+func TestUpdateRecoveryRemovedSystemEmailComplete(t *testing.T) {
+	// Given saved settings with every column filled.
+	f := newRecovery(t)
+	db := recoveryStorage(t, f)
+	_, err := f.conn.Exec(t.Context(), `INSERT INTO system_email (host, port, security, username, password_key_id, password_ciphertext, from_address, from_name, saved_at, saved_by_user_id)
+		VALUES ('smtp.example.com', 587, 'starttls', 'mailer', '1', 'sealed', 'amplop@example.com', 'Mail', now(), $1)`, f.user.Int64())
+	require.NoError(t, err)
+	var saved map[string]any
+	require.NoError(t, f.conn.QueryRow(t.Context(), "SELECT to_jsonb(s) - '{id,password_key_id,password_ciphertext,tested_at,revision,saved_at,saved_by_user_id}'::text[] FROM system_email s").Scan(&saved))
+	for column, value := range saved {
+		require.NotEmpty(t, value, "fill the column %s, or its return proves nothing", column)
+	}
+
+	// When
+	removed, err := db.UpdateRecovery(t.Context(), f.user, removeSystemEmailOptions, f.recoveryChange)
+
+	// Then
+	require.NoError(t, err)
+	require.NotNil(t, removed)
+	returned := map[string]any{
+		"host": removed.Host, "port": float64(removed.Port), "security": string(removed.Security), "username": removed.Username,
+		"from_address": removed.FromAddress, "from_name": removed.FromName,
+	}
+	assert.Equal(t, saved, returned)
+}
+
+// A reset link another transaction has saved but not committed ends too: the
+// recovery waits for it.
+func TestUpdateRecoveryRemovingSystemEmailWaitsForLinks(t *testing.T) {
+	// Given a transaction that has saved another account's link.
+	f := newRecovery(t)
+	db := recoveryStorage(t, f)
+	insertSystemEmail(t, f.conn)
+	holder, err := f.conn.Begin(t.Context())
+	require.NoError(t, err)
+	defer holder.Rollback(t.Context()) //nolint:errcheck // Only cleans up after a failed test; after Commit it reports the transaction closed.
+	_, err = holder.Exec(t.Context(), "INSERT INTO transient.password_reset_links (token_hash, user_id, email, created_at, expires_at) VALUES (sha256('uncommitted'), $1, 'other@example.com', $2, $2)", f.otherUser.Int64(), fixtureTime)
+	require.NoError(t, err)
+
+	// When the administrator is recovered with the option, and the link commits
+	// while the recovery waits.
+	recovered := postgrestest.Blocked(t, f.db.pool, func() error {
+		_, err := db.UpdateRecovery(t.Context(), f.user, removeSystemEmailOptions, f.recoveryChange)
+		return err
+	}, "the recovery did not wait for the link")
+	require.NoError(t, holder.Commit(t.Context()))
+	require.NoError(t, postgrestest.Receive(t, recovered))
+
+	// Then no link is left.
+	assert.Zero(t, rowCount(t, f.conn, "SELECT count(*) FROM transient.password_reset_links"))
+}
+
+// A recovery whose context ends while it waits for a lock changes nothing.
+func TestUpdateRecoveryRemovingSystemEmailCancelled(t *testing.T) {
+	for _, c := range []struct{ name, lock, want string }{
+		{"test messages", lockTestMessages, "lock test-message attempts: "},
+		// It conflicts with the recovery's table lock alone, not with its row writes.
+		{"reset links", "LOCK TABLE transient.password_reset_links IN ROW EXCLUSIVE MODE", "lock reset links: "},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			// Given a transaction that holds c's lock.
+			f := newRecovery(t)
+			db := recoveryStorage(t, f)
+			insertSystemEmail(t, f.conn)
+			before := recoverySnapshot(t, f.conn, f.user.Int64())
+			holder, err := f.conn.Begin(t.Context())
+			require.NoError(t, err)
+			defer holder.Rollback(t.Context()) //nolint:errcheck // Only cleans up after a failed test; after Commit it reports the transaction closed.
+			_, err = holder.Exec(t.Context(), c.lock)
+			require.NoError(t, err)
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			recovered := postgrestest.Blocked(t, f.db.pool, func() error {
+				_, err := db.UpdateRecovery(ctx, f.user, removeSystemEmailOptions, f.recoveryChange)
+				return err
+			}, "the recovery did not wait for the lock")
+
+			// When the recovery's context ends.
+			cancel()
+			err = postgrestest.Receive(t, recovered)
+
+			// Then it says what it waited for, and nothing changed.
+			require.ErrorContains(t, err, c.want)
+			require.NoError(t, holder.Commit(t.Context()))
+			assert.Equal(t, before, recoverySnapshot(t, f.conn, f.user.Int64()))
+			assert.Equal(t, 1, rowCount(t, f.conn, "SELECT count(*) FROM system_email"))
+		})
+	}
 }

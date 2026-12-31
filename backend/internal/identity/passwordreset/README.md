@@ -18,6 +18,7 @@ sequenceDiagram
     participant Mail as systememail.Service
     Visitor->>API: ask for a link, with an email
     API->>Service: Request
+    Note over Service: refused for every email while amplop is under maintenance
     Service->>Store: RecordPasswordResetRequest
     Note over Store: one transaction: the client's limit, the attempt and the saved link job
     API-->>Visitor: requested, the same for every email
@@ -33,7 +34,7 @@ sequenceDiagram
     Service->>Store: ReadPasswordReset
     Note over Service: hash the password
     Service->>Store: CompletePasswordReset
-    Note over Store: one transaction: the account's lock, the password, the ended sign-ins and unfinished two-factor changes, the deleted links and the saved notice job
+    Note over Store: one transaction: the account's lock, the password, the ended sign-ins and unfinished two-factor changes, the two-factor offer started again, the deleted links and the saved notice job
     API-->>Visitor: the account's email, to sign in with
     Worker->>Service: SendNotice
     Service->>Store: ReadPasswordChangedNotice
@@ -57,7 +58,7 @@ The rejected choices:
 
 The two jobs do not retry the same failures.
 Both stop when retrying cannot help, e.g. at a recipient the mail server refuses for good.
-The link job also stops at a refused sign-in and at any other refusal for good ([`link.go`](link.go)): any visitor's request for a known email starts one, so its retries would repeat a refused sign-in as often as people ask, and the member can ask again.
+The link job also stops at a refused sign-in and at any other refusal for good ([`systememail/outcome.go`](../systememail/outcome.go)): any visitor's request for a known email starts one, so its retries would repeat a refused sign-in as often as people ask, and the member can ask again.
 The notice job retries those ([`systememail/outcome.go`](../systememail/outcome.go)): no one can ask for a lost notice again, its retries leave an administrator time to fix the settings, and only a completed reset starts one.
 The rejected choices:
 
@@ -72,4 +73,5 @@ The member's own limits are what protects their inbox.
 A saved link's row holds its account's own address, until the link is deleted.
 
 Three writers delete an account's reset links, each in its own transaction: a completed reset, a deactivation ([`identitystore/members.go`](../identitystore/members.go)) and `amplop recover-admin` ([`identitystore/recovery.go`](../identitystore/recovery.go)).
+With `--remove-system-email` the last deletes every account's, since whoever saved the settings may hold a link for each.
 The link job checks its link before each later try ([`link.go`](link.go)), and mails nothing once the link no longer works.

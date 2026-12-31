@@ -1,0 +1,27 @@
+diff --git a/dist/esm/query.js b/dist/esm/query.js
+index 99f63dfc281f021059505c2aa72e3db074cb85b5..30b880da2db67a05dd8b65463c67e5fdba481226 100644
+--- a/dist/esm/query.js
++++ b/dist/esm/query.js
+@@ -2123,7 +2123,21 @@ function queryCollectionOptions(config) {
+         }
+       });
+     };
+-    const loadSubsetDedupe = syncMode === `eager` ? void 0 : createQueryFromOpts;
++    const loadSubsetDedupe = syncMode === `eager` ? void 0 : (opts) => {
++      const result = createQueryFromOpts(opts);
++      if (!opts.orderBy || !opts.onServedEnd) return result;
++      const note = () => {
++        const data = state.observers.get(hashKey(generateQueryKeyFromOptions(opts)))?.getCurrentResult().data;
++        const rows = data && select ? select(data) : data;
++        const last = Array.isArray(rows) ? rows.at(-1) : void 0;
++        if (last) opts.onServedEnd(last);
++      };
++      if (result === true) {
++        note();
++        return true;
++      }
++      return result.then(note);
++    };
+     return {
+       loadSubset: loadSubsetDedupe,
+       unloadSubset: syncMode === `eager` ? void 0 : unloadSubset,

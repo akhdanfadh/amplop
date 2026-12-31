@@ -56,6 +56,7 @@ type VisitorOperation = {
  */
 const visitorOperations: Record<VisitorOperation, true> = {
   "GET /api/v0/health": true,
+  "GET /api/v0/maintenance": true,
   "GET /api/v0/ready": true,
   "GET /api/v0/registration": true,
   "GET /api/v0/setup": true,
@@ -76,18 +77,17 @@ export const memberSession: CurrentSession = {
   email: "ana@example.com",
   emailVerified: true,
   role: "member",
-  totpRequired: false,
+  underMaintenance: false,
 };
 
 /**
- * A signed-in administrator's session, with two-factor authentication on,
- * as the pages only administrators have need.
+ * A signed-in administrator's session.
  */
 export const adminSession: CurrentSession = { ...memberSession, role: "admin" };
 
 /**
  * System email settings that are saved and passed a test, so an
- * administrator's frame shows no setup reminder.
+ * administrator's frame shows no banner about it.
  */
 export const testedSystemEmail: SystemEmailSettings = {
   host: "smtp.example.com",
@@ -98,6 +98,9 @@ export const testedSystemEmail: SystemEmailSettings = {
   fromAddress: "amplop@example.com",
   fromName: "amplop",
   testedAt: "2026-11-12T09:38:00Z",
+  savedAt: "2026-11-12T09:38:00Z",
+  savedByEmail: "ana@example.com",
+  changeShownUntil: null,
 };
 
 /**
@@ -181,9 +184,10 @@ let installed: Server[] = [];
  * with nothing to report: setup is done, the session read answers
  * session, or a 401 without one, the member has no connected account and
  * syncing runs, system email is saved and tested, registration is closed,
- * and amplop is ready. Those are the reads the app's frame, sign-in, and a
- * failed message body make on their own, so a test adds only its page's
- * routes; its own route for any of them replaces the quiet answer.
+ * amplop is not under maintenance, and it is ready. Those are the reads the
+ * app's frame, sign-in, the page that asks for a reset link, and a failed
+ * message body make on their own, so a test adds only its page's routes; its
+ * own route for any of them replaces the quiet answer.
  */
 export function fakeServer(session?: CurrentSession): Server {
   const routes: Route[] = [];
@@ -249,10 +253,13 @@ export function fakeServer(session?: CurrentSession): Server {
   server.on("GET", "/api/v0/sessions/current", () => data(server.session));
   // The signed-in frame's sync banner.
   server.on("GET", "/api/v0/connected-accounts", () => data(noAccounts));
-  // An administrator's setup reminder.
+  // An administrator's banners about system email.
   server.on("GET", "/api/v0/system-email", () => data({ settings: testedSystemEmail }));
   // Sign-in asks whether to offer registration.
   server.on("GET", "/api/v0/registration", () => data(closed));
+  // Sign-in and the page that asks for a reset link ask whether amplop is
+  // under maintenance.
+  server.on("GET", "/api/v0/maintenance", () => data({ underMaintenance: false }));
   // A message body that failed asks whether amplop is updating.
   server.on("GET", "/api/v0/ready", () => data({ status: "ready" }));
   return server;

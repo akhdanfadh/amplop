@@ -15,8 +15,18 @@ import { twoFrames } from "@/test/wait";
 // it then gets (DESIGN.md "Layout"), on Security with many signed-in
 // browsers, its longest section.
 
-const twoFactorOff: TotpStatus = { status: "off", backupCodesLeft: 0, backupCodesWaiting: false };
-const twoFactorOn: TotpStatus = { status: "on", backupCodesLeft: 10, backupCodesWaiting: false };
+const twoFactorOff: TotpStatus = {
+  status: "off",
+  backupCodesLeft: 0,
+  backupCodesWaiting: false,
+  offered: true,
+};
+const twoFactorOn: TotpStatus = {
+  status: "on",
+  backupCodesLeft: 10,
+  backupCodesWaiting: false,
+  offered: false,
+};
 
 const thisBrowser: ListedSession = {
   id: "0193c8a0-0000-7000-8000-000000000001",

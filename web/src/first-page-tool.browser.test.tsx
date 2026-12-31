@@ -11,7 +11,7 @@ it("lets the first Tab go on where a tool opened the page from a menu", async ()
   await pressAsTool(page.getByRole("button", { name: "ana@example.com" }));
   await pressAsTool(page.getByRole("link", { name: "Settings" }));
   await expect.element(page.getByRole("region", { name: "Settings page" })).toHaveFocus();
-  const first = page.getByRole("link", { name: "Set up two-factor authentication" });
+  const first = page.getByRole("link", { name: "Turn on two-factor authentication" });
   await expect.element(first).toBeVisible();
 
   // When

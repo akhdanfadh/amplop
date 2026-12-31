@@ -125,6 +125,19 @@ export function useSignedInSession(): CurrentSession | undefined {
 }
 
 /**
+ * useLiveSession returns the signed-in member's session as the server last
+ * gave it, or undefined, for what must notice a change while it is open, e.g.
+ * the end of maintenance: it reads the session again when the window regains
+ * focus. It adds no request as the page draws: the guard has read the session
+ * by then.
+ */
+export function useLiveSession(): CurrentSession | undefined {
+  return useGetCurrentSession({
+    query: { refetchOnMount: false, refetchOnReconnect: false },
+  }).data?.data;
+}
+
+/**
  * The reads that describe a session rather than the member's data: the
  * session itself, its two-factor status, and the browsers signed in.
  */
@@ -142,10 +155,7 @@ const sessionKeys = [
  *
  * DESIGN: the member is the same, so the rest of their data stays, mail's
  * collections included, which refresh only a list's newest page, on their own
- * timer. A read the old session was refused, e.g. an administrator's before
- * two-factor authentication, is read again as its page mounts (TanStack
- * Query's retryOnMount). A new read that describes the session joins
- * sessionKeys.
+ * timer. A new read that describes the session joins sessionKeys.
  */
 export async function resetSession(client: QueryClient): Promise<void> {
   await Promise.all(sessionKeys.map((queryKey) => client.resetQueries({ queryKey, exact: true })));

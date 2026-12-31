@@ -7,17 +7,26 @@ import {
   getSendSystemEmailTestMessageMutationKey,
   useSaveSystemEmail,
 } from "@/api/generated/amplop";
-import type { SystemEmailSettings } from "@/api/generated/model";
-import { failureMessage, uncertainOutcome } from "@/api/problem";
+import type { NewSystemEmailSettings, SystemEmailSettings } from "@/api/generated/model";
+import { failureMessage, uncertainOutcome, userMessage } from "@/api/problem";
+import type { ApiError } from "@/api/transport";
 import { useAppForm } from "@/components/form/app-form";
-import { useFormContext } from "@/components/form/form-context";
+import { focusFirstInvalid } from "@/components/form/form";
 import { useFormRequest } from "@/components/form/request";
 import { LeaveWarning, type LeaveWarningText } from "@/components/leave-warning";
 import { RequestError } from "@/components/request-error";
 import { Button } from "@/components/ui/button";
 import { FieldDescription, FieldGroup, FieldLegend, FieldSet } from "@/components/ui/field";
 import { isSessionEnded } from "@/api/session";
-import { followedPort, settingsSchema, settingsValues, usualPort } from "./settings-schema";
+import { PasswordDialog } from "@/features/identity/password-proof/dialog";
+import {
+  changesNothing,
+  followedPort,
+  settingsSchema,
+  settingsValues,
+  usualPort,
+  type SettingsValues,
+} from "./settings-schema";
 import { portHint, securityNames } from "./text";
 
 /**
@@ -42,14 +51,32 @@ const securityOptions = [
 }[];
 
 /**
- * The two save buttons' words while a save sends.
+ * The save buttons' names, which the dialog's button repeats.
+ */
+const saveNames = { test: "Save and send test", save: "Save only" } as const;
+
+/**
+ * What a save asks before it sends.
+ */
+const askSaveTitle = "Save the system email settings?";
+
+/**
+ * Why it asks, which ends the sentence its dialog writes under the field's
+ * name (PasswordQuestion).
+ */
+const askSaveReason = "password reset links go through this mail server";
+
+/**
+ * What the dialog's button says while it sends the save. The form's own two
+ * buttons take it too, since SubmitButton requires such words, but they send
+ * nothing, so they never show it.
  */
 const saving = "Saving...";
 
 /**
- * What a save whose answer was lost says, after the cause. Saving replaces
- * every setting, so saving the same values again is safe, and the form stays
- * open and editable to do it.
+ * What a save whose answer was lost says in the dialog, after the cause.
+ * Saving replaces every setting, so saving the same values again is safe, and
+ * the dialog stays open to do it.
  */
 const lostSave = "The settings might not have been saved. Save them again.";
 
@@ -96,23 +123,40 @@ type SubmitMeta = { action: SaveAction };
 const saveOnly: SubmitMeta = { action: "save" };
 
 /**
- * SettingsForm edits the system email settings. saved is the last read,
- * absent before the first save; focusFirst gives its first field focus when
+ * What a press asked to save: the form's values, the request body made from
+ * them, and the pressed button.
+ */
+type Asked = {
+  value: SettingsValues;
+  body: Omit<NewSystemEmailSettings, "currentPassword">;
+  action: SaveAction;
+};
+
+/**
+ * SettingsForm edits the system email settings, and asks for the password of
+ * the account with email before it saves them. saved is the last read,
+ * absent while none are saved; focusFirst gives its first field focus when
  * it opens, as Edit settings opens it. onSaved runs after a save the server
- * confirmed, with the pressed button's action: "test" asks for a test too; onWrite after
- * every save that may have replaced the settings, confirmed or not;
- * onCancel, absent before the first save, closes it without saving.
+ * confirmed, with the pressed button's action: "test" asks for a test too.
+ * onUnchanged runs with it instead, sending nothing, when the form holds what
+ * is saved. onWrite runs after every save that may have replaced the
+ * settings, confirmed or not; onCancel, absent while none are saved, closes
+ * it without saving.
  */
 export function SettingsForm({
+  email,
   saved,
   focusFirst,
   onSaved,
+  onUnchanged,
   onWrite,
   onCancel,
 }: {
+  email: string;
   saved: SystemEmailSettings | undefined;
   focusFirst: boolean;
   onSaved: (action: SaveAction) => void;
+  onUnchanged: (action: SaveAction) => void;
   onWrite: () => void;
   onCancel?: () => void;
 }): ReactElement {
@@ -125,7 +169,7 @@ export function SettingsForm({
   const [start] = useState(() => settingsValues(saved));
   const save = useSaveSystemEmail({
     mutation: {
-      // The request carries the password; do not keep it after the form closes.
+      // The request carries the passwords; do not keep them after the form closes.
       gcTime: 0,
       // A read that started before the save could land after it and replace
       // the saved settings with older ones.
@@ -136,9 +180,11 @@ export function SettingsForm({
         onWrite();
       },
       onError: (err) => {
-        if (isSessionEnded(err) || !uncertainOutcome(err)) return;
-        // The settings may have been replaced: read what is saved now.
-        onWrite();
+        if (isSessionEnded(err)) return;
+        // The settings may have been replaced.
+        if (uncertainOutcome(err)) onWrite();
+        // Read what is saved now, after a refusal too: onMutate cancelled a
+        // read that ran, e.g. the one after a save whose answer was lost.
         void client.invalidateQueries({ queryKey: getGetSystemEmailQueryKey() });
       },
       // A save clears the tested time, which pauses an open registration, so
@@ -147,7 +193,15 @@ export function SettingsForm({
         void client.invalidateQueries({ queryKey: getGetRegistrationSettingsQueryKey() }),
     },
   });
-  const request = useFormRequest(save, settingsFields);
+  // The dialog sends the save, and hands over what neither the password nor
+  // another press can mend, e.g. a refused setting: the form shows that alone.
+  const [refused, setRefused] = useState<ApiError | null>(null);
+  const request = useFormRequest(
+    { ...save, error: refused, isIdle: refused === null, reset: () => setRefused(null) },
+    settingsFields,
+  );
+  // The save the password is asked for, while its dialog is open.
+  const [asked, setAsked] = useState<Asked>();
   // A test reads the saved settings, so a save waits for one to finish:
   // its result would otherwise describe settings no longer saved, and
   // "Save and send test" could not start another while it sends.
@@ -157,9 +211,18 @@ export function SettingsForm({
     defaultValues: start,
     ...request.options(schema),
     onSubmitMeta: saveOnly,
-    onSubmit: async ({ value, formApi, meta }) => {
-      const sent = await request.send(formApi, value, { data: schema.parse(value) });
-      if (sent.outcome === "done") onSaved(meta.action);
+    onSubmit: ({ value, meta }) => {
+      setRefused(null);
+      const body = schema.parse(value);
+      // A save that changes nothing would only clear the passed test. A read
+      // marked out of date, e.g. after a lost answer, may not say what is
+      // saved now.
+      const outdated = client.getQueryState(getGetSystemEmailQueryKey())?.isInvalidated;
+      if (saved && !outdated && changesNothing(saved, body)) {
+        onUnchanged(meta.action);
+        return;
+      }
+      setAsked({ value, body, action: meta.action });
     },
   });
   const security = useSelector(form.store, (state) => state.values.security);
@@ -282,7 +345,7 @@ export function SettingsForm({
           )}
           <div className="flex flex-wrap gap-3">
             <form.SubmitButton action="test" working={saving} isDisabled={testing}>
-              Save and send test
+              {saveNames.test}
             </form.SubmitButton>
             <form.SubmitButton
               action="save"
@@ -290,16 +353,47 @@ export function SettingsForm({
               working={saving}
               isDisabled={testing}
             >
-              Save only
+              {saveNames.save}
             </form.SubmitButton>
-            {onCancel && <CancelButton onCancel={onCancel} />}
+            {onCancel && (
+              <Button type="button" variant="outline" onPress={onCancel}>
+                Cancel
+              </Button>
+            )}
           </div>
-          <RequestError
-            errors={request.summary((err) => failureMessage(err, lostSave))}
-            requestId={request.reference}
-          />
+          <RequestError errors={request.summary(userMessage)} />
         </form.Form>
       </form.AppForm>
+      <PasswordDialog
+        question={
+          asked && {
+            title: askSaveTitle,
+            label: askSaveTitle,
+            reason: askSaveReason,
+            button: saveNames[asked.action],
+            working: saving,
+            message: (err) => failureMessage(err, lostSave),
+            variables: (currentPassword) => ({ data: { ...asked.body, currentPassword } }),
+            onDone: () => {
+              setAsked(undefined);
+              onSaved(asked.action);
+            },
+            onRefused: (err) => {
+              setAsked(undefined);
+              setRefused(err);
+              request.take(form, asked.value, err);
+            },
+          }
+        }
+        email={email}
+        mutation={save}
+        onClose={() => setAsked(undefined)}
+        // A refused setting's field takes focus, as after any other submit.
+        onClosed={() => {
+          const settings = ref.current?.querySelector("form");
+          if (settings) focusFirstInvalid(settings);
+        }}
+      />
     </div>
   );
 }
@@ -322,18 +416,5 @@ function Group({
       <FieldDescription>{about}</FieldDescription>
       <FieldGroup>{children}</FieldGroup>
     </FieldSet>
-  );
-}
-
-/**
- * CancelButton closes the form without saving; it waits while a save sends.
- */
-function CancelButton({ onCancel }: { onCancel: () => void }): ReactElement {
-  const form = useFormContext();
-  const sending = useSelector(form.store, (state) => state.isSubmitting);
-  return (
-    <Button type="button" variant="outline" isDisabled={sending} onPress={onCancel}>
-      Cancel
-    </Button>
   );
 }

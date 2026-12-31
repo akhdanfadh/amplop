@@ -9,10 +9,8 @@ type release struct {
 }
 
 // previousRelease is the last release published before this one: the oldest
-// that may run on a database this one has updated. A tag whose release failed
-// was never published and does not count: naming it would keep out the release
-// operators go back to. Empty: none was published before. The commit that cuts
-// a release sets it.
+// that may run on a database this one has updated. Empty: none was published
+// before. The commit that cuts a release sets it.
 var previousRelease = release{}
 
 // installFirst lists the published releases whose migrations a database must
@@ -21,3 +19,7 @@ var previousRelease = release{}
 // the check cannot see whether its update finished. The commit that cuts a
 // release sets it.
 var installFirst = []release{}
+
+// postgresMajor is the PostgreSQL this release runs on, the major of the
+// image in the release's compose.yaml, which every test starts too.
+const postgresMajor = 18

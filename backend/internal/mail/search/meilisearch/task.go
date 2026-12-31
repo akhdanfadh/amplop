@@ -51,7 +51,8 @@ func (i *Index) wait(ctx context.Context, op string, info *meili.TaskInfo, err e
 	if err != nil && limited.Err() != nil && ctx.Err() == nil {
 		// Not the context's error, which stands for the caller's own deadline.
 		// The index's name ends in the member's ID ([Index.uid]): an operator
-		// counts these lines by member (docker/README.md, "Upgrades").
+		// counts these lines by member (docker/README.md, "When
+		// search does not come back").
 		return fmt.Errorf("%s: Meilisearch did not apply task %d of index %s within %s: %w", op, info.TaskUID, info.IndexUID, taskTimeout, search.ErrUnavailable)
 	}
 	if err != nil {

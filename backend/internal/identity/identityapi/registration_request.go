@@ -78,7 +78,7 @@ func requestRegistrationLinkResponses(api *httpapi.API) map[string]*huma.Respons
 	responses := api.ProblemResponses(http.StatusConflict, http.StatusUnprocessableEntity, http.StatusTooManyRequests, http.StatusBadGateway)
 
 	conflict := responses[strconv.Itoa(http.StatusConflict)]
-	conflict.Description = "Registration is closed, or paused until the system email settings pass a test."
+	conflict.Description = "Registration is closed, or paused until the system email settings pass a test, or amplop is under maintenance."
 	conflict.Content[httpapi.ProblemContentType].Example = requestRegistrationLinkProblem(registration.ErrClosed)
 
 	invalid := responses[strconv.Itoa(http.StatusUnprocessableEntity)]

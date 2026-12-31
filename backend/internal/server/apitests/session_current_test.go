@@ -27,9 +27,9 @@ func TestSessionCurrent(t *testing.T) {
 		change string
 		want   string
 	}{
-		{"a member", "", `{"data":{"email":"member@example.com","role":"member","totpRequired":false,"emailVerified":true}}`},
+		{"a member", "", `{"data":{"email":"member@example.com","role":"member","emailVerified":true,"underMaintenance":false}}`},
 		{"a member made administrator since", "UPDATE users SET role = 'admin', email_verified_at = NULL WHERE id = $1",
-			`{"data":{"email":"member@example.com","role":"admin","totpRequired":true,"emailVerified":false}}`},
+			`{"data":{"email":"member@example.com","role":"admin","emailVerified":false,"underMaintenance":false}}`},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -227,19 +227,6 @@ func TestSessionSignOut(t *testing.T) {
 		assert.Equal(t, 1, rowsOf(t, deployment, "transient.sessions", member))
 		status, body := sendRequest(t, other, currentRequest(t, api, http.MethodGet))
 		assert.Equal(t, http.StatusOK, status, "body: %s", body)
-	})
-
-	t.Run("an administrator who still needs two-factor", func(t *testing.T) {
-		t.Parallel()
-		// Given an administrator whose session can only set it up.
-		deployment, api, admin := adminWithoutTOTP(t)
-
-		// When they sign out.
-		got := answerOf(t, admin, currentRequest(t, api, http.MethodDelete))
-
-		// Then they are signed out.
-		require.Equal(t, http.StatusNoContent, got.status, "body: %s", got.body)
-		assert.Zero(t, countRows(t, deployment, "transient.sessions"))
 	})
 
 	t.Run("of two cookies, the one that was checked", func(t *testing.T) {

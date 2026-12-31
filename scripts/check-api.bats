@@ -107,7 +107,6 @@ remove_optional_response_field='delete doc.components.schemas.SystemEmailTestMes
 	commit "the change"
 	check
 	failed_with "[response-property-enum-value-added]"
-	[[ "$output" != *"HEAD does not contain"* ]]
 }
 
 @test "a request field removed fails" {
@@ -240,7 +239,7 @@ remove_optional_response_field='delete doc.components.schemas.SystemEmailTestMes
 	passed_with "release v0.10.0."
 }
 
-@test "a branch without the release is told to rebase onto it" {
+@test "a branch without the release is told to rebase onto dev" {
 	git -C "$WORK" branch -q feature
 	edit 'doc.components.schemas.SystemEmailTestMessageResult.properties.newField = { type: "string" }'
 	commit "a release that adds a field"
@@ -249,7 +248,7 @@ remove_optional_response_field='delete doc.components.schemas.SystemEmailTestMes
 	commit "work on the branch"
 	check
 	failed_with "[response-optional-property-removed]"
-	[[ "$output" == *"HEAD does not contain release v0.1.0"* ]]
+	[[ "$output" == *"If this branch was made before release v0.1.0"*"rebase onto dev first"* ]]
 }
 
 @test "outside a git repository it fails" {

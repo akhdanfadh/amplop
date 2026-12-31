@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import { appRouter } from "@/test/app-router";
 import { mailApi } from "@/test/mail-api";
-import { fakeServer } from "@/test/server";
+import { data, fakeServer } from "@/test/server";
 import type { FileRouteTypes } from "./routeTree.gen";
 
 /**
@@ -19,11 +19,16 @@ const entryPaths = [
 ] as const satisfies readonly FileRouteTypes["fullPaths"][];
 
 /**
- * signedIn returns a member's server that answers Connected accounts'
- * loader: no account yet, Gmail offered.
+ * signedIn returns a member's server that answers the loaders of Connected
+ * accounts (no account yet, Gmail offered) and of Security (two-factor
+ * authentication off).
  */
 function signedIn() {
-  return mailApi([], []).server;
+  const { server } = mailApi([], []);
+  server.on("GET", "/api/v0/totp", () =>
+    data({ status: "off", backupCodesLeft: 0, backupCodesWaiting: false, offered: true }),
+  );
+  return server;
 }
 
 describe("entry addresses", () => {

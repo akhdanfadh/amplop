@@ -2,6 +2,7 @@ package recovery
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"amplop/internal/identity/account"
@@ -10,6 +11,26 @@ import (
 	"amplop/internal/util/emailaddress"
 	"amplop/internal/util/sensitive"
 )
+
+// ErrCurrentPassword means the new password is the one the account has, which
+// a recovery that removes the system email settings does not take.
+var ErrCurrentPassword = errors.New("this is the account's current password; choose another, nothing changed")
+
+// Options says what a recovery does beyond the account.
+type Options struct {
+	// RemoveSystemEmail also removes the system email settings, the counted
+	// test messages, and every account's password reset links, for settings
+	// someone else saved from the account.
+	RemoveSystemEmail bool
+}
+
+// RemovedSystemEmail is the system email settings a recovery removed, without
+// their password.
+type RemovedSystemEmail struct {
+	systememail.Server
+	FromAddress string
+	FromName    string
+}
 
 // Command restores password access for a host operator, without encryption keys.
 type Command struct {
@@ -25,29 +46,44 @@ func NewCommand(storage Storage, budget *passwordhash.Budget, now func() time.Ti
 	return &Command{storage: storage, budget: budget, now: now}
 }
 
-// Recover replaces an administrator's password and removes old authentication data.
-// Administrator access requires fresh TOTP enrollment through the web app.
-func (c *Command) Recover(ctx context.Context, email string, password sensitive.Text) error {
+// Recover replaces an administrator's password and removes old authentication
+// data. It also does what options asks, and returns the system email settings
+// it removed, nil when it removed none. It returns [ErrCurrentPassword] when
+// options asks to remove them and password is the account's current one.
+func (c *Command) Recover(ctx context.Context, email string, password sensitive.Text, options Options) (*RemovedSystemEmail, error) {
 	// 1. Refuse a target that is not an administrator.
-	user, err := c.Administrator(ctx, email)
+	credentials, err := c.administrator(ctx, email)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	// 2. Refuse a password that breaks the rule.
 	if err := account.ValidatePassword(password); err != nil {
-		return err
+		return nil, err
 	}
 
-	// 3. Finish Argon2id before acquiring the user lock.
+	// 3. Refuse the current password when someone else may have been in the
+	// account: it may be one they know, and it alone will open the account. An
+	// older one is not checked.
+	if options.RemoveSystemEmail {
+		current, err := credentials.PasswordHash.Verify(ctx, c.budget, password)
+		if err != nil {
+			return nil, err
+		}
+		if current {
+			return nil, ErrCurrentPassword
+		}
+	}
+
+	// 4. Finish Argon2id before acquiring the user lock.
 	hash, err := passwordhash.New(ctx, c.budget, password)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
-	// 4. Under the user's lock, check the role again and replace the
+	// 5. Under the user's lock, check the role again and replace the
 	// password.
-	return c.storage.UpdateRecovery(ctx, user.ID, func(user account.User) (Change, error) {
+	return c.storage.UpdateRecovery(ctx, credentials.User.ID, options, func(user account.User) (Change, error) {
 		if user.Role != account.RoleAdmin {
 			return Change{}, ErrForbidden
 		}
@@ -59,18 +95,35 @@ func (c *Command) Recover(ctx context.Context, email string, password sensitive.
 // [Command.Recover] repeats the lookup and checks the role again under the
 // storage lock. It returns [emailaddress.ErrInvalid] for an invalid email.
 func (c *Command) Administrator(ctx context.Context, email string) (account.User, error) {
+	credentials, err := c.administrator(ctx, email)
+	return credentials.User, err
+}
+
+// administrator is [Command.Administrator] with the account's password hash.
+func (c *Command) administrator(ctx context.Context, email string) (account.Credentials, error) {
 	email, err := emailaddress.Parse(email)
 	if err != nil {
-		return account.User{}, err
+		return account.Credentials{}, err
 	}
 	credentials, err := c.storage.ReadCredentials(ctx, email)
 	if err != nil {
-		return account.User{}, err
+		return account.Credentials{}, err
 	}
 	if credentials.User.Role != account.RoleAdmin {
-		return account.User{}, ErrForbidden
+		return account.Credentials{}, ErrForbidden
 	}
-	return credentials.User, nil
+	return credentials, nil
+}
+
+// MailServer returns the mail server amplop sends its emails through, nil when
+// no settings are saved, so the command can name it. It returns storage's
+// error.
+func (c *Command) MailServer(ctx context.Context) (*systememail.Server, error) {
+	saved, err := c.storage.ReadSystemEmail(ctx)
+	if err != nil || saved == nil {
+		return nil, err
+	}
+	return &saved.Server, nil
 }
 
 // NoticeBlocker returns why system email cannot send the recovery notice

@@ -9,7 +9,7 @@ import {
 } from "react";
 import { Toolbar } from "react-aria-components";
 import { cn } from "@/lib/cn";
-import { arriveAt, useFocusHome } from "@/lib/focus-home";
+import { arriveAt, pageSelector, useFocusHome } from "@/lib/focus-home";
 
 /**
  * ReadingPane is what the reading pane shows: a toolbar pinned to the top,
@@ -56,8 +56,11 @@ export function ReadingPane({
   const [titleHidden, setTitleHidden] = useState(false);
 
   useEffect(() => {
-    // Without a scroll: what opens at one of its messages, e.g. the one a
-    // search matched, has scrolled to it by now, in a child's effect.
+    // The page comes into view first: under many banners in a low window it
+    // starts below them (Frame), and the focus below does not scroll.
+    heading.current?.closest(pageSelector)?.scrollIntoView({ block: "nearest" });
+    // Without a scroll of the pane: what opens at one of its messages, e.g.
+    // the one a search matched, has scrolled to it by now, in a child's effect.
     arriveAt(heading.current, { preventScroll: true });
   }, []);
 

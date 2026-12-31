@@ -92,7 +92,7 @@ function box(subject: string): HTMLElement {
  */
 async function pickBox(subject: string, { shift = false } = {}): Promise<void> {
   // Playwright's own click option, which the provider passes on.
-  await userEvent.click(box(subject), (shift ? { modifiers: ["Shift"] } : {}) as object);
+  await userEvent.click(box(subject), shift ? { modifiers: ["Shift"] } : {});
 }
 
 /**

@@ -1,6 +1,7 @@
 import type { ReactElement } from "react";
 import { MailXIcon } from "lucide-react";
-import { useGetCurrentSession, useListConnectedAccounts } from "@/api/generated/amplop";
+import { useListConnectedAccounts } from "@/api/generated/amplop";
+import { useLiveSession } from "@/api/session";
 import { ConditionBanner } from "@/components/banner";
 import { loadedFreshMs } from "@/api/cached-read";
 import { idleRefresh } from "./sync";
@@ -16,10 +17,7 @@ import { syncStoppedText } from "./text";
  * it, so the words differ by role.
  */
 export function SyncStopped(): ReactElement {
-  // The frame's own session read, so this adds no request.
-  const session = useGetCurrentSession({
-    query: { refetchOnMount: false, refetchOnReconnect: false },
-  }).data?.data;
+  const session = useLiveSession();
   // A list a loader just read, e.g. mail's or this page's, counts as fresh.
   const list = useListConnectedAccounts({
     query: { staleTime: loadedFreshMs, refetchInterval: idleRefresh },

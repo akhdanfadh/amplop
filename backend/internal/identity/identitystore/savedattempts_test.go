@@ -24,6 +24,7 @@ const (
 	codeWindow         = 24 * time.Hour
 	resetRequestWindow = 15 * time.Minute
 	resetLinkWindow    = 24 * time.Hour
+	testMessageWindow  = 24 * time.Hour
 )
 
 // Counts of attempts: those of the account with ID $1, and setup's.
@@ -95,6 +96,23 @@ func reserveCode(t *testing.T, db *DB, user int64, now time.Time, check func(ear
 	t.Helper()
 	_, err := db.ReserveTOTPAttempt(t.Context(), memberid.From(user), attemptlimit.Span{CreatedAt: now, ExpiresAt: now.Add(codeWindow)}, check)
 	return err
+}
+
+// testMessageSpan is the span of a test message of system email counted at
+// [fixtureTime].
+var testMessageSpan = attemptlimit.Span{CreatedAt: fixtureTime, ExpiresAt: fixtureTime.Add(testMessageWindow)}
+
+// countTestMessages counts the test messages of system email.
+const countTestMessages = "SELECT count(*) FROM transient.attempts WHERE limit_name = 'test-message'"
+
+// lockTestMessages takes the lock every test message of system email shares.
+const lockTestMessages = "SELECT pg_advisory_xact_lock(hashtextextended('amplop.attempts:test-message', 0))"
+
+// reserveTestMessage counts a test message of the account with id, from a
+// session of its own, at [fixtureTime].
+func reserveTestMessage(t *testing.T, db *DB, id memberid.ID) error {
+	t.Helper()
+	return db.ReserveTestMessage(t.Context(), id, adminSession(t, db, id), fixtureTime, func([]time.Time) (attemptlimit.Span, error) { return testMessageSpan, nil })
 }
 
 // saveResetRequest saves a request for a reset link from client at at.

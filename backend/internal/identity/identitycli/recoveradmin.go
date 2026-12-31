@@ -2,8 +2,9 @@
 // recover-admin, on a console the command hands it.
 //
 // DESIGN: the console is standard types, so cmd/amplop and the server
-// tests run the same flow through package server, and neither names an
-// identity type; identity's prompts, text and errors stay in the area.
+// tests run the same flow through package server, and the one identity type
+// they name is the recovery's options, which identity and server pass on under
+// names of their own; identity's prompts, text, and errors stay in the area.
 package identitycli
 
 import (
@@ -17,6 +18,7 @@ import (
 
 	"amplop/internal/identity/account"
 	"amplop/internal/identity/recovery"
+	"amplop/internal/identity/systememail"
 	"amplop/internal/util/emailaddress"
 	"amplop/internal/util/sensitive"
 )
@@ -30,13 +32,13 @@ type Console struct {
 	ReadPassword func() (sensitive.Text, error)
 }
 
-// RecoverAdmin runs amplop recover-admin for the administrator with email
-// through command, on console, until it ends or ctx ends. It returns the
-// recovery's safe error, or one saying success is unconfirmed when ctx
-// ends first.
-func RecoverAdmin(ctx context.Context, command *recovery.Command, email string, console Console) error {
+// RecoverAdmin runs amplop recover-admin for the administrator with email, as
+// options asks, through command, on console, until it ends or ctx ends. It
+// returns the recovery's safe error, or one saying success is unconfirmed when
+// ctx ends first.
+func RecoverAdmin(ctx context.Context, command *recovery.Command, email string, options recovery.Options, console Console) error {
 	return interruptible(ctx, func() error {
-		return runRecovery(ctx, email, command, console)
+		return runRecovery(ctx, email, options, command, console)
 	})
 }
 
@@ -59,38 +61,54 @@ func interruptible(ctx context.Context, run func() error) error {
 
 // runRecovery keeps input and output at the command boundary, outside
 // recovery's rules.
-func runRecovery(ctx context.Context, email string, command *recovery.Command, console Console) error {
+func runRecovery(ctx context.Context, email string, options recovery.Options, command *recovery.Command, console Console) error {
 	// Find the administrator before asking for anything.
 	user, err := command.Administrator(ctx, email)
 	if err != nil {
 		return recoveryError(err)
 	}
 
+	// Name the mail server: an operator whose warning email never came would
+	// otherwise not learn that someone else's is in place. A failed read costs
+	// only that sentence, since a recovery needs no mail settings.
+	mailServer, _ := command.MailServer(ctx)
+
 	// On a terminal this also asks to continue.
-	password, err := console.recoveryInput(ctx, user.Email)
+	password, err := console.recoveryInput(ctx, user.Email, options, mailServer)
 	if err != nil {
 		return err
 	}
 
-	if err := command.Recover(ctx, email, password); err != nil {
+	removed, err := command.Recover(ctx, email, password, options)
+	if err != nil {
 		return recoveryError(err)
+	}
+	if options.RemoveSystemEmail {
+		return writeSummary(console.Output, removedLine(removed))
 	}
 
 	blocker, err := command.NoticeBlocker(ctx)
-	return writeSummary(console.Output, blocker, err)
+	lines := []string{noticeLine(blocker, err)}
+	// Without a terminal nothing has named the mail server yet.
+	if console.ReadPassword == nil && mailServer != nil {
+		lines = append(lines, mailServerLine(*mailServer, "run this command again with --remove-system-email"))
+	}
+	return writeSummary(console.Output, lines...)
 }
 
 // recoveryInput reads the new password and, on a terminal, the operator's
-// confirmation to recover the administrator with email. It returns an
-// error when either read fails, the operator declines, or ctx ends during
-// the reads.
-func (c Console) recoveryInput(ctx context.Context, email string) (sensitive.Text, error) {
+// confirmation to recover the administrator with email, as options asks. The
+// question names mailServer, the one amplop sends through, unless it is nil. It
+// returns an error when either read fails, the operator declines, or ctx ends
+// during the reads.
+func (c Console) recoveryInput(ctx context.Context, email string, options recovery.Options, mailServer *systememail.Server) (sensitive.Text, error) {
 	password, err := c.password()
 	if err != nil {
 		return sensitive.Text{}, err
 	}
 	if c.ReadPassword != nil {
-		_, err := fmt.Fprintf(c.Output, "Recover administrator %q. This replaces the password, removes TOTP and backup codes, ends all sessions, sign-in challenges and password reset links, and clears failed attempts.\nContinue? [y/N] ", email)
+		_, err := fmt.Fprintf(c.Output, "Recover administrator %q. This replaces the password, removes TOTP and backup codes, ends all sessions, sign-in challenges and password reset links, and clears failed attempts.%s\nContinue? [y/N] ",
+			email, systemEmailEffect(options, mailServer))
 		if err != nil {
 			return sensitive.Text{}, errors.New("could not write recovery confirmation")
 		}
@@ -112,14 +130,69 @@ func (c Console) recoveryInput(ctx context.Context, email string) (sensitive.Tex
 	return password, nil
 }
 
-// writeSummary writes to output what a recovery changed, then whether the
-// administrators will be emailed given the notice's blocker and the error
-// from reading it. It returns an error when output fails.
-func writeSummary(output io.Writer, blocker recovery.NoticeOutcome, err error) error {
+// systemEmailEffect returns what the question adds about system email: that
+// options removes the settings, or else what to do when mailServer is not the
+// operator's. It names mailServer unless it is nil, and is empty when there is
+// nothing to add.
+func systemEmailEffect(options recovery.Options, mailServer *systememail.Server) string {
+	if options.RemoveSystemEmail {
+		sendThrough := ""
+		if mailServer != nil {
+			sendThrough = ", which send through " + mailServerName(*mailServer)
+		}
+		return " It also removes the system email settings" + sendThrough + ", so amplop sends no email until you save them again."
+	}
+	if mailServer != nil {
+		return "\n" + mailServerLine(*mailServer, "answer n and run this command with --remove-system-email")
+	}
+	return ""
+}
+
+// mailServerLine returns the line that names server as the one amplop sends
+// through, and says to do remedy if it is not the operator's.
+func mailServerLine(server systememail.Server, remedy string) string {
+	yours := "your mail server"
+	if server.Username != "" {
+		yours += " and your account there"
+	}
+	return fmt.Sprintf("amplop sends its emails, password reset links among them, through %s. If this is not %s, %s.", mailServerName(server), yours, remedy)
+}
+
+// mailServerName returns server's host, and its username if it has one. Whoever
+// saved them chose them, so they are quoted, which escapes a character that
+// would reorder or hide text on a terminal.
+func mailServerName(server systememail.Server) string {
+	if server.Username == "" {
+		return fmt.Sprintf("%q", server.Host)
+	}
+	return fmt.Sprintf("%q as %q", server.Host, server.Username)
+}
+
+// removedLine returns the line about removed, the settings a recovery with the
+// option removed: that they are gone and what they were, all but the password,
+// since nothing else records them. The values are quoted as in
+// [mailServerName]. When removed is nil it says that none were saved. Either way
+// nobody is emailed about the recovery.
+func removedLine(removed *recovery.RemovedSystemEmail) string {
+	if removed == nil {
+		return "No system email settings are saved, so amplop sends no email, also none about this recovery, until you save them in Settings, System email."
+	}
+
+	username := "no username"
+	if removed.Username != "" {
+		username = fmt.Sprintf("username %q", removed.Username)
+	}
+	return fmt.Sprintf("The system email settings are removed, so amplop sends no email, also none about this recovery, until you save them again in Settings, System email. They were: host %q, port %d, security %s, %s, From address %q, From name %q.",
+		removed.Host, removed.Port, removed.Security, username, removed.FromAddress, removed.FromName)
+}
+
+// writeSummary writes to output what a recovery changed, then lines, what
+// becomes of amplop's emails. It returns an error when output fails.
+func writeSummary(output io.Writer, lines ...string) error {
 	if _, err := fmt.Fprint(output,
 		"Password replaced. Two-factor authentication and its backup codes are removed. Every session, unfinished sign-in and password reset link is ended.\n"+
-			"Sign in, then set up TOTP, which amplop asks for at once, to restore administrator access.\n"+
-			noticeLine(blocker, err)+"\n"); err != nil {
+			"Sign in with the new password. Two-factor authentication is off until you set it up again.\n"+
+			strings.Join(lines, "\n")+"\n"); err != nil {
 		return errors.New("recovery completed, but could not write the summary")
 	}
 	return nil
@@ -143,7 +216,7 @@ func noticeLine(blocker recovery.NoticeOutcome, err error) string {
 
 // Unknown storage errors may contain credentials; only known safe errors reach logs.
 func recoveryError(err error) error {
-	for _, known := range []error{emailaddress.ErrInvalid, account.ErrUserNotFound, recovery.ErrForbidden, account.ErrPasswordInvalid} {
+	for _, known := range []error{emailaddress.ErrInvalid, account.ErrUserNotFound, recovery.ErrForbidden, account.ErrPasswordInvalid, recovery.ErrCurrentPassword} {
 		if errors.Is(err, known) {
 			return known
 		}

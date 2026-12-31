@@ -9,6 +9,16 @@ WHERE l.token_hash = @token_hash;
 -- name: DeleteUserPasswordResetLinks :execrows
 DELETE FROM transient.password_reset_links WHERE user_id = @user_id;
 
+-- name: LockPasswordResetLinks :exec
+-- Waits for every transaction that has written a link, and makes later ones
+-- wait, while allowing reads.
+LOCK TABLE transient.password_reset_links IN SHARE ROW EXCLUSIVE MODE;
+
+-- name: DeletePasswordResetLinks :exec
+-- Every account's, under LockPasswordResetLinks, for a recovery that removes
+-- the system email settings.
+DELETE FROM transient.password_reset_links;
+
 -- name: InsertPasswordResetLink :exec
 INSERT INTO transient.password_reset_links (token_hash, user_id, email, created_at, expires_at)
 VALUES (@token_hash, @user_id, @email, @created_at, @expires_at);

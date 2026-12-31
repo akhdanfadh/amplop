@@ -137,7 +137,7 @@ func useMailServer(t *testing.T, api *servertest.Copy, admin *http.Client) *smtp
 	t.Helper()
 	mail := &smtptest.Server{Security: systememail.SecurityNone}
 	settings := mail.Start(t)
-	body := `{"host":"127.0.0.1","port":` + strconv.Itoa(settings.Port) + `,"security":"none","fromAddress":"amplop@example.com","fromName":"amplop"}`
+	body := `{"host":"127.0.0.1","port":` + strconv.Itoa(settings.Port) + `,"security":"none","fromAddress":"amplop@example.com","fromName":"amplop","currentPassword":"` + servertest.AdminPassword + `"}`
 	resp := put(t, admin, api.URL.JoinPath("/api/v0/system-email").String(), body)
 	require.Equal(t, http.StatusOK, resp.StatusCode)
 	return mail
@@ -710,7 +710,7 @@ func saveExpiredSessions(t testing.TB, deployment *servertest.Deployment, user i
 // secret.
 func startEnrollment(t testing.TB, api *servertest.Copy, client *http.Client, password string) string {
 	t.Helper()
-	status, body := sendJSON(t, client, http.MethodPost, api.URL.JoinPath(totpPath).String(), `{"password":"`+password+`"}`)
+	status, body := sendJSON(t, client, http.MethodPost, api.URL.JoinPath(totpPath).String(), `{"currentPassword":"`+password+`"}`)
 	require.Equal(t, http.StatusCreated, status, "body: %s", body)
 	var started struct{ Data struct{ Secret string } }
 	require.NoError(t, json.Unmarshal(body, &started))

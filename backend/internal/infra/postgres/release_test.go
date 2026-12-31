@@ -1,9 +1,12 @@
 package postgres
 
 import (
+	"io/fs"
 	"testing"
 
+	"github.com/pressly/goose/v3"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // The facts a release's commit sets reach the program that runs, and can be
@@ -32,5 +35,25 @@ func TestReleaseFacts(t *testing.T) {
 		assert.Greater(t, first.newestMigration, before, first.name)
 		assert.LessOrEqual(t, first.newestMigration, previousRelease.newestMigration, first.name)
 		before = first.newestMigration
+	}
+}
+
+// The migrations are numbered from 1 with no gap. A fix released alone copies
+// its migration from dev, and an unreleased one before it would leave a gap:
+// the next release, which fills it, would not start on a server that took the
+// fix, since Goose refuses a missing migration
+// (https://pkg.go.dev/github.com/pressly/goose/v3#WithAllowOutofOrder).
+func TestMigrationNumbers(t *testing.T) {
+	// Given
+	files, err := fs.ReadDir(migrations, "migrations")
+	require.NoError(t, err)
+
+	for i, file := range files {
+		// When
+		number, err := goose.NumericComponent(file.Name())
+
+		// Then
+		require.NoError(t, err)
+		assert.Equal(t, int64(i+1), number, file.Name())
 	}
 }

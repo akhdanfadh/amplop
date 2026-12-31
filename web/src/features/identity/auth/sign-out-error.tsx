@@ -10,8 +10,6 @@ import type { SignOutFailure } from "./text";
 export function SignOutError({ failure }: { failure: SignOutFailure | undefined }): ReactElement {
   return (
     <RequestError
-      // Beside its icon, also in the setup card, which centres its words.
-      className="text-left"
       errors={failure ? [{ message: `${failure.title}. ${failure.description}` }] : []}
       requestId={failure?.requestId}
     />

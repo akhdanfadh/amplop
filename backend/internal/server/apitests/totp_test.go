@@ -26,6 +26,7 @@ const (
 	replacementPath       = totpPath + "/backup-codes"
 	replacementFinishPath = totpPath + "/backup-codes/finish"
 	disablePath           = totpPath + "/disable"
+	offerStopPath         = totpPath + "/offer/stop"
 )
 
 // The refusals several of two-factor's operations answer, whole, so a body
@@ -36,8 +37,8 @@ const (
 	enrollmentExpiredProblem = `{"type":"/api/v0/problems/totp-enrollment-expired","status":409,"title":"Enrollment expired","detail":"This setup expired after 15 minutes. Start again."}`
 	codeCheckedProblem       = `{"type":"/api/v0/problems/totp-code-checked","status":409,"title":"Code already checked","detail":"Your backup codes are waiting. Show them again to finish setup."}`
 	notWaitingProblem        = `{"type":"/api/v0/problems/backup-codes-not-waiting","status":409,"title":"Backup codes not waiting","detail":"These backup codes are no longer waiting to be saved."}`
-	wrongPasswordProblem     = `{"type":"/api/v0/problems/invalid-password","status":422,"title":"Incorrect password","detail":"Enter your current password.",
-		"errors":[{"location":"body.password","message":"Enter your current password."}]}`
+	wrongPasswordProblem     = `{"type":"/api/v0/problems/invalid-password","status":422,"title":"Incorrect password","detail":"The password is incorrect. Enter the one you sign in with.",
+		"errors":[{"location":"body.currentPassword","message":"The password is incorrect. Enter the one you sign in with."}]}`
 	codesThrottledProblem = `{"type":"/api/v0/problems/totp-throttled","status":429,"title":"Too many code attempts","detail":"Too many failed code attempts."}`
 	longCodeProblem       = `{"type":"/api/v0/problems/validation-error","status":422,"title":"Invalid request","detail":"Correct the rejected request inputs.",
 		"errors":[{"location":"body.code","message":"Use at most 6 characters."}]}`
@@ -142,10 +143,26 @@ func signInWithCode(t *testing.T, api *servertest.Copy, email, code string) int 
 	return status
 }
 
-// totpStatusBody returns the answer that says two-factor is in state, with
-// left unused backup codes, and whether a new set waits to be saved.
+// totpStatusBody returns the answer to an account that has not stopped the
+// offer, which says two-factor is in state, with left unused backup codes,
+// and whether a new set waits to be saved. Setup is offered unless it is on
+// (the contract's description of offered).
 func totpStatusBody(state string, left int, waiting bool) string {
-	return fmt.Sprintf(`{"data":{"status":%q,"backupCodesLeft":%d,"backupCodesWaiting":%t}}`, state, left, waiting)
+	return fmt.Sprintf(`{"data":{"status":%q,"backupCodesLeft":%d,"backupCodesWaiting":%t,"offered":%t}}`, state, left, waiting, state != "on")
+}
+
+// stoppedStatusBody returns [totpStatusBody]'s answer to an account that has
+// stopped the offer.
+func stoppedStatusBody(state string, left int, waiting bool) string {
+	return fmt.Sprintf(`{"data":{"status":%q,"backupCodesLeft":%d,"backupCodesWaiting":%t,"offered":false}}`, state, left, waiting)
+}
+
+// stopOffer stops the two-factor offer of the account client is signed in to
+// on api.
+func stopOffer(t *testing.T, api *servertest.Copy, client *http.Client) {
+	t.Helper()
+	status, body := sendJSON(t, client, http.MethodPost, api.URL.JoinPath(offerStopPath).String(), "")
+	require.Equal(t, http.StatusOK, status, "body: %s", body)
 }
 
 // assertTOTPStatus checks that api answers client's two-factor status with

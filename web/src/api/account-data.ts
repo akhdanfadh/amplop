@@ -1,6 +1,7 @@
 import { hashKey, type QueryClient } from "@tanstack/react-query";
 import { getGetSetupStatusQueryKey } from "@/api/generated/amplop";
 import { forgetMemberValues } from "@/lib/local-store";
+import { endRetries } from "./write-options";
 
 /**
  * What else holds a member's data, each cleared with the query cache.
@@ -109,8 +110,9 @@ type PageAfterClear = "page-goes" | "page-stays";
  * telling other tabs, e.g. when another tab ended it: it removes account
  * data and mutation variables, keeping the public setup status, runs what
  * onAccountDataClear registered, e.g. closing every toast and sending
- * Back to mail to the Inbox, and removes the values the browser kept for
- * the member (forgetMemberValues). A page that stays keeps the reads it
+ * Back to mail to the Inbox, removes the values the browser kept for the
+ * member (forgetMemberValues), and has none of the member's writes sent again
+ * (endRetries). A page that stays keeps the reads it
  * watches.
  */
 export function clearTabAccountData(client: QueryClient, page: PageAfterClear = "page-goes"): void {
@@ -118,6 +120,7 @@ export function clearTabAccountData(client: QueryClient, page: PageAfterClear = 
   for (const clear of clearers) clear(client);
 
   forgetMemberValues();
+  endRetries();
 
   // 2. The reads, after 1, which stops mail's collections from watching
   // theirs. On a page that stays, those still watched are its own, e.g.

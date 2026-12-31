@@ -19,18 +19,19 @@ var ErrNotFound = errors.New("session not found")
 // database.
 type Storage interface {
 	// ReadSessionIdentity returns the session with hash, expired or not, and
-	// its account with the account's factor and email verification state, all
-	// read in one statement, so a session is never paired with an account
-	// state saved after the session was ended. A missing session, or a
-	// deactivated user's, returns [ErrNotFound].
+	// its account with whether its email is verified, and whether amplop is
+	// under maintenance, all read in one statement, so a session is never
+	// paired with an account state saved after the session was ended. A missing
+	// session, or a deactivated user's, returns [ErrNotFound].
 	ReadSessionIdentity(ctx context.Context, hash [sha256.Size]byte) (IdentityState, error)
 
 	// TouchSession saves lastUsedAt as the last use of the session with hash.
 	// A session that is gone is left gone, with no error.
 	TouchSession(ctx context.Context, hash [sha256.Size]byte, lastUsedAt time.Time) error
 
-	// StartSignIn locks the owner and reads the current password hash, factor,
-	// and whether the owner is deactivated.
+	// StartSignIn locks the owner and reads the current password hash, role,
+	// factor, and whether the owner is deactivated, and reads without a lock
+	// whether amplop is under maintenance.
 	// It saves the chosen session or challenge and deletes expired challenges
 	// atomically. Before it saves a session, it deletes the one
 	// [SignInChange.Replaced] names, whoever owns it, the user's expired

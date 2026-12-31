@@ -18,9 +18,10 @@ import { mailApi, outgoingMessage } from "@/test/mail-api";
 import { data, held, problem, type Server } from "@/test/server";
 import { doubleTextSize } from "@/test/text-size";
 import { fullSize, phoneSize, railSize } from "@/test/viewport";
+import { waitFor } from "@/test/wait";
 import { sendPollMs } from "./poll";
 import { messageFailedTitle } from "./reader";
-import { messageGoneTitle, messageStatusStale, noMessageOpen } from "./text";
+import { messageGoneTitle, messageStatusStale, noMessageOpen, outboxEnd } from "./text";
 
 const ok = 200;
 const created = 201;
@@ -392,6 +393,27 @@ describe("OutboxPage", () => {
     await expect.element(page.getByRole("row", { name: /Lunch, Sent, [^,]+$/ })).toBeVisible();
   });
 
+  it("shows the line that ends the list whole in a window 1024 px wide", async () => {
+    // Given
+    // More messages than the window holds.
+    const messages = Array.from({ length: 15 }, (_, n) => ({
+      ...sent,
+      id: `019a0000-0000-7000-8000-0000000001${n + 10}`,
+    }));
+    serve({ messages });
+    await show("/mail/outbox", 1024);
+    const words = page.getByText(outboxEnd);
+    await expect.element(words).toBeInTheDocument();
+    const list = page.getByRole("grid");
+    list.element().focus();
+
+    // When
+    await userEvent.keyboard("{End}");
+
+    // Then
+    await waitFor(() => expect(boxOf(words).bottom).toBeLessThanOrEqual(boxOf(list).bottom));
+  });
+
   it("opens a message in the reading pane, its status above it", async () => {
     serve();
     await show();
@@ -645,6 +667,39 @@ describe("OutboxPage", () => {
     router.history.back();
     await expect.element(page.getByText(noMessageOpen)).toBeVisible();
     expect(router.state.location.pathname).toBe("/mail/outbox");
+  });
+
+  it("sends a message that may have gone out only once the member says so", async () => {
+    // Given
+    const unconfirmed: OutgoingMessage = {
+      ...refused,
+      id: "019a0000-0000-7000-8000-0000000000a5",
+      subject: "Invoice",
+      status: "unknown",
+      failure: null,
+    };
+    const copy: OutgoingMessage = {
+      ...sent,
+      id: "019a0000-0000-7000-8000-0000000000a6",
+      subject: "Invoice",
+    };
+    serve({ messages: [unconfirmed], again: { id: unconfirmed.id, copy } });
+    let server: Server | undefined;
+    const router = await show(`/mail/outbox/${unconfirmed.id}`, fullSize.width, (served) => {
+      server = served;
+    });
+    const status = page.getByRole("region", { name: "Status" });
+    await userEvent.click(status.getByRole("button", { name: "Send again" }));
+    const question = page.getByRole("alertdialog", { name: "Send this message again?" });
+    await expect.element(question).toBeVisible();
+    expect(server?.requests.filter(({ method }) => method === "POST")).toHaveLength(0);
+
+    // When
+    await userEvent.click(question.getByRole("button", { name: "Send again" }));
+
+    // Then
+    await expect.element(page.getByText("Sent to ana@example.com")).toBeVisible();
+    expect(router.state.location.pathname).toBe(`/mail/outbox/${copy.id}`);
   });
 
   it("goes back to the list from the last of two messages opened at once", async () => {

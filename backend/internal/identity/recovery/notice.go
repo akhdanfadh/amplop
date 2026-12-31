@@ -19,20 +19,13 @@ type NoticeOutcome string
 
 // How a recovery notice can end: sent, skipped, or failed for good.
 const (
-	NoticeSent                        = NoticeOutcome(systememail.OutcomeSent)
-	NoticeNoRecipient   NoticeOutcome = "skipped: the account is missing or deactivated"
-	NoticeNotConfigured               = NoticeOutcome(systememail.OutcomeNotConfigured)
-	NoticeNotTested                   = NoticeOutcome(systememail.OutcomeNotTested)
-	NoticeUnsendable                  = NoticeOutcome(systememail.OutcomeUnsendable)
-	NoticeRefused                     = NoticeOutcome(systememail.OutcomeRecipientRefused)
+	NoticeSent          = NoticeOutcome(systememail.OutcomeSent)
+	NoticeNoRecipient   = NoticeOutcome(systememail.OutcomeNoRecipient)
+	NoticeNotConfigured = NoticeOutcome(systememail.OutcomeNotConfigured)
+	NoticeNotTested     = NoticeOutcome(systememail.OutcomeNotTested)
+	NoticeUnsendable    = NoticeOutcome(systememail.OutcomeUnsendable)
+	NoticeRefused       = NoticeOutcome(systememail.OutcomeRecipientRefused)
 )
-
-// Failed reports whether o means a notice could not reach someone who should
-// have had it, e.g. because system email is not configured, as opposed to
-// sending it, or having no one who may get it.
-func (o NoticeOutcome) Failed() bool {
-	return o != NoticeSent && o != NoticeNoRecipient
-}
 
 // noticeRequiresTested is the settings check a notice asks for: untested
 // settings have not shown they work, and a failing send would only be
@@ -132,8 +125,7 @@ func checkRecipient(state NoticeState, err error) (NoticeOutcome, error) {
 
 // on returns the start of a sentence saying when at was, in UTC.
 func on(at time.Time) string {
-	// The time comes from a saved job input, in whatever zone it was read.
-	return "On " + at.UTC().Format("2 January 2006 at 15:04 MST")
+	return "On " + systememail.FormatTime(at)
 }
 
 // ownBody returns the plain-text notice to the recovered administrator,
@@ -157,7 +149,7 @@ func (s *Service) ownBody(email string, recoveredAt time.Time) string {
 	b.WriteString("If you asked for this, sign in with the new password:\n\n")
 	b.WriteString(signIn.String())
 	b.WriteString("\n\n")
-	b.WriteString("Then set up two-factor authentication again: amplop asks for it as soon as you sign in, and until you do, your account can do nothing else.\n\n")
+	b.WriteString("Two-factor authentication is off until you set it up again. amplop offers it as soon as you sign in.\n\n")
 	b.WriteString("If you did not ask for this, someone else may now control your administrator account. " +
 		"Contact the people who run your amplop server right away: they can run host recovery again to help you get your account back.\n\n")
 	b.WriteString("This email contains no password or code.\n")

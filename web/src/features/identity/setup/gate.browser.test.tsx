@@ -13,6 +13,7 @@ import {
 import { ApiError } from "@/api/transport";
 import type { ListedSessions, TotpStatus } from "@/api/generated/model";
 import { appRouter } from "@/test/app-router";
+import { conversation, listedAccount, mailApi } from "@/test/mail-api";
 import { rewindMoment } from "@/test/moment";
 import { ownSignOut } from "@/test/own-sign-out";
 import { testQueryClient } from "@/test/query-client";
@@ -20,7 +21,12 @@ import { data, fakeServer, held, lose, memberSession } from "@/test/server";
 import { SetupGate } from "./gate";
 
 const noContent = 204;
-const twoFactorOff: TotpStatus = { status: "off", backupCodesLeft: 0, backupCodesWaiting: false };
+const twoFactorOff: TotpStatus = {
+  status: "off",
+  backupCodesLeft: 0,
+  backupCodesWaiting: false,
+  offered: true,
+};
 const noBrowsers: ListedSessions = { maxSessions: 100, lastActiveDelaySeconds: 3600, sessions: [] };
 
 /**
@@ -72,6 +78,20 @@ describe("SetupGate", () => {
     await expect.element(page.getByRole("heading", { name: "Sign in to amplop" })).toBeVisible();
     // Once, as the page opened.
     expect(server.requests.filter((asked) => asked.path === "/api/v0/setup")).toHaveLength(1);
+  });
+
+  it("opens the mail, not the two-factor offer, for a member who opens setup later", async () => {
+    // Given
+    const { server } = mailApi([conversation(1)], [listedAccount(1, "ana@example.com")]);
+    server.on("GET", "/api/v0/totp", () => data(twoFactorOff));
+    const router = await appRouter("/setup", server);
+
+    // When
+    await render(<RouterProvider router={router} />);
+
+    // Then
+    await expect.element(page.getByText("Subject 1")).toBeVisible();
+    expect(router.state.location.pathname).toBe("/mail/inbox");
   });
 
   it("keeps the first load's loading view hidden at first, and leaves focus alone", async () => {

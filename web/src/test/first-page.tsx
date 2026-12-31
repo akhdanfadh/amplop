@@ -17,7 +17,7 @@ import { data } from "./server";
 export async function openFirst(address: string) {
   const { server } = mailApi([conversation(1)], [listedAccount(1, "ana@example.com")]);
   server.on("GET", "/api/v0/totp", () =>
-    data({ status: "off", backupCodesLeft: 0, backupCodesWaiting: false }),
+    data({ status: "off", backupCodesLeft: 0, backupCodesWaiting: false, offered: true }),
   );
   server.on("GET", "/api/v0/sessions", () =>
     data({ maxSessions: 100, lastActiveDelaySeconds: 3600, sessions: [] }),

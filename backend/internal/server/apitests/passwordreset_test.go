@@ -390,12 +390,13 @@ func TestPasswordResetCompletion(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			// Given a reset link, and a member who left a two-factor setup, before
-			// or after its code was checked.
+			// Given a reset link, and a member who stopped the two-factor offer
+			// and left a setup, before or after its code was checked.
 			deployment := servertest.NewDeployment(t, servertest.Options{})
 			api := deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.All, RequestTimeout: enrollmentTime})
 			link := sendResetLink(t, deployment, api, useMailServer(t, api, deployment.Admin(t)))
 			member := deployment.Member(t)
+			stopOffer(t, api, member)
 			earlier := startEnrollment(t, api, member, servertest.MemberPassword)
 			if c.checked {
 				checkEnrollmentCode(t, deployment, api, member, earlier)
@@ -406,8 +407,9 @@ func TestPasswordResetCompletion(t *testing.T) {
 			status, body := sendRequest(t, deployment.Client, resetCompletion(t, api, link, servertest.MemberEmail, chosenPassword))
 			deployment.WaitForJobs(t)
 
-			// Then no codes wait, the status is c's, also once the setup's own
-			// time has passed, and the next setup is a new one.
+			// Then no codes wait, the status is c's and setup is offered again,
+			// also once the setup's own time has passed, and the next setup is a
+			// new one.
 			require.Equal(t, http.StatusOK, status, "body: %s", body)
 			assert.Zero(t, rowsOf(t, deployment, "transient.totp_waiting_backup_codes", memberID(t, deployment, servertest.MemberEmail)))
 			status, body = sendRequest(t, member, signInRequest(t, api, servertest.MemberEmail, chosenPassword))
@@ -415,7 +417,7 @@ func TestPasswordResetCompletion(t *testing.T) {
 			assertTOTPStatus(t, api, member, totpStatusBody(c.status, 0, false))
 			deployment.Clock.Advance(enrollmentLifetime)
 			assertTOTPStatus(t, api, member, totpStatusBody(c.status, 0, false))
-			status, body = sendJSON(t, member, http.MethodPost, api.URL.JoinPath(waitingCodesPath).String(), `{"password":"`+chosenPassword+`"}`)
+			status, body = sendJSON(t, member, http.MethodPost, api.URL.JoinPath(waitingCodesPath).String(), `{"currentPassword":"`+chosenPassword+`"}`)
 			assert.Equal(t, http.StatusConflict, status, "body: %s", body)
 			assert.NotEqual(t, earlier, startEnrollment(t, api, member, chosenPassword))
 		})
@@ -769,18 +771,23 @@ func TestPasswordResetWaits(t *testing.T) {
 	})
 }
 
-// A write refused at its last statement or at commit, by a trigger in the
-// test's own database, leaves everything as it was.
+// A write refused at a statement or at commit, by a trigger in the test's own
+// database, leaves everything as it was.
 func TestPasswordResetRollsBack(t *testing.T) {
 	t.Parallel()
 	const refuse = `CREATE FUNCTION public.refuse_write() RETURNS trigger LANGUAGE plpgsql AS
 		$$ BEGIN RAISE EXCEPTION 'write refused'; END $$;`
 
 	// A request's and a completion's last write saves their job.
-	for _, c := range []struct{ name, trigger string }{
-		{"job not saved", "CREATE TRIGGER refuse_write BEFORE INSERT ON dbos.workflow_status FOR EACH ROW EXECUTE FUNCTION public.refuse_write()"},
-		{"commit refused", "CREATE CONSTRAINT TRIGGER refuse_write AFTER INSERT ON dbos.workflow_status DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.refuse_write()"},
-	} {
+	type refusal struct {
+		// logged is what the log says once a completion met trigger.
+		name, trigger, logged string
+	}
+	lastWrite := []refusal{
+		{"job not saved", "CREATE TRIGGER refuse_write BEFORE INSERT ON dbos.workflow_status FOR EACH ROW EXECUTE FUNCTION public.refuse_write()", "save password changed notice: "},
+		{"commit refused", "CREATE CONSTRAINT TRIGGER refuse_write AFTER INSERT ON dbos.workflow_status DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.refuse_write()", "write refused"},
+	}
+	for _, c := range lastWrite {
 		t.Run("request: "+c.name, func(t *testing.T) {
 			t.Parallel()
 
@@ -801,12 +808,16 @@ func TestPasswordResetRollsBack(t *testing.T) {
 			assert.Empty(t, countedRequests(t, deployment))
 			assert.Empty(t, savedInputs(t, deployment, resetLinkWorkflow))
 		})
+	}
 
+	// The password's own write leaves the offer's column alone, so it passes.
+	for _, c := range append(lastWrite, refusal{"stopped offer not cleared",
+		"CREATE TRIGGER refuse_write BEFORE UPDATE OF totp_offer_stopped_at ON users FOR EACH ROW EXECUTE FUNCTION public.refuse_write()",
+		"clear stopped TOTP offer: ERROR: write refused"}) {
 		t.Run("completion: "+c.name, func(t *testing.T) {
 			t.Parallel()
 
-			// Given a reset link, and a database that refuses the
-			// completion's last write.
+			// Given a reset link, and a database that refuses c's write.
 			deployment, api, mailServer, secret := linkedDeployment(t)
 			member := memberID(t, deployment, servertest.MemberEmail)
 			before := accountRows(t, deployment.DB, member)
@@ -817,10 +828,11 @@ func TestPasswordResetRollsBack(t *testing.T) {
 			request := servertest.ExpectStatus(resetCompletion(t, api, secret, servertest.MemberEmail, chosenPassword), http.StatusInternalServerError)
 			status, body := sendRequest(t, deployment.Client, request)
 
-			// Then the answer hides the cause, the account is as it was, and
-			// no event and no notice is saved.
+			// Then the answer hides the cause, which the log names, the account
+			// is as it was, and no event and no notice is saved.
 			require.Equal(t, http.StatusInternalServerError, status, "body: %s", body)
 			assert.NotContains(t, string(body), "write refused")
+			assert.Contains(t, api.Logs(), c.logged)
 			assert.Equal(t, before, accountRows(t, deployment.DB, member))
 			assert.Empty(t, resetEvents(t, deployment))
 			assert.Empty(t, savedInputs(t, deployment, changedNoticeWorkflow))

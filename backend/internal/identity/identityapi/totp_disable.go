@@ -14,9 +14,8 @@ import (
 )
 
 const (
-	totpDisableForbiddenType = httpapi.ProblemPrefix + "totp-disable-forbidden"
-	invalidTOTPProofType     = httpapi.ProblemPrefix + "invalid-totp-proof"
-	invalidTOTPProofMessage  = "Enter a current authenticator code or an unused backup code."
+	invalidTOTPProofType    = httpapi.ProblemPrefix + "invalid-totp-proof"
+	invalidTOTPProofMessage = "Enter a current authenticator code or an unused backup code."
 )
 
 type totpDisableCode struct {
@@ -30,28 +29,23 @@ func registerDisableTOTP(api *httpapi.API, handler totpHandler) {
 		Path:          totpPath + "/disable",
 		Summary:       "Turn Off Two-Factor",
 		Tags:          []string{tagTwoFactor},
-		Description:   "Members only. Requires a fresh authenticator code or an unused backup code. Removes the authenticator and all backup codes; existing sessions stay signed in.",
+		Description:   "Requires a fresh authenticator code or an unused backup code. Removes the authenticator and all backup codes; existing sessions stay signed in.",
 		DefaultStatus: http.StatusOK,
 		Responses:     disableTOTPResponses(api),
 	}, handler.handleDisableTOTP)
 }
 
 func (h totpHandler) handleDisableTOTP(ctx context.Context, in *struct{ Body totpDisableCode }) (*httpapi.Output[totpStatus], error) {
-	user := currentFrom(ctx).Identity.User
-	if err := h.service.Disable(ctx, user.ID, in.Body.Code.Text); err != nil {
+	status, err := h.service.Disable(ctx, currentFrom(ctx).Identity.User.ID, in.Body.Code.Text)
+	if err != nil {
 		return nil, disableTOTPProblem(err)
 	}
 
-	// Deletion committed; a second status read could fail after a successful action.
-	return httpapi.Data(totpStatus{Status: totp.StateOff, BackupCodesLeft: 0}), nil
+	return httpapi.Data(totpStatusOf(status)), nil
 }
 
 func disableTOTPResponses(api *httpapi.API) map[string]*huma.Response {
-	responses := api.ProblemResponses(http.StatusForbidden, http.StatusConflict, http.StatusUnprocessableEntity, http.StatusTooManyRequests)
-
-	forbidden := responses[strconv.Itoa(http.StatusForbidden)]
-	forbidden.Description = "Administrators cannot turn off two-factor authentication."
-	forbidden.Content[httpapi.ProblemContentType].Example = disableTOTPProblem(totp.ErrDisableForbidden)
+	responses := api.ProblemResponses(http.StatusConflict, http.StatusUnprocessableEntity, http.StatusTooManyRequests)
 
 	conflict := responses[strconv.Itoa(http.StatusConflict)]
 	conflict.Description = "No confirmed authenticator is available."
@@ -74,12 +68,6 @@ func disableTOTPProblem(err error) error {
 	switch {
 	case errors.Is(err, account.ErrUserNotFound):
 		return httpapi.Unauthenticated()
-
-	case errors.Is(err, totp.ErrDisableForbidden):
-		return httpapi.NewProblem(
-			http.StatusForbidden, totpDisableForbiddenType,
-			"Two-factor authentication required", "Administrators must keep two-factor authentication enabled.",
-		)
 
 	case errors.Is(err, totp.ErrNotOn):
 		return httpapi.NewProblem(

@@ -1,18 +1,18 @@
 import { useState, type ReactElement } from "react";
-import { useQueryClient } from "@tanstack/react-query";
 import { Link, useLocation, useNavigate } from "@tanstack/react-router";
-import { useGetRegistration } from "@/api/generated/amplop";
+import { useGetMaintenance, useGetRegistration } from "@/api/generated/amplop";
 import { SignInForm } from "./sign-in-form";
 import { userMessage } from "@/api/problem";
 import type { ApiError } from "@/api/transport";
 import { Button } from "@/components/ui/button";
 import { CodeForm } from "./code-form";
 import { SetupDoneNotice } from "@/features/identity/setup/done-notice";
-import { clearAccountData } from "@/api/account-data";
 import { textLinkClass } from "@/components/link-style";
+import { NoticeBox } from "@/components/notice-box";
 import { SignedOutPage } from "@/components/signed-out-page";
 
 const noticeId = "sign-in-notice";
+const maintenanceId = "sign-in-maintenance";
 
 /**
  * SignInPage is sign-in: the password step, then the code step for an
@@ -21,7 +21,6 @@ const noticeId = "sign-in-notice";
  * or none for the start page.
  */
 export function SignInPage({ redirect }: { redirect: string | undefined }): ReactElement {
-  const queryClient = useQueryClient();
   const navigate = useNavigate();
   const [step, setStep] = useState<"password" | "code" | "ended">("password");
   // The address the password step took, for the code step and for the form shown
@@ -39,6 +38,10 @@ export function SignInPage({ redirect }: { redirect: string | undefined }): Reac
   // A failed read hides the link: sign-in matters more than registering.
   const registration = useGetRegistration();
   const canRegister = step === "password" && registration.data?.data.open;
+  // Said before anyone types: a member whose password changed since the backup
+  // would otherwise hear only that it is wrong. A failed read says nothing.
+  const underMaintenance = useGetMaintenance().data?.data.underMaintenance;
+  const saysMaintenance = step === "password" && underMaintenance === true;
   // What the page before did, for the account whose address the field holds.
   // Gone from the form shown again, where another address may be typed.
   const notice =
@@ -50,6 +53,10 @@ export function SignInPage({ redirect }: { redirect: string | undefined }): Reac
           ? "Your password is changed."
           : undefined;
   const saysEnded = step === "password" && !notice && sessionEnded === true;
+  const noticeIds = [
+    ...(notice || saysEnded ? [noticeId] : []),
+    ...(saysMaintenance ? [maintenanceId] : []),
+  ];
 
   function restart(): void {
     setEnded(undefined);
@@ -57,10 +64,16 @@ export function SignInPage({ redirect }: { redirect: string | undefined }): Reac
     setStep("password");
   }
 
-  function finishSignIn(): Promise<void> {
-    clearAccountData(queryClient);
+  function openApp(): Promise<void> {
     // Back to the page that sent the member here, else the start.
     return navigate({ href: redirect ?? "/", replace: true });
+  }
+
+  // The password alone was enough, so two-factor authentication is off: the
+  // offer of it comes first, and goes on to that page by itself where amplop
+  // does not offer it.
+  function openOffer(): Promise<void> {
+    return navigate({ to: "/two-factor-setup", search: { redirect }, replace: true });
   }
 
   // The attempt ended (expired, used, or the account deactivated): only
@@ -80,8 +93,8 @@ export function SignInPage({ redirect }: { redirect: string | undefined }): Reac
       // takes focus there (DESIGN.md "Focus").
       lead={step === "code" ? undefined : "Use your email address and password."}
       step={step}
-      // The title takes focus, so it reads the notice too.
-      describedBy={notice || saysEnded ? noticeId : undefined}
+      // The title takes focus, so it reads the notices too.
+      describedBy={noticeIds.join(" ") || undefined}
       after={
         canRegister && (
           <p className="text-center text-sm text-muted-foreground">
@@ -96,10 +109,21 @@ export function SignInPage({ redirect }: { redirect: string | undefined }): Reac
       <SetupDoneNotice />
       {saysEnded && <p id={noticeId}>You&apos;ve been signed out. Sign in to continue.</p>}
       {notice && <p id={noticeId}>{notice} Sign in with your new password.</p>}
+      {/* Always there, so a screen reader announces a notice whose read ends
+          after the title took focus. */}
+      <output className="contents">
+        {saysMaintenance && (
+          <span id={maintenanceId} className="contents">
+            <NoticeBox tone="neutral">
+              amplop is under maintenance. Only administrators can sign in for now.
+            </NoticeBox>
+          </span>
+        )}
+      </output>
       {step === "code" ? (
         <CodeForm
           address={address}
-          onDone={finishSignIn}
+          onDone={openApp}
           onEnded={(err) => {
             setEnded(err);
             setStep("ended");
@@ -111,7 +135,7 @@ export function SignInPage({ redirect }: { redirect: string | undefined }): Reac
           // Again, what was typed last wins over what the page before handed on.
           email={shown === "again" ? address : (registeredEmail ?? resetEmail)}
           shown={shown}
-          onDone={finishSignIn}
+          onDone={openOffer}
           onCodeRequired={(typed) => {
             setAddress(typed);
             setStep("code");

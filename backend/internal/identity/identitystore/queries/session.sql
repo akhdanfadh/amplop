@@ -11,6 +11,15 @@ DELETE FROM transient.sessions WHERE token_hash = @token_hash;
 -- name: ReadUserSession :one
 SELECT id FROM transient.sessions WHERE user_id = @user_id AND token_hash = @token_hash;
 
+-- name: ReadUserSessionByID :one
+-- Whether the member's session is still saved. Run after the lock taken by
+-- the ending this read must see, e.g. LockUser for a password reset, or
+-- LockSystemEmail for a recovery that removes the settings, as its own
+-- statement: one that waits for the lock reads other tables as they were
+-- before the wait. Another ending, e.g. a sign-out, can still follow this
+-- read.
+SELECT id FROM transient.sessions WHERE user_id = @user_id AND id = @id;
+
 -- name: LockUserSession :one
 -- An enrollment's finish locks the session it replaces, under the member's
 -- lock, until it has replaced it.
@@ -75,18 +84,19 @@ DELETE FROM transient.sessions WHERE user_id = @user_id AND token_hash <> @keep
 RETURNING token_hash, user_id, created_at, last_used_at, expires_at, user_agent, signed_in_from, id;
 
 -- name: ReadSessionIdentity :one
--- The session with its account, the factor used for access, and whether
--- the account's email is verified, read as one snapshot. An expired row is
--- returned too: the rules in Go decide what a row's times mean. A
--- deactivated account's session identifies no one.
+-- The session with its account, whether the account's email is verified, and
+-- whether amplop is under maintenance, read as one snapshot. An expired row is
+-- returned too: the rules in Go decide what a row's times mean, and whether the
+-- account may use it under maintenance. A deactivated account's session
+-- identifies no one.
 SELECT sessions.token_hash, sessions.user_id, sessions.created_at, sessions.last_used_at,
     sessions.expires_at, sessions.user_agent, sessions.signed_in_from, sessions.id,
     users.email, users.role,
-    (user_totp.confirmed_at IS NOT NULL)::boolean AS totp_confirmed,
-    (users.email_verified_at IS NOT NULL)::boolean AS email_verified
+    (users.email_verified_at IS NOT NULL)::boolean AS email_verified,
+    maintenance.active AS under_maintenance
 FROM transient.sessions
 JOIN users ON users.id = sessions.user_id
-LEFT JOIN user_totp ON user_totp.user_id = users.id
+CROSS JOIN maintenance
 WHERE sessions.token_hash = @token_hash AND users.deactivated_at IS NULL;
 
 -- name: InsertSignInChallenge :exec

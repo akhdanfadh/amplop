@@ -32,7 +32,7 @@ const (
 
 // everySecret is how a start names the secrets of [storeEverySecret].
 const everySecret = "authenticator secrets: 2, unconfirmed backup codes: 1, system email password: 1, " +
-	"connected account tokens: 1, removed account tokens: 1"
+	"replaced system email passwords: 1, connected account tokens: 1, removed account tokens: 1"
 
 // What a start logs or returns about the keys, by the part that no other
 // line holds.
@@ -77,9 +77,10 @@ func warningsOf(c *servertest.Copy) []string {
 // storeEverySecret returns a deployment with Gmail whose database holds at
 // least one secret of every kind, all under [firstKey] and all still of use
 // to amplop: the administrator's authenticator, the member's unfinished one
-// with its backup codes waiting, a system email password, and the tokens of
-// two Gmail accounts, one of them disconnected with no worker running, so its
-// removal waits. The administrator's replacement backup codes wait too, which
+// with its backup codes waiting, a system email password and the one it
+// replaced, whose notice no worker will send, and the tokens of two Gmail
+// accounts, one of them disconnected with no worker running, so its removal
+// waits. The administrator's replacement backup codes wait too, which
 // are stored with no sealed copy and so need no key. No copy runs.
 func storeEverySecret(t *testing.T) *servertest.Deployment {
 	t.Helper()
@@ -89,8 +90,13 @@ func storeEverySecret(t *testing.T) *servertest.Deployment {
 	checkEnrollmentCode(t, deployment, api, member, startEnrollment(t, api, member, servertest.MemberPassword))
 	status, body := sendRequest(t, admin, totpRequest(t, api, replacementPath, "code", deployment.AdminCode(t)))
 	require.Equal(t, http.StatusOK, status, "body: %s", body)
-	status, body = saveSystemEmail(t, api, admin, signInSettings(systememail.Server{Host: "smtp.example.com", Port: 587, Security: systememail.SecuritySTARTTLS}))
-	require.Equal(t, http.StatusOK, status, "body: %s", body)
+	for _, host := range []string{"smtp.example.com", "mail.example.com"} {
+		replaceSystemEmail(t, deployment, api, signInSettings(systememail.Server{Host: host, Port: 587, Security: systememail.SecuritySTARTTLS}))
+	}
+	// A copy that runs jobs would send the notice and drop the replaced
+	// password, so the next start would have none to count.
+	_, err := deployment.DB.Exec(t.Context(), "DELETE FROM dbos.workflow_status WHERE name = $1", changeNoticeWorkflow)
+	require.NoError(t, err)
 	disconnect(t, api, member, connectGmail(t, deployment, api, member))
 	require.Equal(t, "connected", connectAs(t, deployment, api, member, connectedAccountsPath+"/google", "blair@example.com"))
 	api.Stop(t)
@@ -406,6 +412,33 @@ SELECT user_id, id, provider, oauth_subject, refresh_token_key_id, refresh_token
 	require.ErrorContains(t, started.WaitExit(t), otherKeyID+" (removed account tokens: 1)")
 }
 
+// A start still asks for the key of a system email password that a save on
+// another copy replaces while the start lists the stored secrets.
+func TestReplacedPasswordMoved(t *testing.T) {
+	t.Parallel()
+	// Given a saved password under a key the next copy lacks, and that copy's
+	// start, which waits for a save that holds the settings.
+	deployment := servertest.NewDeployment(t, servertest.Options{})
+	before := deployment.StartCopy(t, withKeys(servertest.API, otherKey+","+firstKey, ""))
+	replaceSystemEmail(t, deployment, before, signInSettings(systememail.Server{Host: "smtp.example.com", Port: 587, Security: systememail.SecuritySTARTTLS}))
+	before.Stop(t)
+	save := takeLocks(t, deployment, "LOCK TABLE system_email IN ACCESS EXCLUSIVE MODE")
+	started := deployment.LaunchCopy(t, withKeys(servertest.API, firstKey, ""))
+	postgrestest.WaitForLockBy(t, deployment.DB, "amplop api", "the start did not wait for the settings")
+
+	// When the save moves the password to the replaced settings and commits.
+	_, err := save.Exec(t.Context(), `
+INSERT INTO system_email_replacements (host, port, security, username, password_key_id, password_ciphertext, from_address, from_name)
+SELECT host, port, security, username, password_key_id, password_ciphertext, from_address, from_name FROM system_email`)
+	require.NoError(t, err)
+	_, err = save.Exec(t.Context(), "UPDATE system_email SET username = NULL, password_key_id = NULL, password_ciphertext = NULL")
+	require.NoError(t, err)
+	require.NoError(t, save.Commit(t.Context()))
+
+	// Then the start is refused, and names the password's key.
+	require.ErrorContains(t, started.WaitExit(t), otherKeyID+" (replaced system email passwords: 1)")
+}
+
 // Disconnecting an account whose token Google refused and no key opens keeps
 // nothing of the token, so no later start asks for its key.
 func TestDisconnectRefusedUnreadable(t *testing.T) {
@@ -523,6 +556,9 @@ func TestSystemEmailUnreadAtMark(t *testing.T) {
 	// Given saved settings that can be read once: a view stands in the table's
 	// place, and counts the reads.
 	deployment := servertest.NewDeployment(t, servertest.Options{})
+	before := deployment.StartCopy(t, servertest.CopyOptions{})
+	replaceSystemEmail(t, deployment, before, noMailServer())
+	before.Stop(t)
 	_, err := deployment.DB.Exec(t.Context(), `
 ALTER TABLE system_email RENAME TO saved_system_email;
 CREATE SEQUENCE system_email_reads;
@@ -531,7 +567,7 @@ CREATE FUNCTION first_read() RETURNS boolean LANGUAGE plpgsql AS $$ BEGIN
     RETURN true;
 END $$;
 CREATE VIEW system_email AS
-SELECT host, port, security, username, password_key_id, password_ciphertext, from_address, from_name, tested_at, revision
+SELECT host, port, security, username, password_key_id, password_ciphertext, from_address, from_name, tested_at, revision, saved_at, saved_by_user_id
 FROM saved_system_email WHERE first_read()`)
 	require.NoError(t, err)
 
@@ -552,6 +588,7 @@ func TestStoredSecretsUnreadable(t *testing.T) {
 		{"public", "user_totp"},
 		{"transient", "totp_waiting_backup_codes"},
 		{"public", "system_email"},
+		{"public", "system_email_replacements"},
 		{"public", "connected_accounts"},
 		{"public", "account_removals"},
 	} {

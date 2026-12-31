@@ -82,6 +82,7 @@ components:
     in:
       - internal/identity/account
       - internal/identity/emailverification
+      - internal/identity/maintenance
       - internal/identity/members
       - internal/identity/passwordreset
       - internal/identity/recovery

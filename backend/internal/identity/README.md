@@ -1,6 +1,6 @@
 # Identity
 
-The identity area holds the accounts of an amplop instance and everything that decides who a request comes from: signing in, two-factor authentication, the first administrator, registration, and the email amplop itself sends.
+The identity area holds the accounts of an amplop instance and everything that decides who a request comes from: signing in, two-factor authentication, the first administrator, registration, maintenance, and the email amplop itself sends.
 Every other area learns the signed-in member from its access check.
 
 ## Features
@@ -12,11 +12,12 @@ Every other area learns the signed-in member from its access check.
 - [`session`](session/README.md): signing in, with a password and then a code, and the sessions a member holds.
 - [`totp`](totp/README.md): two-factor authentication with an authenticator app and backup codes.
 - `registration`: whether new members may register, and the link that lets one in.
+- `maintenance`: whether amplop is under maintenance, so that only administrators can use it, and its end.
 - `emailverification`: the link that proves a member reads their email address.
 - [`passwordreset`](passwordreset/README.md): the link that lets a member choose a new password, and the notice afterwards.
-- [`systememail`](systememail/README.md): the mail server settings an administrator saves, and every message amplop sends through them.
+- [`systememail`](systememail/README.md): the mail server settings an administrator saves, every message amplop sends through them, and the notice that tells every administrator of a change.
 
-Around them, `identityapi` holds the operations, `identityjobs` the background jobs, `identitystore` the PostgreSQL code, `identitycli` the host commands, and `systememail/smtp` the connector to a mail server.
+Around them, `identityapi` holds the operations, `identityjobs` the background jobs, `identitystore` the PostgreSQL code, `identitycli` the console of `recover-admin`, and `systememail/smtp` the connector to a mail server.
 [Package layout](../../README.md#package-layout) says what each is for, and [`.go-arch-lint.yml`](../../.go-arch-lint.yml) what it may import.
 
 ## Which feature uses which
@@ -26,21 +27,20 @@ flowchart TD
     Setup["setup"] --> Sessions["session"]
     Sessions --> Accounts["account"]
     Sessions --> TwoFactor["totp"]
-    TwoFactor --> Sessions
     Verification["emailverification"] --> Mail["systememail"]
     Registration["registration"] --> Mail
     Reset["passwordreset"] --> Mail
+    Registration --> Maintenance["maintenance"]
+    Reset --> Maintenance
     Recovery["recovery"] --> Mail
     Members["members"]
 ```
 
 An arrow is a call from one feature's service to another's.
-`session` and `totp` call each other: sign-in asks `totp` to check a code, and `totp` asks sign-in to check the password before it shows a secret.
-[`totp`'s README](totp/README.md) says how the two are built in spite of that.
 The four arrows to `systememail` are sends.
 No feature calls `members`, `setup`, `recovery`, `registration`, `emailverification` or `passwordreset`.
 
-A feature also uses another's types and plain functions with no service call, which no arrow shows, e.g. `account`'s password rule, and reaches another's tables for a read.
+A feature also uses another's types and plain functions with no service call, which no arrow shows, e.g. `account`'s password rule or `maintenance`'s rule on whom it keeps out, and reaches another's tables for a read, e.g. `session` the row that says whether amplop is under maintenance.
 Only writes have one owner ([Queries](../../README.md#queries)).
 
 ## How the area is built
@@ -50,6 +50,7 @@ So `amplop export-openapi` builds the area with no database behind it, and a rol
 `identityapi.Register` and `identityjobs.Register` take each service they use as an argument of its own type.
 A service that `New` forgets or swaps then fails the build, where a struct of services would compile with a field left empty and a job silently left out.
 `identity.RecoverAdmin` builds `recovery` alone, so the command works when another setting is wrong ([`recovery`'s README](recovery/README.md)).
+`identity.EndMaintenance` builds `maintenance` alone in the same way.
 
 ## Writes that span features
 
@@ -59,13 +60,26 @@ A write that changes another feature's tables, or more than one feature's, is on
 - `RedeemEmailVerification`: `account`'s verified time.
 - `CompleteSignIn`: `session`'s challenge and session, the code or backup code `totp` then counts as used, and `totp`'s counted attempt, which it clears.
 - `FinishTOTP`: `totp`'s factor and backup codes, and `session`'s sessions, which it replaces.
+- `DisableTOTP`: `totp`'s factor, backup codes, and attempt, and `account`'s stopped two-factor offer, which it clears.
+- `StopTOTPOffer`: `account`'s stopped two-factor offer.
 - `UpdateMember`: `account`'s deactivation, and with it `session`'s sessions and unfinished sign-ins and the links of `emailverification` and `passwordreset`.
-- `CompletePasswordReset`: `passwordreset`'s links, `account`'s password, `session`'s sessions, sign-ins and attempts, `totp`'s unfinished setup and waiting backup codes, and the notice's job.
-- `UpdateRecovery`: `account`'s password, `totp`'s factor and attempts, `session`'s sessions, sign-ins and attempts, `passwordreset`'s links, and `recovery`'s job.
+- `CompletePasswordReset`: `passwordreset`'s links, `account`'s password and stopped two-factor offer, `session`'s sessions, sign-ins, and attempts, `totp`'s unfinished setup and waiting backup codes, and the notice's job.
+- `UpdateRecovery`: `account`'s password and stopped two-factor offer, `totp`'s factor and attempts, `session`'s sessions, sign-ins, and attempts, `passwordreset`'s links, and `recovery`'s job; with the option `--remove-system-email` also `systememail`'s settings and counted test messages, and every account's links.
 
 Each takes its locks in the order the package comment of `internal/infra/postgres` gives.
 
 ## Decisions across features
+
+**A signed-in operation that lets someone in who could not get in before asks for the account's password.**
+The password is in the same request, as `currentPassword`, and the handler checks it first, with `verifyPasswordProof`; a wrong one counts as a wrong sign-in.
+`TestPasswordProof` makes every administrator's operation that writes say whether it asks.
+Whoever has only a session, e.g. at an unlocked computer, must then also know the password ([OWASP, "Require Re-authentication for Sensitive Features"](https://cheatsheetseries.owasp.org/cheatsheets/Authentication_Cheat_Sheet.html#require-re-authentication-for-sensitive-features)).
+An operation that keeps people out asks nothing.
+Neither does the test message of system email, though a passed test ends a pause of registration: it brings back only what an administrator opened.
+The password is enough also with two-factor authentication: the session already proved the code ([NIST SP 800-63B-4, "Reauthentication"](https://pages.nist.gov/800-63-4/sp800-63b.html#aal2reauth), which assumes shorter sessions).
+Two-factor setup asks the same way before it shows a secret.
+Not built: one prompt that opens such operations for some minutes, since whoever is at the browser meanwhile passes too.
+Reactivating a member and opening registration do not ask yet ([#354](https://github.com/akhdanfadh/amplop/issues/354)).
 
 **A member's ID is made from a number only at the edges.**
 A feature takes a member as a `memberid.ID` and never makes one, so only the members handlers, which administrators alone reach, can act for a member a request names.
@@ -74,8 +88,13 @@ The area keeps no list of methods a handler must not call.
 Where a number from a request could do harm, the method takes a type that only the code that issued the number makes, e.g. `session.ReservedAttempt`.
 What a handler may hand a method such as `systememail.Service.Send` is left to review.
 
+**Only a recorded restore starts maintenance.**
+`identity.RestoreSteps` starts it in the transaction that ends the restore, so no copy serves the restored database before members are kept out.
+Each feature refuses for itself: `session` a member, at sign-in and at every request, `registration` every visitor, and `passwordreset` everyone, administrators included.
+They read the state without its lock (`maintenance.Service.CheckEnded` says why).
+
 **Every limit on attempts over a period counts the same way.**
-Sign-in, setup, two-factor codes, registration, verification links and password reset links each count their attempts with `attemptlimit.Wait`.
+Sign-in, setup, two-factor codes, registration, verification links, password reset links, and test messages of system email each count their attempts with `attemptlimit.Wait`.
 Each saves them in the database kit's table `transient.attempts` ([`attemptstore`](../infra/postgres/attemptstore/attemptstore.go)).
 Those that count per client (sign-in and setup, password reset) name the client by `clientprefix`.
 The package comments of both say why, and [Adding a limit](../../README.md#adding-a-limit) says what a new one needs.

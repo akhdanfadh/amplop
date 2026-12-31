@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/pressly/goose/v3"
@@ -46,9 +47,10 @@ const (
 // Migrate applies every pending migration to the database settings names:
 // amplop's own files, then the workflow tables DBOS keeps in the "dbos"
 // schema. It logs what it applied to logger and returns the first error. It
-// changes nothing in a database whose encoding or locale amplop cannot rely
-// on, one that a later release keeps this one out of, one whose first install
-// a release with more migrations began and no release finished, and one that
+// changes nothing in a database on a server of another PostgreSQL major than
+// this release runs on, one whose encoding or locale amplop cannot rely on,
+// one that a later release keeps this one out of, one whose first install a
+// release with more migrations began and no release finished, and one that
 // skipped a release it needed first, and returns an error that says what to
 // do. If a restore is recorded in the database ([RecordRestore]), it then
 // prepares the database for use with steps, one for each area, as
@@ -69,14 +71,16 @@ func Migrate(ctx context.Context, settings Settings, steps []RestoreSteps, logge
 
 // migrate is [Migrate] as p runs it.
 func (p program) migrate(ctx context.Context, settings Settings, steps []RestoreSteps, logger *slog.Logger) error {
-	// 1. Open the update's one session: the same settings as Open give it the
-	// same connect timeout and a name. Goose needs a database/sql handle on it.
+	// 1. Open the update's one session, which refuses another PostgreSQL
+	// major: the steps below are written for one. The same settings as Open
+	// give it the same connect timeout and a name. Goose needs a database/sql
+	// handle on it.
 	cfg, err := poolConfig(settings, migrateName)
 	if err != nil {
 		return err
 	}
 
-	pool, err := openUpdateSession(ctx, cfg)
+	pool, err := openUpdateSession(ctx, cfg, p.postgresMajor)
 	if err != nil {
 		return err
 	}
@@ -179,6 +183,22 @@ func (p program) update(ctx context.Context, pool *pgxpool.Pool, provider *goose
 	return nil
 }
 
+// checkPostgresMajor refuses a server of another PostgreSQL major than needed.
+func checkPostgresMajor(ctx context.Context, conn *pgx.Conn, needed int) error {
+	var name string
+	var major int
+	// The major times 10,000, plus the minor
+	// (https://www.postgresql.org/docs/18/libpq-status.html, PQserverVersion).
+	const query = `SELECT current_database(), current_setting('server_version_num')::int / 10000`
+	if err := conn.QueryRow(ctx, query).Scan(&name, &major); err != nil {
+		return err
+	}
+	if major != needed {
+		return fmt.Errorf("the database %q runs on PostgreSQL %d, and this release of amplop needs PostgreSQL %d: take the release's compose.yaml, which runs it, or, with a PostgreSQL of your own, use version %d. A database moves to another major version e.g. by a dump and a restore", name, major, needed, needed)
+	}
+	return nil
+}
+
 // databaseClauses are the clauses of CREATE DATABASE that make a database
 // amplop accepts, on any PostgreSQL 18.
 const databaseClauses = "TEMPLATE template0 ENCODING 'UTF8' LOCALE_PROVIDER builtin BUILTIN_LOCALE 'C.UTF-8'"
@@ -201,9 +221,6 @@ func checkLocale(ctx context.Context, db *sql.DB, allowUnsafe bool, logger *slog
 	// version is NULL where the C library has none, e.g. in the Alpine image,
 	// so a move to or from one shows only with IS DISTINCT FROM. Where both
 	// versions are NULL a change is never seen, and only the warning speaks.
-	// Nothing refuses another PostgreSQL major yet: 17 passes, and 16 fails
-	// here for want of datlocale
-	// (https://github.com/akhdanfadh/amplop/issues/14 tracks the refusal).
 	const query = `SELECT datname, pg_encoding_to_char(encoding), CASE datlocprovider
 		WHEN 'b' THEN 'builtin' WHEN 'c' THEN 'libc' WHEN 'i' THEN 'icu' ELSE datlocprovider::text END,
 		coalesce(datlocale, datcollate),

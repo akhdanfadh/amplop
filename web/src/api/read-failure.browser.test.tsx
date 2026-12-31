@@ -13,6 +13,7 @@ const failed = (errorUpdatedAt: number): Read => ({
   error,
   errorUpdatedAt,
   isPending: false,
+  isPlaceholderData: false,
   fetchStatus: "idle",
   refetch: () => Promise.reject(error),
 });

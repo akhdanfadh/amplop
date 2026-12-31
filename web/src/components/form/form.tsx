@@ -108,7 +108,7 @@ export function Form({
  * its error with it, and scrolls the whole field, label to error, into the
  * window. Without one, it does nothing.
  */
-function focusFirstInvalid(form: HTMLFormElement): void {
+export function focusFirstInvalid(form: HTMLFormElement): void {
   const invalid = form.querySelector<HTMLElement>(
     '[aria-invalid="true"], [data-slot="select"][data-invalid]',
   );

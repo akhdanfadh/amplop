@@ -140,7 +140,9 @@ func TestRegistrationCompletionRefused(t *testing.T) {
 			deployment := servertest.NewDeployment(t, servertest.Options{})
 			api := deployment.StartCopy(t, servertest.CopyOptions{HashMemory: 1})
 			admin := deployment.Admin(t)
-			mailServer := openRegistration(t, api, admin)
+			// Saving system email checks the administrator's password, which
+			// api has too little memory for.
+			mailServer := openRegistration(t, deployment.StartCopy(t, servertest.CopyOptions{}), admin)
 			events := registeredEvents(t, deployment)
 			const email = "kate@example.org"
 			secret := sendLink(t, deployment, api, mailServer, email)

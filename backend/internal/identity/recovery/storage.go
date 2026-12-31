@@ -15,11 +15,17 @@ type Storage interface {
 	ReadCredentials(ctx context.Context, email string) (account.Credentials, error)
 
 	// UpdateRecovery locks the user before calling update. It saves the
-	// returned hash, clears authentication data (the sessions last, because
-	// they take their connect states along, which come later in the lock
-	// order), records an audit event at the returned time, and saves the
-	// recovery notice for the worker, atomically.
-	UpdateRecovery(ctx context.Context, userID memberid.ID, update func(account.User) (Change, error)) error
+	// returned hash, clears a stopped two-factor offer and authentication
+	// data (the sessions last, because they take their connect states along,
+	// which come later in the lock order), records an audit event at the
+	// returned time, and saves the recovery notice for the worker, atomically.
+	//
+	// With [Options.RemoveSystemEmail] it first takes the lock test messages are
+	// counted under, then the one a system email save takes, and in the same
+	// transaction removes the saved settings, the counted test messages, and
+	// every account's reset links. It returns the settings it removed, and
+	// records an audit event for them, or returns nil when none were saved.
+	UpdateRecovery(ctx context.Context, userID memberid.ID, options Options, update func(account.User) (Change, error)) (*RemovedSystemEmail, error)
 
 	// ReadSystemEmail returns the saved system email settings, nil when
 	// none are saved.

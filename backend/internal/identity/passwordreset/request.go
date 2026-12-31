@@ -51,10 +51,14 @@ var (
 // returns nil, the same for every address. Once it records the attempt, a
 // background job, which it does not wait for, sends a link if email belongs
 // to an active account with a verified email under its limits, and nothing
-// otherwise. It returns [emailaddress.ErrInvalid] for an invalid email, and
-// an [*attemptlimit.Error] wrapping [ErrThrottled] for a client over its
-// limit, both without recording anything, and storage's error if recording
-// fails.
+// otherwise. It returns [emailaddress.ErrInvalid] for an invalid email,
+// [maintenance.ErrActive] while amplop is under maintenance, and an
+// [*attemptlimit.Error] wrapping [ErrThrottled] for a client over its limit,
+// all without recording anything, and storage's error if recording fails.
+//
+// DESIGN: while amplop is under maintenance, administrators are refused too,
+// so the answer is the same for every address; amplop recover-admin lets an
+// administrator back in.
 //
 // DESIGN: before it returns, Request does the same work for every address:
 // it records the attempt, looks up the account's ID, and saves the job,
@@ -65,6 +69,7 @@ var (
 // Sheet asks for that. The link limits are silent for the same reason:
 // past them, nothing is sent and the answer does not change.
 func (s *Service) Request(ctx context.Context, email string, client netip.Addr) error {
+	// 1. Refuse an invalid email or client address before any storage.
 	email, err := emailaddress.Parse(email)
 	if err != nil {
 		return err
@@ -74,8 +79,14 @@ func (s *Service) Request(ctx context.Context, email string, client netip.Addr) 
 		return err
 	}
 
-	// Under the client's lock, check its limit, record the attempt, and save the
-	// job that sends its link.
+	// 2. Refuse every address alike while amplop is under maintenance, before
+	// step 3 records anything.
+	if err := s.maintenance.CheckEnded(ctx); err != nil {
+		return err
+	}
+
+	// 3. Under the client's lock, check its limit, record the attempt, and save
+	// the job that sends its link.
 	return s.storage.RecordPasswordResetRequest(ctx, prefix.String(), email, s.now(), func(times []time.Time) (attemptlimit.Span, error) {
 		// Read under the lock, so a request that waited counts from now.
 		now := s.now()

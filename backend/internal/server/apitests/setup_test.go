@@ -63,9 +63,9 @@ func TestSetupStatus(t *testing.T) {
 }
 
 // Setup saves the administrator, at the deployment's time, and signs them
-// in on a session that can only set up two-factor authentication, which
-// lasts from the deployment's time. The password then signs in. Neither
-// the token nor the password reaches the log.
+// in on an administrator's session, which lasts from the deployment's time.
+// The password then signs in. Neither the token nor the password reaches the
+// log.
 func TestSetupFirstAdmin(t *testing.T) {
 	t.Parallel()
 	deployment := servertest.NewDeployment(t, servertest.Options{Empty: true})
@@ -103,20 +103,17 @@ func TestSetupFirstAdmin(t *testing.T) {
 		cookies[cookie.Name] = cookie
 	}
 	require.Contains(t, cookies, sessionCookieName)
-	assert.Equal(t, int((15 * time.Minute).Seconds()), cookies[sessionCookieName].MaxAge, "counted from the deployment's time")
+	assert.Equal(t, int(sessionLifetime.Seconds()), cookies[sessionCookieName].MaxAge, "counted from the deployment's time")
 	require.Contains(t, cookies, challengeCookieName)
 	assert.Negative(t, cookies[challengeCookieName].MaxAge, "an unfinished sign-in is cleared")
-	var current struct{ Data struct{ TOTPRequired bool } }
-	getJSON(t, client, api.URL.JoinPath("/api/v0/sessions/current").String(), http.StatusOK, &current)
-	assert.True(t, current.Data.TOTPRequired)
-	resp, err = client.Get(api.URL.JoinPath("/api/v0/connected-accounts").String())
-	require.NoError(t, err)
-	assert.Equal(t, http.StatusForbidden, readAnswer(t, resp).StatusCode, "the session can only set up two-factor")
+	assertTOTPStatus(t, api, client, totpStatusBody("off", 0, false))
+	status, body := sendJSON(t, client, http.MethodGet, api.URL.JoinPath("/api/v0/members").String(), "")
+	assert.Equal(t, http.StatusOK, status, "body: %s", body)
 	var sessionAgent, signedInFrom string
 	require.NoError(t, deployment.DB.QueryRow(t.Context(), "SELECT user_agent, host(signed_in_from) FROM transient.sessions WHERE user_id = $1", created.Data.ID).Scan(&sessionAgent, &signedInFrom))
 	assert.Equal(t, userAgent, sessionAgent)
 	assert.Equal(t, "127.0.0.1", signedInFrom)
-	status, body := postSignIn(t, api, servertest.NewClient(t), setupEmail, setupPassword)
+	status, body = postSignIn(t, api, servertest.NewClient(t), setupEmail, setupPassword)
 	assert.Equal(t, http.StatusCreated, status, "body: %s", body)
 	assert.NotContains(t, deployment.Logs(), setupToken)
 	assert.NotContains(t, deployment.Logs(), setupPassword)

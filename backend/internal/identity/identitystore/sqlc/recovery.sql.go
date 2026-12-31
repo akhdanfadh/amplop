@@ -13,7 +13,7 @@ const listActiveAdministrators = `-- name: ListActiveAdministrators :many
 SELECT id FROM users WHERE role = 'admin' AND deactivated_at IS NULL ORDER BY id
 `
 
-// Who a recovery is reported to, oldest account first.
+// The IDs of the active administrators, oldest first.
 func (q *Queries) ListActiveAdministrators(ctx context.Context) ([]int64, error) {
 	rows, err := q.db.Query(ctx, listActiveAdministrators)
 	if err != nil {

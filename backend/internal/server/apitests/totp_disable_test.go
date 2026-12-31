@@ -20,38 +20,51 @@ var proofs = map[string]func(t *testing.T, m totpMember) string{
 }
 
 // Turning two-factor off removes the authenticator and every backup code,
-// the ones waiting to be saved included. Sessions stay, and so does the
-// count of wrong codes.
+// the ones waiting to be saved included, and starts a stopped offer again.
+// Sessions stay, and so does the count of wrong codes. An administrator may
+// turn it off as a member may.
 func TestTOTPDisable(t *testing.T) {
 	t.Parallel()
-	for name, proof := range proofs {
-		t.Run(name, func(t *testing.T) {
+	for _, c := range []struct{ name, role, proof string }{
+		{"a member's authenticator code", "member", "authenticator code"},
+		{"a member's backup code", "member", "backup code"},
+		{"an administrator's authenticator code", "admin", "authenticator code"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
-			// Given a member with two-factor on, whose new backup codes wait and
-			// who then sent a wrong code; and an administrator with two-factor
-			// on.
+			// Given an account of c's role with two-factor on, whose new backup
+			// codes wait and which then sent a wrong code and stopped the offer;
+			// and another administrator with two-factor on.
 			m := newTOTPMember(t)
+			_, err := m.deployment.DB.Exec(t.Context(), "UPDATE users SET role = $1 WHERE id = $2", c.role, m.id)
+			require.NoError(t, err)
 			m.replace(t)
 			failedAt := m.deployment.Clock.Now()
 			saveCodeFailures(t, m.deployment, m.id, 1, failedAt)
 			m.deployment.Clock.Advance(time.Minute)
+			offered := accountRows(t, m.deployment.DB, m.id)["users"]
+			stopOffer(t, m.api, m.client)
 			before := accountRows(t, m.deployment.DB, m.id)
+			require.NotEqual(t, offered, before["users"])
 			admin := adminID(t, m.deployment)
 			adminBefore := accountRows(t, m.deployment.DB, admin)
-			code := proof(t, m)
+			code := proofs[c.proof](t, m)
 
 			// When they turn it off.
 			got := answerOf(t, m.client, totpRequest(t, m.api, disablePath, "code", code))
 
-			// Then nothing of it is left, and no other row changed, theirs or
-			// the administrator's.
+			// Then nothing of it is left, setup is offered as the answer and the
+			// next read say, and no other row changed, theirs or the other
+			// administrator's.
 			require.Equal(t, http.StatusOK, got.status, "body: %s", got.body)
 			assert.JSONEq(t, totpStatusBody("off", 0, false), string(got.body))
+			assertTOTPStatus(t, m.api, m.client, string(got.body))
 			assert.Empty(t, got.header.Values("Set-Cookie"))
 			assertNotLogged(t, m.api, code)
 			want := before
+			want["users"] = offered
 			for _, table := range []string{"user_totp", "totp_backup_codes", "transient.totp_waiting_backup_codes"} {
-				require.NotEqual(t, noRows, before[table], "the member has no row in %s to check", table)
+				require.NotEqual(t, noRows, before[table], "the account has no row in %s to check", table)
 				want[table] = noRows
 			}
 			assert.Equal(t, want, accountRows(t, m.deployment.DB, m.id))
@@ -63,12 +76,11 @@ func TestTOTPDisable(t *testing.T) {
 	}
 }
 
-// Two-factor stays on for an administrator, and for anyone without a code
-// that amplop has not taken. Only a wrong code counts toward the limit.
+// Two-factor stays on for anyone without a code that amplop has not taken.
+// Only a wrong code counts toward the limit.
 func TestTOTPDisableRefused(t *testing.T) {
 	t.Parallel()
 	const (
-		forbiddenProblem    = `{"type":"/api/v0/problems/totp-disable-forbidden","status":403,"title":"Two-factor authentication required","detail":"Administrators must keep two-factor authentication enabled."}`
 		notOnProblem        = `{"type":"/api/v0/problems/totp-not-on","status":409,"title":"Authenticator not enabled","detail":"Two-factor authentication is not enabled for this account."}`
 		invalidProofProblem = `{"type":"/api/v0/problems/invalid-totp-proof","status":422,"title":"Invalid second-factor proof","detail":"Enter a current authenticator code or an unused backup code.",
 			"errors":[{"location":"body.code","message":"Enter a current authenticator code or an unused backup code."}]}`
@@ -84,15 +96,6 @@ func TestTOTPDisableRefused(t *testing.T) {
 		// counted is how many wrong codes the request counts.
 		counted int
 	}{
-		{"an administrator", func(t *testing.T) totpMember {
-			deployment := servertest.NewDeployment(t, servertest.Options{})
-			return totpMember{
-				deployment: deployment,
-				api:        deployment.StartCopy(t, servertest.CopyOptions{}),
-				client:     deployment.Admin(t),
-				id:         adminID(t, deployment),
-			}
-		}, func(t *testing.T, m totpMember) string { return m.deployment.AdminCode(t) }, forbiddenProblem, 0},
 		{"off", newMember, func(*testing.T, totpMember) string { return "123456" }, notOnProblem, 0},
 		{"an unfinished enrollment", newMember, func(t *testing.T, m totpMember) string {
 			m.secret = startEnrollment(t, m.api, m.client, servertest.MemberPassword)
@@ -181,32 +184,46 @@ func TestTOTPDisableRefused(t *testing.T) {
 	})
 }
 
-// A turn-off that fails at its last write, or only at its commit, removes
-// nothing: two-factor stays on with every backup code, the one sent
-// included, and the right code counts no guess.
+// A turn-off that fails at one of its writes, at the read of its answer, or
+// only at its commit removes nothing: two-factor stays on with every backup
+// code, the one sent included, a stopped offer stays stopped, and the right
+// code counts no guess. The operator can see what failed.
 func TestTOTPDisableRollsBack(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
-		name, proof, trigger string
+		// fault is the SQL that makes the turn-off fail, and logged what the
+		// log then says.
+		name, proof, fault, logged string
 		// counts is whether the count of this request's code shows anything:
 		// a trigger that refuses to delete the attempt keeps it whatever
 		// amplop does.
 		counts bool
 	}{
+		{"clearing the stopped offer refused", "authenticator code",
+			"CREATE TRIGGER refuse_write BEFORE UPDATE OF totp_offer_stopped_at ON users FOR EACH ROW EXECUTE FUNCTION refuse_write()",
+			"remove TOTP factor: clear stopped TOTP offer: ERROR: write refused", true},
+		{"deleting the factor refused", "authenticator code",
+			"CREATE TRIGGER refuse_write BEFORE DELETE ON user_totp FOR EACH ROW EXECUTE FUNCTION refuse_write()",
+			"remove TOTP factor: delete TOTP factor: ERROR: write refused", true},
 		// The last write deletes the accepted code's attempt.
-		{"last write refused", "authenticator code", codeAttempts.refuseDelete(), false},
+		{"last write refused", "authenticator code", codeAttempts.refuseDelete(), "clear TOTP turn-off attempt: ", false},
+		// Of the turn-off's statements, only the status read names this column.
+		{"status unreadable", "authenticator code",
+			"ALTER TABLE transient.totp_waiting_backup_codes RENAME COLUMN expires_at TO gone",
+			"read TOTP status: ", true},
 		// The commit is refused on another table, which giving back an
 		// attempt afterwards does not write.
-		{"commit refused, authenticator code", "authenticator code", refuseFactorCommit, true},
-		{"commit refused, backup code", "backup code", refuseFactorCommit, true},
+		{"commit refused, authenticator code", "authenticator code", refuseFactorCommit, "write refused", true},
+		{"commit refused, backup code", "backup code", refuseFactorCommit, "write refused", true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
-			// Given a member with two-factor on, and a database that refuses a
-			// turn-off's end.
+			// Given a member with two-factor on who stopped its offer, and a
+			// database with c's fault.
 			m := newTOTPMember(t)
+			stopOffer(t, m.api, m.client)
 			before := accountRows(t, m.deployment.DB, m.id)
-			_, err := m.deployment.DB.Exec(t.Context(), refuseWrites+c.trigger)
+			_, err := m.deployment.DB.Exec(t.Context(), refuseWrites+c.fault)
 			require.NoError(t, err)
 
 			// When they send the right code.
@@ -216,6 +233,7 @@ func TestTOTPDisableRollsBack(t *testing.T) {
 			// Then nothing changed, and the code, which was right, counts no
 			// guess.
 			assertProblem(t, unexpectedProblem, got)
+			assert.Contains(t, m.api.Logs(), c.logged)
 			if c.counts {
 				assert.Zero(t, accountAttempts(t, m.deployment, codeAttempts, m.id))
 			}

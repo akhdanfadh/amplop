@@ -22,7 +22,7 @@ sequenceDiagram
     Note over Account: the slow password hash, with no lock held
     Session->>Store: GiveBackAttempt, or ReadGuessing if the password was wrong
     Session->>Store: StartSignIn
-    Note over Store: under the member's lock: compare the hash again, then save a challenge, or a session, which ends the one the request carried
+    Note over Store: under the member's lock: compare the hash again, refuse a deactivated account, and a member while amplop is under maintenance, then save a challenge, or a session, which ends the one the request carried
     API-->>Browser: a session cookie, or a challenge cookie
     opt the account has two-factor authentication
         Browser->>API: a code, with the challenge cookie
@@ -54,3 +54,7 @@ Two sign-ins under way at once in one browser each carry the cookie from before,
 The session check and the code step refuse a deactivated account, though deactivating through the API already ends every session and every unfinished sign-in.
 It matters only when `deactivated_at` is set straight in the database.
 Such a write ends nothing, so the account's sessions work again once it is undone, also in a browser where the member pressed Sign out meanwhile: that is refused before it ends the session, and the browser keeps its cookie.
+
+The session check also refuses a member while amplop is under maintenance, though a restore already ends every session and every unfinished sign-in ([`current.go`](current.go) says which one can still exist).
+The session's row stays, so it works again once maintenance ends.
+The code step does not look at maintenance: only a password step that let the member in gives a challenge.

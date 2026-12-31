@@ -8,6 +8,7 @@ import { emailAddress, validationMessage } from "./validation";
  * not-blank text, a length limit, a length range, and a bounded whole number.
  */
 const valid = {
+  currentPassword: "p",
   fromAddress: "mail@example.com",
   fromName: "n",
   host: "smtp.example.com",

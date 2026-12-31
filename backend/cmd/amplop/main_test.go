@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"log"
 	"log/slog"
@@ -130,8 +131,9 @@ func freeAddr(t *testing.T) string {
 }
 
 func TestRunUsage(t *testing.T) {
-	// No arguments, an unknown word, one argument too few, one too many.
-	cases := [][]string{nil, {"unknown"}, {"export-openapi"}, {"export-openapi", "a", "b"}}
+	// No arguments, an unknown word, one argument too few, one too many, and
+	// an option the command does not take.
+	cases := [][]string{nil, {"unknown"}, {"export-openapi"}, {"export-openapi", "a", "b"}, {"export-openapi", "--missing/openapi.json"}, {"clear-limits", "--remove-system-email"}}
 	for _, args := range cases {
 		err := run(context.Background(), args, discard)
 		require.ErrorIs(t, err, errUsage, "run(%q)", args)
@@ -143,10 +145,11 @@ const wantUsage = `usage:
   amplop start
   amplop migrate
   amplop record-restore
+  amplop end-maintenance
   amplop check-health
   amplop check-ready
   amplop export-openapi <path>
-  amplop recover-admin <email>
+  amplop recover-admin [--remove-system-email] <email>
   amplop clear-limits
   amplop rebuild-search
 `
@@ -226,4 +229,33 @@ func applicationNames(t *testing.T, url string) []string {
 	names, err := pgx.CollectRows(rows, pgx.RowTo[string])
 	require.NoError(t, err)
 	return names
+}
+
+// amplop start and amplop migrate log the version first, also when they
+// then fail, here for want of a setting.
+func TestVersionLogged(t *testing.T) {
+	for _, test := range []struct{ name, version, want string }{
+		{"a release logs its version", "v0.2.0", "version=v0.2.0"},
+		{"any other build says it is no release", "", "version=unreleased"},
+	} {
+		for _, command := range []string{"start", "migrate"} {
+			t.Run(command+": "+test.name, func(t *testing.T) {
+				// Given a build of that version, and no settings.
+				built := version
+				version = test.version
+				t.Cleanup(func() { version = built })
+				t.Setenv("AMPLOP_PUBLIC_URL", "")
+				t.Setenv("AMPLOP_DATABASE_URL", "")
+				var out bytes.Buffer
+
+				// When the command runs.
+				err := run(t.Context(), []string{command}, slog.New(slog.NewTextHandler(&out, nil)))
+
+				// Then it fails, and its first line says the version.
+				require.Error(t, err)
+				first, _, _ := strings.Cut(out.String(), "\n")
+				require.Contains(t, first, `msg="starting amplop" `+test.want)
+			})
+		}
+	}
 }

@@ -292,6 +292,12 @@ The workflow `amplop.recovery-notice` tells every administrator about a
 host recovery; see
 [`internal/identity/recovery/README.md`](internal/identity/recovery/README.md).
 
+### System email change notice
+
+The workflow `amplop.system-email-change-notice` tells every administrator
+that a save replaced the system email settings; see
+[`internal/identity/systememail/README.md`](internal/identity/systememail/README.md#how-a-change-is-told).
+
 ### Password reset emails
 
 The workflows `amplop.password-reset-link` and
@@ -601,10 +607,8 @@ go -C backend run ./cmd/amplop rebuild-search
 The index needs a rebuild after it was lost or replaced, e.g. by a new,
 empty Meilisearch, after a database is restored from a backup, when a
 release changed what it holds, and once on a database that held mail
-before search was indexed. `docker/upgrade.sh` runs one after every
-upgrade. It also replaces the one container, so no old copy is left
-writing its own settings to the index beside a new one; with several
-copies, stopping the old ones first is the operator's to do.
+before search was indexed.
+The nightly rebuild does it after an upgrade, by then with no old copy left that writes its own settings; with several copies, replacing them all before it is the operator's to do.
 
 ### Inspecting workflows
 
@@ -642,21 +646,23 @@ ORDER BY function_id;
 
 DBOS stores an output as base64 of its JSON, hence the decode, e.g.
 `{"Deleted":3,"More":false}` for a cleanup step. Password reset's two
-jobs and the recovery notice are saved as plain JSON (`serialization` is
-`portable_json`), so a failed step's `error` reads as JSON with the reason
-in `message`; another job's `error` is its text, or base64 when the error
-is DBOS's own.
+jobs, the recovery notice, and the system email change notice are saved as
+plain JSON (`serialization` is `portable_json`), so a failed step's `error`
+reads as JSON with the reason in `message`; another job's `error` is its text,
+or base64 when the error is DBOS's own.
 
 ## Container image
 
 From the repository root, `make image` builds the `amplop:local` image
 from `docker/Dockerfile`; `IMAGE=name:tag` picks another name. Nothing is
-pushed to a registry. It holds the binary, with the web app built in, on
-distroless's `static` base: no shell, no package manager, and the
-`nonroot` user (65532). It sets `GIN_MODE=release` and
-`AMPLOP_HTTP_ADDR=0.0.0.0:8080`, since a container's loopback is
-unreachable from other containers. Containers on the same Docker network
-can then reach it, and the host's network only if the port is published.
+pushed to a registry; `make push-image` builds the image for amd64 and
+arm64 and pushes it, as `scripts/build-image.sh` says. The image holds the
+binary, with the web app built in, on distroless's `static` base: no shell,
+no package manager, and the `nonroot` user (65532). It sets
+`GIN_MODE=release` and `AMPLOP_HTTP_ADDR=0.0.0.0:8080`, since a container's
+loopback is unreachable from other containers. Containers on the same
+Docker network can then reach it, and the host's network only if the port
+is published.
 To publish it for a proxy on the same host, bind loopback, e.g.
 `-p 127.0.0.1:8080:8080`: a bare `-p 8080:8080` listens on every host
 interface, and Docker's rules bypass host firewalls such as ufw. Its
@@ -668,9 +674,49 @@ share in each container: without a mount, a copy keeps mail in its
 container's own disk, where no other copy finds it.
 
 The base images are pinned by version and digest; the `Dockerfile` says
-how to update one. Builds cache downloaded Go modules and pnpm packages
-between runs, and a change under `backend/` reuses the cached web build.
-`docker/README.md` runs the image with Docker Compose on a server.
+how to update one. `make image` caches downloaded Go modules and pnpm
+packages between runs, and reuses the cached web build when only `backend/`
+changed; `make push-image` caches nothing.
+
+### Run this checkout's image
+
+The build needs Docker's buildx plugin (`docker buildx version`) and more than 2 GB of memory.
+To run the image with this checkout's `docker/compose.yaml`, from the
+repository root:
+
+```sh
+make image
+cd docker
+cp example.env .env && chmod 600 .env   # then fill it in
+echo 'AMPLOP_IMAGE=amplop:local' >> .env
+docker compose up -d --wait
+```
+
+Use a machine that runs no other amplop: a release's Compose file has the same project name, `amplop`.
+
+To run newer code later, keep `.env`, which the `cp` above would empty, and run in `docker/`:
+
+```sh
+make -C .. image
+docker compose up -d --wait
+```
+
+Until the first release this is a trial: newer code, and the first release, need an empty database.
+So first delete the database and the mail with `docker compose down -v`, and fill in `AMPLOP_SETUP_TOKEN` again if you emptied it, as the new database has no administrator.
+Until the first release the guide's address in `compose.yaml` does not exist: read [docker/README.md](../docker/README.md).
+
+The [self-hosting guide](../docker/README.md) runs a release's image on a server; the commands above run this one.
+
+### Build caches
+
+`make image` keeps downloaded Go modules, compiled packages, and web packages
+in Docker's build cache, so a second build takes seconds. `docker build
+--no-cache` builds without them but keeps them. To delete amplop's
+caches:
+
+```sh
+docker buildx prune --filter type=exec.cachemount --filter 'description~=amplop-(gomod|gobuild|pnpm)'
+```
 
 ## The web app
 
@@ -755,16 +801,13 @@ Cross-site protection always allows these methods; use write methods for actions
 
 Access checks run as Huma group middleware, which runs on every operation
 of its group. Register an operation on the group of its access level:
-`Public()` for public operations, `Enrollment()` for those an administrator
-still setting up two-factor authentication may use too (reading the
-session, signing out, the setup itself), `Member()` for any valid session,
-or `Admin()` for administrators with confirmed TOTP. The group gives the
-operation its level (`access.Public` and the others, in
-`internal/util/access`) and, beyond `Public`, the session cookie's security
-requirement. The kit asks identity's checker whether the session may call
-the operation; each request's context then holds the caller, the member's
-and the session's IDs, which `CallerFrom` reads, and identity's checked
-session, which identity's own handlers read.
+`Public()` for public operations, `Member()` for any valid session, or
+`Admin()` for administrators. The group gives the operation its level
+(`access.Public` and the others, in `internal/util/access`) and, beyond
+`Public`, the session cookie's security requirement. The kit asks identity's
+checker whether the session may call the operation; each request's context
+then holds the caller, the member's and the session's IDs, which `CallerFrom`
+reads, and identity's checked session, which identity's own handlers read.
 
 Every answer is `Cache-Control: no-store`, except the web app's files,
 which set their own; `httpapi`'s `nostore.go` sets it and adds it to the
@@ -828,9 +871,9 @@ go run ./cmd/amplop export-openapi ../api/generated/openapi.json
 
 Handlers map known service errors with `NewProblem`, or with `NewFailure`
 for an expected 5xx failure, choosing safe public text and a stable type: an
-explicitly mapped 503 can explain maintenance. Unclassified errors are
-returned as is and become a fixed 500 `internal-error`. One that the
-request's own deadline caused becomes a 503 `service-busy` instead, which
+explicitly mapped 503 can say why a service is not available. Unclassified
+errors are returned as is and become a fixed 500 `internal-error`. One that
+the request's own deadline caused becomes a 503 `service-busy` instead, which
 is not the 503 `updating` of a copy that is not ready (for both see
 [Timeouts and shutdown](#timeouts-and-shutdown)), and one that is the
 cancellation of a request whose client left is logged at info level with
@@ -953,9 +996,10 @@ and gives in-flight requests up to `shutdownTimeout`
 (`internal/server/listen.go`) to finish. A copy that runs jobs shuts
 DBOS down at the same time, within `shutdownBudget`
 (`internal/infra/dbosutil/dbosutil.go`), so its stop takes the longer of
-the two, not both. It then closes its DBOS client and its pool, and last
-lets go of the [copy lock](#migrations) and of its [name's
-lock](#which-worker-resumes-what), each within
+the two, not both. It then closes the connections it keeps to Meilisearch,
+its DBOS client, and its pool, and last lets go of the
+[copy lock](#migrations) and of its
+[name's lock](#which-worker-resumes-what), each within
 `releaseTimeout` (`internal/infra/postgres/heldlocks.go`). A request
 still running after the drain keeps the pool open until its deadline
 (`requestTimeout`, `internal/infra/httpapi/timeout.go`), and some work
@@ -973,9 +1017,9 @@ the release of both locks; Air and Compose wait for that before they kill
 delay](../docker/README.md#upgrading-several-copies) comes on top. When
 DBOS's shutdown leaves work running, the copy keeps the client, the pool,
 and both locks until the process exits. The password
-reset link and the password changed notice are [background
-jobs](#background-work) saved with their request, so stopping loses
-neither; other email is sent inside its request.
+reset link, the password changed notice, and the system email change notice
+are [background jobs](#background-work) saved with their request, so stopping
+loses none; other email is sent inside its request.
 
 ## Configuration
 
@@ -1024,16 +1068,17 @@ into `AMPLOP_DATABASE_URL` and `AMPLOP_DATABASE_PASSWORD`.
 In PostgreSQL's `pg_stat_activity`, a copy's own connections show as
 `amplop` and its role, then, for a copy that runs jobs, its
 `AMPLOP_WORKER_NAME`, e.g. `amplop api` or `amplop all worker`;
-`migrate`'s, `record-restore`'s, `recover-admin`'s, and `clear-limits`'s
-show as `amplop migrate`, `amplop record-restore`, `amplop recover-admin`,
-and `amplop clear-limits`. A
+`migrate`'s, `record-restore`'s, `end-maintenance`'s, `recover-admin`'s, and
+`clear-limits`'s show as `amplop migrate`, `amplop record-restore`,
+`amplop end-maintenance`, `amplop recover-admin`, and `amplop clear-limits`. A
 copy that updates the database at its start shows as `amplop migrate` too,
 and so does the seeding tool's update. A copy's DBOS client's connections
 show as the copy's own name and `dbos client`, e.g.
 `amplop api dbos client` or `amplop all worker dbos client`, and its DBOS
 worker's, in a copy that runs jobs, as the same and `dbos worker`, e.g.
-`amplop all worker dbos worker`; `recover-admin`'s and `rebuild-search`'s
-show as `amplop recover-admin dbos client` and
+`amplop all worker dbos worker`; `end-maintenance`'s, `recover-admin`'s, and
+`rebuild-search`'s show as `amplop end-maintenance dbos client`,
+`amplop recover-admin dbos client`, and
 `amplop rebuild-search dbos client`. The connection that holds a copy's
 [lock on its name](#which-worker-resumes-what) shows as `amplop name-lock`
 and the name, e.g. `amplop name-lock worker`; the one that holds the
@@ -1061,9 +1106,9 @@ folder belongs to one database.
 
 A copy in any role opens the folder when it starts (`folder.Open`), and
 stops with an error that names the problem if it cannot create the folder
-or write a file there. `upgrade.sh` can't bring the site back from that:
-the previous release opens the same folder and stops too, until the
-folder is mended. When it belongs to another user, the step for
+or write a file there. The previous release's file can't bring the site
+back from that: the previous release opens the same folder and stops too,
+until the folder is mended. When it belongs to another user, the step for
 `permission denied` in the guide's
 [Message content](../docker/README.md#message-content) mends it.
 
@@ -1111,17 +1156,18 @@ not open what a restarted one encrypts (Kubernetes rotates its keys the same
 way, https://kubernetes.io/docs/tasks/administer-cluster/encrypt-data/#rotating-a-decryption-key).
 Existing secrets are not re-encrypted; each keeps its original key until
 that factor is removed and enrolled again, and the system email password
-keeps its key until an administrator saves a new password, and a refresh
+keeps its key until an administrator saves a new password, or
+`recover-admin --remove-system-email` removes the settings, and the job that
+[tells of a save](#system-email-change-notice) has ended, and a refresh
 token until its account is reconnected or connected again. A disconnected
 account's token keeps its key while it waits for the [account
 removal](#account-removal) job; under a key named as lost, the job drops it
-without revoking. Administrators cannot turn TOTP off, so their factors can
-need an old key indefinitely. Each start opens every stored secret that
-amplop would still use, so not an expired setup, nor the token of an account
-that needs a reconnect, which only a disconnect still tries (`checkSecrets`
-in `internal/server/run.go`), and logs a line `stored secrets opened` for
-each key: its position in the list, its ID, and what it opened. Remove an old
-key only when that line says `secrets=none` and no warning names its ID. A
+without revoking. Each start opens every stored secret that amplop would
+still use, so not an expired setup, nor the token of an account that needs a
+reconnect, which only a disconnect still tries (`checkSecrets` in
+`internal/server/run.go`), and logs a line `stored secrets opened` for each
+key: its position in the list, its ID, and what it opened. Remove an old key
+only when that line says `secrets=none` and no warning names its ID. A
 database backup made before still needs the key.
 
 Back up the key list separately from database backups, so one stolen backup
@@ -1138,10 +1184,10 @@ warns of what it cannot open, and says when the ID can go from the setting.
 Authenticator codes for its users then fail with HTTP 500. Unused backup
 codes still sign in, and each works once. A member needs two: one to sign
 in, and one to turn two-factor off before setting it up again. An
-administrator can sign in with one, but cannot turn two-factor off: use
-[administrator recovery](../docker/README.md#administrator-recovery). A
-deactivated member's secrets stay. The warning can't say who is affected,
-so tell everyone.
+administrator with fewer than two uses [administrator
+recovery](../docker/README.md#administrator-recovery). A deactivated
+member's secrets stay. The warning can't say who is affected, so tell
+everyone.
 
 The system email password is unreadable too. The start marks the settings
 as untested, which pauses registration, and every send fails, e.g. a
@@ -1622,13 +1668,14 @@ The Google client's own logging is off, since at
 
 ## Logs and request IDs
 
-`amplop start` writes text logs to stderr, one line per request with its method,
-path, status, and duration. A request that was only told the copy's state
-has none: a health check answered 200 or `stopping`, or any `GET` answered
-`updating`, which Docker, a proxy, and a waiting page ask again and again.
-Nor has a message part's download cut off midway. A request answered with a
-problem adds the problem's name, and the member's ID when the operation
-needs a session and one was found. One
+`amplop start` and `amplop migrate` write text logs to stderr, and log
+amplop's version first, before anything can fail. `amplop start` then writes
+one line per request with its method, path, status, and duration. A request
+that was only told the copy's state has none: a health check answered 200 or
+`stopping`, or any `GET` answered `updating`, which Docker, a proxy, and a
+waiting page ask again and again. Nor has a message part's download cut off
+midway. A request answered with a problem adds the problem's name, and the
+member's ID when the operation needs a session and one was found. One
 answered with a 5xx or a 499 also holds the error behind it, as `err`. One a
 limit refused (429) also says how long to wait and which client it was. A
 500, which amplop has no answer of its own for, logs at `ERROR`; any other
@@ -1939,10 +1986,10 @@ check covers, `Spec` for the spec it checks against, `CopyOptions` and
 a copy ends, `Deployment.Clock` for the times that stay real, and
 `Deployment.WaitForJobs` for jobs.
 
-The template made its accounts a minute before the clock's start. Its
-system email settings point at port 1 on this machine, where nothing
-listens, so mail fails at connect: a test that sends mail saves its own
-`smtptest` server's settings. The per-client request limit refills by
+The template made its accounts a minute before the clock's start. It has
+no saved system email settings (`servertest/users.go` says why): a test
+that sends mail saves its own `smtptest` server's settings; without them,
+amplop sends none. The per-client request limit refills by
 the clock, so under a clock that never moves, a client that sends one
 public write more than 20 times gets 429s.
 
@@ -1978,6 +2025,11 @@ A lint rule says where a connection may be opened
 `ConnectAndRecordRestore`, which do not check, say why. What a release
 knows of the ones before it is in `release.go`, beside the check.
 
+After a migration, the release before the new one can run on the new schema, [during an upgrade and after going back](../docker/README.md#upgrades).
+Every migration must therefore keep the previous release working: add tables and columns, and remove old ones only in a later release.
+After going back, the previous release also runs beside the search settings the new one sent, so those too only add what the new release needs, and remove nothing the previous one uses.
+Background work a release left unfinished resumes in the next one, so it must keep working across releases too.
+
 Upgrading the SDK can bring new workflow table migrations. Review them
 like amplop's own: the release before must keep working on the migrated
 tables. `dbos.MigrationStatements("dbos", n)` in Go lists the SQL from
@@ -1995,7 +2047,7 @@ GRANT CREATE ON SCHEMA public TO app;
 
 A role that uses a schema it made itself, e.g. with `CREATE SCHEMA mail`, needs only the first line.
 
-Your own PostgreSQL must be version 18, on Linux, macOS, or a BSD.
+Your own PostgreSQL must be version 18, on Linux, macOS, or a BSD; an update refuses another major version.
 Make the database with the encoding `UTF8` and PostgreSQL's built-in locale `C.UTF-8`, whose sort order no update of the operating system changes.
 Both are fixed when the
 database is made, and an update refuses another encoding, and a locale
@@ -2132,8 +2184,8 @@ takes about a minute.
 The Go code in `backend/internal` has one package per feature for its
 rules, in two areas: `identity/` (accounts, members, first-administrator
 setup, administrator recovery, sign-in, two-factor, registration, email
-verification, password reset, system email) and `mail/` (connected
-mailboxes and what is in them). One package per technology connects
+verification, password reset, system email, maintenance) and `mail/`
+(connected mailboxes and what is in them). One package per technology connects
 those rules to the outside world, and each sits in the area it serves.
 The HTTP handlers sit in each area, `identity/identityapi` and
 `mail/mailapi`, on the HTTP kit `infra/httpapi`; so does the database
@@ -2174,7 +2226,7 @@ every feature of the area, for `server` to mount.
   `randomsecret` (emailed link secrets and their hashes), `clientprefix`
   (which addresses count as one client), `encryption` (stored secrets
   under a rotating key list), `sensitive` (a secret that prints as a
-  placeholder and that encoders refuse), `access` (the four levels an
+  placeholder and that encoders refuse), `access` (the levels an
   operation asks of its caller), `memberid` (a member's ID), `duration`
   (durations in words), or `microtime` (the clock, at the precision
   PostgreSQL stores).
@@ -2198,14 +2250,13 @@ every feature of the area, for `server` to mount.
 - `gorules` holds amplop's own lint rules. Only the linter builds it
   (build tag `ruleguard`), so it is in no binary and in no component of
   `.go-arch-lint.yml`.
-- A feature uses another feature through its `*Service`, or through an
-  interface it declares: `emailverification`, `registration` and
-  `passwordreset` send through the `*systememail.Service` that
-  `identity.New` hands them, and `totp` checks a password through its own
-  `passwordVerifier`, which `identity.New` fills with the
-  `*session.Service`. A feature may import another's
-  plain rules directly: `registration` uses `account.ValidatePassword`
-  and `account.User`.
+- A feature uses another feature through its `*Service`, which the area's
+  `New` hands it: `emailverification`, `registration`, `passwordreset`, and
+  `recovery` send through the `*systememail.Service`. The one exception is
+  `session`, which checks codes through `totp`'s `*Verifier`
+  ([why](internal/identity/totp/README.md#why-the-code-check-is-a-type-of-its-own)).
+  A feature may import another's plain rules directly: `registration` uses
+  `account.ValidatePassword` and `account.User`.
 - `account` holds what the identity features share about one account:
   `User`, `Role`, the stored credentials and their check, and the
   password rule. `members`, `setup`, and `recovery` are features of their
@@ -2295,7 +2346,8 @@ every feature of the area, for `server` to mount.
   `mail.New` builds every feature whatever the settings: without a
   Google client, one that needs Gmail refuses what needs it.
   `identity.RecoverAdmin` builds administrator recovery alone, from the
-  pool and the job client, and runs `recover-admin` in `identitycli`.
+  pool and the job client, and runs `recover-admin` in `identitycli`, and
+  `identity.EndMaintenance` maintenance alone, for `end-maintenance`.
 - `server` runs a copy of amplop in a role. `Run` takes its settings,
   clock, logger, and listener as values, answers that the copy is not
   ready, updates the database, takes the copy lock, opens the database,
@@ -2312,7 +2364,8 @@ every feature of the area, for `server` to mount.
   export-openapi` and the server tests' spec. `RecoverAdmin` opens the
   database and the job client for `recover-admin` and runs identity's
   recovery on the console it is handed, for the command and the server
-  tests alike. `ClearLimits` empties the table of attempts for
+  tests alike. `EndMaintenance` opens the same two for `end-maintenance` and
+  says what the end did. `ClearLimits` empties the table of attempts for
   `clear-limits` and records that in the audit log. `Migrate` updates
   the database with both areas' steps after a restore, for `amplop
   migrate` and a copy's start, and `RecordRestore` records a restore for
@@ -2324,8 +2377,9 @@ every feature of the area, for `server` to mount.
   `sensitive.Text`.
 - `cmd/amplop` is the command line: it reads the settings, takes the
   port, and calls `server` for `amplop start`, for `migrate`, for
-  `record-restore`, for `clear-limits`, and for `recover-admin`, where it
-  keeps only the terminal's echo; the other commands live there.
+  `record-restore`, for `end-maintenance`, for `clear-limits`, and for
+  `recover-admin`, where it keeps only the terminal's echo; the other
+  commands live there.
 - `internal/seed` makes the made-up members and mail to measure on, and
   writes them through both areas' stores. `cmd/amplop-seed` is its command
   line. Neither ships.
@@ -2534,7 +2588,9 @@ kind.
 
 For a job that runs once per request, follow the recovery notice
 (`internal/identity/recovery/notice.go`,
-`internal/identity/identityjobs/recovery_notice.go`):
+`internal/identity/identityjobs/recovery_notice.go`), whose
+`emailAdministrators` (`administrators.go` there) sends any notice to every
+administrator:
 
 1. The feature: a type whose methods are the steps, e.g. one that lists
    the IDs a later step works through. The jobs package turns what a

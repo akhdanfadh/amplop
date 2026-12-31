@@ -252,8 +252,6 @@ func TestEmailVerificationRequestRefused(t *testing.T) {
 		deployment := servertest.NewDeployment(t, servertest.Options{})
 		api := deployment.StartCopy(t, servertest.CopyOptions{})
 		admin := deployment.Admin(t)
-		_, err := deployment.DB.Exec(t.Context(), "DELETE FROM system_email")
-		require.NoError(t, err)
 
 		for range 4 {
 			status, body := sendRequest(t, admin, verificationRequest(t, api))
@@ -266,13 +264,14 @@ func TestEmailVerificationRequestRefused(t *testing.T) {
 
 	// A failed send keeps its link, which counts; the fourth in 15 minutes
 	// is refused with the wait, and one fits once the first is 15 minutes
-	// old. The template's settings point at a port where nothing listens,
-	// and each failed request's log line names the connect step.
+	// old. The saved settings point at a port where nothing listens, and each
+	// failed request's log line names the connect step.
 	t.Run("throttled", func(t *testing.T) {
 		t.Parallel()
 		deployment := servertest.NewDeployment(t, servertest.Options{})
 		api := deployment.StartCopy(t, servertest.CopyOptions{})
 		admin := deployment.Admin(t)
+		replaceSystemEmail(t, deployment, api, noMailServer())
 
 		for range 3 {
 			before := len(api.Logs())

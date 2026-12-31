@@ -14,12 +14,12 @@ const (
 	OutcomeUnverified       Outcome = "skipped: the account's email is not verified"
 	OutcomeOverLimits       Outcome = "skipped: the account is over its limits"
 	OutcomeLinkInvalid      Outcome = "skipped: the link stopped working before the next try"
-	OutcomeNoRecipient      Outcome = "skipped: the user is gone or deactivated"
+	OutcomeNoRecipient              = Outcome(systememail.OutcomeNoRecipient)
 	OutcomeNotConfigured            = Outcome(systememail.OutcomeNotConfigured)
 	OutcomeUnsendable               = Outcome(systememail.OutcomeUnsendable)
 	OutcomeRecipientRefused         = Outcome(systememail.OutcomeRecipientRefused)
-	OutcomeSignInFailed     Outcome = "failed: could not sign in to the mail server"
-	OutcomeSendRefused      Outcome = "failed: the mail server refused the send for good"
+	OutcomeSignInFailed             = Outcome(systememail.OutcomeSignInFailed)
+	OutcomeSendRefused              = Outcome(systememail.OutcomeSendRefused)
 )
 
 // Failed reports whether o means the job could not send what it should

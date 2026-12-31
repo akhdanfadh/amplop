@@ -55,7 +55,8 @@ const (
 
 var (
 	// ErrClosed means visitors cannot register now: a request is refused
-	// while it is closed or paused, a completion only while it is closed.
+	// while it is closed or paused, a completion only while it is closed, and
+	// both while amplop is under maintenance.
 	ErrClosed = errors.New("registration is not open")
 	// ErrThrottled means everyone together has asked for too many registration
 	// emails recently.
@@ -108,9 +109,10 @@ type RequestChange struct {
 // email at its limit gets nothing. When every send succeeds, all three
 // return nil, so the caller cannot tell them apart. It returns
 // [emailaddress.ErrInvalid] for an invalid email, [ErrClosed] unless
-// registration is open, and an [*attemptlimit.Error] wrapping [ErrThrottled]
-// when everyone together is over the limit, all without recording or sending
-// anything, and the error from [systememail.Service.Send] after recording.
+// registration is open and amplop is not under maintenance, and an
+// [*attemptlimit.Error] wrapping [ErrThrottled] when everyone together is
+// over the limit, all without recording or sending anything, and the error
+// from [systememail.Service.Send] after recording.
 //
 // DESIGN: A visitor gives only an email here; the password comes in
 // [Service.Complete], after they follow the emailed link. So no one chooses
@@ -140,11 +142,12 @@ func (s *Service) Request(ctx context.Context, email string, client netip.Addr) 
 	// 2. Refuse a closed registration before the lock every request shares.
 	// Closed is the default, and queued requests would hold connections
 	// other routes need.
-	record, err := s.storage.ReadRegistration(ctx)
+	// Nobody can register while amplop is under maintenance either.
+	available, err := s.Available(ctx)
 	if err != nil {
 		return err
 	}
-	if statusOf(record) != StatusOpen {
+	if !available {
 		return ErrClosed
 	}
 
@@ -228,6 +231,23 @@ func (s *Service) Request(ctx context.Context, email string, client netip.Addr) 
 	}
 	s.logger.InfoContext(ctx, "registration email", "outcome", sent)
 	return nil
+}
+
+// Available reports whether visitors can ask for a registration link now:
+// registration is open, not paused, and amplop is not under maintenance.
+func (s *Service) Available(ctx context.Context) (bool, error) {
+	record, err := s.storage.ReadRegistration(ctx)
+	if err != nil {
+		return false, err
+	}
+	if statusOf(record) != StatusOpen {
+		return false, nil
+	}
+	active, err := s.maintenance.Active(ctx)
+	if err != nil {
+		return false, err
+	}
+	return !active, nil
 }
 
 // linkBody returns the plain-text email that carries secret in its link.

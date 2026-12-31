@@ -3,13 +3,17 @@ SELECT key_id, secret_ciphertext, confirmed_at, last_step, started_at, session_i
 FROM user_totp WHERE user_id = @user_id;
 
 -- name: ReadUserTOTPStatus :one
--- One statement keeps the factor and count consistent during concurrent writes.
-SELECT factor.confirmed_at, factor.started_at, factor.session_id,
+-- One statement keeps the factor, count, and offer consistent during
+-- concurrent writes. It starts from the account, which has a row with or
+-- without a factor.
+SELECT (account.totp_offer_stopped_at IS NOT NULL)::boolean AS offer_stopped,
+    factor.confirmed_at, factor.started_at, factor.session_id,
     (SELECT count(*) FROM totp_backup_codes AS codes WHERE codes.user_id = @user_id) AS backup_codes_left,
     waiting.expires_at AS waiting_expires_at
-FROM user_totp AS factor
+FROM users AS account
+LEFT JOIN user_totp AS factor ON factor.user_id = account.id
 LEFT JOIN transient.totp_waiting_backup_codes AS waiting ON waiting.user_id = factor.user_id
-WHERE factor.user_id = @user_id;
+WHERE account.id = @user_id;
 
 -- name: UpsertUserTOTP :exec
 INSERT INTO user_totp (user_id, key_id, secret_ciphertext, confirmed_at, last_step, started_at, session_id)

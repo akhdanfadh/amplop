@@ -51,3 +51,12 @@ UPDATE users SET password_hash = @password_hash WHERE id = @user_id;
 -- a wrong password run it for every address, so an answer takes the same work
 -- either way.
 SELECT id FROM users WHERE email = @email;
+
+-- name: UpdateUserTOTPOfferStoppedAt :exec
+-- Saves when the account stopped the offer, or NULL, which starts it anew.
+UPDATE users SET totp_offer_stopped_at = @stopped_at WHERE id = @user_id;
+
+-- name: ReadUserTOTPOfferStoppedAt :one
+-- Run after LockUser, as its own statement, so it reads the row as the lock
+-- holds it.
+SELECT totp_offer_stopped_at FROM users WHERE id = @user_id;

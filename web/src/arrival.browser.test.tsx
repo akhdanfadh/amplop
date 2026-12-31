@@ -35,8 +35,18 @@ const deck = outgoingMessage({ subject: "Q4 deck" });
 
 // What Security, the settings' first page, reads.
 
-const twoFactorOff: TotpStatus = { status: "off", backupCodesLeft: 0, backupCodesWaiting: false };
-const twoFactorOn: TotpStatus = { ...twoFactorOff, status: "on", backupCodesLeft: 10 };
+const twoFactorOff: TotpStatus = {
+  status: "off",
+  backupCodesLeft: 0,
+  backupCodesWaiting: false,
+  offered: true,
+};
+const twoFactorOn: TotpStatus = {
+  ...twoFactorOff,
+  status: "on",
+  backupCodesLeft: 10,
+  offered: false,
+};
 const browsers: ListedSessions = { sessions: [], maxSessions: 100, lastActiveDelaySeconds: 3600 };
 
 /**
@@ -1276,14 +1286,16 @@ const framePages: Record<FileRouteTypes["to"], string | null> = {
   "/settings/connected-accounts": "/settings/connected-accounts",
   "/settings/members": "/settings/members",
   "/settings/registration": "/settings/registration",
+  "/settings/restore-notice": "/settings/restore-notice",
   "/settings/security": "/settings/security",
   "/settings/security/two-factor": "/settings/security/two-factor",
   "/settings/system-email": "/settings/system-email",
 };
 
 /**
- * What each page of mail and Security reads once it is open. Every other page
- * of settings opens only once it has read.
+ * What each page of mail and Security reads once it is open. Security opens
+ * once it has read the two-factor status, and every other page of settings once
+ * it has read all it shows.
  */
 const pageReads = [
   "/api/v0/conversations",
@@ -1291,7 +1303,6 @@ const pageReads = [
   "/api/v0/outgoing-messages",
   "/api/v0/outgoing-messages/{id}",
   "/api/v0/sessions",
-  "/api/v0/totp",
 ] as const;
 
 describe("a page in a frame", () => {
@@ -1316,7 +1327,11 @@ describe("a page in a frame", () => {
     async ({ address, width, reads }) => {
       // Given
       const { router, server } = await open(fullSize.width);
-      server.session = adminSession;
+      // The restore notice opens only during maintenance.
+      server.session =
+        address === framePages["/settings/restore-notice"]
+          ? { ...adminSession, underMaintenance: true }
+          : adminSession;
       server.on("GET", "/api/v0/members", () => data({ members: [] }));
       server.on("GET", "/api/v0/registration/settings", () => data(registrationClosed));
       server.on("GET", "/api/v0/outgoing-messages", () => data({ messages: [saved] }));

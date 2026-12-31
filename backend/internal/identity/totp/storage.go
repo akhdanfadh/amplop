@@ -6,7 +6,6 @@ import (
 	"time"
 	"uuid"
 
-	"amplop/internal/identity/account"
 	"amplop/internal/identity/util/passwordhash"
 	"amplop/internal/util/attemptlimit"
 	"amplop/internal/util/encryption"
@@ -15,8 +14,9 @@ import (
 
 // Storage is what two-factor saves and reads. identitystore implements it.
 type Storage interface {
-	// ReadTOTPStatus returns metadata and count from one snapshot, nil if absent.
-	ReadTOTPStatus(ctx context.Context, userID memberid.ID) (*StatusRecord, error)
+	// ReadTOTPStatus returns metadata, count, and whether the offer is stopped
+	// from one snapshot.
+	ReadTOTPStatus(ctx context.Context, userID memberid.ID) (StatusRecord, error)
 
 	// UpdateTOTP locks the member, loads the factor and waiting set, calls
 	// update, and saves its [Change] in one transaction. An error rolls back
@@ -25,17 +25,25 @@ type Storage interface {
 	UpdateTOTP(ctx context.Context, userID memberid.ID, update func(Record) (Change, error)) error
 
 	// CancelTOTP locks the member, checks the current factor, and deletes it,
-	// with its waiting set, in one transaction. A missing factor is passed to
-	// check as nil. A missing or deactivated member returns
-	// [account.ErrUserNotFound].
-	CancelTOTP(ctx context.Context, userID memberid.ID, check func(*Factor) error) error
+	// with its waiting set, in one transaction, and returns the status record
+	// read last in it. A missing factor is passed to check as nil. A missing or
+	// deactivated member returns [account.ErrUserNotFound].
+	CancelTOTP(ctx context.Context, userID memberid.ID, check func(*Factor) error) (StatusRecord, error)
 
-	// DisableTOTP locks the member and loads role, factor, and remaining
-	// backup hashes. If check accepts them it deletes the factor, and with it
-	// every backup code, active and waiting, and the attempt with attemptID,
-	// in one transaction. Sessions remain unchanged. A missing or deactivated
+	// StopTOTPOffer locks the member, checks that their session with sessionID
+	// is still saved, saves at as when they stopped the offer unless a time is
+	// saved, and returns the status record read last, in one transaction. A
+	// missing or deactivated member returns [account.ErrUserNotFound], an ended
+	// session [ErrSessionEnded].
+	StopTOTPOffer(ctx context.Context, userID memberid.ID, sessionID uuid.UUID, at time.Time) (StatusRecord, error)
+
+	// DisableTOTP locks the member and loads the factor and remaining backup
+	// hashes. If check accepts them it clears a stopped offer, deletes the
+	// factor, and with it every backup code, active and waiting, and the
+	// attempt with attemptID, in one transaction, and returns the status record
+	// read last in it. Sessions remain unchanged. A missing or deactivated
 	// member returns [account.ErrUserNotFound].
-	DisableTOTP(ctx context.Context, userID memberid.ID, attemptID int64, check func(DisableState) error) error
+	DisableTOTP(ctx context.Context, userID memberid.ID, attemptID int64, check func(DisableState) error) (StatusRecord, error)
 
 	// ReserveTOTPAttempt locks the member, calls check with the times of their
 	// attempts that still count when span starts, then saves an attempt for
@@ -108,19 +116,20 @@ type Change struct {
 	AttemptID int64
 }
 
-// StatusRecord contains stored display metadata, without secrets or hashes.
-// WaitingExpiresAt is nil when no set waits.
+// StatusRecord is what a member's two-factor status is made from, without
+// secrets or hashes. StartedAt is nil without a saved factor, and SessionID
+// is then zero. WaitingExpiresAt is nil when no set waits.
 type StatusRecord struct {
 	ConfirmedAt      *time.Time
-	StartedAt        time.Time
+	StartedAt        *time.Time
 	SessionID        uuid.UUID
 	BackupCodesLeft  int
 	WaitingExpiresAt *time.Time
+	OfferStopped     bool
 }
 
-// DisableState is loaded with the member locked, including the current role.
+// DisableState is loaded with the member locked.
 type DisableState struct {
-	Role         account.Role
 	Factor       *Factor
 	BackupHashes []passwordhash.Hash
 }

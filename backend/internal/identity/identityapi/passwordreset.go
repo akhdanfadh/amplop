@@ -11,6 +11,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"amplop/internal/identity/account"
+	"amplop/internal/identity/maintenance"
 	"amplop/internal/identity/passwordreset"
 	"amplop/internal/infra/httpapi"
 	"amplop/internal/util/duration"
@@ -72,7 +73,8 @@ func registerRequestPasswordResetLink(api *httpapi.API, handler passwordResetHan
 		Tags:        []string{tagPasswordReset},
 		Description: fmt.Sprintf("Answers at once, the same for every email. Afterwards, an active account with that verified email gets a link that expires in %s, "+
 			"unless %d links were sent to it in %s or %d in %s; any other email gets nothing. "+
-			"Earlier links keep working. One client may ask %d times in %s.",
+			"Earlier links keep working. One client may ask %d times in %s. "+
+			"While amplop is under maintenance, every request is refused.",
 			duration.Words(passwordreset.LinkLifetime),
 			passwordreset.MaxBurstLinks, duration.Words(passwordreset.BurstWindow),
 			passwordreset.MaxDailyLinks, duration.Words(passwordreset.DailyWindow),
@@ -90,7 +92,13 @@ func (h passwordResetHandler) handleRequestPasswordResetLink(ctx context.Context
 }
 
 func requestPasswordResetLinkResponses(api *httpapi.API) map[string]*huma.Response {
-	responses := api.ProblemResponses(http.StatusUnprocessableEntity, http.StatusTooManyRequests)
+	responses := api.ProblemResponses(http.StatusForbidden, http.StatusUnprocessableEntity, http.StatusTooManyRequests)
+
+	forbidden := responses[strconv.Itoa(http.StatusForbidden)]
+	forbidden.Description = "amplop is under maintenance, and sends nobody a reset link."
+	forbidden.Content[httpapi.ProblemContentType].Examples = map[string]*huma.Example{
+		"underMaintenance": {Value: requestPasswordResetLinkProblem(maintenance.ErrActive)},
+	}
 
 	invalid := responses[strconv.Itoa(http.StatusUnprocessableEntity)]
 	invalid.Description = "The email is not valid."
@@ -108,6 +116,8 @@ func requestPasswordResetLinkProblem(err error) error {
 	switch {
 	case errors.Is(err, emailaddress.ErrInvalid):
 		return httpapi.InvalidEmail("body.email")
+	case errors.Is(err, maintenance.ErrActive):
+		return underMaintenanceProblem("Password resets are off during maintenance. Try again later.")
 	case errors.Is(err, passwordreset.ErrThrottled):
 		return httpapi.RetryAfter(httpapi.NewProblem(http.StatusTooManyRequests, passwordResetThrottledType, "Too many password reset requests", "Too many password reset requests were made recently."), err)
 	}

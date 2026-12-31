@@ -141,8 +141,8 @@ export function MessageStatus({
           working="Sending..."
           onPress={() => {
             // An unknown message may already have gone out, so ask first.
-            if (message.status !== "unknown") return sendAgain();
-            setDialogOpen(true);
+            if (message.status === "unknown") setDialogOpen(true);
+            else sendAgain();
           }}
         >
           Send again

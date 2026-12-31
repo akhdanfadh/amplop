@@ -30,7 +30,7 @@ type totpEnrollment struct {
 }
 
 func registerStartTOTPEnrollment(api *httpapi.API, handler totpHandler) {
-	huma.Register(api.Enrollment(), huma.Operation{
+	huma.Register(api.Member(), huma.Operation{
 		OperationID:   "startTOTPEnrollment",
 		Method:        http.MethodPost,
 		Path:          totpPath,
@@ -42,9 +42,14 @@ func registerStartTOTPEnrollment(api *httpapi.API, handler totpHandler) {
 	}, handler.handleStartTOTPEnrollment)
 }
 
-func (h totpHandler) handleStartTOTPEnrollment(ctx context.Context, in *passwordProofInput) (*httpapi.Output[totpEnrollment], error) {
+func (h totpHandler) handleStartTOTPEnrollment(ctx context.Context, in *passwordProofInput[passwordProof]) (*httpapi.Output[totpEnrollment], error) {
+	// Check the password before any secret is made or shown: a session cookie
+	// alone must not reveal or add an authenticator.
+	if err := verifyPasswordProof(ctx, h.sessions, in.Body.CurrentPassword.Text, in.addr); err != nil {
+		return nil, err
+	}
 	current := currentFrom(ctx)
-	started, err := h.service.StartEnrollment(ctx, current.Identity.User, current.Session.ID(), in.Body.Password.Text, in.addr)
+	started, err := h.service.StartEnrollment(ctx, current.Identity.User, current.Session.ID())
 	if err != nil {
 		return nil, totpEnrollmentProblem(err)
 	}
@@ -59,12 +64,13 @@ func startTOTPEnrollmentResponses(api *httpapi.API) map[string]*huma.Response {
 		"alreadyOn":   {Value: totpEnrollmentProblem(totp.ErrAlreadyOn)},
 		"codeChecked": {Value: totpEnrollmentProblem(totp.ErrCodeChecked)},
 	}
+	responses[strconv.Itoa(http.StatusUnprocessableEntity)].Description = "The request inputs or the password are invalid."
 	passwordProofResponses(responses)
 	return responses
 }
 
-// totpEnrollmentProblem maps enrollment's expected failures, then the password
-// check's.
+// totpEnrollmentProblem maps enrollment's expected failures, or returns err
+// unchanged.
 func totpEnrollmentProblem(err error) error {
 	switch {
 	// The account was deleted or deactivated after its session was checked.
@@ -81,11 +87,11 @@ func totpEnrollmentProblem(err error) error {
 	case errors.Is(err, totp.ErrNotWaiting):
 		return notWaitingProblem()
 	}
-	return passwordProblem(err)
+	return err
 }
 
 func registerCancelTOTPEnrollment(api *httpapi.API, handler totpHandler) {
-	huma.Register(api.Enrollment(), huma.Operation{
+	huma.Register(api.Member(), huma.Operation{
 		OperationID:   "cancelTOTPEnrollment",
 		Method:        http.MethodDelete,
 		Path:          totpPath + "/enrollment",
@@ -98,13 +104,12 @@ func registerCancelTOTPEnrollment(api *httpapi.API, handler totpHandler) {
 }
 
 func (h totpHandler) handleCancelTOTPEnrollment(ctx context.Context, _ *struct{}) (*httpapi.Output[totpStatus], error) {
-	user := currentFrom(ctx).Identity.User
-	if err := h.service.CancelEnrollment(ctx, user.ID); err != nil {
+	status, err := h.service.CancelEnrollment(ctx, currentFrom(ctx).Identity.User.ID)
+	if err != nil {
 		return nil, totpEnrollmentProblem(err)
 	}
 
-	// The transaction already established off; avoid a second read after commit.
-	return httpapi.Data(totpStatus{Status: totp.StateOff}), nil
+	return httpapi.Data(totpStatusOf(status)), nil
 }
 
 func cancelTOTPEnrollmentResponses(api *httpapi.API) map[string]*huma.Response {
@@ -121,7 +126,7 @@ type totpEnrollmentCode struct {
 }
 
 func registerCheckTOTPEnrollmentCode(api *httpapi.API, handler totpHandler) {
-	huma.Register(api.Enrollment(), huma.Operation{
+	huma.Register(api.Member(), huma.Operation{
 		OperationID: "checkTOTPEnrollmentCode",
 		Method:      http.MethodPost,
 		Path:        totpPath + "/enrollment/code",
@@ -193,13 +198,13 @@ type totpFinishOutput struct {
 }
 
 func registerFinishTOTPEnrollment(api *httpapi.API, handler totpHandler) {
-	huma.Register(api.Enrollment(), huma.Operation{
+	huma.Register(api.Member(), huma.Operation{
 		OperationID: "finishTOTPEnrollment",
 		Method:      http.MethodPost,
 		Path:        totpPath + "/enrollment/finish",
 		Summary:     "Finish Two-Factor Enrollment",
 		Tags:        []string{tagTwoFactor},
-		Description: "Call once the person has saved the backup codes. Turns two-factor authentication on, makes the codes active, ends all existing sessions, and issues a replacement session cookie. An administrator's enrollment session, which lasts " + duration.Words(session.EnrollmentSessionLifetime) + ", becomes a full one.",
+		Description: "Call once the person has saved the backup codes. Turns two-factor authentication on, makes the codes active, ends all existing sessions, and issues a replacement session cookie.",
 		Responses:   finishTOTPEnrollmentResponses(api),
 	}, handler.handleFinishTOTPEnrollment)
 }
@@ -233,7 +238,7 @@ func finishTOTPEnrollmentResponses(api *httpapi.API) map[string]*huma.Response {
 }
 
 func registerShowWaitingTOTPBackupCodes(api *httpapi.API, handler totpHandler) {
-	huma.Register(api.Enrollment(), huma.Operation{
+	huma.Register(api.Member(), huma.Operation{
 		OperationID: "showWaitingTOTPBackupCodes",
 		Method:      http.MethodPost,
 		Path:        totpPath + "/backup-codes/waiting",
@@ -244,9 +249,13 @@ func registerShowWaitingTOTPBackupCodes(api *httpapi.API, handler totpHandler) {
 	}, handler.handleShowWaitingTOTPBackupCodes)
 }
 
-func (h totpHandler) handleShowWaitingTOTPBackupCodes(ctx context.Context, in *passwordProofInput) (*httpapi.Output[waitingBackupCodes], error) {
+func (h totpHandler) handleShowWaitingTOTPBackupCodes(ctx context.Context, in *passwordProofInput[passwordProof]) (*httpapi.Output[waitingBackupCodes], error) {
+	// Check the password before showing codes, as for the enrollment secret.
+	if err := verifyPasswordProof(ctx, h.sessions, in.Body.CurrentPassword.Text, in.addr); err != nil {
+		return nil, err
+	}
 	current := currentFrom(ctx)
-	codes, err := h.service.ShowWaitingCodes(ctx, current.Identity.User, current.Session.ID(), in.Body.Password.Text, in.addr)
+	codes, err := h.service.ShowWaitingCodes(ctx, current.Identity.User.ID, current.Session.ID())
 	if err != nil {
 		return nil, totpEnrollmentProblem(err)
 	}
@@ -262,6 +271,7 @@ func showWaitingTOTPBackupCodesResponses(api *httpapi.API) map[string]*huma.Resp
 		"enrollmentExpired": {Value: totpEnrollmentProblem(totp.ErrEnrollmentExpired)},
 		"alreadyOn":         {Value: totpEnrollmentProblem(totp.ErrAlreadyOn)},
 	}
+	responses[strconv.Itoa(http.StatusUnprocessableEntity)].Description = "The request inputs or the password are invalid."
 	passwordProofResponses(responses)
 	return responses
 }

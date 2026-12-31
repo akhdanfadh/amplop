@@ -111,11 +111,9 @@ export function rowLabelsOf(labels: readonly Label[]): Map<string, RowLabel> {
 
 /**
  * RowLabelsContext gives a list's rows the labels they mark, by place
- * (rowLabelsOf), the list's own label, which its rows leave out, and the
- * most marks a row shows before "+N", two unless said.
+ * (rowLabelsOf), and the list's own label, which its rows leave out.
  */
 export const RowLabelsContext = createContext<{
   labels: ReadonlyMap<string, RowLabel>;
   leaveOut?: string;
-  most?: 1 | 2;
 }>({ labels: new Map() });

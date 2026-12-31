@@ -3,14 +3,18 @@ import { RouterProvider } from "@tanstack/react-router";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser/context";
 import { render } from "vitest-browser-react";
+import { watchPage } from "@/features/identity/test/helpers";
 import { appRouter } from "@/test/app-router";
 import { focusRingCut } from "@/test/focus-ring";
+import { getGetTOTPStatusQueryKey } from "@/api/generated/amplop";
 import type { TotpStatus } from "@/api/generated/model";
+import { wrongPasswordText } from "@/features/identity/test/helpers";
 import { clockTime } from "@/lib/datetime";
 import { fakeClock } from "@/test/clock";
-import { data, held, holdReads, lose, problem } from "@/test/server";
+import { data, held, holdReads, lose, memberSession, problem } from "@/test/server";
+import { doubleTextSize } from "@/test/text-size";
 import { themeColor } from "@/test/theme-color";
-import { fullSize, phoneSize } from "@/test/viewport";
+import { fullSize, narrowestWidth, phoneSize } from "@/test/viewport";
 import {
   cancelSetup,
   codeField,
@@ -18,6 +22,8 @@ import {
   codes,
   codesExpireAt,
   comeBack,
+  expectNoSidewaysScroll,
+  expectWholeCodes,
   off,
   offStatus,
   onNotice,
@@ -30,7 +36,6 @@ import {
   toCodes,
   toQr,
   totpApi,
-  watchPage,
   type TotpApi,
 } from "./test/helpers";
 import { twoFrames, waitFor } from "@/test/wait";
@@ -49,13 +54,13 @@ const notPendingType = "/api/v0/problems/totp-not-pending";
  * What the page says above the password field when its setup is gone.
  */
 const endedText =
-  "This two-factor setup ended because you signed in again, or because one was started or cancelled in another browser or tab. If that wasn't you, sign out and reset your password.";
+  "This two-factor setup ended because you signed in again, or because one was started or cancelled in another browser or tab. If that wasn't you, reset your password.";
 const endedNotice = () => page.getByText(endedText, { exact: true });
 
 /**
  * Why the page asks for the password while backup codes wait.
  */
-const waitingText = "Enter your password to see the backup codes you haven't saved yet.";
+const waitingText = "Your setup isn't finished: you haven't saved its backup codes yet.";
 
 const backLink = () => page.getByRole("link", { name: "Back to Security" });
 const sidebarLink = () => page.getByRole("link", { name: "Connected accounts" });
@@ -263,6 +268,32 @@ describe("two-factor setup", () => {
     expect(asked).toBe(false);
   });
 
+  // Nothing visible says yet whether amplop still offers setup, so this reads
+  // the cached status. Every read after the page opened is held, so what is
+  // cached is what the step itself stored.
+  it.each([
+    { step: "Start", backupCodesWaiting: false, before: async () => {}, act: toQr },
+    { step: "the code check", backupCodesWaiting: true, before: toQr, act: toCodes },
+  ])(
+    "keeps a stopped offer stopped in the status after $step",
+    async ({ backupCodesWaiting, before, act }) => {
+      // Given
+      const api = totpApi({ ...offStatus, offered: false });
+      const router = await open(api);
+      await expect.element(passwordField()).toBeVisible();
+      release = holdReads(api.server, "/api/v0/totp").resolve;
+      await before();
+
+      // When
+      await act();
+
+      // Then
+      await expect
+        .poll(() => router.options.context.queryClient.getQueryData(getGetTOTPStatusQueryKey()))
+        .toMatchObject({ data: { status: "pending", backupCodesWaiting, offered: false } });
+    },
+  );
+
   // web/AGENTS.md "Reading and writing data": a page does not send its
   // loader's read again as it opens.
   it("reads the status once as it opens", async () => {
@@ -296,13 +327,13 @@ describe("two-factor setup", () => {
     const server = off();
     await open(server);
     await expect
-      .element(page.getByRole("heading", { level: 1, name: "Set up two-factor authentication" }))
+      .element(page.getByRole("heading", { level: 1, name: "Turn on two-factor authentication" }))
       .toBeVisible();
     await expect.element(passwordField()).toHaveFocus();
 
     await userEvent.fill(passwordField(), "wrong password");
     await userEvent.click(page.getByRole("button", { name: "Continue" }));
-    await expect.element(page.getByText("Enter your current password.")).toBeVisible();
+    await expect.element(page.getByText(wrongPasswordText)).toBeVisible();
     await expect.element(passwordField()).toHaveAttribute("aria-invalid", "true");
 
     await toQr();
@@ -319,6 +350,72 @@ describe("two-factor setup", () => {
     await expect.element(notice).toBeVisible();
     expect(getComputedStyle(notice.element()).color).toBe(themeColor("success"));
     await expect.element(page.getByRole("heading", { level: 1, name: "Security" })).toBeVisible();
+  });
+
+  it("tells a password manager whose password it asks for, and says that it checks it", async () => {
+    // Given
+    const api = off();
+    const answer = held();
+    release = answer.resolve;
+    api.server.once("POST", "/api/v0/totp", async (_, earlier) => {
+      await answer.promise;
+      return earlier();
+    });
+    await open(api);
+    await userEvent.fill(passwordField(), password);
+
+    // When
+    await userEvent.keyboard("{Enter}");
+
+    // Then
+    await expect.element(page.getByRole("button", { name: "Checking..." })).toBeVisible();
+    const form = page.getByRole("form", { name: "Start setup" });
+    await expect.element(form).toBeVisible();
+    // No role, label, or text finds the hidden field.
+    expect(form.element().querySelector("[autocomplete=username]")).toHaveValue("ana@example.com");
+  });
+
+  // Nothing on the page shows what is still in memory.
+  it.each([
+    { once: "the QR code shows", status: offStatus, shown: codeField },
+    {
+      once: "the waiting backup codes show",
+      status: { ...offStatus, status: "pending", backupCodesWaiting: true } satisfies TotpStatus,
+      shown: () => page.getByRole("list", { name: "Backup codes" }),
+    },
+  ])("holds the typed password no more once $once", async ({ status, shown }) => {
+    // Given
+    const router = await open(totpApi(status));
+    await userEvent.fill(passwordField(), password);
+
+    // When
+    await userEvent.keyboard("{Enter}");
+
+    // Then
+    await expect.element(shown()).toBeVisible();
+    const requests = router.options.context.queryClient.getMutationCache();
+    await expect.poll(() => requests.getAll()).toHaveLength(0);
+  });
+
+  it("still says that a start might not have worked once the status shows that it did", async () => {
+    // Given
+    const api = off();
+    api.server.once("POST", "/api/v0/totp", () => {
+      api.totp = { ...api.totp, status: "pending" };
+      return lose();
+    });
+    const router = await open(api);
+    const before = statusReads(api);
+    await userEvent.fill(passwordField(), password);
+
+    // When
+    await userEvent.keyboard("{Enter}");
+
+    // Then
+    await statusRead(api, router, before);
+    // The step for the new status is another form, with an empty field.
+    await expect.element(passwordField()).toHaveValue("");
+    await expect.element(page.getByText(/This might not have worked\./)).toBeVisible();
   });
 
   it("focuses the QR code's heading, with a ring, when Enter sends the password", async () => {
@@ -417,7 +514,7 @@ describe("two-factor setup", () => {
     { change: "the setup ended elsewhere", read: offStatus, shown: endedNotice },
     {
       change: "another tab got the backup codes",
-      read: { status: "pending", backupCodesLeft: 0, backupCodesWaiting: true },
+      read: { status: "pending", backupCodesLeft: 0, backupCodesWaiting: true, offered: true },
       shown: () => page.getByText(waitingText),
     },
   ] as const)(
@@ -485,10 +582,16 @@ describe("two-factor setup", () => {
   });
 
   it("says an expired setup expired and starts again from the password", async () => {
-    await open(totpApi({ status: "expired", backupCodesLeft: 0, backupCodesWaiting: false }));
+    await open(
+      totpApi({ status: "expired", backupCodesLeft: 0, backupCodesWaiting: false, offered: true }),
+    );
 
-    await expect.element(page.getByText(/This setup expired\./)).toBeVisible();
     await expect.element(passwordField()).toHaveFocus();
+    await expect
+      .element(passwordField())
+      .toHaveAccessibleDescription(
+        "This setup expired. Remove the amplop entry from your authenticator app, then start again. You need an authenticator app on your phone, such as Google Authenticator, Microsoft Authenticator, 1Password, or Aegis. Enter your password to start.",
+      );
   });
 
   it("shows the codes again after the password when another tab showed them", async () => {
@@ -503,7 +606,9 @@ describe("two-factor setup", () => {
     await userEvent.click(page.getByRole("button", { name: "I've saved these codes" }));
 
     await expect.element(passwordField()).toHaveFocus();
-    await expect.element(page.getByText(waitingText)).toBeVisible();
+    await expect
+      .element(passwordField())
+      .toHaveAccessibleDescription(`${waitingText} Enter your password to see them.`);
     await userEvent.fill(passwordField(), password);
     await userEvent.click(page.getByRole("button", { name: "Continue" }));
     await expect
@@ -581,6 +686,62 @@ describe("two-factor setup", () => {
       .toHaveAccessibleDescription(`${endedText} Enter your password to start again here.`);
   });
 
+  it("links to a password reset beside the ended setup", async () => {
+    // Given
+    const api = off();
+    await open(api);
+    await toQr();
+
+    // When
+    await endElsewhere(api);
+
+    // Then
+    await expect
+      .element(page.getByRole("link", { name: "reset your password" }))
+      .toHaveAttribute("href", "/forgot-password");
+  });
+
+  it("links to no password reset beside the ended setup while no reset link can reach the address", async () => {
+    // Given
+    const api = off();
+    api.server.on("GET", "/api/v0/sessions/current", () =>
+      data({ ...memberSession, emailVerified: false }),
+    );
+    await open(api);
+    await toQr();
+
+    // When
+    await endElsewhere(api);
+
+    // Then
+    await expect
+      .element(page.getByText(/can reset once your email address is verified\.$/))
+      .toBeVisible();
+    expect(page.getByRole("link", { name: "reset your password" }).query()).toBeNull();
+  });
+
+  it.each([
+    { size: "in the narrowest window", width: narrowestWidth, large: false, columns: 2 },
+    { size: "on a phone with large text", width: phoneSize.width, large: true, columns: 1 },
+    { size: "where three would fit", width: fullSize.width, large: false, columns: 2 },
+  ])(
+    "shows the backup codes whole, columns: $columns, $size",
+    async ({ width, large, columns }) => {
+      // Given
+      await page.viewport(width, phoneSize.height);
+      if (large) doubleTextSize();
+      await open(off());
+
+      // When
+      await toQr();
+      await toCodes();
+
+      // Then
+      expectWholeCodes(columns);
+      expectNoSidewaysScroll();
+    },
+  );
+
   it("drops the notice once a new setup starts here", async () => {
     const server = off();
     await open(server);
@@ -627,7 +788,7 @@ describe("two-factor setup", () => {
     await expect
       .element(passwordField())
       .toHaveAccessibleDescription(
-        `${endedText} Enter your password to start again here. Enter your current password.`,
+        `${endedText} Enter your password to start again here. ${wrongPasswordText}`,
       );
   });
 
@@ -777,7 +938,12 @@ describe("two-factor setup", () => {
     await toQr();
     await cancelSetup();
     await expect.element(cancelling()).toBeVisible();
-    server.totp = { status: "pending", backupCodesLeft: 0, backupCodesWaiting: true };
+    server.totp = {
+      status: "pending",
+      backupCodesLeft: 0,
+      backupCodesWaiting: true,
+      offered: true,
+    };
     await comeBack(server, router);
     await userEvent.fill(passwordField(), password);
     await userEvent.click(page.getByRole("button", { name: "Continue" }));
@@ -956,7 +1122,7 @@ describe("two-factor setup", () => {
     await expect
       .element(passwordField())
       .toHaveAccessibleDescription(
-        "Enter your password to start. You need an authenticator app on your phone, such as Google Authenticator, Microsoft Authenticator, 1Password, or Aegis.",
+        "You need an authenticator app on your phone, such as Google Authenticator, Microsoft Authenticator, 1Password, or Aegis. Enter your password to start.",
       );
   });
 
@@ -969,7 +1135,7 @@ describe("two-factor setup", () => {
     const drawn = await drawnUntilSecurity(cancelSetup);
 
     // Then
-    expect(drawn).toEqual(["Set up two-factor authentication", "Security"]);
+    expect(drawn).toEqual(["Turn on two-factor authentication", "Security"]);
   });
 
   it("draws no other step on the way to Security once the backup codes are saved", async () => {
@@ -984,7 +1150,7 @@ describe("two-factor setup", () => {
     );
 
     // Then
-    expect(drawn).toEqual(["Set up two-factor authentication", "Security"]);
+    expect(drawn).toEqual(["Turn on two-factor authentication", "Security"]);
   });
 
   it("shows two-factor on after Back while Security is still on its way", async () => {
@@ -1473,7 +1639,12 @@ describe("two-factor setup", () => {
   it("rereads the status when the start finds the codes already checked elsewhere", async () => {
     const server = off();
     server.server.once("POST", "/api/v0/totp", () => {
-      server.totp = { status: "pending", backupCodesLeft: 0, backupCodesWaiting: true };
+      server.totp = {
+        status: "pending",
+        backupCodesLeft: 0,
+        backupCodesWaiting: true,
+        offered: true,
+      };
       return problem(conflict, "/api/v0/problems/totp-code-checked");
     });
     await open(server);
@@ -1515,7 +1686,7 @@ describe("two-factor setup", () => {
       .filter({ hasText: "Safari on iOS" })
       .getByRole("button", { name: "Sign out", exact: true });
     await expect.element(signOut).toBeVisible();
-    await userEvent.click(page.getByRole("link", { name: "Set up two-factor authentication" }));
+    await userEvent.click(page.getByRole("link", { name: "Turn on two-factor authentication" }));
     await toQr();
     await toCodes();
     // Security's read after the finish stays unanswered, so what shows is

@@ -13,9 +13,9 @@ import (
 	"amplop/internal/util/sensitive"
 )
 
-// recoverAdmin runs amplop recover-admin for email with the database
-// settings alone, on the process's terminal or piped input.
-func recoverAdmin(ctx context.Context, email string) error {
+// recoverAdmin runs amplop recover-admin for email, as options asks, with the
+// database settings alone, on the process's terminal or piped input.
+func recoverAdmin(ctx context.Context, email string, options server.RecoveryOptions) error {
 	// The database settings are the only ones read.
 	database, err := config.Database()
 	if err != nil {
@@ -38,5 +38,5 @@ func recoverAdmin(ctx context.Context, email string) error {
 		}
 	}
 
-	return server.RecoverAdmin(ctx, database, email, os.Stdin, os.Stdout, readPassword, microtime.Now)
+	return server.RecoverAdmin(ctx, database, email, options, os.Stdin, os.Stdout, readPassword, microtime.Now)
 }

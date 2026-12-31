@@ -10,7 +10,7 @@ export const CurrentSession = zod.object({
   "email": zod.string(),
   "emailVerified": zod.boolean().describe('Whether the account proved control of its email address with a verification link.'),
   "role": zod.enum(['member', 'admin']),
-  "totpRequired": zod.boolean()
+  "underMaintenance": zod.boolean().describe('Whether amplop is under maintenance: only administrators can then use it.')
 })
 
 export type CurrentSession = zod.input<typeof CurrentSession>;

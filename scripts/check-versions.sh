@@ -1,9 +1,12 @@
 #!/bin/sh
 # Fails if versions that must move together differ, or two paths that must
 # be one, or PostgreSQL's and Meilisearch's settings that must be the same
-# in both Compose files, or if GitHub's web jobs leave test files out or
-# checks-passed leaves a job out, and prints each problem and how to fix
-# it; never edits files.
+# in both Compose files, or if a step of the image's build would run
+# emulated, or if the operator's file names no exact release of amplop,
+# another release's guide, or a build, or if GitHub's web jobs leave test
+# files out, checks-passed leaves a job out, or a release could be published
+# unasked or with a job red, and prints each problem and how to fix it; never
+# edits files.
 # Renovate moves Go, pnpm, Playwright, and Meilisearch in one pull request
 # each, but Vite+ only in part (.github/renovate.jsonc), and a change by
 # hand can miss a place, so the checks hold each upgrade to all its places:
@@ -39,8 +42,9 @@ fail() {
 # it, tag and digest included, or nothing if no FROM line names IMAGE.
 from_image() {
 	# Docker has no command that reads a Dockerfile without building it, so
-	# this matches the line: FROM <image>:<tag>[@sha256:<digest>] [AS <stage>]
-	sed -n "s|^FROM \($2:[^ ]*\).*|\1|p" "$1"
+	# this matches the line:
+	# FROM [--platform=<type>] <image>:<tag>[@sha256:<digest>] [AS <stage>]
+	sed -n "s|^FROM \(--platform=[^ ]* \)\{0,1\}\($2:[^ ]*\).*|\2|p" "$1"
 }
 
 # from_tag FILE IMAGE prints the tag alone of what from_image prints, e.g.
@@ -89,6 +93,28 @@ elif [ "$go_image" != "$go_app" ]; then
 		"Set backend/go.mod's to the image's:" \
 		"  cd backend && go get go@$go_image" \
 		"Or change the image's tag and digest in docker/Dockerfile's FROM line to match it."
+fi
+
+# Emulation: build-image.sh builds the image for two processor types, and
+# BuildKit's image runs a step of the other type under an emulator without a
+# word, only slowly. So every stage but the last, which is the image itself,
+# runs on the builder's own type, and the last has the target's and runs
+# nothing (https://docs.docker.com/build/building/multi-platform/,
+# "Cross-compilation").
+emulated=$(awk '
+	toupper($1) == "FROM" {
+		if (stage != "") print stage
+		stage = $2 == "--platform=$BUILDPLATFORM" ? "" : $0
+		image = $2 ~ /^--platform/ ? $0 "\n" : ""
+		last = ""
+		next
+	}
+	toupper($1) == "RUN" { last = last $0 "\n" }
+	END { printf "%s%s", image, last }' docker/Dockerfile)
+if [ -n "$emulated" ]; then
+	fail "These lines of docker/Dockerfile do not fit an image for two processor types:" \
+		"$emulated" \
+		"Give every FROM but the last --platform=\$BUILDPLATFORM, and the last none; move a RUN of the last stage to an earlier one."
 fi
 
 # The seeding tool's image builds the same backend/, so with the same Go.
@@ -184,7 +210,7 @@ if [ -n "$differs" ]; then
 		"Upgrade Vite+ as one, in web/:" \
 		"  pnpm update vite-plus@$vite_plus" \
 		"  pnpm exec vp migrate --no-interactive" \
-		"then, in pnpm-workspace.yaml, keep only the catalog lines vp migrate changed: delete the peerDependencyRules and minimumReleaseAgeExclude blocks it adds, since pnpm's 7-day wait covers the toolchain too, and run pnpm install, which checks every locked version against that wait again."
+		"then, in pnpm-workspace.yaml, keep only the catalog lines vp migrate changed: delete the minimumReleaseAgeExclude entries it adds, since pnpm's 7-day wait covers the toolchain too, and run pnpm install, which checks every locked version against that wait again."
 elif [ "$browser_playwright" != "$vitest_wanted" ]; then
 	fail "web/pnpm-workspace.yaml's catalog has @vitest/browser-playwright $browser_playwright, but vitest $vitest_wanted." \
 		"Set @vitest/browser-playwright in the catalog to $vitest_wanted."
@@ -315,6 +341,47 @@ if [ "$folder" != "$mounted" ]; then
 		"Set both to one path, and docker/Dockerfile's COPY that makes the folder too."
 fi
 
+# The operator's file, docker/compose.yaml. It names amplop at one release's
+# exact version, and the guide of that same release, both of which the
+# release's pull request writes. And it builds nothing: an operator has no
+# checkout to build from, and AMPLOP_IMAGE, which the other checks set, hides
+# a build from them.
+# operators_file prints, of the file in $config, three lines: the version
+# of amplop's image, the versions in the guide's addresses, and the
+# services that are built, or none for each. The addresses stand in
+# comments, which $config lacks, so they come from the file itself.
+# Docker has no command that splits an image reference, so a pattern reads
+# ${AMPLOP_IMAGE:-<name>:vX.Y.Z}. A digest is refused: it does not exist before
+# the build, and scripts/make-release-files.sh writes it into the file a
+# release attaches.
+operators_file() {
+	printf '%s' "$config" | "$node" -e '
+		const { readFileSync } = require("node:fs");
+		const { services } = JSON.parse(readFileSync(0, "utf8"));
+		const image = services.amplop.image ?? "";
+		console.log(/^\$\{AMPLOP_IMAGE:-[^:@]+:(v\d+\.\d+\.\d+)\}$/.exec(image)?.[1] ?? "none");
+		const text = readFileSync("docker/compose.yaml", "utf8");
+		const guides = [...text.matchAll(/\/blob\/([^/]+)\/docker\/README\.md/g)].map((match) => match[1]);
+		console.log([...new Set(guides)].join(" ") || "none");
+		console.log(Object.keys(services).filter((name) => services[name].build).join(" ") || "none");'
+}
+# Assigned before it is split, so that a failure stops the script.
+operators=$(operators_file)
+amplop_version=$(printf '%s\n' "$operators" | sed -n 1p)
+guide_version=$(printf '%s\n' "$operators" | sed -n 2p)
+built=$(printf '%s\n' "$operators" | sed -n 3p)
+if [ "$amplop_version" = none ]; then
+	fail "docker/compose.yaml does not name amplop at an exact version." \
+		"Write its image as \${AMPLOP_IMAGE:-<name>:vX.Y.Z}, without a digest: only a release's own file names one."
+elif [ "$guide_version" != "$amplop_version" ]; then
+	fail "docker/compose.yaml runs amplop $amplop_version and links the guide of $guide_version." \
+		"Write $amplop_version in the guide's address."
+fi
+if [ "$built" != none ]; then
+	fail "docker/compose.yaml builds: $built." \
+		"An operator has no checkout: name a published image. A check sets AMPLOP_IMAGE, and measure/compose.yaml has a build of its own."
+fi
+
 # GitHub's web jobs: each runs the shard of the test files its WEB_SHARD
 # names, so together they must name every one, 1/n to n/n: the files of a
 # shard no job names would run nowhere, with every check green.
@@ -346,6 +413,32 @@ fi
 if [ -n "$not_needed" ]; then
 	fail "checks-passed in .github/workflows/checks.yml does not need: $not_needed. A pull request could merge with it red." \
 		"Add it to checks-passed's needs."
+fi
+
+# The release run: its job publish names and publishes, so it waits for the
+# owner in the environment release, and it needs every other job. A red check
+# it does not need would not stop the release.
+# release_jobs prints two lines: publish's environment, and the jobs it does
+# not need.
+release_jobs() {
+	"$node" -e '
+		const { parse } = require("./web/node_modules/yaml");
+		const { jobs } = parse(require("fs").readFileSync(".github/workflows/release.yml", "utf8"));
+		const { publish, ...others } = jobs;
+		console.log(publish?.environment ?? "none");
+		console.log(Object.keys(others).filter((name) => !publish?.needs?.includes(name)).join(" "));'
+}
+# Assigned before it is split, so that a failure stops the script.
+jobs=$(release_jobs)
+environment=$(printf '%s\n' "$jobs" | sed -n 1p)
+not_needed=$(printf '%s\n' "$jobs" | sed -n 2p)
+if [ "$environment" != release ]; then
+	fail "The job publish in .github/workflows/release.yml has the environment $environment, so nobody is asked before a release." \
+		"Give it the line environment: release."
+fi
+if [ -n "$not_needed" ]; then
+	fail "The job publish in .github/workflows/release.yml does not need: $not_needed. A release could be published with it red." \
+		"Add it to publish's needs."
 fi
 
 exit "$failed"

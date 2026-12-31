@@ -45,7 +45,7 @@ Go caches every file under `assets/` for a year, so only the build's hashed file
 
 Go sends the built app with a Content-Security-Policy; its value is in [Security headers](../backend/README.md#security-headers).
 The development server sends none, so `make check-app` ("Checks on GitHub" in [CONTRIBUTING.md](../CONTRIBUTING.md#checks-on-github)) is the one check that runs the built app under the policy.
-Its walk (`e2e/app.spec.ts`) visits every page but those that need mail, and fails on anything blocked on them; after a change to a conversation, the outbox, or compose with an account, check its console in the built app by hand.
+Its walk (`e2e/app.spec.ts`) visits every page but those that need mail or maintenance, and fails on anything blocked on them; after a change to a conversation, the outbox, or compose with an account, check its console in the built app by hand.
 `AGENTS.md` "Under the Content-Security-Policy" says what the policy lets through.
 
 ## Vite+
@@ -67,7 +67,7 @@ src/
   app/          what is drawn round every page: the shell, the signed-in frame, the settings sidebar
   components/   shared components; ui/ holds the shadcn components, form/ the form kit
   features/
-    identity/   accounts, sign-in, two-factor, registration, system email
+    identity/   accounts, sign-in, two-factor, registration, maintenance, system email
     mail/       connected accounts and the mail in them
   hooks/        React hooks no one feature owns
   lib/          what any folder may import, and draws nothing, e.g. dates, the theme, where focus goes by itself
@@ -98,8 +98,10 @@ Two walks through the code, by file and name.
 3. **The page.** `SystemEmailPage`, in `src/features/identity/system-email/page.tsx`, reads the same query with `useGetSystemEmail`, so a later save shows in place.
 4. **The form.** `SettingsForm`, in `src/features/identity/system-email/settings-form.tsx`, is built with `useAppForm`.
    `settingsSchema`, in `src/features/identity/system-email/settings-schema.ts`, adds the rules between fields, and `request.options` runs it.
+   A submit that passes sends nothing yet: it opens `PasswordDialog`, in `src/features/identity/password-proof/dialog.tsx`, or closes the form where nothing changed.
 5. **The write.** `useSaveSystemEmail` is the generated mutation hook.
-   `useFormRequest`, in `src/components/form/request.ts`, wraps it, and `request.send` awaits it and returns the outcome.
+   `PasswordForm`, in `src/features/identity/password-proof/form.tsx`, is the dialog's form and sends it with the password: `useFormRequest`, in `src/components/form/request.ts`, wraps it, and `request.send` awaits it and returns the outcome.
+   A refusal that neither the password nor another press can mend closes the dialog, and `SettingsForm` shows it: a refused setting at its field (`request.take`), any other under its buttons.
    The options `SettingsForm` gives the hook store the answer as the settings read (`setQueryData`), so the page shows the save at once, and mark Registration's status out of date with `invalidateQueries`, so Registration reads it again before it next draws.
 6. **The API operation.** The hook calls `saveSystemEmail` in `src/api/generated/amplop.ts`, which sends `PUT /api/v0/system-email` (Save System Email Settings) through `transport`, in `src/api/transport.ts`.
 7. **The test.** `src/features/identity/system-email/page.browser.test.tsx` opens the page with `appRouter` on a `fakeServer`.
@@ -114,7 +116,7 @@ Mail's actions take another path (`AGENTS.md` "Reading and writing data" has the
 2. **The page.** `PlacePage`, in `src/features/mail/conversations/place-page.tsx`, draws `ConversationList` beside the reading pane.
 3. **The data.** `ConversationList`, in `src/features/mail/conversations/list.tsx`, reads its rows with a live query over the conversations of `mailData`, in `src/features/mail/conversations/mail-data.ts`.
 4. **The press.** `RowActions`, in `src/features/mail/conversations/row.tsx`, offers what `actionsFor`, in `src/features/mail/conversations/rules.ts`, gives.
-   Archive calls the list's `rowAction`, the `act` that `useAct`, in `src/features/mail/conversations/act.ts`, returns.
+   `ConversationGrid`, in `src/features/mail/conversations/grid.tsx`, draws the rows of a place and of a search, and Archive calls the `act` that `useAct`, in `src/features/mail/conversations/act.ts`, returns to it.
 5. **The action.** `useAct` calls `perform`, in `src/features/mail/conversations/perform.ts`, which shows the Undo and says why a refused action failed.
 6. **The write.** `perform` calls `runAction`, in `src/features/mail/conversations/actions.ts`.
    It shows the change in the rows and the unread counts at once, through `createGuesses` in `src/features/mail/conversations/guesses.ts`, which draws what `guess` and `countChanges` in `src/features/mail/conversations/rules.ts` work out.
@@ -131,17 +133,18 @@ That file is committed so type checking works on a fresh clone.
 
 Pages sit under layout routes, whose names start with `_` and add nothing to the address.
 Each guard runs in `beforeLoad`, before anything draws; `_app`'s reads the session through `readSession`, or `heldSession` once the app is open, and the guards and pages under it use what it read.
-Parts of the frame that only show who is signed in look at the cache (`useSignedInSession`); what must notice a change while it is open, e.g. Security or `SetupReminder`, reads the server with `useGetCurrentSession`.
+Parts of the frame that only show who is signed in look at the cache (`useSignedInSession`); what must notice a change while it is open, e.g. `SetupReminder`, reads the server again as the window regains focus (`useLiveSession`), and a page that needs its own read, e.g. Security, uses `useGetCurrentSession`.
 
-| Route                    | Pages                                       | Guard                                                                                                                                                 |
-| ------------------------ | ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `_app`                   | Everything signed in                        | No session: `/sign-in?redirect=<address>`, which returns there after sign-in; an administrator without two-factor authentication: `/two-factor-setup` |
-| `_app/_mail`             | `/mail/<place>`, `/mail/outbox`, `/compose` | None; the mail frame (`/compose` opens the compose window and redirects to the Inbox)                                                                 |
-| `_app/settings`          | `/settings/<page>`                          | None; the settings frame                                                                                                                              |
-| `_app/settings/_admin`   | Members, Registration, System email         | A member gets Page not found                                                                                                                          |
-| `_auth`                  | Signed-out pages                            | None; the logo over one column                                                                                                                        |
-| `_auth/sign-in`          | Sign-in                                     | A signed-in member goes to `/`, or gets the form with `prompt=login`; a failed check shows the form                                                   |
-| `_auth/two-factor-setup` | Set up two-factor authentication            | No session: `/sign-in`; anyone but an administrator without two-factor authentication: `/`                                                            |
+| Route                          | Pages                                       | Guard                                                                                                                                                                            |
+| ------------------------------ | ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `_app`                         | Everything signed in                        | No session: `/sign-in?redirect=<address>`, which returns there after sign-in                                                                                                     |
+| `_app/_mail`                   | `/mail/<place>`, `/mail/outbox`, `/compose` | None; the mail frame (`/compose` opens the compose window and redirects to the Inbox)                                                                                            |
+| `_app/settings`                | `/settings/<page>`                          | None; the settings frame                                                                                                                                                         |
+| `_app/settings/_admin`         | Members, Registration, System email         | A member gets Page not found                                                                                                                                                     |
+| `_app/settings/restore-notice` | What to check after a restore from a backup | An administrator during maintenance; anyone else goes to Settings, but a page that is open as maintenance ends stays                                                             |
+| `_auth`                        | Signed-out pages                            | None; the logo over one column                                                                                                                                                   |
+| `_auth/sign-in`                | Sign-in                                     | A signed-in member goes to `/`, or gets the form with `prompt=login`; a failed check shows the form                                                                              |
+| `_auth/two-factor-setup`       | Turn on two-factor authentication           | No session: `/sign-in`, which keeps the page the sign-in was for; an account amplop does not offer it to, or whose two-factor status can't be read: the page the sign-in was for |
 
 ### Entry addresses
 

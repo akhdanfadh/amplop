@@ -1,5 +1,5 @@
-import { expect, onTestFinished } from "vite-plus/test";
-import { page, userEvent } from "vite-plus/test/browser/context";
+import { expect } from "vite-plus/test";
+import { page, userEvent, type Locator } from "vite-plus/test/browser/context";
 import type {
   CurrentSession,
   ListedSessions,
@@ -7,15 +7,16 @@ import type {
   TotpStatus,
   WaitingBackupCodes,
 } from "@/api/generated/model";
+import { watchPage, wrongPassword } from "@/features/identity/test/helpers";
+import { boxOf } from "@/test/layout";
 import type { appRouter } from "@/test/app-router";
-import { data, fakeServer, memberSession, problem, type Server } from "@/test/server";
+import { data, fakeServer, memberSession, type Server } from "@/test/server";
 
 // What the tests of two-factor authentication's pages share: a fake server
 // that keeps a two-factor status as amplop's does, and the setup's steps.
 
 const created = 201;
 const noContent = 204;
-const unprocessable = 422;
 
 /**
  * The member's password, which starts a setup.
@@ -31,16 +32,16 @@ export const secret = "JBSWY3DPEHPK3PXP";
  * The backup codes every code check and replacement answers.
  */
 export const codes = [
-  "AAAA-BBBB1",
-  "AAAA-BBBB2",
-  "AAAA-BBBB3",
-  "AAAA-BBBB4",
-  "AAAA-BBBB5",
-  "AAAA-BBBB6",
-  "AAAA-BBBB7",
-  "AAAA-BBBB8",
-  "AAAA-BBBB9",
-  "AAAA-BBBB0",
+  "AAAAA-BBBB1",
+  "AAAAA-BBBB2",
+  "AAAAA-BBBB3",
+  "AAAAA-BBBB4",
+  "AAAAA-BBBB5",
+  "AAAAA-BBBB6",
+  "AAAAA-BBBB7",
+  "AAAAA-BBBB8",
+  "AAAAA-BBBB9",
+  "AAAAA-BBBB0",
 ];
 
 /**
@@ -60,8 +61,14 @@ export const offStatus: TotpStatus = {
   status: "off",
   backupCodesLeft: 0,
   backupCodesWaiting: false,
+  offered: true,
 };
-const onStatus: TotpStatus = { status: "on", backupCodesLeft: 10, backupCodesWaiting: false };
+const onStatus: TotpStatus = {
+  status: "on",
+  backupCodesLeft: 10,
+  backupCodesWaiting: false,
+  offered: false,
+};
 
 const enrollment: TotpEnrollment = {
   secret,
@@ -111,9 +118,8 @@ export type TotpApi = {
 /**
  * totpApi returns a TotpApi for a member with role whose two-factor
  * status is totp. Its server answers two-factor authentication's
- * operations, the session read, with a session that may only set
- * two-factor up while an administrator's is not on, the signed-in
- * browsers, and sign-out, which ends the session.
+ * operations, the session read, with role, the signed-in browsers, and
+ * sign-out, which ends the session.
  */
 export function totpApi(totp: TotpStatus, role: CurrentSession["role"] = "member"): TotpApi {
   const server = fakeServer({ ...memberSession, role });
@@ -123,8 +129,6 @@ export function totpApi(totp: TotpStatus, role: CurrentSession["role"] = "member
     data({
       ...memberSession,
       role: api.role,
-      // An administrator may only set it up until it is on.
-      totpRequired: api.role === "admin" && api.totp.status !== "on",
     } satisfies CurrentSession),
   );
   server.on("DELETE", "/api/v0/sessions/current", () => {
@@ -143,19 +147,21 @@ export function totpApi(totp: TotpStatus, role: CurrentSession["role"] = "member
   server.on("GET", "/api/v0/totp", () => data(api.totp));
   server.on("POST", "/api/v0/totp", ({ body }) => {
     if (
-      !(typeof body === "object" && body !== null && "password" in body) ||
-      body.password !== password
+      !(typeof body === "object" && body !== null && "currentPassword" in body) ||
+      body.currentPassword !== password
     )
-      return problem(unprocessable, "/api/v0/problems/invalid-password", {
-        title: "Incorrect password",
-        detail: "Enter your current password.",
-        errors: [{ location: "body.password", message: "Enter your current password." }],
-      });
-    api.totp = { status: "pending", backupCodesLeft: 0, backupCodesWaiting: false };
+      return wrongPassword();
+    api.totp = {
+      status: "pending",
+      backupCodesLeft: 0,
+      backupCodesWaiting: false,
+      offered: api.totp.offered,
+    };
     return data(enrollment, created);
   });
   server.on("DELETE", "/api/v0/totp/enrollment", () => {
-    api.totp = offStatus;
+    // A cancel leaves a stopped offer stopped; a turn-off starts it again.
+    api.totp = { ...offStatus, offered: api.totp.offered };
     return data(api.totp);
   });
   server.on("POST", "/api/v0/totp/enrollment/code", () => {
@@ -250,6 +256,42 @@ export async function toCodes(): Promise<void> {
 }
 
 /**
+ * expectWholeCodes checks that every backup code on the page is on one line,
+ * inside around, their list when left out, in as many columns as columns says.
+ */
+export function expectWholeCodes(columns: number, around?: Locator): void {
+  const list = page.getByRole("list", { name: "Backup codes" });
+  const drawn = list
+    .getByRole("listitem")
+    .elements()
+    .map((code) => {
+      const words = document.createRange();
+      words.selectNodeContents(code);
+      expect(words.getClientRects()).toHaveLength(1);
+      expect(words.getBoundingClientRect()).toBeInside(around ?? list);
+      return boxOf(code).left;
+    });
+  expect(drawn).toHaveLength(codes.length);
+  expect(new Set(drawn).size).toBe(columns);
+}
+
+/**
+ * expectNoSidewaysScroll checks that the page fits its width around the backup
+ * codes: neither the document nor any box around them that scrolls or hides what
+ * is too wide holds more than it has room for. The document alone would not
+ * tell: the card hides it, and in a settings page a box inside scrolls.
+ */
+export function expectNoSidewaysScroll(): void {
+  const around: Element[] = [document.documentElement];
+  let box = page.getByRole("list", { name: "Backup codes" }).element().parentElement;
+  for (; box; box = box.parentElement)
+    if (getComputedStyle(box).overflowX !== "visible") around.push(box);
+  // More than the document, or this looks at nothing that can tell.
+  expect(around.length).toBeGreaterThan(1);
+  for (const one of around) expect(one).not.toScrollSideways();
+}
+
+/**
  * statusReads returns how many reads of the status api's server got.
  */
 export function statusReads(api: TotpApi): number {
@@ -290,17 +332,6 @@ export async function cancelSetup(): Promise<void> {
   await userEvent.click(
     page.getByRole("alertdialog").getByRole("button", { name: "Cancel setup" }),
   );
-}
-
-/**
- * watchPage runs look now and after every change to the page, also one that
- * the next change undoes before the screen shows it.
- */
-export function watchPage(look: () => void): void {
-  const watcher = new MutationObserver(look);
-  watcher.observe(document.body, { childList: true, subtree: true, characterData: true });
-  onTestFinished(() => watcher.disconnect());
-  look();
 }
 
 /**

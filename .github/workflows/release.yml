@@ -1,0 +1,96 @@
+# A release: a merge into main starts it, and nothing else does.
+# docker/compose.yaml names the version.
+# The build pushes the image with no name, and nothing is named or published
+# before the owner approves the job publish.
+# CONTRIBUTING.md, "Cutting a release", gives the steps before and after.
+name: release
+
+on:
+  push:
+    branches: [main]
+
+# One release at a time. A run that waits for its approval is rejected before
+# another is started: GitHub does not say which of the two then goes on.
+concurrency:
+  group: release
+
+permissions: {}
+
+jobs:
+  check-release:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      # The rules of the environment release.
+      actions: read
+    outputs:
+      name: ${{ steps.release.outputs.name }}
+      version: ${{ steps.release.outputs.version }}
+    steps:
+      # The whole history: the branch that main took in is compared with it.
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: release
+        run: make check-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  build:
+    needs: check-release
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      digest: ${{ steps.image.outputs.digest }}
+    env:
+      NAME: ${{ needs.check-release.outputs.name }}
+      VERSION: ${{ needs.check-release.outputs.version }}
+    steps:
+      # The whole history: the summary lists the pull requests since the last
+      # release's tag.
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: make registry-login
+        env:
+          REGISTRY_TOKEN: ${{ github.token }}
+      - id: image
+        run: make push-image
+      # Before the approval: a wrong file costs no trial of the image, and the
+      # run's page shows what is approved. publish makes the files and the note
+      # again, so no file travels between jobs.
+      - run: make release-files release-summary
+        env:
+          DIGEST: ${{ steps.image.outputs.digest }}
+          GH_TOKEN: ${{ github.token }}
+
+  publish:
+    needs: [check-release, build]
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    # Waits for the owner, and only a run of main may use it.
+    environment: release
+    permissions:
+      contents: write
+      packages: write
+    env:
+      NAME: ${{ needs.check-release.outputs.name }}
+      VERSION: ${{ needs.check-release.outputs.version }}
+      DIGEST: ${{ needs.build.outputs.digest }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - run: make release-files
+      - run: make registry-login
+        env:
+          REGISTRY_TOKEN: ${{ github.token }}
+      - run: make publish-release
+        env:
+          GH_TOKEN: ${{ github.token }}

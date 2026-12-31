@@ -50,7 +50,7 @@ type Finished struct {
 // already has the codes.
 func (s *Service) FinishEnrollment(ctx context.Context, current Authenticated, token sensitive.Text, device Device) (Finished, error) {
 	userID := current.Identity.User.ID
-	issued := newSession(device, maxLifetime, s.now)
+	issued := newSession(device, s.now)
 	var active int
 	err := s.storage.FinishTOTP(ctx, userID, current.Session.hash, func(state EnrollmentState) (EnrollmentChange, error) {
 		// Refuse anything but a live enrollment whose codes wait for this token.

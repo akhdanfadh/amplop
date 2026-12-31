@@ -6,22 +6,27 @@ import (
 	"amplop/internal/infra/dbosutil"
 )
 
-// Waits holds how the identity area's jobs retry their steps.
-// [DefaultWaits] returns amplop's values; a test shortens them.
+// Waits holds how long the identity area's jobs wait and how they retry their
+// steps. [DefaultWaits] returns amplop's values; a test shortens them.
 type Waits struct {
 	// LinkRetries retries the send of a password reset link.
 	LinkRetries dbosutil.Retries
-	// NoticeRetries retries the send of a notice, the recovery notice's and
-	// the password changed notice's, inside the step that sends it, which
-	// DBOS does not retry.
+	// NoticeRetries retries the send of a notice, the recovery notice's, the
+	// password changed notice's, and the system email change notice's, inside
+	// the step that sends it, which DBOS does not retry.
 	NoticeRetries dbosutil.Retries
-	// ListRetries retries the recovery notice's list of administrators,
-	// inside the job's first step, which DBOS does not retry.
-	ListRetries dbosutil.Retries
+	// StorageRetries retries the list of administrators of the recovery notice
+	// and of the system email change notice, and the latter's delete of the
+	// replaced settings, each inside its step, which DBOS does not retry.
+	StorageRetries dbosutil.Retries
+	// DiscardDelay is how long the system email change notice waits before
+	// trying again to delete the replaced settings, when StorageRetries ran
+	// out.
+	DiscardDelay time.Duration
 }
 
-// DefaultWaits returns amplop's retry policies. Like every policy here,
-// each holds for one run of a worker.
+// DefaultWaits returns amplop's waits and retry policies. Each retry policy
+// holds for one run of a worker; a wait is saved with its run.
 func DefaultWaits() Waits {
 	return Waits{
 		// About 5 minutes, 1, 2, then 2 minutes: the member is waiting on the
@@ -36,7 +41,10 @@ func DefaultWaits() Waits {
 		NoticeRetries: dbosutil.Retries{Attempts: 5, Base: time.Minute, Ceiling: 15 * time.Minute},
 		// About 5 minutes, 1, 2, 4, 8, 16, 32 seconds, then 1 minute 4 times:
 		// a blip passes at once, and a database restart or failover in time.
-		// The recovery notice sends nothing if its list fails.
-		ListRetries: dbosutil.Retries{Attempts: 10, Base: time.Second, Ceiling: time.Minute},
+		// A notice to every administrator sends nothing if its list fails.
+		StorageRetries: dbosutil.Retries{Attempts: 10, Base: time.Second, Ceiling: time.Minute},
+		// The replaced password must not stay for good, e.g. while the database
+		// is down. amplop's choice.
+		DiscardDelay: 15 * time.Minute,
 	}
 }

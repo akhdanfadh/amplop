@@ -32,7 +32,7 @@ func registerRegistration(api *httpapi.API, service *registration.Service) {
 }
 
 type registrationAvailability struct {
-	Open bool `json:"open" doc:"Whether visitors can ask for a registration link now: an administrator opened registration and the system email settings in use passed a test."`
+	Open bool `json:"open" doc:"Whether visitors can ask for a registration link now: an administrator opened registration, the system email settings in use passed a test, and amplop is not under maintenance."`
 }
 
 func registerGetRegistration(api *httpapi.API, handler registrationHandler) {
@@ -47,11 +47,11 @@ func registerGetRegistration(api *httpapi.API, handler registrationHandler) {
 }
 
 func (h registrationHandler) handleGetRegistration(ctx context.Context, _ *struct{}) (*httpapi.Output[registrationAvailability], error) {
-	settings, err := h.service.Settings(ctx)
+	// Paused reads as closed here: visitors cannot ask for a link, though a
+	// link already delivered still works.
+	available, err := h.service.Available(ctx)
 	if err != nil {
 		return nil, err
 	}
-	// Paused reads as closed here: visitors cannot ask for a link, though a
-	// link already delivered still works.
-	return httpapi.Data(registrationAvailability{Open: settings.Status == registration.StatusOpen}), nil
+	return httpapi.Data(registrationAvailability{Open: available}), nil
 }

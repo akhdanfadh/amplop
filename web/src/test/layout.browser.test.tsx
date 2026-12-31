@@ -121,6 +121,7 @@ describe("toLineUpWith", () => {
     { edge: "bottom", spot: { top: 120, height: 20 }, off: { height: 39 } },
     { edge: "left", spot: { width: 50 }, off: { left: 101, width: 99 } },
     { edge: "middle", spot: { top: 110, height: 20 }, off: { height: 42 } },
+    { edge: "centre", spot: { left: 140, width: 20 }, off: { width: 102 } },
   ] as const)("compares the $edge alone", async ({ edge, spot, off }) => {
     // Given: a box that shares this edge with the other, and one a pixel off.
     const { one, other } = await drawTwo(spot);

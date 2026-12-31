@@ -322,6 +322,21 @@ describe("Members", () => {
     for (const fact of row.facts) expect(dialog().getByText(fact).elements()).toHaveLength(1);
   });
 
+  it("says before it reactivates that the member waits for the end of maintenance", async () => {
+    // Given
+    const { server } = api([admin, sam]);
+    server.session = { ...adminSession, underMaintenance: true };
+    await open(server);
+
+    // When
+    await userEvent.click(inRow(sam.email, "Reactivate"));
+
+    // Then
+    await expect
+      .element(dialog())
+      .toHaveAccessibleDescription(/sign in as before once maintenance ends/);
+  });
+
   it("says over the list what a deactivation stops, and for whom there is none", async () => {
     // When
     await open(api([admin, jo]).server);

@@ -278,8 +278,8 @@ func runSearchMemberRebuild(ctx dbos.Context, searches *search.Service, input se
 	// to may since have been replaced, e.g. by a new, empty Meilisearch.
 	// An interrupted step was not recorded, so a resumed run repeats the
 	// member whole, which a rebuild allows. A finished step is reused even
-	// so: an index replaced after it needs a new rebuild, which upgrade.sh
-	// and the restore steps run.
+	// so: an index replaced after it waits for another rebuild, the nightly
+	// one or that of the restore steps.
 	rebuilt, err := dbos.RunAsStep(ctx, func(stepCtx context.Context) (search.Rebuilt, error) {
 		return searches.RebuildOwner(stepCtx, memberid.From(input.OwnerUserID))
 	}, append(retries.Options(), dbos.WithStepName(rebuildMemberStep))...)

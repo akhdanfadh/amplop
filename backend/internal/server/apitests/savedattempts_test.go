@@ -32,6 +32,9 @@ const (
 	// lockResetClient takes the lock that keeps the requests for a reset
 	// link of the client $1 one after another.
 	lockResetClient = "SELECT pg_advisory_xact_lock(hashtextextended('amplop.attempts:reset-request:' || $1::text, 0))"
+	// lockTestMessages takes the lock every test message of system email
+	// shares.
+	lockTestMessages = "SELECT pg_advisory_xact_lock(hashtextextended('amplop.attempts:test-message', 0))"
 )
 
 // savedAttempts says which rows of the table attempts are the attempts of
@@ -59,6 +62,9 @@ var (
 	// verificationAttempts are an account's email verification links as they
 	// count toward its limits.
 	verificationAttempts = savedAttempts{"counted verification links", "verification-link", "limit_name = 'verification-link' AND subject = $1::bigint::text"}
+	// testMessageAttempts are the test messages of system email an
+	// administrator sent.
+	testMessageAttempts = savedAttempts{"counted test messages", "test-message", "limit_name = 'test-message' AND subject = $1::bigint::text"}
 )
 
 // countAttempts returns how many of attempts are saved.
@@ -259,6 +265,16 @@ func saveSendAttempts(t *testing.T, deployment *servertest.Deployment, email str
 	_, err := deployment.DB.Exec(t.Context(),
 		`INSERT INTO transient.attempts (limit_name, subject, created_at, expires_at)
 		SELECT 'send', id::text, $2::timestamptz, $2::timestamptz + interval '1 day' FROM users, generate_series(1, $3) WHERE email = $1`, email, at, n)
+	require.NoError(t, err)
+}
+
+// saveTestMessages saves n test messages of system email counted at at, as if
+// the administrator with email had sent them then.
+func saveTestMessages(t *testing.T, deployment *servertest.Deployment, email string, n int, at time.Time) {
+	t.Helper()
+	_, err := deployment.DB.Exec(t.Context(),
+		`INSERT INTO transient.attempts (limit_name, subject, created_at, expires_at)
+		SELECT 'test-message', id::text, $2::timestamptz, $2::timestamptz + interval '1 day' FROM users, generate_series(1, $3) WHERE email = $1`, email, at, n)
 	require.NoError(t, err)
 }
 

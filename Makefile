@@ -139,7 +139,7 @@ backend-start: $(ENV_FILE) ## Run Go once, without restarts
 
 ##@ Build
 
-.PHONY: image backend-build web-build web-preview
+.PHONY: image push-image backend-build web-build web-preview
 
 # Container image, built from docker/Dockerfile on this machine; nothing is
 # pushed. Another name keeps a second image beside this one, e.g.
@@ -148,6 +148,15 @@ IMAGE ?= amplop:local
 
 image: ## Build the amplop container image, tagged IMAGE (amplop:local)
 	docker build --tag $(IMAGE) --file docker/Dockerfile .
+
+# The image for amd64 and arm64, pushed to NAME with no tag, and its digest
+# printed alone, e.g.
+# make push-image NAME=ghcr.io/akhdanfadh/amplop VERSION=v0.2.0
+# The shell gets both as variables, so no character in them is code to it.
+# Make itself expands a $ in a value on its command line, not in one from the
+# environment, so a workflow sets them in env.
+push-image: ## Build the image for amd64 and arm64, and push it to NAME with no tag, holding VERSION
+	@scripts/build-image.sh "$$NAME" "$$VERSION"
 
 # The binary embeds what backend/internal/infra/webapp/dist holds when it
 # is built, so replace that copy first; a file left from an older build
@@ -170,8 +179,9 @@ web-preview: web-build ## Serve the built files on http://localhost:4173
 # The Docker Compose services in docker/compose.dev.yaml.
 # --env-file makes ENV_FILE the only settings file Compose reads, so the
 # services and Go get the same settings. Without it, Compose takes what
-# ENV_FILE lacks from docker/.env, a server's: with its project name,
-# services-wipe could delete that server's volumes.
+# ENV_FILE lacks from docker/.env, that of an amplop run from this
+# checkout: with its project name, services-wipe could delete that
+# amplop's volumes.
 COMPOSE_DEV := docker compose --env-file "$(abspath $(ENV_FILE))" -f docker/compose.dev.yaml
 
 # --build rebuilds the Google emulator's image when google-emulator/
@@ -265,11 +275,10 @@ lint-web: ## Web lint rules and types, without formatting
 	cd web && pnpm lint
 
 # A file that starts with #! runs as a program, and a lost executable bit
-# fails only when the file is run, which for the weekly fuzz or an
-# operator's upgrade.sh is long after the merge. The mode is read from
-# git's index, which is what a clone gets, not from the disk. Each first
-# line is read by the shell's own read: a head per file is 30 times
-# slower.
+# fails only when the file is run, which for the weekly fuzz is long
+# after the merge. The mode is read from git's index, which is what a
+# clone gets, not from the disk. Each first line is read by the shell's
+# own read: a head per file is 30 times slower.
 lint-scripts: ## Every file that starts with #! is executable
 	@git rev-parse --git-dir >/dev/null && \
 	git ls-files -z --format='%(objectmode) %(path)' | xargs -0 sh -c ' \
@@ -291,7 +300,7 @@ lint-shell: ## Shell files' mistakes, with ShellCheck
 # Needs web's packages installed, as lint-web does: it reads them with
 # web's Node and checks the Vitest the installed vite-plus bundles. Needs
 # Docker's CLI too: docker compose config reads the Compose files.
-lint-versions: ## Versions, paths, PostgreSQL's and Meilisearch's settings, and GitHub's web jobs that must agree, e.g. Go in the Dockerfile and go.mod
+lint-versions: ## Versions, paths, PostgreSQL's and Meilisearch's settings, and GitHub's web jobs that must agree, e.g. Go in the Dockerfile and go.mod, no step of the image's build under emulation, what the operator's Compose file names, and the approval a release waits for
 	scripts/check-versions.sh
 
 # Needs web's packages installed, for yaml, semver, and npm-package-arg,
@@ -311,7 +320,7 @@ lint-workflows: ## GitHub Actions workflows: mistakes and security holes, with j
 
 ##@ Checks
 
-.PHONY: check check-backend check-backend-race go-save-name check-web check-scripts check-app check-upgrade check-measure fresh-backend fresh-web
+.PHONY: check check-backend check-backend-race go-save-name check-web check-scripts check-app check-upgrade check-upgrade-file check-oldest-file check-image check-measure fresh-backend fresh-web
 
 # The Go tests need Docker running. On Linux the web's browser tests and
 # check-app's browser do too.
@@ -344,10 +353,10 @@ PULL_TEST_BROWSER = $(if $(filter Linux:,$(shell uname -s):$(TEST_BROWSER)),dock
 
 # Fresh generated code, then lint, then the tests: stale code makes lint,
 # vet, and the type check fail with confusing errors, and a broken rule
-# fails in seconds. lint, check-backend-race, check-web, check-app, and
-# check-upgrade are also the names of the jobs in
-# .github/workflows/checks.yml, check-web's with its shard; rename both
-# together.
+# fails in seconds. lint, check-backend-race, check-web, check-app,
+# check-upgrade, check-upgrade-file, check-oldest-file, and check-image are
+# also the names of the jobs in .github/workflows/checks.yml, check-web's
+# with its shard; rename both together.
 check: fresh-backend fresh-web lint check-backend check-web check-scripts ## Everything a commit must pass
 
 fresh-backend:
@@ -402,15 +411,22 @@ check-web: fresh-web ## Generated code, build, format, and tests
 	-$(PULL_TEST_BROWSER)
 	$(WEB_TESTS)
 
-# The shell scripts' own tests: docker/upgrade.sh against a fake docker,
-# each rule of lint-versions and lint-pnpm-policy on a copy of the files
-# it reads with one value changed, each rule of lint-api in a throwaway
+# The shell scripts' own tests: each rule of lint-versions and
+# lint-pnpm-policy on a copy of the files it reads with one value changed,
+# each rule of lint-api in a throwaway
 # repository with tags, scripts/check-fresh.sh with a fake generator,
 # scripts/check-shell.sh and scripts/check-stack.sh with a fake docker,
 # scripts/fuzz-corpus.sh with a fake gh and go, scripts/go-save-name.sh
 # in a throwaway repository, PULL_TEST_BROWSER's and WEB_TESTS' lines in
 # this file with a fake uname, docker, and pnpm,
-# make image and the services- targets with a fake docker, a missing
+# make image, make push-image, and the services- targets with a fake
+# docker, scripts/check-image.sh with a fake docker and curl,
+# scripts/compare-release-files.sh on changed copies of docker/compose.yaml,
+# what scripts/check-release-file.sh refuses before it starts a container,
+# which files and images check-upgrade-file and check-oldest-file take with
+# a fake docker and scripts, the release run's scripts and targets with a
+# fake gh and docker, and those that read the branches in a throwaway
+# repository, a missing
 # ENV_FILE with a fake docker and go, the content folder WITH_ENV gives a
 # stack, make seed with a fake go, measure/compose.yaml as docker compose
 # reads it, measure/fetch-enron.sh with a fake curl,
@@ -418,9 +434,9 @@ check-web: fresh-web ## Generated code, build, format, and tests
 # measure/commit.sh in a throwaway repository. They need what
 # lint-versions needs, and Go, git, Node, and jq. One file alone, e.g.
 # make check-scripts BATS_FILES=scripts/check-api.bats
-BATS_FILES ?= docker/upgrade.bats $(wildcard measure/*.bats scripts/*.bats)
+BATS_FILES ?= $(wildcard measure/*.bats scripts/*.bats)
 
-check-scripts: ## The shell scripts' own tests: the upgrade script, the version, pnpm policy, API, freshness, and shell checks, the throwaway stack, the fuzz corpus, the name of GitHub's saved Go files, the browser image's pull, the web tests' shard, the image's build, the local services' targets, a missing settings file, the content folder, and measure's scripts
+check-scripts: ## The shell scripts' own tests: the version, pnpm policy, API, freshness, and shell checks, the throwaway stack, the fuzz corpus, the name of GitHub's saved Go files, the browser image's pull, the web tests' shard, the image's build, its push for two processor types and that push's check, the comparison of two releases' Compose files, what the checks of a release's file refuse and run, the release run, the local services' targets, a missing settings file, the content folder, and measure's scripts
 	OASDIFF='$(OASDIFF)' $(BATS) $(BATS_FILES)
 
 # Not in check: it builds the image and starts the whole stack, minutes
@@ -428,7 +444,7 @@ check-scripts: ## The shell scripts' own tests: the upgrade script, the version,
 # macOS, run in Docker on Linux. It runs check-scripts first, so GitHub's
 # check-app job, which has Docker, Go, and web's packages, covers them
 # too.
-check-app: check-scripts ## The built image in Chromium: setup, then every page that needs no mail
+check-app: check-scripts ## The built image in Chromium: setup, then every page that needs no mail or maintenance
 	scripts/check-app.sh
 
 # Not in check: it builds two images and starts three stacks, minutes in
@@ -441,6 +457,44 @@ check-upgrade: ## An older image upgraded to a newer one: in one command, databa
 	scripts/check-upgrade.sh amplop:check-older amplop:check-newer start
 	scripts/check-upgrade.sh amplop:check-older amplop:check-newer step
 	scripts/check-upgrade.sh amplop:check-older amplop:check-newer copies
+
+# The files and images of check-upgrade-file and check-oldest-file. With no
+# argument the repository's file and two images built from this checkout
+# stand in. A file given without an image runs the image it names, for which
+# the script takes an empty one.
+FROM_FILE = $(or $(OLDER_FILE),docker/compose.yaml)
+TO_FILE = $(or $(NEWER_FILE),docker/compose.yaml)
+FROM_IMAGE = $(or $(OLDER_IMAGE),$(if $(OLDER_FILE),,amplop:check-older))
+TO_IMAGE = $(or $(NEWER_IMAGE),$(if $(NEWER_FILE),,amplop:check-newer))
+
+# Builds each stand-in image that is used, and nothing else.
+define BUILD_STAND_INS
+$(if $(filter amplop:check-older,$(FROM_IMAGE)),docker build --tag amplop:check-older --file docker/Dockerfile .)
+$(if $(filter amplop:check-newer,$(TO_IMAGE)),scripts/build-newer-image.sh amplop:check-newer)
+endef
+
+# Not in check, as check-upgrade, and each starts a stack. Both take a
+# release's compose.yaml, and OLDER_FILE needs that release's example.env
+# and caddy/Caddyfile beside it:
+#   make check-upgrade-file OLDER_FILE=older/compose.yaml NEWER_FILE=newer/compose.yaml
+# OLDER_IMAGE and NEWER_IMAGE run in place of the images the files name.
+# EXAMPLE_ENV names the example.env the settings are made from, if not the
+# one beside OLDER_FILE: scripts/check-release-file.sh says when to give it.
+check-upgrade-file: ## A release's compose.yaml replaced by a newer one, then back, with an operator's settings and override file
+	$(BUILD_STAND_INS)
+	EXAMPLE_ENV='$(EXAMPLE_ENV)' scripts/check-release-file.sh upgrade '$(FROM_FILE)' '$(TO_FILE)' '$(FROM_IMAGE)' '$(TO_IMAGE)'
+
+# It takes no NEWER_FILE, so one that is set must not empty the newer image:
+# the older file's own would then run on both sides.
+check-oldest-file: TO_IMAGE = $(or $(NEWER_IMAGE),amplop:check-newer)
+check-oldest-file: ## The newer amplop alone under the oldest compose.yaml of its major
+	$(BUILD_STAND_INS)
+	scripts/check-release-file.sh oldest '$(FROM_FILE)' '$(FROM_IMAGE)' '$(TO_IMAGE)'
+
+# Not in check: it downloads and builds everything anew, minutes in all. It
+# needs Go, curl, and jq.
+check-image: ## The image for amd64 and arm64, pushed to a registry of the check's own and named there, and a release's files
+	scripts/check-image.sh
 
 # Not in check, and no pull request runs it: it takes minutes, and a
 # measuring run is made a few times a year. The weekly run does.
@@ -518,6 +572,43 @@ fuzz-backend: ## Feed generated HTML to the sanitizer for FUZZTIME
 		{ echo "go test lists no FuzzSanitize in backend/internal/mail/messagecontent; name the fuzz test here and in scripts/fuzz-corpus.sh." >&2; exit 1; }
 	scripts/fuzz-corpus.sh
 	go -C backend test -run='^$$' -fuzz='^FuzzSanitize$$' -fuzztime=$(FUZZTIME) ./internal/mail/messagecontent
+
+##@ Release
+
+.PHONY: check-release-branch check-not-from-main check-release registry-login release-files release-summary publish-release
+
+# The steps of a release run (.github/workflows/release.yml). CONTRIBUTING.md,
+# "Cutting a release", says what a person does. As in push-image, the recipes
+# read NAME, VERSION, DIGEST, and RELEASE_FOLDER as the shell's variables, so
+# that no value is code, and the workflow sets the first three in env.
+RELEASE_FOLDER ?= release
+release-files release-summary publish-release: export RELEASE_FOLDER := $(RELEASE_FOLDER)
+
+check-release-branch: ## Whether a release's branch, merged into main as HEAD, holds only what dev has, and what each release did
+	@scripts/check-release-branch.sh
+
+# Not a step of a release run: lint runs it on each pull request that is not
+# into main.
+check-not-from-main: ## Whether a pull request, merged as HEAD, brings nothing of main
+	@scripts/check-not-from-main.sh
+
+check-release: check-release-branch ## Whether this commit may be released, e.g. GITHUB_REPOSITORY=akhdanfadh/amplop GITHUB_SHA=<commit>
+	@scripts/check-release.sh
+
+# GitHub sets GITHUB_ACTOR for each step. The token is a run's own.
+registry-login:
+	@printf '%s' "$$REGISTRY_TOKEN" | docker login "$${NAME%%/*}" --username "$$GITHUB_ACTOR" --password-stdin
+
+release-files: ## Make a release's files in RELEASE_FOLDER (release) and check them, e.g. DIGEST=sha256:<digest> VERSION=v0.2.0
+	scripts/make-release-files.sh docker/compose.yaml "$$DIGEST" "$$RELEASE_FOLDER"
+	scripts/check-release-files.sh "$$VERSION" "$$RELEASE_FOLDER"
+
+# What the owner approves, on the run's page.
+release-summary:
+	@scripts/release-summary.sh "$$NAME" "$$DIGEST" "$$VERSION" "$$RELEASE_FOLDER" >> "$$GITHUB_STEP_SUMMARY"
+
+publish-release:
+	scripts/publish-release.sh "$$NAME" "$$DIGEST" "$$VERSION" "$$RELEASE_FOLDER"
 
 ##@ Dependency updates
 

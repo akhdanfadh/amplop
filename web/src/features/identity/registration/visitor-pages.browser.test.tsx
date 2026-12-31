@@ -389,7 +389,7 @@ describe("registration's visitor pages", () => {
     await expect
       .element(
         page.getByText(
-          "Registration is closed, and links sent before it closed no longer work. Ask an administrator to open it again.",
+          "Registration is closed, and links sent before it closed no longer work. You'll need a new link once registration is open again.",
         ),
       )
       .toBeVisible();

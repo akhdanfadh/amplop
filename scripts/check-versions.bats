@@ -30,7 +30,7 @@ setup() {
 		site/landing/package.json site/landing/pnpm-lock.yaml \
 		web/package.json web/pnpm-lock.yaml web/pnpm-workspace.yaml \
 		.github/renovate/package.json .github/renovate/pnpm-lock.yaml \
-		.github/workflows/checks.yml; do
+		.github/workflows/checks.yml .github/workflows/release.yml; do
 		mkdir -p "$WORK/$(dirname "$file")"
 		cp "$ROOT/$file" "$WORK/$file"
 	done
@@ -128,17 +128,40 @@ vite_plus_names() {
 }
 
 @test "Go in the golang image differs from go.mod's" {
-	replace docker/Dockerfile '^FROM golang:[^-@]*' 'FROM golang:1.0.0'
+	replace docker/Dockerfile '^\(FROM --platform=[^ ]* golang:\)[^-@]*' '\11.0.0'
 	check
 	failed_with "Go differs: docker/Dockerfile's golang image has 1.0.0"
 }
 
 @test "a golang image whose tag is its version alone agrees" {
-	replace docker/Dockerfile '^\(FROM golang:[^-@]*\)[^@]*' '\1'
+	replace docker/Dockerfile '^\(FROM --platform=[^ ]* golang:[^-@]*\)[^@]*' '\1'
 	replace measure/Dockerfile '^\(FROM golang:[^-@]*\)[^@]*' '\1'
 	check
 	[ "$status" -eq 0 ]
 	[ -z "$output" ]
+}
+
+@test "a stage that builds the image would run emulated" {
+	for platform in "" "--platform=\$TARGETPLATFORM "; do
+		replace docker/Dockerfile '^FROM \(--platform=[^ ]* \)\{0,1\}golang:' "FROM ${platform}golang:"
+		check
+		failed_with "do not fit an image for two processor types:
+FROM ${platform}golang:"
+	done
+}
+
+@test "the image's own stage runs a command" {
+	replace docker/Dockerfile '^EXPOSE 8080$' 'RUN ["/usr/local/bin/amplop", "check-health"]'
+	check
+	failed_with 'do not fit an image for two processor types:
+RUN ["/usr/local/bin/amplop", "check-health"]'
+}
+
+@test "the image's own stage names a platform" {
+	replace docker/Dockerfile '^FROM gcr.io' "FROM --platform=\$BUILDPLATFORM gcr.io"
+	check
+	failed_with "do not fit an image for two processor types:
+FROM --platform=\$BUILDPLATFORM gcr.io"
 }
 
 @test "the seeding tool's golang image differs from the Dockerfile's" {
@@ -186,7 +209,7 @@ vite_plus_names() {
 }
 
 @test "the pnpm image may differ from devEngines" {
-	replace docker/Dockerfile '^FROM ghcr.io/pnpm/pnpm:[^@]*' 'FROM ghcr.io/pnpm/pnpm:0.0.0'
+	replace docker/Dockerfile '^\(FROM --platform=[^ ]* ghcr.io/pnpm/pnpm:\)[^@]*' '\10.0.0'
 	replace google-emulator/Dockerfile '^FROM ghcr.io/pnpm/pnpm:[^@]*' 'FROM ghcr.io/pnpm/pnpm:0.0.1'
 	check
 	[ "$status" -eq 0 ]
@@ -319,6 +342,48 @@ vite_plus_names() {
 	failed_with "mounts the content volume at nowhere"
 }
 
+@test "the operator's file names amplop's digest, which only a release's file does" {
+	digest=$(printf '%064d' 0)
+	replace docker/compose.yaml '\(amplop:v[0-9.]*\)}' "\\1@sha256:$digest}"
+	check
+	failed_with "without a digest: only a release's own file names one."
+}
+
+@test "the operator's file names amplop at no exact version" {
+	for tag in latest v0 v0.1 v0.1.0@sha256:abc; do
+		cp "$ROOT/docker/compose.yaml" "$WORK/docker/compose.yaml"
+		replace docker/compose.yaml 'amplop:v[0-9.]*}' "amplop:$tag}"
+		check
+		failed_with "docker/compose.yaml does not name amplop at an exact version."
+	done
+}
+
+@test "the operator's file links another release's guide" {
+	replace docker/compose.yaml '/blob/v[0-9.]*/' '/blob/v9.8.7/'
+	check
+	failed_with "and links the guide of v9.8.7."
+}
+
+@test "the operator's file links the guides of two releases" {
+	replace docker/compose.yaml '^name: amplop$' '# https://github.com/akhdanfadh/amplop/blob/v9.8.7/docker/README.md\
+&'
+	check
+	failed_with " v9.8.7."
+}
+
+@test "the operator's file links no guide" {
+	replace docker/compose.yaml '/docker/README.md' '/docker/OTHER.md'
+	check
+	failed_with "and links the guide of none."
+}
+
+@test "the operator's file builds a service" {
+	replace docker/compose.yaml '^    image:' '    build: ..\
+&'
+	check
+	failed_with "docker/compose.yaml builds: amplop caddy meilisearch postgres."
+}
+
 @test "two web jobs run the same shard" {
 	replace .github/workflows/checks.yml 'WEB_SHARD: 3/3' 'WEB_SHARD: 2/3'
 	check
@@ -341,4 +406,16 @@ vite_plus_names() {
 	replace .github/workflows/checks.yml ' check-web-3, check-app,' ' check-app,'
 	check
 	failed_with "does not need: check-web-3."
+}
+
+@test "the release's job publish waits for nobody's approval" {
+	replace .github/workflows/release.yml '^    environment: release$' '    # no environment'
+	check
+	failed_with "The job publish in .github/workflows/release.yml has the environment none, so nobody is asked before a release."
+}
+
+@test "the release's job publish does not need a job" {
+	replace .github/workflows/release.yml 'needs: \[check-release, build\]' 'needs: [check-release]'
+	check
+	failed_with "The job publish in .github/workflows/release.yml does not need: build."
 }

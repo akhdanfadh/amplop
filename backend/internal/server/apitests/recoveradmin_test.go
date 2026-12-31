@@ -35,12 +35,14 @@ const recoveryPassword = "the operator's recovery password"
 // recoveryNoticeWorkflow names the job a recovery saves.
 const recoveryNoticeWorkflow = "amplop.recovery-notice"
 
-// The summary recover-admin prints after a recovery, and its last line
-// when the notice can go out.
+// The summary recover-admin prints after a recovery, and the lines after it
+// when the notice can go out and system email is saved.
 const (
 	recoverySummary = "Password replaced. Two-factor authentication and its backup codes are removed. Every session, unfinished sign-in and password reset link is ended.\n" +
-		"Sign in, then set up TOTP, which amplop asks for at once, to restore administrator access.\n"
+		"Sign in with the new password. Two-factor authentication is off until you set it up again.\n"
 	noticeWillGo = "Every active administrator will be emailed about this recovery once the worker runs.\n"
+	// localMailServerLine names the mail server [useMailServer] saves.
+	localMailServerLine = `amplop sends its emails, password reset links among them, through "127.0.0.1". If this is not your mail server, run this command again with --remove-system-email.` + "\n"
 )
 
 // recover-admin replaces an administrator's password and ends the old
@@ -69,10 +71,10 @@ func TestRecoverAdmin(t *testing.T) {
 	output, err := deployment.RecoverAdmin(t, " \tADMIN@EXAMPLE.COM\t", recoveryPassword+"\n")
 
 	// Then the summary says the notice will go out, the old session ends,
-	// the new password signs in and asks for two-factor, and the audit row
-	// is at the deployment's time, with no actor.
+	// the new password signs in, to an account without two-factor, and the
+	// audit row is at the deployment's time, with no actor.
 	require.NoError(t, err)
-	assert.Equal(t, recoverySummary+noticeWillGo, output)
+	assert.Equal(t, recoverySummary+noticeWillGo+localMailServerLine, output)
 	assert.NotContains(t, output, recoveryPassword)
 	resp, err := admin.Get(api.URL.JoinPath("/api/v0/sessions/current").String())
 	require.NoError(t, err)
@@ -80,9 +82,7 @@ func TestRecoverAdmin(t *testing.T) {
 	signedIn := servertest.NewClient(t)
 	status, body := postSignIn(t, api, signedIn, servertest.AdminEmail, recoveryPassword)
 	require.Equal(t, http.StatusCreated, status, "body: %s", body)
-	var current struct{ Data struct{ TOTPRequired bool } }
-	getJSON(t, signedIn, api.URL.JoinPath("/api/v0/sessions/current").String(), http.StatusOK, &current)
-	assert.True(t, current.Data.TOTPRequired)
+	assertTOTPStatus(t, api, signedIn, totpStatusBody("off", 0, false))
 	recoveredAt := recoveryEvent(t, deployment, recoveredID)
 	assert.Equal(t, deployment.Clock.Now().UTC(), recoveredAt)
 
@@ -119,6 +119,25 @@ func TestRecoverAdmin(t *testing.T) {
 	}
 }
 
+// A recovery starts the two-factor offer of an administrator who had stopped
+// it again.
+func TestRecoverAdminStartsOffer(t *testing.T) {
+	t.Parallel()
+	// Given an administrator without two-factor who stopped the offer.
+	deployment, api, admin := adminWithoutTOTP(t)
+	stopOffer(t, api, admin)
+
+	// When the operator recovers them.
+	_, err := deployment.RecoverAdmin(t, firstAdminEmail, recoveryPassword+"\n")
+	require.NoError(t, err)
+
+	// Then they are offered setup once they sign in.
+	client := servertest.NewClient(t)
+	status, body := postSignIn(t, api, client, firstAdminEmail, recoveryPassword)
+	require.Equal(t, http.StatusCreated, status, "body: %s", body)
+	assertTOTPStatus(t, api, client, totpStatusBody("off", 0, false))
+}
+
 // With system email that is not configured, or has not passed a test,
 // recover-admin says so and the recovery stands, and the worker ends the
 // notice without sending it, recording why.
@@ -127,12 +146,12 @@ func TestRecoverAdminEmailNotReady(t *testing.T) {
 	for _, c := range []struct {
 		name string
 		// configured saves system email on a test mail server, untested;
-		// otherwise the test deletes the saved settings.
+		// otherwise none is saved.
 		configured    bool
 		line, outcome string
 	}{
-		{"untested", true, "System email has not passed a test message; the administrators will be emailed only if one passes before the worker tries.", "skipped: system email has not passed a test"},
-		{"not configured", false, "System email is not configured; the administrators will be emailed only if it is set up and tested before the worker tries.", "skipped: system email is not configured"},
+		{"untested", true, "System email has not passed a test message; the administrators will be emailed only if one passes before the worker tries.\n" + localMailServerLine, "skipped: system email has not passed a test"},
+		{"not configured", false, "System email is not configured; the administrators will be emailed only if it is set up and tested before the worker tries.\n", "skipped: system email is not configured"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -141,15 +160,12 @@ func TestRecoverAdminEmailNotReady(t *testing.T) {
 			var mailServer *smtptest.Server
 			if c.configured {
 				mailServer = useMailServer(t, api, deployment.Admin(t))
-			} else {
-				_, err := deployment.DB.Exec(t.Context(), "DELETE FROM system_email")
-				require.NoError(t, err)
 			}
 
 			output, err := deployment.RecoverAdmin(t, servertest.AdminEmail, recoveryPassword+"\n")
 
 			require.NoError(t, err)
-			assert.Equal(t, recoverySummary+c.line+"\n", output)
+			assert.Equal(t, recoverySummary+c.line, output)
 			status, body := postSignIn(t, api, servertest.NewClient(t), servertest.AdminEmail, recoveryPassword)
 			assert.Equal(t, http.StatusCreated, status, "body: %s", body)
 			deployment.WaitForJobs(t)
@@ -262,7 +278,9 @@ func TestRecoverAdminNoticeUnknown(t *testing.T) {
 	t.Parallel()
 	deployment := servertest.NewDeployment(t, servertest.Options{})
 	api := deployment.StartCopy(t, servertest.CopyOptions{})
-	// The recovery itself never reads system email's settings.
+	// Without the option the recovery itself needs no system email settings: the
+	// command only reads them, to name the mail server and to say whether the
+	// administrators will be emailed.
 	_, err := deployment.DB.Exec(t.Context(), "ALTER TABLE system_email RENAME TO system_email_gone")
 	require.NoError(t, err)
 
@@ -289,7 +307,7 @@ func TestRecoverAdminNotMigrated(t *testing.T) {
 	var output bytes.Buffer
 
 	// When
-	err = server.RecoverAdmin(t.Context(), databaseAt(dbURL), servertest.AdminEmail, strings.NewReader(recoveryPassword+"\n"), &output, nil, microtime.Now)
+	err = server.RecoverAdmin(t.Context(), databaseAt(dbURL), servertest.AdminEmail, server.RecoveryOptions{}, strings.NewReader(recoveryPassword+"\n"), &output, nil, microtime.Now)
 
 	// Then
 	require.EqualError(t, err, "cannot open background work for recovery; run amplop migrate first")
@@ -313,12 +331,32 @@ func TestRecoverAdminRefusedFirst(t *testing.T) {
 			}
 			var output bytes.Buffer
 
-			err := server.RecoverAdmin(t.Context(), deploymentSettings(deployment), c.email, strings.NewReader(""), &output, readPassword, deployment.Clock.Now)
+			err := server.RecoverAdmin(t.Context(), deploymentSettings(deployment), c.email, server.RecoveryOptions{}, strings.NewReader(""), &output, readPassword, deployment.Clock.Now)
 
 			require.EqualError(t, err, c.want)
 			assert.Empty(t, output.String())
 		})
 	}
+}
+
+// An account that is no administrator any more once the operator has answered
+// is refused, and nothing changes.
+func TestRecoverAdminDemotedMeanwhile(t *testing.T) {
+	t.Parallel()
+
+	// Given an administrator whose role goes while the operator types.
+	deployment := servertest.NewDeployment(t, servertest.Options{})
+	readPassword := func() (sensitive.Text, error) {
+		_, err := deployment.DB.Exec(t.Context(), "UPDATE users SET role = 'member' WHERE email = $1", servertest.AdminEmail)
+		return sensitive.NewText(recoveryPassword), err
+	}
+
+	// When
+	err := server.RecoverAdmin(t.Context(), deploymentSettings(deployment), servertest.AdminEmail, server.RecoveryOptions{}, strings.NewReader("y\n"), io.Discard, readPassword, deployment.Clock.Now)
+
+	// Then
+	require.EqualError(t, err, "recovery requires an administrator")
+	assert.Zero(t, savedRows(t, deployment, "SELECT count(*) FROM audit_events WHERE action = 'admin-recovered'"))
 }
 
 // On a terminal, recover-admin asks twice for the password and then names
@@ -330,7 +368,7 @@ func TestRecoverAdminDeclined(t *testing.T) {
 	readPassword := func() (sensitive.Text, error) { return sensitive.NewText(recoveryPassword), nil }
 	var output bytes.Buffer
 
-	err := server.RecoverAdmin(t.Context(), deploymentSettings(deployment), " \tADMIN@EXAMPLE.COM\t", strings.NewReader("n\n"), &output, readPassword, deployment.Clock.Now)
+	err := server.RecoverAdmin(t.Context(), deploymentSettings(deployment), " \tADMIN@EXAMPLE.COM\t", server.RecoveryOptions{}, strings.NewReader("n\n"), &output, readPassword, deployment.Clock.Now)
 
 	require.EqualError(t, err, "recovery cancelled; nothing changed")
 	assert.Contains(t, output.String(), `Recover administrator "`+servertest.AdminEmail+`".`)
@@ -355,7 +393,7 @@ func TestRecoverAdminInterrupted(t *testing.T) {
 	done := make(chan error, 1)
 
 	go func() {
-		done <- server.RecoverAdmin(ctx, deploymentSettings(deployment), servertest.AdminEmail, strings.NewReader(""), io.Discard, readPassword, deployment.Clock.Now)
+		done <- server.RecoverAdmin(ctx, deploymentSettings(deployment), servertest.AdminEmail, server.RecoveryOptions{}, strings.NewReader(""), io.Discard, readPassword, deployment.Clock.Now)
 	}()
 	postgrestest.Receive(t, reading, "recover-admin never asked for the password")
 	cancel()

@@ -170,22 +170,35 @@ func TestRecoveryNoticeStopped(t *testing.T) {
 func TestRecoveryNoticeStoppedListing(t *testing.T) {
 	t.Parallel()
 
-	// Given a saved notice, and the users table locked so the worker's list
-	// waits.
+	// Given a running worker, since a start reads the users table too.
 	deployment := servertest.NewDeployment(t, servertest.Options{})
 	api := deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.API})
 	mailServer := &noticeServer{refuse: func(string, int) bool { return false }}
 	useNoticeServer(t, deployment, api, mailServer)
-	_, err := deployment.RecoverAdmin(t, servertest.AdminEmail, recoveryPassword+"\n")
-	require.NoError(t, err)
-	holder := takeLocks(t, deployment, "LOCK TABLE users IN ACCESS EXCLUSIVE MODE")
 	worker := deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.Worker})
+
+	// And a recovery held at its audit event, with a lock on the users table
+	// that waits for it. PostgreSQL then gives the table to that lock before
+	// the worker can see the notice, so the worker's list waits.
+	recovery := takeLocks(t, deployment, "LOCK TABLE audit_events IN ACCESS EXCLUSIVE MODE")
+	recovered := postgrestest.Blocked(t, deployment.DB, func() error {
+		_, err := deployment.RecoverAdmin(t, servertest.AdminEmail, recoveryPassword+"\n")
+		return err
+	}, "the recovery did not wait at its audit event")
+	holder := takeLocks(t, deployment, "SELECT 1")
+	locked := postgrestest.Blocked(t, deployment.DB, func() error {
+		_, err := holder.Exec(t.Context(), "LOCK TABLE users IN ACCESS EXCLUSIVE MODE")
+		return err
+	}, "the lock did not wait for the recovery")
+	require.NoError(t, recovery.Rollback(t.Context()))
+	require.NoError(t, postgrestest.Receive(t, locked))
 	postgrestest.WaitForLockBy(t, deployment.DB, "amplop worker worker", "the list did not wait for the users table")
 
 	// When the worker stops while its list waits, and a new worker starts
 	// once the table is free.
 	worker.Stop(t)
 	require.NoError(t, holder.Rollback(t.Context()))
+	require.NoError(t, postgrestest.Receive(t, recovered))
 	deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.Worker})
 
 	// Then the new worker sends the notice, and the stopped one logged no
@@ -218,7 +231,7 @@ func TestRecoveryNoticeListGivesUp(t *testing.T) {
 	// in error once the list's retries are spent.
 	deployment.WaitForJobs(t, recoveryNoticeWorkflow)
 	failedRun(t, deployment, recoveryNoticeWorkflow)
-	retries := identityjobs.DefaultWaits().ListRetries.Attempts
+	retries := identityjobs.DefaultWaits().StorageRetries.Attempts
 	tries := logLines(deployment.Logs(), `level=WARN msg="recovery notice administrators not listed; trying again later"`)
 	require.Len(t, tries, retries, "one line per failed list that another follows")
 	assert.Contains(t, tries[0], fmt.Sprintf("recovered_id=%d try=1 tries=%d ", recoveredID, retries+1))

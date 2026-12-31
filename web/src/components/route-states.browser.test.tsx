@@ -18,7 +18,7 @@ import { fakeClock } from "@/test/clock";
 import { focusRingCut } from "@/test/focus-ring";
 import { boxOf } from "@/test/layout";
 import { conversation, listedAccount, mailApi } from "@/test/mail-api";
-import { memberSession, problem } from "@/test/server";
+import { data, memberSession, problem } from "@/test/server";
 import { useFocusHome } from "@/lib/focus-home";
 import { NotFound, RouteError, RoutePending, StateRegion, firstLoadHiddenMs } from "./route-states";
 
@@ -436,6 +436,9 @@ async function openState(address: string, name: string, sessionRead?: "fails") {
   const { server } = mailApi([conversation(1)], [listedAccount(1, "ana@example.com")]);
   server.session = memberSession;
   if (sessionRead) server.on("GET", "/api/v0/sessions/current", () => problem(500));
+  server.on("GET", "/api/v0/totp", () =>
+    data({ status: "off", backupCodesLeft: 0, backupCodesWaiting: false, offered: true }),
+  );
   await render(<RouterProvider router={await appRouter(address, server)} />);
   const title = page.getByRole("heading", { level: 1, name });
   await expect.element(title).toBeVisible();

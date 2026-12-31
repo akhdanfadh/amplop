@@ -55,8 +55,8 @@ func TestLaunchCopy(t *testing.T) {
 	deployment := servertest.NewDeployment(t, servertest.Options{Empty: true})
 	holder := takeLocks(t, deployment, "LOCK TABLE users IN ACCESS EXCLUSIVE MODE")
 
-	// A setup token makes an API copy read the setup state at its start.
-	api := deployment.LaunchCopy(t, servertest.CopyOptions{Settings: map[string]string{"AMPLOP_SETUP_TOKEN": "a-setup-token-of-at-least-32-characters"}})
+	// A start reads the system email settings, whose saver is in the users table.
+	api := deployment.LaunchCopy(t, servertest.CopyOptions{})
 
 	postgrestest.WaitForLockBy(t, deployment.DB, "amplop api", "the copy's start did not wait for the users table")
 	require.NoError(t, holder.Rollback(t.Context()))
