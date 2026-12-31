@@ -23,6 +23,7 @@ import {
 } from "@/test/server";
 import { dayAndTime } from "@/lib/datetime";
 import { themeColor } from "@/test/theme-color";
+import { phoneSize } from "@/test/viewport";
 import { twoFrames, waitFor } from "@/test/wait";
 
 const fault = 500;
@@ -359,6 +360,63 @@ describe("System email", () => {
     // Both changes are in effect (DESIGN.md "Feedback").
     expect(colourOf(savedText)).toBe(themeColor("success"));
     expect(colourOf(passedText)).toBe(themeColor("success"));
+  });
+
+  it.each<{ test: string; answered: SystemEmailTestMessageResult; words: string }>([
+    {
+      test: "a failed test",
+      answered: { status: "failed", reason: "connect" },
+      words: "Couldn't connect to the mail server. Check the server and port.",
+    },
+    {
+      test: "a passed test",
+      answered: { status: "accepted" },
+      words: "The mail server accepted the test message. Check the inbox of ana@example.com.",
+    },
+  ])(
+    "brings the answer to $test after a save into sight on a phone",
+    async ({ answered, words }) => {
+      // Given
+      await page.viewport(phoneSize.width, phoneSize.height);
+      await open(api(saved, answered));
+      await userEvent.click(button("Edit settings"));
+      await userEvent.fill(field("From name"), "amplop team");
+
+      // When
+      await userEvent.click(button("Save and send test"));
+
+      // Then
+      await expect.element(answer("Test message")).toHaveTextContent(words);
+      await expect.element(answer("Test message")).toBeInViewport({ ratio: 1 });
+      await expect.element(button("Send test message")).toHaveFocus();
+    },
+  );
+
+  it("leaves the page where it is when a test's answer comes while the settings are edited", async () => {
+    // Given
+    const answered = held();
+    await page.viewport(phoneSize.width, phoneSize.height);
+    const server = api(saved);
+    server.once("POST", "/api/v0/system-email/test-message", async (_, earlier) => {
+      await answered.promise;
+      return earlier();
+    });
+    await open(server);
+    await userEvent.click(button("Send test message"));
+    await userEvent.click(button("Edit settings"));
+    await userEvent.fill(field("Server"), "smtp.example.org");
+    await expect.element(field("Server")).toBeInViewport({ ratio: 1 });
+
+    // When
+    answered.resolve();
+
+    // Then
+    await expect
+      .element(answer("Test message"))
+      .toMatchTextContent(/^The mail server accepted the test message\./u);
+    await twoFrames();
+    await expect.element(field("Server")).toBeInViewport({ ratio: 1 });
+    await expect.element(field("Server")).toHaveFocus();
   });
 
   it("saves and sends a test, from the button or Enter in a field", async () => {
