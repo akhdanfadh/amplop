@@ -19,12 +19,16 @@ const invalidPasswordType = httpapi.ProblemPrefix + "invalid-password"
 
 // invalidPasswordMessage is both the detail and the field message, so a form
 // that shows only the field loses nothing.
-const invalidPasswordMessage = "Enter your current password."
+const invalidPasswordMessage = "The password is incorrect. Enter the one you sign in with."
 
 // passwordProof is a body carrying the account's current password.
 type passwordProof struct {
 	CurrentPassword httpapi.SecretText `json:"currentPassword" writeOnly:"true" maxLength:"128" doc:"The account's current password."`
 }
+
+// PasswordProof names passwordProof for embedding, as OutgoingMessageSummary
+// does in mailapi, whose NOTE says why.
+type PasswordProof = passwordProof
 
 // passwordProofInput is a body that carries the account's current password,
 // with the client address the password check counts attempts by.
@@ -38,13 +42,16 @@ func (in *passwordProofInput[Body]) Resolve(ctx huma.Context) []error {
 	return httpapi.ClientAddr(ctx, &in.addr)
 }
 
-// passwordProofResponses adds the password check's failures to responses.
+// passwordProofResponses adds the password check's failures to responses,
+// beside any 422 examples they already hold. The caller describes the 422, whose
+// other refusals it knows.
 func passwordProofResponses(responses map[string]*huma.Response) {
 	invalid := responses[strconv.Itoa(http.StatusUnprocessableEntity)]
-	invalid.Description = "The request inputs or the password are invalid."
-	invalid.Content[httpapi.ProblemContentType].Examples = map[string]*huma.Example{
-		"invalidPassword": {Value: passwordProblem(account.ErrInvalidCredentials)},
+	content := invalid.Content[httpapi.ProblemContentType]
+	if content.Examples == nil {
+		content.Examples = map[string]*huma.Example{}
 	}
+	content.Examples["invalidPassword"] = &huma.Example{Value: passwordProblem(account.ErrInvalidCredentials)}
 
 	throttled := responses[strconv.Itoa(http.StatusTooManyRequests)]
 	throttled.Description = "Too many recent wrong passwords for this account from this address."
@@ -54,7 +61,8 @@ func passwordProofResponses(responses map[string]*huma.Response) {
 // verifyPasswordProof checks password, sent from addr, as the current
 // password of the caller's account. It returns a failure as
 // [passwordProblem] maps it, an unexpected one unchanged. An operation that
-// asks for the password calls it before its service, which trusts that it did.
+// asks for the password calls it before its service, which trusts that it did;
+// "Decisions across features" in the area's README says which ones ask.
 func verifyPasswordProof(ctx context.Context, sessions *session.Service, password sensitive.Text, addr netip.Addr) error {
 	// No account's password is empty, so an empty one is refused before it is
 	// hashed or counted.

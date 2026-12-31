@@ -23,6 +23,7 @@ import type {
 import { resetSession } from "@/api/session";
 import { onUnauthorized } from "@/api/transport";
 import { useUnsentWork } from "@/components/leave-warning";
+import { answerPasswordDialog } from "@/features/identity/test/helpers";
 import { cancelSetup, toCodes, toQr } from "@/features/identity/totp/test/helpers";
 import { refreshNewest } from "@/features/mail/conversations/mail-data";
 import { appRouter } from "@/test/app-router";
@@ -170,6 +171,26 @@ async function open(
 async function endSession(router: Awaited<ReturnType<typeof appRouter>>): Promise<void> {
   api.signedOut = true;
   await refreshNewest(router.options.context.queryClient);
+}
+
+/**
+ * findSessionEnded ends the session on the server, and has a page kept for
+ * unsent work find out from a read, whichever page it is.
+ */
+async function findSessionEnded(router: Awaited<ReturnType<typeof appRouter>>): Promise<void> {
+  api.signedOut = true;
+  await router.options.context.queryClient.refetchQueries({
+    queryKey: getListConnectedAccountsQueryKey(),
+  });
+  await expect.element(banner()).toBeVisible();
+}
+
+/**
+ * changeSystemEmail opens System email's form and types another From name.
+ */
+async function changeSystemEmail(): Promise<void> {
+  await userEvent.click(page.getByRole("button", { name: "Edit settings" }));
+  await userEvent.fill(page.getByRole("textbox", { name: "From name" }), "amplop team");
 }
 
 /**
@@ -691,6 +712,75 @@ describe("an ended session", () => {
       await expect.element(banner()).toBeVisible();
     },
   );
+
+  it("answers a save of system email on a kept page with the banner's link, and asks for no password", async () => {
+    // Given changed settings on a page kept signed out.
+    const router = await openWithUnsent({ session: adminSession });
+    await userEvent.click(page.getByRole("button", { name: "Minimise" }));
+    await router.navigate({ to: "/settings/system-email" });
+    await changeSystemEmail();
+    await findSessionEnded(router);
+    const sent = api.server.requests.length;
+    const signIn = banner().getByRole("link", { name: "sign in" });
+
+    // The first press has moved focus to the link; the second finds it there.
+    await userEvent.click(page.getByRole("button", { name: "Save only" }));
+    await expect.element(signIn).toHaveFocus();
+
+    // When
+    await userEvent.click(page.getByRole("button", { name: "Save only" }));
+
+    // Then
+    await expect.element(signIn).toHaveFocus();
+    // Its ring answers the press, also after a click.
+    expect(signIn.element().matches(":focus-visible")).toBe(true);
+    expect(page.getByRole("dialog", { name: /\?$/u }).query()).toBeNull();
+    await expect
+      .element(signIn)
+      .toHaveAccessibleDescription(/^You're signed out, so changes here can't be saved\./u);
+    expect(api.server.requests).toHaveLength(sent);
+  });
+
+  it("closes the question for a password when it is found out meanwhile, and gives focus back", async () => {
+    // Given
+    const router = await openWithUnsent({ session: adminSession });
+    await userEvent.click(page.getByRole("button", { name: "Minimise" }));
+    await router.navigate({ to: "/settings/system-email" });
+    await changeSystemEmail();
+    const button = page.getByRole("button", { name: "Save only" });
+    await userEvent.click(button);
+    const dialog = page.getByRole("dialog", { name: "Save the system email settings?" });
+    await expect.element(dialog).toBeVisible();
+
+    // When
+    await findSessionEnded(router);
+
+    // Then
+    await expect.element(dialog).not.toBeInTheDocument();
+    await expect.element(button).toHaveFocus();
+  });
+
+  it("keeps the question for a password open while what it sent has no answer yet", async () => {
+    // Given
+    const router = await openWithUnsent({ session: adminSession });
+    api.server.once("PUT", "/api/v0/system-email", () => new Promise<Response>(() => {}));
+    await userEvent.click(page.getByRole("button", { name: "Minimise" }));
+    await router.navigate({ to: "/settings/system-email" });
+    await changeSystemEmail();
+    await userEvent.click(page.getByRole("button", { name: "Save only" }));
+    const dialog = page.getByRole("dialog", { name: "Save the system email settings?" });
+    await answerPasswordDialog("Save only");
+    await expect.element(dialog.getByRole("button", { name: "Saving..." })).toBeVisible();
+
+    // When
+    await findSessionEnded(router);
+
+    // Then
+    // A dialog that closed would have begun to fade by now.
+    await twoFrames();
+    await expect.element(dialog).toBeVisible();
+    expect(document.querySelector("[data-exiting]")).toBeNull();
+  });
 
   it.each([
     {

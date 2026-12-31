@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import type { SystemEmailSettings } from "@/api/generated/model";
 import { validationMessage } from "@/api/validation";
-import { followedPort, settingsSchema, settingsValues } from "./settings-schema";
+import { changesNothing, followedPort, settingsSchema, settingsValues } from "./settings-schema";
 
 const saved: SystemEmailSettings = {
   host: "smtp.example.com",
@@ -157,5 +157,26 @@ describe("settingsSchema", () => {
     ["password", { password: "p".repeat(256) }, "Must be at most 255 characters."],
   ])("applies the contract's limit on %s", (field, change, message) => {
     expect(issues({ ...values, ...change })).toContainEqual({ path: [field], message });
+  });
+});
+
+describe("changesNothing", () => {
+  const body = settingsSchema(saved).parse(values);
+
+  it("holds for the form as it opened", () => {
+    expect(changesNothing(saved, body)).toBe(true);
+  });
+
+  it.each([
+    ["another host", { host: "smtp.other.example" }],
+    ["another security", { security: "tls" as const }],
+    ["another port", { port: 2525 }],
+    ["another username", { username: "other@example.com" }],
+    ["a typed password", { password: "app password" }],
+    ["another From address", { fromAddress: "other@example.com" }],
+    ["another From name", { fromName: "amplop team" }],
+    ["a space Go would trim", { host: "smtp.example.com " }],
+  ])("counts %s as a change", (_, change) => {
+    expect(changesNothing(saved, { ...body, ...change })).toBe(false);
   });
 });

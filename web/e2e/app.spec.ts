@@ -153,6 +153,9 @@ test("the first administrator sets up the app and two-factor, every page that ne
   const keptCode = kept.waitForResponse(signInCodeUrl);
   await keptContext.clearCookies();
   await kept.getByRole("button", { name: "Save only" }).click();
+  const asked = kept.getByRole("dialog");
+  await asked.getByLabel("Your amplop password", { exact: true }).fill("any password");
+  await asked.getByRole("button", { name: "Save only" }).click();
   await expect(kept.getByRole("region", { name: "Signed out" })).toBeVisible();
   await keptCode;
   await expect.poll(() => loading.size).toBe(0);

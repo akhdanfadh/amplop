@@ -127,12 +127,29 @@ export function TestMessageForm({
             requestId={current ? request.reference : undefined}
           />
           <ResultLine tone={failed ? "problem" : "success"}>
-            {result && testResultMessage(result, result.recipient)}
+            {result && (
+              <span ref={showResult} className="block scroll-room">
+                {testResultMessage(result, result.recipient)}
+              </span>
+            )}
           </ResultLine>
         </form.Form>
       </form.AppForm>
     </div>
   );
+}
+
+/**
+ * showResult scrolls a test's result into the window as it appears, as far as
+ * needed, as RequestError does a failure: after "Save and send test" focus
+ * goes to the button, and the result comes below it, on a phone past the edge.
+ */
+function showResult(result: HTMLElement | null): void {
+  // Only while focus is still in this form: the answer can come while the
+  // administrator edits the settings, and must not take the field they type in
+  // out of sight.
+  if (!result?.closest("form")?.contains(document.activeElement)) return;
+  result.scrollIntoView({ block: "nearest" });
 }
 
 /**

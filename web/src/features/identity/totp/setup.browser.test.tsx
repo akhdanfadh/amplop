@@ -7,6 +7,7 @@ import { appRouter } from "@/test/app-router";
 import { focusRingCut } from "@/test/focus-ring";
 import { getGetTOTPStatusQueryKey } from "@/api/generated/amplop";
 import type { TotpStatus } from "@/api/generated/model";
+import { wrongPasswordText } from "@/features/identity/test/helpers";
 import { clockTime } from "@/lib/datetime";
 import { fakeClock } from "@/test/clock";
 import { data, held, holdReads, lose, problem } from "@/test/server";
@@ -329,7 +330,7 @@ describe("two-factor setup", () => {
 
     await userEvent.fill(passwordField(), "wrong password");
     await userEvent.click(page.getByRole("button", { name: "Continue" }));
-    await expect.element(page.getByText("Enter your current password.")).toBeVisible();
+    await expect.element(page.getByText(wrongPasswordText)).toBeVisible();
     await expect.element(passwordField()).toHaveAttribute("aria-invalid", "true");
 
     await toQr();
@@ -722,7 +723,7 @@ describe("two-factor setup", () => {
     await expect
       .element(passwordField())
       .toHaveAccessibleDescription(
-        `${endedText} Enter your password to start again here. Enter your current password.`,
+        `${endedText} Enter your password to start again here. ${wrongPasswordText}`,
       );
   });
 

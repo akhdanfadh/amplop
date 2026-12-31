@@ -3,6 +3,7 @@ package identityapi
 import (
 	"context"
 	"net/http"
+	"strconv"
 
 	"github.com/danielgtaylor/huma/v2"
 
@@ -95,6 +96,7 @@ func (h maintenanceHandler) handleSaveMaintenance(ctx context.Context, in *passw
 
 func saveMaintenanceResponses(api *httpapi.API) map[string]*huma.Response {
 	responses := api.ProblemResponses(http.StatusUnprocessableEntity, http.StatusTooManyRequests)
+	responses[strconv.Itoa(http.StatusUnprocessableEntity)].Description = "The request inputs or the password are invalid."
 	passwordProofResponses(responses)
 	return responses
 }

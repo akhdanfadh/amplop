@@ -103,7 +103,7 @@ A date or time a member reads goes through `src/lib/datetime.ts`, or, in mail, `
   One exception: the message editor's text fields, which have no box, show only the caret, and the editor card's border turns `input` while focus is inside it; its chips, buttons, and From keep the ring for the keyboard.
   When the control with focus goes, its region's home takes focus (`useFocusHome`).
   It scrolls into view only if that control was in sight: focus never moves what a member has scrolled on to read.
-  When a menu or a dialog closes, focus goes back to what opened it, or, if that has gone, to the home around it, else to the page's home, without a scroll.
+  When a menu or a dialog closes, focus goes back to what opened it, or, if that has gone, to the home around it, else to the page's home, without a scroll; after a refusal at a field of the form behind, it goes to that field.
   When the compose window closes, focus goes back to where the member last was in the page, since the docked window never blocks the page, or to the page's home if nothing there had focus.
   A control that is only disabled for a moment gets focus back once it is enabled.
   The page does not scroll as a control gets focus back, so an email read beside the compose window stays where it was.
@@ -221,14 +221,15 @@ When a signed-out page's form gives way to a result, e.g. "Check your email", "T
 - **Asking first:** a change with no Undo asks first when it loses something the member can't get back, when it changes what somebody else can do, or when one press acts on many things at once.
   So signing out one browser does not ask, and signing out all others does.
   Send again on a message that might have been sent asks for a reason of its own: it might arrive twice.
-  A form that says above its button what else changes does not ask again, e.g. System email.
+  A form that says above its button what else changes does not ask again, unless it needs the account's password (below).
   It asks in an `AlertDialog`: the title asks, the body states the consequence and what is kept, the buttons name the actions ("Disconnect Studio"), focus starts on the safe one.
   A change the server must confirm holds in its dialog until the server answers (`ConfirmDialog`).
   Members, Registration, Disconnect on Connected accounts, a sidebar label's Delete, Sign out of all other browsers, cancelling two-factor setup, and Sign out's question about unsent work do this; Send again closes at once and reports on the page, until it holds its change in the dialog too.
   A question answers itself only where waiting does harm: a Sign out that still waits for mail's changes goes after `answerMs`, counted down in its words, since the member may have walked away from a shared computer.
   After a lost answer, Sign out of all other browsers and cancelling two-factor setup hold it until a read tells what came of it.
-  A change that needs the member's password, e.g. ending maintenance after a restore, asks for it in the question, which is then a `Dialog` (`PasswordDialog`): focus starts in the password field, since nothing happens before something is typed there, and a wrong password shows at the field.
+  A change that needs the member's password, e.g. a save of System email, asks for it in the question, which is then a `Dialog` (`PasswordDialog`): it says why, focus starts in the password field, since nothing happens before something is typed there, a wrong password shows at the field, and its button repeats the pressed one's words.
   A change of two-factor authentication that already asks for a code or a password, e.g. turning it off, confirms with it on the page instead: the red button opens the field, the consequence sits above it, the submit is red (`SubmitButton variant="destructive"`), and a way back keeps things as they are.
+  Two-factor setup asks for the password on the page too, as its first step (`PasswordStep`).
 - **A failed action** rolls back and shows an error toast that stays until dismissed, with the fix: a reconnect sends the member to Connected accounts.
 - **Toasts:** form results stay inline.
   Nothing important lives only in a toast.
@@ -246,6 +247,7 @@ When a signed-out page's form gives way to a result, e.g. "Check your email", "T
   A limit one section has reached, e.g. a full list of signed-in browsers, is said in that section, in a neutral `NoticeBox`.
 - **The answer to a press** in a section or a row is a line with an icon, under what was pressed: `ResultLine`, or `RequestError` when the request failed.
   A result that takes the pressed button's place, e.g. "Signed out" in a browser's row (`SessionList`), stands there without that line.
+  On a page kept after the session ended, a press that would ask for the password moves focus to the banner's link to sign in instead (`PasswordDialog`).
   A request that worked and brings bad news, e.g. a test message the mail server refused, is a `ResultLine` too.
   Green says that a change is now in effect, so a sent link, which has verified nothing yet, is neutral.
   A message that stands on its own, e.g. a page's notice, is a `NoticeBox`.

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptrace"
 	"strings"
@@ -313,12 +314,14 @@ type savedAnswer struct {
 	err    error
 }
 
-// startSave sends settings from the session in two halves, and returns once api
-// has let the request in and has the first. The answer comes on answered after
-// the test calls finish.
-func (s *changedMailServer) startSave(t *testing.T, settings map[string]any) (finish func(), answered <-chan savedAnswer) {
+// startSave sends s's settings with password from the session in two halves,
+// and returns once api has let the request in and has the first. The answer
+// comes on answered after the test calls finish.
+func (s *changedMailServer) startSave(t *testing.T, password string) (finish func(), answered <-chan savedAnswer) {
 	t.Helper()
-	payload, err := json.Marshal(settings)
+	body := maps.Clone(s.settings)
+	body["currentPassword"] = password
+	payload, err := json.Marshal(body)
 	require.NoError(t, err)
 	reader, writer := io.Pipe()
 	t.Cleanup(func() { writer.Close() })
@@ -377,10 +380,12 @@ func TestSystemEmailSaveDuringRemoval(t *testing.T) {
 	t.Run("body half sent", func(t *testing.T) {
 		t.Parallel()
 
-		// Given a save whose body is half sent.
+		// Given a save whose body is half sent, with the password that will be
+		// right by the time amplop checks it: the old one would be refused
+		// before the session is.
 		s := changeMailServer(t)
 		saves := savedRows(t, s.deployment, "SELECT count(*) FROM audit_events WHERE action = 'system-email-saved'")
-		finish, answered := s.startSave(t, s.settings)
+		finish, answered := s.startSave(t, recoveryPassword)
 
 		// When the recovery commits before the rest comes.
 		require.NoError(t, recoverRemoving(t, s))
@@ -397,7 +402,7 @@ func TestSystemEmailSaveDuringRemoval(t *testing.T) {
 		// administrator's row, and a save that waits for that lock.
 		s := changeMailServer(t)
 		saves := savedRows(t, s.deployment, "SELECT count(*) FROM audit_events WHERE action = 'system-email-saved'")
-		finish, answered := s.startSave(t, s.settings)
+		finish, answered := s.startSave(t, servertest.AdminPassword)
 		holder := takeLocks(t, s.deployment, "SELECT id FROM users WHERE email = $1 FOR UPDATE", servertest.AdminEmail)
 		recovered := make(chan error, 1)
 		go func() { recovered <- recoverRemoving(t, s) }()
@@ -419,7 +424,7 @@ func TestSystemEmailSaveDuringRemoval(t *testing.T) {
 		// Given a save that has the settings' lock and waits for the audit log,
 		// and a recovery that waits for that lock.
 		s := changeMailServer(t)
-		finish, answered := s.startSave(t, s.settings)
+		finish, answered := s.startSave(t, servertest.AdminPassword)
 		holder := takeLocks(t, s.deployment, "LOCK TABLE audit_events IN EXCLUSIVE MODE")
 		finish()
 		postgrestest.WaitForLockBy(t, s.deployment.DB, "amplop all worker", "the save did not wait for the audit log")

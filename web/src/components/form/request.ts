@@ -68,6 +68,13 @@ type FormRequest<TData, TVariables> = {
    */
   send: (form: Checkable, value: Values, variables: TVariables) => Promise<Sent<TData>>;
   /**
+   * take puts the field errors of err on form's fields, as send does, where
+   * another form sent value and got err, e.g. a dialog that asked for the
+   * password first. summary and reference don't change: they read mutation's
+   * error, so the caller gives err there itself, as SettingsForm does.
+   */
+  take: (form: Checkable, value: Values, err: ApiError) => void;
+  /**
    * summary returns what RequestError shows for the last failure: message
    * words its cause, then the refusals no field shows. Nothing while the
    * request has not failed.
@@ -151,6 +158,7 @@ export function useFormRequest<TData, TVariables>(
         return { outcome: "refused", error: err };
       }
     },
+    take: record,
     summary: (message) => (error ? formSummary(message(error), formErrors(error, names)) : []),
     reference: error ? faultReference(error) : undefined,
   };

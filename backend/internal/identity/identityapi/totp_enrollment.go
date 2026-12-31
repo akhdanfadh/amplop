@@ -64,6 +64,7 @@ func startTOTPEnrollmentResponses(api *httpapi.API) map[string]*huma.Response {
 		"alreadyOn":   {Value: totpEnrollmentProblem(totp.ErrAlreadyOn)},
 		"codeChecked": {Value: totpEnrollmentProblem(totp.ErrCodeChecked)},
 	}
+	responses[strconv.Itoa(http.StatusUnprocessableEntity)].Description = "The request inputs or the password are invalid."
 	passwordProofResponses(responses)
 	return responses
 }
@@ -270,6 +271,7 @@ func showWaitingTOTPBackupCodesResponses(api *httpapi.API) map[string]*huma.Resp
 		"enrollmentExpired": {Value: totpEnrollmentProblem(totp.ErrEnrollmentExpired)},
 		"alreadyOn":         {Value: totpEnrollmentProblem(totp.ErrAlreadyOn)},
 	}
+	responses[strconv.Itoa(http.StatusUnprocessableEntity)].Description = "The request inputs or the password are invalid."
 	passwordProofResponses(responses)
 	return responses
 }

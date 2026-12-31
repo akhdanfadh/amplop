@@ -205,7 +205,7 @@ func fillUsers(dbURL string, logs io.Writer, u *users) (err error) {
 		return err
 	}
 	defer stopSMTP()
-	settings := map[string]any{"host": smtp.Host, "port": smtp.Port, "security": "none", "fromAddress": "amplop@example.com", "fromName": "amplop"}
+	settings := map[string]any{"host": smtp.Host, "port": smtp.Port, "security": "none", "fromAddress": "amplop@example.com", "fromName": "amplop", "currentPassword": AdminPassword}
 	if err := call(admin, http.MethodPut, "/api/v0/system-email", settings, nil, http.StatusOK); err != nil {
 		return err
 	}

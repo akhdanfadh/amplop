@@ -7,6 +7,7 @@ import { boxesOf } from "@/test/layout";
 import { testQueryClient } from "@/test/query-client";
 import { renderWithQueries } from "@/test/render-with-queries";
 import { data, fakeServer, held, memberSession, problem, type Server } from "@/test/server";
+import { wrongPassword, wrongPasswordText } from "@/features/identity/test/helpers";
 import { PasswordForm } from "./form";
 
 const created = 201;
@@ -117,12 +118,7 @@ describe("PasswordForm", () => {
     const onDone = vi.fn<() => void>();
     const onRefused = vi.fn<(err: ApiError) => void>();
     const server = await show({ onDone, onRefused });
-    server.once("POST", operation, () =>
-      problem(unprocessable, "/api/v0/problems/invalid-password", {
-        detail: "Enter your current password.",
-        errors: [{ location: "body.currentPassword", message: "Enter your current password." }],
-      }),
-    );
+    server.once("POST", operation, wrongPassword);
 
     // When
     await send();
@@ -130,9 +126,7 @@ describe("PasswordForm", () => {
     // Then
     await expect
       .element(field())
-      .toHaveAccessibleDescription(
-        "It keeps the safe closed to others. Enter your current password.",
-      );
+      .toHaveAccessibleDescription(`It keeps the safe closed to others. ${wrongPasswordText}`);
     await expect.element(field()).toHaveAttribute("aria-invalid", "true");
     await expect
       .poll(() => onRefused.mock.calls.map(([err]) => err.status))

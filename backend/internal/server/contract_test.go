@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"unicode"
@@ -550,6 +551,32 @@ func TestProblemTypeTitles(t *testing.T) {
 	assert.NotZero(t, rows, "the API overview has no Problem types table: the test reads it wrongly")
 }
 
+// Every error response an operation documents itself says in its own words
+// when it is given. One left with its status's name tells a client nothing,
+// and where a shared problem has the same status it runs on into the sentence
+// added for that one.
+func TestErrorsDescribed(t *testing.T) {
+	spec := servertest.Spec(t)
+
+	own := 0
+	for path, item := range spec.Paths.Map() {
+		for method, op := range item.Operations() {
+			for code, response := range op.Responses.Map() {
+				status, err := strconv.Atoi(code)
+				// A response under components/responses is shared.
+				if err != nil || status < http.StatusBadRequest || response.Ref != "" {
+					continue
+				}
+				own++
+				require.NotNil(t, response.Value.Description, "%s %s %s", method, path, code)
+				assert.False(t, strings.HasPrefix(*response.Value.Description, http.StatusText(status)),
+					"%s (%s %s) at %s: set the response's Description to when it is given", op.OperationID, method, path, code)
+			}
+		}
+	}
+	assert.NotZero(t, own, "no operation documents an error itself: the test reads the contract wrongly")
+}
+
 // The contract documents Retry-After, in whole seconds, on every 429 and
 // every 503: a client waits that long, and the web words a 429's wait.
 func TestRetryAfterDocumented(t *testing.T) {
@@ -572,7 +599,7 @@ func TestRetryAfterDocumented(t *testing.T) {
 		}
 	}
 	assert.Positive(t, counts[http.StatusServiceUnavailable], "no operation documents a 503")
-	assert.Equal(t, 22, counts[http.StatusTooManyRequests], "setup, sign-in, code sign-in, two-factor start, its code check, showing waiting codes, backup codes, turn-off, verification links, redeem, both registration writes, both password reset writes, the end of maintenance, both Gmail connection starts, the three sends, an account's sync, and search")
+	assert.Equal(t, 23, counts[http.StatusTooManyRequests], "setup, sign-in, code sign-in, two-factor start, its code check, showing waiting codes, backup codes, turn-off, verification links, redeem, both registration writes, saving system email, both password reset writes, the end of maintenance, both Gmail connection starts, the three sends, an account's sync, and search")
 }
 
 // The page and total limits of Search Conversations are the most matches a
