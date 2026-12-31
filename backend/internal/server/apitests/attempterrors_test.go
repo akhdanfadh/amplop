@@ -76,6 +76,11 @@ func TestAttemptsUnavailable(t *testing.T) {
 		r.request = jsonRequest(t, http.MethodPost, r.api.URL.JoinPath(sendAgainPath(outgoingOf(t, sent.body).ID)).String(), "")
 		return r
 	}
+	testMessage := func(t *testing.T) attemptRequest {
+		deployment := servertest.NewDeployment(t, servertest.Options{})
+		api := deployment.StartCopy(t, servertest.CopyOptions{})
+		return attemptRequest{deployment, api, deployment.Admin(t), testMessageRequest(t, api, "kate@example.org")}
+	}
 	for _, c := range []struct {
 		name  string
 		start func(t *testing.T) attemptRequest
@@ -92,6 +97,8 @@ func TestAttemptsUnavailable(t *testing.T) {
 		{"verification link, not counted", verification, loseAttempts, "list verification-link attempts: "},
 		{"send, not counted", send, loseAttempts, "list send attempts: "},
 		{"send again, not counted", sendAgain, loseAttempts, "list send attempts: "},
+		{"test message, not counted", testMessage, loseAttempts, "list test-message attempts: "},
+		{"test message, not saved", testMessage, refuseWrites + testMessageAttempts.refuseSave(), "insert test-message attempt: "},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -155,6 +162,9 @@ func TestAttemptLockUnavailable(t *testing.T) {
 		{"password reset", lockResetClient, []any{visitorClient}, func(t *testing.T, deployment *servertest.Deployment, api *servertest.Copy) (*http.Client, *http.Request) {
 			return deployment.Client, resetRequest(t, api, servertest.MemberEmail)
 		}, "lock reset-request attempts: "},
+		{"test message", lockTestMessages, nil, func(t *testing.T, deployment *servertest.Deployment, api *servertest.Copy) (*http.Client, *http.Request) {
+			return deployment.Admin(t), testMessageRequest(t, api, "kate@example.org")
+		}, "lock test-message attempts: "},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()

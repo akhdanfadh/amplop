@@ -94,7 +94,7 @@ Each feature refuses for itself: `session` a member, at sign-in and at every req
 They read the state without its lock (`maintenance.Service.CheckEnded` says why).
 
 **Every limit on attempts over a period counts the same way.**
-Sign-in, setup, two-factor codes, registration, verification links and password reset links each count their attempts with `attemptlimit.Wait`.
+Sign-in, setup, two-factor codes, registration, verification links, password reset links, and test messages of system email each count their attempts with `attemptlimit.Wait`.
 Each saves them in the database kit's table `transient.attempts` ([`attemptstore`](../infra/postgres/attemptstore/attemptstore.go)).
 Those that count per client (sign-in and setup, password reset) name the client by `clientprefix`.
 The package comments of both say why, and [Adding a limit](../../README.md#adding-a-limit) says what a new one needs.

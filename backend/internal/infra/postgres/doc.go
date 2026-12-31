@@ -24,7 +24,8 @@
 //
 //  1. An advisory lock, for a count over rows that may not exist yet: a
 //     client's sign-in attempts, a client's password-reset requests, every
-//     registration request or a save of the registration state
+//     registration request or a save of the registration state, every test
+//     message of system email
 //     (attemptstore.LockClient, attemptstore.LockLimit), the next colour
 //     among a member's accounts.
 //  2. The registration row, the maintenance row, or the system_email row or

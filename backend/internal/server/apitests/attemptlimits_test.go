@@ -105,6 +105,9 @@ func TestAttemptLimits(t *testing.T) {
 		// outgoingmessage's limits.
 		{"sending", 30, 15 * time.Minute, time.Second, http.StatusCreated, sendThrottledType, sends},
 		{"sending in a day", 200, 24 * time.Hour, 31 * time.Second, http.StatusCreated, sendThrottledType, sends},
+		// systememail's limits on test messages.
+		{"test messages", testMessages, 15 * time.Minute, time.Second, http.StatusOK, testMessageThrottledType, testMessageSends},
+		{"test messages in a day", dailyTestMessages, 24 * time.Hour, 2 * time.Minute, http.StatusOK, testMessageThrottledType, testMessageSends},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -156,6 +159,18 @@ func sends(t *testing.T) (*servertest.Deployment, func(int) awayAnswer) {
 		request := jsonRequest(t, http.MethodPost, api.URL.JoinPath(sendPath).String(), draftBody(account, "Lunch"))
 		request.Header.Set("Idempotency-Key", uuid.New().String())
 		return answerOf(t, member, request)
+	}
+}
+
+// testMessageSends returns a deployment with system email set up, and what
+// sends one test message as its administrator.
+func testMessageSends(t *testing.T) (*servertest.Deployment, func(int) awayAnswer) {
+	deployment := servertest.NewDeployment(t, servertest.Options{})
+	api := deployment.StartCopy(t, servertest.CopyOptions{})
+	admin := deployment.Admin(t)
+	useMailServer(t, api, admin)
+	return deployment, func(int) awayAnswer {
+		return answerOf(t, admin, testMessageRequest(t, api, "kate@example.org"))
 	}
 }
 
@@ -455,6 +470,10 @@ func TestAttemptCleanup(t *testing.T) {
 		}, func(t *testing.T) (*servertest.Deployment, func()) {
 			deployment, send := sends(t)
 			return deployment, func() { require.Equal(t, http.StatusCreated, send(0).status) }
+		}},
+		{"a test message", 24 * time.Hour, of(testMessageAttempts), func(t *testing.T) (*servertest.Deployment, func()) {
+			deployment, send := testMessageSends(t)
+			return deployment, func() { require.Equal(t, http.StatusOK, send(0).status) }
 		}},
 	} {
 		t.Run(c.name, func(t *testing.T) {

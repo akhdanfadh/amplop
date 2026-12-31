@@ -12,6 +12,8 @@ import (
 	"amplop/internal/identity/identitystore/sqlc"
 	"amplop/internal/identity/systememail"
 	"amplop/internal/infra/postgres"
+	"amplop/internal/infra/postgres/attemptstore"
+	"amplop/internal/util/attemptlimit"
 	"amplop/internal/util/encryption"
 	"amplop/internal/util/memberid"
 )
@@ -173,6 +175,34 @@ func (db *DB) UpdateSystemEmailTestedAt(ctx context.Context, revision int64, tes
 		return fmt.Errorf("record system email test: %w", err)
 	}
 	return nil
+}
+
+// ReserveTestMessage implements [systememail.Storage.ReserveTestMessage].
+func (db *DB) ReserveTestMessage(ctx context.Context, actorID memberid.ID, now time.Time, check func(earlier []time.Time) (attemptlimit.Span, error)) error {
+	return pgx.BeginTxFunc(ctx, db.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
+		// 1. Lock the attempts, the lock every test message shares.
+		if err := attemptstore.LockLimit(ctx, tx, attemptstore.TestMessage); err != nil {
+			return err
+		}
+
+		// 2. List the counted messages, whoever sent them, and let check decide.
+		counted, err := attemptstore.ListByLimit(ctx, tx, attemptstore.TestMessage, now)
+		if err != nil {
+			return err
+		}
+		earlier := make([]time.Time, 0, len(counted))
+		for _, attempt := range counted {
+			earlier = append(earlier, attempt.CreatedAt)
+		}
+		span, err := check(earlier)
+		if err != nil {
+			return err
+		}
+
+		subject := attemptstore.MemberSubject(actorID)
+		_, err = attemptstore.Insert(ctx, tx, attemptstore.TestMessage, attemptstore.Attempt{Subject: &subject, Span: span})
+		return err
+	})
 }
 
 // ReadSystemEmailChangeNotice returns what the change notice of the

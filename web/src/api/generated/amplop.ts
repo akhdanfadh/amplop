@@ -4934,7 +4934,7 @@ export const getSendSystemEmailTestMessageUrl = () => {
 }
 
 /**
- * Sends a test message with the saved settings. A server or network refusal is a failed result, not an error. A pass records the tested time; a failure clears it. Test messages are not audited.
+ * Sends a test message with the saved settings. A server or network refusal is a failed result, not an error. A pass records the tested time; a failure clears it. Test messages are not audited. At most 15 test messages in 15 minutes and 30 in 24 hours, for all administrators together. One that fails counts too.
  * @summary Send Test Message
  */
 export const sendSystemEmailTestMessage = async (systemEmailTestMessageRecipient: SystemEmailTestMessageRecipient, options?: Parameters<typeof transport>[1]): Promise<ResponseSystemEmailTestMessageResult> => {
@@ -4988,7 +4988,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type SendSystemEmailTestMessageMutationVariables = {data: SystemEmailTestMessageRecipient}
 
     /**
- * Sends a test message with the saved settings. A server or network refusal is a failed result, not an error. A pass records the tested time; a failure clears it. Test messages are not audited.
+ * Sends a test message with the saved settings. A server or network refusal is a failed result, not an error. A pass records the tested time; a failure clears it. Test messages are not audited. At most 15 test messages in 15 minutes and 30 in 24 hours, for all administrators together. One that fails counts too.
  * @summary Send Test Message
  */
 export const useSendSystemEmailTestMessage = <TError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | InternalErrorResponse>,

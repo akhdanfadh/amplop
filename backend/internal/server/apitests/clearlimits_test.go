@@ -16,8 +16,9 @@ import (
 
 // clearLimitsOutput is what clear-limits prints for how many attempts each
 // limit had counted: sign-in, two-factor codes, registration, password reset
-// requests, password reset links, verification links, and sending.
-func clearLimitsOutput(counted [7]int) string {
+// requests, password reset links, verification links, sending, and test
+// messages of system email.
+func clearLimitsOutput(counted [8]int) string {
 	return fmt.Sprintf(`Cleared what these limits had counted:
   Wrong passwords and setup tokens      %d
   Wrong authenticator and backup codes  %d
@@ -26,9 +27,10 @@ func clearLimitsOutput(counted [7]int) string {
   Password reset links                  %d
   Email verification links              %d
   Messages sent                         %d
+  Test messages of system email         %d
 Not cleared: unfinished Gmail connections, syncing by hand, running searches,
 and bursts of requests. They clear themselves within minutes.
-`, counted[0], counted[1], counted[2], counted[3], counted[4], counted[5], counted[6])
+`, counted[0], counted[1], counted[2], counted[3], counted[4], counted[5], counted[6], counted[7])
 }
 
 // clear-limits lets everyone a limit refuses try again at once, beside a
@@ -63,6 +65,7 @@ func TestClearLimits(t *testing.T) {
 	_, err = deployment.DB.Exec(t.Context(), saveVerificationAttempts, 10, id, now) // emailverification's MaxDailyLinks
 	require.NoError(t, err)
 	saveSendAttempts(t, deployment, servertest.MemberEmail, 200, now) // outgoingmessage's longSendLimit
+	saveTestMessages(t, deployment, servertest.AdminEmail, dailyTestMessages, now)
 
 	// ask makes one request each limit counts, and returns their statuses.
 	ask := func() map[string]int {
@@ -75,22 +78,23 @@ func TestClearLimits(t *testing.T) {
 			"reset":             answerOf(t, deployment.Client, resetRequest(t, api, "nobody@example.org")).status,
 			"verification link": answerOf(t, member, verificationRequest(t, api)).status,
 			"send":              answerOf(t, member, send).status,
+			"test message":      answerOf(t, deployment.Admin(t), testMessageRequest(t, api, "kate@example.org")).status,
 		}
 	}
 	const refused = http.StatusTooManyRequests
 	require.Equal(t, map[string]int{
-		"sign-in": refused, "code": refused, "registration": refused, "reset": refused, "verification link": refused, "send": refused,
+		"sign-in": refused, "code": refused, "registration": refused, "reset": refused, "verification link": refused, "send": refused, "test message": refused,
 	}, ask())
 
 	// When the operator clears the limits.
 	output := deployment.ClearLimits(t)
 
 	// Then it says what each had counted, and each serves again.
-	assert.Equal(t, clearLimitsOutput([7]int{pairFailures, dailyCodeFailures, 50, 10, 5, 10, 200}), output)
+	assert.Equal(t, clearLimitsOutput([8]int{pairFailures, dailyCodeFailures, 50, 10, 5, 10, 200, dailyTestMessages}), output)
 	assert.Equal(t, 1, savedRows(t, deployment, "SELECT count(*) FROM transient.email_verification_links"))
 	assert.Equal(t, map[string]int{
 		"sign-in": http.StatusCreated, "code": http.StatusUnprocessableEntity, "registration": http.StatusOK,
-		"reset": http.StatusAccepted, "verification link": http.StatusOK, "send": http.StatusCreated,
+		"reset": http.StatusAccepted, "verification link": http.StatusOK, "send": http.StatusCreated, "test message": http.StatusOK,
 	}, ask())
 }
 
@@ -107,7 +111,7 @@ func TestClearLimitsEmpty(t *testing.T) {
 
 	// Then
 	assert.Equal(t, []string{"amplop clear-limits"}, writers())
-	assert.Equal(t, clearLimitsOutput([7]int{}), output)
+	assert.Equal(t, clearLimitsOutput([8]int{}), output)
 	rows, err := deployment.DB.Query(t.Context(), "SELECT occurred_at FROM audit_events WHERE action = 'limits-cleared'")
 	require.NoError(t, err)
 	recorded, err := pgx.CollectRows(rows, pgx.RowTo[time.Time])

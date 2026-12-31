@@ -25,6 +25,7 @@ var clearedLimits = []struct {
 	{attemptstore.ResetLink, "Password reset links"},
 	{attemptstore.VerificationLink, "Email verification links"},
 	{attemptstore.Sending, "Messages sent"},
+	{attemptstore.TestMessage, "Test messages of system email"},
 }
 
 // ClearLimits runs amplop clear-limits on the database the settings in

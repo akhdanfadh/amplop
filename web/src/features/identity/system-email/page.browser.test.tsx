@@ -34,6 +34,7 @@ import { twoFrames, waitFor } from "@/test/wait";
 
 const forbidden = 403;
 const unprocessable = 422;
+const tooManyRequests = 429;
 const fault = 500;
 
 // What Security, the page a test leaves to, reads.
@@ -709,6 +710,27 @@ describe("System email", () => {
     expect(answer("Mail server")).toHaveTextContent("");
     await expect.element(page.getByText("These settings haven't passed a test yet.")).toBeVisible();
     await expect.element(page.getByText("Not confirmed", { exact: true })).toBeVisible();
+  });
+
+  it("says when to try again after too many test messages, and that the settings are still tested", async () => {
+    // Given
+    const server = api(saved);
+    server.on("POST", "/api/v0/system-email/test-message", () =>
+      problem(tooManyRequests, "/api/v0/problems/test-message-throttled", {
+        detail: "Too many test messages were sent recently.",
+        retryAfter: 600,
+      }),
+    );
+    await open(server);
+
+    // When
+    await userEvent.click(button("Send test message"));
+
+    // Then
+    await expect
+      .element(page.getByRole("alert"))
+      .toMatchTextContent(/^Too many test messages were sent recently\. Try again after /u);
+    await expect.element(page.getByText("Tested", { exact: true })).toBeVisible();
   });
 
   it("offers another test when the answer to one is lost", async () => {

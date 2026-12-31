@@ -5,11 +5,13 @@ import (
 	"time"
 	"uuid"
 
+	"amplop/internal/util/attemptlimit"
 	"amplop/internal/util/memberid"
 )
 
-// Storage keeps the one configuration row, and a copy of each one a save
-// replaced until the job that tells the administrators has ended.
+// Storage keeps the one configuration row, a copy of each one a save replaced
+// until the job that tells the administrators has ended, and the counted test
+// messages.
 type Storage interface {
 	// ReadSystemEmail returns the saved record, nil when none is saved.
 	ReadSystemEmail(ctx context.Context) (*Record, error)
@@ -29,6 +31,12 @@ type Storage interface {
 	// audit event, if the settings still have revision; otherwise it changes
 	// nothing.
 	UpdateSystemEmailTestedAt(ctx context.Context, revision int64, testedAt *time.Time) error
+
+	// ReserveTestMessage counts one test message of the administrator with
+	// actorID for the span check returns, given the times of those that still
+	// count at now, whoever sent them. An error from check is returned
+	// unchanged and saves nothing. Calls take turns.
+	ReserveTestMessage(ctx context.Context, actorID memberid.ID, now time.Time, check func(earlier []time.Time) (attemptlimit.Span, error)) error
 
 	// ReadSystemEmailChangeNotice returns what the change notice of the
 	// replacement with replacementID needs for the user with recipientID,
