@@ -40,16 +40,18 @@ func Checker(sessions *session.Service) httpapi.Checker {
 	return sessionChecker{service: sessions}
 }
 
-// Register adds identity's operations, tags, refusal, and example in the API
-// overview to api. Each feature's operations call its service, and
-// registering calls none of them; now is the clock identity counts cookie
-// lifetimes by, the one the services count by.
+// Register adds identity's operations, tags, refusal, and, in the API
+// overview, its example and the paragraph on the password to api. Each
+// feature's operations call its service, and registering calls none of them;
+// now is the clock identity counts cookie lifetimes by, the one the services
+// count by.
 func Register(api *httpapi.API, setups *setup.Service, sessions *session.Service, twoFactor *totp.Service,
 	systemMail *systememail.Service, verification *emailverification.Service, memberService *members.Service,
 	maintenanceService *maintenance.Service, registrations *registration.Service, passwordResets *passwordreset.Service, now func() time.Time) {
 	addTags(api)
 	addAccessRefusals(api)
 	api.DescribeInputExample(inputExample())
+	api.DescribeWrites(passwordProofOverview)
 
 	registerSetup(api, setups, now)
 	registerSession(api, sessions, now)

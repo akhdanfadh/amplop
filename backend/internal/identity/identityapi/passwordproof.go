@@ -21,6 +21,15 @@ const invalidPasswordType = httpapi.ProblemPrefix + "invalid-password"
 // that shows only the field loses nothing.
 const invalidPasswordMessage = "The password is incorrect. Enter the one you sign in with."
 
+// passwordProofOverview is the API overview's paragraph on the writes that ask
+// for the password.
+const passwordProofOverview = `A write whose body has currentPassword asks for the signed-in account's
+current password, e.g. before it lets someone in. Where the field is optional,
+its description says when it is needed. A wrong one answers 422 with type
+invalid-password at body.currentPassword. A missing one answers the same, or
+validation-error where the field is required. Ask for the password and send
+the request again.`
+
 // passwordProof is a body carrying the account's current password.
 type passwordProof struct {
 	CurrentPassword httpapi.SecretText `json:"currentPassword" writeOnly:"true" maxLength:"128" doc:"The account's current password."`

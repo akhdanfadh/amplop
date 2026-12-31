@@ -2,10 +2,10 @@ package httpapi
 
 import "strings"
 
-// The API overview is three texts of the kit around one an area may add: an
-// example of input errors, at the end of overviewWrites. Each text describes
-// the kit's own rules; an example inside one names a feature only in
-// passing.
+// The API overview is three texts of the kit around two an area may add: an
+// example of input errors, at the end of overviewWrites, and a rule its writes
+// share, after it. Each text describes the kit's own rules; an example inside
+// one names a feature only in passing.
 const (
 	overviewErrors = `## Errors
 
@@ -80,6 +80,17 @@ func (a *API) DescribeInputExample(text string) {
 	a.inputExample = text
 }
 
+// DescribeWrites adds text, a paragraph on a rule several of an area's writes
+// share, to the API overview, after the kit's own rules on writes. It panics
+// when called twice, or after the first [API.Handler] or [API.OpenAPI] call.
+func (a *API) DescribeWrites(text string) {
+	a.requireOpen("the paragraph on writes")
+	if a.writesText != "" {
+		panic("httpapi: the paragraph on writes was added twice")
+	}
+	a.writesText = text
+}
+
 // overview returns the API overview, with what an area added.
 func (a *API) overview() string {
 	var text strings.Builder
@@ -87,6 +98,9 @@ func (a *API) overview() string {
 	text.WriteString("\n\n" + overviewWrites)
 	if a.inputExample != "" {
 		text.WriteString(" " + a.inputExample)
+	}
+	if a.writesText != "" {
+		text.WriteString("\n\n" + a.writesText)
 	}
 	text.WriteString("\n\n" + overviewEnd)
 	return text.String()
