@@ -129,9 +129,6 @@ func TestSessionSignInAdminWithoutTOTP(t *testing.T) {
 			assertSetsCookie(t, got.header, sessionCookieName, sessionLifetime)
 			saved := newestSession(t, deployment, memberID(t, deployment, firstAdminEmail))
 			assert.Equal(t, sessionLifetime, saved.ExpiresAt.Sub(saved.CreatedAt))
-			var current struct{ Data struct{ TOTPRequired bool } }
-			getJSON(t, client, api.URL.JoinPath("/api/v0/sessions/current").String(), http.StatusOK, &current)
-			assert.True(t, current.Data.TOTPRequired)
 			status, body := sendJSON(t, client, http.MethodGet, api.URL.JoinPath("/api/v0/members").String(), "")
 			assert.Equal(t, http.StatusOK, status, "body: %s", body)
 		})

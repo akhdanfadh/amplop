@@ -82,9 +82,7 @@ func TestRecoverAdmin(t *testing.T) {
 	signedIn := servertest.NewClient(t)
 	status, body := postSignIn(t, api, signedIn, servertest.AdminEmail, recoveryPassword)
 	require.Equal(t, http.StatusCreated, status, "body: %s", body)
-	var current struct{ Data struct{ TOTPRequired bool } }
-	getJSON(t, signedIn, api.URL.JoinPath("/api/v0/sessions/current").String(), http.StatusOK, &current)
-	assert.True(t, current.Data.TOTPRequired)
+	assertTOTPStatus(t, api, signedIn, totpStatusBody("off", 0, false))
 	recoveredAt := recoveryEvent(t, deployment, recoveredID)
 	assert.Equal(t, deployment.Clock.Now().UTC(), recoveredAt)
 

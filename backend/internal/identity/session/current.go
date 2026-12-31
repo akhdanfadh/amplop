@@ -18,20 +18,18 @@ var ErrUnauthenticated = errors.New("unauthenticated")
 type Identity struct {
 	User          account.User
 	Access        access.Level
-	TOTPRequired  bool
 	EmailVerified bool
 	// UnderMaintenance means amplop is under maintenance, so this user is an
 	// administrator.
 	UnderMaintenance bool
 }
 
-// IdentityState is a session and its account, with the account's factor
-// and email verification state, and whether amplop is under maintenance, as
-// one statement reads them.
+// IdentityState is a session and its account, with whether the account's email
+// is verified and whether amplop is under maintenance, as one statement reads
+// them.
 type IdentityState struct {
 	Session       State
 	User          account.User
-	TOTPConfirmed bool
 	EmailVerified bool
 	// UnderMaintenance means only administrators get in.
 	UnderMaintenance bool
@@ -89,8 +87,6 @@ func (s *Service) Current(ctx context.Context, secret sensitive.Text) (Authentic
 	}
 	if state.User.Role == account.RoleAdmin {
 		identity.Access = access.Admin
-		// Until the web app stops leading such an account to setup (#293).
-		identity.TOTPRequired = !state.TOTPConfirmed
 	}
 
 	return Authenticated{Identity: identity, Session: Reference{hash: hash, id: state.Session.ID, expiresAt: state.Session.ExpiresAt}}, nil

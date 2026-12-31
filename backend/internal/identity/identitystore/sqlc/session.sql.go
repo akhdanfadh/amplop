@@ -311,12 +311,10 @@ const readSessionIdentity = `-- name: ReadSessionIdentity :one
 SELECT sessions.token_hash, sessions.user_id, sessions.created_at, sessions.last_used_at,
     sessions.expires_at, sessions.user_agent, sessions.signed_in_from, sessions.id,
     users.email, users.role,
-    (user_totp.confirmed_at IS NOT NULL)::boolean AS totp_confirmed,
     (users.email_verified_at IS NOT NULL)::boolean AS email_verified,
     maintenance.active AS under_maintenance
 FROM transient.sessions
 JOIN users ON users.id = sessions.user_id
-LEFT JOIN user_totp ON user_totp.user_id = users.id
 CROSS JOIN maintenance
 WHERE sessions.token_hash = $1 AND users.deactivated_at IS NULL
 `
@@ -332,16 +330,15 @@ type ReadSessionIdentityRow struct {
 	ID               uuid.UUID
 	Email            string
 	Role             string
-	TotpConfirmed    bool
 	EmailVerified    bool
 	UnderMaintenance bool
 }
 
-// The session with its account, whether two-factor authentication is on,
-// whether the account's email is verified, and whether amplop is under
-// maintenance, read as one snapshot. An expired row is returned too: the
-// rules in Go decide what a row's times mean, and whether the account may use
-// it under maintenance. A deactivated account's session identifies no one.
+// The session with its account, whether the account's email is verified, and
+// whether amplop is under maintenance, read as one snapshot. An expired row is
+// returned too: the rules in Go decide what a row's times mean, and whether the
+// account may use it under maintenance. A deactivated account's session
+// identifies no one.
 func (q *Queries) ReadSessionIdentity(ctx context.Context, tokenHash []byte) (ReadSessionIdentityRow, error) {
 	row := q.db.QueryRow(ctx, readSessionIdentity, tokenHash)
 	var i ReadSessionIdentityRow
@@ -356,7 +353,6 @@ func (q *Queries) ReadSessionIdentity(ctx context.Context, tokenHash []byte) (Re
 		&i.ID,
 		&i.Email,
 		&i.Role,
-		&i.TotpConfirmed,
 		&i.EmailVerified,
 		&i.UnderMaintenance,
 	)

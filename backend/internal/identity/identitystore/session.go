@@ -210,7 +210,6 @@ func (db *DB) ReadSessionIdentity(ctx context.Context, hash [sha256.Size]byte) (
 	return session.IdentityState{
 		Session:       saved,
 		User:          account.User{ID: memberid.From(row.UserID), Email: row.Email, Role: account.Role(row.Role)},
-		TOTPConfirmed: row.TotpConfirmed,
 		EmailVerified: row.EmailVerified,
 
 		UnderMaintenance: row.UnderMaintenance,
