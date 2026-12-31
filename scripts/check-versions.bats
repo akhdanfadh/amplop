@@ -128,17 +128,40 @@ vite_plus_names() {
 }
 
 @test "Go in the golang image differs from go.mod's" {
-	replace docker/Dockerfile '^FROM golang:[^-@]*' 'FROM golang:1.0.0'
+	replace docker/Dockerfile '^\(FROM --platform=[^ ]* golang:\)[^-@]*' '\11.0.0'
 	check
 	failed_with "Go differs: docker/Dockerfile's golang image has 1.0.0"
 }
 
 @test "a golang image whose tag is its version alone agrees" {
-	replace docker/Dockerfile '^\(FROM golang:[^-@]*\)[^@]*' '\1'
+	replace docker/Dockerfile '^\(FROM --platform=[^ ]* golang:[^-@]*\)[^@]*' '\1'
 	replace measure/Dockerfile '^\(FROM golang:[^-@]*\)[^@]*' '\1'
 	check
 	[ "$status" -eq 0 ]
 	[ -z "$output" ]
+}
+
+@test "a stage that builds the image would run emulated" {
+	for platform in "" "--platform=\$TARGETPLATFORM "; do
+		replace docker/Dockerfile '^FROM \(--platform=[^ ]* \)\{0,1\}golang:' "FROM ${platform}golang:"
+		check
+		failed_with "do not fit an image for two processor types:
+FROM ${platform}golang:"
+	done
+}
+
+@test "the image's own stage runs a command" {
+	replace docker/Dockerfile '^EXPOSE 8080$' 'RUN ["/usr/local/bin/amplop", "check-health"]'
+	check
+	failed_with 'do not fit an image for two processor types:
+RUN ["/usr/local/bin/amplop", "check-health"]'
+}
+
+@test "the image's own stage names a platform" {
+	replace docker/Dockerfile '^FROM gcr.io' "FROM --platform=\$BUILDPLATFORM gcr.io"
+	check
+	failed_with "do not fit an image for two processor types:
+FROM --platform=\$BUILDPLATFORM gcr.io"
 }
 
 @test "the seeding tool's golang image differs from the Dockerfile's" {
@@ -186,7 +209,7 @@ vite_plus_names() {
 }
 
 @test "the pnpm image may differ from devEngines" {
-	replace docker/Dockerfile '^FROM ghcr.io/pnpm/pnpm:[^@]*' 'FROM ghcr.io/pnpm/pnpm:0.0.0'
+	replace docker/Dockerfile '^\(FROM --platform=[^ ]* ghcr.io/pnpm/pnpm:\)[^@]*' '\10.0.0'
 	replace google-emulator/Dockerfile '^FROM ghcr.io/pnpm/pnpm:[^@]*' 'FROM ghcr.io/pnpm/pnpm:0.0.1'
 	check
 	[ "$status" -eq 0 ]

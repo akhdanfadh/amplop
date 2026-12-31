@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"log"
 	"log/slog"
@@ -228,4 +229,33 @@ func applicationNames(t *testing.T, url string) []string {
 	names, err := pgx.CollectRows(rows, pgx.RowTo[string])
 	require.NoError(t, err)
 	return names
+}
+
+// amplop start and amplop migrate log the version first, also when they
+// then fail, here for want of a setting.
+func TestVersionLogged(t *testing.T) {
+	for _, test := range []struct{ name, version, want string }{
+		{"a release logs its version", "v0.2.0", "version=v0.2.0"},
+		{"any other build says it is no release", "", "version=unreleased"},
+	} {
+		for _, command := range []string{"start", "migrate"} {
+			t.Run(command+": "+test.name, func(t *testing.T) {
+				// Given a build of that version, and no settings.
+				built := version
+				version = test.version
+				t.Cleanup(func() { version = built })
+				t.Setenv("AMPLOP_PUBLIC_URL", "")
+				t.Setenv("AMPLOP_DATABASE_URL", "")
+				var out bytes.Buffer
+
+				// When the command runs.
+				err := run(t.Context(), []string{command}, slog.New(slog.NewTextHandler(&out, nil)))
+
+				// Then it fails, and its first line says the version.
+				require.Error(t, err)
+				first, _, _ := strings.Cut(out.String(), "\n")
+				require.Contains(t, first, `msg="starting amplop" `+test.want)
+			})
+		}
+	}
 }

@@ -657,12 +657,14 @@ or base64 when the error is DBOS's own.
 
 From the repository root, `make image` builds the `amplop:local` image
 from `docker/Dockerfile`; `IMAGE=name:tag` picks another name. Nothing is
-pushed to a registry. It holds the binary, with the web app built in, on
-distroless's `static` base: no shell, no package manager, and the
-`nonroot` user (65532). It sets `GIN_MODE=release` and
-`AMPLOP_HTTP_ADDR=0.0.0.0:8080`, since a container's loopback is
-unreachable from other containers. Containers on the same Docker network
-can then reach it, and the host's network only if the port is published.
+pushed to a registry; `make push-image` builds the image for amd64 and
+arm64 and pushes it, as `scripts/build-image.sh` says. The image holds the
+binary, with the web app built in, on distroless's `static` base: no shell,
+no package manager, and the `nonroot` user (65532). It sets
+`GIN_MODE=release` and `AMPLOP_HTTP_ADDR=0.0.0.0:8080`, since a container's
+loopback is unreachable from other containers. Containers on the same
+Docker network can then reach it, and the host's network only if the port
+is published.
 To publish it for a proxy on the same host, bind loopback, e.g.
 `-p 127.0.0.1:8080:8080`: a bare `-p 8080:8080` listens on every host
 interface, and Docker's rules bypass host firewalls such as ufw. Its
@@ -674,8 +676,9 @@ share in each container: without a mount, a copy keeps mail in its
 container's own disk, where no other copy finds it.
 
 The base images are pinned by version and digest; the `Dockerfile` says
-how to update one. Builds cache downloaded Go modules and pnpm packages
-between runs, and a change under `backend/` reuses the cached web build.
+how to update one. `make image` caches downloaded Go modules and pnpm
+packages between runs, and reuses the cached web build when only `backend/`
+changed; `make push-image` caches nothing.
 `docker/README.md` runs the image with Docker Compose on a server.
 
 ## The web app
@@ -1628,13 +1631,14 @@ The Google client's own logging is off, since at
 
 ## Logs and request IDs
 
-`amplop start` writes text logs to stderr, one line per request with its method,
-path, status, and duration. A request that was only told the copy's state
-has none: a health check answered 200 or `stopping`, or any `GET` answered
-`updating`, which Docker, a proxy, and a waiting page ask again and again.
-Nor has a message part's download cut off midway. A request answered with a
-problem adds the problem's name, and the member's ID when the operation
-needs a session and one was found. One
+`amplop start` and `amplop migrate` write text logs to stderr, and log
+amplop's version first, before anything can fail. `amplop start` then writes
+one line per request with its method, path, status, and duration. A request
+that was only told the copy's state has none: a health check answered 200 or
+`stopping`, or any `GET` answered `updating`, which Docker, a proxy, and a
+waiting page ask again and again. Nor has a message part's download cut off
+midway. A request answered with a problem adds the problem's name, and the
+member's ID when the operation needs a session and one was found. One
 answered with a 5xx or a 499 also holds the error behind it, as `err`. One a
 limit refused (429) also says how long to wait and which client it was. A
 500, which amplop has no answer of its own for, logs at `ERROR`; any other

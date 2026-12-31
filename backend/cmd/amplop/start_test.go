@@ -362,8 +362,8 @@ func TestStartApplicationName(t *testing.T) {
 	}
 }
 
-// amplop start fails on a busy address before it opens the database or
-// logs a start.
+// amplop start fails on a busy address before it opens the database, and
+// logs only its version.
 func TestStartBusyPort(t *testing.T) {
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	require.NoError(t, err)
@@ -374,5 +374,6 @@ func TestStartBusyPort(t *testing.T) {
 	err = run(t.Context(), []string{"start"}, slog.New(slog.NewTextHandler(&out, nil)))
 
 	require.ErrorIs(t, err, syscall.EADDRINUSE)
-	assert.Empty(t, out.String())
+	assert.Equal(t, 1, strings.Count(out.String(), "\n"), out.String())
+	assert.Contains(t, out.String(), `msg="starting amplop"`)
 }

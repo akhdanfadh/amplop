@@ -139,7 +139,7 @@ backend-start: $(ENV_FILE) ## Run Go once, without restarts
 
 ##@ Build
 
-.PHONY: image backend-build web-build web-preview
+.PHONY: image push-image backend-build web-build web-preview
 
 # Container image, built from docker/Dockerfile on this machine; nothing is
 # pushed. Another name keeps a second image beside this one, e.g.
@@ -148,6 +148,15 @@ IMAGE ?= amplop:local
 
 image: ## Build the amplop container image, tagged IMAGE (amplop:local)
 	docker build --tag $(IMAGE) --file docker/Dockerfile .
+
+# The image for amd64 and arm64, pushed to NAME with no tag, and its digest
+# printed alone, e.g.
+# make push-image NAME=ghcr.io/akhdanfadh/amplop VERSION=v0.2.0
+# The shell gets both as variables, so no character in them is code to it.
+# Make itself expands a $ in a value on its command line, not in one from the
+# environment, so a workflow sets them in env.
+push-image: ## Build the image for amd64 and arm64, and push it to NAME with no tag, holding VERSION
+	@scripts/build-image.sh "$$NAME" "$$VERSION"
 
 # The binary embeds what backend/internal/infra/webapp/dist holds when it
 # is built, so replace that copy first; a file left from an older build
@@ -291,7 +300,7 @@ lint-shell: ## Shell files' mistakes, with ShellCheck
 # Needs web's packages installed, as lint-web does: it reads them with
 # web's Node and checks the Vitest the installed vite-plus bundles. Needs
 # Docker's CLI too: docker compose config reads the Compose files.
-lint-versions: ## Versions, paths, PostgreSQL's and Meilisearch's settings, and GitHub's web jobs that must agree, e.g. Go in the Dockerfile and go.mod
+lint-versions: ## Versions, paths, PostgreSQL's and Meilisearch's settings, and GitHub's web jobs that must agree, e.g. Go in the Dockerfile and go.mod, and no step of the image's build under emulation
 	scripts/check-versions.sh
 
 # Needs web's packages installed, for yaml, semver, and npm-package-arg,
@@ -311,7 +320,7 @@ lint-workflows: ## GitHub Actions workflows: mistakes and security holes, with j
 
 ##@ Checks
 
-.PHONY: check check-backend check-backend-race go-save-name check-web check-scripts check-app check-upgrade check-measure fresh-backend fresh-web
+.PHONY: check check-backend check-backend-race go-save-name check-web check-scripts check-app check-upgrade check-image check-measure fresh-backend fresh-web
 
 # The Go tests need Docker running. On Linux the web's browser tests and
 # check-app's browser do too.
@@ -344,8 +353,8 @@ PULL_TEST_BROWSER = $(if $(filter Linux:,$(shell uname -s):$(TEST_BROWSER)),dock
 
 # Fresh generated code, then lint, then the tests: stale code makes lint,
 # vet, and the type check fail with confusing errors, and a broken rule
-# fails in seconds. lint, check-backend-race, check-web, check-app, and
-# check-upgrade are also the names of the jobs in
+# fails in seconds. lint, check-backend-race, check-web, check-app,
+# check-upgrade, and check-image are also the names of the jobs in
 # .github/workflows/checks.yml, check-web's with its shard; rename both
 # together.
 check: fresh-backend fresh-web lint check-backend check-web check-scripts ## Everything a commit must pass
@@ -410,7 +419,8 @@ check-web: fresh-web ## Generated code, build, format, and tests
 # scripts/fuzz-corpus.sh with a fake gh and go, scripts/go-save-name.sh
 # in a throwaway repository, PULL_TEST_BROWSER's and WEB_TESTS' lines in
 # this file with a fake uname, docker, and pnpm,
-# make image and the services- targets with a fake docker, a missing
+# make image, make push-image, and the services- targets with a fake
+# docker, scripts/check-image.sh with a fake docker and curl, a missing
 # ENV_FILE with a fake docker and go, the content folder WITH_ENV gives a
 # stack, make seed with a fake go, measure/compose.yaml as docker compose
 # reads it, measure/fetch-enron.sh with a fake curl,
@@ -420,7 +430,7 @@ check-web: fresh-web ## Generated code, build, format, and tests
 # make check-scripts BATS_FILES=scripts/check-api.bats
 BATS_FILES ?= docker/upgrade.bats $(wildcard measure/*.bats scripts/*.bats)
 
-check-scripts: ## The shell scripts' own tests: the upgrade script, the version, pnpm policy, API, freshness, and shell checks, the throwaway stack, the fuzz corpus, the name of GitHub's saved Go files, the browser image's pull, the web tests' shard, the image's build, the local services' targets, a missing settings file, the content folder, and measure's scripts
+check-scripts: ## The shell scripts' own tests: the upgrade script, the version, pnpm policy, API, freshness, and shell checks, the throwaway stack, the fuzz corpus, the name of GitHub's saved Go files, the browser image's pull, the web tests' shard, the image's build, its push for two processor types and that push's check, the local services' targets, a missing settings file, the content folder, and measure's scripts
 	OASDIFF='$(OASDIFF)' $(BATS) $(BATS_FILES)
 
 # Not in check: it builds the image and starts the whole stack, minutes
@@ -441,6 +451,11 @@ check-upgrade: ## An older image upgraded to a newer one: in one command, databa
 	scripts/check-upgrade.sh amplop:check-older amplop:check-newer start
 	scripts/check-upgrade.sh amplop:check-older amplop:check-newer step
 	scripts/check-upgrade.sh amplop:check-older amplop:check-newer copies
+
+# Not in check: it downloads and builds everything anew, minutes in all. It
+# needs Go, curl, and jq.
+check-image: ## The image for amd64 and arm64, pushed to a registry of the check's own
+	scripts/check-image.sh
 
 # Not in check, and no pull request runs it: it takes minutes, and a
 # measuring run is made a few times a year. The weekly run does.

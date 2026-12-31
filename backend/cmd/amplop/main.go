@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"flag"
@@ -19,6 +20,18 @@ import (
 
 // errUsage reports arguments no command takes; main prints [usage] for it.
 var errUsage = errors.New("wrong arguments")
+
+// version is the release the program was built as, e.g. "v0.2.0", which
+// scripts/build-image.sh sets. Empty: any other build, e.g. make image's.
+var version string
+
+// logVersion logs the version, or "unreleased" for a build without one.
+//
+// DESIGN: start and migrate call it before anything can fail, so the lines
+// someone copies after a failed one hold the version the image was built with.
+func logVersion(ctx context.Context, logger *slog.Logger) {
+	logger.InfoContext(ctx, "starting amplop", "version", cmp.Or(version, "unreleased"))
+}
 
 // runFunc is a command's code. It receives the arguments, without the options.
 type runFunc func(ctx context.Context, args []string, logger *slog.Logger) error

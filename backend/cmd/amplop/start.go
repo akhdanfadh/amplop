@@ -8,10 +8,11 @@ import (
 	"amplop/internal/util/microtime"
 )
 
-// start reads the settings, takes the copy's port, and runs [server.Run]
-// in the role the settings name, with amplop's waits and retries, until
-// ctx is cancelled. It returns the first error.
+// start logs the version, reads the settings, takes the copy's port, and
+// runs [server.Run] in the role the settings name, with amplop's waits and
+// retries, until ctx is cancelled. It returns the first error.
 func start(ctx context.Context, logger *slog.Logger) error {
+	logVersion(ctx, logger)
 	cfg, listener, err := listenOn()
 	if err != nil {
 		return err

@@ -250,6 +250,23 @@ jobs:
           persist-credentials: false
       - run: make check-upgrade
 
+  # scripts/build-image.sh against a registry of the job's own: the image
+  # for both processor types, with nothing saved between runs. jq and
+  # curl are on GitHub's runner.
+  check-image:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      # Reads the processor type a built program is for (go version -m).
+      - uses: actions/setup-go@v7.1.0
+        with:
+          go-version-file: backend/go.mod
+          cache: false
+      - run: make check-image
+
   # The one check a ruleset needs to require: it passes only when
   # every job above passed, so the list of what must pass lives here, in
   # the repository, beside the jobs. A new job is added to needs.
@@ -258,7 +275,7 @@ jobs:
   # no action: it only reads the needed jobs' results.
   checks-passed:
     if: always()
-    needs: [lint, check-backend-race, check-web-1, check-web-2, check-web-3, check-app, check-upgrade]
+    needs: [lint, check-backend-race, check-web-1, check-web-2, check-web-3, check-app, check-upgrade, check-image]
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions: {}
