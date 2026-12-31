@@ -62,3 +62,10 @@ func (db *DB) UpdateMaintenance(ctx context.Context, actorID memberid.ID, update
 		return nil
 	})
 }
+
+// StartMaintenanceAfterRestore puts amplop under maintenance in tx, the
+// transaction that ends a restore, whatever the backup held. It records no
+// event of its own: database-restored says it.
+func StartMaintenanceAfterRestore(ctx context.Context, tx pgx.Tx) error {
+	return sqlc.New(tx).SaveMaintenance(ctx, true)
+}

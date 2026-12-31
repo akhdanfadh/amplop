@@ -12,7 +12,7 @@ Every other area learns the signed-in member from its access check.
 - [`session`](session/README.md): signing in, with a password and then a code, and the sessions a member holds.
 - [`totp`](totp/README.md): two-factor authentication with an authenticator app and backup codes.
 - `registration`: whether new members may register, and the link that lets one in.
-- `maintenance`: whether amplop is under maintenance, and its end.
+- `maintenance`: whether amplop is under maintenance, so that only administrators can use it, and its end.
 - `emailverification`: the link that proves a member reads their email address.
 - [`passwordreset`](passwordreset/README.md): the link that lets a member choose a new password, and the notice afterwards.
 - [`systememail`](systememail/README.md): the mail server settings an administrator saves, every message amplop sends through them, and the notice that tells every administrator of a change.
@@ -38,7 +38,7 @@ An arrow is a call from one feature's service to another's.
 The four arrows to `systememail` are sends.
 No feature calls `members`, `setup`, `recovery`, `registration`, `emailverification` or `passwordreset`.
 
-A feature also uses another's types and plain functions with no service call, which no arrow shows, e.g. `account`'s password rule, and reaches another's tables for a read.
+A feature also uses another's types and plain functions with no service call, which no arrow shows, e.g. `account`'s password rule or `maintenance`'s rule on whom it keeps out, and reaches another's tables for a read, e.g. `session` the row that says whether amplop is under maintenance.
 Only writes have one owner ([Queries](../../README.md#queries)).
 
 ## How the area is built
@@ -74,6 +74,11 @@ A lint rule says where one may be made ([`.golangci.yml`](../../.golangci.yml), 
 The area keeps no list of methods a handler must not call.
 Where a number from a request could do harm, the method takes a type that only the code that issued the number makes, e.g. `session.ReservedAttempt`.
 What a handler may hand a method such as `systememail.Service.Send` is left to review.
+
+**Only a recorded restore starts maintenance.**
+`identity.RestoreSteps` starts it in the transaction that ends the restore, so no copy serves the restored database before members are kept out.
+`session` refuses a member, at sign-in and at every request.
+It reads the state without its lock (`maintenance.Service.CheckEnded` says why).
 
 **Every limit on attempts over a period counts the same way.**
 Sign-in, setup, two-factor codes, registration, verification links and password reset links each count their attempts with `attemptlimit.Wait`.

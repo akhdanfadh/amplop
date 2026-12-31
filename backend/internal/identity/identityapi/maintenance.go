@@ -11,7 +11,10 @@ import (
 	"amplop/internal/infra/httpapi"
 )
 
-const maintenancePath = "/maintenance"
+const (
+	maintenancePath      = "/maintenance"
+	underMaintenanceType = httpapi.ProblemPrefix + "under-maintenance"
+)
 
 type maintenanceHandler struct {
 	sessions *session.Service
@@ -23,6 +26,12 @@ func registerMaintenance(api *httpapi.API, sessions *session.Service, service *m
 
 	registerGetMaintenance(api, handler)
 	registerSaveMaintenance(api, handler)
+}
+
+// underMaintenanceProblem returns the answer with detail to what is refused
+// while amplop is under maintenance.
+func underMaintenanceProblem(detail string) *httpapi.Problem {
+	return httpapi.NewProblem(http.StatusForbidden, underMaintenanceType, "Under maintenance", detail)
 }
 
 type maintenanceState struct {

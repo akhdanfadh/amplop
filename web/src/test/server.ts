@@ -78,6 +78,7 @@ export const memberSession: CurrentSession = {
   emailVerified: true,
   role: "member",
   totpRequired: false,
+  underMaintenance: false,
 };
 
 /**

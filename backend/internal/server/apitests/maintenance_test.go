@@ -10,18 +10,21 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"amplop/internal/identity/session"
 	"amplop/internal/infra/postgres/postgrestest"
 	"amplop/internal/server/servertest"
 )
 
 const (
-	maintenancePath     = "/api/v0/maintenance"
-	invalidPasswordType = "/api/v0/problems/invalid-password"
+	maintenancePath      = "/api/v0/maintenance"
+	underMaintenanceType = "/api/v0/problems/under-maintenance"
+	invalidPasswordType  = "/api/v0/problems/invalid-password"
 )
 
 // startMaintenance puts the deployment under maintenance straight in its
-// database, while a copy runs and members are signed in: a recorded restore
-// needs every copy stopped and signs everyone out.
+// database, while a copy runs and members are signed in: a recorded restore,
+// which [TestMaintenanceAfterRestore] holds, needs every copy stopped and
+// signs everyone out.
 func startMaintenance(t *testing.T, deployment *servertest.Deployment) {
 	t.Helper()
 	_, err := deployment.DB.Exec(t.Context(), "UPDATE maintenance SET active = true")
@@ -39,6 +42,19 @@ func underMaintenance(t *testing.T, api *servertest.Copy) bool {
 	}
 	getJSON(t, servertest.NewClient(t), api.URL.JoinPath(maintenancePath).String(), http.StatusOK, &answer)
 	return answer.Data.UnderMaintenance
+}
+
+// sessionSaysMaintenance returns whether client's session on api says that
+// amplop is under maintenance.
+func sessionSaysMaintenance(t *testing.T, api *servertest.Copy, client *http.Client) bool {
+	t.Helper()
+	var current struct {
+		Data struct {
+			UnderMaintenance bool `json:"underMaintenance"`
+		}
+	}
+	getJSON(t, client, api.URL.JoinPath("/api/v0/sessions/current").String(), http.StatusOK, &current)
+	return current.Data.UnderMaintenance
 }
 
 // maintenanceSave returns a request on api that saves maintenance with body.
@@ -77,6 +93,158 @@ func maintenanceEvents(t *testing.T, deployment *servertest.Deployment) []mainte
 		events[i].At = events[i].At.UTC()
 	}
 	return events
+}
+
+// restoreBackup makes a backup of the deployment, whose only copy is api,
+// loads it, records the restore if recorded, and returns a new copy started
+// on it.
+func restoreBackup(t *testing.T, deployment *servertest.Deployment, api *servertest.Copy, recorded bool) *servertest.Copy {
+	t.Helper()
+	restore := deployment.Backup(t)
+	api.Stop(t)
+	restore(t)
+	if recorded {
+		recordRestore(t, deployment)
+	}
+	return deployment.StartCopy(t, servertest.CopyOptions{})
+}
+
+// signInAdmin signs the template's administrator in on api from a new browser,
+// with password and code, and returns its client.
+func signInAdmin(t *testing.T, deployment *servertest.Deployment, api *servertest.Copy) *http.Client {
+	t.Helper()
+	client := servertest.NewClient(t)
+	startCodeSignIn(t, api, client, servertest.AdminEmail)
+	status, body := sendRequest(t, client, codeRequest(t, api, deployment.AdminCode(t)))
+	require.Equal(t, http.StatusCreated, status, "body: %s", body)
+	return client
+}
+
+// A recorded restore puts amplop under maintenance, each time: a member is
+// refused at sign-in, an administrator gets in and ends it, and the member
+// signs in again.
+func TestMaintenanceAfterRestore(t *testing.T) {
+	t.Parallel()
+	// Given a backup restored and recorded, and maintenance ended after it.
+	deployment := servertest.NewDeployment(t, servertest.Options{})
+	api := restoreBackup(t, deployment, deployment.StartCopy(t, servertest.CopyOptions{}), true)
+	require.True(t, underMaintenance(t, api))
+	_, err := deployment.EndMaintenance(t)
+	require.NoError(t, err)
+	require.False(t, underMaintenance(t, api))
+
+	// When another backup is restored and recorded.
+	api = restoreBackup(t, deployment, api, true)
+
+	// Then only an administrator gets in.
+	assert.True(t, underMaintenance(t, api))
+	status, body := postSignIn(t, api, servertest.NewClient(t), servertest.MemberEmail, servertest.MemberPassword)
+	require.Equal(t, http.StatusForbidden, status, "body: %s", body)
+	typ, _ := problemOf(t, body)
+	assert.Equal(t, underMaintenanceType, typ)
+	admin := signInAdmin(t, deployment, api)
+	assert.True(t, sessionSaysMaintenance(t, api, admin))
+
+	// And once they ended it, the member does too.
+	status, body = sendRequest(t, admin, maintenanceSave(t, api, endBody(t, servertest.AdminPassword)))
+	require.Equal(t, http.StatusNoContent, status, "body: %s", body)
+	assert.False(t, underMaintenance(t, api))
+	assert.False(t, sessionSaysMaintenance(t, api, admin))
+	signInAs(t, api, servertest.MemberEmail, "after maintenance")
+}
+
+// A restore nobody recorded refuses nobody: amplop cannot know of it.
+func TestMaintenanceUnrecordedRestore(t *testing.T) {
+	t.Parallel()
+	// Given a backup restored and not recorded.
+	deployment := servertest.NewDeployment(t, servertest.Options{})
+	api := restoreBackup(t, deployment, deployment.StartCopy(t, servertest.CopyOptions{}), false)
+
+	// When a member signs in.
+	status, body := postSignIn(t, api, servertest.NewClient(t), servertest.MemberEmail, servertest.MemberPassword)
+
+	// Then they are in.
+	require.Equal(t, http.StatusCreated, status, "body: %s", body)
+	assert.False(t, underMaintenance(t, api))
+}
+
+// Under maintenance a sign-in says so only to a member who typed the right
+// password, gives them nothing, and does not count as a failure.
+func TestMaintenanceSignIn(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name, email, password string
+		// change is run on the member's account first, empty for none.
+		change   string
+		status   int
+		problem  string // empty for a sign-in that goes on
+		failures int    // sign-ins that count toward the limit
+	}{
+		{"a member's right password is refused", servertest.MemberEmail, servertest.MemberPassword, "", http.StatusForbidden, underMaintenanceType, 0},
+		{"a member with two-factor is refused before the code", servertest.MemberEmail, servertest.MemberPassword,
+			"INSERT INTO user_totp (user_id, key_id, secret_ciphertext, confirmed_at, started_at, session_id) VALUES ($1, '1', 'ciphertext', now(), now(), gen_random_uuid())",
+			http.StatusForbidden, underMaintenanceType, 0},
+		{"a wrong password reads as ever", servertest.MemberEmail, "a wrong password", "", http.StatusUnauthorized, invalidCredentialsType, 1},
+		{"a deactivated member reads that they are", servertest.MemberEmail, servertest.MemberPassword, deactivateMember, http.StatusForbidden, accountDeactivatedType, 0},
+		{"an administrator goes on to the code", servertest.AdminEmail, servertest.AdminPassword, "", http.StatusCreated, "", 0},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			// Given amplop under maintenance.
+			deployment := servertest.NewDeployment(t, servertest.Options{})
+			api := deployment.StartCopy(t, servertest.CopyOptions{})
+			if c.change != "" {
+				_, err := deployment.DB.Exec(t.Context(), c.change, memberID(t, deployment, servertest.MemberEmail))
+				require.NoError(t, err)
+			}
+			startMaintenance(t, deployment)
+			sessions := countRows(t, deployment, "transient.sessions")
+
+			// When the account signs in.
+			got := answerOf(t, servertest.NewClient(t), signInRequest(t, api, c.email, c.password))
+
+			// Then
+			require.Equal(t, c.status, got.status, "body: %s", got.body)
+			assert.Equal(t, sessions, countRows(t, deployment, "transient.sessions"))
+			assert.Equal(t, c.failures, countAttempts(t, deployment, signInAttempts))
+			if c.problem == "" {
+				assert.JSONEq(t, signInCodeBody, string(got.body))
+				return
+			}
+			typ, _ := problemOf(t, got.body)
+			assert.Equal(t, c.problem, typ)
+			assert.Empty(t, got.header.Values("Set-Cookie"))
+			assert.Zero(t, countRows(t, deployment, "transient.sign_in_challenges"))
+		})
+	}
+}
+
+// A member's session that exists under maintenance signs no one in, and works
+// again after it; an administrator's goes on.
+func TestMaintenanceSession(t *testing.T) {
+	t.Parallel()
+	// Given a member and an administrator signed in, and then maintenance, long
+	// enough after that a request would save the session's last use.
+	deployment := servertest.NewDeployment(t, servertest.Options{})
+	api := deployment.StartCopy(t, servertest.CopyOptions{})
+	member, admin := deployment.Member(t), deployment.Admin(t)
+	deployment.Clock.Advance(session.TouchInterval)
+	before := newestSession(t, deployment, memberID(t, deployment, servertest.MemberEmail))
+	startMaintenance(t, deployment)
+
+	// When each asks who is signed in.
+	refused := answerOf(t, member, currentRequest(t, api, http.MethodGet))
+	saysMaintenance := sessionSaysMaintenance(t, api, admin)
+
+	// Then the member is not, and a refused request is no use of the session.
+	assertSessionRefused(t, refused)
+	assert.Equal(t, before, newestSession(t, deployment, memberID(t, deployment, servertest.MemberEmail)))
+	assert.True(t, saysMaintenance)
+
+	// And after maintenance the member is.
+	_, err := deployment.EndMaintenance(t)
+	require.NoError(t, err)
+	assert.False(t, sessionSaysMaintenance(t, api, member))
 }
 
 // An administrator ends maintenance once, with their password, and one event
@@ -262,6 +430,26 @@ func TestMaintenanceEndRollsBack(t *testing.T) {
 	}
 }
 
+// A start that can't put a restored database under maintenance fails with the
+// cause and serves nobody, and the restore stays recorded for the next start.
+func TestMaintenanceNotStarted(t *testing.T) {
+	t.Parallel()
+	// Given a recorded restore, whose database refuses to save maintenance.
+	deployment := servertest.NewDeployment(t, servertest.Options{})
+	deployment.Backup(t)(t)
+	recordRestore(t, deployment)
+	_, err := deployment.DB.Exec(t.Context(), refuseWrites+"CREATE TRIGGER refuse_write BEFORE UPDATE ON maintenance FOR EACH ROW EXECUTE FUNCTION refuse_write()")
+	require.NoError(t, err)
+
+	// When
+	err = deployment.LaunchCopy(t, servertest.CopyOptions{}).WaitExit(t)
+
+	// Then
+	require.ErrorContains(t, err, "prepare the restored database: ")
+	require.ErrorContains(t, err, "write refused")
+	assert.Equal(t, 1, savedRows(t, deployment, "SELECT count(*) FROM recorded_restore"))
+}
+
 // amplop end-maintenance ends it beside a running copy, asks nothing, and says
 // so, and its event names nobody; without maintenance it says that and changes
 // nothing.
@@ -292,6 +480,25 @@ was made: check them in the app.
 	require.NoError(t, err)
 	assert.Equal(t, "amplop is not under maintenance. Nothing changed.\n", output)
 	assert.Len(t, maintenanceEvents(t, deployment), 1)
+}
+
+// Between amplop record-restore and the update that prepares the database,
+// amplop end-maintenance changes nothing and says what to do: maintenance has
+// not started yet, and would start after it.
+func TestEndMaintenanceBeforeUpdate(t *testing.T) {
+	t.Parallel()
+	// Given a recorded restore that no update prepared.
+	deployment := servertest.NewDeployment(t, servertest.Options{})
+	deployment.Backup(t)(t)
+	recordRestore(t, deployment)
+
+	// When
+	output, err := deployment.EndMaintenance(t)
+
+	// Then
+	require.ErrorContains(t, err, "was restored, and amplop has not prepared it for use yet: run amplop migrate, then this command again")
+	assert.Empty(t, output)
+	assert.True(t, underMaintenance(t, deployment.StartCopy(t, servertest.CopyOptions{})))
 }
 
 // amplop end-maintenance needs the workflow tables, though it saves no job:

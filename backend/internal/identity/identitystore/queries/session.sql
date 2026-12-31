@@ -85,17 +85,20 @@ RETURNING token_hash, user_id, created_at, last_used_at, expires_at, user_agent,
 
 -- name: ReadSessionIdentity :one
 -- The session with its account, whether two-factor authentication is on,
--- and whether the account's email is verified, read as one snapshot. An
--- expired row is returned too: the rules in Go decide what a row's times
--- mean. A deactivated account's session identifies no one.
+-- whether the account's email is verified, and whether amplop is under
+-- maintenance, read as one snapshot. An expired row is returned too: the
+-- rules in Go decide what a row's times mean, and whether the account may use
+-- it under maintenance. A deactivated account's session identifies no one.
 SELECT sessions.token_hash, sessions.user_id, sessions.created_at, sessions.last_used_at,
     sessions.expires_at, sessions.user_agent, sessions.signed_in_from, sessions.id,
     users.email, users.role,
     (user_totp.confirmed_at IS NOT NULL)::boolean AS totp_confirmed,
-    (users.email_verified_at IS NOT NULL)::boolean AS email_verified
+    (users.email_verified_at IS NOT NULL)::boolean AS email_verified,
+    maintenance.active AS under_maintenance
 FROM transient.sessions
 JOIN users ON users.id = sessions.user_id
 LEFT JOIN user_totp ON user_totp.user_id = users.id
+CROSS JOIN maintenance
 WHERE sessions.token_hash = @token_hash AND users.deactivated_at IS NULL;
 
 -- name: InsertSignInChallenge :exec

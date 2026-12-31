@@ -24,6 +24,8 @@ func RecordRestore(ctx context.Context, database postgres.Settings, output io.Wr
 
 Once you start amplop:
 - Everyone has to sign in again.
+- amplop is under maintenance: only administrators can sign in, until one of
+  them ends it in the app or you run amplop end-maintenance.
 - Messages that were waiting to be sent when the backup was made will not
   go out. Their senders find them in the Outbox and can send them again.
 `, name)

@@ -6,13 +6,14 @@
 //
 // DESIGN: Every transaction that writes runs at READ COMMITTED and closes
 // each gap between a read and the write that depends on it with a lock.
-// Four reads stay open, because every order gives a result the two requests
+// Five reads stay open, because every order gives a result the two requests
 // give one after the other: the kept session when a member ends the others
 // (identitystore's DeleteUserOtherSessions), the session that stops the
 // two-factor offer (identitystore's StopTOTPOffer), the session that saves
-// system email (identitystore's UpdateSystemEmail), and the sessions a sign-in
-// ends at the cap (identitystore's DeleteUserSurplusSessions), where one
-// that is used meanwhile ends as if the sign-in had come first. The six
+// system email (identitystore's UpdateSystemEmail), whether amplop is under
+// maintenance at a sign-in (identitystore's StartSignIn), and the sessions a
+// sign-in ends at the cap (identitystore's DeleteUserSurplusSessions), where
+// one that is used meanwhile ends as if the sign-in had come first. The six
 // read-only transactions that fill a page (the conversation list, its
 // count of newer ones, the place counts, one conversation, the labels, and
 // the found messages) run at REPEATABLE READ, so a page's reads share one
@@ -79,11 +80,12 @@
 // DESIGN: The transaction that prepares a restored database stands outside
 // this order: it empties the schema transient, ranks 5 and 8, table by table,
 // writes the row of database_generation, which nothing else writes, then
-// changes each area's rows, those of outgoing_messages, rank 7, and may save
-// jobs, rank 9. [Migrate] runs it under the migration lock, and refuses beside
-// a copy that holds the copy lock ([HoldCopyLock]), and [Open] refuses the
-// database until it has committed. What holds no copy lock can still wait for it,
-// deadlock with it, or save a row it does not see, e.g. a session, which then
+// changes each area's rows, the maintenance row, rank 2, and those of
+// outgoing_messages, rank 7, and may save jobs, rank 9. [Migrate] runs it
+// under the migration lock, and refuses beside a copy that holds the copy
+// lock ([HoldCopyLock]), and [Open] refuses the database until it has
+// committed. What holds no copy lock can still wait for it, deadlock with
+// it, or save a row it does not see, e.g. a session, which then
 // stays: a copy that just lost the lock and has not stopped yet, or a command
 // that was open through the restore, e.g. amplop recover-admin. PostgreSQL ends
 // one side of a deadlock: a request answers 500, a command fails, or the update

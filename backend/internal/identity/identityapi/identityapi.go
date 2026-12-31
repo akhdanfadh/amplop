@@ -72,7 +72,8 @@ func addTags(api *httpapi.API) {
 	api.AddTag(tagPasswordReset, "Set a forgotten password with an emailed link.")
 	api.AddTag(tagRegistration, "Open or close registration, and create member accounts with emailed links.")
 	api.AddTag(tagMembers, "List, deactivate, and reactivate accounts. Administrators only.")
-	api.AddTag(tagMaintenance, "See whether amplop is under maintenance, and end it.")
+	api.AddTag(tagMaintenance, "See whether amplop is under maintenance, and end it. "+
+		"While amplop is under maintenance, Sign In answers a member 403 with type under-maintenance.")
 	api.AddTag(tagSystemEmail, "The instance's own sender of links and notices. Administrators only.")
 }
 

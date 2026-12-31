@@ -3,11 +3,22 @@ package maintenance
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"amplop/internal/identity/account"
 	"amplop/internal/util/memberid"
 )
+
+// ErrActive means amplop is under maintenance: only administrators can use
+// amplop, and nobody can register or ask for a password reset.
+var ErrActive = errors.New("amplop is under maintenance")
+
+// KeepsOut reports whether amplop keeps out an account with role while
+// underMaintenance is true: everyone but an administrator.
+func KeepsOut(role account.Role, underMaintenance bool) bool {
+	return underMaintenance && role != account.RoleAdmin
+}
 
 // Action is what [Storage.UpdateMaintenance] does with the state.
 type Action string
@@ -55,6 +66,23 @@ func New(storage Storage, now func() time.Time) *Service {
 // Active reports whether amplop is under maintenance.
 func (s *Service) Active(ctx context.Context) (bool, error) {
 	return s.storage.ReadMaintenance(ctx)
+}
+
+// CheckEnded returns [ErrActive] while amplop is under maintenance, and nil
+// otherwise.
+//
+// DESIGN: it takes no lock. While a copy runs, the state changes only when
+// maintenance ends, so a request can be refused a moment too long and is never
+// let through too early.
+func (s *Service) CheckEnded(ctx context.Context) error {
+	active, err := s.Active(ctx)
+	if err != nil {
+		return err
+	}
+	if active {
+		return ErrActive
+	}
+	return nil
 }
 
 // End ends maintenance and records actorID, an administrator, as who ended it.
