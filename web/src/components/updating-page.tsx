@@ -9,19 +9,19 @@ import { SignedOutPage } from "@/components/signed-out-page";
 const words: Record<ShownReadiness, { title: string; lead: string }> = {
   shown: {
     title: "amplop is starting or updating",
-    lead: "This page continues by itself when amplop is ready.",
+    lead: "Keep this tab open, and amplop loads once it's ready.",
   },
   long: {
     title: "amplop is taking longer than usual",
     lead:
       "It's still starting or updating. Ask your administrator to check amplop's log. " +
-      "This page continues by itself when amplop is ready.",
+      "Keep this tab open, and amplop loads once it's ready.",
   },
   silent: {
     title: "amplop isn't answering",
     lead:
       "Ask your administrator to check amplop's log. " +
-      "This page continues by itself when amplop is ready.",
+      "Keep this tab open, and amplop loads once it's ready.",
   },
 };
 

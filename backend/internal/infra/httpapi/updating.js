@@ -23,11 +23,11 @@
   var longAfter = 5 * 60 * 1000;
   var long = {
     title: "amplop is taking longer than usual",
-    text: "It's still starting or updating. Ask your administrator to check amplop's log. This page continues by itself when amplop is ready.",
+    text: "It's still starting or updating. Ask your administrator to check amplop's log. Keep this tab open, and amplop loads once it's ready.",
   };
   var silent = {
     title: "amplop isn't answering",
-    text: "Ask your administrator to check amplop's log. This page continues by itself when amplop is ready.",
+    text: "Ask your administrator to check amplop's log. Keep this tab open, and amplop loads once it's ready.",
   };
   var openedAt = Date.now();
   // When amplop last said that it is not ready, first by sending this page.

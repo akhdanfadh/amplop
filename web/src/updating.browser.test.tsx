@@ -230,7 +230,9 @@ describe("an open page while amplop updates", () => {
 
     // Then
     for (const words of seen) {
-      expect(words).toContain("amplop is starting or updating, so");
+      expect(words).toContain(
+        "amplop is starting or updating, so nothing can be loaded or saved. Keep this tab open, and you can go on from here once it's ready.",
+      );
       expect(words).toContain("Subject 2");
       expect(words).not.toMatch(failureWords);
     }
@@ -241,8 +243,18 @@ describe("an open page while amplop updates", () => {
   });
 
   it.each([
-    { stage: "takes over 5 minutes", state: "updating", words: /^amplop is taking longer/u },
-    { stage: "is not heard of for 5 minutes", state: "gone", words: /^amplop isn't answering/u },
+    {
+      stage: "takes over 5 minutes",
+      state: "updating",
+      words:
+        "amplop is taking longer than usual to start or update, so nothing can be loaded or saved. Ask your administrator to check amplop's log, and keep this tab open: you can go on from here once it's ready.",
+    },
+    {
+      stage: "is not heard of for 5 minutes",
+      state: "gone",
+      words:
+        "amplop isn't answering, so nothing can be loaded or saved. Ask your administrator to check amplop's log, and keep this tab open: you can go on from here once it's ready.",
+    },
   ] as const)("says when amplop $stage", async ({ state, words }) => {
     // Given
     const { clock, copy } = await open(inbox);
@@ -254,8 +266,7 @@ describe("an open page while amplop updates", () => {
     await seconds(clock, 2);
 
     // Then
-    await expect.element(banner()).toMatchTextContent(words);
-    await expect.element(banner()).toMatchTextContent(/Ask your administrator/u);
+    await expect.element(banner()).toHaveTextContent(words);
   });
 
   it.each([
@@ -623,7 +634,7 @@ describe("an open page while amplop updates", () => {
     await tell("changed");
     await clock.advance(longMs);
     await seconds(clock, 2);
-    const last = page.getByText(/continues by itself when amplop is ready\.$/u);
+    const last = page.getByText(/amplop loads once it's ready\.$/u);
     await expect.element(last).toBeVisible();
     await expect.element(last).not.toBeInViewport({ ratio: 1 });
 
@@ -701,6 +712,11 @@ describe("a page loaded while amplop updates", () => {
     const card = title("amplop is starting or updating");
     await expect.element(card).toBeVisible();
     await expect.element(card).toHaveFocus();
+    await expect
+      .element(
+        page.getByText("Keep this tab open, and amplop loads once it's ready.", { exact: true }),
+      )
+      .toBeVisible();
     expect(page.getByRole("heading").elements()).toHaveLength(1);
     expect(banner().query()).toBeNull();
     copy.state = "ready";
@@ -714,11 +730,17 @@ describe("a page loaded while amplop updates", () => {
       stage: "takes over 5 minutes",
       state: "updating",
       words: "amplop is taking longer than usual",
+      lead: "It's still starting or updating. Ask your administrator to check amplop's log. Keep this tab open, and amplop loads once it's ready.",
     },
-    { stage: "is not heard of for 5 minutes", state: "gone", words: "amplop isn't answering" },
+    {
+      stage: "is not heard of for 5 minutes",
+      state: "gone",
+      words: "amplop isn't answering",
+      lead: "Ask your administrator to check amplop's log. Keep this tab open, and amplop loads once it's ready.",
+    },
   ] as const)(
     "says when amplop $stage, and moves focus to the new title",
-    async ({ state, words }) => {
+    async ({ state, words, lead }) => {
       // Given
       const { clock, copy } = await openFresh(inbox);
       await seconds(clock, 3);
@@ -732,7 +754,7 @@ describe("a page loaded while amplop updates", () => {
       // Then
       await expect.element(title(words)).toHaveFocus();
       expect(document.title).toBe(`${words} - amplop`);
-      await expect.element(page.getByText(/Ask your administrator/u)).toBeVisible();
+      await expect.element(page.getByText(lead, { exact: true })).toBeVisible();
     },
   );
 });

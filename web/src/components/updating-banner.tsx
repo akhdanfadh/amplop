@@ -9,13 +9,13 @@ import { ConditionBanner } from "@/components/banner";
 const words: Record<ShownReadiness, string> = {
   shown:
     "amplop is starting or updating, so nothing can be loaded or saved. " +
-    "Keep this tab open: it continues by itself.",
+    "Keep this tab open, and you can go on from here once it's ready.",
   long:
     "amplop is taking longer than usual to start or update, so nothing can be loaded or saved. " +
-    "Ask your administrator to check amplop's log, and keep this tab open: it continues by itself.",
+    "Ask your administrator to check amplop's log, and keep this tab open: you can go on from here once it's ready.",
   silent:
     "amplop isn't answering, so nothing can be loaded or saved. " +
-    "Ask your administrator to check amplop's log, and keep this tab open: it continues by itself.",
+    "Ask your administrator to check amplop's log, and keep this tab open: you can go on from here once it's ready.",
 };
 
 /**
