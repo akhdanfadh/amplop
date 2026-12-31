@@ -16,7 +16,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import { RadioChoice } from "@/components/radio-choice";
+import { RadioGroup } from "@/components/ui/radio-group";
 import {
   InputOTP,
   InputOTPGroup,
@@ -231,26 +232,14 @@ export function ChoiceField({
             }}
           >
             {options.map((option) => (
-              <RadioGroupItem
+              <RadioChoice
                 key={option.value}
                 value={option.value}
-                // The line about the option sits in its row, so a press on it
-                // chooses it, but only the label names it.
-                aria-labelledby={`${id}-${option.value}-label`}
-                // Focus lands on a radio, not the group, so each names the error.
-                aria-describedby={[`${id}-${option.value}`, invalid && errorId]
-                  .filter(Boolean)
-                  .join(" ")}
+                label={option.label}
+                description={option.description}
+                errorId={invalid ? errorId : undefined}
                 onBlur={control.onBlur}
-                className="items-start py-1 *:data-[slot=radio-group-indicator]:mt-0.5"
-              >
-                <span className="flex flex-col gap-0.5">
-                  <span id={`${id}-${option.value}-label`}>{option.label}</span>
-                  <span id={`${id}-${option.value}`} className="text-muted-foreground">
-                    {option.description}
-                  </span>
-                </span>
-              </RadioGroupItem>
+              />
             ))}
           </RadioGroup>
           {invalid && <ErrorLine id={errorId} errors={errors} />}

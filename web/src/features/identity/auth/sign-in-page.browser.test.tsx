@@ -1010,3 +1010,89 @@ describe("sign-in during maintenance", () => {
     await expect.element(maintenanceNotice()).not.toBeInTheDocument();
   });
 });
+
+const usualResetLead = "Enter the email address you sign in with.";
+const addressField = () => page.getByRole("textbox", { name: "Email address" });
+
+/**
+ * sendExpired renders sign-in and sends an expired password. It returns the
+ * router, and what the render returned.
+ */
+async function sendExpired() {
+  const server = fakeServer();
+  server.on("POST", "/api/v0/sessions", () =>
+    problem(forbidden, "/api/v0/problems/password-expired", { title: "Password expired" }),
+  );
+  server.on("POST", "/api/v0/password-reset/links", () => data({ status: "requested" }));
+  const router = await appRouter("/sign-in", server);
+  const screen = await render(<RouterProvider router={router} />);
+  await sendPassword();
+  await expect.element(page.getByRole("heading", { name: "Reset your password" })).toBeVisible();
+  return { router, screen };
+}
+
+describe("sign-in with a password that a restore expired", () => {
+  const reason =
+    "Your password no longer works, because amplop was restored from a backup. amplop can email you a link to choose a new one.";
+
+  it("opens the page that sends a link, with the reason and the address filled in", async () => {
+    // When
+    const { router } = await sendExpired();
+
+    // Then
+    await expect.element(page.getByText(reason)).toBeVisible();
+    await expect.element(addressField()).toHaveValue("ana@example.com");
+    expect(router.state.location.pathname).toBe("/forgot-password");
+    // The address is personal, and an address bar is kept in the history.
+    expect(router.state.location.href).not.toContain("ana");
+  });
+
+  it("says the reason again after a reload", async () => {
+    // Given
+    const { router, screen } = await sendExpired();
+
+    // When
+    await screen.unmount();
+    await render(<RouterProvider router={router} />);
+
+    // Then
+    await expect.element(page.getByText(reason)).toBeVisible();
+    await expect.element(addressField()).toHaveValue("ana@example.com");
+  });
+
+  it("gives no reason once another address can be typed", async () => {
+    // Given
+    await sendExpired();
+    await userEvent.click(page.getByRole("button", { name: "Send reset link" }));
+
+    // When
+    await userEvent.click(page.getByRole("button", { name: "Ask again or change the address" }));
+
+    // Then
+    await expect.element(page.getByText(usualResetLead)).toBeVisible();
+    await expect.element(addressField()).toHaveValue("ana@example.com");
+    expect(page.getByText(reason).query()).toBeNull();
+  });
+});
+
+describe('"Forgot password?" at sign-in', () => {
+  it.each([
+    { typed: "ana@example.com", name: "the address typed at sign-in" },
+    // What cannot be an address yet comes along too, to be mended there.
+    { typed: "ana@", name: "an address typed by half" },
+    { typed: "", name: "nothing where nothing was typed" },
+  ])("opens the page that sends a link with $name", async ({ typed }) => {
+    // Given
+    const router = await appRouter("/sign-in");
+    await render(<RouterProvider router={router} />);
+    await userEvent.fill(addressField(), typed);
+
+    // When
+    await userEvent.click(page.getByRole("link", { name: "Forgot password?" }));
+
+    // Then: nobody's password is known to have expired.
+    await expect.element(page.getByText(usualResetLead)).toBeVisible();
+    await expect.element(addressField()).toHaveValue(typed);
+    expect(router.state.location.href).toBe("/forgot-password");
+  });
+});

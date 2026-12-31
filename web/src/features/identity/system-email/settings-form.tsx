@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode
 import { useSelector } from "@tanstack/react-form";
 import { useIsMutating, useQueryClient } from "@tanstack/react-query";
 import {
+  getGetMaintenanceSettingsQueryKey,
   getGetRegistrationSettingsQueryKey,
   getGetSystemEmailQueryKey,
   getSendSystemEmailTestMessageMutationKey,
@@ -187,10 +188,13 @@ export function SettingsForm({
         // read that ran, e.g. the one after a save whose answer was lost.
         void client.invalidateQueries({ queryKey: getGetSystemEmailQueryKey() });
       },
-      // A save clears the tested time, which pauses an open registration, so
-      // Registration reads its status again before it next draws.
-      onSettled: () =>
-        void client.invalidateQueries({ queryKey: getGetRegistrationSettingsQueryKey() }),
+      // A save clears the tested time, which pauses an open registration and
+      // blocks an end of maintenance that expires passwords, so Registration
+      // reads again before it next draws, and that end as it opens.
+      onSettled: () => {
+        void client.invalidateQueries({ queryKey: getGetRegistrationSettingsQueryKey() });
+        void client.invalidateQueries({ queryKey: getGetMaintenanceSettingsQueryKey() });
+      },
     },
   });
   // The dialog sends the save, and hands over what neither the password nor

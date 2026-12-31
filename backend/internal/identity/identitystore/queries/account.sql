@@ -30,9 +30,10 @@ SELECT id, email, role, deactivated_at FROM users WHERE id = @user_id FOR UPDATE
 SELECT (email_verified_at IS NOT NULL)::boolean AS verified FROM users WHERE id = @user_id;
 
 -- name: ReadUserPasswordHash :one
--- The account's password hash. Run after LockUser, as its own statement,
--- so it reads the row as the lock holds it.
-SELECT password_hash FROM users WHERE id = @user_id;
+-- The account's password hash, and when it expired, NULL while it has not.
+-- Run after LockUser, as its own statement, so it reads the row as the lock
+-- holds it.
+SELECT password_hash, password_expired_at FROM users WHERE id = @user_id;
 
 -- name: HasUserEmail :one
 SELECT EXISTS (SELECT 1 FROM users WHERE email = @email);
@@ -44,7 +45,27 @@ UPDATE users SET email_verified_at = @email_verified_at WHERE id = @user_id;
 UPDATE users SET deactivated_at = @deactivated_at WHERE id = @user_id;
 
 -- name: UpdateUserPassword :exec
-UPDATE users SET password_hash = @password_hash WHERE id = @user_id;
+-- A new password has not expired.
+UPDATE users SET password_hash = @password_hash, password_expired_at = NULL WHERE id = @user_id;
+
+-- name: ExpireMemberUserPasswords :exec
+-- Every member's, deactivated ones included: they may be reactivated later.
+UPDATE users SET password_expired_at = @expired_at WHERE role = 'member';
+
+-- name: ReadUserPasswordStakes :one
+-- Whose passwords an end of maintenance decides on, and whether the restore
+-- stopped an administrator's, which the end only reports.
+SELECT
+    EXISTS (SELECT FROM users WHERE role = 'member') AS has_members,
+    EXISTS (SELECT FROM users WHERE role = 'member' AND deactivated_at IS NULL) AS has_active_members,
+    EXISTS (SELECT FROM users WHERE role = 'admin' AND password_expired_at IS NOT NULL) AS admin_expired;
+
+-- name: ExpireAdminUserPasswordsWithoutTOTP :exec
+-- An administrator can sign in during maintenance, and without a confirmed
+-- factor the restored password would be enough.
+UPDATE users SET password_expired_at = @expired_at
+WHERE role = 'admin' AND NOT EXISTS (
+    SELECT FROM user_totp WHERE user_totp.user_id = users.id AND user_totp.confirmed_at IS NOT NULL);
 
 -- name: ReadUserID :one
 -- The ID of the account with the email, if any. A password reset request and

@@ -21,8 +21,9 @@ sequenceDiagram
     Session->>Account: Authenticate
     Note over Account: the slow password hash, with no lock held
     Session->>Store: GiveBackAttempt, or ReadGuessing if the password was wrong
+    Session->>Store: ReadRefusalFacts, for the reason to give, if it was wrong, also when the next step finds so
     Session->>Store: StartSignIn
-    Note over Store: under the member's lock: compare the hash again, refuse a deactivated account, and a member while amplop is under maintenance, then save a challenge, or a session, which ends the one the request carried
+    Note over Store: under the member's lock: compare the hash again, refuse a deactivated account, a member while amplop is under maintenance, and an expired password, then save a challenge, or a session, which ends the one the request carried
     API-->>Browser: a session cookie, or a challenge cookie
     opt the account has two-factor authentication
         Browser->>API: a code, with the challenge cookie

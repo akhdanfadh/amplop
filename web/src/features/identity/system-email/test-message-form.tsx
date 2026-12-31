@@ -1,6 +1,7 @@
 import { useEffect, useRef, type ReactElement } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
+  getGetMaintenanceSettingsQueryKey,
   getGetRegistrationSettingsQueryKey,
   getGetSystemEmailQueryKey,
   useSendSystemEmailTestMessage,
@@ -59,9 +60,10 @@ export function TestMessageForm({
     mutation: {
       // A pass records the tested time and a failure clears it; a lost
       // response may have done either. Either resumes or pauses an open
-      // registration, so Registration reads its status again too.
+      // registration and changes how maintenance can end, so both read again.
       onSettled: () => {
         void client.invalidateQueries({ queryKey: getGetRegistrationSettingsQueryKey() });
+        void client.invalidateQueries({ queryKey: getGetMaintenanceSettingsQueryKey() });
         return client.invalidateQueries({ queryKey: getGetSystemEmailQueryKey() });
       },
     },

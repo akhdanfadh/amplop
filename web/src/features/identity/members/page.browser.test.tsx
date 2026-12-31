@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { page, userEvent, type Locator } from "vite-plus/test/browser/context";
 import { render } from "vitest-browser-react";
 import { RouterProvider } from "@tanstack/react-router";
+import { getGetMaintenanceSettingsQueryKey } from "@/api/generated/amplop";
 import type { ListedMembers, Member } from "@/api/generated/model";
 import {
   accountPassword,
@@ -21,6 +22,7 @@ import {
   lose,
   problem,
   registrationClosed,
+  restoredMaintenance,
   type Asked,
   type Server,
 } from "@/test/server";
@@ -269,7 +271,7 @@ describe("Members", () => {
     of: sam,
     path: "/api/v0/members/{id}/reactivate",
     confirm: "Reactivate member",
-    opens: /^They will be able to sign in as before/,
+    opens: /^They will be able to use amplop again/,
     lead: "Enter the password you sign in with, since this lets them back in.",
   } as const;
 
@@ -339,7 +341,7 @@ describe("Members", () => {
       action: "Reactivate",
       of: sam,
       facts: [
-        /able to sign in as before/,
+        /able to use amplop again/,
         /connected accounts will sync again/,
         /Messages that failed .* stay unsent until they send them again/,
       ],
@@ -369,7 +371,7 @@ describe("Members", () => {
     await expect
       .element(dialog().getByLabelText("Your amplop password", { exact: true }))
       .toHaveAccessibleDescription(
-        "Their connected accounts will sync again now, and they will be able to sign in as before once maintenance ends. Messages that failed while they were deactivated stay unsent until they send them again. Enter the password you sign in with, since this lets them back in once maintenance ends.",
+        "Their connected accounts will sync again now, and they will be able to use amplop again once maintenance ends. Messages that failed while they were deactivated stay unsent until they send them again. Enter the password you sign in with, since this lets them back in once maintenance ends.",
       );
   });
 
@@ -579,6 +581,24 @@ describe("Members", () => {
     // Then
     await expect.element(dialog()).not.toBeInTheDocument();
     await expect.element(inRow(jo.email, "Reactivate")).toBeVisible();
+  });
+
+  // Nothing visible says it. web/AGENTS.md, "Reading and writing data": a write
+  // marks the reads it changes out of date.
+  it("marks how maintenance can end out of date after a change", async () => {
+    // Given
+    const { queryClient } = (await open(api([admin, jo]).server)).options.context;
+    queryClient.setQueryData(getGetMaintenanceSettingsQueryKey(), { data: restoredMaintenance });
+    await userEvent.click(inRow(jo.email, "Deactivate"));
+
+    // When
+    await answerPasswordDialog("Deactivate member");
+
+    // Then
+    await expect.element(dialog()).not.toBeInTheDocument();
+    expect(queryClient.getQueryState(getGetMaintenanceSettingsQueryKey())?.isInvalidated).toBe(
+      true,
+    );
   });
 
   it("shows a change whose answer was lost", async () => {

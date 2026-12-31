@@ -918,9 +918,11 @@ docker compose up -d --wait amplop
 ```
 
 Passwords and two-factor authentication are again what they were when the
-backup was made. If someone else may know an administrator's password from
-then, or if you ran [`recover-admin`](#administrator-recovery) since the
-backup, replace it now, before the site opens:
+backup was made, with one exception: amplop no longer accepts the password
+of an administrator without two-factor authentication. That administrator
+needs a new one now, before the site opens. So does one whose password from
+then someone else may know, or for whom you ran
+[`recover-admin`](#administrator-recovery) since the backup:
 `docker compose exec amplop amplop recover-admin admin@example.com`. If you
 used `--remove-system-email` since the backup, do step 1 of [When system
 email changes](#when-system-email-changes) now instead, and its other steps
@@ -939,13 +941,31 @@ amplop is now under maintenance: its background work runs, but only
 administrators can sign in, and nobody can create an account or reset a
 password. Sign in as an administrator, and follow "See what to check" at the
 top of the page. It leads to Members, Registration, and System email, which
-are as they were when the backup was made. Once they are as you want them,
-press End maintenance there, which asks for your password. Or end it from
-the host, which asks for none:
+are as they were when the backup was made.
+
+When maintenance ends, members' old passwords stop working, and each member
+chooses a new one through an emailed link. So before you end it:
+
+- Send a test message from System email. While old passwords would stop
+  working and a member is active, amplop refuses the end until one has passed
+  since the restore.
+- Look for members who can't open the mailbox behind their address: they
+  can't choose a new password.
+- Keep the old passwords only if the backup has everyone's newest one, e.g.
+  amplop ran as usual until you stopped it, made the backup, and moved it to
+  a new server. An administrator chooses this on the page that "See what to
+  check" opens.
+
+Once all is as you want it, press End maintenance on that page, which asks for
+your password. Or end it from the host, which asks for none and does what the
+page says about passwords:
 
 ```sh
 docker compose exec -T amplop amplop end-maintenance
 ```
+
+A member who has used up their links can ask again after
+[`clear-limits`](#limits).
 
 If the command with `--wait` fails, or does not return, see [When amplop is
 not ready](#when-amplop-is-not-ready). Where that section says
@@ -1024,9 +1044,10 @@ before Caddy opens the site.
 If you forget it, amplop can send such a message a second time, and a
 session someone ended, or a link someone used, works again. amplop is then
 not under maintenance either, so someone deactivated since the backup can
-sign in. Record it as soon as you notice, with amplop stopped: the messages
-already sent stay sent, and amplop then takes the time it last ran for the
-time of the backup.
+sign in, and members' old passwords keep working, also one that someone
+replaced because another person knew it. Record it as soon as you notice,
+with amplop stopped: the messages already sent stay sent, and amplop then
+takes the time it last ran for the time of the backup.
 
 ## Message content
 
@@ -1167,6 +1188,10 @@ instead, once their email address is verified, but not while amplop is
 under [maintenance](#maintenance). Setup does not verify
 the first administrator's address, so one who forgets their password
 before verifying it needs this command.
+
+After a restore, an administrator without two-factor authentication needs
+this command too: amplop no longer accepts the password from the backup.
+No email is needed for it.
 
 With amplop running:
 
@@ -1383,6 +1408,12 @@ every change is recorded. An event says what happened and who was involved,
 never the values saved or any credential.
 For a `system-email-saved` nobody you trust made, see [When system email changes](#when-system-email-changes).
 
+`database-restored` also stands for the password of an administrator without
+two-factor authentication, which the restore stops with no event of its own.
+`passwords-kept` and `passwords-not-kept` say who chose what the end of a
+restore's maintenance does with members' passwords, and
+`member-passwords-expired` that it stopped them.
+
 | Column | Meaning |
 |---|---|
 | `id` | The event's number, increasing with each event |
@@ -1502,9 +1533,17 @@ reset for each member with a verified email address, and receive the links.
 They could then read the mail of every member who has no two-factor
 authentication, since a password reset does not turn it off. If you are the
 only member, your own mail is what is at stake.
+Being without it also costs a step after each restore: the password from the
+backup no longer works, so you set a new one with
+[`amplop recover-admin`](#administrator-recovery).
 
 So turn it on, under Settings, Security, before others join, and ask them
 to turn it on too: it protects their mail also when your password is known.
+
+After a restore, don't turn two-factor authentication off in the app if
+someone else may know the password from the backup: that password alone would
+then open your account. Run `amplop recover-admin` instead, which sets a new
+password and turns it off.
 
 ### Firewalls
 

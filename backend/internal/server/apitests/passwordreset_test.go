@@ -198,7 +198,7 @@ func TestPasswordResetRequest(t *testing.T) {
 		assert.Equal(t, "Someone asked to reset the password of your amplop account at "+servertest.PublicURL+".\r\n\r\n"+
 			"To choose a new password, open this link:\r\n\r\n"+
 			servertest.PublicURL+"/reset-password#secret="+secret+"\r\n\r\n"+
-			"The link expires in 1 hour. If you didn't ask for this, you can ignore this email. Your password stays the same unless the link is used.\r\n", messageText(t, messages[0]))
+			"The link expires in 1 hour. If you didn't ask for this, you can ignore this email: nothing changes unless the link is used.\r\n", messageText(t, messages[0]))
 
 		// The table holds the secret's hash alone, and the log no secret.
 		raw, err := base64.RawURLEncoding.Strict().DecodeString(secret)

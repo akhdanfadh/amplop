@@ -15,10 +15,11 @@ type Storage interface {
 	ReadCredentials(ctx context.Context, email string) (account.Credentials, error)
 
 	// UpdateRecovery locks the user before calling update. It saves the
-	// returned hash, clears a stopped two-factor offer and authentication
-	// data (the sessions last, because they take their connect states along,
-	// which come later in the lock order), records an audit event at the
-	// returned time, and saves the recovery notice for the worker, atomically.
+	// returned hash and ends the password's expiry, clears a stopped two-factor
+	// offer and authentication data (the sessions last, because they take their
+	// connect states along, which come later in the lock order), records an audit
+	// event at the returned time, and saves the recovery notice for the worker,
+	// atomically.
 	//
 	// With [Options.RemoveSystemEmail] it first takes the lock test messages are
 	// counted under, then the one a system email save takes, and in the same

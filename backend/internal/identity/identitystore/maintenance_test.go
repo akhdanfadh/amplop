@@ -19,8 +19,8 @@ func TestUpdateMaintenanceUnknownAction(t *testing.T) {
 	require.NoError(t, err)
 
 	// When update asks for an action that does not exist.
-	err = db.UpdateMaintenance(t.Context(), memberid.ID{}, func(maintenance.State) maintenance.Change {
-		return maintenance.Change{Action: "pause", At: fixtureTime}
+	err = db.UpdateMaintenance(t.Context(), memberid.ID{}, func(maintenance.Details) (maintenance.Change, error) {
+		return maintenance.Change{Action: "pause", At: fixtureTime}, nil
 	})
 
 	// Then
@@ -34,12 +34,15 @@ func TestUpdateMaintenanceUnknownAction(t *testing.T) {
 }
 
 // The database refuses maintenance without a reason, a reason without
-// maintenance, and a reason amplop does not know.
-func TestMaintenanceReasonRefused(t *testing.T) {
+// maintenance, a reason amplop does not know, and passwords kept by anything
+// but a restore's maintenance.
+func TestMaintenanceRowRefused(t *testing.T) {
 	for _, c := range []struct{ name, set, constraint string }{
 		{"maintenance without a reason", "active = true", "maintenance_reason"},
 		{"a reason without maintenance", "reason = 'restore'", "maintenance_reason"},
 		{"an unknown reason", "active = true, reason = 'update'", "maintenance_reason_check"},
+		{"passwords kept without maintenance", "keep_passwords = true", "maintenance_keep_passwords"},
+		{"passwords kept by a maintenance started by hand", "active = true, reason = 'by-hand', keep_passwords = true", "maintenance_keep_passwords"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			// Given no maintenance.

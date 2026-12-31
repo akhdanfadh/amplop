@@ -3,6 +3,7 @@ import { useSelector } from "@tanstack/react-form";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useCreateSession } from "@/api/generated/amplop";
+import type { ProblemType } from "@/api/generated/model";
 import { failureMessage, uncertainOutcome } from "@/api/problem";
 import { signedInAs } from "./look-up";
 import { clearAccountData } from "@/api/account-data";
@@ -16,6 +17,7 @@ import { FieldGroup } from "@/components/ui/field";
 import { useMounted } from "@/hooks/use-mounted";
 
 const signInFields = ["email", "password"] as const;
+const passwordExpiredType: ProblemType = "/api/v0/problems/password-expired";
 
 /**
  * SignInForm submits credentials and reports the completed sign-in step.
@@ -23,18 +25,23 @@ const signInFields = ["email", "password"] as const;
  * "again" for a form shown again after the code step, with the address typed
  * before as email, which puts focus in the password field; "first" leaves focus
  * to the page. onDone opens the next page and returns once it shows; the form
- * waits until then. onCodeRequired gets the address typed.
+ * waits until then. onCodeRequired gets the address typed, and so does
+ * onPasswordExpired, for a password that has expired, which opens the page
+ * that replaces it and returns as onDone does. "Forgot password?" hands on
+ * whatever the email field holds, so it isn't typed twice.
  */
 export function SignInForm({
   email = "",
   shown = "first",
   onDone,
   onCodeRequired,
+  onPasswordExpired,
 }: {
   email?: string;
   shown?: "first" | "again";
   onDone: () => Promise<void>;
   onCodeRequired: (address: string) => void;
+  onPasswordExpired: (address: string) => Promise<void>;
 }): ReactElement {
   const queryClient = useQueryClient();
   const fieldsRef = useRef<HTMLDivElement>(null);
@@ -72,6 +79,10 @@ export function SignInForm({
         await enter();
         return;
       }
+      if (sent.outcome === "refused" && sent.error.problem?.type === passwordExpiredType) {
+        await onPasswordExpired(value.email);
+        return;
+      }
       if (sent.outcome !== "done") return;
       switch (sent.data.data.step) {
         case "complete":
@@ -107,7 +118,12 @@ export function SignInForm({
                 label="Password"
                 autoComplete="current-password"
                 labelAction={
-                  <Link to="/forgot-password" className={smallLinkClass}>
+                  <Link
+                    to="/forgot-password"
+                    // A function, so the field is read as the link is pressed.
+                    state={() => ({ forgotPasswordEmail: form.state.values.email })}
+                    className={smallLinkClass}
+                  >
                     Forgot password?
                   </Link>
                 }

@@ -97,6 +97,15 @@ describe("password reset pages", () => {
     await expect.element(page.getByText("ana@example.com", { exact: true })).toBeVisible();
   });
 
+  it("ask for an address, with nothing filled in, when opened by themselves", async () => {
+    // When
+    await open("/forgot-password");
+
+    // Then
+    await expect.element(page.getByText("Enter the email address you sign in with.")).toBeVisible();
+    await expect.element(page.getByRole("textbox", { name: "Email address" })).toHaveValue("");
+  });
+
   it("say what to expect after the first request, with nothing of a limit yet", async () => {
     // Given
     await open("/forgot-password", requesting());

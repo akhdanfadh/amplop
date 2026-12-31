@@ -1,25 +1,74 @@
 import { describe, expect, it } from "vite-plus/test";
 import { ApiError } from "@/api/transport";
-import { endErrorMessage, endQuestion, startErrorMessage } from "./text";
+import {
+  choiceErrorMessage,
+  endErrorMessage,
+  endQuestion,
+  restoredEndQuestion,
+  startErrorMessage,
+} from "./text";
 
 describe("endQuestion", () => {
+  it("says of a maintenance started by hand that everyone comes back", () => {
+    // When
+    const question = endQuestion();
+
+    // Then
+    expect(question.text).toBe(
+      "Everyone can use amplop again. Visitors can create member accounts if registration is open.",
+    );
+    expect(question.reason).toBe("this lets members back in");
+  });
+});
+
+describe("restoredEndQuestion", () => {
+  const opens =
+    "amplop opens to everyone who is active in Members, also anyone deactivated after the backup was made, unless you deactivated them again. Visitors can create member accounts if registration is open.";
+
   it.each([
     {
-      name: "after a restore, who comes back that the backup did not know",
-      reason: "restore",
-      text: "Everyone who is active in Members can sign in again. That includes anyone deactivated after the backup was made, unless you deactivated them again. Visitors can create member accounts if registration is open.",
+      name: "first that old passwords stop working",
+      passwords: "expire",
+      text: `Everyone else's old password stops working. When they sign in, amplop offers to email them a link to choose a new one.\n\n${opens}`,
     },
     {
-      name: "of a maintenance started by hand, that everyone comes back",
-      reason: "by-hand",
-      text: "Everyone can use amplop again. Visitors can create member accounts if registration is open.",
+      name: "first that old passwords keep working",
+      passwords: "keep",
+      text: `Everyone else's old password keeps working. If someone had replaced theirs, the old one works again, also for anyone else who knows it.\n\n${opens}`,
     },
-  ] as const)("says $name", ({ reason, text }) => {
+    { name: "nothing of passwords without members", passwords: undefined, text: opens },
+  ] as const)("says $name", ({ passwords, text }) => {
     // When
-    const question = endQuestion(reason);
+    const question = restoredEndQuestion(passwords);
 
     // Then
     expect(question.text).toBe(text);
+    expect(question.reason).toBe("this opens amplop again");
+  });
+});
+
+describe("choiceErrorMessage", () => {
+  it.each([
+    {
+      name: "a lost answer asks to look which choice is marked",
+      err: new ApiError("network", { method: "PUT" }),
+      said: "Can't reach amplop. Your choice might not have been saved. Check which one is marked, and choose again if it's wrong.",
+    },
+    {
+      name: "a refusal says that it was not saved, and why",
+      err: new ApiError("http", {
+        method: "PUT",
+        status: 403,
+        problem: { detail: "Only administrators can do this." },
+      }),
+      said: "Couldn't save your choice. Only administrators can do this.",
+    },
+  ])("$name", ({ err, said }) => {
+    // When
+    const message = choiceErrorMessage(err);
+
+    // Then
+    expect(message).toBe(said);
   });
 });
 

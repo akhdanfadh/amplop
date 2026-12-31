@@ -78,7 +78,7 @@ export function MaintenanceSection(): ReactElement {
           asking && {
             // By asking, never by next: a start must not turn into an end under
             // somebody's hands.
-            ...(asking === "start" ? startQuestion : endQuestion("by-hand")),
+            ...(asking === "start" ? startQuestion : endQuestion()),
             variables: (currentPassword) => ({
               data: { underMaintenance: asking === "start", currentPassword },
             }),

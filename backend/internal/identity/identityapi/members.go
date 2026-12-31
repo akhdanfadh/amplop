@@ -204,7 +204,7 @@ func registerReactivateMember(api *httpapi.API, handler membersHandler) {
 		Path:        membersPath + "/{id}/reactivate",
 		Summary:     "Reactivate Member",
 		Tags:        []string{tagMembers},
-		Description: "Checks the signed-in account's password, then lets a deactivated member sign in again with their existing password and authenticator. " +
+		Description: "Checks the signed-in account's password, then lets a deactivated member sign in again, with their existing authenticator, and with their existing password unless a restore expired it. " +
 			"Reactivating an active member changes nothing, and still checks it. The change is recorded in the audit log. " +
 			"Wrong passwords count toward the sign-in limits.",
 		Responses: memberChangeResponses(api),

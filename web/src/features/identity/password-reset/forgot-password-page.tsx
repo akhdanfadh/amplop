@@ -1,5 +1,5 @@
 import { useState, type ReactElement } from "react";
-import { Link } from "@tanstack/react-router";
+import { Link, useLocation } from "@tanstack/react-router";
 import { useGetMaintenance, useRequestPasswordResetLink } from "@/api/generated/amplop";
 import { NewPasswordResetRequest } from "@/api/generated/model";
 import { failureMessage } from "@/api/problem";
@@ -31,8 +31,22 @@ const requested = {
     "amplop sends only a few links a day to one address. If you've already asked several times, wait a day or ask your administrator.",
 };
 
+/**
+ * What the form says to someone whose password sign-in refused as expired.
+ */
+const expiredPasswordLead =
+  "Your password no longer works, because amplop was restored from a backup. amplop can email you a link to choose a new one.";
+
 export function ForgotPasswordPage(): ReactElement {
-  const [shown, setShown] = useState<AskForLinkShown>({ step: "form", email: "", turn: "first" });
+  // Set by sign-in, for a password that has expired.
+  const expiredEmail = useLocation({ select: (location) => location.state.passwordExpiredEmail });
+  // Set by sign-in's "Forgot password?", which gives no reason to show.
+  const typedEmail = useLocation({ select: (location) => location.state.forgotPasswordEmail });
+  const [shown, setShown] = useState<AskForLinkShown>({
+    step: "form",
+    email: expiredEmail ?? typedEmail ?? "",
+    turn: "first",
+  });
   const ask = useRequestPasswordResetLink({ mutation: { gcTime: 0 } });
   // Offline still asks, so the page never waits without saying why.
   const maintenance = useGetMaintenance({ query: { networkMode: "always" } });
@@ -90,7 +104,12 @@ export function ForgotPasswordPage(): ReactElement {
   return (
     <SignedOutPage
       title="Reset your password"
-      lead="Enter the email address you sign in with."
+      lead={
+        // The reason is the first address's, not another one's typed later.
+        expiredEmail && shown.turn === "first"
+          ? expiredPasswordLead
+          : "Enter the email address you sign in with."
+      }
       step={checking ? "checking" : "form"}
       after={back}
     >

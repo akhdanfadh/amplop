@@ -1,19 +1,32 @@
-import { useState, type ReactElement } from "react";
-import { useQueryClient } from "@tanstack/react-query";
-import { useSaveMaintenance } from "@/api/generated/amplop";
-import { useLiveSession } from "@/api/session";
+import { useRef, useState, type ReactElement } from "react";
+import { useIsMutating, useQueryClient } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import { userMessage } from "@/api/problem";
+import {
+  getSaveMaintenanceSettingsMutationKey,
+  useGetMaintenanceSettings,
+  useSaveMaintenance,
+} from "@/api/generated/amplop";
+import { useReadFailure } from "@/api/read-failure";
+import { isSessionEnded, useLiveSession } from "@/api/session";
+import { LoadingLine } from "@/components/loading-line";
+import { ReadError } from "@/components/read-error";
 import { SettingsSection } from "@/components/settings-page";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { PasswordDialog } from "@/features/identity/password-proof/dialog";
 import { maintenanceWrite } from "./change";
-import { endQuestion } from "./text";
+import { offersPasswordChoice } from "./password-choice";
+import { restoredEndQuestion } from "./text";
 
 /**
  * EndSection is the section that ends a restore's maintenance, asked first,
  * with the administrator's password, in a dialog that stays until the server
- * answers. Once it has ended, by its button or elsewhere, its heading says so
- * and the button goes. It shows nothing while a maintenance started by hand
- * since then runs.
+ * answers. The dialog says first what becomes of members' passwords, which
+ * PasswordsSection chooses. The server's allowedActions decides whether ending
+ * is offered; where it isn't and systemEmailTestedSinceRestore explains why, a
+ * way to System email stands in its place. Once maintenance has ended, by the
+ * button or elsewhere, its heading says so and the button goes. It shows
+ * nothing while a maintenance started by hand since then runs.
  */
 export function EndSection(): ReactElement | null {
   const signedIn = useLiveSession();
@@ -21,14 +34,30 @@ export function EndSection(): ReactElement | null {
   const afterRestore = reason === "restore";
 
   const client = useQueryClient();
+  const actionsRef = useRef<HTMLDivElement>(null);
   const [asking, setAsking] = useState(false);
   // Do not keep the typed password after the dialog closes.
   const end = useSaveMaintenance({ mutation: { gcTime: 0, ...maintenanceWrite(client) } });
   // Its end elsewhere closes the dialog too, for good: only the button opens
   // it again, also when maintenance comes back.
   if (asking && !afterRestore) setAsking(false);
+  const read = useGetMaintenanceSettings();
+  const failure = useReadFailure(read);
+  const settings = read.data?.data;
+  // The end carries out what is saved. While a choice is on its way, or the read
+  // after it failed, nobody knows what that is.
+  const saving = useIsMutating({ mutationKey: getSaveMaintenanceSettingsMutationKey() }) > 0;
+  const unsure = saving || read.isRefetchError;
+  const canEnd = settings?.allowedActions.includes("end");
+  const blocked = !canEnd && settings?.systemEmailTestedSinceRestore === false;
   // The page Maintenance ends that one.
   if (reason === "by-hand") return null;
+  const question =
+    settings &&
+    restoredEndQuestion(
+      // No choice to make means no member.
+      !offersPasswordChoice(settings) ? undefined : settings.keepPasswords ? "keep" : "expire",
+    );
 
   return (
     <SettingsSection
@@ -36,20 +65,66 @@ export function EndSection(): ReactElement | null {
       title={afterRestore ? "End maintenance" : "Maintenance has ended"}
       about={
         afterRestore
-          ? "Once the checks above are done, end maintenance so everyone can sign in again."
-          : "Everyone can sign in again."
+          ? "Once the checks above are done, end maintenance to open amplop to everyone again."
+          : "amplop is open to everyone again."
       }
+      // A refusal can take the pressed button away, e.g. the settings changed.
+      home={() => actionsRef.current?.querySelector<HTMLElement>("button, a") ?? null}
     >
-      {afterRestore && (
-        <Button type="button" onPress={() => setAsking(true)}>
-          End maintenance
-        </Button>
+      {afterRestore && !settings && !failure.error && (
+        <LoadingLine>Checking how maintenance can end...</LoadingLine>
+      )}
+      {/* A failed read leaves the button off. PasswordsSection says so where
+          it shows. */}
+      {afterRestore &&
+        failure.error &&
+        !isSessionEnded(failure.error) &&
+        !offersPasswordChoice(settings) && (
+          <ReadError
+            message={`Couldn't check how maintenance can end. ${userMessage(failure.error)}`}
+            failure={failure}
+          />
+        )}
+      {afterRestore && settings && (
+        <>
+          {blocked && (
+            <p className="text-muted-foreground">
+              Members choose a new password through an emailed link, so ending maintenance needs a
+              test message that has passed since the restore.
+            </p>
+          )}
+          <div ref={actionsRef} className="flex flex-wrap gap-3">
+            {canEnd && (
+              <Button
+                type="button"
+                isDisabled={unsure}
+                onPress={() => {
+                  setAsking(true);
+                  // Another administrator, or a test, may have changed the
+                  // settings since the last read.
+                  void read.refetch();
+                }}
+              >
+                End maintenance
+              </Button>
+            )}
+            {blocked && (
+              <Link
+                to="/settings/system-email"
+                // A passing test is what lets maintenance end.
+                className={buttonVariants({ variant: "default" })}
+              >
+                Go to System email
+              </Link>
+            )}
+          </div>
+        </>
       )}
       <PasswordDialog
         question={
-          asking
+          asking && question
             ? {
-                ...endQuestion("restore"),
+                ...question,
                 variables: (currentPassword) => ({
                   data: { underMaintenance: false, currentPassword },
                 }),

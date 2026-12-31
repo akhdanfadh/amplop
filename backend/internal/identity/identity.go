@@ -118,16 +118,26 @@ func StartMaintenance(ctx context.Context, pool *pgxpool.Pool, client *dbosutil.
 	return maintenance.New(newStore(pool, client), now).StartAsOperator(ctx)
 }
 
+// ErrSystemEmailNotTested means [EndMaintenance] changed nothing: an active
+// member's password would expire, and system email has passed no test message
+// since the restore.
+var ErrSystemEmailNotTested = maintenance.ErrSystemEmailNotTested
+
+// Ending is what [EndMaintenance] did.
+type Ending = maintenance.Ending
+
+// What [Ending.MemberPasswords] says of a restore's end with members.
+const (
+	PasswordsExpired = maintenance.PasswordsExpired
+	PasswordsKept    = maintenance.PasswordsKept
+)
+
 // EndMaintenance ends maintenance for the host operator, for amplop
 // end-maintenance, on the database behind pool, dating the end by now. client
-// saves the area's jobs. It reports whether it ended one, and whether that was
-// a restore's, and returns the storage's error.
-func EndMaintenance(ctx context.Context, pool *pgxpool.Pool, client *dbosutil.Client, now func() time.Time) (ended, afterRestore bool, err error) {
-	state, err := maintenance.New(newStore(pool, client), now).EndAsOperator(ctx)
-	if err != nil {
-		return false, false, err
-	}
-	return state.Active, state.Reason == maintenance.ReasonRestore, nil
+// saves the area's jobs. It returns what it did, or the storage's error. With
+// [ErrSystemEmailNotTested] only [Ending.AdminExpired] is set.
+func EndMaintenance(ctx context.Context, pool *pgxpool.Pool, client *dbosutil.Client, now func() time.Time) (Ending, error) {
+	return maintenance.New(newStore(pool, client), now).EndAsOperator(ctx)
 }
 
 // newStore returns identity's database code on pool, which saves the

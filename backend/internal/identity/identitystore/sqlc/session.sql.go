@@ -307,6 +307,26 @@ func (q *Queries) LockUserSession(ctx context.Context, arg LockUserSessionParams
 	return id, err
 }
 
+const readMaintenanceAndUserExpiry = `-- name: ReadMaintenanceAndUserExpiry :one
+SELECT active, EXISTS (
+    SELECT FROM users WHERE deactivated_at IS NULL AND password_expired_at > $1) AS recently_expired
+FROM maintenance
+`
+
+type ReadMaintenanceAndUserExpiryRow struct {
+	Active          bool
+	RecentlyExpired bool
+}
+
+// What decides the reason a refused sign-in gives. It names no account, so it
+// answers the same for every email.
+func (q *Queries) ReadMaintenanceAndUserExpiry(ctx context.Context, since *time.Time) (ReadMaintenanceAndUserExpiryRow, error) {
+	row := q.db.QueryRow(ctx, readMaintenanceAndUserExpiry, since)
+	var i ReadMaintenanceAndUserExpiryRow
+	err := row.Scan(&i.Active, &i.RecentlyExpired)
+	return i, err
+}
+
 const readSessionIdentity = `-- name: ReadSessionIdentity :one
 SELECT sessions.token_hash, sessions.user_id, sessions.created_at, sessions.last_used_at,
     sessions.expires_at, sessions.user_agent, sessions.signed_in_from, sessions.id,
@@ -317,7 +337,7 @@ SELECT sessions.token_hash, sessions.user_id, sessions.created_at, sessions.last
 FROM transient.sessions
 JOIN users ON users.id = sessions.user_id
 CROSS JOIN maintenance
-WHERE sessions.token_hash = $1 AND users.deactivated_at IS NULL
+WHERE sessions.token_hash = $1 AND users.deactivated_at IS NULL AND users.password_expired_at IS NULL
 `
 
 type ReadSessionIdentityRow struct {
@@ -339,8 +359,9 @@ type ReadSessionIdentityRow struct {
 // The session with its account, whether the account's email is verified, and
 // whether and why amplop is under maintenance, read as one snapshot. An expired
 // row is returned too: the rules in Go decide what a row's times mean, and what
-// the account may do with it under maintenance. A deactivated account's session
-// identifies no one.
+// the account may do with it under maintenance. A session identifies no one
+// when its account is deactivated or its password has expired: a copy that had
+// not stopped at a restore may have saved one.
 func (q *Queries) ReadSessionIdentity(ctx context.Context, tokenHash []byte) (ReadSessionIdentityRow, error) {
 	row := q.db.QueryRow(ctx, readSessionIdentity, tokenHash)
 	var i ReadSessionIdentityRow

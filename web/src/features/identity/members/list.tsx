@@ -3,6 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { failureMessage } from "@/api/problem";
 import {
+  getGetMaintenanceSettingsQueryKey,
   getListMembersQueryKey,
   useDeactivateMember,
   useReactivateMember,
@@ -55,7 +56,11 @@ export function MemberList({
       onMutate: () => client.cancelQueries({ queryKey: getListMembersQueryKey(), exact: true }),
       onSuccess: showChanged,
       // Every outcome, a lost answer included, is settled by the server's list.
-      onSettled: () => void client.invalidateQueries({ queryKey: getListMembersQueryKey() }),
+      // The end of a restore's maintenance depends on whether a member is active.
+      onSettled: () => {
+        void client.invalidateQueries({ queryKey: getListMembersQueryKey() });
+        void client.invalidateQueries({ queryKey: getGetMaintenanceSettingsQueryKey() });
+      },
     },
   };
   const deactivate = useDeactivateMember(writeOptions);

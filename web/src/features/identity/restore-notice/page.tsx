@@ -4,11 +4,12 @@ import { textLinkClass } from "@/components/link-style";
 import { SettingsList, SettingsRow } from "@/components/settings-list";
 import { SettingsPage, SettingsSection } from "@/components/settings-page";
 import { EndSection } from "@/features/identity/maintenance/end-section";
+import { PasswordsSection } from "@/features/identity/maintenance/passwords-section";
 import { cn } from "@/lib/cn";
 
 /**
  * RestoreNoticePage says what an administrator checks after a restore from a
- * backup, and ends maintenance.
+ * backup, chooses what becomes of passwords, and ends maintenance.
  */
 export function RestoreNoticePage(): ReactElement {
   return (
@@ -34,6 +35,7 @@ export function RestoreNoticePage(): ReactElement {
           </Check>
         </SettingsList>
       </SettingsSection>
+      <PasswordsSection />
       <EndSection />
     </SettingsPage>
   );

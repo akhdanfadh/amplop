@@ -6,15 +6,17 @@
 //
 // DESIGN: Every transaction that writes runs at READ COMMITTED and closes
 // each gap between a read and the write that depends on it with a lock.
-// Six reads stay open, because every order gives a result the two requests
+// Eight reads stay open, because every order gives a result the two requests
 // give one after the other: the kept session when a member ends the others
 // (identitystore's DeleteUserOtherSessions), the session that stops the
 // two-factor offer (identitystore's StopTOTPOffer), the session that saves
 // system email (identitystore's UpdateSystemEmail), the session that sends a
 // test message (identitystore's ReserveTestMessage), whether amplop is under
-// maintenance at a sign-in (identitystore's StartSignIn), and the sessions a
-// sign-in ends at the cap (identitystore's DeleteUserSurplusSessions), where
-// one that is used meanwhile ends as if the sign-in had come first. The six
+// maintenance at a sign-in (identitystore's StartSignIn), the system email
+// settings and the members that an end of maintenance depends on (both
+// identitystore's UpdateMaintenance), and the sessions a sign-in ends at the
+// cap (identitystore's DeleteUserSurplusSessions), where one that is used
+// meanwhile ends as if the sign-in had come first. The six
 // read-only transactions that fill a page (the conversation list, its
 // count of newer ones, the place counts, one conversation, the labels, and
 // the found messages) run at REPEATABLE READ, so a page's reads share one
@@ -40,8 +42,12 @@
 //     that has written users takes no other users row after that write.
 //  4. The member's users row. A second users row, the acting
 //     administrator's, is only ever reached by the foreign key of the
-//     audit event that identitystore's UpdateMember records, before it
-//     writes users.
+//     audit events that identitystore's UpdateMember and UpdateMaintenance
+//     record, before they write users. UpdateMaintenance then writes every
+//     member's row in one statement, under the maintenance row. It changes no
+//     key column, so it waits for no audit event's foreign key. Another
+//     transaction that holds a member's row waits at most for the
+//     administrator's, which this one only shares.
 //  5. The member's sessions rows and the rows a member owns (challenges,
 //     two-factor rows, links), in any order, under the member's row. A
 //     delete of sessions goes after the others: it takes connect states,
@@ -82,12 +88,12 @@
 // DESIGN: The transaction that prepares a restored database stands outside
 // this order: it empties the schema transient, ranks 5 and 8, table by table,
 // writes the row of database_generation, which nothing else writes, then
-// changes each area's rows, the maintenance row, rank 2, and those of
-// outgoing_messages, rank 7, and may save jobs, rank 9. [Migrate] runs it
-// under the migration lock, and refuses beside a copy that holds the copy
-// lock ([HoldCopyLock]), and [Open] refuses the database until it has
-// committed. What holds no copy lock can still wait for it, deadlock with
-// it, or save a row it does not see, e.g. a session, which then
+// changes each area's rows, those of users, rank 4, the maintenance row,
+// rank 2, and those of outgoing_messages, rank 7, and may save jobs, rank 9.
+// [Migrate] runs it under the migration lock, and refuses beside a copy that
+// holds the copy lock ([HoldCopyLock]), and [Open] refuses the database until
+// it has committed. What holds no copy lock can still wait for it, deadlock
+// with it, or save a row it does not see, e.g. a session, which then
 // stays: a copy that just lost the lock and has not stopped yet, or a command
 // that was open through the restore, e.g. amplop recover-admin. PostgreSQL ends
 // one side of a deadlock: a request answers 500, a command fails, or the update

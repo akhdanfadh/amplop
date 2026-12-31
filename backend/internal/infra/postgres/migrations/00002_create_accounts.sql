@@ -14,6 +14,8 @@ CREATE TABLE users (
     -- cannot sign in or use a session until an administrator reactivates
     -- it. NULL: the account is active.
     deactivated_at    timestamptz,
+    -- The password signs nobody in until it is replaced. NULL: it does.
+    password_expired_at timestamptz,
     -- When the account asked amplop not to offer two-factor setup again.
     -- NULL: amplop offers it.
     totp_offer_stopped_at timestamptz,
