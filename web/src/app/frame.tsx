@@ -14,6 +14,7 @@ import { SessionEndedBanner } from "@/components/session-ended-banner";
 import { SyncStopped } from "@/features/mail/connected-accounts/sync-stopped";
 import { useCompose } from "@/features/mail/outgoing-messages/compose-store";
 import { MaintenanceBanner } from "@/components/maintenance-banner";
+import { RestoreNoticeBanner } from "@/features/identity/restore-notice/banner";
 import { SetupReminder } from "@/features/identity/setup-reminder/reminder";
 import { SystemEmailChanged } from "@/features/identity/system-email/changed-banner";
 import {
@@ -99,14 +100,16 @@ export function Frame({
       </Sidebar>
       <SidebarInset className="h-svh overflow-y-auto">
         <TopBar slotRef={setSlot} />
-        {/* Stacked, the conditions of the moment, then a change of system
-            email, then the setup still owed; an ended session first:
-            nothing here can be saved. */}
+        {/* Stacked, the conditions of the moment, then the news, then the setup
+            still owed; an ended session first: nothing here can be saved. Of
+            the news, a restore before a change of system email: it is the
+            wider one, and can be why that change shows again. */}
         <SessionEndedBanner place="frame" covering={covering} />
         <OfflineBanner />
         <UpdatingBanner place="frame" covering={covering} />
         <SyncStopped />
         <MaintenanceBanner place="frame" covering={covering} />
+        <RestoreNoticeBanner />
         <SystemEmailChanged />
         <SetupReminder />
         {/* Relative, so what is placed absolutely in a page, e.g. a

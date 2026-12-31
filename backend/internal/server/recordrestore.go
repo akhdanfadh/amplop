@@ -34,6 +34,8 @@ Once you start amplop:
   before signing in: run amplop recover-admin <email>.
 - Messages that were waiting to be sent when the backup was made will not
   go out. Their senders find them in the Outbox and can send them again.
+- Once maintenance has ended, everyone whose account was in the backup gets a
+  notice in amplop that says what to check.
 `, name)
 	return err
 }

@@ -506,7 +506,7 @@ describe("amplop loaded while maintenance keeps the member out", () => {
     },
     // The offer goes on to the start page, since its status waits too.
     { address: "/two-factor-setup", router: "idle", opens: () => row(2) },
-    // Only an administrator has the restore notice: a member gets the settings.
+    // This member has no notice of a restore, so they get the settings.
     {
       address: "/settings/restore-notice",
       router: "pending",

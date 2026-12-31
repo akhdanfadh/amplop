@@ -1336,7 +1336,8 @@ describe("a page in a frame", () => {
     async ({ address, width, reads }) => {
       // Given
       const { router, server } = await open(fullSize.width);
-      // The restore notice opens only during a restore's maintenance.
+      // Without a notice, an administrator can open its page only during a
+      // restore's maintenance.
       server.session =
         address === framePages["/settings/restore-notice"]
           ? { ...adminSession, underMaintenance: true, maintenanceReason: "restore" }

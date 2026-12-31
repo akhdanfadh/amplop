@@ -235,22 +235,24 @@ When a signed-out page's form gives way to a result, e.g. "Check your email", "T
 - **A failed action** rolls back and shows an error toast that stays until dismissed, with the fix: a reconnect sends the member to Connected accounts.
 - **Toasts:** form results stay inline.
   Nothing important lives only in a toast.
-- **Banners** for conditions that last (`Banner`) sit at the top of the content of every signed-in page, stacked as `Frame` orders them: an ended session while the page keeps work to copy, offline, amplop starting or updating, syncing stopped on this amplop, maintenance, for an administrator system email changed, then each setup step the member owes.
+- **Banners** for conditions that last (`Banner`) sit at the top of the content of every signed-in page, stacked as `Frame` orders them: an ended session while the page keeps work to copy, offline, amplop starting or updating, syncing stopped on this amplop, maintenance, restored from a backup, for an administrator system email changed, then each setup step the member owes.
   The member's own conditions come first: offline, nobody can know of an update.
   Maintenance tells an administrator who can use amplop and leads to the page that ends it, and tells a member, whom it keeps out, that the tab goes on afterwards; that one has no link.
   Each banner follows one fact from the server and none waits for another: what a step can't do yet, e.g. a verification link while nothing is saved, the server refuses and says why.
-  The one exception is a member's maintenance banner, which gives way while amplop updates.
-  A setup banner stays on every page until its step is done, the one for maintenance until it ends, and the one for a change of system email until the time the server gives.
+  Two are exceptions: a member's maintenance banner gives way while amplop updates, and the one about a restore waits until the maintenance that restore started has ended, whose own banner leads to the same page.
+  A setup banner stays on every page until its step is done, the one for maintenance until it ends, the one about a restore until the member dismisses it, and the one for a change of system email until the time the server gives.
   On the page its link leads to, each keeps its sentence and drops the link.
+  The one about a restore is dismissed on that page, under all there is to check, and Security then keeps a link to the page, so one press hides no warning for good.
   The banner for a change of system email has no way to dismiss it, because whoever is in the account could use it.
   The setup banners sit in a "Setup reminders" landmark: they come before where the keyboard starts, so a screen reader finds them there.
-  For the same reason signed out, offline, updating, syncing stopped, maintenance, and system email changed are each a landmark of their own ("Signed out", "Offline", "Updating", "Mail sync stopped", "Maintenance", "System email changed") while they show, and announced when they appear on an open page.
+  For the same reason signed out, offline, updating, syncing stopped, maintenance, restored from a backup, and system email changed are each a landmark of their own ("Signed out", "Offline", "Updating", "Mail sync stopped", "Maintenance", "Restored from a backup", "System email changed") while they show, and announced when they appear on an open page.
   The system email step reflects the last test, not whether mail sent since arrives: the server records only tests.
   Ends when the server records failed sends and the step follows them.
   Signed-out pages show only offline and updating.
   A limit one section has reached, e.g. a full list of signed-in browsers, is said in that section, in a neutral `NoticeBox`.
 - **The answer to a press** in a section or a row is a line with an icon, under what was pressed: `ResultLine`, or `RequestError` when the request failed.
   A result that takes the pressed button's place, e.g. "Signed out" in a browser's row (`SessionList`), stands there without that line.
+  A section whose button is gone for good can answer in its heading, e.g. "Maintenance has ended" (`EndSection`) or "Notice dismissed" (`DismissSection`), which then takes focus.
   On a page kept after the session ended, a press that would ask for the password moves focus to the banner's link to sign in instead (`PasswordDialog`).
   A request that worked and brings bad news, e.g. a test message the mail server refused, is a `ResultLine` too.
   Green says that a change is now in effect, so a sent link, which has verified nothing yet, is neutral.

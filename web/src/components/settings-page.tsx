@@ -6,13 +6,13 @@ import { canHoldFocus, useFocusHome } from "@/lib/focus-home";
 
 /**
  * SettingsPage is one settings page: back, e.g. a link up to the page it
- * belongs to, the title, aside it, e.g. a status badge, a one-sentence
- * lead, notice, a result to report, e.g. "Two-factor authentication is
- * on.", in noticeTone's look, success by default, where a problem is an
- * alert, then the sections, divided by hairlines with no card around them,
- * capped at 720 px. The title is the page's home (useFocusHome): the frame
- * starts the keyboard there as the page opens (useArrival), unless content
- * takes focus itself, e.g. the field of a step shown with the page.
+ * belongs to, the title, aside it, e.g. a status badge, a short lead, notice, a
+ * result to report, e.g. "Two-factor authentication is on.", in noticeTone's
+ * look, success by default, where a problem is an alert, then the sections,
+ * divided by hairlines with no card around them, capped at 720 px. The title is
+ * the page's home (useFocusHome): the frame starts the keyboard there as the
+ * page opens (useArrival), unless content takes focus itself, e.g. the field of
+ * a step shown with the page.
  */
 export function SettingsPage({
   title,
@@ -25,7 +25,7 @@ export function SettingsPage({
 }: {
   title: string;
   aside?: ReactNode;
-  lead: string;
+  lead: ReactNode;
   back?: ReactNode;
   notice?: string;
   noticeTone?: NoticeTone;
