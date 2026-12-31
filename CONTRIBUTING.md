@@ -18,10 +18,12 @@ contract, and docs, for people and coding agents alike.
 - A C compiler, e.g. gcc, for SQLC, which `make generate` and
   `make check` run, and for the query files' check `make lint` runs
 - GNU Make
-- [curl](https://curl.se) 7.84 or newer, for `make check-upgrade` and
-  `make check-image`
+- [curl](https://curl.se) 7.84 or newer, for `make check-app`,
+  `make check-upgrade`, `make check-upgrade-file`,
+  `make check-oldest-file`, and `make check-image`
 - [jq](https://jqlang.org), for tests `make check` runs, for
   `make services-wipe-search`, and for `make check-upgrade`,
+  `make check-upgrade-file`, `make check-oldest-file`,
   `make check-image`, `make push-image`, and `make check-measure`
 
 ## Quick start
@@ -131,8 +133,12 @@ version and pnpm policy checks still fails on what it guards against,
 that its API check picks the right release and catches each kind of
 change, that the check for out-of-date generated code fails for each
 stale path a command writes, that its shell check reads every shell
-file, that `make check-app`, `make check-upgrade`, and
-`make check-measure` clean up after themselves, the weekly
+file, that `make check-app`, `make check-upgrade`,
+`make check-upgrade-file`, `make check-oldest-file`, and
+`make check-measure` clean up after themselves, that a Compose file which
+mounts a file an operator lacks is caught, what a newer `compose.yaml` of
+one major may not take away or newly require, which files and images
+`make check-upgrade-file` and `make check-oldest-file` run, the weekly
 run's fuzz corpus download, that the name of
 GitHub's saved Go files changes with each file the Go tests read outside
 `backend/`, when the web tests' browser image is pulled, that a
@@ -147,8 +153,8 @@ its archive, the commit and the head of a measurement's record, and what
 the measuring run does with each outcome; the `Makefile` says how to run
 one file alone.
 `make check-app` builds the image, starts it from the operator's files
-alone, in an empty folder, as a stack of its own, runs one background
-job in it, the search index's rebuild, and walks the first
+alone, in an empty folder, as a stack of its own, runs the smoke test
+`scripts/smoke-test.sh` on it, and walks the first
 administrator's setup, two-factor setup, and every page that needs no
 mail or maintenance in Chromium, failing on anything the browser blocks.
 `make check-upgrade` upgrades such stacks to an image with one more
@@ -156,12 +162,30 @@ migration: in one command, with the database updated first, and with
 several copies replaced one at a time. It fails when a request during an
 upgrade is not answered as the [self-hosting guide](docker/README.md)
 says, or when amplop's container does not read `starting` until amplop
-serves. `make check-image` runs `scripts/build-image.sh`, as
+serves. `make check-upgrade-file` holds the promises a release's
+`compose.yaml` makes to whoever upgrades within one major. It compares
+an older file with a newer one, and upgrades a stack that has an
+operator's settings and override file from the one to the other. It
+fails when the newer file lacks a service or a setting the older one
+has, or changes the project's name, a service's profiles, a volume's
+definition, which volume or folder of it is mounted where, or a
+published port or its default. It also fails when the newer file needs a
+setting the older `example.env` lacks, or mounts a file an operator does
+not have, or when the override no longer applies, or the settings or the
+database is not the one from before. Then it goes back to the older
+amplop as the guide says, which must serve again.
+`make check-oldest-file` runs the newer amplop alone under the oldest
+file of its major, beside the PostgreSQL and Meilisearch that file
+starts. Both run the smoke test after each move. With no argument the
+checkout's own file and images stand in; the `Makefile` says how to give
+them a release's.
+`make check-image` runs `scripts/build-image.sh`, as
 `make push-image` does, against a registry of its own on this machine: it
 builds the image for amd64 and arm64, and fails unless the image has no
 tag, its labels, and a program for each of the two. It starts only the one
 for the machine's own type, which must log its version. `make check` leaves
-all three out, since they take minutes.
+these five out, from `make check-app` on, since they build images and take
+minutes.
 `make check-measure` tries the files that measure amplop, with the
 smallest whole run on a stack of its own: the seeding, the Google
 emulator, the load, and its record, and that the stack reaches neither
@@ -200,8 +224,8 @@ Chromium, set up as `web/README.md`, "Checks and tests", says.
 
 Every pull request and every push to `dev` runs jobs on GitHub, side by
 side, each named after the `make` target it runs: `lint`,
-`check-backend-race`, `check-web`, `check-app`, `check-upgrade`, and
-`check-image`.
+`check-backend-race`, `check-web`, `check-app`, `check-upgrade`,
+`check-upgrade-file`, `check-oldest-file`, and `check-image`.
 `check-web` is several jobs, each with a part of the web's test files,
 e.g. `check-web (2/3)`. `make <job>` repeats a red job on a machine with
 Docker; `make check-web WEB_SHARD=2/3` repeats that one alone, and without
@@ -282,8 +306,10 @@ turn them back on.
 ## What a green check promises
 
 A green pull request has passed what `make check`, `make check-app`,
-`make check-upgrade`, and `make check-image` run ([Make](#make), [Checks on
-GitHub](#checks-on-github)). Ranked by harm to a member, they catch:
+`make check-upgrade`, `make check-upgrade-file`,
+`make check-oldest-file`, and `make check-image` run ([Make](#make),
+[Checks on GitHub](#checks-on-github)). Ranked by harm to a member, they
+catch:
 
 1. Mail lost or sent twice: job steps with a failure or a crash forced
    at the edge to Gmail, two copies of the server on one database, and
@@ -298,8 +324,9 @@ GitHub](#checks-on-github)). Ranked by harm to a member, they catch:
    checked against the API spec, the web app tested against a fake
    server typed from it, and, from `/api/v1` on, the API check.
 4. Everything else they run: the build, lint, races, the built image in
-   Chromium, an upgrade of its containers, and the image's build for amd64
-   and arm64, of which only the amd64 one is started.
+   Chromium, an upgrade of its containers, with an operator's own changes
+   kept, and the image's build for amd64 and arm64, of which only the
+   amd64 one is started.
 
 A release adds checks of its own before it is published: upgrades and
 going back, backups, each role, arm64, and the owner's try of the image

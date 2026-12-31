@@ -320,7 +320,7 @@ lint-workflows: ## GitHub Actions workflows: mistakes and security holes, with j
 
 ##@ Checks
 
-.PHONY: check check-backend check-backend-race go-save-name check-web check-scripts check-app check-upgrade check-image check-measure fresh-backend fresh-web
+.PHONY: check check-backend check-backend-race go-save-name check-web check-scripts check-app check-upgrade check-upgrade-file check-oldest-file check-image check-measure fresh-backend fresh-web
 
 # The Go tests need Docker running. On Linux the web's browser tests and
 # check-app's browser do too.
@@ -354,9 +354,9 @@ PULL_TEST_BROWSER = $(if $(filter Linux:,$(shell uname -s):$(TEST_BROWSER)),dock
 # Fresh generated code, then lint, then the tests: stale code makes lint,
 # vet, and the type check fail with confusing errors, and a broken rule
 # fails in seconds. lint, check-backend-race, check-web, check-app,
-# check-upgrade, and check-image are also the names of the jobs in
-# .github/workflows/checks.yml, check-web's with its shard; rename both
-# together.
+# check-upgrade, check-upgrade-file, check-oldest-file, and check-image are
+# also the names of the jobs in .github/workflows/checks.yml, check-web's
+# with its shard; rename both together.
 check: fresh-backend fresh-web lint check-backend check-web check-scripts ## Everything a commit must pass
 
 fresh-backend:
@@ -420,7 +420,11 @@ check-web: fresh-web ## Generated code, build, format, and tests
 # in a throwaway repository, PULL_TEST_BROWSER's and WEB_TESTS' lines in
 # this file with a fake uname, docker, and pnpm,
 # make image, make push-image, and the services- targets with a fake
-# docker, scripts/check-image.sh with a fake docker and curl, a missing
+# docker, scripts/check-image.sh with a fake docker and curl,
+# scripts/compare-release-files.sh on changed copies of docker/compose.yaml,
+# what scripts/check-release-file.sh refuses before it starts a container,
+# which files and images check-upgrade-file and check-oldest-file take with
+# a fake docker and scripts, a missing
 # ENV_FILE with a fake docker and go, the content folder WITH_ENV gives a
 # stack, make seed with a fake go, measure/compose.yaml as docker compose
 # reads it, measure/fetch-enron.sh with a fake curl,
@@ -430,7 +434,7 @@ check-web: fresh-web ## Generated code, build, format, and tests
 # make check-scripts BATS_FILES=scripts/check-api.bats
 BATS_FILES ?= $(wildcard measure/*.bats scripts/*.bats)
 
-check-scripts: ## The shell scripts' own tests: the version, pnpm policy, API, freshness, and shell checks, the throwaway stack, the fuzz corpus, the name of GitHub's saved Go files, the browser image's pull, the web tests' shard, the image's build, its push for two processor types and that push's check, the local services' targets, a missing settings file, the content folder, and measure's scripts
+check-scripts: ## The shell scripts' own tests: the version, pnpm policy, API, freshness, and shell checks, the throwaway stack, the fuzz corpus, the name of GitHub's saved Go files, the browser image's pull, the web tests' shard, the image's build, its push for two processor types and that push's check, the comparison of two releases' Compose files, what the checks of a release's file refuse and run, the local services' targets, a missing settings file, the content folder, and measure's scripts
 	OASDIFF='$(OASDIFF)' $(BATS) $(BATS_FILES)
 
 # Not in check: it builds the image and starts the whole stack, minutes
@@ -451,6 +455,39 @@ check-upgrade: ## An older image upgraded to a newer one: in one command, databa
 	scripts/check-upgrade.sh amplop:check-older amplop:check-newer start
 	scripts/check-upgrade.sh amplop:check-older amplop:check-newer step
 	scripts/check-upgrade.sh amplop:check-older amplop:check-newer copies
+
+# The files and images of check-upgrade-file and check-oldest-file. With no
+# argument the repository's file and two images built from this checkout
+# stand in. A file given without an image runs the image it names, for which
+# the script takes an empty one.
+FROM_FILE = $(or $(OLDER_FILE),docker/compose.yaml)
+TO_FILE = $(or $(NEWER_FILE),docker/compose.yaml)
+FROM_IMAGE = $(or $(OLDER_IMAGE),$(if $(OLDER_FILE),,amplop:check-older))
+TO_IMAGE = $(or $(NEWER_IMAGE),$(if $(NEWER_FILE),,amplop:check-newer))
+
+# Builds each stand-in image that is used, and nothing else.
+define BUILD_STAND_INS
+$(if $(filter amplop:check-older,$(FROM_IMAGE)),docker build --tag amplop:check-older --file docker/Dockerfile .)
+$(if $(filter amplop:check-newer,$(TO_IMAGE)),scripts/build-newer-image.sh amplop:check-newer)
+endef
+
+# Not in check, as check-upgrade, and each starts a stack. Both take a
+# release's compose.yaml, and OLDER_FILE needs that release's example.env
+# and caddy/Caddyfile beside it:
+#   make check-upgrade-file OLDER_FILE=older/compose.yaml NEWER_FILE=newer/compose.yaml
+# OLDER_IMAGE and NEWER_IMAGE run in place of the images the files name.
+# EXAMPLE_ENV names the example.env the settings are made from, if not the
+# one beside OLDER_FILE: scripts/check-release-file.sh says when to give it.
+check-upgrade-file: ## A release's compose.yaml replaced by a newer one, then back, with an operator's settings and override file
+	$(BUILD_STAND_INS)
+	EXAMPLE_ENV='$(EXAMPLE_ENV)' scripts/check-release-file.sh upgrade '$(FROM_FILE)' '$(TO_FILE)' '$(FROM_IMAGE)' '$(TO_IMAGE)'
+
+# It takes no NEWER_FILE, so one that is set must not empty the newer image:
+# the older file's own would then run on both sides.
+check-oldest-file: TO_IMAGE = $(or $(NEWER_IMAGE),amplop:check-newer)
+check-oldest-file: ## The newer amplop alone under the oldest compose.yaml of its major
+	$(BUILD_STAND_INS)
+	scripts/check-release-file.sh oldest '$(FROM_FILE)' '$(FROM_IMAGE)' '$(TO_IMAGE)'
 
 # Not in check: it downloads and builds everything anew, minutes in all. It
 # needs Go, curl, and jq.

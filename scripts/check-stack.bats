@@ -1,7 +1,8 @@
 #!/usr/bin/env bats
 # Tests scripts/check-stack.sh, the throwaway stack of check-app.sh,
-# check-upgrade.sh, and check-measure.sh: what it refuses, what it leaves
-# behind however the script that reads it ends, and what its settings hold.
+# check-upgrade.sh, check-release-file.sh, and check-measure.sh: what it
+# refuses, what it leaves behind however the script that reads it ends, what
+# its settings hold, and that it notices a missing mounted file.
 # A fake docker, first on PATH, keeps each call that changes or prints
 # something. make check-scripts runs it.
 
@@ -56,6 +57,8 @@ setup() {
 			[ -e "$FAKE/network-stays" ] || rm -f "$FAKE/networks"
 			# Compose ends with 0 also when a volume was in use and stays.
 			if [ -e "$FAKE/volume-in-use" ]; then rm "$FAKE/volume-in-use"; exit 0; fi
+			# With a file, it passes over a volume the file does not name.
+			[ ! -e "$FAKE/volume-unnamed" ] || [ -z "${COMPOSE_FILE:-}" ] || exit 0
 			[ -e "$FAKE/volume-stays" ] || rm -f "$FAKE/volumes"
 			;;
 		*) echo "unexpected: docker $*" >&2; exit 1 ;;
@@ -71,8 +74,9 @@ setup() {
 }
 
 # check runs a script that reads check-stack.sh, then the lines $1, in a
-# folder with docker/example.env, the test's own if it made one. Its
-# standard error is in $stderr.
+# folder with docker/example.env, the test's own if it made one. The
+# script sets the variables of $given too, e.g. given='image='. Its standard
+# error is in $stderr.
 check() {
 	mkdir -p "$FAKE/checkout/docker"
 	[ -e "$FAKE/checkout/docker/example.env" ] ||
@@ -82,6 +86,7 @@ check() {
 		cd '$FAKE/checkout'
 		project=trial image=amplop:trial url=https://localhost:8443
 		COMPOSE_FILE=trial.yaml
+		${given:-}
 		. '$BATS_TEST_DIRNAME/check-stack.sh'
 		$1
 	EOF
@@ -181,6 +186,25 @@ says_removal() {
 	[ -z "$stderr" ]
 	calls_are <<-EOF
 		compose up
+		$down
+		$down
+	EOF
+	secrets_gone
+}
+
+@test "a volume that only an earlier Compose file named is removed by a third try, with no file" {
+	# Given
+	touch "$FAKE/volume-unnamed"
+
+	# When
+	check 'claim_stack; docker compose up'
+
+	# Then
+	[ "$status" -eq 0 ]
+	[ -z "$stderr" ]
+	calls_are <<-EOF
+		compose up
+		$down
 		$down
 		$down
 	EOF
@@ -308,4 +332,89 @@ says_removal() {
 	# Then
 	[ "$status" -eq 0 ]
 	grep -qx "AMPLOP_NEW=theirs" "$FAKE/settings"
+}
+
+@test "with an empty image, the settings name none" {
+	# Given
+	given='image='
+
+	# When
+	check 'claim_stack; docker compose up'
+
+	# Then
+	[ "$status" -eq 0 ]
+	run grep '^AMPLOP_IMAGE' "$FAKE/settings"
+	[ "$status" -eq 1 ]
+}
+
+@test "the settings are made from the example the script names" {
+	# Given another release's example, beside the checkout's own
+	mkdir -p "$FAKE/checkout/older"
+	cp "$BATS_TEST_DIRNAME/../docker/example.env" "$FAKE/checkout/older/"
+	echo AMPLOP_OLD=theirs >> "$FAKE/checkout/older/example.env"
+	given='example=older/example.env'
+
+	# When
+	check 'claim_stack; docker compose up'
+
+	# Then
+	[ "$status" -eq 0 ]
+	grep -qx "AMPLOP_OLD=theirs" "$FAKE/settings"
+}
+
+@test "an example that is missing is named with where it belongs, and no stack is started" {
+	# Given
+	given='example=older/example.env'
+
+	# When
+	check 'claim_stack; docker compose up'
+
+	# Then
+	[ "$status" -eq 1 ]
+	[ "$stderr" = "older/example.env is missing: keep a release's compose.yaml and example.env in one folder." ]
+	calls_are < /dev/null
+	secrets_gone
+}
+
+@test "a mount whose file is missing, in the operator's folder or beside it, fails the script" {
+	for missing in install/extra.conf beside.conf; do
+		# Given a stack for which Docker makes the missing file as a folder
+		# When
+		check "mkdir \"\$work/install\"; claim_stack; docker compose up; mkdir \"\$work/$missing\"; no_file_missing; echo passed"
+
+		# Then
+		[ "$status" -eq 1 ]
+		[ -z "$output" ]
+		[[ "$stderr" == *"mounts a file an operator does not have"*"and hold:"*"./$missing"* ]]
+		secrets_gone
+	done
+}
+
+@test "a stack that mounts only what is there passes" {
+	# Given and When
+	# shellcheck disable=SC2016 # The checked script's variable.
+	check 'mkdir "$work/install"; : > "$work/install/compose.yaml"; claim_stack; docker compose up; no_file_missing; echo passed'
+
+	# Then
+	[ "$status" -eq 0 ]
+	[ "$output" = passed ]
+}
+
+@test "a script that forgets its stack's name, image, or address is refused" {
+	# An empty image is a choice, tested above; an empty name or address is
+	# none.
+	for forgotten in "unset image" "project=" "url="; do
+		# Given
+		given=$forgotten
+
+		# When
+		check 'claim_stack; docker compose up'
+
+		# Then
+		name=${forgotten#unset }
+		[ "$status" -ne 0 ]
+		[[ "$stderr" == *"${name%=}: parameter "* ]]
+		calls_are < /dev/null
+		secrets_gone
+	done
 }

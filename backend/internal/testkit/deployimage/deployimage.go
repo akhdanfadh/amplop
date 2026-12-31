@@ -6,8 +6,9 @@
 // DESIGN: All come from docker/compose.yaml rather than from a copy written
 // in Go, which would drift when the Compose file changes. The callers name
 // its services, and so do the files of measure/, scripts/check-versions.sh,
-// scripts/check-upgrade.sh, and scripts/check-measure.sh: whoever renames
-// one changes those that name it.
+// scripts/check-upgrade.sh, scripts/check-release-file.sh,
+// scripts/smoke-test.sh, and scripts/check-measure.sh: whoever renames one
+// changes those that name it.
 package deployimage
 
 import (
