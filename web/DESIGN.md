@@ -150,6 +150,9 @@ Four layouts by window width; `Layout` in `src/hooks/use-layout.ts` names each a
 A wide window shows the sidebar, the list, and the reading pane side by side; a phone shows one at a time.
 The list has a fluid width and no divider to drag.
 
+A signed-in page scrolls in its own box, so the top bar and the banners above it stay in view.
+Where they leave that box too little room, e.g. many banners in a low window, all of it scrolls together, and the box keeps a least height that grows with the text (`Frame`).
+
 The URL holds where the member is, never passing state (picked rows, unsent text, the compose window).
 
 On a settings page every section has its heading at the left and its values, forms, or list at the right, and a section's state stands with its values, e.g. "On" as a badge.

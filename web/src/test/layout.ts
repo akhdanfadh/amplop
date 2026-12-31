@@ -65,6 +65,13 @@ function drawnBox(place: Element | DOMRect): DOMRect {
 }
 
 /**
+ * theWindow returns the window's own box, which holds what a member sees.
+ */
+export function theWindow(): DOMRect {
+  return new DOMRect(0, 0, innerWidth, innerHeight);
+}
+
+/**
  * boxOf returns where place is drawn in the window, one in a frame included,
  * and fails for what is not drawn. What is hidden but keeps its place has a
  * box, so a test that needs it seen also asks toBeVisible.

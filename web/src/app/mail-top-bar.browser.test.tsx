@@ -1,9 +1,14 @@
 import { describe, expect, it } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser/context";
-import { boxOf } from "@/test/layout";
+import { RouterProvider } from "@tanstack/react-router";
+import { render } from "vitest-browser-react";
+import { appRouter } from "@/test/app-router";
+import { boxOf, theWindow } from "@/test/layout";
 import { conversation, listedAccount, mailApi } from "@/test/mail-api";
 import { stubRouter } from "@/test/stub-router";
-import { drawerSize, phoneSize, railSize } from "@/test/viewport";
+import { textSize } from "@/test/text-size";
+import { threeBanners } from "@/test/three-banners";
+import { drawerSize, narrowestWidth, phoneSize, railSize } from "@/test/viewport";
 import { PlacePage, type PlaceAccount } from "@/features/mail/conversations/place-page";
 import { Frame } from "./frame";
 
@@ -65,6 +70,22 @@ async function open(
       ),
     },
   );
+}
+
+/**
+ * openLongInbox renders the whole app at an Inbox longer than the window,
+ * under no banners, or under three (threeBanners).
+ */
+async function openLongInbox(banners: "no" | "three"): Promise<void> {
+  const accounts = [listedAccount(1, "ana@example.com")];
+  const api = mailApi(
+    Array.from({ length: 30 }, (_, n) => conversation(n + 1)),
+    accounts,
+  );
+  const bannersShown = banners === "three" ? threeBanners(api.server, accounts) : undefined;
+  await render(<RouterProvider router={await appRouter("/mail/inbox", api.server)} />);
+  await expect.element(page.getByRole("grid").getByText("Subject 30")).toBeInTheDocument();
+  await bannersShown?.();
 }
 
 describe("the top bar, where the sidebar is a drawer", () => {
@@ -130,4 +151,43 @@ describe("the top bar, where the sidebar is a drawer", () => {
     await expect.element(bar.getByRole("link", { name: "amplop" })).toBeVisible();
     expect(bar.getByRole("heading", { level: 1, name: "Inbox" }).elements()).toHaveLength(0);
   });
+
+  it("scrolls away as a page opens under many banners in a low window", async () => {
+    // Given
+    await page.viewport(narrowestWidth, 256);
+
+    // When
+    await openLongInbox("three");
+
+    // Then the page's own box is in sight.
+    await expect.element(page.getByRole("region", { name: "Mail page" })).toBeInside(theWindow);
+  });
+
+  // Large text, WCAG 2.2, 1.4.4: a phone on its side, and the lowest window
+  // of 1.4.10.
+  it.each([
+    { where: "a phone on its side", width: 844, height: 390, banners: "no" },
+    { where: "a phone on its side", width: 844, height: 390, banners: "three" },
+    { where: "the lowest window", width: narrowestWidth, height: 256, banners: "no" },
+    { where: "the lowest window", width: narrowestWidth, height: 256, banners: "three" },
+  ] as const)(
+    "stays in reach of a mail list in $where, with large text and $banners banners",
+    async ({ width, height, banners }) => {
+      // Given a member who scrolled down to the list, as far as that goes.
+      textSize(200);
+      await page.viewport(width, height);
+      await openLongInbox(banners);
+      page.getByRole("region", { name: "Mail page" }).element().scrollIntoView({ block: "end" });
+
+      // When the wheel turns up over the window's upper half, at the left,
+      // where a list beside the reading pane is.
+      const under = document.elementFromPoint(innerWidth / 4, innerHeight / 4);
+      if (!under) throw new Error("nothing shows in the window's upper half");
+      await userEvent.wheel(under, { delta: { y: -5000 } });
+
+      // Then
+      const menu = page.getByRole("button", { name: "Open sidebar" });
+      await expect.element(menu).toBeInside(theWindow);
+    },
+  );
 });
