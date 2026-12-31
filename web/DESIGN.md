@@ -227,7 +227,8 @@ When a signed-out page's form gives way to a result, e.g. "Check your email", "T
   Members, Registration, Disconnect on Connected accounts, a sidebar label's Delete, Sign out of all other browsers, cancelling two-factor setup, and Sign out's question about unsent work do this; Send again closes at once and reports on the page, until it holds its change in the dialog too.
   A question answers itself only where waiting does harm: a Sign out that still waits for mail's changes goes after `answerMs`, counted down in its words, since the member may have walked away from a shared computer.
   After a lost answer, Sign out of all other browsers and cancelling two-factor setup hold it until a read tells what came of it.
-  One that already asks for a code or a password, e.g. turning off two-factor authentication, confirms with it on the page instead: the red button opens the field, the consequence sits above it, the submit is red (`SubmitButton variant="destructive"`), and a way back keeps things as they are.
+  A change that needs the member's password, e.g. ending maintenance after a restore, asks for it in the question, which is then a `Dialog` (`PasswordDialog`): focus starts in the password field, since nothing happens before something is typed there, and a wrong password shows at the field.
+  A change of two-factor authentication that already asks for a code or a password, e.g. turning it off, confirms with it on the page instead: the red button opens the field, the consequence sits above it, the submit is red (`SubmitButton variant="destructive"`), and a way back keeps things as they are.
 - **A failed action** rolls back and shows an error toast that stays until dismissed, with the fix: a reconnect sends the member to Connected accounts.
 - **Toasts:** form results stay inline.
   Nothing important lives only in a toast.
@@ -426,7 +427,7 @@ A limit of one feature is in that feature's README.
   With a mouse, a button that opens a menu or a list ignores a press within half a second of the one before, e.g. just after it closed its menu, or just after it came up under the pointer, and so does a row while Ctrl or Cmd is held.
   A row's hover buttons ignore the second of two quick clicks whose first closed a menu, though they are in view again by then.
   Reopened when a member reports it.
-- A dialog that asks a question takes no press by mouse, finger, or pen in the first half second it shows, and gives no sign that it ignored one.
+- A question in an `AlertDialog` takes no press by mouse, finger, or pen in the first half second it shows, and gives no sign that it ignored one.
   An ignored press counts as a quick press all the same: with a mouse, clicks that go on after it act only after the pause above; with a finger or a pen, the next tap acts at the latest half a second after it.
   Escape and Enter work at once.
   Reopened when a member reports it.

@@ -1286,6 +1286,7 @@ const framePages: Record<FileRouteTypes["to"], string | null> = {
   "/settings/connected-accounts": "/settings/connected-accounts",
   "/settings/members": "/settings/members",
   "/settings/registration": "/settings/registration",
+  "/settings/restore-notice": "/settings/restore-notice",
   "/settings/security": "/settings/security",
   "/settings/security/two-factor": "/settings/security/two-factor",
   "/settings/system-email": "/settings/system-email",
@@ -1326,7 +1327,11 @@ describe("a page in a frame", () => {
     async ({ address, width, reads }) => {
       // Given
       const { router, server } = await open(fullSize.width);
-      server.session = adminSession;
+      // The restore notice opens only during maintenance.
+      server.session =
+        address === framePages["/settings/restore-notice"]
+          ? { ...adminSession, underMaintenance: true }
+          : adminSession;
       server.on("GET", "/api/v0/members", () => data({ members: [] }));
       server.on("GET", "/api/v0/registration/settings", () => data(registrationClosed));
       server.on("GET", "/api/v0/outgoing-messages", () => data({ messages: [saved] }));

@@ -65,7 +65,7 @@ async function open(page: Page, path: string, heading: string): Promise<void> {
   await expect(page.getByRole("heading", { level: 1, name: heading, exact: true })).toBeVisible();
 }
 
-test("the first administrator sets up the app and two-factor, every page that needs no mail opens, a page kept signed out opens sign-in offline, a sign-out in one tab ends the other, and the browser blocks nothing", async ({
+test("the first administrator sets up the app and two-factor, every page that needs no mail or maintenance opens, a page kept signed out opens sign-in offline, a sign-out in one tab ends the other, and the browser blocks nothing", async ({
   browser,
   context,
   page,
@@ -117,9 +117,10 @@ test("the first administrator sets up the app and two-factor, every page that ne
   await expect(page).toHaveURL(/\/mail\/inbox$/);
   await expect(page.getByText("Connect your first account")).toBeVisible();
 
-  // Every other page that needs no mail. A conversation, the outbox, and
-  // compose with an account need a connected Gmail account, which the
-  // check has none of.
+  // Every other page that needs no mail or maintenance. A conversation, the
+  // outbox, and compose with an account need a connected Gmail account, which
+  // the check has none of, and the page that ends maintenance opens only after
+  // a restore.
   await open(page, "/settings/members", "Members");
   // By its text: a list item takes no name from what it holds.
   await expect(page.getByRole("listitem").filter({ hasText: email })).toBeVisible();

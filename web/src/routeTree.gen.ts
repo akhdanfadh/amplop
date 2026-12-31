@@ -26,6 +26,7 @@ import { Route as AppMailComposeRouteImport } from './routes/_app/_mail/compose'
 import { Route as AppSettingsIndexRouteImport } from './routes/_app/settings/index'
 import { Route as AppSettingsAdminRouteImport } from './routes/_app/settings/_admin'
 import { Route as AppSettingsConnectedAccountsRouteImport } from './routes/_app/settings/connected-accounts'
+import { Route as AppSettingsRestoreNoticeRouteImport } from './routes/_app/settings/restore-notice'
 import { Route as AuthRegisterIndexRouteImport } from './routes/_auth/register/index'
 import { Route as AuthRegisterCompleteRouteImport } from './routes/_auth/register/complete'
 import { Route as AppMailMailIndexRouteImport } from './routes/_app/_mail/mail/index'
@@ -123,6 +124,12 @@ const AppSettingsConnectedAccountsRoute =
     path: '/connected-accounts',
     getParentRoute: () => AppSettingsRoute,
   } as any)
+const AppSettingsRestoreNoticeRoute =
+  AppSettingsRestoreNoticeRouteImport.update({
+    id: '/restore-notice',
+    path: '/restore-notice',
+    getParentRoute: () => AppSettingsRoute,
+  } as any)
 const AuthRegisterIndexRoute = AuthRegisterIndexRouteImport.update({
   id: '/register/',
   path: '/register/',
@@ -212,6 +219,7 @@ export interface FileRoutesByFullPath {
   '/verify-email': typeof AuthVerifyEmailRoute
   '/compose': typeof AppMailComposeRoute
   '/settings/connected-accounts': typeof AppSettingsConnectedAccountsRoute
+  '/settings/restore-notice': typeof AppSettingsRestoreNoticeRoute
   '/register/complete': typeof AuthRegisterCompleteRoute
   '/settings/': typeof AppSettingsIndexRoute
   '/register/': typeof AuthRegisterIndexRoute
@@ -241,6 +249,7 @@ export interface FileRoutesByTo {
   '/compose': typeof AppMailComposeRoute
   '/settings': typeof AppSettingsIndexRoute
   '/settings/connected-accounts': typeof AppSettingsConnectedAccountsRoute
+  '/settings/restore-notice': typeof AppSettingsRestoreNoticeRoute
   '/register/complete': typeof AuthRegisterCompleteRoute
   '/register': typeof AuthRegisterIndexRoute
   '/settings/members': typeof AppSettingsAdminMembersRoute
@@ -272,6 +281,7 @@ export interface FileRoutesById {
   '/_app/_mail/compose': typeof AppMailComposeRoute
   '/_app/settings/_admin': typeof AppSettingsAdminRouteWithChildren
   '/_app/settings/connected-accounts': typeof AppSettingsConnectedAccountsRoute
+  '/_app/settings/restore-notice': typeof AppSettingsRestoreNoticeRoute
   '/_auth/register/complete': typeof AuthRegisterCompleteRoute
   '/_app/settings/': typeof AppSettingsIndexRoute
   '/_auth/register/': typeof AuthRegisterIndexRoute
@@ -303,6 +313,7 @@ export interface FileRouteTypes {
     | '/verify-email'
     | '/compose'
     | '/settings/connected-accounts'
+    | '/settings/restore-notice'
     | '/register/complete'
     | '/settings/'
     | '/register/'
@@ -332,6 +343,7 @@ export interface FileRouteTypes {
     | '/compose'
     | '/settings'
     | '/settings/connected-accounts'
+    | '/settings/restore-notice'
     | '/register/complete'
     | '/register'
     | '/settings/members'
@@ -362,6 +374,7 @@ export interface FileRouteTypes {
     | '/_app/_mail/compose'
     | '/_app/settings/_admin'
     | '/_app/settings/connected-accounts'
+    | '/_app/settings/restore-notice'
     | '/_auth/register/complete'
     | '/_app/settings/'
     | '/_auth/register/'
@@ -505,6 +518,13 @@ declare module '@tanstack/react-router' {
       path: '/connected-accounts'
       fullPath: '/settings/connected-accounts'
       preLoaderRoute: typeof AppSettingsConnectedAccountsRouteImport
+      parentRoute: typeof AppSettingsRoute
+    }
+    '/_app/settings/restore-notice': {
+      id: '/_app/settings/restore-notice'
+      path: '/restore-notice'
+      fullPath: '/settings/restore-notice'
+      preLoaderRoute: typeof AppSettingsRestoreNoticeRouteImport
       parentRoute: typeof AppSettingsRoute
     }
     '/_auth/register/': {
@@ -669,6 +689,7 @@ const AppSettingsAdminRouteWithChildren =
 interface AppSettingsRouteChildren {
   AppSettingsAdminRoute: typeof AppSettingsAdminRouteWithChildren
   AppSettingsConnectedAccountsRoute: typeof AppSettingsConnectedAccountsRoute
+  AppSettingsRestoreNoticeRoute: typeof AppSettingsRestoreNoticeRoute
   AppSettingsIndexRoute: typeof AppSettingsIndexRoute
   AppSettingsSecurityTwoFactorRoute: typeof AppSettingsSecurityTwoFactorRoute
   AppSettingsSecurityIndexRoute: typeof AppSettingsSecurityIndexRoute
@@ -677,6 +698,7 @@ interface AppSettingsRouteChildren {
 const AppSettingsRouteChildren: AppSettingsRouteChildren = {
   AppSettingsAdminRoute: AppSettingsAdminRouteWithChildren,
   AppSettingsConnectedAccountsRoute: AppSettingsConnectedAccountsRoute,
+  AppSettingsRestoreNoticeRoute: AppSettingsRestoreNoticeRoute,
   AppSettingsIndexRoute: AppSettingsIndexRoute,
   AppSettingsSecurityTwoFactorRoute: AppSettingsSecurityTwoFactorRoute,
   AppSettingsSecurityIndexRoute: AppSettingsSecurityIndexRoute,
