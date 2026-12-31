@@ -15,6 +15,7 @@ Accounts, sign-in, two-factor authentication, registration, maintenance, and sys
   `registration/` also holds the visitor's `/register` and `/register/complete` pages, and `system-email/` the banner that tells every administrator of a change (`SystemEmailChanged`).
 - **After a restore.** `restore-notice/` tells every member whose account was in the backup: a banner (`RestoreNoticeBanner`) leads to the page that says what to check (`RestoreNoticePage`), where they dismiss it, and Security then keeps the way back (`RestoreNoticeSection`).
   All three read the notice from the session.
+  The two-factor offer (`TwoFactorSetupPage`) reads it too, to say why it might be back.
 - **First setup.** `setup/`, and `setup-reminder/`, the banners for each setup step the signed-in member owes.
 
 ## The two-factor offer

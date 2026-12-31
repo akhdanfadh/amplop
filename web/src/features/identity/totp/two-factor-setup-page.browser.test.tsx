@@ -2,7 +2,7 @@ import { RouterProvider } from "@tanstack/react-router";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser/context";
 import { render } from "vitest-browser-react";
-import type { CurrentSession, TotpStatus } from "@/api/generated/model";
+import type { CurrentSession, RestoreNotice, TotpStatus } from "@/api/generated/model";
 import { retryOptions } from "@/api/retry";
 import { watchPage } from "@/features/identity/test/helpers";
 import { appRouter } from "@/test/app-router";
@@ -11,7 +11,7 @@ import { boxOf } from "@/test/layout";
 import { conversation, listedAccount, mailApi } from "@/test/mail-api";
 import { ownSignOut } from "@/test/own-sign-out";
 import { themeColor } from "@/test/theme-color";
-import { data, held, holdReads, lose, memberSession, problem } from "@/test/server";
+import { data, held, holdReads, lose, memberSession, problem, restoreNotice } from "@/test/server";
 import { tell } from "@/test/tell";
 import { doubleTextSize } from "@/test/text-size";
 import { withFinger } from "@/test/touch";
@@ -742,9 +742,7 @@ describe("the two-factor offer", () => {
 
     // Then
     await expect.element(offer()).toHaveFocus();
-    await expect
-      .element(offer())
-      .toHaveAccessibleDescription(expect.stringContaining(risk().element().textContent ?? "-"));
+    await expect.element(offer()).toHaveAccessibleDescription(risk().element().textContent ?? "-");
   });
 
   // The risk of each role: text.ts, withoutTwoFactor.
@@ -759,6 +757,35 @@ describe("the two-factor offer", () => {
     await expect.element(risk()).toBeVisible();
     expect(page.getByText(/As you're an administrator, they could/).elements()).toHaveLength(more);
   });
+
+  it.each(["admin", "member"] as const)(
+    "says first to a role of %s that a restore might have turned it off, until they dismiss that notice",
+    async (role) => {
+      // Given
+      const api = off(role);
+      const answers = (notice: RestoreNotice) =>
+        api.server.on("GET", "/api/v0/sessions/current", () =>
+          data({ ...memberSession, role, restoreNotice: notice }),
+        );
+      answers(restoreNotice);
+      const router = await openCard(api);
+      const reason =
+        "amplop was restored from a backup. If you had two-factor authentication on, the restore might have turned it off.";
+      await expect.element(risk()).toBeBelow(page.getByText(reason));
+      await expect
+        .element(offer())
+        .toHaveAccessibleDescription(`${reason} ${risk().element().textContent}`);
+
+      // When
+      answers({ ...restoreNotice, dismissedAt: "2026-11-02T09:00:00Z" });
+      await router.options.context.queryClient.invalidateQueries();
+      await router.invalidate();
+
+      // Then
+      await expect.element(page.getByText(reason)).not.toBeInTheDocument();
+      await expect.element(risk()).toBeVisible();
+    },
+  );
 
   it("keeps Not now, and nothing else of the offer, once a setup runs", async () => {
     // Given
