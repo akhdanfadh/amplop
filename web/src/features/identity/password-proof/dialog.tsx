@@ -30,11 +30,11 @@ const tooManyRequests = 429;
  * it starts a paragraph. reason ends the sentence under the field's name:
  * "Enter the password you sign in with, since this lets members back in.",
  * here "this lets members back in". button names the write and working what it
- * does while it sends. message words a failure the dialog keeps, and can name
- * whom it is about. variables makes the write's variables of the password, and
- * onDone gets its answer. onRefused gets every failure that neither the
- * password nor another press can mend; left out, every failure stays in the
- * dialog.
+ * does while it sends; a destructive tone makes the button red. message words
+ * a failure the dialog keeps, and can name whom it is about. variables makes
+ * the write's variables of the password, and onDone gets its answer. onRefused
+ * gets every failure that neither the password nor another press can mend;
+ * left out, every failure stays in the dialog.
  */
 export type PasswordQuestion<TData, TVariables> = {
   title: ReactNode;
@@ -43,6 +43,7 @@ export type PasswordQuestion<TData, TVariables> = {
   reason: string;
   button: string;
   working: string;
+  tone?: "default" | "destructive";
   message: (err: ApiError) => string;
   variables: (currentPassword: string) => TVariables;
   onDone: (data: TData) => void;
@@ -186,6 +187,7 @@ function Ask<TData, TVariables>({
         notice={question.text}
         button={question.button}
         working={question.working}
+        tone={question.tone}
         fieldsRef={ref}
         beside={
           <Button type="button" variant="outline" isDisabled={isPending} onPress={onClose}>

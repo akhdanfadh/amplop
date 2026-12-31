@@ -21,10 +21,10 @@ const passwordFields = ["currentPassword"] as const;
  * later form on the same mutation still says it, unless it stood on the field.
  * onDone receives its answer, and onRefused a failure, after a wrong password
  * shows on the field. message words a failure the field doesn't show. button
- * names the submit button, which says working while it sends; beside, e.g. a
- * dialog's Cancel, stands with it at the foot of a dialog. email fills a
- * hidden username, so a password manager offers the password saved for this
- * account. fieldsRef is what holds the field.
+ * names the submit button, red when tone is destructive, which says working
+ * while it sends; beside, e.g. a dialog's Cancel, stands with it at the foot
+ * of a dialog. email fills a hidden username, so a password manager offers the
+ * password saved for this account. fieldsRef is what holds the field.
  */
 export function PasswordForm<TData, TVariables>({
   email,
@@ -34,6 +34,7 @@ export function PasswordForm<TData, TVariables>({
   notice,
   button,
   working,
+  tone = "default",
   beside,
   fieldsRef,
   mutation,
@@ -49,6 +50,7 @@ export function PasswordForm<TData, TVariables>({
   notice?: ReactNode;
   button: string;
   working: string;
+  tone?: "default" | "destructive" | undefined;
   beside?: ReactNode;
   fieldsRef?: Ref<HTMLDivElement>;
   mutation: FormMutation<TData, TVariables>;
@@ -75,7 +77,11 @@ export function PasswordForm<TData, TVariables>({
     },
   });
 
-  const submit = <form.SubmitButton working={working}>{button}</form.SubmitButton>;
+  const submit = (
+    <form.SubmitButton working={working} variant={tone}>
+      {button}
+    </form.SubmitButton>
+  );
   const failure = <RequestError errors={request.summary(message)} requestId={request.reference} />;
 
   return (

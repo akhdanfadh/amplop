@@ -35,15 +35,18 @@ type Words = {
    * What the change means for the member, in the dialog.
    */
   consequence: string;
+  /**
+   * Why it asks for the password, which ends the sentence under the field's
+   * name (PasswordQuestion).
+   */
+  reason: string;
 };
 
 /**
  * How the page names each action. Every action the contract lists has its
- * words, so a new one fails the build until the page can offer it. A
- * reactivation asks for the account's password, and reason ends the sentence
- * its dialog writes under the field's name (PasswordQuestion).
+ * words, so a new one fails the build until the page can offer it.
  */
-export const actionWords: Record<MemberAction, Words> & { reactivate: { reason: string } } = {
+export const actionWords: Record<MemberAction, Words> = {
   deactivate: {
     action: "Deactivate",
     confirm: "Deactivate member",
@@ -52,6 +55,7 @@ export const actionWords: Record<MemberAction, Words> & { reactivate: { reason: 
     done: "deactivated",
     consequence:
       "They will be signed out of every browser and won't be able to sign in. Their connected accounts will stop syncing, and messages still waiting to be sent will fail. Their member account, their connected accounts, and the mail already here will be kept, and you can reactivate them later.",
+    reason: "this takes away their access",
   },
   reactivate: {
     action: "Reactivate",
@@ -77,15 +81,17 @@ const maintenanceReactivation = {
 };
 
 /**
- * reactivationWords says what a reactivation means for the member and why it
- * asks for the password, underMaintenance saying whether amplop is under
- * maintenance. A deactivation says the same in both states.
+ * changeWords says what action means for the member and why it asks for the
+ * password, underMaintenance saying whether amplop is under maintenance. A
+ * deactivation says the same in both states.
  */
-export function reactivationWords(underMaintenance: boolean): {
-  consequence: string;
-  reason: string;
-} {
-  return underMaintenance ? maintenanceReactivation : actionWords.reactivate;
+export function changeWords(
+  action: MemberAction,
+  underMaintenance: boolean,
+): Pick<Words, "consequence" | "reason"> {
+  return action === "reactivate" && underMaintenance
+    ? maintenanceReactivation
+    : actionWords[action];
 }
 
 /**

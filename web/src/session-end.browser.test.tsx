@@ -355,8 +355,8 @@ describe("the page of a session that ended by itself", () => {
       return noSession();
     });
     await userEvent.click(page.getByRole("button", { name: "Deactivate" }));
-    const dialog = page.getByRole("alertdialog");
-    await userEvent.click(dialog.getByRole("button", { name: "Deactivate member" }));
+    const dialog = page.getByRole("dialog");
+    await answerPasswordDialog("Deactivate member");
     await expect.element(dialog.getByRole("button", { name: "Deactivating..." })).toBeVisible();
     const who = keepSilent("/api/v0/sessions/current");
     api.signedOut = true;
@@ -696,6 +696,7 @@ describe("an ended session", () => {
   it.each([
     { write: "Save only", address: "/settings/system-email", before: changeSystemEmail },
     { write: "Open registration", address: "/settings/registration" },
+    { write: "Deactivate", address: "/settings/members" },
     {
       write: "Reactivate",
       address: "/settings/members",
@@ -776,17 +777,6 @@ describe("an ended session", () => {
   });
 
   it.each([
-    {
-      write: "Deactivate",
-      address: "/settings/members",
-      options: { session: adminSession },
-      press: async () => {
-        await userEvent.click(page.getByRole("button", { name: "Deactivate" }));
-        await userEvent.click(
-          page.getByRole("alertdialog").getByRole("button", { name: "Deactivate member" }),
-        );
-      },
-    },
     {
       write: "Send verification link",
       address: "/settings/security",

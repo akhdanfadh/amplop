@@ -33,6 +33,11 @@ const fault = 500;
 const membersPath = "/api/v0/members";
 
 /**
+ * When the fake server deactivates a member.
+ */
+const changedAt = "2026-11-15T10:00:00Z";
+
+/**
  * member returns an active member the server lets an administrator change.
  */
 function member(id: number, email: string, changes: Partial<Member> = {}): Member {
@@ -82,7 +87,7 @@ function api(members: Member[]): Api {
     return data({ member: saved });
   };
   server.on("POST", "/api/v0/members/{id}/deactivate", ({ params }) =>
-    change(params.id, "2026-11-15T10:00:00Z"),
+    change(params.id, changedAt),
   );
   server.on("POST", "/api/v0/members/{id}/reactivate", ({ params }) => change(params.id, null));
   return state;
@@ -139,20 +144,13 @@ async function reread(): Promise<void> {
 }
 
 const button = (name: string) => page.getByRole("button", { name, exact: true });
-const dialog = () => page.getByRole("alertdialog");
-const passwordDialog = () => page.getByRole("dialog");
+const dialog = () => page.getByRole("dialog");
 
 /**
  * changes returns the body of each change of a member server was sent.
  */
 const changes = (server: Server) =>
   server.requests.filter(({ method }) => method === "POST").map(({ body }) => body);
-
-/**
- * confirmDeactivate presses the button of the open question about deactivating.
- */
-const confirmDeactivate = () =>
-  userEvent.click(dialog().getByRole("button", { name: "Deactivate member" }));
 
 /**
  * rowOf returns the row of the member with email.
@@ -257,6 +255,23 @@ describe("Members", () => {
   });
   // The server, not the page, decides whom an administrator can change.
   const kept = member(4, "kept@example.com", { allowedActions: [] });
+  // Each change: whom it is asked of here, and what its dialog says.
+  const deactivation = {
+    action: "Deactivate",
+    of: jo,
+    path: "/api/v0/members/{id}/deactivate",
+    confirm: "Deactivate member",
+    opens: /^They will be signed out of every browser/,
+    lead: "Enter the password you sign in with, since this takes away their access.",
+  } as const;
+  const reactivation = {
+    action: "Reactivate",
+    of: sam,
+    path: "/api/v0/members/{id}/reactivate",
+    confirm: "Reactivate member",
+    opens: /^They will be able to sign in as before/,
+    lead: "Enter the password you sign in with, since this lets them back in.",
+  } as const;
 
   it("marks only what differs and offers what the server allows", async () => {
     const { server } = api([admin, jo, sam, kept]);
@@ -295,7 +310,7 @@ describe("Members", () => {
     await expect
       .element(dialog().getByRole("heading"))
       .toHaveTextContent("Deactivate jo@example.com?");
-    await userEvent.click(dialog().getByRole("button", { name: "Deactivate member" }));
+    await answerPasswordDialog("Deactivate member");
     await expect.element(button("Deactivating...")).toBeVisible();
     await expect.element(button("Cancel")).toBeDisabled();
 
@@ -309,7 +324,6 @@ describe("Members", () => {
     {
       action: "Deactivate",
       of: jo,
-      asked: dialog,
       facts: [
         /signed out of every browser/,
         /won't be able to sign in/,
@@ -324,7 +338,6 @@ describe("Members", () => {
     {
       action: "Reactivate",
       of: sam,
-      asked: passwordDialog,
       facts: [
         /able to sign in as before/,
         /connected accounts will sync again/,
@@ -339,8 +352,8 @@ describe("Members", () => {
     await userEvent.click(inRow(row.of.email, row.action));
 
     // Then
-    await expect.element(row.asked()).toBeVisible();
-    for (const fact of row.facts) expect(row.asked().getByText(fact).elements()).toHaveLength(1);
+    await expect.element(dialog()).toBeVisible();
+    for (const fact of row.facts) expect(dialog().getByText(fact).elements()).toHaveLength(1);
   });
 
   it("says before it reactivates that the member waits for the end of maintenance", async () => {
@@ -354,7 +367,7 @@ describe("Members", () => {
 
     // Then
     await expect
-      .element(passwordDialog().getByLabelText("Your amplop password", { exact: true }))
+      .element(dialog().getByLabelText("Your amplop password", { exact: true }))
       .toHaveAccessibleDescription(
         "Their connected accounts will sync again now, and they will be able to sign in as before once maintenance ends. Messages that failed while they were deactivated stay unsent until they send them again. Enter the password you sign in with, since this lets them back in once maintenance ends.",
       );
@@ -371,141 +384,130 @@ describe("Members", () => {
     await expect.element(section.getByText(/Administrators can't be deactivated/)).toBeVisible();
   });
 
-  it("reactivates a member once the password is given", async () => {
-    // Given
-    const state = api([admin, sam]);
-    await open(state.server);
-    await userEvent.click(inRow(sam.email, "Reactivate"));
-
-    // When
-    await answerPasswordDialog("Reactivate member");
-
-    // Then
-    await expect.element(passwordDialog()).not.toBeInTheDocument();
-    await expect.element(inRow(sam.email, "Deactivate")).toHaveFocus();
-    expect(changes(state.server)).toEqual([{ currentPassword: accountPassword }]);
-    expect(state.members.find((m) => m.id === sam.id)?.deactivatedAt).toBeNull();
-  });
-
-  it("names the member whose reactivation asks for the password, and says why it asks", async () => {
-    // Given
-    await open(api([admin, sam]).server);
-
-    // When
-    await userEvent.click(inRow(sam.email, "Reactivate"));
-
-    // Then
-    await expect
-      .element(passwordDialog().getByRole("heading"))
-      .toHaveTextContent("Reactivate sam@example.com?");
-    await expect
-      .element(passwordDialog().getByRole("form", { name: "Reactivate sam@example.com?" }))
-      .toBeVisible();
-    await expect
-      .element(
-        passwordDialog().getByText(
-          "Enter the password you sign in with, since this lets them back in.",
-          { exact: true },
-        ),
-      )
-      .toBeVisible();
-  });
-
-  it("keeps a member deactivated after a wrong password", async () => {
-    // Given
-    const state = api([admin, sam]);
-    state.server.once("POST", "/api/v0/members/{id}/reactivate", wrongPassword);
-    await open(state.server);
-    await userEvent.click(inRow(sam.email, "Reactivate"));
-
-    // When
-    await answerPasswordDialog("Reactivate member");
-
-    // Then
-    await expect.element(passwordDialog().getByText(wrongPasswordText)).toBeVisible();
-    await userEvent.click(button("Cancel"));
-    await expect.element(passwordDialog()).not.toBeInTheDocument();
-    await expect.element(inRow(sam.email, "Reactivate")).toHaveFocus();
-    await expect.element(rowOf(sam.email).getByText("Deactivated", { exact: true })).toBeVisible();
-  });
-
-  it("deactivates without asking for the password", async () => {
-    // Given
-    const state = api([admin, jo]);
-    await open(state.server);
-    await userEvent.click(inRow(jo.email, "Deactivate"));
-
-    // When
-    await confirmDeactivate();
-
-    // Then
-    await expect.element(inRow(jo.email, "Reactivate")).toBeVisible();
-    expect(changes(state.server)).toEqual([undefined]);
-  });
-
   it.each([
-    { way: "Cancel", leave: () => userEvent.click(button("Cancel")) },
-    {
-      way: "the page leaves",
-      leave: () => opened?.navigate({ to: "/settings/system-email" }),
-    },
-  ])("keeps no password in memory after $way", async ({ leave }) => {
-    // Given a wrong password, which stays in the dialog.
-    const { server } = api([admin, sam]);
-    server.on("GET", "/api/v0/system-email", () => data({ settings: null }));
-    server.on("POST", "/api/v0/members/{id}/reactivate", wrongPassword);
-    const router = await open(server);
-    await userEvent.click(inRow(sam.email, "Reactivate"));
-    await answerPasswordDialog("Reactivate member");
-    await expect.element(passwordDialog().getByText(wrongPasswordText)).toBeVisible();
+    { ...deactivation, offers: "Reactivate", deactivatedAt: changedAt },
+    { ...reactivation, offers: "Deactivate", deactivatedAt: null },
+  ])("does $action once the password is given", async (row) => {
+    // Given
+    const state = api([admin, row.of]);
+    await open(state.server);
+    await userEvent.click(inRow(row.of.email, row.action));
 
     // When
-    await leave();
+    await answerPasswordDialog(row.confirm);
 
-    // Then: nothing visible says that the sent password is gone.
-    await expect.element(passwordDialog()).not.toBeInTheDocument();
-    const sentWrites = router.options.context.queryClient.getMutationCache();
-    await expect.poll(() => sentWrites.getAll()).toEqual([]);
+    // Then
+    await expect.element(dialog()).not.toBeInTheDocument();
+    await expect.element(inRow(row.of.email, row.offers)).toHaveFocus();
+    expect(changes(state.server)).toEqual([{ currentPassword: accountPassword }]);
+    expect(state.members.find((m) => m.id === row.of.id)?.deactivatedAt).toBe(row.deactivatedAt);
+  });
+
+  it.each([deactivation, reactivation])(
+    "names the member $action asks the password for, and says why it asks",
+    async ({ action, of, lead }) => {
+      // Given
+      await open(api([admin, of]).server);
+
+      // When
+      await userEvent.click(inRow(of.email, action));
+
+      // Then
+      const title = `${action} ${of.email}?`;
+      await expect.element(dialog().getByRole("heading")).toHaveTextContent(title);
+      await expect.element(dialog().getByRole("form", { name: title })).toBeVisible();
+      await expect.element(dialog().getByText(lead, { exact: true })).toBeVisible();
+      // Hidden, so nothing visible says whose password a password manager offers.
+      const username = dialog().element().querySelector("input[autocomplete=username]");
+      expect(username).toHaveValue(admin.email);
+    },
+  );
+
+  it.each([deactivation, reactivation])(
+    "changes nothing when $action gets a wrong password",
+    async ({ action, of, path, confirm }) => {
+      // Given
+      const state = api([admin, of]);
+      state.server.once("POST", path, wrongPassword);
+      await open(state.server);
+      await userEvent.click(inRow(of.email, action));
+
+      // When
+      await answerPasswordDialog(confirm);
+
+      // Then
+      await expect.element(dialog().getByText(wrongPasswordText)).toBeVisible();
+      await userEvent.click(button("Cancel"));
+      await expect.element(dialog()).not.toBeInTheDocument();
+      await expect.element(inRow(of.email, action)).toHaveFocus();
+    },
+  );
+
+  describe.each([deactivation, reactivation])("after $action", ({ action, of, path, confirm }) => {
+    it.each([
+      { way: "Cancel", leave: () => userEvent.click(button("Cancel")) },
+      {
+        way: "the page leaves",
+        leave: () => opened?.navigate({ to: "/settings/system-email" }),
+      },
+    ])("keeps no password in memory once closed by $way", async ({ leave }) => {
+      // Given a wrong password, which stays in the dialog.
+      const { server } = api([admin, of]);
+      server.on("GET", "/api/v0/system-email", () => data({ settings: null }));
+      server.on("POST", path, wrongPassword);
+      const router = await open(server);
+      await userEvent.click(inRow(of.email, action));
+      await answerPasswordDialog(confirm);
+      await expect.element(dialog().getByText(wrongPasswordText)).toBeVisible();
+
+      // When
+      await leave();
+
+      // Then: nothing visible says that the sent password is gone.
+      await expect.element(dialog()).not.toBeInTheDocument();
+      const sentWrites = router.options.context.queryClient.getMutationCache();
+      await expect.poll(() => sentWrites.getAll()).toEqual([]);
+    });
   });
 
   // WCAG 2.2, 1.4.4, and 1.4.10: nothing to scroll sideways for.
-  it("keeps the question for the password inside the narrowest window with large text, also for a long address", async () => {
-    // Given: as long a name before the "@" as RFC 5321 allows (section
-    // 4.5.3.1.1).
-    const long = member(6, `${"a".repeat(64)}@example.com`, {
-      deactivatedAt: "2026-11-02T09:30:00Z",
-    });
-    const { server } = api([admin, long]);
-    server.on("POST", "/api/v0/members/{id}/reactivate", wrongPassword);
-    doubleTextSize();
-    await open(server, { width: narrowestWidth, height: phoneSize.height });
-    await userEvent.click(inRow(long.email, "Reactivate"));
+  it.each([deactivation, reactivation])(
+    "keeps the question of $action inside the narrowest window with large text, also for a long address",
+    async ({ action, of, path, confirm, opens }) => {
+      // Given: as long a name before the "@" as RFC 5321 allows (section
+      // 4.5.3.1.1).
+      const long = { ...of, email: `${"a".repeat(64)}@example.com` };
+      const { server } = api([admin, long]);
+      server.on("POST", path, wrongPassword);
+      doubleTextSize();
+      await open(server, { width: narrowestWidth, height: phoneSize.height });
+      await userEvent.click(inRow(long.email, action));
 
-    // When
-    await answerPasswordDialog("Reactivate member");
+      // When
+      await answerPasswordDialog(confirm);
 
-    // Then
-    const said = passwordDialog().getByText(wrongPasswordText);
-    await expect.element(said).toBeVisible();
-    for (const part of [
-      said,
-      passwordDialog().getByRole("heading"),
-      passwordDialog().getByText(/^They will be able to sign in as before/),
-      passwordDialog().getByLabelText("Your amplop password", { exact: true }),
-      passwordDialog().getByRole("button", { name: "Reactivate member" }),
-      passwordDialog().getByRole("button", { name: "Cancel" }),
-    ])
-      expect(part).toBeInside(passwordDialog());
-    expect(passwordDialog()).not.toScrollSideways();
-  });
+      // Then
+      const said = dialog().getByText(wrongPasswordText);
+      await expect.element(said).toBeVisible();
+      for (const part of [
+        said,
+        dialog().getByRole("heading"),
+        dialog().getByText(opens),
+        dialog().getByLabelText("Your amplop password", { exact: true }),
+        dialog().getByRole("button", { name: confirm }),
+        dialog().getByRole("button", { name: "Cancel" }),
+      ])
+        expect(part).toBeInside(dialog());
+      expect(dialog()).not.toScrollSideways();
+    },
+  );
 
   it.each([
     {
       what: "a refused Deactivate",
       of: jo,
       action: "Deactivate",
-      asked: dialog,
-      send: confirmDeactivate,
+      button: "Deactivate member",
       answer: refused,
       said: "Couldn't deactivate jo@example.com. This account doesn't exist.",
     },
@@ -513,8 +515,7 @@ describe("Members", () => {
       what: "a refused Reactivate",
       of: sam,
       action: "Reactivate",
-      asked: passwordDialog,
-      send: () => answerPasswordDialog("Reactivate member"),
+      button: "Reactivate member",
       answer: refused,
       said: "Couldn't reactivate sam@example.com. This account doesn't exist.",
     },
@@ -522,14 +523,13 @@ describe("Members", () => {
       what: "a Reactivate whose answer was lost",
       of: sam,
       action: "Reactivate",
-      asked: passwordDialog,
-      send: () => answerPasswordDialog("Reactivate member"),
+      button: "Reactivate member",
       answer: lose,
       said: "Can't reach amplop. sam@example.com might not have been reactivated. Try again.",
     },
   ])(
     "names the member and the change after $what",
-    async ({ of, action, asked, send, answer, said }) => {
+    async ({ of, action, button: confirm, answer, said }) => {
       // Given
       const { server } = api([admin, jo, sam]);
       server.on("POST", "/api/v0/members/{id}/deactivate", answer);
@@ -538,10 +538,10 @@ describe("Members", () => {
       await userEvent.click(inRow(of.email, action));
 
       // When
-      await send();
+      await answerPasswordDialog(confirm);
 
       // Then
-      await expect.element(asked().getByRole("alert")).toHaveTextContent(said);
+      await expect.element(dialog().getByRole("alert")).toHaveTextContent(said);
     },
   );
 
@@ -551,7 +551,7 @@ describe("Members", () => {
     await open(state.server);
 
     await userEvent.click(inRow("jo@example.com", "Deactivate"));
-    await userEvent.click(dialog().getByRole("button", { name: "Deactivate member" }));
+    await answerPasswordDialog("Deactivate member");
     await expect
       .element(dialog().getByRole("alert"))
       .toHaveTextContent(
@@ -574,7 +574,7 @@ describe("Members", () => {
     holdReads(server, membersPath);
 
     // When
-    await userEvent.click(dialog().getByRole("button", { name: "Deactivate member" }));
+    await answerPasswordDialog("Deactivate member");
 
     // Then
     await expect.element(dialog()).not.toBeInTheDocument();
@@ -590,7 +590,7 @@ describe("Members", () => {
     });
     await open(server);
     await userEvent.click(inRow(jo.email, "Deactivate"));
-    await userEvent.click(dialog().getByRole("button", { name: "Deactivate member" }));
+    await answerPasswordDialog("Deactivate member");
     await expect.element(dialog().getByRole("alert")).toBeVisible();
 
     // When
@@ -607,7 +607,7 @@ describe("Members", () => {
     server.once("POST", "/api/v0/members/{id}/deactivate", serverFault);
     await open(server);
     await userEvent.click(inRow(jo.email, "Deactivate"));
-    await userEvent.click(dialog().getByRole("button", { name: "Deactivate member" }));
+    await answerPasswordDialog("Deactivate member");
     await expect.element(dialog().getByText(/might not have been deactivated/)).toBeVisible();
     await userEvent.click(button("Cancel"));
     await expect.element(dialog()).not.toBeInTheDocument();
@@ -752,7 +752,7 @@ describe("Members", () => {
     await userEvent.click(inRow(sam.email, "Reactivate"));
 
     // Then
-    const confirm = passwordDialog().getByRole("button", { name: "Reactivate member" });
+    const confirm = dialog().getByRole("button", { name: "Reactivate member" });
     await expect.element(confirm).toBeVisible();
     expect(fillOf(confirm.element())).not.toBe(fillOf(inRow(jo.email, "Deactivate").element()));
   });
@@ -833,7 +833,7 @@ describe("Members", () => {
         {
           step: "waits for the server",
           before: () => userEvent.click(inRow(jo.email, "Deactivate")),
-          act: () => userEvent.click(dialog().getByRole("button", { name: "Deactivate member" })),
+          act: () => answerPasswordDialog("Deactivate member"),
           after: () => expect.element(button("Deactivating...")).toBeVisible(),
         },
       ])("moves no row as a row's button $step", async ({ before, act, after }) => {
@@ -930,7 +930,7 @@ describe("Members", () => {
     await userEvent.click(inRow(long.email, "Deactivate"));
 
     // When
-    await userEvent.click(dialog().getByRole("button", { name: "Deactivate member" }));
+    await answerPasswordDialog("Deactivate member");
 
     // Then
     const failure = dialog().getByText(/might not have been deactivated/);

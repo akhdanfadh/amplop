@@ -19,8 +19,11 @@ const attemptWindow = 15 * time.Minute
 var (
 	// pairLimit counts one email from one client. Only someone behind the
 	// same address can use it up for a member, who can still sign in from
-	// another network. Many clients guessing at one account are logged
-	// instead of refused ([Service.warnGuessing] says why).
+	// another network. It also counts the password that some changes ask a
+	// signed-in account for, so someone there can hold those up, e.g. their
+	// own deactivation, until the window passes or the operator runs `amplop
+	// clear-limits`. Many clients guessing at one account are logged instead
+	// of refused ([Service.warnGuessing] says why).
 	pairLimit = attemptlimit.Limit{Window: attemptWindow, Max: 5}
 	// clientLimit counts every email, and setup, from one client: an IPv4
 	// address or an IPv6 /64, as [clientprefix.Parse] counts it. One person

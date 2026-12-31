@@ -37,16 +37,20 @@ type passwordProofRow struct {
 // passwordProofRows has a row for every write on the administrator's group,
 // and for every operation that takes `currentPassword`, by operation ID.
 var passwordProofRows = map[string]passwordProofRow{
-	"deactivateMember": {reason: "it keeps someone out"},
-	"reactivateMember": {asks: map[string]any{}, target: func(t *testing.T, deployment *servertest.Deployment) int64 {
-		return memberID(t, deployment, servertest.MemberEmail)
-	}},
+	"deactivateMember":           {asks: map[string]any{}, target: templateMember},
+	"reactivateMember":           {asks: map[string]any{}, target: templateMember},
 	"saveMaintenance":            {asks: map[string]any{"underMaintenance": false}, given: startMaintenance},
 	"saveRegistrationSettings":   {asks: map[string]any{"open": true}, bodyDecides: true},
 	"saveSystemEmail":            {asks: noMailServer()},
 	"sendSystemEmailTestMessage": {reason: "a passed test ends a pause of registration, which an administrator opened"},
 	"showWaitingTOTPBackupCodes": {asks: map[string]any{}},
 	"startTOTPEnrollment":        {asks: map[string]any{}},
+}
+
+// templateMember returns the ID of the deployment's member.
+func templateMember(t *testing.T, deployment *servertest.Deployment) int64 {
+	t.Helper()
+	return memberID(t, deployment, servertest.MemberEmail)
 }
 
 // Every administrator's operation that writes says whether it asks for the
@@ -56,7 +60,8 @@ var passwordProofRows = map[string]passwordProofRow{
 // password of the same length, and the description of its 422 mentions it.
 //
 // DESIGN: an operation outside the administrator's group that lets someone
-// in and takes no password is not seen here.
+// in, or takes away someone else's access, and takes no password is not seen
+// here.
 func TestPasswordProof(t *testing.T) {
 	t.Parallel()
 	spec := servertest.Spec(t)

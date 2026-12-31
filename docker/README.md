@@ -1221,9 +1221,11 @@ If nobody did, do this in order:
    Don't leave the option out: with the new settings still in place, whoever saved them could ask for a password reset link for this account and get back in.
    Don't use "Forgot password?" for this.
 2. Sign in to that account at once, and set up two-factor authentication before anything else: until then the password alone opens the account.
-   Settings, System email must open an empty form. If it shows a mail server, or amplop refuses the new password or asks for a code you did not set up, start again at step 1.
+   Settings, System email must open an empty form. If it shows a mail server, or the sign-in refuses the new password or asks for a code you did not set up, start again at step 1.
    In Settings, Registration, close registration, even if it should be open: that ends every registration link sent before.
-   In Settings, Members, deactivate every member: that signs them out everywhere. Until step 3 lets them back in, their mail stops syncing, and messages still waiting to be sent fail.
+   In Settings, Members, deactivate every member: that signs them out everywhere.
+   amplop asks for your new password each time. If it says that there were too many failed attempts, clear the counts with [`amplop clear-limits`](#limits) and go on.
+   Until step 3 lets them back in, their mail stops syncing, and messages still waiting to be sent fail.
    Enter the earlier settings: the mail server, its port and security, the username, the password, and the From address.
    amplop keeps no copy to go back to, so you need the mail account's password, or a new one from your mail provider.
    Then send a test message: step 3 needs password reset links, which go through this mail server.

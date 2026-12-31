@@ -300,73 +300,85 @@ func TestMembersReactivate(t *testing.T) {
 	assert.Equal(t, events, statusEvents(t, deployment))
 }
 
-// A reactivation asks for the administrator's password, and checks it before
-// it looks at the member. A refused one leaves every account as it was, is not
-// audited, and only a wrong password counts as a failed sign-in.
-func TestMembersReactivatePassword(t *testing.T) {
+// A deactivation and a reactivation ask for the administrator's password, and
+// check it before they look at the member. A refused one leaves every account
+// as it was, is not audited, and only a wrong password counts as a failed
+// sign-in.
+func TestMembersChangePassword(t *testing.T) {
 	t.Parallel()
 	const wrong = `{"currentPassword":"a wrong password"}`
 	const nullProblem = `{"type":"/api/v0/problems/validation-error","status":422,"title":"Invalid request","detail":"Correct the rejected request inputs.",
 		"errors":[{"location":"body.currentPassword","message":"Enter a valid value."}]}`
-	deactivated := func(t *testing.T, deployment *servertest.Deployment, api *servertest.Copy, admin *http.Client) int64 {
-		id := memberID(t, deployment, servertest.MemberEmail)
-		status, body := changeMember(t, api, admin, id, "deactivate")
-		require.Equal(t, http.StatusOK, status, "body: %s", body)
-		return id
-	}
-	active := func(t *testing.T, deployment *servertest.Deployment, _ *servertest.Copy, _ *http.Client) int64 {
-		return memberID(t, deployment, servertest.MemberEmail)
-	}
-	administrator := func(t *testing.T, deployment *servertest.Deployment, _ *servertest.Copy, _ *http.Client) int64 {
-		return adminID(t, deployment)
-	}
-	unknown := func(*testing.T, *servertest.Deployment, *servertest.Copy, *http.Client) int64 { return 1 << 40 }
+	type changeTarget int
+	const (
+		// changes is a member whom the action changes: an active one for a
+		// deactivation, a deactivated one for a reactivation.
+		changes changeTarget = iota
+		// already is a member who is so before the action.
+		already
+		administrator
+		unknown
+	)
 	for _, c := range []struct {
-		name string
-		// target makes the account to reactivate as the row needs it and
-		// returns its ID.
-		target func(*testing.T, *servertest.Deployment, *servertest.Copy, *http.Client) int64
+		name   string
+		target changeTarget
 		body   string
 		// failures is how many sign-ins failed before for the
 		// administrator's email from this client, and counted how many the
-		// reactivation adds.
+		// request adds.
 		failures, counted int
-		// problem is the refusal, or empty where the member is reactivated.
+		// problem is the refusal, or empty where the member is changed.
 		problem string
 	}{
-		{"right: reactivated", deactivated, changeBody("reactivate"), 0, 0, ""},
-		{"wrong: refused", deactivated, wrong, 0, 1, wrongPasswordProblem},
-		{"left out: refused", deactivated, `{}`, 0, 0, missingPasswordProblem},
-		{"null: refused", deactivated, `{"currentPassword":null}`, 0, 0, nullProblem},
-		{"empty: refused", deactivated, `{"currentPassword":""}`, 0, 0, wrongPasswordProblem},
-		{"right, after too many failures: refused", deactivated, changeBody("reactivate"), pairFailures, 0, passwordThrottledProblem},
-		{"wrong, for an active member: the password is refused", active, wrong, 0, 1, wrongPasswordProblem},
+		{"right: changed", changes, changeBody, 0, 0, ""},
+		{"wrong: refused", changes, wrong, 0, 1, wrongPasswordProblem},
+		{"left out: refused", changes, `{}`, 0, 0, missingPasswordProblem},
+		{"null: refused", changes, `{"currentPassword":null}`, 0, 0, nullProblem},
+		{"empty: refused", changes, `{"currentPassword":""}`, 0, 0, wrongPasswordProblem},
+		{"right, after too many failures: refused", changes, changeBody, pairFailures, 0, passwordThrottledProblem},
+		{"wrong, for a member already so: the password is refused", already, wrong, 0, 1, wrongPasswordProblem},
 		{"wrong, for an administrator: the password is refused", administrator, wrong, 0, 1, wrongPasswordProblem},
 		{"wrong, for an unknown member: the password is refused", unknown, wrong, 0, 1, wrongPasswordProblem},
 	} {
-		t.Run(c.name, func(t *testing.T) {
-			t.Parallel()
-			deployment := servertest.NewDeployment(t, servertest.Options{})
-			api := deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.API})
-			admin := deployment.Admin(t)
-			id := c.target(t, deployment, api, admin)
-			saveSignInFailures(t, deployment, servertest.AdminEmail, visitorClient, c.failures, deployment.Clock.Now())
-			member := memberID(t, deployment, servertest.MemberEmail)
-			before, events := listedMemberOf(t, api, admin, member), auditEventCount(t, deployment)
+		for _, action := range []string{"deactivate", "reactivate"} {
+			t.Run(action+" "+c.name, func(t *testing.T) {
+				t.Parallel()
+				// Given
+				deployment := servertest.NewDeployment(t, servertest.Options{})
+				api := deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.API})
+				admin := deployment.Admin(t)
+				member := memberID(t, deployment, servertest.MemberEmail)
+				if (action == "deactivate") == (c.target == already) {
+					status, body := changeMember(t, api, admin, member, "deactivate")
+					require.Equal(t, http.StatusOK, status, "body: %s", body)
+				}
+				id := member
+				switch c.target {
+				case administrator:
+					id = adminID(t, deployment)
+				case unknown:
+					id = 1 << 40
+				}
+				saveSignInFailures(t, deployment, servertest.AdminEmail, visitorClient, c.failures, deployment.Clock.Now())
+				before, events := listedMemberOf(t, api, admin, member), auditEventCount(t, deployment)
 
-			got := answerOf(t, admin, jsonRequest(t, http.MethodPost,
-				api.URL.JoinPath("/api/v0/members", strconv.FormatInt(id, 10), "reactivate").String(), c.body))
+				// When
+				got := answerOf(t, admin, jsonRequest(t, http.MethodPost,
+					api.URL.JoinPath("/api/v0/members", strconv.FormatInt(id, 10), action).String(), c.body))
 
-			assert.Len(t, signInFailures(t, deployment), c.failures+c.counted)
-			if c.problem == "" {
-				require.Equal(t, http.StatusOK, got.status, "body: %s", got.body)
-				assert.Nil(t, listedMemberOf(t, api, admin, member).DeactivatedAt)
-				return
-			}
-			assertProblem(t, c.problem, got)
-			assert.Equal(t, before, listedMemberOf(t, api, admin, member))
-			assert.Equal(t, events, auditEventCount(t, deployment))
-		})
+				// Then
+				assert.Len(t, signInFailures(t, deployment), c.failures+c.counted)
+				after := listedMemberOf(t, api, admin, member)
+				if c.problem == "" {
+					require.Equal(t, http.StatusOK, got.status, "body: %s", got.body)
+					assert.Equal(t, action == "deactivate", after.DeactivatedAt != nil, "deactivated")
+					return
+				}
+				assertProblem(t, c.problem, got)
+				assert.Equal(t, before, after)
+				assert.Equal(t, events, auditEventCount(t, deployment))
+			})
+		}
 	}
 }
 
@@ -394,7 +406,7 @@ func TestMembersChangeRefused(t *testing.T) {
 	} {
 		for _, action := range []string{"deactivate", "reactivate"} {
 			t.Run(action+" "+c.name, func(t *testing.T) {
-				status, body := sendJSON(t, admin, http.MethodPost, api.URL.JoinPath("/api/v0/members", c.id, action).String(), changeBody(action))
+				status, body := sendJSON(t, admin, http.MethodPost, api.URL.JoinPath("/api/v0/members", c.id, action).String(), changeBody)
 
 				require.Equal(t, c.status, status, "body: %s", body)
 				typ, location := problemOf(t, body)
@@ -561,21 +573,15 @@ func changedMemberOf(t *testing.T, body []byte) listedMember {
 	return answer.Data.Member
 }
 
-// changeBody returns the body action takes: a reactivation carries the
-// template administrator's password, which it asks for, and a deactivation
-// takes none.
-func changeBody(action string) string {
-	if action == "reactivate" {
-		return `{"currentPassword":"` + servertest.AdminPassword + `"}`
-	}
-	return ""
-}
+// changeBody is the body of a deactivation or a reactivation: the template
+// administrator's password, which both ask for.
+const changeBody = `{"currentPassword":"` + servertest.AdminPassword + `"}`
 
 // changeRequest returns a request to api to deactivate or reactivate, as
 // action says, the account with id.
 func changeRequest(t *testing.T, api *servertest.Copy, id int64, action string) *http.Request {
 	t.Helper()
-	return jsonRequest(t, http.MethodPost, api.URL.JoinPath("/api/v0/members", strconv.FormatInt(id, 10), action).String(), changeBody(action))
+	return jsonRequest(t, http.MethodPost, api.URL.JoinPath("/api/v0/members", strconv.FormatInt(id, 10), action).String(), changeBody)
 }
 
 // changeMember sends [changeRequest]'s request as client and returns the

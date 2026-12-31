@@ -33,6 +33,7 @@ export * from './createLabelBody.zod';
 export * from './createSessionBody.zod';
 export * from './createSessionWithCodeBody.zod';
 export * from './currentSession.zod';
+export * from './deactivateMemberBody.zod';
 export * from './deletedLabels.zod';
 export * from './disableTOTPBody.zod';
 export * from './disconnectedAccount.zod';

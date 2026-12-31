@@ -2284,17 +2284,18 @@ export const getDeactivateMemberUrl = (id: number,) => {
 }
 
 /**
- * Ends the member's sessions and unfinished sign-ins, and stops them from signing in until they are reactivated. Verification and password reset links already emailed to them stop working for good. Until they are reactivated, their mail does not sync, and a message waiting to be sent fails. Their account, password, authenticator, and mail are kept. Deactivating a deactivated member changes nothing. The change is recorded in the audit log.
+ * Checks the signed-in account's password, then ends the member's sessions and unfinished sign-ins, and stops them from signing in until they are reactivated. Verification and password reset links already emailed to them stop working for good. Until they are reactivated, their mail does not sync, and a message waiting to be sent fails. Their account, password, authenticator, and mail are kept. Deactivating a deactivated member changes nothing, and still checks the signed-in account's password. The change is recorded in the audit log. Wrong passwords count toward the sign-in limits.
  * @summary Deactivate Member
  */
-export const deactivateMember = async (id: number, options?: Parameters<typeof transport>[1]): Promise<ResponseChangedMember> => {
+export const deactivateMember = async (id: number,
+    passwordProof: PasswordProof, options?: Parameters<typeof transport>[1]): Promise<ResponseChangedMember> => {
 
   return transport<ResponseChangedMember>(getDeactivateMemberUrl(id),
   {
     ...options,
-    method: 'POST'
-
-    ,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(passwordProof),
     schema: ResponseChangedMember
   }
 );}
@@ -2305,7 +2306,7 @@ export const deactivateMember = async (id: number, options?: Parameters<typeof t
 
 export const getDeactivateMemberMutationKey = () => ['deactivateMember'] as const;
 
-export const getDeactivateMemberMutationOptions = <TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse>,
+export const getDeactivateMemberMutationOptions = <TError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | InternalErrorResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deactivateMember>>, TError,DeactivateMemberMutationVariables, TContext>, request?: SecondParameter<typeof transport>}
 ): UseMutationOptions<Awaited<ReturnType<typeof deactivateMember>>, TError,DeactivateMemberMutationVariables, TContext> => {
 
@@ -2320,9 +2321,9 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
       const mutationFn: MutationFunction<Awaited<ReturnType<typeof deactivateMember>>, DeactivateMemberMutationVariables> = (props) => {
-          const {id} = props ?? {};
+          const {id,data} = props ?? {};
 
-          return  deactivateMember(id,requestOptions)
+          return  deactivateMember(id,data,requestOptions)
         }
 
 
@@ -2333,15 +2334,15 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
   return  customOptions}
 
     export type DeactivateMemberMutationResult = NonNullable<Awaited<ReturnType<typeof deactivateMember>>>
-
-    export type DeactivateMemberMutationError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse>
-    export type DeactivateMemberMutationVariables = {id: number}
+    export type DeactivateMemberMutationBody = PasswordProof
+    export type DeactivateMemberMutationError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | InternalErrorResponse>
+    export type DeactivateMemberMutationVariables = {id: number;data: PasswordProof}
 
     /**
- * Ends the member's sessions and unfinished sign-ins, and stops them from signing in until they are reactivated. Verification and password reset links already emailed to them stop working for good. Until they are reactivated, their mail does not sync, and a message waiting to be sent fails. Their account, password, authenticator, and mail are kept. Deactivating a deactivated member changes nothing. The change is recorded in the audit log.
+ * Checks the signed-in account's password, then ends the member's sessions and unfinished sign-ins, and stops them from signing in until they are reactivated. Verification and password reset links already emailed to them stop working for good. Until they are reactivated, their mail does not sync, and a message waiting to be sent fails. Their account, password, authenticator, and mail are kept. Deactivating a deactivated member changes nothing, and still checks the signed-in account's password. The change is recorded in the audit log. Wrong passwords count toward the sign-in limits.
  * @summary Deactivate Member
  */
-export const useDeactivateMember = <TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse>,
+export const useDeactivateMember = <TError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | InternalErrorResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deactivateMember>>, TError,DeactivateMemberMutationVariables, TContext>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof deactivateMember>>,
