@@ -10,7 +10,7 @@ import { SettingsPage, SettingsSection } from "@/components/settings-page";
 import { SettingsForm } from "./settings-form";
 import { Summary, SystemEmailBadge } from "./summary";
 import { TestMessageForm } from "./test-message-form";
-import { systemEmailName } from "./text";
+import { changedBy, systemEmailName } from "./text";
 
 /**
  * What the section says once a save closed the form: once a test was sent, or
@@ -85,6 +85,11 @@ export function SystemEmailPage({
         ) : (
           <>
             <Summary settings={settings} />
+            {settings.changeShownUntil && (
+              <p className="text-sm text-muted-foreground">
+                {changedBy(settings.savedByEmail, session.email).onPage}
+              </p>
+            )}
             <Button
               ref={editRef}
               type="button"

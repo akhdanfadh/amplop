@@ -1,7 +1,9 @@
 import type { ReactElement, ReactNode } from "react";
 import { CircleAlertIcon, CircleCheckIcon } from "lucide-react";
 import type { SystemEmailSettings } from "@/api/generated/model";
+import { Address } from "@/components/address";
 import { StatusBadge } from "@/components/status-badge";
+import { When } from "@/components/when";
 import { systemEmailState, type SystemEmailState } from "./state";
 import { securityNames } from "./text";
 
@@ -17,7 +19,8 @@ const badgeText = {
 } satisfies Record<SystemEmailState, string>;
 
 /**
- * Summary lists the saved settings, the password only as saved or not.
+ * Summary lists the saved settings, the password only as saved or not, then
+ * when they were last saved and from whose account.
  */
 export function Summary({ settings }: { settings: SystemEmailSettings }): ReactElement {
   const rows: [string, ReactNode][] = [
@@ -35,6 +38,13 @@ export function Summary({ settings }: { settings: SystemEmailSettings }): ReactE
       "From",
       <>
         <bdi>{settings.fromName}</bdi> &lt;{settings.fromAddress}&gt;
+      </>,
+    ],
+    [
+      "Last saved",
+      <>
+        <When iso={settings.savedAt} show="day-and-time" />, from{" "}
+        <Address email={settings.savedByEmail} after="'s" /> member account
       </>,
     ],
   ];

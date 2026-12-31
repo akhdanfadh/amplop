@@ -1101,6 +1101,7 @@ System email is the mail server amplop sends its own messages through, password 
 When an administrator saves its settings over earlier ones, amplop emails every active administrator, through the settings that were replaced, so that the change cannot redirect the message.
 The email says when the change was made and from which account, and names no setting.
 A save sends none when no settings were in place.
+Settings, System email says who saved the settings last.
 
 First ask every administrator, in person or by phone, whether they made the change: someone in an account can also answer its email.
 If nobody did, do this in order:

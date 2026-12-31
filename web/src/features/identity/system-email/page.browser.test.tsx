@@ -129,6 +129,71 @@ describe("System email", () => {
     expect(summary().elements()).toHaveLength(0);
   });
 
+  // Always the address, also the reader's own: the row is a record.
+  it.each([
+    { whose: "another administrator's account", savedByEmail: "sam@example.com" },
+    { whose: "the reader's own account", savedByEmail: adminSession.email },
+  ])("says when the settings were last saved, from $whose", async ({ savedByEmail }) => {
+    // When
+    await open(api({ ...saved, savedByEmail }));
+
+    // Then
+    await expect
+      .element(summary().last())
+      .toHaveTextContent(
+        `${dayAndTime.format(new Date(saved.savedAt))}, from ${savedByEmail}'s member account`,
+      );
+  });
+
+  it("keeps the advice about a change away while the form is open", async () => {
+    // Given
+    await open(api({ ...saved, changeShownUntil: "2026-11-19T09:38:00Z" }));
+    const advice = page.getByText(/Ask whoever runs this amplop to follow/);
+    await expect.element(advice).toBeVisible();
+
+    // When
+    await userEvent.click(button("Edit settings"));
+
+    // Then
+    await expect.element(field("Server")).toHaveFocus();
+    expect(advice.query()).toBeNull();
+  });
+
+  // docker/README.md "When system email changes": the title it sends the reader to.
+  it.each([
+    {
+      whose: "another administrator's account",
+      savedByEmail: "sam@example.com",
+      start:
+        "If nobody you trust made this change, someone else might be using that member account.",
+    },
+    {
+      whose: "the reader's own account",
+      savedByEmail: adminSession.email,
+      start: "If this wasn't you, someone else might be using your account.",
+    },
+  ])(
+    "says what to do about a change from $whose, while it is shown",
+    async ({ savedByEmail, start }) => {
+      // Given
+      const settings = { ...saved, savedByEmail };
+      const server = api({ ...settings, changeShownUntil: "2026-11-19T09:38:00Z" });
+      const router = await open(server);
+      const advice = page.getByText(
+        `${start} Ask whoever runs this amplop to follow "When system email changes" in amplop's guide.`,
+      );
+      await expect.element(advice).toBeVisible();
+
+      // When the server no longer shows it.
+      server.on("GET", "/api/v0/system-email", () => data({ settings }));
+      await router.options.context.queryClient.refetchQueries();
+
+      // Then
+      await expect.element(advice).not.toBeInTheDocument();
+      await expect.element(summary().last()).toBeVisible();
+    },
+  );
+
   it("names what the saved settings leave out", async () => {
     // When
     await open(api({ ...saved, security: "none", username: "", hasPassword: false }));

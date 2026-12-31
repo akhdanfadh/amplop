@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { portHint, testResultMessage } from "./text";
+import { changedBy, portHint, testResultMessage } from "./text";
 
 describe("portHint", () => {
   it.each([
@@ -28,6 +28,26 @@ describe("portHint", () => {
     ],
   ] as const)("words %s", (_, security, port, state, hint) => {
     expect(portHint(security, port, state)).toBe(hint);
+  });
+});
+
+describe("changedBy", () => {
+  it("names another administrator's account", () => {
+    expect(changedBy("sam@example.com", "ana@example.com")).toEqual({
+      address: "sam@example.com",
+      advice: "If you didn't expect this,",
+      onPage:
+        'If nobody you trust made this change, someone else might be using that member account. Ask whoever runs this amplop to follow "When system email changes" in amplop\'s guide.',
+    });
+  });
+
+  it("names no address when the account is the reader's own", () => {
+    expect(changedBy("ana@example.com", "ana@example.com")).toEqual({
+      address: undefined,
+      advice: "If this wasn't you,",
+      onPage:
+        "If this wasn't you, someone else might be using your account. Ask whoever runs this amplop to follow \"When system email changes\" in amplop's guide.",
+    });
   });
 });
 
