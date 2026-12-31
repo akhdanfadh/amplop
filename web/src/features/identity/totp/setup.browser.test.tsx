@@ -11,8 +11,9 @@ import { wrongPasswordText } from "@/features/identity/test/helpers";
 import { clockTime } from "@/lib/datetime";
 import { fakeClock } from "@/test/clock";
 import { data, held, holdReads, lose, problem } from "@/test/server";
+import { doubleTextSize } from "@/test/text-size";
 import { themeColor } from "@/test/theme-color";
-import { fullSize, phoneSize } from "@/test/viewport";
+import { fullSize, narrowestWidth, phoneSize } from "@/test/viewport";
 import {
   cancelSetup,
   codeField,
@@ -20,6 +21,8 @@ import {
   codes,
   codesExpireAt,
   comeBack,
+  expectNoSidewaysScroll,
+  expectWholeCodes,
   off,
   offStatus,
   onNotice,
@@ -676,6 +679,28 @@ describe("two-factor setup", () => {
       .element(passwordField())
       .toHaveAccessibleDescription(`${endedText} Enter your password to start again here.`);
   });
+
+  it.each([
+    { size: "in the narrowest window", width: narrowestWidth, large: false, columns: 2 },
+    { size: "on a phone with large text", width: phoneSize.width, large: true, columns: 1 },
+    { size: "where three would fit", width: fullSize.width, large: false, columns: 2 },
+  ])(
+    "shows the backup codes whole, columns: $columns, $size",
+    async ({ width, large, columns }) => {
+      // Given
+      await page.viewport(width, phoneSize.height);
+      if (large) doubleTextSize();
+      await open(off());
+
+      // When
+      await toQr();
+      await toCodes();
+
+      // Then
+      expectWholeCodes(columns);
+      expectNoSidewaysScroll();
+    },
+  );
 
   it("drops the notice once a new setup starts here", async () => {
     const server = off();

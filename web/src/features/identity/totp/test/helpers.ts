@@ -1,5 +1,5 @@
 import { expect, onTestFinished } from "vite-plus/test";
-import { page, userEvent } from "vite-plus/test/browser/context";
+import { page, userEvent, type Locator } from "vite-plus/test/browser/context";
 import type {
   CurrentSession,
   ListedSessions,
@@ -8,6 +8,7 @@ import type {
   WaitingBackupCodes,
 } from "@/api/generated/model";
 import { wrongPassword } from "@/features/identity/test/helpers";
+import { boxOf } from "@/test/layout";
 import type { appRouter } from "@/test/app-router";
 import { data, fakeServer, memberSession, type Server } from "@/test/server";
 
@@ -31,16 +32,16 @@ export const secret = "JBSWY3DPEHPK3PXP";
  * The backup codes every code check and replacement answers.
  */
 export const codes = [
-  "AAAA-BBBB1",
-  "AAAA-BBBB2",
-  "AAAA-BBBB3",
-  "AAAA-BBBB4",
-  "AAAA-BBBB5",
-  "AAAA-BBBB6",
-  "AAAA-BBBB7",
-  "AAAA-BBBB8",
-  "AAAA-BBBB9",
-  "AAAA-BBBB0",
+  "AAAAA-BBBB1",
+  "AAAAA-BBBB2",
+  "AAAAA-BBBB3",
+  "AAAAA-BBBB4",
+  "AAAAA-BBBB5",
+  "AAAAA-BBBB6",
+  "AAAAA-BBBB7",
+  "AAAAA-BBBB8",
+  "AAAAA-BBBB9",
+  "AAAAA-BBBB0",
 ];
 
 /**
@@ -254,6 +255,42 @@ export async function toCodes(): Promise<void> {
     .element(page.getByRole("heading", { level: 2, name: "Save your backup codes" }))
     .toHaveFocus();
   endStepEntrance();
+}
+
+/**
+ * expectWholeCodes checks that every backup code on the page is on one line,
+ * inside around, their list when left out, in as many columns as columns says.
+ */
+export function expectWholeCodes(columns: number, around?: Locator): void {
+  const list = page.getByRole("list", { name: "Backup codes" });
+  const drawn = list
+    .getByRole("listitem")
+    .elements()
+    .map((code) => {
+      const words = document.createRange();
+      words.selectNodeContents(code);
+      expect(words.getClientRects()).toHaveLength(1);
+      expect(words.getBoundingClientRect()).toBeInside(around ?? list);
+      return boxOf(code).left;
+    });
+  expect(drawn).toHaveLength(codes.length);
+  expect(new Set(drawn).size).toBe(columns);
+}
+
+/**
+ * expectNoSidewaysScroll checks that the page fits its width around the backup
+ * codes: neither the document nor any box around them that scrolls or hides what
+ * is too wide holds more than it has room for. The document alone would not
+ * tell: the card hides it, and in a settings page a box inside scrolls.
+ */
+export function expectNoSidewaysScroll(): void {
+  const around: Element[] = [document.documentElement];
+  let box = page.getByRole("list", { name: "Backup codes" }).element().parentElement;
+  for (; box; box = box.parentElement)
+    if (getComputedStyle(box).overflowX !== "visible") around.push(box);
+  // More than the document, or this looks at nothing that can tell.
+  expect(around.length).toBeGreaterThan(1);
+  for (const one of around) expect(one).not.toScrollSideways();
 }
 
 /**

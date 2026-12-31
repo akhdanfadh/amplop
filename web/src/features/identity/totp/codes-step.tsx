@@ -118,9 +118,13 @@ export function CodesStep({
       {/* A replacement sits under the section that already says what a code
           is for. */}
       <p className="text-sm text-muted-foreground">{words[kind].lead}</p>
+      {/* No column is narrower than a code, 11 characters, which would break in
+          two, and halves side by side read as one. Two columns where two fit,
+          else one; 40% of the list leaves no room for a third. Large text in a
+          narrow card needs the room at the sides, so that gives way first. */}
       <ul
         aria-label="Backup codes"
-        className="grid w-full max-w-md grid-cols-2 gap-x-6 gap-y-2 rounded-md border bg-muted/50 p-4 font-mono text-sm tabular-nums"
+        className="grid w-full max-w-md grid-cols-[repeat(auto-fit,minmax(max(11ch,40%),1fr))] gap-x-6 gap-y-2 rounded-md border bg-muted/50 px-[min(1rem,5%)] py-4 font-mono text-sm tabular-nums"
       >
         {codes.backupCodes.map((code) => (
           <li key={code} className="select-all">

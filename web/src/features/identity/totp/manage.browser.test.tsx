@@ -10,10 +10,12 @@ import { boxOfWords, stripOf } from "@/test/layout";
 import { ownSignOut } from "@/test/own-sign-out";
 import { doubleTextSize } from "@/test/text-size";
 import { themeColor } from "@/test/theme-color";
-import { narrowestWidth, railSize } from "@/test/viewport";
+import { narrowestWidth, phoneSize, railSize } from "@/test/viewport";
 import { twoFrames } from "@/test/wait";
 import {
   codeField,
+  expectNoSidewaysScroll,
+  expectWholeCodes,
   drawnUntilSecurity,
   offStatus,
   on,
@@ -119,6 +121,27 @@ async function holdOldStatus(api: TotpApi): Promise<() => void> {
 const isOff = () => page.getByText("Anyone who knows your password can sign in.");
 
 describe("two-factor management", () => {
+  // Halves on two lines could be paired wrong by someone who writes them down.
+  it.each([
+    { size: "in the narrowest window", width: narrowestWidth, large: false, columns: 2 },
+    { size: "on a phone with large text", width: phoneSize.width, large: true, columns: 1 },
+  ])(
+    "shows new backup codes whole, columns: $columns, $size",
+    async ({ width, large, columns }) => {
+      // Given
+      await page.viewport(width, phoneSize.height);
+      if (large) doubleTextSize();
+      await open(on());
+
+      // When
+      await replaceCodes();
+
+      // Then
+      expectWholeCodes(columns);
+      expectNoSidewaysScroll();
+    },
+  );
+
   // WCAG 2.2, 1.4.4: text at 200% loses nothing.
   it("keeps its buttons' words inside the page in the narrowest window with large text", async () => {
     // Given
