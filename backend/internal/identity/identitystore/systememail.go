@@ -178,14 +178,28 @@ func (db *DB) UpdateSystemEmailTestedAt(ctx context.Context, revision int64, tes
 }
 
 // ReserveTestMessage implements [systememail.Storage.ReserveTestMessage].
-func (db *DB) ReserveTestMessage(ctx context.Context, actorID memberid.ID, now time.Time, check func(earlier []time.Time) (attemptlimit.Span, error)) error {
+func (db *DB) ReserveTestMessage(ctx context.Context, actorID memberid.ID, sessionID uuid.UUID, now time.Time, check func(earlier []time.Time) (attemptlimit.Span, error)) error {
 	return pgx.BeginTxFunc(ctx, db.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
 		// 1. Lock the attempts, the lock every test message shares.
 		if err := attemptstore.LockLimit(ctx, tx, attemptstore.TestMessage); err != nil {
 			return err
 		}
 
-		// 2. List the counted messages, whoever sent them, and let check decide.
+		// 2. Read that the request's session is still theirs, as a save does: it
+		// was checked before the request's body was read. A recovery that removes
+		// the settings clears the count and ends every session of the account it
+		// recovers under the lock above, so a test message from that account that
+		// waited for one does not count after it. The session needs no lock: ending
+		// it beside the count gives the same as ending it right after.
+		_, err := sqlc.New(tx).ReadUserSessionByID(ctx, sqlc.ReadUserSessionByIDParams{UserID: actorID.Int64(), ID: sessionID})
+		if errors.Is(err, pgx.ErrNoRows) {
+			return systememail.ErrSessionEnded
+		}
+		if err != nil {
+			return fmt.Errorf("read test message's session: %w", err)
+		}
+
+		// 3. List the counted messages, whoever sent them, and let check decide.
 		counted, err := attemptstore.ListByLimit(ctx, tx, attemptstore.TestMessage, now)
 		if err != nil {
 			return err

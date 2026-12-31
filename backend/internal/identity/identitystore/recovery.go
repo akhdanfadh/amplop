@@ -25,16 +25,21 @@ const (
 // transaction, so both commit or neither does. The callback sees the
 // current account under the same lock as TOTP writes. With
 // [recovery.Options.RemoveSystemEmail] the transaction also removes the system
-// email settings, which it returns, and every account's reset links.
+// email settings, which it returns, the counted test messages, and every
+// account's reset links.
 func (db *DB) UpdateRecovery(ctx context.Context, userID memberid.ID, options recovery.Options, update func(account.User) (recovery.Change, error)) (*recovery.RemovedSystemEmail, error) {
 	var removed *recovery.RemovedSystemEmail
 	err := pgx.BeginTxFunc(ctx, db.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
 		queries := sqlc.New(tx)
 
-		// 1. Lock the settings, as a save does, before the user, as the lock
-		// order asks. A save that holds the lock first is removed below, and one
-		// from the recovered account that waits for it finds its session ended.
+		// 1. Lock the count of test messages, then, as a save does, the settings,
+		// both before the user, as the lock order asks. A test message or a save
+		// that holds its lock first is removed below, and one from the recovered
+		// account that waits for it finds its session ended.
 		if options.RemoveSystemEmail {
+			if err := attemptstore.LockLimit(ctx, tx, attemptstore.TestMessage); err != nil {
+				return err
+			}
 			if err := queries.LockSystemEmail(ctx); err != nil {
 				return fmt.Errorf("lock system email: %w", err)
 			}
@@ -73,6 +78,11 @@ func (db *DB) UpdateRecovery(ctx context.Context, userID memberid.ID, options re
 		}
 		if options.RemoveSystemEmail {
 			if removed, err = removeSystemEmail(ctx, queries); err != nil {
+				return err
+			}
+			// The administrator must test the settings they put back, which a limit
+			// that is used up would refuse for up to a day.
+			if err := attemptstore.DeleteByLimit(ctx, tx, attemptstore.TestMessage); err != nil {
 				return err
 			}
 		}

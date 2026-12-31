@@ -18,9 +18,9 @@ var ErrCurrentPassword = errors.New("this is the account's current password; cho
 
 // Options says what a recovery does beyond the account.
 type Options struct {
-	// RemoveSystemEmail also removes the system email settings and every
-	// account's password reset links, for settings someone else saved from the
-	// account.
+	// RemoveSystemEmail also removes the system email settings, the counted
+	// test messages, and every account's password reset links, for settings
+	// someone else saved from the account.
 	RemoveSystemEmail bool
 }
 

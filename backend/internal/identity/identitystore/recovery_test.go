@@ -15,6 +15,7 @@ import (
 	"amplop/internal/identity/util/passwordhash"
 	"amplop/internal/infra/dbosutil"
 	"amplop/internal/infra/postgres/postgrestest"
+	"amplop/internal/util/attemptlimit"
 	"amplop/internal/util/encryption"
 	"amplop/internal/util/memberid"
 
@@ -299,6 +300,7 @@ func TestUpdateRecoveryRemovingSystemEmailRollsBack(t *testing.T) {
 	for _, c := range []struct{ name, breaks, want string }{
 		{"settings not locked", "ALTER TABLE system_email RENAME TO system_email_gone", `lock system email: ERROR: relation "system_email" does not exist`},
 		{"settings", "CREATE TRIGGER reject_write BEFORE DELETE ON system_email" + reject, "remove system email: ERROR: recovery rejected"},
+		{"counted test message", "CREATE TRIGGER reject_write BEFORE DELETE ON transient.attempts FOR EACH ROW WHEN (OLD.limit_name = 'test-message') EXECUTE FUNCTION reject_recovery()", "delete test-message attempts: ERROR: recovery rejected"},
 		// The recovered account's own link passes: its delete comes before.
 		{"another account's link", "CREATE TRIGGER reject_write BEFORE DELETE ON transient.password_reset_links FOR EACH ROW WHEN (OLD.email = 'other@example.com') EXECUTE FUNCTION reject_recovery()", "delete every reset link: ERROR: recovery rejected"},
 		{"audit event", "CREATE TRIGGER reject_write BEFORE INSERT ON audit_events FOR EACH ROW WHEN (NEW.action = 'system-email-removed') EXECUTE FUNCTION reject_recovery()", "record system email removal: "},
@@ -309,6 +311,7 @@ func TestUpdateRecoveryRemovingSystemEmailRollsBack(t *testing.T) {
 			f := newRecovery(t)
 			db := recoveryStorage(t, f)
 			insertSystemEmail(t, f.conn)
+			require.NoError(t, reserveTestMessage(t, db, f.otherUser))
 			account, other := recoverySnapshot(t, f.conn, f.user.Int64()), recoverySnapshot(t, f.conn, f.otherUser.Int64())
 			settings, err := f.db.ReadSystemEmail(t.Context())
 			require.NoError(t, err)
@@ -330,9 +333,37 @@ func TestUpdateRecoveryRemovingSystemEmailRollsBack(t *testing.T) {
 			assert.Equal(t, settings, kept)
 			assert.Equal(t, account, recoverySnapshot(t, f.conn, f.user.Int64()))
 			assert.Equal(t, other, recoverySnapshot(t, f.conn, f.otherUser.Int64()))
+			assert.Equal(t, 1, rowCount(t, f.conn, countTestMessages))
 			assert.Zero(t, savedNotices(t, f.conn))
 		})
 	}
+}
+
+// A test message that is being counted when a recovery removes the settings
+// does not count afterwards: the recovery waits for it.
+func TestUpdateRecoveryRemovingSystemEmailWaitsForTestMessage(t *testing.T) {
+	// Given a test message of another account that holds the count's lock and is not saved yet.
+	f := newRecovery(t)
+	db := recoveryStorage(t, f)
+	insertSystemEmail(t, f.conn)
+	sender := adminSession(t, db, f.otherUser)
+	finish := postgrestest.HoldInCallback(t, f.db.pool, func(pause func() error) error {
+		return db.ReserveTestMessage(t.Context(), f.otherUser, sender, fixtureTime, func([]time.Time) (attemptlimit.Span, error) {
+			return testMessageSpan, pause()
+		})
+	})
+
+	// When the administrator is recovered with the option, and the test message
+	// is saved while the recovery waits.
+	recovered := postgrestest.Blocked(t, f.db.pool, func() error {
+		_, err := db.UpdateRecovery(t.Context(), f.user, removeSystemEmailOptions, f.recoveryChange)
+		return err
+	}, "the recovery did not wait for the test message")
+	require.NoError(t, finish())
+	require.NoError(t, postgrestest.Receive(t, recovered))
+
+	// Then none is left.
+	assert.Zero(t, rowCount(t, f.conn, countTestMessages))
 }
 
 // A recovery returns every setting it removes but the password. A column added
@@ -392,34 +423,40 @@ func TestUpdateRecoveryRemovingSystemEmailWaitsForLinks(t *testing.T) {
 	assert.Zero(t, rowCount(t, f.conn, "SELECT count(*) FROM transient.password_reset_links"))
 }
 
-// A recovery whose context ends while it waits for the reset links changes
-// nothing.
+// A recovery whose context ends while it waits for a lock changes nothing.
 func TestUpdateRecoveryRemovingSystemEmailCancelled(t *testing.T) {
-	// Given a transaction that holds the links' table.
-	f := newRecovery(t)
-	db := recoveryStorage(t, f)
-	insertSystemEmail(t, f.conn)
-	before := recoverySnapshot(t, f.conn, f.user.Int64())
-	holder, err := f.conn.Begin(t.Context())
-	require.NoError(t, err)
-	defer holder.Rollback(t.Context()) //nolint:errcheck // Only cleans up after a failed test; after Commit it reports the transaction closed.
-	// It conflicts with the recovery's table lock alone, not with its row writes.
-	_, err = holder.Exec(t.Context(), "LOCK TABLE transient.password_reset_links IN ROW EXCLUSIVE MODE")
-	require.NoError(t, err)
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
-	recovered := postgrestest.Blocked(t, f.db.pool, func() error {
-		_, err := db.UpdateRecovery(ctx, f.user, removeSystemEmailOptions, f.recoveryChange)
-		return err
-	}, "the recovery did not wait for the links")
+	for _, c := range []struct{ name, lock, want string }{
+		{"test messages", lockTestMessages, "lock test-message attempts: "},
+		// It conflicts with the recovery's table lock alone, not with its row writes.
+		{"reset links", "LOCK TABLE transient.password_reset_links IN ROW EXCLUSIVE MODE", "lock reset links: "},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			// Given a transaction that holds c's lock.
+			f := newRecovery(t)
+			db := recoveryStorage(t, f)
+			insertSystemEmail(t, f.conn)
+			before := recoverySnapshot(t, f.conn, f.user.Int64())
+			holder, err := f.conn.Begin(t.Context())
+			require.NoError(t, err)
+			defer holder.Rollback(t.Context()) //nolint:errcheck // Only cleans up after a failed test; after Commit it reports the transaction closed.
+			_, err = holder.Exec(t.Context(), c.lock)
+			require.NoError(t, err)
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			recovered := postgrestest.Blocked(t, f.db.pool, func() error {
+				_, err := db.UpdateRecovery(ctx, f.user, removeSystemEmailOptions, f.recoveryChange)
+				return err
+			}, "the recovery did not wait for the lock")
 
-	// When the recovery's context ends.
-	cancel()
-	err = postgrestest.Receive(t, recovered)
+			// When the recovery's context ends.
+			cancel()
+			err = postgrestest.Receive(t, recovered)
 
-	// Then it says what it waited for, and nothing changed.
-	require.ErrorContains(t, err, "lock reset links: ")
-	require.NoError(t, holder.Commit(t.Context()))
-	assert.Equal(t, before, recoverySnapshot(t, f.conn, f.user.Int64()))
-	assert.Equal(t, 1, rowCount(t, f.conn, "SELECT count(*) FROM system_email"))
+			// Then it says what it waited for, and nothing changed.
+			require.ErrorContains(t, err, c.want)
+			require.NoError(t, holder.Commit(t.Context()))
+			assert.Equal(t, before, recoverySnapshot(t, f.conn, f.user.Int64()))
+			assert.Equal(t, 1, rowCount(t, f.conn, "SELECT count(*) FROM system_email"))
+		})
+	}
 }

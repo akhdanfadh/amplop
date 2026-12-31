@@ -239,7 +239,9 @@ func registerSendSystemEmailTestMessage(api *httpapi.API, handler systemEmailHan
 func (h systemEmailHandler) handleSendSystemEmailTestMessage(ctx context.Context, in *struct {
 	Body systemEmailTestMessageRecipient
 }) (*httpapi.Output[systemEmailTestMessageResult], error) {
-	result, err := h.service.SendTestMessage(ctx, currentFrom(ctx).Identity.User.ID, in.Body.Recipient)
+	// The actor is the checked session's account, never a request value.
+	current := currentFrom(ctx)
+	result, err := h.service.SendTestMessage(ctx, current.Identity.User.ID, current.Session.ID(), in.Body.Recipient)
 	if err != nil {
 		return nil, sendSystemEmailTestMessageProblem(err)
 	}
@@ -271,6 +273,9 @@ func sendSystemEmailTestMessageProblem(err error) error {
 	}
 	if errors.Is(err, systememail.ErrNotConfigured) {
 		return httpapi.NewProblem(http.StatusConflict, systemEmailNotConfiguredType, "System email not configured", "Save the system email settings before sending a test message.")
+	}
+	if errors.Is(err, systememail.ErrSessionEnded) {
+		return httpapi.Unauthenticated()
 	}
 	if errors.Is(err, systememail.ErrTestMessageThrottled) {
 		return httpapi.RetryAfter(httpapi.NewProblem(http.StatusTooManyRequests, testMessageThrottledType, "Too many test messages", "Too many test messages were sent recently."), err)

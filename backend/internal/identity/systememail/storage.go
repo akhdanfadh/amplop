@@ -34,9 +34,11 @@ type Storage interface {
 
 	// ReserveTestMessage counts one test message of the administrator with
 	// actorID for the span check returns, given the times of those that still
-	// count at now, whoever sent them. An error from check is returned
-	// unchanged and saves nothing. Calls take turns.
-	ReserveTestMessage(ctx context.Context, actorID memberid.ID, now time.Time, check func(earlier []time.Time) (attemptlimit.Span, error)) error
+	// count at now, whoever sent them. Calls take turns. An error from check is
+	// returned unchanged and saves nothing. When the actor's session with
+	// sessionID has ended by the time it is this call's turn, it saves nothing
+	// and returns [ErrSessionEnded].
+	ReserveTestMessage(ctx context.Context, actorID memberid.ID, sessionID uuid.UUID, now time.Time, check func(earlier []time.Time) (attemptlimit.Span, error)) error
 
 	// ReadSystemEmailChangeNotice returns what the change notice of the
 	// replacement with replacementID needs for the user with recipientID,

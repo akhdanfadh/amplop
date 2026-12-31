@@ -48,7 +48,8 @@ var (
 	ErrInvalidFromName = errors.New("from name contains a control character")
 )
 
-// ErrSessionEnded means the session a save was asked with has ended.
+// ErrSessionEnded means the session a save or a test message was asked with
+// has ended.
 var ErrSessionEnded = errors.New("session ended")
 
 // maxPasswordBytes is the longest password every SASL PLAIN server accepts.

@@ -1171,10 +1171,10 @@ the audit log and saves an email notice, which amplop sends to every
 administrator who is active by then. With the option
 `--remove-system-email` it also removes the system email settings, which
 it records as `system-email-removed`, and every account's password reset
-links, and refuses the account's current password. All of this commits
-together, or none of it does. The administrator then signs in with the
-new password, and amplop offers to turn on two-factor authentication
-again.
+links, clears the count of test messages ([Limits](#limits)), and refuses
+the account's current password. All of this commits together, or none of
+it does. The administrator then signs in with the new password, and
+amplop offers to turn on two-factor authentication again.
 
 If someone else may have been in the account, look at the mail server
 and the username the command names, so run it without `-T`. If they are
