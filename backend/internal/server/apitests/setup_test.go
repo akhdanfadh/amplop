@@ -106,9 +106,7 @@ func TestSetupFirstAdmin(t *testing.T) {
 	assert.Equal(t, int(sessionLifetime.Seconds()), cookies[sessionCookieName].MaxAge, "counted from the deployment's time")
 	require.Contains(t, cookies, challengeCookieName)
 	assert.Negative(t, cookies[challengeCookieName].MaxAge, "an unfinished sign-in is cleared")
-	var current struct{ Data struct{ TOTPRequired bool } }
-	getJSON(t, client, api.URL.JoinPath("/api/v0/sessions/current").String(), http.StatusOK, &current)
-	assert.True(t, current.Data.TOTPRequired)
+	assertTOTPStatus(t, api, client, totpStatusBody("off", 0, false))
 	status, body := sendJSON(t, client, http.MethodGet, api.URL.JoinPath("/api/v0/members").String(), "")
 	assert.Equal(t, http.StatusOK, status, "body: %s", body)
 	var sessionAgent, signedInFrom string

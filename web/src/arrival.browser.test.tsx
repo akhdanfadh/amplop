@@ -1293,8 +1293,9 @@ const framePages: Record<FileRouteTypes["to"], string | null> = {
 };
 
 /**
- * What each page of mail and Security reads once it is open. Every other page
- * of settings opens only once it has read.
+ * What each page of mail and Security reads once it is open. Security opens
+ * once it has read the two-factor status, and every other page of settings once
+ * it has read all it shows.
  */
 const pageReads = [
   "/api/v0/conversations",
@@ -1302,7 +1303,6 @@ const pageReads = [
   "/api/v0/outgoing-messages",
   "/api/v0/outgoing-messages/{id}",
   "/api/v0/sessions",
-  "/api/v0/totp",
 ] as const;
 
 describe("a page in a frame", () => {

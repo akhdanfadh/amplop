@@ -41,16 +41,18 @@ export const notWaitingType: ProblemType = "/api/v0/problems/backup-codes-not-wa
  * saved them: in a setup, saying so turns two-factor authentication on; in
  * a replacement, it swaps the new codes in for the old. headingLevel keeps
  * the step's heading one below the heading it sits under. saving says the
- * request runs; error is its failure. Leaving while the step shows asks
- * first, and inDoubt says a press of the saved button may have made the codes
- * active, which the page can't tell. children follow the saved button, e.g.
- * Cancel setup.
+ * request runs, and saved that it worked and the page is about to leave: the
+ * button then still says that it runs. error is its failure. Leaving while the
+ * step shows asks first, and inDoubt says a press of the saved button may have
+ * made the codes active, which the page can't tell. children follow the saved
+ * button, e.g. Cancel setup.
  */
 export function CodesStep({
   codes,
   kind,
   headingLevel,
   saving,
+  saved = false,
   error,
   inDoubt,
   onSaved,
@@ -60,6 +62,7 @@ export function CodesStep({
   kind: "setup" | "replace";
   headingLevel: 2 | 3;
   saving: boolean;
+  saved?: boolean;
   error: ApiError | null;
   inDoubt: boolean;
   onSaved: () => void;
@@ -100,10 +103,12 @@ export function CodesStep({
   }
 
   return (
-    <div className="flex w-full flex-col items-start gap-4" aria-busy={saving}>
+    <div className="flex w-full flex-col items-start gap-4" aria-busy={saving || saved}>
       <LeaveWarning
-        active
-        text={leaveText(kind, inDoubt, codes.expiresAt)}
+        active={!saved}
+        // Once saved, a question still open closes: until it is gone it must
+        // not say that two-factor authentication is not on.
+        text={leaveText(kind, inDoubt || saved, codes.expiresAt)}
         signOutText={signOutText(kind, inDoubt)}
         // The codes work only once a signed-in Finish makes them active.
         // Once the session is gone a setup's codes are no use, since the next
@@ -118,9 +123,13 @@ export function CodesStep({
       {/* A replacement sits under the section that already says what a code
           is for. */}
       <p className="text-sm text-muted-foreground">{words[kind].lead}</p>
+      {/* No column is narrower than a code, 11 characters, which would break in
+          two, and halves side by side read as one. Two columns where two fit,
+          else one; 40% of the list leaves no room for a third. Large text in a
+          narrow card needs the room at the sides, so that gives way first. */}
       <ul
         aria-label="Backup codes"
-        className="grid w-full max-w-md grid-cols-2 gap-x-6 gap-y-2 rounded-md border bg-muted/50 p-4 font-mono text-sm tabular-nums"
+        className="grid w-full max-w-md grid-cols-[repeat(auto-fit,minmax(max(11ch,40%),1fr))] gap-x-6 gap-y-2 rounded-md border bg-muted/50 px-[min(1rem,5%)] py-4 font-mono text-sm tabular-nums"
       >
         {codes.backupCodes.map((code) => (
           <li key={code} className="select-all">
@@ -144,7 +153,7 @@ export function CodesStep({
       <div className="flex w-full flex-col items-start gap-3">
         <Button
           type="button"
-          isPending={saving}
+          isPending={saving || saved}
           working={words[kind].saving}
           className="in-data-[slot=card]:w-full"
           onPress={onSaved}

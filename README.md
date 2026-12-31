@@ -50,8 +50,8 @@ there is no release yet, so expect breaking changes before 1.0.
 - Registration that an administrator opens or closes; new members join
   through an emailed link.
 - Email verification and password reset by emailed link.
-- Two-factor sign-in with an authenticator app and backup codes,
-  required for administrators.
+- Two-factor sign-in with an authenticator app and backup codes, offered
+  after sign-in until you turn it on or tell amplop not to ask again.
 - A list of your signed-in sessions, where you can end any other one.
 - Limits on sign-in attempts and on how fast one client can send
   public write requests.

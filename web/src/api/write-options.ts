@@ -35,9 +35,33 @@ export const waitedWrites: ReadonlySet<string> = new Set<string>([
 ] satisfies Operation[]);
 
 /**
- * Each idempotent write's latest try whose outcome is unknown, by the context
- * Query passes to the write's function, which a write without variables gets
- * too.
+ * How often the retries under way were ended (endRetries).
+ */
+let ends = 0;
+
+/**
+ * endRetries has no idempotent write that is under way sent again: a try not
+ * sent yet fails as the one before it did. Call it as soon as the browser's
+ * session may be another member's.
+ *
+ * DESIGN: a request names no account, so a try carries the session of whoever
+ * is signed in as it starts: one member's press would go out as the next one's,
+ * and could change their account. Clearing the mutation cache stops no retry.
+ */
+export function endRetries(): void {
+  ends++;
+}
+
+/**
+ * What one press of an idempotent write knows of its earlier tries: ends as the
+ * first one started, what the last one failed with, and the latest failure
+ * whose outcome is unknown.
+ */
+type Press = { ends: number; failure?: unknown; lost?: ApiError };
+
+/**
+ * Each press of an idempotent write, by the context Query passes to the write's
+ * function, which a write without variables gets too.
  *
  * NOTE: Query makes one context object per press and passes it to each try, and
  * takes each try's function from the options of the latest render, so this sits
@@ -46,7 +70,7 @@ export const waitedWrites: ReadonlySet<string> = new Set<string>([
  * tries of a press no longer share it, or if a render loses it, and "starts a
  * second press without the try the first one lost" if two presses share it.
  */
-const lostTries = new WeakMap<object, ApiError>();
+const presses = new WeakMap<object, Press>();
 
 /**
  * writeOptions returns the options of operation's generated write with its
@@ -55,9 +79,10 @@ const lostTries = new WeakMap<object, ApiError>();
  * refused; any other write is sent once. Either way, a write is sent while
  * the browser reports itself offline, so it never waits for a reconnection to
  * go out later. It waits for what its callbacks return, e.g. a reread, only
- * until amplop's update shows (untilShown), but for waitedWrites. It throws
- * when options sets the retry itself. Orval calls it in every generated write
- * (orval.config.ts).
+ * until amplop's update shows (untilShown), but for waitedWrites. No try starts
+ * once the session may have become another member's since the first
+ * (endRetries). It throws when options sets the retry itself. Orval calls it in
+ * every generated write (orval.config.ts).
  */
 export function writeOptions<TData, TError, TVariables, TContext>(
   options: UseMutationOptions<TData, TError, TVariables, TContext>,
@@ -75,7 +100,7 @@ export function writeOptions<TData, TError, TVariables, TContext>(
         retry: (failures: number, err: TError) =>
           !isShown(currentReadiness()) && shouldRetry(failures, err),
         retryDelay,
-        mutationFn: options.mutationFn && keepingLost(options.mutationFn),
+        mutationFn: options.mutationFn && asOnePress(options.mutationFn),
       }
     : { retry: false as const };
   const limited = waitedWrites.has(operationId) ? {} : untilShown(options);
@@ -83,23 +108,29 @@ export function writeOptions<TData, TError, TVariables, TContext>(
 }
 
 /**
- * keepingLost returns mutationFn, which throws a lost try's error in place of
- * a later try's `updating` refusal.
+ * asOnePress returns mutationFn, whose tries know of each other: it sends none
+ * after endRetries, and throws a lost try's error in place of a later try's
+ * `updating` refusal.
  *
  * DESIGN: the refusal says that nothing was changed, which is true of its own
  * try alone: an earlier one, lost as the old copy stopped, may have saved.
  */
-function keepingLost<TData, TVariables>(
+function asOnePress<TData, TVariables>(
   mutationFn: MutationFunction<TData, TVariables>,
 ): MutationFunction<TData, TVariables> {
   return async (variables, context) => {
+    const press: Press = presses.get(context) ?? { ends };
+    presses.set(context, press);
+    // As the try starts, since endRetries may come during the wait before it.
+    if (press.ends !== ends) throw press.failure;
     try {
       return await mutationFn(variables, context);
     } catch (err) {
+      if (press.lost && err instanceof ApiError && saysUpdating(err)) throw press.lost;
+      // After that, so a try that is not sent fails as this one did.
+      press.failure = err;
       if (!(err instanceof ApiError)) throw err;
-      const lost = lostTries.get(context);
-      if (lost && saysUpdating(err)) throw lost;
-      if (uncertainOutcome(err)) lostTries.set(context, err);
+      if (uncertainOutcome(err)) press.lost = err;
       throw err;
     }
   };

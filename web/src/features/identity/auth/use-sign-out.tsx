@@ -87,19 +87,16 @@ export type SignOut = {
 
 /**
  * useSignOut is every Sign out of this browser: the member menu's,
- * Security's, the two-factor setup card's, and Try again in the toast of a
- * failed one. A Sign out ends at plain sign-in, past every leave warning, with
- * the member's data cleared and the browser's other tabs told. One whose
- * answer is lost looks the session up: when it has ended, that Sign out ends
- * the same way, also over unsent work; otherwise it failed.
+ * Security's, and Try again in the toast of a failed one. A Sign out ends at
+ * plain sign-in, past every leave warning, with the member's data cleared and
+ * the browser's other tabs told. One whose answer is lost looks the session up:
+ * when it has ended, that Sign out ends the same way, also over unsent work;
+ * otherwise it failed.
  *
- * onStart runs at the press, before the wait for what else must be sent
- * (beforeSignOut), onAsk as a question opens, onStayed as the member stays
- * after that wait, and onFailed with why the Sign out failed, also once the part
- * that asked has gone. When it has, or another page is already opening, the
- * toast says why too. A part that stays on the page shows failure itself
- * (SignOutError), or says why in onFailed; one that leaves later, as the setup
- * card does, shows the toast itself (showSignOutFailed).
+ * onAsk runs as a question opens, and onFailed with why the Sign out failed,
+ * also once the part that asked has gone. When it has, or another page is
+ * already opening, the toast says why too. A part that stays on the page shows
+ * failure itself (SignOutError), or says why in onFailed.
  *
  * DESIGN: the wait has an end, as mail's can last minutes: a large bulk action
  * is many requests, each as slow as the mail provider. Then the member's choice
@@ -111,14 +108,10 @@ export type SignOut = {
  * waiting for a read that never comes.
  */
 export function useSignOut({
-  onStart,
   onAsk,
-  onStayed,
   onFailed,
 }: {
-  onStart?: () => void;
   onAsk?: () => void;
-  onStayed?: () => void;
   onFailed?: (failure: SignOutFailure) => void;
 } = {}): SignOut {
   const client = useQueryClient();
@@ -213,7 +206,6 @@ export function useSignOut({
         // Code that fails to load is asked for again then.
         for (const id of ["/_auth", "/_auth/sign-in"] as const)
           router.loadRouteChunk(router.routesById[id])?.catch(() => undefined);
-        onStart?.();
         // NOTE: what this throws goes to onError, from Query's source, not its
         // docs.
         await waitOrAsk();
@@ -225,7 +217,6 @@ export function useSignOut({
       onError: async (err: ApiError | Stayed) => {
         if (err instanceof Stayed) {
           setSecondsLeft(undefined);
-          onStayed?.();
           return;
         }
         // An ended session is signed out all the same, and a page kept signed

@@ -49,21 +49,24 @@ async function setUp(server: Server): Promise<void> {
   await userEvent.click(page.getByRole("button", { name: "Create administrator" }));
 }
 
-// features/identity/README.md, "The first administrator": setup signs them
-// in, and the first page is their two-factor setup.
+// features/identity/README.md, "The two-factor offer": setup signs them in,
+// and leads to the offer.
 it("asks to remove the setup token on the page after setup", async () => {
   const server = fakeServer();
   server.on("GET", "/api/v0/totp", () => data(twoFactorOff));
   server.on("POST", "/api/v0/setup", () => {
-    server.session = { ...adminSession, totpRequired: true };
+    server.session = adminSession;
     server.on("GET", "/api/v0/setup", () => data({ status: "done" }));
     return data({ id: 1, email: "ana@example.com" }, created);
   });
 
   await setUp(server);
 
-  await expect.element(page.getByRole("heading", { name: /^Set up two/ })).toBeVisible();
-  await expect.element(page.getByText(/Remove AMPLOP_SETUP_TOKEN/)).toBeVisible();
+  await expect.element(page.getByRole("heading", { name: /^Turn on two/ })).toBeVisible();
+  const notice = page.getByText(/Remove AMPLOP_SETUP_TOKEN/);
+  await expect.element(notice).toBeVisible();
+  // The risk stays right under the lead, which its "it" means.
+  expect(notice).toBeBelow(page.getByText(/^Without it, anyone who knows your password/));
 });
 
 it("asks to remove the setup token on sign-in when setup didn't sign them in", async () => {

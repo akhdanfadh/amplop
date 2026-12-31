@@ -13,16 +13,16 @@ Accounts, sign-in, two-factor authentication, registration, maintenance, and sys
   `registration/` also holds the visitor's `/register` and `/register/complete` pages, and `system-email/` the banner that tells every administrator of a change (`SystemEmailChanged`).
 - **First setup.** `setup/`, and `setup-reminder/`, the banners for each setup step the signed-in member owes.
 
-## The first administrator
+## The two-factor offer
 
-`/setup`'s form (`SetupForm`) creates the first administrator, and the server signs them in as an administrator.
-`SetupGate` then leaves `/setup` for `/`, and `_app`'s guard sends an administrator without two-factor authentication on to `/two-factor-setup`, where `SetupDoneNotice` shows.
-The server refuses them nothing, and that guard goes with [#293](https://github.com/akhdanfadh/amplop/issues/293)'s second part.
+`/two-factor-setup` offers two-factor authentication to an account that has none and has not said "Don't ask again", between signing in and the page the sign-in was for, which its address carries (`offerSearch`).
+Two ways lead there: a sign-in that the password alone completed (`SignInPage`), and `/setup`, whose form (`SetupForm`) creates the first administrator, whom the server signs in, and which `SetupGate` then leaves for the offer, where `SetupDoneNotice` shows.
+The offer holds nobody: `_app` knows nothing of it, so someone who leaves it, e.g. by the address bar, is in the app, and meets it again at the next sign-in.
 
 ## Kept on purpose
 
 - `SetupGate` is a component, not a guard in the routes: with guards the first two reads ran one after the other, "Loading..." flashed on a fast load, and a mistyped address on a fresh server showed "Page not found" (tried for [#50](https://github.com/akhdanfadh/amplop/issues/50)).
-- Two-factor setup takes its step from the server's status, so its page and its card (`TwoFactorSetupPage`) hold no order of their own; why the card leaves only once is beside `exit` there.
+- Two-factor setup takes its step from the server's status, so its page and its card (`TwoFactorSetupPage`) hold no order of their own.
 - Three more are not identity's own: why the session is read three ways is in `../../../README.md`, "Routes"; why the theme is amplop's own code is beside `themeScript`; and why a request's deadline has its own timer is beside it in `../../api/transport.ts`.
 
 ## Left for later

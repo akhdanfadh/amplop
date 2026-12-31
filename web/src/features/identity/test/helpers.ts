@@ -1,4 +1,4 @@
-import { expect } from "vite-plus/test";
+import { expect, onTestFinished } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser/context";
 import { problem } from "@/test/server";
 
@@ -55,4 +55,15 @@ export async function answerPasswordDialog(button: string): Promise<void> {
     accountPassword,
   );
   await userEvent.click(dialog.getByRole("button", { name: button, exact: true }));
+}
+
+/**
+ * watchPage runs look now and after every change to the page, also one that
+ * the next change undoes before the screen shows it.
+ */
+export function watchPage(look: () => void): void {
+  const watcher = new MutationObserver(look);
+  watcher.observe(document.body, { childList: true, subtree: true, characterData: true });
+  onTestFinished(() => watcher.disconnect());
+  look();
 }

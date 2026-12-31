@@ -202,7 +202,7 @@ export function focusHolder(): HTMLElement | null {
 /**
  * nothingHasFocus reports whether no control has focus: what had it has gone,
  * or only the page's box has it, where a page starts before any press
- * (arriveIn). A step that takes another's place asks hasGoneOn instead: a title
+ * (arriveIn). A step that takes another's place asks hasGoneOn first: a title
  * that has focus does not hold it back.
  */
 export function nothingHasFocus(): boolean {

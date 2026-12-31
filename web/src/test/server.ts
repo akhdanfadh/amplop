@@ -77,13 +77,11 @@ export const memberSession: CurrentSession = {
   email: "ana@example.com",
   emailVerified: true,
   role: "member",
-  totpRequired: false,
   underMaintenance: false,
 };
 
 /**
- * A signed-in administrator's session, with two-factor authentication on,
- * as the pages only administrators have need.
+ * A signed-in administrator's session.
  */
 export const adminSession: CurrentSession = { ...memberSession, role: "admin" };
 

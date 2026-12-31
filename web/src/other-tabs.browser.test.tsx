@@ -85,11 +85,6 @@ const ben: CurrentSession = { ...memberSession, email: "ben@example.com" };
  */
 const unverifiedAna: CurrentSession = { ...memberSession, emailVerified: false };
 /**
- * An administrator without two-factor authentication, whom the app sends to
- * the setup card.
- */
-const setupSession: CurrentSession = { ...adminSession, totpRequired: true };
-/**
  * The browser Ana is signed in with.
  */
 const firefox: ListedSession = {
@@ -195,12 +190,11 @@ async function openWithCodes() {
 }
 
 /**
- * openSetupCard opens the two-factor setup card, the page the app sends an
- * administrator without two-factor authentication to.
+ * openOffer opens the two-factor offer for an administrator.
  */
-async function openSetupCard() {
+async function openOffer() {
   api.server.on("GET", "/api/v0/totp", () => data(twoFactorOff));
-  const router = await open("/two-factor-setup", setupSession);
+  const router = await open("/two-factor-setup", adminSession);
   await expect.element(page.getByRole("heading", { level: 1 })).toBeVisible();
   return router;
 }
@@ -391,9 +385,9 @@ describe("a page whose session another tab changed", () => {
     expect(failures).toEqual([]);
   });
 
-  it("is gone too on the two-factor setup card", async () => {
+  it("is gone too on the two-factor offer", async () => {
     // Given
-    await openSetupCard();
+    await openOffer();
 
     // When
     api.server.session = ben;
@@ -458,12 +452,6 @@ describe("a page whose session another tab changed", () => {
       address: "/settings/security",
       session: memberSession,
       name: "Sign out",
-    },
-    {
-      place: "on the two-factor setup card",
-      address: "/two-factor-setup",
-      session: setupSession,
-      name: "Not now? Sign out",
     },
   ])("hears of a Sign out $place", async ({ address, session, menu, name = "Sign out" }) => {
     // Given another tab.
@@ -1487,50 +1475,57 @@ describe("a page whose session another tab changed", () => {
 
   it("goes where the same member's rights lead now", async () => {
     // Given
-    const router = await open("/mail/inbox");
+    api.server.on("GET", "/api/v0/members", () => data({ members: [] }));
+    await open("/settings/members", adminSession);
+    await expect.element(page.getByRole("heading", { level: 1, name: "Members" })).toBeVisible();
 
-    // When she became an administrator, and has no two-factor.
-    api.server.session = setupSession;
+    // When she is an administrator no more.
+    api.server.session = memberSession;
     await tell("changed");
 
     // Then
-    await expect.poll(() => router.state.location.pathname).toBe("/two-factor-setup");
+    await expect
+      .element(page.getByRole("heading", { level: 1, name: "Page not found" }))
+      .toBeVisible();
     expect(startPageOpens).toEqual([]);
   });
 
   it("goes there also when a read of its own finds the new rights first", async () => {
     // Given the question who is signed in, on its way.
-    const router = await open("/mail/inbox");
+    api.server.on("GET", "/api/v0/members", () => data({ members: [] }));
+    const router = await open("/settings/members", adminSession);
     const asked = held();
     const answered = held();
     api.server.once("GET", "/api/v0/sessions/current", async () => {
       asked.resolve();
       await answered.promise;
-      return data(setupSession);
+      return data(memberSession);
     });
     await tell("changed");
     await asked.promise;
 
     // When
-    api.server.session = setupSession;
+    api.server.session = memberSession;
     await router.options.context.queryClient.refetchQueries({
       queryKey: getGetCurrentSessionQueryKey(),
     });
     answered.resolve();
 
     // Then
-    await expect.poll(() => router.state.location.pathname).toBe("/two-factor-setup");
+    await expect
+      .element(page.getByRole("heading", { level: 1, name: "Page not found" }))
+      .toBeVisible();
     expect(startPageOpens).toEqual([]);
   });
 
-  it("knows its member on the setup card also once the session is out of the cache", async () => {
+  it("knows its member on the two-factor offer also once the session is out of the cache", async () => {
     // Given a card open longer than an unused read is kept.
-    const router = await openSetupCard();
+    const router = await openOffer();
     router.options.context.queryClient.removeQueries({ queryKey: getGetCurrentSessionQueryKey() });
     let asked = 0;
     api.server.on("GET", "/api/v0/sessions/current", () => {
       asked += 1;
-      return data(setupSession);
+      return data(adminSession);
     });
 
     // When

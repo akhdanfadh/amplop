@@ -9,7 +9,7 @@ import { onUnauthorized } from "./transport";
 
 /**
  * The routes whose pages need a session: the signed-in app, and the
- * two-factor setup card, where the app sends an administrator without it.
+ * two-factor offer, which comes before it.
  */
 const signedInRoutes = new Set<RouteIds<RegisteredRouter["routeTree"]>>([
   "/_app",

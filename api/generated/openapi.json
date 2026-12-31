@@ -1031,10 +1031,6 @@
             ],
             "type": "string"
           },
-          "totpRequired": {
-            "description": "Whether this is an administrator whose two-factor authentication is not on. The server refuses nothing for it.",
-            "type": "boolean"
-          },
           "underMaintenance": {
             "description": "Whether amplop is under maintenance: only administrators can then use it.",
             "type": "boolean"
@@ -1043,7 +1039,6 @@
         "required": [
           "email",
           "role",
-          "totpRequired",
           "emailVerified",
           "underMaintenance"
         ],

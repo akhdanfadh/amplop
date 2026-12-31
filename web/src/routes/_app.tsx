@@ -9,9 +9,7 @@ import { ComposeProvider, useCompose } from "@/features/mail/outgoing-messages/c
 /**
  * The signed-in part of amplop: mail and settings. Before any of it draws,
  * a visitor without a session goes to sign-in, which brings them back
- * here afterwards, and an administrator without two-factor authentication
- * goes to set it up. That is the app's choice alone: the server refuses such
- * a session nothing, and the guard goes with #293's second part.
+ * here afterwards.
  */
 export const Route = createFileRoute("/_app")({
   component: SignedIn,
@@ -21,7 +19,6 @@ export const Route = createFileRoute("/_app")({
     const session = await (cause === "enter" ? readSession : heldSession)(context.queryClient);
     if (!session)
       throw redirect({ to: "/sign-in", search: { redirect: location.href }, replace: true });
-    if (session.totpRequired) throw redirect({ to: "/two-factor-setup", replace: true });
     return { session };
   },
   // An administrator's banners about system email (SetupReminder,

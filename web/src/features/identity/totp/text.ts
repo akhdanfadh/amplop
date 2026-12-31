@@ -1,4 +1,8 @@
-import { totpStatusBackupCodesLeftMax, type TotpStatus } from "@/api/generated/model";
+import {
+  totpStatusBackupCodesLeftMax,
+  type CurrentSession,
+  type TotpStatus,
+} from "@/api/generated/model";
 import { failureMessage, userMessage } from "@/api/problem";
 import type { ApiError } from "@/api/transport";
 import type { LeaveWarningText } from "@/components/leave-warning";
@@ -11,11 +15,25 @@ import { clockTime } from "@/lib/datetime";
 export const twoFactorTitle = "Two-factor authentication";
 
 /**
- * What two-factor authentication is, under its heading on Security and as
- * the two-factor page's lead.
+ * What two-factor authentication is: under its heading on Security, and the
+ * lead of the two-factor page and of the two-factor offer.
  */
 export const twoFactorAbout =
   "A code from an authenticator app at each sign-in, after your password.";
+
+/**
+ * withoutTwoFactor says what someone who knows the password can do while
+ * two-factor authentication is off, to a member with role: on the two-factor
+ * offer, on Security, and where it is turned off. An administrator's password
+ * opens more than their own mail, since a password reset keeps only two-factor
+ * authentication on. True with one member and with many.
+ */
+export function withoutTwoFactor(role: CurrentSession["role"]): string {
+  const own = "Without it, anyone who knows your password can sign in and read your mail.";
+  return role === "admin"
+    ? `${own} As you're an administrator, they could also send members' password reset links to themselves, and read the mail of every member without two-factor authentication.`
+    : own;
+}
 
 /**
  * Prompt replacement before the last backup codes run out.
@@ -52,10 +70,17 @@ export const checkingStatus = "Checking two-factor authentication...";
 export const statusReadFailed = "Couldn't check two-factor authentication.";
 
 /**
- * Setting it up: the row's way in while it is off, and the two-factor
- * page's title during the setup.
+ * Turning it on: the row's way in while it is off, the two-factor page's title
+ * during the setup, and the title of the two-factor offer and of its tab.
+ *
+ * NOTE: not "Set up": with those words in the title and a password field, Safari
+ * on the iPhone (iOS 27.3) offers to make a password ("Use Strong Password?"),
+ * although the field says current-password. It weighs the page's words together,
+ * so other words can bring it back. Apple documents only that it guesses
+ * ("Automatic strong passwords",
+ * https://support.apple.com/guide/security/secc84c811c4/web).
  */
-export const setUpName = "Set up two-factor authentication";
+export const turnOnName = "Turn on two-factor authentication";
 
 /**
  * What Security reports after the two-factor page changed something, in its

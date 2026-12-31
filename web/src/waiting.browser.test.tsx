@@ -58,7 +58,7 @@ type Place = {
 /**
  * Each button that says what runs, but for those whose own test holds the
  * words: Check now, Dismiss, Send verification link, the backup codes'
- * buttons, Cancel setup, Sign out on the setup card and in the member menu,
+ * buttons, Cancel setup, Don't ask again, Sign out in the member menu,
  * "N new conversations", and Try again. A form's submit and a question's
  * button are not here either: SubmitButton's and ConfirmDialog's tests hold
  * that they draw the words they are given.

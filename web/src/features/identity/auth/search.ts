@@ -18,6 +18,11 @@ function isSitePath(text: string): boolean {
 }
 
 /**
+ * sitePath is an address to go on to after sign-in, a path on this site.
+ */
+export const sitePath = z.string().refine(isSitePath);
+
+/**
  * signInSearch reads the sign-in page's address: redirect is where a
  * member who was sent to sign in goes back to afterwards. Anything but a
  * path on this site is dropped, so a crafted link can't send a member
@@ -28,7 +33,7 @@ function isSitePath(text: string): boolean {
  * (https://openid.net/specs/openid-connect-core-1_0.html#AuthRequest).
  */
 export const signInSearch = z.object({
-  redirect: z.string().refine(isSitePath).optional().catch(undefined),
+  redirect: sitePath.optional().catch(undefined),
   prompt: z.literal("login").optional().catch(undefined),
 });
 

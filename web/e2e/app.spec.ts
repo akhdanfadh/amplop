@@ -84,8 +84,7 @@ test("the first administrator sets up the app and two-factor, every page that ne
   await setup.getByLabel("Confirm password", { exact: true }).fill(password);
   await setup.getByRole("button", { name: "Create administrator" }).click();
 
-  // The app sends an administrator without two-factor authentication to set
-  // it up first.
+  // Setup leads to the two-factor offer, which this walk takes.
   const start = page.getByRole("form", { name: "Start setup" });
   await start.getByLabel("Password", { exact: true }).fill(password);
   await start.getByRole("button", { name: "Continue" }).click();
