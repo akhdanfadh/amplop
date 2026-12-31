@@ -81,7 +81,7 @@ released() {
 
 	# Then
 	[ "$status" -eq 1 ]
-	[[ "$output" == *"nobody can pull registry/amplop@$DIGEST without a login. Make the package public"* ]]
+	[[ "$output" == *"unauthorized"*"docker could not pull registry/amplop@$DIGEST without a login, for the reason above, and nothing is published. If the package is private, make it public first. CONTRIBUTING.md, \"A run that stopped\","* ]]
 	written=$(writes)
 	[ -z "$written" ]
 }
